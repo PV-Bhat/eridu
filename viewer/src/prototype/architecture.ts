@@ -923,6 +923,7 @@ class AssetPool {
   private readonly middleBody: BufferGeometry | null;
   private viewLists = new Map<BufferGeometry,ViewList>();
   private drawingLists = false;
+  districtMasonry?: {wall:Material;roof:Material};
   private drawList(geometry: BufferGeometry, source: InstancedMesh) {
     let list=this.viewLists.get(geometry);
     if (!list) {
@@ -938,7 +939,8 @@ class AssetPool {
       list={mesh,slots:[]};
       this.viewLists.set(geometry,list);
     }
-    list.mesh.material=source.material;
+    list.mesh.material=geometry===this.lodBodyGeo && this.districtMasonry ? this.districtMasonry.wall
+      : geometry===this.lodRoofGeo && this.districtMasonry ? this.districtMasonry.roof : source.material;
     return list;
   }
 
@@ -2828,6 +2830,7 @@ export function createCityArchitecture(
   let lastValleyExtent = 220;
   let valleyGeo = buildSculptedValleyGeometry(lastValleyExtent);
   const valleyMesh = new Mesh(valleyGeo, terrainMat);
+  valleyMesh.name = "ValleyFloor";
   valleyMesh.position.y = 0.0;
   // The layered meadow shader is expensive. Shade only visible ground.
   valleyMesh.renderOrder = 90;
@@ -3145,6 +3148,7 @@ export function createCityArchitecture(
       key !== "bridgeArch" &&
       !key.startsWith("decorAqueduct") &&
       !key.startsWith("macroAqueduct");
+    if(lodCategory==="building" && !roofMatOverride)pool.districtMasonry=mats.districtMasonry;
     pool.addTo(isMorphableBuildingPool ? buildingMorphGroup : group);
     pools.set(key, pool);
     if (clickable) clickablePools.push(pool);

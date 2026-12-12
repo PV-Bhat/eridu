@@ -2698,7 +2698,8 @@ float eriduCloudShade(vec3 viewPos) {
           "#include <color_fragment>",
           `
           #include <color_fragment>
-          diffuseColor.rgb = mix(diffuseColor.rgb, uFlatAlabasterCol, uWhiteout);
+          // Preserve leaf texture at the horizon in the white model.
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.32,.395,.31), uWhiteout*.54);
           `,
         );
       shader.fragmentShader = injectDisableShadows(shader, fShader);

@@ -37,6 +37,7 @@ import {
   disposeClassicHighTierRegistry,
   type ClassicHighTierKey,
 } from "./assets";
+import { valleySurface } from "./valley-surface";
 import type { AnimatedPartMode, AssetBundle, AssetRegistry } from "./assets/types";
 import { compileBlueprintGeometry } from "./assets/blueprint-compiler";
 import {
@@ -2329,6 +2330,7 @@ function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
   geo.setAttribute("uv", new BufferAttribute(uv, 2));
   geo.setAttribute("color", new BufferAttribute(col, 3));
   geo.setIndex(indices);
+  geo.userData.surface=valleySurface(pos,colsPerSide,zCount);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   return geo;
@@ -4231,6 +4233,26 @@ export function createCityArchitecture(
   pastoralOliveMesh.count = 0;
   group.add(pastoralOliveMesh);
 
+  // The canopy cards begin above the root. Give every orchard its own
+  // bark pass, including the groves above the last terrace.
+  function trunks(canopy:InstancedMesh,body:BufferGeometry){
+    const stems=new InstancedMesh(body,mats.assetTimberMat,canopy.instanceMatrix.count);
+    stems.name=canopy.name+" · bark";
+    stems.visible=false;
+    stems.frustumCulled=false;
+    group.add(stems);
+    return stems;
+  }
+  const cypressTrunks=trunks(pastoralCypressMesh,assets.treeCypress.body);
+  const oliveTrunks=trunks(pastoralOliveMesh,assets.treeBroadleaf.body);
+  function rootTrees(canopy:InstancedMesh,stems:InstancedMesh){
+    const a=canopy.instanceMatrix.array;
+    for(let i=12;i<16*canopy.count;i+=16)a[i+1]=ground(a[i]!,a[i+2]!)-.06;
+    stems.count=canopy.count;
+    stems.instanceMatrix.array.set(a.subarray(0,16*canopy.count));
+    stems.instanceMatrix.needsUpdate=true;
+  }
+
   const buildPastoralFarmsteadGeo = (): BufferGeometry => {
     // Ultra-lightweight 2-piece Mediterranean stone cottage + pitched terracotta roof (single vertex-colored BufferGeometry, 1 draw call!)
     const base = new BoxGeometry(2.8, 1.7, 2.2).toNonIndexed();
@@ -5212,6 +5234,8 @@ export function createCityArchitecture(
   }
 
   function setPastoralVisible(show: boolean) {
+    cypressTrunks.visible=show && cypressTrunks.count>0;
+    oliveTrunks.visible=show && oliveTrunks.count>0;
     pastoralCypressMesh.visible = show && pastoralCypressMesh.count > 0;
     pastoralOliveMesh.visible = show && pastoralOliveMesh.count > 0;
     pastoralFarmMesh.visible = show && pastoralFarmMesh.count > 0;
@@ -5479,18 +5503,8 @@ export function createCityArchitecture(
   }
 
   let lastStructureKey = "";
-  // The hillside samples are deterministic across days, including the
-  // slope probes under every tree. Bound the cache to a single valley.
-  const heights=new Map<number,{z:number;y:number}>();
-  let heightRadius=NaN;
-  function ground(x:number,z:number,r:number) {
-    if(x*x+z*z<=r*r)return 0;
-    if(r!==heightRadius || heights.size>65536){heights.clear();heightRadius=r}
-    const hit=heights.get(x);
-    if(hit?.z===z)return hit.y;
-    const y=sampleValleyHeight(x,z,r);
-    heights.set(x,{z,y});
-    return y;
+  function ground(x:number,z:number,_radius?:number):number {
+    return valleyGeo.userData.surface(x,z);
   }
 
   function computeStructureKey(graph: CityRoadGraph, frame: ResearchDayFrame): string {
@@ -6656,6 +6670,8 @@ export function createCityArchitecture(
       pastoralCypressMesh.instanceMatrix.needsUpdate = true;
       pastoralOliveMesh.count = oliveIdx;
       pastoralOliveMesh.instanceMatrix.needsUpdate = true;
+      rootTrees(pastoralCypressMesh,cypressTrunks);
+      rootTrees(pastoralOliveMesh,oliveTrunks);
       pastoralFarmMesh.count = farmIdx;
       pastoralFarmMesh.instanceMatrix.needsUpdate = true;
     }
@@ -10613,6 +10629,9 @@ export function createCityArchitecture(
     const nextLotPositions = new Map<string, { x: number; z: number }>();
     const nextLotParcelCoords = new Map<string, { x: number; z: number }>();
     const nextCoordToSlot = new Map<string, string>();
+    for(const key of ["treeCypress","treeBroadleaf","macroAqueductCypress","macroAqueductBroadleaf"]){
+      for(const tree of pools.get(key)?.entries??[])tree.y=ground(tree.x,tree.z)-.04;
+    }
     for (const pool of pools.values()) {
       for (let ei = 0; ei < pool.entries.length; ei++) {
         const e = pool.entries[ei]!;
@@ -11559,6 +11578,8 @@ export function createCityArchitecture(
     act2RingInnerMat.dispose();
     act2MoteGeo.dispose();
     act2MoteMat.dispose();
+    cypressTrunks.dispose();
+    oliveTrunks.dispose();
     pastoralCypressGeo?.dispose();
     pastoralOliveGeo?.dispose();
     pastoralFarmGeo.dispose();

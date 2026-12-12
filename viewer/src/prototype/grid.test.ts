@@ -1,4 +1,4 @@
-import { MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, type BufferGeometry } from "three";
+import { BoxGeometry, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, type BufferGeometry } from "three";
 import { describe, expect, it } from "vitest";
 import { Run, registerRun } from "../load";
 import type { Snapshot } from "../types";
@@ -7,10 +7,23 @@ import {
   PASTORAL_LANDMARK_YAW,
   auditRisingLots,
   buildBoxySilhouetteGeometry,
+  indexDrawSurface,
   createCityArchitecture,
   sampleValleyHeight,
 } from "./architecture";
 import { createAssetRegistry, disposeAssetRegistry } from "./assets";
+
+it("reuses wall corners without altering winding, UVs, hard edges or triangle IDs", () => {
+  const box = new BoxGeometry().toNonIndexed();
+  const vertices = box.clone();
+  indexDrawSurface(box);
+  expect(box.index!.count).toBe(36);
+  expect(box.getAttribute("position").count).toBe(24);
+  const restored = box.toNonIndexed();
+  for (const [name, a] of Object.entries(vertices.attributes)) {
+    expect(restored.getAttribute(name).array).toEqual(a.array);
+  }
+});
 import {
   DISTRICT_LOCAL_STREETS,
   ROLE_SLOTS,

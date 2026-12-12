@@ -630,6 +630,16 @@ export function mountObservatoryScene(
   let hasInitialCameraFramed = false;
   const initialPose = new URLSearchParams(location.search).get("pose")?.split(",").map(Number);
   let cameraDirty = true;
+  const momentum = new Float64Array(6);
+  // Exact critically damped response. Retain velocity through successive
+  // wheel ticks and pointer events even on a variable-refresh display.
+  function coast(axis:number,current:number,goal:number,dt:number,rate:number) {
+    const x=current-goal;
+    const c=momentum[axis]!+x*rate;
+    const decay=Math.exp(-rate*dt);
+    momentum[axis]=(momentum[axis]!-c*rate*dt)*decay;
+    return goal+(x+c*dt)*decay;
+  }
   let overlaysDirty = true;
   let aqueductVisDirty = true;
   let cachedAqueductVis: ReturnType<typeof arch.getAqueductVisibility> | null = null;
@@ -845,6 +855,7 @@ export function mountObservatoryScene(
   }
 
   function setCameraPose(pos: [number, number, number], tgt: [number, number, number]) {
+    momentum.fill(0);
     target.set(tgt[0], Math.max(MIN_TARGET_Y, tgt[1]), tgt[2]);
     desiredTarget.copy(target);
     const dx = pos[0] - tgt[0];
@@ -2453,14 +2464,21 @@ export function mountObservatoryScene(
       const k=journey ? 2.4+Math.min(1,journey.elapsed/1.35)*8 : returning?4.6:11.5;
       const smooth = 1 - Math.exp(-k * dt);
       if(returning && distErr<.01 && targetErrSq<.001)returning=false;
-      if (targetErrSq <= 1e-4) target.copy(desiredTarget);
-      else target.lerp(desiredTarget, smooth);
-      if (yawErr <= 2e-4) yaw = desiredYaw;
-      else yaw += (desiredYaw - yaw) * smooth;
-      if (pitchErr <= 2e-4) pitch = desiredPitch;
-      else pitch += (desiredPitch - pitch) * smooth;
-      if (distErr <= 2e-3) dist = desiredDist;
-      else dist += (desiredDist - dist) * smooth;
+      if(journey || returning) {
+        momentum.fill(0);
+        target.lerp(desiredTarget,smooth);
+        yaw+=(desiredYaw-yaw)*smooth;
+        pitch+=(desiredPitch-pitch)*smooth;
+        dist+=(desiredDist-dist)*smooth;
+      } else {
+        const rate=dragMode==="none"?20:34;
+        target.set(coast(0,target.x,desiredTarget.x,dt,rate),coast(1,target.y,desiredTarget.y,dt,rate),
+          coast(2,target.z,desiredTarget.z,dt,rate));
+        yaw=coast(3,yaw,desiredYaw,dt,rate);
+        pitch=clamp(coast(4,pitch,desiredPitch,dt,rate),MIN_PITCH,MAX_PITCH);
+        dist=clamp(coast(5,dist,desiredDist,dt,20),MIN_DIST,MAX_DIST);
+        if(targetErrSq<1e-5 && yawErr<.0002 && pitchErr<.0002 && distErr<.002)momentum.fill(0);
+      }
       syncCameraFromSpherical();
     }
 

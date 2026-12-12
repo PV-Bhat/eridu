@@ -3552,7 +3552,13 @@ function InfoViewLegendCard({
   const pStats = useMemo(() => policyMetricStats(frame, policyMetric), [frame, policyMetric]);
   const trips = useMemo(()=> (frame?.carts??[]).filter(t=>!good || t.good===good),[frame,good]);
   const tradeMix = useMemo(() => commodityMixOf(trips, cartFilter), [trips, cartFilter]);
-  const tradeSlices = useMemo(() => rollupPieSlices(tradeMix.slices, 6), [tradeMix.slices]);
+  const tradeSlices = useMemo(() => {
+    const ink:Record<string,string>={
+      coin:"#996b20", bricks:"#a44730", furniture:"#446775", cloth:"#6c5375",
+      timber:"#826043", bread:"#667046", wine:"#89394a", grain:"#b68a3a",
+    };
+    return rollupPieSlices(tradeMix.slices,6).map(s=>({...s,color:ink[s.label.toLowerCase()]??"#81796b"}));
+  }, [tradeMix.slices]);
   const sigCounts = useMemo(() => signalLayerCounts(frame), [frame]);
   const policyCarts = useMemo(() => trips.filter((c) => c.by === "policy").length, [trips]);
   const totalRoutes = trips.length;

@@ -4634,6 +4634,7 @@ export function createCityMotion(
     arrows: OverlayArrow[],
     arrowScale = 1.0,
     includeArrows = true,
+    pulseSpeed = 5.2,
   ) {
     if (path.length < 2) return;
     // Non-wrapping deterministic per-route height (`0.18..0.90u` above road surface) so all 28+ corridors sit on strictly distinct planes!
@@ -4743,7 +4744,7 @@ export function createCityMotion(
         routeIdx,
         totalLen: totalCumDist,
         spacing: arrowSpacing,
-        speed: 5.2,
+        speed: pulseSpeed,
         scale: arrowScale,
         colorHex,
       });
@@ -5455,8 +5456,9 @@ export function createCityMotion(
         for (const tr of bundled) {
           if (state.selectedSeat && tr.fromSeat !== state.selectedSeat && tr.toSeat !== state.selectedSeat) continue;
           if (tr.path.length < 2) continue;
-          const width = 0.46 + 0.11 * Math.min(5,Math.log10(1+tr.qty));
-          addPolylineToOverlay(tr.path,tr.colorHex,width,0.19,segs,arrows,1.05,true);
+          const volume = Math.min(1,Math.log10(1+Math.max(0,tr.qty))/5);
+          const width = .46+.55*volume;
+          addPolylineToOverlay(tr.path,tr.colorHex,width,.19,segs,arrows,.88+.36*volume,true,3.8+3.1*volume);
           pushSourceMarker(tr.fromSeat,tr.path[0]!,tr.colorHex,4.2);
           pushDestMarker(tr.toSeat,tr.path[tr.path.length-1]!,tr.colorHex);
         }

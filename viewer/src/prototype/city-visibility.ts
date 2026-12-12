@@ -29,27 +29,38 @@ export function tileSurface(g:BufferGeometry, span:number) {
   const index=g.index!;
   index.setUsage(DynamicDrawUsage);
   const blocks=Array.from(tiles.values(), t=>({
-    box:t.box, showing:false, ids:new Uint32Array(t.ids),
+    box:t.box, offset:-1, ids:index.array instanceof Uint16Array ? new Uint16Array(t.ids) : new Uint32Array(t.ids),
   }));
   let first=true;
   return (view:Frustum|null)=>{
-    let dirty=first;
-    first=false;
+    // A tile which stayed at its previous offset still has the right
+    // indices. In particular, losing the last tile is only a draw-range
+    // change. Preserve queued writes if the previous draw was skipped.
+    let n=0, start=length, end=0;
     for(const block of blocks){
-      const showing=!view || view.intersectsBox(block.box);
-      if(showing!==block.showing) dirty=true;
-      block.showing=showing;
-    }
-    if(!dirty)return;
-    let n=0;
-    for(const block of blocks)if(block.showing){
-      index.array.set(block.ids,n);
+      if(view && !view.intersectsBox(block.box)){
+        block.offset=-1;
+        continue;
+      }
+      if(block.offset!==n){
+        block.offset=n;
+        index.array.set(block.ids,n);
+        start=Math.min(start,n);
+        end=n+block.ids.length;
+      }
       n+=block.ids.length;
     }
-    g.setDrawRange(0,n);
-    index.clearUpdateRanges();
-    if(n)index.addUpdateRange(0,n);
-    index.needsUpdate=true;
+    if(first || n!==g.drawRange.count) g.setDrawRange(0,n);
+    first=false;
+    if(end){
+      for(const range of index.updateRanges){
+        start=Math.min(start,range.start);
+        end=Math.max(end,range.start+range.count);
+      }
+      index.clearUpdateRanges();
+      index.addUpdateRange(start,end-start);
+      index.needsUpdate=true;
+    }
   };
 }
 
@@ -115,8 +126,14 @@ export function cityVisibility(groups:Group[]) {
     }
     if(kept!==o.count){
       o.count=kept;
-      o.instanceMatrix.needsUpdate=true;
-      if(o.instanceColor)o.instanceColor.needsUpdate=true;
+      // Only the compact prefix is submitted. The restore below must
+      // invalidate that range for a subsequent unculled reflection.
+      for(const attr of [o.instanceMatrix,o.instanceColor]){
+        if(!attr) continue;
+        attr.clearUpdateRanges();
+        if(kept>0)attr.addUpdateRange(0,kept*attr.itemSize);
+        attr.needsUpdate=true;
+      }
     }
   }
   return (camera:Camera, compact:boolean, draw:()=>void)=>{
@@ -128,9 +145,11 @@ export function cityVisibility(groups:Group[]) {
       for(const {mesh,matrices,colors,count} of changed){
         mesh.count=count;
         mesh.instanceMatrix.array.set(matrices.subarray(0,count*16));
+        mesh.instanceMatrix.clearUpdateRanges();
         mesh.instanceMatrix.needsUpdate=true;
         if(mesh.instanceColor && colors) {
           mesh.instanceColor.array.set(colors.subarray(0,count*3));
+          mesh.instanceColor.clearUpdateRanges();
           mesh.instanceColor.needsUpdate=true;
         }
       }

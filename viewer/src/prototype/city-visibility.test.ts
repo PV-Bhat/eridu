@@ -17,6 +17,13 @@ describe("Camera submission", () => {
     submit(new Frustum().setFromProjectionMatrix(camera.projectionMatrix));
     expect(geo.drawRange.count).toBe(3);
     expect([...geo.index!.array.slice(0,3)]).toEqual([0,1,2]);
+    geo.index!.clearUpdateRanges(); // Simulate the renderer consuming the first upload.
+    submit(null);
+    expect(geo.index!.updateRanges).toEqual([{start:3,count:3}]);
+    const version=geo.index!.version;
+    submit(new Frustum().setFromProjectionMatrix(camera.projectionMatrix));
+    expect(geo.index!.version).toBe(version);
+    expect(geo.drawRange.count).toBe(3);
     submit(null);
     expect(geo.drawRange.count).toBe(6);
     expect([...geo.index!.array]).toEqual([0,1,2,3,4,5]);

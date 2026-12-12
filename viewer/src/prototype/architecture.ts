@@ -914,6 +914,8 @@ export function indexDrawSurface(geo: BufferGeometry | null) {
 interface ViewList {
   mesh: InstancedMesh;
   slots: number[];
+  firstDirty: number;
+  lastDirty: number;
 }
 const viewSphere = new Sphere();
 const viewProjection = new Matrix4();
@@ -942,7 +944,7 @@ class AssetPool {
       mesh.customDepthMaterial=source.customDepthMaterial;
       mesh.receiveShadow=source.receiveShadow;
       source.parent!.add(mesh);
-      list={mesh,slots:[]};
+      list={mesh,slots:[],firstDirty:Infinity,lastDirty:-1};
       this.viewLists.set(geometry,list);
     }
     list.mesh.material=geometry===this.lodBodyGeo && this.districtMasonry ? this.districtMasonry.wall
@@ -972,12 +974,28 @@ class AssetPool {
     const halfHeight=this.bundle.bounds.height/2;
     const radius=Math.hypot(this.meshHalfX,this.meshHalfZ,halfHeight)+1;
     const add=(list: ViewList,source: InstancedMesh,i: number,slot: number)=>{
-      const index=list.mesh.count++;
+      const dst=list.mesh, index=dst.count++;
       list.slots[index]=slot;
-      list.mesh.setMatrixAt(index,_mat4);
-      if (source.instanceColor) {
+      // The buffer survives camera motion. A stationary block that stays
+      // in its slot needs neither a CPU copy nor another GPU upload.
+      const offset=index*16, values=dst.instanceMatrix.array;
+      let dirty=false;
+      for(let j=0;j<16;j++)if(values[offset+j]!==_mat4.elements[j]){
+        dst.setMatrixAt(index,_mat4);
+        dirty=true;
+        break;
+      }
+      if(source.instanceColor) {
+        const c=dst.instanceColor?.array, rgb=3*index;
         source.getColorAt(i,_col);
-        list.mesh.setColorAt(index,_col);
+        if(!c || c[rgb]!==_col.r || c[rgb+1]!==_col.g || c[rgb+2]!==_col.b) {
+          dst.setColorAt(index,_col);
+          dirty=true;
+        }
+      }
+      if(dirty) {
+        list.firstDirty=Math.min(list.firstDirty,index);
+        list.lastDirty=index;
       }
     };
     for (const b of this.buckets) {
@@ -997,11 +1015,23 @@ class AssetPool {
         if (b.roof && roof) add(this.drawList(far ? this.lodRoofGeo ?? roof : roof,b.roof),b.roof,i,slot);
       }
     }
-    for (const {mesh} of this.viewLists.values()) {
+    for (const list of this.viewLists.values()) {
+      const {mesh,firstDirty,lastDirty}=list;
       if (!mesh.count) continue;
       mesh.visible=true;
-      mesh.instanceMatrix.needsUpdate=true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+      if(firstDirty<=lastDirty) {
+        const length=lastDirty-firstDirty+1;
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(firstDirty*16,length*16);
+        mesh.instanceMatrix.needsUpdate=true;
+        if(mesh.instanceColor) {
+          mesh.instanceColor.clearUpdateRanges();
+          mesh.instanceColor.addUpdateRange(firstDirty*3,length*3);
+          mesh.instanceColor.needsUpdate=true;
+        }
+        list.firstDirty=Infinity;
+        list.lastDirty=-1;
+      }
       mesh.boundingSphere=null;
     }
   }

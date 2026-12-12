@@ -32,7 +32,10 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GOOD_COLOR } from "../icons";
-import { buildLeveledCartSet, sumerianCargoHexFor, type LeveledCartSet } from "./assets/leveled-carts";
+import { makeFreight, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
+import { createPorters } from "./street-life";
+import { continuesJourney } from "./playback";
+import { buildLeveledCartSet, type LeveledCartSet } from "./assets/leveled-carts";
 import type { AssetBundle, AssetRegistry } from "./assets/types";
 import {
   ROLE_SLOTS,
@@ -452,8 +455,6 @@ interface ActiveCart {
   laneOffset: number;
   /** Vivid data-viz Trade-lens route color (kept intact for Trade vector overlays). */
   goodColorHex: number;
-  /** Warm authentic Sumerian pigment for 3D cart cargo crates (zero neon magenta!). */
-  cargoColorHex: number;
   worldX: number;
   worldY: number;
   worldZ: number;
@@ -538,18 +539,6 @@ function makeCartContactShadowTex(): CanvasTexture | null {
   tex.colorSpace = SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
-}
-
-/** Unit-radius (`r = 1`) 8-spoke wheel star & proud central axle hubcap for 1-draw-call spinning cart wheels. */
-function buildSpinningWheelSpokesGeo(): BufferGeometry {
-  const parts: BufferGeometry[] = [
-    new BoxGeometry(1.0, 1.72, 0.145),
-    new BoxGeometry(1.0, 0.145, 1.72),
-    new BoxGeometry(1.0, 1.66, 0.13).rotateX(Math.PI / 4),
-    new BoxGeometry(1.0, 1.66, 0.13).rotateX(-Math.PI / 4),
-    new CylinderGeometry(0.26, 0.28, 1.36, 6).rotateZ(Math.PI / 2),
-  ];
-  return mergeParts(parts);
 }
 
 /** Tapered courier pennant streaming backward (`-Z`) from a horse-courier's lance tip. */
@@ -800,6 +789,7 @@ export interface CityMotionAndOverlays {
   setOverlayVisible(visible: boolean): void;
   setHideHud(hidden: boolean): void;
   setAnalysisTrafficHidden(hidden: boolean): void;
+  setStreetActivity(walkers:boolean,carts:boolean):void;
   setHoveredHex(graph: CityRoadGraph | null, hexId: string | null): void;
   setLodAltitude(altitude: number): void;
   setMachineEraVisual(visual: MachineEraVisualState): void;
@@ -1159,13 +1149,30 @@ export function createCityMotion(
     level: number;
     body: InstancedMesh;
     metal: InstancedMesh;
-    cargo: InstancedMesh;
+    mount: Matrix4;
     emissive: InstancedMesh | null;
   }
 
   const _white = new Color(0xffffff);
 
   const leveledCartPools: LeveledCartPool[] = [];
+  const loads = new Map<Freight,InstancedMesh>();
+  const loadMatrix = new Matrix4();
+  function loadFor(good:string) {
+    const kind = freightFor(good);
+    let load=loads.get(kind);
+    if(!load) {
+      load=new InstancedMesh(makeFreight(kind),cartCargoMat,MAX_CARTS);
+      load.name="LeveledCart · "+kind;
+      load.count=0;
+      load.instanceMatrix.setUsage(DynamicDrawUsage);
+      load.frustumCulled=false;
+      load.receiveShadow=true;
+      group.add(load);
+      loads.set(kind,load);
+    }
+    return load;
+  }
   for (let lvl = 1; lvl <= MAX_CART_LEVEL; lvl++) {
     const asset = leveledCartSet.get(lvl);
     const body = new InstancedMesh(asset.body, mats.assetBodyMat, MAX_CARTS);
@@ -1190,15 +1197,6 @@ export function createCityMotion(
     if (metal.instanceColor) metal.instanceColor.needsUpdate = true;
     group.add(metal);
 
-    const cargo = new InstancedMesh(asset.cargo, cartCargoMat, MAX_CARTS);
-    cargo.name = `LeveledCartL${lvl}Cargo`;
-    cargo.instanceMatrix.setUsage(DynamicDrawUsage);
-    cargo.castShadow = false;
-    cargo.receiveShadow = true;
-    cargo.count = 0;
-    cargo.frustumCulled = false;
-    group.add(cargo);
-
     let emissive: InstancedMesh | null = null;
     if (asset.emissive) {
       emissive = new InstancedMesh(asset.emissive, cartEmissiveMat, MAX_CARTS);
@@ -1213,13 +1211,14 @@ export function createCityMotion(
       group.add(emissive);
     }
 
-    leveledCartPools.push({ level: lvl, body, metal, cargo, emissive });
+    leveledCartPools.push({ level: lvl, body, metal, mount:cargoMount(asset.cargo), emissive });
   }
 
   // 1-draw-call distance-synced spinning spoked wheels across ALL visible leveled carts!
   const MAX_WHEEL_SPOKES = MAX_CARTS * 8;
-  const wheelSpokeGeo = buildSpinningWheelSpokesGeo();
+  const wheelSpokeGeo = makeWheel();
   const wheelSpokeMat = new MeshStandardMaterial({
+    vertexColors: true,
     color: 0xffffff,
     roughness: 0.44,
     metalness: 0.42,
@@ -1346,34 +1345,10 @@ export function createCityMotion(
   contactShadowMesh.renderOrder = 3;
   group.add(contactShadowMesh);
 
-  // 4 Tiered Living Pedestrian Pools (Peasant, Artisan, Scholar, Noble — strictly culled at `altitude >= 145u` for 60 FPS!)
-  const walkerPools = new Map<WalkerTierKind, { body: InstancedMesh; roof: InstancedMesh | null }>();
-  const PER_TIER_WALKER_CAP = 72;
-  for (const kind of ALL_WALKER_KINDS) {
-    const bundle = assetsAny?.[kind] ?? assets?.agentMeeple;
-    if (!bundle) continue;
-    const wBody = new InstancedMesh(bundle.body, mats.assetBodyMat, PER_TIER_WALKER_CAP);
-    wBody.instanceMatrix.setUsage(DynamicDrawUsage);
-    wBody.castShadow = false;
-    wBody.receiveShadow = true;
-    wBody.count = 0;
-    wBody.frustumCulled = false;
-    // Initialize white body instanceColor ONCE at creation (zero per-frame body color GPU uploads!)
-    for (let j = 0; j < PER_TIER_WALKER_CAP; j++) wBody.setColorAt(j, _white);
-    if (wBody.instanceColor) wBody.instanceColor.needsUpdate = true;
-    group.add(wBody);
-    let wRoof: InstancedMesh | null = null;
-    if (bundle.roof) {
-      wRoof = new InstancedMesh(bundle.roof, mats.assetRoofMat, PER_TIER_WALKER_CAP);
-      wRoof.instanceMatrix.setUsage(DynamicDrawUsage);
-      wRoof.castShadow = false;
-      wRoof.receiveShadow = true;
-      wRoof.count = 0;
-      wRoof.frustumCulled = false;
-      group.add(wRoof);
-    }
-    walkerPools.set(kind, { body: wBody, roof: wRoof });
-  }
+  // Match the quay rig while keeping the economic route and door stops.
+  const pedestrians = createPorters();
+  group.add(pedestrians.group);
+  let walkersEnabled = true, cartsEnabled = true;
 
   // ---------------------------------------------------------------- 3. Crisp Translucent Vector Overlays (C2-NP-1, 100% Zero Z-Fighting!)
   const vectorSegMat = new MeshBasicMaterial({
@@ -1655,9 +1630,7 @@ export function createCityMotion(
   const _cartXAxis = new Vector3(1, 0, 0);
   const _cartZAxis = new Vector3(0, 0, 1);
   // Dirty flags to eliminate redundant per-frame GPU color/matrix uploads when paused or unchanged
-  let cartColorsDirty = true;
   let giftRiderColorsDirty = true;
-  let walkerColorsDirty = true;
   let lastUploadedCartZoomLift = -1;
   let lastUploadedShadowZoomLift = -1;
   let lastUploadedShadowWalkers = false;
@@ -1772,7 +1745,6 @@ export function createCityMotion(
           }
         }
       }
-      cartColorsDirty = true;
       syncCartMeshes();
       syncContactShadows();
     }
@@ -2049,8 +2021,7 @@ export function createCityMotion(
     const isAdjacentAdvance =
       !forceRescale &&
       sameRun &&
-      frame.day >= lastDay &&
-      frame.day <= lastDay + 3 &&
+      continuesJourney(lastDay, frame.day) &&
       (activeCarts.length > 0 || activeGiftRiders.length > 0);
 
     lastSourceId = frame.sourceId;
@@ -2211,7 +2182,6 @@ export function createCityMotion(
         escapeTimer: 0,
         laneOffset: lane,
         goodColorHex: commodityHexFor(trip.good, 0xf59e0b),
-        cargoColorHex: sumerianCargoHexFor(trip.good, 0xc99642),
         worldX: sample.x,
         worldY: roadElevationAt(sample.x, sample.z),
         worldZ: sample.z,
@@ -2313,7 +2283,6 @@ export function createCityMotion(
       }
     }
 
-    cartColorsDirty = true;
     giftRiderColorsDirty = true;
     syncCartMeshes();
     syncGiftRiderMeshes();
@@ -3221,8 +3190,7 @@ export function createCityMotion(
     const sameRun = lastWalkerSourceId === frame.sourceId && lastWalkerAgentCount === frame.agentCount;
     const isSmoothDayAdvance =
       sameRun &&
-      frame.day >= lastWalkerDay &&
-      frame.day <= lastWalkerDay + 3 &&
+      continuesJourney(lastWalkerDay, frame.day) &&
       activeWalkers.length > 0;
     const anchorSig =
       buildingAnchors && buildingAnchors.length > 0
@@ -3235,11 +3203,6 @@ export function createCityMotion(
 
     if (key === lastWalkerMaskKey && activeWalkers.length > 0) return;
     lastWalkerMaskKey = key;
-
-    if (walkerPools.size === 0) {
-      activeWalkers = [];
-      return;
-    }
 
     const isLargeCity = frame.agentCount > 40;
     const targetCount = isLargeCity
@@ -3258,7 +3221,6 @@ export function createCityMotion(
 
     if (walkerActiveNodes.length === 0) {
       activeWalkers = [];
-      walkerColorsDirty = true;
       syncWalkerMeshes();
       syncContactShadows();
       return;
@@ -3269,7 +3231,6 @@ export function createCityMotion(
       // Only trim gracefully if targetCount shrank materially, or top-up below if the city grew.
       if (activeWalkers.length > targetCount + 8) {
         activeWalkers.length = targetCount;
-        walkerColorsDirty = true;
       }
       if (activeWalkers.length >= targetCount) {
         syncWalkerMeshes();
@@ -3278,7 +3239,6 @@ export function createCityMotion(
       }
     } else {
       activeWalkers = [];
-      walkerColorsDirty = true;
     }
 
     // 1. Primary Mode: Economically Grounded Door-to-Door Building Walkers!
@@ -3338,7 +3298,6 @@ export function createCityMotion(
       }
 
       if (activeWalkers.length > 0) {
-        walkerColorsDirty = true;
         syncWalkerMeshes();
         syncContactShadows();
         return;
@@ -3472,7 +3431,6 @@ export function createCityMotion(
       });
     }
 
-    walkerColorsDirty = true;
     syncWalkerMeshes();
     syncContactShadows();
   }
@@ -3511,6 +3469,7 @@ export function createCityMotion(
         }
         continue;
       }
+      w.phase += w.speed * dt;
       w.t += (w.speed * dt) / Math.max(0.5, w.pathLen);
 
       if (w.t >= 1.0) {
@@ -3635,7 +3594,7 @@ export function createCityMotion(
     contactShadowMesh.visible = true;
     const zoomLift = cartZoomScaleLift();
     let idx = 0;
-    for (let i = 0; i < activeCarts.length && idx < MAX_CONTACT_SHADOWS; i++) {
+    for (let i = 0; cartsEnabled && i < activeCarts.length && idx < MAX_CONTACT_SHADOWS; i++) {
       const c = activeCarts[i]!;
       if (!c.visible) continue;
       const asset = leveledCartSet.get(c.cartLevel);
@@ -3645,7 +3604,7 @@ export function createCityMotion(
       _mat4.compose(_pos, _quat, _scale);
       contactShadowMesh.setMatrixAt(idx++, _mat4);
     }
-    for (let i = 0; i < activeGiftRiders.length && idx < MAX_CONTACT_SHADOWS; i++) {
+    for (let i = 0; cartsEnabled && i < activeGiftRiders.length && idx < MAX_CONTACT_SHADOWS; i++) {
       const r = activeGiftRiders[i]!;
       if (!r.visible) continue;
       _pos.set(r.worldX, roadElevationAt(r.worldX, r.worldZ) + 0.025, r.worldZ);
@@ -3654,7 +3613,7 @@ export function createCityMotion(
       _mat4.compose(_pos, _quat, _scale);
       contactShadowMesh.setMatrixAt(idx++, _mat4);
     }
-    if (currentAltitude < WALKER_CULL_ALT) {
+    if (walkersEnabled && currentAltitude < WALKER_CULL_ALT) {
       for (let i = 0; i < activeWalkers.length && idx < MAX_CONTACT_SHADOWS; i++) {
         const w = activeWalkers[i]!;
         _pos.set(w.worldX, w.worldY - 0.015, w.worldZ);
@@ -3676,8 +3635,6 @@ export function createCityMotion(
   const _wheelOffset = new Vector3();
   const _pennantQuat = new Quaternion();
   const _pennantOffset = new Vector3();
-  const _brassSpokeCol = new Color(0xc29648);
-  const _woodSpokeCol = new Color(0xa67c4f);
 
   function sampleRoadSlopePitch(x: number, z: number, yaw: number): number {
     const sinY = Math.sin(yaw);
@@ -3691,9 +3648,10 @@ export function createCityMotion(
   }
 
   function syncCartMeshes() {
+    if (!cartsEnabled) return;
     let foundSelected = false;
     const closeBob = currentAltitude < 120;
-    const showWheels = !analysisHideTraffic && conduitView === "city" && currentAltitude < 185;
+    const showWheels = !analysisHideTraffic && currentAltitude < 245;
 
     // Zero-alloc count reset across all 10 Sumer-Steampunk cart level pools (`L1 → L10`)
     _levelCounts.fill(0);
@@ -3702,9 +3660,9 @@ export function createCityMotion(
       conduitView === "city" &&
       !analysisHideTraffic &&
       currentAltitude < 175;
-    const showSteam = !analysisHideTraffic && conduitView === "city" && currentAltitude < 225;
+    const showSteam = !analysisHideTraffic && currentAltitude < 225;
     const zoomLift = cartZoomScaleLift();
-    const updateCargoColors = cartColorsDirty;
+    for (const load of loads.values()) load.count=0;
     const puffPosArr = steamPuffPosAttr.array as Float32Array;
     const puffParamArr = steamPuffParamAttr.array as Float32Array;
     let lanternIdx = 0;
@@ -3769,11 +3727,8 @@ export function createCityMotion(
 
       pool.body.setMatrixAt(idx, _mat4);
       pool.metal.setMatrixAt(idx, _mat4);
-      pool.cargo.setMatrixAt(idx, _mat4);
-      if (updateCargoColors) {
-        _col.setHex(c.cargoColorHex);
-        pool.cargo.setColorAt(idx, _col);
-      }
+      const load=loadFor(c.trip.good);
+      load.setMatrixAt(load.count++,loadMatrix.multiplyMatrices(_mat4,pool.mount));
       if (pool.emissive) {
         pool.emissive.setMatrixAt(idx, _mat4);
       }
@@ -3781,19 +3736,22 @@ export function createCityMotion(
 
       // Physically distance-synced spinning spoked wheels across every axle of every visible cart!
       if (showWheels && asset.wheelAxles.length > 0) {
-        const cosPi10 = Math.cos(Math.PI / 10);
+        const wheelYaw = c.yaw;
         for (let ai = 0; ai < asset.wheelAxles.length && wheelIdx + 1 < MAX_WHEEL_SPOKES; ai++) {
           const ax = asset.wheelAxles[ai]!;
-          const spinRad = c.distTraveled / Math.max(0.18, ax.radius);
-          const cy = ax.radius * cosPi10;
-          _wheelSpinQuat.setFromAxisAngle(_cartXAxis, spinRad);
-          _wheelQuat.copy(_quat).multiply(_wheelSpinQuat);
-          const spThick = (ax.thick + 0.044) * sc;
           const spRad = ax.radius * sc;
-          const spCol = ax.isMetal ? _brassSpokeCol : _woodSpokeCol;
+          const spinRad = c.distTraveled / spRad;
+          _wheelSpinQuat.setFromAxisAngle(_cartXAxis, spinRad);
+          const steer = !asset.isRail && ax.z > 0 ? Math.max(-.25, Math.min(.25, c.turnRate*.22)) : 0;
+          _wheelQuat.setFromAxisAngle(_up,wheelYaw+steer).multiply(_wheelSpinQuat);
+          const spThick = (ax.thick + 0.044) * sc;
+          const spCol = _white;
           for (const side of [-1, 1] as const) {
-            _wheelOffset.set(side * ax.halfTrack * sc, cy * sc, ax.z * sc).applyQuaternion(_quat);
-            _pos.set(c.worldX + _wheelOffset.x, y + _wheelOffset.y, c.worldZ + _wheelOffset.z);
+            // The deck rides on springs. Axles follow the pavement at
+            // each tire independently, also on the bridge approaches.
+            _wheelOffset.set(side*ax.halfTrack*sc,0,ax.z*sc).applyAxisAngle(_up,wheelYaw);
+            const wx=c.worldX+_wheelOffset.x, wz=c.worldZ+_wheelOffset.z;
+            _pos.set(wx, roadElevationAt(wx,wz)+railSeatLift+spRad,wz);
             _scale.set(spThick, spRad, spRad);
             _mat4.compose(_pos, _wheelQuat, _scale);
             wheelSpokeMesh.setMatrixAt(wheelIdx, _mat4);
@@ -3804,6 +3762,18 @@ export function createCityMotion(
       }
 
       // Airy radial-feathered warm-ivory steam wisp billboards curling gracefully aft behind L6–L10 stacks (ZERO snowballs!)
+      if(showSteam && !asset.isSteam && moveWeight>.14 && puffIdx<MAX_STEAM_PUFFS){
+        const age=(simClock*1.52+c.runtimeId*.23)%1;
+        const tail=(.8+age*1.35)*sc;
+        puffPosArr[puffIdx*3]=c.worldX-Math.sin(c.yaw)*tail;
+        puffPosArr[puffIdx*3+1]=baseY+.08+.46*age;
+        puffPosArr[puffIdx*3+2]=c.worldZ-Math.cos(c.yaw)*tail;
+        puffParamArr[puffIdx*4]=age;
+        puffParamArr[puffIdx*4+1]=(.39+age*.53)*moveWeight;
+        puffParamArr[puffIdx*4+2]=.34;
+        puffParamArr[puffIdx*4+3]=age*3;
+        puffIdx++;
+      }
       if (showSteam && asset.isSteam && asset.steamVents.length > 0 && puffIdx < MAX_STEAM_PUFFS) {
         const sinY = Math.sin(c.yaw);
         const cosY = Math.cos(c.yaw);
@@ -3851,6 +3821,10 @@ export function createCityMotion(
       }
     }
 
+    for(const load of loads.values()){
+      load.visible=load.count>0 && !analysisHideTraffic && currentAltitude<245;
+      load.instanceMatrix.needsUpdate=true;
+    }
     wheelSpokeMesh.visible = showWheels && wheelIdx > 0;
     wheelSpokeMesh.count = wheelIdx;
     if (wheelIdx > 0) {
@@ -3880,21 +3854,18 @@ export function createCityMotion(
       const prevCnt = pool.body.count;
       pool.body.count = cnt;
       pool.metal.count = cnt;
-      pool.cargo.count = cnt;
       if (pool.emissive) pool.emissive.count = cnt;
       if (cnt > 0 || prevCnt > 0) {
         pool.body.instanceMatrix.needsUpdate = true;
         pool.metal.instanceMatrix.needsUpdate = true;
-        pool.cargo.instanceMatrix.needsUpdate = true;
-        if (updateCargoColors && pool.cargo.instanceColor) pool.cargo.instanceColor.needsUpdate = true;
         if (pool.emissive) pool.emissive.instanceMatrix.needsUpdate = true;
       }
     }
-    cartColorsDirty = false;
     lastUploadedCartZoomLift = zoomLift;
   }
 
   function syncGiftRiderMeshes() {
+    if (!cartsEnabled) return;
     if (!giftRiderPool) return;
     const closeBob = currentAltitude < 145;
     const showPennants = !analysisHideTraffic && currentAltitude < 195;
@@ -3987,64 +3958,18 @@ export function createCityMotion(
     giftRiderColorsDirty = false;
   }
 
-  const _walkerCounts = new Map<WalkerTierKind, number>();
-
   function syncWalkerMeshes() {
-    if (walkerPools.size === 0) return;
-    if (currentAltitude >= WALKER_CULL_ALT) return;
-
-    const updateRoofColors = walkerColorsDirty;
-    for (const kind of ALL_WALKER_KINDS) _walkerCounts.set(kind, 0);
-
-    for (let i = 0; i < activeWalkers.length; i++) {
+    pedestrians.begin();
+    for (let i=0; i<activeWalkers.length; i++) {
       const w = activeWalkers[i]!;
-      const pool = walkerPools.get(w.kind);
-      if (!pool) continue;
-      const idx = _walkerCounts.get(w.kind)!;
-      if (idx >= PER_TIER_WALKER_CAP) continue;
-
-      const stridePhase = simClock * 7.8 + w.phase;
-      const bobY = w.pauseTimer > 0 ? 0 : Math.abs(Math.sin(stridePhase)) * 0.055;
-      const rollZ = w.pauseTimer > 0 ? 0 : Math.sin(stridePhase) * 0.042;
-
-      _pos.set(w.worldX, w.worldY + bobY, w.worldZ);
-      _quat.setFromAxisAngle(_up, w.yaw);
-      _cartBobQuat.setFromAxisAngle(_cartZAxis, rollZ);
-      _quat.multiply(_cartBobQuat);
-      _scale.set(w.scale, w.scale, w.scale);
-      _mat4.compose(_pos, _quat, _scale);
-
-      pool.body.setMatrixAt(idx, _mat4);
-      if (pool.roof) {
-        pool.roof.setMatrixAt(idx, _mat4);
-        if (updateRoofColors) {
-          _col.setHex(w.seatColorHex);
-          pool.roof.setColorAt(idx, _col);
-        }
-      }
-      _walkerCounts.set(w.kind, idx + 1);
+      const role = w.kind === "walkerNoble" || w.kind === "walkerScholar" ? 2 :
+        w.kind === "walkerArtisan" ? 1 : i%3===0 ? 3 : 0;
+      // Use the route odometer, including pauses. The motion system owns
+      // the existing contact shadow at the pavement elevation.
+      pedestrians.person(w.worldX,w.worldY-.045,w.worldZ,w.yaw,role,w.phase,
+        w.pauseTimer>0 ? 0 : 1,i,false);
     }
-
-    for (const kind of ALL_WALKER_KINDS) {
-      const pool = walkerPools.get(kind);
-      if (!pool) continue;
-      const cnt = _walkerCounts.get(kind)!;
-      const prevCnt = pool.body.count;
-      pool.body.count = cnt;
-      if (cnt > 0 || prevCnt > 0) {
-        pool.body.instanceMatrix.needsUpdate = true;
-      }
-      if (pool.roof) {
-        pool.roof.count = cnt;
-        if (cnt > 0 || prevCnt > 0) {
-          pool.roof.instanceMatrix.needsUpdate = true;
-          if (updateRoofColors && pool.roof.instanceColor) {
-            pool.roof.instanceColor.needsUpdate = true;
-          }
-        }
-      }
-    }
-    walkerColorsDirty = false;
+    pedestrians.finish();
   }
 
   /**
@@ -4121,7 +4046,6 @@ export function createCityMotion(
           const p0 = c.path[0]!;
           if (isOriginClearNow(p0.x, p0.z, MIN_CART_HEADWAY + 1.2)) {
             c.visible = true;
-            cartColorsDirty = true;
             c.t = 0.0;
             c.waitSec = 0;
             c.escapeTimer = 0;
@@ -4247,7 +4171,6 @@ export function createCityMotion(
       c.curSpeedFactor = speedFactor;
       if (c.t >= 1.0) {
         completedTripsCount++;
-        cartColorsDirty = true;
         if (c.daySpawned < lastDay) {
           c.visible = false;
         } else {
@@ -4424,7 +4347,6 @@ export function createCityMotion(
       if (!c.visible && c.daySpawned < lastDay) continue;
       activeCarts[write++] = c;
     }
-    if (write !== activeCarts.length) cartColorsDirty = true;
     activeCarts.length = write;
 
     let rWrite = 0;
@@ -4439,7 +4361,6 @@ export function createCityMotion(
     // 5. Advance multi-block sidewalk & Forum walkers smoothly!
     if (!upload) return;
 
-    // Note: cartColorsDirty & giftRiderColorsDirty are already gated strictly on spawn/completion/compaction above!
     syncCartMeshes();
     syncGiftRiderMeshes();
     syncContactShadows();
@@ -5974,7 +5895,7 @@ export function createCityMotion(
 
   function applyDynamicVisibility() {
     // Cohesive resolution transitions: walkers smooth out at `WALKER_CULL_ALT` (112u), carts stay visible across District/Wide (`< 245u`)!
-    const showVehicles = !analysisHideTraffic && currentAltitude < 245;
+    const showVehicles = cartsEnabled && !analysisHideTraffic && currentAltitude < 245;
     const showWalkers = !analysisHideTraffic && currentAltitude < WALKER_CULL_ALT;
     const changed = showVehicles !== lastVisVehicles || showWalkers !== lastVisWalkers;
     lastVisVehicles = showVehicles;
@@ -5983,9 +5904,9 @@ export function createCityMotion(
       const pool = leveledCartPools[i]!;
       pool.body.visible = showVehicles;
       pool.metal.visible = showVehicles;
-      pool.cargo.visible = showVehicles;
       if (pool.emissive) pool.emissive.visible = showVehicles;
     }
+    for (const load of loads.values()) load.visible=showVehicles && load.count>0;
     if (!showVehicles) {
       steamPuffMesh.visible = false;
       wheelSpokeMesh.visible = false;
@@ -5995,10 +5916,7 @@ export function createCityMotion(
       giftRiderPool.body.visible = showVehicles;
       if (giftRiderPool.roof) giftRiderPool.roof.visible = showVehicles;
     }
-    for (const pool of walkerPools.values()) {
-      pool.body.visible = showWalkers;
-      if (pool.roof) pool.roof.visible = showWalkers;
-    }
+    pedestrians.group.visible = showWalkers && walkersEnabled;
     if (changed) {
       syncContactShadows();
     }
@@ -6198,7 +6116,7 @@ export function createCityMotion(
   }
 
   function getActiveWalkersCount(): number {
-    return !analysisHideTraffic && currentAltitude < WALKER_CULL_ALT ? activeWalkers.length : 0;
+    return walkersEnabled && !analysisHideTraffic && currentAltitude < WALKER_CULL_ALT ? activeWalkers.length : 0;
   }
 
   function getActiveWalkers(): ActiveWalkerSnapshot[] {
@@ -6292,7 +6210,7 @@ export function createCityMotion(
     for (let i = 0; i < leveledCartPools.length; i++) {
       const p = leveledCartPools[i]!;
       if (p.body.visible) {
-        dynamicUnits += p.body.count + p.metal.count + p.cargo.count + (p.emissive ? p.emissive.count : 0);
+        dynamicUnits += p.body.count + p.metal.count + p.body.count + (p.emissive ? p.emissive.count : 0);
       }
     }
     if (wheelSpokeMesh.visible) dynamicUnits += wheelSpokeMesh.count;
@@ -6301,9 +6219,7 @@ export function createCityMotion(
     if (giftRiderPool && giftRiderPool.body.visible) {
       dynamicUnits += giftRiderPool.body.count + (giftRiderPool.roof ? giftRiderPool.roof.count : 0);
     }
-    for (const p of walkerPools.values()) {
-      if (p.body.visible) dynamicUnits += p.body.count + (p.roof ? p.roof.count : 0);
-    }
+    if (pedestrians.group.visible) dynamicUnits += activeWalkers.length;
     const roadMeshCount = unifiedRoads
       ? (unifiedRoads.curbMesh.visible ? 5 : 3) +
         (unifiedRoads.railMesh.visible ? 1 : 0) +
@@ -6333,8 +6249,10 @@ export function createCityMotion(
       macroRoads.dispose();
       macroRoads = null;
     }
+    pedestrians.dispose();
     leveledCartSet.dispose();
     cartMetalMat.dispose();
+    for(const load of loads.values()){load.dispose(); load.geometry.dispose();}
     cartCargoMat.dispose();
     cartEmissiveMat.dispose();
     wheelSpokeGeo.dispose();
@@ -6382,6 +6300,16 @@ export function createCityMotion(
     setOverlayVisible,
     setHideHud,
     setAnalysisTrafficHidden,
+    setStreetActivity(walkers,carts) {
+      if(walkers===walkersEnabled && carts===cartsEnabled)return;
+      walkersEnabled=walkers;
+      cartsEnabled=carts;
+      lastVisVehicles=lastVisWalkers=null;
+      applyDynamicVisibility();
+      syncCartMeshes();
+      syncGiftRiderMeshes();
+      syncContactShadows();
+    },
     setHoveredHex,
     setLodAltitude,
     setMachineEraVisual,

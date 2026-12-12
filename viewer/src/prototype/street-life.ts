@@ -188,25 +188,28 @@ export function createPorters() {
   let berth:HarborBerthAnchor;
   // A fixed pool avoids allocating a new matrix or route per pedestrian.
   let serial=0;
-  function person(x:number,y:number,z:number,yaw:number,role:number,distance:number,speed=1) {
-    const mesh=walkers[role]!,id=serial++;
+  function person(x:number,y:number,z:number,yaw:number,role:number,distance:number,speed=1,identity=serial++,castShade=true) {
+    const mesh=walkers[role]!,id=identity;
     if(mesh.count>=160)return;
     const i=mesh.count++, seed=parcelSeed(id,51);
     const scale=.84+seed*.17;
     matrix.makeRotationY(yaw).scale(tempScale.setScalar(scale)).setPosition(x,y,z);
     mesh.setMatrixAt(i,matrix);
-    if(shade.count<480){
+    if(castShade && shade.count<480){
       matrix.makeRotationY(yaw).scale(tempScale.set(role===4?1.65:1.29,1,role===4?2.85:1.55));
       matrix.setPosition(x-.055,y+.024,z-.047);
       shade.setMatrixAt(shade.count++,matrix);
     }
     mesh.setColorAt(i,col.setRGB(distance*(role===4?3.2:5.03)/scale+seed*6.28,speed,seed));
   }
-  function animate(t:number) {
-    if(!graph)return;
+  function begin() {
     serial=0;
     shade.count=0;
     for(const mesh of walkers) mesh.count=0;
+  }
+  function animate(t:number) {
+    if(!graph)return;
+    begin();
     for(let side=-1;side<=1;side+=2) {
       // The quay has a passing lane and a slower lane by the stalls.
       // Ease into a rest at each market pitch before carrying on.
@@ -252,6 +255,9 @@ export function createPorters() {
         }
       }
     }
+    finish();
+  }
+  function finish() {
     shade.instanceMatrix.needsUpdate=true;
     for(const mesh of walkers) {
       mesh.visible=mesh.count>0;
@@ -260,7 +266,7 @@ export function createPorters() {
       if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
     }
   }
-  return {group,animate,
+  return {group,animate,begin,person,finish,
     sync(g:CityRoadGraph,s:number,l:number,b:HarborBerthAnchor){graph=g;stage=s;loads=l;berth=b;},
     dispose(){shade.dispose(); shade.geometry.dispose(); shade.material.dispose(); linen.dispose(); for(const mesh of walkers){mesh.geometry.dispose();mesh.dispose();}}
   };

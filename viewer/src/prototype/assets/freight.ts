@@ -1,0 +1,81 @@
+import { BufferGeometry, CylinderGeometry, Matrix4, RingGeometry } from "three";
+import { MeshComposer } from "./builder";
+
+export function freightFor(good:string) {
+  switch(good.toLowerCase()) {
+    case "timber": case "wood": case "logs": return "timber";
+    case "bricks": case "brick": case "stone": case "clay": return "bricks";
+    case "wine": case "grapes": return "wine";
+    case "grain": case "wheat": case "flax": return "grain";
+    case "cloth": case "linen": return "cloth";
+    case "bread": case "food": return "bread";
+    case "gold": case "coins": case "coin": case "money": return "coin";
+    default: return "crate";
+  }
+}
+export type Freight = ReturnType<typeof freightFor>;
+const brass=0xf5b047, rope=0xf5d398, oak=0x9a4824;
+
+// Unit manifests are mounted into each vehicle's actual cargo envelope.
+// The forward direction of a vehicle and its freight is positive Z.
+export function makeFreight(kind:Freight) {
+  const m=new MeshComposer();
+  if(kind==="cloth" || kind==="timber"){
+    const cloth=kind==="cloth";
+    for(let i=0;i<5;i++){
+      const x=i<3?(i-1)*.321:(i-3.5)*.321,y=i<3?.225:.62;
+      const paint=cloth?[0x2a608b,0xbe4220,0xf5c679,0x236e74,0xffefd7][i]!:i%2?oak:0x71391e;
+      m.cyl(.16,.16,.98,7,paint,x,y,-.49,Math.PI/2);
+      for(const z of [-.5,.5])m.cyl(.118,.118,.015,7,cloth?0xefe1c9:0xe69743,x,y,z,Math.PI/2);
+    }
+    for(const z of [-.32,.32])m.box(.97,.062,.047,rope,0,.756,z);
+  } else if(kind==="bricks"){
+    for(let j=0;j<4;j++)for(let i=0;i<6;i++){
+      const x=(i%3-1)*.332,z=(Math.floor(i/3)-.5)*.5;
+      m.box(.31,.201,.48,(i+j)%3?0xce5427:0xf78240,j%2?z:x,j*.221,j%2?x:z,j%2?Math.PI/2:0);
+    }
+  } else if(kind==="grain" || kind==="wine"){
+    const wine=kind==="wine";
+    for(const x of [-.23,.23])for(const z of [-.23,.23]){
+      const color=wine?0x9c3224:0xf6cc81;
+      m.cyl(.223,.144,.49,7,color,x,0,z);
+      m.cyl(.078,.223,.205,7,color,x,.49,z);
+      m.cyl(wine?.095:.138,.064,.175,6,color,x,.695,z);
+      m.cyl(.11,.11,.056,6,wine?brass:oak,x,wine?.85:.70,z);
+      if(wine)for(const d of [-1,1])m.box(.04,.211,.078,0xea8646,x+d*.144,.56,z,0,0,d*.42);
+    }
+  } else if(kind==="bread"){
+    m.box(.98,.34,.98,oak);
+    for(let j=-1;j<2;j++)for(let i=-1;i<2;i++)m.cyl(.123,.153,.28,7,0xf4ae46,i*.308,.34,j*.31);
+  } else {
+    m.box(.94,.64,.85,0x744120);
+    m.box(.976,.14,.89,kind==="coin"?brass:0xbd884c,0,.64);
+    for(const x of [-.33,.33])m.box(.07,.82,.92,kind==="coin"?0xfcc149:0x422f28,x,0,0);
+    if(kind==="coin")for(let i=-1;i<=1;i++)m.cyl(.116,.116,.17,8,0xffcd38,0,.78,i*.27);
+  }
+  return m.build();
+}
+
+export function cargoMount(g:BufferGeometry) {
+  if(!g.boundingBox)g.computeBoundingBox();
+  const {min:a,max:b}=g.boundingBox!;
+  return new Matrix4().makeScale(b.x-a.x,(b.y-a.y)*1.13,b.z-a.z)
+    .setPosition((a.x+b.x)/2,a.y,(a.z+b.z)/2);
+}
+
+// The tire is open between the hub and felloe. All surfaces share the
+// axle rotation including the spokes, brass boss and the oak cheeks.
+export function makeWheel(){
+  const m=new MeshComposer();
+  const tire=new CylinderGeometry(1,1,1,14,1,true);
+  m.addGeometry(tire,0x362b26,{rz:Math.PI/2});
+  const rim=new RingGeometry(.816,1,14);
+  for(const sign of [-1,1])m.addGeometry(rim,0xd9903e,{x:sign*.5,ry:sign*Math.PI/2});
+  tire.dispose();rim.dispose();
+  for(let i=0;i<4;i++){
+    const a=i*Math.PI/4;
+    m.box(.57,1.77,.093,i%2?0xe1a04d:0xf4c26a,0,-.885*Math.cos(a),-.885*Math.sin(a),0,a);
+  }
+  m.cyl(.229,.229,1.36,8,0xffcd69,-.68,0,0,0,0,-Math.PI/2);
+  return m.build();
+}

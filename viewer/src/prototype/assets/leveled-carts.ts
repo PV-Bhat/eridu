@@ -233,12 +233,7 @@ function addArchedCanopy(
   g.dispose();
 }
 
-/**
- * Crisp wheel rim & axle assembly grounded strictly at `y = 0` (`cy = r * cos(PI/10)`).
- * Static outer tire, recessed inner wheel web & flanged rail lip live on the cart body;
- * dynamic rotating spokes & proud brass hubcaps are rendered via `motion.ts`'s spinning wheel pool
- * (leaving a clean subtle inner hub boss as fallback at far LOD).
- */
+/** Axle ferrules stay on the chassis. The full open wheel rotates separately. */
 function addWheel(
   metal: MeshComposer,
   body: MeshComposer | null,
@@ -254,54 +249,9 @@ function addWheel(
     flangedRail?: boolean;
   } = {},
 ): void {
-  const rimHex = opts.rimHex ?? CART_PALETTE.ironDark;
-  const spokeHex = opts.spokeHex ?? CART_PALETTE.cedarDark;
-  const hubHex = opts.hubHex ?? CART_PALETTE.brassAntique;
-  const webTarget = opts.spokesInMetal || !body ? metal : body;
-  // Exact 10-sided decagon flat bottom contact patch resting at y = 0.000!
-  const cy = r * Math.cos(Math.PI / 10);
-
-  // Outer tire rim (10-sided wheel drum)
-  addCenteredCyl(metal, r, r, thick, 10, rimHex, x, cy, z, 0, 0, Math.PI / 2);
-
-  // Recessed warm inner felloe/backing ring (inset by `-0.025u` so rotating spokes spin cleanly proud with zero Z-fighting!)
-  addCenteredCyl(webTarget, r * 0.78, r * 0.78, Math.max(0.03, thick - 0.035), 10, spokeHex, x, cy, z, 0, 0, Math.PI / 2);
-
-  // Inner rail flange on L9/L10 bogie wheels (offset cleanly inward so zero coplanar clash!)
-  if (opts.flangedRail) {
-    const inward = x >= 0 ? -1 : 1;
-    addCenteredCyl(
-      metal,
-      r * 1.045,
-      r * 1.045,
-      0.032,
-      10,
-      CART_PALETTE.brassAntique,
-      x + inward * (thick * 0.5 + 0.02),
-      cy,
-      z,
-      0,
-      0,
-      Math.PI / 2,
-    );
-  }
-
-  // Central axle spindle boss (flushed inside the spinning hubcap in `motion.ts`)
-  const sideSign = x >= 0 ? 1 : -1;
-  addCenteredCyl(
-    metal,
-    r * 0.22,
-    r * 0.24,
-    thick + 0.04,
-    6,
-    hubHex,
-    x + sideSign * 0.01,
-    cy,
-    z,
-    0,
-    0,
-    Math.PI / 2,
-  );
+  const side=Math.sign(x);
+  addCenteredCyl(metal,r*.224,r*.25,thick+.035,6,opts.hubHex??CART_PALETTE.brassAntique,
+    x-side*thick*.56,r,z,0,0,Math.PI/2);
 }
 
 /** Add a matched pair of left/right wheels plus connecting under-axle rod & register axle metadata for spinning wheels. */
@@ -519,6 +469,25 @@ function finalizeCart(
   shadowScale: readonly [number, number],
 ): LeveledCartAsset {
   const meta = CART_LEVEL_MILESTONES[Math.max(0, Math.min(CART_LEVEL_MILESTONES.length - 1, level - 1))]!;
+  // Coachbuilder's rails sandwich a dark walnut stringer between two
+  // maple fillets. Brass straps sit above the axle centres on both sides.
+  const extent = Math.max(.54,...wheelAxles.map(ax=>Math.abs(ax.z)))+.25;
+  const gauge = wheelAxles[0]!.halfTrack;
+  const sill = Math.max(...wheelAxles.map(ax=>ax.radius))+.084;
+  for(const d of [-1,1]){
+    const x=(gauge-.055)*d;
+    bodyC.box(.089,.146,extent*2,0x743b20,x,sill);
+    bodyC.box(.106,.03,extent*2+.05,0xe29b54,x,sill+.122);
+    for(const ax of wheelAxles){
+      metalC.box(.12,.185,.082,0xd18c35,x,sill-.022,ax.z);
+      metalC.box(.135,.047,.045,0xffdb82,x,sill+.075,ax.z);
+    }
+    // Raised curved bolsters and forged tie-downs frame the load.
+    for(const end of [-1,1]) {
+      bodyC.box(.104,.22,.11,0x9b512a,x,sill+.123,end*extent,0,end*.21);
+      metalC.box(.126,.052,.138,0xedb34b,x,sill+.318,end*(extent+.044));
+    }
+  }
   const body = bodyC.build();
   const metal = metalC.build();
   const cargo = cargoC.build();

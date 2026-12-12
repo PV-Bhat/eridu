@@ -1,3 +1,4 @@
+import { continuesJourney } from "./playback";
 import {
   AdditiveBlending,
   BoxGeometry,
@@ -5467,7 +5468,7 @@ export function createCityArchitecture(
   function rebuild(graph: CityRoadGraph, frame: ResearchDayFrame, view: InfoView, policyMetric: PolicyMetric): boolean {
     const structKey = computeStructureKey(graph, frame);
     const sameGraph = cachedGraph === graph;
-    const isConsecutiveAdvance = lastBuiltSourceId === frame.sourceId && frame.day === lastBuiltDay + 1;
+    const isConsecutiveAdvance = lastBuiltSourceId === frame.sourceId && frame.day > lastBuiltDay && continuesJourney(lastBuiltDay, frame.day);
     // Reset placed-lot memory on run switch, backward scrub, or ANY non-consecutive day jump (`!isConsecutiveAdvance`)!
     // Guarantees cold Day 100, D99->D100 Event-404, and post-Retry Day 100 produce 100.0% IDENTICAL structural instances & Map Key ratio!
     if (!isConsecutiveAdvance) {

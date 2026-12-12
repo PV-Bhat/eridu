@@ -15,6 +15,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { actorCadence } from "./playback";
 import { createAgentCharacters3D } from "./agent-characters-3d";
 import { cityVisibility } from "./city-visibility";
 import { createActorBatch } from "./actor-batch";
@@ -1762,6 +1763,8 @@ export function mountObservatoryScene(
   let lastTs = performance.now();
   let elapsedSec = 0;
   let quayTime = 0;
+  let citizenTime = 0;
+  let cadence = 1;
   let fpsAccum = 0;
   let fpsFrames = 0;
   let currentFps = 0;
@@ -2540,13 +2543,17 @@ export function mountObservatoryScene(
         arch.animate(animSec);
         if (arch.consumeShadowRefresh()) shadowDirty = true;
       }
-      if (state.playing || journey) quayTime += dt * machineAnimSpeedMult;
+      const targetCadence = actorCadence(state.speed);
+      cadence += (targetCadence-cadence) * (1-Math.exp(-dt*9));
+      const actorDt = dt * cadence * machineAnimSpeedMult;
+      if (state.playing || journey) quayTime += actorDt;
+      if (state.playing) citizenTime += actorDt;
       if (actorsDirty || state.playing || journey) {
         if (livingCityOn && !galleryMode && !frame?.isSynthetic) riverfront.animate(quayTime);
-        harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing && journey?.ship==null);
-        agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
+        harborShips.animate(quayTime, actorDt, !state.playing && journey?.ship==null);
+        agentChars.animate(citizenTime, actorDt, !state.playing);
       }
-      motion.animate(dt, state.playing || journey !== null, journey ? .42 : state.speed * machineCartSpeedMult);
+      motion.animate(dt, state.playing || journey !== null, journey ? .42 : cadence * machineCartSpeedMult);
 
       renderFrame();
 

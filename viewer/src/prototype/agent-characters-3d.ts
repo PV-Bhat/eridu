@@ -1529,11 +1529,14 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
       const gestureGate = patrol.pauseBlend * pauseW * (1 - selW);
 
       // Select dominant telemetry-driven pause pose
-      const orchestrateW = a.policiesFiredToday > 0 ? gestureGate * (patrol.spotIndex === 1 ? 1.0 : 0.72) : 0;
+      // Keep a firing readable during a short day even between patrol stops.
+      const conducting = .5 + .5*Math.sin(elapsedSec*3.4+a.phase);
+      const orchestrateW = a.policiesFiredToday > 0
+        ? Math.max(gestureGate, awakeW * (.46 + .32*conducting)*(1-selW)) : 0;
       const broadcastW = a.postedToday && orchestrateW < 0.35 ? gestureGate : a.postedToday && patrol.spotIndex === 0 ? gestureGate : 0;
       const surveyW =
-        (a.buildingToday || a.actionsToday > 0) && orchestrateW < 0.25 && broadcastW < 0.25
-          ? gestureGate
+        orchestrateW < 0.25 && broadcastW < 0.25
+          ? gestureGate * (a.buildingToday || a.actionsToday > 0 ? 1 : .62)
           : 0;
       const ambientInspectW = Math.max(0, gestureGate - Math.max(orchestrateW, broadcastW, surveyW));
 

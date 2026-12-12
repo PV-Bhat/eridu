@@ -559,6 +559,7 @@ export function mountObservatoryScene(
   let journey: {
     origin:{target:Vector3; pitch:number; dist:number; yaw:number};
     elapsed:number;
+    obstacles: ReturnType<typeof arch.getBuildingRoadFootprints>;
     id: string;
     moving: boolean;
     report: (progress: number | null, queued: boolean) => void;
@@ -585,12 +586,32 @@ export function mountObservatoryScene(
       (state.view!=="city" && state.view!=="trade"))return false;
     returning=false;
     const origin={target:target.clone(),dist,pitch,yaw};
-    journey={id,origin,elapsed:0,moving:!at.queued,report,lastPercent:-1};
-    desiredTarget.set(at.x,MIN_TARGET_Y+1.1,at.z);
-    desiredDist=state.view==="trade"?30:37;
-    desiredPitch=state.view==="trade"?.615:.81;
+    journey={id,origin,elapsed:0,moving:!at.queued,report,lastPercent:-1,obstacles:arch.getBuildingRoadFootprints()};
+    desiredDist=state.view==="trade"?32:37;
+    frameShipment(at);
     markFrameDirty();
     return true;
+  }
+  function frameShipment(at:{x:number;z:number}) {
+    if (!journey) return;
+    // Keep north stable through a turn. In the camera-facing corridor the
+    // nearest roof edge gives a lower bound for a clear viewing angle.
+    const s=Math.sin(desiredYaw),c=Math.cos(desiredYaw);
+    const shift=state.view==="trade" ? 1.25 : 0;
+    desiredTarget.set(at.x-c*shift,1.15,at.z+s*shift);
+    let angle=.84;
+    for(const block of journey.obstacles){
+      const dx=block.x-at.x,dz=block.z-at.z;
+      const forward=dx*s+dz*c;
+      if(forward<=0 || forward>30 || !block.height)continue;
+      const a=block.yaw-desiredYaw;
+      const u=Math.abs(Math.cos(a)), v=Math.abs(Math.sin(a));
+      const lateral=dx*c-dz*s;
+      if(Math.abs(lateral)>1.65+block.halfW*u+block.halfD*v)continue;
+      const depth=Math.max(1.5,forward-block.halfW*v-block.halfD*u);
+      angle=Math.max(angle,Math.atan2(block.height+.75,depth));
+    }
+    desiredPitch=Math.min(1.18,angle);
   }
   const _lookAtPt = new Vector3();
   const lastShadowTarget = new Vector3(1e6, 0, 1e6);
@@ -2362,7 +2383,7 @@ export function mountObservatoryScene(
       else {
         journey.elapsed+=dt;
         journey.moving ||= !at.queued;
-        desiredTarget.set(at.x, MIN_TARGET_Y+1.1, at.z);
+        frameShipment(at);
         const pct = Math.floor(at.progress*100);
         if (journey.lastPercent !== (at.queued ? -2 : pct)) {
           journey.lastPercent = at.queued ? -2 : pct;

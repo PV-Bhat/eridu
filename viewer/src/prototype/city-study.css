@@ -90,6 +90,14 @@ header.study-heading button:last-child {font-size:18px;padding:0 6px}
 .study-trip b:last-child {color:var(--accent-warm,#994226)}
 .journey-control {flex-wrap:wrap;margin-bottom:8px;gap:8px}
 .journey-control small {flex:1;font-size:11px}
+.obs-hud .cart-only .journey-control button[aria-pressed=true] {
+  color:var(--foreground);background:transparent;border:1px solid var(--border-strong);box-shadow:none
+}
+.obs-hud .cart-only .journey-control button[aria-pressed=true]:hover {background:var(--accent)}
+.obs-hud .cart-only .obs-head-title button.shipment-sender {
+  color:var(--primary);background:none;border:none;padding:0;font:inherit;cursor:pointer;
+  text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px
+}
 @media(max-width:740px) {
   .city-study {top:64px;right:8px}
   .study-panel {max-height:calc(100dvh - 196px)}

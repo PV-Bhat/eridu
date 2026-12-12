@@ -1523,7 +1523,25 @@ export function createCityMotion(
   hoveredHexOutline.renderOrder = 14;
   group.add(selectedHexOutline, hoveredHexOutline);
 
-  const cartRingMesh = new Mesh(new RingGeometry(1.75, 2.4, 24).rotateX(-Math.PI / 2), mats.circuitActionMat);
+  // A fine enamel inlay between brass edges, with four compass marks.
+  const cartRingMesh = new Mesh(new RingGeometry(2.06,2.38,80).rotateX(-Math.PI/2),new ShaderMaterial({
+    transparent:true,depthWrite:false,side:DoubleSide,toneMapped:false,
+    vertexShader:`
+      varying vec2 plane;
+      void main(){
+        plane=position.xz;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 plane;
+      void main(){
+        float r=length(plane);
+        float spoke=1.-smoothstep(.06,.12,min(abs(plane.x),abs(plane.y)));
+        float fillet=smoothstep(.04,.084,abs(r-2.22));
+        float alpha=1.-smoothstep(.096,.14,abs(r-2.22));
+        gl_FragColor=vec4(mix(vec3(.09,.2,.34),vec3(.99,.78,.39),max(fillet,spoke)),max(spoke,alpha));
+      }`
+  }));
   cartRingMesh.visible = false;
   cartRingMesh.renderOrder = 15;
   group.add(cartRingMesh);
@@ -4554,6 +4572,8 @@ export function createCityMotion(
             arrowY,
             a.z + (b.z - a.z) * frac,
           );
+          if (selectedCartId && cartRingMesh.visible &&
+            Math.hypot(_pos.x-cartRingMesh.position.x,_pos.z-cartRingMesh.position.z)<3.15+effScale)continue;
           _quat.setFromAxisAngle(_up, b.angle);
           _scale.set(effScale, 1, effScale);
           _mat4.compose(_pos, _quat, _scale);
@@ -5334,7 +5354,7 @@ export function createCityMotion(
         }
       }
       if (routePath && routePath.length >= 2) {
-        addPolylineToOverlay(routePath, routeColor, 0.96, 0.16, segs, arrows, 1.45, true);
+        addPolylineToOverlay(routePath, routeColor, 0.58, 0.12, segs, arrows, 1.0, true);
         const start = routePath[0]!;
         const end = routePath[routePath.length - 1]!;
         sourceDiscs.push({ x: start.x, z: start.z, scale: 1.25, colorHex: routeColor });
@@ -6341,6 +6361,7 @@ export function createCityMotion(
     selectedHexMat.dispose();
     hoveredHexMat.dispose();
     cartRingMesh.geometry.dispose();
+    cartRingMesh.material.dispose();
     conduitRibbonGeo.dispose();
     conduitRibbonMat.dispose();
     conduitPulseGeo.dispose();

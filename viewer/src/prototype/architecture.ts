@@ -2663,6 +2663,7 @@ export const PASTORAL_FIELD_SHADER_ANGLE = 0.314;
 export const PASTORAL_LANDMARK_YAW = -PASTORAL_FIELD_SHADER_ANGLE;
 
 export interface BuildingRoadFootprint {
+  height?: number;
   guild?: {seat:number; top:number; tile:number};
   poolKey: string;
   x: number;
@@ -4932,6 +4933,7 @@ export function createCityArchitecture(
           yaw: e.ry,
           halfW: hx * e.sx,
           halfD: hz * e.sz,
+          height: e.y + pool.bundle.bounds.height * e.sy,
           guild: e.isGuildHall && e.seatIndex >= 0
             ? {seat:e.seatIndex, top:e.y+pool.bundle.bounds.height*e.sy, tile:e.roofColorHex}
             : undefined,

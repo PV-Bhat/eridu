@@ -38,6 +38,7 @@ import {
   type ClassicHighTierKey,
 } from "./assets";
 import { BRIDGE_WIDTH_SCALE } from "./bridge-section";
+import type { woodlandShade } from "./woodland";
 import { valleySurface } from "./valley-surface";
 import type { AnimatedPartMode, AssetBundle, AssetRegistry } from "./assets/types";
 import { compileBlueprintGeometry } from "./assets/blueprint-compiler";
@@ -6411,7 +6412,7 @@ export function createCityArchitecture(
             ? Math.max(96, actualUrbanR * 1.12) + hash01(c * 59) * 44
             : band === 2
               ? Math.max(146, actualUrbanR + 40) + hash01(c * 63) * 68
-              : flatRadius + 8 + hash01(c * 61 + 2) * 124;
+              : flatRadius + 4 + hash01(c * 61 + 2) * 68;
       const cx = Math.cos(a) * dist;
       const cz = Math.sin(a) * dist;
       if (isInRiver(cx, cz, 12.5)) continue;
@@ -6445,7 +6446,7 @@ export function createCityArchitecture(
         const tz = cz + Math.sin(ta) * tr;
         treeSerial++;
         if (isInRiver(tx, tz, 9.0)) continue;
-        const s = 1.55 + hash01(treeSerial * 61) * 1.45;
+        const s = (1.55 + hash01(treeSerial * 61) * 1.45) * (band===3 ? .78 : 1);
         if (hitsAqueductLine(tx, tz, 3.6 + 1.4 * s)) continue;
         if (band < 3 && !isClearCountrysideSpot(tx, tz, 2.2, 3.8)) continue;
         let treeHitsSuburb = false;
@@ -6637,11 +6638,13 @@ export function createCityArchitecture(
       }
 
       // Grounded Mediterranean Foothill Forest Skirts (lush olive-pine & cypress belts hugging rising foothills 360° around the valley rim — ZERO isolated floating hill trees!)
-      const foothillGroves = 52;
+      const windbreaks = cypIdx;
+      const foothillGroves = 60;
       for (let fg = 0; fg < foothillGroves && (cypIdx < MAX_PASTORAL_CYPRESS || oliveIdx < MAX_PASTORAL_OLIVE); fg++) {
-        const baseAng = (fg / foothillGroves) * Math.PI * 2 + (hash01(fg * 37 + 11) - 0.5) * 0.09;
+        const angle = fg<52 ? fg/52 : (fg-52+.5)/8;
+        const baseAng = angle * Math.PI * 2 + (hash01(fg * 37 + 11) - 0.5) * 0.09;
         const bandT = (fg % 3) / 2; // staggered 3-tier skirt climbing gently from flatRadius+6 to flatRadius+108
-        const baseDist = flatRadius + 8 + bandT * 82 + hash01(fg * 59 + 3) * 24;
+        const baseDist = flatRadius + 5 + bandT * 52 + hash01(fg * 59 + 3) * 15;
         const gx = Math.cos(baseAng) * baseDist;
         const gz = Math.sin(baseAng) * baseDist;
         const riverGap = Math.abs(gx - riverCenterX(gz));
@@ -6651,7 +6654,7 @@ export function createCityArchitecture(
         if (gy < 0.8 || gy > 34.0) continue;
 
         const treesInGrove = 7 + (fg % 4);
-        const groveSpread = 16.0 + hash01(fg * 71 + 5) * 14.0;
+        const groveSpread = 22.0 + hash01(fg * 71 + 5) * 17.0;
         for (let k = 0; k < treesInGrove; k++) {
           const seed = fg * 97 + k * 19 + 7;
           const ta = hash01(seed) * Math.PI * 2;
@@ -6667,19 +6670,19 @@ export function createCityArchitecture(
           const localSlope = Math.hypot(sxSlope, szSlope);
           if (localSlope > 0.52) continue;
 
-          // Sink trunk solidly into sloped hillside terrain (`-0.55 - localSlope * 1.4`) so ZERO trees ever float!
-          const groundedY = Math.max(0.0, ty - 0.55 - localSlope * 1.4);
+          // Gradually lower the canopy as the soil thins up the ridge.
+          const stature=1-.46*smoothstep(3,19,ty);
           const preferOlive = hash01(seed + 53) > 0.56 && oliveIdx < MAX_PASTORAL_OLIVE;
           if (preferOlive) {
-            const os = 1.95 + hash01(seed + 71) * 1.45;
-            _pos.set(tx, groundedY, tz);
+            const os = (1.9 + hash01(seed + 71) * 1.34)*stature;
+            _pos.set(tx, ty, tz);
             _quat.setFromAxisAngle(_up, hash01(seed + 83) * Math.PI * 2);
             _scale.set(os * 1.12, os * (0.90 + hash01(seed + 97) * 0.25), os * 1.12);
             _mat4.compose(_pos, _quat, _scale);
             pastoralOliveMesh.setMatrixAt(oliveIdx++, _mat4);
           } else if (cypIdx < MAX_PASTORAL_CYPRESS) {
-            const cs = 2.05 + hash01(seed + 71) * 1.35;
-            _pos.set(tx, groundedY, tz);
+            const cs = (1.96 + hash01(seed + 71) * 1.28)*stature;
+            _pos.set(tx, ty, tz);
             _quat.setFromAxisAngle(_up, hash01(seed + 83) * Math.PI * 2);
             _scale.set(cs, cs * (1.12 + hash01(seed + 97) * 0.24), cs);
             _mat4.compose(_pos, _quat, _scale);
@@ -6694,6 +6697,18 @@ export function createCityArchitecture(
       pastoralOliveMesh.instanceMatrix.needsUpdate = true;
       rootTrees(pastoralCypressMesh,cypressTrunks);
       rootTrees(pastoralOliveMesh,oliveTrunks);
+      const shade=terrainMat.userData.woodland as ReturnType<typeof woodlandShade>|undefined;
+      shade?.paint(graph,flatRadius,plant=>{
+        // Slope stands belong to the valley. Exclude the changing farm
+        // windbreaks so the texture stays invariant as the town grows.
+        for(const mesh of [pastoralCypressMesh,pastoralOliveMesh]){
+          const a=mesh.instanceMatrix.array;
+          const first=mesh===pastoralCypressMesh ? windbreaks : 0;
+          for(let i=12+16*first;i<16*mesh.count;i+=16){
+            plant(a[i]!,a[i+2]!,11+a[i-7]!*4);
+          }
+        }
+      });
       pastoralFarmMesh.count = farmIdx;
       pastoralFarmMesh.instanceMatrix.needsUpdate = true;
     }

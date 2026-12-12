@@ -1,3 +1,4 @@
+import {woodlandShade} from "./woodland";
 import {
   ACESFilmicToneMapping,
   BackSide,
@@ -2795,6 +2796,8 @@ float eriduCloudShade(vec3 viewPos) {
   const eraCopperUniform = { value: 0.0 };
   const eraOvercastUniform = { value: 0.0 };
   meadowTerrainMat.userData.uHorizonHazeCol = horizonHazeUniform;
+  const shade=woodlandShade();
+  meadowTerrainMat.userData.woodland=shade;
   meadowTerrainMat.userData.uCityRadius = cityRadiusUniform;
   meadowTerrainMat.userData.uEraWarmth = eraWarmthUniform;
   meadowTerrainMat.userData.uEraNight = eraNightUniform;
@@ -2807,6 +2810,8 @@ float eriduCloudShade(vec3 viewPos) {
     shader.uniforms.uInfoTerCol = { value: terrainInfoCol };
     shader.uniforms.uHorizonHazeCol = horizonHazeUniform;
     shader.uniforms.uCityRadius = cityRadiusUniform;
+    shader.uniforms.uGroveShade={value:shade.texture};
+    shader.uniforms.uGroveSpan=shade.span;
     shader.uniforms.uEraWarmth = eraWarmthUniform;
     shader.uniforms.uEraNight = eraNightUniform;
     shader.uniforms.uEraCopper = eraCopperUniform;
@@ -2851,6 +2856,8 @@ float eriduCloudShade(vec3 viewPos) {
 uniform vec3 uInfoTerCol;
 uniform vec3 uHorizonHazeCol;
 uniform float uCityRadius;
+uniform sampler2D uGroveShade;
+uniform float uGroveSpan;
 uniform float uEraWarmth;
 uniform float uEraNight;
 uniform float uEraCopper;
@@ -3186,7 +3193,16 @@ float eriduRidge2(vec2 p) {
           roughnessFactor = mix(roughnessFactor, 0.96, uWhiteout);
           `,
         );
-    shader.fragmentShader = injectDisableShadows(shader, fTerShader);
+    // Give the low, wooded side of each ridge a recognisable value
+    // through the distance haze. Retain the local light and rock colour.
+    shader.fragmentShader = injectDisableShadows(shader, fTerShader).replace(
+      "#include <fog_fragment>",`
+      #include <fog_fragment>
+      vec2 groveUv=vTerrainWorldPos.xz/uGroveSpan+.5;
+      float shade=texture2D(uGroveShade,groveUv).r;
+      float bench=smoothstep(.15,4.,vTerrainWorldPos.y)*(1.-smoothstep(15.,43.,vTerrainWorldPos.y));
+      float shadeAmount=(.46*shade+.17*bench)*(1.-.6*uWhiteout);
+      gl_FragColor.rgb*=1.-shadeAmount*vec3(1.,.80,1.08);`);
   };
 
   const hexGroundMat = new MeshStandardMaterial({
@@ -4663,6 +4679,7 @@ float eriduRidge2(vec2 p) {
     assetBrickMat.dispose();
     assetBrickFlatMat.dispose();
     valleyTerrainMat.dispose();
+    shade.texture.dispose();
     meadowTerrainMat.dispose();
     hexGroundMat.dispose();
     townEarthMat.dispose();

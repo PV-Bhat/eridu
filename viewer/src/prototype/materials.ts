@@ -1904,9 +1904,10 @@ float eriduCloudShade(vec3 viewPos) {
           `,
         );
       }
-      shader.vertexShader = vShader.replace(
+      shader.vertexShader = "varying vec2 vGlassUV;\n" + vShader.replace(
         "#include <color_vertex>",
         `
+        vGlassUV = uv - vec2(64.0,0.0);
         #if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
           vRawVertCol = color.rgb;
         #else
@@ -2178,9 +2179,28 @@ float eriduCloudShade(vec3 viewPos) {
             `
             #include <emissivemap_fragment>
             ${allowMetalHighlight || surfaceTag === "body" ? `
-            // Treat a subset of vertical dark insets as lit windows. Keep the
-            // pattern fixed in world space while scrubbing or orbiting.
-            if (uLanterns > 0.001 && uWhiteout < 0.01 && _mDarkRecess > 0.2
+            // Classic window UVs carry their own coordinates. Resolve the
+            // sash and transom only when the view can distinguish them.
+            vec2 pane = vGlassUV;
+            vec2 footprint = fwidth(pane);
+            if (uWhiteout < 0.01 && pane.x >= 0.0 && pane.x <= 1.0 && abs(vEriduWorldNormal.y) < 0.16) {
+              vec2 dist = abs(pane-vec2(0.5,0.65));
+              vec2 frame = smoothstep(vec2(0.008),vec2(0.038)+footprint*0.34,dist);
+              vec2 border = min(pane,1.0-pane);
+              float detail = 1.0-smoothstep(0.075,0.27,max(footprint.x,footprint.y));
+              float clear = mix(0.88,frame.x*frame.y*smoothstep(0.012,0.058,min(border.x,border.y)),detail);
+              vec3 viewDir = normalize(cameraPosition-vEriduWorldPos);
+              float rim = pow(max(0.0,1.0-abs(dot(normalize(vEriduWorldNormal),viewDir))),3.0);
+              float dusk = clamp(uLanterns*2.7,0.0,1.0);
+              float sky = 0.19+0.46*rim+0.42*pane.y;
+              // Smooth room gradients avoid slicing a pane at a grid boundary.
+              float room = 0.5+0.5*sin(dot(vEriduWorldPos,vec3(0.74,1.52,0.65)));
+              vec3 glass = mix(vec3(0.012,0.028,0.044),vec3(0.107,0.192,0.235),sky);
+              glass *= (1.0-dusk*0.9)*(0.35+0.55*room);
+              float lamp = dusk*smoothstep(0.45,0.91,room);
+              vec3 lit = mix(vec3(1.0,0.54,0.19),vec3(1.0,0.34,0.055),room);
+              totalEmissiveRadiance += (glass + lit*lamp*(1.75-0.65*pane.y))*clear;
+            } else if (uLanterns > 0.001 && uWhiteout < 0.01 && _mDarkRecess > 0.2
                 && abs(vEriduWorldNormal.y) < 0.16 && vEriduWorldPos.y > 1.15) {
               vec3 bay = floor(vEriduWorldPos * vec3(0.32, 0.30, 0.32) + 0.5);
               float seed = fract(sin(dot(bay,vec3(12.81,31.72,7.53))) * 4245.18);
@@ -2198,7 +2218,7 @@ float eriduCloudShade(vec3 viewPos) {
             }
             `,
           );
-      shader.fragmentShader = injectDisableShadows(shader, "uniform float uLanterns;\n" + fShader);
+      shader.fragmentShader = injectDisableShadows(shader, "uniform float uLanterns;\nvarying vec2 vGlassUV;\n" + fShader);
     };
   };
 

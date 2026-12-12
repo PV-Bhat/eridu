@@ -44,6 +44,7 @@ export class MeshComposer {
   private positions: number[] = [];
   private normals: number[] = [];
   private colors: number[] = [];
+  private panes: number[] = [];
 
   /** Append any BufferGeometry with transform, base hex color, and subtle vertical AO shading. */
   addGeometry(
@@ -59,6 +60,14 @@ export class MeshComposer {
     // Ensure clean flat-faceted architectural normals before transform
     nonIdx.computeVertexNormals();
     const normAttr = nonIdx.getAttribute("normal");
+    // Reserve UV tile 64 for glazing on classic buildings. A local 0..1
+    // coordinate per window lets the same material shade a whole facade
+    // without adding a mesh or a draw per pane. Preserve seams on all faces.
+    if (colorHex === PALETTE.windowGlass && src instanceof BoxGeometry) {
+      const uv = nonIdx.getAttribute("uv");
+      const start = this.positions.length / 3;
+      for (let i=0; i<uv.count; i++) this.panes.push(start+i,64+uv.getX(i),uv.getY(i));
+    }
 
     _p.set(t.x ?? 0, t.y ?? 0, t.z ?? 0);
     _e.set(t.rx ?? 0, t.ry ?? 0, t.rz ?? 0, "YXZ");
@@ -333,6 +342,11 @@ export class MeshComposer {
       }
     }
 
+    for (let i=0; i<this.panes.length; i+=3) {
+      const j = this.panes[i]! * 2;
+      uvArr[j] = this.panes[i+1]!;
+      uvArr[j+1] = this.panes[i+2]!;
+    }
     geo.setAttribute("position", new BufferAttribute(posArr, 3));
     geo.setAttribute("normal", new BufferAttribute(normArr, 3));
     geo.setAttribute("uv", new BufferAttribute(uvArr, 2));
@@ -368,6 +382,7 @@ export const PALETTE = {
   iron: 0x45494e,
   brass: 0xc79e4a,
   windowDark: 0x2c2926,
+  windowGlass: 0x192a34,
   hearthGlow: 0xe87b2a,
   clothCream: 0xede6d6,
   clothTeal: 0x3b7f87,

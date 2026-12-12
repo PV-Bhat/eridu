@@ -200,9 +200,9 @@ function windowRow(
     if (opts.shutters) {
       // Single wide shutter backing sits at lz = 0.018; dark recessed pane sits cleanly proud at lz = 0.034!
       put(shutW, winH - 0.02, 0.036, shutCol, off, 0.01, 0.018);
-      put(winW, winH, 0.044, PALETTE.windowDark, off, 0, 0.036);
+      put(winW, winH, 0.044, PALETTE.windowGlass, off, 0, 0.036);
     } else {
-      put(winW, winH, 0.045, PALETTE.windowDark, off, 0, 0.024);
+      put(winW, winH, 0.045, PALETTE.windowGlass, off, 0, 0.024);
     }
     put(winW + 0.18, 0.072, 0.105, sillCol, off, -0.072, 0.052);
     put(winW + 0.22, 0.076, 0.115, PALETTE.timberDark, off, winH, 0.056);

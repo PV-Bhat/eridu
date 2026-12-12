@@ -323,12 +323,12 @@ function listRunsUncached(dirOverride?: string) {
 
 // A research checkout can keep its multi-GB observer archive outside the
 // working tree. Only completed exports are eligible. Local names win.
-export function replayLibrary(dir: string, localRoot = path.join(repo, "runs")) {
+export function replayLibrary(dir: string, localRoot: string | null = path.join(repo, "runs")) {
   const root = fs.realpathSync.native(path.resolve(dir));
   const rows = listRuns(root).filter(r => !r.live && r.status === "complete" && /^[\w.-]+$/.test(r.name));
   const names = new Set(rows.map(r => r.name));
   function available(name: string) {
-    return names.has(name) && !fs.existsSync(path.join(localRoot, name));
+    return names.has(name) && (!localRoot || !fs.existsSync(path.join(localRoot, name)));
   }
   function resolve(name: string, suffix: string) {
     if (!available(name)) return null;
@@ -1641,6 +1641,47 @@ function attachEriduMiddleware(
   });
 }
 
+// Opt-in only. A regular build must never discover local replays on its own.
+export async function writeReplayPack(dir:string, out:string, names:string[]) {
+  const lib = replayLibrary(dir, null);
+  const catalog = lib.entries();
+  const rows = names.map(name=>{
+    const r=catalog.find(c=>c.name===name);
+    if (!r || r.committed_days < 1 || r.committed_days !== r.days) throw new Error("Missing or incomplete run " + name);
+    return r;
+  });
+  const checksums:string[]=[];
+  function write(rel:string, bytes:Buffer|string) {
+    const dest = path.resolve(out,rel);
+    if (!dest.startsWith(path.resolve(out)+path.sep)) throw new Error("Invalid destination");
+    fs.mkdirSync(path.dirname(dest),{recursive:true});
+    fs.writeFileSync(dest,bytes,{flag:"wx"});
+    checksums.push(crypto.createHash("sha256").update(bytes).digest("hex")+"  "+rel);
+  }
+  for (const r of rows) {
+    const source = (file:string) => {
+      const filePath=lib.observer(r.base+"/observer/"+file);
+      if (!filePath) throw new Error("Missing observer file "+r.name+"/"+file);
+      return filePath;
+    };
+    const copy = (file:string)=>write("data/"+r.base+"/observer/"+file,fs.readFileSync(source(file)));
+    copy("run_manifest.json");
+    copy("aggregates/daily_summary.json");
+    for (let d=0;d<=r.committed_days;d++) {
+      const day="day-"+String(d).padStart(3,"0");
+      copy("snapshots/"+day+".json");
+      if (d===0) continue;
+      const { payload } = await getOrBuildFilteredEventsCache(source("events/"+day+".jsonl"));
+      // Use exactly the viewer's event projection. Drop cache timestamps.
+      write("cache/events/"+r.base+"/"+day+".json",JSON.stringify({events:JSON.parse(payload).events}));
+    }
+    const continuation=lib.continuation(r.name);
+    if (continuation) write("afterlife/"+r.name+".json",fs.readFileSync(continuation));
+  }
+  write("runs.json",JSON.stringify(rows));
+  fs.writeFileSync(path.join(out,"replay.sha256"),checksums.join("\n")+"\n",{flag:"wx"});
+}
+
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? "/",
   plugins: [
@@ -1666,11 +1707,15 @@ export default defineConfig({
           server.httpServer,
         );
       },
-      writeBundle(options) {
+      async writeBundle(options) {
         const outDir = options.dir ? path.resolve(options.dir) : path.resolve(here, "dist");
         fs.mkdirSync(outDir, { recursive: true });
         // Emit static empty runs catalog so plain static hosting of `dist/` (without Vite middleware) cleanly hydrates tracked corpus!
-        fs.writeFileSync(path.join(outDir, "runs.json"), "[]\n", "utf8");
+        if (process.env.ERIDU_PACK_RUNS) {
+          await writeReplayPack(process.env.ERIDU_REPLAY_ROOT || path.join(repo,"runs"),outDir,JSON.parse(process.env.ERIDU_PACK_RUNS));
+        } else {
+          fs.writeFileSync(path.join(outDir, "runs.json"), "[]\n", "utf8");
+        }
         const corpusSrc = path.resolve(repo, "docs", "eridu-v11-corpus.json");
         if (!fs.existsSync(corpusSrc)) return;
         const corpusDestDir = path.join(outDir, "corpus");

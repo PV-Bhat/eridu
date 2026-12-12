@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "pack:city": "node scripts/pack-city.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",

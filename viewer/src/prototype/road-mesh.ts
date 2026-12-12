@@ -68,7 +68,16 @@ export interface UnifiedRoadSegment {
   zoneHint?: "guild" | "residential" | "workshop" | "rural" | "none";
 }
 
+export interface AvenueLight {
+  x: number;
+  z: number;
+  ux: number;
+  uz: number;
+  district: number;
+}
+
 export interface UnifiedRoadGeometries {
+  avenueLights: AvenueLight[];
   /** All trimmed emergent arterial highway ribbons (tier === "highway"). */
   highway: BufferGeometry;
   /** All trimmed avenue & district street ribbons (tier === "avenue" | "street"). */
@@ -450,6 +459,7 @@ export function buildUnifiedRoadGeometries(
   const curbBuf = new MeshBuf();
   const railBuf = new MeshBuf();
   const bollardBuf = new MeshBuf();
+  const avenueLights: AvenueLight[] = [];
   const bastionBuf = new MeshBuf();
 
   const segTrimU = new Float32Array(segments.length);
@@ -837,6 +847,16 @@ export function buildUnifiedRoadGeometries(
         pushTramwayRailSpan(railBuf, ax, az, ux, uz, rx, rz, spanLen, hw);
         if (cw > 0) {
           pushRoadsideAccentsSpan(bollardBuf, bastionBuf, ax, az, ux, uz, rx, rz, spanLen, hw, cw);
+          // Extend selected curb posts into lamps, after the junction and
+          // bridge cuts. Never add a separate pole inside a carriageway.
+          if (spanLen >= 8.5 && (seg.tier === "highway" || spanLen >= 13)) {
+            const stations = Math.min(18,Math.floor((spanLen-3.3)/6.8)+1);
+            for(let i=0; i<stations; i+=3) {
+              const along = stations === 1 ? spanLen/2 : 1.65 + i*(spanLen-3.3)/(stations-1);
+              const offset = (hw+cw*0.54)*((i+seg.id)%2 ? 1 : -1);
+              avenueLights.push({x:ax+ux*along+rx*offset,z:az+uz*along+rz*offset,ux,uz,district:seg.districtIndex});
+            }
+          }
         }
       }
     }
@@ -855,6 +875,7 @@ export function buildUnifiedRoadGeometries(
     curb: curbBuf.toGeometry(),
     rails: railBuf.toGeometry(),
     roadsideAccents: bollardBuf.toGeometry(),
+    avenueLights,
     bastionAccents: bastionBuf.toGeometry(),
     segmentTrims,
     nodeRadii: Array.from(nodeRadii),

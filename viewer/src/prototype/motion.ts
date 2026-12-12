@@ -787,6 +787,7 @@ export interface ActiveCartSnapshot {
 
 export interface CityMotionAndOverlays {
   group: Group;
+  getAvenueLights(): readonly import("./road-mesh").AvenueLight[] | undefined;
   rebuild(
     graph: CityRoadGraph,
     frame: ResearchDayFrame,
@@ -6337,6 +6338,7 @@ export function createCityMotion(
 
   return {
     group,
+    getAvenueLights: () => unifiedRoads?.geometries.avenueLights,
     rebuild,
     updateOverlay,
     setOverlayVisible,

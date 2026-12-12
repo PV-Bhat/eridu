@@ -2499,9 +2499,12 @@ export function mountObservatoryScene(
     districtStudy.rebuild(nextFrame,graph);
     syncRoadsToMotion();
     // Only rebuild living-city VFX anchors when structural architecture or run actually changes (ZERO day-to-day smoke/lantern pop!)
-    if (rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
+    const newLots = rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount;
+    if (!nextFrame.isSynthetic && !galleryMode) {
+      riverfront.rebuild(graph,newLots ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights());
+    }
+    if (newLots) {
       living.rebuild(graph, arch.getEconomicBuildingAnchors(), arch.getDecorAnchors());
-      if (!nextFrame.isSynthetic && !galleryMode) riverfront.rebuild(graph, arch.getBuildingRoadFootprints());
       living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     }
     harborShips.setFrame(

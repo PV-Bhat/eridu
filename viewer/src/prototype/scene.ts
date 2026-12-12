@@ -2462,6 +2462,18 @@ export function mountObservatoryScene(
         desiredPitch = pitch = 0.58;
         desiredYaw = yaw = 0.52;
         syncCameraFromSpherical();
+      } else if (state.zoom === "district" && !nextFrame.isSynthetic && state.view === "city" &&
+        !state.splitCompare && !new URLSearchParams(location.search).has("zoom") && camera.aspect > 1.15) {
+        // Establish the two city landmarks on opposite sides of the
+        // frame. Keep the four seeded forum sites and portrait crops safe.
+        const { cx, cz } = graph.castleForum;
+        const port = graph.harborPos;
+        const span = Math.hypot(cx-port.x,cz-port.z);
+        const direction = cx < port.x ? 1 : -1;
+        const tx = (cx+port.x)*0.5 + direction*12;
+        const tz = (cz+port.z)*0.5 + 15;
+        const scale = clamp(Math.max(1,span/85) * Math.max(1,1.53/camera.aspect),1,1.7);
+        setCameraPose([tx+62*scale*direction,4+39*scale,tz+86*scale],[tx,4,tz]);
       } else {
         applyCameraPreset(state.zoom, true);
       }

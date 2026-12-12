@@ -924,6 +924,9 @@ export function indexDrawSurface(geo: BufferGeometry | null) {
 interface ViewList {
   mesh: InstancedMesh;
   slots: number[];
+  source: InstancedMesh[];
+  matrixVersion: number[];
+  colorVersion: number[];
   firstDirty: number;
   lastDirty: number;
 }
@@ -959,7 +962,7 @@ class AssetPool {
       mesh.customDepthMaterial=source.customDepthMaterial;
       mesh.receiveShadow=source.receiveShadow;
       source.parent!.add(mesh);
-      list={mesh,slots:[],firstDirty:Infinity,lastDirty:-1};
+      list={mesh,slots:[],source:[],matrixVersion:[],colorVersion:[],firstDirty:Infinity,lastDirty:-1};
       this.viewLists.set(geometry,list);
     }
     list.mesh.material=(geometry===this.lodBodyGeo || geometry===this.distantBody) && this.districtMasonry ? this.districtMasonry.wall
@@ -990,12 +993,18 @@ class AssetPool {
     const radius=Math.hypot(this.meshHalfX,this.meshHalfZ,halfHeight)+1;
     const add=(list: ViewList,source: InstancedMesh,i: number,slot: number)=>{
       const dst=list.mesh, index=dst.count++;
-      list.slots[index]=slot;
-      // The renderer also needs this for sorting and ray picks. Reuse
-      // the conservative sphere already measured for camera rejection.
+      // A bucket is contiguous in each list. Its conservative sphere
+      // already encloses every rotated lot, including the roof.
       const sphere=dst.boundingSphere??=new Sphere();
-      if(!index)sphere.copy(viewSphere);
-      else sphere.union(viewSphere);
+      if(index===0)sphere.copy(source.boundingSphere!);
+      else if(list.source[index-1]!==source)sphere.union(source.boundingSphere!);
+      const mv=source.instanceMatrix.version, cv=source.instanceColor?.version??-1;
+      if(list.slots[index]===slot && list.source[index]===source &&
+        list.matrixVersion[index]===mv && list.colorVersion[index]===cv)return;
+      list.source[index]=source;
+      list.slots[index]=slot;
+      list.matrixVersion[index]=mv;
+      list.colorVersion[index]=cv;
       // The buffer survives camera motion. A stationary block that stays
       // in its slot needs neither a CPU copy nor another GPU upload.
       const offset=index*16, values=dst.instanceMatrix.array;
@@ -1020,6 +1029,7 @@ class AssetPool {
     };
     for (const b of this.buckets) {
       if (!b.body.visible || !b.body.count) continue;
+      if(!shadow && !frustum.intersectsSphere(b.sphere))continue;
       const hide=excluded?.get(b);
       for (let i=0;i<b.body.count;i++) {
         if(hide?.has(i))continue;

@@ -1246,7 +1246,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     // Stagger initial positions & states so the river is immediately alive on frame 1 (including 1 ship already docked & trading!)
     const direction: 1 | -1 = i % 2 === 0 ? 1 : -1;
     // Keep cruising ships comfortably on the channel side away from the Harbor pier!
-    const laneFrac = direction > 0 ? -0.34 : -0.10;
+    const laneFrac = direction > 0 ? -0.32 : 0.24;
     const cruiseSpeed = 5.2 + (i % 3) * 0.8;
     const shipScale = 0.92 + (i % 3) * 0.08;
     let initState: ShipState = "approaching";
@@ -1297,7 +1297,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       state: initState,
       berthSlot: initBerthSlot,
       direction: i === 1 || i === 2 ? 1 : direction,
-      laneFrac: i === 1 || i === 2 ? -0.34 : laneFrac,
+      laneFrac,
       x: initX,
       z: initZ,
       yaw: initYaw,
@@ -1590,6 +1590,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     // while occasional through-river ships continue past the bridges (lowering their tabernacle masts cleanly!).
     const exitDir: 1 | -1 = ship.id < 5 ? (-openMouthApproachDir as 1 | -1) : ship.direction;
     ship.direction = exitDir;
+    ship.laneFrac = exitDir > 0 ? -0.32 : 0.24;
     const outZ = ship.z + exitDir * 28.0;
     const outX = computeOpenChannelX(outZ, ship.scale, 1.0);
     // Push off LATERALLY into open channel FIRST (`curveCtrl`) before turning & accelerating away!
@@ -1617,7 +1618,19 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       if (dt > 0) {
         if (s.state === "approaching" || s.state === "departing") {
           // Cruise smoothly along the curved river channel
-          s.speed = lerp(s.speed, s.cruiseSpeed, Math.min(1, dt * 1.8));
+          // Keep the length of the leading hull clear, even when both
+          // vessels turn towards the same berth or enter a narrow arch.
+          let headway = Infinity;
+          for (const other of ships) {
+            if (other === s || !other.active || other.state === "docked_trading") continue;
+            const ahead = s.direction*(other.z-s.z);
+            if (ahead < 0 || ahead > 18 || other.direction !== s.direction) continue;
+            if (ahead === 0 && s.id < other.id) continue;
+            const clearance = 3.32*(s.scale+other.scale)+0.75;
+            headway = Math.min(headway,Math.max(0,ahead-clearance));
+          }
+          const pace = Math.min(s.cruiseSpeed,headway*0.94);
+          s.speed = Math.min(headway/dt,lerp(s.speed,pace,Math.min(1,dt*1.8)));
           s.z += s.direction * s.speed * dt;
 
           // Keep strictly inside navigable open channel — swing outboard of Harbor wharf AND dead-center under stone bridge arches!
@@ -1629,9 +1642,9 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
             const openX = computeOpenChannelX(s.z, s.scale, 1.0);
             targetX = currentBerth.side > 0 ? Math.min(targetX, openX) : Math.max(targetX, openX);
           }
-          // Dead-center steering under every river bridge arch (clears all stone bridge piers cleanly!)
+          // Opposing traffic keeps to separate sides of the central arch.
           if (bridgeProx.centerWeight > 0.001) {
-            targetX = lerp(targetX, cxNow, bridgeProx.centerWeight);
+            targetX = lerp(targetX, cxNow - s.direction * 1.77, bridgeProx.centerWeight);
           }
           const steerX = (targetX - s.x) * Math.min(1, dt * (3.0 + bridgeProx.centerWeight * 2.4));
           s.x += steerX;
@@ -1646,7 +1659,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
             aheadX = currentBerth.side > 0 ? Math.min(aheadX, openAheadX) : Math.max(aheadX, openAheadX);
           }
           if (aheadBridge.centerWeight > 0.001) {
-            aheadX = lerp(aheadX, aheadCx, aheadBridge.centerWeight);
+            aheadX = lerp(aheadX, aheadCx - s.direction * 1.77, aheadBridge.centerWeight);
           }
           const desiredYaw = Math.atan2(aheadX - s.x, s.direction * 4.5);
           s.yaw += wrapAngleDiff(desiredYaw, s.yaw) * Math.min(1, dt * 3.4);
@@ -1667,6 +1680,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
             const isOpenMouthShip = s.id < 5;
             if (isOpenMouthShip) {
               s.direction = openMouthApproachDir;
+              s.laneFrac = s.direction > 0 ? -0.32 : 0.24;
               s.z = openMouthApproachDir > 0 ? -RIVER_WRAP_Z : RIVER_WRAP_Z;
             } else {
               s.z = s.z > RIVER_WRAP_Z ? -RIVER_WRAP_Z : RIVER_WRAP_Z;
@@ -1819,7 +1833,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const wakeVis = speedNorm > 0.08;
       s.wakeVMesh.visible = wakeVis;
       if (wakeVis) {
-        s.wakeVMat.opacity = Math.min(0.36, speedNorm * 0.38);
+        s.wakeVMat.opacity = Math.min(0.52, speedNorm * 0.54);
         s.wakeVMesh.scale.set(0.58 + speedNorm * 0.54, 1.0, 0.48 + speedNorm * 0.66);
       }
 

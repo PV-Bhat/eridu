@@ -1798,7 +1798,22 @@ export function createObservatoryMaterials(
   const whiteoutUniform = { value: 0.0 };
   const tradeFlattenUniform = { value: 0.0 };
   const disableShadowsUniform = { value: 0.0 };
-  // Living-city soft drifting cloud shadows (world-space value-noise modulating direct sun light; 0 = off).
+  // A single linear sample of the lattice reconstructs the original
+  // smoothstep interpolation of four corner hashes. The field repeats
+  // after 512 cells and is shared by the meadows, rock and wave octaves.
+  const values=new Uint8Array(512*512);
+  for(let i=0;i<values.length;i++) {
+    const x=(i%512-256)*.1031, y=(Math.floor(i/512)-256)*.1031;
+    const a=x-Math.floor(x),b=y-Math.floor(y);
+    const dot=a*(b+33.33)+b*(a+33.33)+a*(a+33.33);
+    const h=(a+b+2*dot)*(a+dot);
+    values[i]=Math.round(255*(h-Math.floor(h)));
+  }
+  const lattice=new DataTexture(values,512,512,RedFormat);
+  lattice.minFilter=lattice.magFilter=LinearFilter;
+  lattice.wrapS=lattice.wrapT=RepeatWrapping;
+  lattice.needsUpdate=true;
+  // Cloud shadows modulate direct sun as the sky drifts over town.
   const cloudCover = makeCloudCover();
   const cloudTimeUniform = { value: 0.0 };
   const cloudStrengthUniform = { value: 0.0 };
@@ -2777,6 +2792,7 @@ float eriduCloudShade(vec3 viewPos) {
   meadowTerrainMat.userData.uEraOvercast = eraOvercastUniform;
   meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v13_zagros_geology";
   meadowTerrainMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uLattice={value:lattice};
     shader.uniforms.uWhiteout = whiteoutUniform;
     shader.uniforms.uInfoTerCol = { value: terrainInfoCol };
     shader.uniforms.uHorizonHazeCol = horizonHazeUniform;
@@ -2837,15 +2853,11 @@ float eriduHash21(vec2 p) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
+uniform sampler2D uLattice;
 float eriduVNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = eriduHash21(i);
-  float b = eriduHash21(i + vec2(1.0, 0.0));
-  float c = eriduHash21(i + vec2(0.0, 1.0));
-  float d = eriduHash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  vec2 f=fract(p);
+  vec2 uv=floor(p)+f*f*(3.-2.*f)+256.5;
+  return texture2D(uLattice,uv/512.).r;
 }
 float eriduFbm2(vec2 p) {
   float v = 0.62 * eriduVNoise(p);
@@ -2864,18 +2876,22 @@ float eriduRidge2(vec2 p) {
         .replace(
           "#include <map_fragment>",
           `
-          #ifdef USE_MAP
+          // The two warp samples and the UV transforms serve both the
+          // pigment and the relief. Mountain relief persists past the
+          // point where the pigment is completely faded out.
+          #if defined(USE_MAP) || defined(USE_NORMALMAP_TANGENTSPACE)
             vec2 wp = vTerrainWorldPos.xz;
-            // Fade high-frequency grass/slope texture detail smoothly at macro distance (145..290u) -> lush meadow grain in live sandboxes, zero Region moire!
-            float macroFade = smoothstep(145.0, 290.0, vCamDist);
             float nMapA = eriduVNoise(wp * 0.0085 + vec2(3.7, -5.1));
             float nMapB = eriduVNoise(wp * 0.0085 + vec2(-9.2, 6.4));
+            vec2 warp = vec2(nMapA, nMapB) - 0.5;
+            vec2 uvA = (mat2(0.8910, 0.4540, -0.4540, 0.8910) * (wp + warp * 34.0)) * 0.029;
+            vec2 uvB = (mat2(-0.4848, 0.8746, -0.8746, -0.4848) * (wp - warp * 26.0)) * 0.0135;
+            float tBlendMap = smoothstep(0.22, 0.78, 0.5 * (nMapA + nMapB));
+          #endif
+          #ifdef USE_MAP
+            float macroFade = smoothstep(145.0, 290.0, vCamDist);
             vec4 terrMapMixed = vec4(0.95, 0.95, 0.95, 1.0);
             if (macroFade < 0.96 && uWhiteout < 0.98) {
-              vec2 warp = vec2(nMapA, nMapB) - 0.5;
-              vec2 uvA = (mat2(0.8910, 0.4540, -0.4540, 0.8910) * (wp + warp * 34.0)) * 0.029;
-              vec2 uvB = (mat2(-0.4848, 0.8746, -0.8746, -0.4848) * (wp - warp * 26.0)) * 0.0135;
-              float tBlendMap = smoothstep(0.22, 0.78, 0.5 * (nMapA + nMapB));
               terrMapMixed = mix(texture2D( map, uvA ), texture2D( map, uvB ), tBlendMap);
               terrMapMixed.rgb = mix(terrMapMixed.rgb, vec3(0.95), macroFade * 0.78);
               terrMapMixed.rgb = mix(terrMapMixed.rgb, vec3(0.96), uWhiteout);
@@ -3114,17 +3130,10 @@ float eriduRidge2(vec2 p) {
             float mtnKeep = smoothstep(10.0, 42.0, max(0.0, vTerrainWorldPos.y));
             float distNormalKeep = mix(1.0 - macroNormFade * 0.82, 1.0 - macroNormFade * 0.35, mtnKeep);
             if (distNormalKeep > 0.14 && uWhiteout < 0.98) {
-              vec2 wpn = vTerrainWorldPos.xz;
-              float nNormA = eriduVNoise(wpn * 0.0085 + vec2(3.7, -5.1));
-              float nNormB = eriduVNoise(wpn * 0.0085 + vec2(-9.2, 6.4));
-              vec2 nWarp = vec2(nNormA, nNormB) - 0.5;
-              vec2 nUvA = (mat2(0.8910, 0.4540, -0.4540, 0.8910) * (wpn + nWarp * 34.0)) * 0.029;
-              vec2 nUvB = (mat2(-0.4848, 0.8746, -0.8746, -0.4848) * (wpn - nWarp * 26.0)) * 0.0135;
-              float tBlendNorm = smoothstep(0.22, 0.78, 0.5 * (nNormA + nNormB));
-              vec3 mapNA = texture2D( normalMap, nUvA ).xyz * 2.0 - 1.0;
-              vec3 mapNB = texture2D( normalMap, nUvB ).xyz * 2.0 - 1.0;
+              vec3 mapNA = texture2D( normalMap, uvA ).xyz * 2.0 - 1.0;
+              vec3 mapNB = texture2D( normalMap, uvB ).xyz * 2.0 - 1.0;
               vec2 mapNB_rot = mat2(0.0698, -0.9976, 0.9976, 0.0698) * mapNB.xy;
-              vec3 mapN = vec3(mix(mapNA.xy, mapNB_rot, tBlendNorm), mix(mapNA.z, mapNB.z, tBlendNorm));
+              vec3 mapN = vec3(mix(mapNA.xy, mapNB_rot, tBlendMap), mix(mapNA.z, mapNB.z, tBlendMap));
               #if defined( USE_PACKED_NORMALMAP )
                 mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
               #endif
@@ -3388,6 +3397,7 @@ float eriduRidge2(vec2 p) {
   };
 
   riverWaterMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uLattice={value:lattice};
     shader.uniforms.uTime = timeUniform;
     shader.uniforms.uWhiteout = whiteoutUniform;
     shader.uniforms.uShallowCol = { value: waterShallowCol };
@@ -3478,15 +3488,11 @@ float eriduRidge2(vec2 p) {
         p3 += dot(p3, p3.yzx + 33.33);
         return fract((p3.x + p3.y) * p3.z);
       }
+      uniform sampler2D uLattice;
       float rwNoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(rwHash(i), rwHash(i + vec2(1.0, 0.0)), u.x),
-          mix(rwHash(i + vec2(0.0, 1.0)), rwHash(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
+        vec2 f=fract(p);
+        vec2 uv=floor(p)+f*f*(3.-2.*f)+256.5;
+        return texture2D(uLattice,uv/512.).r;
       }
       float rwFbm(vec2 p) {
         float v = 0.60 * rwNoise(p);
@@ -3505,46 +3511,55 @@ float eriduRidge2(vec2 p) {
           float rCenterDist = abs(vRiverUv.x - 0.5); // 0 = center channel, 0.5 = quay edge
           float rEdgeDist = max(0.0, 0.5 - rCenterDist);
 
-          // Organic shoreline depth warp + gentle rhythmic lap motion (no straight mechanical bank stripes)
-          float rBankWarp = (rwFbm(vRiverWorldPos.xz * 0.085 + vec2(0.0, -uTime * 0.18)) - 0.5) * 0.048;
-          float rLapWave = (rwNoise(vec2(vRiverWorldPos.z * 0.24 - uTime * 0.55, vRiverWorldPos.x * 0.18)) - 0.5) * 0.022 * rDetailFade;
+          // Bank warp and lapping cannot bring the middle 40% of the
+          // water within the absorption ramp. Keep the deep color there.
+          vec3 rCol=uDeepCol;
+          if(rEdgeDist < .30) {
+            // Organic shoreline depth warp + gentle rhythmic lap motion (no straight mechanical bank stripes)
+            float rBankWarp = (rwFbm(vRiverWorldPos.xz * 0.085 + vec2(0.0, -uTime * 0.18)) - 0.5) * 0.048;
+            float rLapWave = (rwNoise(vec2(vRiverWorldPos.z * 0.24 - uTime * 0.55, vRiverWorldPos.x * 0.18)) - 0.5) * 0.022 * rDetailFade;
 
-          // Sunlit Mediterranean jade-turquoise shallow bank absorption -> rich royal lapis-teal mid-channel -> deep indigo center
-          float rDepthT = clamp((rEdgeDist + rBankWarp + rLapWave) / 0.25, 0.0, 1.0);
-          vec3 rCol = mix(uShallowCol, uMidCol, smoothstep(0.0, 0.46, rDepthT));
-          rCol = mix(rCol, uDeepCol, smoothstep(0.36, 1.0, rDepthT));
+            // Sunlit Mediterranean jade-turquoise shallow bank absorption -> rich royal lapis-teal mid-channel -> deep indigo center
+            float rDepthT = clamp((rEdgeDist + rBankWarp + rLapWave) / 0.25, 0.0, 1.0);
+            rCol = mix(uShallowCol, uMidCol, smoothstep(0.0, 0.46, rDepthT));
+            rCol = mix(rCol, uDeepCol, smoothstep(0.36, 1.0, rDepthT));
 
-          // Subtle wet-masonry contact shadow hugging the immediate stone quay waterline
-          float rQuayShadow = 1.0 - smoothstep(0.0, 0.026, rEdgeDist);
-          rCol = mix(rCol, uQuayShadowCol, rQuayShadow * 0.46);
+            // Subtle wet-masonry contact shadow hugging the immediate stone quay waterline
+            float rQuayShadow = 1.0 - smoothstep(0.0, 0.026, rEdgeDist);
+            rCol = mix(rCol, uQuayShadowCol, rQuayShadow * 0.46);
 
-          // Warm sunlit emerald-turquoise shallow-shelf scattering just outside the quay contact shadow
-          float rShallowGlow = smoothstep(0.012, 0.052, rEdgeDist) * (1.0 - smoothstep(0.065, 0.22, rEdgeDist));
-          rCol += vec3(0.022, 0.052, 0.046) * rShallowGlow * (0.65 + 0.35 * rDetailFade);
+            // Warm sunlit emerald-turquoise shallow-shelf scattering just outside the quay contact shadow
+            float rShallowGlow = smoothstep(0.012, 0.052, rEdgeDist) * (1.0 - smoothstep(0.065, 0.22, rEdgeDist));
+            rCol += vec3(0.022, 0.052, 0.046) * rShallowGlow * (0.65 + 0.35 * rDetailFade);
+          }
           rCol += vec3(0.014, 0.036, 0.034) * max(0.0, vWaveCrest) * rDetailFade;
           rCol *= 1.0 - 0.06 * max(0.0, -vWaveCrest) * rDetailFade;
 
-          // Organic domain-warped shallow riverbed caustics along sunlit banks
-          vec2 rCausticWarp = vec2(
-            rwNoise(vRiverWorldPos.xz * 0.14 + vec2(uTime * 0.12, -uTime * 0.24)),
-            rwNoise(vRiverWorldPos.xz * 0.14 + vec2(-uTime * 0.16, -uTime * 0.19) + vec2(7.3, 4.1))
-          ) - 0.5;
-          vec2 rp = vRiverWorldPos.xz - vec2(0.0, uTime * 1.15) + rCausticWarp * 2.4;
-          float cA = sin(dot(rp, vec2(0.866, 0.500)) * 1.12 + 0.55 * cos(dot(rp, vec2(-0.500, 0.866)) * 0.64));
-          float cB = sin(dot(rp, vec2(-0.422, 0.906)) * 1.32 - uTime * 0.85 + 0.45 * sin(dot(rp, vec2(0.906, 0.422)) * 0.56));
-          float rCaustic = pow(max(0.0, 1.0 - abs(cA + cB) * 0.5), 4.2);
-          float rCausticMask = smoothstep(0.014, 0.048, rEdgeDist) * (1.0 - smoothstep(0.06, 0.22, rEdgeDist)) * rDetailFade;
-          rCol += vec3(0.048, 0.072, 0.056) * rCaustic * rCausticMask;
+          if(rEdgeDist<.22 && rDetailFade>0.) {
+            // Organic domain-warped shallow riverbed caustics along sunlit banks
+            vec2 rCausticWarp = vec2(
+              rwNoise(vRiverWorldPos.xz * 0.14 + vec2(uTime * 0.12, -uTime * 0.24)),
+              rwNoise(vRiverWorldPos.xz * 0.14 + vec2(-uTime * 0.16, -uTime * 0.19) + vec2(7.3, 4.1))
+            ) - 0.5;
+            vec2 rp = vRiverWorldPos.xz - vec2(0.0, uTime * 1.15) + rCausticWarp * 2.4;
+            float cA = sin(dot(rp, vec2(0.866, 0.500)) * 1.12 + 0.55 * cos(dot(rp, vec2(-0.500, 0.866)) * 0.64));
+            float cB = sin(dot(rp, vec2(-0.422, 0.906)) * 1.32 - uTime * 0.85 + 0.45 * sin(dot(rp, vec2(0.906, 0.422)) * 0.56));
+            float rCaustic = pow(max(0.0, 1.0 - abs(cA + cB) * 0.5), 4.2);
+            float rCausticMask = smoothstep(0.014, 0.048, rEdgeDist) * (1.0 - smoothstep(0.06, 0.22, rEdgeDist)) * rDetailFade;
+            rCol += vec3(0.048, 0.072, 0.056) * rCaustic * rCausticMask;
 
-          // Delicate, organically broken rhythmic quay-edge lap-foam fringe (zero wide painted bands or straight diagonal streaks!)
-          float rFoamNoise = rwFbm(vec2(vRiverWorldPos.z * 0.38 - uTime * 0.42, vRiverWorldPos.x * 0.52 + uTime * 0.16));
-          float rLapCycle = 0.5 + 0.5 * sin(rEdgeDist * 68.0 - uTime * 2.15 + rFoamNoise * 5.2);
-          float rQuayRim = 1.0 - smoothstep(0.004, 0.030, rEdgeDist + (rFoamNoise - 0.5) * 0.018);
-          float rLapBand = smoothstep(0.010, 0.024, rEdgeDist) * (1.0 - smoothstep(0.028, 0.062, rEdgeDist)) * smoothstep(0.56, 0.94, rLapCycle * (0.45 + 0.55 * rFoamNoise));
-          float rShoreFoam = (rQuayRim * smoothstep(0.28, 0.82, rFoamNoise) * 0.68 + rLapBand * 0.44) * (0.35 + 0.65 * rDetailFade);
-          float rCrestFoam = smoothstep(0.74, 0.99, vWaveCrest) * smoothstep(0.58, 0.92, rFoamNoise) * 0.08 * rDetailFade;
-          float rFoamAmount = clamp(rShoreFoam + rCrestFoam, 0.0, 0.56);
-          rCol = mix(rCol, uFoamCol, rFoamAmount);
+          }
+          // Away from the edge only breaking crests carry foam.
+          if(rEdgeDist<.062 || (vWaveCrest>.74 && rDetailFade>0.)) {
+            float rFoamNoise = rwFbm(vec2(vRiverWorldPos.z * 0.38 - uTime * 0.42, vRiverWorldPos.x * 0.52 + uTime * 0.16));
+            float rLapCycle = 0.5 + 0.5 * sin(rEdgeDist * 68.0 - uTime * 2.15 + rFoamNoise * 5.2);
+            float rQuayRim = 1.0 - smoothstep(0.004, 0.030, rEdgeDist + (rFoamNoise - 0.5) * 0.018);
+            float rLapBand = smoothstep(0.010, 0.024, rEdgeDist) * (1.0 - smoothstep(0.028, 0.062, rEdgeDist)) * smoothstep(0.56, 0.94, rLapCycle * (0.45 + 0.55 * rFoamNoise));
+            float rShoreFoam = (rQuayRim * smoothstep(0.28, 0.82, rFoamNoise) * 0.68 + rLapBand * 0.44) * (0.35 + 0.65 * rDetailFade);
+            float rCrestFoam = smoothstep(0.74, 0.99, vWaveCrest) * smoothstep(0.58, 0.92, rFoamNoise) * 0.08 * rDetailFade;
+            float rFoamAmount = clamp(rShoreFoam + rCrestFoam, 0.0, 0.56);
+            rCol = mix(rCol, uFoamCol, rFoamAmount);
+          }
 
           diffuseColor.rgb = mix(rCol, uInfoWaterCol, uWhiteout);
           `,
@@ -4617,6 +4632,7 @@ float eriduRidge2(vec2 p) {
   const dispose = (): void => {
     for (const tex of trackedTextures) tex.dispose();
     cloudCover.dispose();
+    lattice.dispose();
     districtMasonry.wall.dispose();
     districtMasonry.roof.dispose();
     assetBodyMat.dispose();

@@ -105,6 +105,7 @@ header.study-heading button:last-child {font-size:18px;padding:0 6px}
 .city-study i {display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
 .study-bar {flex:1;background:var(--surface-recessed,#ece4d3);height:6px;border-radius:2px;overflow:hidden}
 .study-bar i {display:block;margin:0}
+.district-delta {padding:2px 4px;color:#fff;border-radius:3px;font-size:11px;font-variant-numeric:tabular-nums}
 .study-bar + b {width:52px;text-align:right}
 .matrix-scroll {overflow:auto;max-height:34vh;padding:3px;margin:6px 0 12px}
 .city-matrix {margin:auto;display:grid;gap:1px;width:max-content}

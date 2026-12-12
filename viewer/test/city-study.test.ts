@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { growth, tradeMatrix } from "../src/prototype/city-study";
+import { compareDistricts, createDistrictStudy } from "../src/prototype/district-change";
 import { buildCityRoadGraph, riverCenterX, riverHalfWidth } from "../src/prototype/grid";
 import { buildPromenade, quayStations } from "../src/prototype/riverfront";
 import type { CartTrip, ResearchDayFrame } from "../src/prototype/types";
@@ -40,4 +41,20 @@ describe("evidence in the city", () => {
       masonry.dispose();
     });
   }
+  it("projects only observed changes on the same run and clears them on navigation", () => {
+    const graph = buildCityRoadGraph(["A","B"],5);
+    const base = {sourceId:"x",day:7,agents:[{seat:"A",workers:50,firingsToday:4},{seat:"B",workers:40,firingsToday:5}]} as ResearchDayFrame;
+    const next = {...base,day:8,agents:[{seat:"B",workers:50,firingsToday:1},{seat:"A",workers:45,firingsToday:5}]} as ResearchDayFrame;
+    expect(compareDistricts(next,base,"firingsToday").map(a=>a.change)).toEqual([-4,1]);
+    expect(compareDistricts({...next,eventsUnavailable:true},base,"firingsToday").every(a=>a.change===null)).toBe(true);
+    const study = createDistrictStudy();
+    study.set(base,"workers");
+    study.rebuild(next,graph);
+    expect(study.markers.get("A")?.change).toBe(-5);
+    expect(study.markers.get("B")?.change).toBe(10);
+    study.rebuild({...next,sourceId:"y"},graph);
+    expect(study.markers.size).toBe(0);
+    expect(study.group.visible).toBe(false);
+    study.dispose();
+  });
 });

@@ -21,6 +21,7 @@ import { createAssetRegistry, disposeAssetRegistry, type AssetRegistry } from ".
 import { buildCityRoadGraph, pickHexIdAt, seedOf, type CityRoadGraph } from "./grid";
 import { createHarborShipsSystem } from "./harbor-ships";
 import { createRiverfront } from "./riverfront";
+import { createDistrictStudy, deltaColor, signed, type Measure } from "./district-change";
 import {
   atmospherePalette,
   createCinematicLensShaderConfig,
@@ -95,6 +96,7 @@ export interface HudSafeInsets {
 export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame): void;
+  setDistrictStudy(anchor: ResearchDayFrame | null, metric: Measure): void;
   focusSeat(seat: string): void;
   watchJourney(id: string, report: (progress: number | null, queued: boolean) => void): boolean;
   stopJourney(): void;
@@ -284,6 +286,14 @@ export function mountObservatoryScene(
   const living = createLivingCity();
   const riverfront = createRiverfront();
   scene.add(riverfront.group);
+  const districtStudy = createDistrictStudy();
+  scene.add(districtStudy.group);
+  function setDistrictStudy(anchor: ResearchDayFrame | null, metric: Measure) {
+    districtStudy.set(anchor,metric);
+    districtStudy.rebuild(frame,graph);
+    emitProjectedLabels();
+    markFrameDirty();
+  }
   const harborShips = createHarborShipsSystem();
   const agentChars = createAgentCharacters3D();
   arch.setExternalSystems({ agentCharacters: true, harborShips: true });
@@ -1567,6 +1577,7 @@ export function mountObservatoryScene(
         awake,
         selected,
         policyCount,
+        change: districtStudy.markers.get(id)?.change,
       });
     };
 
@@ -1631,18 +1642,27 @@ export function mountObservatoryScene(
     );
 
     // Priority 3: Agent Districts (Smart Nameplate LOD: smoothly hide secondary district pills when zoomed closely < 54u onto street detail!)
-    if (camera.position.y >= 54) {
+    const comparing = districtStudy.markers.size > 0;
+    if (camera.position.y >= 54 || comparing) {
       const agentOrder = frame.agents.map((a, i) => {
         const n = graph!.nodes[i + 1]!;
         const dSq = (n.x - camera.position.x) ** 2 + (n.z - camera.position.z) ** 2;
         return { a, n, dSq };
       });
-      agentOrder.sort((u, v) => u.dSq - v.dSq);
+      const magnitude = (id: string) => Math.abs(districtStudy.markers.get(id)?.change ?? 0);
+      agentOrder.sort((u, v) => comparing ? magnitude(v.a.seat)-magnitude(u.a.seat) : u.dSq - v.dSq);
 
       const maxLabels = frame.agentCount > 40 ? 28 : frame.agentCount + 2;
       for (const { a, n } of agentOrder) {
         if (out.length >= maxLabels) break;
         if (a.seat === state.selectedSeat) continue;
+        const marker = districtStudy.markers.get(a.seat);
+        if (comparing && !marker) continue;
+        if (marker) {
+          tryAdd(a.seat,"agent",n.x,marker.top+0.6,n.z,a.displayName,signed(marker.change),
+            deltaColor(marker.change),a.awake,false,undefined);
+          continue;
+        }
         let sub = a.specialization;
         if (state.view === "policies") sub = `${a.policyCount} pol · ${a.firingsToday} fired`;
         else if (state.view === "awake") sub = a.awake ? `Awake · ${a.computeSpentToday}c` : "Asleep";
@@ -2474,6 +2494,7 @@ export function mountObservatoryScene(
     arch.setHoveredBuilding(null);
     motion.setLevelPreviewOverride(activeLevelOverride);
     motion.rebuild(graph, nextFrame, state, arch.getEconomicBuildingAnchors());
+    districtStudy.rebuild(nextFrame,graph);
     syncRoadsToMotion();
     // Only rebuild living-city VFX anchors when structural architecture or run actually changes (ZERO day-to-day smoke/lantern pop!)
     if (rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
@@ -2856,6 +2877,7 @@ export function mountObservatoryScene(
     motion.dispose();
     living.dispose();
     riverfront.dispose();
+    districtStudy.dispose();
     harborShips.dispose();
     agentChars.dispose();
     disposeAssetRegistry(assets);
@@ -2866,6 +2888,7 @@ export function mountObservatoryScene(
 
   return {
     updateState,
+    setDistrictStudy,
     watchJourney,
     stopJourney,
     setFrame,

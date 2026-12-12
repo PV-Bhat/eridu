@@ -9976,13 +9976,13 @@ function ProjectedOverlaysHost(props: {
       const mainLen = (ident?.nickname ?? l.text).length;
       const seatLen = isAgent && isPinned ? l.text.length : 0;
       const polW = isAgent && isPinned && l.policyCount && l.policyCount > 0 ? 44 : 0;
-      const w = Math.min(220, Math.max(76, (mainLen + seatLen) * 6.6 + polW + 24));
+      const w = Math.min(220, Math.max(76, (mainLen + seatLen) * 6.6 + polW + 24 + (l.change != null ? 68 : 0)));
       const h = 24;
       const wealthRankScore = ag ? Math.min(40_000, Math.max(0, ag.wealth)) : 0;
       const prio =
         (isPinned ? 100_000 : 0) +
         (!isAgent ? 60_000 : 0) +
-        wealthRankScore +
+        (l.change != null ? Math.min(50000,Math.abs(l.change)) : wealthRankScore) +
         (l.policyCount ?? 0) * 5;
       candidates.push({ l, prio, w, h, isPinned });
     }
@@ -9996,7 +9996,7 @@ function ProjectedOverlaysHost(props: {
     }));
     const padX = 6;
     const padY = 5;
-    const maxUnpinnedAgents = suppressUnselectedOverlays ? 0 : 3;
+    const maxUnpinnedAgents = suppressUnselectedOverlays ? 0 : labels.some(l=>l.change!=null) ? 9 : 3;
     let unpinnedAgentCount = 0;
     const accepted: ProjectedLabel[] = [];
     for (const c of candidates) {
@@ -10052,6 +10052,7 @@ function ProjectedOverlaysHost(props: {
               >
                 <i class="np-bar" style={`background:${ident?.baseHex ?? l.colorCss}`} />
                 <span class="np-text">{ident?.nickname ?? labelText}</span>
+                {l.change != null && <strong class="district-delta" style={{background:l.colorCss}}>{l.subtext}</strong>}
                 {seatTag && <span class="np-seat">{seatTag}</span>}
                 {isAgent && isExpanded && l.policyCount !== undefined && l.policyCount > 0 && (
                   <span class="np-pol">{l.policyCount} pol</span>
@@ -14076,8 +14077,8 @@ export function PrototypeApp() {
           })()}
 
           {frame && !frame.isSynthetic && effectiveAfterlifeDay == null && (
-            <CityStudy key={frame.sourceId} frame={frame} view={state.view} preset={activeCameraPreset}
-              atmosphere={state.atmospherePreset ?? "golden_hour"} open={studyOpen}
+            <CityStudy key={frame.sourceId} scene={sceneRef.current} frame={frame} view={state.view} preset={activeCameraPreset}
+              atmosphere={state.atmospherePreset ?? "golden_hour"} open={studyOpen} identities={frameIdentityMap}
               hidden={hubSection !== null || blueprintStudioOpen || findingsOpen || scoresOpen || archiveOpen ||
                 productionOpen || helpOpen || rightInspectorKind !== "none" || storyActive || state.splitCompare}
               setOpen={setStudyOpen} patch={patchState}

@@ -976,6 +976,11 @@ class AssetPool {
     const add=(list: ViewList,source: InstancedMesh,i: number,slot: number)=>{
       const dst=list.mesh, index=dst.count++;
       list.slots[index]=slot;
+      // The renderer also needs this for sorting and ray picks. Reuse
+      // the conservative sphere already measured for camera rejection.
+      const sphere=dst.boundingSphere??=new Sphere();
+      if(!index)sphere.copy(viewSphere);
+      else sphere.union(viewSphere);
       // The buffer survives camera motion. A stationary block that stays
       // in its slot needs neither a CPU copy nor another GPU upload.
       const offset=index*16, values=dst.instanceMatrix.array;
@@ -1032,7 +1037,6 @@ class AssetPool {
         list.firstDirty=Infinity;
         list.lastDirty=-1;
       }
-      mesh.boundingSphere=null;
     }
   }
 

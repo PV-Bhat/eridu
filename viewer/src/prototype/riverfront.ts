@@ -914,6 +914,12 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       pharos.place(berth,tier);
       porters.sync(graph,stage,loads,berth);
       const bucket=loads>10?11:loads>0?1:0;
+      // Most expansion is in local side streets. Preserve the waterfront
+      // when the boulevard lamp coordinates and load tier have not changed.
+      if(streets && avenues && avenues.length===streets.length && avenues.every((a,i)=>{
+        const b=streets![i]!;
+        return a.x===b.x && a.z===b.z && a.ux===b.ux && a.uz===b.uz && a.district===b.district;
+      }))avenues=streets;
       if (graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket) {
         const data = buildPromenade(graph,avenues,stage,bucket,berth);
         onShore=data.plantings;

@@ -4279,7 +4279,10 @@ float eriduRidge2(vec2 p) {
   const roadAppearanceSets = createRoadAppearanceTextureSets(maxAniso);
   let activeRoadAppearance: ConcreteRoadAppearanceId = "travertine_avenue";
 
+  let roadReady=false;
   const setRoadAppearance = (appearance: ConcreteRoadAppearanceId): void => {
+    if(roadReady && appearance===activeRoadAppearance)return;
+    roadReady=true;
     const next = roadAppearanceSets[appearance] ?? roadAppearanceSets.travertine_avenue;
     activeRoadAppearance = next.id;
 

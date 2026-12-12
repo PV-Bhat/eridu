@@ -895,8 +895,8 @@ export function buildUnifiedRoadMeshes(
     roadAccentMat?: Material;
     roadBastionAccentMat?: Material;
   },
+  geometries=buildUnifiedRoadGeometries(nodes,segments),
 ): UnifiedRoadMeshes {
-  const geometries = buildUnifiedRoadGeometries(nodes, segments);
 
   const ownedFallbackMats: Material[] = [];
   let railMat = mats.roadRailMat;

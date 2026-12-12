@@ -10517,6 +10517,8 @@ export function PrototypeApp() {
     // adjacent day may be very large and is never part of this stride.
     loadResearchDay(requestedSource, requestedDay, ac.signal, !stateRef.current.playing)
       .then(async (f) => {
+        if(alive && !ac.signal.aborted && stateRef.current.playing && !changingRun)
+          await sceneRef.current?.prepareFrame(f);
         if (changingRun && alive && !ac.signal.aborted) {
           arrivalStage(4, "Building the city",
             `Day ${f.day} · ${f.agentCount} agents · ${f.totalBuildings.toLocaleString()} buildings`);
@@ -10963,6 +10965,7 @@ export function PrototypeApp() {
     if (state.day < frame.totalDays) {
       const nextStepDay = Math.min(frame.totalDays, state.day + step);
       const warm=(d:number)=>void warmPlaybackDay(state.sourceId,d,dayReader.submit)
+        .then(next=>stateRef.current.playing ? sceneRef.current?.prepareFrame(next):undefined)
         .catch(()=>{}); // On failure the visible request owns retry and pause.
       warm(nextStepDay);
       if (state.speed >= 4 && nextStepDay < frame.totalDays) {

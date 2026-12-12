@@ -104,6 +104,7 @@ export interface HudSafeInsets {
 export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame): void;
+  prepareFrame(next:ResearchDayFrame):Promise<void>;
   setDistrictStudy(anchor: ResearchDayFrame | null, metric: Measure): void;
   focusSeat(seat: string): void;
   watchJourney(id: string, report: (progress: number | null, queued: boolean) => void): boolean;
@@ -3133,6 +3134,10 @@ export function mountObservatoryScene(
     watchJourney,
     stopJourney,
     setFrame,
+    async prepareFrame(next){
+      if(graph && frame?.sourceId===next.sourceId && frame.agentCount===next.agentCount)
+        await motion.prepareRoads(graph,next);
+    },
     focusSeat,
     focusBuilding,
     setHideHud,

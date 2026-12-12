@@ -1,3 +1,5 @@
+import {workerChannel} from "./worker-channel";
+import {unpackRoads,type RoadJob,type RoadPacket} from "./road-stream";
 import { settlementStage } from "./riverfront";
 import {
   AdditiveBlending,
@@ -780,6 +782,7 @@ export interface ActiveCartSnapshot {
 }
 
 export interface CityMotionAndOverlays {
+  prepareRoads(graph:CityRoadGraph,frame:ResearchDayFrame):Promise<void>;
   group: Group;
   getAvenueLights(): readonly import("./road-mesh").AvenueLight[] | undefined;
   rebuild(
@@ -1758,7 +1761,7 @@ export function createCityMotion(
     }
   }
 
-  function buildRoadNetwork(graph: CityRoadGraph, frame: ResearchDayFrame) {
+  function roadPlan(graph: CityRoadGraph, frame: ResearchDayFrame) {
     const active = selectEraActiveRoadSegments(graph, frame);
     const stage = frame.isSynthetic ? 3 : settlementStage(frame.totalBuildings);
     const maskKey=active.maskKey+"@"+stage;
@@ -1772,7 +1775,38 @@ export function createCityMotion(
         return {...seg,tier:"lane" as const,width:Math.min(seg.width,seg.tier==="highway"?3.34:2.24)};
       return {...seg,width:Math.max(2.4,seg.width*(.63+stage*.12))};
     });
+    return {segments,maskKey};
+  }
+
+  // At most the next two distinct street masks and one current upload are
+  // needed. A stream reuses the visible graph until its replacement is ready.
+  const paving=workerChannel<RoadJob,[RoadPacket,RoadPacket]>(
+    ()=>new Worker(new URL("./roads.worker.ts",import.meta.url),{type:"module"})
+  );
+  const pendingRoads=new Map<string,Promise<void>>();
+  const prepared=new Map<string,[RoadPacket,RoadPacket]>();
+  async function prepareRoads(graph:CityRoadGraph,frame:ResearchDayFrame) {
+    if(graph!==lastGraphRef)return;
+    const {segments,maskKey}=roadPlan(graph,frame);
+    if(maskKey===lastRoadMaskKey || prepared.has(maskKey))return;
+    if(pendingRoads.has(maskKey))return pendingRoads.get(maskKey);
+    const job=paving.submit({nodes:graph.roadNodes,streets:segments,arteries:selectMacroRegionRoadSegments(segments,graph)})
+      .then(result=>{
+        if(lastGraphRef!==graph)return;
+        pendingRoads.delete(maskKey);
+        if(!result)return;
+        if(prepared.size>=3)prepared.delete(prepared.keys().next().value!);
+        prepared.set(maskKey,result);
+      });
+    pendingRoads.set(maskKey,job);
+    return job;
+  }
+
+  function buildRoadNetwork(graph:CityRoadGraph,frame:ResearchDayFrame){
+    const {maskKey,segments}=roadPlan(graph,frame);
     if (unifiedRoads && maskKey === lastRoadMaskKey) return;
+    const ready=prepared.get(maskKey);
+    prepared.delete(maskKey);
     lastRoadMaskKey = maskKey;
 
     if (unifiedRoads) {
@@ -1801,7 +1835,7 @@ export function createCityMotion(
       roadCurbMat: mats.roadCurbMat,
       roadDirtMat: mats.roadDirtMat,
       roadRailMat: matsExt.roadRailMat,
-    });
+    },ready?unpackRoads(ready[0]):undefined);
     // Round 28/29 Region/Macro connected arterial + bridge + riverfront boulevard mesh (ZERO bridges terminating in bare grass, ZERO open-field dead-end stubs!)
     const macroSegments = selectMacroRegionRoadSegments(segments, graph);
     macroRoads = buildUnifiedRoadMeshes(graph.roadNodes, macroSegments, {
@@ -1811,7 +1845,7 @@ export function createCityMotion(
       roadCurbMat: mats.roadCurbMat,
       roadDirtMat: mats.roadDirtMat,
       roadRailMat: matsExt.roadRailMat,
-    });
+    },ready?unpackRoads(ready[1]):undefined);
 
     roadGroup.add(
       unifiedRoads.highwayMesh,
@@ -5870,6 +5904,8 @@ export function createCityMotion(
     cachedGraph = graph;
     cachedFrame = frame;
     if (graphChanged) {
+      pendingRoads.clear();
+      prepared.clear();
       lastRoadMaskKey = "";
       lastWalkerMaskKey = "";
     }
@@ -6266,6 +6302,8 @@ export function createCityMotion(
   }
 
   function dispose() {
+    paving.dispose();
+    prepared.clear();
     if (unifiedRoads) {
       unifiedRoads.dispose();
       unifiedRoads = null;
@@ -6320,6 +6358,7 @@ export function createCityMotion(
   return {
     group,
     getAvenueLights: () => unifiedRoads?.geometries.avenueLights,
+    prepareRoads,
     rebuild,
     updateOverlay,
     setOverlayVisible,

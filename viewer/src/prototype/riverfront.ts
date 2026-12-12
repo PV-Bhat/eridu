@@ -159,7 +159,7 @@ export function buildPromenade(graph: CityRoadGraph) {
   // retaining wall. Keep the center of the towpath continuous.
   for (const {x,z,side,i,yaw} of quayStations(graph)) {
     const y = 0.18;
-    const px = x+side*3.84;
+    const px = x+side*3.68;
     const angle = yaw;
     if (i%3 === 1) {
       souk(x+side*3.05,y,z,angle,silk[(i+(side+1))%5]!);
@@ -203,7 +203,7 @@ export function buildPromenade(graph: CityRoadGraph) {
     m.box(x,y,f.cz,4.52,0.26,length,stone);
     m.box(x,y+0.26,f.cz,4.22,0.16,length-0.31,coping);
     m.box(x,y+0.42,f.cz,3.8,0.06,length-0.74,0x31758b);
-    m.box(x,y+0.48,f.cz,3.46,0.03,length-1.08,0x4ab7b2);
+    m.box(x,y+0.48,f.cz,3.46,0.03,length-1.08,0x287a75);
     for (const k of [-1,0,1]) {
       const z = f.cz+k*length*0.31;
       m.taper(x,0.58,z,0.81,0.67,0.3,coping,8);
@@ -220,7 +220,7 @@ export function buildPromenade(graph: CityRoadGraph) {
       const z = f.cz+end*(halfDepth-3.25);
       m.box(x,y,z,4.94,0.45,4.24,stone);
       m.box(x,0.54,z,5.02,0.13,4.34,coping);
-      m.box(x,0.67,z,4.5,0.56,3.86,0x40804a);
+      m.box(x,0.67,z,4.5,0.56,3.86,0x42633a);
       palm(x,1.0,z,7.92);
       for (const k of [-1,1]) lamp(x+k*2.7,y,f.cz+end*length/2,3.85);
     }
@@ -230,7 +230,9 @@ export function buildPromenade(graph: CityRoadGraph) {
         const u=f.cx+sign*(5.6+i*2.72);
         m.box(u,y,z,2.7,0.37,1.46,stone);
         m.box(u,y+0.37,z,2.57,0.53,1.28,0x547b3b);
-        m.taper(u,0.98,z,0.69,0.44,0.26,i%2?0xf5bd45:0xd75437);
+        for (let k=0;k<6;k++) {
+          m.taper(u+(k%3-1)*0.75,0.96,z+(k<3?-0.26:0.26),0.29,0.17,0.18,i%2?0xe2923a:0xc15239,5);
+        }
       }
     }
   }
@@ -274,7 +276,7 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
           const u=x+0.57*Math.cos(k*2.1), v=z+0.51*Math.sin(k*2.1);
           const y=h*0.43+k*0.35;
           m.taper(u,y,v,0.36,1.05,0.97,0x396344,5);
-          m.taper(u,y+0.97,v,1.05,0.38,1.05,k===2?0x96a64c:0x728c44,5);
+        m.taper(u,y+0.97,v,1.05,0.38,1.05,k===2?0x879648:0x618040,5);
         }
       }
       mark(x,z,1.98,1.98);

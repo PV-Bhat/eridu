@@ -7,6 +7,7 @@ import {
   DirectionalLight,
   DoubleSide,
   EquirectangularReflectionMapping,
+  DepthTexture,
   FogExp2,
   HalfFloatType,
   HemisphereLight,
@@ -1861,6 +1862,7 @@ float eriduCloudShade(vec3 viewPos) {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = timeUniform;
       shader.uniforms.uWhiteout = whiteoutUniform;
+      shader.uniforms.uLanterns = eraNightUniform;
       shader.uniforms.uTradeFlatten = tradeFlattenUniform;
       shader.uniforms.uInfoRough = { value: infoRoughness };
       shader.uniforms.uFlatAlabasterCol = { value: flatAlabasterCol };
@@ -2175,6 +2177,16 @@ float eriduCloudShade(vec3 viewPos) {
             "#include <emissivemap_fragment>",
             `
             #include <emissivemap_fragment>
+            ${allowMetalHighlight || surfaceTag === "body" ? `
+            // Treat a subset of vertical dark insets as lit windows. Keep the
+            // pattern fixed in world space while scrubbing or orbiting.
+            if (uLanterns > 0.001 && uWhiteout < 0.01 && _mDarkRecess > 0.2
+                && abs(vEriduWorldNormal.y) < 0.16 && vEriduWorldPos.y > 1.15) {
+              vec3 bay = floor(vEriduWorldPos * vec3(0.32, 0.30, 0.32) + 0.5);
+              float seed = fract(sin(dot(bay,vec3(12.81,31.72,7.53))) * 4245.18);
+              float glow = smoothstep(0.35,0.87,seed) * _mDarkRecess * min(1.0, uLanterns * 2.45);
+              totalEmissiveRadiance += vec3(1.65,0.67,0.15) * glow;
+            }` : ""}
             if (_mWater > 0.02 && uWhiteout < 0.99) {
               vec3 _fwV = normalize(vViewPosition);
               vec3 _fwN = normalize(normal);
@@ -2186,7 +2198,7 @@ float eriduCloudShade(vec3 viewPos) {
             }
             `,
           );
-      shader.fragmentShader = injectDisableShadows(shader, fShader);
+      shader.fragmentShader = injectDisableShadows(shader, "uniform float uLanterns;\n" + fShader);
     };
   };
 
@@ -3177,17 +3189,17 @@ float eriduRidge2(vec2 p) {
     color: new Color(0xffffff),
     normalMap: waterRippleNormal,
     normalScale: new Vector2(0.0, 0.0),
-    roughness: 0.13,
-    metalness: 0.05,
+    roughness: 0.29,
+    metalness: 0.015,
     envMap,
-    envMapIntensity: 1.18,
+    envMapIntensity: 0.38,
     polygonOffset: false,
     depthWrite: true,
   });
   riverWaterMat.customProgramCacheKey = () => "eridu_river_water_v10_turquoise_craft";
   const waterShallowCol = new Color(0x36968e);
-  const waterMidCol = new Color(0x1b5e73);
-  const waterDeepCol = new Color(0x0e3b52);
+  const waterMidCol = new Color(0x217577);
+  const waterDeepCol = new Color(0x135567);
   const waterQuayShadowCol = new Color(0x0d2b38);
   const waterSkyZenithCol = new Color(0x4b86c6);
   const waterSkyHorizonCol = new Color(0xf8ca94);
@@ -3211,7 +3223,7 @@ float eriduRidge2(vec2 p) {
       waterSunDir.set(160, 255, 118).normalize();
       waterSunGlintStrength.value = 0.98;
       waterFoamCol.setHex(0xf4fafc);
-      riverWaterMat.envMapIntensity = 1.20;
+      riverWaterMat.envMapIntensity = 0.41;
     } else if (preset === "cyber_dusk") {
       waterShallowCol.setHex(0x225d6e);
       waterMidCol.setHex(0x133954);
@@ -3224,12 +3236,12 @@ float eriduRidge2(vec2 p) {
       waterSunDir.set(238, 74, 122).normalize();
       waterSunGlintStrength.value = 1.28;
       waterFoamCol.setHex(0xd6c4b8);
-      riverWaterMat.envMapIntensity = 1.26;
+      riverWaterMat.envMapIntensity = 0.56;
     } else {
       // golden_hour (default)
       waterShallowCol.setHex(0x36968e);
-      waterMidCol.setHex(0x1b5e73);
-      waterDeepCol.setHex(0x0e3b52);
+      waterMidCol.setHex(0x217577);
+      waterDeepCol.setHex(0x135567);
       waterQuayShadowCol.setHex(0x0d2b38);
       waterSkyZenithCol.setHex(0x4b86c6);
       waterSkyHorizonCol.setHex(0xf8ca94);
@@ -3238,7 +3250,7 @@ float eriduRidge2(vec2 p) {
       waterSunDir.set(228, 122, 148).normalize();
       waterSunGlintStrength.value = 1.05;
       waterFoamCol.setHex(0xf2efe4);
-      riverWaterMat.envMapIntensity = 1.18;
+      riverWaterMat.envMapIntensity = 0.38;
     }
   };
 
@@ -3447,7 +3459,11 @@ float eriduRidge2(vec2 p) {
             rSlope += (mRotA * 0.030 + mRotB * 0.022);
           #endif
 
-          rSlope *= (0.28 + 0.72 * nDetailFade) * (1.0 - uWhiteout);
+          // Short cross-current capillary waves break the wide bands of sky
+          // reflected at street height. Fade below the projected pixel size.
+          vec2 riffle = vRiverWorldPos.xz * vec2(0.82, 3.8) - vec2(wt * 0.32, wt * 1.46);
+          rSlope += vec2(rwNoise(riffle), rwNoise(riffle + 13.0)) * 0.16 - 0.08;
+          rSlope *= (0.18 + 0.82 * nDetailFade) * (1.0 - uWhiteout);
           normal = normalize(normal + (viewMatrix * vec4(rSlope.x, 0.0, rSlope.y, 0.0)).xyz);
           `,
         )
@@ -3475,7 +3491,7 @@ float eriduRidge2(vec2 p) {
 
           // Suppress mirror sheen inside lacy quay-edge lap-foam
           float rFoamSuppress = 1.0 - (1.0 - smoothstep(0.0, 0.045, max(0.0, 0.5 - abs(vRiverUv.x - 0.5)))) * 0.58;
-          diffuseColor.rgb = mix(diffuseColor.rgb, rSkyRefl, clamp(rFresnel * 0.72 * rFoamSuppress, 0.0, 0.78) * rCityMask);
+          diffuseColor.rgb = mix(diffuseColor.rgb, rSkyRefl * vec3(0.58,0.84,0.98), rFresnel * 0.38 * rFoamSuppress * rCityMask);
 
           // Warm golden-hour grazing Fresnel sheen + organic wave-crest specular sun sparkle
           float sFade = 1.0 - smoothstep(180.0, 620.0, length(cameraPosition - vRiverWorldPos));
@@ -4823,7 +4839,8 @@ export function createLightingAndPost(
   });
   const skyDome = new Mesh(skyGeo, skyMat);
   skyDome.frustumCulled = false;
-  skyDome.renderOrder = -100;
+  // Let opaque depth reject the procedural sky behind roofs and terrain.
+  skyDome.renderOrder = 100;
   scene.add(skyDome);
 
   const gl = renderer.getContext();
@@ -4875,6 +4892,7 @@ export function createLightingAndPost(
     {
       type: HalfFloatType,
       samples: useComposerSamples,
+      depthTexture: new DepthTexture(Math.max(1, Math.floor(w * pixelRatio)), Math.max(1, Math.floor(h * pixelRatio))),
       stencilBuffer: false,
     },
   );
@@ -4897,6 +4915,14 @@ export function createLightingAndPost(
   // Analytic 3D-style Filmic Color-Grading LUT pass (Cities: Skylines II / Manor Lords film stock; active in `city` view only).
   const lutCfg = createFilmicLutShaderConfig(Math.max(1, w * pixelRatio), Math.max(1, h * pixelRatio));
   const lutPass = new ShaderPass(lutCfg);
+  // The composer trades read/write targets after each pass. Resolve the
+  // current depth attachment at draw time, including scissored comparisons.
+  lutPass.material.onBeforeRender = () => {
+    lutPass.uniforms.uCityDepth!.value = composer.readBuffer.depthTexture;
+    const projection = camera.projectionMatrix.elements;
+    lutPass.uniforms.uProjection!.value.set(projection[10], projection[14]);
+    lutPass.uniforms.uCameraHeight!.value = camera.position.y;
+  };
   lutPass.enabled = false;
   composer.addPass(lutPass);
 
@@ -4911,6 +4937,7 @@ export function createLightingAndPost(
       fragmentShader: fusedLutFrag,
     });
     lutOutputPass.material.toneMapped = true;
+    lutOutputPass.material.onBeforeRender = lutPass.material.onBeforeRender;
     // Share uniform object references with `lutPass` (including `uSplitX` mutated by Split Compare in scene.ts)
     for (const key of Object.keys(lutPass.uniforms)) {
       if (key === "tDiffuse") continue;
@@ -5078,6 +5105,7 @@ export function createLightingAndPost(
     u.uSaturation!.value = cfg.saturation;
     u.uTerracottaRichness!.value = cfg.terracottaRichness;
     u.uMicroContrast!.value = cfg.microContrast;
+    u.uAirColor!.value.setHex(preset === "cyber_dusk" ? 0x4f597f : preset === "golden_hour" ? 0xe7d6bf : 0xb6d5e0);
     u.uStrength!.value = enabled ? Math.max(0, Math.min(1, strength)) : 0;
     lutActive = enabled && strength > 0.005;
     syncPostPassRouting();

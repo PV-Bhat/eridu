@@ -3821,7 +3821,7 @@ function InfoViewLegendCard({
             <div class="eridu-house-legend-head">
               <span>District balance</span>
             </div>
-            
+
             <div class="eridu-house-legend-grid">
               <span class="eridu-house-swatch"><i style="background:#2d8a7e" />Net Exporter</span>
               <span class="eridu-house-swatch"><i style="background:#c85a32" />Net Importer</span>

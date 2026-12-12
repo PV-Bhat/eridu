@@ -15,9 +15,13 @@ In **Growth**, pin the day, then step to the next day. Pick **Firings** and **Se
 - In the **Trade** matrix, rows send and columns receive. All goods counts observer ledger legs, including multiple legs grouped into one route. Choose one commodity to compare quantities. Select a filled cell to see the records between that pair.
 - Use **Map routes** to locate flows. The map colors districts by net flow for the chosen goods and dispatch filter. The automation percentage compares policy routes with all routes for the chosen goods. Dispatch filters narrow the quantity, route and leg totals underneath. Compare goods in their own units. Adding their quantities gives a unit count with no price weighting.
 - A trace exposes the ledger route. **Follow shipment** works when an active vehicle represents that route. It can wait for departure. Release the camera to stop following. The city animates a bounded fleet, so some recorded transfers have no active vehicle.
+- Select a merchant vessel in the river and choose **Follow shipment**. Release the camera, then choose **Open linked transfer** if it appears. Read the cargo, sender, recipient and dispatch on that record. A passing vessel can have no linked transfer. The porters, mounts and berthing maneuvers illustrate life on the river.
+- In **Trade → Streets**, pulse speed scales logarithmically with transfer quantity. Consult the ledger for the exact amount. Pulse speed does not measure delivery time.
 - In **Signals**, inspect the sender and recipient, then open a policy to see its inputs. An available link and a firing are distinct observations. Use **Split** to compare the city and the analytical layer.
 
 The engine is non-spatial. Road geometry, driving time, docking, extra vegetation, light and weather are visual interpretations. Traffic congestion cannot explain an engine refusal. Several recorded buildings may share a model at high density. For counts, use the observer and district totals. A level preview changes the drawing only. Clear it to study the actual run levels. River reflections use the currently visible waterfront and fall back to the sky beyond the screen.
+
+For a classroom projection, turn on **Tilt-shift diorama** in the display controls and press **H** for Photo Mode. Use **Capture PNG** to save the view without the controls. Press **H** again to return. Keep the lens off when inspecting fine detail or comparing rendering performance.
 
 ## Compare the machine years
 

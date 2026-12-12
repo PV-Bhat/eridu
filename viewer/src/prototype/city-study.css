@@ -83,6 +83,8 @@
 .study-heading {justify-content:space-between;font-size:12px;gap:4px}
 .study-heading button {padding:3px 4px;font-weight:600}
 .study-heading strong {font-weight:620}
+.study-ledger {padding:2px 0 6px;gap:7px;flex-wrap:wrap;font-size:11px}
+.study-ledger b {font-weight:650;margin-left:3px}
 header.study-heading strong {font-family:var(--font-serif,Georgia,serif);font-size:21px;margin-right:auto}
 header.study-heading button:last-child {font-size:18px;padding:0 6px}
 .study-heading select {min-width:0;max-width:52%;height:28px;border-radius:4px;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--border,#ddd)}
@@ -176,4 +178,3 @@ header.study-heading button:last-child {font-size:18px;padding:0 6px}
 .obs-hud .obs-inspector.cart-only {max-height:calc(100dvh - 180px);overflow:auto}
 .obs-hud .obs-inspector .obs-pol-row .p-sel-pill {color:var(--primary-foreground);background:var(--primary)}
 .obs-hud .obs-inspector :is(.io-tag,.obs-outcome) {color:var(--foreground)}
-

@@ -3851,8 +3851,9 @@ export async function loadResearchDay(
   sourceId: string,
   requestedDay: number,
   signal?: AbortSignal,
+  prefetchAdjacent = true,
 ): Promise<ResearchDayFrame> {
-  return loadResearchDayInternal(sourceId, requestedDay, true, signal);
+  return loadResearchDayInternal(sourceId, requestedDay, prefetchAdjacent, signal);
 }
 
 async function loadResearchDayInternal(

@@ -10508,7 +10508,9 @@ export function PrototypeApp() {
       beginArrival();
       arrivalStage(3, "Reading the run", requestedSource);
     }
-    loadResearchDay(requestedSource, requestedDay, ac.signal)
+    // The playback scheduler owns lookahead while running. At 8× the
+    // adjacent day may be very large and is never part of this stride.
+    loadResearchDay(requestedSource, requestedDay, ac.signal, !stateRef.current.playing)
       .then(async (f) => {
         if (changingRun && alive && !ac.signal.aborted) {
           arrivalStage(4, "Building the city",

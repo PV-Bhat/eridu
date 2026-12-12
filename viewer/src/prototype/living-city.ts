@@ -897,6 +897,13 @@ const PENNANT_VERT = /* glsl */ `
 
 // ---------------------------------------------------------------- Helpers
 
+// An emitter belongs to a parcel, not to the current ordering of the
+// economic anchor list. Rebuilding an unrelated district must not
+// restart the phase, puff count, size or lifetime of an existing plume.
+export function hearthSeed(x:number,z:number){
+  return Math.round(x*8)*7919 + Math.round(z*8)*.271;
+}
+
 function hash01(n: number): number {
   const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
@@ -1201,7 +1208,7 @@ export function createLivingCity(): LivingCity {
       const d2 = dx * dx + dz * dz;
       if (d2 > r2) continue;
       // Deterministic per-building variety so not every house smokes.
-      const jitter = hash01(i * 1.618 + a.x * 0.013 + a.z * 0.007);
+      const jitter = hash01(hearthSeed(a.x,a.z)*1.618);
       if (a.role === "house" && jitter < 0.55) continue;
       smokeScoreVal[i] = w * (0.75 + 0.5 * jitter) / (1 + Math.sqrt(d2) / 70);
       smokeScoreIdx[cand++] = i;
@@ -1236,19 +1243,20 @@ export function createLivingCity(): LivingCity {
       pickedZ.push(st.z);
       usedEmitters++;
       // Slow lazy 13..25s wisp lifecycle + varied puff count (3..7) + irregular golden-ratio staggered offsets!
-      const life = 13.0 + hash01(si * 3.17 + 0.9) * 12.0;
-      const emitterSeed = hash01(si * 1.61803 + 7.7);
-      const puffCount = 3 + Math.min(4, Math.floor(hash01(si * 5.73 + 2.1) * 5));
-      const baseSize = 0.65 + hash01(si * 8.13 + 1.4) * 0.85;
+      const site = hearthSeed(st.x,st.z);
+      const life = 13.0 + hash01(site * 3.17 + 0.9) * 12.0;
+      const emitterSeed = hash01(site * 1.61803 + 7.7);
+      const puffCount = 3 + Math.min(4, Math.floor(hash01(site * 5.73 + 2.1) * 5));
+      const baseSize = 0.65 + hash01(site * 8.13 + 1.4) * 0.85;
       for (let j = 0; j < puffCount && p < maxPuffs; j++, p++) {
-        const phaseJitter = (hash01(si * 23.7 + j * 11.3) - 0.5) * (0.46 / puffCount);
+        const phaseJitter = (hash01(site * 23.7 + j * 11.3) - 0.5) * (0.46 / puffCount);
         arr[p * 3] = st.x;
         arr[p * 3 + 1] = st.y;
         arr[p * 3 + 2] = st.z;
-        prm[p * 4] = hash01(si * 17.3 + j * 4.1);
+        prm[p * 4] = hash01(site * 17.3 + j * 4.1);
         prm[p * 4 + 1] = ((j / puffCount + emitterSeed + phaseJitter) % 1 + 1) % 1;
-        prm[p * 4 + 2] = baseSize * (0.78 + hash01(si * 6.7 + j * 2.9) * 0.52);
-        prm[p * 4 + 3] = life * (0.88 + hash01(si * 4.1 + j * 3.3) * 0.24);
+        prm[p * 4 + 2] = baseSize * (0.78 + hash01(site * 6.7 + j * 2.9) * 0.52);
+        prm[p * 4 + 3] = life * (0.88 + hash01(site * 4.1 + j * 3.3) * 0.24);
       }
     }
 
@@ -1267,19 +1275,20 @@ export function createLivingCity(): LivingCity {
         pickedX.push(st.x);
         pickedZ.push(st.z);
         usedEmitters++;
-        const life = 13.0 + hash01(si * 4.31 + 1.3) * 11.0;
-        const emitterSeed = hash01(si * 1.61803 + 11.9);
-        const puffCount = 3 + Math.min(2, Math.floor(hash01(si * 7.19 + 0.7) * 3));
-        const baseSize = 0.52 + hash01(si * 6.37 + 2.1) * 0.40;
+        const site = hearthSeed(st.x,st.z);
+        const life = 13.0 + hash01(site * 4.31 + 1.3) * 11.0;
+        const emitterSeed = hash01(site * 1.61803 + 11.9);
+        const puffCount = 3 + Math.min(2, Math.floor(hash01(site * 7.19 + 0.7) * 3));
+        const baseSize = 0.52 + hash01(site * 6.37 + 2.1) * 0.40;
         for (let j = 0; j < puffCount && p < maxPuffs; j++, p++) {
-          const phaseJitter = (hash01(si * 19.1 + j * 13.7) - 0.5) * (0.42 / puffCount);
+          const phaseJitter = (hash01(site * 19.1 + j * 13.7) - 0.5) * (0.42 / puffCount);
           arr[p * 3] = st.x;
           arr[p * 3 + 1] = st.y;
           arr[p * 3 + 2] = st.z;
-          prm[p * 4] = hash01(si * 15.7 + j * 5.3);
+          prm[p * 4] = hash01(site * 15.7 + j * 5.3);
           prm[p * 4 + 1] = ((j / puffCount + emitterSeed + phaseJitter) % 1 + 1) % 1;
-          prm[p * 4 + 2] = baseSize * (0.82 + hash01(si * 5.9 + j * 3.1) * 0.42);
-          prm[p * 4 + 3] = life * (0.88 + hash01(si * 3.9 + j * 4.7) * 0.24);
+          prm[p * 4 + 2] = baseSize * (0.82 + hash01(site * 5.9 + j * 3.1) * 0.42);
+          prm[p * 4 + 3] = life * (0.88 + hash01(site * 3.9 + j * 4.7) * 0.24);
         }
       }
     }
@@ -1324,18 +1333,19 @@ export function createLivingCity(): LivingCity {
             : 3.1 + lvl * 0.95;
       const strength = isCastle ? 1.05 : a.role === "kiln" ? 1.15 : isHouse ? 0.65 : 0.88;
       // Slow lazy 14..28s hearth wisp lifecycle + varied puff count (3..7) + organic irregular timing!
-      const life = (isHouse ? 16.0 : 14.0) + hash01(ai * 2.31 + 0.4) * 12.0;
-      const emitterSeed = hash01(ai * 1.61803 + 3.3);
-      const puffCount = 3 + Math.min(4, Math.floor(hash01(ai * 6.19 + 1.7) * 5));
+      const site = hearthSeed(a.x,a.z);
+      const life = (isHouse ? 16.0 : 14.0) + hash01(site * 2.31 + 0.4) * 12.0;
+      const emitterSeed = hash01(site * 1.61803 + 3.3);
+      const puffCount = 3 + Math.min(4, Math.floor(hash01(site * 6.19 + 1.7) * 5));
       for (let j = 0; j < puffCount && p < maxPuffs; j++, p++) {
-        const phaseJitter = (hash01(ai * 19.3 + j * 9.7) - 0.5) * (0.46 / puffCount);
+        const phaseJitter = (hash01(site * 19.3 + j * 9.7) - 0.5) * (0.46 / puffCount);
         arr[p * 3] = cx;
         arr[p * 3 + 1] = cy;
         arr[p * 3 + 2] = cz;
-        prm[p * 4] = hash01(ai * 13.1 + j * 3.7);
+        prm[p * 4] = hash01(site * 13.1 + j * 3.7);
         prm[p * 4 + 1] = ((j / puffCount + emitterSeed + phaseJitter) % 1 + 1) % 1;
-        prm[p * 4 + 2] = (0.58 + hash01(ai * 5.3 + j * 2.7) * 0.92) * strength;
-        prm[p * 4 + 3] = life * (0.88 + hash01(ai * 3.7 + j * 5.1) * 0.24);
+        prm[p * 4 + 2] = (0.58 + hash01(site * 5.3 + j * 2.7) * 0.92) * strength;
+        prm[p * 4 + 3] = life * (0.88 + hash01(site * 3.7 + j * 5.1) * 0.24);
       }
     }
     smokeEmitterCount = usedEmitters;

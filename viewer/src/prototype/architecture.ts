@@ -933,6 +933,7 @@ const viewFrustum = new Frustum();
 
 class AssetPool {
   private readonly distantBody:BufferGeometry|null;
+  private readonly distantRoof:BufferGeometry|null;
   private readonly bands:Uint8Array;
   private readonly architectural:boolean;
   quality:BuildingQuality="adaptive";
@@ -962,7 +963,7 @@ class AssetPool {
       this.viewLists.set(geometry,list);
     }
     list.mesh.material=(geometry===this.lodBodyGeo || geometry===this.distantBody) && this.districtMasonry ? this.districtMasonry.wall
-      : geometry===this.lodRoofGeo && this.districtMasonry ? this.districtMasonry.roof : source.material;
+      : (geometry===this.lodRoofGeo || geometry===this.distantRoof) && this.districtMasonry ? this.districtMasonry.roof : source.material;
     return list;
   }
 
@@ -1039,7 +1040,8 @@ class AssetPool {
           : band===3 ? this.distantBody ?? this.middleBody ?? full : this.middleBody ?? full;
         add(this.drawList(surface,b.body),b.body,i,slot);
         if (b.roof && roof) {
-          const tiles=proxy ? this.lodRoofGeo ?? roof : band===0 ? this.bundle.roof ?? roof : roof;
+          const tiles=proxy ? this.lodRoofGeo ?? roof : band===0 ? this.bundle.roof ?? roof
+            : band>=2 ? this.distantRoof ?? roof : roof;
           add(this.drawList(tiles,b.roof),b.roof,i,slot);
         }
       }
@@ -1211,6 +1213,12 @@ class AssetPool {
     // roof pitch, UV-encoded windows and material at valley scale.
     this.distantBody=this.architectural && this.middleBody
       ? buildStreetOptimizedGeometry(bundle.body,isHero ? .12 : 1.32) : null;
+    // The survey roof uses the same authored tile UVs, colors and pitch.
+    // Avoid microfacet shading on sub-pixel ridges. Retain the detailed
+    // surface when the source has no detachable underside or trim.
+    this.distantRoof=lodCategory==="building" && this.middleBody && bundle.roof
+      ? buildStreetOptimizedGeometry(bundle.roof,.12) : null;
+    indexDrawSurface(this.distantRoof);
     indexDrawSurface(this.distantBody);
     indexDrawSurface(this.middleBody);
     indexDrawSurface(this.streetBodyGeo);
@@ -1321,6 +1329,7 @@ class AssetPool {
     for (const {mesh} of this.viewLists.values()) mesh.dispose();
     this.viewLists.clear();
     this.distantBody?.dispose();
+    this.distantRoof?.dispose();
     this.middleBody?.dispose();
     this.streetBodyGeo?.dispose();
     this.streetRoofGeo?.dispose();

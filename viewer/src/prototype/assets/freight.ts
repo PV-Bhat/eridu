@@ -13,7 +13,7 @@ export function makeRailMetal(){
     m.cyl(.157,.165,.14,6,0xe4ac4f,0,2.51,z);
     m.cyl(.455,.455,.08,8,0xe4ac4f,0,1.06,z,Math.PI/2);
   }
-  for(const x of [-.58,.58])m.box(.062,.66,.062,0xbb884a,x,1.20,.58);
+  for(const x of [-.56,.56])m.box(.092,.058,1.37,0xbb884a,x,1.09,-.774);
   return m.build();
 }
 
@@ -63,7 +63,10 @@ export function makeFreight(kind:Freight) {
       m.cyl(.16,.16,.98,7,paint,x,y,-.49,Math.PI/2);
       for(const z of [-.5,.5])m.cyl(.118,.118,.015,7,cloth?0xefe1c9:0xe69743,x,y,z,Math.PI/2);
     }
-    for(const z of [-.32,.32])m.box(.97,.062,.047,rope,0,.756,z);
+    for(const z of [-.32,.32]){
+      m.box(.97,.062,.047,rope,0,.756,z);
+      for(const side of [-.46,.46])m.box(.048,.76,.048,rope,side,0,z);
+    }
   } else if(kind==="bricks"){
     for(let j=0;j<4;j++)for(let i=0;i<6;i++){
       const x=(i%3-1)*.332,z=(Math.floor(i/3)-.5)*.5;
@@ -79,18 +82,20 @@ export function makeFreight(kind:Freight) {
       m.cyl(.11,.11,.056,6,wine?brass:oak,x,wine?.85:.70,z);
       if(wine)for(const d of [-1,1])m.box(.04,.211,.078,0xea8646,x+d*.144,.56,z,0,0,d*.42);
     }
+    for(const x of [-.46,.46])m.box(.054,.048,.96,rope,x,.466,0);
+    for(const z of [-.46,.46])m.box(.96,.048,.054,rope,0,.466,z);
   } else if(kind==="furniture"){
-    // Two cedar chairs strapped to the rack, with a pierced backrest.
-    for(const z of [-.236,.236]){
-      m.box(.8,.115,.41,0xc98340,0,.365,z);
-      for(const x of [-.334,.334]){
-        m.box(.098,.88,.084,oak,x,0,z-.16);
-        m.box(.098,.39,.084,oak,x,0,z+.16);
+    // Slatted joinery case with packed flat panels and brass corners.
+    m.box(.93,.67,.91,0x743c26,0,0,0);
+    for(const x of [-.34,-.11,.11,.34])m.box(.208,.055,.91,0xca8741,x,.67,0);
+    for(const d of [-1,1]){
+      for(let j=0;j<3;j++){
+        m.box(.04,.16,.9,0xc28352,.469*d,.065+.2*j,0);
+        m.box(.93,.16,.04,0xa76539,0,.065+.2*j,.46*d);
       }
-      m.box(.8,.141,.09,0xb4622a,0,.764,z-.16);
-      m.box(.76,.074,.09,0xe9a551,0,.57,z-.16);
+      m.box(1,.05,.058,rope,0,.726,.27*d);
+      for(const s of [-1,1])m.box(.068,.721,.09,brass,.456*s,.004,.37*d);
     }
-    for(const x of [-.239,.239])m.box(.043,.038,.973,rope,x,.905,0);
   } else if(kind==="flax"){
     for(const x of [-.32,0,.32]) {
       m.cyl(.14,.164,.96,6,0xe7bd65,x,.21,-.48,Math.PI/2);

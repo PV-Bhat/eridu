@@ -456,6 +456,26 @@ function addCargoSacksAndCrates(
   }
 }
 
+// Positive Z is forward. Recess the load behind a low tailgate, with
+// slatted side boards and a bronze rub rail above the rear wheel arches.
+function tender(b:MeshComposer,m:MeshComposer,cg:MeshComposer,z:number,d:number,floor:number,paint:number) {
+  const p=CART_PALETTE;
+  b.box(1.19,.15,d,p.cedarDark,0,floor-.15,z);
+  for(const sign of [-1,1]){
+    const x=sign*.562;
+    b.box(.095,.22,d,paint,x,floor,z);
+    b.box(.087,.072,d,p.cedarMid,x,floor+.239,z);
+    b.box(1.038,.251,.069,paint,0,floor,z+sign*(d/2-.036));
+    m.box(.1,.045,d+.02,p.brassAntique,x,floor+.311,z);
+    for(const k of [-.426,.426]){
+      b.box(.061,.34,.067,p.cedarDark,sign*.616,floor-.02,z+k*d);
+      m.box(.081,.055,.084,p.brassBright,sign*.616,floor+.30,z+k*d);
+    }
+  }
+  // The commodity stream inherits these inside dimensions precisely.
+  cg.box(.977,.66,d-.17,0xffffff,0,floor,z);
+}
+
 function finalizeCart(
   level: number,
   bodyC: MeshComposer,
@@ -672,12 +692,7 @@ function buildCartL4(): LeveledCartAsset {
   }
   b.box(0.10, 0.09, 0.46, CART_PALETTE.cedarDark, 0, 0.46, 1.32);
 
-  // Tiered glazed commodity chests strapped onto rear dray bed
-  addCargoSacksAndCrates(cg, 0, 1.00, -0.22, 1.02, 0.72, 1.56, "glazed");
-  // Dark iron hold-down straps crossing cleanly proud (+0.032u) over cargo chests
-  for (const sz of [-0.56, 0.14]) {
-    m.box(1.06, 0.05, 0.07, CART_PALETTE.ironDark, 0, 1.46, sz);
-  }
+  tender(b,m,cg,-.22,1.58,1.01,CART_PALETTE.guildTerracotta);
 
   return finalizeCart(4, b, m, cg, em, [], axles, false, false, [1.56, 3.05]);
 }
@@ -736,8 +751,7 @@ function buildCartL5(): LeveledCartAsset {
     addBrassLantern(m, em, sx, 1.12, 1.24, 0.92);
   }
 
-  // Tall commodity-tinted freight bin load
-  addCargoSacksAndCrates(cg, 0, 1.08, -0.32, 1.00, 0.78, 1.46, "glazed");
+  tender(b,m,cg,-.30,1.6,1.09,CART_PALETTE.cedarMid);
 
   return finalizeCart(5, b, m, cg, em, [], axles, false, false, [1.60, 3.15]);
 }
@@ -784,11 +798,7 @@ function buildCartL6(): LeveledCartAsset {
 
   // Prominent forward brass boiler headlamp + open timber/brass freight bed behind boiler
   addBrassHeadlamp(m, em, 0, 1.24, bz + 0.49, 1.08);
-  b.box(1.16, 0.46, 1.48, CART_PALETTE.cedarMid, 0, 0.64, -0.46);
-  for (const sx of [-0.60, 0.60]) {
-    m.box(0.05, 0.08, 1.52, CART_PALETTE.brassAntique, sx, 1.05, -0.46);
-  }
-  addCargoSacksAndCrates(cg, 0, 1.10, -0.46, 1.00, 0.72, 1.32, "crates");
+  tender(b,m,cg,-.50,1.48,.826,CART_PALETTE.cedarMid);
 
   return finalizeCart(6, b, m, cg, em, [vent], axles, true, false, [1.62, 3.20]);
 }
@@ -847,14 +857,14 @@ function buildCartL7(): LeveledCartAsset {
   em.box(0.54, 0.16, 0.26, CART_PALETTE.fireboxEmber, 0, 0.68, 0.24);
 
   // Travertine-and-timber arched driver canopy + standing steam engineer + rear commodity cargo bed
-  b.box(1.18, 0.52, 1.36, CART_PALETTE.travertine, 0, 0.66, -0.62);
+  b.box(1.18, 0.52, .43, CART_PALETTE.travertine, 0, 0.66, -0.145);
   addDriverSilhouette(b, m, 0.0, 1.18, -0.18, CART_PALETTE.copperDeep, 0.96);
   for (const sx of [-0.56, 0.56]) {
     m.box(0.06, 0.88, 0.06, CART_PALETTE.brassAntique, sx, 1.16, 0.02);
     m.box(0.06, 0.88, 0.06, CART_PALETTE.brassAntique, sx, 1.16, -0.58);
   }
   addArchedCanopy(m, 0.64, 0.24, 0.82, 0.055, 8, CART_PALETTE.copperDeep, 2.02, -0.28);
-  addCargoSacksAndCrates(cg, 0, 1.18, -0.86, 1.02, 0.72, 0.92, "glazed");
+  tender(b,m,cg,-.85,.99,.84,CART_PALETTE.copperDeep);
 
   return finalizeCart(7, b, m, cg, em, [vent], axles, true, false, [1.66, 3.35]);
 }
@@ -924,9 +934,7 @@ function buildCartL8(): LeveledCartAsset {
   }
 
   // Rear armored bolted foundry cargo hopper (`z = -0.94`)
-  b.box(1.22, 0.56, 0.94, CART_PALETTE.basaltMid, 0, 0.70, -0.94);
-  m.box(1.28, 0.08, 0.98, CART_PALETTE.brassAntique, 0, 1.24, -0.94);
-  addCargoSacksAndCrates(cg, 0, 1.30, -0.94, 1.06, 0.66, 0.82, "hopper");
+  tender(b,m,cg,-.985,1.02,.873,CART_PALETTE.basaltMid);
 
   return finalizeCart(8, b, m, cg, em, [ventL, ventR], axles, true, false, [1.72, 3.45]);
 }
@@ -975,29 +983,19 @@ function buildCartL9(): LeveledCartAsset {
   addBrassHeadlamp(m, em, -0.46, 0.72, 1.50, 0.84);
   addBrassHeadlamp(m, em, 0.46, 0.72, 1.50, 0.84);
 
-  // HARMONIZED MEDITERRANEAN COACH BODY: deep burnished lapis lower waist + sunlit ivory travertine coach + open brass-railed engineer footplate!
-  b.box(1.28, 0.58, 1.98, CART_PALETTE.lapisDeep, 0, 0.62, -0.36);
-  b.box(1.26, 0.64, 1.56, CART_PALETTE.travertine, 0, 1.20, -0.57);
-  // Open front engineer footplate (`z = 0.22..0.64`) with twin brass cab pillars & clearly visible tram engineer!
-  for (const sx of [-0.58, 0.58]) {
-    m.box(0.055, 0.66, 0.055, CART_PALETTE.brassAntique, sx, 1.20, 0.58);
+  // A compact driving shelter ahead of the tender leaves the whole
+  // wheelbase aft of the engineer available for the cargo rack.
+  const p=CART_PALETTE;
+  b.box(1.21,.39,.69,p.lapisDeep,0,.62,.27);
+  b.box(1.21,.87,.09,p.cedarDark,0,1.01,-.023);
+  addDriverSilhouette(b,m,0,1.01,.30,p.guildOchre,.91);
+  for(const x of [-.563,.563]){
+    b.box(.068,.92,.065,p.brassAntique,x,1.01,.562);
+    b.box(.091,.10,.66,p.cedarMid,x,1.06,.27);
+    b.box(.092,.06,.74,p.travertine,x,1.82,.27);
   }
-  addDriverSilhouette(b, m, 0.0, 1.20, 0.42, CART_PALETTE.lapisDeep, 0.92);
-  // Proud cedar & antique-brass belt-frieze + recessed dark-slate mullioned coach windows (ZERO daytime neon-yellow slabs!)
-  for (const sx of [-0.67, 0.67]) {
-    b.box(0.04, 0.36, 1.88, CART_PALETTE.cedarMid, sx, 0.72, -0.36);
-    m.box(0.05, 0.075, 2.02, CART_PALETTE.brassAntique, sx, 1.18, -0.36);
-    m.box(0.05, 0.075, 2.02, CART_PALETTE.brassAntique, sx, 1.76, -0.36);
-    for (const wz of [-1.04, -0.56, -0.08]) {
-      b.box(0.04, 0.38, 0.34, CART_PALETTE.windowSlate, sx, 1.30, wz);
-      m.box(0.05, 0.04, 0.38, CART_PALETTE.brassBright, sx, 1.68, wz);
-    }
-  }
-  // Arched aged-verdigris coach roof + weathered cedar roof-rack framing sculpted commodity freight!
-  addArchedCanopy(b, 0.68, 0.28, 2.04, 0.06, 8, CART_PALETTE.verdigris, 1.84, -0.36);
-  b.box(1.00, 0.08, 1.58, CART_PALETTE.cedarDark, 0, 2.08, -0.36);
-  m.box(1.04, 0.06, 1.62, CART_PALETTE.brassAntique, 0, 2.12, -0.36);
-  addCargoSacksAndCrates(cg, 0, 2.18, -0.36, 0.90, 0.48, 1.38, "glazed");
+  addArchedCanopy(b,.663,.197,.79,.05,8,p.verdigris,1.91,.27);
+  tender(b,m,cg,-.774,1.37,.78,p.lapisDeep);
 
   return finalizeCart(9, b, m, cg, em, [ventFront, ventMid], axles, true, true, [1.68, 3.60]);
 }
@@ -1064,30 +1062,17 @@ function buildCartL10(): LeveledCartAsset {
     m.box(1.14, 1.26, 0.055, CART_PALETTE.brassAntique, 0, 0.59, bz);
   }
 
-  // REAR PASSENGER & FREIGHT BAY (`z = -1.66..-0.20`): Burnished Lapis Lower Panel + Ivory Travertine Upper Clerestory!
-  b.box(1.28, 0.58, 1.46, CART_PALETTE.lapisRich, 0, 0.62, -0.93);
-  b.box(1.26, 0.66, 1.44, CART_PALETTE.travertine, 0, 1.20, -0.93);
+  tender(b,m,cg,-.875,1.57,.807,CART_PALETTE.lapisRich);
   // Twin warm brass tail rail lanterns (`-Z`)
   addBrassLantern(m, em, -0.44, 0.98, -1.70, 0.78);
   addBrassLantern(m, em, 0.44, 0.98, -1.70, 0.78);
 
-  // Refined cedar/brass moldings & recessed dark-slate mullioned coach windows along BOTH bays (`+0.032u`, ZERO neon-yellow walls!)
-  for (const sx of [-0.67, 0.67]) {
-    b.box(0.04, 0.14, 0.96, CART_PALETTE.cedarMid, sx, 0.68, 0.55);
-    b.box(0.04, 0.14, 1.44, CART_PALETTE.cedarMid, sx, 0.68, -0.93);
-    m.box(0.05, 0.075, 0.98, CART_PALETTE.brassAntique, sx, 1.18, 0.55);
-    m.box(0.05, 0.075, 0.98, CART_PALETTE.brassAntique, sx, 1.78, 0.55);
-    m.box(0.05, 0.075, 1.48, CART_PALETTE.brassAntique, sx, 1.18, -0.93);
-    m.box(0.05, 0.075, 1.48, CART_PALETTE.brassAntique, sx, 1.78, -0.93);
-    for (const wz of [0.30, -0.54, -0.96, -1.38]) {
-      b.box(0.04, 0.38, 0.30, CART_PALETTE.windowSlate, sx, 1.32, wz);
-      m.box(0.05, 0.04, 0.34, CART_PALETTE.brassBright, sx, 1.70, wz);
-    }
+  for (const sx of [-.67,.67]){
+    b.box(.04,.14,.96,CART_PALETTE.cedarMid,sx,.68,.55);
+    b.box(.04,.38,.30,CART_PALETTE.windowSlate,sx,1.32,.30);
+    for(const y of [1.18,1.78])m.box(.05,.075,.98,CART_PALETTE.brassAntique,sx,y,.55);
   }
-
-  // Arched aged-verdigris dual roofs + HAMMERED BRASS RIBBED CUPOLA DOME crowning the front-center clerestory!
-  addArchedCanopy(b, 0.68, 0.28, 0.98, 0.06, 8, CART_PALETTE.verdigris, 1.86, 0.55);
-  addArchedCanopy(b, 0.68, 0.28, 1.48, 0.06, 8, CART_PALETTE.verdigris, 1.86, -0.93);
+  addArchedCanopy(b,.68,.28,.98,.06,8,CART_PALETTE.verdigris,1.86,.55);
   // Hammered-brass ribbed cupola with restrained dark-framed clerestory lantern & finial (`y = 2.10..2.94`)
   m.cyl(0.46, 0.48, 0.08, 8, CART_PALETTE.brassAntique, 0, 2.10, 0.52);
   b.cyl(0.39, 0.39, 0.16, 8, CART_PALETTE.windowSlate, 0, 2.18, 0.52);
@@ -1098,11 +1083,6 @@ function buildCartL10(): LeveledCartAsset {
   }
   m.dome(0.45, 8, CART_PALETTE.goldCupola, 0, 2.34, 0.52, 0.78);
   m.cyl(0.04, 0.08, 0.28, 6, CART_PALETTE.brassBright, 0, 2.68, 0.52);
-
-  // Rear weathered-cedar & antique-brass roof deck framing sculpted commodity freight (barrels, chests, amphorae & sacks!)
-  b.box(1.04, 0.07, 1.30, CART_PALETTE.cedarDark, 0, 2.10, -0.93);
-  m.box(1.08, 0.06, 1.34, CART_PALETTE.brassAntique, 0, 2.14, -0.93);
-  addCargoSacksAndCrates(cg, 0, 2.20, -0.93, 0.94, 0.52, 1.18, "glazed");
 
   return finalizeCart(10, b, m, cg, em, [ventL, ventR], axles, true, true, [1.72, 3.85]);
 }

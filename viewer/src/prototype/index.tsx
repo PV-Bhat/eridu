@@ -8421,7 +8421,8 @@ function CartInspectorCard({
     <aside class="obs-inspector cart-only" aria-label="Cart Trip Inspector">
       <header class="obs-card-head">
         <div class="obs-head-title">
-          <h3>{district(cart.fromSeat)} → {destLabel}</h3>
+          <h3><button class="shipment-sender" type="button" onClick={()=>onJumpSeat(cart.fromSeat)}
+            title={`Inspect ${district(cart.fromSeat)}`}>{district(cart.fromSeat)}</button> → {destLabel}</h3>
         </div>
         <button type="button" class="obs-x" onClick={onClose} aria-label="Clear cart route">×</button>
       </header>

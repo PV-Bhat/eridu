@@ -15,7 +15,7 @@ describe("The presentation clock",()=>{
     const wheel=makeWheel();
     wheel.computeBoundingBox();
     expect(wheel.boundingBox!.min.y).toBeCloseTo(-1,1);
-    const goods=["grain","bread","wine","timber","bricks","cloth","coin"];
+    const goods=["grain","bread","wine","timber","bricks","cloth","coin","furniture","clay","flax"];
     expect(new Set(goods.map(freightFor)).size).toBe(goods.length);
     for(const asset of fleet.levels){
       const mount=cargoMount(asset.cargo);

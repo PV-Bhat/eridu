@@ -17,15 +17,34 @@ export function makeRailMetal(){
   return m.build();
 }
 
+// Match the courier's separate dyed saddlecloth and streaming pennant.
+export function makeDistantCourier(){
+  const m=new MeshComposer(),bay=0x8c4a2d;
+  for(const x of [-.14,.14])for(const z of [-.42,.49])
+    m.box(.103,.65,.14,bay,x,0,z);
+  m.box(.4,.39,1.15,bay,0,.54,.04);
+  m.box(.26,.55,.31,bay,0,.74,.53);
+  m.box(.22,.23,.39,0x6e3a23,0,1.12,.7);
+  m.box(.11,.7,.15,0x3c291f,0,.19,-.56);
+  m.box(.33,.46,.24,0xffe6bc,0,.98,0);
+  m.box(.23,.27,.25,0xbb744d,0,1.44,.02);
+  m.cyl(.16,.18,.12,6,0xf5e2c6,0,1.68,.02);
+  m.box(.22,.18,.19,0xe89c32,.22,1.2,.22);
+  return m.build();
+}
+
 export function freightFor(good:string) {
   switch(good.toLowerCase()) {
     case "timber": case "wood": case "logs": return "timber";
-    case "bricks": case "brick": case "stone": case "clay": return "bricks";
+    case "bricks": case "brick": case "stone": return "bricks";
     case "wine": case "grapes": return "wine";
-    case "grain": case "wheat": case "flax": return "grain";
+    case "grain": case "wheat": return "grain";
     case "cloth": case "linen": return "cloth";
     case "bread": case "food": return "bread";
     case "gold": case "coins": case "coin": case "money": return "coin";
+    case "flax": return "flax";
+    case "clay": return "clay";
+    case "furniture": return "furniture";
     default: return "crate";
   }
 }
@@ -60,6 +79,28 @@ export function makeFreight(kind:Freight) {
       m.cyl(.11,.11,.056,6,wine?brass:oak,x,wine?.85:.70,z);
       if(wine)for(const d of [-1,1])m.box(.04,.211,.078,0xea8646,x+d*.144,.56,z,0,0,d*.42);
     }
+  } else if(kind==="furniture"){
+    // Two cedar chairs strapped to the rack, with a pierced backrest.
+    for(const z of [-.236,.236]){
+      m.box(.8,.115,.41,0xc98340,0,.365,z);
+      for(const x of [-.334,.334]){
+        m.box(.098,.88,.084,oak,x,0,z-.16);
+        m.box(.098,.39,.084,oak,x,0,z+.16);
+      }
+      m.box(.8,.141,.09,0xb4622a,0,.764,z-.16);
+      m.box(.76,.074,.09,0xe9a551,0,.57,z-.16);
+    }
+    for(const x of [-.239,.239])m.box(.043,.038,.973,rope,x,.905,0);
+  } else if(kind==="flax"){
+    for(const x of [-.32,0,.32]) {
+      m.cyl(.14,.164,.96,6,0xe7bd65,x,.21,-.48,Math.PI/2);
+      m.cyl(.154,.136,.96,6,0xd7ac41,x,.52,-.48,Math.PI/2);
+    }
+    for(const z of [-.24,.24])m.box(.98,.062,.047,oak,0,.664,z);
+  } else if(kind==="clay"){
+    m.box(.96,.27,.94,0x714029);
+    for(const x of [-.21,.21])for(const z of [-.21,.21])
+      m.cyl(.14,.24,.25,6,0xca7352,x,.268,z);
   } else if(kind==="bread"){
     m.box(.98,.34,.98,oak);
     for(let j=-1;j<2;j++)for(let i=-1;i<2;i++)m.cyl(.123,.153,.28,7,0xf4ae46,i*.308,.34,j*.31);

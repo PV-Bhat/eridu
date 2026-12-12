@@ -33,7 +33,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GOOD_COLOR } from "../icons";
 import { distantModel } from "./city-visibility";
-import { makeFreight, makeRailMetal, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
+import { makeFreight, makeDistantCourier, makeRailMetal, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
 import { defaults } from "./score-columns";
 import { createPorters } from "./street-life";
 import { continuesJourney } from "./playback";
@@ -1286,6 +1286,7 @@ export function createCityMotion(
   let giftRiderPool: { body: InstancedMesh; roof: InstancedMesh | null; isDedicated: boolean } | null = null;
   if (riderBundle) {
     const rBody = new InstancedMesh(riderBundle.body, mats.assetBodyMat, MAX_GIFT_RIDERS);
+    if(assetsAny?.walkerHorseRider)distantModel(rBody,makeDistantCourier());
     rBody.name="LeveledCart · courier";
     rBody.instanceMatrix.setUsage(DynamicDrawUsage);
     rBody.castShadow = false;
@@ -1330,7 +1331,7 @@ export function createCityMotion(
   group.add(riderPennantMesh);
 
   // 1 Single Instanced Soft Radial-Feathered Warm-Umber Contact-Shadow Pool tracking cleanly beneath EVERY visible cart, rider & walker!
-  const MAX_CONTACT_SHADOWS = MAX_CARTS + MAX_GIFT_RIDERS + MAX_WALKERS;
+  const MAX_CONTACT_SHADOWS = MAX_CARTS * 9 + MAX_GIFT_RIDERS + MAX_WALKERS;
   const contactShadowTex = makeCartContactShadowTex();
   const contactShadowGeo = new PlaneGeometry(1.18, 1.18);
   contactShadowGeo.rotateX(-Math.PI * 0.5);
@@ -1338,7 +1339,7 @@ export function createCityMotion(
     color: 0x261f1a,
     ...(contactShadowTex ? { map: contactShadowTex } : {}),
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.52,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -3606,9 +3607,22 @@ export function createCityMotion(
       const asset = leveledCartSet.get(c.cartLevel);
       _pos.set(c.worldX, roadElevationAt(c.worldX, c.worldZ) + 0.025, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
-      _scale.set(asset.shadowScale[0] * zoomLift, 1, asset.shadowScale[1] * zoomLift);
+      _scale.set(asset.shadowScale[0]*zoomLift*1.35,1,asset.shadowScale[1]*zoomLift*1.18);
       _mat4.compose(_pos, _quat, _scale);
       contactShadowMesh.setMatrixAt(idx++, _mat4);
+      // The soft chassis penumbra is complemented by small, denser
+      // contacts exactly where the wheel rims meet the relief.
+      if(currentAltitude<48){
+        const scale=(selectedCartId===c.trip.id?1.24:.94)*zoomLift;
+        for(const axle of asset.wheelAxles)for(const side of [-1,1]){
+          _wheelOffset.set(side*axle.halfTrack*scale,0,axle.z*scale).applyQuaternion(_quat);
+          const x=c.worldX+_wheelOffset.x,z=c.worldZ+_wheelOffset.z;
+          _pos.set(x,roadElevationAt(x,z)+.024,z);
+          _scale.set(.38*scale,1,1.6*axle.radius*scale);
+          _mat4.compose(_pos,_quat,_scale);
+          contactShadowMesh.setMatrixAt(idx++,_mat4);
+        }
+      }
     }
     for (let i = 0; cartsEnabled && i < activeGiftRiders.length && idx < MAX_CONTACT_SHADOWS; i++) {
       const r = activeGiftRiders[i]!;

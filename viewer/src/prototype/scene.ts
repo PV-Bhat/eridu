@@ -300,8 +300,7 @@ export function mountObservatoryScene(
   const harborShips = createHarborShipsSystem();
   const agentChars = createAgentCharacters3D();
   let actorsDirty=true;
-  const actors = renderer.extensions.has("WEBGL_multi_draw")
-    ? [createActorBatch(agentChars.group), createActorBatch(harborShips.group)] : [];
+  const actors = [createActorBatch(agentChars.group), createActorBatch(harborShips.group)];
   arch.setExternalSystems({ agentCharacters: true, harborShips: true });
   scene.add(arch.group, motion.group, living.group, harborShips.group, agentChars.group);
 

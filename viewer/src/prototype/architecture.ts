@@ -5307,16 +5307,15 @@ export function createCityArchitecture(
     blockHeatMesh.visible = view === "policies" || view === "awake";
     awakeColumnMesh.visible = view === "awake";
     const isWhiteout = view !== "city";
-    setPastoralVisible(!isWhiteout);
-    const showAct2Annexes = !isWhiteout && currentLodTier !== "macro_regional" && machineEraVisual.active && lastAct2ActiveCount > 0;
-    setAct2ExpansionVisible(showAct2Annexes);
-    const showTowerGlassSplit = !isWhiteout && currentLodTier !== "macro_regional";
+    // Split compare shares the city's geometry. Vary pigments and
+    // analysis overlays only, including rural lots and Act II annexes.
+    const showTowerGlassSplit = currentLodTier !== "macro_regional";
     for (let si = 0; si < placedSkyscrapers.length; si++) {
       const sk = placedSkyscrapers[si]!;
       sk.solidMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperSolidMat;
       if (sk.metallicMesh) sk.metallicMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperMetallicMat;
       if (sk.glazedMesh) sk.glazedMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperGlazedMat;
-      sk.emissiveMesh.visible = !isWhiteout;
+      sk.emissiveMesh.visible = true;
       if (sk.glassMesh) sk.glassMesh.visible = showTowerGlassSplit;
       sk.apronMesh.material = isWhiteout
         ? skyscraperWhiteoutMat
@@ -5329,13 +5328,8 @@ export function createCityArchitecture(
           ? citadelBasaltPodiumMat
           : citadelTravertinePodiumMat;
       for (let pi = 0; pi < sk.plinthMeshes.length; pi++) sk.plinthMeshes[pi]!.material = podiumMat;
-      for (let li = 0; li < sk.lampMeshes.length; li++) sk.lampMeshes[li]!.visible = !isWhiteout;
     }
-    syncStyledCityMaterials(isWhiteout, currentLodTier === "macro_regional");
     for (const pool of pools.values()) {
-      if (WHITEOUT_HIDDEN_DECOR_POOLS.has(pool.key)) {
-        pool.setWhiteoutHidden(isWhiteout);
-      }
       pool.applySplitViewColors(
         view,
         seatPolicyT,

@@ -2265,6 +2265,7 @@ export function mountObservatoryScene(
       syncFogDistance();
       mats.setCloudShadows?.(cityCloudStrength());
       living.setSplitHalfVisible(true);
+      riverfront.setActivity(livingCityOn && graphics.crowds, livingCityOn && graphics.fountains);
       harborShips.setVisible(!galleryMode);
       arch.setSplitOverlayHalf?.("city");
       motion.setOverlayVisible(false);
@@ -2297,7 +2298,9 @@ export function mountObservatoryScene(
       syncFogDistance();
       mats.setCloudShadows?.(0);
       living.setSplitHalfVisible(false);
-      riverfront.group.visible = false;
+      // The quay group owns masonry, plazas and guild towers too. Keep
+      // their transforms intact across the seam, only mute the activity.
+      riverfront.setActivity(false, false);
       harborShips.setVisible(false);
       arch.setSplitOverlayHalf?.(rightView);
       motion.setOverlayVisible(true);
@@ -2315,6 +2318,8 @@ export function mountObservatoryScene(
       const rightCalls = renderer.info.render.calls;
       const rightTris = renderer.info.render.triangles;
 
+      riverfront.setActivity(livingCityOn && graphics.crowds, livingCityOn && graphics.fountains);
+      harborShips.setVisible(!galleryMode);
       applyShadowSuppression(false);
       camera.clearViewOffset();
 

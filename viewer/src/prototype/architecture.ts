@@ -970,6 +970,7 @@ class AssetPool {
     if (!list) {
       const mesh=new InstancedMesh(geometry,source.material,this.capacity);
       mesh.name="Parcels · "+this.key;
+      mesh.count=0; // Constructor capacity is not the first frame's visible count.
       mesh.frustumCulled=false;
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.castShadow=source.castShadow;

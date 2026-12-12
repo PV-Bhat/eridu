@@ -637,9 +637,9 @@ const STEAM_WISP_FRAG = /* glsl */ `
       1.0
     );
     float swirl = 0.5 + 0.5 * sin(qs.x * 5.4 + cos(qs.y * 4.8 + ph) + vAge * 1.8);
-    float edge = 1.0 - smoothstep(0.42, 0.98, r2);
+    float edge = 1.0 - smoothstep(0.05, 0.98, max(r2,dot(q,q)));
     float lifeFade = smoothstep(0.0, 0.14, vAge) * pow(1.0 - smoothstep(0.24, 1.0, vAge), 1.45);
-    float a = lobes * mix(0.62, 1.12, swirl) * edge * lifeFade * vDistFade * 0.32;
+    float a = lobes * mix(0.62, 1.12, swirl) * edge * lifeFade * vDistFade * 0.43;
     if (a < 0.003) discard;
     vec3 col = mix(uColorShade, uColorTop, clamp(0.45 + qs.y * 0.38 + swirl * 0.20, 0.0, 1.0));
     #ifdef USE_FOG
@@ -1535,7 +1535,17 @@ export function createCityMotion(
   // Round 31/32/34/35 (Opus P1-2): Score-Multiplier-Driven Act II Arterial Trade-Flow Conduits & Illuminated Convoy Lanterns!
   const MAX_CONDUIT_SEGS = 360;
   const MAX_CONDUIT_PULSES = 420;
-  const convoyLanternGeo = new OctahedronGeometry(0.42, 0);
+  // Bind the Act II glint to the foremost light on the actual model.
+  // Some levels have paired lights, so use a vertex on the glass instead
+  // of the box centre, which would place the light between the lamps.
+  const convoyLights=leveledCartSet.levels.map(asset=>{
+    const pos=asset.emissive?.getAttribute("position");
+    if(!pos?.count)return null;
+    let front=0;
+    for(let i=1;i<pos.count;i++)if(pos.getZ(i)>pos.getZ(front))front=i;
+    return new Vector3().fromBufferAttribute(pos,front);
+  });
+  const convoyLanternGeo = new PlaneGeometry(1.3,1.3);
   const convoyLanternMat = new MeshBasicMaterial({
     color: 0xffd66b,
     transparent: true,
@@ -1544,6 +1554,19 @@ export function createCityMotion(
     depthWrite: false,
     toneMapped: false,
   });
+  convoyLanternMat.onBeforeCompile=shader=>{
+    shader.vertexShader="varying vec2 vLamp;\n"+shader.vertexShader.replace("#include <project_vertex>",`
+      vLamp=uv*2.-1.;
+      vec4 mvPosition=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+      mvPosition.xy+=position.xy*length(instanceMatrix[0].xyz);
+      gl_Position=projectionMatrix*mvPosition;
+    `);
+    shader.fragmentShader="varying vec2 vLamp;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+      float r2=dot(vLamp,vLamp);
+      diffuseColor.a*=(.45*exp(-5.*r2)+.55*exp(-44.*r2))*(1.-smoothstep(.2,1.,r2));
+      #include <opaque_fragment>
+    `);
+  };
   const convoyLanternMesh = new InstancedMesh(convoyLanternGeo, convoyLanternMat, MAX_CARTS);
   convoyLanternMesh.name = "Act2ConvoyLanterns";
   convoyLanternMesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -3783,6 +3806,13 @@ export function createCityMotion(
 
       pool.body.setMatrixAt(idx, _mat4);
       pool.metal.setMatrixAt(idx, _mat4);
+      const lamp=convoyLights[lvlIdx];
+      if (lamp && showLanterns && lanternIdx < MAX_CARTS) {
+        const pulse=sc*(.96 + .08*Math.sin(simClock*4 + c.runtimeId*1.3));
+        _pos.copy(lamp).applyMatrix4(_mat4);
+        loadMatrix.makeScale(pulse,pulse,pulse).setPosition(_pos);
+        convoyLanternMesh.setMatrixAt(lanternIdx++, loadMatrix);
+      }
       const load=loadFor(c.trip.good);
       load.setMatrixAt(load.count++,loadMatrix.multiplyMatrices(_mat4,pool.mount));
       if (pool.emissive) {
@@ -3845,7 +3875,7 @@ export function createCityMotion(
             const rise = (0.10 + Math.pow(age, 0.88) * 2.15) * sc;
             const driftAft = Math.pow(age, 1.08) * 1.85 * aftFactor * sc;
             const sway = Math.sin(simClock * 2.1 + c.runtimeId + p * 2.1 + age * 2.4) * 0.22 * age * sc;
-            const puffSize = (0.38 + Math.pow(age, 0.75) * 1.15) * sc;
+            const puffSize = (0.46 + Math.pow(age, 0.75) * 1.47) * sc;
             const seed = ((c.runtimeId * 0.371 + v * 0.217 + p * 0.618) % 1 + 1) % 1;
             const rot = seed * 6.2831 + age * (seed > 0.5 ? 1.4 : -1.4);
             puffPosArr[puffIdx * 3] = worldVentX - sinY * driftAft + cosY * sway;
@@ -3860,14 +3890,7 @@ export function createCityMotion(
         }
       }
 
-      if (showLanterns && lanternIdx < MAX_CARTS) {
-        const lPulse = 0.88 + 0.16 * Math.sin(simClock * 6.0 + c.runtimeId * 1.3);
-        _pos.set(c.worldX, y + asset.bounds.height * sc * 0.82 + 0.35, c.worldZ);
-        _quat.identity();
-        _scale.set(lPulse, lPulse, lPulse);
-        _mat4.compose(_pos, _quat, _scale);
-        convoyLanternMesh.setMatrixAt(lanternIdx++, _mat4);
-      }
+
 
       if (isSel) {
         cartRingMesh.position.set(c.worldX, y + 0.14, c.worldZ);

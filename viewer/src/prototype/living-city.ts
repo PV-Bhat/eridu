@@ -729,7 +729,7 @@ const PARTICLE_FRAG = /* glsl */ `
       float swirl1 = 0.5 + 0.5 * sin(qs.x * 5.2 + cos(qs.y * 4.6 + ph) + vLifeT * 1.4);
       float swirl2 = 0.5 + 0.5 * cos(qs.y * 8.4 - sin(qs.x * 7.8 - ph * 1.7) - vLifeT * 2.1);
       float feather = mix(0.55, 1.15, swirl1 * 0.65 + swirl2 * 0.35);
-      float edgeMask = 1.0 - smoothstep(0.45, 0.98, r2s);
+      float edgeMask = 1.0 - smoothstep(0.06, 0.98, max(r2,r2s));
       a = lobes * feather * edgeMask * 0.78;
       col = mix(uColor2, uColor, clamp(0.42 + qs.y * 0.38 + swirl1 * 0.22, 0.0, 1.0));
     #elif PARTICLE_MODE == ${MODE_GLINT}

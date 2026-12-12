@@ -373,6 +373,7 @@ export function resolveSandboxIdentity(run: EnrichedRunOption | null | undefined
 /* ───────────────────────────── Component 1: TopNavigationBar ───────────────────────────── */
 
 export interface TopNavigationBarProps {
+  lensBar?: import("preact").ComponentChildren;
   /** Active enriched run (`activeRunEnriched`), or `null` while the catalog / first frame loads. */
   activeRun: EnrichedRunOption | null;
   /** Current Act I day (`frame?.day ?? state.day`). */
@@ -783,6 +784,7 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
       </div>
 
       {/* ── RIGHT GROUP: Max 3 crisp 28px controls (Tools ▾ · + Run · Theme) ── */}
+      {props.lensBar}
       <div class="rf-nm-right">
         <div class="rf-tools-wrap" ref={toolsWrapRef}>
           <Button

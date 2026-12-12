@@ -96,6 +96,8 @@ export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame): void;
   focusSeat(seat: string): void;
+  watchJourney(id: string, report: (progress: number | null, queued: boolean) => void): boolean;
+  stopJourney(): void;
   focusBuilding(worldPos: readonly [number, number, number], radius?: number): void;
   setHideHud(hidden: boolean): void;
   /** C7-SK-1: Dynamic extra HUD drawer insets (px) so open slide-overs/ProductionStage never slice 3D bubbles or nameplates. */
@@ -535,6 +537,28 @@ export function mountObservatoryScene(
   // ---------------------------------------------------------------- Cities: Skylines Camera Controller
   const target = new Vector3(0, MIN_TARGET_Y, 0);
   const desiredTarget = new Vector3(0, MIN_TARGET_Y, 0);
+  let journey: {
+    id: string;
+    moving: boolean;
+    report: (progress: number | null, queued: boolean) => void;
+    lastPercent: number;
+  } | null = null;
+  function stopJourney() {
+    const previous = journey;
+    journey = null;
+    previous?.report(null, false);
+  }
+  function watchJourney(id: string, report: (progress: number | null, queued: boolean) => void) {
+    stopJourney();
+    const at = motion.journeyTarget(id);
+    if (!at || state.playing || state.selectedCartId !== id || state.view !== "city" || state.splitCompare) return false;
+    journey = {id, moving: !at.queued, report, lastPercent: -1};
+    desiredTarget.set(at.x, MIN_TARGET_Y + 1.1, at.z);
+    desiredDist = 38;
+    desiredPitch = 0.79;
+    markFrameDirty();
+    return true;
+  }
   const _lookAtPt = new Vector3();
   const lastShadowTarget = new Vector3(1e6, 0, 1e6);
   let lastShadowDist = -1;
@@ -663,6 +687,7 @@ export function mountObservatoryScene(
     preset: ShowcaseCameraPreset,
     immediate = false,
   ) {
+    stopJourney();
     if (
       preset === "overview" ||
       preset === "citadel" ||
@@ -945,6 +970,7 @@ export function mountObservatoryScene(
   }
 
   const onPointerDown = (e: PointerEvent) => {
+    stopJourney();
     if (e.button === 0) dragMode = "pan";
     else if (e.button === 2 || e.button === 1) dragMode = "orbit";
     else return;
@@ -1130,6 +1156,7 @@ export function mountObservatoryScene(
   };
 
   const onWheel = (e: WheelEvent) => {
+    stopJourney();
     e.preventDefault();
     const beforeHit = rayToGround(e.clientX, e.clientY, _hit) ? _hit.clone() : null;
     const factor = Math.exp(clamp(e.deltaY, -180, 180) * 0.0011);
@@ -2269,6 +2296,22 @@ export function mountObservatoryScene(
     const dt = Math.min(0.05, elapsed);
     lastTs = ts;
     elapsedSec += dt;
+    // A shipment can take longer to traverse a city than the day stays
+    // on screen. Animate the existing fleet locally with the observer day
+    // pinned. The ledger, event time and agent state never advance here.
+    if (journey) {
+      const at = motion.journeyTarget(journey.id);
+      if (!at || keys.size || (journey.moving && at.queued)) stopJourney();
+      else {
+        journey.moving ||= !at.queued;
+        desiredTarget.set(at.x, MIN_TARGET_Y+1.1, at.z);
+        const pct = Math.floor(at.progress*100);
+        if (journey.lastPercent !== (at.queued ? -2 : pct)) {
+          journey.lastPercent = at.queued ? -2 : pct;
+          journey.report(pct, at.queued);
+        }
+      }
+    }
 
     // Keyboard smooth Cities: Skylines glide (altitude-scaled!)
     if (keys.size > 0) {
@@ -2322,7 +2365,7 @@ export function mountObservatoryScene(
     // Skips redundant 60 FPS WebGL + EffectComposer passes (~95% GPU savings, especially in 2x-pass Split Compare!)
     // while waking in < 1ms on ANY camera move, hover/selection, state change, rise animation, resize, or Play toggle.
     const hasActiveRise = arch.getRisingLotCount() > 0;
-    const shouldRender = state.playing || cameraMoving || frameDirty || shadowDirty || hasActiveRise;
+    const shouldRender = state.playing || journey !== null || cameraMoving || frameDirty || shadowDirty || hasActiveRise;
 
     if (shouldRender) {
       if (wasIdlePaused) {
@@ -2343,7 +2386,7 @@ export function mountObservatoryScene(
       }
       harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
       agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
-      motion.animate(dt, state.playing, state.speed * machineCartSpeedMult);
+      motion.animate(dt, state.playing || journey !== null, journey ? 1 : state.speed * machineCartSpeedMult);
 
       renderFrame();
 
@@ -2376,6 +2419,7 @@ export function mountObservatoryScene(
   let lastBuildMs = 0;
 
   function setFrame(nextFrame: ResearchDayFrame) {
+    if (frame !== nextFrame) stopJourney();
     const buildT0 = performance.now();
     const prevSource = frame?.sourceId;
     const prevCount = frame?.agentCount;
@@ -2495,6 +2539,8 @@ export function mountObservatoryScene(
   }
 
   function updateState(nextState: ObservatoryState) {
+    if (journey && (nextState.selectedCartId !== journey.id || nextState.playing ||
+      nextState.view !== "city" || nextState.splitCompare || nextState.day !== state.day)) stopJourney();
     const prev = state;
     state = { ...nextState };
     markFrameDirty();
@@ -2568,6 +2614,8 @@ export function mountObservatoryScene(
       prev.selectedPolicyId !== state.selectedPolicyId ||
       prev.selectedCartId !== state.selectedCartId ||
       prev.cartFilter !== state.cartFilter ||
+      prev.tradePathMode !== state.tradePathMode ||
+      prev.tradeGood !== state.tradeGood ||
       prev.signalFilter !== state.signalFilter;
 
     if (needsFullVisualRebuild) {
@@ -2818,6 +2866,8 @@ export function mountObservatoryScene(
 
   return {
     updateState,
+    watchJourney,
+    stopJourney,
     setFrame,
     focusSeat,
     focusBuilding,

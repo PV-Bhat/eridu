@@ -32,7 +32,8 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { GOOD_COLOR } from "../icons";
-import { makeFreight, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
+import { distantModel } from "./city-visibility";
+import { makeFreight, makeRailMetal, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
 import { defaults } from "./score-columns";
 import { createPorters } from "./street-life";
 import { continuesJourney } from "./playback";
@@ -1188,6 +1189,7 @@ export function createCityMotion(
     group.add(body);
 
     const metal = new InstancedMesh(asset.metal, cartMetalMat, MAX_CARTS);
+    if(lvl===9)distantModel(metal,makeRailMetal());
     metal.name = `LeveledCartL${lvl}Metal`;
     metal.instanceMatrix.setUsage(DynamicDrawUsage);
     metal.castShadow = false;
@@ -1230,6 +1232,7 @@ export function createCityMotion(
     polygonOffsetUnits: -1,
   });
   const wheelSpokeMesh = new InstancedMesh(wheelSpokeGeo, wheelSpokeMat, MAX_WHEEL_SPOKES);
+  distantModel(wheelSpokeMesh,makeWheel(true));
   wheelSpokeMesh.name = "LeveledCartSpinningWheels";
   wheelSpokeMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   wheelSpokeMesh.castShadow = false;
@@ -1283,6 +1286,7 @@ export function createCityMotion(
   let giftRiderPool: { body: InstancedMesh; roof: InstancedMesh | null; isDedicated: boolean } | null = null;
   if (riderBundle) {
     const rBody = new InstancedMesh(riderBundle.body, mats.assetBodyMat, MAX_GIFT_RIDERS);
+    rBody.name="LeveledCart · courier";
     rBody.instanceMatrix.setUsage(DynamicDrawUsage);
     rBody.castShadow = false;
     rBody.receiveShadow = true;
@@ -1295,6 +1299,7 @@ export function createCityMotion(
     let rRoof: InstancedMesh | null = null;
     if (riderBundle.roof) {
       rRoof = new InstancedMesh(riderBundle.roof, mats.assetRoofMat, MAX_GIFT_RIDERS);
+      rRoof.name="LeveledCart · pennant";
       rRoof.instanceMatrix.setUsage(DynamicDrawUsage);
       rRoof.castShadow = false;
       rRoof.receiveShadow = true;

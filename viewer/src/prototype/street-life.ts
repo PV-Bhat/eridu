@@ -5,6 +5,8 @@ import { Masonry, parcelSeed } from "./masonry";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
 import type { HarborBerthAnchor } from "./architecture";
 
+import { distantModel } from "./city-visibility";
+
 type Role = "citizen" | "potter" | "steward" | "carrier" | "rider";
 
 // The sign identifies the side of the body. The joint number selects
@@ -20,6 +22,39 @@ class Rig extends Masonry {
     g.setAttribute("limb",new Float32BufferAttribute(this.joints,1));
     return g;
   }
+}
+
+// Match the pivots, colors and role silhouettes of the near rig. At
+// valley scale a face is well under one pixel but a swinging leg is not.
+function pilgrim(role:Role) {
+  const m=new Rig();
+  const riding=role==="rider", loading=role==="carrier", official=role==="steward";
+  const cloth=official?0x405985:riding?0xa64c33:0xffe6b7;
+  const rise=riding ? .71:0;
+  if(riding){
+    for(const dir of [-1,1]) for(const end of [-1,1]){
+      const x=dir*.15,z=end*.49;
+      m.box(x,.45,z,.17,.58,.17,0x8e4829);m.bind(dir*(end>0?5:7));
+      m.box(x,0,z,.13,.45,.17,0x552e24);m.bind(dir*(end>0?6:8));
+    }
+    m.box(0,.84,0,.49,.5,1.15,0x8e4829);
+    m.box(0,1.05,.5,.34,.68,.36,0x8e4829);
+    m.box(0,1.46,.78,.26,.29,.47,0x8e4829);
+    m.bind(9);
+  }
+  for(const d of [-1,1]){
+    const x=d*(riding ? .285:.109);
+    m.box(x,.35+rise,0,.16,.4,.16,0x593b35); m.bind(riding?9:d);
+    m.box(x,rise,.025,.13,.36,.17,0x804d35); m.bind(riding?9:2*d);
+    m.box(d*.234,.91+rise,0,.15,.33,.15,cloth); m.bind(loading||riding?9:3*d);
+    m.box(d*.234,(loading||riding ? .91:.657)+rise,.065,.13,.27,.15,0xbc764b);m.bind(loading||riding?9:4*d);
+  }
+  m.taper(0,(official ? .25:.52)+rise,0,.269,.213,official?1.04:.77,cloth,5);
+  m.box(0,1.29+rise,.014,.243,.29,.26,0xbc764b);
+  m.taper(0,1.55+rise,0,role==="potter"||loading ? .253:.166,.14,.133,official?0xe5ae51:0xffefcf,5);
+  if(role==="potter") m.taper(0,.75,-.284,.205,.135,.55,0xb35434,5);
+  if(loading)m.box(0,.822,.333,.455,.376,.34,0xbc804b);
+  return m.geometry();
 }
 
 function inhabitant(role:Role) {
@@ -158,6 +193,7 @@ export function createPorters() {
   };
   const make=(role:Role)=>{
     const mesh=new InstancedMesh(inhabitant(role),linen,160);
+    distantModel(mesh,pilgrim(role));
     // Three chooses the shader defines before drawing the first
     // instance. A rural replay can start with an empty rider pool.
     mesh.setColorAt(0,new Color(0,0,0));

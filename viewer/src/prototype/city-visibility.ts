@@ -3,6 +3,15 @@ import {
   InstancedMesh, Matrix4, Mesh, Object3D, Sphere, Vector3,
 } from "three";
 
+const variants=new WeakMap<Object3D,{street:BufferGeometry;valley:BufferGeometry}>();
+// Swap just the surface. Both keep the same transform, gait clock,
+// articulation and instance stream. Never mutate the shared source mesh.
+export function distantModel(mesh:InstancedMesh,valley:BufferGeometry){
+  const street=mesh.geometry;
+  variants.set(mesh,{street,valley});
+  street.addEventListener("dispose",()=>valley.dispose());
+}
+
 // Terrain and curbs span the map. Rejecting the whole mesh never saves a
 // triangle. Partition the immutable source once, keeping a single draw and
 // conservative bounds for triangles that cross tile boundaries.
@@ -82,7 +91,13 @@ export function cityVisibility(groups:Group[]) {
   const surfaces=new WeakMap<BufferGeometry,ReturnType<typeof tileSurface>>();
   const changed:Backup[]=[];
   let active:Frustum|null=null;
+  let far=false;
+  const swapped:InstancedMesh[]=[];
   function visit(o:Object3D) {
+    if(far && o instanceof InstancedMesh){
+      const shape=variants.get(o);
+      if(shape){o.geometry=shape.valley;swapped.push(o)}
+    }
     const span = citySurfaces.get(o.name);
     if(span && o instanceof Mesh && o.geometry.hasAttribute("position")) {
       let clip=surfaces.get(o.geometry);
@@ -94,7 +109,7 @@ export function cityVisibility(groups:Group[]) {
       return;
     }
     if(!active || !(o instanceof InstancedMesh) || o.count<5 || !o.layers.isEnabled(0))return;
-    if(!o.name.startsWith("LeveledCart") && !o.name.startsWith("Articulation ·") && !o.name.startsWith("Promenade crew") && !o.name.startsWith("Pastoral"))return;
+    if(!o.name.startsWith("Lot motion ·") && !o.name.startsWith("LeveledCart") && !o.name.startsWith("Articulation ·") && !o.name.startsWith("Promenade crew") && !o.name.startsWith("Pastoral"))return;
     const geo=o.geometry as BufferGeometry;
     if(!geo.boundingSphere)geo.computeBoundingSphere();
     const src=o.instanceMatrix.array, tint=o.instanceColor?.array;
@@ -136,12 +151,15 @@ export function cityVisibility(groups:Group[]) {
       }
     }
   }
-  return (camera:Camera, compact:boolean, draw:()=>void)=>{
+  return (camera:Camera, compact:boolean, draw:()=>void, full=false)=>{
+    far=!full && camera.position.y>(far?64:72);
     active=compact?frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;
     try {
       for(const group of groups) group.traverseVisible(visit);
       draw();
     } finally {
+      for(const o of swapped)o.geometry=variants.get(o)!.street;
+      swapped.length=0;
       for(const {mesh,matrices,colors,count} of changed){
         mesh.count=count;
         mesh.instanceMatrix.array.set(matrices.subarray(0,count*16));

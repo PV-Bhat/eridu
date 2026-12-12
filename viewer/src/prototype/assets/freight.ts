@@ -1,6 +1,22 @@
 import { BufferGeometry, CylinderGeometry, Matrix4, RingGeometry } from "three";
 import { MeshComposer } from "./builder";
 
+// Silhouette of the L9 engine from above. Its carriage, load, headlamps,
+// steam vents and three independent axles still use the original streams.
+export function makeRailMetal(){
+  const m=new MeshComposer();
+  m.box(1.26,.18,2.94,0x393636,0,.44,.02);
+  m.box(1.2,.35,.28,0xb58142,0,.14,1.54);
+  m.cyl(.42,.42,.86,8,0x9d5436,0,1.06,.61,Math.PI/2);
+  for(const z of [.78,1.26]){
+    m.cyl(.105,.11,1.17,5,0x393636,0,1.44,z);
+    m.cyl(.157,.165,.14,6,0xe4ac4f,0,2.51,z);
+    m.cyl(.455,.455,.08,8,0xe4ac4f,0,1.06,z,Math.PI/2);
+  }
+  for(const x of [-.58,.58])m.box(.062,.66,.062,0xbb884a,x,1.20,.58);
+  return m.build();
+}
+
 export function freightFor(good:string) {
   switch(good.toLowerCase()) {
     case "timber": case "wood": case "logs": return "timber";
@@ -65,8 +81,17 @@ export function cargoMount(g:BufferGeometry) {
 
 // The tire is open between the hub and felloe. All surfaces share the
 // axle rotation including the spokes, brass boss and the oak cheeks.
-export function makeWheel(){
+export function makeWheel(distant=false){
   const m=new MeshComposer();
+  if(distant){
+    const tire=new CylinderGeometry(1,1,1,8,1,true);
+    m.addGeometry(tire,0x362b26,{rz:Math.PI/2});
+    const rim=new RingGeometry(.58,1,8);
+    for(const sign of [-1,1])m.addGeometry(rim,0xd9903e,{x:sign*.5,ry:sign*Math.PI/2});
+    tire.dispose();rim.dispose();
+    for(const a of [0,Math.PI/2])m.box(.57,1.77,.16,0xf4c26a,0,-.885*Math.cos(a),-.885*Math.sin(a),0,a);
+    return m.build();
+  }
   const tire=new CylinderGeometry(1,1,1,14,1,true);
   m.addGeometry(tire,0x362b26,{rz:Math.PI/2});
   const rim=new RingGeometry(.816,1,14);

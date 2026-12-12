@@ -1924,6 +1924,13 @@ float eriduCloudShade(vec3 viewPos) {
         vec2 pane=vBays;
         vec2 footprint=fwidth(pane);
         if (pane.x>=31.99) { ${arcade} }
+        else if(pane.x>=0. && pane.x<=1.) {
+          // The same room field as the street shader, integrated over
+          // an unresolved pane instead of resolving individual mullions.
+          float room=.5+.5*sin(dot(vEriduWorldPos,vec3(.74,1.52,.65)));
+          float lamp=clamp(2.7*uLanterns,0.,1.)*smoothstep(.45,.91,room);
+          totalEmissiveRadiance+=mix(vec3(.029,.05,.067),vec3(1.23,.56,.154),lamp);
+        }
       `));
   };
 

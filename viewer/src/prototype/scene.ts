@@ -34,7 +34,7 @@ import {
 } from "./living-city";
 import { createLightingAndPost, createObservatoryMaterials, MUTED_ROOF_PALETTE } from "./materials";
 import { createCityMotion, type OverlayArcPickInfo } from "./motion";
-import { awaitPrefetchDay, prefetchResearchDay } from "./run-adapter";
+import { awaitPrefetchDay } from "./run-adapter";
 import {
   ARCHITECTURAL_STYLE_BY_ID,
   DEFAULT_ARCHITECTURAL_STYLE,
@@ -2264,7 +2264,7 @@ export function mountObservatoryScene(
     arch.prepareParcels(camera,city,shadows);
     riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic
       && (state.view === "city" || state.splitCompare || state.view==="custom" || state.view==="score");
-    paint(camera, city && !shadows, drawScene);
+    paint(camera, city && !shadows, drawScene, state.renderDistance==="ultra");
     if (pendingPresentation && frame) {
       pendingPresentation = false;
       callbacks.onPresented?.(frame);
@@ -2642,11 +2642,6 @@ export function mountObservatoryScene(
     const prevCount = frame?.agentCount;
     frame = nextFrame;
     pendingPresentation = true;
-
-    // Background prefetch ONLY day+1 (NEVER day-1 -> ZERO Day-100 2.1s main-thread parse hitch!)
-    if (nextFrame.day < nextFrame.totalDays) {
-      void prefetchResearchDay(nextFrame.sourceId, nextFrame.day + 1);
-    }
 
     // Cache coherent Master Grid across days AND across run switches (Game Cache L3 -> instant run switches!)
     if (!graph || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {

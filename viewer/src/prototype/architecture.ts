@@ -820,14 +820,19 @@ function buildStreetOptimizedGeometry(src: BufferGeometry, minArea: number): Buf
     const ay = pos.getY(i0), by = pos.getY(i1), cy = pos.getY(i2);
     // ONLY strip ground-contact undersides (`y < 0.22`); NEVER strip elevated roof eaves (`y >= 0.22`)!
     if (ny < -0.82 && Math.max(ay, by, cy) < 0.22) continue;
-    if (minArea > 0 && uv.getX(i0)<64) {
+    const pane=uv.getX(i0)>=64;
+    const valley=minArea>=.12;
+    if(valley && ny<-.985)continue;
+    if (minArea > 0 && (!pane || valley)) {
       const ax = pos.getX(i0), az = pos.getZ(i0);
       const abx = pos.getX(i1) - ax, aby = by - ay, abz = pos.getZ(i1) - az;
       const acx = pos.getX(i2) - ax, acy = cy - ay, acz = pos.getZ(i2) - az;
       const cx = aby * acz - abz * acy;
       const cy2 = abz * acx - abx * acz;
       const cz = abx * acy - aby * acx;
-      if (0.5 * Math.hypot(cx, cy2, cz) < minArea) continue;
+      // Window returns are thin strips. Preserve the actual front pane
+      // and its UVs at every distance, even on the smallest buildings.
+      if (0.5 * Math.hypot(cx, cy2, cz) < (pane ? .036 : minArea)) continue;
     }
     keepIdx.push(i0);
   }
@@ -956,7 +961,7 @@ class AssetPool {
       list={mesh,slots:[],firstDirty:Infinity,lastDirty:-1};
       this.viewLists.set(geometry,list);
     }
-    list.mesh.material=geometry===this.lodBodyGeo && this.districtMasonry ? this.districtMasonry.wall
+    list.mesh.material=(geometry===this.lodBodyGeo || geometry===this.distantBody) && this.districtMasonry ? this.districtMasonry.wall
       : geometry===this.lodRoofGeo && this.districtMasonry ? this.districtMasonry.roof : source.material;
     return list;
   }
@@ -967,7 +972,7 @@ class AssetPool {
       mesh.count=0;
     }
     const compact=!!frustum && (this.architectural || this.entries.length>=2) &&
-      (!!this.lodBodyGeo || this.lodCategory==="landmark" || this.lodCategory==="macro_landmark");
+      (!!this.lodBodyGeo || this.key.startsWith("tree") || this.key.startsWith("macroAqueduct") || this.lodCategory==="landmark" || this.lodCategory==="macro_landmark");
     if (compact!==this.drawingLists) {
       for (const b of this.buckets) {
         for (const m of [b.body,b.roof]) if (m) {
@@ -1198,12 +1203,12 @@ class AssetPool {
     // Retain full building contours, glazing and roof textures through the
     // middle distance. Thin trim stops contributing before whole wings do.
     this.middleBody = this.streetBodyGeo && this.lodBodyGeo
-      ? buildStreetOptimizedGeometry(bundle.body,0.12)
+      ? buildStreetOptimizedGeometry(bundle.body,.3)
       : isHero && key!=="bridgeArch" ? buildStreetOptimizedGeometry(bundle.body,.024) : null;
     // Retire finer trim on the same authored mesh, keeping the real
     // roof pitch, UV-encoded windows and material at valley scale.
-    this.distantBody=this.architectural && this.middleBody && !isHero
-      ? buildStreetOptimizedGeometry(bundle.body,.34) : null;
+    this.distantBody=this.architectural && this.middleBody
+      ? buildStreetOptimizedGeometry(bundle.body,isHero ? .12 : 1.32) : null;
     indexDrawSurface(this.distantBody);
     indexDrawSurface(this.middleBody);
     indexDrawSurface(this.streetBodyGeo);
@@ -1216,6 +1221,7 @@ class AssetPool {
     for (let q = 0; q < bucketCount; q++) {
       const sphere = new Sphere(new Vector3(0, 0, 0), 1);
       const body = new InstancedMesh(initBodyGeo, bodyMat, perBucketCap);
+      body.name="Lot · "+key;
       body.instanceMatrix.setUsage(DynamicDrawUsage);
       body.castShadow = castShadow;
       body.receiveShadow = receiveShadow;
@@ -1226,6 +1232,7 @@ class AssetPool {
       let roof: InstancedMesh | null = null;
       if (initRoofGeo) {
         roof = new InstancedMesh(initRoofGeo, roofMat, perBucketCap);
+        roof.name="Lot roof · "+key;
         roof.instanceMatrix.setUsage(DynamicDrawUsage);
         roof.castShadow = castShadow;
         roof.receiveShadow = receiveShadow;
@@ -1238,6 +1245,7 @@ class AssetPool {
       let anim: InstancedMesh | null = null;
       if (bundle.animated) {
         anim = new InstancedMesh(bundle.animated.geometry, bodyMat, perBucketCap);
+        anim.name="Lot motion · "+key;
         anim.instanceMatrix.setUsage(DynamicDrawUsage);
         anim.castShadow = false;
         anim.receiveShadow = false;

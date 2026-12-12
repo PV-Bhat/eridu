@@ -515,7 +515,7 @@ function framedWindow(
     body.box(w, h, d, col, wx, y + ly, wz, ry);
   };
 
-  putBox(winW, winH, 0.05, PALETTE.windowDark, 0, 0, 0.02);
+  putBox(winW, winH, 0.05, PALETTE.windowGlass, 0, 0, 0.02);
   putBox(winW + 0.16, 0.075, 0.11, sillCol, 0, -0.055, 0.048);
   putBox(winW + 0.20, 0.08, 0.12, PALETTE.timberDark, 0, winH - 0.01, 0.052);
 
@@ -580,6 +580,17 @@ function stripedAwning(
   for (const sx of [-0.24, 0.24]) {
     const [sxPos, szPos] = rotXZ(x, z, sx * w, 0, ry);
     centeredBox(body, stripeW, 0.08, d + 0.01, PALETTE.clothCream, sxPos, topY + 0.008, szPos, slope, ry, 0);
+  }
+
+  // Return the stripes over the rail, where they are visible at street
+  // level. The two cream panels follow the exact edges of the roof bands.
+  const edges = [-0.5,-0.335,-0.145,0.145,0.335,0.5];
+  for (let i = 0; i < edges.length-1; i++) {
+    const a=edges[i]!, b=edges[i+1]!;
+    const [u,v] = rotXZ(x,z,(a+b)*w/2,Math.cos(slope)*d*0.5+0.012,ry);
+    const height=0.16+(i%2)*0.043;
+    (i%2 ? body : roof).box((b-a)*w,height,0.045,i%2 ? PALETTE.clothCream : PALETTE.whiteRoofBase,
+      u,topY-drop-height+0.02,v,ry);
   }
 }
 

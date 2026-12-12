@@ -4020,7 +4020,7 @@ export function createCityMotion(
    *     and clean depot turnaround pause instead of `t % 1.0` teleportation!
    *   - P1-4 FIX: Analytic curve tangent `yaw` (zero sideways crabbing!).
    */
-  function stepCarts(dtSec: number, speed: number) {
+  function stepCarts(dtSec: number, speed: number, upload: boolean) {
     const dt = dtSec * Math.max(0.5, speed);
     const headwaySq = MIN_CART_HEADWAY * MIN_CART_HEADWAY;
 
@@ -4110,12 +4110,11 @@ export function createCityMotion(
       if (!c.visible) continue;
 
       let speedFactor = 1.0;
-      if (c.escapeTimer > 0) {
-        // Persistent deadlock escape: glide cleanly at 0.78 speed until junction clears (NEVER self-resets!)
-        c.escapeTimer = Math.max(0, c.escapeTimer - dt);
-        c.waitSec = 0;
-        speedFactor = 0.78;
-      } else {
+      // Avoid advancing straight through the vehicle ahead when a depot
+      // queue lasts longer than the junction tie-break timer.
+      let behindConvoy = false;
+      c.escapeTimer = Math.max(0, c.escapeTimer - dt);
+      {
         const fwdX = Math.sin(c.yaw);
         const fwdZ = Math.cos(c.yaw);
         const gx = Math.floor(c.worldX / cellSize);
@@ -4154,11 +4153,14 @@ export function createCityMotion(
                   // Same-heading convoy: filter parallel lanes (`lat < 1.15`) + deterministic mutual-block tiebreak!
                   if (lat >= 1.15) continue;
                   if (oSeesC && c.runtimeId < o.runtimeId) continue;
-                  speedFactor = dSq < 20.25 ? 0.0 : 0.30;
-                  break outerCart;
+                  behindConvoy = true;
+                  const gap = Math.max(0, ahead - 4.15);
+                  speedFactor = Math.min(speedFactor, gap / (MIN_CART_HEADWAY - 4.15),
+                    gap / Math.max(0.001, c.worldSpeed * dt));
+                  if (speedFactor === 0) break outerCart;
                 } else if (headingDot > -0.35 && dSq < 20.25 && lat < 2.2) {
                   // Crossing junction: higher runtimeId yields unless already escaping
-                  if (o.runtimeId < c.runtimeId) {
+                  if (o.runtimeId < c.runtimeId && (c.escapeTimer <= 0 || o.escapeTimer > 0)) {
                     speedFactor = 0.0;
                     break outerCart;
                   }
@@ -4191,7 +4193,7 @@ export function createCityMotion(
 
         if (speedFactor < 0.05) {
           c.waitSec += dt;
-          if (c.waitSec >= 1.2) {
+          if (!behindConvoy && c.waitSec >= 1.2) {
             c.escapeTimer = 1.65;
             c.waitSec = 0;
             speedFactor = 0.78;
@@ -4201,6 +4203,9 @@ export function createCityMotion(
         }
       }
 
+      // Brake immediately, then roll back into motion without snapping
+      // wheel rotation and body roll to cruising speed in a single frame.
+      speedFactor = Math.min(speedFactor, c.curSpeedFactor + dt * 2.85);
       const stepDist = c.worldSpeed * speedFactor * dt;
       c.t += stepDist / c.pathLen;
       c.distTraveled += stepDist;
@@ -4397,7 +4402,7 @@ export function createCityMotion(
     activeGiftRiders.length = rWrite;
 
     // 5. Advance multi-block sidewalk & Forum walkers smoothly!
-    stepWalkers(dt);
+    if (!upload) return;
 
     // Note: cartColorsDirty & giftRiderColorsDirty are already gated strictly on spawn/completion/compaction above!
     syncCartMeshes();
@@ -6016,7 +6021,12 @@ export function createCityMotion(
     if (!playing) return;
     simClock += dtSec * Math.max(0.5, speed);
     if (analysisHideTraffic) return;
-    stepCarts(dtSec, speed);
+    // At 8×, a single large step could skip an entire junction before
+    // rebuilding its spatial buckets. Keep the physical sampling interval
+    // bounded while retaining the user's playback rate.
+    const steps = Math.max(1, Math.ceil(dtSec * speed / 0.045));
+    stepWalkers(dtSec * Math.max(0.5,speed));
+    for (let i=0; i<steps; i++) stepCarts(dtSec/steps, speed, i === steps-1);
   }
 
   function pickCart(ray: Ray): string | null {

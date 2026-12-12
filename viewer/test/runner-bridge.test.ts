@@ -64,6 +64,11 @@ type BridgeMod = {
     cleanup: () => void;
   };
   createRunsJsonHandler: (dirOverride?: string) => (req: { url?: string }, res: FakeRes) => void;
+  replayLibrary: (root:string, localRoot:string) => {
+    entries(): {name:string}[];
+    observer(rel:string): string | null;
+    continuation(name:string): string | null;
+  };
   listRuns: (dirOverride?: string) => Array<{ name: string; live: boolean; committed_days: number; days: number }>;
 };
 
@@ -410,6 +415,21 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     expect(resStop.json().job.status).toBe("stopped");
     expect(spawned[0]!.child.killed).toBe(true);
     bridge.cleanup();
+  });
+
+  it("mounts completed observers only, with local precedence and no private access", () => {
+    const library = bridgeMod.replayLibrary(runsDir, pathMod.join(tmpDir,"empty"));
+    const names = library.entries().map(r=>r.name);
+    expect(names).toContain("completed-has-mo");
+    expect(names).not.toContain("still-running-export");
+    expect(names).not.toContain("sandbox-existing");
+    const manifest = "runs/completed-has-mo/export/observer/run_manifest.json";
+    expect(library.observer(manifest)).toBeTruthy();
+    expect(library.continuation("completed-has-mo")).toBeTruthy();
+    expect(library.observer("runs/completed-has-mo/run.sqlite")).toBeNull();
+    expect(library.observer("runs/sandbox-existing/private/secret.json")).toBeNull();
+    expect(library.observer("runs/completed-has-mo/export/observer/../../run.sqlite")).toBeNull();
+    expect(bridgeMod.replayLibrary(runsDir,runsDir).observer(manifest)).toBeNull();
   });
 
   it("preserves data-guard.js security invariants and ?live=1 catalog freshness", async () => {

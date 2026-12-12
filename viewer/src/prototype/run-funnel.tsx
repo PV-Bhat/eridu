@@ -374,7 +374,7 @@ export function resolveSandboxIdentity(run: EnrichedRunOption | null | undefined
 /* ───────────────────────────── Component 1: TopNavigationBar ───────────────────────────── */
 
 export interface TopNavigationBarProps {
-  lensBar?: import("preact").ComponentChildren;
+  onOpenCamera?: () => void;
   /** Active enriched run (`activeRunEnriched`), or `null` while the catalog / first frame loads. */
   activeRun: EnrichedRunOption | null;
   /** Current Act I day (`frame?.day ?? state.day`). */
@@ -784,12 +784,7 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
         )}
       </div>
 
-      {props.lensBar}
       <div class="rf-nm-right">
-        {onOpenShare && <Button variant="outline" size="sm" class="rf-city-share"
-          onClick={() => runActionAndClose(onOpenShare)} title="Share this city and cite the run">
-          Share
-        </Button>}
         <div class="rf-tools-wrap" ref={toolsWrapRef}>
           <Button
             variant="outline"
@@ -808,6 +803,10 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
             <div class="rf-tools-popover" id={toolsMenuId} role="menu" aria-label="Observatory tools">
               <div class="rf-tools-section">
                 <div class="rf-tools-heading">Observatory Tools</div>
+                {props.onOpenCamera && <button type="button" class="rf-tools-item" role="menuitem"
+                  onClick={() => runActionAndClose(props.onOpenCamera!)}>
+                  <span>Camera &amp; light</span>
+                </button>}
                 {onOpenCityCraft && (
                   <button
                     type="button"

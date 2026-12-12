@@ -87,7 +87,7 @@ export interface HarborShipsSystem {
   setMachineEraVisual(visual: MachineEraVisualState): void;
   setVisible(visible: boolean): void;
   setLodAltitude(altitude: number, renderDistMult?: number): void;
-  animate(elapsedSec: number, dt: number, paused?: boolean): void;
+  animate(elapsedSec: number, dt: number, paused?: boolean, waveTime?:number): void;
   getActiveShipCount(): number;
   getDockedShipCount(): number;
   dispose(): void;
@@ -1545,12 +1545,12 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   ropes.geometry.setDrawRange(0,0);
   group.add(ropes);
 
-  function animate(elapsedSec: number, dtRaw: number, paused = false) {
+  function animate(elapsedSec: number, dtRaw: number, paused = false, waveTime=elapsedSec) {
     if (disposed || !group.visible) return;
     const dt = paused ? 0 : Math.min(0.08, Math.max(0, dtRaw)) * machineSpeedMult;
 
     let idleRingIdx = 0, links=0;
-    wakes.begin(dt);
+    wakes.begin(dt,waveTime);
 
     for (let si = 0; si < ships.length; si++) {
       const s = ships[si]!;
@@ -1721,7 +1721,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const hwAtZ = riverHalfWidth(s.z);
       const bankFrac = Math.abs(s.x - riverCenterX(s.z)) / Math.max(1, hwAtZ);
       const edgeFactor = Math.max(0.25, 1.0 - bankFrac * 0.72);
-      const wave = sampleRiverWave(s.x, s.z, elapsedSec, edgeFactor);
+      const wave = sampleRiverWave(s.x, s.z, waveTime, edgeFactor);
 
       const sinY = Math.sin(s.yaw);
       const cosY = Math.cos(s.yaw);
@@ -1860,7 +1860,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const expand = 1.0 + u * 1.35;
       const fade = Math.pow(1.0 - u, 1.55) * st.intensity;
       if (fade < 0.03) continue;
-      const w = sampleRiverWave(st.x, st.z, elapsedSec, 0.7);
+      const w = sampleRiverWave(st.x, st.z, waveTime, 0.7);
       _pos.set(st.x, waterY + w.y + 0.042, st.z);
       _quat.setFromAxisAngle(_up, st.yaw);
       _scale.set(st.baseW * expand * (0.18 + 0.82 * fade), 1.0, st.baseL * (1.0 + u * 0.65) * (0.18 + 0.82 * fade));

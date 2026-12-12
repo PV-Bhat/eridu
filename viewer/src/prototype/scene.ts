@@ -2617,7 +2617,7 @@ export function mountObservatoryScene(
       if (state.playing) citizenTime += actorDt;
       if (actorsDirty || state.playing || journey) {
         if (livingCityOn && !galleryMode && !frame?.isSynthetic) riverfront.animate(quayTime);
-        harborShips.animate(quayTime, actorDt, !state.playing && journey?.ship==null);
+        harborShips.animate(quayTime, actorDt, !state.playing && journey?.ship==null, mats.uniforms.uTime.value);
         agentChars.animate(citizenTime, actorDt, !state.playing);
       }
       motion.animate(dt, state.playing || journey !== null, journey ? .42 : cadence * machineCartSpeedMult);

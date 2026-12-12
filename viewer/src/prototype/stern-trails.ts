@@ -70,13 +70,15 @@ export function createWakeFleet(size: number, waterY: number) {
   mesh.name="River · stern currents";
   mesh.frustumCulled=false;
   mesh.renderOrder=2;
-  let clock=0, head=0;
+  // Turbulence follows the vessel's clock. Height must follow the
+  // rendered water, even during fast playback and paused follow shots.
+  let clock=0, head=0, waveTime=0;
   function strip(x:number,z:number,yaw:number,age:number,speed:number,scale:number){
     const w=scale*(.86+2.35*Math.sqrt(age)+.86*age);
     const dx=Math.cos(yaw)*w,dz=-Math.sin(yaw)*w;
     for(let i=-1;i<=1;i+=2){
       const u=x+i*dx,v=z+i*dz;
-      const y=waterY+.058+sampleRiverWave(u,v,clock,.7).y;
+      const y=waterY+.058+sampleRiverWave(u,v,waveTime,.82).y;
       xyz.setXYZ(head,u,y,v);
       const bank=riverHalfWidth(v)-Math.abs(u-riverCenterX(v));
       surface.setXYZ(head++,i,age,speed*Math.min(1,Math.max(0,bank)));
@@ -84,7 +86,7 @@ export function createWakeFleet(size: number, waterY: number) {
   }
   return {
     mesh,
-    begin(dt:number){clock+=dt; head=0; material.uniforms.time!.value=clock;},
+    begin(dt:number,waterClock=clock+dt){waveTime=waterClock;clock+=dt; head=0; material.uniforms.time!.value=clock;},
     track(id:number,x:number,z:number,yaw:number,scale:number,speed:number) {
       const trail=trails[id]!;
       const u=x-2.23*scale*Math.sin(yaw), v=z-2.23*scale*Math.cos(yaw);
@@ -104,7 +106,7 @@ export function createWakeFleet(size: number, waterY: number) {
       for(let j=0;j<trail.count;j++){
         const k=trail.previous(j),age=(clock-k.at)/lifetime;
         if(age>1)break;
-        strip(k.x,k.z,k.yaw,age,k.speed*Math.min(1,(trail.count-1-j)/5),scale);
+        strip(k.x,k.z,k.yaw,age,k.speed*Math.min(1,(trail.count-1-j)/11),scale);
       }
     },
     finish(){ geo.setDrawRange(0,Math.max(0,head/2-1)*6); mesh.visible=head>2; xyz.needsUpdate=surface.needsUpdate=true; },

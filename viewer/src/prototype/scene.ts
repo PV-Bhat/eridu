@@ -142,6 +142,7 @@ export interface ObservatoryCallbacks {
   onLabels?: (labels: ProjectedLabel[]) => void;
   onBubbles?: (bubbles: SpeechBubbleAnchor[]) => void;
   onSelectSeat?: (seat: string | null) => void;
+  onVessel?: (v:import("./harbor-ships").VesselObservation|null)=>void;
   onSelectCart?: (cartId: string | null) => void;
   onSelectBuilding?: (building: SelectedBuilding | null) => void;
   onOverlayArcCallout?: (callout: ProjectedOverlayArcCallout | null) => void;
@@ -563,6 +564,7 @@ export function mountObservatoryScene(
     elapsed:number;
     obstacles: ReturnType<typeof arch.getBuildingRoadFootprints>;
     id: string;
+    ship: number|null;
     moving: boolean;
     report: (progress: number | null, queued: boolean) => void;
     lastPercent: number;
@@ -583,14 +585,21 @@ export function mountObservatoryScene(
   }
   function watchJourney(id: string, report: (progress: number | null, queued: boolean) => void) {
     stopJourney(false);
-    const at = motion.journeyTarget(id);
-    if (!at || state.playing || state.selectedCartId!==id || state.splitCompare ||
+    const ship=id.startsWith("barge/") ? Number(id.slice(6)) : null;
+    const boat=ship===null ? null : harborShips.observe(ship);
+    if(ship!==null && (!boat || state.view!=="city"))return false;
+    const at = boat ? {...boat,queued:false} : motion.journeyTarget(id);
+    if (!at || state.playing || (ship===null && state.selectedCartId!==id) || state.splitCompare ||
       (state.view!=="city" && state.view!=="trade"))return false;
     returning=false;
     const origin={target:target.clone(),dist,pitch,yaw};
-    journey={id,origin,elapsed:0,moving:!at.queued,report,lastPercent:-1,obstacles:arch.getBuildingRoadFootprints()};
+    journey={id,ship,origin,elapsed:0,moving:!at.queued,report,lastPercent:-1,obstacles:arch.getBuildingRoadFootprints()};
     desiredDist=state.view==="trade"?32:37;
-    frameShipment(at);
+    if (boat) {
+      desiredTarget.set(boat.x,1,boat.z);
+      desiredDist=29; desiredPitch=.63;
+      desiredYaw=Math.round(yaw/Math.PI)*Math.PI+.27;
+    } else frameShipment(at);
     markFrameDirty();
     return true;
   }
@@ -1175,6 +1184,10 @@ export function mountObservatoryScene(
       if (pinnedArcId !== null) {
         clearPinnedOverlayArc();
       }
+      const boat = state.view==="city" && !state.splitCompare && !frame?.isSynthetic ?
+        harborShips.pick(_raycaster.ray) : null;
+      callbacks.onVessel?.(boat);
+      if(boat){markFrameDirty();return;}
       const pickedCart = motion.pickCart(_raycaster.ray);
       if (pickedCart) {
         callbacks.onSelectBuilding?.(null);
@@ -2380,7 +2393,21 @@ export function mountObservatoryScene(
     // A shipment can take longer to traverse a city than the day stays
     // on screen. Animate the existing fleet locally with the observer day
     // pinned. The ledger, event time and agent state never advance here.
-    if (journey) {
+    if(journey && journey.ship!==null){
+      const boat=harborShips.observe(journey.ship);
+      if(!boat || keys.size || Math.hypot(boat.x-desiredTarget.x,boat.z-desiredTarget.z)>20)stopJourney();
+      else {
+        journey.elapsed+=dt;
+        desiredTarget.set(boat.x,1,boat.z);
+        const nearBridge=graph?.bridges.some(b=>Math.abs(b.z-boat.z)<8);
+        desiredPitch=nearBridge?1.06:.63;
+        if(journey.lastPercent<0 || Math.floor(journey.elapsed*3)>Math.floor((journey.elapsed-dt)*3)){
+          callbacks.onVessel?.(boat);
+          journey.lastPercent=0;
+          journey.report(0,boat.state==="docked trading");
+        }
+      }
+    } else if (journey) {
       const at = motion.journeyTarget(journey.id);
       if (!at || keys.size || (journey.moving && at.queued)) stopJourney(!keys.size);
       else {
@@ -2469,10 +2496,10 @@ export function mountObservatoryScene(
         arch.animate(animSec);
         if (arch.consumeShadowRefresh()) shadowDirty = true;
       }
-      if (state.playing) quayTime += dt * machineAnimSpeedMult;
+      if (state.playing || journey) quayTime += dt * machineAnimSpeedMult;
       if (actorsDirty || state.playing || journey) {
         if (livingCityOn && !galleryMode && !frame?.isSynthetic) riverfront.animate(quayTime);
-        harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
+        harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing && journey?.ship==null);
         agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
       }
       motion.animate(dt, state.playing || journey !== null, journey ? .42 : state.speed * machineCartSpeedMult);
@@ -2644,7 +2671,7 @@ export function mountObservatoryScene(
   }
 
   function updateState(nextState: ObservatoryState) {
-    if (journey && (nextState.selectedCartId !== journey.id || nextState.playing ||
+    if (journey && ((journey.ship===null && nextState.selectedCartId !== journey.id) || nextState.playing ||
       nextState.view !== state.view || nextState.splitCompare || nextState.day !== state.day)) stopJourney(false);
     const prev = state;
     state = { ...nextState };

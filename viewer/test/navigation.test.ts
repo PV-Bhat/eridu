@@ -1,7 +1,32 @@
+import { Ray, Vector3 } from "three";
 import { it, expect } from "vitest";
 import { createHarborShipsSystem } from "../src/prototype/harbor-ships";
 import { riverCenterX, riverHalfWidth } from "../src/prototype/grid";
 import type { ResearchDayFrame } from "../src/prototype/types";
+
+
+it("keeps a picked hull on actual harbor transfers and forgets prior cargo on a quiet day",()=>{
+  const fleet=createHarborShipsSystem();
+  const day=(withTrade:boolean)=>({
+    carts:[
+      {id:"inland",fromSeat:"A",toSeat:"B",good:"wine"},
+      ...(withTrade?[{id:"pier",fromSeat:"A",toSeat:"harbor",toKind:"harbor",good:"cloth"}]:[]),
+    ],
+    castle:{openTraders:5},totalBuildings:10000,
+  } as unknown as ResearchDayFrame);
+  fleet.setFrame(day(true));
+  fleet.animate(0,0,true);
+  fleet.group.updateMatrixWorld(true);
+  const target=fleet.observe(0)!;
+  const ray=new Ray(new Vector3(target.x,50,target.z),new Vector3(0,-1,0));
+  expect(fleet.pick(ray)).toMatchObject({id:0,tripId:"pier"});
+  expect(fleet.observe(30)).toBeNull();
+  fleet.setFrame(day(false));
+  expect(fleet.observe(0)?.tripId).toBeNull();
+  fleet.setVisible(false);
+  expect(fleet.pick(ray)).toBeNull();
+  fleet.dispose();
+});
 
 it.each([0.05,0.033,0.08])("keeps ships moving and hull centers apart through the port at dt=%s",dt=>{
   const fleet = createHarborShipsSystem();

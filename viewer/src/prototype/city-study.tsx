@@ -47,6 +47,7 @@ export function JourneyButton({scene,id,ready,onPrepare}:{
     if (!following || !ready || !scene) return;
     const ok = scene.watchJourney(id,(pct,queued)=>{
       if (pct === null) {setFollowing(false); setMessage("");}
+      else if(id.startsWith("barge/")) setMessage(queued?"At the quay":"Following the river");
       else setMessage(queued ? "Waiting for a clear departure" : pct+"% along the road");
     });
     if (!ok) {setMessage("No active vehicle for this transfer"); setFollowing(false);}
@@ -57,7 +58,7 @@ export function JourneyButton({scene,id,ready,onPrepare}:{
       if (!following && !ready) onPrepare();
       setFollowing(!following);
     }}>{following?"Release camera":"Follow shipment"}</button>
-    <small>{message || "Replay traffic on this day"}</small>
+    <small>{message || (id.startsWith("barge/")?"Hold this day":"Replay traffic on this day")}</small>
   </div>;
 }
 

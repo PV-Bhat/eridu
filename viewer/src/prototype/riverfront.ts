@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
   CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
 } from "three";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
@@ -96,7 +96,7 @@ export function settlementStage(buildings: number) {
   return buildings < 400 ? 0 : buildings < 1200 ? 1 : buildings < 3200 ? 2 : 3;
 }
 
-function cultivate(m: Masonry,graph:CityRoadGraph,taken:Set<number>,stage:number) {
+function cultivate(m: Masonry,graph:CourtMap,taken:Set<number>,stage:number) {
   const key=(x:number,z:number)=>x*65536+z;
   const f=graph.castleForum;
   // Carve blocks of arable floodplain from vacant two-unit cells. Preserve
@@ -456,7 +456,7 @@ function guildLantern(m:Masonry,b:BuildingRoadFootprint) {
 
 // Sweep beyond the master grid too. Irregular river bends leave pieces of
 // otherwise valuable land outside the rectangular inventory of city blocks.
-function infill(m:Masonry,graph:CityRoadGraph,taken:Set<number>, annex:Masonry) {
+function infill(m:Masonry,graph:CourtMap,taken:Set<number>, annex:Masonry) {
   const f=graph.castleForum, key=(i:number,j:number)=>i*65536+j;
   const free=(i:number,j:number)=>{
     const x=i*2+1,z=j*2+1;
@@ -544,7 +544,34 @@ function infill(m:Masonry,graph:CityRoadGraph,taken:Set<number>, annex:Masonry) 
   }
 }
 
-export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[],stage=3,annex=new Masonry(),towers?:Masonry,plots:Planting[]=[]) {
+
+type Surface=Record<string,{data:Float32Array;size:number}>;
+export type CourtMap=Pick<CityRoadGraph,"cityBlocks"|"castleForum"|"roadNodes"|"roadSegments">;
+export type CourtRequest={
+  revision:number;
+  map:CourtMap;
+  lots:readonly BuildingRoadFootprint[];
+  stage:number;
+};
+function packSurface(g:BufferGeometry):Surface {
+  const arrays:Surface={};
+  for(const [key,a] of Object.entries(g.attributes))
+    arrays[key]={data:a.array as Float32Array,size:a.itemSize};
+  return arrays;
+}
+function unpackSurface(arrays:Surface) {
+  const g=new BufferGeometry();
+  for(const [key,a] of Object.entries(arrays))g.setAttribute(key,new BufferAttribute(a.data,a.size));
+  return g;
+}
+export function makeCourts({map,lots,stage,revision}:CourtRequest){
+  const works:Park=new Masonry(),plots:Planting[]=[];
+  const court=plantCourtyards(map,lots,stage,works,null,plots);
+  return {revision,court:packSurface(court),works:packSurface(works.geometry()),plots,orchards:works.plots??[]};
+}
+type CourtResult=ReturnType<typeof makeCourts>;
+
+export function plantCourtyards(graph: CourtMap, footprints: readonly BuildingRoadFootprint[],stage=3,annex=new Masonry(),towers?:Masonry|null,plots:Planting[]=[]) {
   const m:Park = new Masonry();
   m.plots=plots;
   const taken = new Set<number>();
@@ -555,7 +582,7 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
   };
   const guilds=new Set<number>();
   for (const b of footprints) {
-    if(stage>=2 && b.guild && !guilds.has(b.guild.seat)){
+    if(towers!==null && stage>=2 && b.guild && !guilds.has(b.guild.seat)){
       guildLantern(towers??m,b);
       guilds.add(b.guild.seat);
     }
@@ -673,7 +700,8 @@ function createPharos() {
   };
 }
 
-export function createRiverfront(water:Material,assets:AssetRegistry,mats:ObservatoryMaterials) {
+export function createRiverfront(water:Material,assets:AssetRegistry,mats:ObservatoryMaterials,
+  createWorker?:()=>Worker,repaint:()=>void=()=>{}) {
   const grove=createGroves(assets,mats),orchards=createGroves(assets,mats);
   let onShore:Planting[]=[],inCourts:Planting[]=[];
   const porters=createPorters(),pharos=createPharos();
@@ -791,6 +819,53 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
   let lastStage=-1,lastLoads=-1;
   let current: CityRoadGraph | null = null;
   let streets: readonly AvenueLight[] | undefined;
+  // A single outstanding job and one overwriteable pending slot bound both
+  // memory and latency on a fast timeline. A scrub or run change supersedes
+  // every older job. The measured seats and their guilds always update now.
+  let worker:Worker|undefined, disabled=false, busy=false;
+  let latest:CourtRequest|undefined;
+  let revision=0;
+  function showCourts(data:CourtResult){
+    canopy.geometry.dispose();
+    annex.geometry.dispose();
+    canopy.geometry=unpackSurface(data.court);
+    annex.geometry=unpackSurface(data.works);
+    inCourts=data.plots;
+    grove.plant(onShore,inCourts);
+    orchards.plant(data.orchards);
+    setWorks();
+  }
+  function fallback(){
+    worker?.terminate();
+    worker=undefined;
+    disabled=true;
+    busy=false;
+    const job=latest;
+    latest=undefined;
+    if(job){showCourts(makeCourts(job));repaint()}
+  }
+  function dispatch(){
+    if(!latest || busy)return;
+    try{
+      if(!worker){
+        worker=createWorker!();
+        worker.onerror=e=>{e.preventDefault();fallback()};
+        worker.onmessageerror=fallback;
+        worker.onmessage=({data}:MessageEvent<CourtResult>)=>{
+          busy=false;
+          if(latest?.revision===data.revision){
+            latest=undefined;
+            showCourts(data);
+            repaint();
+          }
+          dispatch();
+        };
+      }
+      busy=true;
+      worker.postMessage(latest);
+    }catch{fallback()}
+  }
+
   return {
     group,
     guilds,
@@ -809,7 +884,8 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       setWorks();
     },
     setBeacon:pharos.place,
-    rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number, berth:HarborBerthAnchor,tier:number) {
+    rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number, berth:HarborBerthAnchor,tier:number,streaming=false) {
+      const sameDistrict=graph===current && stage===lastStage;
       pharos.place(berth,tier);
       porters.sync(graph,stage,loads,berth);
       const bucket=loads>10?11:loads>0?1:0;
@@ -843,18 +919,24 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
         lights.geometry.setAttribute("position",new Float32BufferAttribute(data.lights,3));
       }
       if (!footprints) return;
-      canopy.geometry.dispose();
-      const works=new Masonry(),flags=new Masonry(), points:number[]=[];
-      const towers=new Masonry();
-      inCourts=[];
-      canopy.geometry = plantCourtyards(graph,footprints,stage,works,towers,inCourts);
-      grove.plant(onShore,inCourts);
-      orchards.plant((works as Park).plots??[]);
+      const towers=new Masonry(), seen=new Set<number>();
+      if(stage>=2)for(const b of footprints){
+        if(!b.guild || seen.has(b.guild.seat))continue;
+        guildLantern(towers,b);
+        seen.add(b.guild.seat);
+      }
       guilds.geometry.dispose();
       guilds.geometry=towers.geometry();
-      annex.geometry.dispose();
-      annex.geometry=works.geometry();
-      setWorks();
+      const {cityBlocks,castleForum,roadNodes,roadSegments}=graph;
+      const job={revision:++revision,map:{cityBlocks,castleForum,roadNodes,roadSegments},lots:footprints,stage};
+      if(streaming && sameDistrict && !disabled && createWorker){
+        latest=job;
+        dispatch();
+      }else{
+        latest=undefined;
+        showCourts(makeCourts(job));
+      }
+      const flags=new Masonry(),points:number[]=[];
       if(flagStreets===avenues)return;
       flagStreets=avenues;
       // A hanging, split-tail vermilion standard per avenue cluster. The
@@ -892,6 +974,8 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       lights.material.uniforms.uNight!.value = t;
     },
     dispose() {
+      latest=undefined;
+      worker?.terminate();
       for (const o of [guilds,shore,canopy,pools,lights,fabric,annex,standards,beacons,...basins]) o.geometry.dispose();
       fountains.dispose();
       grove.dispose();

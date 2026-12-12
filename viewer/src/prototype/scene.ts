@@ -293,7 +293,9 @@ export function mountObservatoryScene(
   const arch = createCityArchitecture(mats, assets);
   const motion = createCityMotion(mats, assets);
   const living = createLivingCity();
-  const riverfront = createRiverfront(mats.riverWaterMat,assets,mats);
+  const riverfront = createRiverfront(mats.riverWaterMat,assets,mats,
+    ()=>new Worker(new URL('./courts.worker.ts',import.meta.url),{type:'module'}),
+    ()=>{shadowDirty=true;markFrameDirty()});
   let lastStage=-1;
   scene.add(riverfront.group);
   const score = createScoreColumns();
@@ -2696,7 +2698,8 @@ export function mountObservatoryScene(
       const stage=settlementStage(nextFrame.totalBuildings);
       const loads=nextFrame.carts.filter(t=>t.toKind==="harbor" || t.fromSeat==="harbor").length;
       riverfront.rebuild(graph,newLots || stage!==lastStage ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights(),stage,loads,
-        arch.getHarborBerthAnchor(),activeLevelOverride ?? nextFrame.cityTierLevel ?? nextFrame.castle.level);
+        arch.getHarborBerthAnchor(),activeLevelOverride ?? nextFrame.cityTierLevel ?? nextFrame.castle.level,
+        state.playing && nextFrame.day < nextFrame.totalDays);
       lastStage=stage;
     }
     if (newLots) {

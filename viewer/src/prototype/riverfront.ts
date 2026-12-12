@@ -1,6 +1,6 @@
 import {
   AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
-  Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial,
+  Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
 } from "three";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
 import type { BuildingRoadFootprint } from "./architecture";
@@ -9,8 +9,7 @@ import { CURB_TOP_Y, type AvenueLight } from "./road-mesh";
 type Point = [number, number, number];
 const tau = Math.PI * 2;
 const stone = 0xe7bf89, coping = 0xffe7b5, cedar = 0x824129, bronze = 0x503635, gold = 0xde9336;
-const coolLeaves = [0x367450, 0x58864b, 0x8caa53, 0x206348, 0x37714a];
-const silk = [0xbc4633, 0x157e80, 0xe29b32, 0x354f87, 0x993d48];
+const silk = [0x98432e,0x446a69,0xb37c3a,0x384e67,0x863e3b];
 
 // Decorative geometry has no economic IDs, pick targets or route nodes.
 // Bake in world coordinates once per layout so the entire promenade costs
@@ -65,6 +64,162 @@ class Masonry {
   }
 }
 
+function parcelSeed(x:number,z:number) {
+  const n=Math.sin(x*41.131+z*13.72)*45681.57;
+  return n-Math.floor(n);
+}
+
+// Folded, asymmetric leaf masses catch a cool underside and a dry,
+// silver-green sunward edge. No solid hedge cuboids.
+function crown(m:Masonry,x:number,y:number,z:number,w:number,h:number,tone:number,segments=7) {
+  const low:Point[] = [], high:Point[]=[];
+  for(let i=0;i<segments;i++){
+    const a=tau*i/segments+x;
+    const r=w*(.78+.29*parcelSeed(x+i,z));
+    const dx=Math.cos(a)*r,dz=Math.sin(a)*r;
+    low.push([x+dx,y+h*(.24+.12*parcelSeed(i,z)),z+dz]);
+    high.push([x+dx*.79,y+h*(.58+.21*parcelSeed(x,i)),z+dz*.83]);
+  }
+  for(let i=0;i<segments;i++) {
+    const j=(i+1)%segments;
+    m.triangle([x,y,z],low[i]!,low[j]!,0x394730);
+    m.panel(low[i]!,high[i]!,high[j]!,low[j]!,i%3===0?0x52603b:tone);
+    m.triangle(high[i]!,[x+w*.21,y+h,z],high[j]!,tone===0x2f4a36?0x455b3f:i%2?0x839060:0x727d50);
+  }
+}
+function cypress(m:Masonry,x:number,y:number,z:number,h:number) {
+  m.taper(x,y,z,.17,.1,h*.42,0x705038,5);
+  crown(m,x,y+h*.13,z,h*.139,h*.67,0x2f4a36);
+  crown(m,x+.065,y+h*.42,z,h*.095,h*.58,0x2f4a36);
+}
+function olive(m:Masonry,x:number,y:number,z:number,h:number,small=false){
+  m.taper(x,y,z,h*.08,h*.052,h*.64,0x6a4c34,6);
+  for(let k=0;k<(small?3:6);k++) {
+    const a=k*2.4+x;
+    const r=h*(.18+.08*Math.sin(z+k));
+    const dx=r*Math.sin(a),dz=r*Math.cos(a);
+    const base=y+h*(.35+k*.043);
+    m.triangle([x-.12,y+h*.25,z],[x+.12,y+h*.25,z],[x+dx,base+h*.25,z+dz],0x725336);
+    crown(m,x+dx,base,z+dz,h*.29,h*(.45+.12*parcelSeed(k,z)),k%2?0x63714a:0x5b6e44,small?5:7);
+  }
+}
+function palm(m:Masonry,x:number,y:number,z:number,h:number) {
+  const phase=x*11.3+z;
+  m.taper(x,y,z,.23,.145,h,0x846248,8);
+  for(let k=1;k<=10;k++) {
+    const r=.24-k*.008;
+    m.taper(x,y+h*k/11,z,r,r+.027,.095,0xb28b61,6);
+  }
+  m.taper(x,y+h-.75,z,.16,.38,.76,0x674428);
+  for(let j=0;j<21;j++) {
+    const a=j*2.4+phase;
+    const len=h*(.32+.14*parcelSeed(j,z));
+    const s=Math.sin(a),c=Math.cos(a);
+    const reach=1-j*.025;
+    const point=(t:number,w:number):Point=>[x+len*(s*t*reach+c*w),
+      y+h+len*((.46+j*.054)*t-t*t*(.94+.14*Math.sin(a))-Math.abs(w)*.87),
+      z+len*(c*t*reach-s*w)];
+    const tint=[0x465431,0x3c5635,0x52643e,0x607140,0x6c7849,0x808552][Math.floor(j/4)]!;
+    for(let k=0;k<7;k++){
+      const t=k/7, next=t+1/7;
+      const a=point(t,0),b=point(next,0);
+      for(const sign of [-1,1]){
+        const spread=(.023+.12*Math.sin(Math.PI*(t+.07)))*sign;
+        const tip=point(next+.068,spread);
+        m.triangle(a,b,tip,tint);
+        m.triangle(a,tip,point(next-.096,spread*.82),k%3?tint:0x53603a);
+      }
+    }
+  }
+}
+function bed(m:Masonry,x:number,y:number,z:number,w:number,d:number,angle=0) {
+  m.box(x,y,z,w,.27,d,0xb49b77,angle);
+  m.box(x,y+.27,z,w+.14,.12,d+.14,0xd4be9b,angle);
+  m.box(x,y+.38,z,w-.19,.06,d-.19,0x634931,angle);
+  for(let j=0;j<Math.ceil(w*d*1.65);j++){
+    const u=(parcelSeed(x+j,z)-.5)*(w-.38),v=(parcelSeed(z-j,x)-.5)*(d-.38);
+    const px=x+u*Math.cos(angle)+v*Math.sin(angle),pz=z+v*Math.cos(angle)-u*Math.sin(angle);
+    const h=.29+parcelSeed(x,j)*.62;
+    crown(m,px,y+.39,pz,.31+h*.28,h,j%3?0x536040:0x6f7448,5);
+    if(j%3===2) for(let k=0;k<4;k++) {
+      const a=j+k*2.4;
+      m.triangle([px,y+.52,pz],[px+.08,y+.44+h,pz],[px+Math.cos(a)*.26,y+.59+h,pz+Math.sin(a)*.26],k%2?0x995742:0xb7806d);
+    }
+  }
+}
+
+// The road graph and all survey coordinates remain fixed. These thresholds
+// only describe when a recorded town can visually sustain urban paving.
+export function settlementStage(buildings: number) {
+  return buildings < 400 ? 0 : buildings < 1200 ? 1 : buildings < 3200 ? 2 : 3;
+}
+
+function cultivate(m: Masonry,graph:CityRoadGraph,taken:Set<number>,stage:number) {
+  const key=(x:number,z:number)=>x*65536+z;
+  const f=graph.castleForum;
+  // Carve blocks of arable floodplain from vacant two-unit cells. Preserve
+  // the towpath, forum, active production footprints and bridge aprons.
+  const available=(x:number,z:number)=>{
+    const u=x*2+1, v=z*2+1;
+    return !taken.has(key(x,z)) && Math.abs(u-riverCenterX(v))>riverHalfWidth(v)+7 &&
+      (u<f.minX-2 || u>f.maxX+2 || v<f.minZ-2 || v>f.maxZ+2) &&
+      (u/142)**2+(v/132)**2<1;
+  };
+  const tilth=[0xb99453,0x927341,0x99774d,0x8c8a47,0x869255,0xa58448];
+  const barley=[0xd9b567,0xcfaa5c,0xb87e4c,0xa4a05a,0x99a764,0xe2c472];
+  for(let j=-65;j<65;j++)for(let i=-70;i<70;i++){
+    if(!available(i,j))continue;
+    const seed=parcelSeed(i,j);
+    let w=0,d=1;
+    while(w<6+Math.floor(seed*8) && available(i+w,j))w++;
+    if(w<3)continue;
+    outer:while(d<4+Math.floor(parcelSeed(j,i)*7)) {
+      for(let k=0;k<w;k++)if(!available(i+k,j+d))break outer;
+      d++;
+    }
+    if(d<3) continue;
+    for(let k=0;k<w;k++)for(let l=0;l<d;l++)taken.add(key(i+k,j+l));
+    if(parcelSeed(i+71,j)<.09+stage*.18)continue;
+    const x=i*2+w,z=j*2+d;
+    const crop=Math.floor(seed*6);
+    const orchard=crop===4;
+    const base=tilth[crop]!, tips=barley[crop]!;
+    m.box(x,0,z,2*w-.45,.11,2*d-.48,base);
+    const cross=parcelSeed(i,j+13)>.55;
+    const half=cross?d:w,long=cross?w:d;
+    for(let k=0;k<half*2-1;k++) {
+      const along=k-half+1;
+      const tint=k%4===0?base:tips;
+      const y=.12+parcelSeed(k,i)*.14;
+      const edge=long-.45;
+      const at=(a:number,b:number,h:number):Point=>cross?[x+b,h,z+a]:[x+a,h,z+b];
+      m.panel(at(along-.37,-edge,.12),at(along-.37,edge,.12),at(along+.37,edge,y),at(along+.37,-edge,y),tint);
+    }
+    if (orchard) {
+      for(let u=-w+2;u<w-1;u+=4.2)for(let v=-d+2;v<d-1;v+=4.2)
+        olive(m,x+u,0,z+v,1.9+parcelSeed(u+i,v)*1.3,true);
+    }
+    if (seed<.24 || (crop===5 && w>4)) {
+      // Stone lined water race and a narrow bank path.
+      m.box(x,.08,z-d+.12,2*w,.09,.78,0x675638);
+      m.box(x,.17,z-d+.12,2*w,.015,.52,0x567c78);
+      m.box(x,.12,z-d+.55,2*w,.12,.17,0xc0ad83);
+    }
+    if((i+j)%3===0) {
+      for(let k=0;k<d;k++)m.box(x-w+.17,.04,z-d+1+k*2,.4,.46+.1*parcelSeed(i,k),1.96,k%2?0xb7a381:0xbba888);
+      if (seed<.46) cypress(m,x-w+1,0,z+d-1,4.2+seed*3);
+    }
+    if((i-j)%5===0 && crop!==4){
+      for(let k=0;k<2;k++){
+        const sx=x+w-1.6-k*2.35,sz=z+d-1.7;
+        m.taper(sx,.16,sz,.93,.8,1.12,0xc49746,8);
+        m.taper(sx,1.27,sz,.88,.13,.8,0xe4b65e,8);
+        m.taper(sx,.66,sz,.96,.93,.07,0x92713b,8);
+      }
+    }
+  }
+}
+
 // All distances to the bank are along X, just as in the curved quay mesh.
 // This also keeps the path for the harbor approach clear on every seed.
 export function quayStations(graph: Pick<CityRoadGraph,"bridges"|"harborPos">) {
@@ -81,7 +236,9 @@ export function quayStations(graph: Pick<CityRoadGraph,"bridges"|"harborPos">) {
   return stations;
 }
 
-export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLight[] = []) {
+export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLight[] = [], stage=3, loads=0) {
+  const basins:Point[]=[];
+  const fabric=new Masonry();
   const m = new Masonry();
   const lights: number[] = [];
   const pools: number[] = [];
@@ -103,36 +260,6 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     }
   }
 
-  function palm(x: number,y: number,z: number,h: number) {
-    m.taper(x,y,z,0.31,0.17,h,0x965e3b);
-    for (let k=0;k<6;k++) {
-      const r = 0.32-k*0.023;
-      m.taper(x,y+h*k/6,z,r,r+0.035,0.12,0xc1894e,6);
-    }
-    m.taper(x,y+h-0.63,z,0.21,0.52,0.73,0x764628);
-    // Fold each arcing frond along its midrib. Vary pitch, length and
-    // azimuth between whorls to give the crown volume from ground level.
-    for (let j=0;j<14;j++) {
-      const a = j*2.4 + x;
-      const length = h*(0.43 + 0.1*Math.cos(z+j*7.3));
-      const [s,c] = [Math.sin(a),Math.cos(a)];
-      const spread = 1 - j*0.027;
-      const leaf = (t: number,w: number): Point => [
-        x+length*(s*t*spread+c*w),
-        y+h+length*(t*(0.52+j*0.084)-t*t*1.07-Math.abs(w)*0.45),
-        z+length*(c*t*spread-s*w),
-      ];
-      const root = leaf(0,0), mid = leaf(0.52,0), tip = leaf(1,0);
-      for (const sign of [-1,1]) {
-        const a = leaf(0.29,sign*0.115), b = leaf(0.70,sign*0.106);
-        const tint = coolLeaves[(j+(sign+1)/2)%5]!;
-        m.triangle(root,mid,a,tint);
-        m.triangle(a,mid,b,tint);
-        m.triangle(b,mid,tip,tint);
-      }
-    }
-  }
-
   function souk(x: number,y: number,z: number,yaw: number,tint: number) {
     const p = (a: number,b: number,h: number): Point =>
       [x+a*Math.cos(yaw)+b*Math.sin(yaw),y+h,z+b*Math.cos(yaw)-a*Math.sin(yaw)];
@@ -145,9 +272,9 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
       const a = -1.47+j*0.42, b=a+0.42;
       const color = j%2 === 0 ? tint : 0xffe9bd;
       for (const u of [-1.16,1.16]) {
-        m.panel(p(0,a,2.67),p(0,b,2.67),p(u,b,2.03),p(u,a,2.03),color);
-        m.panel(p(u,a,2.04),p(u,b,2.04),p(u,b,1.84),p(u,a,1.84),color);
-        m.triangle(p(u,a,1.84),p(u,b,1.84),p(u,(a+b)/2,1.7),color);
+        fabric.panel(p(0,a,2.67),p(0,b,2.67),p(u,b,2.03),p(u,a,2.03),color);
+        fabric.panel(p(u,a,2.04),p(u,b,2.04),p(u,b,1.84),p(u,a,1.84),color);
+        fabric.triangle(p(u,a,1.84),p(u,b,1.84),p(u,(a+b)/2,1.7),color);
       }
     }
     for (const v of [-0.86,0,0.86]) {
@@ -162,16 +289,27 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     const y = 0.18;
     const px = x+side*3.68;
     const angle = yaw;
-    if (i%3 === 1) {
-      souk(x+side*3.05,y,z,angle,silk[(i+(side+1))%5]!);
+    const variation=parcelSeed(i,side);
+    if (i%3===1 && (stage>=2 || i%2===1)) {
+      souk(x+side*3.35,y,z,angle,silk[(i+(side+1))%5]!);
     } else {
-      m.box(px,y,z,1.34,0.46,4.95,stone,angle);
-      m.box(px,y+0.46,z,1.45,0.12,5.08,coping,angle);
-      m.box(px,y+0.58,z,1.15,0.39,4.77,0x597c3c,angle);
-      palm(px,y+0.72,z,5.7+1.12*Math.cos(x*7.7));
-      for (let k=-2;k<=2;k++) {
-        const c = i%2===0 ? 0xdc6947 : 0xf6bf46;
-        m.taper(px+Math.sin(angle)*k*0.86,y+0.91,z+Math.cos(angle)*k*0.86,0.36,0.21,0.28,c,6);
+      bed(m,px,y,z,1.32,3.8+variation*.91,angle);
+      if(variation<.4) palm(m,px,y+.42,z,5.1+variation*4.4);
+      else if(variation<.7) olive(m,px,y+.42,z,3.3+variation);
+      else for(const k of [-1,0,1]) cypress(m,px+k*Math.sin(angle)*1.25,y+.42,z+k*Math.cos(angle)*1.25,4.2+variation*2.35-k*k*1.6);
+    }
+    // Step down the sloping strip between the wharf and bank road.
+    for(let k=-2;k<=2;k++){
+      const v=z+k*1.14;
+      const bx=riverCenterX(v)+side*(riverHalfWidth(v)+5.48);
+      m.box(bx,-.15,v,1.5,.44,1.12,k%2?0xb39c7c:0xc2a987,angle);
+      m.box(bx+.47*side,.29,v,.51,.21,1.12,0xe0c7a2,angle);
+      if(k===-2 && variation>.28)cypress(m,bx,.29,v,4.2+variation);
+      else if(loads>0 && Math.abs(k)<=1 && i%3!==0){
+        const h=.46+.2*parcelSeed(v,i);
+        m.taper(bx,.29,v,.18,.36,h,0x995131,7);
+        m.taper(bx,.29+h,v,.36,.15,.22,0xab6443,7);
+        m.taper(bx,.51+h,v,.15,.17,.13,0xc17b4e,7);
       }
     }
     lamp(x+0.5*side,y,z);
@@ -181,7 +319,7 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
       m.taper(bx,-0.87,bz,0.19,0.17,1.43,cedar,6);
       m.taper(bx,0.35,bz,0.22,0.22,0.13,bronze,6);
     }
-    if (i%4 === 2) {
+    if (loads>0 && i%(loads>10?3:5) === 2) {
       for (const k of [-1,0,1]) {
         const bx = px + k*Math.sin(angle);
         const bz = z+k*Math.cos(angle);
@@ -210,9 +348,9 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     for (let j=0;j<4;j++) {
       const u=0.25+j*0.24,v=u+0.24;
       const p=0.067*Math.sin(j*2.7), q=0.067*Math.sin((j+1)*2.7);
-      m.panel(point(u,3.32),point(v,3.32),point(v,2.1,q),point(u,2.1,p),tint);
-      m.panel(point(u,2.1,p),point(v,2.1,q),point(v,1.98,q),point(u,1.98,p),coping);
-      m.triangle(point(u,1.98,p),point(v,1.98,q),point(0.73,1.61,0.08),tint);
+      fabric.panel(point(u,3.32),point(v,3.32),point(v,2.1,q),point(u,2.1,p),tint);
+      fabric.panel(point(u,2.1,p),point(v,2.1,q),point(v,1.98,q),point(u,1.98,p),coping);
+      fabric.triangle(point(u,1.98,p),point(v,1.98,q),point(0.73,1.61,0.08),tint);
     }
   }
 
@@ -226,47 +364,48 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     if (halfWidth < 19 || halfDepth < 13) continue;
     const length = halfDepth*1.15;
     m.box(x,y,f.cz,4.52,0.26,length,stone);
-    m.box(x,y+0.26,f.cz,4.22,0.16,length-0.31,coping);
-    m.box(x,y+0.42,f.cz,3.8,0.06,length-0.74,0x31758b);
-    m.box(x,y+0.48,f.cz,3.46,0.03,length-1.08,0x287a75);
+    for(const dir of [-1,1]){
+      const n=Math.ceil(length/1.26),l=length/n;
+      for(let j=0;j<n;j++)
+        m.box(x+dir*1.98,y+.26,f.cz+(j+.5)*l-length/2,.49,.35,l-.014,j%2?0xdec49d:0xcdb08e);
+      m.box(x,y+.26,f.cz+dir*(length-.56)/2,3.5,.35,.55,coping);
+    }
+    basins.push([x,f.cz,length-1.02]);
     for (const k of [-1,0,1]) {
       const z = f.cz+k*length*0.31;
       m.taper(x,0.58,z,0.81,0.67,0.3,coping,8);
       m.taper(x,0.88,z,0.5,0.21,0.89,stone,8);
       m.taper(x,1.77,z,0.32,0.97,0.32,coping,8);
-      m.taper(x,2.1,z,0.88,0.86,0.06,0x379cac,8);
-      m.taper(x,2.16,z,0.23,0,0.84,gold,6);
-      for (let j=0;j<6;j++) {
-        const a = j*tau/6;
-        m.taper(x+Math.sin(a)*0.86,0.58,z+Math.cos(a)*0.86,0.075,0.045,1.54,0x9de5d9,4);
+      m.taper(x,2.1,z,.88,.86,.06,0x456e73,8);
+      m.taper(x,2.16,z,.17,0,.62,0xa37e43,6);
+      for (let j=0;j<4;j++) {
+        const a = j*tau/4;
+        m.taper(x+Math.sin(a)*.86,.52,z+Math.cos(a)*.86,.027,.02,1.59,0x91aba4,4);
       }
     }
     for (const end of [-1,1]) {
       const z = f.cz+end*(halfDepth-3.25);
-      m.box(x,y,z,4.94,0.45,4.24,stone);
-      m.box(x,0.54,z,5.02,0.13,4.34,coping);
-      m.box(x,0.67,z,4.5,0.56,3.86,0x42633a);
-      palm(x,1.0,z,7.92);
+      bed(m,x,y,z,4.84,3.97);
+      olive(m,x,y+.42,z,4.83);
+      cypress(m,x+sign*1.45,y+.42,z+end*.79,6.8);
+      cypress(m,x+sign*1.6,y+.42,z-end*.89,4.25);
       for (const k of [-1,1]) lamp(x+k*2.7,y,f.cz+end*length/2,3.85);
     }
     for (const end of [-1,1]) {
       const z = f.cz+end*(halfDepth-1.04);
       for (let i=0;i<4;i++) {
         const u=f.cx+sign*(5.6+i*2.72);
-        m.box(u,y,z,2.7,0.37,1.46,stone);
-        m.box(u,y+0.37,z,2.57,0.53,1.28,0x547b3b);
-        for (let k=0;k<6;k++) {
-          m.taper(u+(k%3-1)*0.75,0.96,z+(k<3?-0.26:0.26),0.29,0.17,0.18,i%2?0xe2923a:0xc15239,5);
-        }
+        bed(m,u,y,z,2.61,1.47);
+        if(i===2)cypress(m,u,y+.45,z,3.8);
       }
     }
   }
-  return { masonry:m.geometry(), lights, pools, poolColors };
+  return { masonry:m.geometry(), fabric:fabric.geometry(), basins, lights, pools, poolColors };
 }
 
 // Replant the interior of a block only where the current day's built
 // footprint leaves enough space. Existing parcels and roads remain intact.
-export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[]) {
+export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[],stage=3) {
   const m = new Masonry();
   const taken = new Set<number>();
   const key = (i: number,j: number) => i*65536+j;
@@ -284,6 +423,7 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
     const steps=Math.max(1,Math.ceil(seg.length/2));
     for (let i=0;i<=steps;i++) mark(a.x+(b.x-a.x)*i/steps,a.z+(b.z-a.z)*i/steps,margin,margin);
   }
+  if (stage<3) cultivate(m,graph,taken,stage);
   let planted=0;
   for (const b of graph.cityBlocks) {
     if (b.isCivicPlaza || planted >= 450) continue;
@@ -292,18 +432,8 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
       if (taken.has(key(Math.floor(x/2), Math.floor(z/2)))) continue;
       const seed=Math.abs(Math.sin(31*x+45*z));
       const h=2+seed*3;
-      m.taper(x,0,z,0.15,0.09,h*0.71,cedar,5);
-      if (seed<0.44) {
-        m.taper(x,0.92,z,0.82,0.62,2.45,0x386047,6);
-        m.taper(x,3.37,z,0.62,0,h*0.94,0x507943,6);
-      } else {
-        for(let k=0;k<3;k++) {
-          const u=x+0.57*Math.cos(k*2.1), v=z+0.51*Math.sin(k*2.1);
-          const y=h*0.43+k*0.35;
-          m.taper(u,y,v,0.36,1.05,0.97,0x396344,5);
-        m.taper(u,y+0.97,v,1.05,0.38,1.05,k===2?0x879648:0x618040,5);
-        }
-      }
+      if(seed<.44)cypress(m,x,0,z,3+h);
+      else olive(m,x,0,z,h,true);
       mark(x,z,1.98,1.98);
       planted++;
     }
@@ -311,10 +441,26 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
   return m.geometry();
 }
 
-export function createRiverfront() {
+export function createRiverfront(water:Material) {
   const group = new Group();
   const surface = new MeshLambertMaterial({vertexColors:true,side:DoubleSide});
   const shore = new Mesh(new BufferGeometry(),surface);
+  const clock={value:0};
+  const silkMat=surface.clone();
+  silkMat.onBeforeCompile=shader=>{
+    shader.uniforms.uBreeze=clock;
+    shader.vertexShader="uniform float uBreeze;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+      `#include <begin_vertex>
+      float flutter=sin(position.x*1.3+position.z*2.7-uBreeze*2.)*smoothstep(.0,.8,3.32-position.y);
+      transformed += vec3(.035,.045,.045)*flutter;`);
+  };
+  const fabric=new Mesh(new BufferGeometry(),silkMat);
+  const basins=[0,1].map(()=>{
+    const mesh=new Mesh(new PlaneGeometry(1,1,6,28).rotateX(-Math.PI/2),water);
+    mesh.receiveShadow=true;
+    group.add(mesh);
+    return mesh;
+  });
   const canopy = new Mesh(new BufferGeometry(),surface);
   shore.castShadow = canopy.castShadow = true;
   shore.receiveShadow = canopy.receiveShadow = true;
@@ -337,14 +483,28 @@ export function createRiverfront() {
         gl_FragColor=vec4(vec3(1.,0.46,0.12)*(0.58*falloff+3.8*pow(falloff,14.)),uNight);
       }`,
   }));
-  group.add(shore,canopy,pools,lights);
+  group.add(shore,canopy,pools,lights,fabric);
+  let lastStage=-1,lastLoads=-1;
   let current: CityRoadGraph | null = null;
   let streets: readonly AvenueLight[] | undefined;
   return {
     group,
-    rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues?: readonly AvenueLight[]) {
-      if (graph !== current || streets !== avenues) {
-        const data = buildPromenade(graph,avenues);
+    animate(time:number) {clock.value=time;},
+    rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number) {
+      const bucket=loads>10?11:loads>0?1:0;
+      if (graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket) {
+        const data = buildPromenade(graph,avenues,stage,bucket);
+        lastStage=stage;
+        lastLoads=bucket;
+        fabric.geometry.dispose();
+        fabric.geometry=data.fabric;
+        basins.forEach((mesh,i)=>{
+          const b=data.basins[i];
+          mesh.visible=!!b;
+          if (!b)return;
+          mesh.scale.set(3.55,1,b[2]);
+          mesh.position.set(b[0],.51,b[1]);
+        });
         streets = avenues;
         current = graph;
         shore.geometry.dispose();
@@ -359,7 +519,7 @@ export function createRiverfront() {
       }
       if (!footprints) return;
       canopy.geometry.dispose();
-      canopy.geometry = plantCourtyards(graph,footprints);
+      canopy.geometry = plantCourtyards(graph,footprints,stage);
     },
     setNight(night: number) {
       const t = Math.min(1,night*2.7);
@@ -368,7 +528,8 @@ export function createRiverfront() {
       lights.material.uniforms.uNight!.value = t;
     },
     dispose() {
-      for (const o of [shore,canopy,pools,lights]) o.geometry.dispose();
+      for (const o of [shore,canopy,pools,lights,fabric,...basins]) o.geometry.dispose();
+      silkMat.dispose();
       surface.dispose();
       pools.material.dispose();
       lights.material.dispose();

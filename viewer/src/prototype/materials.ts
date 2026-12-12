@@ -4227,6 +4227,21 @@ float eriduRidge2(vec2 p) {
     envMapIntensity: 0.35,
   });
   applyStandardWhiteoutShader(roadDirtMat, 0xcbd1d7, 0.96);
+  const dirtShader=roadDirtMat.onBeforeCompile;
+  roadDirtMat.customProgramCacheKey=()=>"eridu-cart-ruts-v1";
+  roadDirtMat.onBeforeCompile=(shader,renderer)=>{
+    dirtShader.call(roadDirtMat,shader,renderer);
+    shader.fragmentShader=shader.fragmentShader.replace("#include <map_fragment>",`
+      #include <map_fragment>
+      vec2 p=vEriduWorldPos.xz;
+      float grit=fract(sin(dot(floor(p*6.),vec2(12.99,76.8)))*43658.);
+      float offset=abs(vMapUv.y-.5+.017*sin(vMapUv.x*4.)+.022*(grit-.5));
+      float tread=1.-smoothstep(.043,.115,abs(offset-.235));
+      float grass=smoothstep(.35,.52,offset)+.37*(1.-smoothstep(.0,.13,offset));
+      vec3 loam=mix(vec3(.39,.247,.131),vec3(.61,.43,.24),tread);
+      diffuseColor.rgb=mix(loam,vec3(.14,.155,.073),grass)*(.9+.21*grit+.08*sin(dot(p,vec2(.8,1.3))));
+    `);
+  };
 
   const roadCobbleMat = new MeshStandardMaterial({
     map: roadCobbleTex,

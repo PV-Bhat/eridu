@@ -11461,7 +11461,8 @@ export function createCityArchitecture(
     prepareParcels(camera,enabled,shadow) {
       viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
       viewFrustum.setFromProjectionMatrix(viewProjection);
-      const range=43*Math.sqrt(renderDistMult);
+      const sparse=(cachedFrame?.totalBuildings ?? 0)<1200;
+      const range=(sparse ? 154 : currentAltitude>90 ? 43 : 57)*Math.sqrt(renderDistMult);
       for (const pool of pools.values()) pool.prepareView(camera,
         enabled && morphAnimStartSec<0 ? viewFrustum : null,shadow,range);
     },

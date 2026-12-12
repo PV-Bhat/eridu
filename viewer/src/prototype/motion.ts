@@ -1,3 +1,4 @@
+import { settlementStage } from "./riverfront";
 import {
   AdditiveBlending,
   BoxGeometry,
@@ -292,6 +293,7 @@ export function resolveConcreteRoadAppearance(
 ): ConcreteRoadAppearanceId {
   void styleId;
   if (roadPref !== "auto") return roadPref;
+  if (frame && !frame.isSynthetic && settlementStage(frame.totalBuildings)<2) return "earth_cobble";
 
   let effectiveLevel: number;
   if (typeof levelOverride === "number" && Number.isFinite(levelOverride)) {
@@ -1759,7 +1761,19 @@ export function createCityMotion(
   }
 
   function buildRoadNetwork(graph: CityRoadGraph, frame: ResearchDayFrame) {
-    const { segments, maskKey } = selectEraActiveRoadSegments(graph, frame);
+    const active = selectEraActiveRoadSegments(graph, frame);
+    const stage = frame.isSynthetic ? 3 : settlementStage(frame.totalBuildings);
+    const maskKey=active.maskKey+"@"+stage;
+    // Keep graph node IDs and bridge alignment intact while differentiating
+    // country lanes from intensively paved civic streets.
+    const segments = stage===3 ? active.segments : active.segments.map(seg=>{
+      if(seg.bridge || seg.tier==="lane")return seg;
+      const a=graph.roadNodes[seg.u]!, b=graph.roadNodes[seg.v]!;
+      const dist=Math.hypot((a.x+b.x)*.5-graph.castleForum.cx,(a.z+b.z)*.5-graph.castleForum.cz);
+      if(dist>34+stage*32 && (stage<2 || seg.tier!=="highway"))
+        return {...seg,tier:"lane" as const,width:Math.min(seg.width,seg.tier==="highway"?3.34:2.24)};
+      return {...seg,width:Math.max(2.4,seg.width*(.63+stage*.12))};
+    });
     if (unifiedRoads && maskKey === lastRoadMaskKey) return;
     lastRoadMaskKey = maskKey;
 

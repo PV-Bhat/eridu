@@ -27,6 +27,7 @@ import {
   UniformsLib,
   UniformsUtils,
   Vector2,
+  Vector3,
   type Blending,
 } from "three";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
@@ -263,6 +264,8 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uCityDepth: { value: null as unknown },
       uProjection: { value: new Vector2() },
       uCameraHeight: { value: 0 },
+      uViewUp: { value: new Vector3(0,1,0) },
+      uRayScale: { value: new Vector2() },
       uAirColor: { value: new Color(0xe7d6bf) },
       uResolution: { value: new Vector2(Math.max(1, width), Math.max(1, height)) },
       uStrength: { value: 1.0 },
@@ -298,12 +301,42 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uniform sampler2D uCityDepth;
       uniform vec2 uProjection;
       uniform float uCameraHeight;
+      uniform vec3 uViewUp;
+      uniform vec2 uRayScale;
       uniform vec3 uAirColor;
       varying vec2 vUv;
 
       float eyeDistance(vec2 uv) {
         float z = texture2D(uCityDepth, uv).x * 2.0 - 1.0;
         return uProjection.y / (z + uProjection.x);
+      }
+
+      // Reconstruct the river plane from perspective depth. Only waterline
+      // fragments trace reflection rays, and off-screen misses keep the
+      // material's sky reflection. Never sample the other comparison half.
+      vec3 riverReflection(vec3 original, float d, float maxU) {
+        vec3 ray = vec3((vUv * 2.0 - 1.0) * uRayScale, -1.0);
+        float y = uCameraHeight + d * dot(ray,uViewUp);
+        if (abs(y+0.58) > 0.19 || d > 320.0) return original;
+        vec3 eye = normalize(ray);
+        vec3 reflected = reflect(eye,uViewUp);
+        float shimmer = sin(1911.0*vUv.y+18.0*vUv.x) + 0.47*sin(637.0*vUv.y-52.0*vUv.x);
+        float fresnel = 1.0 - max(0.0,-dot(eye,uViewUp));
+        for (int i=1;i<=12;i++) {
+          float t = float(i) * (0.32 + float(i)*0.20);
+          vec3 q = ray*d + t*reflected;
+          if (q.z > -1.0) break;
+          vec2 uv = 0.5 - 0.5*q.xy/(q.z*uRayScale);
+          uv.x += shimmer * (0.00055 + t*0.00024);
+          if (uv.x < 0.001 || uv.x >= maxU || uv.y > 0.998 || uv.y < 0.001) break;
+          float diff = -q.z - eyeDistance(uv);
+          if (diff > 0.02 && diff < 1.3 + t*0.16) {
+            vec3 mirrored = texture2D(tDiffuse,uv).rgb;
+            float opacity = (0.21+0.41*fresnel)*(1.0-smoothstep(12.0,33.0,t));
+            return mix(original,mirrored*vec3(0.77,0.93,0.96),opacity);
+          }
+        }
+        return original;
       }
 
       // Opposite taps cancel the slope of a flat road. A positive residual
@@ -343,6 +376,7 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
           col = max(mix(col + detail * uMicroContrast, blur, edge * 0.42), vec3(0.0));
 
           float d = eyeDistance(vUv);
+          col = riverReflection(col,d,maxU);
           float span = clamp(uResolution.y * 1.2 / max(1.0,d), 1.8, 8.0);
           float radius = max(0.12,span * d / uResolution.y);
           vec2 offset = span * px;
@@ -353,8 +387,8 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
           col *= 1.0 - vec3(0.51,0.46,0.37) * min(1.0,occlusion * 0.31);
           // Aerial perspective above the focal plane, leaving close detail
           // and the skybox alone even at regional zoom.
-          float air = smoothstep(28.0,325.0, d - uCameraHeight * 1.03);
-          col = mix(col,uAirColor,0.36 * air * (1.0 - smoothstep(500.0,1100.0,d)));
+          float air = smoothstep(48.0,380.0, d - uCameraHeight * 1.13);
+          col = mix(col,uAirColor,0.20 * air * (1.0 - smoothstep(500.0,1100.0,d)));
         }
 
         // 2. Analytic 3-zone filmic split-tone LUT (shadows / midtones / highlights in perceptual log-like domain)

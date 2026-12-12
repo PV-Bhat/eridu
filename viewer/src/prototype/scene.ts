@@ -16,6 +16,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { createAgentCharacters3D } from "./agent-characters-3d";
+import { cityVisibility } from "./city-visibility";
 import { createActorBatch } from "./actor-batch";
 import { createCityArchitecture } from "./architecture";
 import { createAssetRegistry, disposeAssetRegistry, type AssetRegistry } from "./assets";
@@ -300,6 +301,7 @@ export function mountObservatoryScene(
   const harborShips = createHarborShipsSystem();
   const agentChars = createAgentCharacters3D();
   let actorsDirty=true;
+  const paint = cityVisibility([arch.group,motion.group,riverfront.group,agentChars.group,harborShips.group]);
   const actors = [createActorBatch(agentChars.group), createActorBatch(harborShips.group)];
   arch.setExternalSystems({ agentCharacters: true, harborShips: true });
   scene.add(arch.group, motion.group, living.group, harborShips.group, agentChars.group);
@@ -1288,6 +1290,7 @@ export function mountObservatoryScene(
     const showCityPost = (isCity || state.splitCompare) && !galleryMode;
     const isAct1CitySky = (isCity || state.splitCompare) && !machineEraState.active && !galleryMode;
     living.setEnabled(livingCityOn && !galleryMode);
+    actorsDirty=true;
     living.setView(state.view, state.splitCompare);
     living.setSplitHalfVisible(true);
     harborShips.setVisible((isCity || state.splitCompare) && !galleryMode);
@@ -1714,6 +1717,7 @@ export function mountObservatoryScene(
   let rafId = 0;
   let lastTs = performance.now();
   let elapsedSec = 0;
+  let quayTime = 0;
   let fpsAccum = 0;
   let fpsFrames = 0;
   let currentFps = 0;
@@ -2142,10 +2146,16 @@ export function mountObservatoryScene(
   function renderFrame() {
     for (const actor of actors) actor.sync(state.playing || actorsDirty || !!journey);
     actorsDirty=false;
-    arch.prepareParcels(camera,!state.splitCompare && state.view==="city" && !galleryMode,
-      renderer.shadowMap.needsUpdate || shadowDirty);
+    camera.updateMatrixWorld();
+    const city = !state.splitCompare && state.view==="city" && !galleryMode;
+    const shadows = renderer.shadowMap.needsUpdate || shadowDirty;
+    arch.prepareParcels(camera,city,shadows);
     riverfront.group.visible = livingCityOn && !galleryMode && !!frame && !frame.isSynthetic
       && (state.view === "city" || state.splitCompare);
+    paint(camera, city && !shadows, drawScene);
+  }
+
+  function drawScene() {
     frameDirty = false;
     renderCount++;
     (window as unknown as { __ERIDU_RENDER_COUNT?: number }).__ERIDU_RENDER_COUNT = renderCount;
@@ -2435,9 +2445,12 @@ export function mountObservatoryScene(
         arch.animate(animSec);
         if (arch.consumeShadowRefresh()) shadowDirty = true;
       }
-      if(livingCityOn && !galleryMode && !frame?.isSynthetic && (state.view==="city" || state.splitCompare))riverfront.animate(animSec);
-      harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
-      agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
+      if (state.playing) quayTime += dt * machineAnimSpeedMult;
+      if (actorsDirty || state.playing || journey) {
+        if (livingCityOn && !galleryMode && !frame?.isSynthetic) riverfront.animate(quayTime);
+        harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
+        agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
+      }
       motion.animate(dt, state.playing || journey !== null, journey ? .42 : state.speed * machineCartSpeedMult);
 
       renderFrame();

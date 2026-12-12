@@ -518,6 +518,7 @@ function createPorters() {
     }
     const mesh=new InstancedMesh(m.geometry(),linen,160);
     mesh.count=0;
+    mesh.name='Promenade crew';
     mesh.frustumCulled=false;
     mesh.castShadow=mesh.receiveShadow=true;
     group.add(mesh);

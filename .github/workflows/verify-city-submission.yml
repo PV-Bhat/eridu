@@ -395,20 +395,28 @@ jobs:
                             if (!dayRe.test(bodyText)) {
                               domErrors.push(`missing "Day ${c.days}" indicator in rendered DOM`);
                             }
-                            const hasCityControl = await page
-                              .locator('button:visible')
-                              .filter({ hasText: /\b(Studio|Share)\b/i })
-                              .first()
-                              .isVisible()
-                              .catch(() => false);
-                            if (!hasCityControl) {
-                              domErrors.push('missing visible city control button (Studio / Share)');
+                            // Share lives in Tools. Exercise the visible controls and verify
+                            // the link a visitor gets on the static project subpath.
+                            try {
+                              await page.getByRole('button', { name: 'Tools', exact: true }).click({ timeout: 15000 });
+                              const tools = page.getByRole('menu', { name: 'Observatory tools' });
+                              await tools.getByRole('menuitem', { name: 'Share & Cite' }).click({ timeout: 15000 });
+                              const share = page.getByRole('dialog', { name: 'Share City & Submit PR' });
+                              const link = share.getByRole('textbox', { name: /Direct Permalink/i });
+                              await link.waitFor({ state: 'visible', timeout: 15000 });
+                              const url = new URL(await link.inputValue());
+                              if (url.origin !== new URL(targetUrl).origin || !url.pathname.startsWith(prefix) ||
+                                  url.searchParams.get('city') !== c.slug || url.searchParams.get('day') !== String(c.days)) {
+                                domErrors.push('unexpected shared city URL: ' + url.href);
+                              }
+                            } catch (error) {
+                              domErrors.push('Tools > Share & Cite failed: ' + error.message);
                             }
                             await page.close();
                             if (rootEscapes.length || badResponses.length || consoleErrors.length || domErrors.length) {
                               errors.push(JSON.stringify({ slug: c.slug, rootEscapes, badResponses, consoleErrors, domErrors }));
                             } else {
-                              console.log(`Playwright subpath PASS: ${targetUrl} (title="${c.title}", Day ${c.days}, Studio/Share visible, 0 HTTP>=400, 0 root escapes, 0 console errors)`);
+                              console.log(`Playwright subpath PASS: ${targetUrl} (title="${c.title}", Day ${c.days}, Share permalink verified, 0 HTTP>=400, 0 root escapes, 0 console errors)`);
                             }
                           }
                         } finally {

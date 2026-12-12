@@ -298,6 +298,7 @@ export function mountObservatoryScene(
   }
   const harborShips = createHarborShipsSystem();
   const agentChars = createAgentCharacters3D();
+  let actorsDirty=true;
   const actors = renderer.extensions.has("WEBGL_multi_draw")
     ? [createActorBatch(agentChars.group), createActorBatch(harborShips.group)] : [];
   arch.setExternalSystems({ agentCharacters: true, harborShips: true });
@@ -2123,7 +2124,10 @@ export function mountObservatoryScene(
   }
 
   function renderFrame() {
-    for (const actor of actors) actor.sync();
+    for (const actor of actors) actor.sync(state.playing || actorsDirty || !!journey);
+    actorsDirty=false;
+    arch.prepareParcels(camera,!state.splitCompare && state.view==="city" && !galleryMode,
+      renderer.shadowMap.needsUpdate || shadowDirty);
     riverfront.group.visible = livingCityOn && !galleryMode && !!frame && !frame.isSynthetic
       && (state.view === "city" || state.splitCompare);
     frameDirty = false;
@@ -2522,6 +2526,7 @@ export function mountObservatoryScene(
     if (machineEraState.active) {
       living.setMachineEraVisual(machineEraState, arch.getAct2StackAnchors());
     }
+    actorsDirty=true;
     agentChars.sync(nextFrame, arch.getDistrictPlazaAnchors(), state.selectedSeat);
     applyVisualView(state.view);
     applyMachineEraLighting();
@@ -2669,6 +2674,7 @@ export function mountObservatoryScene(
       motion.updateOverlay(state, activeOverlayView);
     }
     if (prev.selectedSeat !== state.selectedSeat && frame) {
+      actorsDirty=true;
       agentChars.sync(frame, arch.getDistrictPlazaAnchors(), state.selectedSeat);
     }
     if (state.hideHud !== undefined && Boolean(state.hideHud) !== hideHudMode) {

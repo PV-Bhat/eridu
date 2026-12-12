@@ -8,12 +8,18 @@ import { buildCityRoadGraph } from "../src/prototype/grid";
 it("poses five pedestrian and rider roles by distance and holds a stable pose when paused",()=>{
   const crowd=createPorters();
   const city=buildCityRoadGraph(Array.from({length:20},(_,i)=>"S"+i),42);
+  crowd.sync(city,0,0,{...city.harborPos,bankX:0,pierX:0,channelX:0,side:1,yaw:0});
+  crowd.animate(0);
+  const emptyRiders=crowd.group.getObjectByName("Promenade crew · rider") as InstancedMesh;
+  expect(emptyRiders.instanceColor).not.toBeNull();
+  expect(emptyRiders.visible).toBe(false);
   crowd.sync(city,3,11,{...city.harborPos,bankX:0,pierX:0,channelX:0,side:1,yaw:0});
   crowd.animate(1);
   const roles=crowd.group.children.filter(o=>o.name.startsWith("Promenade crew")) as InstancedMesh[];
   expect(roles).toHaveLength(5);
   for(const role of roles) {
     expect(role.count).toBeGreaterThan(0);
+    expect(role.visible).toBe(true);
     const geo=role.geometry;
     expect(geo.getAttribute("limb").count).toBe(geo.getAttribute("position").count);
     expect(role.instanceMatrix.array.every(Number.isFinite)).toBe(true);

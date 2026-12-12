@@ -13,7 +13,15 @@
 .pace-key .slower {color:var(--accent-warm)}
 .pace-key .faster {color:var(--primary)}
 .pace-plate .censored {background:repeating-linear-gradient(130deg,var(--border-strong) 0 1px,transparent 1px 4px)}
-.pace-list {overflow:auto;max-height:clamp(170px,calc(100vh - 520px),52vh)}
+.pace-list {overflow:auto;max-height:clamp(170px,calc(100vh - 548px),52vh);scroll-padding-top:68px}
+.obs-findings-modal #findings-fig-4 {min-height:100%;flex:none;scroll-margin:0}
+.obs-findings-modal .obs-findings-scroll {scroll-padding:0}
+.obs-findings-modal .pace-list .pace-line[data-pinned=true] {
+  position:sticky;z-index:2;background:var(--surface);font-weight:600
+}
+.obs-findings-modal .pace-list .pace-line[data-boundary=true] {box-shadow:0 1px var(--border-strong)}
+.obs-findings-modal .pace-list .pace-axis {height:22px;z-index:3}
+.obs-findings-modal .pace-list .pace-line:focus-visible {outline:1px solid var(--primary);outline-offset:-1px}
 .obs-findings-modal :is(.obs-findings-banner-bg,.obs-findings-banner-scrim) {display:none}
 .obs-findings-modal :is(.obs-findings-hero,.obs-findings-jump) {
   background:var(--surface);color:var(--foreground);border-bottom:1px solid var(--border)
@@ -24,7 +32,7 @@
 .obs-findings-modal :is(.obs-findings-sub,.obs-cohort-lbl,.obs-ver-badge) {
   color:var(--muted-foreground);background:none;border:0;text-shadow:none
 }
-.obs-findings-modal .obs-findings-logo {box-shadow:none;border-radius:var(--radius-sm)}
+.obs-findings-modal .obs-findings-logo {width:44px;height:44px;object-fit:contain;box-shadow:none;border-radius:var(--radius-sm)}
 .obs-findings-modal :is(.obs-findings-btn,.obs-jump-pill,.obs-cohort-pill) {
   background:none;color:var(--foreground);border:1px solid var(--border);border-radius:var(--radius-sm);
   box-shadow:none;font-weight:500;min-height:26px

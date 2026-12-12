@@ -207,7 +207,9 @@ export function mountObservatoryScene(
 
   const renderer = new WebGLRenderer({
     canvas,
-    antialias: true,
+    // The full-screen film pass covers every pixel. Multisampling the
+    // presentation buffer resolves four identical samples on every frame.
+    antialias: false,
     powerPreference: "high-performance",
     preserveDrawingBuffer: false,
   });

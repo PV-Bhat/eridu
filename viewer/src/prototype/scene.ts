@@ -26,7 +26,6 @@ import { createRiverfront, settlementStage } from "./riverfront";
 import { createDistrictStudy, deltaColor, signed, type Measure } from "./district-change";
 import {
   atmospherePalette,
-  createCinematicLensShaderConfig,
   createLivingCity,
   renderDistanceMultiplier,
   type LivingCityStats,
@@ -253,7 +252,7 @@ export function mountObservatoryScene(
   const assets = createAssetRegistry();
   const lighting = createLightingAndPost(renderer, scene, camera);
 
-  // Wire Split-Compare `uSplitX` mask onto both Filmic LUT and Cinematic Tilt-Shift Lens passes (ZERO edits to materials.ts!)
+  // Share the analytical boundary between the two city-only post passes.
   interface SplitMaskPass {
     enabled: boolean;
     uniforms?: Record<string, { value: unknown }>;
@@ -273,14 +272,6 @@ export function mountObservatoryScene(
     const mName = p.material?.name;
     if (mName === "EriduFilmicLutShader") splitLutPass = p;
     else if (mName === "EriduCinematicLensShader") splitLensPass = p;
-  }
-  if (splitLensPass?.material) {
-    const lensCfg = createCinematicLensShaderConfig(canvas.clientWidth || 1280, canvas.clientHeight || 720);
-    const splitUniform = { value: 1.0 };
-    if (splitLensPass.uniforms) splitLensPass.uniforms.uSplitX = splitUniform;
-    if (splitLensPass.material.uniforms) splitLensPass.material.uniforms.uSplitX = splitUniform;
-    splitLensPass.material.fragmentShader = lensCfg.fragmentShader;
-    splitLensPass.material.needsUpdate = true;
   }
   function setPostSplitX(splitU: number) {
     if (splitLutPass?.uniforms?.uSplitX) splitLutPass.uniforms.uSplitX.value = splitU;

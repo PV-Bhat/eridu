@@ -13594,7 +13594,7 @@ export function PrototypeApp() {
                     <input type="checkbox" checked={state.livingCity ?? true} onChange={(e) => patchState({ livingCity: (e.currentTarget as HTMLInputElement).checked })} />
                   </label>
                   <label class="eridu-toggle-row">
-                    <span>Cinematic Lens (Tilt-Shift)</span>
+                    <span>Tilt-shift diorama</span>
                     <input type="checkbox" checked={state.cinematicLens ?? false} onChange={(e) => patchState({ cinematicLens: (e.currentTarget as HTMLInputElement).checked })} />
                   </label>
                   <label class="eridu-toggle-row">

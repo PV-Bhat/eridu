@@ -4922,6 +4922,9 @@ export function createLightingAndPost(
     const projection = camera.projectionMatrix.elements;
     lutPass.uniforms.uProjection!.value.set(projection[10], projection[14]);
     lutPass.uniforms.uCameraHeight!.value = camera.position.y;
+    const world = camera.matrixWorld.elements;
+    lutPass.uniforms.uViewUp!.value.set(world[1],world[5],world[9]);
+    lutPass.uniforms.uRayScale!.value.set(1/projection[0]!,1/projection[5]!);
   };
   lutPass.enabled = false;
   composer.addPass(lutPass);
@@ -5105,7 +5108,7 @@ export function createLightingAndPost(
     u.uSaturation!.value = cfg.saturation;
     u.uTerracottaRichness!.value = cfg.terracottaRichness;
     u.uMicroContrast!.value = cfg.microContrast;
-    u.uAirColor!.value.setHex(preset === "cyber_dusk" ? 0x4f597f : preset === "golden_hour" ? 0xe7d6bf : 0xb6d5e0);
+    u.uAirColor!.value.setHex(preset === "cyber_dusk" ? 0x4f597f : preset === "golden_hour" ? 0xdcd9d6 : 0xb6d5e0);
     u.uStrength!.value = enabled ? Math.max(0, Math.min(1, strength)) : 0;
     lutActive = enabled && strength > 0.005;
     syncPostPassRouting();

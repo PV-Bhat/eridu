@@ -10136,6 +10136,8 @@ export function PrototypeApp() {
     state.showLabels,state.showSpeechBubbles,state.showAgentPawns,state.soundFeedback]);
   const [runs, setRuns] = useState<RunOption[]>([]);
   const [frame, setFrame] = useState<ResearchDayFrame | null>(null);
+  // Keep the renderer alive through later run changes and recoverable load errors.
+  const [sceneRequested, setSceneRequested] = useState(false);
   const [loading, setLoading] = useState(true);
   const overlayStoreRef = useRef<ProjectedOverlayStore | null>(null);
   if (!overlayStoreRef.current) overlayStoreRef.current = createProjectedOverlayStore();
@@ -10535,6 +10537,7 @@ export function PrototypeApp() {
           return;
         }
         setFrame(f);
+        setSceneRequested(true);
         setLoading(false);
         if (sceneRef.current) setError(null);
         setLoadError(null);
@@ -10586,8 +10589,11 @@ export function PrototypeApp() {
     if (error || loadError || scoresOpen || archiveOpen || findingsOpen) finishArrival();
   }, [error, loadError, scoresOpen, archiveOpen, findingsOpen]);
 
-  // Mount Three.js Research Observatory scene once
+  // Let the catalog and first day reach the UI before synchronous terrain
+  // and shader setup. An empty valley behind the plate can otherwise block
+  // the title, snapshot and even the first network callbacks on software GL.
   useEffect(() => {
+    if (!sceneRequested) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     let handle: MountedObservatoryScene | null = null;
@@ -10697,7 +10703,7 @@ export function PrototypeApp() {
       handle?.dispose();
       sceneRef.current = null;
     };
-  }, [patchState]);
+  }, [patchState, sceneRequested]);
 
   // Push ObservatoryState changes to 3D scene
   useEffect(() => {
@@ -10709,7 +10715,7 @@ export function PrototypeApp() {
     const sc = sceneRef.current as (MountedObservatoryScene & { setPausedRender?: (paused: boolean) => void }) | null;
     sc?.setPausedRender?.(scoresOpen || archiveOpen || findingsOpen);
     return () => { sc?.setPausedRender?.(false); };
-  }, [scoresOpen, archiveOpen, findingsOpen]);
+  }, [sceneRequested, scoresOpen, archiveOpen, findingsOpen]);
 
   // Sync canonical shareable URL deep-link (?run=&era=&day=&lens=&panel=&agent=&zoom=&split=)
   const activePanel: ObservatoryPanel = findingsOpen
@@ -11430,7 +11436,7 @@ export function PrototypeApp() {
   useEffect(() => {
     const sc = sceneRef.current as (MountedObservatoryScene & { setHideHud?: (hidden: boolean) => void }) | null;
     sc?.setHideHud?.(state.cinema);
-  }, [state.cinema]);
+  }, [sceneRequested, state.cinema]);
 
   // Celebratory Peak-End toast + chime when scrubbing/playing across city tier level-ups on maxed showcase cities!
   useEffect(() => {

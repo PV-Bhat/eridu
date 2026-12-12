@@ -21,7 +21,7 @@ import { createCityArchitecture } from "./architecture";
 import { createAssetRegistry, disposeAssetRegistry, type AssetRegistry } from "./assets";
 import { buildCityRoadGraph, pickHexIdAt, seedOf, type CityRoadGraph } from "./grid";
 import { createHarborShipsSystem } from "./harbor-ships";
-import { createRiverfront } from "./riverfront";
+import { createRiverfront, settlementStage } from "./riverfront";
 import { createDistrictStudy, deltaColor, signed, type Measure } from "./district-change";
 import {
   atmospherePalette,
@@ -286,7 +286,8 @@ export function mountObservatoryScene(
   const arch = createCityArchitecture(mats, assets);
   const motion = createCityMotion(mats, assets);
   const living = createLivingCity();
-  const riverfront = createRiverfront();
+  const riverfront = createRiverfront(mats.riverWaterMat);
+  let lastStage=-1;
   scene.add(riverfront.group);
   const districtStudy = createDistrictStudy();
   scene.add(districtStudy.group);
@@ -2415,6 +2416,7 @@ export function mountObservatoryScene(
         arch.animate(animSec);
         if (arch.consumeShadowRefresh()) shadowDirty = true;
       }
+      riverfront.animate(animSec);
       harborShips.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
       agentChars.animate(animSec, dt * machineAnimSpeedMult, !state.playing);
       motion.animate(dt, state.playing || journey !== null, journey ? 1 : state.speed * machineCartSpeedMult);
@@ -2511,7 +2513,10 @@ export function mountObservatoryScene(
     // Only rebuild living-city VFX anchors when structural architecture or run actually changes (ZERO day-to-day smoke/lantern pop!)
     const newLots = rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount;
     if (!nextFrame.isSynthetic && !galleryMode) {
-      riverfront.rebuild(graph,newLots ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights());
+      const stage=settlementStage(nextFrame.totalBuildings);
+      const loads=nextFrame.carts.filter(t=>t.toKind==="harbor" || t.fromSeat==="harbor").length;
+      riverfront.rebuild(graph,newLots || stage!==lastStage ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights(),stage,loads);
+      lastStage=stage;
     }
     if (newLots) {
       living.rebuild(graph, arch.getEconomicBuildingAnchors(), arch.getDecorAnchors());
@@ -2558,7 +2563,9 @@ export function mountObservatoryScene(
         const tx = (cx+port.x)*0.5 + direction*12;
         const tz = (cz+port.z)*0.5 + 15;
         const scale = clamp(Math.max(1,span/85) * Math.max(1,1.53/camera.aspect),1,1.7);
-        setCameraPose([tx+62*scale*direction,4+39*scale,tz+86*scale],[tx,4,tz]);
+        if (nextFrame.totalBuildings<1200)
+          setCameraPose([tx+47*scale*direction,83*scale,tz+107*scale],[tx,2,tz-7]);
+        else setCameraPose([tx+62*scale*direction,4+39*scale,tz+86*scale],[tx,4,tz]);
       } else {
         applyCameraPreset(state.zoom, true);
       }

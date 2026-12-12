@@ -58,7 +58,12 @@ import {
 } from "./types";
 
 /** Live Studio & Settings render snapshot (Render Distance + Atmosphere + Cinematic Lens + Living City). */
+import { normalizeGraphics, type Graphics } from "./graphics";
+
 export interface ObservatoryRenderSettings {
+  graphics:Graphics;
+  pixelRatio:number;
+  shadowSize:number;
   renderDistance: RenderDistancePreset;
   renderDistanceMultiplier: number;
   atmospherePreset: AtmospherePreset;
@@ -201,6 +206,7 @@ export function mountObservatoryScene(
   callbacks: ObservatoryCallbacks = {},
 ): MountedObservatoryScene {
   let state: ObservatoryState = { ...initialState };
+  let graphics=normalizeGraphics(state.graphics);
   let frame: ResearchDayFrame | null = null;
   let graph: CityRoadGraph | null = null;
   let disposed = false;
@@ -237,6 +243,7 @@ export function mountObservatoryScene(
    *     per frame in Split Compare (ZERO lighting/shader program state churn -> +10–15 FPS Split win!).
    */
   function applyShadowSuppression(disableShadows: boolean) {
+    if(graphics.shadows==='off')return;
     if (mats.uniforms?.uDisableShadows) {
       mats.uniforms.uDisableShadows.value = disableShadows ? 1.0 : 0.0;
       lighting.sunLight.castShadow = true;
@@ -430,7 +437,7 @@ export function mountObservatoryScene(
     const fog = scene.fog as { density?: number } | null;
     if (!fog || typeof fog.density !== "number") return;
     if (fog.density !== fogWrittenDensity) fogBaseDensity = fog.density;
-    const next = fogBaseDensity * fogDistScale;
+    const next = fogBaseDensity * fogDistScale * ({off:0,light:.46,natural:1})[graphics.haze];
     fog.density = next;
     fogWrittenDensity = next;
   }
@@ -1318,7 +1325,7 @@ export function mountObservatoryScene(
 
   /** Living-city VFX visibility, cloud shadows & cinematic lens follow the active InfoView (hidden in whiteout lenses!). */
   function cityCloudStrength(): number {
-    if (!livingCityOn || galleryMode) return 0;
+    if (!livingCityOn || !graphics.clouds || galleryMode) return 0;
     const base = atmospherePalette(atmospherePreset).cloudShadow;
     return machineEraState.active ? base * 0.5 : base;
   }
@@ -1328,6 +1335,8 @@ export function mountObservatoryScene(
     const showCityPost = (isCity || state.splitCompare) && !galleryMode;
     const isAct1CitySky = (isCity || state.splitCompare) && !machineEraState.active && !galleryMode;
     living.setEnabled(livingCityOn && !galleryMode);
+    living.setEffects(graphics);
+    riverfront.setActivity(livingCityOn && graphics.crowds,livingCityOn && graphics.fountains);
     actorsDirty=true;
     living.setView(state.view, state.splitCompare);
     living.setSplitHalfVisible(true);
@@ -1355,11 +1364,6 @@ export function mountObservatoryScene(
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     lighting.resize(w, h);
-    // Round 31 GPU perf (Sol P2 #1): enforce strict half-resolution UnrealBloomPass (`w*0.5 × h*0.5`) & DPR cap (`<= 1.5`)!
-    const bw = Math.max(1, Math.floor(w * 0.5));
-    const bh = Math.max(1, Math.floor(h * 0.5));
-    lighting.bloomPass.resolution.set(bw, bh);
-    lighting.bloomPass.setSize(bw, bh);
     overlaysDirty = true;
     aqueductVisDirty = true;
     markFrameDirty();
@@ -2124,8 +2128,24 @@ export function mountObservatoryScene(
     markFrameDirty();
   }
 
+  function applyGraphics(next:Graphics){
+    const resizeNeeded=graphics.resolution!==next.resolution;
+    graphics=next;
+    arch.setBuildingQuality(next.buildings);
+    lighting.setGraphics(next);
+    if(resizeNeeded)resize();
+    syncFogDistance();
+    syncLivingCityView();
+    cameraDirty=true;
+    shadowDirty=true;
+    markFrameDirty();
+  }
+
   function getRenderSettings(): ObservatoryRenderSettings {
     return {
+      graphics:{...graphics},
+      pixelRatio:renderer.getPixelRatio(),
+      shadowSize:lighting.sunLight.castShadow?lighting.sunLight.shadow.mapSize.x:0,
       renderDistance: renderDistancePreset,
       renderDistanceMultiplier: renderDistMult,
       atmospherePreset,
@@ -2136,6 +2156,9 @@ export function mountObservatoryScene(
     };
   }
 
+  lighting.setGraphics(graphics);
+  arch.setBuildingQuality(graphics.buildings);
+  resize();
   applyAtmospherePaletteBase();
   applyRenderDistance(renderDistancePreset);
   syncLivingCityView();
@@ -2187,9 +2210,10 @@ export function mountObservatoryScene(
     actorsDirty=false;
     camera.updateMatrixWorld();
     const city = !state.splitCompare && state.view==="city" && !galleryMode;
+    if(graphics.shadows==='off')shadowDirty=false;
     const shadows = renderer.shadowMap.needsUpdate || shadowDirty;
     arch.prepareParcels(camera,city,shadows);
-    riverfront.group.visible = livingCityOn && !galleryMode && !!frame && !frame.isSynthetic
+    riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic
       && (state.view === "city" || state.splitCompare);
     paint(camera, city && !shadows, drawScene);
   }
@@ -2708,6 +2732,7 @@ export function mountObservatoryScene(
       arch.setTradeProducerGood(state.tradeProducerGood ?? "none");
     }
     // Studio & Settings: Render Distance / Atmosphere / Cinematic Lens / Living City (all optional, backward compatible).
+    if(prev.graphics!==state.graphics)applyGraphics(normalizeGraphics(state.graphics));
     if (state.renderDistance !== undefined && state.renderDistance !== renderDistancePreset) {
       applyRenderDistance(state.renderDistance);
     }

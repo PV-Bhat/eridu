@@ -686,6 +686,7 @@ export function createRiverfront(water:Material) {
   const shore = new Mesh(new BufferGeometry(),surface);
   const clock={value:0};
   const fountains=createFountains(clock);
+  let spray=true;
   group.add(fountains.water);
   // Weight only foliage and hanging cloth. A shared world phase lets
   // gusts travel along both banks without bending trunks or parapets.
@@ -790,10 +791,15 @@ export function createRiverfront(water:Material) {
   let streets: readonly AvenueLight[] | undefined;
   return {
     group,
+    setActivity(crowds:boolean,jets:boolean){
+      porters.group.visible=crowds;
+      spray=jets;
+      fountains.water.visible=jets && !!fountains.water.geometry.getAttribute("position")?.count;
+    },
     animate(time:number) {
       clock.value=time;
       pharos.animate(time);
-      porters.animate(time);
+      if(porters.group.visible)porters.animate(time);
     },
     setMachine(visual:MachineEraVisualState){
       ratio=visual.active && Number.isFinite(visual.scoreMultiplier) ? visual.scoreMultiplier! : 1;
@@ -807,6 +813,7 @@ export function createRiverfront(water:Material) {
       if (graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket) {
         const data = buildPromenade(graph,avenues,stage,bucket,berth);
         fountains.place(data.basins);
+        fountains.water.visible &&= spray;
         lastStage=stage;
         lastLoads=bucket;
         fabric.geometry.dispose();

@@ -38,6 +38,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { pixelRatio as displayRatio, standard, type Graphics } from "./graphics";
 import { GOOD_COLOR } from "../icons";
 import { COMMODITY_COLORS } from "./brand";
 import { atmosphereLut, createCinematicLensShaderConfig, createFilmicLutShaderConfig, resolveSkyboxUrl } from "./living-city";
@@ -155,6 +156,7 @@ export interface ObservatoryMaterials {
 }
 
 export interface LightingAndPost {
+  setGraphics: (settings:Graphics)=>void;
   skyDome: Mesh;
   sunLight: DirectionalLight;
   fillLight: DirectionalLight;
@@ -5136,6 +5138,7 @@ export function createLightingAndPost(
   outputPass.enabled = false;
   composer.addPass(outputPass);
 
+  let graphics=standard;
   let requestedBloom = 0;
   let shadowCoverage = 1;
   let lastShadowHalfSize = d;
@@ -5198,8 +5201,8 @@ export function createLightingAndPost(
 
   const setBloomStrength = (strength: number): void => {
     requestedBloom = strength;
-    const s = Math.max(0, Math.min(0.25, Math.max(strength, lensPass.enabled ? lensBloomFloor : 0)));
-    const daylight=lutActive && !lensPass.enabled && s<=.022;
+    const s = graphics.bloom==="off"?0:Math.max(0, Math.min(0.25, Math.max(strength, lensPass.enabled ? lensBloomFloor : 0)));
+    const daylight=graphics.bloom!=="full" && lutActive && !lensPass.enabled && s<=.022;
     lutPass.uniforms.uDayBloom!.value=daylight ? s : 0;
     bloomPass.strength = s;
     bloomPass.enabled = !daylight && s > 0.005;
@@ -5346,7 +5349,8 @@ export function createLightingAndPost(
   const resize = (width: number, height: number): void => {
     const safeW = Math.max(1, Math.floor(width));
     const safeH = Math.max(1, Math.floor(height));
-    const pr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const pr=displayRatio(graphics.resolution,Math.min(window.devicePixelRatio||1,maxDpr),
+      safeW,safeH,renderer.capabilities.maxTextureSize);
     renderer.setPixelRatio(pr);
     renderer.setSize(safeW, safeH, false);
     pendingComposerW = safeW;
@@ -5404,6 +5408,25 @@ export function createLightingAndPost(
   setInfoViewLighting("city");
 
   return {
+    setGraphics(settings){
+      graphics=settings;
+      const u=lutPass.uniforms;
+      u.uReflectionSteps!.value=({off:0,low:6,high:12,ultra:24})[graphics.reflections];
+      u.uContactPairs!.value=({off:0,low:2,high:4,ultra:8})[graphics.contact];
+      u.uHaze!.value=({off:0,light:.46,natural:1})[graphics.haze];
+      const shadow=sunLight.shadow;
+      const size=Math.min(renderer.capabilities.maxTextureSize,
+        graphics.shadows==="auto" || graphics.shadows==="off"?shadowRes:Number(graphics.shadows));
+      if(shadow.mapSize.width!==size || graphics.shadows==="off"){
+        shadow.map?.dispose();
+        shadow.map=null;
+        shadow.mapSize.set(size,size);
+      }
+      sunLight.castShadow=graphics.shadows!=="off";
+      renderer.shadowMap.enabled=sunLight.castShadow;
+      renderer.shadowMap.needsUpdate=sunLight.castShadow;
+      setBloomStrength(requestedBloom);
+    },
     skyDome,
     sunLight,
     fillLight,

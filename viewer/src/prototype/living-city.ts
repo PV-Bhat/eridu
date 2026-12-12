@@ -279,6 +279,9 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uTerracottaRichness: { value: init.terracottaRichness },
       uMicroContrast: { value: init.microContrast },
       uDayBloom: { value: 0 },
+      uReflectionSteps:{value:12},
+      uContactPairs:{value:4},
+      uHaze:{value:1},
     },
     vertexShader: `
       varying vec2 vUv;
@@ -300,6 +303,9 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uniform float uTerracottaRichness;
       uniform float uMicroContrast;
       uniform float uDayBloom;
+      uniform int uReflectionSteps;
+      uniform int uContactPairs;
+      uniform float uHaze;
       uniform sampler2D uCityDepth;
       uniform vec2 uProjection;
       uniform float uCameraHeight;
@@ -324,8 +330,11 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
         vec3 reflected = reflect(eye,uViewUp);
         float shimmer = sin(1911.0*vUv.y+18.0*vUv.x) + 0.47*sin(637.0*vUv.y-52.0*vUv.x);
         float fresnel = 1.0 - max(0.0,-dot(eye,uViewUp));
-        for (int i=1;i<=12;i++) {
-          float t = float(i) * (0.32 + float(i)*0.20);
+        // Keep the ray length fixed. Higher quality refines hit spacing.
+        for (int i=1;i<=24;i++) {
+          if(i>uReflectionSteps) break;
+          float stepIndex=float(i)*12./float(uReflectionSteps);
+          float t=stepIndex*(.32+stepIndex*.20);
           vec3 q = ray*d + t*reflected;
           if (q.z > -1.0) break;
           vec2 uv = 0.5 - 0.5*q.xy/(q.z*uRayScale);
@@ -382,15 +391,21 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
           vec3 halo=max(blur-vec3(1.32),vec3(.0));
           col+=uDayBloom*halo*vec3(1.14,1.04,.94);
           float d = eyeDistance(vUv);
-          col = riverReflection(col,d,maxU);
+          if(uReflectionSteps>0) col=riverReflection(col,d,maxU);
           float span = clamp(uResolution.y * 1.2 / max(1.0,d), 1.8, 8.0);
           float radius = max(0.12,span * d / uResolution.y);
           vec2 offset = span * px;
-          float occlusion = contact(vec2(offset.x,0.0),d,maxU,radius)
-                          + contact(vec2(0.0,offset.y),d,maxU,radius)
-                          + contact(offset * 0.42,d,maxU,radius * 0.58)
-                          + contact(offset * vec2(-0.42,0.42),d,maxU,radius * 0.58);
-          col *= 1.0 - vec3(.63,.56,.43) * min(1.0,occlusion * .36);
+          if(uContactPairs>0) {
+            float occ=contact(vec2(offset.x,0.),d,maxU,radius)
+                     +contact(vec2(0.,offset.y),d,maxU,radius);
+            if(uContactPairs>=4)occ+=contact(offset*.42,d,maxU,radius*.58)
+                     +contact(offset*vec2(-.42,.42),d,maxU,radius*.58);
+            if(uContactPairs>=8)occ+=contact(offset*vec2(.36,.86),d,maxU,radius*.94)
+                     +contact(offset*vec2(.86,-.36),d,maxU,radius*.94)
+                     +contact(offset*vec2(.86,.36),d,maxU,radius*.94)
+                     +contact(offset*vec2(.36,-.86),d,maxU,radius*.94);
+            col*=1.-vec3(.63,.56,.43)*min(1.,occ*1.44/float(uContactPairs));
+          }
           // Aerial perspective above the focal plane, leaving close detail
           // and the skybox alone even at regional zoom.
           float air = smoothstep(34.0,310.0, d - uCameraHeight * 1.06);
@@ -399,7 +414,7 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
           float elevation = uCameraHeight+d*dot(vec3((vUv*2.-1.)*uRayScale,-1.),uViewUp);
           float mist=(1.-smoothstep(-2.,26.,elevation))*smoothstep(68.,335.,d);
           float horizon=1.-smoothstep(780.,1600.,d);
-          col=mix(col,uAirColor,(.25*air+.094*mist)*horizon);
+          col=mix(col,uAirColor,(.25*air+.094*mist)*horizon*uHaze);
         }
 
         // 2. Analytic 3-zone filmic split-tone LUT (shadows / midtones / highlights in perceptual log-like domain)
@@ -551,6 +566,7 @@ export interface LivingCity {
   setSplitHalfVisible(visible: boolean): void;
   /** Master Studio toggle for all living-city VFX. */
   setEnabled(enabled: boolean): void;
+  setEffects(settings:import('./graphics').Graphics):void;
   setAtmosphere(preset: AtmospherePreset): void;
   setDrawDistanceMultiplier(mult: number): void;
   /** Act II autonomous industrial smoke surge (`1.0×` at D100 -> `2.6×` vigorous plumes across Act II kiln smokestacks at D400; subdued if stalled). */
@@ -1637,18 +1653,19 @@ export function createLivingCity(): LivingCity {
     if (cachedAnchors.length > 0 || cachedExtraStacks.length > 0) selectSmokeEmitters();
   }
 
+  let effects:import("./graphics").Graphics|undefined;
   function syncVisibility() {
     // Split Compare: Left half is ALWAYS the sunlit City (visible), Right analysis half hidden per-render.
     const active = enabled && (splitCompare ? splitHalfVisible : view === "city");
     group.visible = active;
     if (!active) return;
     const m = drawMult;
-    smoke.mesh.visible = smoke.geo.instanceCount > 0 && altitude < 300 * m;
-    glints.mesh.visible = glints.opacity.value > 0 && altitude < 260 * m;
-    mist.mesh.visible = mist.geo.instanceCount > 0 && altitude < 150 * m;
-    motes.mesh.visible = motes.geo.instanceCount > 0 && motes.opacity.value > 0 && altitude < 140 * m;
+    smoke.mesh.visible = effects?.smoke!==false && smoke.geo.instanceCount > 0 && altitude < 300 * m;
+    glints.mesh.visible = effects?.glints!==false && glints.opacity.value > 0 && altitude < 260 * m;
+    mist.mesh.visible = effects?.haze!=='off' && mist.geo.instanceCount > 0 && altitude < 150 * m;
+    motes.mesh.visible = effects?.glints!==false && motes.geo.instanceCount > 0 && motes.opacity.value > 0 && altitude < 140 * m;
     lanterns.mesh.visible = lanterns.geo.instanceCount > 0 && lanterns.opacity.value > 0;
-    birdMesh.visible = birdGeo.instanceCount > 0 && altitude < 480 * m;
+    birdMesh.visible = effects?.birds!==false && birdGeo.instanceCount > 0 && altitude < 480 * m;
     pennantMesh.visible = pennantGeo.instanceCount > 0 && altitude < 150 * m;
   }
 
@@ -1745,6 +1762,7 @@ export function createLivingCity(): LivingCity {
     setView,
     setSplitHalfVisible,
     setEnabled,
+    setEffects(settings){effects=settings;syncVisibility();},
     setAtmosphere,
     setDrawDistanceMultiplier,
     setMachineEraVisual,

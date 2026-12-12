@@ -90,6 +90,8 @@ function exportStudy(frame: ResearchDayFrame, pinned:ResearchDayFrame|null) {
     run:frame.runName, day:frame.day, baselineDay:pinned?.day??null,
     seed:frame.seed, rules:frame.rulesSha, fingerprint:frame.fingerprint,
     buildings:frame.totalBuildings, score:frame.score, districts:growth(frame,pinned),
+    computeSurplus:frame.ledgerTotals?.computeSurplus,
+    baselineScore:pinned?.score, baselineComputeSurplus:pinned?.ledgerTotals?.computeSurplus,
     eventsUnavailable: !!frame.eventsUnavailable,
     baseline: pinned ? growth(pinned,null) : null,
     flows:frame.carts.map(({id,fromSeat,toSeat,by,qty,good,eventCount,policyId,policySeat})=>
@@ -288,6 +290,10 @@ export function CityStudy(p:Props) {
       <header class="study-heading"><strong>Day {f.day}</strong>
         <button title="Download the observations for this day" onClick={()=>exportStudy(f,anchor)}>Export JSON ↓</button>
         <button aria-label="Close study" onClick={()=>p.setOpen(false)}>×</button></header>
+      <div class="study-heading study-ledger">
+        <span>Score <b>{number(f.score)}</b></span>
+        {f.ledgerTotals && <span>Compute surplus <b>{number(f.ledgerTotals.computeSurplus)}</b></span>}
+      </div>
       <div class="study-tabs">{pages.map(v=><button type="button" aria-pressed={page===v}
         onClick={()=>{setPage(v);choose("");}}>{v}</button>)}</div>
       <div class="study-scroll" key={page}>{content()}</div>

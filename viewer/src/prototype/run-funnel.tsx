@@ -359,8 +359,9 @@ export function resolveSandboxIdentity(run: EnrichedRunOption | null | undefined
     (run.modelName.trim().toLowerCase() === "bot" && (run.labName.trim().toLowerCase() === "lab" || run.labId === "unknown"));
   if (!isSandbox) return null;
   const isBuilder = rawProbe.includes("builder");
-  const modelName = isBuilder ? "Builder Bot Sandbox" : "Steward Bot Sandbox";
-  const modelShort = isBuilder ? "Builder Bot" : "Steward Bot";
+  const isMachine = /^StewardMachine-n\d+-s-?\d+$/i.test(run.name);
+  const modelName = isMachine ? "StewardMachine" : isBuilder ? "Builder Bot Sandbox" : "Steward Bot Sandbox";
+  const modelShort = isMachine ? "StewardMachine" : isBuilder ? "Builder Bot" : "Steward Bot";
   return {
     isSandbox: true,
     modelName,

@@ -2958,6 +2958,11 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
     ? clampSplitRatio(Number(sr))
     : clampSplitRatio(next.splitRatio ?? 0.5);
   const cf = p.get("cartFilter");
+  if (p.get("paths")==="streets") next.tradePathMode="streets";
+  const good = p.get("good");
+  if (good && /^[a-z0-9_ -]{1,48}$/i.test(good)) next.tradeGood=good;
+  const sky = p.get("sky");
+  if (sky==="golden_hour" || sky==="cyber_dusk" || sky==="mediterranean") next.atmospherePreset=sky;
   next.cartFilter = (cf === "all" || cf === "policy" || cf === "hand")
     ? cf
     : (next.cartFilter ?? "all");
@@ -10792,13 +10797,27 @@ export function PrototypeApp() {
       prod: productionOpen,
       keepPrototype: keepProto,
     });
-    return `${location.origin}${rel}`;
+    const url = new URL(rel,location.origin);
+    const q = url.searchParams;
+    if (state.atmospherePreset && state.atmospherePreset !== DEFAULT_ATMOSPHERE_PRESET) q.set("sky",state.atmospherePreset);
+    if (state.splitCompare) q.set("splitRatio",String(state.splitRatio));
+    if (state.view==="trade") {
+      if (state.tradePathMode==="streets") q.set("paths","streets");
+      if (state.tradeGood) q.set("good",state.tradeGood);
+      if (state.cartFilter!=="all") q.set("cartFilter",state.cartFilter);
+      if (state.tradeProducerGood!=="none") q.set("producers",state.tradeProducerGood);
+    }
+    if (state.view==="policies" && state.policyMetric!=="policies") q.set("metric",state.policyMetric);
+    if (state.view==="signals" && state.signalFilter!=="all") q.set("signalFilter",state.signalFilter);
+    return url.href;
   }, [
     frame?.sourceId,
     frame?.runName,
     frame?.day,
     frame?.isSynthetic,
     frame?.submission?.slug,
+    state.tradeGood, state.cartFilter, state.tradePathMode, state.tradeProducerGood, state.signalFilter,
+    state.splitRatio, state.atmospherePreset, state.policyMetric,
     runs,
     state.sourceId,
     state.view,
@@ -11071,15 +11090,24 @@ export function PrototypeApp() {
     return undefined;
   }, [frame, triggerSkylineCamera]);
 
-  const copySharePermalink = useCallback(() => {
+  // Capture an explicit viewpoint only for Share. Orbiting never writes to
+  // history. A selected seat or the skyline preset already owns the camera.
+  const framedLink = useMemo(()=>{
+    if (!shareOpen || state.selectedSeat || skylineActive || !sceneRef.current) return currentCanonicalUrl;
+    const url = new URL(currentCanonicalUrl);
+    url.searchParams.set("pose",sceneRef.current.getCameraPose().map(x=>x.toFixed(3)).join(","));
+    return url.href;
+  },[shareOpen,currentCanonicalUrl,state.selectedSeat,skylineActive]);
+  const copySharePermalink = useCallback(async () => {
     try {
-      void navigator.clipboard?.writeText(currentCanonicalUrl);
+      if (!navigator.clipboard) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(framedLink);
       setShareCopied(true);
       window.setTimeout(() => setShareCopied(false), 1800);
     } catch {
-      // ignore clipboard errors
+      document.querySelector<HTMLInputElement>("#obs-share-url-input")?.select();
     }
-  }, [currentCanonicalUrl]);
+  }, [framedLink]);
 
   const buildStudioCardMeta = useCallback((): StudioCardMeta => {
     const curFrame = frameRef.current;
@@ -14044,7 +14072,7 @@ export function PrototypeApp() {
                       type="text"
                       readOnly
                       class="obs-share-url-input"
-                      value={currentCanonicalUrl}
+                      value={framedLink}
                       onFocus={(e) => (e.currentTarget as HTMLInputElement).select()}
                     />
                     <button type="button" class="obs-share-copy-btn" onClick={copySharePermalink}>

@@ -16,6 +16,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { createAgentCharacters3D } from "./agent-characters-3d";
+import { createActorBatch } from "./actor-batch";
 import { createCityArchitecture } from "./architecture";
 import { createAssetRegistry, disposeAssetRegistry, type AssetRegistry } from "./assets";
 import { buildCityRoadGraph, pickHexIdAt, seedOf, type CityRoadGraph } from "./grid";
@@ -297,6 +298,8 @@ export function mountObservatoryScene(
   }
   const harborShips = createHarborShipsSystem();
   const agentChars = createAgentCharacters3D();
+  const actors = renderer.extensions.has("WEBGL_multi_draw")
+    ? [createActorBatch(agentChars.group), createActorBatch(harborShips.group)] : [];
   arch.setExternalSystems({ agentCharacters: true, harborShips: true });
   scene.add(arch.group, motion.group, living.group, harborShips.group, agentChars.group);
 
@@ -2120,6 +2123,7 @@ export function mountObservatoryScene(
   }
 
   function renderFrame() {
+    for (const actor of actors) actor.sync();
     riverfront.group.visible = livingCityOn && !galleryMode && !!frame && !frame.isSynthetic
       && (state.view === "city" || state.splitCompare);
     frameDirty = false;
@@ -2890,6 +2894,7 @@ export function mountObservatoryScene(
     living.dispose();
     riverfront.dispose();
     districtStudy.dispose();
+    for (const actor of actors) actor.dispose();
     harborShips.dispose();
     agentChars.dispose();
     disposeAssetRegistry(assets);

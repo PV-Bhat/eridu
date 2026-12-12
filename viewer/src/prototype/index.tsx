@@ -30,11 +30,9 @@ import {
   DEFAULT_ARCHITECTURAL_STYLE,
   DEFAULT_ATMOSPHERE_PRESET,
   DEFAULT_OBSERVATORY_STATE,
-  DEFAULT_RENDER_DISTANCE,
   DEFAULT_ROAD_APPEARANCE,
   MAX_BUILDING_LEVEL,
   MAX_CART_LEVEL,
-  RENDER_DISTANCE_PRESETS,
   ROAD_APPEARANCES,
   ROLE_ZONE,
   type AfterlifeLoadResult,
@@ -56,7 +54,6 @@ import {
   type PolicyMetric,
   type PolicyRecord,
   type ProjectedLabel,
-  type RenderDistancePreset,
   type ResearchDayFrame,
   type RoadAppearanceId,
   type RoleAggregate,
@@ -154,6 +151,8 @@ import "./prototype.css";
 import { PacePlate } from "./pace-plate";
 import { CityStudy, JourneyButton } from "./city-study";
 import "./city-study.css";
+import { DisplaySettings } from "./display-settings";
+import { restoreDisplay, storeDisplay } from "./graphics";
 
 const INFO_VIEWS: readonly { id: InfoView; label: string; short: string; key: string }[] = [
   { id: "city", label: "City", short: "City", key: "1" },
@@ -10114,7 +10113,12 @@ function ProjectedOverlaysHost(props: {
 export function PrototypeApp() {
   const initMetaRef = useRef<ReturnType<typeof initialPanelAndEraFromSearch> | null>(null);
   if (!initMetaRef.current) initMetaRef.current = initialPanelAndEraFromSearch(location.search);
-  const [state, setState] = useState<ObservatoryState>(() => initialObservatoryStateFromSearch(location.search));
+  const [state,setState]=useState<ObservatoryState>(()=>restoreDisplay(initialObservatoryStateFromSearch(location.search),location.search));
+  const [displaySaved,setDisplaySaved]=useState(true);
+  useEffect(()=>{
+    setDisplaySaved(storeDisplay(state));
+  },[state.graphics,state.renderDistance,state.atmospherePreset,state.livingCity,state.cinematicLens,
+    state.showLabels,state.showSpeechBubbles,state.showAgentPawns,state.soundFeedback]);
   const [runs, setRuns] = useState<RunOption[]>([]);
   const [frame, setFrame] = useState<ResearchDayFrame | null>(null);
   const [loading, setLoading] = useState(true);
@@ -13212,6 +13216,7 @@ export function PrototypeApp() {
             const hasSkyscrapers = Boolean((frame?.towers?.length ?? 0) > 0 || bpCount > 0);
             return (
               <TopNavigationBarAtlas
+                onOpenDisplay={()=>{setRailMenu("studio");setCameraMenu(false);setStudyOpen(false);}}
                 onOpenCamera={frame && !frame.isSynthetic && effectiveAfterlifeDay==null ? () => {
                   setStudyOpen(false);
                   setCameraMenu(true);
@@ -13398,6 +13403,7 @@ export function PrototypeApp() {
               aria-pressed={railMenu === "studio"}
               onClick={() => {
                 setHubSection(null);
+                setCameraMenu(false);setStudyOpen(false);
                 setRailMenu((m) => (m === "studio" ? "none" : "studio"));
               }}
               title="Display, Atmosphere & Cache Settings"
@@ -13486,11 +13492,8 @@ export function PrototypeApp() {
             const cStats = getGameCacheStats();
             void cacheResetTick;
             return (
-              <aside class="eridu-rail-popover" aria-label="Studio and Settings">
-                <div class="eridu-pop-head">
-                  <h3>Studio &amp; Settings</h3>
-                  <button type="button" class="eridu-pop-close" onClick={() => setRailMenu("none")} aria-label="Minimize Studio">×</button>
-                </div>
+              <DisplaySettings state={state} patch={patchState} saved={displaySaved}
+                canvas={canvasRef.current} close={()=>setRailMenu("none")}>
                 <div class="eridu-pop-list">
                   <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openBlueprintStudio(null); }}>
                     <span class="eridu-pop-item-ico">🏛</span>
@@ -13546,56 +13549,11 @@ export function PrototypeApp() {
                   </button>
                 </div>
 
-                <div class="eridu-pop-sec-lbl">Render Distance</div>
-                <div class="eridu-seg-row" role="group" aria-label="Viewer Render Distance">
-                  {RENDER_DISTANCE_PRESETS.map((rd: RenderDistancePreset) => {
-                    const activeRd = state.renderDistance ?? DEFAULT_RENDER_DISTANCE;
-                    const label = rd === "near" ? "Near" : rd === "balanced" ? "Balanced" : rd === "far" ? "Far" : "Ultra";
-                    return (
-                      <button
-                        key={rd}
-                        type="button"
-                        class={`eridu-seg-btn${activeRd === rd ? " is-active" : ""}`}
-                        aria-pressed={activeRd === rd}
-                        onClick={() => patchState({ renderDistance: rd })}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div class="eridu-pop-sec-lbl">Atmosphere &amp; Theme</div>
-                <div class="eridu-seg-row" role="group" aria-label="3D Atmosphere Preset">
-                  {ATMOSPHERE_PRESET_IDS.map((ap: AtmospherePreset) => {
-                    const activeAp = state.atmospherePreset ?? DEFAULT_ATMOSPHERE_PRESET;
-                    const label = ap === "golden_hour" ? "Golden" : ap === "mediterranean" ? "Noon" : "Brass Dusk";
-                    return (
-                      <button
-                        key={ap}
-                        type="button"
-                        class={`eridu-seg-btn${activeAp === ap ? " is-active" : ""}`}
-                        aria-pressed={activeAp === ap}
-                        onClick={() => patchState({ atmospherePreset: ap })}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div class="eridu-pop-list" style="margin-top:4px;">
+                <div class="eridu-pop-sec-lbl">Interface</div>
+                <div class="eridu-pop-list">
                   <label class="eridu-toggle-row">
                     <span>Dark Sumer-Steampunk UI</span>
                     <input type="checkbox" checked={theme === "dark"} onChange={toggleTheme} />
-                  </label>
-                  <label class="eridu-toggle-row">
-                    <span>Living City VFX (Smoke &amp; Birds)</span>
-                    <input type="checkbox" checked={state.livingCity ?? true} onChange={(e) => patchState({ livingCity: (e.currentTarget as HTMLInputElement).checked })} />
-                  </label>
-                  <label class="eridu-toggle-row">
-                    <span>Tilt-shift diorama</span>
-                    <input type="checkbox" checked={state.cinematicLens ?? false} onChange={(e) => patchState({ cinematicLens: (e.currentTarget as HTMLInputElement).checked })} />
                   </label>
                   <label class="eridu-toggle-row">
                     <span>Brass &amp; Steam Audio Feedback</span>
@@ -13644,7 +13602,7 @@ export function PrototypeApp() {
                     Clear
                   </button>
                 </div>
-              </aside>
+              </DisplaySettings>
             );
           })()}
 

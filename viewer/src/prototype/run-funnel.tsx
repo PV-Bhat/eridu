@@ -375,6 +375,7 @@ export function resolveSandboxIdentity(run: EnrichedRunOption | null | undefined
 
 export interface TopNavigationBarProps {
   onOpenCamera?: () => void;
+  onOpenDisplay?:()=>void;
   /** Active enriched run (`activeRunEnriched`), or `null` while the catalog / first frame loads. */
   activeRun: EnrichedRunOption | null;
   /** Current Act I day (`frame?.day ?? state.day`). */
@@ -803,6 +804,10 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
             <div class="rf-tools-popover" id={toolsMenuId} role="menu" aria-label="Observatory tools">
               <div class="rf-tools-section">
                 <div class="rf-tools-heading">Observatory Tools</div>
+                {props.onOpenDisplay && <button type="button" class="rf-tools-item" role="menuitem"
+                  onClick={()=>runActionAndClose(props.onOpenDisplay!)}>
+                  <span>Display settings</span>
+                </button>}
                 {props.onOpenCamera && <button type="button" class="rf-tools-item" role="menuitem"
                   onClick={() => runActionAndClose(props.onOpenCamera!)}>
                   <span>Camera &amp; light</span>

@@ -71,9 +71,12 @@ export function createActorBatch(root: Group) {
     }
     children=root.children.length;
   }
-  function sync() {
+  let stable=false;
+  function sync(moving: boolean) {
     if (!root.visible) return;
     if (children!==root.children.length) rebuild();
+    else if (!moving && stable) return;
+    stable=!moving;
     // Both actor systems live in world coordinates with identity container.
     root.updateMatrixWorld();
     for (const {mesh,parts} of batches) {

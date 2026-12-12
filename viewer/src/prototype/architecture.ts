@@ -9,6 +9,7 @@ import {
   DoubleSide,
   DynamicDrawUsage,
   Euler,
+  Frustum,
   Group,
   InstancedMesh,
   Matrix4,
@@ -856,7 +857,7 @@ function buildStreetOptimizedGeometry(src: BufferGeometry, minArea: number): Buf
     const ay = pos.getY(i0), by = pos.getY(i1), cy = pos.getY(i2);
     // ONLY strip ground-contact undersides (`y < 0.22`); NEVER strip elevated roof eaves (`y >= 0.22`)!
     if (ny < -0.82 && Math.max(ay, by, cy) < 0.22) continue;
-    if (minArea > 0) {
+    if (minArea > 0 && uv.getX(i0)<64) {
       const ax = pos.getX(i0), az = pos.getZ(i0);
       const abx = pos.getX(i1) - ax, aby = by - ay, abz = pos.getZ(i1) - az;
       const acx = pos.getX(i2) - ax, acy = cy - ay, acz = pos.getZ(i2) - az;
@@ -950,7 +951,93 @@ export function indexDrawSurface(geo: BufferGeometry | null) {
   geo.setIndex(new BufferAttribute(indices, 1));
 }
 
+// The immutable pool slots are the source of truth for scrubbing, animation
+// and lens colours. Build tight view lists without permuting those slots.
+interface ViewList {
+  mesh: InstancedMesh;
+  slots: number[];
+}
+const viewSphere = new Sphere();
+const viewProjection = new Matrix4();
+const viewFrustum = new Frustum();
+
 class AssetPool {
+  private readonly middleBody: BufferGeometry | null;
+  private viewLists = new Map<BufferGeometry,ViewList>();
+  private drawingLists = false;
+  private drawList(geometry: BufferGeometry, source: InstancedMesh) {
+    let list=this.viewLists.get(geometry);
+    if (!list) {
+      const mesh=new InstancedMesh(geometry,source.material,this.capacity);
+      mesh.name="Parcels · "+this.key;
+      mesh.frustumCulled=false;
+      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+      mesh.castShadow=source.castShadow;
+      mesh.customDepthMaterial=source.customDepthMaterial;
+      mesh.receiveShadow=source.receiveShadow;
+      source.parent!.add(mesh);
+      list={mesh,slots:[]};
+      this.viewLists.set(geometry,list);
+    }
+    list.mesh.material=source.material;
+    return list;
+  }
+
+  prepareView(camera: Camera, frustum: Frustum | null, shadow: boolean, range: number) {
+    for (const {mesh} of this.viewLists.values()) {
+      mesh.visible=false;
+      mesh.count=0;
+    }
+    const compact=!!frustum && !!this.lodBodyGeo && this.entries.length>=2;
+    if (compact!==this.drawingLists) {
+      for (const b of this.buckets) {
+        for (const m of [b.body,b.roof]) if (m) {
+          if (compact) m.layers.disable(0);
+          else m.layers.enable(0);
+        }
+      }
+      this.drawingLists=compact;
+    }
+    if (!compact || !frustum || !this.visibleFlag || this.whiteoutHidden) return;
+    const full=this.streetBodyGeo ?? this.bundle.body;
+    const roof=this.streetRoofGeo ?? this.bundle.roof;
+    const halfHeight=this.bundle.bounds.height/2;
+    const radius=Math.hypot(this.meshHalfX,this.meshHalfZ,halfHeight)+1;
+    const add=(list: ViewList,source: InstancedMesh,i: number,slot: number)=>{
+      const index=list.mesh.count++;
+      list.slots[index]=slot;
+      list.mesh.setMatrixAt(index,_mat4);
+      if (source.instanceColor) {
+        source.getColorAt(i,_col);
+        list.mesh.setColorAt(index,_col);
+      }
+    };
+    for (const b of this.buckets) {
+      if (!b.body.visible || !b.body.count) continue;
+      for (let i=0;i<b.body.count;i++) {
+        const slot=b.entryIndices[i]!;
+        b.body.getMatrixAt(i,_mat4);
+        viewSphere.center.set(0,halfHeight,0).applyMatrix4(_mat4);
+        viewSphere.radius=radius*_mat4.getMaxScaleOnAxis();
+        // Keep off-screen casters when updating the cached sun map.
+        if (!shadow && !frustum.intersectsSphere(viewSphere)) continue;
+        const distance=camera.position.distanceToSquared(viewSphere.center);
+        const far=this.usingLodGeo || distance>(range*2+viewSphere.radius)**2;
+        const medium=distance>(range+viewSphere.radius)**2;
+        const surface=far ? this.lodBodyGeo! : medium ? this.middleBody ?? full : full;
+        add(this.drawList(surface,b.body),b.body,i,slot);
+        if (b.roof && roof) add(this.drawList(far ? this.lodRoofGeo ?? roof : roof,b.roof),b.roof,i,slot);
+      }
+    }
+    for (const {mesh} of this.viewLists.values()) {
+      if (!mesh.count) continue;
+      mesh.visible=true;
+      mesh.instanceMatrix.needsUpdate=true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+      mesh.boundingSphere=null;
+    }
+  }
+
   readonly key: string;
   readonly bundle: AssetBundle;
   readonly meshHalfX: number;
@@ -1087,6 +1174,11 @@ class AssetPool {
       ? null
       : buildBoxySilhouetteGeometry(bundle.roof, "building_roof");
 
+    // Retain full building contours, glazing and roof textures through the
+    // middle distance. Thin trim stops contributing before whole wings do.
+    this.middleBody = this.streetBodyGeo && this.lodBodyGeo
+      ? buildStreetOptimizedGeometry(bundle.body,0.12) : null;
+    indexDrawSurface(this.middleBody);
     indexDrawSurface(this.streetBodyGeo);
     indexDrawSurface(this.streetRoofGeo);
     indexDrawSurface(this.lodBodyGeo);
@@ -1201,6 +1293,9 @@ class AssetPool {
   }
 
   disposeLod() {
+    for (const {mesh} of this.viewLists.values()) mesh.dispose();
+    this.viewLists.clear();
+    this.middleBody?.dispose();
     this.streetBodyGeo?.dispose();
     this.streetRoofGeo?.dispose();
     this.lodBodyGeo?.dispose();
@@ -1819,6 +1914,16 @@ class AssetPool {
     if (!this.visibleFlag || this.whiteoutHidden || this.entries.length === 0) return null;
     let curBest = bestDist;
     let curHit: SelectedBuilding | null = null;
+    if (this.drawingLists) {
+      for (const {mesh,slots} of this.viewLists.values()) {
+        if (!mesh.visible) continue;
+        const hit=raycaster.intersectObject(mesh,false)[0];
+        if (!hit || hit.instanceId===undefined || hit.distance>=curBest) continue;
+        const sel=this.entries[slots[hit.instanceId]!]!.selectable;
+        if (sel) { curBest=hit.distance; curHit=sel; }
+      }
+      return curHit ? {dist:curBest,hit:curHit} : null;
+    }
     for (let q = 0; q < this.buckets.length; q++) {
       const b = this.buckets[q]!;
       if (!b.body.visible || b.body.count === 0) continue;
@@ -2630,6 +2735,7 @@ export interface CityArchitecture {
   setSplitOverlayHalf(view: InfoView): void;
   setLodAltitude(altitude: number): void;
   setCameraFocus(focusX: number, focusZ: number): void;
+  prepareParcels(camera: Camera, enabled: boolean, shadow: boolean): void;
   getLodStats(): ArchitectureLodStats;
   setShowAgentPawns(show: boolean): void;
   setTradeProducerGood(good: TradeProducerGood): void;
@@ -11351,6 +11457,13 @@ export function createCityArchitecture(
     getCastleCrownY: () => lastStyledCastleCrownY,
     getHarborCrownY: () => lastHarborCrownY,
     getSteampunkSteamAnchors: () => steampunkSteamAnchors,
+    prepareParcels(camera,enabled,shadow) {
+      viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      viewFrustum.setFromProjectionMatrix(viewProjection);
+      const range=43*Math.sqrt(renderDistMult);
+      for (const pool of pools.values()) pool.prepareView(camera,
+        enabled && morphAnimStartSec<0 ? viewFrustum : null,shadow,range);
+    },
     getLodStats,
     setShowAgentPawns,
     setTradeProducerGood,

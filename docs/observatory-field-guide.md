@@ -2,6 +2,8 @@
 
 ## Start with a question
 
+Use the west rail to change lenses. **Tools** holds camera presets, lighting and sharing. **Study day** sits on the timeline next to the act switch. A comparison starts with building changes when present, then looks for a metric with nonzero changes. The selected measure and the pinned day appear above the district list.
+
 Can a district do more work while its agent sleeps? Pick an exported run and pause on a busy day. Open **Study day → Sleep**. Choose a sleeping agent with a recorded firing. Read its policy and inspect the condition, inputs and actions. Then check **Trade** for a transfer dispatched by that policy. If no such transfer occurred, examine which action the rule took or whether the engine refused it.
 
 In **Growth**, pin the day, then step to the next day. Pick **Firings** and **See valley**. Each stem anchors one district. The height above the pale line measures the absolute change from the pinned day. Teal represents an increase and red a decrease. Heights rescale to the largest change for each pair of days. Read the signed numbers when comparing across frames. Choose a district to visit it. Close the study to clear the bars.
@@ -16,6 +18,14 @@ In **Growth**, pin the day, then step to the next day. Pick **Firings** and **Se
 - In **Signals**, inspect the sender and recipient, then open a policy to see its inputs. An available link and a firing are distinct observations. Use **Split** to compare the city and the analytical layer.
 
 The engine is non-spatial. Road geometry, driving time, docking, extra vegetation, light and weather are visual interpretations. Traffic congestion cannot explain an engine refusal. Several recorded buildings may share a model at high density. For counts, use the observer and district totals. A level preview changes the drawing only. Clear it to study the actual run levels. River reflections use the currently visible waterfront and fall back to the sky beyond the screen.
+
+## Compare the machine years
+
+Press **F** and choose **Fig 4 · Machine pace**. Each row is one archived continuation. Select a row, choose a peer and move the time slider. The peer selector requires an identical seed, agent count and full rules hash. An empty peer list means the archive lacks a match. The rules filter narrows the available rows.
+
+Each cell compares one ten-day score gain to that run’s first ten machine days (100–110). Read the daily gains alongside the ratios. A slow start can make later ratios look large. Hatching starts with the first interval that includes an unobserved day. A dash means the baseline was nonpositive. Day 400 includes settlement. The archive is a fixed sample of 76 continuations even when more local recordings are available. Matching these fields controls only those three differences.
+
+Switch the timeline to **Act II** to inspect the continuation in a single recording. The city preserves the day 100 spatial snapshot as machine scores advance. Country plots, guild lanterns and foot traffic illustrate settlement scale. Consult recorded counts, policies and event data for measurements.
 
 ## Run matched controls without a model key
 
@@ -40,7 +50,7 @@ In PowerShell use `$env:ERIDU_REPLAY_ROOT = (Resolve-Path ../research-runs/paire
 
 ## Share a replay
 
-A link from **Share** assumes the recipient has access to the same recording at the same host. Localhost addresses point to the recipient's own computer. To distribute the viewer and a set of recordings together, keep the same environment variable and run this command in `viewer/` in a second shell.
+A link from **Tools → Share** assumes the recipient has access to the same recording at the same host. Localhost addresses point to the recipient's own computer. To distribute the viewer and a set of recordings together, keep the same environment variable and run this command in `viewer/` in a second shell.
 
 ```sh
 npm run pack:city -- Steward-n3-s11 StewardMachine-n3-s11

@@ -777,13 +777,13 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   // Shared base PBR materials (rich cedar, oak, warm cream canvas, brass lantern — zero brick seams!)
   const hullMat = new MeshStandardMaterial({
     color: 0xffffff,
-    map: plankTex ?? undefined,
+    map: plankTex,
     roughness: 0.76,
     metalness: 0.05,
   });
   const cabinMat = new MeshStandardMaterial({
     color: 0x7b4c2a,
-    map: plankTex ?? undefined,
+    map: plankTex,
     roughness: 0.78,
     metalness: 0.04,
   });
@@ -794,7 +794,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   });
   const sailMat = new MeshStandardMaterial({
     color: 0xf7efe0,
-    map: linenSailTex ?? undefined,
+    map: linenSailTex,
     roughness: 0.92,
     metalness: 0.0,
     side: DoubleSide,
@@ -805,7 +805,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   // Soft dark-teal grounded water contact-shadow ellipse right beneath each vessel at waterline (replaces frozen shadow-map blobs!)
   const waterShadowMat = new MeshBasicMaterial({
     color: 0x0a2530,
-    map: waterShadowTex ?? undefined,
+    map: waterShadowTex,
     transparent: true,
     opacity: 0.28,
     depthWrite: false,
@@ -817,7 +817,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   // Layer 2: World-space churning stern foam trail InstancedMesh (lacy translucent seafoam harmonizing with AT-1 turquoise water!)
   const foamStampMat = new MeshBasicMaterial({
     color: 0xd8f4f6,
-    map: foamStampTex ?? undefined,
+    map: foamStampTex,
     transparent: true,
     opacity: 0.28,
     depthWrite: false,
@@ -833,7 +833,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   // Layer 4: Concentric radial-feathered expanding idle ripples around moored ships at the Harbor pier
   const idleRingMat = new MeshBasicMaterial({
     color: 0xd8f4f6,
-    map: idleRippleTex ?? undefined,
+    map: idleRippleTex,
     transparent: true,
     opacity: 0.24,
     depthWrite: false,
@@ -1124,7 +1124,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
 
     const stripeMat = new MeshStandardMaterial({
       color: GUILD_STRIPE_PALETTE[i % GUILD_STRIPE_PALETTE.length]!,
-      map: linenSailTex ?? undefined,
+      map: linenSailTex,
       roughness: 0.86,
       metalness: 0.02,
       polygonOffset: true,
@@ -1181,7 +1181,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     // 5. Layer 1: Speed-reactive translucent lacy Kelvin V-wake mesh anchored cleanly on water surface
     const wakeVMat = new MeshBasicMaterial({
       color: 0xd8f4f6,
-      map: wakeVTex ?? undefined,
+      map: wakeVTex,
       transparent: true,
       opacity: 0.0,
       depthWrite: false,
@@ -1197,7 +1197,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     // 6. Layer 3: Delicate feathered bow cutwater spray collar
     const bowSprayMat = new MeshBasicMaterial({
       color: 0xe2f7f9,
-      map: bowSprayTex ?? undefined,
+      map: bowSprayTex,
       transparent: true,
       opacity: 0.0,
       depthWrite: false,
@@ -1244,7 +1244,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     group.add(root);
 
     // Stagger initial positions & states so the river is immediately alive on frame 1 (including 1 ship already docked & trading!)
-    const direction: 1 | -1 = i % 2 === 0 ? 1 : -1;
+    const direction: 1 | -1 = i === 1 || i % 2 === 0 ? 1 : -1;
     // Keep cruising ships comfortably on the channel side away from the Harbor pier!
     const laneFrac = direction > 0 ? -0.32 : 0.24;
     const cruiseSpeed = 5.2 + (i % 3) * 0.8;
@@ -1296,7 +1296,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       trace: { group: traceGroup, arcLine, orbs, mat: traceMat, orbMat },
       state: initState,
       berthSlot: initBerthSlot,
-      direction: i === 1 || i === 2 ? 1 : direction,
+      direction,
       laneFrac,
       x: initX,
       z: initZ,
@@ -1552,7 +1552,22 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     st.intensity = Math.min(1.0, speedNorm * 1.05);
   }
 
+  // A turn across the near lane takes several seconds. Keep both berths
+  // usable, but let oncoming through traffic clear before crossing its path.
+  function canCrossLane(ship: MerchantShipActor, direction: 1 | -1) {
+    for (const other of ships) {
+      if (!other.active || other === ship || other.state === "docked_trading") continue;
+      if (other.state === "docking" || other.state === "casting_off") return false;
+      const gap = (other.z - ship.z) * direction;
+      if (other.direction !== direction && gap > -8 && gap < 42 + other.cruiseSpeed*5.2) return false;
+      if (other.direction === direction && Math.abs(gap)<12) return false;
+    }
+    return true;
+  }
+
   function claimFreeBerthSlot(shipId: number): number {
+    const ship = ships[shipId]!;
+    if (!canCrossLane(ship, ship.direction)) return -1;
     if (berthOccupants[0] < 0) {
       berthOccupants[0] = shipId;
       return 0;
@@ -1602,6 +1617,19 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     ship.curveEndZ = outZ;
   }
 
+  // Two through lanes share the water outside a third, reserved maneuver
+  // lane. Blend continuously into the narrower two-way arch at crossings.
+  function channelX(s: MerchantShipActor, z: number, bridgeWeight: number) {
+    const center = riverCenterX(z);
+    const halfWidth = riverHalfWidth(z);
+    const side = currentBerth.side;
+    const nearQuay = 1 - smoothstep01((Math.abs(z-currentBerth.z)-19)/21);
+    const channel = center + halfWidth*s.laneFrac;
+    const inner = computeSafeDockX(z,s.scale) - side*7.9;
+    const nearX = inner - (s.direction===side ? side*3.65 : 0);
+    return lerp(lerp(channel,nearX,nearQuay),center-s.direction*1.98,bridgeWeight);
+  }
+
   function animate(elapsedSec: number, dtRaw: number, paused = false) {
     if (disposed || !group.visible) return;
     const dt = paused ? 0 : Math.min(0.08, Math.max(0, dtRaw)) * machineSpeedMult;
@@ -1633,34 +1661,14 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
           s.speed = Math.min(headway/dt,lerp(s.speed,pace,Math.min(1,dt*1.8)));
           s.z += s.direction * s.speed * dt;
 
-          // Keep strictly inside navigable open channel — swing outboard of Harbor wharf AND dead-center under stone bridge arches!
-          const hw = riverHalfWidth(s.z);
-          const cxNow = riverCenterX(s.z);
           const bridgeProx = evaluateBridgeProximity(s.z, s.direction);
-          let targetX = cxNow + Math.max(-hw + 3.2, Math.min(hw - 3.2, hw * s.laneFrac));
-          if (Math.abs(s.z - currentBerth.z) < 22) {
-            const openX = computeOpenChannelX(s.z, s.scale, 1.0);
-            targetX = currentBerth.side > 0 ? Math.min(targetX, openX) : Math.max(targetX, openX);
-          }
-          // Opposing traffic keeps to separate sides of the central arch.
-          if (bridgeProx.centerWeight > 0.001) {
-            targetX = lerp(targetX, cxNow - s.direction * 1.77, bridgeProx.centerWeight);
-          }
+          const targetX = channelX(s,s.z,bridgeProx.centerWeight);
           const steerX = (targetX - s.x) * Math.min(1, dt * (3.0 + bridgeProx.centerWeight * 2.4));
           s.x += steerX;
 
           const aheadZ = s.z + s.direction * 4.5;
-          const aheadHw = riverHalfWidth(aheadZ);
-          const aheadCx = riverCenterX(aheadZ);
           const aheadBridge = evaluateBridgeProximity(aheadZ, s.direction);
-          let aheadX = aheadCx + Math.max(-aheadHw + 3.2, Math.min(aheadHw - 3.2, aheadHw * s.laneFrac));
-          if (Math.abs(aheadZ - currentBerth.z) < 22) {
-            const openAheadX = computeOpenChannelX(aheadZ, s.scale, 1.0);
-            aheadX = currentBerth.side > 0 ? Math.min(aheadX, openAheadX) : Math.max(aheadX, openAheadX);
-          }
-          if (aheadBridge.centerWeight > 0.001) {
-            aheadX = lerp(aheadX, aheadCx - s.direction * 1.77, aheadBridge.centerWeight);
-          }
+          const aheadX = channelX(s,aheadZ,aheadBridge.centerWeight);
           const desiredYaw = Math.atan2(aheadX - s.x, s.direction * 4.5);
           s.yaw += wrapAngleDiff(desiredYaw, s.yaw) * Math.min(1, dt * 3.4);
 
@@ -1736,7 +1744,8 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
           s.yaw += wrapAngleDiff(berthYaw, s.yaw) * Math.min(1, dt * 3.0);
 
           // Sol P0-3a: Never flip recorded cargo/direction on a synthetic timer — maintain true recorded Harbor event cargo!
-          if (s.stateTimer >= s.stateDuration) {
+          if (s.stateTimer >= s.stateDuration && canCrossLane(s,s.id < 5 ?
+              (-openMouthApproachDir as 1 | -1) : s.direction)) {
             beginCastOffCurve(s);
           }
         } else if (s.state === "casting_off") {

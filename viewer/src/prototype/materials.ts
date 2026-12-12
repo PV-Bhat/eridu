@@ -7,7 +7,7 @@ import {
   DirectionalLight,
   DoubleSide,
   EquirectangularReflectionMapping,
-  DepthTexture,
+  DepthTexture, DataTexture, RedFormat, LinearFilter,
   FogExp2,
   HalfFloatType, RGBFormat, UnsignedInt101111Type,
   HemisphereLight,
@@ -1641,6 +1641,39 @@ export function sampleRiverWave(
   return { y, dx, dz };
 }
 
+// Bake a tile of the three drifting octaves once. At the city scale the
+// 512 texels span 1.88 km. Adjacent lattice rows wrap at each frequency,
+// so neither the wind nor a long playback can expose a seam.
+function makeCloudCover() {
+  const size = 512;
+  const pixels = new Uint8Array(size * size);
+  const smooth = (t: number) => t*t*(3-2*t);
+  const octave = (period: number, x: number, y: number) => {
+    const random = new Float32Array(period*period);
+    for(let i=0;i<random.length;i++) {
+      const n = Math.sin((i%period+x)*127.1+(Math.floor(i/period)+y)*311.7)*43758.5453;
+      random[i] = n-Math.floor(n);
+    }
+    return (u: number,v: number) => {
+      const x=u*period, y=v*period, i=Math.floor(x), j=Math.floor(y);
+      const a=smooth(x-i), b=smooth(y-j);
+      const row=(k: number) => random[k*period+i]!*(1-a)+random[k*period+(i+1)%period]!*a;
+      return row(j)*(1-b)+row((j+1)%period)*b;
+    };
+  };
+  const low=octave(16,0,0), middle=octave(34,17,5), high=octave(75,-3,9);
+  for(let i=0;i<pixels.length;i++) {
+    const u=((i%size)+.5)/size, v=(Math.floor(i/size)+.5)/size;
+    const density=.62*low(u,v)+.28*middle(u,v)+.10*high(u,v);
+    pixels[i]=Math.round(255*smooth(Math.max(0,Math.min(1,(density-.5)/.24))));
+  }
+  const cover=new DataTexture(pixels,size,size,RedFormat);
+  cover.minFilter=cover.magFilter=LinearFilter;
+  cover.wrapS=cover.wrapT=RepeatWrapping;
+  cover.needsUpdate=true;
+  return cover;
+}
+
 export function createObservatoryMaterials(
   renderer: WebGLRenderer,
   onAtlasesLoaded?: () => void,
@@ -1766,6 +1799,7 @@ export function createObservatoryMaterials(
   const tradeFlattenUniform = { value: 0.0 };
   const disableShadowsUniform = { value: 0.0 };
   // Living-city soft drifting cloud shadows (world-space value-noise modulating direct sun light; 0 = off).
+  const cloudCover = makeCloudCover();
   const cloudTimeUniform = { value: 0.0 };
   const cloudStrengthUniform = { value: 0.0 };
   const cloudScaleUniform = { value: 0.0085 };
@@ -1777,26 +1811,13 @@ uniform float uCloudTime;
 uniform float uCloudStrength;
 uniform float uCloudScale;
 uniform vec2 uCloudWind;
-float eriduCloudHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-float eriduCloudNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = eriduCloudHash(i);
-  float b = eriduCloudHash(i + vec2(1.0, 0.0));
-  float c = eriduCloudHash(i + vec2(0.0, 1.0));
-  float d = eriduCloudHash(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
+uniform sampler2D uCloudCover;
 float eriduCloudShade(vec3 viewPos) {
   if (uCloudStrength <= 0.001) return 1.0;
   // View -> world: p_w = R^T * p_v + cameraPosition (row-vector multiply == transpose).
   vec3 worldPos = (vec4(viewPos, 0.0) * viewMatrix).xyz + cameraPosition;
   vec2 p = worldPos.xz * uCloudScale + uCloudWind * uCloudTime;
-  float n = eriduCloudNoise(p) * 0.62 + eriduCloudNoise(p * 2.13 + vec2(17.3, 5.1)) * 0.28 + eriduCloudNoise(p * 4.7 - vec2(3.1, 9.4)) * 0.10;
-  float cover = smoothstep(0.5, 0.74, n);
+  float cover = texture2D(uCloudCover, p/16.0).r;
   return 1.0 - cover * uCloudStrength;
 }
 #endif
@@ -1808,6 +1829,7 @@ float eriduCloudShade(vec3 viewPos) {
     fragmentShader: string,
   ): string => {
     shader.uniforms.uDisableShadows = disableShadowsUniform;
+    shader.uniforms.uCloudCover = { value: cloudCover };
     shader.uniforms.uCloudTime = cloudTimeUniform;
     shader.uniforms.uCloudStrength = cloudStrengthUniform;
     shader.uniforms.uCloudScale = cloudScaleUniform;
@@ -1993,7 +2015,7 @@ float eriduCloudShade(vec3 viewPos) {
         `,
       );
 
-      // Zero-extra-draw-call per-fragment surface-class classifier (water, timber, earth/mud, foliage, brass/gold, dark recesses)
+      // Classify the original face pigment before the district tint.
       // Eliminates bricks/stone mortar stamped onto fountain water, clay-pit mud, wooden beams, hedges, and bronze finials!
       const suppressMapExpr = isRoof
         ? "0.0"
@@ -2069,6 +2091,21 @@ float eriduCloudShade(vec3 viewPos) {
           float _mSuppressMap = ${suppressMapExpr};
         `;
 
+      // Surface class depends only on the authored vertex color and normal.
+      // Resolve it once per corner, keeping world-space light and wear per pixel.
+      const surfaceVaryings=isRoof ? "" : "varying vec4 vPigmentA; varying vec3 vPigmentB;\n";
+      if(!isRoof) shader.vertexShader=surfaceVaryings+shader.vertexShader.replace(
+        "#include <project_vertex>",`
+          ${surfaceClassifyGlsl}
+          vPigmentA=vec4(_mWater,_mFoliage,_mMetal,_mTimber);
+          vPigmentB=vec3(_mEarthFlat,_mDarkRecess,_mSuppressMap);
+          #include <project_vertex>
+        `);
+      const readSurface=isRoof ? surfaceClassifyGlsl : `
+        float _mWater=vPigmentA.x, _mFoliage=vPigmentA.y, _mMetal=vPigmentA.z, _mTimber=vPigmentA.w;
+        float _mEarthFlat=vPigmentB.x, _mDarkRecess=vPigmentB.y, _mSuppressMap=vPigmentB.z;
+      `;
+
       const worldWeatheringGlsl = isRoof
         ? `
           if (uWhiteout < 0.99) {
@@ -2096,11 +2133,14 @@ float eriduCloudShade(vec3 viewPos) {
             float _patina = 1.0 + (_pMacro * 0.055 + _pMicro * 0.038);
 
             // Surface-class micro-albedo modulation (zero brick bleed on wood/mud/water!)
-            float _woodFiber = sin(vEriduWorldPos.y * 16.0 + vEriduWorldPos.x * 11.0 + sin(vEriduWorldPos.z * 7.5) * 1.8) * 0.075;
-            float _mudClod = (sin(vEriduWorldPos.x * 4.2 + cos(vEriduWorldPos.z * 3.9) * 1.6) * 0.065 + cos(vEriduWorldPos.x * 9.8 - vEriduWorldPos.z * 8.6) * 0.045);
+            float _woodFiber = 0., _mudClod = 0., _waterCaustic = 0.;
+            if (_mTimber>.001) _woodFiber = sin(vEriduWorldPos.y * 16.0 + vEriduWorldPos.x * 11.0 + sin(vEriduWorldPos.z * 7.5) * 1.8) * 0.075;
+            if (_mEarthFlat>.001) _mudClod = (sin(vEriduWorldPos.x * 4.2 + cos(vEriduWorldPos.z * 3.9) * 1.6) * 0.065 + cos(vEriduWorldPos.x * 9.8 - vEriduWorldPos.z * 8.6) * 0.045);
+            if (_mWater>.001) {
             float _caustA = sin(vEriduWorldPos.x * 6.4 + vEriduWorldPos.z * 5.1 - uTime * 2.1);
             float _caustB = cos(vEriduWorldPos.x * 5.2 - vEriduWorldPos.z * 6.8 + uTime * 1.75);
-            float _waterCaustic = pow(max(0.0, 0.5 + 0.5 * _caustA * _caustB), 3.0) * 0.16;
+            _waterCaustic = pow(max(0.0, 0.5 + 0.5 * _caustA * _caustB), 3.0) * 0.16;
+            }
 
             float _brickMask = clamp((diffuseColor.r - max(diffuseColor.g, diffuseColor.b) * 0.94) * 3.0, 0.0, 1.0) * (1.0 - _mEarthFlat) * (1.0 - _mTimber);
             vec3 _brickDeep = mix(vec3(1.0), vec3(0.84, 0.78, 0.72), _brickMask * 0.55);
@@ -2146,13 +2186,13 @@ float eriduCloudShade(vec3 viewPos) {
           ${scaleModelWhiteoutGlsl}
         `;
 
-      const fShader =
+      const fShader = surfaceVaryings +
         `uniform float uTime;\nuniform float uWhiteout;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\n` +
         shader.fragmentShader
           .replace(
             "#include <map_fragment>",
             `
-            ${surfaceClassifyGlsl}
+            ${readSurface}
             #ifdef USE_MAP
               vec4 sampledDiffuseColor = texture2D( map, vMapUv );
               float _neutralizeAmt = max(uWhiteout, _mSuppressMap * (1.0 - uWhiteout));
@@ -4573,6 +4613,7 @@ float eriduRidge2(vec2 p) {
 
   const dispose = (): void => {
     for (const tex of trackedTextures) tex.dispose();
+    cloudCover.dispose();
     districtMasonry.wall.dispose();
     districtMasonry.roof.dispose();
     assetBodyMat.dispose();
@@ -4992,9 +5033,11 @@ export function createLightingAndPost(
   const h = Math.max(1, sizeVec.y);
   const pixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
   renderer.setPixelRatio(pixelRatio);
-  const ctxAttrs = renderer.getContextAttributes?.();
-  const useComposerSamples =
-    pixelRatio <= 1 && !ctxAttrs?.antialias ? Math.min(2, renderer.capabilities.maxSamples || 0) : 0;
+  // Keep four-sample edges for direct analytical drawings, and allocate
+  // that buffer only when an analytical view is actually opened.
+  let diagram: WebGLRenderTarget | undefined;
+  const resolveDiagram = new OutputPass();
+  resolveDiagram.renderToScreen=true;
 
   const renderTarget = new WebGLRenderTarget(
     Math.max(1, Math.floor(w * pixelRatio)),
@@ -5005,7 +5048,7 @@ export function createLightingAndPost(
       ...(renderer.extensions.has("EXT_color_buffer_float")
         ? {format:RGBFormat,type:UnsignedInt101111Type}
         : {type:HalfFloatType}),
-      samples: useComposerSamples,
+      samples: 0,
       depthTexture: new DepthTexture(Math.max(1, Math.floor(w * pixelRatio)), Math.max(1, Math.floor(h * pixelRatio))),
       stencilBuffer: false,
     },
@@ -5357,7 +5400,18 @@ export function createLightingAndPost(
       applyComposerSizeIfDirty();
       composer.render();
     } else {
-      renderer.render(scene, camera);
+      const w=Math.max(1,Math.floor(pendingComposerW*pendingComposerPr));
+      const h=Math.max(1,Math.floor(pendingComposerH*pendingComposerPr));
+      diagram ??= new WebGLRenderTarget(w,h,{
+        ...(renderTarget.texture.format===RGBFormat
+          ? { format:RGBFormat,type:UnsignedInt101111Type } : { type:HalfFloatType }),
+        samples:Math.min(4,renderer.capabilities.maxSamples),
+      });
+      diagram.setSize(w,h);
+      renderer.setRenderTarget(diagram);
+      renderer.render(scene,camera);
+      renderer.setRenderTarget(null);
+      resolveDiagram.render(renderer,diagram,diagram,0,false);
     }
   };
 
@@ -5377,6 +5431,8 @@ export function createLightingAndPost(
     lutOutputPass?.dispose();
     lensPass.dispose();
     outputPass.dispose();
+    diagram?.dispose();
+    resolveDiagram.dispose();
     composer.dispose();
   };
 

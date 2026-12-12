@@ -119,6 +119,11 @@ const _zAxis = new Vector3(0, 0, 1);
 const _col = new Color();
 const _white = new Color(0xffffff);
 const _sunClay = new Color(0xe2b890);
+const _kilnTiles = [new Color(0xb45131), new Color(0xd79c5b), new Color(0x596573)];
+function frontage(x:number, z:number) {
+  const phase = Math.sin(x * 13.787 + z * 48.119) * 33927.382;
+  return phase - Math.floor(phase);
+}
 const _roofHsl = { h: 0, s: 0, l: 0 };
 
 /**
@@ -136,7 +141,9 @@ function applySunBakedRoofColor(out: Color, hex: number, x: number, z: number, i
     } else if (_roofHsl.s > 0.72) {
       out.setHSL(_roofHsl.h, 0.72, _roofHsl.l);
     }
-    out.lerp(_sunClay, 0.26);
+    out.lerp(_sunClay, 0.18);
+    const kiln = frontage(x, z);
+    out.lerp(_kilnTiles[Math.floor(kiln * 3)]!, .1 + .39 * frontage(z, x));
   }
   const h1 = (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
   const h2 = (Math.sin(x * 39.3468 + z * 11.135) * 24634.6345) % 1;
@@ -561,39 +568,7 @@ export function buildBoxySilhouetteGeometry(
     // Top roof-seat cap
     pushQuad(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, Math.min(1, r * 1.04), Math.min(1, g * 1.04), Math.min(1, b * 1.04));
 
-    const emitPiercedBand = (
-      face: "+z" | "-z" | "+x" | "-x",
-      a0: number, a1: number, yb: number, yt: number, plane: number,
-      pierR: number, pierG: number, pierB: number,
-      darkR: number, darkG: number, darkB: number,
-    ) => {
-      const span = a1 - a0;
-      if (twinBays) {
-        const p1 = a0 + span * 0.14;
-        const p2 = a0 + span * 0.43;
-        const p3 = a0 + span * 0.57;
-        const p4 = a0 + span * 0.86;
-        pushWallBand(face, a0, p1, yb, yt, plane, pierR, pierG, pierB);
-        pushWallBand(face, p1, p2, yb, yt, plane, darkR, darkG, darkB);
-        pushWallBand(face, p2, p3, yb, yt, plane, pierR, pierG, pierB);
-        pushWallBand(face, p3, p4, yb, yt, plane, darkR, darkG, darkB);
-        pushWallBand(face, p4, a1, yb, yt, plane, pierR, pierG, pierB);
-      } else {
-        const p1 = a0 + span * 0.15;
-        const p2 = a0 + span * 0.85;
-        pushWallBand(face, a0, p1, yb, yt, plane, pierR, pierG, pierB);
-        pushWallBand(face, p1, p2, yb, yt, plane, darkR, darkG, darkB);
-        pushWallBand(face, p2, a1, yb, yt, plane, pierR, pierG, pierB);
-      }
-    };
-
     const allFaces: readonly ("+z" | "-z" | "+x" | "-x")[] = ["+z", "-z", "+x", "-x"];
-    const baseStoneR = r * 0.80, baseStoneG = g * 0.78, baseStoneB = b * 0.73;
-    // Linear-space dark Mediterranean window/arcade shade matching PALETTE.windowDark (0x2c2926 ≈ 0.025 linear)
-    const arcadeR = r * 0.085, arcadeG = g * 0.074, arcadeB = b * 0.064;
-    const winR = r * 0.068, winG = g * 0.063, winB = b * 0.058;
-    const cornR = Math.min(1, r * 1.04), cornG = Math.min(1, g * 1.03), cornB = Math.min(1, b * 1.01);
-
     for (const face of allFaces) {
       const a0 = face === "+z" || face === "-z" ? x0 : z0;
       const a1 = face === "+z" || face === "-z" ? x1 : z1;
@@ -603,29 +578,12 @@ export function buildBoxySilhouetteGeometry(
         pushWallBand(face, a0, a1, y0, y1, plane, r * 0.86, g * 0.85, b * 0.83);
         continue;
       }
-      if (twoWindowCourses) {
-        // Tall 4–5 story Mediterranean/Imperial elevation (ground arcade + 2 recessed window stories + cornice)
-        const yb1 = y0 + wh * 0.22;
-        const yb2 = y0 + wh * 0.42;
-        const yb3 = y0 + wh * 0.56;
-        const yb4 = y0 + wh * 0.72;
-        const yb5 = y0 + wh * 0.85;
-        emitPiercedBand(face, a0, a1, y0, yb1, plane, baseStoneR, baseStoneG, baseStoneB, arcadeR, arcadeG, arcadeB);
-        pushWallBand(face, a0, a1, yb1, yb2, plane, r, g, b);
-        emitPiercedBand(face, a0, a1, yb2, yb3, plane, r, g, b, winR, winG, winB);
-        pushWallBand(face, a0, a1, yb3, yb4, plane, Math.min(1, r * 1.02), Math.min(1, g * 1.01), b);
-        emitPiercedBand(face, a0, a1, yb4, yb5, plane, cornR, cornG, cornB, winR, winG, winB);
-        pushWallBand(face, a0, a1, yb5, y1, plane, cornR, cornG, cornB);
-      } else {
-        // Classic 2–3 story Mediterranean townhouse elevation (ground arcade + main plaster + shuttered window row + eaves)
-        const yb1 = y0 + wh * 0.25;
-        const yb2 = y0 + wh * 0.51;
-        const yb3 = y0 + wh * 0.73;
-        emitPiercedBand(face, a0, a1, y0, yb1, plane, baseStoneR, baseStoneG, baseStoneB, arcadeR, arcadeG, arcadeB);
-        pushWallBand(face, a0, a1, yb1, yb2, plane, r, g, b);
-        emitPiercedBand(face, a0, a1, yb2, yb3, plane, r, g, b, winR, winG, winB);
-        pushWallBand(face, a0, a1, yb3, y1, plane, cornR, cornG, cornB);
-      }
+      // UV 96+ stores a whole number of bays and courses per exterior.
+      // Resolve arcades in the material without hundreds of subpixel piers.
+      pushWallBand(face, a0, a1, y0, y1, plane, r, g, b);
+      const end = 96 + Math.max(twinBays ? 2 : 1, Math.round((a1 - a0) / 1.95));
+      const floors = Math.max(twoWindowCourses ? 3 : 2, Math.min(7, Math.round(wh / 2.6)));
+      outUv.splice(outUv.length-12, 12, 96,0, end,0, end,floors, 96,0, end,floors, 96,floors);
     }
   };
 
@@ -2703,6 +2661,7 @@ export const PASTORAL_FIELD_SHADER_ANGLE = 0.314;
 export const PASTORAL_LANDMARK_YAW = -PASTORAL_FIELD_SHADER_ANGLE;
 
 export interface BuildingRoadFootprint {
+  guild?: {seat:number; top:number; tile:number};
   poolKey: string;
   x: number;
   z: number;
@@ -4969,6 +4928,9 @@ export function createCityArchitecture(
           yaw: e.ry,
           halfW: hx * e.sx,
           halfD: hz * e.sz,
+          guild: e.isGuildHall && e.seatIndex >= 0
+            ? {seat:e.seatIndex, top:e.y+pool.bundle.bounds.height*e.sy, tile:e.roofColorHex}
+            : undefined,
         });
       }
     }
@@ -7455,7 +7417,8 @@ export function createCityArchitecture(
           const qPick = pickQuarterPoolForTier(b, qi, wantImperial, blk);
           const qPool = qPick.pool;
           const isImp = qPool === imperialQuarterPool;
-          const qRot = ((b * 3 + qi + seatIdx) % 4) * (Math.PI * 0.5);
+          const grain = frontage(qx, qz);
+          const qRot = Math.floor(grain * 4) * (Math.PI * 0.5);
           const fit = fitQuarterBlockInsideBlock(
             blk,
             qx,
@@ -7466,11 +7429,14 @@ export function createCityArchitecture(
             qRot,
           );
           if (!fit) continue;
-          const qScale = fit.sc;
+          // Inset a few lots for pocket orchards. Never widen a validated
+          // footprint or change the tier, ownership or economic count.
+          const qScale = fit.sc * (frontage(qz, qx) < .17 ? .74 : 1);
+          const height = qScale * (.8 + .44 * frontage(qx + 23, qz - 64));
           const qStorySpec = classicRoleStorySpec("house", qPick.lvl);
           qPool.push({
             x: qx, y: 0.04, z: qz, ry: qRot,
-            sx: qScale, sy: isEmpireScale && isImp ? qScale * 1.12 : qScale, sz: qScale,
+            sx: qScale, sy: isEmpireScale && isImp ? height * 1.12 : height, sz: qScale,
             seatIndex: seatIdx, roofColorHex: seatAgent.colorHex,
             isFlattenable: true, isGuildHall: false, isAwakeTintTarget: true, phase: b * 0.5 + qi,
             role: "house",
@@ -8542,7 +8508,8 @@ export function createCityArchitecture(
               (isMetropolisEra && seatAgent.totalBuildings >= 850 && (b + qi) % 3 !== 0));
           const qPick = pickQuarterPoolForTier(b, qi, wantImperial, blk);
           const qPool = qPick.pool;
-          const qRot = ((b * 3 + qi + seatIdx) % 4) * (Math.PI * 0.5);
+          const grain = frontage(qx, qz);
+          const qRot = Math.floor(grain * 4) * (Math.PI * 0.5);
           const fit = fitQuarterBlockInsideBlock(
             blk,
             qx,
@@ -8553,7 +8520,10 @@ export function createCityArchitecture(
             qRot,
           );
           if (!fit) continue;
-          const qScale = fit.sc;
+          // Inset a few lots for pocket orchards. Never widen a validated
+          // footprint or change the tier, ownership or economic count.
+          const qScale = fit.sc * (frontage(qz, qx) < .17 ? .74 : 1);
+          const height = qScale * (.8 + .44 * frontage(qx + 23, qz - 64));
           const qStorySpec = classicRoleStorySpec("house", qPick.lvl);
           qPool.push({
             x: qx,
@@ -8561,7 +8531,7 @@ export function createCityArchitecture(
             z: qz,
             ry: qRot,
             sx: qScale,
-            sy: qScale,
+            sy: height,
             sz: qScale,
             seatIndex: seatIdx,
             roofColorHex: seatAgent.colorHex,

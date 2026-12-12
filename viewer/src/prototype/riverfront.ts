@@ -1,78 +1,23 @@
 import {
   AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
-  CylinderGeometry, InstancedMesh, Matrix4, Vector3, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
+  CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
 } from "three";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
 import type { BuildingRoadFootprint, HarborBerthAnchor } from "./architecture";
 import type { MachineEraVisualState } from "./types";
 import { CURB_TOP_Y, type AvenueLight } from "./road-mesh";
 
-type Point = [number, number, number];
+import { Masonry, parcelSeed, type Point } from "./masonry";
+import { createPorters } from "./street-life";
+import { crane, portFurniture, roofLife, createFountains } from "./city-craft";
 const tau = Math.PI * 2;
 const stone = 0xe7bf89, coping = 0xffe7b5, cedar = 0x824129, bronze = 0x503635, gold = 0xde9336;
 const silk = [0x98432e,0x446a69,0xb37c3a,0x384e67,0x863e3b];
 
-// Decorative geometry has no economic IDs, pick targets or route nodes.
-// Bake in world coordinates once per layout so the entire promenade costs
-// one opaque draw, independent of how many merchants' awnings are in view.
-class Masonry {
-  positions: number[] = [];
-  colors: number[] = [];
-  private color = new Color();
-
-  triangle(a: Point, b: Point, c: Point, tint: number) {
-    this.positions.push(...a, ...b, ...c);
-    const { r, g, b: blue } = this.color.setHex(tint);
-    this.colors.push(r,g,blue, r,g,blue, r,g,blue);
-  }
-
-  panel(a: Point, b: Point, c: Point, d: Point, tint: number) {
-    this.triangle(a,b,c,tint);
-    this.triangle(a,c,d,tint);
-  }
-
-  // Bottoms are never visible. Every edge keeps a flat, crisp facet normal.
-  box(x: number, y: number, z: number, width: number, h: number, depth: number, tint: number, yaw = 0) {
-    const corners = [[-1,-1],[-1,1],[1,1],[1,-1]] as const;
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    const top = corners.map(([u,v]): Point => [x + (u*width*c + v*depth*s)/2, y+h, z + (v*depth*c - u*width*s)/2]);
-    this.panel(top[0]!,top[1]!,top[2]!,top[3]!,tint);
-    top.forEach((a,i) => {
-      const b = top[(i+1)%4]!;
-      this.panel([a[0],y,a[2]], [b[0],y,b[2]], b,a,tint);
-    });
-  }
-
-  taper(x: number, y: number, z: number, r: number, end: number, h: number, tint: number, n = 7) {
-    for (let i=0; i<n; i++) {
-      const a = i*tau/n, b = (i+1)*tau/n;
-      const at = (u: number, size: number, v: number): Point => [x + Math.sin(u)*size, y+v, z+Math.cos(u)*size];
-      const p = at(a,end,h), q = at(b,end,h);
-      this.triangle(at(a,r,0),at(b,r,0),p,tint);
-      if (end > 0) {
-        this.triangle(at(b,r,0),q,p,tint);
-        this.triangle(p,q,[x,y+h,z],tint);
-      }
-    }
-  }
-
-  geometry() {
-    const g = new BufferGeometry();
-    g.setAttribute("position",new Float32BufferAttribute(this.positions,3));
-    g.setAttribute("color",new Float32BufferAttribute(this.colors,3));
-    g.computeVertexNormals();
-    return g;
-  }
-}
-
-function parcelSeed(x:number,z:number) {
-  const n=Math.sin(x*41.131+z*13.72)*45681.57;
-  return n-Math.floor(n);
-}
-
 // Folded, asymmetric leaf masses catch a cool underside and a dry,
 // silver-green sunward edge. No solid hedge cuboids.
 function crown(m:Masonry,x:number,y:number,z:number,w:number,h:number,tone:number,segments=7) {
+  const start=m.positions.length;
   const low:Point[] = [], high:Point[]=[];
   for(let i=0;i<segments;i++){
     const a=tau*i/segments+x;
@@ -87,6 +32,7 @@ function crown(m:Masonry,x:number,y:number,z:number,w:number,h:number,tone:numbe
     m.panel(low[i]!,high[i]!,high[j]!,low[j]!,i%3===0?0x52603b:tone);
     m.triangle(high[i]!,[x+w*.21,y+h,z],high[j]!,tone===0x2f4a36?0x455b3f:i%2?0x839060:0x727d50);
   }
+  m.flutter(start,.64);
 }
 function cypress(m:Masonry,x:number,y:number,z:number,h:number) {
   m.taper(x,y,z,.17,.1,h*.42,0x705038,5);
@@ -113,6 +59,7 @@ function palm(m:Masonry,x:number,y:number,z:number,h:number) {
   }
   m.taper(x,y+h-.75,z,.16,.38,.76,0x674428);
   for(let j=0;j<21;j++) {
+    const start=m.positions.length;
     const a=j*2.4+phase;
     const len=h*(.32+.14*parcelSeed(j,z));
     const s=Math.sin(a),c=Math.cos(a);
@@ -131,6 +78,7 @@ function palm(m:Masonry,x:number,y:number,z:number,h:number) {
         m.triangle(a,tip,point(next-.096,spread*.82),k%3?tint:0x53603a);
       }
     }
+    m.flutter(start,1.34);
   }
 }
 function bed(m:Masonry,x:number,y:number,z:number,w:number,d:number,angle=0) {
@@ -210,6 +158,35 @@ function cultivate(m: Masonry,graph:CityRoadGraph,taken:Set<number>,stage:number
       for(let k=0;k<d;k++)m.box(x-w+.17,.04,z-d+1+k*2,.4,.46+.1*parcelSeed(i,k),1.96,k%2?0xb7a381:0xbba888);
       if (seed<.46) cypress(m,x-w+1,0,z+d-1,4.2+seed*3);
     }
+    if(stage===0 && w>=4 && d>=4 && !orchard) {
+      // Split-rail enclosures, staggered chalk blocks and orchard shelter.
+      if(seed>.43) {
+        const edge=x+w-.32;
+        for(let v=-d+.44;v<d;v+=2.26)m.box(edge,.025,z+v,.17,1.04,.16,cedar);
+        for(const y of [.42,.83])m.box(edge,y,z,.114,.116,2*d-.51,0x966240);
+      } else {
+        for(let k=0;k<w;k++) {
+          const u=x-w+1+k*2;
+          m.box(u,.12,z+d-.34,1.95,.36,.53,k%3?0xb7a58d:0x938872);
+          m.box(u,.48,z+d-.34,1.87,.18,.43,k%2?0xdfc79a:0xc7b396);
+        }
+      }
+      if(w>6 && seed<.32 && (i-j)%5!==0){
+        for(let k=0;k<4;k++)cypress(m,x-w+1.12,0,z-d+1.4+k*(2*d-2.8)/3,4.2+1.34*parcelSeed(k,i));
+      }
+      if(w>=6 && d>=5 && parcelSeed(j,i+79)>.72) {
+        const u=x+w-3.13,v=z-d+2.86;
+        m.box(u,.24,v,4.96,.14,4.8,0xbb975b);
+        m.box(u,.38,v,3.54,2.1,2.96,0xf1d697);
+        m.box(u,.38,v+1.49,1.53,1.75,.11,cedar);
+        for(const side of [-1,1]){
+          m.panel([u-2.04,2.4,v+side*1.87],[u+2.04,2.4,v+side*1.87],[u+2.04,3.29,v],[u-2.04,3.29,v],0xab5532);
+          m.triangle([u+side*1.77,2.48,v-1.48],[u+side*1.77,2.48,v+1.48],[u+side*1.77,3.28,v],stone);
+        }
+        m.taper(u-2.14,.36,v+.65,.52,.52,.97,0xcd9144,6);
+        m.taper(u-2.14,1.33,v+.65,.57,.11,.52,0xe3b25a,6);
+      }
+    }
     if((i-j)%5===0 && crop!==4){
       for(let k=0;k<2;k++){
         const sx=x+w-1.6-k*2.35,sz=z+d-1.7;
@@ -237,7 +214,7 @@ export function quayStations(graph: Pick<CityRoadGraph,"bridges"|"harborPos">) {
   return stations;
 }
 
-export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLight[] = [], stage=3, loads=0) {
+export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLight[] = [], stage=3, loads=0, berth?:HarborBerthAnchor) {
   const basins:Point[]=[];
   const fabric=new Masonry();
   const m = new Masonry();
@@ -291,13 +268,27 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     const px = x+side*3.68;
     const angle = yaw;
     const variation=parcelSeed(i,side);
-    if (i%3===1 && (stage>=2 || i%2===1)) {
+    if(stage>=2 && (i===6 || i===12)){
+      crane(m,px,z,side,angle);
+    } else if (i%3===1 && (stage>=2 || i%2===1)) {
       souk(x+side*3.35,y,z,angle,silk[(i+(side+1))%5]!);
     } else {
       bed(m,px,y,z,1.32,3.8+variation*.91,angle);
       if(variation<.4) palm(m,px,y+.42,z,5.1+variation*4.4);
       else if(variation<.7) olive(m,px,y+.42,z,3.3+variation);
       else for(const k of [-1,0,1]) cypress(m,px+k*Math.sin(angle)*1.25,y+.42,z+k*Math.cos(angle)*1.25,4.2+variation*2.35-k*k*1.6);
+    }
+    if(i%3!==1){
+      // A slatted water-facing bench, with iron feet clear of the walkers.
+      const bench=(depth:number,height:number)=>[
+        x+side*depth*Math.cos(angle)+2.67*Math.sin(angle),y+height,
+        z-side*depth*Math.sin(angle)+2.67*Math.cos(angle)] as Point;
+      for(const d of [-1,1]){
+        const [u,h,v]=bench(3.08,0);
+        m.box(u+d*.69*Math.sin(angle),h,v+d*.69*Math.cos(angle),.47,.43,.16,bronze,angle);
+      }
+      for(const k of [0,1,2])m.box(...bench(2.84+.19*k,.43),.16,.11,1.83,cedar,angle);
+      for(const k of [0,1])m.box(...bench(3.33,.54+.2*k),.12,.18,1.83,cedar,angle);
     }
     // Step down the sloping strip between the wharf and bank road.
     for(let k=-2;k<=2;k++){
@@ -401,6 +392,7 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
       }
     }
   }
+  portFurniture(m,graph,berth);
   return { masonry:m.geometry(), fabric:fabric.geometry(), basins, lights, pools, poolColors };
 }
 
@@ -584,7 +576,10 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
     for (let i=0;i<=steps;i++) mark(a.x+(b.x-a.x)*i/steps,a.z+(b.z-a.z)*i/steps,margin,margin);
   }
   if (stage<3) cultivate(m,graph,taken,stage);
-  else infill(m,graph,taken,annex);
+  else {
+    infill(m,graph,taken,annex);
+    roofLife(m,footprints);
+  }
   let planted=0;
   for (const b of graph.cityBlocks) {
     if (b.isCivicPlaza || planted >= 450) continue;
@@ -602,117 +597,6 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
   return m.geometry();
 }
 
-
-// Ambient pedestrians are illustrative, separate from recorded guildmasters.
-// Two meshes share the same gait and route clock. The second carries baskets.
-function createPorters() {
-  const group=new Group();
-  const clock={value:0};
-  const linen=new MeshLambertMaterial({vertexColors:true,side:DoubleSide});
-  linen.onBeforeCompile=shader=>{
-    shader.uniforms.uStride=clock;
-    shader.vertexShader="uniform float uStride;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
-      #include <begin_vertex>
-      float stepPhase=uStride*4.85+instanceMatrix[3].x*.35+instanceMatrix[3].z*.18;
-      float stride=sin(stepPhase)*sign(position.x);
-      float legs=1.-smoothstep(.0,.49,position.y);
-      transformed.z+=stride*(.235*legs-.14*smoothstep(.15,.23,abs(position.x))*step(.6,position.y));
-      transformed.y+=abs(stride)*(.031+.055*legs);
-    `);
-  };
-  const make=(porter:boolean)=>{
-    const m=new Masonry();
-    for(const dir of [-1,1]){
-      const x=dir*.113;
-      m.taper(x,.07,0,.074,.096,.52,0x51382f,5);
-      m.box(x,0,.035,.15,.11,.25,0x382a23);
-      m.taper(dir*.23,.76,0,.059,.084,.43,0xc78855,5);
-      m.taper(dir*.22,1.05,0,.085,.081,.21,0xffebcc,5);
-    }
-    m.taper(0,.41,0,.27,.164,.49,0xeed7b2,8);
-    m.taper(0,.88,0,.177,.202,.43,0xffefcf,8);
-    m.taper(0,.88,0,.195,.195,.069,0x6e4432,7);
-    m.taper(0,1.28,0,.086,.099,.12,0xa1603d,6);
-    m.taper(0,1.36,0,.116,.153,.245,0xd19364,7);
-    m.taper(0,1.55,0,.17,.123,.14,0x422a21,7);
-    m.taper(0,1.56,0,porter?.291:.164,.172,.074,porter?0xe1b35e:0xf9eed6,8);
-    if(porter) {
-      m.taper(0,.74,-.248,.145,.243,.51,0xc69151,7);
-      m.taper(0,1.2,-.248,.26,.26,.065,0x704126,7);
-    }
-    const mesh=new InstancedMesh(m.geometry(),linen,160);
-    mesh.count=0;
-    mesh.name='Promenade crew';
-    mesh.frustumCulled=false;
-    mesh.castShadow=mesh.receiveShadow=true;
-    group.add(mesh);
-    return mesh;
-  };
-  const walkers=[make(false),make(true)];
-  const matrix=new Matrix4(),col=new Color();
-  const palette=[0xf1dfc2,0xec985d,0x7f9fbe,0xecdd9a,0xd3765e,0x93bdad,0xd8dbdf];
-  let graph:CityRoadGraph|undefined;
-  let stage=0,loads=0;
-  let berth:HarborBerthAnchor;
-  function animate(t:number) {
-    if(!graph)return;
-    clock.value=t;
-    for(const mesh of walkers) mesh.count=0;
-    let n=0;
-    const person=(x:number,y:number,z:number,yaw:number,porter=false)=>{
-      const mesh=walkers[porter?1:0]!;
-      if(mesh.count>=160)return;
-      const i=mesh.count++,seed=parcelSeed(++n,51);
-      const scale=.79+seed*.19;
-      matrix.makeRotationY(yaw).scale(tempScale.set(scale,scale,scale)).setPosition(x,y,z);
-      mesh.setMatrixAt(i,matrix);
-      mesh.setColorAt(i,col.setHex(palette[Math.floor(seed*palette.length)]!));
-    };
-    for(const side of [-1,1]) {
-      // Stay between the mooring bollards and recessed market frontage.
-      for(const dir of [-1,1]) {
-        const count=4+stage*3+Math.min(4,loads);
-        for(let i=0;i<count;i++){
-          const z=((i+parcelSeed(i,side)*.58)*102/count + dir*t*1.14+10200)%102-51;
-          if(side>0 && Math.abs(z-berth.z)<6.2)continue;
-          const bank=(v:number)=>riverCenterX(v)+side*riverHalfWidth(v);
-          const x=bank(z)+side*(1.36+dir*.34);
-          person(x,.19,z,Math.atan((bank(z+1)-bank(z-1))*.5)+(dir<0?Math.PI:0),i%4===0);
-        }
-      }
-      for(const b of graph.bridges){
-        const scale=Math.max(.95,(b.span+2.2)/14);
-        const count=2+stage*2;
-        for(let i=0;i<count;i++){
-          const k=side*(((i+parcelSeed(i,side)*.52)*14/count+t/scale+140)%14-7);
-          const u=k*scale,v=side*2.15;
-          const c=Math.cos(b.angle),s=Math.sin(b.angle);
-          const y=Math.max(.11,1.242-1.2052*Math.max(0,Math.abs(k)-5.95)/1.05);
-          person(b.x+u*c-v*s,y,b.z+u*s+v*c,side*Math.PI/2-b.angle,i%3===0);
-        }
-      }
-      const f=graph.castleForum;
-      const half=(f.maxX-f.minX)*.5-4.8;
-      // Paired walking lanes along the steps. Do not cut through the keep.
-      for(const dir of [-1,1]){
-        const count=3+stage*3;
-        for(let i=0;i<count;i++){
-          const u=(((i+parcelSeed(i,dir)*.53)*2*half/count+dir*t+200*half)%(2*half))-half;
-          person(f.cx+u,.13,f.cz+side*((f.maxZ-f.minZ)*.5-6.28+dir*.52),dir*Math.PI/2);
-        }
-      }
-    }
-    for(const mesh of walkers) {
-      mesh.instanceMatrix.needsUpdate=true;
-      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
-    }
-  }
-  const tempScale=new Vector3();
-  return {group,animate,
-    sync(g:CityRoadGraph,s:number,l:number,b:HarborBerthAnchor){graph=g;stage=s;loads=l;berth=b;},
-    dispose(){linen.dispose(); for(const mesh of walkers){mesh.geometry.dispose();mesh.dispose();}}
-  };
-}
 
 // Attach to the actual pier-local lantern chamber in the L7 and L10 models.
 // A fading shaft occupies space, so roofs and rigging occlude it correctly.
@@ -801,6 +685,22 @@ export function createRiverfront(water:Material) {
   const surface = new MeshLambertMaterial({vertexColors:true,side:DoubleSide});
   const shore = new Mesh(new BufferGeometry(),surface);
   const clock={value:0};
+  const fountains=createFountains(clock);
+  group.add(fountains.water);
+  // Weight only foliage and hanging cloth. A shared world phase lets
+  // gusts travel along both banks without bending trunks or parapets.
+  function breeze(shader:{uniforms:Record<string,{value:unknown}>;vertexShader:string}){
+    shader.uniforms.uWindClock=clock;
+    shader.vertexShader="uniform float uWindClock; attribute float windWeight;\n"+shader.vertexShader.replace(
+      "#include <begin_vertex>",`
+        #include <begin_vertex>
+        if(windWeight>.0) {
+          float gust=position.x*.23+position.z*.18-uWindClock*1.41;
+          float shift=sin(gust)+.48*sin(gust*2.24+position.y*1.16);
+          transformed.xz+=windWeight*shift*vec2(.079,.042);
+        }`);
+  }
+  surface.onBeforeCompile=breeze;
   const silkMat=surface.clone();
   silkMat.onBeforeCompile=shader=>{
     shader.uniforms.uBreeze=clock;
@@ -819,6 +719,7 @@ export function createRiverfront(water:Material) {
   const lamplight={value:0}, era={value:0};
   const masonry=surface.clone();
   masonry.onBeforeCompile=shader=>{
+    breeze(shader);
     shader.uniforms.uLitBays=lamplight;
     shader.uniforms.uEra=era;
     shader.fragmentShader="uniform float uLitBays,uEra;\n"+shader.fragmentShader.replace(
@@ -904,7 +805,8 @@ export function createRiverfront(water:Material) {
       porters.sync(graph,stage,loads,berth);
       const bucket=loads>10?11:loads>0?1:0;
       if (graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket) {
-        const data = buildPromenade(graph,avenues,stage,bucket);
+        const data = buildPromenade(graph,avenues,stage,bucket,berth);
+        fountains.place(data.basins);
         lastStage=stage;
         lastLoads=bucket;
         fabric.geometry.dispose();
@@ -946,10 +848,12 @@ export function createRiverfront(water:Material) {
         points.push(x,h+.78,z);
         const point=(u:number,v:number):Point=>[x+ux*u,h-v,z+uz*u];
         flags.box(...point(1,.51),2.6,.15,.15,gold,-Math.atan2(uz,ux));
+        const silkStart=flags.positions.length;
         flags.panel(point(.12,.6),point(2.13,.6),point(2.13,3.8),point(.12,3.8),0xcd3817);
         flags.panel(point(.12,1),point(2.13,1),point(2.13,1.3),point(.12,1.3),gold);
         flags.triangle(point(.12,3.8),point(1.13,3.8),point(.12,4.84),0xc03815);
         flags.triangle(point(1.13,3.8),point(2.13,3.8),point(2.13,4.84),0xc03815);
+        flags.flutter(silkStart,1.24);
       }
       for(const o of [standards,annex,beacons])o.geometry.dispose();
       standards.geometry=flags.geometry();
@@ -967,6 +871,7 @@ export function createRiverfront(water:Material) {
     },
     dispose() {
       for (const o of [shore,canopy,pools,lights,fabric,annex,standards,beacons,...basins]) o.geometry.dispose();
+      fountains.dispose();
       porters.dispose();
       pharos.dispose();
       beacons.material.dispose();

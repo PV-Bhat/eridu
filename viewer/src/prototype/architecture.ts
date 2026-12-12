@@ -2700,7 +2700,31 @@ export const PASTORAL_FIELD_SHADER_ANGLE = 0.314;
 /** Exact Three.js Y-rotation aligning local `+X = (cos(yaw), -sin(yaw))` with the shader's inverse painted field `+X` axis (`0.0°` error!). */
 export const PASTORAL_LANDMARK_YAW = -PASTORAL_FIELD_SHADER_ANGLE;
 
+// Sample an upward roof triangle once per template. A parcel's bounding
+// box can be centered over an open courtyard or over a gap between wings.
+const roofSites = new WeakMap<BufferGeometry,{x:number;y:number;z:number;flat:boolean}|null>();
+function roofSite(geo:BufferGeometry) {
+  if(roofSites.has(geo))return roofSites.get(geo);
+  const a=new Vector3(), b=new Vector3(), c=new Vector3(), n=new Vector3(), e=new Vector3();
+  const positions=geo.getAttribute("position");
+  let best=0, selected=null;
+  for(let i=0;i<(geo.index?.count??positions.count);i+=3){
+    a.fromBufferAttribute(positions,geo.index?.getX(i)??i);
+    b.fromBufferAttribute(positions,geo.index?.getX(i+1)??i+1);
+    c.fromBufferAttribute(positions,geo.index?.getX(i+2)??i+2);
+    n.subVectors(b,a).cross(e.subVectors(c,a));
+    if(n.y<1.6 || n.y<n.length()*.55)continue;
+    const y=(a.y+b.y+c.y)/3, merit=n.y*Math.max(0,y);
+    if(merit<=best)continue;
+    best=merit;
+    selected={x:(a.x+b.x+c.x)/3,y,z:(a.z+b.z+c.z)/3,flat:n.y>10 && n.y>n.length()*.995};
+  }
+  roofSites.set(geo,selected);
+  return selected;
+}
+
 export interface BuildingRoadFootprint {
+  roofSite?: {x:number;y:number;z:number;flat:boolean};
   height?: number;
   guild?: {seat:number; top:number; tile:number};
   poolKey: string;
@@ -4962,9 +4986,18 @@ export function createCityArchitecture(
       }
       const hx = pool.meshHalfX;
       const hz = pool.meshHalfZ;
+      const site=pool.bundle.roof && pool.lodCategory==="building" && !/farm|field|tree/i.test(pool.key)
+        ? roofSite(pool.bundle.roof) : null;
       for (let i = 0; i < pool.entries.length; i++) {
         const e = pool.entries[i]!;
+        const c=Math.cos(e.ry),s=Math.sin(e.ry);
         out.push({
+          roofSite:site && site.y*e.sy>2.6 ? {
+            x:e.x+site.x*e.sx*c+site.z*e.sz*s,
+            y:e.y+site.y*e.sy,
+            z:e.z+site.z*e.sz*c-site.x*e.sx*s,
+            flat:site.flat,
+          }:undefined,
           poolKey: pool.key,
           x: e.x,
           z: e.z,

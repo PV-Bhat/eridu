@@ -10965,7 +10965,12 @@ export function PrototypeApp() {
     if (state.day < frame.totalDays) {
       const nextStepDay = Math.min(frame.totalDays, state.day + step);
       const warm=(d:number)=>void warmPlaybackDay(state.sourceId,d,dayReader.submit)
-        .then(next=>stateRef.current.playing ? sceneRef.current?.prepareFrame(next):undefined)
+        .then(next=>{
+          const now=stateRef.current;
+          if(!now.playing || now.sourceId!==state.sourceId)return;
+          const imminent=now.speed===state.speed && now.day===state.day && d===nextStepDay;
+          return sceneRef.current?.prepareFrame(next,imminent);
+        })
         .catch(()=>{}); // On failure the visible request owns retry and pause.
       warm(nextStepDay);
       if (state.speed >= 4 && nextStepDay < frame.totalDays) {

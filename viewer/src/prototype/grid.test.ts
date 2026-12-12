@@ -1,5 +1,5 @@
 import { BoxGeometry, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, type BufferGeometry } from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Run, registerRun } from "../load";
 import type { Snapshot } from "../types";
 import {
@@ -1401,7 +1401,23 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       // (B) Warm transition Day 80 -> Day 99 -> Day 100 Event-404 -> post-Retry Day 100
       arch.setLodAltitude(115);
       arch.rebuild(sharedG20, d99Frame, "city", "policies");
-      arch.rebuild(sharedG20, { ...d100NoEvents, eventsUnavailable: true, eventsLoadError: "HTTP 404" }, "city", "policies");
+      const missingDay={ ...d100NoEvents, eventsUnavailable: true, eventsLoadError: "HTTP 404" };
+      const callbacks:FrameRequestCallback[]=[];
+      const districts=structuredClone(arch.getDistrictPlazaAnchors());
+      const lots=structuredClone(arch.getQuarterBlockPlacements());
+      vi.stubGlobal("requestAnimationFrame",(fn:FrameRequestCallback)=>callbacks.push(fn));
+      try {
+        arch.prepareLots(sharedG20,missingDay,"city","policies");
+        expect(callbacks.length).toBe(1);
+        while(callbacks.length)callbacks.shift()!(0);
+        // Even a completely prepared tomorrow must leave today's hit
+        // targets and on-screen lot coordinates intact.
+        expect(arch.getDistrictPlazaAnchors()).toEqual(districts);
+        expect(arch.getQuarterBlockPlacements()).toEqual(lots);
+        arch.rebuild(sharedG20,missingDay,"city","policies");
+      } finally {
+        vi.unstubAllGlobals();
+      }
       const structInst404 = arch.getInstanceCount();
       const ratio404 = arch.getBuildingScaleRatio();
       arch.rebuild(sharedG20, d100WithEvents, "city", "policies");

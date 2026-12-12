@@ -105,7 +105,7 @@ export interface HudSafeInsets {
 export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame): void;
-  prepareFrame(next:ResearchDayFrame):Promise<void>;
+  prepareFrame(next:ResearchDayFrame,imminent?:boolean):Promise<void>;
   setDistrictStudy(anchor: ResearchDayFrame | null, metric: Measure): void;
   focusSeat(seat: string): void;
   watchJourney(id: string, report: (progress: number | null, queued: boolean) => void): boolean;
@@ -1341,7 +1341,7 @@ export function mountObservatoryScene(
   }
 
   // ---------------------------------------------------------------- View Swapping & Pixel-Locked Split
-  function applyVisualView(view: InfoView) {
+  function applyVisualView(view: InfoView, applied?:InfoView) {
     const activeOverlayView: InfoView = state.splitCompare && view === "city" ? "policies" : view;
     const combined=view==="custom" ? state.layers??defaults : null;
     const ground:InfoView = combined?.sleep ? "awake" : combined?.policies ? "policies"
@@ -1373,7 +1373,7 @@ export function mountObservatoryScene(
       mats.setSplitViewUniforms?.(view === "city" ? 0.0 : view==="score" || view==="custom" ? .62 : 1.0, view === "trade" ? 1.0 : 0.0);
       lighting.setInfoViewLighting(view);
       if (view !== "city") applyNeutralAnalysisLighting();
-      arch.applyView(ground, state.policyMetric);
+      if(ground!==applied)arch.applyView(ground, state.policyMetric);
       motion.updateOverlay(state, activeOverlayView);
     }
     syncLivingCityView();
@@ -2751,7 +2751,8 @@ export function mountObservatoryScene(
     }
     actorsDirty=true;
     agentChars.sync(nextFrame, arch.getDistrictPlazaAnchors(), state.selectedSeat);
-    applyVisualView(state.view);
+    // The frame rebuild has already committed the active surface once.
+    applyVisualView(state.view, state.view);
     applyMachineEraLighting();
     if(advancing && rebuiltStructure){
       followupSun=true;
@@ -3150,9 +3151,11 @@ export function mountObservatoryScene(
     watchJourney,
     stopJourney,
     setFrame,
-    async prepareFrame(next){
-      if(graph && frame?.sourceId===next.sourceId && frame.agentCount===next.agentCount)
+    async prepareFrame(next,imminent){
+      if(graph && frame?.sourceId===next.sourceId && frame.agentCount===next.agentCount){
+        if(imminent)arch.prepareLots(graph,next,state.view,state.policyMetric);
         await motion.prepareRoads(graph,next);
+      }
     },
     focusSeat,
     focusBuilding,

@@ -7,6 +7,24 @@ import type { HarborBerthAnchor } from "./architecture";
 
 import { distantModel } from "./city-visibility";
 
+// A quay lane must pass the foot of the ramp before crossing the road.
+// The bridge itself is elevated above this path, including its parapets.
+export function quayLaneX(z:number,side:number,dir:number,bridges:CityRoadGraph["bridges"]){
+  let x=riverCenterX(z)+side*(riverHalfWidth(z)+1.34+dir*.36);
+  for(const bridge of bridges){
+    const c=Math.cos(bridge.angle),s=Math.sin(bridge.angle);
+    const reach=7*Math.max(.95,(bridge.span+2.2)/14)+1.2;
+    const toe=bridge.z+side*reach*s;
+    const distance=Math.abs(z-toe);
+    if(distance>=12 || Math.abs(c)<.1)continue;
+    const edge=bridge.x+(side*reach-(z-bridge.z)*s)/c;
+    const shift=Math.max(0,side*(edge-x)+.42*dir);
+    const u=Math.min(1,(12-distance)/6.7);
+    x+=side*shift*u*u*(3-2*u);
+  }
+  return x;
+}
+
 type Role = "citizen" | "potter" | "steward" | "carrier" | "rider";
 
 // The sign identifies the side of the body. The joint number selects
@@ -218,7 +236,6 @@ export function createPorters() {
   shade.count=0;
   group.add(shade);
   const matrix=new Matrix4(),col=new Color(),tempScale=new Vector3();
-  const bank=(v:number,side:number)=>riverCenterX(v)+side*riverHalfWidth(v);
   let graph:CityRoadGraph|undefined;
   let stage=0,loads=0;
   let berth:HarborBerthAnchor;
@@ -259,8 +276,9 @@ export function createPorters() {
           const pace=dir>0?Math.min(1,phase*(1-phase)*5.5):1;
           const along=(Math.floor(slot)+progress)*6.45;
           const z=dir*((along+3.225)%103.2-51.6)+side*.65;
-          const yaw=Math.atan((bank(z+1,side)-bank(z-1,side))*.5)+(dir<0?Math.PI:0);
-          const x=bank(z,side)+side*(1.34+dir*.36);
+          const x=quayLaneX(z,side,dir,graph.bridges);
+          const heading=quayLaneX(z+.35,side,dir,graph.bridges)-quayLaneX(z-.35,side,dir,graph.bridges);
+          const yaw=Math.atan2(heading,.7)+(dir<0?Math.PI:0);
           const role=i%4===0?1:i%4===2?3:0;
           // Keep the index even while passing behind the harbor office.
           if(side>0 && Math.abs(z-berth.z)<6.2) {serial++;continue;}

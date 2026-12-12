@@ -1,7 +1,21 @@
+import {quayLaneX} from "../src/prototype/street-life";
 import {describe,expect,it} from "vitest";
 import {actorCadence,continuesJourney} from "../src/prototype/playback";
 import {buildLeveledCartSet} from "../src/prototype/assets/leveled-carts";
 import {cargoMount,freightFor,makeFreight,makeWheel} from "../src/prototype/assets/freight";
+
+it("routes both quay lanes past each end of the stone bridge",()=>{
+  const bridge={x:-11.503,z:18,angle:0,span:43.43};
+  for(const dir of [-1,1])for(const side of [-1,1]){
+    let previous=quayLaneX(6,side,dir,[bridge]);
+    for(let i=1;i<=240;i++){
+      const z=6+i/10,x=quayLaneX(z,side,dir,[bridge]);
+      if(Math.abs(z-bridge.z)<4)expect(side*(x-bridge.x)).toBeGreaterThan(bridge.span/2+1.1);
+      expect(Math.abs(x-previous)).toBeLessThan(.5);
+      previous=x;
+    }
+  }
+});
 
 describe("The presentation clock",()=>{
   it("integrates time without a speed change resetting phase",()=>{

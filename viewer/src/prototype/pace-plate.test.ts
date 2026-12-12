@@ -1,12 +1,12 @@
 import { describe,expect,it } from "vitest";
-import { readFileSync } from "node:fs";
+import corpus from "../../../docs/eridu-v11-corpus.json";
 import type { CorpusRunRecord } from "./brand";
 import { matched,paceCells } from "./pace-plate";
 import { defaultMeasure } from "./district-change";
 import type { ResearchDayFrame } from "./types";
 
 describe("Findings and pinned days",()=>{
-  const runs:CorpusRunRecord[]=JSON.parse(readFileSync("../docs/eridu-v11-corpus.json","utf8")).runs;
+  const runs=corpus.runs as unknown as CorpusRunRecord[];
   it("uses only complete windows through each recorded end",()=>{
     const rows=runs.filter(r=>r.afterlife);
     expect(rows).toHaveLength(76);

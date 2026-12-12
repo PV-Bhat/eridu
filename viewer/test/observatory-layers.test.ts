@@ -1,4 +1,5 @@
 import {describe,expect,it} from "vitest";
+import {getAgentColorIdentity} from "../src/prototype/avatar-mannequin";
 import {createScoreColumns,defaults,readLayers,scaled,showsColumns} from "../src/prototype/score-columns";
 import {DEFAULT_OBSERVATORY_STATE as base,type ResearchDayFrame} from "../src/prototype/types";
 import {hearthSeed} from "../src/prototype/living-city";
@@ -23,7 +24,7 @@ describe("The score lens",()=>{
     const bars=createScoreColumns();
     const sites=new Map(["a","b","castle"].map((id,i)=>[id,{x:10*i,z:17,width:5}]));
     const state={...base,view:"custom" as const,layers:{...defaults,citadel:true}};
-    const frame={sourceId:"test",agents:[{seat:"a",wealth:20,colorHex:1},{seat:"b",wealth:5,colorHex:2}],
+    const frame={sourceId:"test",agents:[{seat:"a",wealth:20,colorHex:1,index:0},{seat:"b",wealth:5,colorHex:2,index:1}],
       agentCount:2,score:25} as ResearchDayFrame;
     bars.update(frame,state,sites);
     expect(bars.markers.size).toBe(3);
@@ -37,6 +38,10 @@ describe("The score lens",()=>{
     frame.agents.reverse();
     frame.agents[0]!.wealth=10;
     bars.update(frame,state,sites);
+    expect(bars.markers.get("castle")!.height).toBeGreaterThan(bars.markers.get("a")!.height);
+    for(const a of frame.agents){
+      expect(bars.markers.get(a.seat)!.hex).toBe(parseInt(getAgentColorIdentity(a.seat,a.index).baseHex.slice(1),16));
+    }
     expect(bars.markers.get("b")!.height).toBe(first);
     expect(bars.animate(.05)).toBe(true);
     expect(bars.markers.get("b")!.height).toBeGreaterThan(first);

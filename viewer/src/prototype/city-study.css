@@ -147,7 +147,10 @@ header.study-heading button:last-child {font-size:18px;padding:0 6px}
 .obs-hud .obs-legend-card.v-trade .obs-legend-body {display:flex;flex-direction:column;gap:12px;padding:12px 16px}
 .obs-hud .v-trade .eridu-house-legend {padding-bottom:12px;border-bottom:1px solid var(--border)}
 .obs-hud .v-trade :is(.tb-name,.eridu-house-swatch) i {width:10px;height:3px;border-radius:0}
-.obs-hud .v-trade .obs-trade-head {border-top:1px solid var(--border);padding-top:12px}
+.obs-hud .obs-legend-card.v-trade .obs-trade-head {
+  border-top:1px solid var(--border);padding-top:12px;
+  white-space:nowrap;letter-spacing:.035em;column-gap:4px;flex-wrap:wrap;row-gap:2px;
+}
 .obs-hud .v-trade .obs-trade-unit-sub span {background:none;border:0;border-radius:0;color:var(--foreground-secondary);padding:0}
 .obs-hud .v-trade .obs-flow-solid-track i {background:var(--primary)}
 .obs-hud .v-trade .obs-trade-unit-sub {justify-content:flex-start}

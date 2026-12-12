@@ -1,6 +1,7 @@
 import {
   BoxGeometry, Color, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Raycaster,
 } from "three";
+import { getAgentColorIdentity } from "./avatar-mannequin";
 import { Masonry } from "./masonry";
 import type { ObservatoryState, ResearchDayFrame } from "./types";
 
@@ -20,6 +21,12 @@ export function readLayers(query:URLSearchParams):Layers {
 export function scaled(value:number, peak:number, log:boolean) {
   if(!(peak>0) || !(value>0))return 0;
   return log ? Math.log1p(value)/Math.log1p(peak) : value/peak;
+}
+// The Citadel shares the first district interval. Beyond the peak we
+// compress each doubling into one additional course of the monument.
+export function cityHeight(total:number, peak:number, log:boolean) {
+  if(!(peak>0) || total<=peak)return 74*scaled(total,peak,log);
+  return 74+10*Math.log2(total/peak);
 }
 export type Site = {x:number;z:number;width:number};
 export function createScoreColumns(){
@@ -46,8 +53,8 @@ export function createScoreColumns(){
   // Three flutes on each elevation catch light when a cap is viewed
   // almost edge-on. The unbroken shaft remains the quantitative mark.
   for(const s of [-1,1])for(const offset of [-.25,0,.25]){
-    trim.box(.501*s,0,offset,.012,1,.022,0xd7ac64);
-    trim.box(offset,0,.501*s,.022,1,.012,0xd7ac64);
+    trim.box(.501*s,0,offset,.008,1,.012,0xd7ac64);
+    trim.box(offset,0,.501*s,.012,1,.008,0xd7ac64);
   }
   const pigment = new MeshStandardMaterial({roughness:.55,metalness:.06});
   const gilt = new MeshStandardMaterial({vertexColors:true,metalness:.3,roughness:.4});
@@ -56,27 +63,32 @@ export function createScoreColumns(){
   const caps=new InstancedMesh(capital.geometry(),gilt,capacity);
   const feet=new InstancedMesh(plinth.geometry(),gilt,capacity);
   const bands=new InstancedMesh(trim.geometry(),gilt,capacity);
-  const meshes=[pillars,caps,feet,bands];
+  const courses=new InstancedMesh(capital.geometry(),gilt,32);
+  const meshes=[pillars,caps,feet,bands,courses];
   for(const mesh of meshes){ mesh.frustumCulled=false; mesh.count=0; group.add(mesh); }
   const matrix=new Matrix4(), color=new Color();
   type Column = Site & {seat:string;value:number;height:number;target:number;hex:number;top:number};
   const markers=new Map<string,Column>();
   let rows:Column[]=[],source="",elapsed=0;
   function paint(){
-    let i=0;
+    let i=0,steps=0;
     for(const row of rows){
       const {x,z,width:w,height:h}=row;
       matrix.makeScale(w,1,w).setPosition(x,.25,z);
       feet.setMatrixAt(i,matrix);
       matrix.setPosition(x,1+h,z);
       caps.setMatrixAt(i,matrix);
+      if(row.seat==="castle")for(let y=74;y<h-.5 && steps<32;y+=10){
+        matrix.makeScale(w*.92,.66,w*.92).setPosition(x,1+y,z);
+        courses.setMatrixAt(steps++,matrix);
+      }
       matrix.makeScale(w,Math.max(.001,h),w).setPosition(x,1,z);
       pillars.setMatrixAt(i,matrix);
       bands.setMatrixAt(i,matrix);
       row.top=h+2.6;
       i++;
     }
-    for(const mesh of meshes){mesh.count=i;mesh.instanceMatrix.needsUpdate=true;mesh.boundingSphere=null;}
+    for(const mesh of meshes){mesh.count=mesh===courses?steps:i;mesh.instanceMatrix.needsUpdate=true;mesh.boundingSphere=null;}
   }
   function update(frame:ResearchDayFrame,state:ObservatoryState,sites:Map<string,Site>){
     const layers=state.layers??defaults;
@@ -91,10 +103,13 @@ export function createScoreColumns(){
       rows.push(row);
     }
     if(showsColumns(state)){
-      for(const a of frame.agents)append(a.seat,a.wealth,74*scaled(a.wealth,max,layers.logarithmic),a.colorHex);
+      frame.agents.forEach((a,i)=>{
+        const house=getAgentColorIdentity(a.seat,a.index??i);
+        append(a.seat,a.wealth,74*scaled(a.wealth,max,layers.logarithmic),Number.parseInt(house.baseHex.slice(1),16));
+      });
     }
     if(layers.citadel && (state.view==="score"||state.view==="custom"))
-      append("castle",frame.score,96*scaled(frame.score,max*Math.max(1,frame.agentCount),layers.logarithmic),0xb76528);
+      append("castle",frame.score,cityHeight(frame.score,max,layers.logarithmic),0xb76528);
     source=frame.sourceId;
     markers.clear();
     rows.forEach(row=>markers.set(row.seat,row));

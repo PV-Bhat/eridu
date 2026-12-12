@@ -37,12 +37,12 @@ export function LayerSheet({state,patch,hover,frame}:LayerControls){
     {line("citadel","Show Citadel Total Score Bar")}
     {(showsColumns(state)||layers.citadel) && frame && <>
       {a && showsColumns(state) && <div class="layer-reading">
-        <span><i style={{background:"#"+a.colorHex.toString(16).padStart(6,"0")}} />
+        <span><i style={{background:getAgentColorIdentity(a.seat,a.index).baseHex}} />
           {getAgentColorIdentity(a.seat,a.index).nickname} · {a===leader?"peak":"wealth"}</span>
         <b>{a.wealth.toLocaleString("en-US")}</b></div>}
       {layers.citadel && <div class="layer-reading"><span>City score</span><b>{frame.score.toLocaleString("en-US")}</b></div>}
       <p>District height tracks wealth relative to today’s peak{layers.logarithmic?" on a log(1 + value) scale":""}.
-        {layers.citadel && " The taller bronze ruler spans peak × agent count."}
+        {layers.citadel && " Above the peak, each bronze tier marks a doubling."}
         {agents.some(a=>a.wealth<0) && " Debts sit at zero."}</p>
       {!custom && <p>Hover a column to read its value. Click to inspect its agent.</p>}
     </>}
@@ -50,8 +50,8 @@ export function LayerSheet({state,patch,hover,frame}:LayerControls){
       <h4>Networks</h4>
       {line("signals","Signals")}
       {line("trade","Trade")}
+      {pair("Trade routes","Corridors","Streets",state.tradePathMode==="streets",streets=>patch({tradePathMode:streets?"streets":"corridors"}))}
       {layers.trade && <>
-        {pair("Trade routes","Corridors","Streets",state.tradePathMode==="streets",streets=>patch({tradePathMode:streets?"streets":"corridors"}))}
         <label class="layer-line">Commodity<select value={state.tradeGood??""} onChange={e=>patch({tradeGood:e.currentTarget.value})}>
           <option value="">All goods</option>{goods.sort().map(g=><option key={g} value={g}>{g}</option>)}
         </select></label>

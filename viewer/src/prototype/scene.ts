@@ -1673,7 +1673,7 @@ export function mountObservatoryScene(
       if(column) {
         _proj.set(column.x,column.top,column.z).project(camera);
         if(state.splitCompare && _proj.x*.5+.5 < (state.splitRatio??.5))return;
-        if(id==="castle")text="CITY SCORE";
+        if(id==="castle")text="TOTAL · CITY SCORE";
       } else _proj.set(wx, wy, wz).project(camera);
       if (_proj.z < -1 || _proj.z > 1) return;
       const sx = (_proj.x * 0.5 + 0.5) * w;

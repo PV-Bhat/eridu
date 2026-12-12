@@ -35,7 +35,7 @@ Switch the timeline to **Act II** to inspect the continuation in a single record
 
 Open **Lenses → Score** to replace each guild seat with a column in the house color. Hover a cap for the recorded wealth or select a column to inspect its agent. On the linear scale, a district worth half the current peak rises half as high. **Log** uses log(1 + wealth) to make smaller districts easier to compare. Negative balances sit at the baseline. The range follows the observation, so compare the displayed numbers when stepping between days.
 
-**Show Citadel Total Score Bar** gives the city its own bronze column. Its separate range spans the peak district wealth times the number of agents. Compare the city total to the numeric readout. A district and the Citadel have different rulers. In Act II, the district observations still describe the final Act I snapshot.
+**Show Citadel Total Score Bar** gives the city its own bronze column. It shares the district ruler up to the peak. From that first brass collar upward each additional course represents a doubling of the total. Read the exact value at the crown or in the sheet. In Act II, the district observations still describe the final Act I snapshot.
 
 Open **Custom** and try **Score columns + Signals**. Then switch to **City**, turn on **Trade → Streets** and **Policies**, and choose one commodity. The recorded links show who communicated or exchanged goods. Check the event trace before attributing a transfer to a signal. In Split Compare the left side stays in City. The right shares the camera and landmarks, with only the requested score substitutions.
 

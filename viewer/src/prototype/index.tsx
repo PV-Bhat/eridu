@@ -3876,7 +3876,7 @@ function InfoViewLegendCard({
           </label>
           {/* Crisp Sorted Horizontal Commodity Bars */}
           <div class="obs-trade-head">
-            <span>Transferred today · Day {frame?.day ?? 0}</span>
+            <span>Transferred · Day {frame?.day ?? 0}</span>
             <b>{eventsUnavailable ? "—" : `${formatCompact(tradeMix.totalQty)} units`}</b>
           </div>
           {!eventsUnavailable && tradeMix.filtered.length > 0 && (

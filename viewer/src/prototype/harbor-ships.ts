@@ -34,12 +34,12 @@ import {
   DynamicDrawUsage,
   Group,
   InstancedMesh,
-  Matrix4,
+  Matrix4, LineSegments, LineBasicMaterial,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
-  QuadraticBezierCurve3,
+  QuadraticBezierCurve3, type Ray, Sphere,
   Quaternion,
   SphereGeometry,
   SRGBColorSpace,
@@ -69,7 +69,17 @@ export interface HarborBerthAnchor {
   yaw: number;
 }
 
+export interface VesselObservation {
+  id:number;
+  x:number;
+  z:number;
+  state:string;
+  tripId:string|null;
+}
+
 export interface HarborShipsSystem {
+  pick(ray:Ray):VesselObservation|null;
+  observe(id:number):VesselObservation|null;
   group: Group;
   setFrame(frame: ResearchDayFrame, berth?: HarborBerthAnchor, bridgeZs?: readonly number[]): void;
   /** Scales autonomous merchant ship cadence & turnaround with Act II `scoreMultiplier` (subdued if stalled). */
@@ -151,6 +161,7 @@ interface MerchantShipActor {
   // Stern wake stamp timer & ring buffer offset
   wakeAccum: number;
   wakeCursor: number;
+  tripId:string|null;
   cargoGood: string;
   /** True when recorded Harbor event flows harbor -> ship (export), false when ship -> harbor (import). */
   traceReverseDir: boolean;
@@ -999,6 +1010,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   }
 
   interface RecordedHarborTransfer {
+    tripId:string;
     good: string;
     /** true when recorded cart flows TO Harbor (harbor -> ship export); false when FROM Harbor (ship -> harbor import). */
     isExportFromHarbor: boolean;
@@ -1318,6 +1330,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       curveEndZ: initZ,
       wakeAccum: 0,
       wakeCursor: 0,
+      tripId:null,
       cargoGood: "",
       traceReverseDir: false,
       active: i < targetActiveShips,
@@ -1336,6 +1349,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   const _orbPos = new Vector3();
 
   function applyShipNeutralDeckCargo(ship: MerchantShipActor) {
+    ship.tripId=null;
     ship.cargoGood = "";
     ship.traceReverseDir = false;
     for (let ci = 0; ci < ship.cargoMats.length; ci++) {
@@ -1346,6 +1360,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   }
 
   function applyShipRecordedTransfer(ship: MerchantShipActor, transfer: RecordedHarborTransfer) {
+    ship.tripId=transfer.tripId;
     ship.cargoGood = transfer.good;
     ship.traceReverseDir = transfer.isExportFromHarbor;
     // Warm authentic Sumerian pigments for physical 3D deck crates/amphorae (eliminates neon magenta wine crates!),
@@ -1429,6 +1444,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const g = c.good.toLowerCase();
       if (!COMMODITY_HEX[g]) continue;
       harborEvents.push({
+        tripId:c.id,
         good: g,
         isExportFromHarbor: toHarbor && !fromHarbor,
       });
@@ -1630,11 +1646,20 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     return lerp(lerp(channel,nearX,nearQuay),center-s.direction*1.98,bridgeWeight);
   }
 
+  // Two slack breast lines at each occupied berth. Endpoints follow the
+  // bobbing hull and release immediately when the ship casts off.
+  const ropePoints=new BufferAttribute(new Float32Array(2*2*10*2*3),3).setUsage(DynamicDrawUsage);
+  const ropes=new LineSegments(new BufferGeometry().setAttribute("position",ropePoints),
+    new LineBasicMaterial({color:0xb08b52}));
+  ropes.frustumCulled=false;
+  ropes.geometry.setDrawRange(0,0);
+  group.add(ropes);
+
   function animate(elapsedSec: number, dtRaw: number, paused = false) {
     if (disposed || !group.visible) return;
     const dt = paused ? 0 : Math.min(0.08, Math.max(0, dtRaw)) * machineSpeedMult;
 
-    let idleRingIdx = 0;
+    let idleRingIdx = 0, links=0;
 
     for (let si = 0; si < ships.length; si++) {
       const s = ships[si]!;
@@ -1821,6 +1846,18 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
 
       s.root.position.set(s.x, waterY + wave.y, s.z);
       s.root.rotation.set(0, s.yaw, 0);
+      if(s.state==="docked_trading" && s.berthSlot>=0 && links+40<=ropePoints.count) {
+        for(let d=-1;d<=1;d+=2){
+          const x=s.x+currentBerth.side*.74*s.scale, z=s.z+d*1.52*s.scale;
+          const tx=currentBerth.pierX+currentBerth.side*.27;
+          const tz=currentBerth.z+BERTH_SLOT_Z_OFFSETS[s.berthSlot]!+d*1.98;
+          for(let j=0;j<20;j++){
+            const t=Math.floor((j+1)/2)*.1;
+            const y=lerp(s.root.position.y+.82*s.scale,.63,t)-t*(1-t)*.92;
+            ropePoints.setXYZ(links++,lerp(x,tx,t),y,lerp(z,tz,t));
+          }
+        }
+      }
       s.root.scale.setScalar(s.scale);
       s.hullPivot.rotation.set(pitch, 0, roll);
 
@@ -1946,6 +1983,8 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       _mat4.compose(_pos, _quat, _scale);
       wakeStampMesh.setMatrixAt(stampDrawCount++, _mat4);
     }
+    ropes.geometry.setDrawRange(0,links);
+    if(links)ropePoints.needsUpdate=true;
     wakeStampMesh.count = stampDrawCount;
     wakeStampMesh.instanceMatrix.needsUpdate = true;
   }
@@ -1964,6 +2003,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
 
   function dispose() {
     disposed = true;
+    ropes.geometry.dispose(); ropes.material.dispose();
     for (const s of ships) {
       s.trace.arcLine.geometry.dispose();
     }
@@ -1978,8 +2018,32 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     waterShadowTex?.dispose();
   }
 
+  function observe(id:number) {
+    const s=ships[id];
+    if(!s?.active || !group.visible || !s.root.visible)return null;
+    return {id,x:s.x,z:s.z,state:s.state.replaceAll("_"," "),tripId:machineEraState.active?null:s.tripId};
+  }
+  // Hull and mast targets track the actual articulated ship, even when
+  // the source meshes are on the non-rendering layer for instancing.
+  const sphere=new Sphere(), hit=new Vector3();
+  function pick(ray:Ray) {
+    let best=Infinity, id=-1;
+    for(const s of ships) {
+      if(!s.active || !s.root.visible)continue;
+      for(let j=-1;j<=2;j++){
+        const mast=j===2;
+        sphere.radius=(mast?1.19:1.04)*s.scale;
+        sphere.center.set(0,mast?2.36*(1-.78*s.bridgeLowerT):.54,mast ? .19:j*1.52).applyMatrix4(s.root.matrixWorld);
+        if(!ray.intersectSphere(sphere,hit)) continue;
+        const d=hit.distanceToSquared(ray.origin);
+        if(d<best){best=d;id=s.id;}
+      }
+    }
+    return observe(id);
+  }
+
   return {
-    group,
+    group,pick,observe,
     setFrame,
     setMachineEraVisual,
     setVisible,

@@ -10193,6 +10193,12 @@ export function PrototypeApp() {
   const [skylineActive, setSkylineActive] = useState<boolean>(() => Boolean(initMetaRef.current?.skylineZoom));
   const [activeCameraPreset, setActiveCameraPreset] = useState<ShowcaseCameraPreset | null>(null);
   const [studyOpen, setStudyOpen] = useState(false);
+  const [vessel, setVessel] = useState<import("./harbor-ships").VesselObservation|null>(null);
+  useEffect(()=>{
+    if(state.view!=="city" || state.playing || state.splitCompare || state.selectedSeat ||
+        state.selectedBuilding || state.selectedCartId) setVessel(null);
+  },[state.view,state.selectedSeat,state.selectedBuilding,state.selectedCartId,state.playing,state.splitCompare]);
+  useEffect(()=>setVessel(null),[state.day,frame?.sourceId]);
   const [cameraMenu,setCameraMenu] = useState(false);
   const welcomeTourTimersRef = useRef<number[]>([]);
   const [cacheResetTick, setCacheResetTick] = useState(0);
@@ -10585,6 +10591,13 @@ export function PrototypeApp() {
         onSelectSeat: (seat) => {
           if (seat) setCharacterInitialTab(stateRef.current.view === "policies" ? "policies" : "talk");
           patchState({ selectedSeat: seat, selectedCartId: null, selectedBuilding: null });
+        },
+        onVessel: v=>{
+          setVessel(v);
+          if(v) {
+            setStudyOpen(false); setCameraMenu(false);
+            patchState({playing:false,selectedSeat:null,selectedPolicyId:null,selectedBuilding:null,selectedCartId:null});
+          }
         },
         onSelectCart: (cartId) => patchState({ selectedCartId: cartId, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null }),
         onSelectBuilding: (building) => patchState({ selectedBuilding: building, selectedCartId: null, selectedSeat: null, selectedPolicyId: null }),
@@ -11544,6 +11557,7 @@ export function PrototypeApp() {
         if (infoOpen) { setInfoOpen(false); return; }
         if (leftDrawer !== "none") { setLeftDrawer("none"); return; }
         setHelpOpen(false);
+        if(!stateRef.current.cinema)setVessel(null);
         setState((prev) => (prev.cinema
           ? { ...prev, cinema: false }
           : prev.selectedPolicyId
@@ -11684,7 +11698,7 @@ export function PrototypeApp() {
     }
     return resolveSelectedCartState(state.selectedCartId, frame, selectedCartSnap, inFlight);
   }, [state.selectedCartId, frame, selectedCartSnap, telemetry?.activeCarts, telemetry?.giftRiderCount]);
-  const rightInspectorKind: "none" | "cart" | "building" | "agent" = selectedCartResolved
+  const rightInspectorKind: "none" | "cart" | "building" | "agent" = selectedCartResolved || vessel
     ? "cart"
     : state.selectedBuilding && frame
       ? "building"
@@ -11833,7 +11847,7 @@ export function PrototypeApp() {
       sc.setHudSafeInsets({ top: 0, right: 0, bottom: 0, left: 0 });
       return;
     }
-    const hasInspector = Boolean(studyOpen || cameraMenu || state.selectedSeat || state.selectedBuilding || state.selectedCartId);
+    const hasInspector = Boolean(vessel || studyOpen || cameraMenu || state.selectedSeat || state.selectedBuilding || state.selectedCartId);
     const right = Math.max(
       runStudioOpen ? 464 : 0,
       liveDockOpen || dockExpanded ? 436 : 0,
@@ -14039,7 +14053,26 @@ export function PrototypeApp() {
             />
           )}
           {/* Right Contextual Inspector (hidden while full-screen frosted Civilization Hub is open!) */}
-          {hubSection === null && !blueprintStudioOpen && (selectedCartResolved ? (
+          {hubSection === null && !blueprintStudioOpen && (vessel && frame ? (
+            <aside class="obs-inspector cart-only" aria-label="River vessel">
+              <header class="obs-card-head">
+                <h3>Merchant vessel {vessel.id+1}</h3>
+                <button class="obs-x" type="button" aria-label="Clear vessel" onClick={()=>setVessel(null)}>×</button>
+              </header>
+              <div class="vessel-log">
+                <JourneyButton key={vessel.id} scene={sceneRef.current} id={"barge/"+vessel.id}
+                  ready={!state.playing} onPrepare={()=>patchState({playing:false})} />
+                <small>River traffic · {vessel.state}. The boat illustrates harbor activity on this day.</small>
+                {(()=>{
+                  const trip=frame.carts.find(c=>c.id===vessel.tripId);
+                  return trip ? <button class="shipment-sender" type="button" onClick={()=>{
+                    setVessel(null);patchState({selectedCartId:trip.id});
+                  }}>Open linked transfer · {trip.qty} {trip.good}</button> :
+                  <small>No recorded transfer linked to this vessel.</small>;
+                })()}
+              </div>
+            </aside>
+          ) : selectedCartResolved ? (
             <CartInspectorCard
               cart={selectedCartResolved.cart}
               scene={sceneRef.current}

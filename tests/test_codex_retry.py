@@ -1,6 +1,10 @@
 """(ai-only-17) A Codex call that fails on HTTP 429 is retried after 30, 60, 120 and 240 seconds (plus up to 25% jitter);
 any other failure, and a reply, return at once. In ai-only-17, 116 GPT wakes were lost to 429s with no retry."""
 import json
+import sys
+import time
+
+import pytest
 
 from eridu import llm
 
@@ -101,16 +105,19 @@ def test_two_hangs_in_a_row_lose_the_wake_without_raising(monkeypatch):
     assert meta["timed_out"] and "timed out after 300 s" in meta["error"]
 
 
+def _assert_prompt_timeout(code):
+    t0 = time.monotonic()
+    with pytest.raises(llm.subprocess.TimeoutExpired):
+        llm.run_cli([sys.executable, "-c", code], input=b"", timeout=2)
+    assert time.monotonic() - t0 < 20
+
+
+def test_run_cli_times_out_direct_child():
+    _assert_prompt_timeout("import time; time.sleep(60)")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Frozen v11 only kills the process tree via Windows taskkill /T")
 def test_run_cli_kills_the_whole_tree_on_a_timeout():
     """A child that inherits the pipes (like codex.CMD -> node) must not hold the call open after the timeout."""
-    import sys, time
-    code = ("import subprocess, sys, time; "
-            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)")
-    t0 = time.time()
-    try:
-        llm.run_cli([sys.executable, "-c", code], input=b"", timeout=2)
-    except llm.subprocess.TimeoutExpired:
-        pass
-    else:
-        raise AssertionError("no timeout")
-    assert time.time() - t0 < 20
+    _assert_prompt_timeout("import subprocess, sys, time; "
+                           "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)")

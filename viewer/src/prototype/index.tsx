@@ -8,6 +8,7 @@
  *   - Paused simulation border & day-bar accent, floating clickable District Nameplates, Agent Search Jump, and Free Camera toggle
  */
 
+import { arrivalStage, beginArrival, finishArrival } from "../arrival";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { GOOD_COLOR } from "../icons";
 import { openCachedRun } from "../load";
@@ -10445,6 +10446,7 @@ export function PrototypeApp() {
   // Load available real runs + Synthetic N=100 / N=37 benchmarks (persistent catalogError stays independent of direct-run frame loads!)
   useEffect(() => {
     let alive = true;
+    arrivalStage(2, "Preparing the valley", "Terrain · Light · River");
     listAvailableRuns()
       .then((list) => {
         if (!alive) return;
@@ -10488,8 +10490,19 @@ export function PrototypeApp() {
     const ac = new AbortController();
     setLoading(true);
     setLoadError(null);
+    const changingRun = frameRef.current?.sourceId !== requestedSource;
+    if (changingRun && !scoresOpen && !archiveOpen && !findingsOpen && !error) {
+      beginArrival();
+      arrivalStage(3, "Reading the run", requestedSource);
+    }
     loadResearchDay(requestedSource, requestedDay, ac.signal)
-      .then((f) => {
+      .then(async (f) => {
+        if (changingRun && alive && !ac.signal.aborted) {
+          arrivalStage(4, "Building the city",
+            `Day ${f.day} · ${f.agentCount} agents · ${f.totalBuildings.toLocaleString()} buildings`);
+          // Let the caption paint before the synchronous geometry build.
+          if (!document.hidden) await new Promise<void>(resolve => setTimeout(resolve, 0));
+        }
         if (
           !alive ||
           ac.signal.aborted ||
@@ -10501,7 +10514,7 @@ export function PrototypeApp() {
         }
         setFrame(f);
         setLoading(false);
-        setError(null);
+        if (sceneRef.current) setError(null);
         setLoadError(null);
         sceneRef.current?.setFrame(f);
         // Pause autoplay cleanly when events HTTP failed so Day 100 Act I stays locked showing POLICY RUNS (TODAY) = "—" + Retry!
@@ -10546,6 +10559,11 @@ export function PrototypeApp() {
     };
   }, [state.sourceId, state.day, retryNonce]);
 
+  // Research dialogs suspend rendering and errors can preclude a frame.
+  useEffect(() => {
+    if (error || loadError || scoresOpen || archiveOpen || findingsOpen) finishArrival();
+  }, [error, loadError, scoresOpen, archiveOpen, findingsOpen]);
+
   // Mount Three.js Research Observatory scene once
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -10556,6 +10574,9 @@ export function PrototypeApp() {
         onSelectBuilding?: (b: SelectedBuilding | null) => void;
         onBubbles?: (nextBubbles: SpeechBubbleAnchor[]) => void;
       } = {
+        onPresented: (f) => {
+          if (f.sourceId === stateRef.current.sourceId) finishArrival();
+        },
         onTelemetry: (t) => {
           setTelemetry((prev) => {
             if (
@@ -13162,7 +13183,6 @@ export function PrototypeApp() {
         </div>
       )}
       {error && !loadError && <div class="obs-error" role="alert">{error}</div>}
-      {loading && !frame && !error && !loadError && <div class="obs-loading">Loading ERiDU v11 observatory…</div>}
 
       {/* Photo / Showcase Mode: Whisper-subtle restore badge + Capture PNG (excluded from canvas-only captureSnapshotPng!) */}
       {state.cinema && (

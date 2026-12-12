@@ -142,6 +142,7 @@ export interface MountedObservatoryScene {
 }
 
 export interface ObservatoryCallbacks {
+  onPresented?: (frame: ResearchDayFrame) => void;
   onTelemetry?: (t: ObservatoryTelemetry) => void;
   onLabels?: (labels: ProjectedLabel[]) => void;
   onBubbles?: (bubbles: SpeechBubbleAnchor[]) => void;
@@ -208,6 +209,7 @@ export function mountObservatoryScene(
   let state: ObservatoryState = { ...initialState };
   let graphics=normalizeGraphics(state.graphics);
   let frame: ResearchDayFrame | null = null;
+  let pendingPresentation = false;
   let graph: CityRoadGraph | null = null;
   let disposed = false;
 
@@ -2216,6 +2218,10 @@ export function mountObservatoryScene(
     riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic
       && (state.view === "city" || state.splitCompare);
     paint(camera, city && !shadows, drawScene);
+    if (pendingPresentation && frame) {
+      pendingPresentation = false;
+      callbacks.onPresented?.(frame);
+    }
   }
 
   function drawScene() {
@@ -2573,6 +2579,7 @@ export function mountObservatoryScene(
     const prevSource = frame?.sourceId;
     const prevCount = frame?.agentCount;
     frame = nextFrame;
+    pendingPresentation = true;
 
     // Background prefetch ONLY day+1 (NEVER day-1 -> ZERO Day-100 2.1s main-thread parse hitch!)
     if (nextFrame.day < nextFrame.totalDays) {

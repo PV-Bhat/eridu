@@ -1,0 +1,76 @@
+#arrival {
+  position:fixed;inset:0;z-index:2147483640;
+  background:#f6f0e2;
+  color:#182f42;
+  overflow:hidden;
+  font:500 13px/1.4 Inter,system-ui,sans-serif;
+  text-align:center;
+  isolation:isolate;
+}
+#arrival[hidden] {display:none;}
+#arrival[data-leaving] {
+  opacity:0;
+  pointer-events:none;
+  transition:opacity .42s ease-in;
+}
+#arrival canvas {position:absolute;inset:0;width:100%;height:100%;z-index:-1;}
+#arrival::before {
+  content:"";
+  position:absolute;inset:clamp(10px,2.4vmin,30px);
+  border:1px solid #9a773964;outline:1px solid #a477362f;outline-offset:4px;
+  pointer-events:none;
+}
+#arrival .imprint {
+  position:absolute;top:7%;width:100%;left:0;
+  font:500 clamp(43px,8vh,92px)/1.14 Newsreader,Georgia,serif;
+  letter-spacing:.075em;
+  padding-left:.075em;
+}
+#arrival .imprint small {
+  display:block;
+  font:600 clamp(9px,1.15vh,13px)/1.5 Inter,system-ui,sans-serif;
+  letter-spacing:.32em;
+  color:#77542d;
+  margin-top:.4vh;
+}
+#arrival .reading {
+  position:absolute;bottom:7.8%;width:min(360px,75vw);left:50%;
+  transform:translateX(-50%);
+}
+#arrival .reading strong {
+  display:block;
+  font:500 clamp(19px,2.8vh,32px)/1.3 Newsreader,Georgia,serif;
+  letter-spacing:-.01em;
+}
+#arrival .progress {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  margin:12px auto;
+  width:80%;
+}
+#arrival .progress::before,#arrival .progress::after {
+  content:"";
+  width:5px;height:5px;
+  background:#a17533;transform:rotate(45deg);
+}
+#arrival .progress i {height:2px;flex:1;background:#dbcdb5;transition:background .25s;}
+#arrival .progress i[data-complete] {background:#294b64;}
+#arrival .reading span {
+  display:block;
+  font:500 clamp(10px,1.35vh,14px)/1.5 "IBM Plex Mono",monospace;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+#arrival button {background:#24476e;color:#faf6ee;padding:8px 18px;font:inherit;border:0;border-radius:3px;cursor:pointer;}
+@media (max-height:560px){
+  #arrival .imprint {top:5%;font-size:8vh;}
+  #arrival .imprint small {font-size:8px;}
+  #arrival .reading {bottom:5%;}
+  #arrival .reading strong {font-size:16px;}
+  #arrival .progress {margin:5px auto;}
+}
+@media (prefers-reduced-motion: reduce){
+  #arrival[data-leaving],#arrival .progress i {transition:none;}
+}

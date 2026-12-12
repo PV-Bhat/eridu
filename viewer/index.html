@@ -12,6 +12,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
+      media="print" onload="this.media='all'"
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
     />
     <meta property="og:site_name" content="Project ERiDU" />
@@ -41,10 +42,19 @@
       content="Project ERiDU handcrafted Classic Mediterranean-Mesopotamian multi-agent city along a sunlit river"
     />
     <link rel="icon" type="image/png" href="/brand/eridu-sunburst-64.png" />
+    <link rel="stylesheet" href="/src/arrival.css" />
     <title>Project ERiDU v11 — Multi-Agent Civilization Observatory</title>
   </head>
   <body>
     <div id="app"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <div id="arrival" role="status" aria-live="polite">
+      <div class="imprint">ERiDU<small>CIVILIZATION OBSERVATORY</small></div>
+      <div class="reading">
+        <strong>Opening the observatory</strong>
+        <div class="progress" aria-hidden="true"><i data-complete></i><i></i><i></i><i></i></div>
+        <span>Project ERiDU · v11</span>
+      </div>
+    </div>
+    <script type="module" src="/src/boot.ts"></script>
   </body>
 </html>

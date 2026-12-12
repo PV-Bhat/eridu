@@ -4,6 +4,7 @@ import {
 } from "three";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
 import type { BuildingRoadFootprint, HarborBerthAnchor } from "./architecture";
+import type { MachineEraVisualState } from "./types";
 import { CURB_TOP_Y, type AvenueLight } from "./road-mesh";
 
 type Point = [number, number, number];
@@ -403,41 +404,162 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
   return { masonry:m.geometry(), fabric:fabric.geometry(), basins, lights, pools, poolColors };
 }
 
-// Replant the interior of a block only where the current day's built
-// footprint leaves enough space. Existing parcels and roads remain intact.
-// Silhouette vocabulary for the three guild forms. The lantern joins the
-// existing roof, with a matching tiled drum and a bronze finial above it.
-function guildLantern(m:Masonry, b:BuildingRoadFootprint) {
-  const gild=b.guild!;
-  const seat=gild.seat, form=seat%3, x=b.x, z=b.z;
-  const r=Math.min(1.75,Math.min(b.halfW,b.halfD)*.45);
-  const y=gild.top, h=2.2+form*1.35+parcelSeed(x,z)*1.8;
-  const deck=y+h;
-  const sides=form===2?4:8;
-  const tile=new Color(gild.tile).lerp(new Color(form===1?0x376168:0xb55237),.42).getHex();
-  m.taper(x,y*.57,z,r*.97,r*.82,h+y*.43,stone,sides);
-  for(const band of [deck-2.2,deck-.43,deck])
-    m.taper(x,band,z,r,r,.21,band===deck?gold:coping,sides);
-  // Four arched louvres face the cardinal streets.
-  for(let i=0;i<4;i++){
-    const a=i*tau/4,s=Math.sin(a),c=Math.cos(a);
-    const dist=r*.84;
-    const bx=x+s*dist,bz=z+c*dist;
-    m.box(bx,deck-1.88,bz,r*.54,1.17,.11,0x35312d,a);
-    m.box(bx+s*.065,deck-1.88,bz+c*.065,.09,1.17,.09,coping,a);
+const lampGlass = 0xffb200;
+const lapis = 0x25445d;
+const firedClay = 0xae4a24;
+
+// Recessed round-headed windows, relief courses, four buttresses and
+// alternating glazed clay / bronze bands tie the campanile to the keep.
+function guildLantern(m:Masonry,b:BuildingRoadFootprint) {
+  const gild=b.guild!, x=b.x,z=b.z,form=gild.seat%3;
+  const r=Math.min(2.48,Math.min(b.halfW,b.halfD)*.65);
+  const tile=new Color(gild.tile).lerp(new Color(form===1?0x33515a:0xb45232),.58).getHex();
+  const base=gild.top*.40;
+  const shoulder=gild.top*.70+.9;
+  const ledge=shoulder+2.55+form*.66;
+  const deck=ledge+2.48;
+  const course=(y:number,radius:number,height:number,tint:number)=>{
+    m.box(x,y,z,2*radius,height,2*radius,tint);
+  };
+  course(base,r,shoulder-base,0xb38a5c);
+  for (let y=base+.8;y<shoulder-.3;y+=1.36)course(y,r+.03,.09,0x765435);
+  course(shoulder-.53,r*1.08,.32,coping);
+  course(shoulder-.21,r*1.04,.24,lapis);
+  course(shoulder,r*.79,ledge-shoulder,0xd4b487);
+  course(ledge-.39,r*.94,.22,firedClay);
+  course(ledge-.17,r,.17,coping);
+  course(ledge,r*.71,2.48,0x44332b);
+  for (const i of [-1,1]) for(const j of [-1,1]) {
+    const post=(y:number,d:number,w:number,h:number,tint:number)=>
+      m.box(x+i*r*d,y,z+j*r*d,w,h,w,tint);
+    post(base,.92,.72,shoulder-base-.54,0xc69e70);
+    post(shoulder,.77,.45,ledge-shoulder-.29,stone);
+    post(ledge,.68,.39,2.45,coping);
+    post(deck+.53,.82,.29,.52,gold);
   }
+  for (let face=0;face<4;face++){
+    const a=face*tau/4,s=Math.sin(a),c=Math.cos(a);
+    for(const u of [-.36,.36]){
+      const project=(dx:number,y:number,d=.72):Point=>[x+c*(r*u+dx)+s*r*d,y,z-s*(r*u+dx)+c*r*d];
+      m.box(...project(0,shoulder+.48,.80),r*.24,ledge-shoulder-1.42,.09,lapis,a);
+      m.box(...project(0,ledge+.29),r*.4,1.33,.08,lampGlass,a);
+      m.box(...project(0,ledge+.25,.76),.08,1.44,.09,bronze,a);
+      m.box(...project(0,ledge+1.23,.76),r*.45,.09,.08,gold,a);
+      const arc=(n:number,rad:number)=>project(r*rad*Math.cos(n*Math.PI/6),ledge+1.61+r*rad*Math.sin(n*Math.PI/6),.74);
+      for(let j=0;j<6;j++){
+        m.triangle(project(0,ledge+1.59,.74),arc(j,.20),arc(j+1,.20),lampGlass);
+        m.panel(arc(j,.2),arc(j,.29),arc(j+1,.29),arc(j+1,.2),j===3?gold:stone);
+      }
+    }
+    m.box(x+s*r*.744,ledge,z+c*r*.744,.2,2.36,.2,stone,a);
+  }
+  course(deck-.19,r*.84,.24,lapis);
+  course(deck+.05,r*.95,.19,gold);
+  course(deck+.24,r*.92,.28,coping);
   if(form===0) {
     for(let i=0;i<5;i++){
-      const radius=(j:number)=>Math.cos(j*.30)*r*1.09;
-      m.taper(x,deck+.21+i*.44,z,radius(i),radius(i+1),.44,tile,12);
+      const radius=(j:number)=>Math.cos(j*.30)*r*.86;
+      m.taper(x,deck+.52+i*.4,z,radius(i),radius(i+1),.4,tile,12);
     }
-  } else m.taper(x,deck+.21,z,r*1.18,.15,form===1?3.9:2.9,tile,sides);
-  const peak=deck+(form===0?2.36:form===1?4.06:3.06);
-  m.taper(x,peak,z,.29,.26,.49,gold,6);
-  m.taper(x,peak+.49,z,.13,0,1.14,bronze,6);
+  } else {
+    m.taper(x,deck+.52,z,r*1.16,.47,form===1?3.15:2.18,tile,4);
+  }
+  const peak=deck+(form===0?2.45:form===1?3.64:2.68);
+  m.taper(x,peak,z,.44,.25,.49,gold,6);
+  m.taper(x,peak+.49,z,.13,0,1.22,bronze,6);
 }
 
-export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[],stage=3) {
+// Sweep beyond the master grid too. Irregular river bends leave pieces of
+// otherwise valuable land outside the rectangular inventory of city blocks.
+function infill(m:Masonry,graph:CityRoadGraph,taken:Set<number>, annex:Masonry) {
+  const f=graph.castleForum, key=(i:number,j:number)=>i*65536+j;
+  const free=(i:number,j:number)=>{
+    const x=i*2+1,z=j*2+1;
+    return !taken.has(key(i,j)) && Math.abs(x-riverCenterX(z))>riverHalfWidth(z)+7 &&
+      (x<f.minX-2 || x>f.maxX+2 || z<f.minZ-2 || z>f.maxZ+2);
+  };
+  let inner=0,outer=0;
+  for(let j=-64;j<64;j++) for(let i=-66;i<66;i++){
+    const x=i*2+4,z=j*2+4;
+    const d=Math.hypot(x,z);
+    const prime=d<99 || (Math.abs(x-riverCenterX(z))<55 && Math.abs(z)<132);
+    if((!prime && (outer>=165 || d>142)) || (prime && inner>=125))continue;
+    if(!free(i+1,j+1))continue;
+    let room=true;
+    for(let u=0;u<4 && room;u++)for(let v=0;v<4;v++)if(!free(i+u,j+v)){room=false;break;}
+    if(!room)continue;
+    for(let u=0;u<4;u++)for(let v=0;v<4;v++)taken.add(key(i+u,j+v));
+    const s=parcelSeed(i,j);
+    const block=prime?m:annex;
+    if(prime)inner++;else outer++;
+    block.box(x,0,z,7.86,.13,7.91,0xb59570);
+    if(prime && s<.36){
+      block.box(x,.13,z,6.7,.32,6.7,stone);
+      block.box(x,.45,z,6.25,.18,6.25,0x64623c);
+      cypress(block,x-1.94,.63,z-1.7,5.6+s*7);
+      cypress(block,x-1.94,.63,z+1.7,4.7+s*4);
+      olive(block,x+1.1,.63,z,4.62,true);
+    }else{
+      const h=prime?2.7+s*1.9:6.7+s*12;
+      const roof=prime?(s>.74?lapis:0x9a4933):0x72331d;
+      block.box(x-.51,.13,z-.96,5.55,h,4.87,prime?0xd4b67c:0xa97847);
+      block.box(x-.51,h+.08,z-.96,5.9,.26,5.19,bronze);
+      block.box(x-.51,h+.34,z-.96,6.14,.31,5.25,roof);
+      block.box(x-.51,h+.65,z-.96,4.94,.38,4.12,roof);
+      block.box(x-.51,h+1.03,z-.96,3.98,.28,2.85,roof);
+      for(const u of [-2,-.54,.92]){
+        block.box(x+u,.14,z+1.5,1.16,1.92,.1,cedar);
+        if(h>4)block.box(x+u,h-1.61,z+1.51,.82,1.09,.12,lampGlass);
+      }
+      for(const k of [0,1,2])block.box(x+1.7,.14+k*.43,z+2.74,2.96-k*.47,.39,1.35,k===1?cedar:0x9c5e38);
+      // Painted lintel, service shutters and coping give the backs of the
+      // courts as much relief as their doorways when orbiting.
+      block.box(x-.51,h-.38,z-.96,5.69,.2,4.98,cedar);
+      block.box(x-.51,.29,z-.96,5.64,.27,4.98,0x897250);
+      for(const side of [-1,1]){
+        block.box(x-.51+side*2.8,h*.47,z-.96,.14,.95,2.77,lapis);
+        block.box(x-.51+side*1.27,h*.47,z-3.41,.84,.92,.11,cedar);
+      }
+      if(prime)cypress(block,x+3.03,.14,z-2.37,5.4+s);
+      if(!prime){
+        block.taper(x+1.25,h+.6,z-1.64,.52,.33,4.8,bronze,7);
+        block.taper(x+1.25,h+5.25,z-1.64,.47,.47,.42,lampGlass,7);
+        block.box(x-.5,h-2,z-.96,5.7,.27,5,gold);
+      }
+    }
+  }
+  // Narrow residual lots between the towpath and the first diagonal road
+  // cannot host a warehouse. Fit planted terraces on the same exclusion grid.
+  let plots=0;
+  for(let j=-68;j<68 && plots<165;j++)for(let i=-43;i<43;i++){
+    const x=i*2+2,z=j*2+2;
+    if(Math.abs(x-riverCenterX(z))>55 || !free(i,j) || !free(i+1,j) ||
+      !free(i,j+1) || !free(i+1,j+1))continue;
+    for(const u of [i,i+1])for(const v of [j,j+1])taken.add(key(u,v));
+    const s=parcelSeed(x,z);
+    m.box(x,.01,z,3.8,.33,3.86,stone);
+    m.box(x,.34,z,3.52,.23,3.51,0x66653e);
+    if(s>.5)cypress(m,x,.57,z,5+s*2);
+    else olive(m,x,.57,z,3.62,true);
+    plots++;
+  }
+
+  // Distribute terracotta planters along residual single-cell strips. The
+  // same conservative road and parcel mask keeps these inside the curb.
+  for(let j=-69;j<69;j++) for(let i=-40;i<40;i++) {
+    const x=i*2+1,z=j*2+1;
+    if(Math.abs(x-riverCenterX(z))>50 || !free(i,j))continue;
+    const s=parcelSeed(x,z);
+    if(s<.29 || (!free(i+1,j) && !free(i,j+1)))continue;
+    m.box(x,.02,z,1.88,.32,1.88,0xb57851);
+    m.box(x,.34,z,1.68,.22,1.68,0x89854e);
+    if(s>.66) cypress(m,x,.56,z,3.2+s*1.9);
+    else crown(m,x,.5,z,.86,1.62,0x737942,6);
+    taken.add(key(i,j));
+  }
+}
+
+export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[],stage=3,annex=new Masonry()) {
   const m = new Masonry();
   const taken = new Set<number>();
   const key = (i: number,j: number) => i*65536+j;
@@ -452,15 +574,17 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
       guilds.add(b.guild.seat);
     }
     const s = Math.abs(Math.sin(b.yaw)), c = Math.abs(Math.cos(b.yaw));
-    mark(b.x,b.z,b.halfW*c+b.halfD*s+0.91,b.halfD*c+b.halfW*s+0.91);
+    const setback=stage>=3 ? .34 : .91;
+    mark(b.x,b.z,b.halfW*c+b.halfD*s+setback,b.halfD*c+b.halfW*s+setback);
   }
   for (const seg of graph.roadSegments) {
     const a=graph.roadNodes[seg.u]!, b=graph.roadNodes[seg.v]!;
-    const margin=seg.width/2+1.18;
+    const margin=seg.width/2+(stage>=3 ? .67 : 1.18);
     const steps=Math.max(1,Math.ceil(seg.length/2));
     for (let i=0;i<=steps;i++) mark(a.x+(b.x-a.x)*i/steps,a.z+(b.z-a.z)*i/steps,margin,margin);
   }
   if (stage<3) cultivate(m,graph,taken,stage);
+  else infill(m,graph,taken,annex);
   let planted=0;
   for (const b of graph.cityBlocks) {
     if (b.isCivicPlaza || planted >= 450) continue;
@@ -597,29 +721,48 @@ function createPharos() {
   const chamber=new Mesh(new CylinderGeometry(1,1,1,8),
     new MeshBasicMaterial({color:0xffce73,toneMapped:false}));
   group.add(chamber);
-  const beam=new Mesh(new CylinderGeometry(3.9,.45,39,32,1,true)
-    .translate(0,19.5,0).rotateZ(Math.PI/2),new ShaderMaterial({
+  // Project a ribbon normal to the eye-to-beam plane. Its transverse UV
+  // is the ray's radial distance. No near/far cone faces to double-blend.
+  const beam=new Mesh(new PlaneGeometry(1,1),new ShaderMaterial({
     transparent:true,blending:AdditiveBlending,depthWrite:false,side:DoubleSide,
     uniforms:{uNight:{value:0}},
     vertexShader:`
-      varying float range;
-      varying float edge;
+      varying vec2 plume;
       void main(){
-        range=uv.y;
-        vec4 v=modelViewMatrix*vec4(position,1.);
-        edge=abs(dot(normalize(normalMatrix*normal),normalize(v.xyz)));
-        gl_Position=projectionMatrix*v;
+        plume=vec2(uv.x,uv.y*2.-1.);
+        vec3 axis=mat3(modelViewMatrix)*vec3(-40.,-10.,0.);
+        vec3 v=modelViewMatrix[3].xyz+axis*uv.x;
+        vec3 across=cross(v,axis);
+        v+=across/max(.01,length(across))*plume.y*(.83+5.4*uv.x);
+        gl_Position=projectionMatrix*vec4(v,1.);
       }`,
     fragmentShader:`
-      varying float range;
-      varying float edge;
+      varying vec2 plume;
       uniform float uNight;
       void main(){
-        float mist=pow(1.-range,2.)*smoothstep(.0,.76,edge);
-        gl_FragColor=vec4(1.,.59,.18,uNight*.31*mist);
+        float radial=exp(-4.3*plume.y*plume.y)*(1.-smoothstep(.65,1.,abs(plume.y)));
+        float mist=radial*pow(max(0.,1.-plume.x),1.95);
+        gl_FragColor=vec4(1.,.61,.21,uNight*.58*mist);
       }`
   }));
-  group.add(beam);
+  beam.frustumCulled=false;
+  beam.material.forceSinglePass=true;
+  const glint=new Mesh(new PlaneGeometry(39,12).rotateX(-Math.PI/2).translate(-21,0,0),
+    new ShaderMaterial({transparent:true,blending:AdditiveBlending,depthWrite:false,
+      uniforms:{uNight:{value:0},uClock:{value:0}},
+      vertexShader:`varying vec2 p;
+        void main(){p=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader:`varying vec2 p;
+        uniform float uNight,uClock;
+        void main(){
+          float t=p.x*553.+p.y*274.+uClock*1.43;
+          float chop=sin(39.*p.y+sin(t*.083)*2.+uClock)+.71*sin(113.*p.y-p.x*47.);
+          float ripple=pow(.5+.5*sin(t+chop*3.1),8.)*smoothstep(-.8,1.,chop);
+          float spot=exp(-19.*pow(abs(p.x-.49),2.)-29.*pow(abs(p.y-.52),2.));
+          gl_FragColor=vec4(1.,.54,.12,uNight*spot*(.065+.41*ripple));
+        }`
+    }));
+  group.add(beam,glint);
   const halo=new Points(new BufferGeometry().setAttribute("position",new Float32BufferAttribute([0,0,0],3)),
     new ShaderMaterial({transparent:true,blending:AdditiveBlending,depthWrite:false,
       uniforms:{uNight:{value:0}},
@@ -637,6 +780,7 @@ function createPharos() {
       const y=.18+(tier>=10?7.84:6.4)*1.12;
       const c=Math.cos(b.yaw),s=Math.sin(b.yaw);
       group.position.set(b.x+x*c+z*s,y,b.z+z*c-x*s);
+      glint.position.y=-y-.49;
       const r=tier>=10?.764:.7;
       chamber.scale.set(r,tier>=10?1.34:1.13,r);
       group.visible=enabled && dark>.01;
@@ -644,10 +788,10 @@ function createPharos() {
     setNight(t:number){
       dark=t;
       group.visible=enabled && t>.01;
-      beam.material.uniforms.uNight!.value=halo.material.uniforms.uNight!.value=t;
+      glint.material.uniforms.uNight!.value=beam.material.uniforms.uNight!.value=halo.material.uniforms.uNight!.value=t;
     },
-    animate(t:number){beam.rotation.y=.35+t*.31;},
-    dispose(){for(const mesh of [beam,chamber,halo]){mesh.geometry.dispose();mesh.material.dispose();}}
+    animate(t:number){glint.rotation.y=beam.rotation.y=.35+t*.31;glint.material.uniforms.uClock!.value=t;},
+    dispose(){for(const mesh of [beam,chamber,halo,glint]){mesh.geometry.dispose();mesh.material.dispose();}}
   };
 }
 
@@ -672,7 +816,52 @@ export function createRiverfront(water:Material) {
     group.add(mesh);
     return mesh;
   });
-  const canopy = new Mesh(new BufferGeometry(),surface);
+  const lamplight={value:0}, era={value:0};
+  const masonry=surface.clone();
+  masonry.onBeforeCompile=shader=>{
+    shader.uniforms.uLitBays=lamplight;
+    shader.uniforms.uEra=era;
+    shader.fragmentShader="uniform float uLitBays,uEra;\n"+shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",`
+        #include <emissivemap_fragment>
+        // The glazier's reserved pigment marks recesses and lantern panes.
+        if (vColor.r>.99 && vColor.g>.36 && vColor.b<.001) {
+          diffuseColor.rgb=vec3(.039,.032,.024);
+          totalEmissiveRadiance+=vec3(2.4,.93,.14)*max(uLitBays,uEra*.79);
+        }`);
+  };
+  const canopy = new Mesh(new BufferGeometry(),masonry);
+  canopy.name="CityCourts";
+  shore.name="RiverMarkets";
+  const annex = new Mesh(new BufferGeometry(),masonry);
+  const standards = new Mesh(new BufferGeometry(),masonry);
+  const beacons=new Points(new BufferGeometry(),new ShaderMaterial({
+    transparent:true,blending:AdditiveBlending,depthWrite:false,uniforms:{uEra:era},
+    vertexShader:`void main(){
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      gl_PointSize=clamp(3940./gl_Position.w,4.,98.);
+    }`,
+    fragmentShader:`uniform float uEra;
+      void main(){
+        float d=distance(gl_PointCoord,vec2(.5));
+        gl_FragColor=vec4(1.,.51,.13,uEra*(exp(-d*d*30.)*.67+1.4*exp(-d*d*300.)));
+      }`
+  }));
+  beacons.visible=annex.visible=standards.visible=false;
+  annex.receiveShadow=true;
+  group.add(annex,standards,beacons);
+  // Preserve the D100 buildings. Express observed score growth through an
+  // illustrative peripheral works layer, without creating any observer IDs.
+  let ratio=1;
+  function setWorks(){
+    const growth=Math.min(1,Math.log(Math.max(1,ratio))/Math.log(40));
+    era.value=growth;
+    beacons.visible=standards.visible=growth>.025;
+    annex.visible=growth>.10;
+    annex.scale.y=.25+.87*growth;
+    standards.scale.y=.77+.55*growth;
+    beacons.scale.y=standards.scale.y;
+  }
   shore.castShadow = canopy.castShadow = true;
   shore.receiveShadow = canopy.receiveShadow = true;
   const pools = new Mesh(new BufferGeometry(),new MeshBasicMaterial({
@@ -704,6 +893,10 @@ export function createRiverfront(water:Material) {
       clock.value=time;
       pharos.animate(time);
       porters.animate(time);
+    },
+    setMachine(visual:MachineEraVisualState){
+      ratio=visual.active && Number.isFinite(visual.scoreMultiplier) ? visual.scoreMultiplier! : 1;
+      setWorks();
     },
     setBeacon:pharos.place,
     rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number, berth:HarborBerthAnchor,tier:number) {
@@ -737,19 +930,47 @@ export function createRiverfront(water:Material) {
       }
       if (!footprints) return;
       canopy.geometry.dispose();
-      canopy.geometry = plantCourtyards(graph,footprints,stage);
+      const works=new Masonry(),flags=new Masonry(), points:number[]=[];
+      canopy.geometry = plantCourtyards(graph,footprints,stage,works);
+      // A hanging, split-tail vermilion standard per avenue cluster. The
+      // braziers follow the existing curb positions, never the active lanes.
+      for(const {x,z,ux,uz} of avenues ?? []){
+        if(Math.abs(x)>196 || Math.abs(z)>174 || points.length>=720)continue;
+        if(Math.abs(x-riverCenterX(z))<riverHalfWidth(z)+5)continue;
+        if(parcelSeed(x,z)<.42)continue;
+        const h=7.6+parcelSeed(z,x)*3.25;
+        flags.taper(x,0,z,.132,.096,h,bronze,5);
+        flags.taper(x,h-.16,z,.53,.44,.53,gold,6);
+        flags.taper(x,h+.37,z,.36,.19,.88,lampGlass,6);
+        flags.taper(x,h+1.25,z,.29,0,.49,bronze,6);
+        points.push(x,h+.78,z);
+        const point=(u:number,v:number):Point=>[x+ux*u,h-v,z+uz*u];
+        flags.box(...point(1,.51),2.6,.15,.15,gold,-Math.atan2(uz,ux));
+        flags.panel(point(.12,.6),point(2.13,.6),point(2.13,3.8),point(.12,3.8),0xcd3817);
+        flags.panel(point(.12,1),point(2.13,1),point(2.13,1.3),point(.12,1.3),gold);
+        flags.triangle(point(.12,3.8),point(1.13,3.8),point(.12,4.84),0xc03815);
+        flags.triangle(point(1.13,3.8),point(2.13,3.8),point(2.13,4.84),0xc03815);
+      }
+      for(const o of [standards,annex,beacons])o.geometry.dispose();
+      standards.geometry=flags.geometry();
+      annex.geometry=works.geometry();
+      beacons.geometry=new BufferGeometry().setAttribute("position",new Float32BufferAttribute(points,3));
+      setWorks();
     },
     setNight(night: number) {
       const t = Math.min(1,night*2.7);
+      lamplight.value=t;
       pharos.setNight(t);
       pools.visible = lights.visible = t > 0.01;
       pools.material.opacity = 0.39*t;
       lights.material.uniforms.uNight!.value = t;
     },
     dispose() {
-      for (const o of [shore,canopy,pools,lights,fabric,...basins]) o.geometry.dispose();
+      for (const o of [shore,canopy,pools,lights,fabric,annex,standards,beacons,...basins]) o.geometry.dispose();
       porters.dispose();
       pharos.dispose();
+      beacons.material.dispose();
+      masonry.dispose();
       silkMat.dispose();
       surface.dispose();
       pools.material.dispose();

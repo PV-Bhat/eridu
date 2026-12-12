@@ -71,10 +71,12 @@ export function createDistrictStudy() {
       if (!n) continue;
       const height = 28*Math.abs(change)/max;
       const tint = deltaColor(change);
-      part(n.x,1,n.z,0.44,15,tint);
-      part(n.x,15.7,n.z,3.8,0.3,"#fff4d1");
-      part(n.x,16,n.z,3.2,height,tint);
-      markers.set(seat,{top:16+height,change});
+      // Raise the shared datum over the belfry roofline for dense runs.
+      const datum=frame.totalBuildings>=3200 ? 27 : 16;
+      part(n.x,1,n.z,.44,datum-1,tint);
+      part(n.x,datum-.3,n.z,3.8,.3,"#fff4d1");
+      part(n.x,datum,n.z,3.2,height,tint);
+      markers.set(seat,{top:datum+height,change});
     }
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;

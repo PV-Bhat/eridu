@@ -25,7 +25,7 @@ Press **F** and choose **Fig 4 · Machine pace**. Each row is one archived conti
 
 Each cell compares one ten-day score gain to that run’s first ten machine days (100–110). Read the daily gains alongside the ratios. A slow start can make later ratios look large. Hatching starts with the first interval that includes an unobserved day. A dash means the baseline was nonpositive. Day 400 includes settlement. The archive is a fixed sample of 76 continuations even when more local recordings are available. Matching these fields controls only those three differences.
 
-Switch the timeline to **Act II** to inspect the continuation in a single recording. The city preserves the day 100 spatial snapshot as machine scores advance. Country plots, guild lanterns and foot traffic illustrate settlement scale. Consult recorded counts, policies and event data for measurements.
+Switch the timeline to **Act II** to inspect the continuation in a single recording. The city preserves the day 100 spatial snapshot as machine scores advance. Compare the same camera at days 100, 250 and 400. The height of the outlying workshops and the vermilion standards along the avenues responds to the recorded score multiplier on a logarithmic scale, capped at 40×. Their positions illustrate growth. They add no buildings to the ledger. Country plots, guild belltowers and foot traffic illustrate settlement scale. Consult recorded counts, policies and event data for measurements.
 
 ## Run matched controls without a model key
 

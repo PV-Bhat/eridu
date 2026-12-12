@@ -1981,7 +1981,7 @@ export function mountObservatoryScene(
         sceneHemiLight.intensity = p <= 0.5 ? 0.64 + 0.20 * stage1 : 0.84 - 0.14 * stage2;
       }
       const warmthFactor = p <= 0.5 ? 0.38 + 0.54 * stage1 : 0.92 - 0.16 * stage2;
-      const nightFactor = p <= 0.5 ? 0.0 : stage2 * 0.44;
+      const nightFactor = p <= 0.5 ? stage1*.19 : .19+stage2*.32;
       setTerrainEraUniforms(warmthFactor, nightFactor, 0, 0);
       // Kinetic escalation driven by live scoreMultiplier + progress + gainRatio!
       machineCartSpeedMult = clamp(1.18 + 0.45 * p + 0.55 * multT + gainBoost * 0.45, 1.15, 2.45);
@@ -2133,6 +2133,7 @@ export function mountObservatoryScene(
       scoreMultiplier: Number.isFinite(visual.scoreMultiplier) ? visual.scoreMultiplier : undefined,
       peakScoreMultiplier: Number.isFinite(visual.peakScoreMultiplier) ? visual.peakScoreMultiplier : undefined,
     };
+    riverfront.setMachine(machineEraState);
     arch.setMachineEraVisual(machineEraState);
     motion.setMachineEraVisual(machineEraState);
     living.setMachineEraVisual(machineEraState, arch.getAct2StackAnchors());

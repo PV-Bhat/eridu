@@ -1,0 +1,25 @@
+.pace-plate {background:var(--surface);color:var(--foreground);font:12.5px/1.45 var(--font-sans,system-ui);padding:16px}
+.pace-plate h3 {font:500 20px/1.2 var(--font-serif,Georgia,serif);margin:0}
+.pace-plate p {margin:8px 0;color:var(--foreground-secondary)}
+.pace-controls,.pace-range,.pace-detail,.pace-key {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 0}
+.pace-controls {border-block:1px solid var(--border)}
+.pace-controls select {max-width:210px;color:inherit;background:var(--surface);font:inherit;height:32px;border:1px solid var(--border);border-radius:3px}
+.pace-controls span,.pace-detail,.pace-range,.pace-line {font:12px var(--rf-mono,monospace);font-variant-numeric:tabular-nums}
+.pace-detail {justify-content:space-between}
+.pace-controls span,.pace-range input,.pace-detail strong {flex:1}
+.pace-range input {accent-color:var(--primary)}
+.pace-key {border-bottom:1px solid var(--border);gap:16px}
+.pace-key i {display:inline-block;width:16px;height:10px}
+.pace-key .slower {color:var(--accent-warm)}
+.pace-key .faster {color:var(--primary)}
+.pace-plate .censored {background:repeating-linear-gradient(130deg,var(--border-strong) 0 1px,transparent 1px 4px)}
+.pace-list {overflow:auto;max-height:48vh}
+.pace-plate .pace-line {display:grid;grid-template-columns:240px repeat(30,minmax(9px,1fr)) 72px;gap:1px;text-align:left;width:100%;min-width:660px;border:0;color:inherit;background:transparent;padding:3px 4px;cursor:pointer}
+.pace-plate .pace-line:is([aria-pressed=true],[data-pair=true],:hover) {background:var(--accent)}
+.pace-plate .pace-line[aria-pressed=true] {box-shadow:inset 3px 0 var(--primary)}
+.pace-line i {height:16px;text-align:center;line-height:16px}
+.pace-line i[data-cursor=true] {outline:1px solid var(--foreground);outline-offset:-1px}
+.pace-line span:last-child {text-align:right}
+.pace-line span:first-child {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pace-plate .pace-axis {position:sticky;top:0;background:var(--surface);color:var(--muted-foreground);cursor:auto;z-index:1;grid-template-columns:240px 1fr 1fr 1fr 24px 72px}
+.pace-plate :focus-visible {outline:2px solid var(--ring);outline-offset:-2px}

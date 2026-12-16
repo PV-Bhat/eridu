@@ -506,7 +506,7 @@ function makeSyntheticRunOption(id: string, name: string, agents: number): RunOp
     modelName: brand.modelName,
     labId: brand.labId,
     labName: brand.labName,
-    labLogo: brand.logoUrl,
+    labLogo: resolvePublicUrl(brand.logoUrl),
     labColor: brand.accentHex,
     displayTitle: fmt.title,
     scenario: fmt.scenario,
@@ -780,7 +780,7 @@ export function hydrateCorpusRuns(corpus: { runs?: readonly CorpusRunRecord[] })
       modelName: brand.modelName,
       labId: brand.labId,
       labName: brand.labName,
-      labLogo: brand.logoUrl,
+      labLogo: resolvePublicUrl(brand.logoUrl),
       labColor: brand.accentHex,
       displayTitle: fmt.title,
       scenario: fmt.scenario,
@@ -920,23 +920,22 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
     return (b.mtime ?? 0) - (a.mtime ?? 0) || naturalCompare(a.name, b.name);
   });
   const seenIds = new Set(real.map((r) => r.id));
+  const seenNames = new Set(real.map((r) => r.name));
   const uniqueCommunity = community.filter((c) => !seenIds.has(c.id));
-  if (real.length === 0) {
-    // Fresh git clone / static host (no local `runs/` folder): hydrate OpenEridu community cities + tracked corpus!
+  let missingCorpus: RunOption[] = [];
+  if (real.length < 98) {
+    // Fresh git clone or curated static cache: hydrate remaining tracked corpus runs into Findings & Archive!
     try {
       const corpusRes = await fetch(resolvePublicUrl("/corpus/eridu-v11-corpus.json"), { cache: "no-store" });
       if (corpusRes.ok) {
         const corpusDoc = (await corpusRes.json()) as { runs?: readonly CorpusRunRecord[] };
-        const corpusRuns = hydrateCorpusRuns(corpusDoc);
-        if (corpusRuns.length > 0) {
-          return [...uniqueCommunity, ...corpusRuns, ...SYNTHETIC_RUNS];
-        }
+        missingCorpus = hydrateCorpusRuns(corpusDoc).filter((c) => !seenNames.has(c.name) && !seenIds.has(c.id));
       }
     } catch {
-      // If corpus endpoint is absent in a synthetic unit test, fall back cleanly to community + Stress Benchmarks.
+      // If corpus endpoint is absent in a synthetic unit test, fall back cleanly to real + community + Stress Benchmarks.
     }
   }
-  return [...real, ...uniqueCommunity, ...SYNTHETIC_RUNS];
+  return [...real, ...uniqueCommunity, ...missingCorpus, ...SYNTHETIC_RUNS];
 }
 
 /** List all real runs from `/runs.json` plus built-in N=100 & N=37 stress benchmarks. On a fresh clone (`200 []`), hydrates Findings & Archive from `/corpus/eridu-v11-corpus.json`. */
@@ -2062,7 +2061,7 @@ export function buildFrameFromRealDay(
     modelName: brand.modelName,
     labId: brand.labId,
     labName: brand.labName,
-    labLogo: brand.logoUrl,
+    labLogo: resolvePublicUrl(brand.logoUrl),
     labColor: brand.accentHex,
     displayTitle: runFmt.title,
     scenario: runFmt.scenario,
@@ -2585,7 +2584,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
     modelName: synthBrand.modelName,
     labId: synthBrand.labId,
     labName: synthBrand.labName,
-    labLogo: synthBrand.logoUrl,
+    labLogo: resolvePublicUrl(synthBrand.logoUrl),
     labColor: synthBrand.accentHex,
     displayTitle: synthFmt.title,
     scenario: synthFmt.scenario,

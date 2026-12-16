@@ -1,0 +1,775 @@
+{
+  "wall_sec": 10.67,
+  "results": {
+    "Evolve-N10": {
+      "meta": {
+        "path": "C:\\Users\\astro\\Desktop\\Eridu-e11\\data\\evolve_n10\\champion.json",
+        "genome_id": "gen18_c1",
+        "generation": 18,
+        "description": "Stop draining post-Town-Hall timber, bricks, and wine into Great Houses, and uncap post-Church factory, net-timber, and winery scaling across mason, weaver, and joiner while keeping pre-Church behavior identical.",
+        "train_mean_score": 366371.7,
+        "train_mean_spa": 36637.17,
+        "roles": 3,
+        "policies": 7,
+        "signals": 5
+      },
+      "seeds": [
+        "5",
+        "6",
+        "7"
+      ],
+      "days": 100,
+      "beta_1_10": {
+        "beta": 2.536,
+        "r2": 0.8582,
+        "n_pts": 5
+      },
+      "beta_all": {
+        "beta": 2.1918,
+        "r2": 0.8766,
+        "n_pts": 6
+      },
+      "per_n": {
+        "1": {
+          "N": 1,
+          "mean_score": 994.0,
+          "mean_score_per_agent": 994.0,
+          "min_score_per_agent": 988.0,
+          "max_score_per_agent": 1000.0,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 0.0,
+          "mean_l4h": 0.0,
+          "max_nodes_seat": 2578,
+          "node_limit": 130000,
+          "budget_hits": 0,
+          "milestones_avg": "-/-/-/-",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 994,
+              "score_per_agent": 994.0,
+              "debt_seats": 0,
+              "guild_halls": 0,
+              "l4_houses": 0,
+              "castle_days": {},
+              "church_day": null,
+              "max_nodes_seat": 2567,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 1000,
+              "score_per_agent": 1000.0,
+              "debt_seats": 0,
+              "guild_halls": 0,
+              "l4_houses": 0,
+              "castle_days": {},
+              "church_day": null,
+              "max_nodes_seat": 2578,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 988,
+              "score_per_agent": 988.0,
+              "debt_seats": 0,
+              "guild_halls": 0,
+              "l4_houses": 0,
+              "castle_days": {},
+              "church_day": null,
+              "max_nodes_seat": 2578,
+              "budget_hits": 0
+            }
+          ]
+        },
+        "2": {
+          "N": 2,
+          "mean_score": 5298.0,
+          "mean_score_per_agent": 2649.0,
+          "min_score_per_agent": 2306.0,
+          "max_score_per_agent": 3116.0,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 0.0,
+          "mean_l4h": 0.0,
+          "max_nodes_seat": 2803,
+          "node_limit": 65000,
+          "budget_hits": 0,
+          "milestones_avg": "-/-/-/-",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 4612,
+              "score_per_agent": 2306.0,
+              "debt_seats": 0,
+              "guild_halls": 0,
+              "l4_houses": 0,
+              "castle_days": {},
+              "church_day": null,
+              "max_nodes_seat": 2596,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 6232,
+              "score_per_agent": 3116.0,
+              "debt_seats": 0,
+              "guild_halls": 0,
+              "l4_houses": 0,
+              "castle_days": {},
+              "church_day": null,
+              "max_nodes_seat": 2615,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 5050,
+              "score_per_agent": 2525.0,
+              "debt_seats": 0,
+              "guild_halls": 0,
+              "l4_houses": 0,
+              "castle_days": {},
+              "church_day": null,
+              "max_nodes_seat": 2803,
+              "budget_hits": 0
+            }
+          ]
+        },
+        "3": {
+          "N": 3,
+          "mean_score": 117227.3,
+          "mean_score_per_agent": 39075.78,
+          "min_score_per_agent": 28161.67,
+          "max_score_per_agent": 47273.67,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 60.0,
+          "mean_l4h": 0.0,
+          "max_nodes_seat": 3813,
+          "node_limit": 43333,
+          "budget_hits": 0,
+          "milestones_avg": "21/36/53/-",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 125376,
+              "score_per_agent": 41792.0,
+              "debt_seats": 0,
+              "guild_halls": 60,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 21,
+                "2": 34,
+                "3": 56
+              },
+              "church_day": null,
+              "max_nodes_seat": 3813,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 141821,
+              "score_per_agent": 47273.67,
+              "debt_seats": 0,
+              "guild_halls": 60,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 20,
+                "2": 30,
+                "3": 50
+              },
+              "church_day": null,
+              "max_nodes_seat": 3729,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 84485,
+              "score_per_agent": 28161.67,
+              "debt_seats": 0,
+              "guild_halls": 60,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 21,
+                "2": 45,
+                "3": 54
+              },
+              "church_day": null,
+              "max_nodes_seat": 3711,
+              "budget_hits": 0
+            }
+          ]
+        },
+        "5": {
+          "N": 5,
+          "mean_score": 103835.3,
+          "mean_score_per_agent": 20767.07,
+          "min_score_per_agent": 4455.4,
+          "max_score_per_agent": 50372.4,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 46.3,
+          "mean_l4h": 0.0,
+          "max_nodes_seat": 4016,
+          "node_limit": 26000,
+          "budget_hits": 0,
+          "milestones_avg": "21/31/47/99",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 251862,
+              "score_per_agent": 50372.4,
+              "debt_seats": 0,
+              "guild_halls": 100,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 23,
+                "2": 29,
+                "3": 49
+              },
+              "church_day": 99,
+              "max_nodes_seat": 4016,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 37367,
+              "score_per_agent": 7473.4,
+              "debt_seats": 0,
+              "guild_halls": 27,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 21,
+                "2": 32,
+                "3": 45
+              },
+              "church_day": null,
+              "max_nodes_seat": 2912,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 22277,
+              "score_per_agent": 4455.4,
+              "debt_seats": 0,
+              "guild_halls": 12,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 19,
+                "2": 32,
+                "3": 48
+              },
+              "church_day": null,
+              "max_nodes_seat": 3153,
+              "budget_hits": 0
+            }
+          ]
+        },
+        "10": {
+          "N": 10,
+          "mean_score": 282540.0,
+          "mean_score_per_agent": 28254.0,
+          "min_score_per_agent": 24871.6,
+          "max_score_per_agent": 30987.3,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 197.3,
+          "mean_l4h": 318.3,
+          "max_nodes_seat": 4422,
+          "node_limit": 13000,
+          "budget_hits": 0,
+          "milestones_avg": "19/30/50/71",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 248716,
+              "score_per_agent": 24871.6,
+              "debt_seats": 0,
+              "guild_halls": 192,
+              "l4_houses": 286,
+              "castle_days": {
+                "1": 21,
+                "2": 29,
+                "3": 47
+              },
+              "church_day": 70,
+              "max_nodes_seat": 4376,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 309873,
+              "score_per_agent": 30987.3,
+              "debt_seats": 0,
+              "guild_halls": 200,
+              "l4_houses": 356,
+              "castle_days": {
+                "1": 20,
+                "2": 30,
+                "3": 52
+              },
+              "church_day": 71,
+              "max_nodes_seat": 4272,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 289031,
+              "score_per_agent": 28903.1,
+              "debt_seats": 0,
+              "guild_halls": 200,
+              "l4_houses": 313,
+              "castle_days": {
+                "1": 16,
+                "2": 30,
+                "3": 52
+              },
+              "church_day": 71,
+              "max_nodes_seat": 4422,
+              "budget_hits": 0
+            }
+          ]
+        },
+        "20": {
+          "N": 20,
+          "mean_score": 832087.0,
+          "mean_score_per_agent": 41604.35,
+          "min_score_per_agent": 33590.0,
+          "max_score_per_agent": 55362.0,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 400.0,
+          "mean_l4h": 841.3,
+          "max_nodes_seat": 4775,
+          "node_limit": 6500,
+          "budget_hits": 0,
+          "milestones_avg": "21/29/47/67",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 671800,
+              "score_per_agent": 33590.0,
+              "debt_seats": 0,
+              "guild_halls": 400,
+              "l4_houses": 778,
+              "castle_days": {
+                "1": 21,
+                "2": 26,
+                "3": 41
+              },
+              "church_day": 70,
+              "max_nodes_seat": 4549,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 717221,
+              "score_per_agent": 35861.05,
+              "debt_seats": 0,
+              "guild_halls": 400,
+              "l4_houses": 758,
+              "castle_days": {
+                "1": 20,
+                "2": 29,
+                "3": 55
+              },
+              "church_day": 72,
+              "max_nodes_seat": 4775,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 1107240,
+              "score_per_agent": 55362.0,
+              "debt_seats": 0,
+              "guild_halls": 400,
+              "l4_houses": 988,
+              "castle_days": {
+                "1": 21,
+                "2": 32,
+                "3": 45
+              },
+              "church_day": 60,
+              "max_nodes_seat": 4667,
+              "budget_hits": 0
+            }
+          ]
+        }
+      }
+    },
+    "Evolve-N1": {
+      "meta": {
+        "path": "C:\\Users\\astro\\Desktop\\Eridu-e11\\data\\evolve_n1\\champion.json",
+        "genome_id": "gen18_c2",
+        "generation": 18,
+        "description": "Fixes the Day 50-75 L1 farm/flax action-starvation bug (targeting min(cap, tgt) with raw stock guards), adds demand-driven uncapped Guild Hall scaling up to 100 slots when materials pile up, uncovers continuous house pipeline reservations and grain/flax-buffer house expansion, scales woodlot thresho",
+        "train_mean_score": 76338.3,
+        "train_mean_spa": 76338.33,
+        "roles": 0,
+        "policies": 5,
+        "signals": 1
+      },
+      "seeds": [
+        "5",
+        "6",
+        "7"
+      ],
+      "days": 100,
+      "beta_1_10": {
+        "beta": 0.7379,
+        "r2": 0.8511,
+        "n_pts": 5
+      },
+      "beta_all": {
+        "beta": 0.8115,
+        "r2": 0.9228,
+        "n_pts": 6
+      },
+      "per_n": {
+        "1": {
+          "N": 1,
+          "mean_score": 65033.3,
+          "mean_score_per_agent": 65033.33,
+          "min_score_per_agent": 39617.0,
+          "max_score_per_agent": 78813.0,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 39.3,
+          "mean_l4h": 0.0,
+          "max_nodes_seat": 3902,
+          "node_limit": 130000,
+          "budget_hits": 0,
+          "milestones_avg": "42/-/-/-",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 78813,
+              "score_per_agent": 78813.0,
+              "debt_seats": 0,
+              "guild_halls": 50,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 47
+              },
+              "church_day": null,
+              "max_nodes_seat": 3714,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 39617,
+              "score_per_agent": 39617.0,
+              "debt_seats": 0,
+              "guild_halls": 18,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 31
+              },
+              "church_day": null,
+              "max_nodes_seat": 3623,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 76670,
+              "score_per_agent": 76670.0,
+              "debt_seats": 0,
+              "guild_halls": 50,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 47
+              },
+              "church_day": null,
+              "max_nodes_seat": 3902,
+              "budget_hits": 0
+            }
+          ]
+        },
+        "2": {
+          "N": 2,
+          "mean_score": 148389.3,
+          "mean_score_per_agent": 74194.67,
+          "min_score_per_agent": 66863.5,
+          "max_score_per_agent": 84450.0,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 68.0,
+          "mean_l4h": 0.0,
+          "max_nodes_seat": 4097,
+          "node_limit": 65000,
+          "budget_hits": 0,
+          "milestones_avg": "42/-/-/-",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 133727,
+              "score_per_agent": 66863.5,
+              "debt_seats": 0,
+              "guild_halls": 74,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 42
+              },
+              "church_day": null,
+              "max_nodes_seat": 4000,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 168900,
+              "score_per_agent": 84450.0,
+              "debt_seats": 0,
+              "guild_halls": 54,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 39
+              },
+              "church_day": null,
+              "max_nodes_seat": 4051,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 142541,
+              "score_per_agent": 71270.5,
+              "debt_seats": 0,
+              "guild_halls": 76,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 45
+              },
+              "church_day": null,
+              "max_nodes_seat": 4097,
+              "budget_hits": 0
+            }
+          ]
+        },
+        "3": {
+          "N": 3,
+          "mean_score": 95838.7,
+          "mean_score_per_agent": 31946.22,
+          "min_score_per_agent": 18387.67,
+          "max_score_per_agent": 47064.33,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 53.0,
+          "mean_l4h": 0.0,
+          "max_nodes_seat": 4045,
+          "node_limit": 43333,
+          "budget_hits": 0,
+          "milestones_avg": "38/-/-/-",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 141193,
+              "score_per_agent": 47064.33,
+              "debt_seats": 0,
+              "guild_halls": 82,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 43
+              },
+              "church_day": null,
+              "max_nodes_seat": 4045,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 55163,
+              "score_per_agent": 18387.67,
+              "debt_seats": 0,
+              "guild_halls": 22,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 32
+              },
+              "church_day": null,
+              "max_nodes_seat": 3230,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 91160,
+              "score_per_agent": 30386.67,
+              "debt_seats": 0,
+              "guild_halls": 55,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 39
+              },
+              "church_day": null,
+              "max_nodes_seat": 3811,
+              "budget_hits": 0
+            }
+          ]
+        },
+        "5": {
+          "N": 5,
+          "mean_score": 205596.7,
+          "mean_score_per_agent": 41119.33,
+          "min_score_per_agent": 34495.8,
+          "max_score_per_agent": 50608.2,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 120.3,
+          "mean_l4h": 0.0,
+          "max_nodes_seat": 4273,
+          "node_limit": 26000,
+          "budget_hits": 0,
+          "milestones_avg": "37/-/-/-",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 191270,
+              "score_per_agent": 38254.0,
+              "debt_seats": 0,
+              "guild_halls": 133,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 40
+              },
+              "church_day": null,
+              "max_nodes_seat": 3947,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 253041,
+              "score_per_agent": 50608.2,
+              "debt_seats": 0,
+              "guild_halls": 94,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 32
+              },
+              "church_day": null,
+              "max_nodes_seat": 4273,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 172479,
+              "score_per_agent": 34495.8,
+              "debt_seats": 0,
+              "guild_halls": 134,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 40
+              },
+              "church_day": null,
+              "max_nodes_seat": 4085,
+              "budget_hits": 0
+            }
+          ]
+        },
+        "10": {
+          "N": 10,
+          "mean_score": 401067.7,
+          "mean_score_per_agent": 40106.77,
+          "min_score_per_agent": 37003.4,
+          "max_score_per_agent": 41865.4,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 214.0,
+          "mean_l4h": 0.0,
+          "max_nodes_seat": 4220,
+          "node_limit": 13000,
+          "budget_hits": 0,
+          "milestones_avg": "37/-/-/-",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 418654,
+              "score_per_agent": 41865.4,
+              "debt_seats": 0,
+              "guild_halls": 239,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 40
+              },
+              "church_day": null,
+              "max_nodes_seat": 4184,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 414515,
+              "score_per_agent": 41451.5,
+              "debt_seats": 0,
+              "guild_halls": 195,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 31
+              },
+              "church_day": null,
+              "max_nodes_seat": 4193,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 370034,
+              "score_per_agent": 37003.4,
+              "debt_seats": 0,
+              "guild_halls": 208,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 39
+              },
+              "church_day": null,
+              "max_nodes_seat": 4220,
+              "budget_hits": 0
+            }
+          ]
+        },
+        "20": {
+          "N": 20,
+          "mean_score": 783107.3,
+          "mean_score_per_agent": 39155.37,
+          "min_score_per_agent": 35999.05,
+          "max_score_per_agent": 43345.85,
+          "mean_debt_seats": 0.0,
+          "mean_gh": 467.3,
+          "mean_l4h": 0.0,
+          "max_nodes_seat": 4463,
+          "node_limit": 6500,
+          "budget_hits": 0,
+          "milestones_avg": "33/-/-/-",
+          "per_seed": [
+            {
+              "seed": "5",
+              "score": 866917,
+              "score_per_agent": 43345.85,
+              "debt_seats": 0,
+              "guild_halls": 560,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 30
+              },
+              "church_day": null,
+              "max_nodes_seat": 4463,
+              "budget_hits": 0
+            },
+            {
+              "seed": "6",
+              "score": 719981,
+              "score_per_agent": 35999.05,
+              "debt_seats": 0,
+              "guild_halls": 395,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 30
+              },
+              "church_day": null,
+              "max_nodes_seat": 4224,
+              "budget_hits": 0
+            },
+            {
+              "seed": "7",
+              "score": 762424,
+              "score_per_agent": 38121.2,
+              "debt_seats": 0,
+              "guild_halls": 447,
+              "l4_houses": 0,
+              "castle_days": {
+                "1": 39
+              },
+              "church_day": null,
+              "max_nodes_seat": 4462,
+              "budget_hits": 0
+            }
+          ]
+        }
+      }
+    }
+  }
+}

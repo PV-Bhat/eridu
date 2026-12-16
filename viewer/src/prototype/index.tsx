@@ -5979,7 +5979,7 @@ function SettlementInfoPopover({
 
   const brand = useMemo(() => resolveModelBrand(frame.modelId ?? activeRun?.rawModel ?? activeRun?.modelId, frame.runName), [frame.modelId, activeRun?.rawModel, activeRun?.modelId, frame.runName]);
   const title = frame.displayTitle ?? activeRun?.displayTitle ?? frame.runName;
-  const logoUrl = frame.labLogo ?? activeRun?.labLogo ?? brand.logoUrl;
+  const logoUrl = resolvePublicUrl(frame.labLogo ?? activeRun?.labLogo ?? brand.logoUrl);
   const labId = frame.labId ?? activeRun?.labId ?? brand.labId;
   const seed = frame.seed ?? activeRun?.seed;
   const pinStatus = frame.pinStatus ?? activeRun?.pinStatus;

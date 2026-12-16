@@ -50,6 +50,7 @@ RESET_BUFFER_SEC = 90
 
 _USAGE_SESSION_RE = re.compile(r"^Current session:\s*(\d+)% used\W+resets\s+(.+?)(?:\s*\([^)]*\))?$", re.M)
 _USAGE_WEEK_RE = re.compile(r"^Current week \(all models\):\s*(\d+)% used\W+resets\s+(.+?)(?:\s*\([^)]*\))?$", re.M)
+_USAGE_FABLE_RE = re.compile(r"^Current week \(Fable\):\s*(\d+)% used\W+resets\s+(.+?)(?:\s*\([^)]*\))?$", re.M)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -85,6 +86,7 @@ def parse_claude_usage_text(text: str, now: datetime | None = None) -> dict:
     """Parse stdout result text from zero-token `claude -p /usage --output-format json`."""
     m_s = _USAGE_SESSION_RE.search(text or "")
     m_w = _USAGE_WEEK_RE.search(text or "")
+    m_f = _USAGE_FABLE_RE.search(text or "")
     if not m_s and not m_w:
         raise ValueError("no Claude usage lines found in /usage output")
     now_dt = now or datetime.now()
@@ -97,6 +99,9 @@ def parse_claude_usage_text(text: str, now: datetime | None = None) -> dict:
         "week_all_pct": int(m_w.group(1)) if m_w else None,
         "week_all_resets_raw": m_w.group(2).strip() if m_w else None,
         "week_all_resets_ts": parse_claude_reset(m_w.group(2), now_dt) if m_w else None,
+        "week_fable_pct": int(m_f.group(1)) if m_f else None,
+        "week_fable_resets_raw": m_f.group(2).strip() if m_f else None,
+        "week_fable_resets_ts": parse_claude_reset(m_f.group(2), now_dt) if m_f else None,
     }
     return out
 
@@ -120,10 +125,17 @@ def query_claude_usage(timeout: int = 60) -> dict:
     return parse_claude_usage_text(payload.get("result") or "")
 
 
-def evaluate_quota_pause(info: dict, max_util_pct: float, buffer_sec: int = RESET_BUFFER_SEC) -> tuple[bool, str | None, float | None]:
-    """Return (should_pause, reason, resume_after_ts) if session or weekly utilization >= max_util_pct."""
+def evaluate_quota_pause(
+    info: dict,
+    max_util_pct: float,
+    buffer_sec: int = RESET_BUFFER_SEC,
+    *,
+    is_fable: bool = False,
+) -> tuple[bool, str | None, float | None]:
+    """Return (should_pause, reason, resume_after_ts) if session, weekly-all, or (for Fable) weekly-Fable >= max_util_pct."""
     s_pct = info.get("session_pct")
     w_pct = info.get("week_all_pct")
+    f_pct = info.get("week_fable_pct")
     reasons = []
     resume_candidates = []
     if s_pct is not None and s_pct >= max_util_pct:
@@ -134,6 +146,10 @@ def evaluate_quota_pause(info: dict, max_util_pct: float, buffer_sec: int = RESE
         reasons.append(f"week_all={w_pct}%>={max_util_pct:.0f}% (resets {info.get('week_all_resets_raw')})")
         if info.get("week_all_resets_ts"):
             resume_candidates.append(float(info["week_all_resets_ts"]) + buffer_sec)
+    if is_fable and f_pct is not None and f_pct >= max_util_pct:
+        reasons.append(f"week_fable={f_pct}%>={max_util_pct:.0f}% (resets {info.get('week_fable_resets_raw')})")
+        if info.get("week_fable_resets_ts"):
+            resume_candidates.append(float(info["week_fable_resets_ts"]) + buffer_sec)
     if not reasons:
         return False, None, None
     resume_after = max(resume_candidates) if resume_candidates else (time.time() + 300)
@@ -157,6 +173,7 @@ def install_day_boundary_guard(
     max_util: float,
     quota_state_path: Path | None,
     deadline_dt: datetime | None,
+    is_fable: bool = False,
 ) -> None:
     """Wrap `eridu.runner._play_day` in-process to enforce deadline and >=95% utilization pause/resume at committed day boundaries."""
     if max_util <= 0 and deadline_dt is None:
@@ -196,12 +213,12 @@ def install_day_boundary_guard(
                     raise DeadlineReached(f"deadline {deadline_dt.isoformat(timespec='seconds')} reached while paused")
                 info = get_usage(force_fresh=paused_logged)
                 if info is not None:
-                    should_pause, reason, resume_after = evaluate_quota_pause(info, max_util_pct)
+                    should_pause, reason, resume_after = evaluate_quota_pause(info, max_util_pct, is_fable=is_fable)
                     if not should_pause:
                         if paused_logged:
                             print(
                                 f"{time.strftime('%H:%M:%S')} [quota-guard] RESUMING at day {state['day'] + 1} "
-                                f"(session={info.get('session_pct')}%, week={info.get('week_all_pct')}%)",
+                                f"(session={info.get('session_pct')}%, week={info.get('week_all_pct')}%, fable={info.get('week_fable_pct')}%)",
                                 flush=True,
                             )
                         break
@@ -222,8 +239,8 @@ def install_day_boundary_guard(
                         if deadline_dt is not None and datetime.now() >= deadline_dt:
                             raise DeadlineReached(f"deadline {deadline_dt.isoformat(timespec='seconds')} reached while paused")
                         shared = _read_quota_state(quota_state_path, max_age_sec=180.0)
-                        if shared is not None and not shared.get("paused", False):
-                            s_p, _, _ = evaluate_quota_pause(shared, max_util_pct)
+                        if shared is not None:
+                            s_p, _, _ = evaluate_quota_pause(shared, max_util_pct, is_fable=is_fable)
                             if not s_p:
                                 break
                         time.sleep(min(30.0, max(1.0, wait_until - time.time())))
@@ -515,6 +532,7 @@ def main() -> None:
             max_util=args.max_util,
             quota_state_path=quota_state_path,
             deadline_dt=deadline_dt,
+            is_fable=("fable" in args.model.lower()),
         )
 
     print(

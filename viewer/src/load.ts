@@ -214,14 +214,19 @@ export function openCachedRun(base: string, makeFetch?: (base: string) => FetchT
   let p = runCache.get(base);
   if (!p) {
     const isLiveBase = /(?:^|\/)live\/?$/i.test(base);
+    const rawBase =
+      (typeof import.meta !== "undefined" &&
+        (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
+      "/";
+    const normBase = rawBase === "" ? "/" : rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
     const fetcher: FetchText = makeFetch
       ? makeFetch(base)
       : async (path: string) => {
           const delays = isLiveBase ? [80, 200] : [];
           for (let attempt = 0; attempt <= delays.length; attempt++) {
             const url = isLiveBase
-              ? `/data/${base}/${path}?_t=${Date.now()}`
-              : `/data/${base}/${path}`;
+              ? `${normBase}data/${base}/${path}?_t=${Date.now()}`
+              : `${normBase}data/${base}/${path}`;
             const res = await fetch(url, { cache: "no-store" });
             if (res.ok) return await res.text();
             if (attempt < delays.length && (res.status === 404 || res.status === 503)) {

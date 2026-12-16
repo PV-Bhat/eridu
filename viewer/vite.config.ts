@@ -1616,7 +1616,7 @@ export default defineConfig({
       transformIndexHtml: {
         order: "pre",
         handler(html) {
-          const siteUrl = (process.env.VITE_SITE_URL ?? "").trim().replace(/\/+$/, "");
+          const siteUrl = (process.env.VITE_SITE_URL?.trim() || "https://pruthvibhat.com/openeridu").replace(/\/+$/, "");
           return html.replace(/%VITE_SITE_URL%/g, siteUrl);
         },
       },

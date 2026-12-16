@@ -39,7 +39,7 @@ jobs:
   verify-pr-trusted-base:
     name: Verify PR Submissions with Trusted Base-Branch Verifier
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -116,7 +116,7 @@ jobs:
 
   verify-openeridu:
     name: Verify Engine, Adversarial Verifier, Submissions & Static Subpath Viewer
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
@@ -455,7 +455,7 @@ jobs:
     name: Deploy OpenEridu Static Site to GitHub Pages
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: verify-openeridu
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pages: write

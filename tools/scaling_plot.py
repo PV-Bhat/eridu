@@ -3,7 +3,8 @@
     python tools/scaling_plot.py runs/terra-castle-* --out docs/run-notes/terra-scaling.png
 
 A line through the median of each group size, one colour per model (the same
-colours as tools/score_curves.py). Tokens are the model's input plus output tokens from the journal's receipts.
+colours as tools/score_curves.py). Tokens are the model's total input (including Claude's cache creation and
+cache-read input tokens, which Anthropic excludes from `input_tokens`) plus output tokens from the journal's receipts.
 """
 
 import argparse
@@ -31,8 +32,12 @@ def game(run):
         n = len(json.loads(db.execute("SELECT config FROM head WHERE id = 1").fetchone()[0])["seats"])
         tokens = 0
         for (receipt,) in db.execute("SELECT receipt FROM attempts"):
-            usage = json.loads(receipt).get("usage") or {}
-            tokens += sum(int(usage.get(k) or 0) for k in ("input_tokens", "output_tokens"))
+            rec = json.loads(receipt)
+            usage = rec.get("usage") or {}
+            in_tok = int(usage.get("input_tokens") or 0)
+            if rec.get("backend") == "claude":
+                in_tok += int(usage.get("cache_read_input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
+            tokens += in_tok + int(usage.get("output_tokens") or 0)
     day = max(int(f.stem[4:]) for f in (run / "export" / "observer" / "snapshots").glob("day-*.json"))
     score = json.load(open(run / "export" / "observer" / "snapshots" / f"day-{day:03d}.json", encoding="utf8"))["score"]
     return {"model": SC.model_key(run), "n": n, "score": score, "per_agent": score / n,

@@ -939,6 +939,7 @@ export interface RunFunnelQuery {
   seed: "all" | string;
   tag: "all" | string;
   liveOnly?: boolean;
+  playableOnly?: boolean;
   hideSmoke: boolean;
   search: string;
   sort: FunnelSort;
@@ -1231,6 +1232,7 @@ const FUNNEL_SORTS: readonly { id: FunnelSort; label: string; title: string }[] 
 function rowMatches(row: FunnelRow, q: RunFunnelQuery, needle: string, except?: Facet): boolean {
   const r = row.run;
   if (q.liveOnly && !row.live.isLive) return false;
+  if (q.playableOnly && isCorpusOnlyRun(r)) return false;
   if (except !== "lab" && q.lab !== "all" && r.labId !== q.lab) return false;
   if (except !== "agents" && q.agents !== "all" && r.agents !== q.agents) return false;
   if (except !== "seed" && q.seed !== "all" && row.seed !== q.seed) return false;
@@ -1244,6 +1246,9 @@ function sortRows(rows: FunnelRow[], q: RunFunnelQuery): FunnelRow[] {
   const byScore = (a: FunnelRow, b: FunnelRow) =>
     b.run.finalScore - a.run.finalScore || b.run.mtime - a.run.mtime || a.run.displayTitle.localeCompare(b.run.displayTitle);
   return rows.sort((a, b) => {
+    const aCorpus = isCorpusOnlyRun(a.run) ? 1 : 0;
+    const bCorpus = isCorpusOnlyRun(b.run) ? 1 : 0;
+    if (aCorpus !== bCorpus) return aCorpus - bCorpus;
     switch (q.sort) {
       case "newest":
         return b.run.mtime - a.run.mtime || byScore(a, b);
@@ -1314,7 +1319,28 @@ export function RunSelectorFunnel({
   initialView = "list",
   theme,
 }: RunSelectorFunnelProps) {
-  const [query, setQuery] = useState<RunFunnelQuery>(() => ({ ...DEFAULT_RUN_FUNNEL_QUERY, ...initialQuery }));
+  const hasMixedCorpus = useMemo(() => {
+    let hasPlayableReal = false;
+    let hasCorpus = false;
+    for (const r of runs) {
+      if (isCorpusOnlyRun(r)) hasCorpus = true;
+      else if (r.kind === "real") hasPlayableReal = true;
+      if (hasPlayableReal && hasCorpus) return true;
+    }
+    return false;
+  }, [runs]);
+  const corpusOnlyCount = useMemo(() => runs.filter((r) => isCorpusOnlyRun(r)).length, [runs]);
+  const userToggledPlayableRef = useRef(initialQuery?.playableOnly !== undefined);
+  const [query, setQuery] = useState<RunFunnelQuery>(() => ({
+    ...DEFAULT_RUN_FUNNEL_QUERY,
+    playableOnly: hasMixedCorpus,
+    ...initialQuery,
+  }));
+  useEffect(() => {
+    if (!userToggledPlayableRef.current && hasMixedCorpus) {
+      setQuery((cur) => (cur.playableOnly ? cur : { ...cur, playableOnly: true }));
+    }
+  }, [hasMixedCorpus]);
   const [activeTab, setActiveTab] = useState<"all" | "featured" | "live">(() => (initialQuery?.liveOnly ? "live" : "all"));
   const [view, setView] = useState<FunnelView>(initialView);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -1573,7 +1599,12 @@ export function RunSelectorFunnel({
   };
 
   const resetFunnel = (showAll = false) =>
-    setQuery((cur) => ({ ...DEFAULT_RUN_FUNNEL_QUERY, sort: cur.sort, hideSmoke: showAll ? false : true }));
+    setQuery((cur) => ({
+      ...DEFAULT_RUN_FUNNEL_QUERY,
+      playableOnly: showAll ? false : hasMixedCorpus,
+      sort: cur.sort,
+      hideSmoke: showAll ? false : true,
+    }));
 
   const activeChips: Array<{ key: string; label: string; clear: () => void; color?: string }> = [];
   if (query.liveOnly) {
@@ -1794,6 +1825,24 @@ export function RunSelectorFunnel({
                 </div>
 
                 <div class="rf-toolbar-controls">
+                  {hasMixedCorpus && (
+                    <button
+                      type="button"
+                      class={`rf-refine-btn${query.playableOnly ? " is-on" : ""}`}
+                      aria-pressed={Boolean(query.playableOnly)}
+                      onClick={() => {
+                        userToggledPlayableRef.current = true;
+                        patch({ playableOnly: !query.playableOnly });
+                      }}
+                      title={
+                        query.playableOnly
+                          ? `Showing cached 3D playable cities only — click to also list ${corpusOnlyCount} metrics-only corpus runs`
+                          : "Click to show only cached 3D playable cities"
+                      }
+                    >
+                      <span>{query.playableOnly ? "3D Playable" : `All (+${corpusOnlyCount} Corpus)`}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     class={`rf-refine-btn${refineOpen || refineActiveCount > 0 ? " is-on" : ""}`}

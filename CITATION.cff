@@ -1,23 +1,31 @@
 cff-version: 1.2.0
-title: "Project ERiDU v11: Multi-Agent Civilization Observatory and Autonomous Economic Machines"
-message: "If you use Project ERiDU, its benchmark corpus, or the 3D Observatory in your research, please cite it using these metadata."
+title: "OpenERiDU: An Open Model Organism, Benchmark, and 3D Observatory for Swarm Scaling Synergy"
+message: "If you use OpenERiDU, its benchmark corpus, counterfactual genomic tools, or the 3D Observatory in your research, please cite it using these metadata."
 type: software
+repository-code: "https://github.com/PV-Bhat/eridu"
+url: "https://pruthvibhat.com/openeridu/"
 authors:
   - family-names: Bhat
     given-names: Pruthvi
     email: pruthvi.bhat2002@gmail.com
     affiliation: Technical University of Denmark (DTU)
 version: "11.1.0"
-date-released: "2026-12-01"
+date-released: "2026-12-16"
 license: MIT
 keywords:
   - multi-agent systems
-  - swarm intelligence
-  - autonomous economic machines
-  - LLM scaling benchmark
+  - swarm scaling synergy
+  - llm scaling laws
+  - stigmergic multi-agent environment
+  - counterfactual behavioral genomics
+  - trainable swarm scaling
+  - machine afterlife
+  - collective intelligence
   - interactive 3D observatory
 abstract: >-
-  Project ERiDU v11 is an open research testbed and interactive 3D civilization
-  observatory for studying multi-agent LLM swarm scaling (N = 1, 3, 5, 10, 20),
-  emergent division of labor, institutional E-10 policy code reuse, and
-  post-agent autonomous economic machines (Days 100 to 400 under zero LLM calls).
+  OpenERiDU is an open model organism, cryptographically verifiable multi-agent
+  economic testbed (ERiDU v11.1 engine), and interactive 3D Civilization Observatory
+  for measuring and post-training Swarm Scaling Synergy S(N) = V(N) / (N * V(1))
+  across population sizes N = 1..20, featuring executable E-10 stigmergy,
+  Counterfactual Behavioral Genomics, Mode-A E-10 program evolution, and Two-Act
+  Machine Afterlife (Days 100 to 400 under zero LLM calls).

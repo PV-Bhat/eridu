@@ -233,7 +233,7 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     // C7-LR-1 stale 2-line log with OS username PII + rich live/observer pulse fixtures
     fsMod.writeFileSync(
       pathMod.join(runsDir, "astra-pulse-test.log"),
-      "codex timeout set to 600 s for this process\npre-flight: isolated home C:\\Users\\astro\\.armor-exchange\\codex-home (no AGENTS.md)\n",
+      "codex timeout set to 600 s for this process\npre-flight: isolated home C:\\Users\\alice\\.example-cli\\codex-home (no AGENTS.md)\n",
     );
     fsMod.writeFileSync(
       pathMod.join(runsDir, "astra-pulse-test.live.log"),
@@ -491,8 +491,8 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
   it("C7-LR-1: redacts OS home-path PII, computes midnight-crossing pace/ETA, and synthesizes live/observer pulse", async () => {
     const { redactSensitiveHomePaths, computeLivePaceAndEta } = bridgeMod;
 
-    expect(redactSensitiveHomePaths("home C:\\Users\\astro\\.armor-exchange\\codex-home")).toBe(
-      "home ~\\.armor-exchange\\codex-home",
+    expect(redactSensitiveHomePaths("home C:\\Users\\alice\\.example-cli\\codex-home")).toBe(
+      "home ~\\.example-cli\\codex-home",
     );
     expect(redactSensitiveHomePaths("path D:/Users/jane.doe/Eridu/runs")).toBe("path ~/Eridu/runs");
     expect(redactSensitiveHomePaths("mac /Users/alice/dev/eridu linux /home/bob/.config")).toBe(
@@ -525,9 +525,9 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     expect(body.paceSecPerDay).toBeGreaterThan(0);
     expect(body.etaSeconds).toBeGreaterThan(0);
     const joined = body.lines.join("\n");
-    expect(joined).not.toContain("astro");
+    expect(joined).not.toContain("alice");
     expect(joined).not.toContain("secretuser");
-    expect(joined).toContain("~\\.armor-exchange\\codex-home");
+    expect(joined).toContain("~\\.example-cli\\codex-home");
     expect(joined).toContain("[live] last export 00:26:44");
     expect(joined).toContain("[observer] D12 score 42k (+6.0k)");
     expect(joined).toContain("[event] D12 Citadel completed L2");

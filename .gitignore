@@ -10,4 +10,16 @@ review-media/
 viewer/fixtures/scale-run/
 *.egg-info/
 *_REVIEW_LOG.txt
+docs/v11.2/.*.lock
+docs/v11.2/checkpoints/.*.lock
+git-history.md
+repomix-*.md
+docs/reviews/v11.2-*.md
+tools/*_overnight.py
+tools/astra63_contrib_scaling.py
+tools/run_contrib_with_*.py
+data/sft_*.jsonl
+data/evolve_n*/evolved_library.json
+
+
 

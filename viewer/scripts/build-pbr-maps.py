@@ -4,30 +4,22 @@ roughness, metalness, and selective emissive) from AI-generated source JPEGs.
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 import numpy as np
 from PIL import Image
 
-OUT_DIR = Path(r"C:\Users\astro\Desktop\Eridu-e11\viewer\public\sumerpunk")
+OUT_DIR = Path(__file__).resolve().parent.parent / "public" / "sumerpunk"
+SRC_DIR = Path(os.environ.get("ERIDU_PBR_SRC_DIR", str(OUT_DIR / "sources")))
 SIZE = 1024
 
 SOURCES = {
-    "clay": Path(
-        r"C:\Users\astro\.gemini\antigravity\brain\6fde5162-c130-4517-ae3a-fc616d9427e9\sumerpunk_atlas_clay_1795966511870.jpg"
-    ),
-    "bronze": Path(
-        r"C:\Users\astro\.gemini\antigravity\brain\6fde5162-c130-4517-ae3a-fc616d9427e9\sumerpunk_atlas_bronze_1795966554002.jpg"
-    ),
-    "obsidian": Path(
-        r"C:\Users\astro\.gemini\antigravity\brain\6fde5162-c130-4517-ae3a-fc616d9427e9\sumerpunk_atlas_obsidian_1795966516486.jpg"
-    ),
-    "terrain": Path(
-        r"C:\Users\astro\.gemini\antigravity\brain\6fde5162-c130-4517-ae3a-fc616d9427e9\sumerpunk_terrain_desert_1795966531131.jpg"
-    ),
-    "keyframe": Path(
-        r"C:\Users\astro\.gemini\antigravity\brain\6fde5162-c130-4517-ae3a-fc616d9427e9\sumerpunk_concept_keyframe_v2_1795966540780.jpg"
-    ),
+    "clay": SRC_DIR / "sumerpunk_atlas_clay.jpg",
+    "bronze": SRC_DIR / "sumerpunk_atlas_bronze.jpg",
+    "obsidian": SRC_DIR / "sumerpunk_atlas_obsidian.jpg",
+    "terrain": SRC_DIR / "sumerpunk_terrain_desert.jpg",
+    "keyframe": SRC_DIR / "sumerpunk_concept_keyframe.jpg",
 }
 
 

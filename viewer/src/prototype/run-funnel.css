@@ -176,6 +176,18 @@
   flex: none;
 }
 
+.rf-nm-home {
+  flex: none;
+  font-family: var(--rf-serif);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 7px;
+  color: var(--rf-ink-2);
+}
+.rf-nm-home:hover {
+  color: var(--rf-ink);
+}
+
 /* Run Picker Trigger (quiet monogram + crisp full model name + muted N + chevron) */
 .rf-nm-run {
   display: inline-flex;

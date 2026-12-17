@@ -460,6 +460,8 @@ export interface TopNavigationBarProps {
   hasSkyscrapers?: boolean;
   onToggleLiveDock?: () => void;
   liveDockOpen?: boolean;
+  /** Optional quiet return link to the OpenERiDU Launch Atlas (`/`). */
+  onReturnHome?: () => void;
   class?: string;
 }
 
@@ -581,6 +583,7 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
     hasSkyscrapers = true,
     onToggleLiveDock,
     liveDockOpen = false,
+    onReturnHome,
   } = props;
 
   const [toolsOpen, setToolsOpen] = useState<boolean>(props.defaultToolsOpen ?? false);
@@ -701,6 +704,20 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
     >
       {/* ── LEFT GROUP: Active Run Identity & Single Canonical Score ── */}
       <div class="rf-nm-left">
+        {onReturnHome && (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="rf-nm-home"
+              onClick={onReturnHome}
+              title="Return to OpenERiDU Launch Atlas"
+            >
+              ← OpenERiDU
+            </Button>
+            <Separator orientation="vertical" className="rf-nm-sep" />
+          </>
+        )}
         <button
           type="button"
           class={`rf-nm-run${runLoadError ? " has-error" : ""}`}

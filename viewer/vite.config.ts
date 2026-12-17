@@ -1616,7 +1616,7 @@ export default defineConfig({
       transformIndexHtml: {
         order: "pre",
         handler(html) {
-          const siteUrl = (process.env.VITE_SITE_URL?.trim() || "https://pruthvibhat.com/openeridu").replace(/\/+$/, "");
+          const siteUrl = (process.env.VITE_SITE_URL?.trim() || "https://openeridu.com").replace(/\/+$/, "");
           return html.replace(/%VITE_SITE_URL%/g, siteUrl);
         },
       },
@@ -1631,12 +1631,31 @@ export default defineConfig({
           server.middlewares as Parameters<typeof attachEriduMiddleware>[0],
           server.httpServer,
         );
+        // Ensure clean SPA routes (`/viewer`, `/observatory`, `/prototype`) return HTTP 200 in `vite preview`
+        server.middlewares.use((req, _res, next) => {
+          const rawUrl = req.url ?? "/";
+          const [pathPart, queryPart] = rawUrl.split("?");
+          const clean = (pathPart ?? "/").replace(/\/+$/, "");
+          if (clean === "/viewer" || clean === "/observatory" || clean === "/prototype") {
+            req.url = queryPart ? `/index.html?${queryPart}` : "/index.html";
+          }
+          next();
+        });
       },
       writeBundle(options) {
         const outDir = options.dir ? path.resolve(options.dir) : path.resolve(here, "dist");
         fs.mkdirSync(outDir, { recursive: true });
         // Emit static empty runs catalog so plain static hosting of `dist/` (without Vite middleware) cleanly hydrates tracked corpus!
         fs.writeFileSync(path.join(outDir, "runs.json"), "[]\n", "utf8");
+        // Emit static route mirrors so plain static hosts serve `/viewer` and `/observatory` with HTTP 200!
+        const builtIndex = path.join(outDir, "index.html");
+        if (fs.existsSync(builtIndex)) {
+          for (const routeDir of ["viewer", "observatory"]) {
+            const destDir = path.join(outDir, routeDir);
+            fs.mkdirSync(destDir, { recursive: true });
+            fs.copyFileSync(builtIndex, path.join(destDir, "index.html"));
+          }
+        }
         const corpusSrc = path.resolve(repo, "docs", "eridu-v11-corpus.json");
         if (!fs.existsSync(corpusSrc)) return;
         const corpusDestDir = path.join(outDir, "corpus");

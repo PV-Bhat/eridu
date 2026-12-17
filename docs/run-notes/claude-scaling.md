@@ -34,7 +34,7 @@ Cost is the CLI's own cost_usd per call (cache reads included), the best compute
 5.5k at 20 (one seed); its two 3-agent seeds differ 3x. Fable's score per dollar is flat across sizes (about
 2,200-2,300 from 5 to 20 agents, seed 1).
 
-## Isolated cities (external reviewer's proposal)
+## Isolated cities (external review proposal)
 
 Five 1-agent Opus cities on the same seed, summed, against the one 5-agent Opus city on that seed.
 

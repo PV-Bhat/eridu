@@ -39,7 +39,7 @@ The viewer is being finished as "ERiDU v11".
 
 ## 2026-11-30
 
-### Next experiments (external reviewer's review; owner: "add everything he's suggested to our list")
+### Next experiments (external review; owner: "add everything suggested to our list")
 
 6. **More Astra seeds at 10 and 20 agents (3 or more each).** Two cities of the same size differ 2.5-6.4x by seed, and
    20 agents has one game. astra-castle-n20-02 is queued for the Codex reset (2026-12-05/06).

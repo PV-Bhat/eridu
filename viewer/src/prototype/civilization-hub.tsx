@@ -1425,26 +1425,36 @@ export function CivilizationHub({
                           </div>
                         </header>
                         <p class="eridu-board-text">{post.text}</p>
-                        {post.readers.length > 0 && (
-                          <div class="eridu-board-readers">
-                            <span>Seen by:</span>
-                            {post.readers.slice(0, 10).map((r) => {
-                              const ra = agentBySeat.get(r);
-                              const ri = identities.get(r);
-                              return (
-                                <button
-                                  key={r}
-                                  type="button"
-                                  class="eridu-reader-pill"
-                                  title={agentHoverTitle(ri?.nickname ?? r, canonicalAgentId(ra, r))}
-                                  onClick={() => handleOpenPlayerCard(r, false)}
-                                >
-                                  <span>{ri?.nickname ?? r}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
+                        {(() => {
+                          const peerReaders = post.readers.filter((r) => r !== post.seat);
+                          if (peerReaders.length === 0) {
+                            return (
+                              <div class="eridu-board-readers is-empty">
+                                <span>No peer subscribers yet</span>
+                              </div>
+                            );
+                          }
+                          return (
+                            <div class="eridu-board-readers">
+                              <span>Seen by:</span>
+                              {peerReaders.slice(0, 10).map((r) => {
+                                const ra = agentBySeat.get(r);
+                                const ri = identities.get(r);
+                                return (
+                                  <button
+                                    key={r}
+                                    type="button"
+                                    class="eridu-reader-pill"
+                                    title={agentHoverTitle(ri?.nickname ?? r, canonicalAgentId(ra, r))}
+                                    onClick={() => handleOpenPlayerCard(r, false)}
+                                  >
+                                    <span>{ri?.nickname ?? r}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
                       </article>
                     );
                   })

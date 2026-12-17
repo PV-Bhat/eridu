@@ -115,6 +115,7 @@ const TopNavigationBarAtlas = TopNavigationBar as (
     hasSkyscrapers?: boolean;
     onToggleLiveDock?: () => void;
     liveDockOpen?: boolean;
+    onReturnHome?: () => void;
   },
 ) => ReturnType<typeof TopNavigationBar>;
 import {
@@ -1956,11 +1957,14 @@ export function initialPanelAndEraFromSearch(search: string): {
   const p = new URLSearchParams(search);
   const rawPanel = (p.get("panel") ?? "").trim().toLowerCase();
   const rawView = (p.get("view") ?? "").trim().toLowerCase();
+  const rawFindings = (p.get("findings") ?? "").trim().toLowerCase();
   let panel: ObservatoryPanel = "none";
   if (rawPanel === "findings" || rawPanel === "economy" || rawPanel === "archive") {
     panel = rawPanel;
   } else if (rawView === "findings" || rawView === "economy" || rawView === "archive") {
     panel = rawView;
+  } else if (rawFindings === "1" || rawFindings === "true") {
+    panel = "findings";
   }
   const rawEra = (p.get("era") ?? "").trim().toLowerCase();
   const rawAct = (p.get("act") ?? "").trim();
@@ -10134,7 +10138,7 @@ function ProjectedOverlaysHost(props: {
   );
 }
 
-export function PrototypeApp() {
+export function PrototypeApp(props: { onReturnHome?: () => void } = {}) {
   const initMetaRef = useRef<ReturnType<typeof initialPanelAndEraFromSearch> | null>(null);
   if (!initMetaRef.current) initMetaRef.current = initialPanelAndEraFromSearch(location.search);
   const [state, setState] = useState<ObservatoryState>(() => initialObservatoryStateFromSearch(location.search));
@@ -13208,6 +13212,7 @@ export function PrototypeApp() {
             const hasSkyscrapers = Boolean((frame?.towers?.length ?? 0) > 0 || bpCount > 0);
             return (
               <TopNavigationBarAtlas
+                onReturnHome={props.onReturnHome}
                 activeRun={activeRunEnriched ?? null}
                 day={frame?.day ?? state.day}
                 totalDays={activeLiveStatus.isLiveRun ? activeLiveStatus.targetDays : (frame?.totalDays ?? 100)}

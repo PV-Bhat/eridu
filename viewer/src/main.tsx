@@ -1,38 +1,51 @@
 import { render } from "preact";
+import { useCallback, useEffect, useState } from "preact/hooks";
 import { App, type RunEntry } from "./app";
+import { LaunchPage } from "./launch/LaunchPage";
+import {
+  readAtlasTheme,
+  resolveAppRoute,
+  syncAtlasTheme,
+  withBase,
+  type AppSurface,
+  type AtlasTheme,
+} from "./launch/routing";
 import { Run } from "./load";
 import { PrototypeApp } from "./prototype";
 import "./style.css";
 
-// Root `/` launches the flagship Project ERiDU v11 Observatory by default; `?classic=1` opens the legacy viewer.
-// `?prototype=1` and `/prototype` continue to launch the Observatory identically.
-const params = new URLSearchParams(location.search);
-const root = document.getElementById("app")!;
+interface LocationSnapshot {
+  pathname: string;
+  search: string;
+}
 
-if (!params.has("classic") || location.pathname.startsWith("/prototype") || params.has("prototype")) {
-  render(<PrototypeApp />, root);
-} else {
+function readLocation(): LocationSnapshot {
+  return { pathname: window.location.pathname, search: window.location.search };
+}
+
+function mountClassicViewer(root: HTMLElement) {
+  const params = new URLSearchParams(location.search);
   const asked = (params.get("run") ?? "latest").replace(/^\/+|\/+$/g, "");
   let base = asked;
   let runs: RunEntry[] = [];
-  const LIVE_SECONDS = 15; // a run in progress: look for newly committed days this often
+  const LIVE_SECONDS = 15;
 
   async function fetchText(path: string): Promise<string | null> {
-    const res = await fetch(`/data/${base}/${path}`, { cache: "no-store" });
+    const res = await fetch(withBase(`/data/${base}/${path}`), { cache: "no-store" });
     return res.ok ? await res.text() : null;
   }
 
   async function listRuns(): Promise<RunEntry[]> {
     try {
-      const res = await fetch("/runs.json", { cache: "no-store" });
+      const res = await fetch(withBase("/runs.json"), { cache: "no-store" });
       return res.ok ? ((await res.json()) as RunEntry[]) : [];
-    } catch { return []; }
+    } catch {
+      return [];
+    }
   }
 
   const show = (run: Run) => render(<App run={run} fetchText={fetchText} runs={runs} base={base} />, root);
 
-  // A run in progress is opened again when its export has more committed days. A failed open (the live export
-  // rewrites its folder) keeps the run on screen and tries again later.
   function follow(run: Run) {
     if (run.manifest.status !== "in progress") return;
     setTimeout(async () => {
@@ -42,22 +55,93 @@ if (!params.has("classic") || location.pathname.startsWith("/prototype") || para
           show(next);
           return follow(next);
         }
-      } catch { /* tried again below */ }
+      } catch {
+        /* tried again below */
+      }
       follow(run);
     }, LIVE_SECONDS * 1000);
   }
 
-  // A live export appears only after the run's first day: until then, say so and look again.
   async function start() {
     runs = await listRuns();
     if (asked === "latest") base = runs[0]?.base ?? "viewer/fixtures/bot-run";
     new Run(fetchText).open().then(
-      (run) => { show(run); follow(run); },
+      (run) => {
+        show(run);
+        follow(run);
+      },
       (err: unknown) => {
-        render(<p class="banner">Could not open the run at {base} yet ({String(err)}). Trying again every {LIVE_SECONDS} s.</p>, root);
+        render(
+          <p class="banner">
+            Could not open the run at {base} yet ({String(err)}). Trying again every {LIVE_SECONDS} s.
+          </p>,
+          root,
+        );
         setTimeout(start, LIVE_SECONDS * 1000);
       },
     );
   }
   start();
+}
+
+function RootRouter() {
+  const [loc, setLoc] = useState<LocationSnapshot>(readLocation);
+  const [theme, setTheme] = useState<AtlasTheme>(readAtlasTheme);
+
+  useEffect(() => {
+    syncAtlasTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const onPop = () => {
+      setLoc(readLocation());
+      setTheme(readAtlasTheme());
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: AtlasTheme = prev === "dark" ? "light" : "dark";
+      syncAtlasTheme(next);
+      return next;
+    });
+  }, []);
+
+  const navigate = useCallback((targetPath: string) => {
+    const resolved = withBase(targetPath);
+    window.history.pushState(null, "", resolved);
+    setLoc(readLocation());
+    setTheme(readAtlasTheme());
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }, []);
+
+  const surface: AppSurface = resolveAppRoute(loc.pathname, loc.search, import.meta.env.BASE_URL);
+
+  if (surface === "viewer") {
+    return (
+      <PrototypeApp
+        key={`${loc.pathname}${loc.search}`}
+        onReturnHome={() => navigate("/")}
+      />
+    );
+  }
+
+  return (
+    <LaunchPage
+      theme={theme}
+      onToggleTheme={toggleTheme}
+      onNavigateViewer={(viewerPath) => navigate(viewerPath)}
+    />
+  );
+}
+
+const root = document.getElementById("app")!;
+const initialSurface = resolveAppRoute(window.location.pathname, window.location.search, import.meta.env.BASE_URL);
+
+if (initialSurface === "classic") {
+  mountClassicViewer(root);
+} else {
+  render(<RootRouter />, root);
 }

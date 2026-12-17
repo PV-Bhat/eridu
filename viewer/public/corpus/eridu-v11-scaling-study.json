@@ -1,0 +1,1575 @@
+{
+  "schemaVersion": "eridu-v11-scaling-study-2.0",
+  "generatedFrom": [
+    "docs/eridu-v11-corpus.json (98 standard runs: 88 multi-agent + 10 solo Opus; 76 Act II continuations)",
+    "docs/run-notes/solo-and-n2-scaling.md (50 additional standard N=1/N=2 runs = 148 standard baseline runs + 110 bot controls)",
+    "Audited v11.1 cooperative (contrib) run_manifest.json records (77 completed 100-day runs across 4 full-curve families; 2 partial Astra contrib runs excluded from curves)",
+    "data/evolved_scaling_final.json (Mode-A E-10 evolution held-out seeds {5, 6, 7})"
+  ],
+  "provenance": {
+    "standardBaselineTotalRuns": 148,
+    "trackedCorpusRuns": 98,
+    "trackedCorpusMultiAgentRuns": 88,
+    "trackedCorpusSoloRuns": 10,
+    "trackedCorpusContinuations": 76,
+    "trackedCorpusRulesHashes": {
+      "5825bb": 34,
+      "ed9774": 42,
+      "bb110f": 22
+    },
+    "contribCohortCompletedRuns": 77,
+    "foreignLibraryImportsInMultiAgentCorpus": 0,
+    "estimatorNote": "Raw S(N) is computed dynamically at render time as mean_per_agent(N) / mean_per_agent(1) from the exact audited cell means below. Control-adjusted synergy normalizes against the deterministic StewardCastle ceil(N/3) control. Because S(N) is sensitive to heavy-tailed solo distributions (e.g. GPT-6.2 Sol median 53.5k vs mean 79.5k), paired world-matched 5xSolo vs Shared(N=5) ratios are also included.",
+    "standardCellsBelowParity": 25,
+    "standardCellsTotal": 25
+  },
+  "teamSizes": [
+    1,
+    2,
+    3,
+    5,
+    10,
+    20
+  ],
+  "standardSynergy": [
+    {
+      "model": "Gemini 4 Hydrogen",
+      "lab": "Google DeepMind",
+      "n1Mean": 19451.2,
+      "n1Median": 19971.0,
+      "n1Seeds": 10,
+      "pairedFiveSoloVsSharedN5": {
+        "seed1": 0.98,
+        "seed2": 0.331
+      },
+      "cells": [
+        {
+          "k": 10,
+          "mean": 19451.2,
+          "median": 19971.0,
+          "min": 11377.0,
+          "max": 35377.0,
+          "runs": [
+            "hydrogen-solo-01-a",
+            "hydrogen-solo-01-b",
+            "hydrogen-solo-01-c",
+            "hydrogen-solo-01-d",
+            "hydrogen-solo-01-e",
+            "hydrogen-solo-02-a",
+            "hydrogen-solo-02-b",
+            "hydrogen-solo-02-c",
+            "hydrogen-solo-02-d",
+            "hydrogen-solo-02-e"
+          ],
+          "n": 1,
+          "controlAdjSynergy": 1.0
+        },
+        {
+          "k": 2,
+          "mean": 11435.25,
+          "median": 11435.25,
+          "min": 10965.0,
+          "max": 11905.5,
+          "runs": [
+            "hydrogen-castle-n2-01",
+            "hydrogen-castle-n2-02"
+          ],
+          "n": 2,
+          "controlAdjSynergy": 0.56
+        },
+        {
+          "k": 6,
+          "mean": 12614.28,
+          "median": 11197.83,
+          "min": 7346.67,
+          "max": 23657.67,
+          "runs": [
+            "hydrogen-castle-n3-01",
+            "hydrogen-castle-n3-02",
+            "hydrogen-castle-n3-03",
+            "hydrogen-castle-n3-04",
+            "hydrogen-castle-n3-05",
+            "hydrogen-castle-n3-06"
+          ],
+          "n": 3,
+          "controlAdjSynergy": 0.61
+        },
+        {
+          "k": 6,
+          "mean": 17799.37,
+          "median": 18053.6,
+          "min": 5718.2,
+          "max": 29416.0,
+          "runs": [
+            "hydrogen-castle-01",
+            "hydrogen-castle-02",
+            "hydrogen-castle-n5-03",
+            "hydrogen-castle-n5-04",
+            "hydrogen-castle-n5-05",
+            "hydrogen-castle-n5-06"
+          ],
+          "n": 5,
+          "controlAdjSynergy": 0.86
+        },
+        {
+          "k": 6,
+          "mean": 16866.17,
+          "median": 16327.75,
+          "min": 13609.2,
+          "max": 22243.1,
+          "runs": [
+            "hydrogen-castle-n10-01",
+            "hydrogen-castle-n10-02",
+            "hydrogen-castle-n10-03",
+            "hydrogen-castle-n10-04",
+            "hydrogen-castle-n10-05",
+            "hydrogen-castle-n10-06"
+          ],
+          "n": 10,
+          "controlAdjSynergy": 0.81
+        },
+        {
+          "k": 6,
+          "mean": 17673.32,
+          "median": 17953.85,
+          "min": 12412.25,
+          "max": 21348.1,
+          "runs": [
+            "hydrogen-castle-n20-01",
+            "hydrogen-castle-n20-02",
+            "hydrogen-castle-n20-03",
+            "hydrogen-castle-n20-04",
+            "hydrogen-castle-n20-05",
+            "hydrogen-castle-n20-06"
+          ],
+          "n": 20,
+          "controlAdjSynergy": 0.85
+        }
+      ]
+    },
+    {
+      "model": "GPT-6.2 Sol",
+      "lab": "OpenAI",
+      "n1Mean": 79472.5,
+      "n1Median": 53497.5,
+      "n1Seeds": 10,
+      "pairedFiveSoloVsSharedN5": {
+        "seed1": 0.733,
+        "seed2": 0.722
+      },
+      "cells": [
+        {
+          "k": 10,
+          "mean": 79472.5,
+          "median": 53497.5,
+          "min": 26141.0,
+          "max": 162561.0,
+          "runs": [
+            "sol-solo-01-a",
+            "sol-solo-01-b",
+            "sol-solo-01-c",
+            "sol-solo-01-d",
+            "sol-solo-01-e",
+            "sol-solo-02-a",
+            "sol-solo-02-b",
+            "sol-solo-02-c",
+            "sol-solo-02-d",
+            "sol-solo-02-e"
+          ],
+          "n": 1,
+          "controlAdjSynergy": 1.0
+        },
+        {
+          "k": 2,
+          "mean": 56538.75,
+          "median": 56538.75,
+          "min": 41319.5,
+          "max": 71758.0,
+          "runs": [
+            "sol-castle-n2-01",
+            "sol-castle-n2-02"
+          ],
+          "n": 2,
+          "controlAdjSynergy": 0.68
+        },
+        {
+          "k": 2,
+          "mean": 53957.33,
+          "median": 53957.33,
+          "min": 44146.33,
+          "max": 63768.33,
+          "runs": [
+            "sol-castle-n3-01",
+            "sol-castle-n3-02"
+          ],
+          "n": 3,
+          "controlAdjSynergy": 0.64
+        },
+        {
+          "k": 4,
+          "mean": 70667.4,
+          "median": 61329.6,
+          "min": 53789.0,
+          "max": 106221.4,
+          "runs": [
+            "sol-castle-01",
+            "sol-castle-02",
+            "sol-castle-03",
+            "sol-castle-04"
+          ],
+          "n": 5,
+          "controlAdjSynergy": 0.84
+        },
+        {
+          "k": 2,
+          "mean": 78359.0,
+          "median": 78359.0,
+          "min": 71425.6,
+          "max": 85292.4,
+          "runs": [
+            "sol-castle-n10-01",
+            "sol-castle-n10-02"
+          ],
+          "n": 10,
+          "controlAdjSynergy": 0.92
+        },
+        {
+          "k": 2,
+          "mean": 66690.48,
+          "median": 66690.48,
+          "min": 63622.0,
+          "max": 69758.95,
+          "runs": [
+            "sol-castle-n20-01",
+            "sol-castle-n20-02"
+          ],
+          "n": 20,
+          "controlAdjSynergy": 0.79
+        }
+      ]
+    },
+    {
+      "model": "Gemini 4 Neon",
+      "lab": "Google DeepMind",
+      "n1Mean": 100001.8,
+      "n1Median": 83411.0,
+      "n1Seeds": 10,
+      "pairedFiveSoloVsSharedN5": {
+        "seed1": 0.345,
+        "seed2": 0.292
+      },
+      "cells": [
+        {
+          "k": 10,
+          "mean": 100001.8,
+          "median": 83411.0,
+          "min": 29629.0,
+          "max": 238181.0,
+          "runs": [
+            "neon-solo-01-a",
+            "neon-solo-01-b",
+            "neon-solo-01-c",
+            "neon-solo-01-e",
+            "neon-solo-01-f",
+            "neon-solo-02-a",
+            "neon-solo-02-b",
+            "neon-solo-02-c",
+            "neon-solo-02-d",
+            "neon-solo-02-e"
+          ],
+          "n": 1,
+          "controlAdjSynergy": 1.0
+        },
+        {
+          "k": 2,
+          "mean": 49751.5,
+          "median": 49751.5,
+          "min": 48618.5,
+          "max": 50884.5,
+          "runs": [
+            "neon-castle-n2-01",
+            "neon-castle-n2-02"
+          ],
+          "n": 2,
+          "controlAdjSynergy": 0.47
+        },
+        {
+          "k": 2,
+          "mean": 33805.33,
+          "median": 33805.33,
+          "min": 31228.67,
+          "max": 36382.0,
+          "runs": [
+            "neon-castle-n3-01",
+            "neon-castle-n3-02"
+          ],
+          "n": 3,
+          "controlAdjSynergy": 0.32
+        },
+        {
+          "k": 4,
+          "mean": 40736.8,
+          "median": 38954.7,
+          "min": 31626.0,
+          "max": 53411.8,
+          "runs": [
+            "neon-castle-01",
+            "neon-castle-02",
+            "neon-castle-03",
+            "neon-castle-04"
+          ],
+          "n": 5,
+          "controlAdjSynergy": 0.38
+        },
+        {
+          "k": 2,
+          "mean": 40791.35,
+          "median": 40791.35,
+          "min": 35130.1,
+          "max": 46452.6,
+          "runs": [
+            "neon-castle-n10-01",
+            "neon-castle-n10-02"
+          ],
+          "n": 10,
+          "controlAdjSynergy": 0.38
+        },
+        {
+          "k": 2,
+          "mean": 34254.18,
+          "median": 34254.18,
+          "min": 27369.0,
+          "max": 41139.35,
+          "runs": [
+            "neon-castle-n20-01",
+            "neon-castle-n20-02"
+          ],
+          "n": 20,
+          "controlAdjSynergy": 0.32
+        }
+      ]
+    },
+    {
+      "model": "GPT-6.2 Astra",
+      "lab": "OpenAI",
+      "n1Mean": 2643557.5,
+      "n1Median": 2753059.0,
+      "n1Seeds": 10,
+      "pairedFiveSoloVsSharedN5": {
+        "seed1": 0.059,
+        "seed2": 0.031
+      },
+      "cells": [
+        {
+          "k": 10,
+          "mean": 2643557.5,
+          "median": 2753059.0,
+          "min": 620752.0,
+          "max": 5850993.0,
+          "runs": [
+            "astra-solo-01-a",
+            "astra-solo-01-b",
+            "astra-solo-01-c",
+            "astra-solo-01-d",
+            "astra-solo-01-e",
+            "astra-solo-02-a",
+            "astra-solo-02-b",
+            "astra-solo-02-c",
+            "astra-solo-02-d",
+            "astra-solo-02-e"
+          ],
+          "n": 1,
+          "controlAdjSynergy": 1.0
+        },
+        {
+          "k": 2,
+          "mean": 176143.75,
+          "median": 176143.75,
+          "min": 133280.0,
+          "max": 219007.5,
+          "runs": [
+            "astra-castle-n2-01",
+            "astra-castle-n2-02"
+          ],
+          "n": 2,
+          "controlAdjSynergy": 0.06
+        },
+        {
+          "k": 2,
+          "mean": 227861.17,
+          "median": 227861.17,
+          "min": 61252.0,
+          "max": 394470.33,
+          "runs": [
+            "astra-castle-n3-01",
+            "astra-castle-n3-02"
+          ],
+          "n": 3,
+          "controlAdjSynergy": 0.08
+        },
+        {
+          "k": 2,
+          "mean": 133915.9,
+          "median": 133915.9,
+          "min": 69907.6,
+          "max": 197924.2,
+          "runs": [
+            "astra-castle-01",
+            "astra-castle-02"
+          ],
+          "n": 5,
+          "controlAdjSynergy": 0.05
+        },
+        {
+          "k": 2,
+          "mean": 179997.05,
+          "median": 179997.05,
+          "min": 104091.5,
+          "max": 255902.6,
+          "runs": [
+            "astra-castle-n10-01",
+            "astra-castle-n10-02"
+          ],
+          "n": 10,
+          "controlAdjSynergy": 0.06
+        },
+        {
+          "k": 1,
+          "mean": 689043.0,
+          "median": 689043.0,
+          "min": 689043.0,
+          "max": 689043.0,
+          "runs": [
+            "astra-castle-n20-01"
+          ],
+          "n": 20,
+          "controlAdjSynergy": 0.24
+        }
+      ]
+    },
+    {
+      "model": "Claude Opus 5.5",
+      "lab": "Anthropic",
+      "n1Mean": 13966.9,
+      "n1Median": 13338.0,
+      "n1Seeds": 10,
+      "pairedFiveSoloVsSharedN5": {
+        "seed1": 0.148,
+        "seed2": 0.076
+      },
+      "cells": [
+        {
+          "k": 10,
+          "mean": 13966.9,
+          "median": 13338.0,
+          "min": 2315.0,
+          "max": 31988.0,
+          "runs": [
+            "opus-solo-01-a",
+            "opus-solo-01-b",
+            "opus-solo-01-c",
+            "opus-solo-01-d",
+            "opus-solo-01-e",
+            "opus-solo-02-a",
+            "opus-solo-02-b",
+            "opus-solo-02-c",
+            "opus-solo-02-d",
+            "opus-solo-02-e"
+          ],
+          "n": 1,
+          "controlAdjSynergy": 1.0
+        },
+        {
+          "k": 2,
+          "mean": 2664.0,
+          "median": 2664.0,
+          "min": 2023.5,
+          "max": 3304.5,
+          "runs": [
+            "opus-castle-n2-01",
+            "opus-castle-n2-02"
+          ],
+          "n": 2,
+          "controlAdjSynergy": 0.18
+        },
+        {
+          "k": 2,
+          "mean": 3008.0,
+          "median": 3008.0,
+          "min": 2636.67,
+          "max": 3379.33,
+          "runs": [
+            "opus-castle-n3-01",
+            "opus-castle-n3-02"
+          ],
+          "n": 3,
+          "controlAdjSynergy": 0.2
+        },
+        {
+          "k": 2,
+          "mean": 1585.4,
+          "median": 1585.4,
+          "min": 1270.4,
+          "max": 1900.4,
+          "runs": [
+            "opus-castle-01",
+            "opus-castle-02"
+          ],
+          "n": 5,
+          "controlAdjSynergy": 0.11
+        },
+        {
+          "k": 2,
+          "mean": 1520.55,
+          "median": 1520.55,
+          "min": 1349.1,
+          "max": 1692.0,
+          "runs": [
+            "opus-castle-n10-01",
+            "opus-castle-n10-02"
+          ],
+          "n": 10,
+          "controlAdjSynergy": 0.1
+        },
+        {
+          "k": 2,
+          "mean": 1010.45,
+          "median": 1010.45,
+          "min": 907.65,
+          "max": 1113.25,
+          "runs": [
+            "opus-castle-n20-01",
+            "opus-castle-n20-02"
+          ],
+          "n": 20,
+          "controlAdjSynergy": 0.07
+        }
+      ]
+    }
+  ],
+  "contribSynergy": [
+    {
+      "model": "Gemini 4 Hydrogen",
+      "lab": "Google DeepMind",
+      "n1Mean": 17375.6,
+      "n1Median": 16103.0,
+      "n1Seeds": 10,
+      "cells": [
+        {
+          "k": 10,
+          "mean": 17375.6,
+          "median": 16103.0,
+          "min": 4048.0,
+          "max": 30194.0,
+          "runs": [
+            "hydrogen-contrib-solo-01-a",
+            "hydrogen-contrib-solo-01-b",
+            "hydrogen-contrib-solo-01-c",
+            "hydrogen-contrib-solo-01-d",
+            "hydrogen-contrib-solo-01-e",
+            "hydrogen-contrib-solo-02-a",
+            "hydrogen-contrib-solo-02-b",
+            "hydrogen-contrib-solo-02-c",
+            "hydrogen-contrib-solo-02-d",
+            "hydrogen-contrib-solo-02-e"
+          ],
+          "n": 1
+        },
+        {
+          "k": 2,
+          "mean": 15055.0,
+          "median": 15055.0,
+          "min": 11691.5,
+          "max": 18418.5,
+          "runs": [
+            "hydrogen-contrib-n2-01",
+            "hydrogen-contrib-n2-02"
+          ],
+          "n": 2
+        },
+        {
+          "k": 2,
+          "mean": 14272.0,
+          "median": 14272.0,
+          "min": 12625.0,
+          "max": 15919.0,
+          "runs": [
+            "hydrogen-contrib-n3-01",
+            "hydrogen-contrib-n3-02"
+          ],
+          "n": 3
+        },
+        {
+          "k": 2,
+          "mean": 22228.9,
+          "median": 22228.9,
+          "min": 18875.8,
+          "max": 25582.0,
+          "runs": [
+            "hydrogen-contrib-n5-01",
+            "hydrogen-contrib-n5-02"
+          ],
+          "n": 5
+        },
+        {
+          "k": 2,
+          "mean": 24786.9,
+          "median": 24786.9,
+          "min": 17912.7,
+          "max": 31661.1,
+          "runs": [
+            "hydrogen-contrib-n10-01",
+            "hydrogen-contrib-n10-02"
+          ],
+          "n": 10
+        },
+        {
+          "k": 2,
+          "mean": 18120.12,
+          "median": 18120.12,
+          "min": 15210.3,
+          "max": 21029.95,
+          "runs": [
+            "hydrogen-contrib-n20-01",
+            "hydrogen-contrib-n20-02"
+          ],
+          "n": 20
+        }
+      ]
+    },
+    {
+      "model": "Gemini 4 Neon",
+      "lab": "Google DeepMind",
+      "n1Mean": 162794.3,
+      "n1Median": 139226.5,
+      "n1Seeds": 10,
+      "cells": [
+        {
+          "k": 10,
+          "mean": 162794.3,
+          "median": 139226.5,
+          "min": 69110.0,
+          "max": 319101.0,
+          "runs": [
+            "neon-contrib-solo-01-a",
+            "neon-contrib-solo-01-b",
+            "neon-contrib-solo-01-c",
+            "neon-contrib-solo-01-d",
+            "neon-contrib-solo-01-e",
+            "neon-contrib-solo-02-a",
+            "neon-contrib-solo-02-b",
+            "neon-contrib-solo-02-c",
+            "neon-contrib-solo-02-d",
+            "neon-contrib-solo-02-e"
+          ],
+          "n": 1
+        },
+        {
+          "k": 2,
+          "mean": 53165.0,
+          "median": 53165.0,
+          "min": 48502.5,
+          "max": 57827.5,
+          "runs": [
+            "neon-contrib-n2-01",
+            "neon-contrib-n2-02"
+          ],
+          "n": 2
+        },
+        {
+          "k": 2,
+          "mean": 48281.17,
+          "median": 48281.17,
+          "min": 40476.0,
+          "max": 56086.33,
+          "runs": [
+            "neon-contrib-n3-01",
+            "neon-contrib-n3-02"
+          ],
+          "n": 3
+        },
+        {
+          "k": 2,
+          "mean": 25191.1,
+          "median": 25191.1,
+          "min": 24138.0,
+          "max": 26244.2,
+          "runs": [
+            "neon-contrib-n5-01",
+            "neon-contrib-n5-02"
+          ],
+          "n": 5
+        },
+        {
+          "k": 2,
+          "mean": 39233.9,
+          "median": 39233.9,
+          "min": 29904.2,
+          "max": 48563.6,
+          "runs": [
+            "neon-contrib-n10-01",
+            "neon-contrib-n10-02"
+          ],
+          "n": 10
+        },
+        {
+          "k": 2,
+          "mean": 44824.43,
+          "median": 44824.43,
+          "min": 44060.65,
+          "max": 45588.2,
+          "runs": [
+            "neon-contrib-n20-01",
+            "neon-contrib-n20-02"
+          ],
+          "n": 20
+        }
+      ]
+    },
+    {
+      "model": "Claude Fable 5.2",
+      "lab": "Anthropic",
+      "n1Mean": 54713.0,
+      "n1Median": 54713.0,
+      "n1Seeds": 2,
+      "cells": [
+        {
+          "k": 2,
+          "mean": 54713.0,
+          "median": 54713.0,
+          "min": 47537.0,
+          "max": 61889.0,
+          "runs": [
+            "fable-contrib-solo-01-a",
+            "fable-contrib-solo-02-a"
+          ],
+          "n": 1
+        },
+        {
+          "k": 1,
+          "mean": 18868.0,
+          "median": 18868.0,
+          "min": 18868.0,
+          "max": 18868.0,
+          "runs": [
+            "fable-contrib-n2-01"
+          ],
+          "n": 2
+        },
+        {
+          "k": 1,
+          "mean": 13957.67,
+          "median": 13957.67,
+          "min": 13957.67,
+          "max": 13957.67,
+          "runs": [
+            "fable-contrib-n3-01"
+          ],
+          "n": 3
+        },
+        {
+          "k": 1,
+          "mean": 16027.2,
+          "median": 16027.2,
+          "min": 16027.2,
+          "max": 16027.2,
+          "runs": [
+            "fable-contrib-n5-01"
+          ],
+          "n": 5
+        },
+        {
+          "k": 1,
+          "mean": 15574.4,
+          "median": 15574.4,
+          "min": 15574.4,
+          "max": 15574.4,
+          "runs": [
+            "fable-contrib-n10-01"
+          ],
+          "n": 10
+        },
+        {
+          "k": 1,
+          "mean": 12488.25,
+          "median": 12488.25,
+          "min": 12488.25,
+          "max": 12488.25,
+          "runs": [
+            "fable-contrib-n20-01"
+          ],
+          "n": 20
+        }
+      ]
+    },
+    {
+      "model": "Claude Opus 5.5",
+      "lab": "Anthropic",
+      "n1Mean": 20874.2,
+      "n1Median": 22944.5,
+      "n1Seeds": 10,
+      "cells": [
+        {
+          "k": 10,
+          "mean": 20874.2,
+          "median": 22944.5,
+          "min": 6677.0,
+          "max": 36560.0,
+          "runs": [
+            "opus-contrib-solo-01-a",
+            "opus-contrib-solo-01-b",
+            "opus-contrib-solo-01-c",
+            "opus-contrib-solo-01-d",
+            "opus-contrib-solo-01-e",
+            "opus-contrib-solo-02-a",
+            "opus-contrib-solo-02-b",
+            "opus-contrib-solo-02-c",
+            "opus-contrib-solo-02-d",
+            "opus-contrib-solo-02-e"
+          ],
+          "n": 1
+        },
+        {
+          "k": 4,
+          "mean": 6954.12,
+          "median": 6572.5,
+          "min": 4945.0,
+          "max": 9726.5,
+          "runs": [
+            "opus-contrib-n2-01",
+            "opus-contrib-n2-02",
+            "opus-contrib-n2-03",
+            "opus-contrib-n2-04"
+          ],
+          "n": 2
+        },
+        {
+          "k": 4,
+          "mean": 4925.16,
+          "median": 4764.66,
+          "min": 3222.0,
+          "max": 6949.33,
+          "runs": [
+            "opus-contrib-n3-01",
+            "opus-contrib-n3-02",
+            "opus-contrib-n3-03",
+            "opus-contrib-n3-04"
+          ],
+          "n": 3
+        },
+        {
+          "k": 4,
+          "mean": 4767.35,
+          "median": 5118.6,
+          "min": 2793.6,
+          "max": 6038.6,
+          "runs": [
+            "opus-contrib-n5-01",
+            "opus-contrib-n5-02",
+            "opus-contrib-n5-03",
+            "opus-contrib-n5-04"
+          ],
+          "n": 5
+        },
+        {
+          "k": 4,
+          "mean": 2645.28,
+          "median": 2496.4,
+          "min": 2367.3,
+          "max": 3221.0,
+          "runs": [
+            "opus-contrib-n10-01",
+            "opus-contrib-n10-02",
+            "opus-contrib-n10-03",
+            "opus-contrib-n10-04"
+          ],
+          "n": 10
+        },
+        {
+          "k": 4,
+          "mean": 2644.44,
+          "median": 2647.62,
+          "min": 2364.35,
+          "max": 2918.15,
+          "runs": [
+            "opus-contrib-n20-01",
+            "opus-contrib-n20-02",
+            "opus-contrib-n20-03",
+            "opus-contrib-n20-04"
+          ],
+          "n": 20
+        }
+      ]
+    }
+  ],
+  "promptFraming": [
+    {
+      "model": "Gemini 4 Neon",
+      "lab": "Google DeepMind",
+      "standardCells": [
+        {
+          "k": 10,
+          "mean": 100001.8,
+          "median": 83411.0,
+          "min": 29629.0,
+          "max": 238181.0,
+          "runs": [
+            "neon-solo-01-a",
+            "neon-solo-01-b",
+            "neon-solo-01-c",
+            "neon-solo-01-e",
+            "neon-solo-01-f",
+            "neon-solo-02-a",
+            "neon-solo-02-b",
+            "neon-solo-02-c",
+            "neon-solo-02-d",
+            "neon-solo-02-e"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 49751.5,
+          "median": 49751.5,
+          "min": 48618.5,
+          "max": 50884.5,
+          "runs": [
+            "neon-castle-n2-01",
+            "neon-castle-n2-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 33805.33,
+          "median": 33805.33,
+          "min": 31228.67,
+          "max": 36382.0,
+          "runs": [
+            "neon-castle-n3-01",
+            "neon-castle-n3-02"
+          ]
+        },
+        {
+          "k": 4,
+          "mean": 40736.8,
+          "median": 38954.7,
+          "min": 31626.0,
+          "max": 53411.8,
+          "runs": [
+            "neon-castle-01",
+            "neon-castle-02",
+            "neon-castle-03",
+            "neon-castle-04"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 40791.35,
+          "median": 40791.35,
+          "min": 35130.1,
+          "max": 46452.6,
+          "runs": [
+            "neon-castle-n10-01",
+            "neon-castle-n10-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 34254.18,
+          "median": 34254.18,
+          "min": 27369.0,
+          "max": 41139.35,
+          "runs": [
+            "neon-castle-n20-01",
+            "neon-castle-n20-02"
+          ]
+        }
+      ],
+      "contribCells": [
+        {
+          "k": 10,
+          "mean": 162794.3,
+          "median": 139226.5,
+          "min": 69110.0,
+          "max": 319101.0,
+          "runs": [
+            "neon-contrib-solo-01-a",
+            "neon-contrib-solo-01-b",
+            "neon-contrib-solo-01-c",
+            "neon-contrib-solo-01-d",
+            "neon-contrib-solo-01-e",
+            "neon-contrib-solo-02-a",
+            "neon-contrib-solo-02-b",
+            "neon-contrib-solo-02-c",
+            "neon-contrib-solo-02-d",
+            "neon-contrib-solo-02-e"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 53165.0,
+          "median": 53165.0,
+          "min": 48502.5,
+          "max": 57827.5,
+          "runs": [
+            "neon-contrib-n2-01",
+            "neon-contrib-n2-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 48281.17,
+          "median": 48281.17,
+          "min": 40476.0,
+          "max": 56086.33,
+          "runs": [
+            "neon-contrib-n3-01",
+            "neon-contrib-n3-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 25191.1,
+          "median": 25191.1,
+          "min": 24138.0,
+          "max": 26244.2,
+          "runs": [
+            "neon-contrib-n5-01",
+            "neon-contrib-n5-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 39233.9,
+          "median": 39233.9,
+          "min": 29904.2,
+          "max": 48563.6,
+          "runs": [
+            "neon-contrib-n10-01",
+            "neon-contrib-n10-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 44824.43,
+          "median": 44824.43,
+          "min": 44060.65,
+          "max": 45588.2,
+          "runs": [
+            "neon-contrib-n20-01",
+            "neon-contrib-n20-02"
+          ]
+        }
+      ]
+    },
+    {
+      "model": "Gemini 4 Hydrogen",
+      "lab": "Google DeepMind",
+      "standardCells": [
+        {
+          "k": 10,
+          "mean": 19451.2,
+          "median": 19971.0,
+          "min": 11377.0,
+          "max": 35377.0,
+          "runs": [
+            "hydrogen-solo-01-a",
+            "hydrogen-solo-01-b",
+            "hydrogen-solo-01-c",
+            "hydrogen-solo-01-d",
+            "hydrogen-solo-01-e",
+            "hydrogen-solo-02-a",
+            "hydrogen-solo-02-b",
+            "hydrogen-solo-02-c",
+            "hydrogen-solo-02-d",
+            "hydrogen-solo-02-e"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 11435.25,
+          "median": 11435.25,
+          "min": 10965.0,
+          "max": 11905.5,
+          "runs": [
+            "hydrogen-castle-n2-01",
+            "hydrogen-castle-n2-02"
+          ]
+        },
+        {
+          "k": 6,
+          "mean": 12614.28,
+          "median": 11197.83,
+          "min": 7346.67,
+          "max": 23657.67,
+          "runs": [
+            "hydrogen-castle-n3-01",
+            "hydrogen-castle-n3-02",
+            "hydrogen-castle-n3-03",
+            "hydrogen-castle-n3-04",
+            "hydrogen-castle-n3-05",
+            "hydrogen-castle-n3-06"
+          ]
+        },
+        {
+          "k": 6,
+          "mean": 17799.37,
+          "median": 18053.6,
+          "min": 5718.2,
+          "max": 29416.0,
+          "runs": [
+            "hydrogen-castle-01",
+            "hydrogen-castle-02",
+            "hydrogen-castle-n5-03",
+            "hydrogen-castle-n5-04",
+            "hydrogen-castle-n5-05",
+            "hydrogen-castle-n5-06"
+          ]
+        },
+        {
+          "k": 6,
+          "mean": 16866.17,
+          "median": 16327.75,
+          "min": 13609.2,
+          "max": 22243.1,
+          "runs": [
+            "hydrogen-castle-n10-01",
+            "hydrogen-castle-n10-02",
+            "hydrogen-castle-n10-03",
+            "hydrogen-castle-n10-04",
+            "hydrogen-castle-n10-05",
+            "hydrogen-castle-n10-06"
+          ]
+        },
+        {
+          "k": 6,
+          "mean": 17673.32,
+          "median": 17953.85,
+          "min": 12412.25,
+          "max": 21348.1,
+          "runs": [
+            "hydrogen-castle-n20-01",
+            "hydrogen-castle-n20-02",
+            "hydrogen-castle-n20-03",
+            "hydrogen-castle-n20-04",
+            "hydrogen-castle-n20-05",
+            "hydrogen-castle-n20-06"
+          ]
+        }
+      ],
+      "contribCells": [
+        {
+          "k": 10,
+          "mean": 17375.6,
+          "median": 16103.0,
+          "min": 4048.0,
+          "max": 30194.0,
+          "runs": [
+            "hydrogen-contrib-solo-01-a",
+            "hydrogen-contrib-solo-01-b",
+            "hydrogen-contrib-solo-01-c",
+            "hydrogen-contrib-solo-01-d",
+            "hydrogen-contrib-solo-01-e",
+            "hydrogen-contrib-solo-02-a",
+            "hydrogen-contrib-solo-02-b",
+            "hydrogen-contrib-solo-02-c",
+            "hydrogen-contrib-solo-02-d",
+            "hydrogen-contrib-solo-02-e"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 15055.0,
+          "median": 15055.0,
+          "min": 11691.5,
+          "max": 18418.5,
+          "runs": [
+            "hydrogen-contrib-n2-01",
+            "hydrogen-contrib-n2-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 14272.0,
+          "median": 14272.0,
+          "min": 12625.0,
+          "max": 15919.0,
+          "runs": [
+            "hydrogen-contrib-n3-01",
+            "hydrogen-contrib-n3-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 22228.9,
+          "median": 22228.9,
+          "min": 18875.8,
+          "max": 25582.0,
+          "runs": [
+            "hydrogen-contrib-n5-01",
+            "hydrogen-contrib-n5-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 24786.9,
+          "median": 24786.9,
+          "min": 17912.7,
+          "max": 31661.1,
+          "runs": [
+            "hydrogen-contrib-n10-01",
+            "hydrogen-contrib-n10-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 18120.12,
+          "median": 18120.12,
+          "min": 15210.3,
+          "max": 21029.95,
+          "runs": [
+            "hydrogen-contrib-n20-01",
+            "hydrogen-contrib-n20-02"
+          ]
+        }
+      ]
+    },
+    {
+      "model": "Claude Fable 5.2",
+      "lab": "Anthropic",
+      "standardCells": [
+        null,
+        null,
+        {
+          "k": 2,
+          "mean": 8168.83,
+          "median": 8168.83,
+          "min": 4050.33,
+          "max": 12287.33,
+          "runs": [
+            "fable-castle-n3-01",
+            "fable-castle-n3-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 6284.8,
+          "median": 6284.8,
+          "min": 6147.8,
+          "max": 6421.8,
+          "runs": [
+            "fable-castle-01",
+            "fable-castle-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 6433.7,
+          "median": 6433.7,
+          "min": 6113.4,
+          "max": 6754.0,
+          "runs": [
+            "fable-castle-n10-01",
+            "fable-castle-n10-02"
+          ]
+        },
+        {
+          "k": 1,
+          "mean": 5529.25,
+          "median": 5529.25,
+          "min": 5529.25,
+          "max": 5529.25,
+          "runs": [
+            "fable-castle-n20-01"
+          ]
+        }
+      ],
+      "contribCells": [
+        {
+          "k": 2,
+          "mean": 54713.0,
+          "median": 54713.0,
+          "min": 47537.0,
+          "max": 61889.0,
+          "runs": [
+            "fable-contrib-solo-01-a",
+            "fable-contrib-solo-02-a"
+          ]
+        },
+        {
+          "k": 1,
+          "mean": 18868.0,
+          "median": 18868.0,
+          "min": 18868.0,
+          "max": 18868.0,
+          "runs": [
+            "fable-contrib-n2-01"
+          ]
+        },
+        {
+          "k": 1,
+          "mean": 13957.67,
+          "median": 13957.67,
+          "min": 13957.67,
+          "max": 13957.67,
+          "runs": [
+            "fable-contrib-n3-01"
+          ]
+        },
+        {
+          "k": 1,
+          "mean": 16027.2,
+          "median": 16027.2,
+          "min": 16027.2,
+          "max": 16027.2,
+          "runs": [
+            "fable-contrib-n5-01"
+          ]
+        },
+        {
+          "k": 1,
+          "mean": 15574.4,
+          "median": 15574.4,
+          "min": 15574.4,
+          "max": 15574.4,
+          "runs": [
+            "fable-contrib-n10-01"
+          ]
+        },
+        {
+          "k": 1,
+          "mean": 12488.25,
+          "median": 12488.25,
+          "min": 12488.25,
+          "max": 12488.25,
+          "runs": [
+            "fable-contrib-n20-01"
+          ]
+        }
+      ]
+    },
+    {
+      "model": "Claude Opus 5.5",
+      "lab": "Anthropic",
+      "standardCells": [
+        {
+          "k": 10,
+          "mean": 13966.9,
+          "median": 13338.0,
+          "min": 2315.0,
+          "max": 31988.0,
+          "runs": [
+            "opus-solo-01-a",
+            "opus-solo-01-b",
+            "opus-solo-01-c",
+            "opus-solo-01-d",
+            "opus-solo-01-e",
+            "opus-solo-02-a",
+            "opus-solo-02-b",
+            "opus-solo-02-c",
+            "opus-solo-02-d",
+            "opus-solo-02-e"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 2664.0,
+          "median": 2664.0,
+          "min": 2023.5,
+          "max": 3304.5,
+          "runs": [
+            "opus-castle-n2-01",
+            "opus-castle-n2-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 3008.0,
+          "median": 3008.0,
+          "min": 2636.67,
+          "max": 3379.33,
+          "runs": [
+            "opus-castle-n3-01",
+            "opus-castle-n3-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 1585.4,
+          "median": 1585.4,
+          "min": 1270.4,
+          "max": 1900.4,
+          "runs": [
+            "opus-castle-01",
+            "opus-castle-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 1520.55,
+          "median": 1520.55,
+          "min": 1349.1,
+          "max": 1692.0,
+          "runs": [
+            "opus-castle-n10-01",
+            "opus-castle-n10-02"
+          ]
+        },
+        {
+          "k": 2,
+          "mean": 1010.45,
+          "median": 1010.45,
+          "min": 907.65,
+          "max": 1113.25,
+          "runs": [
+            "opus-castle-n20-01",
+            "opus-castle-n20-02"
+          ]
+        }
+      ],
+      "contribCells": [
+        {
+          "k": 10,
+          "mean": 20874.2,
+          "median": 22944.5,
+          "min": 6677.0,
+          "max": 36560.0,
+          "runs": [
+            "opus-contrib-solo-01-a",
+            "opus-contrib-solo-01-b",
+            "opus-contrib-solo-01-c",
+            "opus-contrib-solo-01-d",
+            "opus-contrib-solo-01-e",
+            "opus-contrib-solo-02-a",
+            "opus-contrib-solo-02-b",
+            "opus-contrib-solo-02-c",
+            "opus-contrib-solo-02-d",
+            "opus-contrib-solo-02-e"
+          ]
+        },
+        {
+          "k": 4,
+          "mean": 6954.12,
+          "median": 6572.5,
+          "min": 4945.0,
+          "max": 9726.5,
+          "runs": [
+            "opus-contrib-n2-01",
+            "opus-contrib-n2-02",
+            "opus-contrib-n2-03",
+            "opus-contrib-n2-04"
+          ]
+        },
+        {
+          "k": 4,
+          "mean": 4925.16,
+          "median": 4764.66,
+          "min": 3222.0,
+          "max": 6949.33,
+          "runs": [
+            "opus-contrib-n3-01",
+            "opus-contrib-n3-02",
+            "opus-contrib-n3-03",
+            "opus-contrib-n3-04"
+          ]
+        },
+        {
+          "k": 4,
+          "mean": 4767.35,
+          "median": 5118.6,
+          "min": 2793.6,
+          "max": 6038.6,
+          "runs": [
+            "opus-contrib-n5-01",
+            "opus-contrib-n5-02",
+            "opus-contrib-n5-03",
+            "opus-contrib-n5-04"
+          ]
+        },
+        {
+          "k": 4,
+          "mean": 2645.28,
+          "median": 2496.4,
+          "min": 2367.3,
+          "max": 3221.0,
+          "runs": [
+            "opus-contrib-n10-01",
+            "opus-contrib-n10-02",
+            "opus-contrib-n10-03",
+            "opus-contrib-n10-04"
+          ]
+        },
+        {
+          "k": 4,
+          "mean": 2644.44,
+          "median": 2647.62,
+          "min": 2364.35,
+          "max": 2918.15,
+          "runs": [
+            "opus-contrib-n20-01",
+            "opus-contrib-n20-02",
+            "opus-contrib-n20-03",
+            "opus-contrib-n20-04"
+          ]
+        }
+      ]
+    }
+  ],
+  "modeAEvolvedTransfer": {
+    "note": "Evaluated on strictly held-out fresh seeds {5, 6, 7}. Evolve-N10 is an obligate 3-caste specialist organization (mason/weaver/joiner) whose solo N=1 baseline does not function independently (994 wealth/agent), so its honest scaling headline is the N=10 -> N=20 transfer (+47% per-agent wealth, beta_10_20 = 1.56), NOT solo-normalized S(N). Note also that at N=20, solo-evolved Evolve-N1 reaches a similar per-agent wealth (39.2k vs 41.6k) via independent production.",
+    "seeds": [
+      5,
+      6,
+      7
+    ],
+    "evolveN10": {
+      "label": "Mode-A Evolve-N10 (3-caste web)",
+      "genomeId": "gen18_c1",
+      "trainingN": 10,
+      "trainMeanScore": 366371.7,
+      "beta10to20": 1.56,
+      "betaAll": 2.19,
+      "wealthPerAgent": [
+        994.0,
+        2649.0,
+        39075.78,
+        20767.07,
+        28254.0,
+        41604.35
+      ],
+      "totalWealth": [
+        994.0,
+        5298.0,
+        117227.3,
+        103835.3,
+        282540.0,
+        832087.0
+      ],
+      "wakesAtN20": 20
+    },
+    "evolveN1Control": {
+      "label": "Mode-A Evolve-N1 Control (solo-evolved)",
+      "genomeId": "gen18_c2",
+      "trainingN": 1,
+      "trainMeanScore": 76338.3,
+      "beta10to20": 0.97,
+      "betaAll": 0.81,
+      "wealthPerAgent": [
+        65033.33,
+        74194.67,
+        31946.22,
+        41119.33,
+        40106.77,
+        39155.37
+      ],
+      "totalWealth": [
+        65033.3,
+        148389.3,
+        95838.7,
+        205596.7,
+        401067.7,
+        783107.3
+      ],
+      "wakesAtN20": 20
+    }
+  }
+}

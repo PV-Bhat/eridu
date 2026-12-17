@@ -1704,15 +1704,26 @@ export function buildFrameFromRealDay(
     let postReaders: string[] = [];
     if (rawPost?.readers) {
       if (Array.isArray(rawPost.readers)) {
-        postReaders = rawPost.readers.map((r) => String(r));
+        postReaders = rawPost.readers.map((r) => String(r)).filter((r) => r !== seat);
       } else if (typeof rawPost.readers === "object") {
-        // `readers` in snapshot is Record<versionStr, seat[]> or Record<seat, ...>
         const rSet = new Set<string>();
-        for (const [k, val] of Object.entries(rawPost.readers)) {
-          if (Array.isArray(val)) {
-            for (const x of val) rSet.add(String(x));
-          } else {
-            rSet.add(k);
+        const curVerKey = rawPost.version != null ? String(rawPost.version) : null;
+        const curVerVal = curVerKey ? (rawPost.readers as Record<string, unknown>)[curVerKey] : undefined;
+        if (Array.isArray(curVerVal)) {
+          for (const x of curVerVal) {
+            const s = String(x);
+            if (s !== seat) rSet.add(s);
+          }
+        } else {
+          for (const [k, val] of Object.entries(rawPost.readers)) {
+            if (Array.isArray(val)) {
+              for (const x of val) {
+                const s = String(x);
+                if (s !== seat) rSet.add(s);
+              }
+            } else if (k !== seat) {
+              rSet.add(k);
+            }
           }
         }
         postReaders = [...rSet];

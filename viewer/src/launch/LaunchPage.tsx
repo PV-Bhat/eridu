@@ -451,7 +451,7 @@ export function LaunchPage({ theme, onToggleTheme, onNavigateViewer }: LaunchPag
             <div class="oe-hero-grid">
               <div class="oe-hero-copy">
                 <p class="oe-kicker">
-                  OPEN TESTBED &amp; 3D OBSERVATORY · <span class="oe-nowrap">SHA-256</span> VERIFIED RULES
+                  OPENERIDU · OPEN TESTBED &amp; 3D OBSERVATORY · <span class="oe-nowrap">SHA-256</span> VERIFIED RULES
                 </p>
                 <h1 class="oe-hero-h1">
                   How productive does an intelligence remain inside a society?
@@ -462,9 +462,9 @@ export function LaunchPage({ theme, onToggleTheme, onNavigateViewer }: LaunchPag
                   every brain and watched what survived for 300 more days on zero LLM calls.
                 </p>
                 <p class="oe-hero-sublead">
-                  Across five frontier models (standard prompt), larger teams consistently produced
-                  less wealth per agent than solo runs. Can we train smaller models to coordinate
-                  better?
+                  Across five frontier models in OpenERiDU (standard prompt), every multi-agent cell
+                  trails solo parity on world-matched means (20/25 on medians, where GPT-6.2 Sol
+                  beats its solo median). Can we train smaller models to coordinate better?
                 </p>
                 <div class="oe-hero-ctas">
                   <Button
@@ -531,8 +531,8 @@ export function LaunchPage({ theme, onToggleTheme, onNavigateViewer }: LaunchPag
               </div>
               <div class="oe-keyline-cell">
                 <div class="oe-keyline-val is-warm">25 / 25</div>
-                <div class="oe-keyline-title">Below Solo Parity</div>
-                <div class="oe-keyline-sub">Every standard-prompt cell trails 1.00× control-adj parity; 10/10 paired N=5</div>
+                <div class="oe-keyline-title">Below Parity (Mean)</div>
+                <div class="oe-keyline-sub">25/25 standard mean cells (&lt;1.0×; 20/25 on medians; k=2 shared vs k=10 solo; N=1–2 monument cap relaxed)</div>
               </div>
               <div class="oe-keyline-cell">
                 <div class="oe-keyline-val">0 / 88</div>

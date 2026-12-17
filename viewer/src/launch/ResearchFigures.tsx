@@ -431,13 +431,13 @@ export function ResearchFigures({ theme, onOpenViewer }: ResearchFiguresProps) {
     if (activeFig === "synergy") {
       if (fig1Prompt === "standard") {
         return {
-          headline: "All 25 standard-prompt comparisons fall below solo parity",
+          headline: "All 25 standard-prompt mean cells fall below solo parity (20/25 on medians)",
           estimator:
             fig1Metric === "control"
-              ? "Estimator: Control-adjusted σ_adj(N) normalized against deterministic StewardCastle ceil(N/3) scaling"
-              : "Estimator: Mean per-agent wealth(N) ÷ Solo N=1 mean (recomputed live from cell means)",
+              ? "Estimator: Control-adjusted σ_adj(N) vs StewardCastle ceil(N/3) · k=2 shared vs k=10 solo · N=1–2 monument cap relaxed"
+              : "Estimator: Mean per-agent wealth(N) ÷ Solo N=1 mean (20/25 below parity on medians; k=2 shared vs k=10 solo)",
           paragraphs: [
-            "Swarm Scaling Synergy S(N) = V(N) / (N · V(1)) compares per-agent output in a team of size N against each model's own 10-seed solo baseline. While GPT-6.2 Sol (0.99× raw / 0.92× control-adj at N=10) and Gemini 4 Hydrogen (0.92× / 0.86× at N=5) partially recover at medium scale, no model reaches 1.00× parity in any of the 25 multi-agent cells.",
+            "Swarm Scaling Synergy S(N) = V(N) / (N · V(1)) compares per-agent output in a team of size N against each model's own 10-seed solo baseline (most multi-agent cells pool k = 2 shared runs; monument contributor thresholds are capped at min(required, N) for N = 1–2). On world-matched means, all 25/25 standard cells fall below 1.00× parity (GPT-6.2 Sol peaks at 0.99× raw / 0.92× control-adj at N=10; Hydrogen at 0.92× / 0.86× at N=5). On medians, 20/25 fall below parity while GPT-6.2 Sol exceeds its solo median at every group size (1.01×–1.46×).",
             "Individual solo capability and collective retention diverge sharply: GPT-6.2 Astra leads solo wealth at 2.64M yet drops to 0.05×–0.26× raw (0.05×–0.24× control-adj) in teams (N=20 is a single-seed hollow marker, k=1). Because solo means can be heavy-tailed, the paired world-matched 5×Solo vs. Shared(N=5) check below confirms 10/10 below parity on identical worlds.",
           ],
         };
@@ -455,7 +455,7 @@ export function ResearchFigures({ theme, onOpenViewer }: ResearchFiguresProps) {
     if (activeFig === "wealth") {
       const scaleDesc =
         fig2Scale === "log"
-          ? "Log10 spacing reveals three orders of magnitude separating frontier labs alongside the steep N=1→2 drop on the dotted Solo Grid connectors."
+          ? "Log10 spacing reveals ~330×–1,150× separation across frontier labs at equal team sizes (N=3..20; 66×–206× at N=1..2 where monument contributor rules are relaxed) alongside the steep N=1→2 drop."
           : "Linear scale highlights GPT-6.2 Astra's solo compounding dominance (2.64M/agent) and its N=20 total city wealth (13.8M, single-seed k=1 hollow marker).";
       const metricDesc =
         fig2Metric === "perAgent"

@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { MountedObservatoryScene } from "./scene";
 import type { ShowcaseCameraPreset } from "./timeline-deck";
-import type { AtmospherePreset, CartTrip, InfoView, ObservatoryState, ResearchDayFrame } from "./types";
+import {
+  resolveAtmospherePreset, type AtmospherePreset, type CartTrip, type InfoView,
+  type ObservatoryState, type ResearchDayFrame,
+} from "./types";
 import { agentName } from "../names";
 import { defaultMeasure, compareDistricts, deltaColor, measures, signed as delta, type Measure } from "./district-change";
 
@@ -33,7 +36,7 @@ const angles = [
   ["harbor","Harbor","M3 11h14l-3 5H6z M10 2v9m0-8L5 9h5m2-5 3 5h-3"],
   ["suburbs","Outskirts","M2 10l6-6 6 6m-10 0v7h8v-7m4-4v11m-2-9 2-6 2 6"],
 ] as const;
-const skies = [["mediterranean","Noon"],["golden_hour","Gold"],["cyber_dusk","Dusk"]] as const;
+const skies = [["mediterranean_noon","Noon"],["golden_harbor","Gold"],["synthwave_dawn","Dawn"]] as const;
 const pages = ["Growth","Policies","Trade","Signals","Sleep"] as const;
 type Page = typeof pages[number];
 const pageForView:Record<InfoView,Page> = {score:"Growth",custom:"Growth",city:"Growth",agents:"Sleep",policies:"Policies",trade:"Trade",signals:"Signals",awake:"Sleep"};
@@ -362,7 +365,7 @@ export function CityStudy(p:Props) {
     {cameraMenu && <div class="study-panel camera-list" role="dialog" aria-label="Camera and light">
       <header class="study-heading"><strong>Camera</strong>
         <button aria-label="Close camera" onClick={()=>setCameraMenu(false)}>×</button></header>
-      <div class="study-tabs">{skies.map(([s,label])=><button aria-pressed={p.atmosphere===s}
+      <div class="study-tabs">{skies.map(([s,label])=><button aria-pressed={resolveAtmospherePreset(p.atmosphere)===s}
         onClick={()=>patch({view:"city",atmospherePreset:s})}>{label}</button>)}</div>
       {angles.map(([id,label,d])=><button type="button" class="study-row" aria-pressed={id===p.preset} onClick={()=>p.camera(id)}>
         <svg viewBox="0 0 20 20"><path d={d}/></svg>{label}

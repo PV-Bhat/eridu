@@ -5,7 +5,7 @@
  *   - Rising artisan chimney & hearth smoke plumes anchored to REAL kilns, bakeries, wineries, joineries & houses.
  *   - Soaring flocks of articulated V-wing swallows & harbor gulls wheeling over the Castle, river bend & harbor.
  *   - Sun-glint river sparkles, civic fountain mist, golden-hour sun motes & festival market pennants.
- *   - Cyber-Sumer dusk window lanterns glowing across the whole city.
+ *   - Synthwave Dawn window lanterns glowing across the whole city.
  *
  * Every layer is a single instanced draw call (7 total), frustum-independent, distance-faded by the
  * viewer render-distance multiplier, frozen with Play/Pause, and cleanly hidden in whiteout analysis lenses.
@@ -15,6 +15,8 @@ import {
   AdditiveBlending,
   BufferGeometry,
   Color,
+  DataTexture,
+  LinearFilter,
   DoubleSide,
   Float32BufferAttribute,
   Group,
@@ -31,12 +33,10 @@ import {
   type Blending,
 } from "three";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
-import type {
-  AtmospherePreset,
-  EconomicBuildingAnchor,
-  InfoView,
-  MachineEraVisualState,
-  RenderDistancePreset,
+import {
+  ATMOSPHERE_ALIASES, resolveAtmospherePreset,
+  type AtmosphereId, type AtmospherePreset, type EconomicBuildingAnchor,
+  type InfoView, type MachineEraVisualState, type RenderDistancePreset,
 } from "./types";
 
 // ---------------------------------------------------------------- Presets
@@ -53,7 +53,35 @@ export function renderDistanceMultiplier(preset: RenderDistancePreset | undefine
   return (preset && RENDER_DISTANCE_MULTIPLIERS[preset]) || RENDER_DISTANCE_MULTIPLIERS.far;
 }
 
+export {
+  ATMOSPHERE_PRESET_IDS as ATMOSPHERE_IDS, ATMOSPHERE_ALIASES, resolveAtmospherePreset,
+  type AtmosphereId, type AtmospherePreset,
+} from "./types";
+
+function withAliases<T>(looks: Record<AtmosphereId, T>): Readonly<Record<AtmospherePreset, T>> {
+  // Old links can still index these tables, but selectors only enumerate canonical looks.
+  for (const [alias, id] of Object.entries(ATMOSPHERE_ALIASES)) {
+    Object.defineProperty(looks, alias, { value: looks[id] });
+  }
+  return looks as Record<AtmospherePreset, T>;
+}
+
+// North is -Z and east is +X. Keep the rig at a constant distance from its target.
+function sunPosition(elevation: number, azimuth: number) {
+  const el = elevation * Math.PI / 180, az = azimuth * Math.PI / 180;
+  const r = 300 * Math.cos(el);
+  return { elevation, azimuth, sunOffset: [r * Math.sin(az), 300 * Math.sin(el), -r * Math.cos(az)] as const };
+}
+
 export interface AtmospherePalette {
+  label: string;
+  elevation: number;
+  azimuth: number;
+  discTop: number;
+  discBottom: number;
+  cloudCoverage: number;
+  cirrus: number;
+  windowsLit: number;
   sunColor: number;
   sunIntensity: number;
   /** Sun offset from the camera target (x, y, z): lower `y` = lower elevation & longer sculptural shadows. */
@@ -77,108 +105,52 @@ export interface AtmospherePalette {
   terrainNight: number;
 }
 
-export const ATMOSPHERE_PRESETS: Readonly<Record<AtmospherePreset, AtmospherePalette>> = {
-  // Bright crisp sunlit azure Mediterranean noon.
-  mediterranean: {
-    sunColor: 0xfff4e0,
-    sunIntensity: 3.2,
-    sunOffset: [160, 255, 118],
-    fillColor: 0x7aa4d6,
-    fillIntensity: 0.42,
-    hemiSky: 0x9bc4f0,
-    hemiGround: 0x6b7c4a,
-    hemiIntensity: 0.58,
-    zenith: 0x2f6fc0,
-    horizon: 0xdbe8f2,
-    sunHalo: 0xfff6e2,
-    skyGround: 0xd6c7ae,
-    fogColor: 0xe2e6e6,
-    fogDensity: 0.00027,
-    exposure: 1.02,
-    bloom: 0.0,
-    cloudShadow: 0.24,
-    terrainWarmth: 0.0,
-    terrainNight: 0.0,
+export const ATMOSPHERE_PRESETS = withAliases<AtmospherePalette>({
+  dawn_rise: {
+    label: "Dawn rise", ...sunPosition(7, 96), sunColor: 0xffb27a, sunIntensity: 2.35,
+    discTop: 0xffd9a3, discBottom: 0xe0703a, zenith: 0x2c3a66, horizon: 0xf3a878,
+    sunHalo: 0xffb27a, skyGround: 0x383448, fogColor: 0x6a5a6e, fogDensity: 0.00031,
+    fillColor: 0x6270a4, fillIntensity: 0.56, hemiSky: 0x5c5b84, hemiGround: 0x45353a, hemiIntensity: 0.68,
+    exposure: 1, bloom: 0, cloudCoverage: 0.30, cirrus: 0.55, cloudShadow: 0.16,
+    terrainWarmth: 0.32, terrainNight: 0.16, windowsLit: 0.40,
   },
-  // Crisp, warm Original ERiDU Golden Hour sunlight (sculptural ~26.7° sun, pale mineral blue zenith to warm ivory-sand horizon).
-  golden_hour: {
-    sunColor: 0xffe1ae,
-    sunIntensity: 3.48,
-    sunOffset: [225, 132, 136],
-    fillColor: 0x739fea,
-    fillIntensity: 0.58,
-    hemiSky: 0x95bafa,
-    hemiGround: 0x827379,
-    hemiIntensity: 0.76,
-    zenith: 0x3b76bd,
-    horizon: 0xf4e3cc,
-    sunHalo: 0xffe0a8,
-    skyGround: 0xd8c3a5,
-    fogColor: 0xebd9c4,
-    fogDensity: 0.00027,
-    exposure: 1.04,
-    bloom: 0.0,
-    cloudShadow: 0.25,
-    terrainWarmth: 0.26,
-    terrainNight: 0.0,
+  mediterranean_noon: {
+    label: "Mediterranean noon", ...sunPosition(58, 168), sunColor: 0xfff4e0, sunIntensity: 3.2,
+    discTop: 0xfffaf0, discBottom: 0xfffaf0, zenith: 0x3f7fd0, horizon: 0xcfe3f2,
+    sunHalo: 0xfff4e0, skyGround: 0xd6c7ae, fogColor: 0xe2e6e6, fogDensity: 0.00024,
+    fillColor: 0x7aa4d6, fillIntensity: 0.42, hemiSky: 0x9bc4f0, hemiGround: 0x6b7c4a, hemiIntensity: 0.58,
+    exposure: 1.02, bloom: 0, cloudCoverage: 0.22, cirrus: 0.15, cloudShadow: 0.24,
+    terrainWarmth: 0, terrainNight: 0, windowsLit: 0,
   },
-  // Dramatic Cyber-Sumer twilight: lapis sky, calmer muted sunset horizon (~25% cooler distant hill bounce so the warm city skyline leads!) & glowing golden window lanterns.
-  cyber_dusk: {
-    sunColor: 0xd99262,
-    sunIntensity: 1.52,
-    sunOffset: [238, 74, 122],
-    fillColor: 0x5674cc,
-    fillIntensity: 0.54,
-    hemiSky: 0x364b88,
-    hemiGround: 0x2f252e,
-    hemiIntensity: 0.64,
-    zenith: 0x111930,
-    horizon: 0x9e715b,
-    sunHalo: 0xd69f74,
-    skyGround: 0x24243a,
-    fogColor: 0x343852,
-    fogDensity: 0.0004,
-    exposure: 0.96,
-    bloom: 0.05,
-    cloudShadow: 0.1,
-    terrainWarmth: 0.34,
-    terrainNight: 0.38,
+  golden_harbor: {
+    label: "Golden harbor", ...sunPosition(18, 232), sunColor: 0xffe1ae, sunIntensity: 3.48,
+    discTop: 0xffe2b0, discBottom: 0xf39a4e, zenith: 0x4a6ea8, horizon: 0xf6cf9c,
+    sunHalo: 0xffe1ae, skyGround: 0xd8c3a5, fogColor: 0xebd9c4, fogDensity: 0.00027,
+    fillColor: 0x739fea, fillIntensity: 0.58, hemiSky: 0x95bafa, hemiGround: 0x827379, hemiIntensity: 0.76,
+    exposure: 1.04, bloom: 0, cloudCoverage: 0.38, cirrus: 0.35, cloudShadow: 0.25,
+    terrainWarmth: 0.26, terrainNight: 0, windowsLit: 0.10,
   },
-  // OpenERiDU brand sunrise (Opus #232 §5): 5° sun behind the river axis, peach key #ffb27a,
-  // indigo-mauve zenith #3b3f63 -> sunrise rose #d98a7a -> peach band #f2b38a, fog #6a5a6e (+15%).
-  dawn_eridu: {
-    sunColor: 0xffb27a,
-    sunIntensity: 2.35,
-    sunOffset: [86, 25, -272],
-    fillColor: 0x6270a4,
-    fillIntensity: 0.56,
-    hemiSky: 0x5c5b84,
-    hemiGround: 0x45353a,
-    hemiIntensity: 0.68,
-    zenith: 0x3b3f63,
-    horizon: 0xd98a7a,
-    sunHalo: 0xf2b38a,
-    skyGround: 0x383448,
-    fogColor: 0x6a5a6e,
-    fogDensity: 0.00031,
-    exposure: 1.0,
-    bloom: 0.035,
-    cloudShadow: 0.16,
-    terrainWarmth: 0.32,
-    terrainNight: 0.16,
+  nordic_crisp: {
+    label: "Nordic crisp", ...sunPosition(34, 150), sunColor: 0xf4f8ff, sunIntensity: 2.9,
+    discTop: 0xffffff, discBottom: 0xffffff, zenith: 0x3a6fb8, horizon: 0xdbe7f0,
+    sunHalo: 0xf4f8ff, skyGround: 0xbfc4c6, fogColor: 0xdbe7f0, fogDensity: 0.00018,
+    fillColor: 0x91afca, fillIntensity: 0.32, hemiSky: 0xb7d4ee, hemiGround: 0x707877, hemiIntensity: 0.52,
+    exposure: 0.98, bloom: 0, cloudCoverage: 0.48, cirrus: 0.10, cloudShadow: 0.28,
+    terrainWarmth: 0, terrainNight: 0, windowsLit: 0,
   },
-};
+  synthwave_dawn: {
+    label: "Synthwave Dawn", ...sunPosition(4.5, 212), sunColor: 0xe58a5c, sunIntensity: 1.5,
+    discTop: 0xffb36b, discBottom: 0xe0563a, zenith: 0x241a4a, horizon: 0xe8845e,
+    sunHalo: 0xe58a5c, skyGround: 0x24243a, fogColor: 0x343852, fogDensity: 0.00040,
+    fillColor: 0x5674cc, fillIntensity: 0.54, hemiSky: 0x364b88, hemiGround: 0x2f252e, hemiIntensity: 0.64,
+    exposure: 0.96, bloom: 0, cloudCoverage: 0.26, cirrus: 0.60, cloudShadow: 0.10,
+    terrainWarmth: 0.34, terrainNight: 0.38, windowsLit: 0.85,
+  },
+});
 
-export function atmospherePalette(preset: AtmospherePreset | undefined | null): AtmospherePalette {
-  return (preset && ATMOSPHERE_PRESETS[preset]) || ATMOSPHERE_PRESETS.golden_hour;
+export function atmospherePalette(preset?: string | null): AtmospherePalette {
+  return ATMOSPHERE_PRESETS[resolveAtmospherePreset(preset)];
 }
-
-const SKYBOX_FILES: Readonly<Record<AtmospherePreset, string>> = {
-  golden_hour: "skyboxes/golden_hour.jpg",
-  mediterranean: "skyboxes/mediterranean.jpg",
-  cyber_dusk: "skyboxes/cyber_dusk.jpg",
-  dawn_eridu: "",
-};
 
 /** Resolve a static asset path under `viewer/public/` cleanly against Vite's `import.meta.env.BASE_URL` (zero circular import). */
 function resolveStaticAssetUrl(relPath: string, baseOverride?: string): string {
@@ -199,100 +171,55 @@ function resolveStaticAssetUrl(relPath: string, baseOverride?: string): string {
   return `${normBase}${cleanRel}`;
 }
 
-/** Resolve the local CC0 2K equirectangular skybox URL for `preset` under any root or GitHub Pages project subpath. */
-export function resolveSkyboxUrl(preset: AtmospherePreset, baseOverride?: string): string {
-  const rel = SKYBOX_FILES[preset] ?? SKYBOX_FILES.golden_hour;
-  return resolveStaticAssetUrl(rel, baseOverride);
-}
+export const CLOUD_FIELD_URL = resolveStaticAssetUrl("sky/cloud-field.png");
 
-/** Local CC0 2K equirectangular photographic cloud skyboxes (Poly Haven Pure Sky, `viewer/public/skyboxes/`). */
-export const SKYBOX_URLS: Readonly<Record<AtmospherePreset, string>> = {
-  golden_hour: resolveSkyboxUrl("golden_hour"),
-  mediterranean: resolveSkyboxUrl("mediterranean"),
-  cyber_dusk: resolveSkyboxUrl("cyber_dusk"),
-  dawn_eridu: "",
-};
-
-/** Analytic 3D-style Filmic Color-Grading LUT parameters (Cities: Skylines II / Manor Lords film stock). */
 export interface AtmosphereLutParams {
-  /** Shadow lift RGB tint (cool slate-blue in golden hour, deep lapis in cyber dusk). */
-  shadowTint: readonly [number, number, number];
-  /** Midtone gamma multiplier (rich terracotta/ochre depth without muddiness). */
-  midtoneTint: readonly [number, number, number];
-  /** Highlight gain RGB tint (warm amber-gold in golden hour, crisp sunlit Aegean in mediterranean). */
-  highlightTint: readonly [number, number, number];
-  /** Filmic toe/shoulder S-curve contrast (`0.0` = linear, `~0.14` = crisp cinema). */
+  shadowTint: number;
+  highlightTint: number;
   contrast: number;
-  /** Subtle perceptual saturation (`1.0` = neutral). */
+  contrastPivot: number;
   saturation: number;
-  /** Subtle terracotta/earth midtone richness boost (`0.0..0.25`). */
+  vibrance: number;
   terracottaRichness: number;
-  /** Subtle micro-contrast local sharpening (`0.0..0.25`). */
   microContrast: number;
-  /** Skybox display tint + brightness multiplier so photographic clouds match the preset's sun temperature. */
-  skyTint: readonly [number, number, number];
-  skyExposure: number;
 }
 
-export const ATMOSPHERE_LUT_PRESETS: Readonly<Record<AtmospherePreset, AtmosphereLutParams>> = {
-  golden_hour: {
-    shadowTint: [0.842, 0.956, 1.21],
-    midtoneTint: [1.03, 0.995, 0.955],
-    highlightTint: [1.10, 1.036, 0.91],
-    contrast: 0.13,
-    saturation: 1.07,
-    terracottaRichness: 0.16,
-    microContrast: 0.16,
-    skyTint: [1.06, 0.99, 0.90],
-    skyExposure: 1.02,
-  },
-  mediterranean: {
-    shadowTint: [0.975, 0.995, 1.03],
-    midtoneTint: [1.01, 1.01, 0.995],
-    highlightTint: [1.03, 1.02, 0.98],
-    contrast: 0.10,
-    saturation: 1.05,
-    terracottaRichness: 0.10,
-    microContrast: 0.14,
-    skyTint: [1.0, 1.01, 1.03],
-    skyExposure: 1.04,
-  },
-  cyber_dusk: {
-    shadowTint: [0.89, 0.94, 1.10],
-    midtoneTint: [0.985, 0.985, 1.025],
-    highlightTint: [1.04, 0.99, 0.94],
-    contrast: 0.15,
-    saturation: 1.03,
-    terracottaRichness: 0.10,
-    microContrast: 0.17,
-    skyTint: [0.92, 0.92, 1.07],
-    skyExposure: 0.86,
-  },
-  dawn_eridu: {
-    shadowTint: [0.90, 0.92, 1.12],
-    midtoneTint: [1.02, 0.985, 0.99],
-    highlightTint: [1.08, 1.01, 0.94],
-    contrast: 0.14,
-    saturation: 1.06,
-    terracottaRichness: 0.14,
-    microContrast: 0.16,
-    skyTint: [1.0, 1.0, 1.0],
-    skyExposure: 1.0,
-  },
-};
+export const ATMOSPHERE_LUT_PRESETS = withAliases<AtmosphereLutParams>({
+  dawn_rise: { shadowTint: 0x1d2a4a, highlightTint: 0xffd9b0, contrast: 1.06, contrastPivot: 0.40,
+    saturation: 0.96, vibrance: 0.10, terracottaRichness: 0.5, microContrast: 0.10 },
+  mediterranean_noon: { shadowTint: 0x22364a, highlightTint: 0xfff6e6, contrast: 1.08, contrastPivot: 0.45,
+    saturation: 1.04, vibrance: 0.06, terracottaRichness: 0.35, microContrast: 0.14 },
+  golden_harbor: { shadowTint: 0x2a2f4a, highlightTint: 0xffe0b3, contrast: 1.10, contrastPivot: 0.42,
+    saturation: 1.02, vibrance: 0.14, terracottaRichness: 0.6, microContrast: 0.16 },
+  nordic_crisp: { shadowTint: 0x1f3348, highlightTint: 0xf2f7ff, contrast: 1.14, contrastPivot: 0.45,
+    saturation: 0.90, vibrance: 0.04, terracottaRichness: 0.15, microContrast: 0.18 },
+  synthwave_dawn: { shadowTint: 0x2a1848, highlightTint: 0xffb890, contrast: 1.12, contrastPivot: 0.36,
+    saturation: 0.94, vibrance: 0.22, terracottaRichness: 0.4, microContrast: 0.10 },
+});
 
-export function atmosphereLut(preset: AtmospherePreset | undefined | null): AtmosphereLutParams {
-  return (preset && ATMOSPHERE_LUT_PRESETS[preset]) || ATMOSPHERE_LUT_PRESETS.golden_hour;
+export function atmosphereLut(preset?: string | null): AtmosphereLutParams {
+  return ATMOSPHERE_LUT_PRESETS[resolveAtmospherePreset(preset)];
 }
 
-/**
- * Analytic 3D-style Filmic Color-Grading LUT shader definition for `ShaderPass`:
- *   - Split-tone shadow / midtone / highlight film stock grading (Lift / Gamma / Gain).
- *   - Filmic toe/shoulder contrast curve + subtle terracotta/masonry midtone richness.
- *   - Gentle luminance-safe micro-contrast unsharp detail (zero haloing, never over-fried!).
- */
+/** Linear RGB, adjacent 32x32 blue slices. Rows increase with green, no flipY. */
+export function createIdentityLutStrip(): DataTexture {
+  const pixels = new Uint8Array(32 ** 3 * 4);
+  for (let g = 0; g < 32; g++) for (let b = 0; b < 32; b++) for (let r = 0; r < 32; r++) {
+    const i = 4 * (g * 1024 + b * 32 + r);
+    pixels[i] = Math.round(r * 255 / 31);
+    pixels[i + 1] = Math.round(g * 255 / 31);
+    pixels[i + 2] = Math.round(b * 255 / 31);
+    pixels[i + 3] = 255;
+  }
+  const texture = new DataTexture(pixels, 1024, 32);
+  texture.minFilter = texture.magFilter = LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function createFilmicLutShaderConfig(width: number, height: number) {
-  const init = ATMOSPHERE_LUT_PRESETS.golden_hour;
+  const init = ATMOSPHERE_LUT_PRESETS.golden_harbor;
+  const identity = createIdentityLutStrip();
   return {
     name: "EriduFilmicLutShader",
     uniforms: {
@@ -302,6 +229,7 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uCameraHeight: { value: 0 },
       uViewUp: { value: new Vector3(0,1,0) },
       uRayScale: { value: new Vector2() },
+      uSeaView: { value: new Vector2() },
       uAirColor: { value: new Color(0xe7d6bf) },
       uResolution: { value: new Vector2(Math.max(1, width), Math.max(1, height)) },
       uStrength: { value: 1.0 },
@@ -309,9 +237,15 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uPostFade: { value: 1.0 },
       /** Normalized Split Compare X divider (`1.0` = full screen; `vUv.x >= uSplitX` bypasses LUT cleanly). */
       uSplitX: { value: 1.0 },
-      uShadowTint: { value: new Color(init.shadowTint[0], init.shadowTint[1], init.shadowTint[2]) },
-      uMidtoneTint: { value: new Color(init.midtoneTint[0], init.midtoneTint[1], init.midtoneTint[2]) },
-      uHighlightTint: { value: new Color(init.highlightTint[0], init.highlightTint[1], init.highlightTint[2]) },
+      uShadowTint: { value: new Color(init.shadowTint) },
+      uHighlightTint: { value: new Color(init.highlightTint) },
+      uContrastPivot: { value: init.contrastPivot },
+      uVibrance: { value: init.vibrance },
+      uFirstLight: { value: 0 },
+      uLutA: { value: identity },
+      uLutB: { value: identity },
+      uLutBlend: { value: 0 },
+      uLutMix: { value: 0 },
       uContrast: { value: init.contrast },
       uSaturation: { value: init.saturation },
       uTerracottaRichness: { value: init.terracottaRichness },
@@ -335,7 +269,17 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uniform float uPostFade;
       uniform float uSplitX;
       uniform vec3 uShadowTint;
-      uniform vec3 uMidtoneTint;
+      uniform float uContrastPivot, uVibrance, uFirstLight;
+      uniform sampler2D uLutA, uLutB;
+      uniform float uLutBlend, uLutMix;
+
+      vec3 sampleStrip(sampler2D strip, vec3 color) {
+        vec3 p = clamp(color, 0.0, 1.0) * 31.0;
+        float slice = floor(p.b);
+        vec2 uv = (p.rg + vec2(32.0 * slice, 0.0) + 0.5) / vec2(1024.0, 32.0);
+        vec2 nextUV = uv + vec2(step(slice, 30.0) / 32.0, 0.0);
+        return mix(texture2D(strip, uv).rgb, texture2D(strip, nextUV).rgb, fract(p.b));
+      }
       uniform vec3 uHighlightTint;
       uniform float uContrast;
       uniform float uSaturation;
@@ -350,6 +294,7 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uniform float uCameraHeight;
       uniform vec3 uViewUp;
       uniform vec2 uRayScale;
+      uniform vec2 uSeaView; // vertical ray offset and camera height above the sea
       uniform vec3 uAirColor;
       varying vec2 vUv;
 
@@ -451,6 +396,15 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
                       + contact(offset * vec2(0.86, -0.36), d, maxU, radius * 0.94)
                       + contact(offset * vec2(0.86, 0.36), d, maxU, radius * 0.94)
                       + contact(offset * vec2(0.36, -0.86), d, maxU, radius * 0.94);
+            // At grazing angles a pixel crosses several swells. Depth differences
+            // there are wave slopes, which the contact filter reads as dark pits.
+            if (uSeaView.y > 0.0) {
+              vec3 ray = vec3((vUv * 2.0 - 1.0) * uRayScale, -1.0);
+              float slope = dot(ray, uViewUp) + uSeaView.x;
+              float aboveSea = uSeaView.y + d * slope;
+              float waterline = 1.0 - smoothstep(0.30, 0.52, abs(aboveSea));
+              occ *= 1.0 - waterline * (1.0 - smoothstep(0.10, 0.23, abs(slope)));
+            }
             col *= 1.0 - vec3(0.63, 0.56, 0.43) * (min(1.0, occ * 1.44 / float(uContactPairs)) * postFade);
           }
         }
@@ -461,28 +415,35 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
         float wShadow = pow(clamp(1.0 - pLum * 1.45, 0.0, 1.0), 1.6);
         float wHigh = pow(clamp((pLum - 0.36) * 1.65, 0.0, 1.0), 1.5);
         float wMid = clamp(1.0 - wShadow - wHigh, 0.0, 1.0);
-        vec3 gradeMul = uShadowTint * wShadow + uMidtoneTint * wMid + uHighlightTint * wHigh;
-        vec3 graded = col * gradeMul;
+        vec3 graded = col * mix(vec3(1.0), uHighlightTint, 0.28 * wHigh);
+        graded += uShadowTint * (0.12 * wShadow);
 
         // 3. Subtle terracotta/burnt-umber midtone depth (enriches Sumerian bricks & roofs without over-frying greens/skies)
         float warmHue = clamp((graded.r - max(graded.g, graded.b) * 0.92) * 2.8, 0.0, 1.0) * wMid;
         graded *= mix(vec3(1.0), vec3(1.03, 0.945, 0.89), warmHue * uTerracottaRichness);
 
-        // 4. Filmic toe & shoulder S-curve contrast around mid-grey pivot (0.18 linear)
-        vec3 pivot = vec3(0.18);
-        vec3 curved = pivot * pow(max(graded / pivot, vec3(1e-4)), vec3(1.0 + uContrast));
-        // Gentle highlight rolloff so golden clouds & sun glints keep rich creamy detail
-        curved = mix(curved, curved / (1.0 + max(curved - 1.25, vec3(0.0)) * 0.22), smoothstep(0.95, 1.8, eriduLuma(curved)));
+        // The contrast pivot is perceptual. Preserve HDR ratios for the fused ACES shoulder.
+        vec3 pivot = vec3(uContrastPivot * uContrastPivot);
+        vec3 curved = pivot * pow(max(graded / pivot, vec3(1e-4)), vec3(uContrast));
 
         // 5. Luminance-preserving perceptual saturation (vibrance-weighted so already-saturated pixels stay tasteful)
         float gLum = eriduLuma(curved);
         float maxC = max(curved.r, max(curved.g, curved.b));
         float minC = min(curved.r, min(curved.g, curved.b));
         float sat = (maxC - minC) / max(maxC, 1e-4);
-        float effSat = 1.0 + (uSaturation - 1.0) * (1.0 - sat * 0.45);
+        float effSat = uSaturation + uVibrance * (1.0 - sat) * (1.0 - sat);
         curved = mix(vec3(gLum), curved, effSat);
 
         vec3 outCol = mix(col, max(curved, vec3(0.0)), clamp(uStrength, 0.0, 1.0));
+        if (uLutMix > 0.0) {
+          vec3 mapped = mix(sampleStrip(uLutA, outCol), sampleStrip(uLutB, outCol), uLutBlend);
+          outCol = mix(outCol, mapped + max(outCol - 1.0, 0.0), uLutMix * uStrength);
+        }
+        // Beat 2 fades a warm veil before tone mapping, including the sky.
+        // Keep the sun brighter than its surroundings. A full-screen white
+        // lift would erase the indigo sky and the sea during the dissolve.
+        float dawnBand = 1.0 - smoothstep(0.0, 0.48, abs(vUv.y - 0.44));
+        outCol += vec3(0.14, 0.055, 0.018) * dawnBand * uFirstLight * postFade;
         gl_FragColor = vec4(outCol, base.a);
       }
     `,
@@ -1171,7 +1132,7 @@ export function createLivingCity(): LivingCity {
   const mist = makeParticleLayer("FountainMist", MODE_MIST, MAX_FOUNTAINS * MIST_PER_FOUNTAIN, NormalBlending, 90, 200);
   const riverMist = makeParticleLayer("RiverMistRibbons", MODE_RIVER_MIST, MAX_RIVER_MIST, NormalBlending, 130, 340);
   const motes = makeParticleLayer("SunMotes", MODE_MOTE, MAX_MOTES, AdditiveBlending, 70, 190);
-  const lanterns = makeParticleLayer("DuskLanterns", MODE_LANTERN, MAX_LANTERNS, AdditiveBlending, 380, 900);
+  const lanterns = makeParticleLayer("DawnLanterns", MODE_LANTERN, MAX_LANTERNS, AdditiveBlending, 380, 900);
   const lanternSeatRank = new InstancedBufferAttribute(new Float32Array(MAX_LANTERNS), 1);
   lanterns.geo.setAttribute("aSeatRank", lanternSeatRank);
   const lanternInferProgress = { value: 0.0 };
@@ -1278,7 +1239,7 @@ export function createLivingCity(): LivingCity {
   let splitCompare = false;
   let splitHalfVisible = true;
   let enabled = true;
-  let atmosphere: AtmospherePreset = "golden_hour";
+  let atmosphere: AtmospherePreset = "golden_harbor";
   let drawMult = 1.0;
   let baseDrawMult = 1.0;
   let renderTier: "interactive" | "studio" | "cinema_4k" = "interactive";
@@ -1607,7 +1568,7 @@ export function createLivingCity(): LivingCity {
       motes.params.needsUpdate = true;
     }
 
-    // --- Cyber-dusk & Day-100 "The Last Thought" mind-light lanterns on real buildings (stride-sampled to the pool capacity)
+    // --- Synthwave Dawn & Day-100 "The Last Thought" mind-light lanterns on real buildings (stride-sampled to the pool capacity)
     const lanternSeatIds: (string | null)[] = [];
     {
       const arr = lanterns.origin.array as Float32Array;
@@ -1824,7 +1785,7 @@ export function createLivingCity(): LivingCity {
   }
 
   function applyAtmosphereLook() {
-    if (atmosphere === "cyber_dusk") {
+    if (atmosphere === "synthwave_dawn") {
       smoke.color.value.setHex(machineEraVisual.active ? 0xe6d0be : 0xb4a4a8);
       smoke.color2.value.setHex(machineEraVisual.active ? 0x907466 : 0x685c66);
       smoke.opacity.value = machineEraVisual.active ? 0.36 : 0.25;
@@ -1842,7 +1803,7 @@ export function createLivingCity(): LivingCity {
       lanterns.opacity.value = 1.0;
       birdLight.value = 0.55;
       pennantLight.value = 0.55;
-    } else if (atmosphere === "dawn_eridu") {
+    } else if (atmosphere === "dawn_rise") {
       smoke.color.value.setHex(machineEraVisual.active ? 0xf0d6cc : 0xe4c6c0);
       smoke.color2.value.setHex(machineEraVisual.active ? 0x9e7d86 : 0x7e6878);
       smoke.opacity.value = machineEraVisual.active ? 0.34 : 0.27;
@@ -1862,7 +1823,7 @@ export function createLivingCity(): LivingCity {
       lanterns.opacity.value = 0.52;
       birdLight.value = 0.80;
       pennantLight.value = 0.88;
-    } else if (atmosphere === "mediterranean") {
+    } else if (atmosphere === "mediterranean_noon" || atmosphere === "nordic_crisp") {
       smoke.color.value.setHex(machineEraVisual.active ? 0xfcf2e2 : 0xf6f3ec);
       smoke.color2.value.setHex(machineEraVisual.active ? 0xdec4a6 : 0xd8d6d0);
       smoke.opacity.value = machineEraVisual.active ? 0.34 : 0.29;
@@ -1909,7 +1870,7 @@ export function createLivingCity(): LivingCity {
       // Steady, desaturated architectural slate tone (zero neon cyan!)
       lanterns.color.value.setRGB(1.22, 1.32, 1.44);
       lanterns.color2.value.setRGB(0.54, 0.60, 0.68);
-      lanterns.opacity.value = atmosphere === "cyber_dusk" ? 0.68 : 0.30;
+      lanterns.opacity.value = atmosphere === "synthwave_dawn" ? 0.68 : 0.30;
     } else if (inferenceMode === "shutting") {
       lanterns.color.value.setRGB(3.4, 2.1, 0.85);
       lanterns.color2.value.setRGB(1.5, 0.72, 0.22);
@@ -2033,9 +1994,39 @@ export function createLivingCity(): LivingCity {
     syncVisibility();
   }
 
+  // Particle lighting follows the wall-clock grade even while the simulation is paused.
+  const fxColors = particleLayers.flatMap(layer => [layer.color.value, layer.color2.value]);
+  const fxLevels = [...particleLayers.map(layer => layer.opacity), birdLight, pennantLight];
+  let fxFrame: number | undefined;
+  let initializedLook = false;
   function setAtmosphere(preset: AtmospherePreset) {
-    atmosphere = ATMOSPHERE_PRESETS[preset] ? preset : "golden_hour";
+    const next = resolveAtmospherePreset(preset);
+    if (initializedLook && next === atmosphere) return;
+    if (fxFrame !== undefined) cancelAnimationFrame(fxFrame);
+    const tween = initializedLook && typeof requestAnimationFrame === "function" &&
+      !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    initializedLook = true;
+    atmosphere = next;
+    if (!tween) {
+      applyAtmosphereLook();
+      return;
+    }
+    const start = performance.now();
+    const from = fxColors.map(c => c.clone());
+    const levels = fxLevels.map(u => u.value);
     applyAtmosphereLook();
+    const to = fxColors.map(c => c.clone());
+    const targets = fxLevels.map(u => u.value);
+    const tick = (now: number) => {
+      const t = Math.max(0, Math.min(1, (now - start) / 600));
+      const ease = t * t * (3 - 2 * t);
+      fxColors.forEach((c, i) => c.lerpColors(from[i]!, to[i]!, ease));
+      fxLevels.forEach((u, i) => { u.value = levels[i]! + (targets[i]! - levels[i]!) * ease; });
+      syncVisibility();
+      fxFrame = t < 1 ? requestAnimationFrame(tick) : undefined;
+      if (t === 1) applyAtmosphereLook();
+    };
+    tick(start);
   }
 
   function setSteampunkSteamAnchors(anchors: ReadonlyArray<{ x: number; y: number; z: number }>) {
@@ -2132,6 +2123,7 @@ export function createLivingCity(): LivingCity {
   }
 
   function dispose() {
+    if (fxFrame !== undefined) cancelAnimationFrame(fxFrame);
     group.removeFromParent();
     group.clear();
     for (const d of disposables) d.dispose();

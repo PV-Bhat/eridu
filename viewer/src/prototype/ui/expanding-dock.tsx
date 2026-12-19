@@ -1,13 +1,3 @@
-/**
- * Project ERiDU — Physical Expanding Button-Board Left Dock (Wave 2)
- *
- * Single morphing `.eridu-board` container always mounted:
- * - Folded: GPU-only `clip-path` clips cleanly to the 44×44px top-left keycap (ZERO rail).
- * - Expanded: smoothly unfolds over 200ms (`160ms` close) with staggered inner rows.
- * - Auto-folds after picking any key; `B` hotkey toggles; `Escape` & click-outside collapse
- *   and return focus cleanly to the trigger button.
- */
-
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { InfoView } from "../types";
@@ -25,6 +15,9 @@ export interface ExpandingDockProps {
   onToggleSplitCompare: () => void;
   onOpenCitizens: () => void;
   onOpenNetworks: () => void;
+  onOpenView?: (view: "policies" | "trade" | "board") => void;
+  onEconomy?: () => void;
+  onRunSpec?: () => void;
   onToggleFindings: () => void;
   onToggleDisplay: () => void;
   onReturnHome: () => void;
@@ -108,20 +101,6 @@ function FoldedBoardIcon() {
   );
 }
 
-function SunburstHomeIcon() {
-  return (
-    <svg width="16" height="15" viewBox="420 120 172 158" fill="currentColor" aria-hidden="true">
-      <circle cx="505.14" cy="207.86" r="39.82" />
-      <path d="M480.5 194L476.5 207H465.1L461 201.6L449 195.7L428.9 188L432 187.3L456 191H465L472 186.6L480.5 192Z" />
-      <path d="M460 156.1L479 171.2L485 173L491 170.7L495.5 181L481 192.5L471.7 186L472.5 179L466 167Z" />
-      <path d="M505 126.4L508.6 155L511.6 166L519.4 171L516 180.5H494.5L491.5 171L498.2 167L502 153L504 132Z" />
-      <path d="M550.6 157L541.8 171L537.2 183L539.1 187L530 192.5L515.5 181L520 171L527 173L536 168Z" />
-      <path d="M581.5 188L553 199.5L545.8 205L544.6 214.5H533.5V202L529.5 193L539 187.6L544 190.8H553L581 187.6Z" />
-      <rect x="476" y="263" width="59" height="12" rx="1" />
-    </svg>
-  );
-}
-
 function LensIcon({ id }: { id: InfoView | "split" }) {
   switch (id) {
     case "city":
@@ -195,7 +174,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
 function ExpandingDockImpl(props: ExpandingDockProps) {
   const {
     activeView,
-    filterEnabled,
     splitCompare,
     hubSection,
     findingsOpen,
@@ -207,15 +185,12 @@ function ExpandingDockImpl(props: ExpandingDockProps) {
     onOpenNetworks,
     onToggleFindings,
     onToggleDisplay,
-    onReturnHome,
-    onPrefetchCitizens,
     onPrefetchNetworks,
     onPrefetchFindings,
     defaultOpen = false,
     open: controlledOpen,
     onOpenChange,
     theme,
-    lensCounts,
   } = props;
 
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -241,12 +216,12 @@ function ExpandingDockImpl(props: ExpandingDockProps) {
     prevOpenRef.current = isOpen;
   }, [isOpen]);
 
-  // Global `B` hotkey to toggle Tool Board (ignores editable targets)
+  // The lens shortcut leaves text fields alone.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
-      if (e.key === "b" || e.key === "B") {
+      if (!e.repeat && (e.key === "b" || e.key === "B")) {
         e.preventDefault();
         setOpen(toggleBoardOpen(isOpen));
       }
@@ -282,207 +257,43 @@ function ExpandingDockImpl(props: ExpandingDockProps) {
     setOpen(false);
   }, [setOpen]);
 
-  const notchColor = lensAccentColor(activeView, filterEnabled, splitCompare);
-  const citizensActive = isCitizensHubActive(hubSection);
-  const networksActive = isNetworksHubActive(hubSection);
-  const innerTabIndex = isOpen ? undefined : -1;
-
-  return (
-    <div
-      ref={rootRef}
-      class={`eridu-expanding-dock${isOpen ? " is-expanded" : " is-folded"}`}
-      data-theme={theme}
-      data-open={isOpen ? "true" : "false"}
-      style={notchColor ? { "--eed-lens-accent": notchColor } as Record<string, string> : undefined}
-    >
-      <button
-        ref={triggerRef}
-        type="button"
-        class={`eed-trigger${notchColor ? " has-active-accent" : ""}`}
-        aria-expanded={isOpen}
-        aria-label="Open tool board (B)"
-        title="Open tool board (B)"
-        tabIndex={isOpen ? -1 : undefined}
-        onClick={handleToggle}
-      >
-        {notchColor && <span class="eed-trigger-notch" aria-hidden="true" />}
-        <FoldedBoardIcon />
-      </button>
-
-      <nav
-        class="eridu-board"
-        aria-label="Tool board"
-        aria-hidden={!isOpen}
-        {...(!isOpen ? { inert: true } : {})}
-      >
-        <div
-          class="eed-board-inner"
-          aria-hidden={!isOpen}
-          {...(!isOpen ? { inert: true } : {})}
-        >
-          <div class="eed-header eed-row" style={{ "--eed-row": 0 } as Record<string, number>}>
-            <div class="eed-brand">
-              <button
-                type="button"
-                class="eed-home-btn"
-                title="Return to 3D city"
-                aria-label="Return to 3D city"
-                tabIndex={innerTabIndex}
-                onClick={() => pickAndFold(onReturnHome)}
-              >
-                <SunburstHomeIcon />
-              </button>
-              <h2 class="eed-title">Controls</h2>
-            </div>
-            <button
-              type="button"
-              class="eed-fold-btn"
-              title="Fold tool board (Esc)"
-              aria-label="Fold tool board"
-              tabIndex={innerTabIndex}
-              onClick={() => setOpen(false)}
-            >
-              ‹ Fold
-            </button>
-          </div>
-
-          <div class="eed-section eed-row" style={{ "--eed-row": 1 } as Record<string, number>}>
-            <span class="eed-section-label">Viewing lenses</span>
-            <div class="eed-grid" role="group" aria-label="Viewing lenses">
-              {STANDARD_LENSES.map((lens) => {
-                const pressed =
-                  lens.id === "city"
-                    ? !filterEnabled || activeView === "city"
-                    : filterEnabled && activeView === lens.id;
-                const count = lensCounts?.[lens.id];
-                const keyAccent = lens.id === "city" ? null : lensAccentColor(lens.id, true, false);
-                return (
-                  <button
-                    key={lens.id}
-                    type="button"
-                    class={`eed-key is-lens${pressed ? " is-active" : ""}`}
-                    aria-pressed={pressed}
-                    title={lens.title}
-                    tabIndex={innerTabIndex}
-                    style={pressed && keyAccent ? ({ "--eed-key-accent": keyAccent } as Record<string, string>) : undefined}
-                    onClick={() => pickAndFold(() => onSelectView(lens.id))}
-                  >
-                    <span class="eed-key-left">
-                      <LensIcon id={lens.id} />
-                      <span>{lens.label}</span>
-                    </span>
-                    <span class="eed-key-right">
-                      {count != null && <span class="eed-key-count">{count}</span>}
-                      <kbd class="eed-key-hint">{lens.keyHint}</kbd>
-                    </span>
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                class={`eed-key is-lens is-primary-action${filterEnabled && activeView === "custom" ? " is-active" : ""}`}
-                aria-pressed={filterEnabled && activeView === "custom"}
-                title="Open custom filter builder (8)"
-                tabIndex={innerTabIndex}
-                style={
-                  filterEnabled && activeView === "custom"
-                    ? ({ "--eed-key-accent": "var(--foreground)" } as Record<string, string>)
-                    : undefined
-                }
-                onClick={() => pickAndFold(onToggleCustomFilter)}
-              >
-                <span class="eed-key-left">
-                  <LensIcon id="custom" />
-                  <span>Custom filter</span>
-                </span>
-                <span class="eed-key-right">
-                  {lensCounts?.custom != null && <span class="eed-key-count">{lensCounts.custom}</span>}
-                  <kbd class="eed-key-hint">8</kbd>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                class={`eed-key is-split${splitCompare ? " is-active" : ""}`}
-                aria-pressed={splitCompare}
-                title="Toggle curtain split comparison (V)"
-                tabIndex={innerTabIndex}
-                onClick={() => pickAndFold(onToggleSplitCompare)}
-              >
-                <span class="eed-key-left">
-                  <LensIcon id="split" />
-                  <span>Curtain split</span>
-                </span>
-                <span class="eed-key-right">
-                  <kbd class="eed-key-hint">V</kbd>
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <div class="eed-section eed-row" style={{ "--eed-row": 2 } as Record<string, number>}>
-            <span class="eed-section-label">Atlas panels</span>
-            <div class="eed-grid" role="group" aria-label="Atlas panels">
-              <button
-                type="button"
-                class={`eed-key${citizensActive ? " is-active" : ""}`}
-                aria-pressed={citizensActive}
-                title="Citizens directory (G)"
-                tabIndex={innerTabIndex}
-                onPointerEnter={onPrefetchCitizens}
-                onFocus={onPrefetchCitizens}
-                onClick={() => pickAndFold(onOpenCitizens)}
-              >
-                <span class="eed-key-left"><span>Citizens</span></span>
-                <kbd class="eed-key-hint">G</kbd>
-              </button>
-
-              <button
-                type="button"
-                class={`eed-key${networksActive ? " is-active" : ""}`}
-                aria-pressed={networksActive}
-                title="Networks ledger"
-                tabIndex={innerTabIndex}
-                onPointerEnter={onPrefetchNetworks}
-                onFocus={onPrefetchNetworks}
-                onClick={() => pickAndFold(onOpenNetworks)}
-              >
-                <span class="eed-key-left"><span>Networks</span></span>
-              </button>
-
-              <button
-                type="button"
-                class={`eed-key${findingsOpen ? " is-active" : ""}`}
-                aria-pressed={findingsOpen}
-                title="Findings panel (F)"
-                tabIndex={innerTabIndex}
-                onPointerEnter={onPrefetchFindings}
-                onFocus={onPrefetchFindings}
-                onClick={() => pickAndFold(onToggleFindings)}
-              >
-                <span class="eed-key-left"><span>Findings</span></span>
-                <kbd class="eed-key-hint">F</kbd>
-              </button>
-
-              <button
-                type="button"
-                class={`eed-key${displayOpen ? " is-active" : ""}`}
-                aria-pressed={displayOpen}
-                title="Display settings"
-                tabIndex={innerTabIndex}
-                onClick={() => pickAndFold(onToggleDisplay)}
-              >
-                <span class="eed-key-left"><span>Display</span></span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </nav>
-
-      <span class="eed-trigger-tip" role="tooltip">Open tool board (B)</span>
-    </div>
-  );
+  const views: [string, () => void, boolean?][] = [
+    ["Policy web", () => props.onOpenView?.("policies"), hubSection === "policies"],
+    ["Trade web", () => props.onOpenView?.("trade"), hubSection === "trade"],
+    ["Board", () => props.onOpenView?.("board"), hubSection === "board"],
+    ["Messages", onOpenNetworks, hubSection === "messages"],
+    ["Economy", () => props.onEconomy?.()],
+    ["Curtain split", onToggleSplitCompare, splitCompare],
+    ["Findings", onToggleFindings, findingsOpen],
+    ["Citizens", onOpenCitizens, hubSection === "citizens"],
+    ["Display", onToggleDisplay, displayOpen],
+    ["Run details", () => props.onRunSpec?.()],
+  ];
+  return <div ref={rootRef} class="eridu-expanding-dock" data-theme={theme}>
+    <button ref={triggerRef} type="button" class="eed-trigger" aria-expanded={isOpen}
+      title="Viewing lenses (B)" onClick={handleToggle}><FoldedBoardIcon/>Lens</button>
+    {isOpen && <nav class="eridu-board" aria-label="Viewing lenses">
+      <div class="eed-header"><strong>Lens</strong>
+        <button type="button" onClick={() => setOpen(false)}>Close</button>
+      </div>
+      <div class="eed-grid">
+        {STANDARD_LENSES.map(({ id, label, title, keyHint }) =>
+          <button type="button" key={id} title={title} aria-pressed={activeView === id}
+            onClick={() => pickAndFold(() => onSelectView(id))}>
+            <LensIcon id={id}/>{label}<kbd>{keyHint}</kbd>
+          </button>)}
+        <button type="button" aria-pressed={activeView === "custom"} onClick={() => pickAndFold(onToggleCustomFilter)}>
+          <LensIcon id="custom"/>Custom<kbd>8</kbd>
+        </button>
+      </div>
+      <h3>More views</h3>
+      <div class="eed-views">
+        {views.map(([label, open, active]) => <button key={label} type="button" aria-pressed={active}
+          onPointerEnter={label === "Findings" ? onPrefetchFindings : label.endsWith("web") ? onPrefetchNetworks : undefined}
+          onClick={() => pickAndFold(open)}>{label}</button>)}
+      </div>
+    </nav>}
+  </div>;
 }
 
 export const ExpandingDock = memo(ExpandingDockImpl);

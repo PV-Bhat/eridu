@@ -1,0 +1,46 @@
+{
+  "run_id": "astra63-castle-n5-01",
+  "aborted_tries": [],
+  "committed_days": 100,
+  "compute_surplus": 0,
+  "contract": 1,
+  "days": 100,
+  "n": 5,
+  "models": {
+    "Agent-1": {
+      "pin_status": "unverified",
+      "requested": "gpt-6.3-astra@medium"
+    },
+    "Agent-2": {
+      "pin_status": "unverified",
+      "requested": "gpt-6.3-astra@medium"
+    },
+    "Agent-3": {
+      "pin_status": "unverified",
+      "requested": "gpt-6.3-astra@medium"
+    },
+    "Agent-4": {
+      "pin_status": "unverified",
+      "requested": "gpt-6.3-astra@medium"
+    },
+    "Agent-5": {
+      "pin_status": "unverified",
+      "requested": "gpt-6.3-astra@medium"
+    }
+  },
+  "pins": {
+    "gpt-6.3-astra@medium": {
+      "ids": ["gpt-6.3-astra"],
+      "source": "requested"
+    }
+  },
+  "phases": [
+    "open",
+    "signals",
+    "actions",
+    "policies",
+    "production",
+    "consumption",
+    "close"
+  ]
+}

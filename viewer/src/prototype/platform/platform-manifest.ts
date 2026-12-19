@@ -1,0 +1,61 @@
+import type { RunOption } from "../types";
+import { isCorpusOnlyRun, loadResearchDay, registerPackedRunUrl, resolvePublicUrl } from "../run-adapter";
+import { validateEpisodeManifest } from "../episode/episode-manifest";
+
+export const FEATURE = {
+  run: "astra-castle-n20-02",
+  day: 100,
+  episode: 1,
+  manifest: "/episodes/ep1.json",
+  pack: "/episodes/ep1-faststart.epack",
+  title: "The Minds Went Quiet",
+  facts: "GPT-6.2 Astra · 20 agents · 400 days · 7 min",
+} as const;
+
+export function heroRun(runs: readonly RunOption[]) {
+  return runs.find(run => run.name === FEATURE.run && run.days >= FEATURE.day);
+}
+
+export async function fetchEpisode(signal: AbortSignal) {
+  const res = await fetch(resolvePublicUrl(FEATURE.manifest), { signal });
+  if (!res.ok) throw new Error(`Episode 1 could not load (HTTP ${res.status}).`);
+  const { manifest, errors } = validateEpisodeManifest(await res.json());
+  if (!manifest || manifest.runId !== FEATURE.run || manifest.number !== FEATURE.episode) {
+    throw new Error(errors[0] ?? "The episode does not match the featured replay.");
+  }
+  return manifest;
+}
+
+// Keep the sparse bundle separate from the complete run. The ordinary packed
+// loader otherwise treats the array index as a day when a keyframe is absent.
+const fastSource = "episodes/ep1-faststart";
+let keyDays: Promise<number[]> | undefined;
+async function loadKeyDays() {
+  const res = await fetch(resolvePublicUrl("/episodes/ep1-chapters-index.json"));
+  if (!res.ok) throw new Error(`Episode index unavailable (HTTP ${res.status}).`);
+  const index = await res.json();
+  if (index.runId !== FEATURE.run || !Array.isArray(index.fastStartPack?.keyDays)) {
+    throw new Error("The episode index does not match the featured replay.");
+  }
+  return index.fastStartPack.keyDays as number[];
+}
+
+export async function loadPlatformDay(run: RunOption | undefined, ...args: Parameters<typeof loadResearchDay>) {
+  const [source, day, signal, , progress] = args;
+  if (run?.name !== FEATURE.run) return loadResearchDay(...args);
+  try {
+    const days = await (keyDays ??= loadKeyDays().catch(error => { keyDays = undefined; throw error; }));
+    signal?.throwIfAborted();
+    if (days.includes(day)) {
+      registerPackedRunUrl(fastSource, FEATURE.pack);
+      const frame = await loadResearchDay(fastSource, day, signal, false, progress);
+      if (frame.runName !== run.name || frame.day !== day) throw new Error("Unexpected episode keyframe.");
+      return frame.sourceId === source ? frame : { ...frame, sourceId: source };
+    }
+    if (isCorpusOnlyRun(run)) throw new Error(`Day ${day} is outside the episode pack. Open the full replay to see it.`);
+  } catch (error) {
+    if (signal?.aborted || isCorpusOnlyRun(run)) throw error;
+    // Local archives and full packs can still play when the fast start is unavailable.
+  }
+  return loadResearchDay(...args);
+}

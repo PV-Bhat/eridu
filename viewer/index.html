@@ -36,32 +36,33 @@
       @media (max-width:947px){#arrival{--sun-disc-fill:#f08a45}}
       #arrival[hidden]{display:none!important;visibility:hidden!important}
       #arrival[data-leaving]{opacity:0;pointer-events:none;transition:opacity .22s ease-out}
-      #arrival .arrival-veil{position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(to bottom,#0c111d 0%,#121826 34%,#171d31 var(--horizon-y),#0d1320 var(--horizon-y),#0a0f19 100%);opacity:var(--veil-opacity,1)}
-      #arrival .arrival-dawn-band{position:absolute;left:0;right:0;bottom:calc(100% - var(--horizon-y));height:46vh;z-index:1;pointer-events:none;background:linear-gradient(to top,rgba(240,138,69,0.44) 0%,rgba(204,104,88,0.28) 20%,rgba(91,58,68,0.22) 52%,rgba(36,32,54,0.08) 78%,rgba(23,29,49,0) 100%);transform-origin:50% 100%;transform:scaleY(var(--dawn-scale-y,0.62));opacity:calc(var(--dawn-opacity,0.015) * var(--veil-opacity,1));transition:transform var(--sun-glide-ms) var(--sun-glide-ease),opacity var(--sun-glide-ms) var(--sun-glide-ease);will-change:transform,opacity}
+      #arrival .arrival-veil{position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(to bottom,#0c111d 0%,#121826 34%,#171d31 var(--horizon-y),#0d1320 var(--horizon-y),#0a0f19 100%);opacity:var(--veil-opacity,1);will-change:opacity}
+      #arrival .arrival-dawn-band{position:absolute;left:0;right:0;bottom:calc(100% - var(--horizon-y));height:46vh;z-index:1;pointer-events:none;background:linear-gradient(to top,rgba(240,138,69,0.44) 0%,rgba(204,104,88,0.28) 20%,rgba(91,58,68,0.22) 52%,rgba(36,32,54,0.08) 78%,rgba(23,29,49,0) 100%);transform-origin:50% 100%;transform:scaleY(var(--dawn-scale-y,0.62));opacity:calc(var(--dawn-opacity,0.015) * var(--veil-opacity,1));will-change:transform,opacity}
       #arrival .arrival-sun-clip{position:absolute;left:50%;transform:translateX(-50%);width:var(--logo-w);height:calc(285 * var(--u));top:calc(var(--horizon-y) - 285 * var(--u));overflow:hidden;z-index:2;pointer-events:none}
-      #arrival .arrival-sun-corona{position:absolute;left:calc(505.14 * var(--u));top:calc(229.86 * var(--u));width:calc(240 * var(--u));height:calc(240 * var(--u));margin-left:calc(-120 * var(--u));margin-top:calc(-120 * var(--u));border-radius:50%;background:radial-gradient(circle,var(--sun-corona-color) 0%,rgba(240,138,69,0) 68%);transform:translate3d(0,calc(var(--sun-y-u,88.56) * var(--u)),0) scale(var(--sun-corona-scale,1));opacity:calc((0.35 + 0.65 * var(--dawn-opacity,0.015)) * var(--sun-opacity,1));transition:transform var(--sun-glide-ms) var(--sun-glide-ease),opacity var(--sun-glide-ms) var(--sun-glide-ease);will-change:transform,opacity}
-      #arrival .arrival-sun-svg{display:block;width:100%;height:100%;overflow:visible;transform:translate3d(0,calc(var(--sun-y-u,88.56) * var(--u)),0);opacity:var(--sun-opacity,1);transition:transform var(--sun-glide-ms) var(--sun-glide-ease),opacity var(--sun-opacity-ms,260ms) ease-out;will-change:transform,opacity}
+      #arrival .arrival-sun-corona{position:absolute;left:calc(505.14 * var(--u));top:calc(229.86 * var(--u));width:calc(240 * var(--u));height:calc(240 * var(--u));margin-left:calc(-120 * var(--u));margin-top:calc(-120 * var(--u));border-radius:50%;background:radial-gradient(circle,var(--sun-corona-color) 0%,rgba(240,138,69,0) 68%);transform:translate3d(0,calc(var(--sun-y-u,88.56) * var(--u)),0) scale(var(--sun-corona-scale,1));opacity:calc((0.35 + 0.65 * var(--dawn-opacity,0.015)) * var(--sun-opacity,1));will-change:transform,opacity}
+      #arrival .arrival-sun-svg{position:relative;width:100%;height:100%;transform:translate3d(0,calc(var(--sun-y-u,88.56) * var(--u)),0);opacity:var(--sun-opacity,1);will-change:transform,opacity}
+      #arrival .arrival-sun-disc,#arrival .arrival-sun-layer{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible}
       #arrival #sun-disc{fill:var(--sun-disc-fill);stroke:none}
       #arrival .sun-ray-path{fill:var(--sun-ray-fill);stroke:none}
-      #arrival .sun-ray{transform-origin:0 0;transition:transform var(--sun-glide-ms) var(--sun-glide-ease);will-change:transform}
+      #arrival .sun-ray{transform-origin:49.3301% 80.6526%;will-change:transform}
       #arrival .sun-ray-1{transform:scale(var(--ray-1,0))}
       #arrival .sun-ray-2{transform:scale(var(--ray-2,0))}
       #arrival .sun-ray-3{transform:scale(var(--ray-3,0))}
       #arrival .sun-ray-4{transform:scale(var(--ray-4,0))}
       #arrival .sun-ray-5{transform:scale(var(--ray-5,0))}
-      #arrival .arrival-skyline-wrap{position:absolute;left:50%;transform:translateX(-50%);width:calc(3.6 * var(--logo-w));height:calc(240 * var(--u));top:calc(var(--horizon-y) - 240 * var(--u));z-index:3;pointer-events:none;opacity:var(--veil-opacity,1)}
-      #arrival .arrival-skyline-svg{display:block;width:100%;height:100%;overflow:visible}
-      #arrival .skyline-lit{fill:var(--skyline-lit-fill);transition:opacity var(--sun-glide-ms) var(--sun-glide-ease);will-change:opacity}
+      #arrival .arrival-skyline-wrap{position:absolute;left:50%;transform:translateX(-50%);width:calc(3.6 * var(--logo-w));height:calc(240 * var(--u));top:calc(var(--horizon-y) - 240 * var(--u));z-index:3;pointer-events:none;opacity:var(--veil-opacity,1);will-change:opacity}
+      #arrival .arrival-skyline-svg,#arrival .arrival-skyline-layer{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible}
+      #arrival .skyline-lit{fill:var(--skyline-lit-fill);will-change:opacity}
       #arrival #skyline-lit-1{opacity:var(--tier-1,0)}
       #arrival #skyline-lit-2{opacity:var(--tier-2,0)}
       #arrival #skyline-lit-3{opacity:var(--tier-3,0)}
       #arrival #skyline-lit-4{opacity:var(--tier-4,0)}
-      #arrival #skyline-lantern{opacity:var(--lantern-opacity,0);transition:opacity 240ms ease-out}
-      #arrival .arrival-horizon-wrap{position:absolute;left:0;right:0;top:var(--horizon-y);height:1px;z-index:4;pointer-events:none;opacity:var(--horizon-opacity,1)}
+      #arrival #skyline-lantern{opacity:var(--lantern-opacity,0);will-change:opacity}
+      #arrival .arrival-horizon-wrap{position:absolute;left:0;right:0;top:var(--horizon-y);height:1px;z-index:4;pointer-events:none;opacity:var(--horizon-opacity,1);will-change:opacity}
       #arrival .arrival-horizon-rail{position:absolute;top:0;height:1px;background:var(--horizon-base-color)}
       #arrival .arrival-horizon-rail--l{left:var(--edge);right:calc(50% + var(--wm))}
       #arrival .arrival-horizon-rail--r{left:calc(50% + var(--wm));right:var(--edge)}
-      #arrival .arrival-horizon-line{position:absolute;top:-0.5px;height:2px;background:var(--horizon-lit-color);box-shadow:0 0 6px rgba(240,138,69,.55),0 0 18px rgba(240,138,69,.18);transform:scaleX(var(--arrival-progress,0.05));transition:transform 240ms cubic-bezier(.22,1,.36,1);will-change:transform}
+      #arrival .arrival-horizon-line{position:absolute;top:-0.5px;height:2px;background:var(--horizon-lit-color);box-shadow:0 0 6px rgba(240,138,69,.55),0 0 18px rgba(240,138,69,.18);transform:scaleX(var(--arrival-progress,0.05));will-change:transform}
       #arrival .arrival-horizon-line--l{left:var(--edge);right:calc(50% + var(--wm));transform-origin:100% 50%}
       #arrival .arrival-horizon-line--r{left:calc(50% + var(--wm));right:var(--edge);transform-origin:0 50%}
       #arrival .arrival-horizon-pct{position:absolute;top:10px;min-width:4ch;font:500 10px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;letter-spacing:.08em;color:rgba(243,237,230,.52);transition:color 240ms ease-out}
@@ -79,8 +80,9 @@
       #arrival #lockup-wordmark{opacity:0;animation:eridu-wordmark-in 300ms ease-out 250ms both}
       #arrival[data-preview="1"] #lockup-wordmark{animation:none;opacity:1}
       #arrival[data-preview="1"] .arrival-sun-svg,#arrival[data-preview="1"] .arrival-sun-corona,#arrival[data-preview="1"] .arrival-dawn-band,#arrival[data-preview="1"] .arrival-horizon-line,#arrival[data-preview="1"] .sun-ray,#arrival[data-preview="1"] .skyline-lit,#arrival[data-preview="1"] #skyline-lantern{transition:none!important}
-      #arrival .reading{position:absolute;left:50%;bottom:clamp(24px,5.5vh,54px);transform:translateX(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:min(90vw,560px);color:#a9a3b4;opacity:var(--glyph-opacity,1)}
-      #arrival .arrival-status{font:400 12px/1.4 Inter,system-ui,-apple-system,sans-serif;color:#a9a3b4;letter-spacing:0.01em;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      #arrival .reading{position:absolute;left:50%;bottom:clamp(24px,5.5vh,54px);transform:translateX(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:min(90vw,560px);color:#a9a3b4;opacity:var(--glyph-opacity,1);will-change:opacity}
+      #arrival .arrival-status{font:400 12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:#a9a3b4;letter-spacing:0.01em;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity 160ms ease-out}
+      #arrival .arrival-status.is-fading{opacity:0}
       @media (prefers-reduced-motion:reduce){#arrival #lockup-wordmark{animation:none;opacity:1}#arrival .arrival-sun-svg,#arrival .arrival-sun-corona,#arrival .arrival-dawn-band,#arrival .arrival-horizon-line,#arrival .sun-ray,#arrival .skyline-lit,#arrival #skyline-lantern{transition:none!important}}
     </style>
   </head>
@@ -91,28 +93,34 @@
       <div class="arrival-dawn-band" aria-hidden="true"></div>
       <div class="arrival-sun-clip" aria-hidden="true">
         <div class="arrival-sun-corona"></div>
-        <svg class="arrival-sun-svg" viewBox="0 -22 1024 285">
-          <defs>
-            <radialGradient id="sun-disc-grad-orange" cx="50%" cy="46%" r="56%">
-              <stop offset="0%" stop-color="#ffd9a3" />
-              <stop offset="56%" stop-color="#f39a4e" />
-              <stop offset="100%" stop-color="#e0703a" />
-            </radialGradient>
-          </defs>
-          <g id="sunburst">
-            <g transform="translate(505.14 207.86)">
-              <g class="sun-ray sun-ray-1"><path id="ray-1" class="sun-ray-path" fill-rule="evenodd" transform="translate(-505.14 -207.86)" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z" /></g>
-              <g class="sun-ray sun-ray-2"><path id="ray-2" class="sun-ray-path" fill-rule="evenodd" transform="translate(-505.14 -207.86)" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z" /></g>
-              <g class="sun-ray sun-ray-3"><path id="ray-3" class="sun-ray-path" fill-rule="evenodd" transform="translate(-505.14 -207.86)" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z" /></g>
-              <g class="sun-ray sun-ray-4"><path id="ray-4" class="sun-ray-path" fill-rule="evenodd" transform="translate(-505.14 -207.86)" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z" /></g>
-              <g class="sun-ray sun-ray-5"><path id="ray-5" class="sun-ray-path" fill-rule="evenodd" transform="translate(-505.14 -207.86)" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z" /></g>
-            </g>
+        <div class="arrival-sun-svg">
+          <svg class="arrival-sun-layer sun-ray sun-ray-1" viewBox="0 -22 1024 285"><path id="ray-1" class="sun-ray-path" fill-rule="evenodd" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z" /></svg>
+          <svg class="arrival-sun-layer sun-ray sun-ray-2" viewBox="0 -22 1024 285"><path id="ray-2" class="sun-ray-path" fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z" /></svg>
+          <svg class="arrival-sun-layer sun-ray sun-ray-3" viewBox="0 -22 1024 285"><path id="ray-3" class="sun-ray-path" fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z" /></svg>
+          <svg class="arrival-sun-layer sun-ray sun-ray-4" viewBox="0 -22 1024 285"><path id="ray-4" class="sun-ray-path" fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z" /></svg>
+          <svg class="arrival-sun-layer sun-ray sun-ray-5" viewBox="0 -22 1024 285"><path id="ray-5" class="sun-ray-path" fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z" /></svg>
+          <svg class="arrival-sun-disc" viewBox="0 -22 1024 285">
+            <defs>
+              <radialGradient id="sun-disc-grad-orange" cx="50%" cy="46%" r="56%">
+                <stop offset="0%" stop-color="#ffd9a3" />
+                <stop offset="56%" stop-color="#f39a4e" />
+                <stop offset="100%" stop-color="#e0703a" />
+              </radialGradient>
+            </defs>
             <circle id="sun-disc" cx="505.14" cy="207.86" r="39.82" />
-          </g>
-        </svg>
+          </svg>
+        </div>
       </div>
       <div class="arrival-skyline-wrap" aria-hidden="true">
         <svg class="arrival-skyline-svg" viewBox="-1331 0 3686 240">
+          <path id="skyline-far" fill="#0f1524" d="M-1331 240V226L-1240 220L-1140 212L-1020 202L-890 198L-740 192L-580 186L-410 176L-240 168L-100 178L40 198L220 214L380 224L438 240ZM572 240L640 224L820 212L1010 194L1180 170L1360 178L1540 186L1740 196L1940 204L2120 214L2250 222L2355 228V240Z" />
+          <path id="skyline-near" fill="#0d121d" fill-rule="evenodd" d="M-1331 240V232L-1260 228H-1215L-1208 220L-1200 228H-1152L-1140 222H-1108V210H-1100L-1094 94H-1098V88H-1090V78L-1080 72L-1070 78V88H-1062V94H-1066L-1060 210H-1052V224H-1012V208H-982V200H-950V170H-947V198H-916V196H-880V178H-877V204H-848V208H-804V182H-468V216H-370V204H-344V174H-318V148H-292V128H-274V112H-246V128H-228V148H-202V174H-176V204H-150V218H-90V112H-94V108L-70 90L-46 108V112H-50V206H-16V214H20V204H62V210H108V198H154V206H204V200H258V212H310V202H356V210H402V218H436V240ZM-792 240V208A14 14 0 0 1 -764 208V240ZM-752 240V208A14 14 0 0 1 -724 208V240ZM-712 240V208A14 14 0 0 1 -684 208V240ZM-672 240V208A14 14 0 0 1 -644 208V240ZM-632 240V208A14 14 0 0 1 -604 208V240ZM-592 240V208A14 14 0 0 1 -564 208V240ZM-552 240V208A14 14 0 0 1 -524 208V240ZM-512 240V208A14 14 0 0 1 -484 208V240ZM-1285 230V204L-1298 198L-1284 200L-1272 194L-1282 204V230ZM-1178 224V198L-1190 192L-1177 194L-1165 188L-1175 198V224ZM-962 184L-934 176V179L-962 187ZM-892 190L-864 182V185L-892 193ZM574 240V218H612V208H664V200H716V212H768V198H822V208H874V202H928V210H980V200H1036V212H1092V166H1098V126L1106 116L1114 126V166H1134V108L1142 98L1150 108V152H1152V108A38 38 0 0 1 1188 70L1190 64L1192 70A38 38 0 0 1 1228 108V152H1230V108L1238 98L1246 108V166H1266V126L1274 116L1282 126V166H1290V212H1364V126H1360V122L1380 108L1400 122V126H1396V214H1474L1502 192H1512V178H1532V158H1546V144H1574V158H1594V178H1618V204H1644V216H1676V188H1984V216H2008V208A18 18 0 0 1 2044 208V212H2046V206A20 20 0 0 1 2086 206V212H2088V210A18 18 0 0 1 2124 210V222H2136L2142 168L2148 222H2156L2164 160L2172 222H2180L2186 174L2192 222H2198L2204 184L2210 226L2270 228L2355 234V240ZM1690 240V212A14 14 0 0 1 1718 212V240ZM1732 240V212A14 14 0 0 1 1760 212V240ZM1774 240V212A14 14 0 0 1 1802 212V240ZM1816 240V212A14 14 0 0 1 1844 212V240ZM1858 240V212A14 14 0 0 1 1886 212V240ZM1900 240V212A14 14 0 0 1 1928 212V240ZM1942 240V212A14 14 0 0 1 1970 212V240Z" />
+        </svg>
+        <svg id="skyline-lit-1" class="arrival-skyline-layer skyline-lit" viewBox="-1331 0 3686 240"><path d="M-70 90L-46 108V112H-50V206H-55V110L-70 95ZM1106 116L1098 126V166H1103V127L1108 120ZM1142 98L1134 108V152H1139V109L1144 102ZM1190 64L1188 70A38 38 0 0 0 1152 108V152H1158V110A34 34 0 0 1 1190 74ZM1238 98L1230 108V152H1235V109L1240 102ZM1274 116L1266 126V166H1271V127L1276 120Z" /></svg>
+        <svg id="skyline-lit-2" class="arrival-skyline-layer skyline-lit" viewBox="-1331 0 3686 240"><path d="M-274 112H-246V128H-250V116H-274ZM-292 128H-228V148H-232V132H-292ZM-318 148H-202V174H-206V152H-318ZM-344 174H-176V204H-180V178H-344ZM-370 204H-150V208H-370ZM1380 108L1360 122V126H1364V214H1369V124L1380 113ZM1474 214L1502 192H1512V178H1532V158H1546V144H1574V148H1550V162H1536V182H1516V196H1504L1479 216Z" /></svg>
+        <svg id="skyline-lit-3" class="arrival-skyline-layer skyline-lit" viewBox="-1331 0 3686 240"><path d="M-804 182H-468V186H-804ZM-778 194A14 14 0 0 1-764 208V240H-767V208H-778ZM-738 194A14 14 0 0 1-724 208V240H-727V208H-738ZM-698 194A14 14 0 0 1-684 208V240H-687V208H-698ZM-658 194A14 14 0 0 1-644 208V240H-647V208H-658ZM-618 194A14 14 0 0 1-604 208V240H-607V208H-618ZM-578 194A14 14 0 0 1-564 208V240H-567V208H-578ZM-538 194A14 14 0 0 1-524 208V240H-527V208H-538ZM-498 194A14 14 0 0 1-484 208V240H-487V208H-498ZM-950 170H-947V198H-950ZM-880 178H-877V204H-880ZM-982 200H-950V203H-982ZM-916 196H-880V199H-916ZM1676 188H1984V192H1676ZM1704 198A14 14 0 0 0 1690 212V240H1693V212H1704ZM1746 198A14 14 0 0 0 1732 212V240H1735V212H1746ZM1788 198A14 14 0 0 0 1774 212V240H1777V212H1788ZM1830 198A14 14 0 0 0 1816 212V240H1819V212H1830ZM1872 198A14 14 0 0 0 1858 212V240H1861V212H1872ZM1914 198A14 14 0 0 0 1900 212V240H1903V212H1914ZM1956 198A14 14 0 0 0 1942 212V240H1945V212H1956Z" /></svg>
+        <svg id="skyline-lit-4" class="arrival-skyline-layer skyline-lit" viewBox="-1331 0 3686 240"><path d="M-1080 72L-1070 78V88H-1062V94H-1066L-1060 210H-1065L-1071 94V79L-1080 75ZM2026 190A18 18 0 0 0 2008 208V216H2012V208A14 14 0 0 1 2026 194ZM2066 186A20 20 0 0 0 2046 206V212H2050V206A16 16 0 0 1 2066 190ZM2106 192A18 18 0 0 0 2088 210V216H2092V210A14 14 0 0 1 2106 196ZM2142 168L2136 222H2140L2143 176ZM2164 160L2156 222H2160L2165 168ZM2186 174L2180 222H2184L2187 182Z" /></svg>
+        <svg id="skyline-lantern" class="arrival-skyline-layer" viewBox="-1331 0 3686 240">
           <defs>
             <radialGradient id="lantern-glow" cx="50%" cy="50%" r="50%">
               <stop offset="0%" stop-color="#fff4cc" stop-opacity="0.95" />
@@ -120,16 +128,8 @@
               <stop offset="100%" stop-color="#ffb46b" stop-opacity="0" />
             </radialGradient>
           </defs>
-          <path id="skyline-far" fill="#0f1524" d="M-1331 240V226L-1240 220L-1140 212L-1020 202L-890 198L-740 192L-580 186L-410 176L-240 168L-100 178L40 198L220 214L380 224L438 240ZM572 240L640 224L820 212L1010 194L1180 170L1360 178L1540 186L1740 196L1940 204L2120 214L2250 222L2355 228V240Z" />
-          <path id="skyline-near" fill="#0d121d" fill-rule="evenodd" d="M-1331 240V232L-1260 228H-1215L-1208 220L-1200 228H-1152L-1140 222H-1108V210H-1100L-1094 94H-1098V88H-1090V78L-1080 72L-1070 78V88H-1062V94H-1066L-1060 210H-1052V224H-1012V208H-982V200H-950V170H-947V198H-916V196H-880V178H-877V204H-848V208H-804V182H-468V216H-370V204H-344V174H-318V148H-292V128H-274V112H-246V128H-228V148H-202V174H-176V204H-150V218H-90V112H-94V108L-70 90L-46 108V112H-50V206H-16V214H20V204H62V210H108V198H154V206H204V200H258V212H310V202H356V210H402V218H436V240ZM-792 240V208A14 14 0 0 1 -764 208V240ZM-752 240V208A14 14 0 0 1 -724 208V240ZM-712 240V208A14 14 0 0 1 -684 208V240ZM-672 240V208A14 14 0 0 1 -644 208V240ZM-632 240V208A14 14 0 0 1 -604 208V240ZM-592 240V208A14 14 0 0 1 -564 208V240ZM-552 240V208A14 14 0 0 1 -524 208V240ZM-512 240V208A14 14 0 0 1 -484 208V240ZM-1285 230V204L-1298 198L-1284 200L-1272 194L-1282 204V230ZM-1178 224V198L-1190 192L-1177 194L-1165 188L-1175 198V224ZM-962 184L-934 176V179L-962 187ZM-892 190L-864 182V185L-892 193ZM574 240V218H612V208H664V200H716V212H768V198H822V208H874V202H928V210H980V200H1036V212H1092V166H1098V126L1106 116L1114 126V166H1134V108L1142 98L1150 108V152H1152V108A38 38 0 0 1 1188 70L1190 64L1192 70A38 38 0 0 1 1228 108V152H1230V108L1238 98L1246 108V166H1266V126L1274 116L1282 126V166H1290V212H1364V126H1360V122L1380 108L1400 122V126H1396V214H1474L1502 192H1512V178H1532V158H1546V144H1574V158H1594V178H1618V204H1644V216H1676V188H1984V216H2008V208A18 18 0 0 1 2044 208V212H2046V206A20 20 0 0 1 2086 206V212H2088V210A18 18 0 0 1 2124 210V222H2136L2142 168L2148 222H2156L2164 160L2172 222H2180L2186 174L2192 222H2198L2204 184L2210 226L2270 228L2355 234V240ZM1690 240V212A14 14 0 0 1 1718 212V240ZM1732 240V212A14 14 0 0 1 1760 212V240ZM1774 240V212A14 14 0 0 1 1802 212V240ZM1816 240V212A14 14 0 0 1 1844 212V240ZM1858 240V212A14 14 0 0 1 1886 212V240ZM1900 240V212A14 14 0 0 1 1928 212V240ZM1942 240V212A14 14 0 0 1 1970 212V240Z" />
-          <path id="skyline-lit-1" class="skyline-lit" d="M-70 90L-46 108V112H-50V206H-55V110L-70 95ZM1106 116L1098 126V166H1103V127L1108 120ZM1142 98L1134 108V152H1139V109L1144 102ZM1190 64L1188 70A38 38 0 0 0 1152 108V152H1158V110A34 34 0 0 1 1190 74ZM1238 98L1230 108V152H1235V109L1240 102ZM1274 116L1266 126V166H1271V127L1276 120Z" />
-          <path id="skyline-lit-2" class="skyline-lit" d="M-274 112H-246V128H-250V116H-274ZM-292 128H-228V148H-232V132H-292ZM-318 148H-202V174H-206V152H-318ZM-344 174H-176V204H-180V178H-344ZM-370 204H-150V208H-370ZM1380 108L1360 122V126H1364V214H1369V124L1380 113ZM1474 214L1502 192H1512V178H1532V158H1546V144H1574V148H1550V162H1536V182H1516V196H1504L1479 216Z" />
-          <path id="skyline-lit-3" class="skyline-lit" d="M-804 182H-468V186H-804ZM-778 194A14 14 0 0 1-764 208V240H-767V208H-778ZM-738 194A14 14 0 0 1-724 208V240H-727V208H-738ZM-698 194A14 14 0 0 1-684 208V240H-687V208H-698ZM-658 194A14 14 0 0 1-644 208V240H-647V208H-658ZM-618 194A14 14 0 0 1-604 208V240H-607V208H-618ZM-578 194A14 14 0 0 1-564 208V240H-567V208H-578ZM-538 194A14 14 0 0 1-524 208V240H-527V208H-538ZM-498 194A14 14 0 0 1-484 208V240H-487V208H-498ZM-950 170H-947V198H-950ZM-880 178H-877V204H-880ZM-982 200H-950V203H-982ZM-916 196H-880V199H-916ZM1676 188H1984V192H1676ZM1704 198A14 14 0 0 0 1690 212V240H1693V212H1704ZM1746 198A14 14 0 0 0 1732 212V240H1735V212H1746ZM1788 198A14 14 0 0 0 1774 212V240H1777V212H1788ZM1830 198A14 14 0 0 0 1816 212V240H1819V212H1830ZM1872 198A14 14 0 0 0 1858 212V240H1861V212H1872ZM1914 198A14 14 0 0 0 1900 212V240H1903V212H1914ZM1956 198A14 14 0 0 0 1942 212V240H1945V212H1956Z" />
-          <path id="skyline-lit-4" class="skyline-lit" d="M-1080 72L-1070 78V88H-1062V94H-1066L-1060 210H-1065L-1071 94V79L-1080 75ZM2026 190A18 18 0 0 0 2008 208V216H2012V208A14 14 0 0 1 2026 194ZM2066 186A20 20 0 0 0 2046 206V212H2050V206A16 16 0 0 1 2066 190ZM2106 192A18 18 0 0 0 2088 210V216H2092V210A14 14 0 0 1 2106 196ZM2142 168L2136 222H2140L2143 176ZM2164 160L2156 222H2160L2165 168ZM2186 174L2180 222H2184L2187 182Z" />
-          <g id="skyline-lantern">
-            <circle cx="1380" cy="118" r="18" fill="url(#lantern-glow)" />
-            <circle cx="1380" cy="118" r="5" fill="#fff6d6" />
-          </g>
+          <circle cx="1380" cy="118" r="18" fill="url(#lantern-glow)" />
+          <circle cx="1380" cy="118" r="5" fill="#fff6d6" />
         </svg>
       </div>
       <div
@@ -148,14 +148,14 @@
         <span class="arrival-horizon-pct arrival-horizon-pct--right" aria-hidden="true">5%</span>
       </div>
       <div class="arrival-stage" aria-hidden="true">
-        <svg class="arrival-logo-svg" viewBox="0 -22 1024 496" role="img" aria-label="Project ERiDU v12.0.0">
+        <svg class="arrival-logo-svg" viewBox="0 -22 1024 496" role="img" aria-label="Project ERiDU v12.3.0">
           <g id="lockup-root">
-            <g id="version-stamp" data-version="v12" data-full-version="v12.0.0" fill="none" stroke="#f3ede6" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" transform="translate(7.3 0)">
+            <g id="version-stamp" data-version="v12" data-full-version="v12.3.0" fill="none" stroke="#f3ede6" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" transform="translate(7.3 0)">
               <path id="ver-v" d="M432 449L439 467L446 449" />
               <path id="ver-1" d="M459 447L465 442V467" />
               <path id="ver-2" d="M481 448A8 7.5 0 1 1 495 453L481 467H497" />
               <circle id="ver-d1" cx="509" cy="466" r="1.9" fill="#f3ede6" stroke="none" />
-              <ellipse id="ver-0a" cx="529" cy="454.5" rx="8" ry="12.5" />
+              <path id="ver-3" d="M522 445.5C525 441.5 536 441.5 536 448C536 452 532 454 528 454.5C533 455 537 457.5 537 461.5C537 467 525 468.5 521 464" />
               <circle id="ver-d2" cx="549" cy="466" r="1.9" fill="#f3ede6" stroke="none" />
               <ellipse id="ver-0b" cx="569" cy="454.5" rx="8" ry="12.5" />
             </g>

@@ -1,12 +1,14 @@
 import {quayLaneX} from "../src/prototype/street-life";
 import {followFootway,FOOTWAY,PARAPET_OUTER_CLEAR} from "../src/prototype/bridge-section";
+import {getActiveWorldPlan} from "../src/prototype/world-plan";
 import {describe,expect,it} from "vitest";
 import {actorCadence,continuesJourney} from "../src/prototype/playback";
 import {buildLeveledCartSet} from "../src/prototype/assets/leveled-carts";
 import {cargoMount,freightFor,makeFreight,makeWheel} from "../src/prototype/assets/freight";
 
 it("keeps bridge walkers strictly outside the stone parapet band [3.27, 4.07]",()=>{
-  const bridge={x:-11.503,z:18,angle:0.18,span:24};
+  const plan = getActiveWorldPlan();
+  const bridge={x:plan.kind==="coastal"?plan.canalX:-11.503,z:18,angle:0.18,span:24};
   const c=Math.cos(bridge.angle),s=Math.sin(bridge.angle);
   const scale=Math.max(.95,(bridge.span+2.2)/14);
   for(const k of [0,3.5,5.75,6.8,7.0]){
@@ -22,7 +24,8 @@ it("keeps bridge walkers strictly outside the stone parapet band [3.27, 4.07]",(
 });
 
 it("routes both quay lanes past each end of the stone bridge",()=>{
-  const bridge={x:-11.503,z:18,angle:0,span:43.43};
+  const plan = getActiveWorldPlan();
+  const bridge={x:plan.kind==="coastal"?plan.canalX:-11.503,z:18,angle:0,span:43.43};
   for(const dir of [-1,1])for(const side of [-1,1]){
     let previous=quayLaneX(6,side,dir,[bridge]);
     for(let i=1;i<=240;i++){

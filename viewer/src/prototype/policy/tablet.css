@@ -64,7 +64,7 @@
 
 .me-tablet-icon-btn[aria-expanded="true"] {
   background: var(--primary-soft, rgba(232, 132, 107, 0.14));
-  border-color: var(--primary, #e8846b);
+  border-color: var(--primary, #f08a45);
   color: var(--primary-text, #a84a36);
 }
 

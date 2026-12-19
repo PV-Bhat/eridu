@@ -609,18 +609,18 @@ function addDarkCastleWindow(
   // Deep recessed obsidian-dark window glass (`PALETTE.windowDark` — NEVER yellow!)
   put(w, h, 0.08, PALETTE.windowDark, 0, 0, 0.03);
   // Carved limestone sill & crown lintel/arch hood
-  put(w + 0.22, 0.11, 0.16, frameHex, 0, -0.07, 0.06);
-  put(w + 0.24, 0.12, 0.16, frameHex, 0, h - 0.02, 0.06);
+  put(w + 0.26, 0.12, 0.22, frameHex, 0, -0.12, 0.09);
+  put(w + 0.28, 0.13, 0.22, frameHex, 0, h, 0.09);
   // Flanking stone jambs
   put(0.11, h + 0.04, 0.13, frameHex, -(w * 0.5 + 0.05), -0.02, 0.05);
   put(0.11, h + 0.04, 0.13, frameHex, w * 0.5 + 0.05, -0.02, 0.05);
   if (opts.archCap) {
-    const [ax, az] = rotXZ(x, z, 0, 0.035, ry);
+    const [ax, az] = rotXZ(x, z, 0, 0.08, ry);
     centeredCyl(b, w * 0.46, w * 0.46, 0.08, 6, PALETTE.windowDark, ax, y + h * 0.94, az, Math.PI * 0.5, ry, 0);
   }
   if (opts.mullions) {
     put(0.06, h - 0.04, 0.11, PALETTE.brass, 0, 0.02, 0.065);
-    put(w - 0.06, 0.06, 0.11, PALETTE.brass, 0, h * 0.52, 0.065);
+    put(w - 0.06, 0.065, 0.15, RURAL.bronzeDark, 0, h * 0.52, 0.095);
   }
 }
 
@@ -648,7 +648,7 @@ function addOctagonalDrumWindow(
   put(w + 0.22, 0.11, 0.17, frameHex, 0, h - 0.01, 0.05);
   put(0.10, h + 0.04, 0.14, frameHex, -(w * 0.5 + 0.05), -0.02, 0.04);
   put(0.10, h + 0.04, 0.14, frameHex, w * 0.5 + 0.05, -0.02, 0.04);
-  put(0.055, h - 0.04, 0.13, PALETTE.brass, 0, 0.02, 0.06);
+  put(0.07, h - 0.04, 0.16, RURAL.bronzeDark, 0, 0.02, 0.085);
 }
 
 /** Smooth 4-segment ellipsoid-hugging geodesic brass meridian dome ribs (eliminates kinked 2-segment dome bars!). */
@@ -2686,6 +2686,15 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
   b.box(1.60, 0.28, 11.6, PALETTE.brass, wallR, topY, 0);
   b.box(3.72, 0.28, 1.60, PALETTE.brass, -4.22, topY, wallR);
   b.box(3.72, 0.28, 1.60, PALETTE.brass, 4.22, topY, wallR);
+
+  // Align the taller merlons with the buttresses outside the garden beds.
+  for (const u of [-3.6, -1.2, 1.2, 3.6]) {
+    for (const side of [-1, 1]) {
+      b.box(0.32, 0.68, 0.74, RURAL.travertine, side * (wallR + 0.76), topY + 0.28, u);
+    }
+    b.box(0.74, 0.68, 0.32, RURAL.travertine, u, topY + 0.28, -wallR - 0.76);
+    if (Math.abs(u) > 3) b.box(0.74, 0.68, 0.32, RURAL.travertine, u, topY + 0.28, wallR + 0.76);
+  }
 
   // Continuous Emerald Hanging-Garden Battlements crowning all 4 curtain walls
   for (const seg of [-3.35, 0.0, 3.35]) {

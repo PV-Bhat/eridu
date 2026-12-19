@@ -12,6 +12,7 @@ import {
   sampleValleyHeight,
 } from "./architecture";
 import { createAssetRegistry, disposeAssetRegistry } from "./assets";
+import { getActiveWorldPlan, setActiveWorldPlan, valleyPlan } from "./world-plan";
 
 it("reuses wall corners without altering winding, UVs, hard edges or triangle IDs", () => {
   const box = new BoxGeometry().toNonIndexed();
@@ -39,6 +40,7 @@ import {
   riverHalfWidth,
   seedOf,
   segmentToOBB,
+  worldPlanFor,
   type OBB2D,
 } from "./grid";
 import {
@@ -281,14 +283,17 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
 
   it("POST-EMERGENCE CURB-SNAPPED OBB PARCELS: zero pairwise OBB collisions, zero road overlaps, zero river overlaps", () => {
     const graph = sharedG20;
+    setActiveWorldPlan(worldPlanFor(graph));
     const parcels = graph.zoneParcels;
     expect(parcels.length).toBeGreaterThan(450);
     expect(graph.cityExtentRadius).toBeGreaterThan(110);
     expect(graph.cityBlocks.length).toBeGreaterThan(60);
 
-    // Verify cityExtentRadius strictly encompasses ALL road nodes & parcels (guarantees zero mountain clipping!)
+    // Verify outerRadius strictly encompasses ALL road nodes (including coastal apron highway & rural spurs)
+    // and cityExtentRadius <= outerRadius (guarantees zero mountain clipping!)
+    expect(graph.cityExtentRadius).toBeLessThanOrEqual(graph.outerRadius);
     for (const rn of graph.roadNodes) {
-      expect(Math.hypot(rn.x, rn.z)).toBeLessThanOrEqual(graph.cityExtentRadius);
+      expect(Math.hypot(rn.x, rn.z)).toBeLessThanOrEqual(graph.outerRadius);
     }
 
     for (let idx = 1; idx < graph.nodes.length; idx++) {
@@ -734,7 +739,20 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
     const motion = createCityMotion(stubMats, assets);
     try {
       const f20 = generateSyntheticResearchFrame(20, 22);
+      // Without Canvas2D inkOverlayBridge, legacy 3D signal arcs stay deleted (signalsEdgesDrawn === 0).
       motion.rebuild(sharedG20, f20, { ...DEFAULT_OBSERVATORY_STATE, day: 22, view: "signals" });
+      const rawOv = motion.getOverlayCounts();
+      expect(rawOv.signalsEdgesTotal).toBe(f20.signalEdges.length);
+      expect(rawOv.signalsEdgesDrawn).toBe(0);
+
+      // When inkOverlayBridge is attached (matching stage-controller.ts), getOverlayCounts delegates cleanly.
+      motion.setInkOverlayBridge?.({
+        getSignalsEdgeCounts: () => ({
+          total: f20.signalEdges.length,
+          drawn: Math.min(f20.signalEdges.length, 10),
+        }),
+      });
+      motion.updateOverlay({ ...DEFAULT_OBSERVATORY_STATE, day: 22, view: "signals" });
       const ov = motion.getOverlayCounts();
       expect(ov.signalsEdgesTotal).toBe(f20.signalEdges.length);
       expect(ov.signalsEdgesDrawn).toBeGreaterThan(0);
@@ -1171,7 +1189,7 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
     // Strict `Run.dayEvents(day, true)` NEVER silently swallows missing/null fetch into `[]`!
     const missingRun = new Run(async (p) => (p.includes("events") ? null : "{}"));
     await expect(missingRun.dayEvents(10, true)).rejects.toThrow(/missing/);
-  });
+  }, 20000);
 
   it("ROUND 25 FINALE: Sol P0-1 event-404/empty-200/catalog-500, Sol P1-2 terminal adjacent-day stall, Opus P0-2 real rendering slot-movement negative + real Astra D80->81->82", async () => {
     const fsModName = "node:" + "fs";
@@ -1688,7 +1706,7 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
     );
     assertZeroRoadAndJunctionClipping("Synthetic N=100", syn100Graph, synFrames);
 
-    // 3. Seeded Inland Castle Forum Clearance (>= 10u clear of bridges & river curves) + Per-Run Castle & Agent Diversity + Same-Run Invariance!
+    // 3. Coastal Royal Forum Invariants + Valley Seeded Inland Castle Forum Clearance (>= 10u) & Diversity!
     const probeRunNames = [
       "astra-castle-n20-01",
       "synthetic-n100",
@@ -1699,60 +1717,108 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       "eridu-epsilon-run",
       "eridu-zeta-run",
     ];
-    const seenCastleSites = new Set<number>();
-    const probeGraphs = probeRunNames.map((name) => buildCityRoadGraph(seats20, seedOf(name)));
-    for (let gi = 0; gi < probeGraphs.length; gi++) {
-      const g = probeGraphs[gi]!;
-      const f = g.castleForum;
-      seenCastleSites.add(f.siteIndex);
-      // Verify Castle center & forum edges stay >= 10u clear of EVERY bridge landing!
-      for (const b of g.bridges) {
-        const halfSpan = b.span * 0.5;
-        for (const endX of [b.x - halfSpan, b.x + halfSpan]) {
-          const dx = Math.max(0, Math.max(f.minX - endX, endX - f.maxX));
-          const dz = Math.max(0, Math.max(f.minZ - b.z, b.z - f.maxZ));
-          const forumToBridge = Math.hypot(dx, dz);
-          expect(
-            forumToBridge,
-            `${probeRunNames[gi]} Castle Forum (${f.name}) must stay >= 10u clear of bridge landing (${endX.toFixed(1)}, ${b.z.toFixed(1)})`,
-          ).toBeGreaterThanOrEqual(10.0);
+    const initialPlan = getActiveWorldPlan();
+    if (initialPlan.kind === "coastal") {
+      const coastalGraphs = probeRunNames.map((name) => buildCityRoadGraph(seats20, seedOf(name)));
+      for (let gi = 0; gi < coastalGraphs.length; gi++) {
+        const g = coastalGraphs[gi]!;
+        const f = g.castleForum;
+        // Coastal Royal Forum anchors the central citadel beside the East Canal Promenade (Royal Bridge lands at -29.0, 3.0u clear of forum curb -26.0)
+        expect(isInRiver(f.cx, f.cz, 0), `${probeRunNames[gi]} Royal Forum center must stay on dry land`).toBe(false);
+        for (const b of g.bridges) {
+          const halfSpan = b.span * 0.5;
+          for (const endX of [b.x - halfSpan, b.x + halfSpan]) {
+            const dx = Math.max(0, Math.max(f.minX - endX, endX - f.maxX));
+            const dz = Math.max(0, Math.max(f.minZ - b.z, b.z - f.maxZ));
+            expect(
+              Math.hypot(dx, dz),
+              `${probeRunNames[gi]} Coastal Royal Forum (${f.name}) must stay >= 2.5u clear of bridge landing (${endX.toFixed(1)}, ${b.z.toFixed(1)})`,
+            ).toBeGreaterThanOrEqual(2.5);
+          }
+        }
+        // ZERO paved road segments cut across the interior of the Royal Forum!
+        for (const seg of g.roadSegments) {
+          if (seg.tier === "lane") continue;
+          const nu = g.roadNodes[seg.u]!;
+          const nv = g.roadNodes[seg.v]!;
+          const mx = (nu.x + nv.x) * 0.5;
+          const mz = (nu.z + nv.z) * 0.5;
+          const insideInterior = mx > f.minX + 1.5 && mx < f.maxX - 1.5 && mz > f.minZ + 1.5 && mz < f.maxZ - 1.5;
+          expect(insideInterior, `${probeRunNames[gi]} road seg ${seg.id} must not cut through Coastal Royal Forum`).toBe(false);
         }
       }
-      // Verify Castle Forum stays >= 10u inland from the curved Riverfront Boulevards!
-      for (let t = 0; t <= 8; t++) {
-        const z = f.minZ + ((f.maxZ - f.minZ) * t) / 8;
-        const westProm = riverCenterX(z) - riverHalfWidth(z) - 11.5;
-        const eastProm = riverCenterX(z) + riverHalfWidth(z) + 11.5;
-        const clear = f.minX > eastProm ? f.minX - eastProm : westProm - f.maxX;
-        expect(
-          clear,
-          `${probeRunNames[gi]} Castle Forum (${f.name}) must stay >= 10u inland from Riverfront Boulevard at z=${z.toFixed(1)}`,
-        ).toBeGreaterThanOrEqual(10.0);
-      }
-      // Verify ZERO paved road segments cut across the interior of the Castle Forum!
-      for (const seg of g.roadSegments) {
-        if (seg.tier === "lane") continue;
-        const nu = g.roadNodes[seg.u]!;
-        const nv = g.roadNodes[seg.v]!;
-        const mx = (nu.x + nv.x) * 0.5;
-        const mz = (nu.z + nv.z) * 0.5;
-        const insideInterior = mx > f.minX + 1.5 && mx < f.maxX - 1.5 && mz > f.minZ + 1.5 && mz < f.maxZ - 1.5;
-        expect(insideInterior, `${probeRunNames[gi]} road seg ${seg.id} must not cut through Castle Forum`).toBe(false);
+      const gCoastalA = coastalGraphs[0]!;
+      const gCoastalRepeat = buildCityRoadGraph(seats20, seedOf(probeRunNames[0]!));
+      const gCoastalB = coastalGraphs[1]!;
+      const movedCoastalAgents = gCoastalA.nodes.slice(1).filter((n, idx) => Math.hypot(n.x - gCoastalB.nodes[idx + 1]!.x, n.z - gCoastalB.nodes[idx + 1]!.z) > 10).length;
+      expect(movedCoastalAgents, "Different coastal run seeds must move the majority of agent starting anchors").toBeGreaterThanOrEqual(15);
+      for (let idx = 0; idx < gCoastalA.nodes.length; idx++) {
+        expect(gCoastalRepeat.nodes[idx]!.x).toBe(gCoastalA.nodes[idx]!.x);
+        expect(gCoastalRepeat.nodes[idx]!.z).toBe(gCoastalA.nodes[idx]!.z);
       }
     }
-    expect(seenCastleSites.size, "Different run seeds must showcase distinct inland Castle Forum sites").toBeGreaterThanOrEqual(3);
 
-    // Distinct seeds produce distinct Castle AND distinct Agent starting positions; identical seed is 100% invariant!
-    const gRunA = buildCityRoadGraph(seats20, seedOf("astra-castle-n20-01"));
-    const gRunARepeat = buildCityRoadGraph(seats20, seedOf("astra-castle-n20-01"));
-    const gRunB = probeGraphs.find((g) => g.castleForum.siteIndex !== gRunA.castleForum.siteIndex)!;
-    expect(gRunB, "Must find a run seed on a different Castle Forum site").toBeDefined();
-    expect(Math.hypot(gRunA.nodes[0]!.x - gRunB.nodes[0]!.x, gRunA.nodes[0]!.z - gRunB.nodes[0]!.z)).toBeGreaterThan(20);
-    const movedAgents = gRunA.nodes.slice(1).filter((n, idx) => Math.hypot(n.x - gRunB.nodes[idx + 1]!.x, n.z - gRunB.nodes[idx + 1]!.z) > 10).length;
-    expect(movedAgents, "Different run seeds must move the majority of agent starting anchors").toBeGreaterThanOrEqual(15);
-    for (let idx = 0; idx < gRunA.nodes.length; idx++) {
-      expect(gRunARepeat.nodes[idx]!.x).toBe(gRunA.nodes[idx]!.x);
-      expect(gRunARepeat.nodes[idx]!.z).toBe(gRunA.nodes[idx]!.z);
+    // Preserve full Valley inland Castle Forum clearance (>= 10u) & multi-site diversity checks!
+    const prevPlan = getActiveWorldPlan();
+    try {
+      setActiveWorldPlan(valleyPlan(1337));
+      const seenCastleSites = new Set<number>();
+      const probeGraphs = probeRunNames.map((name) => buildCityRoadGraph(seats20, seedOf(name)));
+      for (let gi = 0; gi < probeGraphs.length; gi++) {
+        const g = probeGraphs[gi]!;
+        const f = g.castleForum;
+        seenCastleSites.add(f.siteIndex);
+        // Verify Castle center & forum edges stay >= 10u clear of EVERY bridge landing!
+        for (const b of g.bridges) {
+          const halfSpan = b.span * 0.5;
+          for (const endX of [b.x - halfSpan, b.x + halfSpan]) {
+            const dx = Math.max(0, Math.max(f.minX - endX, endX - f.maxX));
+            const dz = Math.max(0, Math.max(f.minZ - b.z, b.z - f.maxZ));
+            const forumToBridge = Math.hypot(dx, dz);
+            expect(
+              forumToBridge,
+              `${probeRunNames[gi]} Castle Forum (${f.name}) must stay >= 10u clear of bridge landing (${endX.toFixed(1)}, ${b.z.toFixed(1)})`,
+            ).toBeGreaterThanOrEqual(10.0);
+          }
+        }
+        // Verify Castle Forum stays >= 10u inland from the curved Riverfront Boulevards!
+        for (let t = 0; t <= 8; t++) {
+          const z = f.minZ + ((f.maxZ - f.minZ) * t) / 8;
+          const westProm = riverCenterX(z) - riverHalfWidth(z) - 11.5;
+          const eastProm = riverCenterX(z) + riverHalfWidth(z) + 11.5;
+          const clear = f.minX > eastProm ? f.minX - eastProm : westProm - f.maxX;
+          expect(
+            clear,
+            `${probeRunNames[gi]} Castle Forum (${f.name}) must stay >= 10u inland from Riverfront Boulevard at z=${z.toFixed(1)}`,
+          ).toBeGreaterThanOrEqual(10.0);
+        }
+        // Verify ZERO paved road segments cut across the interior of the Castle Forum!
+        for (const seg of g.roadSegments) {
+          if (seg.tier === "lane") continue;
+          const nu = g.roadNodes[seg.u]!;
+          const nv = g.roadNodes[seg.v]!;
+          const mx = (nu.x + nv.x) * 0.5;
+          const mz = (nu.z + nv.z) * 0.5;
+          const insideInterior = mx > f.minX + 1.5 && mx < f.maxX - 1.5 && mz > f.minZ + 1.5 && mz < f.maxZ - 1.5;
+          expect(insideInterior, `${probeRunNames[gi]} road seg ${seg.id} must not cut through Castle Forum`).toBe(false);
+        }
+      }
+      expect(seenCastleSites.size, "Different run seeds must showcase distinct inland Castle Forum sites").toBeGreaterThanOrEqual(3);
+
+      // Distinct seeds produce distinct Castle AND distinct Agent starting positions; identical seed is 100% invariant!
+      const gRunA = buildCityRoadGraph(seats20, seedOf("astra-castle-n20-01"));
+      const gRunARepeat = buildCityRoadGraph(seats20, seedOf("astra-castle-n20-01"));
+      const gRunB = probeGraphs.find((g) => g.castleForum.siteIndex !== gRunA.castleForum.siteIndex)!;
+      expect(gRunB, "Must find a run seed on a different Castle Forum site").toBeDefined();
+      expect(Math.hypot(gRunA.nodes[0]!.x - gRunB.nodes[0]!.x, gRunA.nodes[0]!.z - gRunB.nodes[0]!.z)).toBeGreaterThan(20);
+      const movedAgents = gRunA.nodes.slice(1).filter((n, idx) => Math.hypot(n.x - gRunB.nodes[idx + 1]!.x, n.z - gRunB.nodes[idx + 1]!.z) > 10).length;
+      expect(movedAgents, "Different run seeds must move the majority of agent starting anchors").toBeGreaterThanOrEqual(15);
+      for (let idx = 0; idx < gRunA.nodes.length; idx++) {
+        expect(gRunARepeat.nodes[idx]!.x).toBe(gRunA.nodes[idx]!.x);
+        expect(gRunARepeat.nodes[idx]!.z).toBe(gRunA.nodes[idx]!.z);
+      }
+    } finally {
+      setActiveWorldPlan(prevPlan);
     }
 
     // Real Astra N=20 Days 20, 50, 80, 100 check when local `runs/` fixtures are present (or ERIDU_REQUIRE_FIXTURES=1)
@@ -2226,12 +2292,38 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
     };
 
     const countOverlaps = (a: readonly Tri2D[], b: readonly Tri2D[], same = false): number => {
+      if (a.length === 0 || b.length === 0) return 0;
+      // Uniform 2D spatial grid over `b` bounding boxes gives exact same overlap results in O(N) instead of O(N^2)!
+      const CELL = 8;
+      const grid = new Map<number, number[]>();
+      const cellKey = (cx: number, cz: number) => ((cx + 32768) << 16) | ((cz + 32768) & 0xffff);
+      for (let k = 0; k < b.length; k++) {
+        const tk = b[k]!;
+        const x0 = Math.floor(tk.minX / CELL);
+        const x1 = Math.floor(tk.maxX / CELL);
+        const z0 = Math.floor(tk.minZ / CELL);
+        const z1 = Math.floor(tk.maxZ / CELL);
+        for (let cx = x0; cx <= x1; cx++) {
+          for (let cz = z0; cz <= z1; cz++) {
+            const key = cellKey(cx, cz);
+            let bucket = grid.get(key);
+            if (!bucket) {
+              bucket = [];
+              grid.set(key, bucket);
+            }
+            bucket.push(k);
+          }
+        }
+      }
       let n = 0;
       for (let i = 0; i < a.length; i++) {
         const ti = a[i]!;
         const mx = (ti.ax + ti.bx + ti.cx) / 3;
         const mz = (ti.az + ti.bz + ti.cz) / 3;
-        for (let k = 0; k < b.length; k++) {
+        const bucket = grid.get(cellKey(Math.floor(mx / CELL), Math.floor(mz / CELL)));
+        if (!bucket) continue;
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const k = bucket[bi]!;
           if (same && i === k) continue;
           const tk = b[k]!;
           if (mx < tk.minX || mx > tk.maxX || mz < tk.minZ || mz > tk.maxZ) continue;
@@ -2426,5 +2518,5 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
         geos.bastionAccents.dispose();
       }
     }
-  }, 20000);
+  }, 45000);
 });

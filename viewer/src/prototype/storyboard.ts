@@ -51,12 +51,80 @@ export interface StoryboardCurtainSpec {
   hairline?: boolean;
 }
 
-export type StoryboardCameraTarget =
-  | [number, number, number]
+/** Named semantic world anchors resolved via WorldPlan / scene (v12.2.0 coastal + legacy valley). */
+export type SemanticAnchorName =
   | "castle"
   | "harbor"
   | "world"
-  | { seat: string };
+  | "citadel"
+  | "harborMouth"
+  | "canalHead"
+  | "lighthouse"
+  | "offshore"
+  | "seafront"
+  | "royalBridge";
+
+export const SEMANTIC_ANCHOR_NAMES: ReadonlySet<string> = new Set<SemanticAnchorName>([
+  "castle",
+  "harbor",
+  "world",
+  "citadel",
+  "harborMouth",
+  "canalHead",
+  "lighthouse",
+  "offshore",
+  "seafront",
+  "royalBridge",
+]);
+
+export type StoryboardCameraTarget =
+  | [number, number, number]
+  | SemanticAnchorName
+  | `seat:${string}`
+  | `monument:${string}`
+  | { seat: string }
+  | { monument: string };
+
+export type ParsedCameraTarget =
+  | { kind: "vec3"; pos: [number, number, number] }
+  | { kind: "anchor"; name: SemanticAnchorName }
+  | { kind: "seat"; seat: string }
+  | { kind: "monument"; monument: string };
+
+/** Parse any StoryboardCameraTarget (including `seat:<id>` and `monument:<kind>`) into a tagged union. */
+export function parseSemanticCameraTarget(target: StoryboardCameraTarget): ParsedCameraTarget {
+  if (Array.isArray(target)) {
+    return { kind: "vec3", pos: [target[0], target[1], target[2]] };
+  }
+  if (typeof target === "string") {
+    if (target.startsWith("seat:")) {
+      return { kind: "seat", seat: target.slice(5).trim() };
+    }
+    if (target.startsWith("monument:")) {
+      return { kind: "monument", monument: target.slice(9).trim() };
+    }
+    return { kind: "anchor", name: target as SemanticAnchorName };
+  }
+  if ("monument" in target) {
+    return { kind: "monument", monument: target.monument };
+  }
+  return { kind: "seat", seat: target.seat };
+}
+
+export function isValidStoryboardCameraTarget(raw: unknown): raw is StoryboardCameraTarget {
+  if (isVec3(raw)) return true;
+  if (typeof raw === "string") {
+    if (SEMANTIC_ANCHOR_NAMES.has(raw)) return true;
+    if (raw.startsWith("seat:") && raw.slice(5).trim().length > 0) return true;
+    if (raw.startsWith("monument:") && raw.slice(9).trim().length > 0) return true;
+    return false;
+  }
+  if (isRecord(raw)) {
+    if (typeof raw.seat === "string" && raw.seat.trim().length > 0) return true;
+    if (typeof raw.monument === "string" && raw.monument.trim().length > 0) return true;
+  }
+  return false;
+}
 
 export interface StoryboardCameraSpec {
   kind: "orbit" | "pan" | "follow" | "preset" | "pose";
@@ -240,12 +308,43 @@ const VALID_VIEWS: ReadonlySet<string> = new Set<InfoView>([
   "custom",
 ]);
 
-const VALID_ATMOSPHERES: ReadonlySet<string> = new Set<AtmospherePreset>([
+const VALID_ATMOSPHERES: ReadonlySet<string> = new Set<string>([
   "mediterranean",
   "golden_hour",
   "cyber_dusk",
   "dawn_eridu",
+  // Sprint 7 (v12.2.0) canonical atmosphere presets (Owner Override #423: Synthwave Dawn)
+  "dawn_rise",
+  "mediterranean_noon",
+  "golden_harbor",
+  "nordic_crisp",
+  "synthwave_dawn",
+  // Silent legacy alias
+  "synthwave_dusk",
 ]);
+
+/** Map Sprint 7 atmosphere aliases cleanly to legacy AtmospherePreset IDs until v12.2.0 presets expand. */
+export function normalizeStoryboardAtmosphere(raw: string | undefined, fallback: AtmospherePreset = "golden_hour"): AtmospherePreset {
+  switch (raw) {
+    case "dawn_rise":
+    case "dawn_eridu":
+      return "dawn_eridu";
+    case "mediterranean_noon":
+    case "mediterranean":
+      return "mediterranean";
+    case "golden_harbor":
+    case "golden_hour":
+      return "golden_hour";
+    case "synthwave_dawn":
+    case "synthwave_dusk":
+    case "cyber_dusk":
+      return "cyber_dusk";
+    case "nordic_crisp":
+      return "mediterranean";
+    default:
+      return fallback;
+  }
+}
 
 const VALID_SHOT_KINDS: ReadonlySet<string> = new Set<StoryboardShotKind>([
   "scene",
@@ -710,10 +809,10 @@ function validateCamera(raw: unknown, path: string, errors: string[]): void {
     errors.push(`${path}.kind must be one of orbit|pan|follow|preset|pose.`);
   }
   if (raw.target !== undefined) {
-    const validStr = raw.target === "castle" || raw.target === "harbor" || raw.target === "world";
-    const validSeat = isRecord(raw.target) && typeof raw.target.seat === "string" && raw.target.seat.length > 0;
-    if (!validStr && !validSeat && !isVec3(raw.target)) {
-      errors.push(`${path}.target must be [x,y,z], "castle", "harbor", "world", or { seat }.`);
+    if (!isValidStoryboardCameraTarget(raw.target)) {
+      errors.push(
+        `${path}.target must be [x,y,z], a semantic anchor (citadel|harborMouth|canalHead|lighthouse|offshore|seafront|royalBridge|castle|harbor|world), "seat:<id>", "monument:<kind>", { seat }, or { monument }.`,
+      );
     }
   }
   for (const key of ["distance", "yawDeg", "pitchDeg", "fovDeg"] as const) {

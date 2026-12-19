@@ -15,4 +15,5 @@ viewer/fixtures/scale-run/
 old-worktree-files/
 viewer/renders/
 viewer/output/
+viewer/public/packs/
 

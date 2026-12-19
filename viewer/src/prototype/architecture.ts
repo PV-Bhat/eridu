@@ -1,3 +1,6 @@
+import { coastalWaterU, getActiveWorldPlan, setActiveWorldPlan, updateCoastGrowth, type WorldPlan } from "./world-plan";
+import { Masonry } from "./masonry";
+import { worldPlanFor } from "./grid";
 import { neighborhood } from "./neighborhood";
 import type { Site } from "./score-columns";
 import { continuesJourney } from "./playback";
@@ -34,7 +37,7 @@ import {
   type Material,
 } from "three";
 import type { ClassicHighTierKey, ClassicHighTierRegistry } from "./assets/classic-tiers";
-import { BRIDGE_WIDTH_SCALE } from "./bridge-section";
+import { BRIDGE_WIDTH_SCALE, bridgeFitsCanal } from "./bridge-section";
 import type { woodlandShade } from "./woodland";
 import { valleySurface } from "./valley-surface";
 import type { AnimatedPartMode, AssetBundle, AssetRegistry } from "./assets/types";
@@ -2133,7 +2136,114 @@ function ridgedFbm2D(x: number, z: number, baseFreq = 0.0026): number {
 }
 
 /** Exact deterministic dry valley & 3-tier sculpted Zagros/Mediterranean mountain height sampler (100% flat `y = 0` inside dry valley & wide river gorge!). */
+/** Terrain grade is independent of the playback date. The apron and the ring road stay level. */
+export function samplePlainHeight(x: number, z: number, plan = getActiveWorldPlan()): number {
+  const { R, eastCoastX: east, seafrontZ: front, seafrontHalfWidth: chord } = plan;
+  const south = z - front, shore = Math.max(south, x - east);
+  const beach = smoothstep(chord, chord + 8, Math.abs(x));
+  if (shore > 0) return -1.45 * (south > 0 ? 1 - beach + beach * Math.min(1, shore / 14) : Math.min(1, shore / 14));
+  const waves = Math.min(1,Math.max(0,.5 + .5 * valueNoise2D(x * .016 + plan.seed % 97, z * .016)));
+  if (shore > -45) {
+    const dunes = 2.5 * waves * smoothstep(0, 7, -shore) * (1 - smoothstep(9, 45, -shore));
+    const shoulder = Math.min(Math.abs(x - (east-14)), Math.abs(z - (front-9)));
+    return dunes * beach * smoothstep(5,12,shoulder) * smoothstep(east + 4, east + 55, Math.hypot(x, z));
+  }
+  const ridge = smoothstep(3 * R + 900, 3 * R + 1450, Math.max(-x, -z));
+  const meadow = 6 * waves * smoothstep(east, east + 120, Math.hypot(x, z)) * smoothstep(45, 85, -shore);
+  return Math.min(40, meadow + ridge * (12 + 22 * ridgedFbm2D(x, z)));
+}
+
+// Insert exact bank and basin boundaries before triangulating. No triangle spans a water corner.
+function gradedAxis(stops: number[], spacing: (middle: number) => number) {
+  const sorted = [...new Set(stops)].sort((a,b) => a-b);
+  const axis = [sorted[0]!];
+  for (let i=1; i<sorted.length; i++) {
+    const a=sorted[i-1]!, b=sorted[i]!, steps=Math.ceil((b-a)/spacing((a+b)/2));
+    for (let j=1; j<steps; j++) axis.push(a+(b-a)*j/steps);
+    axis.push(b);
+  }
+  return axis;
+}
+
+function coastalSurface(p: WorldPlan, sea: boolean) {
+  const { R, canalX: c, eastCoastX: e, seafrontZ: f, seafrontHalfWidth: l } = p;
+  const h=p.canalHalfWidth(f), head=p.canalRange[0], far=Math.max(12500, 5*R+2000);
+  const near=3*R+1600;
+  const spacing=(v:number) => Math.abs(v)>near ? 600 : Math.abs(v)>e+100 ? 48 : 16;
+  const xs=gradedAxis([-far,-near,-e,-l-8,-l,c-2*h,c-h,c,c+h,c+2*h,l,l+8,e-45,e-19,e-9,e,e+7,e+14,
+    ...(sea?[e+.65*R,far]:[])], v=>sea ? (v < -e || v > e+.65*R ? 550 : Math.abs(v-c)<2*h ? 1.8 : 4) : spacing(v));
+  const zs=gradedAxis([-far,-near,-e,head-2*h,head+2*h,f-45,f-14,f-4,f,f+7,f+14,...(sea?[f+.85*R,far]:[])],
+    v=>sea ? (v < -e || v > f+.85*R ? 550 : v < head-2*h ? 12 : v < f ? 2 : 4) : spacing(v));
+  const cols=xs.length, size=cols*zs.length;
+  const pos=new Float32Array(size*3), uv=new Float32Array(size*2), colors=new Float32Array(sea ? 0 : size*3);
+  const indices:number[]=[];
+  const meadow=new Color(0x879856), dry=new Color(0xb7ad6c), sand=new Color(0xe4c38f), haze=new Color(0x94a298), color=new Color();
+  for(let j=0;j<zs.length;j++) for(let i=0;i<cols;i++){
+    const x=xs[i]!, z=zs[j]!, k=j*cols+i;
+    const y=sea?p.seaLevel:samplePlainHeight(x,z,p);
+    pos[k*3]=x; pos[k*3+1]=y; pos[k*3+2]=z;
+    if (sea) {
+      uv[2*k]=coastalWaterU(p,x,z);
+      uv[2*k+1]=z;
+    } else {
+      uv[k*2]=x*.024; uv[k*2+1]=z*.024;
+      color.copy(meadow).lerp(dry,.36+.28*valueNoise2D(x*.025,z*.025))
+        .lerp(sand,smoothstep(-7,1,Math.max(x-e,Math.abs(x)>l?z-f:-10)))
+        .lerp(haze,smoothstep(3*R+800,3*R+1200,Math.max(-x,-z)));
+      color.toArray(colors,3*k);
+    }
+    if(!i || !j) continue;
+    const mx=(xs[i-1]!+x)/2, mz=(zs[j-1]!+z)/2;
+    const wet=p.isWater(mx,mz);
+    if(sea ? !wet : wet && mx<e && (mz<f || Math.abs(mx)<l)) continue;
+    indices.push(k-cols-1,k-1,k-cols,k-cols,k-1,k);
+  }
+  const geo=new BufferGeometry();
+  geo.setAttribute("position",new BufferAttribute(pos,3));
+  geo.setAttribute("uv",new BufferAttribute(uv,2));
+  if(!sea){
+    geo.setAttribute("color",new BufferAttribute(colors,3));
+    const lookup=valleySurface(pos,cols,zs.length);
+    geo.userData.surface=(x:number,z:number)=>p.isWater(x,z)?-1.45:lookup(x,z);
+  }
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function coastalWaterfront(p:WorldPlan) {
+  const {canalX:x,seafrontZ:f}=p, h=p.canalHalfWidth(f), head=p.canalRange[0];
+  const walls=new Masonry(), banks=new Masonry();
+  function wall(cx:number,cz:number,w:number,d:number) {
+    walls.box(cx,-1.7,cz,w,1.88,d,0xd4b488);
+  }
+  for(const s of [-1,1]){
+    const north=head+2*h;
+    wall(x+s*(h+2.7),(north+f)/2,5.4,f-north);
+    wall(x+s*(2*h+1.6),head,3.2,4*h);
+    wall(x+s*(h*1.5+4.3),north+1.6,h-2.2,3.2);
+    banks.box(x+s*(h+.12),-.98,(north+f)/2,.48,.68,f-north,0x776a51);
+    // Exposed limestone under the urban chord before construction reaches it.
+    const edge=s*p.seafrontHalfWidth, inner=x+s*h;
+    banks.box((edge+inner)/2,-1.7,f-.18,Math.abs(edge-inner),1.69,.36,0xc0a575);
+  }
+  wall(x,head-2*h-1.6,4*h+6.4,3.2);
+  const tiled = (part:Masonry) => {
+    const geo=part.geometry(), vertices=geo.getAttribute("position"), normals=geo.getAttribute("normal");
+    const uv=new BufferAttribute(new Float32Array(vertices.count*2),2);
+    for(let i=0;i<vertices.count;i++){
+      const u=Math.abs(normals.getX(i))>.5 ? vertices.getZ(i) : vertices.getX(i);
+      const v=Math.abs(normals.getY(i))>.5 ? vertices.getZ(i) : vertices.getY(i);
+      uv.setXY(i,u*.22,v*.22);
+    }
+    return geo.setAttribute("uv",uv);
+  };
+  return { water:coastalSurface(p,true), banks:tiled(banks), quays:tiled(walls) };
+}
+
 export function sampleValleyHeight(x: number, z: number, flatRadius: number): number {
+  if (getActiveWorldPlan().kind === "coastal") return samplePlainHeight(x,z);
   const rx = riverCenterX(z);
   const rw = riverHalfWidth(z);
   const riverDist = Math.abs(x - rx);
@@ -2187,6 +2297,8 @@ export function sampleValleyHeight(x: number, z: number, flatRadius: number): nu
  *     olive-pine terraced foothills -> angular craggy limestone mid-range ridges -> distant alpine Zagros peaks!
  */
 function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
+  const plan = getActiveWorldPlan();
+  if (plan.kind === "coastal") return coastalSurface(plan,false);
   const flatRadius = Math.max(150, cityExtentRadius + 32);
   const halfSpan = Math.max(1660, flatRadius + 1040);
 
@@ -2403,6 +2515,8 @@ function buildRiverAndQuayGeometries(): {
   banks: BufferGeometry;
   quays: BufferGeometry;
 } {
+  const plan = getActiveWorldPlan();
+  if (plan.kind === "coastal") return coastalWaterfront(plan);
   const zMin = -1600;
   const zMax = 1600;
   const segs = 320;
@@ -3022,13 +3136,26 @@ export function createCityArchitecture(
     agentGlowMat?: Material;
   };
   const terrainMat = matAny.meadowTerrainMat ?? mats.valleyTerrainMat;
+  // Compose with the shared terrain program. Fade cultivation independently of
+  // the city-radius uniform so the apron never migrates as the timeline moves.
+  const ploughed = {value:1};
+  const terrainCompile = terrainMat.onBeforeCompile;
+  terrainMat.onBeforeCompile = function(shader,renderer) {
+    terrainCompile.call(this,shader,renderer);
+    shader.uniforms.uPloughed = ploughed;
+    shader.fragmentShader = "uniform float uPloughed;\n" + shader.fragmentShader.replace(
+      "float agroMask = agroRadial", "float agroMask = uPloughed * agroRadial");
+  };
   const riverBankMat = matAny.riverBankMat ?? mats.roadDirtMat;
   const quayWallMat = matAny.quayWallMat ?? mats.courtyardStoneMat;
   const plinthMat = matAny.roadPlinthMat ?? mats.plasterWallMat;
   const rockPoolMat = matAny.rockMat ?? mats.assetBodyMat;
 
   // ---------------------------------------------------------------- 1. Sculpted Flat-Valley & Distant Limestone Mountain Ridges (ZERO Clipping!)
-  let lastValleyExtent = 220;
+  let plate = getActiveWorldPlan();
+  if (plate.kind === "coastal") mats.setCoastalWater?.(plate);
+  let lastValleyExtent = plate.kind === "coastal" ? plate.R : 220;
+  let builtFootprint = 0;
   let valleyGeo = buildSculptedValleyGeometry(lastValleyExtent);
   const valleyMesh = new Mesh(valleyGeo, terrainMat);
   valleyMesh.name = "ValleyFloor";
@@ -3040,7 +3167,7 @@ export function createCityArchitecture(
   valleyMesh.updateMatrix();
   group.add(valleyMesh);
 
-  const riverGeos = buildRiverAndQuayGeometries();
+  let riverGeos = buildRiverAndQuayGeometries();
   const riverBankMesh = new Mesh(riverGeos.banks, riverBankMat);
   riverBankMesh.receiveShadow = true;
   riverBankMesh.matrixAutoUpdate = false;
@@ -3081,7 +3208,9 @@ export function createCityArchitecture(
 
   // Solid Stone River Pier Footings (grounds every bridge abutment & Harbor pier cleanly into the `y = -0.68` sunken river!)
   const bridgePierGeo = makeWorldTiledBox(1.0, 1.0, 1.0, 0.25);
-  const bridgePierMesh = new InstancedMesh(bridgePierGeo, quayWallMat, 64);
+  // Four supports per crossing, plus the single harbor apron.
+  const bridgePierCapacity = 4 * 64 + 1;
+  const bridgePierMesh = new InstancedMesh(bridgePierGeo, quayWallMat, bridgePierCapacity);
   bridgePierMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   bridgePierMesh.castShadow = false;
   bridgePierMesh.receiveShadow = true;
@@ -3092,7 +3221,8 @@ export function createCityArchitecture(
 
   // Continuous Submerged Timber Wharf Pilings descending from Harbor dock (`y = +0.19`) deep into the riverbed (`y = -1.66` beneath `-0.58` waterline!)
   const harborPilingGeo = new CylinderGeometry(0.19, 0.21, 1.85, 6);
-  const harborPilingMesh = new InstancedMesh(harborPilingGeo, mats.timberMat, 28);
+  const harborPilingCapacity = 256;
+  const harborPilingMesh = new InstancedMesh(harborPilingGeo, mats.timberMat, harborPilingCapacity);
   harborPilingMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   harborPilingMesh.castShadow = false;
   harborPilingMesh.receiveShadow = true;
@@ -3103,7 +3233,7 @@ export function createCityArchitecture(
 
   // Extended Timber Wharf Deck, Mooring Bollards, Timber Cargo Crane & Dockside Amphora/Crate Dressing
   const harborDeckGeo = new BoxGeometry(1, 0.22, 1);
-  const harborDeckMesh = new InstancedMesh(harborDeckGeo, mats.timberMat, 4);
+  const harborDeckMesh = new InstancedMesh(harborDeckGeo, mats.timberMat, 32);
   harborDeckMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   harborDeckMesh.castShadow = true;
   harborDeckMesh.receiveShadow = true;
@@ -3113,7 +3243,8 @@ export function createCityArchitecture(
   group.add(harborDeckMesh);
 
   const harborBollardGeo = new CylinderGeometry(0.16, 0.22, 0.62, 8);
-  const harborBollardMesh = new InstancedMesh(harborBollardGeo, mats.dressedStoneMat ?? mats.rockMat, 12);
+  const harborBollardCapacity = 96;
+  const harborBollardMesh = new InstancedMesh(harborBollardGeo, mats.dressedStoneMat ?? mats.rockMat, harborBollardCapacity);
   harborBollardMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   harborBollardMesh.castShadow = true;
   harborBollardMesh.receiveShadow = true;
@@ -3594,7 +3725,8 @@ export function createCityArchitecture(
   registerPoolSpec("macroAqueductRock", () => assets.rockOutcrop, 64, "macro_landmark", false, true, false, "rock");
   if ("decorStreetLamp" in assetsAny) {
     // Match `receiveShadow = true` with all other stone pools so lamps never split a duplicate shader program!
-    registerPoolSpec("decorStreetLamp", () => assetsAny.decorStreetLamp!, 260, "micro", false, true, false, "stone");
+    // Up to 252 wayside and plaza lamps plus 220 empire boulevard lamps.
+    registerPoolSpec("decorStreetLamp", () => assetsAny.decorStreetLamp!, 512, "micro", false, true, false, "stone");
   }
   if ("decorMarketStall" in assetsAny) {
     registerPoolSpec("decorMarketStall", () => assetsAny.decorMarketStall!, MAX_AGENTS * 6, "micro", false, true, true, "timber");
@@ -6052,6 +6184,7 @@ export function createCityArchitecture(
 
   /** Choose a clean, bridge-clear, straight river-bank berth near `graph.harborPos` aligned to the exact river tangent. */
   function computeHarborBerth(graph: CityRoadGraph): HarborBerthAnchor {
+    const world = worldPlanFor(graph);
     const baseZ = graph.harborPos.z;
     const minBridgeClearZ = 22.0;
     const isBridgeClear = (z: number): boolean => {
@@ -6065,7 +6198,8 @@ export function createCityArchitecture(
     const candidates = [0, -6, 6, -12, 12, -18, 18, -26, 26, -34, 34, -44, 44];
     for (let i = 0; i < candidates.length; i++) {
       const z = baseZ + candidates[i]!;
-      if (!isBridgeClear(z)) continue;
+      if (!isBridgeClear(z) || (world.kind === "coastal" &&
+          (z > world.seafrontZ - 8 || z < world.seafrontZ - world.harbor.depth))) continue;
       // Prefer gentle curvature + wide navigable channel close to the original harbor road node
       const curv = Math.abs(riverCenterX(z + 10) - 2 * riverCenterX(z) + riverCenterX(z - 10));
       const score = Math.abs(z - baseZ) * 0.45 + curv * 6.0 - riverHalfWidth(z) * 0.5;
@@ -6124,7 +6258,27 @@ export function createCityArchitecture(
     requestAnimationFrame(advance);
   }
 
+  function syncCoast(graph: CityRoadGraph, frame: ResearchDayFrame) {
+    const world = worldPlanFor(graph);
+    if (world.kind === "valley") {
+      ploughed.value = 1;
+      mats.setCoastalWater?.(null);
+      return;
+    }
+    const progress = updateCoastGrowth(world, frame.sourceId, frame.day, builtFootprint);
+    ploughed.value = progress;
+    const tip = (m: WorldPlan["moles"][number]): [number, number] =>
+      progress < .12 ? [1e6,1e6] : [m.x, m.z + m.length * progress];
+    mats.setCoastalWater?.({R:world.R, seafrontZ:world.seafrontZ, eastCoastX:world.eastCoastX,
+      moleTips:[tip(world.moles[0]),tip(world.moles[1])]});
+    const radius = terrainMat.userData.uCityRadius;
+    if (radius) radius.value = world.R;
+  }
+
   function rebuild(graph: CityRoadGraph, frame: ResearchDayFrame, view: InfoView, policyMetric: PolicyMetric): boolean {
+    const world = worldPlanFor(graph);
+    setActiveWorldPlan(world);
+    if (cachedGraph !== graph) builtFootprint = 0;
     const queued=pending;
     pending=undefined;
     const structKey = computeStructureKey(graph, frame);
@@ -6149,6 +6303,7 @@ export function createCityArchitecture(
     if (sameGraph && structKey === lastStructureKey) {
       lastBuiltSourceId = frame.sourceId;
       lastBuiltDay = frame.day;
+      syncCoast(graph, frame);
       lastRisingDebug = auditRisingLots([], prevPlacedLotKeys, prevLotPositions, prevCoordToSlot);
       applyView(view, policyMetric);
       applyLodVisibility(currentAltitude);
@@ -6159,7 +6314,7 @@ export function createCityArchitecture(
     roadFootprintsDirty = true;
     quayWallMesh.visible = true;
     castlePlazaMesh.visible = true;
-    horizonHighwaysMesh.visible = true;
+    horizonHighwaysMesh.visible = world.kind === "valley";
     const cf = graph.castleForum;
     const nextForumKey = `${cf.minX},${cf.maxX},${cf.minZ},${cf.maxZ}`;
     if (nextForumKey !== lastCastleForumKey) {
@@ -6170,18 +6325,28 @@ export function createCityArchitecture(
       castlePlazaGeo = nextForumGeo;
     }
 
-    // Dynamically update sculpted valley mesh & scenic horizon trade highways whenever city extent changes -> ZERO mountain clipping!
-    if (Math.abs(graph.cityExtentRadius - lastValleyExtent) > 10) {
-      lastValleyExtent = graph.cityExtentRadius;
+    // A cached graph can return after another run. Swap all four surfaces together.
+    const changed = world.kind !== plate.kind || (world.kind === "coastal"
+      ? world.R !== plate.R || world.canalX !== plate.canalX || world.nSeats !== plate.nSeats || world.seed !== plate.seed
+      : Math.abs(graph.cityExtentRadius - lastValleyExtent) > 10);
+    if (changed) {
+      lastValleyExtent = world.kind === "coastal" ? world.R : graph.cityExtentRadius;
       const nextGeo = buildSculptedValleyGeometry(lastValleyExtent);
+      const nextRiver = buildRiverAndQuayGeometries();
       valleyMesh.geometry = nextGeo;
+      riverWaterMesh.geometry = nextRiver.water;
+      riverBankMesh.geometry = nextRiver.banks;
+      quayWallMesh.geometry = nextRiver.quays;
       valleyGeo.dispose();
+      for (const geo of Object.values(riverGeos)) geo.dispose();
       valleyGeo = nextGeo;
-      const nextHwyGeo = buildRegionalHorizonHighways(lastValleyExtent);
-      horizonHighwaysMesh.geometry = nextHwyGeo;
-      horizonHighwaysGeo.dispose();
-      horizonHighwaysGeo = nextHwyGeo;
+      riverGeos = nextRiver;
+      if (world.kind === "valley") {
+        horizonHighwaysGeo.dispose();
+        horizonHighwaysMesh.geometry = horizonHighwaysGeo = buildRegionalHorizonHighways(lastValleyExtent);
+      }
     }
+    plate = world;
 
     const plan=queued && sameGraph && isConsecutiveAdvance && queued.frame===frame &&
       queued.key===structKey && queued.view===view && queued.metric===policyMetric
@@ -6506,7 +6671,7 @@ export function createCityArchitecture(
       return true;
     };
 
-    if (reedsPool) {
+    if (reedsPool && getActiveWorldPlan().kind === "valley") {
       const reedSpans: readonly [number, number][] = [
         [-252, -57],
         [61, 252],
@@ -7322,6 +7487,7 @@ export function createCityArchitecture(
         const gx = Math.cos(baseAng) * baseDist;
         const gz = Math.sin(baseAng) * baseDist;
         const riverGap = Math.abs(gx - riverCenterX(gz));
+        if (isInRiver(gx,gz,10)) continue;
         if (riverGap < Math.max(54.0, riverHalfWidth(gz) + 46.0)) continue;
         if (hitsAqueductLine(gx, gz, 10.0)) continue;
         const gy = ground(gx, gz, flatRadius);
@@ -7335,6 +7501,7 @@ export function createCityArchitecture(
           const tr = Math.sqrt(hash01(seed + 31)) * groveSpread;
           const tx = gx + Math.cos(ta) * tr;
           const tz = gz + Math.sin(ta) * tr;
+          if (isInRiver(tx,tz,3)) continue;
           if (Math.abs(tx - riverCenterX(tz)) < Math.max(50.0, riverHalfWidth(tz) + 42.0)) continue;
           if (hitsPlacedRock(tx, tz, 0.85)) continue;
           const ty = ground(tx, tz, flatRadius);
@@ -7380,6 +7547,7 @@ export function createCityArchitecture(
     let pierCount = 0;
     for (let i = 0; i < graph.bridges.length; i++) {
       const b = graph.bridges[i]!;
+      if (!bridgeFitsCanal(b)) continue;
       if (useStyledMode) {
         const compiledBridge = styledMeshCache.getBridge(effStyle, Math.max(10.0, b.span + 2.2));
         pushCompiledMeshToStyledGroup(
@@ -7409,7 +7577,7 @@ export function createCityArchitecture(
       const cos = Math.cos(b.angle);
       const sin = Math.sin(b.angle);
       for (const frac of [-0.46, -0.18, 0.18, 0.46]) {
-        if (pierCount >= 58) break;
+        if (pierCount >= bridgePierCapacity - 1) break;
         const along = frac * (b.span + 1.6);
         const px = b.x + cos * along;
         const pz = b.z + sin * along;
@@ -7434,9 +7602,9 @@ export function createCityArchitecture(
     ];
     const hQuat = new Quaternion().setFromAxisAngle(_up, berth.yaw);
 
-    const hBlvdWestEdge = berth.bankX + 11.5 - 2.35;
+    const hBlvdWestEdge = (plate.kind === "coastal" ? graph.harborPos.x : berth.bankX + 11.5) - 2.35;
     const hQuayWestEdge = berth.x - 1.45;
-    if (pierCount < 64) {
+    if (pierCount < bridgePierCapacity) {
       const apronW = Math.max(6.2, hBlvdWestEdge - hQuayWestEdge);
       const apronLocalX = (hQuayWestEdge + hBlvdWestEdge) * 0.5 - berth.x;
       const [apronCx, apronCz] = harborWorld(apronLocalX, 0);
@@ -7455,7 +7623,7 @@ export function createCityArchitecture(
     let pileIdx = 0;
     for (const lx of [-4.45, -3.05, -1.65, -0.35]) {
       for (const lz of [-4.6, -2.5, -0.4, 1.7, 3.8]) {
-        if (pileIdx >= 28) break;
+        if (pileIdx >= harborPilingCapacity) break;
         const [px, pz] = harborWorld(lx * hScale, lz * hScale);
         _pos.set(px, -0.735, pz);
         _scale.set(hScale, 1.0, hScale);
@@ -7488,7 +7656,7 @@ export function createCityArchitecture(
     // 8 Mooring Bollards spaced cleanly along the outer river-facing timber pier edge (where trade ships tie up!)
     let bolIdx = 0;
     for (const lz of [-5.4, -3.6, -1.8, 0.0, 1.8, 3.6, 5.4]) {
-      if (bolIdx >= 12) break;
+      if (bolIdx >= harborBollardCapacity) break;
       const [bx, bz] = harborWorld(-5.15, lz);
       _pos.set(bx, 0.56, bz);
       _scale.set(1.0, 1.0, 1.0);
@@ -7520,7 +7688,7 @@ export function createCityArchitecture(
     pushCranePart(-2.1, 1.32, 2.75, 0.7, 0.58, 0.68);
     pushCranePart(-2.6, 0.64, -4.6, 0.95, 0.72, 0.85);
     pushCranePart(-1.8, 0.60, -5.2, 0.78, 0.64, 0.78);
-    harborCraneMesh.count = craneIdx;
+    harborCraneMesh.count = plate.kind === "coastal" && (plate.nSeats < 10 || frame.day < 10) ? 0 : craneIdx;
 
 
     // Clustered Terracotta Amphorae awaiting export along the wharf
@@ -7680,6 +7848,8 @@ export function createCityArchitecture(
       ];
       for (let bi = 0; bi < bargeSpecs.length; bi++) {
         const [bz, bSide] = bargeSpecs[bi]!;
+        if (plate.kind === "coastal" && (bz < plate.canalRange[0] + 2 * riverHalfWidth(bz) + 4 ||
+            bz > plate.seafrontZ - 16 || graph.bridges.some(b => Math.abs(b.z-bz)<9))) continue;
         const bx = riverCenterX(bz) + bSide * (riverHalfWidth(bz) - 2.35);
         const tangentX = (riverCenterX(bz + 3) - riverCenterX(bz - 3)) / 6;
         const bYaw = Math.atan2(tangentX, 1) + (bSide > 0 ? 0 : Math.PI);
@@ -9897,6 +10067,7 @@ export function createCityArchitecture(
         const ps = promSpots[pi]!;
         const px = riverCenterX(ps.z) - riverHalfWidth(ps.z) - ps.xExtra;
         const pz = ps.z;
+        if (isInRiver(px,pz,3.8)) continue;
         if (!isSpotClearOfBuildings(px, pz, 1.8)) continue;
         if (ps.kind === "tree") {
           pools.get(pi % 2 === 0 ? "treeBroadleaf" : "treeCypress")!.push({
@@ -10145,7 +10316,7 @@ export function createCityArchitecture(
         terrainMat.userData as { uCityRadius?: { value: number } } | undefined
       )?.uCityRadius;
       if (terrainCityRadiusUniform) {
-        terrainCityRadiusUniform.value = Math.max(62, Math.min(graph.cityExtentRadius * 0.76, actualUrbanR * 0.94));
+        terrainCityRadiusUniform.value = plate.kind === "coastal" ? plate.R : Math.max(62, Math.min(graph.cityExtentRadius * 0.76, actualUrbanR * 0.94));
       }
       {
         rootTrees(live.pastoralCypressMesh,cypressTrunks);
@@ -11507,6 +11678,18 @@ export function createCityArchitecture(
     prevCoordToSlot = nextCoordToSlot;
     lastBuiltSourceId = frame.sourceId;
     lastBuiltDay = frame.day;
+    if (plate.kind === "coastal") {
+      // Only committed, seat-owned lots contribute. Never let a prefetched frame advance the shore.
+      builtFootprint = 0;
+      for (const pool of live.pools.values()) for (const entry of pool.entries) {
+        if (entry.seatIndex < 0 || !entry.selectable || entry.selectable.kind !== "role") continue;
+        const node = graph.nodes[entry.seatIndex + 1];
+        if (!node) continue;
+        const radius = Math.hypot(entry.x-node.x, entry.z-node.z) + entry.selectable.footprintRadius;
+        builtFootprint = Math.max(builtFootprint, Math.hypot(node.x,node.z) + radius);
+      }
+    }
+    syncCoast(graph, frame);
     renderedBuildingStructures = Math.max(1, placedBuildingMeshCount + placedQuarterBlocks.length);
 
     applyView(view, policyMetric);
@@ -11639,7 +11822,7 @@ export function createCityArchitecture(
       ? (isStalled ? 1.0 : isDecelerating ? 2.6 : isLate ? 5.6 + 2.6 * multT : 3.6 + 2.0 * multT)
       : 2.35;
     const scale = 1.06;
-    const span = 210;
+    const span = plate.kind === "coastal" ? plate.seafrontZ - plate.canalRange[0] - 14 : 210;
     const waterY = -0.58;
     // Exact keel grounding: local keel is at y0 = -0.28 -> boatOriginY = waterY + waveY - draft(0.16) + 0.28 * scale
     const baseHullY = waterY - 0.16 + 0.28 * scale;
@@ -11647,7 +11830,7 @@ export function createCityArchitecture(
     for (let i = 0; i < bargeCount; i++) {
       const dir = i % 2 === 0 ? 1 : -1;
       const raw = ((i * 33.7 + elapsedSec * bargeSpeed * dir) % span + span) % span;
-      const bz = raw - span * 0.5;
+      const bz = plate.kind === "coastal" ? plate.canalRange[0] + 7 + raw : raw - span * 0.5;
       const hw = riverHalfWidth(bz);
       const laneOff = dir * Math.min(4.2, hw * 0.34);
       const bx = riverCenterX(bz) + laneOff;
@@ -11656,7 +11839,7 @@ export function createCityArchitecture(
       const cosY = Math.cos(bYaw);
       const sinY = Math.sin(bYaw);
 
-      const wave = sampleRiverWave(bx, bz, elapsedSec, 0.90);
+      const wave = sampleRiverWave(bx, bz, elapsedSec, plate.kind === "coastal" ? 1 : .9, plate.kind === "coastal" ? plate : undefined);
       const fwdSlope = wave.dx * sinY + wave.dz * cosY;
       const sideSlope = wave.dx * cosY - wave.dz * sinY;
 
@@ -11674,7 +11857,7 @@ export function createCityArchitecture(
       const wakeBack = 4.65;
       const wx = bx - sinY * wakeBack;
       const wz = bz - cosY * wakeBack;
-      const wakeWave = sampleRiverWave(wx, wz, elapsedSec, 0.85);
+      const wakeWave = sampleRiverWave(wx, wz, elapsedSec, plate.kind === "coastal" ? 1 : .85, plate.kind === "coastal" ? plate : undefined);
       const wakePulse = 0.92 + 0.08 * Math.sin(elapsedSec * 2.8 + i * 1.9);
       _pos.set(wx, waterY + wakeWave.y + 0.045, wz);
       _quat.setFromAxisAngle(_up, bYaw);
@@ -12377,6 +12560,7 @@ export function createCityArchitecture(
 
   function dispose() {
     pending=undefined;
+    terrainMat.onBeforeCompile = terrainCompile;
     valleyGeo.dispose();
     riverGeos.water.dispose();
     riverGeos.banks.dispose();

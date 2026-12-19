@@ -22,7 +22,15 @@ import {
 } from "./layer-sheet";
 import { ExpandingDock } from "./ui/expanding-dock";
 import { publishSafeArea } from "./ui/safe-area";
-import { SeatDirectory } from "./ui/seat-directory";
+import { RosterGallery } from "./cards/roster-gallery";
+import { FocusedPlayerCard } from "./cards/player-card";
+import { HomeDoor, WatchRoom, ResumeEpisode } from "./platform/home-door";
+import { StudioRoom } from "./platform/screen-switcher";
+import { ResearchScreen } from "./research/research-screen";
+import { FEATURE, heroRun, loadPlatformDay } from "./platform/platform-manifest";
+import { platformUrl, screenFromSearch, seatInFrame, useEpisodeRoom, useFigureDoor, useHomeCamera, usePlatformSeoSync, useRoomKeys, useSharedBeat, type Screen } from "./platform/screens";
+import { KeyboardShortcutsModal } from "./a11y/keyboard-shortcuts-modal";
+import { parseShareLinkUrl } from "./share-link";
 import {
   EastScopeBar,
   EastTab,
@@ -145,7 +153,7 @@ import {
 // Cold Dawn: start initial day fetch at shell eval (eliminates 644ms idle gap before setFrame).
 if (typeof window !== "undefined") {
   try {
-    void prewarmInitialRunFromSearch();
+    if (!["home", "watch"].includes(screenFromSearch(location.search))) prewarmInitialRunFromSearch();
   } catch {
     /* ignore */
   }
@@ -326,12 +334,11 @@ import {
   RunSelectorFunnel,
   ClassicTempleIcon,
   getLiveRunMeta,
-  resolveSandboxIdentity,
   findSiblingBranch,
   type StrategicGapStory,
 } from "./run-funnel";
 import { Button, Separator, TabsList, TabsTrigger } from "./ui/primitives";
-import { computeCanonicalAutomation, deriveCanonicalCitizenRole, formatArchivalTitle } from "./ui/citizen-metrics";
+import { deriveCanonicalCitizenRole, formatArchivalTitle } from "./ui/citizen-metrics";
 import { deriveFollowTelemetry, FollowTelemetryCard } from "./ui/follow-telemetry";
 import { deriveBeats, deriveMachineBeats, extractRunStoryBeats, summarizeSeek, type StoryBeat } from "./story-beats";
 import {
@@ -342,28 +349,8 @@ import {
   type DirectorShot,
   type DirectorState,
 } from "./director";
-import { soundscape } from "./soundscape";
+import { resolveSoundscapeAtmosphere, soundscape } from "./soundscape";
 
-const TopNavigationBarAtlas = TopNavigationBar as (
-  props: Parameters<typeof TopNavigationBar>[0] & {
-    onOpenCityCraft?: () => void;
-    cityCraftLevel?: number;
-    onOpenStudio?: () => void;
-    studioCount?: number;
-    onOpenShare?: () => void;
-    onEnterPhotoMode?: () => void;
-    onToggleSplitCompare?: () => void;
-    splitCompareActive?: boolean;
-    onTriggerSkyline?: () => void;
-    hasSkyscrapers?: boolean;
-    onToggleLiveDock?: () => void;
-    liveDockOpen?: boolean;
-    audioEnabled?: boolean;
-    onToggleAudio?: () => void;
-    cameraModeLabel?: string | null;
-    onOpenCameraDirector?: () => void;
-  },
-) => ReturnType<typeof TopNavigationBar>;
 import {
   BottomTimelineDeck,
   formatGapRatio,
@@ -499,7 +486,7 @@ const SIGNAL_FILTER_OPTIONS: readonly { id: SignalFilterMode; label: string }[] 
 // WCAG vs dark #181412 = 3.91 (>=3.5), WCAG vs light #efe7db = 3.81 (>=3.0), min pairwise CIE ΔE2000 = 23.03 (>=20.0)!
 COMMODITY_HEX.coin = 0x986c16;
 
-/** Strict OpenEridu logarithmic Score -> Max Building Height ceiling (`10k -> 14m`, `1M -> 54m`, `1B -> 181.5m`, `5B+ -> 260m`). */
+/** Strict Open Eridu logarithmic Score -> Max Building Height ceiling (`10k -> 14m`, `1M -> 54m`, `1B -> 181.5m`, `5B+ -> 260m`). */
 export function maxHeightForCityScore(score: number): number {
   if (!Number.isFinite(score) || score <= 10_000) return 14.0;
   const x = Math.log10(Math.max(10_000, score)) - 4.0;
@@ -1142,7 +1129,7 @@ export function resolveMachineDayDisplay(
 export function countRuns(runs: readonly RunOption[]) {
   const enriched = runs.map(enrichRunOption);
   const realRuns = enriched.filter((r) => r.kind === "real");
-  const aiLabRuns = realRuns.filter((r) => !r.isSmoke && !r.isCommunityCity && !r.id.startsWith("cities/") && r.scenario !== "OpenEridu" && r.scenario !== "Open Eridu");
+  const aiLabRuns = realRuns.filter((r) => !r.isSmoke && !r.isCommunityCity && !r.id.startsWith("cities/") && !/^open ?eridu$/i.test(r.scenario ?? ""));
   const smokeRuns = realRuns.filter((r) => r.isSmoke);
   const benchmarkRuns = enriched.filter((r) => r.kind === "synthetic");
   const aiLabCount = new Set(
@@ -3240,7 +3227,7 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
   const rawActParam = (p.get("act") ?? "").trim();
   if (day !== null && Number.isFinite(Number(day)) && Number(day) >= 0) {
     const parsedDay = Math.floor(Number(day));
-    // Only clamp Act I day to 100 for classic E11 Machine Era deep links (NEVER clamp 160/200+ day OpenEridu community cities!)
+    // Only clamp Act I day to 100 for classic E11 Machine Era deep links (NEVER clamp 160/200+ day Open Eridu community cities!)
     const isClassicMachineDay = !cityParam && rawActParam !== "1" && rawEraParam !== "swarm" && parsedDay > 100;
     next.day = isClassicMachineDay ? 100 : parsedDay;
     if (p.get("play") !== "1" && p.get("play") !== "true") {
@@ -3257,7 +3244,7 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
   const view = p.get("lens") ?? p.get("view");
   if (view === "city" || view === "agents" || view === "policies" || view === "signals" || view === "trade" || view === "awake" || view==="score" || view==="custom") next.view = view;
   next.layers=readLayers(p);
-  const agentParam = p.get("agent") ?? p.get("seat");
+  const agentParam = p.get("agent") ?? p.get("seat") ?? p.get("follow");
   if (agentParam && agentParam.trim()) {
     const raw = agentParam.trim();
     const numMatch = /^agent[-_\s]?(\d+)$/i.exec(raw);
@@ -3283,8 +3270,8 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
   if (p.get("paths")==="streets") next.tradePathMode="streets";
   const good = p.get("good");
   if (good && /^[a-z0-9_ -]{1,48}$/i.test(good)) next.tradeGood=good;
-  const sky = p.get("sky");
-  if (sky==="golden_hour" || sky==="cyber_dusk" || sky==="mediterranean") next.atmospherePreset=sky;
+  const sky = parseShareLinkUrl(search).sky;
+  if (sky) next.atmospherePreset = resolveSoundscapeAtmosphere(sky) as AtmospherePreset;
   next.cartFilter = (cf === "all" || cf === "policy" || cf === "hand")
     ? cf
     : (next.cartFilter ?? "all");
@@ -7238,6 +7225,7 @@ function mapFolioToLegacyCardTab(tab: EastFolioTab): CharacterCardTab {
 
 /** Archival Atlas East Folio — Citizen Inspector Sheet (368px, hairline-divided, progressive disclosure). */
 function AgentInspectorDrawer({
+  act2,
   agent,
   frame,
   activeStyle = DEFAULT_ARCHITECTURAL_STYLE,
@@ -7287,10 +7275,10 @@ function AgentInspectorDrawer({
   onSwitchToAllAgents?: () => void;
   onCollapse?: () => void;
   onClose: () => void;
+  act2: boolean;
 }) {
   const [folioTab, setFolioTab] = useState<EastFolioTab>(() => mapLegacyCardTabToFolio(initialTab));
   const [rawActionsOpen, setRawActionsOpen] = useState<boolean>(() => initialTab === "actions");
-  const [moreMetricsOpen, setMoreMetricsOpen] = useState(false);
   const [boardFocusGlow, setBoardFocusGlow] = useState(false);
   const talkListRef = useRef<HTMLDivElement>(null);
   const boardPostRef = useRef<HTMLDivElement>(null);
@@ -7309,6 +7297,11 @@ function AgentInspectorDrawer({
     if (initialTab === "actions") setRawActionsOpen(true);
     else if (initialTab === "trace") setRawActionsOpen(false);
   }, [agent.seat, initialTab, focusMessageId]);
+
+  useEffect(() => {
+    if (!rawActionsOpen || folioTab !== "activity" || initialTab !== "actions") return;
+    cardRef.current?.querySelector(".obs-act-group.completed .obs-act-row")?.scrollIntoView({ block: "nearest" });
+  }, [rawActionsOpen, folioTab, agent.seat, frame.day, initialTab]);
 
   useEffect(() => {
     if (folioTab !== "messages" || !focusMessageId || focusMessageId.startsWith("board:")) return;
@@ -7338,37 +7331,6 @@ function AgentInspectorDrawer({
   const identityMap = useMemo(() => buildAgentIdentityMap(frame.agents), [frame.agents]);
   const agentIdentity = identityMap.get(agent.seat);
   const colorCss = agentIdentity?.baseHex ?? `#${agent.colorHex.toString(16).padStart(6, "0")}`;
-  const archetype = deriveCanonicalCitizenRole(agent);
-
-  // Wealth rank (#1..N), City Wealth Share %, Prev/Next agent ordering, and Today's Automation Pulse
-  const orderedAgents = useMemo(
-    () => [...frame.agents].sort((a, b) => a.index - b.index || a.seat.localeCompare(b.seat)),
-    [frame.agents],
-  );
-  const currentAgentIdx = useMemo(
-    () => orderedAgents.findIndex((a) => a.seat === agent.seat),
-    [orderedAgents, agent.seat],
-  );
-  const prevAgent = orderedAgents.length > 1
-    ? orderedAgents[(currentAgentIdx - 1 + orderedAgents.length) % orderedAgents.length] ?? null
-    : null;
-  const nextAgent = orderedAgents.length > 1
-    ? orderedAgents[(currentAgentIdx + 1) % orderedAgents.length] ?? null
-    : null;
-
-  const wealthRankInfo = useMemo(() => {
-    const byWealth = [...frame.agents].sort((a, b) => b.wealth - a.wealth || a.index - b.index);
-    const rank = Math.max(1, byWealth.findIndex((a) => a.seat === agent.seat) + 1);
-    const totalWealth = frame.agents.reduce((s, a) => s + Math.max(0, a.wealth), 0);
-    const sharePct = totalWealth > 0 ? (Math.max(0, agent.wealth) / totalWealth) * 100 : 0;
-    return { rank, total: frame.agents.length, sharePct };
-  }, [frame.agents, agent.seat, agent.wealth]);
-
-  const automationPulse = useMemo(
-    () => computeCanonicalAutomation(agent, frame.day),
-    [agent, frame.day],
-  );
-
   // Agent Talk bubbles (outgoing right-aligned, incoming left-aligned)
   const agentMessages = useMemo(() => {
     const all = frame.messages ?? [];
@@ -7412,18 +7374,8 @@ function AgentInspectorDrawer({
     return groups;
   }, [agentMessages]);
 
-  const statusSubtitle = agent.awake
-    ? "Awake"
-    : agent.sleepUntil == null || agent.sleepUntil === ""
-      ? "Asleep"
-      : /^\d+$/.test(String(agent.sleepUntil).trim())
-        ? `Asleep until D${String(agent.sleepUntil).trim()}`
-        : String(agent.sleepUntil).trim() === "wake_policy" || String(agent.sleepUntil).trim() === "wake_rule"
-          ? "Asleep · wake policy"
-          : `Asleep · ${String(agent.sleepUntil).replace(/_/g, " ")}`;
-
   return (
-    <div ref={cardRef} tabIndex={-1} class="obs-inspector rpg-card ef-folio" role="region" aria-label={`${agent.displayName} Citizen Folio`}>
+    <div ref={cardRef} tabIndex={-1} class="obs-inspector rpg-card ef-folio" role="region" aria-label={`${agent.displayName} citizen folio`}>
       {/* 0. Shared East Scope Bar (› collapse always present; × deselect & close) */}
       <EastScopeBar
         mode="agent"
@@ -7441,167 +7393,14 @@ function AgentInspectorDrawer({
         onDeselectClose={onClose}
       />
 
-      {/* 1. Top Utility Bar (32px) */}
-      <div class="ef-util-bar">
-        <div class="ef-util-left">
-          <span
-            class="ef-rank"
-            title={`Ranked #${wealthRankInfo.rank} of ${wealthRankInfo.total} citizens by wealth on Day ${frame.day}`}
-          >
-            #{wealthRankInfo.rank} / {wealthRankInfo.total}
-          </span>
-          {orderedAgents.length > 1 && (
-            <div class="ef-stepper" role="group" aria-label="Switch citizen">
-              <Button
-                variant="ghost"
-                size="xs"
-                className="ef-step-btn"
-                onClick={() => prevAgent && onJumpSeat(prevAgent.seat, mapFolioToLegacyCardTab(folioTab))}
-                title={prevAgent ? `Previous: ${identityMap.get(prevAgent.seat)?.nickname ?? prevAgent.displayName}` : "Previous citizen"}
-                aria-label="Previous citizen"
-              >
-                ◀
-              </Button>
-              <Button
-                variant="ghost"
-                size="xs"
-                className="ef-step-btn"
-                onClick={() => nextAgent && onJumpSeat(nextAgent.seat, mapFolioToLegacyCardTab(folioTab))}
-                title={nextAgent ? `Next: ${identityMap.get(nextAgent.seat)?.nickname ?? nextAgent.displayName}` : "Next citizen"}
-                aria-label="Next citizen"
-              >
-                ▶
-              </Button>
-            </div>
-          )}
-        </div>
-
-        <div class="ef-util-right">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="ef-icon-btn"
-            onClick={onFocus}
-            title="Locate district in 3D"
-            aria-label="Locate in 3D"
-          >
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-              <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.35" />
-              <path d="M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
-            </svg>
-          </Button>
-          {onToggleFollowCam && (
-            <Button
-              variant="ghost"
-              size="xs"
-              className="ef-follow-btn"
-              aria-pressed={followCam}
-              onClick={onToggleFollowCam}
-              title={followCam ? "Camera follows this citizen" : "Follow camera on citizen switches"}
-            >
-              Follow
-            </Button>
-          )}
-          {onOpenPlayerCard && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="ef-icon-btn"
-              onClick={() => onOpenPlayerCard(false)}
-              title="Open Full Citizen Dossier"
-              aria-label="Full Dossier"
-            >
-              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                <path d="M9.5 2.5h4v4M13.5 2.5l-5 5M6.5 13.5h-4v-4M2.5 13.5l5-5" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <Separator />
-
-      {/* 2. Compact Identity Header (56px) */}
-      <header class="ef-identity">
-        <div class="ef-avatar-frame" style={`--ef-accent:${colorCss}`}>
-          <MannequinHeadshot
-            seat={agent.seat}
-            index={agent.index}
-            specialization={agent.specialization}
-            awake={agent.awake}
-            size={40}
-            selected={true}
-          />
-        </div>
-        <div class="ef-id-copy">
-          <div class="ef-id-line">
-            <h3 class="ui-folio-title" title={`Canonical log ID: ${agent.displayName}`}>
-              {agentIdentity?.nickname ?? agent.displayName}
-            </h3>
-            <span class="ef-seat-id">{agent.displayName}</span>
-          </div>
-          <p class="ef-subtitle">
-            {archetype || agent.specialization} · {statusSubtitle}
-          </p>
-        </div>
-      </header>
-
-      <Separator />
-
-      {/* 3. Single 3-Column Hairline Keyline Strip (ZERO boxes, ZERO rainbow bars) */}
-      <section class="ef-keyline-strip" aria-label="Primary citizen metrics">
-        <div class="ef-keyline-grid">
-          <div class="ef-kv" title={`Exact wealth: ${fmtStat(agent.wealth, { exact: true })}`}>
-            <b class="ef-kv-val">{fmtStat(agent.wealth)}</b>
-            <span class="ef-kv-lbl">Wealth · {wealthRankInfo.sharePct.toFixed(1)}%</span>
-          </div>
-          <div class="ef-kv" title={`${automationPulse.firedToday} policy firings vs ${automationPulse.manualToday} manual actions today`}>
-            <b class="ef-kv-val">{automationPulse.pct}%</b>
-            <span class="ef-kv-lbl">Automated · {automationPulse.policyCount} pol</span>
-          </div>
-          <div class="ef-kv" title={`Exact workers: ${fmtStat(agent.workers, { exact: true })}`}>
-            <b class="ef-kv-val">{fmtStat(agent.workers)}</b>
-            <span class="ef-kv-lbl">Workers</span>
-          </div>
-        </div>
-
-        <div class="ef-more-bar">
-          <button
-            type="button"
-            class="ui-collapsible-trigger"
-            aria-expanded={moreMetricsOpen}
-            onClick={() => setMoreMetricsOpen((v) => !v)}
-          >
-            <span>More metrics</span>
-            <svg
-              viewBox="0 0 12 12"
-              width="11"
-              height="11"
-              aria-hidden="true"
-              style={`transform:rotate(${moreMetricsOpen ? 180 : 0}deg);transition:transform 140ms ease;flex:none;`}
-            >
-              <path d="M2.5 4.25L6 7.75L9.5 4.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </button>
-        </div>
-
-        {moreMetricsOpen && (
-          <div class="ef-more-grid">
-            <div class="ef-kv-sm">
-              <span>Coin</span>
-              <b>{fmtStat(agent.coin)}</b>
-            </div>
-            <div class="ef-kv-sm">
-              <span>Compute</span>
-              <b>{fmtStat(agent.computeBalance)}</b>
-            </div>
-            <div class="ef-kv-sm">
-              <span>Buildings</span>
-              <b>{fmtStat(agent.totalBuildings)}</b>
-            </div>
-          </div>
-        )}
-      </section>
+      <FocusedPlayerCard frame={frame} agent={agent} act2={act2} following={followCam}
+        onFollow={onToggleFollowCam ?? onFocus}
+        onStep={seat => { cardRef.current?.scrollTo(0, 0); onJumpSeat(seat, mapFolioToLegacyCardTab(folioTab)); }}
+        onTab={tab => {
+          setFolioTab(tab);
+          requestAnimationFrame(() => cardRef.current?.querySelector(".ef-tabs")?.scrollIntoView({ block: "start" }));
+        }}
+        onFolio={() => onOpenPlayerCard?.(false)} />
 
       {/* 4. Crisp 4-Tab Underline Navigation (shadcn TabsList — ZERO bordered pill boxes) */}
       <TabsList label="Citizen folio sections" className="ef-tabs">
@@ -8292,12 +8091,21 @@ function ProjectedOverlaysHost(props: {
 export function PrototypeApp() {
   const initMetaRef = useRef<ReturnType<typeof initialPanelAndEraFromSearch> | null>(null);
   if (!initMetaRef.current) initMetaRef.current = initialPanelAndEraFromSearch(location.search);
-  const [state,setState]=useState<ObservatoryState>(()=>restoreDisplay(initialObservatoryStateFromSearch(location.search),location.search));
+  const [screen, setScreen] = useState<Screen>(() => screenFromSearch(location.search));
+  const outsideExplore = screen !== "explore";
+  const [entry] = useState(() => ({ ...parseShareLinkUrl(location.search), inspect: new URLSearchParams(location.search).has("agent") }));
+  const [state,setState]=useState<ObservatoryState>(() => {
+    const initial = restoreDisplay(initialObservatoryStateFromSearch(location.search), location.search);
+    initial.soundFeedback = soundscape.isEnabled();
+    if (screen !== "home" && screen !== "watch") return initial;
+    return { ...initial, sourceId: "auto", day: screen === "watch" ? 1 : FEATURE.day, view: screen === "watch" && entry.pose ? initial.view : "city", playing: false,
+      splitCompare: false, selectedSeat: null, atmospherePreset: "golden_hour", livingCity: true };
+  });
   const [hoverScore,setHoverScore]=useState<string|null>(null);
   const [displaySaved,setDisplaySaved]=useState(true);
   useEffect(()=>{
-    setDisplaySaved(storeDisplay(state));
-  },[state.graphics,state.renderDistance,state.atmospherePreset,state.livingCity,state.cinematicLens,
+    if (screen === "explore") setDisplaySaved(storeDisplay(state));
+  },[screen,state.graphics,state.renderDistance,state.atmospherePreset,state.livingCity,state.cinematicLens,
     state.showLabels,state.showSpeechBubbles,state.showAgentPawns,state.soundFeedback]);
   const [runs, setRuns] = useState<RunOption[]>([]);
   const [frame, setFrame] = useState<ResearchDayFrame | null>(null);
@@ -8316,9 +8124,13 @@ export function PrototypeApp() {
   const [searchFocused, setSearchFocused] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
-  const [scoresOpen, setScoresOpen] = useState(() => initMetaRef.current?.panel === "economy");
-  const [archiveOpen, setArchiveOpen] = useState(() => initMetaRef.current?.panel === "archive");
-  const [findingsOpen, setFindingsOpen] = useState(() => initMetaRef.current?.panel === "findings");
+  const [scoresOpen, setScoresOpen] = useState(() => screen === "explore" && initMetaRef.current?.panel === "economy");
+  const [archiveOpen, setArchiveOpen] = useState(() => screen === "explore" && initMetaRef.current?.panel === "archive");
+  const [findingsOpen, setFindingsOpen] = useState(() => screen === "explore" && initMetaRef.current?.panel === "findings");
+  const [figure, setFigure] = useState<number | null>(null);
+  const [atlasSearch, setAtlasSearch] = useState("");
+  useFigureDoor(figure, findingsOpen);
+  useEffect(() => { if (!archiveOpen) setAtlasSearch(""); }, [archiveOpen]);
   const [mapKeyOpen, setMapKeyOpen] = useState(true);
   const [tourIdx, setTourIdx] = useState(-1);
   const [cinemaToastFaded, setCinemaToastFaded] = useState(false);
@@ -8367,9 +8179,10 @@ export function PrototypeApp() {
   const rivalOptionsRef = useRef<RivalComparisonRun[]>([]);
   const [rivalAct1BySource, setRivalAct1BySource] = useState<Record<string, readonly { day: number; score: number }[]>>({});
   const [rivalLoading, setRivalLoading] = useState(false);
-  const [storyActive, setStoryActive] = useState(false);
-  const [storyBeatIdx, setStoryBeatIdx] = useState(0);
-  const [storyAuto, setStoryAuto] = useState(true);
+  const sharedStory = screen === "explore" ? STORY_BEAT_IDS.findIndex(id => id === entry.beat) : -1;
+  const [storyActive, setStoryActive] = useState(sharedStory >= 0);
+  const [storyBeatIdx, setStoryBeatIdx] = useState(Math.max(0, sharedStory));
+  const [storyAuto, setStoryAuto] = useState(false);
   const [blueprintStudioOpen, setBlueprintStudioOpen] = useState(false);
   const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
   const [runStudioOpen, setRunStudioOpen] = useState(false);
@@ -8427,33 +8240,13 @@ export function PrototypeApp() {
   const [chronicleLog, setChronicleLog] = useState<StoryBeat[]>([]);
   const [chronicleVisible, setChronicleVisible] = useState<Array<{ beat: StoryBeat; expiresAt: number }>>([]);
   const [chronicleLogOpen, setChronicleLogOpen] = useState(false);
-  const [titleOverlayOpen, setTitleOverlayOpen] = useState<boolean>(() => {
-    try {
-      const sp = new URLSearchParams(location.search);
-      return !(
-        sp.has("run") ||
-        sp.has("day") ||
-        sp.has("era") ||
-        sp.has("panel") ||
-        sp.has("view") ||
-        sp.has("pose") ||
-        sp.has("zoom") ||
-        sp.has("gallery") ||
-        sp.has("classic") ||
-        sp.has("cinema") ||
-        sp.has("arrival_preview")
-      );
-    } catch {
-      return false;
-    }
-  });
-  const [titleOverlayReady, setTitleOverlayReady] = useState<boolean>(false);
+  const [doorReady, setDoorReady] = useState<boolean>(false);
   // Sprint 2: Physical Expanding Button-Board Dock, Filter-Persistent Bottom-Left Legend, First-Class Custom Filter & 4K Cinema Runtime
   const [dockOpen, setDockOpen] = useState(false);
   const [legendFilter, setLegendFilter] = useState<LegendFilterState>(() => ({
     activeView: state.view,
     filterEnabled: state.view !== "city",
-    legendOpen: state.view !== "city",
+    legendOpen: state.view !== "city" && !entry.from,
     lastNonCityView: state.view !== "city" ? state.view : "trade",
   }));
   const [customFilter, setCustomFilter] = useState<CustomFilterConfig>(() => ({
@@ -8495,7 +8288,7 @@ export function PrototypeApp() {
     day: number;
     hasContinuation: boolean;
   } | null>(null);
-  const [reelCaption, setReelCaption] = useState<{ day: number; title: string } | null>(null);
+  const [reelCaption, setReelCaption] = useState<{ day: number; title: string; id: string } | null>(null);
   const [branchVeilUrl, setBranchVeilUrl] = useState<string | null>(null);
   const [branchTitleCard, setBranchTitleCard] = useState<{
     title: string;
@@ -8563,20 +8356,10 @@ export function PrototypeApp() {
       } catch {
         // ignore storage errors
       }
-      const nextAtmo: AtmospherePreset = next === "dark" ? "cyber_dusk" : "golden_hour";
-      sceneRef.current?.setAtmospherePreset(nextAtmo);
-      setState((prev) => ({ ...prev, atmospherePreset: nextAtmo }));
       return next;
     });
   }, []);
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    const targetAtmo: AtmospherePreset = theme === "dark" ? "cyber_dusk" : "golden_hour";
-    if (sceneRef.current && stateRef.current.atmospherePreset !== targetAtmo) {
-      sceneRef.current.setAtmospherePreset(targetAtmo);
-      setState((prev) => (prev.atmospherePreset === targetAtmo ? prev : { ...prev, atmospherePreset: targetAtmo }));
-    }
-  }, [theme, sceneRequested]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   const [leftDrawer, setLeftDrawer] = useState<"none" | "agents" | "board">("none");
   const [characterInitialTab, setCharacterInitialTab] = useState<CharacterCardTab>("trace");
   const [eastFolioTab, setEastFolioTab] = useState<EastFolioTab>("activity");
@@ -8587,7 +8370,7 @@ export function PrototypeApp() {
   const [sharedAfterlifeByRun, setSharedAfterlifeByRun] = useState<Record<string, AfterlifeSeries>>({});
   const [failedAfterlifeByRun, setFailedAfterlifeByRun] = useState<Record<string, UnavailableContinuationInfo>>({});
   const afterlifeSeries = afterlifeLoad.status === "ok" ? afterlifeLoad.series : null;
-  const [afterlifeDay, setAfterlifeDay] = useState<number | null>(() => initMetaRef.current?.machineDay ?? null);
+  const [afterlifeDay, setAfterlifeDay] = useState<number | null>(() => screen === "home" || screen === "watch" ? null : initMetaRef.current?.machineDay ?? null);
   const [clampedNotice, setClampedNotice] = useState<string | null>(null);
   const [corpusNotice, setCorpusNotice] = useState<string | null>(null);
   const [endOfRun, setEndOfRun] = useState(false);
@@ -8616,7 +8399,7 @@ export function PrototypeApp() {
   const allAgentsSheetExpanded = state.view === "agents" && east.mode === "all" && !east.collapsed;
   const agentSheetExpanded = Boolean(state.selectedSeat && !east.collapsed);
   const eastSheetOpenNow = Boolean(
-    !titleOverlayOpen &&
+    !outsideExplore &&
     !lastThoughtState &&
     hubSection === null &&
     (allAgentsSheetExpanded ||
@@ -8632,7 +8415,7 @@ export function PrototypeApp() {
     hubSection === null &&
     railMenu === "none" &&
     !seatDirectoryOpen &&
-    !titleOverlayOpen &&
+    !outsideExplore &&
     !lastThoughtState &&
     !(viewport.w < 900 && (eastSheetOpenNow || dockOpen)),
   );
@@ -8659,8 +8442,9 @@ export function PrototypeApp() {
           dockHeightPx: dockH > 0 ? dockH : 68,
           eastSheetOpen: eastSheetOpenNow,
           westLegendOpen: westLegendOpenNow,
-          extraBottomPx: productionOpen ? 296 : 0,
-          extraRightPx: Math.max(runStudioOpen ? 464 : 0, liveDockOpen || dockExpanded ? 436 : 0),
+          extraBottomPx: productionOpen ? 296 : window.innerWidth < 900 ? dockH + 68 : 0,
+          extraRightPx: Math.max(runStudioOpen ? 464 : 0, liveDockOpen || dockExpanded ? 436 : 0,
+            eastSheetOpenNow && agentSheetExpanded && window.innerWidth >= 900 ? 392 : 0),
           extraLeftPx: hubSection !== null ? 440 : 0,
           cinema: state.cinema,
         },
@@ -8798,8 +8582,8 @@ export function PrototypeApp() {
     setLeftDrawer("none");
     setDockOpen(false);
     setHubOpenChats(openChats);
-    // Citizens button & G hotkey open the real Citizens directory popover (§3.6) without changing lens
-    if (section === "citizens" && !legacyHubEnabled) {
+    // The full dossier still opens directly from the focused card.
+    if (section === "citizens") {
       setHubSection(null);
       setSeatDirectoryOpen((cur) => {
         const next = !cur;
@@ -8811,17 +8595,17 @@ export function PrototypeApp() {
       return;
     }
     setSeatDirectoryOpen(false);
-    setHubSection((cur) => {
-      if (section === "citizens") return cur === "citizens" || cur === "board" ? null : "citizens";
-      if (section === "messages") {
-        return cur === "messages" || cur === "policies" || cur === "trade" ? null : "messages";
-      }
-      return cur === section ? null : section;
-    });
-  }, [legacyHubEnabled]);
+    setHubSection(cur => cur === section ? null : section);
+  }, []);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<MountedObservatoryScene | null>(null);
+  const [weather, setWeather] = useState<{ clouds?: number; haze?: number }>({});
+  useEffect(() => {
+    const authored = screen === "watch" || screen === "home";
+    sceneRef.current?.setCloudCoverage(authored ? undefined : weather.clouds);
+    sceneRef.current?.setHaze(authored ? undefined : weather.haze);
+  }, [weather, screen, doorReady]);
   const dayReader=useMemo(()=>workerChannel<DayRequest,ResearchDayFrame>(
     ()=>new Worker(new URL("./day.worker.ts",import.meta.url),{type:"module"})
   ),[state.sourceId]);
@@ -9023,34 +8807,15 @@ export function PrototypeApp() {
         setRuns(list);
         setCatalogError(null);
         let resolved = resolveInitialSource(list, stateRef.current.sourceId);
-        // Directive #116: Cold launch (no ?run= deep link) defaults to a curated featured LLM run with valid Act II continuation (>= 3x multiple) rather than a bot sandbox or live partial run!
-        if (stateRef.current.sourceId === "auto" && !new URLSearchParams(location.search).has("run")) {
-          const heroCandidates = list.filter((r) => {
-            if (r.kind !== "real" || isCorpusOnlyRun(r)) return false;
-            if (getLiveRunMeta(r).isLive) return false;
-            const enr = enrichRunOption(r);
-            if (enr.isSmoke || resolveSandboxIdentity(enr)) return false;
-            if ((r.days ?? 0) < 80) return false;
-            return true;
-          });
-          if (heroCandidates.length > 0) {
-            const heroScore = (r: RunOption) => {
-              const d100 = r.finalScore ?? 0;
-              const lastA = r.afterlifeLastDay ?? 0;
-              const mult = d100 > 0 && r.afterlifeLastScore ? r.afterlifeLastScore / d100 : 0;
-              const validCont = lastA > (r.days ?? 100) && r.afterlifeStallVerified !== true && r.afterlifeRegime !== "stalled" && r.afterlifeRegime !== "reversal";
-              const tier3x = validCont && mult >= 3 ? 2 : validCont && mult >= 1.5 ? 1 : 0;
-              return tier3x * 1e14 + Math.min(20, r.agents ?? 0) * 1e11 + d100;
-            };
-            heroCandidates.sort((a, b) => heroScore(b) - heroScore(a));
-            const best = heroCandidates[0]!;
-            resolved = { sourceId: best.id, defaultDay: Math.max(1, best.days || 100), corpusOnlyRunName: undefined };
-          }
+        const hero = heroRun(list);
+        const featured = screen === "home" || screen === "watch";
+        if (hero && (featured || stateRef.current.sourceId === hero.id)) {
+          resolved = { sourceId: hero.id, defaultDay: screen === "watch" ? 1 : FEATURE.day };
         }
         const targetMeta = list.find((r) => r.id === resolved.sourceId);
         const targetLabel = targetMeta?.name ?? resolved.sourceId.replace(/^runs\//, "").replace(/\/export$/, "");
         arrivalTrack("catalog", 1, targetLabel);
-        const searchHasDay = new URLSearchParams(location.search).has("day");
+        const searchHasDay = !featured && new URLSearchParams(location.search).has("day");
         if (resolved.corpusOnlyRunName) {
           setLoadError(null);
           setAfterlifeDay(null);
@@ -9134,7 +8899,7 @@ export function PrototypeApp() {
     setSceneRequested(true);
     // The playback scheduler owns lookahead while running. At 8× the
     // adjacent day may be very large and is never part of this stride.
-    loadResearchDay(requestedSource, requestedDay, ac.signal, !stateRef.current.playing, onLoadProgress)
+    loadPlatformDay(runMeta, requestedSource, requestedDay, ac.signal, !stateRef.current.playing && !outsideExplore, onLoadProgress)
       .then(async (f) => {
         if(alive && !ac.signal.aborted && stateRef.current.playing && !changingRun)
           await sceneRef.current?.prepareFrame(f);
@@ -9418,6 +9183,7 @@ export function PrototypeApp() {
           },
           onSelectSeat: (seat) => {
             if (seat) {
+              setScreen(room => room === "home" ? "explore" : room);
               const v = stateRef.current.view;
               setCharacterInitialTab(v === "policies" ? "policies" : v === "agents" ? "talk" : "trace");
               setStudyOpen(false);
@@ -9577,7 +9343,7 @@ export function PrototypeApp() {
       setAfterlifeDay: (d) => setAfterlifeDay(d),
       setCinemaMode: (active) => {
         setCinemaRenderActive(active);
-        if (active) setTitleOverlayOpen(false);
+        if (active) setScreen("explore");
       },
       setCinemaTitleCards: (cards) => setCinemaTitleCards(cards),
       setCinemaBrandOverlay: (brand) => setCinemaBrandOverlay(brand),
@@ -9725,6 +9491,33 @@ export function PrototypeApp() {
     }
   }, [afterlifeDay, afterlifeLoad.status, afterlifeSeries, runs, state.sourceId, frame?.totalDays]);
 
+  const featuredRun = heroRun(runs);
+  const episode = useEpisodeRoom({ screen, frame, scene: sceneRef, canvas: canvasRef, sharing: shareOpen,
+    ready: doorReady && !!sceneRef.current && frame?.runName === FEATURE.run && !cinemaRenderActive,
+    sparse: isCorpusOnlyRun(featuredRun), patch: patchState, machineDay: setAfterlifeDay,
+    explore: (target, manual) => {
+      navigate("explore");
+      setModeClean("free");
+      const view = target.curtain?.right ?? target.lens;
+      const seat = manual ? null : seatInFrame(frame, target.seat ?? (target.panel === "board" ? "Agent-1" : null));
+      selectLens(view);
+      closeLegendKeepingFilter();
+      setAfterlifeDay(target.era === "act2" ? target.day : null);
+      patchState({ day: Math.min(FEATURE.day, target.day), playing: false, selectedSeat: seat,
+        selectedPolicyId: null, splitCompare: !!target.curtain, splitRatio: target.curtain?.ratio ?? 0.5,
+        cartFilter: target.filter === "policy" ? "policy" : "all" });
+      if (seat) {
+        setCharacterInitialTab(target.panel === "activity" ? "actions" : target.panel === "board" ? "board" : "policies");
+        setFocusMessageId(target.panel === "board" ? "board:" + seat : null);
+        setEast({ mode: "agent", collapsed: false });
+      }
+      if (target.compareRunId) {
+        setSelectedRivalId(runs.find(r => r.name === target.compareRunId)?.id ?? null);
+        setProductionOpen(true);
+      }
+    },
+  });
+  const beat = reelCaption?.id ?? (storyActive ? STORY_BEAT_IDS[storyBeatIdx] : chronicleVisible[0]?.beat.id);
   const currentCanonicalUrl = useMemo(() => {
     if (!frame || !state.sourceId || state.sourceId === "auto") return `${location.origin}${location.pathname}${location.search}`;
     const keepProto = new URLSearchParams(location.search).has("prototype");
@@ -9763,7 +9556,7 @@ export function PrototypeApp() {
     });
     const url = new URL(rel,location.origin);
     const q = url.searchParams;
-    if (state.atmospherePreset && state.atmospherePreset !== DEFAULT_ATMOSPHERE_PRESET) q.set("sky",state.atmospherePreset);
+    if (state.atmospherePreset) q.set("sky", resolveSoundscapeAtmosphere(state.atmospherePreset));
     if (state.splitCompare) q.set("splitRatio",String(state.splitRatio));
     if(state.view==="score" || state.view==="custom"){
       q.set("layers",Object.entries(state.layers??defaults).filter(([,on])=>on).map(([k])=>k).join(","));
@@ -9776,9 +9569,13 @@ export function PrototypeApp() {
     }
     if (state.view==="policies" && state.policyMetric!=="policies") q.set("metric",state.policyMetric);
     if (state.view==="signals" && state.signalFilter!=="all") q.set("signalFilter",state.signalFilter);
-    return url.href;
+    return platformUrl(url, screen, {
+      follow: directorMode === "follow" ? followedSeat : state.selectedSeat,
+      beat: beat ?? (entry.day === (effectiveAfterlifeDay ?? frame.day) && entry.run === frame.runName ? entry.beat : null),
+      curtain: state.splitCompare ? state.view : null, ...episode.link,
+    });
   }, [
-    frame?.sourceId,
+    screen, frame?.sourceId, episode.link.ch, episode.link.t, episode.link.from, episode.link.beat, directorMode, followedSeat, beat,
     frame?.runName,
     frame?.day,
     frame?.isSynthetic,
@@ -10007,12 +9804,16 @@ export function PrototypeApp() {
     }
   }, [state.sourceId]);
 
-  // Sync golden-dusk Autonomous Machine Era 3D atmospheric & spatial progression state with scene.ts (strictly gated on isValidAfterlifeSeries + 300d protocol span!)
+  // Watch owns its lighting and keeps the recorded Day 100 layout throughout Act II.
   useEffect(() => {
     const sc = sceneRef.current as (MountedObservatoryScene & {
       setMachineEraVisual?: (st: MachineEraVisualState) => void;
     }) | null;
     if (!sc?.setMachineEraVisual) return;
+    if (screen === "watch") {
+      sc.setMachineEraVisual({ active: false, progress: 0, regime: "none", gainRatio: 1, scoreMultiplier: 1, peakScoreMultiplier: 1 });
+      return;
+    }
     const total = Math.max(1, frame?.totalDays ?? 100);
     const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
     // Sync scene inference state with Act II Machine Era (unless mid-ceremony "shutting")
@@ -10030,7 +9831,7 @@ export function PrototypeApp() {
     // R35 + Sol R3 P0-1: Strictly causal Act II visual state + causal peakScoreMultiplier derived ONLY from observed points `<= afterlifeDay` (zero future lookahead on rewind!).
     const causal = computeCausalAct2VisualState(validAfter, afterlifeDay, total);
     sc.setMachineEraVisual({ active: true, ...causal });
-  }, [afterlifeDay, afterlifeSeries, frame?.totalDays]);
+  }, [screen, afterlifeDay, afterlifeSeries, frame?.totalDays]);
 
   const jumpToSeat = useCallback((seat: string, tab?: CharacterCardTab, msgId?: string | null) => {
     const v = stateRef.current.view;
@@ -10081,14 +9882,16 @@ export function PrototypeApp() {
     return undefined;
   }, [frame, triggerSkylineCamera]);
 
-  // Capture an explicit viewpoint only for Share. Orbiting never writes to
-  // history. A selected seat or the skyline preset already owns the camera.
-  const framedLink = useMemo(()=>{
-    if (!shareOpen || state.selectedSeat || skylineActive || !sceneRef.current) return currentCanonicalUrl;
-    const url = new URL(currentCanonicalUrl);
-    url.searchParams.set("pose",sceneRef.current.getCameraPose().map(x=>x.toFixed(3)).join(","));
-    return url.href;
-  },[shareOpen,currentCanonicalUrl,state.selectedSeat,skylineActive]);
+  // Capture camera and episode time together when Share opens, including while following.
+  const framedLink = useMemo(() => {
+    const camera = sceneRef.current;
+    if (!shareOpen || !camera) return currentCanonicalUrl;
+    const snap = screen === "watch" ? episode.engine?.getState() : null;
+    return platformUrl(new URL(currentCanonicalUrl), screen, {
+      pose: camera.getCameraPose().map(x => x.toFixed(3)).join(","),
+      ...(snap && { ep: FEATURE.episode, ch: snap.chapterIndex, t: snap.chapterLocalSec, beat: snap.activeCaption?.id }),
+    });
+  }, [shareOpen, currentCanonicalUrl, screen, episode.engine]);
   const copySharePermalink = useCallback(async () => {
     try {
       if (!navigator.clipboard) throw new Error("Clipboard unavailable");
@@ -10201,10 +10004,10 @@ export function PrototypeApp() {
       splitCompare: stateRef.current.splitCompare,
       ...(rivalGaps.length > 0 ? { rivalGaps } : {}),
       ...(sparkline.length >= 2 ? { sparkline, sparklineActiveIdx } : {}),
-      permalink: currentCanonicalUrl,
+      permalink: framedLink,
       emblemUrl: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
     };
-  }, [currentCanonicalUrl, selectedRivalId, timeline]);
+  }, [framedLink, selectedRivalId, timeline]);
 
   const copyShareSummary = useCallback(() => {
     try {
@@ -10456,28 +10259,25 @@ export function PrototypeApp() {
       if (revealTimer != null) return;
       revealTimer = window.setTimeout(() => {
         revealTimer = null;
-        setTitleOverlayReady(true);
+        setDoorReady(true);
       }, 400);
     };
     const alreadyFinished =
       getArrivalEvents().some((e) => e.kind === "finish") ||
       (typeof document !== "undefined" && !document.getElementById("arrival"));
-    if (alreadyFinished && titleOverlayOpen && !titleOverlayReady) {
-      scheduleWelcomeReveal();
-    }
+    if (alreadyFinished && !doorReady) setDoorReady(true);
     const unsub = onArrivalComplete(() => {
-      if (titleOverlayOpen) {
-        scheduleWelcomeReveal();
-      } else if (!initMetaRef.current?.skylineZoom) {
-        const sp = new URLSearchParams(location.search);
-        if (!sp.has("pose")) runOpeningFlight();
+      if (outsideExplore) scheduleWelcomeReveal();
+      else {
+        setDoorReady(true);
+        if (!initMetaRef.current?.skylineZoom && !entry.pose && !entry.follow && !entry.from) runOpeningFlight();
       }
     });
     return () => {
       unsub();
       if (revealTimer != null) window.clearTimeout(revealTimer);
     };
-  }, [runOpeningFlight, titleOverlayOpen, titleOverlayReady]);
+  }, [runOpeningFlight, outsideExplore, doorReady]);
 
   const finishLastThoughtCeremony = useCallback((advanceToAct2: boolean) => {
     if (ceremonyTimerRef.current != null) {
@@ -10558,7 +10358,7 @@ export function PrototypeApp() {
   // Subscribe to scene.onUserCameraInput (Law 3: 12s Director/Follow yield on any manual camera input)
   useEffect(() => {
     const sc = sceneRef.current;
-    if (!sc) return;
+    if (!sc || outsideExplore || episode.inside) return;
     const handleInput = () => {
       stopWelcomeTour();
       const res = stepDirector(directorStateRef.current, { type: "user_input" }, Date.now());
@@ -10567,10 +10367,7 @@ export function PrototypeApp() {
     };
     const unsubScene = sc.onUserCameraInput?.(handleInput);
     const canvas = canvasRef.current;
-    const onCanvasInput = () => {
-      if (titleOverlayOpen) setTitleOverlayOpen(false);
-      if (!unsubScene) handleInput();
-    };
+    const onCanvasInput = () => { if (!unsubScene) handleInput(); };
     canvas?.addEventListener("pointerdown", onCanvasInput, { passive: true });
     canvas?.addEventListener("wheel", onCanvasInput, { passive: true });
     return () => {
@@ -10578,7 +10375,7 @@ export function PrototypeApp() {
       canvas?.removeEventListener("pointerdown", onCanvasInput);
       canvas?.removeEventListener("wheel", onCanvasInput);
     };
-  }, [sceneRequested, stopWelcomeTour, titleOverlayOpen]);
+  }, [sceneRequested, stopWelcomeTour, outsideExplore, episode.inside]);
 
   // Sync Director playing & speed state + 1s heartbeat for yield countdown, 7s chronicle fade, and pending shots
   useEffect(() => {
@@ -10586,8 +10383,14 @@ export function PrototypeApp() {
     cur = stepDirector(cur, { type: "set_speed", speed: state.speed }, Date.now()).state;
     cur = stepDirector(cur, { type: "set_playing", playing: state.playing }, Date.now()).state;
     directorStateRef.current = cur;
-    soundscape.setAmbientActive(state.playing && !loadError && !archiveOpen);
-  }, [state.speed, state.playing, loadError, archiveOpen]);
+  }, [state.speed, state.playing]);
+  useEffect(() => {
+    const mode = !doorReady ? "arrival" : screen === "watch" ? "episode" : screen === "home" ? "home"
+      : effectiveAfterlifeDay != null ? "act2" : "act1";
+    soundscape.setMode(mode);
+    soundscape.setAtmosphere(state.atmospherePreset ?? DEFAULT_ATMOSPHERE_PRESET);
+    soundscape.setAmbientActive(!loadError && !archiveOpen && (mode === "episode" ? episode.context.playing : true));
+  }, [doorReady, screen, effectiveAfterlifeDay != null, state.atmospherePreset, episode.context.playing, loadError, archiveOpen]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -10606,13 +10409,13 @@ export function PrototypeApp() {
         !findingsOpen &&
         !scoresOpen &&
         hubSection === null &&
-        !titleOverlayOpen
+        !outsideExplore
       ) {
         executeDirectorShot(res.shot);
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [executeDirectorShot, archiveOpen, findingsOpen, scoresOpen, hubSection, titleOverlayOpen]);
+  }, [executeDirectorShot, archiveOpen, findingsOpen, scoresOpen, hubSection, outsideExplore]);
 
   // Reset Director beat history strictly on run switch (never derive beats across run changes!)
   useEffect(() => {
@@ -10634,7 +10437,7 @@ export function PrototypeApp() {
 
   // Real Frame-Delta StoryBeat pipeline (Directive #65 & #84: day+1 playback -> deriveBeats, >1d forward seek -> summarizeSeek, rewind -> [])
   useEffect(() => {
-    if (!frame) return;
+    if (!frame || outsideExplore) return;
     const prev = prevBeatFrameRef.current;
     if (!prev || prev.sourceId !== frame.sourceId) {
       prevBeatFrameRef.current = frame;
@@ -10698,7 +10501,7 @@ export function PrototypeApp() {
             !findingsOpen &&
             !scoresOpen &&
             hubSection === null &&
-            !titleOverlayOpen
+            !outsideExplore
           ) {
             executeDirectorShot(res.shot);
           }
@@ -10718,13 +10521,13 @@ export function PrototypeApp() {
     findingsOpen,
     scoresOpen,
     hubSection,
-    titleOverlayOpen,
+    outsideExplore,
   ]);
 
   // Act II Machine Era StoryBeats (running on code alone — drives Chronicle + Director camera cuts!)
   useEffect(() => {
     const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
-    if (effectiveAfterlifeDay == null || !validAfter) {
+    if (outsideExplore || effectiveAfterlifeDay == null || !validAfter) {
       prevAfterlifeDayRef.current = null;
       return;
     }
@@ -10745,7 +10548,7 @@ export function PrototypeApp() {
       !findingsOpen &&
       !scoresOpen &&
       hubSection === null &&
-      !titleOverlayOpen
+      !outsideExplore
     ) {
       executeDirectorShot(res.shot);
     }
@@ -10758,7 +10561,7 @@ export function PrototypeApp() {
     findingsOpen,
     scoresOpen,
     hubSection,
-    titleOverlayOpen,
+    outsideExplore,
   ]);
 
   // Follow Agent Live POV — Part A: Smooth 30° chase orbit issued ONLY on follow start, seat change, or yield expiry edge (zero daily snap jitter!)
@@ -10821,6 +10624,20 @@ export function PrototypeApp() {
     setFollowAgentCam(res.state.mode === "follow");
   }, []);
 
+  const restoredEntry = useRef(entry.screen === "watch");
+  useEffect(() => {
+    if (restoredEntry.current || !doorReady || !frame || outsideExplore) return;
+    restoredEntry.current = true;
+    const seat = seatInFrame(frame, entry.follow);
+    if (!seat) return;
+    if (entry.inspect || entry.from) {
+      patchState({ selectedSeat: seat });
+      setEast({ mode: "agent", collapsed: false });
+      const panel = episode.inside?.target.panel;
+      if (panel === "activity" || panel === "board") setCharacterInitialTab(panel === "activity" ? "actions" : "board");
+      if (panel === "board") setFocusMessageId("board:" + seat);
+    } else { patchState({ selectedSeat: null }); setModeClean("follow", seat); }
+  }, [doorReady, frame, outsideExplore, entry, episode.inside, patchState, setModeClean]);
   const toggleDirectorMode = useCallback(() => {
     if (directorMode === "director") {
       setModeClean("free");
@@ -10930,7 +10747,7 @@ export function PrototypeApp() {
   // Data-driven Highlight Reel replacing static startWelcomeTour (Directive #65 §4b & #106 story-arc rules)
   const startWelcomeTour = useCallback(() => {
     stopWelcomeTour();
-    setTitleOverlayOpen(false);
+    setScreen("explore");
     const f = frameRef.current;
     const ms = f?.milestones ?? [];
     const safeTotal = Math.max(1, f?.totalDays ?? 100);
@@ -11037,7 +10854,11 @@ export function PrototypeApp() {
     if (topAct1.length >= 2 || arc.length >= 3) {
       arc.forEach((item, idx) => {
         const id = window.setTimeout(() => {
-          setReelCaption({ day: item.day, title: item.title });
+          const milestone = ms.findIndex(m => m.day === item.day && m.title === item.title);
+          const event = chronicleLog.find(b => b.day === item.day && b.title === item.title);
+          const token = item.act2 ? "reel:machine" : item.day === safeTotal ? "reel:final"
+            : event?.id ?? "milestone:" + milestone;
+          setReelCaption({ id: token, day: item.day, title: item.title });
           if (item.act2) {
             setAfterlifeDay(item.day);
           } else {
@@ -11074,7 +10895,7 @@ export function PrototypeApp() {
     ];
     fallbackStops.forEach((stop, idx) => {
       const id = window.setTimeout(() => {
-        setReelCaption({ day: f?.day ?? stateRef.current.day, title: stop.title });
+        setReelCaption({ id: `reel:fallback:${idx}`, day: f?.day ?? stateRef.current.day, title: stop.title });
         executeDirectorShot({
           id: `reel:fallback:${idx}`,
           beatId: `reel:fallback:${idx}`,
@@ -11232,7 +11053,7 @@ export function PrototypeApp() {
       return;
     }
     setCorpusNotice(null);
-    setTitleOverlayOpen(false);
+    setScreen("explore");
     const resolved = resolveInitialSource(runsRef.current, run.id);
     // Directive §4e: Alternate timeline switch keeps camera pose + current day (clamped) + crossfade veil + 2s title card
     const sc = sceneRef.current;
@@ -11384,7 +11205,8 @@ export function PrototypeApp() {
         if (shareOpen) { e.preventDefault(); setShareOpen(false); return; }
         if (craftOpen) { e.preventDefault(); setCraftOpen(false); return; }
         if (runStudioOpen) { e.preventDefault(); setRunStudioOpen(false); return; }
-        if (titleOverlayOpen) { e.preventDefault(); setTitleOverlayOpen(false); runOpeningFlight(); return; }
+        if (screen === "watch" && episode.active) return;
+        if (outsideExplore) { e.preventDefault(); setScreen("explore"); return; }
         if (chronicleLogOpen) { e.preventDefault(); setChronicleLogOpen(false); return; }
         if (storyActive) { e.preventDefault(); setStoryActive(false); return; }
         if (hubSection !== null) { e.preventDefault(); setHubSection(null); return; }
@@ -11448,7 +11270,12 @@ export function PrototypeApp() {
         }
         return;
       }
-      if (anyModalOpen) return;
+      if (!anyModalOpen && screen !== "watch" && e.key.toLowerCase() === "m" && !e.repeat && !e.ctrlKey && !e.altKey &&
+          !e.metaKey && !(e.target instanceof Element && e.target.closest("input,textarea,select,[contenteditable=true]"))) {
+        e.preventDefault(); handleToggleAudio(); return;
+      }
+      if (e.key === "?" && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target instanceof Element && e.target.closest("input,textarea,select,[contenteditable=true]"))) { e.preventDefault(); setHelpOpen(v => !v); return; }
+      if (anyModalOpen || outsideExplore || seatDirectoryOpen) return;
       if (e.defaultPrevented) return;
       const target = e.target instanceof Element ? e.target : document.body;
       if (target.closest("input, select, textarea")) return;
@@ -11486,9 +11313,9 @@ export function PrototypeApp() {
         setRunStudioOpen((open) => !open);
       }
       else if (k === "n") setState((prev) => ({ ...prev, showLabels: !prev.showLabels }));
-      else if (k === "g" && !e.repeat) toggleHubSection("citizens");
+
       else if (k === "r" && !e.repeat) {
-        setTitleOverlayOpen(false);
+        setScreen("explore");
         setArchiveOpen(true);
         setScoresOpen(false);
         setFindingsOpen(false);
@@ -11505,10 +11332,6 @@ export function PrototypeApp() {
       else if (k === "d" && !e.repeat) {
         e.preventDefault();
         toggleDirectorMode();
-      }
-      else if (k === "m" && !e.repeat) {
-        e.preventDefault();
-        handleToggleAudio();
       }
       else if (k === "t" && !e.repeat) {
         e.preventDefault();
@@ -11606,7 +11429,6 @@ export function PrototypeApp() {
         setAfterlifeDay(null);
         patchState({ day: total, playing: false });
       }
-      else if (e.key === "?") { e.preventDefault(); setHelpOpen((v) => !v); }
       else if (e.key === " " && !target.closest("button")) {
         e.preventDefault();
         togglePlayback();
@@ -11639,7 +11461,7 @@ export function PrototypeApp() {
     cameraMenu,
     toggleSplitCompare,
     toggleHubSection,
-    titleOverlayOpen,
+    outsideExplore, screen, episode.active,
     chronicleLogOpen,
     directorMode,
     reelCaption,
@@ -12333,6 +12155,8 @@ export function PrototypeApp() {
     () => (isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null),
     [afterlifeSeries],
   );
+  useSharedBeat(entry, frame, activeCatalogMatch ?? undefined, validAfterlifeSeries, effectiveAfterlifeDay ?? frame?.day,
+    doorReady && screen === "explore" && entry.screen !== "watch", setReelCaption);
   const afterlifeInvalid = Boolean(afterlifeSeries && !validAfterlifeSeries);
   const effectiveLoadedSeriesMap = useMemo(() => {
     const map = new Map<string, AfterlifeSeries>();
@@ -12909,10 +12733,67 @@ export function PrototypeApp() {
     setRetryNonce((n) => n + 1);
   }, []);
 
+  const navigate = (next: Screen) => {
+    if (screen === next && next === "watch") { episode.context.openShelf(); return; }
+    setScreen(next);
+    setFigure(null);
+    setHelpOpen(false);
+    setCorpusNotice(null);
+    setSeatDirectoryOpen(false);
+    setDockOpen(false);
+    setHubSection(null);
+    setRailMenu("none");
+    setArchiveOpen(false);
+    setFindingsOpen(false);
+    setScoresOpen(false);
+    setInfoOpen(false);
+    setShareOpen(false);
+    setCraftOpen(false);
+    setBlueprintStudioOpen(false);
+    setRunStudioOpen(false);
+    setLiveDockOpen(false);
+    setStudyOpen(false);
+    setCameraMenu(false);
+    setStoryActive(false);
+    setChronicleLogOpen(false);
+    setLeftDrawer("none");
+    if (next === "explore") return;
+    stopWelcomeTour();
+    setProductionOpen(false);
+    setVessel(null);
+    if (next === "home" || next === "watch") {
+      setAfterlifeDay(null);
+      setSkylineActive(false);
+      setFollowingLive(false);
+      setModeClean("free");
+      selectLens("city");
+      const day = next === "watch" ? Math.min(episode.displayDay(episode.engine?.getState().day ?? 1), FEATURE.day) : FEATURE.day;
+      patchState({ view: "city", playing: false, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null,
+        selectedCartId: null, splitCompare: false, atmospherePreset: "golden_hour", livingCity: true,
+        levelPreviewOverride: null, ...(featuredRun && { sourceId: featuredRun.id, day }) });
+    } else patchState({ playing: false });
+  };
+  const showAtlas = () => { navigate("explore"); openArchiveModal(); };
+  const openCity = (runId: string) => {
+    const run = runs.find(r => r.name === runId || r.id === runId);
+    navigate("explore");
+    if (run) selectRunOption(run);
+    else { setAtlasSearch(runId); openArchiveModal(); }
+  };
+  const studioTool = (open: () => void) => () => { navigate("explore"); open(); };
+  useHomeCamera(screen === "home" && doorReady, sceneRef, canvasRef,
+    () => setScreen("explore"), frame?.sourceId);
+  useRoomKeys(navigate, () => {
+    if (screen !== "explore") navigate("explore");
+    toggleHubSection("citizens");
+  }, !!lastThoughtState || state.cinema || cinemaRenderActive || findingsOpen || archiveOpen || shareOpen || scoresOpen || blueprintStudioOpen);
+  usePlatformSeoSync({ screen, ep: episode.link.ep, ch: episode.link.ch, t: episode.link.t, run: frame?.runName ?? null,
+    day: effectiveAfterlifeDay ?? frame?.day ?? null, era: effectiveAfterlifeDay != null ? "act2" : "act1", lens: state.view,
+    follow: state.selectedSeat, curtain: state.splitCompare ? state.view : null, sky: state.atmospherePreset, from: episode.link.from, figure });
   const showAfterlifeBanner = false;
 
   return (
-    <div ref={shellRef} data-theme={theme} data-lens={state.view} class={`obs-shell has-topnav${state.cinema ? " cinema" : ""}${state.splitCompare ? " split" : ""}${!state.playing && !state.cinema ? " paused" : ""}${effectiveAfterlifeDay != null ? " in-act2" : ""}${hubSection !== null ? " hub-open" : ""}`}>
+    <div ref={shellRef} data-screen={screen} data-theme={theme} data-lens={state.view} class={`obs-shell has-topnav${state.cinema ? " cinema" : ""}${state.splitCompare ? " split" : ""}${!state.playing && !state.cinema ? " paused" : ""}${effectiveAfterlifeDay != null ? " in-act2" : ""}${hubSection !== null ? " hub-open" : ""}`}>
       {/* Full-Bleed Daylight 3D City Canvas */}
       <div class="obs-stage">
         <canvas ref={canvasRef} class="obs-canvas" />
@@ -13052,9 +12933,9 @@ export function PrototypeApp() {
               sc?.setCurtainSplit?.(false, 0.5);
               patchState({ splitCompare: false });
             }}
-            cinemaMode={state.cinema || cinemaRenderActive}
-            hairline={cinemaCurtainHairline}
-            showLabels={!cinemaRenderActive && hubSection === null}
+            cinemaMode={state.cinema || cinemaRenderActive || screen === "watch"}
+            hairline={cinemaCurtainHairline || screen === "watch"}
+            showLabels={!cinemaRenderActive && hubSection === null && screen !== "watch"}
           />
         )}
 
@@ -13089,7 +12970,7 @@ export function PrototypeApp() {
           store={overlayStoreRef.current}
           showLabels={
             state.showLabels &&
-            !titleOverlayOpen &&
+            !outsideExplore &&
             !lastThoughtState &&
             state.view !== "agents" &&
             state.view !== "policies" &&
@@ -13099,19 +12980,19 @@ export function PrototypeApp() {
           hideLegacyLandmarks={state.view !== "city"}
           showSpeechBubbles={
             state.showSpeechBubbles &&
-            !titleOverlayOpen &&
+            !outsideExplore &&
             !lastThoughtState &&
             state.view !== "policies" &&
             (state.view !== "agents" ||
               (((state.stageFlows?.mask ?? DEFAULT_STAGE_FLOW_CONFIG.mask) & StageFlowFlag.MESSAGES_BOARD) !== 0))
           }
           labelLiftPx={state.view === "agents" ? 64 : 0}
-          cinema={state.cinema || titleOverlayOpen || lastThoughtState !== null}
+          cinema={state.cinema || outsideExplore || lastThoughtState !== null}
           infoOpen={infoOpen}
           effectiveAfterlifeDay={effectiveAfterlifeDay}
           selectedSeat={state.selectedSeat}
           suppressUnselectedOverlays={Boolean(
-            titleOverlayOpen ||
+            outsideExplore ||
             lastThoughtState ||
             state.selectedBuilding ||
             productionOpen ||
@@ -13181,93 +13062,15 @@ export function PrototypeApp() {
       {/* Minimal Game-UI HUD Overlay (cleanly UNMOUNTED during 4K cinema renders — Opus R1 §4.3!) */}
       {!state.cinema && !cinemaRenderActive && (
         <div class="obs-hud">
-          {/* North Marginalia (Archival Atlas Floating Northwest + Northeast Plates — hidden cleanly during Opening Title & Day-100 Ceremony) */}
-          {!titleOverlayOpen && !lastThoughtState && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (() => {
-            const liveCityMaxLvl = frame
-              ? Math.max(
-                  1,
-                  Math.min(
-                    MAX_BUILDING_LEVEL,
-                    Math.round(
-                      frame.cityTierLevel ??
-                        Math.max(
-                          frame.castle.level || 1,
-                          ...frame.agents.map((a) => a.maxHouseLevel || 1),
-                        ),
-                    ),
-                  ),
-                )
-              : 1;
-            const shownLvl = state.levelPreviewOverride ?? liveCityMaxLvl;
-            const bpCount = frame?.blueprints?.length ?? 0;
-            const hasSkyscrapers = Boolean((frame?.towers?.length ?? 0) > 0 || bpCount > 0);
-            return (
-              <TopNavigationBarAtlas
-                onOpenDisplay={() => {
-                  setDockOpen(false);
-                  setSeatDirectoryOpen(false);
-                  setCameraMenu(false);
-                  setRailMenu((m) => {
-                    const next = m === "studio" ? "none" : "studio";
-                    if (next === "studio" && viewport.w < 900) {
-                      setEast((e) => (e.mode ? { ...e, collapsed: true } : e));
-                    }
-                    return next;
-                  });
-                }}
-                onOpenCamera={frame && !frame.isSynthetic && effectiveAfterlifeDay==null ? () => {
-                  setStudyOpen(false);
-                  setCameraMenu(true);
-                  patchState({selectedCartId:null,selectedSeat:null,selectedBuilding:null,selectedPolicyId:null});
-                } : undefined}
+          {!lastThoughtState && (
+              <TopNavigationBar screen={screen} navigate={navigate}
+                episode={episode.context}
                 activeRun={activeRunEnriched ?? null}
-                day={frame?.day ?? state.day}
-                totalDays={activeLiveStatus.isLiveRun ? activeLiveStatus.targetDays : (frame?.totalDays ?? 100)}
                 agentCount={frame?.agentCount ?? 0}
-                act1Score={frame?.score}
-                effectiveAfterlifeDay={effectiveAfterlifeDay}
-                protocolTargetDay={protocolTargetDay}
-                machineDisplay={machineDisplay}
-                afterlifeTelemetryValid={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries)}
-                onRetryAfterlife={retryAfterlife}
                 onOpenRunSelector={openArchiveModal}
-                runSelectorOpen={archiveOpen}
                 runLoadError={loadError ? `Load failed · ${loadError.runId}` : null}
-                hubSection={hubSection}
-                onOpenCitizens={() => toggleHubSection("citizens", false)}
-                onOpenNetworks={() => toggleHubSection("messages", false)}
-                onOpenRunSpec={() => { setInfoOpen((v) => !v); setScoresOpen(false); setArchiveOpen(false); setFindingsOpen(false); setLiveDockOpen(false); }}
-                runSpecOpen={infoOpen}
-                onOpenEconomy={() => openEconomyModal(effectiveAfterlifeDay != null ? "trends" : "overview")}
-                economyOpen={scoresOpen}
-                zoom={telemetry?.detectedZoom ?? state.zoom}
-                onZoom={triggerZoom}
-                agents={frame?.agents ?? []}
-                identityMap={frameIdentityMap}
-                onFocusAgent={jumpToSeat}
-                selectedSeat={state.selectedSeat}
-                searchQuery={state.searchQuery}
-                onSearchQueryChange={(q) => patchState({ searchQuery: q })}
-                searchInputRef={searchInputRef}
                 theme={theme}
                 onToggleTheme={toggleTheme}
-                levelPreviewOverride={state.levelPreviewOverride ?? null}
-                hubOpen={hubSection !== null}
-                isLiveRun={activeLiveStatus.isLiveRun}
-                liveCommittedDays={activeLiveStatus.committedDays}
-                liveTargetDays={activeLiveStatus.targetDays}
-                activeLiveCount={activeLiveCount}
-                onOpenNewRun={() => { setLiveDockOpen(false); openNewRunStudio(); }}
-                onOpenCityCraft={() => {
-                  setCraftOpen((v) => !v);
-                  setShareOpen(false);
-                  setRailMenu("none");
-                  setInfoOpen(false);
-                  setLiveDockOpen(false);
-                }}
-                cityCraftLevel={shownLvl}
-                onOpenStudio={() => { setLiveDockOpen(false); openBlueprintStudio(null); }}
-                studioCount={bpCount}
                 onOpenShare={() => {
                   setShareOpen((v) => !v);
                   setCraftOpen(false);
@@ -13277,39 +13080,21 @@ export function PrototypeApp() {
                   setInfoOpen(false);
                   setLiveDockOpen(false);
                 }}
-                onEnterPhotoMode={enterPhotoMode}
-                onToggleSplitCompare={toggleSplitCompare}
-                splitCompareActive={state.splitCompare}
-                onTriggerSkyline={triggerSkylineCamera}
-                hasSkyscrapers={hasSkyscrapers}
-                onToggleLiveDock={() => {
-                  setLiveDockOpen((v) => !v);
-                  setRunStudioOpen(false);
-                  setCraftOpen(false);
-                  setShareOpen(false);
-                }}
-                liveDockOpen={liveDockOpen}
                 audioEnabled={audioEnabled}
                 onToggleAudio={handleToggleAudio}
-                cameraModeLabel={
-                  directorMode === "follow"
-                    ? `Follow · ${frameIdentityMap.get(followedSeat ?? "")?.nickname ?? followedSeat ?? "Agent"}`
-                    : directorMode === "director"
-                      ? "Director"
-                      : "Free Orbit"
-                }
-                onOpenCameraDirector={() => toggleDirectorMode()}
               />
-            );
-          })()}
+          )}
 
-          {/* Physical Expanding Button-Board Left Dock (zero outer railing when folded — PI Vision & Opus R1 §2.1!) */}
-          {!titleOverlayOpen && !lastThoughtState && (
+          {/* Explore lenses and views */}
+          {!outsideExplore && !lastThoughtState && !seatDirectoryOpen && !hubSection && (
             <ExpandingDock
               activeView={state.view}
               filterEnabled={state.view !== "city"}
               splitCompare={state.splitCompare}
-              hubSection={seatDirectoryOpen ? "citizens" : hubSection}
+              hubSection={hubSection}
+              onOpenView={section => toggleHubSection(section)}
+              onEconomy={() => openEconomyModal(effectiveAfterlifeDay ? "trends" : "overview")}
+              onRunSpec={() => setInfoOpen(true)}
               findingsOpen={findingsOpen}
               displayOpen={railMenu === "studio"}
               open={dockOpen}
@@ -13357,13 +13142,7 @@ export function PrototypeApp() {
                 toggleHubSection("citizens", false);
               }}
               onOpenNetworks={() => toggleHubSection("messages", false)}
-              onToggleFindings={() => {
-                setSeatDirectoryOpen(false);
-                setDockOpen(false);
-                setRailMenu("none");
-                if (findingsOpen) setFindingsOpen(false);
-                else openFindingsModal();
-              }}
+              onToggleFindings={() => navigate("research")}
               onPrefetchCitizens={prefetchCitizensHub}
               onPrefetchNetworks={prefetchCitizensHub}
               onPrefetchFindings={prefetchFindingsModal}
@@ -13393,18 +13172,13 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Real Citizens Directory Popover (§3.6 — selects & flies to seat WITHOUT changing lens) */}
-          {seatDirectoryOpen && frame && !titleOverlayOpen && !lastThoughtState && (
-            <SeatDirectory
-              agents={frame.agents}
-              selectedSeat={state.selectedSeat}
-              onSelectSeat={(seat) => {
+          {seatDirectoryOpen && frame && !outsideExplore && !lastThoughtState && (
+            <RosterGallery frame={frame} act2={effectiveAfterlifeDay != null} onClose={() => setSeatDirectoryOpen(false)}
+              onSelectSeat={seat => {
+                setSeatDirectoryOpen(false);
                 setEast(pickCitizensAgentEastState());
-                jumpToSeat(seat, state.view === "policies" ? "policies" : state.view === "agents" ? "talk" : "trace");
-              }}
-              onClose={() => setSeatDirectoryOpen(false)}
-              theme={theme}
-            />
+                jumpToSeat(seat);
+              }}/>
           )}
 
           {/* Display Settings Popover (z-index 40 above dock) */}
@@ -13416,62 +13190,16 @@ export function PrototypeApp() {
                 state={state}
                 patch={patchState}
                 saved={displaySaved}
-                canvas={canvasRef.current}
+                canvas={canvasRef.current} weather={weather} setWeather={setWeather}
                 getFps={() => liveFpsRef.current}
                 close={() => setRailMenu("none")}
               >
                 <div class="eridu-pop-list">
-                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openBlueprintStudio(null); }}>
-                    <span class="eridu-pop-item-ico">🏛</span>
-                    <span class="eridu-pop-item-text"><b>3D Blueprint Studio</b><small>Inspect skyscrapers &amp; live ArchCode</small></span>
-                  </button>
-                  {((frame?.towers?.length ?? 0) > 0 || (frame?.blueprints?.length ?? 0) > 0) && (
-                    <button
-                      type="button"
-                      class={`eridu-pop-item${skylineActive ? " is-active" : ""}`}
-                      onClick={() => { setRailMenu("none"); triggerSkylineCamera(); }}
-                    >
-                      <span class="eridu-pop-item-ico">🌇</span>
-                      <span class="eridu-pop-item-text"><b>Skyline Horizon Camera</b><small>Low-angle dramatic tower panorama</small></span>
-                    </button>
-                  )}
-                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); setShareOpen(true); }}>
-                    <span class="eridu-pop-item-ico">🔗</span>
-                    <span class="eridu-pop-item-text"><b>Share City &amp; Submit PR</b><small>Copy permalink &amp; Open Eridu guide</small></span>
-                  </button>
-                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openArchiveModal(); }}>
-                    <span class="eridu-pop-item-ico">🗂</span>
-                    <span class="eridu-pop-item-text"><b>Simulation archive</b><small>Switch model runs &amp; seeds</small></span>
-                    <span class="eridu-pop-kbd">R</span>
-                  </button>
-                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openEconomyModal("overview"); }}>
-                    <span class="eridu-pop-item-ico">📈</span>
-                    <span class="eridu-pop-item-text"><b>Economy &amp; trajectory</b><small>Score curves &amp; Act II machine era</small></span>
-                    <span class="eridu-pop-kbd">E</span>
-                  </button>
-                  <button
-                    type="button"
-                    class={`eridu-pop-item${state.splitCompare ? " is-active" : ""}`}
-                    onClick={() => {
-                      const nextSplit = !state.splitCompare;
-                      patchState({
-                        splitCompare: nextSplit,
-                        view: nextSplit && state.view === "city" ? "trade" : state.view,
-                      });
-                    }}
-                  >
-                    <span class="eridu-pop-item-ico">◧</span>
-                    <span class="eridu-pop-item-text"><b>Split compare</b><small>City left vs. active lens right</small></span>
-                    <span class="eridu-pop-kbd">V</span>
-                  </button>
                   <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); captureStill(); }}>
-                    <span class="eridu-pop-item-ico">📷</span>
-                    <span class="eridu-pop-item-text"><b>Capture snapshot PNG</b><small>Save crisp 3D city frame</small></span>
+                    Capture snapshot
                   </button>
-                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); patchState({ cinema: true }); }}>
-                    <span class="eridu-pop-item-ico">👁</span>
-                    <span class="eridu-pop-item-text"><b>Hide HUD (clean view)</b><small>Press H or Tab to restore</small></span>
-                    <span class="eridu-pop-kbd">H</span>
+                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); navigate("studio"); }}>
+                    Open Studio
                   </button>
                 </div>
 
@@ -13485,12 +13213,7 @@ export function PrototypeApp() {
                     <span>Audio feedback</span>
                     <input
                       type="checkbox"
-                      checked={state.soundFeedback ?? false}
-                      onChange={(e) => {
-                        const on = (e.currentTarget as HTMLInputElement).checked;
-                        patchState({ soundFeedback: on });
-                        if (on) playSteampunkFeedback(true, "style");
-                      }}
+                      checked={audioEnabled} onChange={handleToggleAudio}
                     />
                   </label>
                 </div>
@@ -13533,7 +13256,7 @@ export function PrototypeApp() {
           })()}
 
           {/* East-Sheet Conversations Rail (Agents lens All-agents expanded — never overlaps South timeline scrubber!) */}
-          {state.view === "agents" && east.mode === "all" && !east.collapsed && !titleOverlayOpen && !lastThoughtState && hubSection === null && (() => {
+          {state.view === "agents" && east.mode === "all" && !east.collapsed && !outsideExplore && !lastThoughtState && hubSection === null && (() => {
             const lastAg = lastSelectedSeat ? frame?.agents.find((a) => a.seat === lastSelectedSeat) ?? null : null;
             const lastAgentInfo: EastScopeAgentInfo | null = lastAg
               ? {
@@ -13595,7 +13318,7 @@ export function PrototypeApp() {
           })()}
 
           {/* Collapsed East Tab (32px top-right: "Conversations 252" or "[crest] Ruby · 34") */}
-          {!titleOverlayOpen &&
+          {!outsideExplore &&
             !lastThoughtState &&
             hubSection === null &&
             !vessel &&
@@ -13660,7 +13383,8 @@ export function PrototypeApp() {
               onCartFilter={(f) => patchState({ cartFilter: f })}
               onChangeSection={(s) => {
                 setHubOpenChats(false);
-                setHubSection(s);
+                if (s === "citizens") toggleHubSection("citizens");
+                else setHubSection(s);
               }}
               onSelectSeat={(seat) => patchState({ selectedSeat: seat, selectedBuilding: null, selectedCartId: null })}
               onPreviewFocusSeat={(seat: string) => {
@@ -13728,7 +13452,7 @@ export function PrototypeApp() {
               afterlifeUnavailable={activeAfterlifeUnavailable}
               currentUrl={currentCanonicalUrl}
               railLeftOffset={216}
-              onOpenFindings={openFindingsModal}
+              onOpenFindings={() => navigate("research")}
               onOpenArchive={openArchiveModal}
               onClose={() => setInfoOpen(false)}
             />
@@ -13787,11 +13511,7 @@ export function PrototypeApp() {
                       class={`obs-craft-audio-pill${state.soundFeedback ? " is-active" : ""}`}
                       aria-pressed={state.soundFeedback ?? false}
                       title="Toggle tactile brass & steam micro-audio chimes on level & road changes"
-                      onClick={() => {
-                        const on = !(state.soundFeedback ?? false);
-                        patchState({ soundFeedback: on });
-                        if (on) playSteampunkFeedback(true, "style");
-                      }}
+                      onClick={handleToggleAudio}
                     >
                       <span aria-hidden="true">{state.soundFeedback ? "🔊" : "🔇"}</span>
                       <span>Audio</span>
@@ -13910,21 +13630,21 @@ export function PrototypeApp() {
             );
           })()}
 
-          {/* Share City & OpenEridu PR Submission Popover */}
+          {/* Share the current view */}
           {shareOpen && frame && (() => {
             const sub = frame.submission ?? null;
             const isSelfReported = sub?.verifiedStatus === "self_reported";
             const isVerifiedCustom = sub?.verifiedStatus === "verified_custom_mod";
             const isVerifiedVanilla = sub?.verifiedStatus === "verified_vanilla";
             const badgeText = isVerifiedVanilla
-              ? "✓ Verified Vanilla"
+              ? "✓ Verified vanilla"
               : isVerifiedCustom
-                ? "✓ Verified Custom Mod"
+                ? "✓ Verified custom mod"
                 : isSelfReported
-                  ? "◇ Self-Reported (LLM)"
+                  ? "◇ Self-reported (LLM)"
                   : frame.isSynthetic
-                    ? "Synthetic Benchmark"
-                    : "Recorded Observatory Run";
+                    ? "Synthetic benchmark"
+                    : "Recorded observatory run";
             const badgeTitle = isVerifiedVanilla
               ? "Full deterministic replay verified"
               : isVerifiedCustom
@@ -13938,11 +13658,11 @@ export function PrototypeApp() {
               : undefined;
             const shaPreview = sub?.bundleSha256 ?? frame.rulesSha ?? null;
             return (
-              <div class="obs-share-popover" role="dialog" aria-label="Share City & Submit PR">
+              <div class="obs-share-popover" role="dialog" aria-label="Share and cite">
                 <header class="obs-share-head">
                   <div>
-                    <span class="obs-share-eyebrow">Open Eridu Permalink &amp; Provenance</span>
-                    <h3>{sub?.title ?? activeRunEnriched?.displayTitle ?? frame.runName}</h3>
+                    <span class="obs-share-eyebrow">Open Eridu · Share &amp; cite</span>
+                    <h3>{screen === "watch" ? "Episode 1 · Chapter " + episode.context.chapter : sub?.title ?? activeRunEnriched?.displayTitle ?? frame.runName}</h3>
                   </div>
                   <button type="button" class="obs-x" onClick={() => setShareOpen(false)} aria-label="Close Share dialog">×</button>
                 </header>
@@ -13962,7 +13682,7 @@ export function PrototypeApp() {
                   if (!specs || Object.keys(specs).length === 0) return null;
                   return (
                     <div class="obs-sky-licensees" style="gap:4px;">
-                      <span style="font-weight:700;color:#e2b466;">Declared Custom Mod Rules:</span>
+                      <span style="font-weight:700;color:#e2b466;">Declared custom mod rules</span>
                       {Object.entries(specs).map(([modId, spec]) => (
                         <div key={modId} style="font-size:11px;line-height:1.4;color:#dfd3c2;">
                           <b>{modId}</b>{spec?.summary ? ` — ${spec.summary}` : ""}
@@ -13975,7 +13695,7 @@ export function PrototypeApp() {
                 {sub?.tagline && <p class="obs-share-tagline">{sub.tagline}</p>}
 
                 <div class="obs-share-studio-box">
-                  <span class="obs-share-lbl">Creator Studio Card, Social &amp; Academic Citation</span>
+                  <span class="obs-share-lbl">Studio card and citation</span>
                   <button
                     type="button"
                     class="obs-share-studio-btn primary is-full"
@@ -13986,7 +13706,7 @@ export function PrototypeApp() {
                     <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
                       <path d="M8 2.2v7.4M5 6.8L8 9.8l3-3M2.5 12.6h11" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />
                     </svg>
-                    <span>{studioCardBusy ? "Rendering Card…" : "Download Studio Card (PNG)"}</span>
+                    <span>{studioCardBusy ? "Rendering card…" : "Download studio card (PNG)"}</span>
                   </button>
                   <div class="obs-share-studio-row is-pair">
                     <button
@@ -13995,7 +13715,7 @@ export function PrototypeApp() {
                       onClick={copyShareSummary}
                       title="Copy ready-to-paste X / YouTube / educator summary with model score & permalink"
                     >
-                      <span>{summaryCopied ? "Summary Copied ✓" : "Copy Share Summary"}</span>
+                      <span>{summaryCopied ? "Summary copied ✓" : "Copy summary"}</span>
                     </button>
                     <button
                       type="button"
@@ -14003,13 +13723,13 @@ export function PrototypeApp() {
                       onClick={copyShareBibtex}
                       title="Copy academic BibTeX citation with active run, model, seed, rules SHA & score provenance"
                     >
-                      <span>{bibtexCopied ? "Citation Copied ✓" : "Copy Citation (BibTeX)"}</span>
+                      <span>{bibtexCopied ? "Citation copied ✓" : "Copy citation (BibTeX)"}</span>
                     </button>
                   </div>
                 </div>
 
                 <div class="obs-share-link-box">
-                  <label class="obs-share-lbl" for="obs-share-url-input">Direct Permalink (City, Day, Act, Lens, Camera &amp; Seat)</label>
+                  <label class="obs-share-lbl" for="obs-share-url-input">{screen === "watch" ? "Link to this moment" : "Link to this view"}</label>
                   <div class="obs-share-url-row">
                     <input
                       id="obs-share-url-input"
@@ -14020,7 +13740,7 @@ export function PrototypeApp() {
                       onFocus={(e) => (e.currentTarget as HTMLInputElement).select()}
                     />
                     <button type="button" class="obs-share-copy-btn" onClick={copySharePermalink}>
-                      {shareCopied ? "Copied ✓" : "Copy Link"}
+                      {shareCopied ? "Copied ✓" : "Copy link"}
                     </button>
                   </div>
                 </div>
@@ -14032,7 +13752,7 @@ export function PrototypeApp() {
                     aria-expanded={sharePrOpen}
                     onClick={() => setSharePrOpen((v) => !v)}
                   >
-                    <span class="obs-share-pr-title">Contribute a City via PR</span>
+                    <span class="obs-share-pr-title">Contribute a city via PR</span>
                     <span class="obs-share-pr-meta">3 steps · CI-verified</span>
                     <span class="obs-share-pr-caret" aria-hidden="true">{sharePrOpen ? "▴" : "▾"}</span>
                   </button>
@@ -14061,7 +13781,7 @@ export function PrototypeApp() {
             />
           )}
           {/* Right Contextual Inspector (hidden while full-screen frosted Civilization Hub is open!) */}
-          {hubSection === null && !blueprintStudioOpen && (vessel && frame ? (
+          {!outsideExplore && hubSection === null && !blueprintStudioOpen && (vessel && frame ? (
             <aside class="obs-inspector cart-only" aria-label="River vessel">
               <header class="obs-card-head">
                 <h3>Merchant vessel {vessel.id+1}</h3>
@@ -14109,12 +13829,12 @@ export function PrototypeApp() {
               onClose={() => patchState({ selectedBuilding: null })}
             />
           ) : selectedAgent && frame && !east.collapsed ? (
-            <AgentInspectorDrawer
+            <AgentInspectorDrawer act2={effectiveAfterlifeDay != null}
               agent={selectedAgent}
               frame={frame}
               levelPreviewOverride={state.levelPreviewOverride ?? null}
               onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
-              initialTab={state.view === "policies" ? "policies" : state.view === "agents" ? "talk" : characterInitialTab}
+              initialTab={state.view === "policies" ? "policies" : characterInitialTab}
               focusMessageId={focusMessageId}
               selectedPolicyId={state.selectedPolicyId}
               onSelectPolicy={(id) => patchState({ selectedPolicyId: id })}
@@ -14123,6 +13843,7 @@ export function PrototypeApp() {
               onFocus={() => sceneRef.current?.focusSeat(selectedAgent.seat)}
               followCam={followAgentCam}
               onToggleFollowCam={() => {
+                if (viewport.w < 900) { followSeatIn3D(selectedAgent.seat); return; }
                 setFollowAgentCam((prev) => {
                   const next = !prev;
                   if (next) sceneRef.current?.focusSeat(selectedAgent.seat);
@@ -14196,131 +13917,40 @@ export function PrototypeApp() {
                 onToggleAuto={() => setStoryAuto((v) => !v)}
                 onClose={closeStoryWalkthrough}
                 onLoadRecordedAct2Run={loadRecordedAct2RunForStory}
-                onOpenFindings={() => { setStoryActive(false); openFindingsModal(); }}
+                onOpenFindings={() => navigate("research")}
                 onOpenBrowseRuns={() => { setStoryActive(false); openArchiveModal(); }}
               />
             );
           })()}
 
-          {/* Discreet One-Line Shortcuts Overlay (toggled via ?) */}
-          {helpOpen && (
-            <div class="obs-controls-hint" role="status" aria-label="Keyboard shortcuts">
-              <span><b>Space</b> play · <b>←/→</b> step day · <b>D</b> director · <b>F</b> follow agent · <b>[ ]</b> flip timeline · <b>H</b> chronicle · <b>M</b> sound · <b>B</b> controls · <b>T</b> highlight reel · <b>I</b> isometric · <b>1–8</b> lenses · <b>Shift+H</b> clean view</span>
-              <button type="button" class="obs-x" onClick={() => setHelpOpen(false)} aria-label="Dismiss shortcuts">×</button>
-            </div>
-          )}
+          <KeyboardShortcutsModal open={helpOpen} onClose={() => setHelpOpen(false)} theme={theme}
+            activeScope={screen === "watch" ? "watch" : seatDirectoryOpen ? "roster" : screen === "explore" ? "explore" : "global"} />
 
-          {/* Wave 3: Full-Bleed Opening Title Overlay over the Live 3D Valley (Sprint 6 §5.1 — delayed 400ms after arrival reveal) */}
-          {titleOverlayOpen && titleOverlayReady && frame && !archiveOpen && !findingsOpen && !scoresOpen && (
-            <div
-              class="eridu-title-overlay"
-              role="region"
-              aria-label="Project ERiDU"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) {
-                  setTitleOverlayOpen(false);
-                  runOpeningFlight();
-                }
-              }}
-            >
-              <h1 class="eridu-title-wordmark">
-                <svg
-                  class="eridu-title-lockup"
-                  viewBox="36 -22 952 440"
-                  fill="currentColor"
-                  role="img"
-                  aria-label="Project ERiDU"
-                >
-                  <defs>
-                    <clipPath id="welcome-above-horizon">
-                      <rect x="0" y="-22" width="1024" height="285" />
-                    </clipPath>
-                    <radialGradient id="welcome-sun-grad" cx="50%" cy="46%" r="56%">
-                      <stop offset="0%" stop-color="#ffd9a3" />
-                      <stop offset="56%" stop-color="#f39a4e" />
-                      <stop offset="100%" stop-color="#e0703a" />
-                    </radialGradient>
-                  </defs>
-                  <g fill-rule="evenodd" opacity="0.9" transform="translate(224.3 9.3) scale(0.84)">
-                    <path d="M51 14H64.4V26.1A46 44.5 0 1 1 64.4 88.9V129H51ZM64.4 57.5A32.6 31.1 0 1 0 129.6 57.5A32.6 31.1 0 1 0 64.4 57.5Z" />
-                    <path d="M158 14H171.4V23.7A40 40 0 0 1 198 13.6H206V27H198A26.6 26.6 0 0 0 171.4 53.6V102H158Z" />
-                    <path d="M263 13A47 44.5 0 1 1 263 102A47 44.5 0 1 1 263 13ZM263 26.4A33.6 31.1 0 1 0 263 88.6A33.6 31.1 0 1 0 263 26.4Z" />
-                    <path d="M334.3 -14.3A7.8 7.8 0 1 1 334.3 1.3A7.8 7.8 0 1 1 334.3 -14.3ZM327.6 14H341V102A27 27 0 0 1 314 129H308V115.6H314A13.6 13.6 0 0 0 327.6 102Z" />
-                    <path d="M448.8 61.2H370.6A32.6 31.1 0 0 0 428.4 77H444.4A46 44.5 0 1 1 448.8 61.2ZM371.8 48.6H434.2A32.6 31.1 0 0 0 371.8 48.6Z" />
-                    <path d="M550.3 36H533.6A32.6 31.1 0 1 0 533.6 79H550.3A46 44.5 0 1 1 550.3 36Z" />
-                    <path d="M576 -10H589.4V14H610V27H589.4V75A13.6 13.6 0 0 0 603 88.6H614V102H603A27 27 0 0 1 576 75V27H562V14H576Z" />
-                  </g>
-                  <g clip-path="url(#welcome-above-horizon)">
-                    <g fill="#e87a3d">
-                      <path fill-rule="evenodd" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z" />
-                      <path fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z" />
-                      <path fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z" />
-                      <path fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z" />
-                      <path fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z" />
-                    </g>
-                    <circle cx="505.14" cy="207.86" r="39.82" fill="url(#welcome-sun-grad)" />
-                  </g>
-                  <g fill-rule="evenodd">
-                    <path d="M51 209.2H240V253.2L105 253.4L103 254L102.9 280L104 281.2H230L230.8 283V323L230 323.7L104 323.8L103 325L102.9 351L103.3 352L105 352.4L242 352.6V405.2L50.5 405L50.3 210Z" />
-                    <path d="M255 209.5L256 209.1H381L391 210L401 211.8L412 215.8L421 220.7L429.9 228L435.4 234L439.4 240L444.1 250L446 256L447.9 266L448.2 275L448 287L447 293.2L445 301L442.3 308L436.1 318L426 328.2L420 332.4L409 337.5L408 339L458.3 405H395L351 343.2L305 342.9L304 343.4L303.7 345L303.5 405L255 405.1ZM303.7 255V294L303.8 295L305 295.5L383 295.4L389 293.3L393.6 290L397.4 285L399.4 280L399.5 271L397.3 265L392 258.8L386 255.6L380 254.5H305Z" />
-                    <path d="M476 263.3L533 263.1L534.4 264L534 405.2L475.7 405Z" />
-                    <path d="M564 209.2L669 209.1L687 210.9L696 212.8L712 218.5L727 227L737 235L748.2 248L753.3 256L756.2 262L761.7 278L764.6 296L764.5 316L762.6 329L760.6 337L758 345L754.1 354L748.2 364L741.4 373L732 382.4L724 388.5L717 392.7L702 399.4L692 402.5L683 404.4L674 405.4L564 405.3L563.6 404V210ZM612 256V352L612.5 353L671 353.2L680 351.2L687 348.4L695 343.5L700.1 339L706.5 331L711.5 320L713.5 312V297L711.5 288L708.5 281L705.7 276L699 268L694 264.1L686 259.7L677 256.5L672 255.6L613 255.4Z" />
-                    <path d="M773 209.3L825 209.2L825.4 313L826.5 320L828.3 326L834.4 337L842 344.6L846 347.5L853 351L859 353.2L864 354.2L873 354.8L882 354.2L887 353L892 351.4L900 347.3L907 341.8L912.2 336L915.4 331L918.3 324L920.2 315V210L921 209.1L973 209.4L973.3 326L972.3 335L969.5 348L964.5 361L958.5 372L951.5 381L946 386.4L938 392.6L928 398.4L919 402.4L910 405.4L897 408.2L889 409.2L875 409.7L856 409.1L844 407.3L832 404.2L822 400.5L814 396.3L803 389.2L798.6 385L788.9 374L781.8 362L776.1 346L773.4 331L772.5 314V210Z" />
-                  </g>
-                </svg>
-              </h1>
-              <p class="eridu-title-tagline">
-                {(activeRunEnriched?.afterlifeLastDay ?? validAfterlifeSeries?.lastDay ?? 0) > (frame.totalDays || 100)
-                  ? "A hundred days of intelligence. Three hundred days of consequence."
-                  : "A living historical atlas of civilizations built by autonomous minds."}
-              </p>
-              <div class="eridu-title-actions">
-                <button
-                  type="button"
-                  class="is-primary"
-                  onClick={() => {
-                    setTitleOverlayOpen(false);
-                    setModeClean("director");
-                    setAfterlifeDay(null);
-                    patchState({ day: 1, speed: 1, playing: true });
-                    runOpeningFlight();
-                  }}
-                >
-                  Continue
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTitleOverlayOpen(false);
-                    openArchiveModal();
-                  }}
-                >
-                  Explore Branches
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTitleOverlayOpen(false);
-                    setModeClean("director");
-                    startWelcomeTour();
-                  }}
-                >
-                  Watch the Story
-                </button>
-              </div>
-              <div class="eridu-title-imprint">
-                <span>v12 · Open Eridu · {activeRunEnriched?.displayTitle ?? frame.runName} · Day {frame.day}</span>
-                {" · "}
-                <button
-                  type="button"
-                  style="background:none;border:0;color:inherit;font:inherit;text-transform:inherit;cursor:pointer;text-decoration:underline;padding:0;"
-                  onClick={handleToggleAudio}
-                >
-                  {audioEnabled ? "Sound on (M)" : "Sound muted (M)"}
-                </button>
-              </div>
-            </div>
-          )}
+          <HomeDoor open={screen === "home" && doorReady && !!frame && !archiveOpen} navigate={navigate} atlas={showAtlas}/>
+          {(screen === "watch" || episode.retracting) && !loadError && <WatchRoom room={episode} navigate={navigate} atlas={showAtlas}
+            series={validAfterlifeSeries} day={effectiveAfterlifeDay ?? frame?.day ?? 1}
+            exploreCity={openCity} muted={!audioEnabled} toggleSound={handleToggleAudio} dark={theme === "dark"}
+            sharing={shareOpen} available={!catalogSettled || !!featuredRun}/>}
+          {screen === "explore" && !archiveOpen && !findingsOpen && !scoresOpen && !hubSection &&
+            <ResumeEpisode room={episode} navigate={navigate}/>}
+          {screen === "research" && !findingsOpen && <ResearchScreen theme={theme}
+            onOpenFigure={chapter => { setFigure(chapter); openFindingsModal(); }}
+            onOpenModelCities={model => { setAtlasSearch(model); showAtlas(); }}
+            onOpenRun={openCity}
+            onOpenAct2Run={(id, d) => { openCity(id); setAfterlifeDay(d); selectLens("score"); }}
+            onOpenComparison={(a, b) => { openCity(a); setSelectedRivalId(runs.find(r => r.name === b || r.id === b)?.id ?? null); setProductionOpen(true); }}
+            onOpenDayLens={(id, d, l, seat) => { openCity(id); setAfterlifeDay(d > 100 ? d : null); patchState({ day: Math.min(100, d), selectedSeat: seat ?? null }); selectLens(l); }}
+            onClose={shareOpen ? undefined : () => navigate("explore")}/>}
+          {screen === "studio" && <StudioRoom camera={sceneRef.current}
+            shot={{ day: effectiveAfterlifeDay ?? frame?.day, era: effectiveAfterlifeDay == null ? "Act I" : "Act II",
+              cityLabel: frame?.runName, atmosphere: state.atmospherePreset, lens: state.view, cameraPreset: state.zoom }}
+            onOpenDirector={studioTool(() => { setModeClean("director"); if (!state.playing) togglePlayback(); })}
+            onOpenBlueprint={studioTool(() => openBlueprintStudio(null))}
+            onOpenCityCraft={studioTool(() => { patchState({ selectedSeat: null, selectedBuilding: null, selectedCartId: null }); setCraftOpen(true); })}
+            onOpenPhotoMode={studioTool(enterPhotoMode)} onOpenNewRun={studioTool(openNewRunStudio)}
+            onJumpEpisodeChapter={(m, ch) => { navigate("watch"); if (m.number === FEATURE.episode) episode.engine?.seekChapter(ch, 0); }}
+            onOpenEvidence={t => { navigate("explore"); setAfterlifeDay(t.era === "act2" ? t.day : null); patchState({ day: Math.min(FEATURE.day, t.day), selectedSeat: t.seat ?? null }); selectLens(t.lens); }}
+            onClose={shareOpen ? undefined : () => navigate("explore")}/>}
 
           {/* Wave 3: Alternate-Timeline Crossfade Veil & 2s Archival Title Card (§4e) */}
           {branchVeilUrl && (
@@ -14374,7 +14004,7 @@ export function PrototypeApp() {
           )}
 
           {/* Wave 3: Bottom-Left 3-Line Chronicle Feed + Director Yield Indicator (§5) */}
-          {!titleOverlayOpen && !lastThoughtState && !chronicleLogOpen && !westLegendOpenNow && leftDrawer === "none" && railMenu === "none" && !seatDirectoryOpen && hubSection === null && !archiveOpen && !findingsOpen && !scoresOpen && state.view !== "agents" && state.view !== "policies" && (chronicleVisible.length > 0 || directorYieldSec > 0) && (
+          {!outsideExplore && !lastThoughtState && !chronicleLogOpen && !westLegendOpenNow && leftDrawer === "none" && railMenu === "none" && !seatDirectoryOpen && hubSection === null && !archiveOpen && !findingsOpen && !scoresOpen && state.view !== "agents" && state.view !== "policies" && (chronicleVisible.length > 0 || directorYieldSec > 0) && (
             <aside class="eridu-chronicle" aria-label="Live Chronicle">
               {chronicleVisible.slice(0, 3).map(({ beat }) => (
                 <button
@@ -14430,7 +14060,7 @@ export function PrototypeApp() {
           )}
 
           {/* Wave 3: Follow POV Compact Telemetry Card (<= 280x140px, §4c & #125 — hidden when full inspector drawer is open!) */}
-          {directorMode === "follow" && followTelemetry && !state.selectedSeat && !titleOverlayOpen && !lastThoughtState && hubSection === null && !archiveOpen && !findingsOpen && !scoresOpen && (
+          {directorMode === "follow" && followTelemetry && !state.selectedSeat && !outsideExplore && !lastThoughtState && hubSection === null && !archiveOpen && !findingsOpen && !scoresOpen && (
             <div class="eridu-follow-anchor">
               <FollowTelemetryCard
                 data={followTelemetry}
@@ -14441,7 +14071,7 @@ export function PrototypeApp() {
           )}
 
           {/* Monumental Cyber-Sumer Bottom Timeline Deck (hidden cleanly during Opening Title & Day-100 Ceremony) */}
-          {!titleOverlayOpen && !lastThoughtState && (() => {
+          {!outsideExplore && !lastThoughtState && (() => {
             const transportDisabled = Boolean(loadError || !frame);
             const safeTotal = Math.max(1, frame?.totalDays ?? state.day);
             // Use authoritative requested `state.day` (clamped) for the timeline head so scrubbing uncached days NEVER snaps back while loading!
@@ -14756,7 +14386,7 @@ export function PrototypeApp() {
             );
           })()}
 
-          {/* OpenEridu 3D Blueprint Studio & Skyline Catalog Modal */}
+          {/* Blueprint Studio */}
           {blueprintStudioOpen && frame && (
             <BlueprintStudioModal
               frame={frame}
@@ -14771,6 +14401,7 @@ export function PrototypeApp() {
           {archiveOpen && (
             <RunSelectorFunnel
               runs={runs}
+              initialQuery={{ search: atlasSearch }}
               activeSourceId={state.sourceId}
               enrichRun={enrichRunOption}
               resolveDisplay={(r) => resolveArchiveRunDisplay(r, effectiveLoadedSeriesMap.get(r.name), effectiveFailedAfterlifeMap.get(r.name))}
@@ -14783,7 +14414,7 @@ export function PrototypeApp() {
               onSelectClassicMetropolis={launchClassicMaxedCity}
               onOpenNewRun={openNewRunStudio}
               activeLiveCount={activeLiveCount}
-              onOpenFindings={openFindingsModal}
+              onOpenFindings={() => navigate("research")}
               onPreviewRun={setPreviewRunId}
               onClose={() => setArchiveOpen(false)}
               theme={theme}
@@ -14837,7 +14468,7 @@ export function PrototypeApp() {
               onSeriesFetched={handleSharedSeriesFetched}
               onSeriesFailed={handleSharedSeriesFailed}
               onSelectRun={selectRunOption}
-              onClose={() => setFindingsOpen(false)}
+              onClose={() => { setFindingsOpen(false); setFigure(null); }}
               theme={theme}
               helpers={FINDINGS_MODAL_HELPERS}
             />

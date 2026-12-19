@@ -243,9 +243,14 @@ function clerestoryMonitor(
   const trimCol = opts.trimColor ?? PALETTE.timberDark;
   const roofH = opts.roofH ?? Math.max(0.42, d * 0.42);
   body.box(w, h, d, wallCol, x, baseY, z, ry);
-  body.box(w + 0.08, 0.08, d + 0.08, trimCol, x, baseY + h - 0.05, z, ry);
-  // Recessed dark shadowed clerestory louver window strip (proud by +0.03 on flanks)
-  body.box(w - 0.28, h * 0.48, d + 0.05, PALETTE.windowDark, x, baseY + h * 0.24, z, ry);
+  // A continuous cedar sill and two bronze dividers frame both elevations.
+  body.box(w + 0.16, 0.10, d + 0.30, trimCol, x, baseY + h - 0.10, z, ry);
+  body.box(w - 0.28, h * 0.48, d + 0.10, PALETTE.windowDark, x, baseY + h * 0.24, z, ry);
+  body.box(w - 0.14, 0.08, d + 0.26, 0x995435, x, baseY + h * 0.24 - 0.08, z, ry);
+  for (const u of [-w * 0.16, w * 0.16]) {
+    body.box(0.076, h * 0.48, d + 0.20, PALETTE.brass,
+      x + Math.cos(ry) * u, baseY + h * 0.24, z - Math.sin(ry) * u, ry);
+  }
   overhangingGableRoof(body, roof, w, baseY + h, d, roofH, x, z, ry, {
     wallColor: wallCol,
     trimColor: trimCol,
@@ -258,7 +263,7 @@ function clerestoryMonitor(
     for (const sx of [-w * 0.42, w * 0.42]) {
       const fx = x + Math.cos(ry) * sx;
       const fz = z - Math.sin(ry) * sx;
-      body.cyl(0.03, 0.045, 0.34, 6, PALETTE.brass, fx, baseY + h + roofH, fz);
+      body.cyl(0.047, 0.115, 0.34, 6, SUMER.copperRiveted, fx, baseY + h + roofH, fz);
       octa(body, 0.09, PALETTE.brass, fx, baseY + h + roofH + 0.38, fz, 0.85, 1.3, 0.85);
     }
   }

@@ -1,4 +1,11 @@
-import type { ObservatoryState } from "./types";
+import {
+  ATMOSPHERE_ALIASES,
+  ATMOSPHERE_PRESET_IDS,
+  DEFAULT_ATMOSPHERE_PRESET,
+  resolveAtmospherePreset,
+  type AtmospherePreset,
+  type ObservatoryState,
+} from "./types";
 
 export type BuildingQuality = "light" | "adaptive" | "full";
 export type EffectQuality = "off" | "low" | "high" | "ultra";
@@ -79,8 +86,18 @@ export function restoreDisplay(base:ObservatoryState,search:string,storage?:Pick
     const result={...base,graphics:normalizeGraphics(saved.graphics)};
     result.renderDistance=choice(saved.renderDistance,["near","balanced","far","ultra"] as const,base.renderDistance??"far");
     const query=new URLSearchParams(search);
-    if(!query.has("sky"))
-      result.atmospherePreset=choice(saved.atmospherePreset,["golden_hour","mediterranean","cyber_dusk","dawn_eridu"] as const,base.atmospherePreset??"golden_hour");
+    if(!query.has("sky")) {
+      const allowedSkies: readonly AtmospherePreset[] = [
+        ...ATMOSPHERE_PRESET_IDS,
+        ...(Object.keys(ATMOSPHERE_ALIASES) as Array<keyof typeof ATMOSPHERE_ALIASES>),
+      ];
+      const picked = choice(
+        saved.atmospherePreset,
+        allowedSkies,
+        base.atmospherePreset ?? DEFAULT_ATMOSPHERE_PRESET,
+      );
+      result.atmospherePreset = resolveAtmospherePreset(picked);
+    }
     const keys:Partial<Record<typeof flags[number],string>>={showLabels:"labels",showSpeechBubbles:"bubbles",showAgentPawns:"pawns"};
     for(const k of flags)if(typeof saved[k]==="boolean" && !query.has(keys[k]??k))result[k]=saved[k];
     return result;

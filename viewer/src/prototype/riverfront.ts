@@ -1,9 +1,13 @@
+import { coastalPlan, coastGrowth, getActiveWorldPlan, valleyPlan, type WorldPlan } from "./world-plan";
+import { worldPlanFor } from "./grid";
 import {partition,stageTiles} from "./city-visibility";
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
-  CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
+  CylinderGeometry, ExtrudeGeometry, Shape, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
 } from "three";
-import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
+import { mergeAttributes } from "three/addons/utils/BufferGeometryUtils.js";
+import { MeshComposer } from "./assets/builder";
+import { type CityRoadGraph } from "./grid";
 import type { BuildingRoadFootprint, HarborBerthAnchor } from "./architecture";
 import type { InfoView, MachineEraVisualState } from "./types";
 import { CURB_TOP_Y, type AvenueLight } from "./road-mesh";
@@ -97,6 +101,8 @@ type ExclusionZone = { x: number; z: number; r: number };
 
 function cultivate(m: Park,graph:CourtMap,taken:Set<number>,stage:number,exclusions:readonly ExclusionZone[],totalBuildings?:number) {
   const key=(x:number,z:number)=>x*65536+z;
+  const plate=graph.plate;
+  const plan=plate ? (plate.kind==="coastal" ? coastalPlan(plate.nSeats,38,plate.seed,plate.R) : valleyPlan(plate.seed)) : getActiveWorldPlan();
   const f=graph.castleForum;
   const isClearOfZones=(px:number,pz:number,pad=0)=>{
     for(let k=0;k<exclusions.length;k++){
@@ -110,7 +116,8 @@ function cultivate(m: Park,graph:CourtMap,taken:Set<number>,stage:number,exclusi
   // the towpath, forum, active production footprints, parks, fountains, rocks and bridge aprons.
   const available=(x:number,z:number)=>{
     const u=x*2+1, v=z*2+1;
-    return !taken.has(key(x,z)) && Math.abs(u-riverCenterX(v))>riverHalfWidth(v)+7 &&
+    return !taken.has(key(x,z)) && !plan.isWater(u,v,7) &&
+      (plan.kind==="valley" || v<plan.seafrontZ-13) &&
       (u<f.minX-2 || u>f.maxX+2 || v<f.minZ-2 || v>f.maxZ+2) &&
       (u/142)**2+(v/132)**2<1 && isClearOfZones(u,v,1.0);
   };
@@ -215,21 +222,383 @@ function cultivate(m: Park,graph:CourtMap,taken:Set<number>,stage:number,exclusi
 
 // All distances to the bank are along X, just as in the curved quay mesh.
 // This also keeps the path for the harbor approach clear on every seed.
-export function quayStations(graph: Pick<CityRoadGraph,"bridges"|"harborPos">) {
+export function quayStations(graph: Pick<CityRoadGraph,"bridges"|"harborPos">, plan=getActiveWorldPlan()) {
   const stations = [];
+  const coastal=plan.kind==="coastal";
+  const start=coastal ? plan.canalRange[0]+2*plan.canalHalfWidth(0)+4 : -50;
+  const end=coastal ? plan.seafrontZ-4 : 54;
+  const count=coastal ? Math.floor((end-start)/6.45)+1 : 17;
   for (const side of [-1,1]) {
-    for (let i=0; i<17; i++) {
-      const z = -50 + i*6.45 + side*0.65;
+    for (let i=0; i<count; i++) {
+      const z = start + i*6.45 + side*0.65;
+      if(coastal && plan.seafrontZ-z > 14+(end-start)*coastGrowth(plan)) continue;
       if (graph.bridges.some(b => Math.abs(b.z-z) < 6.4)) continue;
       if (side > 0 && Math.abs(z-graph.harborPos.z) < 10) continue;
-      const bank = (v: number) => riverCenterX(v) + side*riverHalfWidth(v);
+      const bank = (v: number) => plan.canalCenterX(v) + side*plan.canalHalfWidth(v);
       stations.push({ i, side, z, x: bank(z), yaw: Math.atan((bank(z+1)-bank(z-1))*0.5) });
     }
   }
   return stations;
 }
 
+// The gallery rail follows the chords, not the tangents, of its polygon.
+function gallery(m:Masonry, x:number, y:number, z:number, r:number, n:number, height:number) {
+  const half=Math.PI/n, span=2*r*Math.sin(half), apothem=r*Math.cos(half);
+  for(let i=0;i<n;i++){
+    const a=i*tau/n, b=a+half;
+    m.box(x+r*Math.sin(a),y,z+r*Math.cos(a),.12,height+.09,.12,bronze,a);
+    m.box(x+apothem*Math.sin(b),y+height-.09,z+apothem*Math.cos(b),span-.08,.09,.11,0x966438,b);
+  }
+}
+
+// A stepped Pharos. Each storey has its own battered octagon, slit windows
+// on the flats and a projecting cornice. The cape is a navigation landmark
+// even before the first length of the commercial quay has been built.
+function capeLight(p:WorldPlan, m:Masonry, lights:number[]){
+  const {x,z,tier}=p.lighthouse, f=p.seafrontZ;
+  const scale=tier===3 ? Math.min(1.38,Math.max(1,p.R/500)) : 1;
+  const base=(2.65+.95*tier)*scale;
+  m.box(x,-1.7,(f+z)/2,6.6,1.96,z-f+2,0xb49776);
+  for(const s of [-1,1])m.box(x+s*3.06,.26,(f+z)/2,.38,.38,z-f,stone);
+  m.taper(x,-2,z,12.6,10.5,2.7,0xa28365,12);
+  m.taper(x,.7,z,10.3,9.98,.34,stone,12);
+  let y=1.04;
+  const course=(r:number,top:number,h:number,tint:number,n=8)=>{
+    m.taper(x,y,z,r,top,h,tint,n);
+    y+=h;
+  };
+  course(base+1.84,base+1.68,.46,0xb08965);
+  course(base+1.48,base+1.31,.45,stone);
+  course(base+1.1,base+.98,.31,coping);
+  let neck=base;
+  for(let k=0;k<tier;k++){
+    const r=base-k*1.22*scale, rise=(6.3+2*tier-1.42*k)*scale;
+    neck=r-(.75+.12*k)*scale;
+    course(r+.56,r+.32,.53,0xc79970);
+    const sill=y, radius=(t:number)=>r+(neck-r)*t;
+    const bands=8;
+    for(let i=0;i<bands;i++){
+      course(radius(i/bands),radius((i+1)/bands),rise/bands,
+        i===6 ? 0xb86240 : i%2 ? 0xf3dbb3 : 0xe9c99c);
+    }
+    for(let i=0;i<8;i++){
+      const a=(i+.5)*tau/8, s=Math.sin(a), c=Math.cos(a);
+      // The window reveal leans with the shaft. Its jambs stand proud of
+      // the dark pane, which itself clears the masonry by 0.06.
+      const at=(u:number,t:number,d:number):Point=>{
+        const v=radius(t)*Math.cos(Math.PI/8)+d;
+        return [x+s*v+c*u,sill+t*rise,z+c*v-s*u];
+      };
+      const w=.27*scale;
+      const panel=(l:number,b:number,r:number,t:number,d:number,color:number)=>
+        m.panel(at(l,b,d),at(r,b,d),at(r,t,d),at(l,t,d),color);
+      if(k===0 && i===7){
+        // Sea gate. The arch follows the same batter as the window jambs.
+        const spring=.24, half=.76*scale;
+        panel(-half,0,half,spring,.075,0x56372c);
+        for(const d of [-1,1]){
+          const u=d*half;
+          panel(u-.12,0,u+.12,spring,.24,stone);
+          m.panel(at(u,0,.075),at(u,spring,.075),at(u,spring,.24),at(u,0,.24),0x926347);
+        }
+        const arc=(j:number,r:number,d:number):Point=>at(r*Math.cos(j*Math.PI/7),
+          spring+r*Math.sin(j*Math.PI/7)/rise,d);
+        for(let j=0;j<7;j++){
+          m.triangle(at(0,spring,.075),arc(j,half,.075),arc(j+1,half,.075),bronze);
+          m.panel(arc(j,half,.075),arc(j+1,half,.075),arc(j+1,half,.24),arc(j,half,.24),0x916746);
+          m.panel(arc(j,half,.24),arc(j+1,half,.24),arc(j+1,half+.28,.24),arc(j,half+.28,.24),j%2?coping:stone);
+        }
+        m.box(...at(0,-.55/rise,.4),2*half+.65,.63,1.26,coping,a);
+        continue;
+      }
+      panel(-w,.28,w,.56,.06,0x4d3832);
+      for(const sign of [-1,1]){
+        const edge=sign*w;
+        m.panel(at(edge,.28,.06),at(edge,.56,.06),at(edge,.56,.21),at(edge,.28,.21),0x987050);
+        panel(edge-.065,.28,edge+.065,.56,.21,stone);
+      }
+      m.box(...at(0,.255,.145),2*w+.42,.025*rise,.36,coping,a);
+      m.box(...at(0,.56,.145),2*w+.34,.034*rise,.34,coping,a);
+    }
+    if(tier===3 && k===0){
+      // Eight dressed corner piers give the tall Pharos a heavier foot.
+      for(let j=0;j<8;j++){
+        const a=j*tau/8, s=Math.sin(a), c=Math.cos(a);
+        const corner=(u:number,t:number,d:number):Point=>
+          [x+(radius(t)+d)*s+u*c,sill+t*rise,z+(radius(t)+d)*c-u*s];
+        for(const d of [-1,1]){
+          m.panel(corner(d*.38,0,-.2),corner(d*.38,0,.24),corner(d*.28,1,.1),corner(d*.28,1,-.2),0xbc916b);
+        }
+        m.panel(corner(-.38,0,.24),corner(.38,0,.24),corner(.28,1,.1),corner(-.28,1,.1),stone);
+      }
+    }
+    course(neck+.14,neck+.5,.4,stone);
+    course(neck+.58,neck+.58,.22,coping);
+    if(k+1<tier){
+      if(tier===3 && k===0)gallery(m,x,y,z,neck+.44,8,.95);
+      course(neck+.33,neck+.21,.26,0x9b6946);
+    }
+  }
+
+  const deck=neck+1.03, lens=1.05+.22*tier, drum=2.1+.44*tier;
+  course(neck+.12,deck-.18,.51,bronze,16);
+  course(deck,deck,.24,0x96633f,16);
+  gallery(m,x,y,z,deck-.17,16,1.04);
+  course(lens+.37,lens+.24,.38,bronze);
+  course(lens+.24,lens+.24,.15,gold);
+  const lanternY=y;
+  // Leave the panes open between the reflective glass returns. The amber
+  // Fresnel lens and existing night sprite remain visible from all bearings.
+  for(let i=0;i<8;i++){
+    const a=i*tau/8,b=a+tau/16;
+    const rim=(angle:number,h:number):Point=>[x+lens*Math.sin(angle),lanternY+h,z+lens*Math.cos(angle)];
+    m.box(...rim(a,0),.15,drum,.15,bronze,a);
+    const u=a+.14;
+    m.panel(rim(a,0),rim(u,0),rim(u,drum),rim(a,drum),0x94b6ae);
+    const apothem=lens*Math.cos(Math.PI/8);
+    m.box(x+apothem*Math.sin(b),y+drum*.73,z+apothem*Math.cos(b),
+      lens*2*Math.sin(Math.PI/8)-.1,.085,.09,bronze,b);
+  }
+  course(lens*.52,lens*.73,drum*.22,0xf08a45,12);
+  course(lens*.73,lens*.73,drum*.56,0xffdb87,12);
+  course(lens*.73,lens*.52,drum*.22,0xf5a041,12);
+  // Put the existing additive points just outside the opaque lens. A
+  // single point at its centre would fail the depth test from every side.
+  for(let i=0;i<4;i++){
+    const a=(i+.25)*tau/4;
+    lights.push(x+lens*.85*Math.sin(a),lanternY+drum*.5,z+lens*.85*Math.cos(a));
+  }
+  course(lens+.26,lens+.26,.2,bronze);
+  course(lens+.67,lens+.51,.19,0x48716b,16);
+  course(lens+.51,.39,1.18+.35*tier,0xb45432,16);
+  course(.43,.29,.34,bronze);
+  course(.3,.06,.93,gold);
+}
+
+// Two open bays under one clay-tile roof. Cut the soffits into the wall
+// itself so each arch has depth and reads equally well from sea and land.
+function fishArcade(m:Masonry,x:number,z:number,y:number){
+  const spring=y+2.03, eaves=spring+1.18;
+  for(const side of [-1,1]){
+    const front=z+side*1.41;
+    for(const u of [-2.94,0,2.94]){
+      m.box(x+u,y,front,.53,.27,.54,0xb38a64);
+      m.taper(x+u,y+.27,front,.23,.17,1.56,stone,6);
+      m.box(x+u,spring-.2,front,.54,.2,.56,coping);
+    }
+    for(const centre of [-1.47,1.47]){
+      const arc=(j:number,d:number):Point=>[
+        x+centre-1.24*Math.cos(j*Math.PI/8),spring+.92*Math.sin(j*Math.PI/8),front+d
+      ];
+      for(let j=0;j<8;j++){
+        for(const depth of [-.2,.2]){
+          const a=arc(j,depth),b=arc(j+1,depth);
+          m.panel(a,b,[b[0],eaves,b[2]],[a[0],eaves,a[2]],j%2?stone:0xf2d6a6);
+        }
+        m.panel(arc(j,-.2),arc(j,.2),arc(j+1,.2),arc(j+1,-.2),0xbc9168);
+      }
+      m.box(x+centre,eaves-.36,front+side*.28,.31,.39,.24,coping);
+    }
+    for(const u of [-2.94,0,2.94])m.box(x+u,spring,front,.46,1.18,.4,stone);
+    m.box(x,eaves,front,6.65,.18,.62,cedar);
+    const edge=z+side*1.98;
+    m.panel([x-3.39,eaves+.18,edge],[x+3.39,eaves+.18,edge],
+      [x+3.39,eaves+1.06,z],[x-3.39,eaves+1.06,z],0xb65332);
+    m.box(x,eaves+.04,edge,6.78,.14,.16,0xd97548);
+    m.triangle([x+side*3.09,eaves+.18,z-1.61],[x+side*3.09,eaves+.18,z+1.61],
+      [x+side*3.09,eaves+1.06,z],stone);
+    m.box(x+side*3.04,eaves,z,.25,.24,2.32,cedar);
+  }
+  m.box(x,eaves+1.01,z,6.86,.18,.23,0xdc7747);
+  for(const u of [-1.47,1.47]){
+    m.box(x+u,y,z+.32,2.28,.8,1.08,cedar);
+    m.box(x+u,y+.8,z+.32,2.46,.14,1.26,coping);
+    for(let i=-2;i<=2;i++){
+      const cx=x+u+i*.4;
+      m.taper(cx,y+.94,z+.31,.16,.12,.17,i%2?0x80a7a4:0xbcd0bd,5);
+      m.triangle([cx-.14,y+.96,z+.73],[cx+.14,y+.96,z+.73],[cx,y+1.06,z+.39],0x668986);
+    }
+  }
+}
+
+function seineRack(m:Masonry,cloth:Masonry,x:number,z:number,y:number){
+  for(const d of [-1,1]){
+    m.taper(x+d*2.35,y,z,.12,.09,2.65,cedar,6);
+    m.taper(x+d*2.35,y+2.38,z,.15,.15,.1,bronze,6);
+  }
+  // Separate warp and weft in depth, including where the cloth flutters.
+  const net=(u:number,v:number,d=0):Point=>[x+4.7*(u-.5),
+    y+2.36-.48*Math.sin(Math.PI*u)-v*1.43,z+d+.43*v];
+  for(let i=0;i<16;i++){
+    const a=i/16,b=(i+1)/16;
+    cloth.panel(net(a,0),net(a+.01,0),net(a+.01,1),net(a,1),0x526555);
+    for(let k=0;k<=5;k++){
+      const t=k/5;
+      cloth.panel(net(a,t,.065),net(b,t,.065),net(b,t+.035,.065),net(a,t+.035,.065),k?0x67807a:0xbb8957);
+    }
+  }
+  for(const s of [-1,1])m.box(x+s*2.35,y,z+.24,.44,.28,.98,stone);
+}
+
+function saltWorks(p:WorldPlan,m:Masonry){
+  for(let j=0;j<6;j++){
+    const x=p.eastCoastX-56-(j%3)*15,z=p.seafrontZ-25-Math.floor(j/3)*11;
+    m.box(x,-.45,z,14,.67,10,0xc0a37b);
+    m.box(x,.22,z,13.16,.08,9.16,[0x81b3af,0xb7d3c7,0xecdfc8][j%3]!);
+    for(const d of [-1,1]){
+      m.box(x+d*6.75,.22,z,.5,.36,10,stone);
+      m.box(x,.22,z+d*4.75,12.9,.36,.5,coping);
+    }
+    m.box(x,.3,z,.32,.16,8.9,stone);
+    for(const u of [-4.6,-2.3,2.3,4.6])m.taper(x+u,.3,z+3,.94,0,.62+(j%3)*.21,0xfff0d7,6);
+  }
+}
+
+function harborSteps(m:Masonry,x:number,z:number,width:number,top:number,sea:number){
+  const left=x-width/2, right=x+width/2;
+  for(let i=0;i<6;i++){
+    const y=top-(top-sea+.1)*i/5, start=z+i*.5, end=start+.5;
+    m.panel([left,y,start],[left,y,end],[right,y,end],[right,y,start],i%2?stone:coping);
+    m.panel([left,-1.34,end],[right,-1.34,end],[right,y,end],[left,y,end],0xac815c);
+    for(const u of [left,right])m.panel([u,-1.34,start],[u,-1.34,end],[u,y,end],[u,y,start],stone);
+  }
+}
+
+// The southern derricks all face open water (+Z). Cut each diagonal in
+// its actual plane so even the long bronze stays have a constant section.
+function quayCrane(m:Masonry,x:number,y:number,z:number){
+  function brace(u:number,v0:number,h0:number,v1:number,h1:number,width:number,color:number){
+    const dv=v1-v0, dh=h1-h0, k=width/(2*Math.hypot(dv,dh));
+    const corner=(v:number,h:number,i:number):Point=>{
+      const side=i%4<2 ? -1 : 1, normal=i%4===0 || i%4===3 ? -1 : 1;
+      return [x+u+side*width/2,h+normal*dv*k,z+v-normal*dh*k];
+    };
+    for(let i=0;i<4;i++){
+      m.panel(corner(v0,h0,i),corner(v0,h0,i+1),corner(v1,h1,i+1),corner(v1,h1,i),color);
+    }
+  }
+  m.taper(x,y,z,1.28,1.19,.25,stone,10);
+  m.taper(x,y+.25,z,.96,.96,.24,bronze,10);
+  for(const d of [-1,1]){
+    m.box(x+d*.34,y+.49,z,.24,4.82,.33,cedar);
+    brace(d*.34,-.74,y+.44,0,3.54,.14,0x96623a);
+    brace(d*.22,0,1.88,2.93,4.25,.24,cedar);
+    brace(d*.14,0,5.27,4.24,4.51,.07,bronze);
+  }
+  m.box(x,5.22,z,1.06,.27,.54,0x895432);
+  m.taper(x,5.49,z,.25,.06,.37,bronze,6);
+  m.box(x,3.94,z+1.47,.32,.38,6.12,cedar);
+  for(const v of [-1.23,0,2.91,4.25])m.box(x,3.83,z+v,.8,.6,.22,bronze);
+  m.box(x,3.18,z-1.23,.98,.76,.66,0x83624a);
+  m.box(x,3.96,z,1.21,.26,.5,gold);
+  const hook=z+4.25;
+  m.taper(x,4.43,hook,.23,.17,.19,gold,6);
+  m.taper(x,2.24,hook,.056,.056,1.59,bronze,5);
+  m.box(x,1.51,hook,.98,.74,.85,0xbd7c48);
+  for(const d of [-1,1]){
+    m.box(x+d*.31,1.45,hook,.09,.86,.98,0x693f30);
+    brace(0,4.25+d*.38,2.28,4.25,2.83,.065,bronze);
+  }
+}
+
+// The shore shares the neutral, non-pickable promenade batches. Bay origins
+// stay fixed as the construction front advances from the canal to the cape.
+function dressCoast(p: WorldPlan, m: Masonry, cloth: Masonry, lights: number[],
+  lamp: (x:number,y:number,z:number,h?:number)=>void) {
+  const f=p.seafrontZ, c=p.canalX, h=p.canalHalfWidth(f), growth=coastGrowth(p);
+  const pierCount=Math.max(1,Math.round(p.piers.length*growth));
+  const wallY=.10;
+  for(const side of [-1,1]){
+    const inner=c+side*h, outer=side*p.seafrontHalfWidth;
+    const run=10+(Math.abs(outer-inner)-10)*growth;
+    // The existing bank ends at z=f and the canal quay tops out at .18.
+    m.box(inner+side*(run+.08)/2,-1.62,f-4.46,run-.08,1.62+wallY,9.08,0xcdb08a);
+    const bays=Math.ceil(run/7);
+    for(let i=0;i<bays;i++){
+      const w=Math.min(7,run-7*i);
+      if(w<.16)continue;
+      const x=inner+side*(i*7+w/2);
+      const pier=p.piers.some((a,j)=>j<pierCount && Math.abs(a.x-x)<w/2+1.85);
+      const mole=p.moles.some(a=>Math.abs(a.x-x)<w/2+2.35);
+      if(!pier && !mole && i%8===5 && w>4){
+        harborSteps(m,x,f+.08,w-.1,wallY,p.seaLevel);
+        continue;
+      }
+      if(pier || mole)continue;
+      m.box(x,-1.1,f-.16,w-.12,1.35,.61,i%3===0?0xc39570:0xb78760);
+      m.box(x,.25,f-.24,w-.12,.16,.91,coping);
+      if(i<2 || w<6.95)continue;
+      const craneBay=i%12===4 && p.nSeats>=10 && growth>=.35;
+      if(i%3===0)lamp(x+2.24,wallY,f-1.54,3.55);
+      if(i%3===1 || craneBay){
+        for(const d of [-1,1]){
+          const u=x+d*2.35;
+          m.taper(u,.41,f-.24,.26,.17,.42,bronze,6);
+          m.taper(u,.83,f-.24,.29,.26,.14,0x95623c,6);
+        }
+      }else{
+        for(let j=-2;j<=2;j++)m.box(x+j*1.52,.41,f-.24,.26,.58,.29,stone);
+        m.box(x,.99,f-.24,6.65,.16,.44,coping);
+      }
+      if(growth<.35)continue;
+      if(craneBay){
+        quayCrane(m,x,wallY,f-3.1);
+      }else if(i%12===7){
+        seineRack(m,cloth,x,f-3.64,wallY);
+      }else if(i%12===2 || i%12===3){
+        fishArcade(m,x,f-4.6,wallY);
+      }
+    }
+  }
+
+  for(const [i,pier] of p.piers.entries()){
+    if(i>=pierCount)break;
+    const length=6+(pier.length-6)*growth, x=pier.x;
+    const steps=Math.ceil(length/.75);
+    for(let j=0;j<steps;j++){
+      const z=f+(j+.5)*length/steps;
+      m.box(x,-.09,z,3.5,.31,length/steps-.05,growth<.15?stone:j%2?0x9e6843:0xb77e52);
+      if(j%5===0 || j===steps-1)for(const d of [-1,1]){
+        m.taper(x+d*1.48,-1.65,z,.17,.145,2.29,cedar,7);
+        m.taper(x+d*1.48,.46,z,.21,.21,.11,bronze,7);
+      }
+    }
+  }
+  if(growth>=.12) for(const [i,mole] of p.moles.entries()){
+    const x=mole.x, tip=mole.z+mole.length*growth, span=tip-f;
+    m.box(x,-1.85,f+(span-.14)/2,4.4,2.05,span+.14,0xa98363);
+    for(const side of [-1,1]){
+      const u=x+side*1.88;
+      m.box(u,.2,f+(span-2)/2,.46,.47,span-2,stone);
+      m.box(u,.67,f+(span-2)/2,.57,.19,span-2,coping);
+      for(let j=0;j*2.5<span-2;j++){
+        m.taper(x+side*2.24,-1.45,f+1.2+j*2.5,1.48,1.06,1.35+.19*parcelSeed(j,i),0x897561,5);
+      }
+    }
+    m.taper(x,-1.7,tip,3.48,3.12,2.22,stone,12);
+    m.taper(x,.52,tip,3.23,3.23,.22,coping,12);
+    if(i===1){
+      m.taper(x,.74,tip,1.63,1.4,.48,0xb05a3b,8);
+      m.taper(x,1.22,tip,1.25,.84,3.4,coping,8);
+      m.taper(x,4.62,tip,1.19,1.19,.36,bronze,8);
+      m.taper(x,4.98,tip,.65,.65,1.28,0xffcb65,8);
+      for(let j=0;j<6;j++){
+        const a=tau*j/6;
+        m.box(x+.83*Math.sin(a),4.98,tip+.83*Math.cos(a),.11,1.28,.11,bronze,a);
+      }
+      m.taper(x,6.26,tip,1.16,.14,.92,0xb75436,8);
+      m.taper(x,7.18,tip,.18,0,.49,gold,6);
+      for(const d of [-1,1])lights.push(x+d*.53,5.6,tip+.53,x+d*.53,5.6,tip-.53);
+    }else{
+      lamp(x,.74,tip,3.7);
+    }
+  }
+  capeLight(p,m,lights);
+  if(growth>.48)saltWorks(p,m);
+}
+
 export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLight[] = [], stage=3, loads=0, berth?:HarborBerthAnchor) {
+  const plan=worldPlanFor(graph);
   const basins:Point[]=[];
   const fabric=new Masonry();
   const m = new Masonry();
@@ -244,10 +613,10 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     m.taper(x,y+h+0.23,z,0.28,0,0.30,bronze,5);
     lights.push(x,y+h,z);
     for (let i=0;i<12;i++) {
-      pools.push(x,y+0.032,z);
+      pools.push(x,y+0.055,z);
       poolColors.push(1,0.4,0.085);
       for (const a of [i*tau/12,(i+1)*tau/12]) {
-        pools.push(x+Math.sin(a)*2.65,y+0.032,z+Math.cos(a)*2.65);
+        pools.push(x+Math.sin(a)*2.65,y+0.055,z+Math.cos(a)*2.65);
         poolColors.push(0,0,0);
       }
     }
@@ -276,10 +645,12 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     }
   }
 
+  if(plan.kind==="coastal") dressCoast(plan,m,fabric,lights,lamp);
+
   // The promenade follows the same river function as the dressed stone
   // retaining wall. Keep the center of the towpath continuous, and use ONE
   // local bank tangent frame so benches and planter beds never collide.
-  for (const {x,z,side,i,yaw} of quayStations(graph)) {
+  for (const {x,z,side,i,yaw} of quayStations(graph,plan)) {
     const y = 0.18;
     const angle = yaw;
     const c = Math.cos(angle), s = Math.sin(angle);
@@ -289,7 +660,7 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
       z - side * outward * s + along * c,
     ];
     const variation=parcelSeed(i,side);
-    const isCrane = stage >= 2 && (i === 6 || i === 12);
+    const isCrane = (plan.kind==="valley" || (plan.nSeats>=10 && coastGrowth(plan)>.35)) && stage >= 2 && (i === 6 || i === 12);
     const isSouk = !isCrane && i % 3 === 1 && (stage >= 2 || i % 2 === 1);
     if (isCrane) {
       const [cx, , cz] = at(3.65, 0, 0);
@@ -328,7 +699,7 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     // Step down the sloping strip between the wharf and bank road.
     for(let k=-2;k<=2;k++){
       const v=z+k*1.14;
-      const bx=riverCenterX(v)+side*(riverHalfWidth(v)+5.48);
+      const bx=plan.canalCenterX(v)+side*(plan.canalHalfWidth(v)+5.48);
       m.box(bx,-.15,v,1.5,.44,1.12,k%2?0xb39c7c:0xc2a987,angle);
       m.box(bx+.47*side,.29,v,.51,.21,1.12,0xe0c7a2,angle);
       if(k===-2 && variation>.28)cypress(m,bx,.29,v,3.4+variation*.9);
@@ -398,7 +769,7 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
   for (const a of avenues) {
     if (placed.length >= 180) break;
     const {x,z,ux,uz,district} = a;
-    if (Math.abs(x-riverCenterX(z)) < riverHalfWidth(z)+4.8) continue;
+    if (plan.isWater(x,z,4.8)) continue;
     if (Math.abs(x) > 176 || Math.abs(z) > 176) continue;
     if (placed.some(p=>(p.x-x)**2+(p.z-z)**2 < 9**2)) continue;
     placed.push(a);
@@ -543,7 +914,9 @@ function guildLantern(m:Masonry,b:BuildingRoadFootprint) {
 }
 
 type Surface=Record<string,{data:Float32Array;size:number}>;
-export type CourtMap=Pick<CityRoadGraph,"cityBlocks"|"castleForum"|"roadNodes"|"roadSegments">;
+export type CourtMap=Pick<CityRoadGraph,"cityBlocks"|"castleForum"|"roadNodes"|"roadSegments"> & {
+  plate?: Pick<WorldPlan,"kind"|"seed"|"R"|"nSeats">;
+};
 export type CourtRequest={
   revision:number;
   map:CourtMap;
@@ -713,8 +1086,112 @@ function createPharos() {
   };
 }
 
+// The standard Citadel (L1/2), Sovereign Citadel and forum use the base
+// registry. Bake their trim once, before the lot pools derive LODs. Keep
+// each geometry's identity, including the Great House used in Act II.
+const finishedBodies=new WeakSet<BufferGeometry>();
+function finishCivicModels(assets:AssetRegistry){
+  function finish(body:BufferGeometry,sculpt:(b:MeshComposer)=>void){
+    if(finishedBodies.has(body))return;
+    const b=new MeshComposer();
+    sculpt(b);
+    const trim=b.build();
+    for(const name of ["position","normal","color","uv"]){
+      const combined=mergeAttributes([body.getAttribute(name) as BufferAttribute,trim.getAttribute(name) as BufferAttribute]);
+      body.setAttribute(name,combined);
+    }
+    trim.dispose();
+    body.computeBoundingBox();
+    body.computeBoundingSphere();
+    finishedBodies.add(body);
+  }
+  // Segmental arches spring from the capitals, leaving the aisle open.
+  function arcade(b:MeshComposer,columns:readonly number[],top:number,z:number,rise:number){
+    for(let i=1;i<columns.length;i++){
+      const left=columns[i-1]!,right=columns[i]!,half=(right-left)/2;
+      const arch=new Shape();
+      arch.moveTo(-half,0);
+      arch.lineTo(-half,-rise);
+      for(let j=0;j<=6;j++){
+        const a=j*Math.PI/6;
+        arch.lineTo(-(half-.1)*Math.cos(a),-rise+(rise-.08)*Math.sin(a));
+      }
+      arch.lineTo(half,-rise);
+      arch.lineTo(half,0);
+      const shell=new ExtrudeGeometry(arch,{depth:.23,bevelEnabled:false});
+      b.addGeometry(shell,stone,{x:(left+right)/2,y:top,z:z-.115});
+      shell.dispose();
+    }
+  }
+
+  finish(assets.castle.body,b=>{
+    for(const x of [-1.72,-.62,.62,1.72])b.box(.68,.15,.46,stone,x,5.18,6.39);
+    for(const x of [-5.45,5.45])for(const z of [-5.45,5.45]){
+      b.box(2.58,.15,2.58,0xb58150,x,5.87,z);
+      b.dome(.27,8,0xa65a31,x,8.85,z,.89);
+      for(const u of [-1.12,1.12])for(const v of [-1.12,1.12]){
+        b.box(.53,.13,.53,stone,x+u,6.84,z+v);
+      }
+    }
+  });
+  finish(assets.castleL3.body,b=>{
+    for(const u of [-3.6,-1.2,1.2,3.6]){
+      for(const d of [-1,1])b.box(.32,.68,.74,coping,d*7.48,5.86,u);
+      b.box(.74,.68,.32,coping,u,5.86,-7.48);
+      if(Math.abs(u)>3)b.box(.74,.68,.32,coping,u,5.86,7.48);
+    }
+    for(const x of [-6.65,6.65])for(const z of [-6.65,6.65]){
+      b.box(3.48,.21,3.48,0xb47c47,x,7.97,z);
+      b.dome(.32,8,0xab6337,x,13.93,z,.87);
+    }
+  });
+  finish(assets.greatHouse.body,b=>{
+    arcade(b,[-1.2,-.4,.4,1.2],2.67,.35,.37);
+    for(const x of [-2.38,2.38]){
+      b.box(1.86,.13,4.39,0xb47349,x,2.42,.05);
+      b.box(.84,.12,.28,coping,x,1.46,2.2);
+    }
+    b.dome(.23,8,0x985434,0,5.69,-1.35,.9);
+  });
+  finish(assets.monumentTownHall.body,b=>{
+    arcade(b,[-2.1,-1.26,-.42,.42,1.26,2.1],3.02,2.08,.42);
+    b.box(5.43,.13,5.18,0xae7143,0,3.36,.05);
+    for(const side of [-1,1])for(const z of [-1.45,-.45,.55]){
+      b.box(.29,.12,.75,stone,side*2.43,1.26,z);
+      b.box(.26,.12,.78,0xb27947,side*2.44,2.63,z);
+      b.box(.11,1.25,.066,0xa06739,side*2.45,1.38,z);
+    }
+    b.cyl(1.57,1.49,.12,8,0xa15d34,0,4.86,-.25);
+    b.cyl(.61,.5,.13,8,gold,0,6.16,-.25);
+  });
+  finish(assets.monumentTemple.body,b=>{
+    arcade(b,[-2.05,-.7,.7,2.05],3.08,1.85,.56);
+    b.box(5.12,.14,4.98,0xaf6939,0,3.38,-.15);
+    b.box(.24,.18,4.66,0xbe663b,0,4.49,-.15);
+    for(const z of [-2.38,2.08]){
+      for(const d of [-1,1]){
+        b.cyl(.15,.23,.27,6,0xa66036,d*2.21,3.52,z);
+        b.dome(.18,6,gold,d*2.21,3.79,z,.92);
+      }
+    }
+  });
+  finish(assets.monumentWatchtower.body,b=>{
+    b.box(3.46,.17,3.46,0x55382c,0,4.88,0);
+    b.box(3.66,.14,3.66,0xb46536,0,5.78,0);
+    b.dome(.25,8,0xb37540,0,7.61,0,.91);
+    for(let i=0;i<4;i++){
+      const a=i*Math.PI/2,s=Math.sin(a),c=Math.cos(a);
+      for(const u of [-.72,.72]){
+        b.box(.69,.1,.25,stone,1.65*s+u*c,5.26,1.65*c-u*s,a);
+        b.box(.07,.42,.13,0xa87140,1.68*s+u*c,5.36,1.68*c-u*s,a);
+      }
+    }
+  });
+}
+
 export function createRiverfront(water:Material,assets:AssetRegistry,mats:ObservatoryMaterials,
   createWorker?:()=>Worker,repaint:()=>void=()=>{}) {
+  finishCivicModels(assets);
   const grove=createGroves(assets,mats),orchards=createGroves(assets,mats);
   let onShore:Planting[]=[],inCourts:Planting[]=[];
   const porters=createPorters(),pharos=createPharos();
@@ -842,8 +1319,9 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
         gl_FragColor=vec4(vec3(1.,0.46,0.12)*(0.58*falloff+3.8*pow(falloff,14.)),uNight);
       }`,
   }));
+  for(const piece of [shore,fabric,pharos.group,pools,lights])piece.traverse(child=>{child.raycast=()=>{};});
   group.add(guilds,shore,canopy,pools,lights,fabric,porters.group,pharos.group);
-  let lastStage=-1,lastLoads=-1;
+  let lastStage=-1,lastLoads=-1,lastGrowth=-1;
   let current: CityRoadGraph | null = null;
   let streets: readonly AvenueLight[] | undefined;
   // A single outstanding job and one overwriteable pending slot bound both
@@ -930,6 +1408,7 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
     },
     setBeacon:pharos.place,
     rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number, berth:HarborBerthAnchor,tier:number,streaming=false,totalBuildings?:number) {
+      const growth=coastGrowth(worldPlanFor(graph));
       const sameDistrict=graph===current && stage===lastStage;
       pharos.place(berth,tier);
       porters.sync(graph,stage,loads,berth);
@@ -940,13 +1419,14 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
         const b=streets![i]!;
         return a.x===b.x && a.z===b.z && a.ux===b.ux && a.uz===b.uz && a.district===b.district;
       }))avenues=streets;
-      if (graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket) {
+      if (growth!==lastGrowth || graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket) {
         const data = buildPromenade(graph,avenues,stage,bucket,berth);
         onShore=data.plantings;
         grove.plantShrubs(data.shrubs);
         if(!footprints)grove.plant(onShore,inCourts);
         fountains.place(data.basins);
         fountains.water.visible &&= spray;
+        lastGrowth=growth;
         lastStage=stage;
         lastLoads=bucket;
         fabric.geometry.dispose();
@@ -1026,7 +1506,8 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
         lastCourtsFootprintLen = footprints.length;
         lastCourtsFootprintHash = fpHash;
         const {cityBlocks,castleForum,roadNodes,roadSegments}=graph;
-        const job={revision:++revision,map:{cityBlocks,castleForum,roadNodes,roadSegments},lots:footprints,stage,totalBuildings};
+        const {kind,seed,R,nSeats}=worldPlanFor(graph);
+        const job={revision:++revision,map:{cityBlocks,castleForum,roadNodes,roadSegments,plate:{kind,seed,R,nSeats}},lots:footprints,stage,totalBuildings};
         if(streaming && sameDistrict && !disabled && createWorker){
           latest=job;
           dispatch();
@@ -1042,7 +1523,7 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       // braziers follow the existing curb positions, never the active lanes.
       for(const {x,z,ux,uz} of avenues ?? []){
         if(Math.abs(x)>196 || Math.abs(z)>174 || points.length>=720)continue;
-        if(Math.abs(x-riverCenterX(z))<riverHalfWidth(z)+5)continue;
+        if(worldPlanFor(graph).isWater(x,z,5))continue;
         if(parcelSeed(x,z)<.42)continue;
         const h=7.6+parcelSeed(z,x)*3.25;
         flags.taper(x,0,z,.132,.096,h,bronze,5);

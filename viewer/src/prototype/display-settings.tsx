@@ -2,12 +2,16 @@ import type { ComponentChildren } from "preact";
 import { useState, useEffect, useRef } from "preact/hooks";
 import { currentPreset, presets, standard, type Graphics, type Preset } from "./graphics";
 import type { ObservatoryState } from "./types";
+import { AtmosphereSelector } from "./ui/atmosphere-selector";
+import { atmospherePalette } from "./living-city";
 import "./display-settings.css";
 
 interface Props {
   state:ObservatoryState;
   patch:(s:Partial<ObservatoryState>)=>void;
   saved:boolean;
+  weather: { clouds?: number; haze?: number };
+  setWeather: (value: Props["weather"]) => void;
   canvas:HTMLCanvasElement|null;
   close:()=>void;
   getFps?:()=>number;
@@ -34,7 +38,8 @@ const descriptions={
   light:"Locks lightweight models at every zoom. Landmarks keep their distinctive shapes.",
 };
 
-export function DisplaySettings({state,patch,close,canvas,saved,getFps,children}:Props){
+export function DisplaySettings({state,patch,close,canvas,weather,setWeather,saved,getFps,children}:Props){
+  const { clouds, haze } = weather;
   const [page,setPage]=useState<"graphics"|"world"|"more">("graphics");
   const [dimensions,setDimensions]=useState("");
   const [slowAtMaximum,setSlowAtMaximum]=useState(false);
@@ -105,7 +110,7 @@ export function DisplaySettings({state,patch,close,canvas,saved,getFps,children}
   </label>;
   return <aside class="eridu-rail-popover display-settings" aria-label="Display settings">
     <header class="eridu-pop-head"><h3>Display</h3>
-      <button type="button" class="eridu-pop-close" aria-label="Close display settings" onClick={close}>×</button>
+      <button type="button" class="eridu-pop-close" aria-label="Close display settings" onClick={close}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5"/></svg></button>
     </header>
     <Choices name="Display sections" value={page} select={setPage}
       options={[[ "graphics","Graphics"],["world","World"],["more","More"]]}/>
@@ -116,8 +121,8 @@ export function DisplaySettings({state,patch,close,canvas,saved,getFps,children}
         options={[["performance","Performance"],["balanced","Balanced"],["maximum","Maximum"]]}/>
       {slowAtMaximum && preset==="maximum" && (
         <div class="display-slow-note" role="status">
-          <span>Running slowly at Maximum</span>
-          <button type="button" onClick={()=>patch(presets.balanced)}>Use Balanced</button>
+          <span>Running slowly at maximum quality</span>
+          <button type="button" onClick={()=>patch(presets.balanced)}>Use balanced quality</button>
         </div>
       )}
       <h4>Building detail</h4>
@@ -134,18 +139,23 @@ export function DisplaySettings({state,patch,close,canvas,saved,getFps,children}
       </label>
       {pick("shadows","Sun shadows",[["off","Off"],["auto","Auto"],["512","512"],["1024","1,024"],["2048","2,048"],["4096","4,096"]])}
       {pick("contact","Contact shading",effects)}
-      {pick("reflections","River reflections",effects)}
+      {pick("reflections","Water reflections",effects)}
       {pick("bloom","Bloom",[["off","Off"],["soft","Soft"],["full","Full"]])}
-      {pick("haze","Valley haze",[["off","Off"],["light","Subtle"],["natural","Natural"]])}
+      {pick("haze","Sea haze",[["off","Off"],["light","Subtle"],["natural","Natural"]])}
       <div class="display-rule"/>
       <label class="display-row"><span>Tilt-shift diorama</span>
         <input type="checkbox" checked={!!state.cinematicLens} onChange={e=>patch({cinematicLens:e.currentTarget.checked})}/>
       </label>
       <p>For photos. Keeps the center in focus and softens the edges.</p>
     </> : page==="world" ? <>
-      <h4>Light</h4>
-      <Choices name="Lighting" value={state.atmospherePreset} select={atmospherePreset=>patch({atmospherePreset})}
-        options={[["golden_hour","Golden"],["mediterranean","Noon"],["cyber_dusk","Brass dusk"]]}/>
+      <h4>Atmosphere <small>{atmospherePalette(state.atmospherePreset).label}</small></h4>
+      <AtmosphereSelector value={state.atmospherePreset} showSliders clouds={clouds} haze={haze}
+        onChange={id=>{
+          setWeather({});
+          patch({atmospherePreset:id as ObservatoryState["atmospherePreset"]});
+        }}
+        onCloudsChange={n=>setWeather({...weather,clouds:n})}
+        onHazeChange={n=>setWeather({...weather,haze:n})}/>
       <h4>Activity</h4>
       <label class="display-row"><strong>Living city</strong>
         <input type="checkbox" checked={state.livingCity!==false} onChange={e=>patch({livingCity:e.currentTarget.checked})}/>

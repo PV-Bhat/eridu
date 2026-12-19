@@ -6,7 +6,8 @@ import bootTsRaw from "../boot.ts?raw";
 import projectLogoSvgRaw from "../../public/brand/project-eridu-logo.svg?raw";
 import sunMarkSvgRaw from "../../public/brand/open-eridu-sun-mark.svg?raw";
 import cinemaBrandOverlayRaw from "./cinema-brand-overlay.tsx?raw";
-import prototypeIndexRaw from "./index.tsx?raw";
+import homeDoorRaw from "./platform/home-door.tsx?raw";
+import episodePlayerRaw from "./episode/episode-player.tsx?raw";
 import {
   BRAND_LOGO_VIEWBOX,
   PEAK_HOLD_SEC,
@@ -180,14 +181,15 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     expect(sunMarkSvgRaw).not.toContain("currentColor");
     expect(sunMarkSvgRaw).not.toMatch(/open ERiDU|OpenERiDU|OpenEridu/);
 
-    // Lockup geometry synced across all 4 copies: j-dot (x=334.3) maps to 224.3 + 334.3*0.84 = 505.112 (sun center 505.14)
+    // Lockup geometry synced across all live copies: j-dot (x=334.3) maps to 224.3 + 334.3*0.84 = 505.112 (sun center 505.14)
     const canonicalProjectTransform = 'transform="translate(224.3 9.3) scale(0.84)"';
     expect(indexHtmlRaw).toContain(canonicalProjectTransform);
     expect(projectLogoSvgRaw).toContain(canonicalProjectTransform);
-    expect(prototypeIndexRaw).toContain(canonicalProjectTransform);
+    expect(homeDoorRaw).toContain(canonicalProjectTransform);
+    expect(episodePlayerRaw).toContain(canonicalProjectTransform);
     expect(cinemaBrandOverlayRaw).toContain(canonicalProjectTransform);
     expect(BRAND_LOGO_VIEWBOX.height).toBe(496);
-    expect(cinemaBrandOverlayRaw).toContain('data-full-version="v12.0.0"');
+    expect(cinemaBrandOverlayRaw).toContain(`data-full-version="v${pkg.version}"`);
   });
 
   it("keeps index.html <= 26 KB raw, <= 9 KB gzip, skyline <= 5 KB paths, Dawn Orange canonical, two-flank beam, and Beat 0 version first (Gates B2, B8, B10)", async () => {

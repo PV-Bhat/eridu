@@ -8,14 +8,38 @@ const panel = document.getElementById("arrival")!;
 const previewRaw = params.get("arrival_preview");
 const previewPct = previewRaw !== null ? Number(previewRaw) : NaN;
 
-function loadWebFontsDeferred(): void {
-  if (typeof document === "undefined" || document.getElementById("eridu-google-fonts")) return;
-  const link = document.createElement("link");
-  link.id = "eridu-google-fonts";
-  link.rel = "stylesheet";
-  link.href =
-    "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap";
-  document.head.appendChild(link);
+/**
+ * Resilient lazy-chunk import helper (Sprint 7 §8.6):
+ * Retries transient chunk-load failures once after 400ms before surfacing a clean retry button.
+ */
+async function importWithRetry<T>(loader: () => Promise<T>, retries = 1): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await loader();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+function showBootRetry(message: string): void {
+  panel.hidden = false;
+  panel.removeAttribute("data-leaving");
+  const statusEl = panel.querySelector(".arrival-status") ?? panel.querySelector(".reading span");
+  if (statusEl) statusEl.textContent = message;
+  const reading = panel.querySelector(".reading");
+  if (!reading || reading.querySelector(".arrival-retry-btn")) return;
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "arrival-retry-btn";
+  retry.textContent = "Try again";
+  retry.onclick = () => location.reload();
+  reading.appendChild(retry);
 }
 
 if (Number.isFinite(previewPct) && previewPct >= 0 && previewPct <= 100) {
@@ -33,26 +57,27 @@ if (Number.isFinite(previewPct) && previewPct >= 0 && previewPct <= 100) {
     previewPct >= 100
       ? ""
       : previewPct >= 62
-        ? "Day 100 · 20 agents · 72,435 buildings"
+        ? "Day 100 · 20 agents · 65,075 buildings"
         : previewPct >= 24
-          ? "astra-castle-n20-01"
+          ? "astra-castle-n20-02"
           : `Project ERiDU · ${PROJECT_ERIDU_VERSION}`;
   window.__ERIDU_ARRIVAL__?.preview(frac, title, detail);
 } else {
   if (classic || params.has("gallery")) panel.hidden = true;
   else beginArrival();
 
-  loadWebFontsDeferred();
+  // Zero third-party font requests on boot (Sprint 7 §6): no external Google Fonts <link> injection
+  // so arrival paints immediately with zero mid-load font swap reflow jitter.
 
   // Parallelize main + prototype shell chunks WITHOUT pulling 1.4 MB of Three.js/scene ahead of shellPaint (Gate G-P4).
   // Sprint 6 Round 2 (P5): Prefetch `./prototype/scene` one rAF after shell paint so the scene chunk downloads & parses
   // in parallel with the catalog fetch instead of waiting on `PrototypeApp` mount + `runs.json`.
   if (!classic && !params.has("gallery")) {
-    void import("./prototype").catch(() => {
+    void importWithRetry(() => import("./prototype")).catch(() => {
       /* main.tsx will surface any prototype load error */
     });
     const scheduleScenePrefetch = () => {
-      void import("./prototype/scene")
+      void importWithRetry(() => import("./prototype/scene"))
         .then(() => {
           try {
             if (
@@ -77,16 +102,8 @@ if (Number.isFinite(previewPct) && previewPct >= 0 && previewPct <= 100) {
     }
   }
 
-  void import("./main").catch(error => {
+  void importWithRetry(() => import("./main")).catch((error) => {
     console.error("Could not start ERiDU", error);
-    panel.hidden = false;
-    const statusEl = panel.querySelector(".arrival-status") ?? panel.querySelector(".reading span");
-    if (statusEl) statusEl.textContent = "Couldn’t open the viewer";
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.className = "arrival-enter-btn";
-    retry.textContent = "Try again";
-    retry.onclick = () => location.reload();
-    panel.querySelector(".reading")?.appendChild(retry);
+    showBootRetry("Couldn’t open the viewer");
   });
 }

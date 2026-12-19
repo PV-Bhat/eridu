@@ -14,6 +14,7 @@ import { defineConfig } from "vite";
 // @ts-expect-error: a plain ES module, tested by test/guard.test.js
 import { allowedFile } from "./data-guard.js";
 import { classifyAfterlifeSeries } from "./src/prototype/brand";
+import { renderVersionStampSvg } from "./src/prototype/brand-intro";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..");
@@ -1713,6 +1714,15 @@ export async function writeReplayPack(dir:string, out:string, names:string[]) {
   fs.writeFileSync(path.join(out,"replay.sha256"),checksums.join("\n")+"\n",{flag:"wx"});
 }
 
+function readPackageVersion(): string {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(here, "package.json"), "utf8")) as { version?: string };
+    return typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "12.1.0";
+  } catch {
+    return "12.1.0";
+  }
+}
+
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? "/",
   // Keep the locale compatibility transform active during dev as well.
@@ -1737,7 +1747,13 @@ export default defineConfig({
         order: "pre",
         handler(html) {
           const siteUrl = (process.env.VITE_SITE_URL ?? "https://openeridu.com").trim().replace(/\/+$/, "");
-          return html.replace(/%VITE_SITE_URL%/g, siteUrl);
+          const pkgVer = readPackageVersion();
+          const fullVer = `v${pkgVer.replace(/^v/i, "")}`;
+          const stampSvg = renderVersionStampSvg(pkgVer);
+          return html
+            .replace(/%VITE_SITE_URL%/g, siteUrl)
+            .replace(/<g id="version-stamp"[\s\S]*?<\/g>/, stampSvg)
+            .replace(/aria-label="Project ERiDU v[\d.]+"/, `aria-label="Project ERiDU ${fullVer}"`);
         },
       },
       configureServer(server) {

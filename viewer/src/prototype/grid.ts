@@ -1,3 +1,4 @@
+import { blockWidth, coastalPlan, getActiveWorldPlan, setActiveWorldPlan, valleyPlan, type WorldPlan } from "./world-plan";
 import type { BuildingRole } from "./types";
 import {
   curbWidthForTier,
@@ -34,7 +35,7 @@ export type { RoadBridgeSpan, RoadTier, UnifiedRoadNode, UnifiedRoadSegment };
 
 export const CITY_TOWN = {
   /** Coherent grid cell dimensions (street-to-street). */
-  gridDX: 26.0,
+  gridDX: blockWidth,
   gridDZ: 22.0,
   /** Approximate spacing between neighboring agent Guild Civic Squares. */
   spacing: 78,
@@ -230,7 +231,7 @@ export interface CityRoadGraph {
   harborPos: Point2D;
   harborVertexId: number;
   outerRadius: number;
-  /** Exact bounding radius of ALL roads, parcels & districts (guarantees flat valley within +65u!). */
+  /** Built city radius. The apron highway is derived from it and included in outerRadius. */
   cityExtentRadius: number;
 }
 
@@ -470,18 +471,21 @@ export function worldToAxial(x: number, z: number): [number, number] {
 // ---------------------------------------------------------------- Winding Mediterranean Valley River
 
 export function riverCenterX(z: number): number {
-  return -34.0 + Math.sin(z * 0.0048) * 68 + Math.sin(z * 0.0115 + 0.65) * 22;
+  return getActiveWorldPlan().canalCenterX(z);
 }
 
 export function riverHalfWidth(z: number): number {
-  return 11.5 + Math.sin(z * 0.009 + 1.1) * 1.8;
+  return getActiveWorldPlan().canalHalfWidth(z);
 }
 
 export function isInRiver(x: number, z: number, margin = 0): boolean {
-  return Math.abs(x - riverCenterX(z)) < riverHalfWidth(z) + margin;
+  return getActiveWorldPlan().isWater(x, z, margin);
 }
 
 export function detectRiverBridge(ax: number, az: number, bx: number, bz: number): RiverBridge | null {
+  const plan = getActiveWorldPlan();
+  if (plan.kind === "coastal" && (Math.min(az,bz) < plan.canalRange[0] ||
+      Math.max(az,bz) > plan.seafrontZ - 40 || Math.max(ax,bx) > plan.eastCoastX)) return null;
   const steps = 28;
   let firstT = -1;
   let lastT = -1;
@@ -620,25 +624,10 @@ class SegmentSpatialGrid {
 
 const GRID_DX = CITY_TOWN.gridDX; // 26.0
 const GRID_DZ = CITY_TOWN.gridDZ; // 22.0
-/** Anchor Z so `gz = 0` sits on `z = +18.0` (Central Royal Bridge & Castle South Boulevard!). */
-const GRID_Z0 = 18.0;
-/** Anchor X so Castle sits cleanly centered in `x ∈ [0, 32]`. */
-const GRID_X0 = 3.0;
-
-function gridLineX(gx: number): number {
-  return GRID_X0 + gx * GRID_DX;
-}
-
-function gridLineZ(gz: number): number {
-  return GRID_Z0 + gz * GRID_DZ;
-}
-
-function blockCenterX(bx: number): number {
-  return GRID_X0 + (bx + 0.5) * GRID_DX;
-}
-
-function blockCenterZ(bz: number): number {
-  return GRID_Z0 + (bz + 0.5) * GRID_DZ;
+// Do not serialize plan methods into worker messages.
+const graphPlans = new WeakMap<CityRoadGraph, WorldPlan>();
+export function worldPlanFor(graph: CityRoadGraph): WorldPlan {
+  return graphPlans.get(graph) ?? getActiveWorldPlan();
 }
 
 /**
@@ -661,11 +650,29 @@ function selectCastleForumSite(seed: number): { siteIndex: number; name: string;
 }
 
 export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityRoadGraph {
+  const active = getActiveWorldPlan();
+  // Honor a run-specific radius supplied before solving, including recordings
+  // with unusually large districts. Never inherit another seed's plate.
+  const floor = active.seed === seed && active.nSeats === seats.length ? active.R : 0;
+  const plan = active.kind === "valley" ? valleyPlan(seed) : coastalPlan(seats.length, CITY_TOWN.territoryRadius, seed, floor);
+  return solveGraph(seats, seed, plan);
+}
+
+function solveGraph(seats: readonly string[], seed: number, plan: WorldPlan): CityRoadGraph {
+  setActiveWorldPlan(plan);
+  const coastal = plan.kind === "coastal";
+  const GRID_X0 = coastal ? 0 : 3, GRID_Z0 = coastal ? 0 : 18;
+  const gridLineX = (i: number) => GRID_X0 + i * GRID_DX;
+  const gridLineZ = (i: number) => GRID_Z0 + i * GRID_DZ;
+  const blockCenterX = (i: number) => gridLineX(i + .5);
+  const blockCenterZ = (i: number) => gridLineZ(i + .5);
+  const [head, front] = plan.canalRange;
+  const half = plan.canalHalfWidth(head), roadZ = front - 9;
   const byId = new Map<string, number>();
   const byCoord = new Map<string, number>();
 
   // 1. Seeded Inland 2×2 Royal Citadel Forum (away from bridge landings & riverside curves!) + River Harbor + Seeded Agent Anchors
-  const castleSite = selectCastleForumSite(seed);
+  const castleSite = coastal ? { siteIndex: 0, name: "Royal Forum", cBx: -1, cBz: -1 } : selectCastleForumSite(seed);
   const cBx = castleSite.cBx;
   const cBz = castleSite.cBz;
   const isCastlePrecinctBlock = (bx: number, bz: number): boolean =>
@@ -688,9 +695,11 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     cz: castleZ,
   };
 
-  const harborZ = -15.0;
-  const harborX = riverCenterX(harborZ) + riverHalfWidth(harborZ) + 1.35;
-  const bankOffset = 11.5;
+  const { x: harborX, z: harborZ } = plan.harbor.quay;
+  const bankOffset = coastal ? GRID_DX - half : 11.5;
+  const blockIsWet = (x: number, z: number) => coastal
+    ? z + GRID_DZ / 2 > roadZ - 6 || plan.isWater(x, z, GRID_DX / 2 + 4)
+    : Math.abs(x - riverCenterX(z)) < riverHalfWidth(z) + bankOffset + 1.6;
 
   const placed: {
     id: string;
@@ -738,7 +747,8 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
   const layoutBiasX = castleX * 0.25;
   const layoutBiasZ = castleZ * 0.25;
 
-  for (let i = 0; i < seats.length; i++) {
+  let nextSlot = seats.length + 1;
+  for (let i = 0; i < seats.length;) {
     const [q, r] = hexSpiral(spiralSlots[i]!);
     const rawBase = axialToWorld(q, r);
     const rotX = rawBase.x * layoutCos - rawBase.z * layoutSin + layoutBiasX;
@@ -749,6 +759,10 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     const targetX = rotX + jx;
     const targetZ = rotZ + jz;
 
+    if (coastal && (plan.isWater(targetX, targetZ, 28) || targetZ > roadZ - 24)) {
+      spiralSlots[i] = nextSlot++;
+      continue;
+    }
     const baseBx = Math.round((targetX - GRID_X0) / GRID_DX - 0.5);
     const baseBz = Math.round((targetZ - GRID_Z0) / GRID_DZ - 0.5);
 
@@ -770,7 +784,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
           const cz = blockCenterZ(cbz);
           // Must stay completely clear of winding river + Riverbank Boulevard (`hw + bankOffset + halfBlockW + 4`)!
           const minRiverClear = riverHalfWidth(cz) + bankOffset + GRID_DX * 0.5 + 3.5;
-          if (Math.abs(cx - riverCenterX(cz)) < minRiverClear) continue;
+          if (coastal ? blockIsWet(cx, cz) || plan.isWater(cx, cz, 28) : Math.abs(cx - riverCenterX(cz)) < minRiverClear) continue;
 
           // Respect clean spacing from Castle & already-placed agent Civic Squares
           let tooClose = false;
@@ -795,12 +809,17 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
       }
     }
 
+    if (!found) {
+      spiralSlots[i] = nextSlot++;
+      continue;
+    }
     usedCivicBlocks.add(`${bestBx},${bestBz}`);
     const cx = blockCenterX(bestBx);
     const cz = blockCenterZ(bestBz);
     // Consistent cardinal alignment (0 = Guild Hall faces South onto the front E-W avenue; PI = faces North when south of Castle!)
     const rotY = cz > castleZ + 28 ? Math.PI : 0;
     placed.push({ id: seats[i]!, q, r, bx: bestBx, bz: bestBz, x: cx, z: cz, rotY });
+    i++;
   }
 
   // 2. Collect ALL Active Urban City Blocks (Inside & Continuously Filling ALL Spaces Between Districts!)
@@ -825,7 +844,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
       const cx = blockCenterX(bx);
       const cz = blockCenterZ(bz);
       // Skip blocks overlapping the river channel (keep waterfront blocks right up to the Riverbank Boulevards!)
-      if (Math.abs(cx - riverCenterX(cz)) < riverHalfWidth(cz) + bankOffset + 1.6) continue;
+      if (!seats.length || blockIsWet(cx, cz)) continue;
 
       // Find nearest agent district (1..N) AND nearest settlement anchor (0..N)
       let nearestAgent = 1;
@@ -874,7 +893,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
         if (activeBlockMap.has(bk) || isCastlePrecinctBlock(bx, bz)) continue;
         const cx = blockCenterX(bx);
         const cz = blockCenterZ(bz);
-        if (Math.abs(cx - riverCenterX(cz)) < riverHalfWidth(cz) + bankOffset + 1.6) continue;
+        if (!seats.length || blockIsWet(cx, cz)) continue;
         const hasN = activeBlockMap.has(`${bx},${bz - 1}`) || isCastlePrecinctBlock(bx, bz - 1);
         const hasS = activeBlockMap.has(`${bx},${bz + 1}`) || isCastlePrecinctBlock(bx, bz + 1);
         const hasW = activeBlockMap.has(`${bx - 1},${bz}`) || isCastlePrecinctBlock(bx - 1, bz);
@@ -991,6 +1010,11 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     if (blk.bz + 1 > activeMaxGz) activeMaxGz = blk.bz + 1;
   }
 
+  if (coastal) {
+    activeMinGz = Math.ceil((head + 2 * half + 4) / GRID_DZ);
+    activeMaxGz = Math.floor((roadZ - 5) / GRID_DZ);
+  }
+
   // 3a. Smooth Subdivided Twin Curved Riverfront Boulevards (`segLen <= 11u` hugging BOTH banks!)
   const westPromNodes = new Map<number, number>();
   const eastPromNodes = new Map<number, number>();
@@ -1020,11 +1044,13 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     addUnifiedSeg(eMidNode, eastPromNodes.get(gz + 1)!, "avenue", 3.4, -1, null, "none");
   }
 
-  // 3b. Scenic Shared Arched Stone River Bridges (`bridges[0]` = Central Royal Bridge at `gz = 0` (`z = +18.0`)!)
+  // The Royal Bridge occupies the row nearest the forum.
   const bridgeGzsOrdered: number[] = [0];
   const bridgeStepGz = seats.length > 40 ? 6 : 5;
-  for (let gz = -bridgeStepGz; gz >= activeMinGz + 1; gz -= bridgeStepGz) bridgeGzsOrdered.push(gz);
-  for (let gz = bridgeStepGz; gz <= activeMaxGz - 1; gz += bridgeStepGz) bridgeGzsOrdered.push(gz);
+  const minRow = coastal ? activeMinGz : activeMinGz + 1;
+  const maxRow = coastal ? Math.floor((front - 40) / GRID_DZ) : activeMaxGz - 1;
+  for (let gz = -bridgeStepGz; gz >= minRow; gz -= bridgeStepGz) bridgeGzsOrdered.push(gz);
+  for (let gz = bridgeStepGz; gz <= maxRow; gz += bridgeStepGz) bridgeGzsOrdered.push(gz);
 
   const bridges: RiverBridge[] = [];
   for (const gz of bridgeGzsOrdered) {
@@ -1081,6 +1107,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     const z = gridLineZ(gz);
     const wx = westPromX.get(gz) ?? (riverCenterX(z) - riverHalfWidth(z) - bankOffset);
     const ex = eastPromX.get(gz) ?? (riverCenterX(z) + riverHalfWidth(z) + bankOffset);
+    if (coastal) return plan.isWater(x, z, 3) ? null : getOrAddNode(x, z, ownerIdx);
     if (x > wx - minBankClear && x < ex + minBankClear) return null;
     return getOrAddNode(x, z, ownerIdx);
   };
@@ -1103,6 +1130,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
       if ((x0 < wx && x1 > ex) || (x0 > ex && x1 < wx)) continue;
       addUnifiedSeg(n0, n1, "street", 3.4, ownerIdx, null, "residential");
     }
+    if (coastal) continue; // Grid-lined boulevards already share block nodes.
     // Track closest dry node on the West side & East side of each E-W row to stitch cleanly to the Riverbank Boulevards!
     if (n0 !== null && x0 <= wx - minBankClear) {
       const cur = rowWestAttach.get(gz);
@@ -1129,6 +1157,11 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     if (n0 === null || n1 === null) continue;
     const rn0 = roadNodes[n0]!;
     const rn1 = roadNodes[n1]!;
+    if (coastal) {
+      if (Math.abs(rn0.x - plan.canalX) === GRID_DX && gz >= activeMinGz && gz < activeMaxGz) continue;
+      addUnifiedSeg(n0, n1, "street", 3.4, ownerIdx, null, "workshop");
+      continue;
+    }
     // Ensure both endpoints sit on the SAME side of the river AND mid-segment stays outside riverbanks!
     const z0 = rn0.z;
     const z1 = rn1.z;
@@ -1165,8 +1198,41 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
   // Castle Gate sits cleanly ON the seeded Royal Forum's South Perimeter Avenue (`(cBx+1, cBz+2)` = `(castleX, forumMaxZ)`) — ZERO road spurs enter the Castle Forum!
   const castleGateNodeId = gridNodeAt(cBx + 1, cBz + 2, 0) ?? getOrAddNode(castleX, forumMaxZ, 0);
   const eastRoyalPromId = eastPromNodes.get(0)!;
-  // Harbor Warehouse sits cleanly beside the smooth East Riverfront Boulevard midpoint node (`gz = -2`, `z = -15.0`) — ZERO diagonal Harbor spurs!
-  const harborVertexId = eastPromMidNodes.get(-2) ?? eastPromNodes.get(-1) ?? eastRoyalPromId;
+  const urbanNodeCount = roadNodes.length;
+  let harborVertexId = eastPromMidNodes.get(-2) ?? eastPromNodes.get(-1) ?? eastRoyalPromId;
+  if (coastal) {
+    // Split the seafront at the mouth. The Royal Bridge carries cross-canal traffic.
+    for (const side of [-1, 1]) {
+      const bank = side < 0 ? westPromNodes : eastPromNodes;
+      const startX = plan.canalX + side * GRID_DX;
+      let prev = bank.get(activeMaxGz)!;
+      const link = (x: number, z: number) => {
+        const node = getOrAddNode(x, z);
+        addUnifiedSeg(prev, node, "highway", 5.6, -1);
+        prev = node;
+      };
+      if (roadZ - gridLineZ(activeMaxGz) > 14) link(startX, (roadZ + gridLineZ(activeMaxGz)) / 2);
+      link(startX, roadZ);
+      if (side > 0) harborVertexId = prev;
+      const endX = side < 0 ? -plan.seafrontHalfWidth : plan.eastCoastX - 14;
+      const columns = new Map<number, number>();
+      for (let i = 0; i < urbanNodeCount; i++) {
+        const p = roadNodes[i]!;
+        if ((p.x - startX) * side < 5 || (endX - p.x) * side < 5 || roadZ - p.z > GRID_DZ + 6) continue;
+        const old = columns.get(p.x);
+        if (old === undefined || roadNodes[old]!.z < p.z) columns.set(p.x, i);
+      }
+      for (const [x, id] of [...columns].sort(([a],[b]) => side * (a - b))) {
+        link(x, roadZ);
+        addUnifiedSeg(id, prev, "avenue", 3.4, 0);
+      }
+      link(endX, roadZ);
+      if (side > 0) {
+        const steps = Math.ceil((roadZ + plan.R) / 14);
+        for (let i = 1; i <= steps; i++) link(endX, roadZ - (roadZ + plan.R) * i / steps);
+      }
+    }
+  }
 
   // 3d. Guarantee 100% single connected component across all dry grid islands (never crossing river OR cutting through the Castle Forum!)
   const crossesCastleForum = (ax: number, az: number, bx: number, bz: number): boolean => {
@@ -1183,8 +1249,22 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     }
     return false;
   };
+  // Clip connector candidates against both expanded rectangles, including grazing a basin corner.
+  const dryCrossing = (a: Point2D, b: Point2D) => {
+    const misses = (w: number, north: number, south: number) => {
+      let lo = 0, hi = 1;
+      const clip = (p: number, delta: number, min: number, max: number) => {
+        if (!delta) return p >= min && p <= max;
+        const u = (min - p) / delta, v = (max - p) / delta;
+        lo = Math.max(lo, Math.min(u,v)); hi = Math.min(hi, Math.max(u,v));
+        return lo <= hi;
+      };
+      return !clip(a.x, b.x - a.x, plan.canalX - w, plan.canalX + w) || !clip(a.z, b.z - a.z, north, south);
+    };
+    return misses(half + 3, head, front) && misses(2 * half + 3, head - 2 * half - 3, head + 2 * half + 3);
+  };
   const ensureConnected = () => {
-    for (let attempt = 0; attempt < 24; attempt++) {
+    for (let attempt = 0; attempt < roadNodes.length; attempt++) {
       const visited = new Uint8Array(roadNodes.length);
       const q: number[] = [castleGateNodeId];
       visited[castleGateNodeId] = 1;
@@ -1204,11 +1284,11 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
         for (let j = 0; j < roadNodes.length; j++) {
           if (!visited[j]) continue;
           const b = roadNodes[j]!;
-          if (Math.sign(b.x - riverCenterX(b.z)) !== aSide) continue;
+          if (!coastal && Math.sign(b.x - riverCenterX(b.z)) !== aSide) continue;
           const dSq = (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
           if (
             dSq < bestDSq &&
-            !isInRiver((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, 2.0) &&
+            (coastal ? dryCrossing(a, b) : !isInRiver((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, 2.0)) &&
             !crossesCastleForum(a.x, a.z, b.x, b.z)
           ) {
             bestDSq = dSq;
@@ -1346,7 +1426,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
       .map((o) => ({
         idx: o.index,
         d: Math.hypot(o.x - hn.x, o.z - hn.z),
-        opp: Math.sign(o.x - riverCenterX(o.z)) !== Math.sign(hn.x - riverCenterX(hn.z)),
+        opp: (!coastal || Math.min(o.z, hn.z) >= head) && Math.sign(o.x - riverCenterX(o.z)) !== Math.sign(hn.x - riverCenterX(hn.z)),
       }));
     peers.sort((a, b) => a.d - b.d);
     const chosen: number[] = [];
@@ -1394,7 +1474,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     const seg = roadSegments[i]!;
     const f = flowPass2[i] ?? 0;
     seg.trafficFlow = Math.round(f * 10) / 10;
-    if (seg.bridge !== null || (f > 0 && f >= highwayCutoff)) {
+    if (seg.tier === "highway" || seg.bridge !== null || (f > 0 && f >= highwayCutoff)) {
       seg.tier = "highway";
       seg.width = 5.6;
     } else if ((f > 0 && f >= avenueCutoff) || seg.zoneHint === "guild") {
@@ -1430,6 +1510,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
   const outerLaneNodes: number[] = [];
   for (let i = 0; i < roadNodes.length; i++) {
     const rn = roadNodes[i]!;
+    if (coastal && i >= urbanNodeCount) continue;
     if (rn.segments.length !== 2 && rn.segments.length !== 3) continue;
     const d = Math.hypot(rn.x, rn.z);
     if (d < 56 || isInRiver(rn.x, rn.z, 18.0)) continue;
@@ -1452,6 +1533,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     const tx = src.x + ox * spurLen;
     const tz = src.z + oz * spurLen;
     if (isInRiver(tx, tz, 14.0) || isInRiver((src.x + tx) * 0.5, (src.z + tz) * 0.5, 14.0)) continue;
+    if (coastal && (!dryCrossing(src, { x: tx, z: tz }) || tz > roadZ - 8)) continue;
     const endId = getOrAddNode(tx, tz, -1);
     if (endId !== srcId) {
       addUnifiedSeg(srcId, endId, "lane", 2.1, -1, null, "rural");
@@ -1771,21 +1853,28 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     );
   }
 
-  // 6. Compute Exact `cityExtentRadius` & `outerRadius` Across ALL Roads, Parcels & Districts (Guarantees ZERO Mountain Clipping!)
+  // The coastal road and rural spurs belong to the outer extent. Counting the
+  // east road in the input to R would require R >= 1.3 R + 46.
   let cityExtentRadius = 115;
+  let outerRoadRadius = 0;
   for (const rn of roadNodes) {
     const d = Math.hypot(rn.x, rn.z) + 8.0;
+    outerRoadRadius = Math.max(outerRoadRadius, d);
+    if (coastal && rn.id >= urbanNodeCount) continue;
     if (d > cityExtentRadius) cityExtentRadius = d;
   }
   for (const p of allParcels) {
-    const d = Math.hypot(p.x, p.z) + Math.max(p.width, p.depth) * 0.5 + 4.0;
+    const d = Math.hypot(p.x, p.z) + Math.hypot(p.width, p.depth) * 0.5 + 4.0;
     if (d > cityExtentRadius) cityExtentRadius = d;
   }
   for (const n of nodes) {
-    const d = Math.hypot(n.x, n.z) + 26.0;
+    const d = Math.hypot(n.x, n.z) + (coastal ? CITY_TOWN.territoryRadius : 26);
     if (d > cityExtentRadius) cityExtentRadius = d;
   }
-  const outerRadius = cityExtentRadius;
+  if (coastal && cityExtentRadius > plan.R) {
+    return solveGraph(seats, seed, coastalPlan(seats.length, CITY_TOWN.territoryRadius, seed, cityExtentRadius));
+  }
+  const outerRadius = Math.max(cityExtentRadius, outerRoadRadius);
 
   // 7. Derive Backward-Compatible Views from the Unified Planar RoadGraph
   const highwayVertices: HighwayVertex[] = roadNodes.map((rn) => ({
@@ -1833,7 +1922,7 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     }
   }
 
-  return {
+  const graph = {
     seed,
     castleForum,
     nodes,
@@ -1854,6 +1943,8 @@ export function buildCityRoadGraph(seats: readonly string[], seed = 1337): CityR
     outerRadius,
     cityExtentRadius,
   };
+  graphPlans.set(graph, plan);
+  return graph;
 }
 
 // ---------------------------------------------------------------- ALL-ROAD Cities: Skylines Pathfinding!

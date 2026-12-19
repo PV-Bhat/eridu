@@ -1,0 +1,247 @@
+.obs-shell[data-screen] { --room-foot: 0px; }
+.door-sheet {
+  position: fixed;
+  z-index: 31;
+  left: clamp(20px, 3.2vw, 56px);
+  bottom: clamp(20px, 4.5vh, 60px);
+  width: min(440px, calc(100vw - 40px));
+  max-height: calc(100dvh - 116px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  background: var(--surface) var(--atlas-grain);
+  color: var(--ink);
+  padding: 26px 26px 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  font: 500 13px/1.35 var(--font-sans);
+  transition: opacity 240ms ease;
+}
+.obs-hud > .home-door.leaving { opacity: 0; pointer-events: none; }
+.door-sheet h1, .door-sheet h2, .door-sheet p { margin: 0; color: inherit; }
+.door-sheet h1 { font: 500 32px/1.12 var(--font-serif); margin-bottom: 15px; }
+.door-lockup { display: block; width: 220px; max-width: 100%; }
+.door-sheet .door-tagline {
+  max-width: 33ch;
+  font: italic 400 21px/1.22 var(--font-serif);
+  margin: 0 0 20px;
+  text-wrap: balance;
+}
+.door-episode { border-top: 1px solid var(--hairline); padding-top: 20px; }
+.door-sheet h2 { font: 500 26px/1.16 var(--font-serif); letter-spacing: -.025em; text-wrap: balance; }
+.door-sheet .episode-facts { font: 12px/1.5 var(--font-mono); color: var(--muted-foreground); margin: 5px 0 16px; }
+.door-sheet button {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  width: 100%;
+  min-height: 44px;
+  gap: 10px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  color: inherit;
+}
+.door-sheet .door-primary {
+  background: var(--dawn-orange);
+  color: #1e1914;
+  font-size: 14px;
+  font-weight: 600;
+  justify-content: center;
+  border-radius: 4px;
+  margin-bottom: 16px;
+}
+.door-sheet .door-primary:hover { background: color-mix(in srgb, var(--dawn-orange) 88%, white); }
+.door-sheet .door-primary:disabled { opacity: .6; cursor: wait; }
+.door-sheet .door-row { border-top: 1px solid var(--hairline); text-align: left; }
+.door-row svg { flex: none; color: var(--lapis); }
+.door-row small { margin-left: auto; font: 11px/1.3 var(--font-mono); color: var(--muted-foreground); }
+.door-row > span { color: var(--lapis); font-size: 17px; transition: transform 160ms ease; }
+.door-row > span:nth-child(1) { margin-left: auto; }
+.door-row:hover { color: var(--lapis); }
+.door-row:hover > span { transform: translateX(3px); }
+.watch-preview [role=status] { margin-bottom: 16px; }
+.obs-shell .obs-hud > .ep-player {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  inset: 0 0 var(--room-foot);
+  pointer-events: none;
+  --ep-ink-bar: #17192c;
+  --ep-ink-bar-elev: #222542;
+  --ep-top-bar-h: clamp(80px, calc((100dvh - 100vw / 2.39) / 2), 18vh);
+}
+.obs-shell .ep-bar-bottom { border-image: linear-gradient(90deg, #353857, var(--dawn-orange), #353857) 1; }
+.episode-score-trace {
+  position: fixed;
+  z-index: 43;
+  top: calc(clamp(80px, (100dvh - 100vw / 2.39) / 2, 18vh) - 36px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font: 12px/1.3 var(--font-mono);
+  color: #f5efe3;
+  pointer-events: none;
+}
+.episode-score-trace svg { width: 200px; color: var(--dawn-orange); }
+@media (max-width: 1099px) { .episode-score-trace { display: none; } }
+.obs-shell .ep-player .ep-bar-bottom {
+  position: relative;
+  grid-row: 2;
+  min-width: 0;
+  padding-bottom: 12px;
+}
+.obs-shell .ep-player .ep-evidence-strip {
+  position: relative;
+  grid-row: 1;
+  justify-self: end;
+  align-self: end;
+  margin: 0 clamp(12px, 2.8vw, 40px) 12px;
+  inset: auto;
+}
+.obs-shell .ep-player .ep-evidence-chip {
+  white-space: normal;
+  text-wrap: pretty;
+}
+.obs-shell .ep-player .ep-evidence-chip-value { white-space: normal; }
+.obs-shell .ep-player .ep-caption-stage { max-width: min(660px, 100%); }
+.obs-shell .ep-player .ep-caption-text { text-wrap: balance; }
+.obs-shell .ep-player .ep-chapter-num { color: var(--ep-ink-text); }
+.obs-shell .ep-resume-control {
+  bottom: calc(var(--room-foot) + var(--dock-h, 72px) + 32px);
+  max-width: calc(100vw - 32px);
+  box-shadow: none;
+}
+.obs-shell:has(.etd-stage) .ep-resume-control {
+  bottom: min(calc(100dvh - 110px), calc(var(--room-foot) + var(--dock-h, 72px) + 334px));
+}
+@media (min-width: 900px) {
+  .obs-shell:has(.eridu-south-dock.has-legend-open) .ep-resume-control { left: calc(var(--west-w) + 24px); }
+}
+.obs-shell:has(.ep-resume-control) .eridu-chronicle { display: none; }
+.obs-shell .display-settings .atmosphere-selector { width: 100%; gap: 12px; }
+.obs-shell .display-settings .atmosphere-selector__row { justify-content: space-between; }
+.obs-shell .display-settings .atmosphere-selector__swatch { flex: 1; height: 36px; }
+.obs-shell .display-settings .atmosphere-selector__control { grid-template-columns: 52px 1fr 40px; }
+.obs-shell .display-settings .atmosphere-selector__control input { width: 100%; min-width: 0; }
+.obs-shell .display-settings h4 small { color: var(--dawn-ink); }
+.obs-shell .obs-share-popover :is(.obs-share-eyebrow,.obs-share-lbl,.obs-share-pr-title,.obs-verify-badge) {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.obs-shell .obs-share-studio-box button.primary, .obs-shell .obs-share-url-row .obs-share-copy-btn {
+  background: var(--dawn-orange, #f08a45);
+  color: #1e1914;
+  border-color: transparent;
+}
+@media (max-width: 1050px) {
+  .obs-shell .ep-ctl-btn--icon span, .obs-shell [data-testid="ep-btn-next-chapter"] span { display: none; }
+}
+@media (max-width: 700px) {
+  .obs-shell .ep-resume-meta { display: none; }
+  .obs-shell .ep-player .ep-controls-row {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .obs-shell .ep-player .ep-controls-group { display: contents; }
+  .obs-shell .ep-player .ep-ctl-btn { padding: 0; min-width: 0; }
+  .obs-shell .ep-player .ep-ctl-step-inside { grid-area: 1 / 1 / 2 / -1; }
+  .obs-shell .ep-player [data-testid="ep-btn-back-10"] svg { display: none; }
+  .obs-shell .ep-player .ep-chapter-seg { min-height: 36px; }
+  .obs-shell .ep-player .ep-evidence-chip { gap: 5px; }
+  .obs-shell .ep-player .ep-evidence-chip-label { max-width: 36%; white-space: normal; }
+  .obs-shell .ep-player .ep-bar-bottom { gap: 5px; padding: 8px; }
+}
+.obs-shell[data-screen=research] .obs-canvas, .obs-shell:has(.roster-gallery) .obs-canvas {
+  filter: brightness(.82) saturate(.8);
+}
+.obs-shell[data-screen=research] .findings-backdrop {
+  position: fixed;
+  inset: 44px 0 var(--room-foot);
+  width: auto;
+  height: auto;
+  padding: 0;
+  display: flex;
+  justify-content: flex-end;
+  background: transparent;
+  backdrop-filter: none;
+  z-index: 32;
+}
+.obs-shell[data-screen=research] .findings-backdrop .fm-modal {
+  width: 62%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-left: 1px solid var(--hairline);
+  border-radius: 0;
+  box-shadow: none;
+}
+.obs-shell[data-screen=research] .fm-modal :is(h1,h2,h3,button,.fm-edition-tag) { text-transform: none; }
+.obs-shell[data-screen] .obs-share-popover { z-index: 60; max-width: calc(100vw - 16px); }
+.obs-shell[data-screen]:not([data-screen=explore]) :is(.eridu-last-thought,.eridu-branch-card,.eridu-branch-veil) { display: none; }
+@media (max-width: 1099px) {
+  .obs-shell[data-screen=research] .findings-backdrop .fm-modal { width: 100%; }
+}
+@media (max-width: 899px) {
+  .obs-shell[data-screen] { --room-foot: calc(56px + env(safe-area-inset-bottom)); }
+  .obs-shell[data-screen] .eridu-south-dock { bottom: calc(var(--room-foot) + 6px); }
+  .obs-shell[data-screen] .rf-backdrop { inset: 44px 0 var(--room-foot); padding: 0; height: auto; }
+  .obs-shell[data-screen] .rf-backdrop .rf-funnel {
+    width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0;
+  }
+  .door-sheet {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: var(--room-foot);
+    width: min(100%, 440px);
+    max-height: 56vh;
+    max-height: 56dvh;
+    padding: 14px 18px 4px;
+    border-radius: 6px 6px 0 0;
+  }
+  .door-lockup { width: min(176px, 20dvh); }
+  .door-sheet h1 { margin-bottom: 8px; }
+  .door-sheet .door-tagline { font-size: 18px; margin-bottom: 12px; }
+  .door-episode { padding-top: 12px; }
+  .door-sheet h2 { font-size: clamp(20px, 6vw, 26px); }
+  .door-sheet .episode-facts { font-size: clamp(10px, 2.8vw, 12px); margin: 4px 0 10px; }
+  .door-sheet .door-primary { margin-bottom: 8px; }
+  .door-sheet .door-row { gap: 7px; }
+  .door-row small { font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .door-sheet, .door-row > span, .platform-bar { transition: none; }
+}
+
+/* Legacy chapter and network surfaces share the room boundaries. */
+.obs-shell[data-screen=research] .fm-chapters { overflow-x: auto; scrollbar-width: thin; }
+.obs-shell[data-screen=research] .fm-chap-btn { flex: none; }
+.obs-shell[data-screen=research] .fm-chap-btn.is-active,
+.obs-shell[data-screen=research] .fm-chap-btn.is-active .fm-chap-num,
+.obs-shell[data-screen] .display-settings .display-choices button[aria-pressed=true] { color: var(--lapis); }
+.obs-shell[data-screen] .eridu-frosted-backdrop:not(.is-dossier-drawer) {
+  top: 44px; padding-left: 16px;
+}
+.obs-shell[data-screen] .display-settings :is(.eridu-pop-sec-lbl, h4) { text-transform: none; letter-spacing: normal; }
+@media (max-width: 899px) {
+  .obs-shell[data-screen] .eridu-frosted-backdrop,
+  .obs-shell[data-screen] .eridu-frosted-backdrop:not(.is-dossier-drawer) {
+    inset: 44px 0 var(--room-foot); width: 100%; max-width: none; padding: 6px; z-index: 41;
+  }
+  .obs-shell[data-screen] .eridu-pano-top { flex-flow: row wrap; gap: 6px; padding: 8px; }
+  .obs-shell[data-screen] .eridu-pano-brand { flex: 1 1 140px; }
+  .obs-shell[data-screen] .eridu-hub-actions { flex: 0 0 auto; }
+  .obs-shell[data-screen] .eridu-hub-nav { order: 3; width: 100%; overflow-x: auto; }
+  .obs-shell[data-screen] .eridu-hub-nav button { flex: none; min-height: 44px; }
+  .obs-shell[data-screen] .rf-toolbar-controls { max-width: 100%; flex-wrap: wrap; }
+  .obs-shell[data-screen] .rf-tabs-list { overflow-x: auto; max-width: 100%; gap: 12px !important; }
+  .obs-shell[data-screen] .rf-tabs-list button { flex: none; }
+  .obs-shell[data-screen] .obs-share-popover { top: 48px; right: 8px; max-height: calc(100dvh - var(--room-foot) - 56px); }
+  .obs-shell[data-screen] .eridu-rail-popover.display-settings { max-height: calc(100dvh - var(--room-foot) - 80px); }
+  .obs-shell[data-screen] .obs-settlement-card.slim-anchored { left: 8px !important; max-width: calc(100vw - 16px); }
+}

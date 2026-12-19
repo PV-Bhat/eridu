@@ -98,7 +98,7 @@
 
 .me-strip-btn.is-selected {
   background: var(--primary-soft, rgba(232, 132, 107, 0.14));
-  border-color: var(--primary, #e8846b);
+  border-color: var(--primary, #f08a45);
 }
 
 .me-strip-svg {
@@ -125,7 +125,7 @@
 
 .me-track-confirmed {
   fill: none;
-  stroke: var(--primary, #e8846b);
+  stroke: var(--primary, #f08a45);
   stroke-width: 2.25;
   stroke-linecap: round;
   opacity: 1;
@@ -161,7 +161,7 @@
 }
 
 .me-vessel-pin {
-  fill: var(--primary, #e8846b);
+  fill: var(--primary, #f08a45);
   stroke: var(--foreground, #1b2133);
   stroke-width: 0.9;
 }
@@ -177,7 +177,7 @@
 }
 
 .me-qty-token.is-filled {
-  fill: var(--primary, #e8846b);
+  fill: var(--primary, #f08a45);
   stroke: var(--foreground, #1b2133);
   stroke-width: 0.85;
 }
@@ -188,7 +188,7 @@
 }
 
 .me-spark-bar.is-active {
-  fill: var(--primary, #e8846b);
+  fill: var(--primary, #f08a45);
   opacity: 0.92;
 }
 

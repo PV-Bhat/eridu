@@ -91,12 +91,25 @@ export type PolicyMetric = "policies" | "firings" | "loops" | "refusals" | "impo
 export type ZoomTier = "street" | "district" | "macro";
 /** Viewer render distance (scales LOD thresholds, detail radius, camera far plane, fog, shadow coverage & living-city VFX draw distance). */
 export type RenderDistancePreset = "near" | "balanced" | "far" | "ultra";
-/** Cities: Skylines lighting & sky presets for the sunlit `city` view. */
-export type AtmospherePreset = "mediterranean" | "golden_hour" | "cyber_dusk" | "dawn_eridu";
 export const RENDER_DISTANCE_PRESETS: readonly RenderDistancePreset[] = ["near", "balanced", "far", "ultra"];
-export const ATMOSPHERE_PRESET_IDS: readonly AtmospherePreset[] = ["golden_hour", "mediterranean", "cyber_dusk", "dawn_eridu"];
 export const DEFAULT_RENDER_DISTANCE: RenderDistancePreset = "far";
-export const DEFAULT_ATMOSPHERE_PRESET: AtmospherePreset = "golden_hour";
+
+/** Only canonical looks belong in selectors. Old URLs and saved shots remain valid inputs. */
+export const ATMOSPHERE_PRESET_IDS = [
+  "dawn_rise", "mediterranean_noon", "golden_harbor", "nordic_crisp", "synthwave_dawn",
+] as const;
+export type AtmosphereId = typeof ATMOSPHERE_PRESET_IDS[number];
+export const ATMOSPHERE_ALIASES = {
+  dawn_eridu: "dawn_rise", mediterranean: "mediterranean_noon",
+  golden_hour: "golden_harbor", cyber_dusk: "synthwave_dawn", synthwave_dusk: "synthwave_dawn",
+} as const satisfies Record<string, AtmosphereId>;
+export type AtmospherePreset = AtmosphereId | keyof typeof ATMOSPHERE_ALIASES;
+export const DEFAULT_ATMOSPHERE_PRESET: AtmosphereId = "golden_harbor";
+
+export function resolveAtmospherePreset(id?: string | null): AtmosphereId {
+  if (id && Object.hasOwn(ATMOSPHERE_ALIASES, id)) return ATMOSPHERE_ALIASES[id as keyof typeof ATMOSPHERE_ALIASES];
+  return ATMOSPHERE_PRESET_IDS.find(key => key === id) ?? DEFAULT_ATMOSPHERE_PRESET;
+}
 
 /** 4 parallel, cross-stackable yet visually distinct Sumer-steampunk mid-rise architectural styles (L1..L10 + Castles). */
 export type ArchitecturalStyleId =
@@ -753,6 +766,10 @@ export interface AgentDistrictData {
   policyFiredTodayCount?: number;
   /** Sprint 3: Count of messages currently in `"queued"` delivery state waiting for this seat. */
   queuedInboxCount?: number;
+  /** Sprint 7 (v12.1.0): Remaining listed surplus per good today from `snapshot.seats[seat].listings`. */
+  listedGoods?: Partial<Record<string, number>>;
+  /** Sprint 7 (v12.1.0): Goods that hit zero with an active consumer or a shortage refusal today. */
+  shortageGoods?: string[];
 }
 
 /** Round 25: 10 perceptually distinct commodity colors (min pairwise CIE ΔE2000 = 21.18 >= 20.0!) shared by 3D Trade & HUD. */
@@ -1345,7 +1362,7 @@ export interface ObservatoryState {
   /** Studio & Settings: viewer render distance (default `"far"`). */
   graphics?: import('./graphics').Graphics;
   renderDistance?: RenderDistancePreset;
-  /** Studio & Settings: city lighting & sky preset (default `"golden_hour"`). */
+  /** Studio & Settings: city lighting & sky preset (default `"golden_harbor"`). */
   atmospherePreset?: AtmospherePreset;
   /** Studio & Settings: subtle social-media tilt-shift + vignette + vibrance + soft bloom lens (default `false`). */
   cinematicLens?: boolean;
@@ -1427,7 +1444,7 @@ export const DEFAULT_OBSERVATORY_STATE: ObservatoryState = {
   signalFilter: "all",
   tradeProducerGood: "none",
   renderDistance: "far",
-  atmospherePreset: "golden_hour",
+  atmospherePreset: DEFAULT_ATMOSPHERE_PRESET,
   cinematicLens: false,
   livingCity: true,
   architecturalStyle: DEFAULT_ARCHITECTURAL_STYLE,

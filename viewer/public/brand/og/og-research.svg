@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Open Eridu Research — 199 worlds, 4 labs, 9 frontier models, 179 autonomous continuations">
+  <defs>
+    <radialGradient id="res-sun-grad" cx="50%" cy="46%" r="56%">
+      <stop offset="0%" stop-color="#ffd9a3"/>
+      <stop offset="56%" stop-color="#f39a4e"/>
+      <stop offset="100%" stop-color="#e0703a"/>
+    </radialGradient>
+    <clipPath id="res-regime-clip">
+      <rect x="64" y="486" width="488" height="14" rx="2"/>
+    </clipPath>
+  </defs>
+
+  <!-- Archival Parchment Sheet -->
+  <rect width="1200" height="630" fill="#f5efe3"/>
+  <rect x="24" y="24" width="1152" height="582" rx="4" fill="none" stroke="rgba(30,25,20,0.16)" stroke-width="1"/>
+  <rect x="24" y="24" width="1152" height="4" fill="#f08a45"/>
+
+  
+    <g id="top-brand-bar">
+      
+    <g transform="translate(64 48) scale(0.19767) translate(-420 -120)">
+      <circle cx="505.14" cy="207.86" r="39.82" fill="url(#res-sun-grad)"/>
+      <g fill="#e87a3d">
+  <path fill-rule="evenodd" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z"/>
+  <path fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z"/>
+  <path fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z"/>
+  <path fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z"/>
+  <path fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z"/>
+</g>
+      <rect x="476" y="263" width="59" height="12" rx="1" fill="#e0703a"/>
+    </g>
+  
+      <text x="108" y="71" fill="#1e1914" font-family="'Newsreader', Georgia, 'Palatino Linotype', 'Times New Roman', serif" font-size="24" font-weight="500" letter-spacing="0.01em">Open Eridu</text>
+      <text x="1136" y="69" text-anchor="end" fill="#b4541c" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="14" font-weight="500" letter-spacing="0.05em">Research corpus · v12.3.4</text>
+    </g>
+  
+
+  <line x1="64" y1="100" x2="1136" y2="100" stroke="rgba(30,25,20,0.16)" stroke-width="1"/>
+
+  <!-- Left Editorial Thesis & Corpus Totals -->
+  <text x="64" y="156" fill="#1e1914" font-family="'Newsreader', Georgia, 'Palatino Linotype', 'Times New Roman', serif" font-size="44" font-weight="500">Swarm scaling and</text>
+  <text x="64" y="206" fill="#1e1914" font-family="'Newsreader', Georgia, 'Palatino Linotype', 'Times New Roman', serif" font-size="44" font-weight="500">autonomous continuations</text>
+
+  <text x="64" y="250" fill="#574e45" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="17">Every chart point is a door into the underlying 3D city,</text>
+  <text x="64" y="274" fill="#574e45" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="17">policy graph, and verified simulation ledger.</text>
+
+  <!-- 2x2 Corpus Metric Grid (Archival Surface) -->
+  <g transform="translate(64 302)">
+    <rect x="0" y="0" width="238" height="72" rx="4" fill="#faf6ee" stroke="rgba(30,25,20,0.16)" stroke-width="1"/>
+    <text x="16" y="33" fill="#1e1914" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="20" font-weight="600">199 worlds</text>
+    <text x="16" y="55" fill="#574e45" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13">149 standard · 50 cooperative</text>
+
+    <rect x="250" y="0" width="238" height="72" rx="4" fill="#faf6ee" stroke="rgba(30,25,20,0.16)" stroke-width="1"/>
+    <text x="266" y="33" fill="#b4541c" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="18.5" font-weight="600">4 labs · 9 models</text>
+    <text x="266" y="55" fill="#574e45" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13">7 interactive empirical figures</text>
+
+    <rect x="0" y="84" width="238" height="72" rx="4" fill="#faf6ee" stroke="rgba(30,25,20,0.16)" stroke-width="1"/>
+    <text x="16" y="117" fill="#24476e" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="20" font-weight="600">179 Act II runs</text>
+    <text x="16" y="139" fill="#574e45" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13">Days 100 to 400 · 0 model calls</text>
+
+    <rect x="250" y="84" width="238" height="72" rx="4" fill="#faf6ee" stroke="#994226" stroke-width="1"/>
+    <text x="266" y="117" fill="#994226" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="20" font-weight="600">189.33x peak</text>
+    <text x="266" y="139" fill="#574e45" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="12">astra-castle-n3-02</text>
+  </g>
+
+  <!-- Act II Regime Distribution Bar -->
+  <text x="64" y="476" fill="#1e1914" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13" font-weight="600">Act II survival regimes (n=179)</text>
+  <g clip-path="url(#res-regime-clip)"><rect x="64.0" y="486" width="32.7" height="14" fill="#f08a45"/><rect x="96.7" y="486" width="370.8" height="14" fill="#24476e"/><rect x="467.5" y="486" width="70.9" height="14" fill="#8c7b6b"/><rect x="538.4" y="486" width="10.9" height="14" fill="#994226"/><rect x="549.3" y="486" width="4.0" height="14" fill="#5a2417"/></g>
+  <text x="64" y="520" fill="#574e45" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="12">12 accel · 136 linear · 26 decel · 4 stalled · 1 reversal</text>
+
+  <!-- Right Grounded Retention Plate -->
+  <rect x="606" y="124" width="530" height="432" rx="4" fill="#faf6ee" stroke="rgba(30,25,20,0.16)" stroke-width="1"/>
+  <text x="638" y="158" fill="#1e1914" font-family="'Newsreader', Georgia, 'Palatino Linotype', 'Times New Roman', serif" font-size="21" font-weight="500">N=20 per-agent retention vs solo baseline</text>
+  <text x="638" y="178" fill="#574e45" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="12">Matched-seed standard framing · n=5 frontier models</text>
+  <line x1="638" y1="472" x2="1104" y2="472" stroke="rgba(30,25,20,0.16)" stroke-width="1"/>
+  
+        <text x="638" y="220" fill="#1e1914" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="15" font-weight="500">GPT-6.2 Sol</text>
+        <text x="1106" y="220" text-anchor="end" fill="#1e1914" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="15" font-weight="600">83.9%</text>
+        <rect x="638" y="230" width="390" height="10" rx="2" fill="rgba(30,25,20,0.08)"/>
+        <rect x="638" y="230" width="327.2" height="10" rx="2" fill="#24476e"/>
+      
+        <text x="638" y="269" fill="#1e1914" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="15" font-weight="500">Gemini 4 Hydrogen</text>
+        <text x="1106" y="269" text-anchor="end" fill="#1e1914" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="15" font-weight="600">78.7%</text>
+        <rect x="638" y="279" width="390" height="10" rx="2" fill="rgba(30,25,20,0.08)"/>
+        <rect x="638" y="279" width="306.9" height="10" rx="2" fill="#356a3a"/>
+      
+        <text x="638" y="318" fill="#1e1914" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="15" font-weight="500">Gemini 4 Neon</text>
+        <text x="1106" y="318" text-anchor="end" fill="#1e1914" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="15" font-weight="600">34.3%</text>
+        <rect x="638" y="328" width="390" height="10" rx="2" fill="rgba(30,25,20,0.08)"/>
+        <rect x="638" y="328" width="133.8" height="10" rx="2" fill="#b4541c"/>
+      
+        <text x="638" y="367" fill="#1e1914" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="15" font-weight="500">GPT-6.2 Astra</text>
+        <text x="1106" y="367" text-anchor="end" fill="#1e1914" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="15" font-weight="600">23.5%</text>
+        <rect x="638" y="377" width="390" height="10" rx="2" fill="rgba(30,25,20,0.08)"/>
+        <rect x="638" y="377" width="91.6" height="10" rx="2" fill="#f08a45"/>
+      
+        <text x="638" y="416" fill="#1e1914" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="15" font-weight="500">Claude Opus 5.5</text>
+        <text x="1106" y="416" text-anchor="end" fill="#1e1914" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="15" font-weight="600">7.2%</text>
+        <rect x="638" y="426" width="390" height="10" rx="2" fill="rgba(30,25,20,0.08)"/>
+        <rect x="638" y="426" width="28.1" height="10" rx="2" fill="#994226"/>
+      
+
+  <text x="638" y="504" fill="#574e45" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13">Source: eridu-all-runs-corpus.json (locked in corpus-facts.ts)</text>
+  <text x="638" y="528" fill="#24476e" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="13">openeridu.org/?screen=research</text>
+
+  <text x="64" y="582" fill="#574e45" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="13">Open Eridu · Project ERiDU · Warm world, exact instrument</text>
+</svg>

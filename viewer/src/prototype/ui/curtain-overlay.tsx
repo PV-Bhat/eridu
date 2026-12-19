@@ -16,6 +16,7 @@
 import { memo } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import type { InfoView } from "../types";
+import { formatAct2CurtainLabels } from "../corpus-facts";
 import { Button, Separator, cn } from "./primitives";
 import "./curtain-overlay.css";
 
@@ -158,6 +159,8 @@ export interface CurtainOverlayProps {
   leftLabel?: string;
   rightLabel: string;
   activeRightView: InfoView;
+  /** Sprint 7 (§8.2): When true, labels both curtain sides honestly as the Day 100 record. */
+  act2?: boolean;
   onSelectRightView: (view: InfoView) => void;
   onExit: () => void;
   /** When true, hides toolbar/controls for clean 4K cinema capture. */
@@ -209,6 +212,24 @@ function applySplitPxToDom(
   return clamped;
 }
 
+/** Resolve left/right curtain labels with Act II Day 100 honesty when `act2` is active (Sprint 7 §8.2). */
+export function resolveCurtainLabels(opts: {
+  leftLabel?: string;
+  rightLabel: string;
+  activeRightView: InfoView;
+  act2?: boolean;
+}): { left: string; right: string } {
+  if (opts.act2) {
+    const lensOpt = CURTAIN_LENS_OPTIONS.find((o) => o.id === opts.activeRightView);
+    const lensLabel = lensOpt?.label ?? opts.rightLabel.replace(/\s*·.*$/, "").trim();
+    return formatAct2CurtainLabels(lensLabel || "Lens");
+  }
+  return {
+    left: opts.leftLabel ?? "City",
+    right: opts.rightLabel,
+  };
+}
+
 export const CurtainOverlay = memo(function CurtainOverlay({
   ratio,
   onRatioChange,
@@ -217,6 +238,7 @@ export const CurtainOverlay = memo(function CurtainOverlay({
   leftLabel = "City",
   rightLabel,
   activeRightView,
+  act2 = false,
   onSelectRightView,
   onExit,
   cinemaMode = false,
@@ -445,6 +467,9 @@ export const CurtainOverlay = memo(function CurtainOverlay({
   };
 
   const showHairline = !cinemaMode || hairline;
+  const resolvedLabels = resolveCurtainLabels({ leftLabel, rightLabel, activeRightView, act2 });
+  const displayLeftLabel = resolvedLabels.left;
+  const displayRightLabel = resolvedLabels.right;
 
   return (
     <div
@@ -505,7 +530,7 @@ export const CurtainOverlay = memo(function CurtainOverlay({
             )}
             aria-hidden="true"
           >
-            {leftLabel}
+            {displayLeftLabel}
           </div>
           <div
             ref={rightLabelRef}
@@ -515,7 +540,7 @@ export const CurtainOverlay = memo(function CurtainOverlay({
             )}
             aria-hidden="true"
           >
-            {rightLabel}
+            {displayRightLabel}
           </div>
         </>
       )}
@@ -525,7 +550,7 @@ export const CurtainOverlay = memo(function CurtainOverlay({
         <div class="eridu-curtain-toolbar" role="toolbar" aria-label="Curtain comparison controls">
           <div class="eridu-curtain-tb-group">
             <span class="eridu-curtain-tb-kicker">Left</span>
-            <span class="eridu-curtain-tb-static">{leftLabel}</span>
+            <span class="eridu-curtain-tb-static">{displayLeftLabel}</span>
           </div>
 
           <Separator orientation="vertical" />

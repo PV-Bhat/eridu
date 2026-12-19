@@ -51,7 +51,7 @@ export const GlyphPrimer = memo(function GlyphPrimer({ className }: GlyphPrimerP
           <path
             d="M 38 18 L 74 18 M 102 18 L 194 18"
             fill="none"
-            stroke="var(--primary, #e8846b)"
+            stroke="var(--primary, #f08a45)"
             stroke-width="2"
             stroke-linecap="round"
           />
@@ -62,7 +62,7 @@ export const GlyphPrimer = memo(function GlyphPrimer({ className }: GlyphPrimerP
           <line x1="12" y1="18" x2="38" y2="18" stroke="var(--foreground, #1b2133)" stroke-width="1.8" />
           {/* Evaluation pin rising past threshold */}
           <g class="me-primer-pin-pass">
-            <path d="M 7 15 L 12 18 L 7 21 Z" fill="var(--primary, #e8846b)" stroke="var(--foreground, #1b2133)" stroke-width="0.9" />
+            <path d="M 7 15 L 12 18 L 7 21 Z" fill="var(--primary, #f08a45)" stroke="var(--foreground, #1b2133)" stroke-width="0.9" />
           </g>
 
           {/* Mechanical Sunrise Gate (applied — dark ink #263342 frame/rail + peach #F2A679 sun dome) */}
@@ -82,9 +82,9 @@ export const GlyphPrimer = memo(function GlyphPrimer({ className }: GlyphPrimerP
           </g>
 
           {/* Flowing raised beads */}
-          <circle cx="114" cy="18" r="3.2" fill="var(--primary, #e8846b)" stroke="var(--foreground, #1b2133)" stroke-width="0.8" class="me-primer-bead-1" />
-          <circle cx="114" cy="18" r="3.2" fill="var(--primary, #e8846b)" stroke="var(--foreground, #1b2133)" stroke-width="0.8" class="me-primer-bead-2" />
-          <circle cx="114" cy="18" r="3.2" fill="var(--primary, #e8846b)" stroke="var(--foreground, #1b2133)" stroke-width="0.8" class="me-primer-bead-3" />
+          <circle cx="114" cy="18" r="3.2" fill="var(--primary, #f08a45)" stroke="var(--foreground, #1b2133)" stroke-width="0.8" class="me-primer-bead-1" />
+          <circle cx="114" cy="18" r="3.2" fill="var(--primary, #f08a45)" stroke="var(--foreground, #1b2133)" stroke-width="0.8" class="me-primer-bead-2" />
+          <circle cx="114" cy="18" r="3.2" fill="var(--primary, #f08a45)" stroke="var(--foreground, #1b2133)" stroke-width="0.8" class="me-primer-bead-3" />
 
           {/* Destination house emblem */}
           <g class="me-primer-house-receive">

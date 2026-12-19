@@ -22,6 +22,69 @@
 
 export const PROJECT_ERIDU_VERSION = "v12";
 
+const VERSION_GLYPH_CELL_W = 20;
+const VERSION_DOT_CELL_W = 12;
+
+function versionGlyphSvg(ch: string, cx: number, idx: number): string {
+  const id = `ver-${idx}-${ch === "." ? "dot" : ch}`;
+  switch (ch) {
+    case "v":
+    case "V":
+      return `<path id="${id}" d="M${(cx - 7).toFixed(1)} 449L${cx.toFixed(1)} 467L${(cx + 7).toFixed(1)} 449" />`;
+    case ".":
+      return `<circle id="${id}" cx="${cx.toFixed(1)}" cy="466" r="1.9" fill="#f3ede6" stroke="none" />`;
+    case "0":
+      return `<ellipse id="${id}" cx="${cx.toFixed(1)}" cy="454.5" rx="8" ry="12.5" />`;
+    case "1":
+      return `<path id="${id}" d="M${(cx - 5).toFixed(1)} 447L${(cx + 1).toFixed(1)} 442V467" />`;
+    case "2":
+      return `<path id="${id}" d="M${(cx - 7).toFixed(1)} 448A8 7.5 0 1 1 ${(cx + 7).toFixed(1)} 453L${(cx - 7).toFixed(1)} 467H${(cx + 8).toFixed(1)}" />`;
+    case "3":
+      return `<path id="${id}" d="M${(cx - 7).toFixed(1)} 445.5C${(cx - 4).toFixed(1)} 441.5 ${(cx + 7).toFixed(1)} 441.5 ${(cx + 7).toFixed(1)} 448C${(cx + 7).toFixed(1)} 452 ${(cx + 3).toFixed(1)} 454 ${(cx - 1).toFixed(1)} 454.5C${(cx + 4).toFixed(1)} 455 ${(cx + 8).toFixed(1)} 457.5 ${(cx + 8).toFixed(1)} 461.5C${(cx + 8).toFixed(1)} 467 ${(cx - 4).toFixed(1)} 468.5 ${(cx - 8).toFixed(1)} 464" />`;
+    case "4":
+      return `<path id="${id}" d="M${(cx + 5).toFixed(1)} 467V442L${(cx - 8).toFixed(1)} 459H${(cx + 8).toFixed(1)}" />`;
+    case "5":
+      return `<path id="${id}" d="M${(cx + 7).toFixed(1)} 442H${(cx - 6).toFixed(1)}L${(cx - 7).toFixed(1)} 453.5C${(cx - 3).toFixed(1)} 451 ${(cx + 8).toFixed(1)} 452 ${(cx + 8).toFixed(1)} 459.5C${(cx + 8).toFixed(1)} 466 ${(cx - 3).toFixed(1)} 468.5 ${(cx - 8).toFixed(1)} 464.5" />`;
+    case "6":
+      return `<path id="${id}" d="M${(cx + 6).toFixed(1)} 444C${(cx + 1).toFixed(1)} 440 ${(cx - 8).toFixed(1)} 444 ${(cx - 8).toFixed(1)} 456C${(cx - 8).toFixed(1)} 464 ${(cx - 3).toFixed(1)} 467 ${(cx + 1).toFixed(1)} 467C${(cx + 6).toFixed(1)} 467 ${(cx + 8).toFixed(1)} 463 ${(cx + 8).toFixed(1)} 459C${(cx + 8).toFixed(1)} 454 ${(cx + 4).toFixed(1)} 451.5 ${(cx - 1).toFixed(1)} 451.5C${(cx - 5).toFixed(1)} 451.5 ${(cx - 8).toFixed(1)} 454 ${(cx - 8).toFixed(1)} 458" />`;
+    case "7":
+      return `<path id="${id}" d="M${(cx - 8).toFixed(1)} 442H${(cx + 8).toFixed(1)}L${(cx - 2).toFixed(1)} 467" />`;
+    case "8":
+      return `<path id="${id}" d="M${cx.toFixed(1)} 454C${(cx - 6).toFixed(1)} 454 ${(cx - 7).toFixed(1)} 442 ${cx.toFixed(1)} 442C${(cx + 7).toFixed(1)} 442 ${(cx + 6).toFixed(1)} 454 ${cx.toFixed(1)} 454C${(cx - 7.5).toFixed(1)} 454 ${(cx - 8.5).toFixed(1)} 467 ${cx.toFixed(1)} 467C${(cx + 8.5).toFixed(1)} 467 ${(cx + 7.5).toFixed(1)} 454 ${cx.toFixed(1)} 454Z" />`;
+    case "9":
+      return `<path id="${id}" d="M${(cx - 6).toFixed(1)} 465C${(cx - 1).toFixed(1)} 469 ${(cx + 8).toFixed(1)} 465 ${(cx + 8).toFixed(1)} 453C${(cx + 8).toFixed(1)} 445 ${(cx + 3).toFixed(1)} 442 ${(cx - 1).toFixed(1)} 442C${(cx - 6).toFixed(1)} 442 ${(cx - 8).toFixed(1)} 446 ${(cx - 8).toFixed(1)} 450C${(cx - 8).toFixed(1)} 455 ${(cx - 4).toFixed(1)} 457.5 ${(cx + 1).toFixed(1)} 457.5C${(cx + 5).toFixed(1)} 457.5 ${(cx + 8).toFixed(1)} 455 ${(cx + 8).toFixed(1)} 451" />`;
+    default:
+      return "";
+  }
+}
+
+/**
+ * Build-time stroke-glyph version stamp renderer (Sprint 7 §6).
+ * Generates inline SVG `<g id="version-stamp">` from `package.json` so `v12.1.0` paints at `0ms`.
+ */
+export function renderVersionStampSvg(versionRaw: string): string {
+  const clean = versionRaw.trim().replace(/^v/i, "");
+  const full = `v${clean}`;
+  const major = `v${clean.split(".")[0] || "12"}`;
+  const chars = [...full].filter((c) => /[v0-9.]/i.test(c));
+  const widths = chars.map((c) => (c === "." ? VERSION_DOT_CELL_W : VERSION_GLYPH_CELL_W));
+  const totalW = widths.reduce((a, b) => a + b, 0);
+  let cursor = 505.14 - totalW / 2;
+  const shapes: string[] = [];
+  for (let i = 0; i < chars.length; i++) {
+    const w = widths[i]!;
+    const cx = cursor + w / 2;
+    const svg = versionGlyphSvg(chars[i]!, cx, i);
+    if (svg) shapes.push(`              ${svg}`);
+    cursor += w;
+  }
+  return [
+    `<g id="version-stamp" data-version="${major}" data-full-version="${full}" fill="none" stroke="#f3ede6" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">`,
+    ...shapes,
+    `            </g>`,
+  ].join("\n");
+}
+
 export const SUN_MIN_EXPOSURE = 0.08;
 export const SUN_PEAK_EXPOSURE = 0.86;
 export const SUN_HORIZON_EXPOSURE_OFFSET = 1.192;

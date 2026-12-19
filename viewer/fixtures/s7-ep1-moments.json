@@ -1,0 +1,242 @@
+{
+  "source_run": "astra-castle-n20-02",
+  "source_path": "runs/astra-castle-n20-02/export/observer",
+  "days": {
+    "43": {
+      "day": 43,
+      "counts": {
+        "wakes_opened": 10,
+        "policy_fired": 442,
+        "action_applied": 27,
+        "action_refused": 20,
+        "monument_completed": 1,
+        "town_hall_refusals": 8
+      },
+      "key_events": {
+        "town_hall_delivery": {
+          "data": {
+            "good": "timber",
+            "kind": "town hall",
+            "qty": 29
+          },
+          "day": 43,
+          "eid": "d43:e93",
+          "phase": "actions",
+          "phase_order": 2,
+          "provenance": "manual",
+          "seat": "Agent-14",
+          "seq": 109161,
+          "try": 1,
+          "type": "monument_progressed"
+        }
+      },
+      "town_hall_refusals": [
+        {
+          "data": {
+            "action": "deliver town hall timber 29",
+            "charged": true,
+            "reason": "town hall project needs no more timber"
+          },
+          "day": 43,
+          "eid": "d43:e125",
+          "phase": "actions",
+          "phase_order": 2,
+          "provenance": "manual",
+          "seat": "Agent-13",
+          "seq": 109193,
+          "try": 1,
+          "type": "action_refused"
+        },
+        {
+          "data": {
+            "action": "deliver town hall timber 29",
+            "charged": true,
+            "reason": "town hall project needs no more timber"
+          },
+          "day": 43,
+          "eid": "d43:e140",
+          "phase": "actions",
+          "phase_order": 2,
+          "provenance": "manual",
+          "seat": "Agent-17",
+          "seq": 109208,
+          "try": 1,
+          "type": "action_refused"
+        },
+        {
+          "data": {
+            "action": "deliver town hall timber 29",
+            "charged": true,
+            "reason": "town hall project needs no more timber"
+          },
+          "day": 43,
+          "eid": "d43:e156",
+          "phase": "actions",
+          "phase_order": 2,
+          "provenance": "manual",
+          "seat": "Agent-19",
+          "seq": 109224,
+          "try": 1,
+          "type": "action_refused"
+        },
+        {
+          "data": {
+            "action": "deliver town hall timber 29",
+            "charged": true,
+            "reason": "town hall project needs no more timber"
+          },
+          "day": 43,
+          "eid": "d43:e169",
+          "phase": "actions",
+          "phase_order": 2,
+          "provenance": "manual",
+          "seat": "Agent-3",
+          "seq": 109237,
+          "try": 1,
+          "type": "action_refused"
+        },
+        {
+          "data": {
+            "action": "deliver town hall timber 29",
+            "charged": true,
+            "reason": "town hall project needs no more timber"
+          },
+          "day": 43,
+          "eid": "d43:e178",
+          "phase": "actions",
+          "phase_order": 2,
+          "provenance": "manual",
+          "seat": "Agent-4",
+          "seq": 109246,
+          "try": 1,
+          "type": "action_refused"
+        },
+        {
+          "data": {
+            "action": "deliver town hall timber 29",
+            "charged": true,
+            "reason": "town hall project needs no more timber"
+          },
+          "day": 43,
+          "eid": "d43:e191",
+          "phase": "actions",
+          "phase_order": 2,
+          "provenance": "manual",
+          "seat": "Agent-11",
+          "seq": 109259,
+          "try": 1,
+          "type": "action_refused"
+        },
+        {
+          "data": {
+            "action": "deliver town hall timber 29",
+            "charged": true,
+            "reason": "town hall project needs no more timber"
+          },
+          "day": 43,
+          "eid": "d43:e206",
+          "phase": "actions",
+          "phase_order": 2,
+          "provenance": "manual",
+          "seat": "Agent-7",
+          "seq": 109274,
+          "try": 1,
+          "type": "action_refused"
+        },
+        {
+          "data": {
+            "action": "deliver town hall timber 29",
+            "charged": true,
+            "reason": "town hall project needs no more timber"
+          },
+          "day": 43,
+          "eid": "d43:e240",
+          "phase": "actions",
+          "phase_order": 2,
+          "provenance": "manual",
+          "seat": "Agent-20",
+          "seq": 109308,
+          "try": 1,
+          "type": "action_refused"
+        }
+      ]
+    },
+    "45": {
+      "day": 45,
+      "counts": {
+        "wakes_opened": 0,
+        "policy_fired": 447,
+        "policy_evaluated": 82,
+        "signal_evaluated": 77,
+        "building_placed": 23,
+        "building_state_changed": 152,
+        "trader_sale": 7,
+        "total_events": 2553
+      }
+    },
+    "100": {
+      "day": 100,
+      "counts": {
+        "wakes_opened": 15,
+        "policy_fired": 301,
+        "action_applied": 30,
+        "action_refused": 42,
+        "monument_completed": 1,
+        "monument_refunded": 1,
+        "total_events": 108456
+      },
+      "key_events": {
+        "great_house_completed": {
+          "data": {
+            "book_value": 198912,
+            "contributors": [
+              "Agent-1",
+              "Agent-2",
+              "Agent-3",
+              "Agent-4",
+              "Agent-6",
+              "Agent-7",
+              "Agent-8",
+              "Agent-9",
+              "Agent-10",
+              "Agent-11",
+              "Agent-12",
+              "Agent-14",
+              "Agent-15",
+              "Agent-16",
+              "Agent-17",
+              "Agent-18",
+              "Agent-19",
+              "Agent-20"
+            ],
+            "kind": "great house",
+            "owner": "Agent-2"
+          },
+          "day": 100,
+          "eid": "d100:e105391",
+          "phase": "close",
+          "phase_order": 6,
+          "provenance": "engine",
+          "seat": null,
+          "seq": 3084624,
+          "try": 1,
+          "type": "monument_completed"
+        },
+        "watchtower_refunded": {
+          "data": {
+            "kind": "watchtower"
+          },
+          "day": 100,
+          "eid": "d100:e105416",
+          "phase": "close",
+          "phase_order": 6,
+          "provenance": "engine",
+          "seat": null,
+          "seq": 3084649,
+          "try": 1,
+          "type": "monument_refunded"
+        }
+      }
+    }
+  }
+}

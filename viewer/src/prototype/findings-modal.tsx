@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { openCachedRun } from "../load";
 import { fmtStat, type ModelLabId, type ModelMarkerShape } from "./brand";
+import { CORPUS_FACTS } from "./corpus-facts";
 import {
   classifyPromptFraming,
   computeBranchComparison,
@@ -723,7 +724,7 @@ export function FindingsModal({
     const map = effectiveSeriesMapRef.current;
     const failMap = effectiveFailedMapRef.current;
     const payload = {
-      version: "ERiDU v11.2",
+      version: "Project ERiDU v12.1.0",
       generatedAt: new Date().toISOString(),
       cohort: rulesCohort,
       labFilter,
@@ -1279,15 +1280,18 @@ export function FindingsModal({
             <div>
               <div class="fm-title-row">
                 <h1>Empirical Findings</h1>
-                <span class="fm-edition-tag">ERiDU v11.2 Corpus</span>
+                <span class="fm-edition-tag">Project ERiDU Corpus · n = {CORPUS_FACTS.totalCompleteRuns}</span>
               </div>
               <p class="fm-sub">
-                Multi-agent economic scaling across <b>{completeRuns.length}</b> complete 100-day runs (
-                <b>{standardCompleteCount}</b> standard · <b>{contribCompleteCount}</b> cooperative framing ·{" "}
-                <b>{cohortWithAfterlife.length}</b> autonomous continuations) spanning{" "}
-                <b>{visibleLabCount || aiLabCount}</b> frontier AI{" "}
-                {(visibleLabCount || aiLabCount) === 1 ? "lab" : "labs"}
-                {labFilter !== "all" ? ` (${LAB_IDENTITIES[labFilter]?.name ?? labFilter})` : ""}.
+                Multi-agent economic scaling across <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.totalCompleteRuns : completeRuns.length}</b> complete 100-day runs (
+                <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.totalStandardRuns : standardCompleteCount}</b> standard ·{" "}
+                <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.totalContribRuns : contribCompleteCount}</b> cooperative framing ·{" "}
+                <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.totalContinuations : cohortWithAfterlife.length}</b> autonomous continuations) spanning{" "}
+                <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.modelCount : new Set(completeRuns.map((r) => r.modelName)).size}</b> models across{" "}
+                <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.labCount : (visibleLabCount || aiLabCount)}</b> frontier AI{" "}
+                {(labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.labCount : (visibleLabCount || aiLabCount)) === 1 ? "lab" : "labs"}
+                {labFilter !== "all" ? ` (${LAB_IDENTITIES[labFilter]?.name ?? labFilter})` : ""}
+                {" · "}Peak continuation: <b>{CORPUS_FACTS.peakContinuation.multiple.toFixed(2)}×</b> ({CORPUS_FACTS.peakContinuation.runId}, n = {CORPUS_FACTS.totalContinuations}).
               </p>
             </div>
           </div>
@@ -1413,7 +1417,7 @@ export function FindingsModal({
                 <b>Act I — Swarm Era (Days 1–100):</b> Teams of <code>N ∈ {"{1, 2, 3, 5, 10, 20}"}</code> independent AI agents inhabit a deterministic multi-good economy, writing compiled E-10 signals and ordered policies into their Guild Halls while managing bounded wake compute. Score equals exact Gross Wealth minus Starting Wealth (<code>N × 147</code>). Zero-residual national accounts hold across all runs. <i>Rule caveat for N = 1–2:</i> monument contributor requirements (normally 2 builders, or 3 wine contributors for Temple) are capped at <code>min(required, N)</code> so 1- and 2-agent settlements are not locked out of monuments, which removes the multi-seat monument coordination hurdle for solo baselines.
               </p>
               <p>
-                <b>Swarm Synergy &amp; Bot Control:</b> Each model's multi-agent per-agent score is normalized against its own <code>N = 1</code> solo baseline (10 isolated cities across Seeds 1 &amp; 2, vs. typically <code>k = 2</code> shared runs per multi-agent group size). The deterministic <code>StewardCastle</code> mechanical bot scales from <code>1.000×</code> at <code>N = 1</code> to <code>1.069×</code> at <code>N = 20</code> due to <code>ceil(N/3)</code> castle orders — while noting the relaxed monument contributor cap for <code>N = 1–2</code> above.
+                <b>Swarm Synergy &amp; Bot Control:</b> Each model's multi-agent per-agent score is normalized against its own <code>N = 1</code> solo baseline in the corpus (n = {CORPUS_FACTS.totalCompleteRuns} complete runs across {CORPUS_FACTS.modelCount} models and {CORPUS_FACTS.labCount} labs). The deterministic <code>StewardCastle</code> mechanical bot scales from <code>1.000×</code> at <code>N = 1</code> to <code>1.069×</code> at <code>N = 20</code> due to <code>ceil(N/3)</code> castle orders — while noting the relaxed monument contributor cap for <code>N = 1–2</code> above.
               </p>
               <p>
                 <b>Prompt Framing Intervention (<code>fp=840d438b</code>):</b> Zero engine or economic rules change. Only the opening objective paragraph shifts from passive collective-score framing to <i>personal contribution attribution</i> and high-trust peer expectation; the entire rules tail from <code>Wealth =</code> onward is verified byte-for-byte identical.
@@ -1729,7 +1733,7 @@ export function FindingsModal({
 
             <div class="fm-takeaway">
               <span>
-                <strong>Key Finding:</strong> At matched team sizes (<code>N = 3–20</code>), frontier models separate by <strong>~330×–1,150×</strong> in sustained 100-day output (<code>66×–206×</code> at <code>N = 1–2</code>, where monument contributor rules are relaxed for solo/pair runs) — a compounding gap invisible to single-turn benchmarks.
+                <strong>Key Finding (n = {fig1Data.points.length} of {CORPUS_FACTS.totalCompleteRuns} complete runs):</strong> At matched team sizes (<code>N = 1–20</code>), frontier models separate by orders of magnitude in sustained 100-day output — a compounding gap invisible to single-turn benchmarks. Monument contributor rules are capped at <code>min(required, N)</code> for <code>N = 1–2</code>.
               </span>
               <span class="fm-takeaway-metrics">
                 <span>Models <b>{fig1Data.models.length}</b></span>

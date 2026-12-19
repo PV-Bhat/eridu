@@ -14,15 +14,19 @@ import {
   buildAutoStoryboardFromBeats,
   evaluateStoryboardAtTime,
   getStoryboardDurationSec,
+  parseSemanticCameraTarget,
   validateStoryboard,
   type ActiveTitleCard,
   type AutoStoryboardOptions,
   type EriduStoryboardV1,
   type EvaluatedCameraSpec,
   type EvaluatedStoryboardFrame,
+  type SemanticAnchorName,
   type StoryboardCameraTarget,
   type StoryboardRenderTier,
 } from "./storyboard";
+import { episodeToStoryboard } from "./episode/episode-engine";
+import { validateEpisodeManifest } from "./episode/episode-manifest";
 import {
   DEFAULT_STAGE_FLOW_CONFIG,
   type AtmospherePreset,
@@ -75,7 +79,14 @@ export interface EriduCinemaApi {
     sb: unknown,
     opts?: { fps?: number; tier?: CinemaRenderTier },
   ): Promise<{ frameCount: number; durationSec: number }>;
+  /** Sprint 7 (v12.3.0): Load an `EpisodeManifestV1` directly for 100% offline 4K render parity. */
+  loadEpisode(
+    manifest: unknown,
+    opts?: { fps?: number; tier?: CinemaRenderTier; reducedMotion?: boolean },
+  ): Promise<{ frameCount: number; durationSec: number }>;
   renderFrameAt(tSec: number): Promise<CinemaFrameResult>;
+  /** Sprint 7 (v12.3.0): Deterministic integer frame seek (`frameIndex / activeFps`). */
+  seekFrame(frameIndex: number): Promise<CinemaFrameResult>;
   advanceFixedStep(dtSec: number): CinemaStepSnapshot;
   isFrameReady(): boolean;
   getRunStoryBeats(): StoryBeat[];
@@ -114,7 +125,9 @@ export interface CinemaRuntimeBridge {
     setCurtainSplit?: (enabled: boolean, xRatio01: number, rightViewSpec?: InfoView) => void;
     setStageFlows?: (flows: StageFlowConfig) => void;
     setPolicyFocus?: (seat: string | null, circuitId: string | null) => void;
-    resolveAnchor?: (name: "castle" | "harbor" | "world" | { seat: string }) => { pos: [number, number, number]; radius: number } | null;
+    resolveAnchor?: (
+      name: SemanticAnchorName | `seat:${string}` | `monument:${string}` | { seat: string } | { monument: string },
+    ) => { pos: [number, number, number]; radius: number } | null;
     setFocusSeats?: (seats: ReadonlySet<string> | null, dim?: number) => void;
     setCameraPose: (pos: [number, number, number], target: [number, number, number], fovDeg?: number) => void;
     setFrame: (frame: ResearchDayFrame, opts?: { mode?: "preview" | "commit" }) => void;
@@ -177,28 +190,78 @@ function nextAnimationFrame(): Promise<void> {
   });
 }
 
+const FALLBACK_SEMANTIC_ANCHORS: Readonly<Record<SemanticAnchorName, [number, number, number]>> = {
+  castle: [0, 12, 0],
+  citadel: [0, 12, 0],
+  harbor: [0, 4, 58],
+  harborMouth: [0, 4, 110],
+  canalHead: [-34, 4, -75],
+  lighthouse: [280, 18, 120],
+  offshore: [0, 14, 240],
+  seafront: [0, 6, 110],
+  royalBridge: [-34, 6, 0],
+  world: [0, 8, 0],
+};
+
+/**
+ * Resolve any semantic camera target (`citadel`, `harborMouth`, `canalHead`, `lighthouse`, `offshore`,
+ * `seafront`, `royalBridge`, `seat:<id>`, `monument:<kind>`, legacy `castle`/`harbor`/`world`, or `[x,y,z]`)
+ * through the active scene's `WorldPlan` anchor resolver with safe fallbacks.
+ */
+export function resolveSemanticTargetPosition(
+  target: StoryboardCameraTarget,
+  bridge: Pick<CinemaRuntimeBridge, "getScene">,
+): [number, number, number] {
+  const sc = bridge.getScene();
+  const parsed = parseSemanticCameraTarget(target);
+  if (parsed.kind === "vec3") return parsed.pos;
+
+  if (parsed.kind === "seat") {
+    if (sc?.resolveAnchor) {
+      const a = sc.resolveAnchor({ seat: parsed.seat }) ?? sc.resolveAnchor(`seat:${parsed.seat}`);
+      if (a) return [a.pos[0], Math.max(4, a.pos[1] + 4), a.pos[2]];
+    }
+    const seatAnchor = sc?.getSeatAnchor?.(parsed.seat);
+    if (seatAnchor) return [seatAnchor.pos[0], Math.max(4, seatAnchor.pos[1] + 4), seatAnchor.pos[2]];
+    return [0, 8, 0];
+  }
+
+  if (parsed.kind === "monument") {
+    if (sc?.resolveAnchor) {
+      const a = sc.resolveAnchor({ monument: parsed.monument }) ?? sc.resolveAnchor(`monument:${parsed.monument}`);
+      if (a) return [a.pos[0], Math.max(6, a.pos[1] + 5), a.pos[2]];
+    }
+    const castleFallback = sc?.getCastleAnchor?.();
+    if (castleFallback) return [castleFallback.pos[0], Math.max(8, castleFallback.pos[1] + 6), castleFallback.pos[2]];
+    return [0, 10, 0];
+  }
+
+  // Named world anchor (coastal + legacy aliases)
+  if (sc?.resolveAnchor) {
+    const direct = sc.resolveAnchor(parsed.name);
+    if (direct) return [direct.pos[0], Math.max(4, direct.pos[1] + 5), direct.pos[2]];
+    if (parsed.name === "citadel") {
+      const alias = sc.resolveAnchor("castle");
+      if (alias) return [alias.pos[0], Math.max(8, alias.pos[1] + 6), alias.pos[2]];
+    }
+    if (parsed.name === "harborMouth") {
+      const alias = sc.resolveAnchor("harbor");
+      if (alias) return [alias.pos[0], Math.max(4, alias.pos[1] + 5), alias.pos[2]];
+    }
+  }
+
+  if (parsed.name === "castle" || parsed.name === "citadel") {
+    const a = sc?.getCastleAnchor?.();
+    if (a) return [a.pos[0], Math.max(8, a.pos[1] + 6), a.pos[2]];
+  }
+  return [...FALLBACK_SEMANTIC_ANCHORS[parsed.name]];
+}
+
 function resolveTargetPosition(
   target: StoryboardCameraTarget,
   bridge: CinemaRuntimeBridge,
 ): [number, number, number] {
-  const sc = bridge.getScene();
-  if (Array.isArray(target)) return [target[0], target[1], target[2]];
-  if (sc?.resolveAnchor) {
-    const a = sc.resolveAnchor(target);
-    if (a) return [a.pos[0], Math.max(4, a.pos[1] + 5), a.pos[2]];
-  }
-  if (target === "castle") {
-    const a = sc?.getCastleAnchor?.();
-    if (a) return [a.pos[0], Math.max(8, a.pos[1] + 6), a.pos[2]];
-    return [0, 12, 0];
-  }
-  if (target === "harbor") return [0, 4, 58];
-  if (target === "world") return [0, 8, 0];
-  if (typeof target === "object" && target !== null && "seat" in target) {
-    const a = sc?.getSeatAnchor?.(target.seat);
-    if (a) return [a.pos[0], Math.max(4, a.pos[1] + 4), a.pos[2]];
-  }
-  return [0, 8, 0];
+  return resolveSemanticTargetPosition(target, bridge);
 }
 
 function sphericalToCameraPos(
@@ -544,12 +607,38 @@ export function createCinemaApi(bridge: CinemaRuntimeBridge): EriduCinemaApi {
     },
 
     validate(sb: unknown) {
+      if (sb && typeof sb === "object" && Array.isArray((sb as { chapters?: unknown }).chapters)) {
+        const epRes = validateEpisodeManifest(sb);
+        if (!epRes.ok || !epRes.manifest) return { ok: false, errors: epRes.errors };
+        const compiled = episodeToStoryboard(epRes.manifest);
+        const sbRes = validateStoryboard(compiled);
+        if (!sbRes.ok) return { ok: false, errors: sbRes.errors };
+        return { ok: true, durationSec: getStoryboardDurationSec(sbRes.storyboard) };
+      }
       const res = validateStoryboard(sb);
       if (!res.ok) return { ok: false, errors: res.errors };
       return { ok: true, durationSec: getStoryboardDurationSec(res.storyboard) };
     },
 
+    async loadEpisode(
+      manifest: unknown,
+      opts?: { fps?: number; tier?: CinemaRenderTier; reducedMotion?: boolean },
+    ) {
+      const epRes = validateEpisodeManifest(manifest);
+      if (!epRes.ok || !epRes.manifest) {
+        throw new Error(`Invalid episode manifest: ${epRes.errors.join("; ")}`);
+      }
+      const compiled = episodeToStoryboard(epRes.manifest, {
+        fps: opts?.fps ?? 30,
+        reducedMotion: opts?.reducedMotion,
+      });
+      return api.load(compiled, { fps: opts?.fps, tier: opts?.tier });
+    },
+
     async load(sb: unknown, opts?: { fps?: number; tier?: CinemaRenderTier }) {
+      if (sb && typeof sb === "object" && Array.isArray((sb as { chapters?: unknown }).chapters)) {
+        return api.loadEpisode(sb, opts);
+      }
       const res = validateStoryboard(sb);
       if (!res.ok) {
         throw new Error(`Invalid storyboard: ${res.errors.join("; ")}`);
@@ -649,6 +738,13 @@ export function createCinemaApi(bridge: CinemaRuntimeBridge): EriduCinemaApi {
         shotId: ev.shotId,
         ms: Number((performance.now() - t0).toFixed(2)),
       };
+    },
+
+    async seekFrame(frameIndex: number): Promise<CinemaFrameResult> {
+      const safeIdx = Math.max(0, Math.floor(Number.isFinite(frameIndex) ? frameIndex : 0));
+      const tSec = safeIdx / activeFps;
+      const res = await api.renderFrameAt(tSec);
+      return { ...res, frame: safeIdx };
     },
 
     advanceFixedStep,

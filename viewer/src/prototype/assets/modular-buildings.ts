@@ -638,19 +638,19 @@ function addRecessedArchedWindow(
     cz - lx * sinR + lz * cosR,
   ];
 
-  // Outer carved stone sill [-0.070..+0.210], side jambs [-0.050..+0.140], hood1 [-0.090..+0.170], hood2 [-0.030..+0.200]
+  // The sill, jambs and stepped hood project beyond the glazing.
   const jambW = Math.max(0.07, winW * 0.16);
-  const [sx, sy, sz] = place(0, -0.07, 0.070);
+  const [sx, sy, sz] = place(0, -0.07, 0.13);
   box(b.solid, winW + jambW * 2.1, 0.085, 0.28, pal.stoneLight, sx, sy, sz, ry);
 
   for (const side of [-1, 1]) {
-    const [jx, jy, jz] = place(side * (winW * 0.5 + jambW * 0.45), -0.005, 0.045);
+    const [jx, jy, jz] = place(side * (winW * 0.5 + jambW * 0.45), -0.005, 0.11);
     box(b.solid, jambW, winH * 0.84, 0.19, pal.stoneLight, jx, jy, jz, ry);
   }
   // Pointed/stepped Sumerian arch hood crown over window
-  const [hx1, hy1, hz1] = place(0, winH * 0.80, 0.040);
-  box(b.solid, winW + jambW * 1.9, winH * 0.135, 0.26, pal.stoneLight, hx1, hy1, hz1, ry);
-  const [hx2, hy2, hz2] = place(0, winH * 0.915, 0.085);
+  const [hx1, hy1, hz1] = place(0, winH * 0.80, 0.10);
+  box(b.solid, winW + jambW * 1.9, winH * 0.135, 0.32, pal.stoneLight, hx1, hy1, hz1, ry);
+  const [hx2, hy2, hz2] = place(0, winH * 0.915, 0.20);
   box(b.solid, winW * 0.76, winH * 0.12, 0.23, pal.stone, hx2, hy2, hz2, ry);
 
   // Deep dark shadow recess backing [-0.015..+0.045] (proud +0.045 outside wall face)
@@ -659,23 +659,22 @@ function addRecessedArchedWindow(
 
   // Glowing warm sash or mullioned glass pane set strictly proud of recess backing
   if (mode === "glass") {
-    // Inner warm glow [+0.057..+0.081], outer DoubleSide glass [+0.094..+0.116] (zero coplanar faces!)
-    const [ex, ey, ez] = place(0, 0.10, 0.069);
+    // Recess, warm inner light and outer glass end at +.045, +.10 and +.155.
+    const [ex, ey, ez] = place(0, 0.10, 0.088);
     box(b.emissive, winW * 0.64, winH * 0.58, 0.024, pal.emissive, ex, ey, ez, ry, { bottom: 0.94, top: 1.06, jitter: 0.02 });
-    const [gx, gy, gz] = place(0, 0.05, 0.105);
+    const [gx, gy, gz] = place(0, 0.05, 0.144);
     box(b.glass, winW * 0.82, winH * 0.74, 0.022, pal.glass, gx, gy, gz, ry);
   } else {
-    // Glowing pane [+0.032..+0.082] (back embedded inside recess, front +0.037 proud!)
-    const [gx, gy, gz] = place(0, 0.05, 0.057);
-    const col = mode === "ember" ? 0xff7632 : pal.emissive;
+    const [gx, gy, gz] = place(0, 0.05, 0.075);
+    const col = mode === "ember" ? 0xf08a45 : pal.emissive;
     box(b.emissive, winW * 0.78, winH * 0.73, 0.050, col, gx, gy, gz, ry, { bottom: 0.92, top: 1.08, jitter: 0.02 });
   }
 
-  // Central bronze mullion [+0.128..+0.168] + horizontal transom [+0.138..+0.156] (staggered so crossing never Z-fights!)
-  const [mx, my, mz] = place(0, 0.032, 0.148);
+  // Layer the bronze transom in front of the mullion at the crossing.
+  const [mx, my, mz] = place(0, 0.032, 0.19);
   box(b.metallic, Math.max(0.04, winW * 0.08), winH * 0.77, 0.040, pal.metal, mx, my, mz, ry);
-  const [tx, ty, tz] = place(0, winH * 0.47, 0.147);
-  box(b.metallic, winW * 0.86, Math.max(0.04, winH * 0.055), 0.018, pal.metal, tx, ty, tz, ry);
+  const [tx, ty, tz] = place(0, winH * 0.47, 0.25);
+  box(b.metallic, winW * 0.86, Math.max(0.04, winH * 0.055), 0.09, pal.metal, tx, ty, tz, ry);
 }
 
 /** Add a row of `count` recessed arched windows evenly spaced across all 4 walls of a square chamber. */
@@ -744,7 +743,7 @@ function addCarvedCornice(
   box(b.solid, w + 0.25, 0.125, w + 0.25, pal.stoneLight, 0, yTop - 0.255, 0);
   box(b.solid, w + 0.38, 0.100, w + 0.38, pal.stone, 0, yTop - 0.145, 0);
   // Subtle bronze fillet crowning the cornice edge cleanly below yTop (upper floor base embeds inside it!)
-  box(b.metallic, w + 0.44, 0.052, w + 0.44, pal.metal, 0, yTop - 0.060, 0);
+  box(b.metallic, w + 0.42, 0.068, w + 0.42, pal.metal, 0, yTop - 0.085, 0);
 }
 
 /** Refined multi-tier sculpted Mediterranean Cypress tree (grounded at `y` inside a planter or courtyard, zero crude cones!). */
@@ -1613,9 +1612,10 @@ function buildCrownModule(
         g.dispose();
       }
 
-      // Gilded bronze lantern finial & luminous apex orb right at y0 + h
+      // A low bronze calotte seats the lantern on the eight converging ribs.
       const tipBaseY = domeY + domeH - 0.06;
-      b.metallic.cyl(0.14, 0.26, finialH * 0.42, 8, pal.metal, 0, tipBaseY, 0);
+      b.metallic.dome(0.34, 8, pal.metal, 0, tipBaseY, 0, finialH * 0.68);
+      b.metallic.cyl(0.11, 0.19, finialH * 0.29, 8, pal.metal, 0, tipBaseY + finialH * 0.16, 0);
       b.metallic.cone(0.12, finialH * 0.58, 6, pal.metal, 0, tipBaseY + finialH * 0.405, 0);
       addOcta(b.emissive, Math.min(0.18, finialH * 0.24), pal.emissive, 0, y0 + h - Math.min(0.18, finialH * 0.24), 0, 0.9, 1.3, 0.9);
       break;

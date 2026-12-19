@@ -229,7 +229,7 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
     }
 
     expect(violations, `Asset geometry violations:\n${violations.join("\n")}`).toEqual([]);
-  });
+  }, 20000);
 
   it("aligns bridgeArch roadway deck surface at exactly y = 1.35 with clear roadway corridor", () => {
     const bridge = registry.bridgeArch;

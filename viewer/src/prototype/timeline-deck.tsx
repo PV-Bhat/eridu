@@ -15,6 +15,7 @@ import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fmtStat } from "./brand";
+import { formatAct2TradeNotice } from "./corpus-facts";
 import { isResearchDayCached } from "./run-adapter";
 import { COMMODITY_HEX, type AfterlifePoint, type AfterlifeSeries, type ResearchDayFrame, type TimelineMilestone } from "./types";
 import { Button, Separator, ToggleGroup, ToggleGroupItem } from "./ui/primitives";
@@ -2807,6 +2808,29 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             </Button>
           </div>
 
+          {/* Sprint 7 (§1.3 & §8.2): Score, Act II multiplier, and Day 100 layout tag live beside the day they describe */}
+          {!hideScoreReadout && (
+            <div class="etd-score-strip" aria-live="polite">
+              <span class="etd-score-val" data-act2-score="dock">
+                {inAct2 ? (md?.dayScoreText ?? "—") : shownScore != null ? fmtStat(shownScore) : "—"}
+              </span>
+              {inAct2 && md?.status === "ok" && md.multVsD100Text && md.multVsD100Text !== "—" && (
+                <span class="etd-score-mult" title={`Multiplier vs Day ${safeTotal} baseline`}>
+                  {md.multVsD100Text}
+                </span>
+              )}
+              {inAct2 && (
+                <span
+                  class="etd-layout-tag"
+                  data-act2-honesty="day100"
+                  title={formatAct2TradeNotice()}
+                >
+                  City · Day {safeTotal} layout
+                </span>
+              )}
+            </div>
+          )}
+
           {isLiveRun && !inAct2 && !loadFailed && (
             <Button
               variant={followingLive ? "warm" : "outline"}
@@ -3057,12 +3081,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
           )}
         </div>
 
-        {/* Visually-hidden canonical telemetry anchors preserved for automated audits (zero visual duplication!) */}
-        {!hideScoreReadout && (
-          <span class="etd-sr-only" data-act2-score="dock">
-            {inAct2 ? (md?.dayScoreText ?? "—") : shownScore != null ? fmtStat(shownScore) : "—"}
-          </span>
-        )}
+        {/* Visually-hidden LLM-calls telemetry anchor preserved for automated audits */}
         <span class="etd-sr-only" data-telem="act2-llm-calls">{llmCallsText}</span>
 
         <div class="etd-tb-right">
@@ -3176,10 +3195,15 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                 <div class="etd-info-title">Archival Note · {inAct2 ? "Act II (Policies & Signals)" : "Act I (Agents Playing)"}</div>
                 <p>Illustrative spatial layout · Engine is non-spatial (E2). Building positions visualize recorded aggregate ledgers and inter-agent flows.</p>
                 {inAct2 && (
-                  <p class="etd-info-sub">
-                    Autonomous continuation D{safeTotal}→D{act2TargetDay} · LLM calls: {llmCallsText}
-                    {md?.status === "ok" ? ` · ${md.multVsD100Text} vs D${safeTotal} (${compactGainText})` : ""}
-                  </p>
+                  <>
+                    <p class="etd-info-sub">
+                      {formatAct2TradeNotice()}
+                    </p>
+                    <p class="etd-info-sub">
+                      Autonomous continuation D{safeTotal}→D{act2TargetDay} · LLM calls: {llmCallsText}
+                      {md?.status === "ok" ? ` · ${md.multVsD100Text} vs D${safeTotal} (${compactGainText})` : ""}
+                    </p>
+                  </>
                 )}
                 {onOpenEconomy && (
                   <button

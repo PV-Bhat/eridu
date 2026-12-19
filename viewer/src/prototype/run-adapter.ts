@@ -1002,11 +1002,11 @@ export function hydrateCommunityCities(
       rawModel: c.model ?? "openeridu-swarm",
       modelName: c.title || brand.modelName,
       labId: brand.labId,
-      labName: c.author ? `OpenEridu · ${c.author}` : "OpenEridu",
+      labName: c.author ? `Open Eridu · ${c.author}` : "Open Eridu",
       labLogo: resolvePublicUrl(c.model ? brand.logoUrl : "/brand/eridu-sunburst-128.png"),
       labColor: c.cityTheme?.accentHex ?? (c.verifiedStatus === "verified_custom_mod" ? "#c85a32" : c.verifiedStatus === "self_reported" ? "#d97706" : "#e2b466"),
       displayTitle: c.title || slug,
-      scenario: "OpenEridu",
+      scenario: "Open Eridu",
       seed: c.seed ?? undefined,
       finalScore: score,
       isSmoke: false,
@@ -1434,6 +1434,34 @@ export function buildFrameFromRealDay(
   const carts: CartTrip[] = [];
   const cartByKey = new Map<string, CartTrip>();
   const postPublishedSeats = new Set<string>();
+  const refusalShortageBySeat = new Map<string, Set<string>>();
+  const CANONICAL_GOODS = new Set(["grain", "bread", "flax", "cloth", "timber", "furniture", "clay", "bricks", "wine", "coin"]);
+  const NON_SHORTAGE_REFUSAL_RE = /needs no more|already (?:complete|full|built|exists|open)|quota|cap\b|maximum|limit reached/i;
+  const SHORTAGE_HINT_RE = /insufficient|short|lack|need|missing|not enough|zero|empty|cannot afford|no\s+(?:grain|bread|flax|cloth|timber|furniture|clay|bricks|wine|coin)\b|stock/i;
+  const GOOD_WORD_RE = /\b(grain|bread|flax|cloth|timber|furniture|clay|bricks|wine|coin)\b/gi;
+  const recordRefusalShortage = (seatId: string, dObj: Record<string, unknown>) => {
+    if (!seatId) return;
+    const reason = typeof dObj.reason === "string" ? dObj.reason : "";
+    if (reason && NON_SHORTAGE_REFUSAL_RE.test(reason)) return;
+    const addGood = (g: string) => {
+      const norm = g.toLowerCase();
+      if (!CANONICAL_GOODS.has(norm)) return;
+      let set = refusalShortageBySeat.get(seatId);
+      if (!set) { set = new Set(); refusalShortageBySeat.set(seatId, set); }
+      set.add(norm);
+    };
+    const explicitGood = typeof dObj.good === "string" ? dObj.good : typeof dObj.item === "string" ? dObj.item : "";
+    if (explicitGood && (!reason || SHORTAGE_HINT_RE.test(reason))) {
+      addGood(explicitGood);
+    }
+    if (reason && SHORTAGE_HINT_RE.test(reason)) {
+      let m: RegExpExecArray | null;
+      GOOD_WORD_RE.lastIndex = 0;
+      while ((m = GOOD_WORD_RE.exec(reason)) !== null) {
+        if (m[1]) addGood(m[1]);
+      }
+    }
+  };
 
   const pushSeatAction = (seat: string, item: AgentActionLogItem) => {
     if (!seat) return;
@@ -1704,6 +1732,7 @@ export function buildFrameFromRealDay(
         if (ev.type === "policy_fired") {
           const pName = typeof d.name === "string" && d.name ? d.name : pid;
           const isRef = outcomeRaw === "refused";
+          if (isRef) recordRefusalShortage(seat, d);
           pushSeatAction(seat, {
             day,
             source: "auto",
@@ -1788,6 +1817,7 @@ export function buildFrameFromRealDay(
       const verb = typeof d.verb === "string" ? d.verb : typeof d.kind === "string" ? d.kind : typeof d.action === "string" ? d.action : "";
       const detail = formatActionDetail(verb, d);
       const isRef = ev.type === "action_refused";
+      if (isRef) recordRefusalShortage(seat, d);
       const isAuto = ev.phase === "policies" || Boolean(d.policy);
       const kind = classifyActionLogKind(detail, isRef, verb);
       pushSeatAction(seat, {
@@ -2217,6 +2247,35 @@ export function buildFrameFromRealDay(
 
     const identity = deriveIdentity(roles, policies.length);
 
+    // Sprint 7 (v12.1.0): Populate truthful `listedGoods` from `snapshot.seats[seat].listings`
+    // and `shortageGoods` from active zero-stock processor consumers + shortage refusals.
+    let listedGoods: Partial<Record<string, number>> | undefined;
+    if (snap?.listings && typeof snap.listings === "object") {
+      const listed: Partial<Record<string, number>> = {};
+      for (const [good, entry] of Object.entries(snap.listings)) {
+        if (entry && typeof entry.remaining === "number" && entry.remaining > 0) {
+          listed[good] = Math.round(entry.remaining);
+        }
+      }
+      listedGoods = listed;
+    }
+
+    const stockMap = snap?.stock ?? {};
+    const shortageSet = new Set<string>(refusalShortageBySeat.get(seat) ?? []);
+    const CONSUMER_INPUT_PAIRS: ReadonlyArray<readonly [BuildingRole, string]> = [
+      ["bakery", "grain"],
+      ["weavery", "flax"],
+      ["joinery", "timber"],
+      ["kiln", "clay"],
+    ];
+    for (const [role, inputGood] of CONSUMER_INPUT_PAIRS) {
+      const agg = roles[role];
+      if (agg && agg.count > 0 && (agg.working > 0 || agg.starved > 0) && (stockMap[inputGood] ?? 0) <= 0) {
+        shortageSet.add(inputGood);
+      }
+    }
+    const shortageGoods = shortageSet.size > 0 ? [...shortageSet] : undefined;
+
     return {
       seat,
       displayName: agentName(seat),
@@ -2227,7 +2286,7 @@ export function buildFrameFromRealDay(
       coin: Math.round(snap?.coin ?? 0),
       wealth: Math.round(snap?.wealth ?? 0),
       workers: snap?.workers ?? 0,
-      stock: { ...(snap?.stock ?? {}) },
+      stock: { ...stockMap },
       awake,
       wakeCause: wakeCauseBySeat.get(seat),
       sleepUntil: auto?.sleep?.until ?? null,
@@ -2255,6 +2314,8 @@ export function buildFrameFromRealDay(
       ledger,
       policyFiredTodayCount: policyEvidenceIndex.firedCountBySeat.get(seat) ?? 0,
       queuedInboxCount: queuedInboxBySeat.get(seat) ?? 0,
+      ...(listedGoods !== undefined ? { listedGoods } : {}),
+      ...(shortageGoods !== undefined ? { shortageGoods } : {}),
     };
   });
 
@@ -4069,7 +4130,7 @@ async function openCommunityBundle(slug: string, signal?: AbortSignal): Promise<
           title: regMeta.title,
           tagline: regMeta.tagline,
           author: regMeta.author,
-          engineVersion: regMeta.engineVersion ?? "OpenEridu v1",
+          engineVersion: regMeta.engineVersion ?? "Open Eridu v1",
           verifiedStatus: regMeta.verifiedStatus,
           customMods: regMeta.customMods,
           bundleSha256: regMeta.bundleSha256,
@@ -4371,7 +4432,7 @@ async function loadCommunityDayInternal(
     }
     if (bundle.submission?.title) frame.displayTitle = bundle.submission.title;
     if (bundle.submission?.engineVersion) frame.eriduVersion = bundle.submission.engineVersion;
-    if (bundle.submission?.author) frame.labName = `OpenEridu · ${bundle.submission.author}`;
+    if (bundle.submission?.author) frame.labName = `Open Eridu · ${bundle.submission.author}`;
 
     if (!evRes.unavailable) {
       dayFrameCache.set(cacheKey, frame);

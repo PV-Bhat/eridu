@@ -1,3 +1,4 @@
+import { getActiveWorldPlan } from "./world-plan";
 import {
   Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Vector3, PlaneGeometry, ShaderMaterial,
 } from "three";
@@ -10,7 +11,10 @@ import { distantModel } from "./city-visibility";
 // A quay lane must pass the foot of the ramp before crossing the road.
 // The bridge itself is elevated above this path, including its parapets.
 export function quayLaneX(z:number,side:number,dir:number,bridges:CityRoadGraph["bridges"]){
-  let x=riverCenterX(z)+side*(riverHalfWidth(z)+1.34+dir*.36);
+  const p=getActiveWorldPlan();
+  const width=riverHalfWidth(z);
+  const basin=p.kind==="coastal" && Math.abs(z-p.canalRange[0])<2*width+1;
+  let x=riverCenterX(z)+side*((basin?2:1)*width+1.34+dir*.36);
   for(const bridge of bridges){
     const c=Math.cos(bridge.angle),s=Math.sin(bridge.angle);
     const reach=7*Math.max(.95,(bridge.span+2.2)/14)+1.55;
@@ -338,18 +342,21 @@ export function createPorters() {
     const stageBase = [4, 8, 13, 18][Math.max(0, Math.min(3, Math.floor(stage)))] ?? 12;
     const baseCount = stageBase + Math.min(4, Math.floor(Math.max(0, loads) / 3));
     // West Bank: one uninterrupted continuous closed promenade circuit
-    emitBankLoop(-1, -46, 46, baseCount, 11, stage >= 2);
+    const world=getActiveWorldPlan(), coast=world.kind==="coastal";
+    const low=coast ? world.canalRange[0]+2*world.canalHalfWidth(0)+2 : -46;
+    const high=coast ? world.seafrontZ-2 : 46;
+    emitBankLoop(-1, low, high, baseCount, 11, stage >= 2);
     // East Bank: two clean closed promenade circuits flanking the Harbor plaza (never crossing/vanishing inside berth!)
     const harborClear = 8.6;
-    const northMax = Math.min(44, berth.z - harborClear);
-    const southMin = Math.max(-44, berth.z + harborClear);
-    const northSpan = Math.max(0, northMax - (-46));
-    const southSpan = Math.max(0, 46 - southMin);
+    const northMax = Math.min(high-2, berth.z - harborClear);
+    const southMin = Math.max(low+2, berth.z + harborClear);
+    const northSpan = Math.max(0, northMax - low);
+    const southSpan = Math.max(0, high - southMin);
     const totalEast = Math.max(1, northSpan + southSpan);
     const northCount = northSpan >= 12 ? Math.max(2, Math.round(baseCount * (northSpan / totalEast))) : 0;
     const southCount = southSpan >= 12 ? Math.max(2, baseCount - northCount) : 0;
-    emitBankLoop(1, -46, northMax, northCount, 29, stage >= 2 && northCount >= southCount);
-    emitBankLoop(1, southMin, 46, southCount, 47, stage >= 2 && southCount > northCount);
+    emitBankLoop(1, low, northMax, northCount, 29, stage >= 2 && northCount >= southCount);
+    emitBankLoop(1, southMin, high, southCount, 47, stage >= 2 && southCount > northCount);
     // Dockside trade-loading crew pacing short loops flanking the Harbor berth (stage >= 1 & active trade)
     if (stage >= 1 && loads > 0) {
       const dockCrew = stage >= 3 ? 4 : 2;
@@ -359,7 +366,7 @@ export function createPorters() {
         const zCenter = berth.z + flank * (6.2 + Math.floor(i / 2) * 1.4);
         const phase = t * (0.38 + i * 0.05) + i * 1.7;
         const swayZ = Math.sin(phase) * 1.35;
-        const z = zCenter + swayZ;
+        const z = Math.max(low,Math.min(high,zCenter + swayZ));
         const x = quayLaneX(z, 1, flank > 0 ? -0.55 : 0.55, bridges);
         const movingNorth = Math.cos(phase) >= 0;
         const walkSpeed = Math.min(1, Math.abs(Math.cos(phase)) * 1.6);

@@ -1,0 +1,294 @@
+/* ============================================================================
+ * Project ERiDU — Dawn Audio Dock Popover
+ * Unified Archival Parchment / Nocturnal Folio surface (tokens.css)
+ * 1px hairlines · radius <= 6px · zero pills · zero coral · zero neon glow
+ * ============================================================================ */
+
+.dawn-audio-dock {
+  position: relative;
+  width: 276px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px 13px;
+  background: var(--surface, #faf6ee);
+  color: var(--ink, #1e1914);
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  border-radius: var(--radius-lg, 6px);
+  box-shadow: var(--shadow-popover, 0 2px 6px rgba(26, 20, 14, 0.1));
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+
+.dawn-audio-dock__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+}
+
+.dawn-audio-dock__title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dawn-audio-dock__sun-mark {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.dawn-audio-dock__title {
+  margin: 0;
+  font-family: var(--font-serif, "Newsreader", Georgia, serif);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--ink, #1e1914);
+}
+
+.dawn-audio-dock__close {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 3px);
+  background: transparent;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.68));
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dawn-audio-dock__close:hover {
+  border-color: var(--hairline, rgba(30, 25, 20, 0.14));
+  color: var(--ink, #1e1914);
+}
+
+/* Harmonic phase bar: Dawn Rise / Act I / Quiet Minds */
+.dawn-audio-dock__phase {
+  margin-top: 10px;
+  padding: 8px 9px;
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  border-radius: var(--radius-md, 4px);
+  background: var(--bg, #f5efe3);
+}
+
+.dawn-audio-dock__phase-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dawn-audio-dock__phase-label {
+  font-size: 11px;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.68));
+}
+
+.dawn-audio-dock__phase-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink, #1e1914);
+}
+
+.dawn-audio-dock__phase-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--dawn-orange, #f08a45);
+}
+
+.dawn-audio-dock__phase[data-phase="act1"] .dawn-audio-dock__phase-dot {
+  background: var(--lapis, #24476e);
+}
+
+.dawn-audio-dock__phase[data-phase="quiet_minds"] {
+  border-color: color-mix(in srgb, var(--vermilion, #994226) 40%, var(--hairline, rgba(30, 25, 20, 0.14)));
+}
+
+.dawn-audio-dock__phase[data-phase="quiet_minds"] .dawn-audio-dock__phase-dot {
+  background: var(--vermilion, #994226);
+}
+
+.dawn-audio-dock__phase[data-phase="quiet_minds"] .dawn-audio-dock__phase-value {
+  color: var(--vermilion, #994226);
+}
+
+.dawn-audio-dock__phase-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.dawn-audio-dock__phase-step {
+  padding: 3px 4px;
+  border-radius: var(--radius-xs, 2px);
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.65));
+  background: transparent;
+}
+
+.dawn-audio-dock__phase-step[data-active="true"] {
+  color: var(--ink, #1e1914);
+  background: var(--surface, #faf6ee);
+  border-color: var(--dawn-orange, #f08a45);
+  font-weight: 500;
+}
+
+.dawn-audio-dock__phase[data-phase="quiet_minds"] .dawn-audio-dock__phase-step[data-active="true"] {
+  border-color: var(--vermilion, #994226);
+  color: var(--vermilion, #994226);
+}
+
+.dawn-audio-dock__phase-detail {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.72));
+}
+
+/* Primary mute / sound toggle */
+.dawn-audio-dock__toggle {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+  margin-top: 10px;
+  padding: 0 11px;
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg, #f5efe3);
+  color: var(--ink, #1e1914);
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dawn-audio-dock__toggle[aria-pressed="true"] {
+  background: var(--dawn-orange, #f08a45);
+  border-color: var(--dawn-orange, #f08a45);
+  color: #1e1914;
+}
+
+.dawn-audio-dock__toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dawn-audio-dock__kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-xs, 2px);
+  opacity: 0.72;
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 10px;
+  line-height: 1;
+}
+
+/* Volume sliders */
+.dawn-audio-dock__sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.dawn-audio-dock__row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dawn-audio-dock__row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dawn-audio-dock__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink, #1e1914);
+}
+
+.dawn-audio-dock__pct {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.72));
+  min-width: 3.5ch;
+  text-align: right;
+}
+
+.dawn-audio-dock__slider {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  margin: 4px 0;
+  border-radius: 2px;
+  background: var(--hairline, rgba(30, 25, 20, 0.14));
+  outline: none;
+  cursor: pointer;
+}
+
+.dawn-audio-dock__slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  border: 1px solid var(--ink, #1e1914);
+  background: var(--surface, #faf6ee);
+  cursor: pointer;
+}
+
+.dawn-audio-dock__slider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  border: 1px solid var(--ink, #1e1914);
+  background: var(--surface, #faf6ee);
+  cursor: pointer;
+}
+
+.dawn-audio-dock__slider:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (max-width: 899px) {
+  .dawn-audio-dock {
+    width: min(320px, calc(100vw - 24px));
+  }
+
+  .dawn-audio-dock__toggle,
+  .dawn-audio-dock__close {
+    min-height: 44px;
+  }
+
+  .dawn-audio-dock__close {
+    min-width: 44px;
+  }
+}

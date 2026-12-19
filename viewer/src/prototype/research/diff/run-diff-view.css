@@ -1,0 +1,826 @@
+/* ============================================================================
+ * Project ERiDU — Sibling Civilization Crossover & Trajectory Diff Card
+ * (`research/diff/run-diff-view.css`, v12.3.0)
+ *
+ * Dawn-themed Archival Parchment (#f5efe3/#faf6ee) & Nocturnal Folio (#121826/#182033)
+ * following `ui/tokens.css`, `DESIGN.md`, and Owner Dawn Override:
+ *   - Run A: Dawn Orange (`--dawn-orange` / `--dawn-ink`), solid line
+ *   - Run B: Lapis (`--lapis`), dashed line
+ *   - Act II quiet boundary, reversals & verified stalls: Kiln Vermilion (`--vermilion`)
+ *   - 1px hairlines, radius <= 6px, Newsreader / Inter / IBM Plex Mono tabular numerals
+ *   - Sentence case everywhere, zero coral, zero pills, zero neon glows
+ * ============================================================================ */
+
+.rdv-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 760px;
+  background-color: var(--surface);
+  background-image: var(--atlas-grain);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg, 6px);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* ───────────────────── Header ───────────────────── */
+
+.rdv-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 13px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.rdv-head-copy {
+  min-width: 0;
+}
+
+.rdv-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  text-transform: none;
+}
+
+.rdv-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.38;
+}
+
+.rdv-close-btn {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
+}
+
+.rdv-close-btn:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+  background: var(--bg);
+}
+
+/* ───────────────────── Curated Pair Tabs & Run Selectors ───────────────────── */
+
+.rdv-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 18px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.rdv-preset-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rdv-preset-tab {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--surface);
+  color: var(--foreground-secondary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-transform: none;
+  cursor: pointer;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
+}
+
+.rdv-preset-tab:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+}
+
+.rdv-preset-tab.is-active {
+  color: var(--ink);
+  border-color: var(--lapis);
+  box-shadow: inset 0 -2px 0 var(--dawn-orange);
+}
+
+.rdv-selectors {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+}
+
+.rdv-select-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rdv-select-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  text-transform: none;
+}
+
+.rdv-series-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 3px;
+  border-radius: 1px;
+}
+
+.rdv-series-swatch--a {
+  background-color: var(--dawn-orange);
+}
+
+.rdv-series-swatch--b {
+  border-top: 2px dashed var(--lapis);
+  height: 0;
+}
+
+.rdv-select-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 9px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+}
+
+.rdv-select-field:focus-within {
+  border-color: var(--lapis);
+}
+
+.rdv-select {
+  appearance: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.rdv-select:focus {
+  outline: none;
+}
+
+.rdv-swap-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--surface);
+  color: var(--muted-foreground);
+  font-size: 14px;
+  cursor: pointer;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
+}
+
+.rdv-swap-btn:hover {
+  color: var(--lapis);
+  border-color: var(--border-strong);
+}
+
+/* ───────────────────── Body ───────────────────── */
+
+.rdv-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 18px 18px;
+}
+
+/* Narrative Strip + Primary Action Door */
+
+.rdv-verdict {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md, 4px);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.rdv-verdict-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.rdv-verdict-cell + .rdv-verdict-cell {
+  border-left: 1px solid var(--hairline);
+}
+
+.rdv-verdict-key {
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+  line-height: 1.25;
+}
+
+.rdv-verdict-val {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rdv-verdict-val--dawn {
+  color: var(--dawn-ink);
+}
+
+.rdv-verdict-val--act2 {
+  color: var(--vermilion);
+}
+
+.rdv-verdict-sub {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rdv-verdict-action {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-left: 1px solid var(--hairline);
+}
+
+/* The ONE Dawn Orange primary fill button per screen (DESIGN.md: dark ink on Dawn Orange in both themes) */
+.rdv-primary-cta {
+  appearance: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-height: 38px;
+  padding: 6px 13px;
+  border: 1px solid var(--dawn-orange);
+  border-radius: var(--radius-sm, 3px);
+  background-color: var(--dawn-orange);
+  color: #1e1914;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 120ms var(--ease-atlas);
+}
+
+.rdv-primary-cta:hover {
+  filter: brightness(1.06);
+}
+
+.rdv-primary-cta-sub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+/* ───────────────────── Dual-Line SVG Trajectory Chart ───────────────────── */
+
+.rdv-chart-section {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md, 4px);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.rdv-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px 7px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.rdv-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 11.5px;
+  color: var(--foreground-secondary);
+}
+
+.rdv-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rdv-legend-run {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.rdv-legend-line {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+}
+
+.rdv-legend-line--a {
+  border-top: 2.3px solid var(--dawn-orange);
+}
+
+.rdv-legend-line--b {
+  border-top: 2px dashed var(--lapis);
+}
+
+.rdv-legend-line--quiet {
+  width: 0;
+  height: 11px;
+  border-left: 1.5px dashed var(--vermilion);
+}
+
+.rdv-scale-toggle {
+  display: inline-flex;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.rdv-scale-btn {
+  appearance: none;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.rdv-scale-btn + .rdv-scale-btn {
+  border-left: 1px solid var(--hairline);
+}
+
+.rdv-scale-btn.is-active {
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.rdv-chart-canvas {
+  padding: 6px 8px 4px;
+}
+
+.rdv-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.rdv-act2-zone {
+  fill: var(--vermilion);
+  fill-opacity: 0.045;
+}
+
+.rdv-grid {
+  stroke: var(--hairline);
+  stroke-width: 1;
+}
+
+.rdv-axis {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.rdv-tick {
+  fill: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rdv-quiet-line {
+  stroke: var(--vermilion);
+  stroke-width: 1.3;
+  stroke-dasharray: 4 3;
+}
+
+.rdv-quiet-label {
+  fill: var(--vermilion);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.rdv-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rdv-line--a {
+  stroke: var(--dawn-orange);
+  stroke-width: 2.3;
+}
+
+.rdv-line--b {
+  stroke: var(--lapis);
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+}
+
+.rdv-line--illustrative {
+  stroke-opacity: 0.72;
+  stroke-dasharray: 2 3;
+}
+
+.rdv-line--reversal-drop {
+  stroke: var(--vermilion);
+  stroke-width: 2.8;
+}
+
+.rdv-end-dot {
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.rdv-end-dot--a {
+  fill: var(--dawn-orange);
+}
+
+.rdv-end-dot--b {
+  fill: var(--lapis);
+}
+
+.rdv-marker-group {
+  cursor: pointer;
+}
+
+.rdv-marker-guide {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+
+.rdv-marker-guide--act2 {
+  stroke: var(--vermilion);
+  stroke-opacity: 0.55;
+}
+
+.rdv-marker-diamond {
+  fill: var(--dawn-orange);
+  stroke: var(--ink);
+  stroke-width: 1.3;
+}
+
+.rdv-marker-stop {
+  fill: var(--vermilion);
+  stroke: var(--surface);
+  stroke-width: 1.4;
+}
+
+.rdv-marker-peak {
+  fill: var(--surface);
+  stroke: var(--vermilion);
+  stroke-width: 1.8;
+}
+
+.rdv-marker-tag-bg {
+  fill: var(--surface);
+  stroke: var(--hairline);
+  stroke-width: 1;
+}
+
+.rdv-marker-tag-bg--act2 {
+  stroke: var(--vermilion);
+}
+
+.rdv-marker-tag-text {
+  fill: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.rdv-marker-tag-text--act2 {
+  fill: var(--vermilion);
+}
+
+.rdv-provenance-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  border-top: 1px solid var(--hairline);
+  background: var(--surface);
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.rdv-provenance-stamp {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xs, 2px);
+  background: var(--bg);
+  color: var(--foreground-secondary);
+}
+
+.rdv-provenance-stamp--est {
+  border-color: var(--vermilion);
+  color: var(--vermilion);
+}
+
+/* ───────────────────── Milestone Quick-Jump Doors ───────────────────── */
+
+.rdv-milestones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rdv-milestone-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-transform: none;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas);
+}
+
+.rdv-milestone-btn:hover {
+  border-color: var(--lapis);
+  color: var(--lapis);
+}
+
+.rdv-milestone-btn--act2 {
+  border-color: color-mix(in srgb, var(--vermilion) 45%, var(--hairline));
+}
+
+.rdv-milestone-btn--act2:hover {
+  border-color: var(--vermilion);
+  color: var(--vermilion);
+}
+
+.rdv-milestone-day {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+/* ───────────────────── Tabular Delta Table ───────────────────── */
+
+.rdv-table-section {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md, 4px);
+  overflow: hidden;
+}
+
+.rdv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.rdv-table thead th {
+  padding: 8px 10px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--hairline);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  text-align: left;
+  text-transform: none;
+}
+
+.rdv-table tbody th {
+  padding: 8px 10px;
+  font-weight: 500;
+  color: var(--foreground-secondary);
+  text-align: left;
+  vertical-align: middle;
+  border-top: 1px solid var(--hairline);
+}
+
+.rdv-table tbody td {
+  padding: 8px 10px;
+  vertical-align: middle;
+  border-top: 1px solid var(--hairline);
+  color: var(--ink);
+}
+
+.rdv-table tbody tr:first-child th,
+.rdv-table tbody tr:first-child td {
+  border-top: 0;
+}
+
+.rdv-mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rdv-muted {
+  color: var(--muted-foreground);
+}
+
+.rdv-dawn-ink {
+  color: var(--dawn-ink);
+  font-weight: 600;
+}
+
+.rdv-lapis-ink {
+  color: var(--lapis);
+  font-weight: 600;
+}
+
+.rdv-act2-ink {
+  color: var(--vermilion);
+  font-weight: 600;
+}
+
+.is-right {
+  text-align: right;
+}
+
+.rdv-row-door {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rdv-row-door:hover {
+  color: var(--lapis);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rdv-row-door--act2 {
+  color: var(--vermilion);
+}
+
+.rdv-row-door--act2:hover {
+  color: var(--vermilion);
+}
+
+.rdv-cell-sub {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.rdv-narrative {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 2px solid var(--dawn-orange);
+  background: var(--bg);
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--foreground-secondary);
+}
+
+/* ───────────────────── Narrow Viewports ───────────────────── */
+
+@media (max-width: 679px) {
+  .rdv-selectors {
+    grid-template-columns: 1fr;
+  }
+
+  .rdv-swap-btn {
+    width: 100%;
+    height: 36px;
+  }
+
+  .rdv-verdict {
+    grid-template-columns: 1fr;
+  }
+
+  .rdv-verdict-cell + .rdv-verdict-cell,
+  .rdv-verdict-action {
+    border-left: 0;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .rdv-primary-cta {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .rdv-preset-tab,
+  .rdv-milestone-btn,
+  .rdv-close-btn {
+    min-height: 40px;
+  }
+
+  .rdv-close-btn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rdv-close-btn,
+  .rdv-preset-tab,
+  .rdv-swap-btn,
+  .rdv-primary-cta,
+  .rdv-milestone-btn {
+    transition: none;
+  }
+}

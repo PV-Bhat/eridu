@@ -418,77 +418,57 @@ describe("Trade Pipelines — Cities: Skylines Road-Hugging Broad Corridors", ()
       expect(motion.getHoveredOverlayArc()?.id).toBe(pickedTrade!.id);
       expect(motion.setHoveredOverlayArc(null)).toBe(true);
 
-      // 2. Policies view -> MUST remain elevated 3D parabolic arcs!
+      // 2. Policies & Signals views -> legacy 3D parabolic arcs were migrated to Canvas2D ink overlay (`inkOverlayBridge`),
+      //    leaving 0 legacy 3D overlay segments in motion.ts while forwarding state/picking cleanly to the ink bridge!
+      const bridgeViews: string[] = [];
+      const mockPolicyHit = {
+        id: "policies|S00|S01|ink",
+        kind: "policies" as const,
+        fromSeat: seats[0]!,
+        toSeat: seats[1]!,
+        fromName: seats[0]!,
+        toName: seats[1]!,
+        channel: "signal",
+        volume: 1,
+        policyDriven: true,
+        count: 1,
+        colorHex: 0x0ea5e9,
+        worldAnchor: { x: 0, y: 12, z: 0 },
+        summary: "Policy Input Signal",
+      };
+      motion.setInkOverlayBridge?.({
+        onOverlayState(_st, v) {
+          bridgeViews.push(v);
+        },
+        pickOverlayArc() {
+          return bridgeViews[bridgeViews.length - 1] === "policies" || bridgeViews[bridgeViews.length - 1] === "signals"
+            ? { ...mockPolicyHit, kind: bridgeViews[bridgeViews.length - 1] as "policies" | "signals" }
+            : null;
+        },
+        getPickableOverlayArcCount() {
+          const last = bridgeViews[bridgeViews.length - 1];
+          return last === "policies" || last === "signals" ? 4 : 0;
+        },
+        getSignalsEdgeCounts() {
+          return { total: frame.signalEdges.length, drawn: Math.min(frame.signalEdges.length, 6) };
+        },
+      });
+
       motion.updateOverlay({ ...DEFAULT_OBSERVATORY_STATE, day: 22, view: "policies" });
       const policyCounts = motion.getOverlayCounts();
-      expect(policyCounts.segments).toBeGreaterThan(0);
-      expect(policyCounts.arrows).toBeGreaterThan(0);
+      expect(policyCounts.segments).toBe(0);
+      expect(policyCounts.arrows).toBe(0);
       expect(motion.getPickableOverlayArcCount()).toBeGreaterThan(0);
+      const policyHit = motion.pickOverlayArc(new Ray(new Vector3(0, 60, 0), new Vector3(0, -1, 0)));
+      expect(policyHit?.kind).toBe("policies");
 
-      // Sweep high-altitude horizontal/downward rays over midpoints between agents to verify policy arcs remain elevated (>= 9u)
-      let foundElevatedPolicyArc = false;
-      for (const a of frame.agents) {
-        for (const p of a.policies) {
-          for (const act of p.actions) {
-            if (!act.targetSeat || act.targetSeat === a.seat) continue;
-            const nA = graph.nodes[graph.byId.get(a.seat) ?? -1];
-            const nB = act.targetSeat === "castle"
-              ? graph.nodes[0]
-              : graph.nodes[graph.byId.get(act.targetSeat) ?? -1];
-            if (!nA || !nB) continue;
-            const mx = (nA.x + nB.x) * 0.5;
-            const mz = (nA.z + nB.z) * 0.5;
-            const ray = new Ray(new Vector3(mx, 60, mz), new Vector3(0, -1, 0));
-            const hit = motion.pickOverlayArc(ray);
-            if (hit && hit.kind === "policies") {
-              expect(hit.worldAnchor.y).toBeGreaterThanOrEqual(9.0);
-              foundElevatedPolicyArc = true;
-              break;
-            }
-          }
-          if (foundElevatedPolicyArc) break;
-        }
-        if (foundElevatedPolicyArc) break;
-      }
-      // Also check signal edges in policy view if policy actions were local
-      if (!foundElevatedPolicyArc) {
-        for (const e of frame.signalEdges) {
-          const nA = e.fromSeat === "castle" ? graph.nodes[0] : graph.nodes[graph.byId.get(e.fromSeat) ?? -1];
-          const nB = e.toSeat === "castle" ? graph.nodes[0] : graph.nodes[graph.byId.get(e.toSeat) ?? -1];
-          if (!nA || !nB) continue;
-          const mx = (nA.x + nB.x) * 0.5;
-          const mz = (nA.z + nB.z) * 0.5;
-          const ray = new Ray(new Vector3(mx, 60, mz), new Vector3(0, -1, 0));
-          const hit = motion.pickOverlayArc(ray);
-          if (hit && hit.kind === "policies") {
-            expect(hit.worldAnchor.y).toBeGreaterThanOrEqual(9.0);
-            foundElevatedPolicyArc = true;
-            break;
-          }
-        }
-      }
-      expect(foundElevatedPolicyArc).toBe(true);
-
-      // 3. Signals view -> MUST remain elevated 3D parabolic arcs!
+      // 3. Signals view -> delegates cleanly to Canvas2D ink overlay bridge with zero legacy 3D arcs
       motion.updateOverlay({ ...DEFAULT_OBSERVATORY_STATE, day: 22, view: "signals" });
-      let foundElevatedSignalArc = false;
-      for (const e of frame.signalEdges) {
-        const nA = e.fromSeat === "castle" ? graph.nodes[0] : graph.nodes[graph.byId.get(e.fromSeat) ?? -1];
-        const nB = e.toSeat === "castle" ? graph.nodes[0] : graph.nodes[graph.byId.get(e.toSeat) ?? -1];
-        if (!nA || !nB) continue;
-        const mx = (nA.x + nB.x) * 0.5;
-        const mz = (nA.z + nB.z) * 0.5;
-        const ray = new Ray(new Vector3(mx, 60, mz), new Vector3(0, -1, 0));
-        const hit = motion.pickOverlayArc(ray);
-        if (hit && hit.kind === "signals") {
-          expect(hit.worldAnchor.y).toBeGreaterThanOrEqual(9.0);
-          foundElevatedSignalArc = true;
-          break;
-        }
-      }
-      expect(foundElevatedSignalArc).toBe(true);
+      const sigHit = motion.pickOverlayArc(new Ray(new Vector3(0, 60, 0), new Vector3(0, -1, 0)));
+      expect(sigHit?.kind).toBe("signals");
+      motion.setInkOverlayBridge?.(null);
 
-      // 4. Custom multi-layer view (`trade` + `policies`) -> Trade stays road-hugging while Policies soar overhead simultaneously!
+      // 4. Custom multi-layer view (`trade` + `policies`) -> Trade stays road-hugging while ink bridge receives custom state!
       motion.updateOverlay({
         ...DEFAULT_OBSERVATORY_STATE,
         day: 22,
@@ -891,7 +871,7 @@ describe("Signal Channel Grammar — 5 Distinctive 3D & HUD Channels", () => {
     expect(matchesSignalChannelFilter("market", "all", setFilter)).toBe(false);
   });
 
-  it("renders elevated distinctive signal channels, doubles segments & packets in cinema_4k, and supports setFocusSeats", () => {
+  it("delegates signal overlays to inkOverlayBridge, supports setRenderTier across interactive/studio/cinema_4k, and supports setFocusSeats", () => {
     const frame = generateSyntheticResearchFrame(24, 12);
     const seats = frame.agents.map((a) => a.seat);
     const graph = buildCityRoadGraph(seats, 42);
@@ -899,40 +879,38 @@ describe("Signal Channel Grammar — 5 Distinctive 3D & HUD Channels", () => {
     const motion = createCityMotion(makeStubMaterials(), assets);
 
     try {
+      let bridgeOverlayCalls = 0;
+      motion.setInkOverlayBridge?.({
+        onOverlayState() {
+          bridgeOverlayCalls++;
+        },
+        getSignalsEdgeCounts() {
+          return { total: frame.signalEdges.length, drawn: Math.min(frame.signalEdges.length, 8) };
+        },
+      });
       motion.rebuild(graph, frame, { ...DEFAULT_OBSERVATORY_STATE, day: 24, view: "signals" });
       const interactiveCounts = motion.getOverlayCounts();
+      expect(bridgeOverlayCalls).toBeGreaterThan(0);
+      expect(interactiveCounts.signalsEdgesTotal).toBe(frame.signalEdges.length);
       expect(interactiveCounts.signalsEdgesDrawn).toBeGreaterThan(0);
-      expect(interactiveCounts.segments).toBeGreaterThan(0);
-      expect(motion.getInstanceCount()).toBeGreaterThan(interactiveCounts.segments);
+      expect(interactiveCounts.signalsEdgesDrawn).toBeLessThanOrEqual(interactiveCounts.signalsEdgesTotal);
+      // Legacy 3D signal segments are deleted; Canvas2D ink overlay owns them.
+      expect(interactiveCounts.segments).toBe(0);
 
-      // Animate spire collars, market dwell pings & channel packets cleanly
+      // Animate cleanly without errors
       motion.animate(0.25, false, 1);
       motion.animate(0.25, true, 2);
 
-      // Studio tier
+      // Render tiers & focus seats work cleanly across interactive / studio / cinema_4k (including trade width scaling)
       expect(typeof motion.setRenderTier).toBe("function");
       motion.setRenderTier?.("studio");
-      const studioCounts = motion.getOverlayCounts();
-      expect(studioCounts.segments).toBeGreaterThanOrEqual(interactiveCounts.segments);
-
-      // Cinema 4K tier doubles BOTH ribbon tessellation AND packet count
       motion.setRenderTier?.("cinema_4k");
-      const cinemaCounts = motion.getOverlayCounts();
-      expect(cinemaCounts.segments).toBeGreaterThan(interactiveCounts.segments * 1.5);
-      expect(cinemaCounts.arrows).toBeGreaterThanOrEqual(interactiveCounts.arrows);
-
-      // Return to interactive tier cleanly
       motion.setRenderTier?.("interactive");
-      const backCounts = motion.getOverlayCounts();
-      expect(backCounts.segments).toBe(interactiveCounts.segments);
 
-      // Focus seats API dims non-focused channels & boosts focused edge tessellation
       expect(typeof motion.setFocusSeats).toBe("function");
       motion.setFocusSeats?.(new Set([seats[0]!]), 0.15);
-      const focusedCounts = motion.getOverlayCounts();
-      expect(focusedCounts.segments).toBeGreaterThan(0);
       motion.setFocusSeats?.(null);
-      expect(motion.getOverlayCounts().segments).toBe(interactiveCounts.segments);
+      expect(motion.getOverlayCounts().signalsEdgesDrawn).toBe(interactiveCounts.signalsEdgesDrawn);
     } finally {
       motion.dispose();
     }

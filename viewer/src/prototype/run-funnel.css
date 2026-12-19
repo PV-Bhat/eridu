@@ -1,37 +1,38 @@
-/* ==========================================================================================
- * Project ERiDU v11 — North Marginalia (TopNavigationBar) + Archival Plate Catalog (RunSelectorFunnel)
- * Authoritative aesthetic: Archival Atlas (/DESIGN.md) — shadcn/ui (lyra × sera)
- *   - Default: Archival Parchment (#f5efe3 / #faf6ee, iron-gall ink #1e1914)
- *   - Dark:    Nocturnal Folio ([data-theme="dark"], #171411 / #1f1b17, vellum ink #efe8da)
- *   - Corners: 2px badges/marks · 3px controls/chips · 4px bars/cards/popovers · 6px dialog max
- *   - Strictly zero 999px pills, zero blinking/pulsing dots, zero neon glow, zero box-in-box soup
- *   - Vermilion strictly reserved for Act II; Lapis Indigo & Tarnished Brass carry catalog/UI hierarchy
- * ========================================================================================== */
-
 /* ---------- Semantic Bridge (inherits tokens.css; Archival Parchment default) ---------- */
+.platform-controls .watch-context { font-variant-numeric: tabular-nums; }
+.watch-context::before {
+  content: "";
+  width: 18px;
+  height: 10px;
+  border-radius: 2px;
+  background: linear-gradient(#302449, #aa5a52 60%, var(--dawn-orange, #f08a45) 82%, #ffd9a3);
+}
+@media (min-width: 900px) and (max-width: 1150px) {
+  .watch-context::before { display: none; }
+}
 .rf-topnav,
 .rf-backdrop,
 .rf-funnel {
-  --rf-bg: var(--background, #f7f1ea);
-  --rf-surface: var(--surface, #fbf7f2);
-  --rf-surface-translucent: var(--surface-translucent, rgba(251, 247, 242, 0.97));
-  --rf-surface-recessed: var(--surface-recessed, #efe6dc);
-  --rf-surface-hover: var(--accent, #e9ded2);
-  --rf-ink: var(--foreground, #1b2133);
-  --rf-ink-2: var(--foreground-secondary, #43495c);
-  --rf-muted: var(--muted-foreground, #6b6577);
-  --rf-border: var(--border, #e3d6c8);
-  --rf-border-strong: var(--border-strong, #c9b9a8);
-  --rf-primary: var(--primary-text, #a84a36);
-  --rf-primary-fg: var(--primary-foreground, #1b2133);
-  --rf-primary-soft: var(--primary-soft, rgba(232, 132, 107, 0.14));
-  --rf-warm: var(--accent-warm-text, #945a1e);
-  --rf-warm-soft: var(--accent-warm-soft, rgba(184, 116, 47, 0.12));
-  --rf-brass: var(--accent-brass, #b8742f);
-  --rf-brass-soft: var(--accent-brass-soft, rgba(184, 116, 47, 0.12));
-  --rf-destructive: var(--destructive, #a63128);
-  --rf-destructive-soft: var(--destructive-soft, rgba(166, 49, 40, 0.1));
-  --rf-ring: var(--ring, #a84a36);
+  --rf-bg: var(--background);
+  --rf-surface: var(--surface);
+  --rf-surface-translucent: var(--surface-translucent);
+  --rf-surface-recessed: var(--surface-recessed);
+  --rf-surface-hover: var(--accent);
+  --rf-ink: var(--foreground);
+  --rf-ink-2: var(--foreground-secondary);
+  --rf-muted: var(--muted-foreground);
+  --rf-border: var(--border);
+  --rf-border-strong: var(--border-strong);
+  --rf-primary: var(--primary-text);
+  --rf-primary-fg: var(--primary-foreground);
+  --rf-primary-soft: var(--primary-soft);
+  --rf-warm: var(--accent-warm-text);
+  --rf-warm-soft: var(--accent-warm-soft);
+  --rf-brass: var(--accent-brass);
+  --rf-brass-soft: var(--accent-brass-soft);
+  --rf-destructive: var(--destructive);
+  --rf-destructive-soft: var(--destructive-soft);
+  --rf-ring: var(--ring);
   --rf-shadow-sheet: var(--shadow-sheet, 0 1px 2px rgba(26, 20, 14, 0.08), 0 8px 24px -12px rgba(26, 20, 14, 0.18));
   --rf-shadow-popover: var(--shadow-popover, 0 2px 6px rgba(26, 20, 14, 0.1), 0 12px 28px -10px rgba(26, 20, 14, 0.22));
   --rf-serif: var(--font-serif, "Newsreader", "Iowan Old Style", Georgia, serif);
@@ -40,7 +41,7 @@
   --rf-ease: var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1));
   --rf-mono-filter: brightness(0) opacity(0.84);
   --rf-scrim: rgba(30, 24, 18, 0.36);
-  --rf-sun: #e0703a;
+  --rf-sun: var(--dawn-orange);
   color-scheme: light;
 }
 
@@ -125,382 +126,6 @@
   background: var(--rf-brass);
 }
 
-/* ==========================================================================================
- * COMPONENT 1 — North Marginalia (`TopNavigationBar`)
- * Split into two compact floating archival plates (Northwest identity + Northeast utilities)
- * leaving the center sky & horizon 100% transparent open 3D canvas (>= 91% unobstructed).
- * ========================================================================================== */
-.rf-topnav {
-  position: absolute;
-  top: 12px;
-  left: 68px;
-  right: 12px;
-  min-height: 40px;
-  z-index: 46;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0;
-  border-radius: 0;
-  background: transparent !important;
-  background-image: none !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  pointer-events: none !important;
-  font-family: var(--rf-sans);
-  color: var(--rf-ink);
-  -webkit-font-smoothing: antialiased;
-  container-type: inline-size;
-  container-name: rfnav;
-}
-.rf-topnav.is-hub .rf-nm-left,
-.rf-topnav.is-hub .rf-nm-right {
-  background-color: var(--rf-surface);
-}
-
-.rf-nm-left,
-.rf-nm-right {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  height: 40px;
-  border-radius: 4px;
-  background-color: var(--rf-surface-translucent);
-  background-image: var(--atlas-grain);
-  background-repeat: repeat;
-  border: 1px solid var(--rf-border-strong);
-  box-shadow: var(--rf-shadow-sheet);
-}
-
-.rf-nm-left {
-  gap: 7px;
-  min-width: 0;
-  flex: 0 1 auto;
-  max-width: min(620px, 60vw);
-  padding: 0 10px 0 6px;
-}
-.rf-nm-right {
-  gap: 4px;
-  flex: none;
-  padding: 0 6px;
-}
-
-.rf-nm-sep {
-  height: 18px !important;
-  flex: none;
-}
-
-/* Quiet Archival Brand Imprint ("ERiDU") so the Observatory homepage is unmistakably named */
-.rf-nm-brand {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: none;
-  height: 28px;
-  padding: 0 6px 0 4px;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--rf-ink);
-  cursor: pointer;
-  transition: background-color 140ms var(--rf-ease), border-color 140ms var(--rf-ease);
-}
-.rf-nm-brand:hover {
-  background: var(--rf-surface-recessed);
-  border-color: var(--rf-border);
-}
-.rf-nm-brand-mark {
-  width: 16px;
-  height: 15px;
-  display: block;
-  flex: none;
-  color: var(--rf-sun, #e0703a);
-}
-.rf-nm-brand-word {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  color: var(--logo-ink, var(--rf-ink));
-  line-height: 1;
-}
-.rf-nm-brand-open,
-.rf-nm-brand-project {
-  font: 300 11px/1 var(--rf-sans);
-  letter-spacing: 0.04em;
-  opacity: 0.86;
-}
-.rf-nm-brand-eridu {
-  font: 800 12.5px/1 var(--rf-sans);
-  letter-spacing: 0.06em;
-}
-.rf-nm-brand-ver {
-  font: 500 10px/1 var(--rf-mono);
-  letter-spacing: 0.02em;
-  color: var(--rf-muted);
-  background: var(--rf-surface-recessed);
-  border: 1px solid var(--rf-border);
-  padding: 2px 4px;
-  border-radius: 2px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.rf-nm-act2-tag {
-  font: 500 10.5px/1 var(--rf-mono);
-  color: var(--rf-warm);
-  background: var(--rf-warm-soft);
-  border: 1px solid color-mix(in srgb, var(--rf-warm) 28%, transparent);
-  padding: 2px 5px;
-  border-radius: 2px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-/* Run Picker Trigger (quiet monogram + crisp full model name + muted N + chevron) */
-.rf-nm-run {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  max-width: 420px;
-  height: 30px;
-  padding: 0 8px 0 6px;
-  border-radius: 3px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--rf-ink);
-  cursor: pointer;
-  transition: background-color 140ms var(--rf-ease), border-color 140ms var(--rf-ease);
-}
-.rf-nm-run:hover {
-  background: var(--rf-surface-recessed);
-  border-color: var(--rf-border);
-}
-.rf-nm-run.has-error {
-  color: var(--rf-destructive);
-}
-.rf-nm-run-name {
-  font: 600 13px/1.2 var(--rf-sans);
-  color: inherit;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rf-nm-run-scale {
-  flex: none;
-  font: 500 11.5px/1 var(--rf-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--rf-muted);
-  white-space: nowrap;
-}
-
-/* Single Canonical Score Readout (`Score 13.8M`) */
-.rf-nm-score {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  white-space: nowrap;
-  transition: opacity 150ms var(--rf-ease);
-}
-.rf-nm-score.is-preview-dim {
-  opacity: 0.56;
-}
-.rf-nm-score-lbl {
-  font: 500 11px/1 var(--rf-sans);
-  color: var(--rf-muted);
-}
-.rf-nm-score-val {
-  font: 600 14px/1 var(--rf-mono);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.015em;
-  color: var(--rf-ink);
-}
-.rf-nm-score-mult {
-  font: 500 11.5px/1 var(--rf-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--rf-muted);
-}
-.rf-nm-score-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font: 500 11.5px/1 var(--rf-sans);
-  color: var(--rf-muted);
-  white-space: nowrap;
-}
-.rf-nm-score-note.st-error,
-.rf-nm-score-note.st-invalid {
-  color: var(--rf-destructive);
-}
-.rf-nm-live-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: 2px;
-  padding: 2px 6px;
-  border-radius: 2px;
-  background: var(--rf-brass-soft);
-  border: 1px solid color-mix(in srgb, var(--rf-brass) 30%, transparent);
-  font: 500 11px/1.1 var(--rf-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--rf-ink);
-}
-
-/* Calm static Live (N) trigger: iron-gall ink text + subtle tarnished brass square */
-.rf-nm-live-btn {
-  color: var(--rf-ink) !important;
-  font-weight: 500 !important;
-  gap: 6px !important;
-  padding: 0 8px !important;
-  flex-shrink: 0 !important;
-  white-space: nowrap !important;
-}
-.rf-nm-live-btn.is-active {
-  background: var(--rf-brass-soft) !important;
-  border-color: color-mix(in srgb, var(--rf-brass) 38%, transparent) !important;
-}
-
-/* Right Controls */
-.rf-nm-director-btn {
-  gap: 5px !important;
-  height: 28px !important;
-  padding: 0 8px !important;
-  font: 500 11.5px/1 var(--rf-sans) !important;
-  color: var(--rf-ink-2) !important;
-  border-radius: 3px !important;
-}
-.rf-nm-director-btn:hover {
-  color: var(--rf-ink) !important;
-  background: var(--rf-surface-recessed) !important;
-}
-.rf-nm-director-lbl {
-  white-space: nowrap;
-}
-.rf-nm-branches-btn {
-  gap: 6px !important;
-  height: 28px !important;
-  padding: 0 8px 0 10px !important;
-  font: 500 12px/1 var(--rf-sans) !important;
-  border-radius: 3px !important;
-}
-.rf-nm-branches-btn.is-open {
-  background: var(--rf-primary-soft) !important;
-  border-color: var(--rf-primary) !important;
-  color: var(--rf-primary) !important;
-}
-.rf-nm-kbd {
-  display: inline-grid;
-  place-items: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 3px;
-  border-radius: 2px;
-  border: 1px solid var(--rf-border);
-  background: var(--rf-bg);
-  color: var(--rf-muted);
-  font: 500 10px/1 var(--rf-mono);
-}
-.rf-nm-audio-btn {
-  width: 28px !important;
-  height: 28px !important;
-  color: var(--rf-muted) !important;
-  border-radius: 3px !important;
-}
-.rf-nm-audio-btn:hover {
-  color: var(--rf-ink) !important;
-}
-.rf-nm-audio-btn.is-on {
-  color: var(--rf-primary) !important;
-  background: var(--rf-primary-soft) !important;
-}
-.rf-nm-tools-btn.is-open {
-  background: var(--rf-surface-recessed);
-  border-color: var(--rf-border-strong);
-}
-.rf-nm-theme-btn {
-  color: var(--rf-ink-2);
-}
-
-/* Tools Popover Menu (Archival Parchment dropdown, 4px architectural corners) */
-.rf-tools-wrap {
-  position: relative;
-}
-.rf-tools-popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  width: 236px;
-  border-radius: 4px;
-  background-color: var(--rf-surface);
-  background-image: var(--atlas-grain);
-  background-repeat: repeat;
-  border: 1px solid var(--rf-border-strong);
-  box-shadow: var(--rf-shadow-popover);
-  padding: 4px;
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  animation: rf-drop-in 140ms var(--rf-ease);
-}
-.rf-tools-section {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 2px 0;
-}
-.rf-tools-heading {
-  padding: 4px 8px 3px;
-  font: 600 10px/1.1 var(--rf-sans);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--rf-muted);
-}
-.rf-tools-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 29px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--rf-ink);
-  font: 500 12px/1 var(--rf-sans);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 120ms var(--rf-ease), color 120ms var(--rf-ease);
-}
-.rf-tools-item:hover {
-  background: var(--rf-surface-recessed);
-}
-.rf-tools-item.is-on {
-  background: var(--rf-primary-soft);
-  color: var(--rf-primary);
-  font-weight: 600;
-}
-.rf-tools-inline-meta {
-  font-family: var(--rf-mono);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--rf-muted);
-}
-.rf-tools-item.is-on .rf-tools-inline-meta {
-  color: var(--rf-primary);
-}
-.rf-tools-meta {
-  font: 500 10.5px/1 var(--rf-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--rf-muted);
-}
-.rf-tools-item.is-on .rf-tools-meta {
-  color: var(--rf-primary);
-}
-
 /* Shared Retry Button (strict 3px architectural corner) */
 .rf-retry-btn {
   height: 22px;
@@ -525,94 +150,86 @@
   border-color: color-mix(in srgb, var(--rf-destructive) 48%, transparent);
 }
 
-/* Responsive North Marginalia */
-@container rfnav (max-width: 720px) {
-  .rf-nm-run-scale,
-  .rf-nm-score-note {
-    display: none;
-  }
+.obs-shell .rf-topnav.platform-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 46;
+  height: 44px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  align-items: center;
+  padding-inline: 16px 8px;
+  color: var(--ink);
+  background: var(--surface) !important;
+  border-bottom: 1px solid var(--hairline) !important;
+  pointer-events: auto;
+  font: 500 13px/1 var(--font-sans);
 }
-@container rfnav (max-width: 540px) {
-  .rf-nm-score-lbl,
-  .rf-nm-score-mult,
-  .rf-nm-live-tag {
-    display: none;
-  }
+.platform-bar button, .platform-controls, .room-switcher, .platform-context {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
 }
-
-
-@media (max-width: 640px) {
-  .rf-topnav {
-    left: 52px;
-    right: 8px;
-    top: 8px;
-    height: auto;
-    min-height: 40px;
-    flex-wrap: nowrap;
-    padding: 0;
-    gap: 4px;
-    justify-content: space-between;
-  }
-  .rf-nm-left {
-    flex: 1 1 auto;
-    max-width: none;
-    height: 40px;
-    padding: 0 8px 0 4px;
-    gap: 5px;
-    min-width: 0;
-  }
-  .rf-nm-live-chip,
-  .rf-nm-live-btn {
-    display: none !important;
-  }
-  .rf-nm-brand {
-    padding: 0 4px 0 2px;
-    height: 26px;
-  }
-  .rf-nm-brand-word {
-    font-size: 10.5px;
-  }
-  .rf-nm-brand-sep {
-    display: none;
-  }
-  .rf-nm-run {
-    flex: 1 1 auto;
-    min-width: 0;
-    max-width: none;
-    height: 26px;
-    padding: 0 4px;
-    gap: 4px;
-  }
-  .rf-nm-run-name {
-    font-size: 12px;
-  }
-  .rf-nm-run-scale {
-    display: none;
-  }
-  .rf-nm-score {
-    flex: none;
-    margin-left: auto;
-    gap: 4px;
-  }
-  .rf-nm-score-lbl,
-  .rf-nm-act2-tag {
-    display: none;
-  }
-  .rf-nm-score-val {
-    font-size: 13px;
-  }
-  .rf-nm-right {
-    display: none !important;
-  }
+.platform-bar button {
+  appearance: none;
+  padding: 0 10px;
+  min-width: 44px;
+  height: 44px;
+  gap: 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  white-space: nowrap;
+  cursor: pointer;
 }
-
-@media (max-width: 520px) {
-  .rf-nm-brand {
-    padding: 0 4px;
-    gap: 0;
+.platform-bar button:hover { background: var(--accent); }
+.platform-bar .platform-home { justify-self: start; font: 500 17px var(--font-serif); }
+.platform-home svg { color: var(--dawn-orange); }
+.platform-controls { justify-content: end; }
+.platform-controls > :not(.platform-context), .platform-bar svg { flex: none; }
+.platform-controls .platform-context {
+  gap: 7px;
+  padding: 0 9px;
+  min-width: 0;
+  height: 32px;
+  border-inline: 1px solid var(--hairline);
+  font-size: 12px;
+}
+.platform-context > span:not(.rf-logo) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.platform-context small { white-space: nowrap; color: var(--muted-foreground); font: 11px var(--font-mono); }
+.room-switcher button { position: relative; color: color-mix(in srgb, var(--ink) 62%, transparent); padding-inline: 16px; }
+.room-switcher button[aria-current], .room-switcher button:hover { color: var(--ink); }
+.room-switcher button[aria-current]::after {
+  content: ""; position: absolute; inset: auto 12px 0; height: 2px; background: var(--dawn-orange);
+}
+.room-switcher svg { display: none; }
+@media (min-width: 900px) {
+  .platform-bar { transition: opacity 240ms ease; }
+  .platform-bar.is-idle:not(:has(:focus-visible)):not(:hover) { opacity: 0; }
+}
+@media (max-width: 1150px) {
+  .platform-controls button[aria-label="Share"] span { display: none; }
+  .room-switcher button { padding-inline: 10px; }
+}
+@media (max-width: 1010px) and (min-width: 900px) {
+  .platform-controls .platform-context { gap: 4px; padding-inline: 4px; font-size: 11px; }
+  .platform-context small { font-size: 10px; }
+}
+@media (max-width: 899px) {
+  .obs-shell .rf-topnav.platform-bar { grid-template-columns: auto 1fr; padding: 0 6px; }
+  .platform-home span, .platform-controls .bar-extra { display: none; }
+  .platform-controls .platform-context { height: 44px; margin-inline: auto; }
+  .platform-controls button[aria-label="Share"] span { display: inline; }
+  .room-switcher {
+    position: fixed;
+    inset: auto 0 0;
+    height: var(--room-foot);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--surface);
+    border-top: 1px solid var(--hairline);
   }
-  .rf-nm-brand-word,
-  .rf-nm-brand-ver {
-    display: none;
-  }
+  .room-switcher button { flex: 1; height: 56px; padding: 0; gap: 3px; flex-direction: column; font-size: 11px; }
+  .room-switcher button[aria-current]::after { inset: 0 14px auto; }
+  .room-switcher svg { display: block; }
 }

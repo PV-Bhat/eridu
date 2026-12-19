@@ -8,50 +8,18 @@
  * ============================================================================ */
 
 :root,
-[data-theme="light"] {
+[data-theme="light"],
+.obs-shell[data-screen][data-theme="light"] {
   color-scheme: light;
 
-  /* --- OpenERiDU Dawn Palette (Light — Opus Brand Spec §2, WCAG AA >= 4.5:1) --- */
-  --background: #f7f1ea;
-  --foreground: #1b2133;
-  --card: #fbf7f2;
-  --card-foreground: #1b2133;
-  --popover: #ffffff;
-  --popover-foreground: #1b2133;
-  --primary: #e8846b;
-  --primary-foreground: #1b2133;
-  --primary-text: #a84a36;
-  --secondary: #efe6dc;
-  --secondary-foreground: #1b2133;
-  --muted: #efe6dc;
-  --muted-foreground: #6b6577;
-  --accent: #e9ded2;
-  --accent-foreground: #1b2133;
-  --destructive: #a63128;
-  --destructive-foreground: #ffffff;
-  --border: #e3d6c8;
-  --border-strong: #c9b9a8;
-  --input: #d4c6b6;
-  --ring: #a84a36;
-
-  /* --- OpenERiDU Dawn Chrome Surface & Horizon Accents (chrome-only; never on map overlays) --- */
-  --surface: #fbf7f2;
-  --surface-translucent: rgba(251, 247, 242, 0.97);
-  --surface-elevated: #ffffff;
-  --surface-recessed: #efe6dc;
-  --foreground-secondary: #43495c;
-  --accent-warm: #b8742f;
-  --accent-warm-text: #945a1e;
-  --accent-warm-soft: rgba(184, 116, 47, 0.12);
-  --accent-brass: #b8742f;
-  --accent-brass-soft: rgba(184, 116, 47, 0.12);
-  --primary-soft: rgba(232, 132, 107, 0.14);
-  --destructive-soft: rgba(166, 49, 40, 0.10);
-  --code-bg: #efe6dc;
-  --veil: rgba(247, 241, 234, 0.86);
-  --logo-ink: #1b2133;
-  --logo-ink-on-image: #ffffff;
-  --horizon: linear-gradient(180deg, #3b3f63 0%, #8a5a66 55%, #d98a7a 80%, #f2b38a 100%);
+  --bg: #f5efe3;
+  --surface: #faf6ee;
+  --ink: #1e1914;
+  --hairline: rgba(30, 25, 20, 0.14);
+  --dawn-orange: #f08a45;
+  --dawn-ink: #b4541c;
+  --lapis: #24476e;
+  --vermilion: #994226;
 
   /* --- Archival Cotton Rag Texture (2.5% subtle paper fiber) --- */
   --atlas-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.34  0 0 0 0 0.26  0 0 0 0 0.15  0 0 0 0.032 0'/></filter><rect width='220' height='220' filter='url(%23p)'/></svg>");
@@ -82,71 +50,32 @@
   --backdrop-subtle: none;
 
   /* --- Tactile Button-Board & Full-Screen Curtain Tokens --- */
-  --radius-board: 8px;
+  --radius-board: 6px;
   --shadow-keycap: 0 2px 0 rgba(26, 20, 14, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.65);
   --shadow-keycap-pressed: 0 0 0 rgba(26, 20, 14, 0.10), inset 0 1px 2px rgba(26, 20, 14, 0.22);
   --shadow-board: 0 2px 6px rgba(26, 20, 14, 0.12), 0 14px 32px -12px rgba(26, 20, 14, 0.24);
-  --curtain-line: var(--foreground);
-  --curtain-handle-bg: #ffffff;
-  --curtain-handle-border: var(--foreground);
 
   /* --- Sprint 5 Semantic Colour Palette (one meaning each, §3.4) --- */
-  --c-select: #a84a36;
-  --c-select-fill: #e8846b;
-  --c-talk: #1a45c2;
   --c-signal: #0a5a54;
   --c-goods: #8a4900;
   --c-fired: #356a3a;
-  --c-failed: #a63128;
-  --c-rest: #4a566e;
 
   /* --- Motion --- */
   --ease-atlas: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-[data-theme="dark"] {
+[data-theme="dark"],
+.obs-shell[data-screen][data-theme="dark"] {
   color-scheme: dark;
 
-  /* --- OpenERiDU Twilight Palette (Dark — Opus Brand Spec §2, WCAG AA >= 4.5:1) --- */
-  --background: #121826;
-  --foreground: #f3ede6;
-  --card: #182033;
-  --card-foreground: #f3ede6;
-  --popover: #1f2940;
-  --popover-foreground: #f3ede6;
-  --primary: #e8846b;
-  --primary-foreground: #121826;
-  --primary-text: #f2a679;
-  --secondary: #1b2438;
-  --secondary-foreground: #f3ede6;
-  --muted: #1b2438;
-  --muted-foreground: #a9a3b4;
-  --accent: #24304a;
-  --accent-foreground: #f3ede6;
-  --destructive: #f07c74;
-  --destructive-foreground: #121826;
-  --border: #2c3752;
-  --border-strong: #3e4d70;
-  --input: #344160;
-  --ring: #e8846b;
-
+  --bg: #121826;
   --surface: #182033;
-  --surface-translucent: rgba(24, 32, 51, 0.96);
-  --surface-elevated: #1f2940;
-  --surface-recessed: #151c2c;
-  --foreground-secondary: #cdc5bc;
-  --accent-warm: #e59a54;
-  --accent-warm-text: #e59a54;
-  --accent-warm-soft: rgba(229, 154, 84, 0.15);
-  --accent-brass: #e59a54;
-  --accent-brass-soft: rgba(229, 154, 84, 0.15);
-  --primary-soft: rgba(232, 132, 107, 0.16);
-  --destructive-soft: rgba(240, 124, 116, 0.16);
-  --code-bg: #0e1320;
-  --veil: rgba(12, 16, 28, 0.82);
-  --logo-ink: #ffffff;
-  --logo-ink-on-image: #ffffff;
-  --horizon: linear-gradient(180deg, #3b3f63 0%, #8a5a66 55%, #d98a7a 80%, #f2b38a 100%);
+  --ink: #f3ede6;
+  --hairline: rgba(243, 237, 230, 0.14);
+  --dawn-orange: #f08a45;
+  --dawn-ink: #ffb46b;
+  --lapis: #7ea6cf;
+  --vermilion: #d47652;
 
   --atlas-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 0.94  0 0 0 0 0.84  0 0 0 0.032 0'/></filter><rect width='220' height='220' filter='url(%23p)'/></svg>");
 
@@ -158,19 +87,60 @@
   --shadow-keycap: 0 2px 0 rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 244, 224, 0.08);
   --shadow-keycap-pressed: 0 0 0 rgba(0, 0, 0, 0.36), inset 0 1px 3px rgba(0, 0, 0, 0.52);
   --shadow-board: 0 4px 10px rgba(0, 0, 0, 0.44), 0 18px 36px -12px rgba(0, 0, 0, 0.68);
-  --curtain-line: var(--foreground);
-  --curtain-handle-bg: #1f2940;
-  --curtain-handle-border: var(--foreground);
 
   /* --- Sprint 5 Semantic Colour Palette (Nocturnal Folio, §3.4) --- */
-  --c-select: #f2a679;
-  --c-select-fill: #e8846b;
-  --c-talk: #8db4f2;
   --c-signal: #5fd0c2;
   --c-goods: #f0a646;
   --c-fired: #8fc98a;
-  --c-failed: #f07c74;
-  --c-rest: #a9b4cc;
+}
+
+:root, [data-theme="light"], [data-theme="dark"] {
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --card-foreground: var(--ink);
+  --popover: var(--surface);
+  --popover-foreground: var(--ink);
+  --primary: var(--dawn-orange);
+  --primary-foreground: #1e1914;
+  --primary-text: var(--dawn-ink);
+  --secondary: var(--bg);
+  --secondary-foreground: var(--ink);
+  --muted: var(--bg);
+  --muted-foreground: color-mix(in srgb, var(--ink) 70%, var(--bg));
+  --accent: color-mix(in srgb, var(--lapis) 9%, var(--surface));
+  --accent-foreground: var(--ink);
+  --destructive: var(--vermilion);
+  --destructive-foreground: var(--surface);
+  --border: var(--hairline);
+  --border-strong: color-mix(in srgb, var(--ink) 30%, transparent);
+  --input: var(--border-strong);
+  --ring: var(--lapis);
+  --surface-translucent: color-mix(in srgb, var(--surface) 97%, transparent);
+  --surface-elevated: var(--surface);
+  --surface-recessed: var(--bg);
+  --foreground-secondary: color-mix(in srgb, var(--ink) 82%, var(--surface));
+  --accent-warm: var(--dawn-ink);
+  --accent-warm-text: var(--dawn-ink);
+  --accent-warm-soft: var(--primary-soft);
+  --accent-brass: var(--dawn-ink);
+  --accent-brass-soft: var(--primary-soft);
+  --primary-soft: rgba(240, 138, 69, 0.14);
+  --destructive-soft: color-mix(in srgb, var(--vermilion) 12%, transparent);
+  --code-bg: var(--bg);
+  --veil: color-mix(in srgb, var(--bg) 86%, transparent);
+  --logo-ink: var(--ink);
+  --logo-ink-on-image: #faf6ee;
+  --horizon: var(--bg);
+  --c-select: var(--lapis);
+  --c-select-fill: var(--dawn-orange);
+  --c-talk: var(--lapis);
+  --c-failed: var(--vermilion);
+  --c-rest: var(--muted-foreground);
+  --curtain-line: var(--ink);
+  --curtain-handle-bg: var(--surface);
+  --curtain-handle-border: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Per-lens semantic accent (§3.4: dock notch, active lens key, 2px legend header rule, collapsed legend chip) */

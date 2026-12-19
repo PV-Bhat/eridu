@@ -1,0 +1,327 @@
+/* ============================================================================
+ * Project ERiDU — Studio Room Index Panel (`studio-screen.css`, v12.3.0)
+ *
+ * Follows Sprint 7 Blueprint §0 & §1.5:
+ *   - Compact archival index card floating bottom-left over the live 3D shot
+ *   - Parchment / Nocturnal Folio tokens from `ui/tokens.css`
+ *   - 1px hairlines, radius <= 6px, Newsreader titles, Inter controls, IBM Plex Mono readout
+ *   - Sentence case everywhere, zero coral, zero pills, zero neon glows
+ * ============================================================================ */
+
+.st-panel {
+  position: fixed;
+  z-index: 31;
+  left: clamp(20px, 3.2vw, 56px);
+  bottom: clamp(20px, 4.5vh, 60px);
+  width: min(440px, calc(100vw - 40px));
+  max-height: calc(100dvh - 116px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  background-color: var(--surface);
+  background-image: var(--atlas-grain);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg, 6px);
+  padding: 20px 22px 10px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  transition: width 160ms var(--ease-atlas);
+}
+
+.st-panel--wide {
+  width: min(760px, calc(100vw - 40px));
+  padding-bottom: 18px;
+}
+
+.st-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.st-tab {
+  appearance: none;
+  min-height: 34px;
+  padding: 5px 2px 7px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
+}
+
+.st-tab:hover {
+  color: var(--ink);
+}
+
+.st-tab.is-active {
+  color: var(--ink);
+  border-bottom-color: var(--dawn-orange);
+}
+
+.st-subpanel {
+  margin-top: 14px;
+}
+
+.st-subpanel--audio {
+  padding-bottom: 8px;
+}
+
+.st-inline-audio-dock {
+  position: static !important;
+  width: 100% !important;
+  max-width: none !important;
+  box-shadow: none !important;
+}
+
+/* ───────────────────── Header ───────────────────── */
+
+.st-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.st-head-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.st-head-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg);
+  color: var(--lapis);
+}
+
+.st-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  text-transform: none;
+}
+
+.st-subtitle {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.3;
+}
+
+.st-close-btn {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
+}
+
+.st-close-btn:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+  background: var(--bg);
+}
+
+/* ───────────────────── Camera & Atmosphere Readout ───────────────────── */
+
+.st-readout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 12px;
+  margin-bottom: 12px;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md, 4px);
+  overflow: hidden;
+}
+
+.st-readout-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  min-width: 0;
+}
+
+.st-readout-cell:nth-child(2) {
+  border-left: 1px solid var(--hairline);
+}
+
+.st-readout-cell--wide {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--hairline);
+}
+
+.st-readout-key {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  line-height: 1.2;
+  text-transform: none;
+}
+
+.st-readout-val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.st-readout-sub {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ───────────────────── Tool Index Rows ───────────────────── */
+
+.st-tools {
+  display: flex;
+  flex-direction: column;
+}
+
+.st-tool-row {
+  appearance: none;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 52px;
+  padding: 9px 2px;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: color 140ms var(--ease-atlas), background-color 140ms var(--ease-atlas);
+}
+
+.st-tool-row:hover {
+  color: var(--lapis);
+  background: color-mix(in srgb, var(--lapis) 5%, transparent);
+}
+
+.st-tool-icon {
+  flex: none;
+  color: var(--lapis);
+}
+
+.st-tool-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.st-tool-name {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: inherit;
+  text-transform: none;
+}
+
+.st-tool-desc {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+}
+
+.st-tool-arrow {
+  font-size: 15px;
+  color: var(--lapis);
+  text-align: right;
+  transition: transform 150ms var(--ease-atlas);
+}
+
+.st-tool-row:hover .st-tool-arrow {
+  transform: translate(2px, -2px);
+}
+
+/* ───────────────────── Narrow Viewports (< 900px) ───────────────────── */
+
+@media (max-width: 899px) {
+  .st-panel {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: var(--room-foot, calc(56px + env(safe-area-inset-bottom)));
+    width: min(100%, 440px);
+    max-height: 58dvh;
+    padding: 14px 16px 6px;
+    border-radius: var(--radius-lg, 6px) var(--radius-lg, 6px) 0 0;
+  }
+
+  .st-title {
+    font-size: 22px;
+  }
+
+  .st-close-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .st-tool-row {
+    min-height: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-tool-row,
+  .st-tool-arrow,
+  .st-close-btn {
+    transition: none;
+  }
+}

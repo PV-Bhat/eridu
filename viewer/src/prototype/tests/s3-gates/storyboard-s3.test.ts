@@ -15,7 +15,7 @@ describe("Sprint 3 cinema storyboard & template gates", () => {
     if (!res.ok) return;
 
     const sb = res.storyboard;
-    expect(sb.runId).toBe("astra-guild-01");
+    expect(sb.runId).toBe("runs/from-e10/astra-guild-01/export");
     expect(getStoryboardDurationSec(sb)).toBeGreaterThan(0);
 
     // Midpoint of curtain shot (shot 1: t=4..9 -> t=6.5)
@@ -48,7 +48,7 @@ describe("Sprint 3 cinema storyboard & template gates", () => {
     if (!res.ok) return;
 
     const sb = res.storyboard;
-    expect(sb.runId).toBe("openeridu-ziggurat-metro-01");
+    expect(sb.runId).toBe("cities/openeridu-ziggurat-metro-01/cache/export");
 
     const dialShot = evaluateStoryboardAtTime(sb, 5.0);
     expect(dialShot.view).toBe("policies");

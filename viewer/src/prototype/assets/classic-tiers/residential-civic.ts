@@ -1,3 +1,4 @@
+import { BufferGeometry, Float32BufferAttribute } from "three";
 import { MeshComposer, PALETTE } from "../builder";
 import type { AnimatedSubPart, AssetBundle } from "../types";
 import {
@@ -169,6 +170,30 @@ function archedLoggiaBay(
     classicalColumn(body, cx, y, cz, colR, colH);
   }
 
+  // Carve a shallow segmental opening between each pair of capitals. The
+  // face and the intrados share their curved edge, leaving the backing dark.
+  const pitch = (spanW - colR * 2.4) / (colCount - 1);
+  const rise = Math.min(colH * 0.32, pitch * 0.4);
+  const front = proj + colR * 0.84;
+  const stone: number[] = [];
+  for (let bay = 0; bay < colCount - 1; bay++) {
+    const center = (bay + 1 - colCount / 2) * pitch;
+    const edge = (j: number, depth: number) => {
+      const a = j * Math.PI / 6;
+      return [center - pitch * 0.5 * Math.cos(a), colH - 0.07 - rise * (1 - Math.sin(a)), depth];
+    };
+    for (let j = 0; j < 6; j++) {
+      const a = edge(j, front), b = edge(j + 1, front);
+      const c = [b[0]!, colH, front], d = [a[0]!, colH, front];
+      const e = edge(j, 0.07), f = edge(j + 1, 0.07);
+      stone.push(...a, ...b, ...c, ...a, ...c, ...d, ...a, ...e, ...f, ...a, ...f, ...b);
+    }
+  }
+  const arches = new BufferGeometry();
+  arches.setAttribute("position", new Float32BufferAttribute(stone, 3));
+  body.addGeometry(arches, opts.lintelColor ?? PALETTE.stoneLight, { x, y, z, ry });
+  arches.dispose();
+
   const [ex, ez] = rotXZ(x, z, 0, proj * 0.62, ry);
   body.box(spanW + 0.16, lintelH, proj * 1.45 + 0.12, opts.lintelColor ?? PALETTE.stoneLight, ex, y + colH, ez, ry);
   if (opts.brassTrim) {
@@ -207,14 +232,14 @@ function windowRow(
   };
   for (const off of offsets) {
     if (opts.shutters) {
-      // Single wide shutter backing sits at lz = 0.018; dark recessed pane sits cleanly proud at lz = 0.034!
-      put(shutW, winH - 0.02, 0.036, shutCol, off, 0.01, 0.018);
-      put(winW, winH, 0.044, PALETTE.windowGlass, off, 0, 0.036);
+      // Shutters, glazing and the projecting stone sill use distinct depths.
+      put(shutW, winH - 0.02, 0.06, shutCol, off, 0.01, 0.02);
+      put(winW, winH, 0.07, PALETTE.windowGlass, off, 0, 0.065);
     } else {
       put(winW, winH, 0.045, PALETTE.windowGlass, off, 0, 0.024);
     }
-    put(winW + 0.18, 0.072, 0.105, sillCol, off, -0.072, 0.052);
-    put(winW + 0.22, 0.076, 0.115, PALETTE.timberDark, off, winH, 0.056);
+    put(winW + 0.18, 0.09, 0.18, sillCol, off, -0.09, 0.08);
+    put(winW + 0.22, 0.09, 0.16, 0x855033, off, winH, 0.075);
   }
 }
 
@@ -301,7 +326,8 @@ function sunlitBelvedereCupola(
 
   const finY = capY + roofH - 0.04;
   const finH = opts.finialH ?? 0.56;
-  body.cyl(0.035, 0.055, finH, 6, PALETTE.brass, x, finY, z);
+  body.cyl(0.08, Math.min(0.22, r * 0.34), finH * 0.38, 8, 0x986039, x, finY, z);
+  body.cyl(0.04, 0.06, finH * 0.62, 6, PALETTE.brass, x, finY + finH * 0.38, z);
   octa(body, 0.12, SUMER.brassBright, x, finY + finH + 0.06, z, 0.85, 1.35, 0.85);
   return finY + finH + 0.22;
 }

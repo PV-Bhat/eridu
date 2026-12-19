@@ -137,7 +137,7 @@ function resolveColor(token: string | undefined, fallback: string): string {
     case "none":
       return "none";
     case "accent":
-      return "var(--primary, #e8846b)";
+      return "var(--primary, #f08a45)";
     case "danger":
       return "var(--destructive, #a63128)";
     case "surface":
@@ -488,7 +488,7 @@ export function ActionNodeSvg({ action, compact = false }: { action: ActionNodeL
 export function DestinationEmblemSvg({ dest }: { dest: DestinationEmblemLayout }) {
   const arrowY = dest.y + dest.size * 0.5;
   const arrowStart = dest.x - 12;
-  const arrowColor = dest.confirmed ? "var(--primary, #e8846b)" : "var(--border-strong, #c9b9a8)";
+  const arrowColor = dest.confirmed ? "var(--primary, #f08a45)" : "var(--border-strong, #c9b9a8)";
   const leaderArrow = (
     <path
       d={`M ${arrowStart} ${arrowY} L ${dest.x - 2} ${arrowY} M ${dest.x - 5.5} ${arrowY - 3} L ${dest.x - 2} ${arrowY} L ${dest.x - 5.5} ${arrowY + 3}`}

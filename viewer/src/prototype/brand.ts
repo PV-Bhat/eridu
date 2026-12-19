@@ -472,15 +472,202 @@ function titleCaseWords(raw: string): string {
     .join(" ");
 }
 
+function normalizeRequestedModelId(raw: string): string {
+  return raw
+    .trim()
+    .replace(/@[^@]*$/, "")
+    .replace(/^(?:oai:|openai\/|anthropic\/|google\/|thinkingmachines\/)+/i, "")
+    .trim()
+    .toLowerCase();
+}
+
+type ExactModelEntry = Omit<ModelBrandInfo, "rawModelId"> & { defaultRawId: string };
+
+const GPT_6_2_ASTRA: ExactModelEntry = {
+  labId: "openai",
+  labName: "OpenAI",
+  labShort: "OpenAI",
+  modelName: "GPT-6.2 Astra",
+  modelShort: "Astra",
+  logoUrl: "/brand/models/openai.svg",
+  accentHex: "#10b981",
+  seriesHex: "#10b981",
+  markerShape: "circle",
+  dashArray: "",
+  defaultRawId: "gpt-6.2-astra",
+};
+
+const GPT_6_3_ASTRA: ExactModelEntry = {
+  labId: "openai",
+  labName: "OpenAI",
+  labShort: "OpenAI",
+  modelName: "GPT-6.3 Astra",
+  modelShort: "Astra 6.3",
+  logoUrl: "/brand/models/openai.svg",
+  accentHex: "#10b981",
+  seriesHex: "#34d399",
+  markerShape: "circle",
+  dashArray: "4 2",
+  defaultRawId: "gpt-6.3-astra",
+};
+
+const GPT_6_2_SOL: ExactModelEntry = {
+  labId: "openai",
+  labName: "OpenAI",
+  labShort: "OpenAI",
+  modelName: "GPT-6.2 Sol",
+  modelShort: "Sol",
+  logoUrl: "/brand/models/openai.svg",
+  accentHex: "#10b981",
+  seriesHex: "#2dd4bf",
+  markerShape: "triangle",
+  dashArray: "6 3",
+  defaultRawId: "gpt-6.2-sol",
+};
+
+const GPT_6_1_TERRA: ExactModelEntry = {
+  labId: "openai",
+  labName: "OpenAI",
+  labShort: "OpenAI",
+  modelName: "GPT-6.1 Terra",
+  modelShort: "Terra",
+  logoUrl: "/brand/models/openai.svg",
+  accentHex: "#10b981",
+  seriesHex: "#059669",
+  markerShape: "square",
+  dashArray: "5 3",
+  defaultRawId: "gpt-6.1-terra",
+};
+
+const GEMINI_4_NEON: ExactModelEntry = {
+  labId: "google",
+  labName: "Google DeepMind",
+  labShort: "DeepMind",
+  modelName: "Gemini 4 Neon",
+  modelShort: "Neon",
+  logoUrl: "/brand/models/gemini-color.svg",
+  accentHex: "#60a5fa",
+  seriesHex: "#38bdf8",
+  markerShape: "circle",
+  dashArray: "",
+  defaultRawId: "gemini-4-neon",
+};
+
+const GEMINI_4_HYDROGEN: ExactModelEntry = {
+  labId: "google",
+  labName: "Google DeepMind",
+  labShort: "DeepMind",
+  modelName: "Gemini 4 Hydrogen",
+  modelShort: "Hydrogen",
+  logoUrl: "/brand/models/gemini-color.svg",
+  accentHex: "#60a5fa",
+  seriesHex: "#6366f1",
+  markerShape: "diamond",
+  dashArray: "6 3",
+  defaultRawId: "gemini-4-hydrogen",
+};
+
+const CLAUDE_OPUS_5_5: ExactModelEntry = {
+  labId: "anthropic",
+  labName: "Anthropic",
+  labShort: "Anthropic",
+  modelName: "Claude Opus 5.5",
+  modelShort: "Opus 5.5",
+  logoUrl: "/brand/models/claude-color.svg",
+  accentHex: "#e0815e",
+  seriesHex: "#fb7185",
+  markerShape: "square",
+  dashArray: "5 3",
+  defaultRawId: "claude-opus-5-5",
+};
+
+const CLAUDE_FABLE_5_2: ExactModelEntry = {
+  labId: "anthropic",
+  labName: "Anthropic",
+  labShort: "Anthropic",
+  modelName: "Claude Fable 5.2",
+  modelShort: "Fable 5.2",
+  logoUrl: "/brand/models/claude-color.svg",
+  accentHex: "#e0815e",
+  seriesHex: "#f59e0b",
+  markerShape: "triangle",
+  dashArray: "",
+  defaultRawId: "claude-fable-5-2",
+};
+
+const INKLING_2_SMALL: ExactModelEntry = {
+  labId: "thinkingmachines",
+  labName: "Thinking Machines",
+  labShort: "Thinking Machines",
+  modelName: "Inkling 2 Small",
+  modelShort: "Inkling 2S",
+  logoUrl: "/brand/models/thinkingmachines.svg",
+  accentHex: "#cbd5e1",
+  seriesHex: "#f8fafc",
+  markerShape: "circle",
+  dashArray: "",
+  defaultRawId: "thinkingmachines/inkling-2-small",
+};
+
+const INKLING_2_MINI: ExactModelEntry = {
+  labId: "thinkingmachines",
+  labName: "Thinking Machines",
+  labShort: "Thinking Machines",
+  modelName: "Inkling 2 Mini",
+  modelShort: "Inkling 2M",
+  logoUrl: "/brand/models/thinkingmachines.svg",
+  accentHex: "#cbd5e1",
+  seriesHex: "#94a3b8",
+  markerShape: "diamond",
+  dashArray: "4 3",
+  defaultRawId: "thinkingmachines/inkling-2-mini",
+};
+
+/** Exact normalized model-ID table (Sprint 7 §8.1: zero substring guessing, never infer version from run name). */
+const EXACT_MODEL_TABLE: Readonly<Record<string, ExactModelEntry>> = {
+  "gpt-6.2-astra": GPT_6_2_ASTRA,
+  "gpt-6.2 astra": GPT_6_2_ASTRA,
+  "gpt-6.3-astra": GPT_6_3_ASTRA,
+  "gpt-6.3 astra": GPT_6_3_ASTRA,
+  "gpt-6.2-sol": GPT_6_2_SOL,
+  "gpt-6.2 sol": GPT_6_2_SOL,
+  "gpt-6.1-terra": GPT_6_1_TERRA,
+  "gpt-6.1 terra": GPT_6_1_TERRA,
+  "gemini-4-neon": GEMINI_4_NEON,
+  "gemini-4-neon-medium": GEMINI_4_NEON,
+  "gemini-4-neon-high": GEMINI_4_NEON,
+  "gemini-4-neon-low": GEMINI_4_NEON,
+  "gemini 4 neon": GEMINI_4_NEON,
+  "gemini-4-hydrogen": GEMINI_4_HYDROGEN,
+  "gemini-4-hydrogen-medium": GEMINI_4_HYDROGEN,
+  "gemini-4-hydrogen-high": GEMINI_4_HYDROGEN,
+  "gemini-4-hydrogen-low": GEMINI_4_HYDROGEN,
+  "gemini 4 hydrogen": GEMINI_4_HYDROGEN,
+  "claude-opus-5-5": CLAUDE_OPUS_5_5,
+  "claude-opus-5.5": CLAUDE_OPUS_5_5,
+  "claude opus 5.5": CLAUDE_OPUS_5_5,
+  "claude-fable-5-2": CLAUDE_FABLE_5_2,
+  "claude-fable-5.2": CLAUDE_FABLE_5_2,
+  "claude fable 5.2": CLAUDE_FABLE_5_2,
+  "inkling-2-small": INKLING_2_SMALL,
+  "inkling2-small": INKLING_2_SMALL,
+  "inkling 2 small": INKLING_2_SMALL,
+  "inkling-2-mini": INKLING_2_MINI,
+  "inkling2-mini": INKLING_2_MINI,
+  "inkling 2 mini": INKLING_2_MINI,
+};
+
 /** Resolve official lab identity, distinct per-model palette/shape/dash, SVG logo URL, and display names. */
 export function resolveModelBrand(rawModel?: string | null, runName?: string | null): ModelBrandInfo {
   const raw = (rawModel ?? "").trim();
-  const baseModel = raw.replace(/@[^@]*$/, "").trim();
-  const lower = baseModel.toLowerCase();
+  const normalized = normalizeRequestedModelId(raw);
   const runLower = (runName ?? "").trim().toLowerCase();
-  const probe = lower || runLower;
 
-  if (probe.includes("synthetic") || runLower.startsWith("synthetic:") || runLower.includes("benchmark")) {
+  if (
+    normalized.includes("synthetic") ||
+    runLower.startsWith("synthetic:") ||
+    (!raw && runLower.includes("benchmark"))
+  ) {
     const nMatch = /n=?(\d+)/i.exec(runName ?? raw);
     const nTag = nMatch ? `N=${nMatch[1]}` : "Scale";
     return {
@@ -498,316 +685,182 @@ export function resolveModelBrand(rawModel?: string | null, runName?: string | n
     };
   }
 
-  // OpenAI (3 distinct models: #10b981 circle solid, #2dd4bf triangle solid, #059669 square dashed)
-  if (lower.includes("astra") || (!lower && /(?:^|-)astra(?:$|-)/.test(runLower))) {
-    return {
-      labId: "openai",
-      labName: "OpenAI",
-      labShort: "OpenAI",
-      modelName: "GPT-6.2 Astra",
-      modelShort: "Astra",
-      logoUrl: "/brand/models/openai.svg",
-      accentHex: "#10b981",
-      seriesHex: "#10b981",
-      markerShape: "circle",
-      dashArray: "",
-      rawModelId: raw || "gpt-6.2-astra",
-    };
-  }
-  if (lower.includes("sol") || (!lower && /(?:^|-)sol(?:$|-)/.test(runLower))) {
-    return {
-      labId: "openai",
-      labName: "OpenAI",
-      labShort: "OpenAI",
-      modelName: "GPT-6.2 Sol",
-      modelShort: "Sol",
-      logoUrl: "/brand/models/openai.svg",
-      accentHex: "#10b981",
-      seriesHex: "#2dd4bf",
-      markerShape: "triangle",
-      dashArray: "6 3",
-      rawModelId: raw || "gpt-6.2-sol",
-    };
-  }
-  if (lower.includes("terra") || (!lower && /(?:^|-)terra(?:$|-)/.test(runLower))) {
-    return {
-      labId: "openai",
-      labName: "OpenAI",
-      labShort: "OpenAI",
-      modelName: "GPT-6.1 Terra",
-      modelShort: "Terra",
-      logoUrl: "/brand/models/openai.svg",
-      accentHex: "#10b981",
-      seriesHex: "#059669",
-      markerShape: "square",
-      dashArray: "5 3",
-      rawModelId: raw || "gpt-6.1-terra",
-    };
-  }
-  if (/(?:^|\/)(?:gpt|o[1-9]|openai)/i.test(probe)) {
-    const pretty = titleCaseWords(baseModel || runName || "GPT");
-    return {
-      labId: "openai",
-      labName: "OpenAI",
-      labShort: "OpenAI",
-      modelName: pretty,
-      modelShort: pretty.split(" ").slice(-1)[0] || pretty,
-      logoUrl: "/brand/models/openai.svg",
-      accentHex: "#10b981",
-      seriesHex: "#34d399",
-      markerShape: "circle",
-      dashArray: "",
-      rawModelId: raw || baseModel,
-    };
-  }
+  // Exact lookup on the normalized requested model ID — never infer version from run name!
+  if (normalized) {
+    const exact = EXACT_MODEL_TABLE[normalized];
+    if (exact) {
+      const { defaultRawId, ...rest } = exact;
+      return {
+        ...rest,
+        rawModelId: raw || defaultRawId,
+      };
+    }
 
-  // Google DeepMind (2 distinct models: #38bdf8 circle solid, #6366f1 diamond dashed)
-  if (lower.includes("neon") || (!lower && /(?:^|-)neon(?:$|-)/.test(runLower))) {
-    return {
-      labId: "google",
-      labName: "Google DeepMind",
-      labShort: "DeepMind",
-      modelName: "Gemini 4 Neon",
-      modelShort: "Neon",
-      logoUrl: "/brand/models/gemini-color.svg",
-      accentHex: "#60a5fa",
-      seriesHex: "#38bdf8",
-      markerShape: "circle",
-      dashArray: "",
-      rawModelId: raw || "gemini-4-neon",
-    };
-  }
-  if (lower.includes("hydrogen") || (!lower && /(?:^|-)hydrogen(?:$|-)/.test(runLower))) {
-    return {
-      labId: "google",
-      labName: "Google DeepMind",
-      labShort: "DeepMind",
-      modelName: "Gemini 4 Hydrogen",
-      modelShort: "Hydrogen",
-      logoUrl: "/brand/models/gemini-color.svg",
-      accentHex: "#60a5fa",
-      seriesHex: "#6366f1",
-      markerShape: "diamond",
-      dashArray: "6 3",
-      rawModelId: raw || "gemini-4-hydrogen",
-    };
-  }
-  if (probe.includes("gemini") || probe.includes("gemma") || probe.includes("google")) {
-    const pretty = titleCaseWords(baseModel || runName || "Gemini");
-    return {
-      labId: "google",
-      labName: "Google DeepMind",
-      labShort: "DeepMind",
-      modelName: pretty,
-      modelShort: pretty.split(" ").slice(-1)[0] || pretty,
-      logoUrl: "/brand/models/gemini-color.svg",
-      accentHex: "#60a5fa",
-      seriesHex: "#60a5fa",
-      markerShape: "circle",
-      dashArray: "",
-      rawModelId: raw || baseModel,
-    };
-  }
+    // Unknown requested model ID: preserve the exact raw ID verbatim (never rewrite or guess a version).
+    const rawLower = raw.toLowerCase();
+    if (/^(?:oai:|openai\/|gpt-|o[1-9]\b)/i.test(rawLower)) {
+      return {
+        labId: "openai",
+        labName: "OpenAI",
+        labShort: "OpenAI",
+        modelName: raw,
+        modelShort: raw,
+        logoUrl: "/brand/models/openai.svg",
+        accentHex: "#10b981",
+        seriesHex: "#34d399",
+        markerShape: "circle",
+        dashArray: "",
+        rawModelId: raw,
+      };
+    }
+    if (/^(?:google\/|gemini-|gemma-)/i.test(rawLower)) {
+      return {
+        labId: "google",
+        labName: "Google DeepMind",
+        labShort: "DeepMind",
+        modelName: raw,
+        modelShort: raw,
+        logoUrl: "/brand/models/gemini-color.svg",
+        accentHex: "#60a5fa",
+        seriesHex: "#60a5fa",
+        markerShape: "circle",
+        dashArray: "",
+        rawModelId: raw,
+      };
+    }
+    if (/^(?:anthropic\/|claude-)/i.test(rawLower)) {
+      return {
+        labId: "anthropic",
+        labName: "Anthropic",
+        labShort: "Anthropic",
+        modelName: raw,
+        modelShort: raw,
+        logoUrl: "/brand/models/claude-color.svg",
+        accentHex: "#e0815e",
+        seriesHex: "#e0815e",
+        markerShape: "triangle",
+        dashArray: "",
+        rawModelId: raw,
+      };
+    }
+    if (/^(?:oai:)?thinkingmachines\/|^inkling/i.test(rawLower)) {
+      return {
+        labId: "thinkingmachines",
+        labName: "Thinking Machines",
+        labShort: "Thinking Machines",
+        modelName: raw,
+        modelShort: raw,
+        logoUrl: "/brand/models/thinkingmachines.svg",
+        accentHex: "#cbd5e1",
+        seriesHex: "#e2e8f0",
+        markerShape: "circle",
+        dashArray: "",
+        rawModelId: raw,
+      };
+    }
+    if (/^(?:xai\/|grok-)/i.test(rawLower)) {
+      return {
+        labId: "xai",
+        labName: "xAI",
+        labShort: "xAI",
+        modelName: raw,
+        modelShort: raw,
+        logoUrl: "/brand/models/xai.svg",
+        accentHex: "#e2e8f0",
+        seriesHex: "#e2e8f0",
+        markerShape: "square",
+        dashArray: "",
+        rawModelId: raw,
+      };
+    }
+    if (/^(?:deepseek\/|deepseek-)/i.test(rawLower)) {
+      return {
+        labId: "deepseek",
+        labName: "DeepSeek",
+        labShort: "DeepSeek",
+        modelName: raw,
+        modelShort: raw,
+        logoUrl: "/brand/models/deepseek-color.svg",
+        accentHex: "#38bdf8",
+        seriesHex: "#0ea5e9",
+        markerShape: "triangle",
+        dashArray: "5 3",
+        rawModelId: raw,
+      };
+    }
+    if (/^(?:meta\/|llama-)/i.test(rawLower)) {
+      return {
+        labId: "meta",
+        labName: "Meta",
+        labShort: "Meta",
+        modelName: raw,
+        modelShort: raw,
+        logoUrl: "/brand/models/meta-color.svg",
+        accentHex: "#3b82f6",
+        seriesHex: "#3b82f6",
+        markerShape: "square",
+        dashArray: "",
+        rawModelId: raw,
+      };
+    }
+    if (/^(?:mistral\/|mistral-|mixtral-)/i.test(rawLower)) {
+      return {
+        labId: "mistral",
+        labName: "Mistral AI",
+        labShort: "Mistral",
+        modelName: raw,
+        modelShort: raw,
+        logoUrl: "/brand/models/mistral-color.svg",
+        accentHex: "#f97316",
+        seriesHex: "#f97316",
+        markerShape: "diamond",
+        dashArray: "",
+        rawModelId: raw,
+      };
+    }
+    if (/^(?:qwen\/|qwen-)/i.test(rawLower)) {
+      return {
+        labId: "qwen",
+        labName: "Alibaba Qwen",
+        labShort: "Qwen",
+        modelName: raw,
+        modelShort: raw,
+        logoUrl: "/brand/models/qwen-color.svg",
+        accentHex: "#8b5cf6",
+        seriesHex: "#8b5cf6",
+        markerShape: "circle",
+        dashArray: "4 3",
+        rawModelId: raw,
+      };
+    }
 
-  // Anthropic (2 distinct models: #f59e0b triangle solid, #fb7185 square dashed)
-  if (lower.includes("opus") || (!lower && /(?:^|-)opus(?:$|-)/.test(runLower))) {
     return {
-      labId: "anthropic",
-      labName: "Anthropic",
-      labShort: "Anthropic",
-      modelName: "Claude Opus 5.5",
-      modelShort: "Opus 5.5",
-      logoUrl: "/brand/models/claude-color.svg",
-      accentHex: "#e0815e",
-      seriesHex: "#fb7185",
-      markerShape: "square",
-      dashArray: "5 3",
-      rawModelId: raw || "claude-opus-5-5",
-    };
-  }
-  if (lower.includes("fable") || (!lower && /(?:^|-)fable(?:$|-)/.test(runLower))) {
-    return {
-      labId: "anthropic",
-      labName: "Anthropic",
-      labShort: "Anthropic",
-      modelName: "Claude Fable 5.2",
-      modelShort: "Fable 5.2",
-      logoUrl: "/brand/models/claude-color.svg",
-      accentHex: "#e0815e",
-      seriesHex: "#f59e0b",
-      markerShape: "triangle",
-      dashArray: "",
-      rawModelId: raw || "claude-fable-5-2",
-    };
-  }
-  if (probe.includes("claude") || probe.includes("anthropic")) {
-    const pretty = titleCaseWords(baseModel || runName || "Claude");
-    return {
-      labId: "anthropic",
-      labName: "Anthropic",
-      labShort: "Anthropic",
-      modelName: pretty,
-      modelShort: pretty.replace(/^Claude\s+/i, "") || pretty,
-      logoUrl: "/brand/models/claude-color.svg",
-      accentHex: "#e0815e",
-      seriesHex: "#e0815e",
-      markerShape: "triangle",
-      dashArray: "",
-      rawModelId: raw || baseModel,
-    };
-  }
-
-  // Thinking Machines Lab (2 distinct models: #f8fafc circle solid, #94a3b8 diamond dashed)
-  if (
-    lower.includes("inkling-2-small") ||
-    lower.includes("inkling2-small") ||
-    (!lower && /inkling.*small|inkling2s/.test(runLower))
-  ) {
-    return {
-      labId: "thinkingmachines",
-      labName: "Thinking Machines",
-      labShort: "Thinking Machines",
-      modelName: "Inkling 2 Small",
-      modelShort: "Inkling 2S",
-      logoUrl: "/brand/models/thinkingmachines.svg",
-      accentHex: "#cbd5e1",
-      seriesHex: "#f8fafc",
-      markerShape: "circle",
-      dashArray: "",
-      rawModelId: raw || "thinkingmachines/inkling-2-small",
-    };
-  }
-  if (
-    lower.includes("inkling-2-mini") ||
-    lower.includes("inkling2-mini") ||
-    (!lower && /inkling.*mini|inkling2m/.test(runLower))
-  ) {
-    return {
-      labId: "thinkingmachines",
-      labName: "Thinking Machines",
-      labShort: "Thinking Machines",
-      modelName: "Inkling 2 Mini",
-      modelShort: "Inkling 2M",
-      logoUrl: "/brand/models/thinkingmachines.svg",
-      accentHex: "#cbd5e1",
+      labId: "unknown",
+      labName: "Eridu Lab",
+      labShort: "Lab",
+      modelName: raw,
+      modelShort: raw,
+      logoUrl: "/brand/eridu-sunburst-128.png",
+      accentHex: "#94a3b8",
       seriesHex: "#94a3b8",
-      markerShape: "diamond",
-      dashArray: "4 3",
-      rawModelId: raw || "thinkingmachines/inkling-2-mini",
-    };
-  }
-  if (probe.includes("thinkingmachines") || probe.includes("inkling")) {
-    const pretty = titleCaseWords(baseModel || runName || "Inkling");
-    return {
-      labId: "thinkingmachines",
-      labName: "Thinking Machines",
-      labShort: "Thinking Machines",
-      modelName: pretty,
-      modelShort: pretty,
-      logoUrl: "/brand/models/thinkingmachines.svg",
-      accentHex: "#cbd5e1",
-      seriesHex: "#e2e8f0",
       markerShape: "circle",
-      dashArray: "",
-      rawModelId: raw || baseModel,
+      dashArray: "4 3",
+      rawModelId: raw,
     };
   }
 
-  // Future-proof providers
-  if (probe.includes("grok") || probe.includes("xai")) {
-    const pretty = titleCaseWords(baseModel || runName || "Grok");
-    return {
-      labId: "xai",
-      labName: "xAI",
-      labShort: "xAI",
-      modelName: pretty,
-      modelShort: pretty,
-      logoUrl: "/brand/models/xai.svg",
-      accentHex: "#e2e8f0",
-      seriesHex: "#e2e8f0",
-      markerShape: "square",
-      dashArray: "",
-      rawModelId: raw || baseModel,
-    };
-  }
-  if (probe.includes("deepseek")) {
-    const pretty = titleCaseWords(baseModel || runName || "DeepSeek");
-    return {
-      labId: "deepseek",
-      labName: "DeepSeek",
-      labShort: "DeepSeek",
-      modelName: pretty,
-      modelShort: pretty,
-      logoUrl: "/brand/models/deepseek-color.svg",
-      accentHex: "#38bdf8",
-      seriesHex: "#0ea5e9",
-      markerShape: "triangle",
-      dashArray: "5 3",
-      rawModelId: raw || baseModel,
-    };
-  }
-  if (probe.includes("llama") || probe.includes("meta")) {
-    const pretty = titleCaseWords(baseModel || runName || "Llama");
-    return {
-      labId: "meta",
-      labName: "Meta",
-      labShort: "Meta",
-      modelName: pretty,
-      modelShort: pretty,
-      logoUrl: "/brand/models/meta-color.svg",
-      accentHex: "#3b82f6",
-      seriesHex: "#3b82f6",
-      markerShape: "square",
-      dashArray: "",
-      rawModelId: raw || baseModel,
-    };
-  }
-  if (probe.includes("mistral") || probe.includes("mixtral")) {
-    const pretty = titleCaseWords(baseModel || runName || "Mistral");
-    return {
-      labId: "mistral",
-      labName: "Mistral AI",
-      labShort: "Mistral",
-      modelName: pretty,
-      modelShort: pretty,
-      logoUrl: "/brand/models/mistral-color.svg",
-      accentHex: "#f97316",
-      seriesHex: "#f97316",
-      markerShape: "diamond",
-      dashArray: "",
-      rawModelId: raw || baseModel,
-    };
-  }
-  if (probe.includes("qwen")) {
-    const pretty = titleCaseWords(baseModel || runName || "Qwen");
-    return {
-      labId: "qwen",
-      labName: "Alibaba Qwen",
-      labShort: "Qwen",
-      modelName: pretty,
-      modelShort: pretty,
-      logoUrl: "/brand/models/qwen-color.svg",
-      accentHex: "#8b5cf6",
-      seriesHex: "#8b5cf6",
-      markerShape: "circle",
-      dashArray: "4 3",
-      rawModelId: raw || baseModel,
-    };
-  }
-
-  const fallback = titleCaseWords(baseModel || runName || "Unknown Model");
   return {
     labId: "unknown",
     labName: "Eridu Lab",
     labShort: "Lab",
-    modelName: fallback,
-    modelShort: fallback.split(" ").slice(-1)[0] || fallback,
+    modelName: "Unknown Model",
+    modelShort: "Unknown",
     logoUrl: "/brand/eridu-sunburst-128.png",
     accentHex: "#94a3b8",
     seriesHex: "#94a3b8",
     markerShape: "circle",
     dashArray: "4 3",
-    rawModelId: raw || runName || "unknown",
+    rawModelId: "unknown",
   };
 }
 

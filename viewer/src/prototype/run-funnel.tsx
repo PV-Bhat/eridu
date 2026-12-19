@@ -1,33 +1,14 @@
-/**
- * Project ERiDU v11 — Collapsible Top Navigation Bar + Listing-Search Funnel Run Selector.
- *
- * Exports:
- *   - `TopNavigationBar`  — floating glass command banner (era title switch, active-run switcher pill,
- *                            hub / spec / economy quick nav, camera zoom pill, Find Agent combobox).
- *   - `RunSelectorFunnel` — marketplace-style searchable / filterable / sortable Lab-Colored Listing Cards
- *                            (keeps every RunArchiveModal data/a11y/validation contract: dialog aria, focus trap,
- *                            Escape, `data-archive-run`, `data-corpus-badge`, honest catalog-error retry banner,
- *                            continuation badges strictly via the injected `resolveArchiveRunDisplay`).
- *
- * Runtime-cycle-safe: only TYPE imports from `./index` (erased at build), so `index.tsx` can import this module freely.
- */
-
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { fmtStat, type ModelLabId } from "./brand";
+import { ScreenSwitcher } from "./platform/screen-switcher";
+import type { Navigate, Screen } from "./platform/screens";
+import { useEffect, useState } from "preact/hooks";
+import type { ModelLabId } from "./brand";
 import {
   CLASSIC_MAXED_CITY_ID,
-  CLASSIC_MAXED_CITY_NAME,
-  type AgentDistrictData,
   type ArchitecturalStyleId,
   type RunOption,
-  type ZoomTier,
 } from "./types";
-import type { EnrichedRunOption, MachineDayDisplay } from "./index";
-import type { HubSection } from "./civilization-hub";
-import type { AgentColorIdentity } from "./avatar-mannequin";
+import type { EnrichedRunOption } from "./index";
 import { isCorpusOnlyRun, resolvePublicUrl } from "./run-adapter";
-import { RIVAL_ALL_LABS_ID } from "./timeline-deck";
-import { Button, Separator, TabsList, TabsTrigger } from "./ui/primitives";
 import "./run-funnel.css";
 
 /* ───────────────────────────── Shared helpers ───────────────────────────── */
@@ -75,7 +56,7 @@ export function funnelSeedKey(run: Pick<RunOption, "seed" | "name">): string | n
 
 export type FunnelScenarioTag = "community" | "castle" | "solo" | "prompt" | "benchmark" | "guild" | "thrift" | "smoke" | string;
 
-/** One primary scenario tag per run (OpenEridu Community > Prompt Experiments > Benchmark > Solo > catalog scenario). */
+/** One primary scenario tag per run (Open Eridu Community > Prompt Experiments > Benchmark > Solo > catalog scenario). */
 export function funnelScenarioTag(run: EnrichedRunOption): FunnelScenarioTag {
   if (run.isCommunityCity || run.id.startsWith("cities/")) return "community";
   const probe = `${run.name} ${run.scenario ?? ""} ${run.displayTitle ?? ""}`.toLowerCase();
@@ -209,7 +190,7 @@ export function LabLogo({
   );
 }
 
-export function OpenEriduSunMark({
+export function SunMark({
   width = 16,
   height = 15,
   className = "rf-nm-brand-mark",
@@ -227,7 +208,10 @@ export function OpenEriduSunMark({
       aria-hidden="true"
       class={className}
     >
-      <circle cx="505.14" cy="207.86" r="39.82" />
+      <defs><radialGradient id={"platform-sun-" + width}>
+        <stop stop-color="#ffd9a3"/><stop offset="1" stop-color="#e0703a"/>
+      </radialGradient></defs>
+      <circle cx="505.14" cy="207.86" r="39.82" fill={`url(#platform-sun-${width})`} />
       <path d="M480.5 194L476.5 207H465.1L461 201.6L449 195.7L428.9 188L432 187.3L456 191H465L472 186.6L480.5 192Z" />
       <path d="M460 156.1L479 171.2L485 173L491 170.7L495.5 181L481 192.5L471.7 186L472.5 179L466 167Z" />
       <path d="M505 126.4L508.6 155L511.6 166L519.4 171L516 180.5H494.5L491.5 171L498.2 167L502 153L504 132Z" />
@@ -237,6 +221,9 @@ export function OpenEriduSunMark({
     </svg>
   );
 }
+
+// Preserve the named export consumed by the separately owned Atlas.
+export { SunMark as OpenEriduSunMark };
 
 export function FunnelIcon() {
   return (
@@ -403,102 +390,18 @@ export function resolveSandboxIdentity(run: EnrichedRunOption | null | undefined
 /* ───────────────────────────── Component 1: TopNavigationBar ───────────────────────────── */
 
 export interface TopNavigationBarProps {
-  onOpenCamera?: () => void;
-  onOpenDisplay?:()=>void;
-  /** Active enriched run (`activeRunEnriched`), or `null` while the catalog / first frame loads. */
+  screen: Screen;
+  navigate: Navigate;
   activeRun: EnrichedRunOption | null;
-  /** Current Act I day (`frame?.day ?? state.day`). */
-  day: number;
-  /** Act I horizon (`frame?.totalDays ?? 100`). */
-  totalDays: number;
-  /** Agents in the settlement (`frame?.agentCount`). */
   agentCount: number;
-  /** Act I live settlement score (`frame?.score`), shown in the era readout during Act I. */
-  act1Score?: number | null;
-  /** `effectiveAfterlifeDay` — `null` => Act I "AGENTS PLAYING", number => Act II "ONLY POLICIES AND SIGNALS REMAIN". */
-  effectiveAfterlifeDay: number | null;
-  /** Act II protocol target (400). */
-  protocolTargetDay?: number;
-  /** `resolveMachineDayDisplay(...)` result — the ONLY source for Act II score text (never catalog scores on error). */
-  machineDisplay?: MachineDayDisplay | null;
-  /** `hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries)` — gates the "0 LLM Calls" claim. Defaults to `machineDisplay.status === "ok"`. */
-  afterlifeTelemetryValid?: boolean;
-  onRetryAfterlife?: () => void;
-
-  /** Run switcher. */
-  onOpenRunSelector: () => void;
-  runSelectorOpen?: boolean;
-  /** Optional load error label (e.g. `Load failed · runId`) replacing the model name in the run pill. */
   runLoadError?: string | null;
-
-  /** Hub quick nav (Citizens => `toggleHubSection("citizens")`, Networks => `toggleHubSection("messages")`). */
-  hubSection?: HubSection | null;
-  onOpenCitizens: () => void;
-  onOpenNetworks: () => void;
-  /** Run Spec popover (hotkey I) & Economy modal (hotkey E). */
-  onOpenRunSpec: () => void;
-  runSpecOpen?: boolean;
-  onOpenEconomy: () => void;
-  economyOpen?: boolean;
-
-  /** Camera zoom pill (`telemetry?.detectedZoom ?? state.zoom`). */
-  zoom: ZoomTier;
-  onZoom: (zoom: ZoomTier) => void;
-
-  /** Find Agent combobox. */
-  agents: readonly AgentDistrictData[];
-  identityMap?: ReadonlyMap<string, AgentColorIdentity>;
-  onFocusAgent: (seat: string) => void;
-  selectedSeat?: string | null;
-  /** Optional controlled query (e.g. `state.searchQuery`); uncontrolled when omitted. */
-  searchQuery?: string;
-  onSearchQueryChange?: (q: string) => void;
-  /** Optional ref so global hotkeys can focus the Find Agent input. */
-  searchInputRef?: RefBox<HTMLInputElement>;
-
-  /** Collapse state (controlled when `collapsed` is passed; otherwise uncontrolled, persisted to localStorage). */
-  collapsed?: boolean;
-  defaultCollapsed?: boolean;
-  onCollapsedChange?: (collapsed: boolean) => void;
-  /** Secondary Quick-Actions sub-row starts collapsed (`false`) by default for minimal landing chrome. */
-  defaultToolsOpen?: boolean;
-
-  /** Dark obsidian Liquid Glass by default; `"light"` = warm travertine/alabaster. Omit to inherit ancestor `[data-theme]`. */
-  theme?: FunnelTheme;
-  /** Renders the `☀ / ☾` theme toggle when provided. */
-  onToggleTheme?: () => void;
-  /** Active visual level preview override (`1..10`) — updates run subtitle & dims score pill honestly. */
-  levelPreviewOverride?: number | null;
-  /** True while the Civilization Hub veil is open (raises glass opacity for legibility over the hub). */
-  hubOpen?: boolean;
-  /** C5-EX-2: Live streaming indicator when watching an in-progress run (auto-detected from `activeRun` if omitted). */
-  isLiveRun?: boolean;
-  liveCommittedDays?: number;
-  liveTargetDays?: number;
-  /** C5-EX-2 / C5-AP-5: Number of active live runs on disk (shows quiet static Live (N) trigger). */
-  activeLiveCount?: number;
-  /** Optional quick trigger to open New Run Studio (`C5-AP-5`). */
-  onOpenNewRun?: () => void;
-  /** North Marginalia Tools menu callbacks (all optional for full backwards compatibility). */
-  onOpenCityCraft?: () => void;
-  cityCraftLevel?: number | null;
-  onOpenStudio?: () => void;
-  studioCount?: number;
-  onOpenShare?: () => void;
-  onEnterPhotoMode?: () => void;
-  onToggleSplitCompare?: () => void;
-  splitCompareActive?: boolean;
-  onTriggerSkyline?: () => void;
-  hasSkyscrapers?: boolean;
-  onToggleLiveDock?: () => void;
-  liveDockOpen?: boolean;
-  /** Optional soundscape toggle state (muted by default). */
-  audioEnabled?: boolean;
-  onToggleAudio?: () => void;
-  /** Optional active Camera Director mode badge / trigger. */
-  cameraModeLabel?: string | null;
-  onOpenCameraDirector?: () => void;
-  class?: string;
+  theme: FunnelTheme;
+  audioEnabled: boolean;
+  onOpenRunSelector: () => void;
+  episode?: { number: number; chapter: number; playing: boolean; shelf: boolean; openShelf: () => void };
+  onOpenShare: () => void;
+  onToggleTheme: () => void;
+  onToggleAudio: () => void;
 }
 
 /** Crisp 12px chevron for North Marginalia menus and collapsible bars. */
@@ -544,28 +447,6 @@ function ThemeIcon({ isDark }: { isDark: boolean }) {
   );
 }
 
-/** Act II readout copy strictly derived from `machineDisplay` (status-honest; `—` on error / invalid / missing). */
-function machineReadout(md: MachineDayDisplay | null | undefined): {
-  status: MachineDayDisplay["status"] | "none";
-  score: string;
-  mult: string;
-  gain: string;
-  note: string | null;
-} {
-  if (!md) return { status: "none", score: "—", mult: "—", gain: "—", note: "Loading continuation…" };
-  if (md.status === "ok") {
-    return { status: "ok", score: md.dayScoreText, mult: md.multVsD100Text, gain: md.dailyGainText, note: null };
-  }
-  if (md.status === "loading") return { status: "loading", score: "—", mult: "—", gain: "—", note: "Loading continuation…" };
-  if (md.status === "error") {
-    return { status: "error", score: "—", mult: "—", gain: "—", note: "Continuation unavailable" };
-  }
-  if (md.status === "invalid") {
-    return { status: "invalid", score: "—", mult: "—", gain: "—", note: "Validation failed · score withheld" };
-  }
-  return { status: "missing", score: "—", mult: "—", gain: "—", note: md.errorMessage || "No post-agent continuation recorded" };
-}
-
 export function isReferenceSwarmRun(run: EnrichedRunOption | null | undefined): boolean {
   if (!run) return false;
   const ext = run as EnrichedRunOption & { runMode?: "reference" | "llm" };
@@ -580,506 +461,62 @@ export function isReferenceSwarmRun(run: EnrichedRunOption | null | undefined): 
 }
 
 export function TopNavigationBar(props: TopNavigationBarProps) {
-  const {
-    activeRun,
-    day,
-    totalDays,
-    agentCount,
-    act1Score,
-    effectiveAfterlifeDay,
-    protocolTargetDay = 400,
-    machineDisplay,
-    afterlifeTelemetryValid,
-    onRetryAfterlife,
-    onOpenRunSelector,
-    runSelectorOpen = false,
-    runLoadError = null,
-    onOpenRunSpec,
-    runSpecOpen = false,
-    onOpenEconomy,
-    economyOpen = false,
-    theme,
-    onToggleTheme,
-    levelPreviewOverride = null,
-    hubOpen = false,
-    isLiveRun: isLiveRunProp,
-    liveCommittedDays,
-    liveTargetDays,
-    activeLiveCount = 0,
-    onOpenNewRun,
-    onOpenCityCraft,
-    cityCraftLevel = null,
-    onOpenStudio,
-    studioCount = 0,
-    onOpenShare,
-    onEnterPhotoMode,
-    onToggleSplitCompare,
-    splitCompareActive = false,
-    onTriggerSkyline,
-    hasSkyscrapers = true,
-    onToggleLiveDock,
-    liveDockOpen = false,
-    audioEnabled,
-    onToggleAudio,
-    cameraModeLabel = null,
-    onOpenCameraDirector,
-  } = props;
-
-  const [toolsOpen, setToolsOpen] = useState<boolean>(props.defaultToolsOpen ?? false);
-  const toolsWrapRef = useRef<HTMLDivElement>(null);
-
+  const { activeRun: run, screen, navigate, theme, audioEnabled } = props;
+  const [idle, setIdle] = useState(false);
   useEffect(() => {
-    if (props.searchQuery && props.searchQuery.trim()) setToolsOpen(true);
-  }, [props.searchQuery]);
-
-  // Dismiss Tools popover on outside click or Escape key.
-  useEffect(() => {
-    if (!toolsOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      const root = toolsWrapRef.current;
-      if (root && !root.contains(e.target as Node)) setToolsOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setToolsOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
+    if (screen !== "watch" || !props.episode?.playing) { setIdle(false); return; }
+    let timer = 0;
+    function wake() {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), 2500);
+    }
+    wake();
+    window.addEventListener("pointermove", wake);
+    window.addEventListener("keydown", wake);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("keydown", wake);
     };
-  }, [toolsOpen]);
-
-  const isAct2 = effectiveAfterlifeDay != null;
-  const era = isAct2 ? "machine" : "swarm";
-  const readout = machineReadout(machineDisplay);
-  const telemetryOk = afterlifeTelemetryValid ?? machineDisplay?.status === "ok";
-  const safeTotal = Math.max(1, totalDays || 100);
-  const shownDay = isAct2 ? effectiveAfterlifeDay! : Math.min(Math.max(0, Math.round(day)), safeTotal);
-
-  const liveMeta = getLiveRunMeta(activeRun);
-  const sandboxId = resolveSandboxIdentity(activeRun);
-  const isBotSandbox = Boolean(sandboxId);
-  const isLiveStreaming = !isAct2 && (isLiveRunProp ?? liveMeta.isLive);
-  const isRefRun = !isBotSandbox && isReferenceSwarmRun(activeRun);
-  const isCommActive = Boolean(activeRun && (activeRun.isCommunityCity || activeRun.id.startsWith("cities/")));
-  const isClassicMaxShowcase = Boolean(
-    activeRun && (activeRun.id === CLASSIC_MAXED_CITY_ID || activeRun.id.startsWith("synthetic:max-")),
-  );
-
-  const eraRegimeCode: "0 LLM" | "BOT" | "SIM" | "LLM" = isAct2
-    ? "0 LLM"
-    : isBotSandbox
-      ? "BOT"
-      : isClassicMaxShowcase || isRefRun
-        ? "SIM"
-        : "LLM";
-
-  const liveCommittedShow = Math.max(1, Math.round(liveCommittedDays ?? liveMeta.committed));
-  const liveTargetShow = Math.max(liveCommittedShow, Math.round(liveTargetDays ?? Math.max(safeTotal, liveMeta.target)));
-
-  const runDisplayName = runLoadError
-    ? runLoadError
-    : isClassicMaxShowcase
-      ? CLASSIC_MAXED_CITY_NAME
-      : sandboxId
-        ? sandboxId.modelName
-        : isCommActive
-          ? (activeRun?.displayTitle || activeRun?.modelName || "Choose a run")
-          : (activeRun?.modelName ?? "Choose a run");
-
-  const runScaleTag = runLoadError
-    ? null
-    : levelPreviewOverride != null
-      ? `L${levelPreviewOverride} Preview`
-      : isClassicMaxShowcase
-        ? `N=${activeRun?.agents ?? agentCount ?? 12}`
-        : activeRun?.agents != null
-          ? `N=${activeRun.agents}`
-          : agentCount > 0
-            ? `N=${agentCount}`
-            : null;
-
-  const runLabColor = isClassicMaxShowcase ? "#846123" : (activeRun?.labColor ?? "#994226");
-
-  const scoreText = isAct2
-    ? readout.score
-    : act1Score != null && Number.isFinite(act1Score)
-      ? fmtStat(act1Score)
-      : "—";
-
-  const scoreMultText = isAct2 && readout.status === "ok" && readout.mult && readout.mult !== "—" ? readout.mult : null;
-
-  const scoreTooltip = isAct2
-    ? readout.status === "ok"
-      ? `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "Running on code alone · Autonomous Era" : "Autonomous Era"} · Score ${readout.score} (${readout.mult} since the minds went quiet) · ${readout.gain}`
-      : `Day ${shownDay} / ${protocolTargetDay} · ${readout.note ?? "Continuation unavailable"}`
-    : `Day ${shownDay} / ${safeTotal} · ${
-        isBotSandbox
-          ? "Scripted Bot Sandbox (no model calls)"
-          : isRefRun
-            ? "Reference Policy Simulation"
-            : "Minds Active"
-      } · Score ${scoreText}`;
-
-  const runActionAndClose = (fn?: () => void) => {
-    setToolsOpen(false);
-    fn?.();
-  };
-
-  const isDarkTheme = theme === "dark";
-  const toolsMenuId = "rf-tools-popover";
-  const hasSecondaryActions = Boolean(onEnterPhotoMode || onOpenShare || onOpenRunSpec);
-
-  return (
-    <nav
-      class={`rf-topnav ui-atlas-surface era-${era}${hubOpen ? " is-hub" : ""}${props.class ? ` ${props.class}` : ""}`}
-      aria-label="Observatory navigation"
-      data-era={era}
-      data-theme={theme}
-    >
-      {/* ── LEFT GROUP: ERiDU Imprint, Active Run Identity & Single Canonical Score ── */}
-      <div class="rf-nm-left">
-        <button
-          type="button"
-          class="rf-nm-brand"
-          data-brand-slot="topbar"
-          onClick={onOpenRunSelector}
-          onMouseEnter={prefetchRunSelectorModal}
-          onFocus={prefetchRunSelectorModal}
-          title="Project ERiDU v12 — Open Eridu Civilization Observatory (browse runs · R)"
-          aria-label="Project ERiDU v12"
-        >
-          <svg
-            viewBox="420 120 172 158"
-            width="16"
-            height="15"
-            fill="currentColor"
-            aria-hidden="true"
-            class="rf-nm-brand-mark"
-          >
-            <circle cx="505.14" cy="207.86" r="39.82" />
-            <path d="M480.5 194L476.5 207H465.1L461 201.6L449 195.7L428.9 188L432 187.3L456 191H465L472 186.6L480.5 192Z" />
-            <path d="M460 156.1L479 171.2L485 173L491 170.7L495.5 181L481 192.5L471.7 186L472.5 179L466 167Z" />
-            <path d="M505 126.4L508.6 155L511.6 166L519.4 171L516 180.5H494.5L491.5 171L498.2 167L502 153L504 132Z" />
-            <path d="M550.6 157L541.8 171L537.2 183L539.1 187L530 192.5L515.5 181L520 171L527 173L536 168Z" />
-            <path d="M581.5 188L553 199.5L545.8 205L544.6 214.5H533.5V202L529.5 193L539 187.6L544 190.8H553L581 187.6Z" />
-            <rect x="476" y="263" width="59" height="12" rx="1" />
+  }, [screen, props.episode?.playing]);
+  const model = props.runLoadError || (run?.modelName === "bot@" ? run.name : resolveSandboxIdentity(run)?.modelName) ||
+    (run?.isCommunityCity ? run.displayTitle : run?.modelName) || run?.name || "Branch Atlas";
+  const atlas = () => { if (screen !== "explore") navigate("explore"); props.onOpenRunSelector(); };
+  const sound = audioEnabled ? "Mute sound" : "Enable sound";
+  const switchTheme = theme === "dark" ? "Use light theme" : "Use dark theme";
+  return <>
+    <header class={"rf-topnav platform-bar" + (idle ? " is-idle" : "")} data-theme={theme}>
+      <button class="platform-home" type="button" onClick={() => navigate("home")} aria-label="Open Eridu">
+        <SunMark width={25} height={23}/><span>Open Eridu</span>
+      </button>
+      <ScreenSwitcher screen={screen} navigate={navigate}/>
+      <div class="platform-controls">
+        {screen === "watch" ? <button class="platform-context watch-context" type="button"
+          aria-expanded={props.episode?.shelf} onClick={props.episode?.openShelf} title="Browse episodes">
+          Episode {props.episode?.number ?? 1} · Chapter {props.episode?.chapter ?? 1}<ChevronDownIcon open={props.episode?.shelf}/>
+        </button> : <button class="platform-context" type="button" onClick={atlas}
+          onPointerEnter={prefetchRunSelectorModal} onFocus={prefetchRunSelectorModal}
+          aria-label={"Open Branch Atlas · " + model} title={"Open Branch Atlas · " + model}>
+          {run?.labLogo && <LabLogo src={run.labLogo} labName={run.labName} labId={run.labId} size="xs" decorative/>}
+          <span>{model}</span>{props.agentCount > 0 && <small>{props.agentCount} agents</small>}<ChevronDownIcon/>
+        </button>}
+        <button type="button" onClick={props.onOpenShare} aria-label="Share" title="Share">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M10 13V2m-4 4 4-4 4 4M5 9H3v8h14V9h-2"/>
+          </svg><span>Share</span>
+        </button>
+        <button class="bar-extra" type="button" aria-pressed={!!audioEnabled} onClick={props.onToggleAudio} title={sound} aria-label={sound}>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M2 7h3l5-4v14l-5-4H2Z"/><path d={audioEnabled ? "M13 7q3 3 0 6M16 4q6 6 0 12" : "M13 8l5 5m0-5-5 5"}/>
           </svg>
-          <span class="rf-nm-brand-word">
-            <span class="rf-nm-brand-project">project</span>
-            <span class="rf-nm-brand-eridu">ERiDU</span>
-          </span>
-          <span class="rf-nm-brand-ver">v12</span>
         </button>
-
-        <Separator orientation="vertical" className="rf-nm-sep rf-nm-brand-sep" />
-
-        <button
-          type="button"
-          class={`rf-nm-run${runLoadError ? " has-error" : ""}`}
-          style={`--lab-color:${runLabColor}`}
-          onClick={onOpenRunSelector}
-          onMouseEnter={prefetchRunSelectorModal}
-          onFocus={prefetchRunSelectorModal}
-          aria-haspopup="dialog"
-          aria-expanded={runSelectorOpen}
-          title="Browse simulation runs (R)"
-          data-active-run={activeRun?.name ?? undefined}
-        >
-          {isClassicMaxShowcase ? (
-            <span class="rf-logo rf-logo-xs" style="--lab-color:#846123;color:var(--accent-brass)" aria-hidden="true">
-              <ClassicTempleIcon size={13} />
-            </span>
-          ) : activeRun?.labLogo ? (
-            <LabLogo
-              src={activeRun.labLogo}
-              labId={activeRun?.labId}
-              labName={activeRun?.labName ?? "ERiDU"}
-              size="xs"
-              decorative
-            />
-          ) : (
-            <span class="rf-logo rf-logo-xs" style="color:var(--logo-ink)" aria-hidden="true">
-              <OpenEriduSunMark width={14} height={13} />
-            </span>
-          )}
-          <span class="rf-nm-run-name">{runDisplayName}</span>
-          {runScaleTag && <span class="rf-nm-run-scale">{runScaleTag}</span>}
-          <ChevronDownIcon open={runSelectorOpen} />
+        <button class="bar-extra" type="button" onClick={props.onToggleTheme} title={switchTheme} aria-label={switchTheme}>
+          <ThemeIcon isDark={theme === "dark"}/>
         </button>
-
-        <Separator orientation="vertical" className="rf-nm-sep" />
-
-        <div
-          class={`rf-nm-score${levelPreviewOverride != null ? " is-preview-dim" : ""}`}
-          role="status"
-          aria-live="polite"
-          title={scoreTooltip}
-          data-regime-pill={eraRegimeCode}
-          data-machine-status={isAct2 ? readout.status : undefined}
-        >
-          <span class="rf-nm-score-lbl">Score</span>
-          <span class="rf-nm-score-val">{scoreText}</span>
-          {scoreMultText && <span class="rf-nm-score-mult">{scoreMultText}</span>}
-          {isAct2 && readout.status === "ok" && (
-            <span
-              class="rf-nm-act2-tag"
-              title="Autonomous Era: Day 100 city layout stays fixed while written programs keep running on code alone. Switch to Score view to see wealth spires rise."
-            >
-              D{safeTotal} layout · code alone
-            </span>
-          )}
-          {isAct2 && readout.note && readout.status !== "ok" && (
-            <span class={`rf-nm-score-note st-${readout.status}`}>
-              {readout.note}
-              {readout.status === "error" && onRetryAfterlife && (
-                <button type="button" class="rf-retry-btn" onClick={onRetryAfterlife}>
-                  Retry
-                </button>
-              )}
-            </span>
-          )}
-          {isLiveStreaming && (
-            <span class="rf-nm-live-tag" data-live-indicator="topnav">
-              <i class="rf-live-mark" aria-hidden="true" />
-              Live D{liveCommittedShow}/{liveTargetShow}
-            </span>
-          )}
-        </div>
-
-        {activeLiveCount > 0 && !isAct2 && (
-          <>
-            <Separator orientation="vertical" className="rf-nm-sep" />
-            <Button
-              variant="ghost"
-              size="sm"
-              class={`rf-nm-live-btn${liveDockOpen ? " is-active" : ""}`}
-              aria-pressed={onToggleLiveDock ? liveDockOpen : undefined}
-              title={`${activeLiveCount} live ${activeLiveCount === 1 ? "simulation" : "simulations"} running`}
-              onClick={() => {
-                if (onToggleLiveDock) onToggleLiveDock();
-                else if (onOpenNewRun) onOpenNewRun();
-                else onOpenRunSelector();
-              }}
-            >
-              <i class="rf-live-mark" aria-hidden="true" />
-              <span>Live ({activeLiveCount})</span>
-            </Button>
-          </>
-        )}
       </div>
-
-      <div class="rf-nm-right">
-        {onOpenCameraDirector && (
-          <Button
-            variant="ghost"
-            size="sm"
-            class="rf-nm-director-btn"
-            onClick={onOpenCameraDirector}
-            title="Open Camera Director (T)"
-            aria-label={cameraModeLabel ? `Camera Director: ${cameraModeLabel}` : "Open Camera Director"}
-          >
-            <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" class="rf-ico">
-              <rect x="1.8" y="4.2" width="8.6" height="7.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35" />
-              <path d="M10.4 6.8L14.2 4.6v6.8l-3.8-2.2z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
-            </svg>
-            {cameraModeLabel && <span class="rf-nm-director-lbl">{cameraModeLabel}</span>}
-          </Button>
-        )}
-
-        <Button
-          variant="outline"
-          size="sm"
-          class={`rf-nm-branches-btn${runSelectorOpen ? " is-open" : ""}`}
-          aria-haspopup="dialog"
-          aria-expanded={runSelectorOpen}
-          onClick={onOpenRunSelector}
-          onMouseEnter={prefetchRunSelectorModal}
-          onFocus={prefetchRunSelectorModal}
-          title="Browse timeline branches & campaigns (B / R)"
-        >
-          <span>Branches</span>
-          <kbd class="rf-nm-kbd" aria-hidden="true">B</kbd>
-        </Button>
-
-        {onToggleAudio && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            class={`rf-nm-audio-btn${audioEnabled ? " is-on" : ""}`}
-            onClick={onToggleAudio}
-            aria-pressed={Boolean(audioEnabled)}
-            aria-label={audioEnabled ? "Mute observatory soundscape (M)" : "Enable observatory soundscape (M)"}
-            title={audioEnabled ? "Soundscape On (M)" : "Soundscape Muted (M)"}
-          >
-            {audioEnabled ? (
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-                <path d="M2.5 6h2.8L9 3v10L5.3 10H2.5z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
-                <path d="M11.3 5.5a3.5 3.5 0 0 1 0 5M13 3.7a6 6 0 0 1 0 8.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-                <path d="M2.5 6h2.8L9 3v10L5.3 10H2.5z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
-                <path d="M11.5 6l3 4m0-4l-3 4" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
-              </svg>
-            )}
-          </Button>
-        )}
-
-        <div class="rf-tools-wrap" ref={toolsWrapRef}>
-          <Button
-            variant="outline"
-            size="sm"
-            class={`rf-nm-tools-btn${toolsOpen ? " is-open" : ""}`}
-            aria-expanded={toolsOpen}
-            aria-haspopup="menu"
-            aria-controls={toolsMenuId}
-            onClick={() => setToolsOpen((v) => !v)}
-          >
-            <span>Tools</span>
-            <ChevronDownIcon open={toolsOpen} />
-          </Button>
-
-          {toolsOpen && (
-            <div class="rf-tools-popover" id={toolsMenuId} role="menu" aria-label="Observatory tools">
-              <div class="rf-tools-section">
-                <div class="rf-tools-heading">Observatory Tools</div>
-                {props.onOpenDisplay && <button type="button" class="rf-tools-item" role="menuitem"
-                  onClick={()=>runActionAndClose(props.onOpenDisplay!)}>
-                  <span>Display settings</span>
-                </button>}
-                {props.onOpenCamera && <button type="button" class="rf-tools-item" role="menuitem"
-                  onClick={() => runActionAndClose(props.onOpenCamera!)}>
-                  <span>Camera &amp; light</span>
-                </button>}
-                {onOpenCityCraft && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class={`rf-tools-item${cityCraftLevel != null ? " is-on" : ""}`}
-                    onClick={() => runActionAndClose(onOpenCityCraft)}
-                  >
-                    <span>
-                      City Craft
-                      {cityCraftLevel != null && <span class="rf-tools-inline-meta"> · L{cityCraftLevel}</span>}
-                    </span>
-                  </button>
-                )}
-                {onOpenStudio && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="rf-tools-item"
-                    onClick={() => runActionAndClose(onOpenStudio)}
-                  >
-                    <span>3D Blueprint Studio</span>
-                    {studioCount > 0 && <span class="rf-tools-meta">{studioCount}</span>}
-                  </button>
-                )}
-                {onTriggerSkyline && hasSkyscrapers && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="rf-tools-item"
-                    onClick={() => runActionAndClose(onTriggerSkyline)}
-                  >
-                    <span>Skyline Camera</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  class={`rf-tools-item${economyOpen ? " is-on" : ""}`}
-                  onClick={() => runActionAndClose(onOpenEconomy)}
-                >
-                  <span>Economy Ledger</span>
-                  <kbd class="ui-kbd">E</kbd>
-                </button>
-                {onToggleSplitCompare && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class={`rf-tools-item${splitCompareActive ? " is-on" : ""}`}
-                    onClick={() => runActionAndClose(onToggleSplitCompare)}
-                  >
-                    <span>Split Compare</span>
-                    {splitCompareActive && <span class="rf-tools-meta">On</span>}
-                  </button>
-                )}
-              </div>
-
-              {hasSecondaryActions && (
-                <>
-                  <Separator />
-                  <div class="rf-tools-section">
-                    {onEnterPhotoMode && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        class="rf-tools-item"
-                        onClick={() => runActionAndClose(onEnterPhotoMode)}
-                      >
-                        <span>Photo Mode</span>
-                        <kbd class="ui-kbd">H</kbd>
-                      </button>
-                    )}
-                    {onOpenShare && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        class="rf-tools-item"
-                        onClick={() => runActionAndClose(onOpenShare)}
-                      >
-                        <span>Share &amp; Cite</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      role="menuitem"
-                      class={`rf-tools-item${runSpecOpen ? " is-on" : ""}`}
-                      onClick={() => runActionAndClose(onOpenRunSpec)}
-                    >
-                      <span>Run Spec &amp; Provenance</span>
-                      <kbd class="ui-kbd">I</kbd>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-
-        {onOpenNewRun && (
-          <Button
-            variant="secondary"
-            size="sm"
-            class="rf-nm-new-btn"
-            onClick={onOpenNewRun}
-            title="Open New Run Studio (Shift+N)"
-          >
-            + Run
-          </Button>
-        )}
-
-        {onToggleTheme && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            class="rf-nm-theme-btn"
-            onClick={onToggleTheme}
-            aria-label={isDarkTheme ? "Switch to Archival Parchment light mode" : "Switch to Nocturnal Folio dark mode"}
-            title={isDarkTheme ? "Archival Parchment (Light)" : "Nocturnal Folio (Dark)"}
-          >
-            <ThemeIcon isDark={isDarkTheme} />
-          </Button>
-        )}
-      </div>
-    </nav>
-  );
+    </header>
+  </>;
 }
 
 /* ───────────────────────────── Component 2: RunSelectorFunnel ───────────────────────────── */
@@ -1225,7 +662,7 @@ export interface FunnelRow {
 
 export type Facet = "lab" | "agents" | "seed" | "tag";
 
-/** Strict OpenEridu logarithmic Score -> Max Building Height cap (`10k -> 14m`, `1M -> 54m`, `1B -> 181.5m`, `5B+ -> 260m`). */
+/** Strict Open Eridu logarithmic Score -> Max Building Height cap (`10k -> 14m`, `1M -> 54m`, `1B -> 181.5m`, `5B+ -> 260m`). */
 
 let _runSelectorModalPromise: Promise<typeof import("./ui/run-selector-modal")> | null = null;
 let _runSelectorModalMod: typeof import("./ui/run-selector-modal") | null = null;
@@ -1262,7 +699,7 @@ export function RunSelectorFunnel(props: RunSelectorFunnelProps) {
         data-theme={props.theme}
         role="dialog"
         aria-modal="true"
-        aria-label="Loading Simulation Archive"
+        aria-label="Loading simulation archive"
         onClick={(e) => {
           if (e.target === e.currentTarget) props.onClose();
         }}
@@ -1271,7 +708,7 @@ export function RunSelectorFunnel(props: RunSelectorFunnelProps) {
           class="rf-funnel"
           style="display:grid;place-items:center;min-height:220px;padding:24px;background:var(--surface-elevated);border:1px solid var(--border-strong);border-radius:6px;color:var(--foreground);"
         >
-          <span style="font:500 13px/1.3 var(--font-sans);">Loading Simulation Archive…</span>
+          <span style="font:500 13px/1.3 var(--font-sans);">Loading simulation archive…</span>
         </div>
       </div>
     );

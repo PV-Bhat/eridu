@@ -1,3 +1,4 @@
+import { getActiveWorldPlan } from "./world-plan";
 import type {RiverBridge} from "./grid";
 
 // Distances in world units. The outer edge of the tender wheels is 1.58,
@@ -12,6 +13,13 @@ export const KERB=.112;
 export const PARAPET_SPLIT=3.75;
 export const PARAPET_OUTER_CLEAR=4.60;
 
+export function bridgeFitsCanal(b:RiverBridge) {
+  const plan=getActiveWorldPlan();
+  if(plan.kind==="valley")return true;
+  const [head,front]=plan.canalRange;
+  return b.z>=head && b.z<=front-40 && Math.abs(b.x-plan.canalX)<plan.canalHalfWidth(b.z);
+}
+
 export function footwayLift(k:number){
   return KERB*Math.max(0,Math.min(1,(7-Math.abs(k))/1.05));
 }
@@ -21,6 +29,7 @@ export function footwayLift(k:number){
 // the stone parapet / lantern pedestal band (|side| in [3.27, 4.07]).
 export function followFootway(w:{worldX:number;worldZ:number},bridges:readonly RiverBridge[]){
   for(const b of bridges){
+    if(!bridgeFitsCanal(b))continue;
     const dx=w.worldX-b.x,dz=w.worldZ-b.z;
     const c=Math.cos(b.angle),s=Math.sin(b.angle);
     const scale=Math.max(.95,(b.span+2.2)/14);

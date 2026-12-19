@@ -1,3 +1,4 @@
+import { coastalWaveEdge, getActiveWorldPlan } from "./world-plan";
 import {
   BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Mesh, ShaderMaterial,
 } from "three";
@@ -28,7 +29,7 @@ export class SternTrail {
 
 export function createWakeFleet(size: number, waterY: number) {
   const trails=Array.from({length:size},()=>new SternTrail());
-  const capacity=size*(samples+2)*2;
+  const capacity=size*(samples+3)*2;
   const xyz=new BufferAttribute(new Float32Array(capacity*3),3).setUsage(DynamicDrawUsage);
   const surface=new BufferAttribute(new Float32Array(capacity*3),3).setUsage(DynamicDrawUsage);
   const geo=new BufferGeometry();
@@ -74,14 +75,16 @@ export function createWakeFleet(size: number, waterY: number) {
   // rendered water, even during fast playback and paused follow shots.
   let clock=0, head=0, waveTime=0;
   function strip(x:number,z:number,yaw:number,age:number,speed:number,scale:number){
-    const w=scale*(.86+2.35*Math.sqrt(age)+.86*age);
+    const w=scale*(.86+2.35*Math.sqrt(age)+.86*age)*(scale<.7 ? 1.28 : 1);
     const dx=Math.cos(yaw)*w,dz=-Math.sin(yaw)*w;
     for(let i=-1;i<=1;i+=2){
       const u=x+i*dx,v=z+i*dz;
-      const y=waterY+.058+sampleRiverWave(u,v,waveTime,.82).y;
+      const p=getActiveWorldPlan(), coast=p.kind==="coastal" ? p : undefined;
+      const edge=coast ? coastalWaveEdge(coast,u,v) : .82;
+      const y=waterY+.058+sampleRiverWave(u,v,waveTime,edge,coast).y;
       xyz.setXYZ(head,u,y,v);
-      const bank=riverHalfWidth(v)-Math.abs(u-riverCenterX(v));
-      surface.setXYZ(head++,i,age,speed*Math.min(1,Math.max(0,bank)));
+      const bank=coast ? edge : riverHalfWidth(v)-Math.abs(u-riverCenterX(v));
+      surface.setXYZ(head++,i,age,Math.min(1,speed*(scale<.7 ? 1.45 : 1))*Math.min(1,Math.max(0,bank)));
     }
   }
   return {

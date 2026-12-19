@@ -1,3 +1,4 @@
+import { coastGrowth, coastalWaveEdge, getActiveWorldPlan, type WorldPlan } from "./world-plan";
 /**
  * Project Eridu — GTA-Style Merchant Trade Ships, Harbor Docking State Machine & Multi-Layer Water Trails
  *
@@ -122,6 +123,8 @@ interface MerchantShipActor {
   mastPivot: Group;
   sailMesh: Mesh;
   pennantMesh: Mesh;
+  foreAndAft: Mesh;
+  merchantRig: Mesh[];
   bowSprayMesh: Mesh;
   bowSprayMat: MeshBasicMaterial;
   cargoMeshes: Mesh[];
@@ -670,6 +673,15 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   const yardGeo = new CylinderGeometry(0.045, 0.045, 2.55, 6);
   yardGeo.rotateZ(Math.PI * 0.5);
   const sailGeo = buildBillowingSailGeo();
+  // A cut triangular sail with camber between the luff and the free edge.
+  const foreAndAftGeo = new PlaneGeometry(1,1,8,9);
+  const cloth = foreAndAftGeo.getAttribute("position");
+  for(let i=0;i<cloth.count;i++){
+    const u=cloth.getX(i)+.5, v=cloth.getY(i)+.5;
+    const belly=.44*Math.sin(Math.PI*u)*(1-v);
+    cloth.setXYZ(i,belly,.35+2.7*v,-.04-2.28*u*(1-v));
+  }
+  foreAndAftGeo.computeVertexNormals();
   const stripeGeo = buildContouredSailStripeGeo();
   const pennantGeo = new ConeGeometry(0.14, 0.78, 4);
   pennantGeo.rotateX(-Math.PI * 0.5);
@@ -961,6 +973,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     mastGeo,
     yardGeo,
     sailGeo,
+    foreAndAftGeo,
     stripeGeo,
     pennantGeo,
     lanternGeo,
@@ -1036,6 +1049,9 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     yardBot.castShadow = false;
     mastPivot.add(yardBot);
 
+    const foreAndAft = new Mesh(foreAndAftGeo,sailMat);
+    foreAndAft.visible=false;
+    mastPivot.add(foreAndAft);
     const sailMesh = new Mesh(sailGeo, sailMat);
     sailMesh.position.set(0, 1.71, 0.07);
     sailMesh.castShadow = false;
@@ -1188,6 +1204,8 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       mastPivot,
       sailMesh,
       pennantMesh,
+      foreAndAft,
+      merchantRig:[sailMesh,yardTop,yardBot,cabinMesh,cabinRoof,lantern,...cargoMeshes],
       bowSprayMesh,
       bowSprayMat,
       cargoMeshes,
@@ -1269,18 +1287,26 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   }
 
   function syncShipCargoFromRecordedHarbor(ship: MerchantShipActor, salt: number) {
-    if (machineEraState.active || recordedHarborTransfers.length === 0) {
+    if ((marinePlan && ship.id!==0 && ship.id!==3) || machineEraState.active || recordedHarborTransfers.length === 0) {
       applyShipNeutralDeckCargo(ship);
       return;
     }
-    const transfer = recordedHarborTransfers[(ship.id + salt) % recordedHarborTransfers.length]!;
+    const index=marinePlan && ship.id===3 ? 1 : ship.id;
+    const transfer = recordedHarborTransfers[(index + salt) % recordedHarborTransfers.length]!;
     applyShipRecordedTransfer(ship, transfer);
+  }
+
+  function tradeEndpoint(s: MerchantShipActor, offset: number) {
+    if (marinePlan && s.berthSlot>=0) {
+      const m=marinePlan.moles[s.berthSlot]!;
+      _arcTo.set(m.x,1.35,m.z+m.length*coastGrowth(marinePlan));
+    } else _arcTo.set(currentBerth.bankX,1.35,currentBerth.z+offset*.45);
   }
 
   function syncDockedTradeArc(ship: MerchantShipActor) {
     const slotZOff = ship.berthSlot >= 0 ? BERTH_SLOT_Z_OFFSETS[ship.berthSlot]! : 0;
     _arcFrom.set(ship.x, waterY + 0.92, ship.z);
-    _arcTo.set(currentBerth.bankX, 1.35, currentBerth.z + slotZOff * 0.45);
+    tradeEndpoint(ship,slotZOff);
     const oldGeo = ship.trace.arcLine.geometry;
     ship.trace.arcLine.geometry = buildTradeArcTubeGeo(_arcFrom, _arcTo, 2.75);
     oldGeo.dispose();
@@ -1293,6 +1319,22 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   function setFrame(frame: ResearchDayFrame, berth?: HarborBerthAnchor, bridgeZs?: readonly number[]) {
     if (disposed) return;
 
+    const plan=getActiveWorldPlan();
+    const next=plan.kind==="coastal" ? plan : undefined;
+    if(next!==marinePlan){
+      seaClock=0;
+      for(const stamp of stamps)stamp.active=false;
+      for(const s of ships){
+        const sailboat=!!next && (s.id===2 || s.id>=5);
+        for(const part of s.merchantRig)part.visible=!sailboat;
+        s.foreAndAft.visible=sailboat;
+        s.root.name=(sailboat?"BaySailboat":next && (s.id===1 || s.id===4)?"CanalBarge":"MerchantShip")+"_"+s.id;
+        wakes.clear(s.id);
+        s.scale=.92+(s.id%3)*.08;
+        s.trace.arcLine.userData.tip=undefined;
+      }
+      marinePlan=next;
+    }
     if (bridgeZs) {
       cachedBridgeZs = [...bridgeZs];
       recomputeOpenMouthDirection();
@@ -1305,7 +1347,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
         Math.abs(berth.pierX - currentBerth.pierX) > 0.1;
       currentBerth = { ...berth };
       if (bridgeZs || berthChanged) recomputeOpenMouthDirection();
-      if (berthChanged) {
+      if (berthChanged && !marinePlan) {
         // Align any currently moored ship strictly outboard of the outer pier edge & refresh its trade trace arc
         for (const s of ships) {
           if (s.state === "docked_trading" && s.berthSlot >= 0) {
@@ -1342,6 +1384,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
 
     // 3. Scale active ship fleet count cleanly (`5..7`) from open traders, harbor traffic & metropolis size
     const openTraders = frame.castle.openTraders ?? 0;
+    recordedCalls = Math.min(2,Math.max(openTraders,harborEvents.length));
     const harborTrips = harborEvents.length;
     const target =
       frame.totalBuildings >= 5000 || harborTrips >= 8 || openTraders >= 5
@@ -1356,6 +1399,9 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     for (let i = 0; i < ships.length; i++) {
       const s = ships[i]!;
       if (!s.active) continue;
+      if(marinePlan) {
+        sailCoast(s,marinePlan);
+      }
       syncShipCargoFromRecordedHarbor(s, 0);
       if (recordedHarborTransfers.length === 0) {
         s.trace.group.visible = false;
@@ -1545,12 +1591,89 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   ropes.geometry.setDrawRange(0,0);
   group.add(ropes);
 
+  // Parametric closed paths have continuous headings at the turnarounds. The
+  // deep-draft traders touch only the outboard side of their assigned mole.
+  let seaClock = 0, recordedCalls = 0;
+  let marinePlan: WorldPlan | undefined;
+  function sailCoast(s: MerchantShipActor, p: WorldPlan) {
+    const {R, canalX: c, seafrontZ: f} = p;
+    const prev=s.state;
+    const tau=2*Math.PI;
+    let dx=0, dz=0;
+    s.berthSlot=-1;
+    s.state="approaching";
+    if(s.id===0 || s.id===3) {
+      const index=s.id===0?1:0, mole=p.moles[index];
+      const growth=coastGrowth(p);
+      const ready=growth>=.12;
+      const duration=tau*R*.32/2.5;
+      // Reserve the east berth for recorded calls. The west trader continues its circuit.
+      const called=!machineEraState.active && recordedCalls>0 && index===1;
+      const phase=called && ready ? 0 : (seaClock/duration+(index===0?.48:0))%1;
+      const hold=ready ? (recordedCalls>1 ? .16 : .09) : 0;
+      const u=Math.max(0,(phase-hold)/(1-hold));
+      const a=tau*(u-Math.sin(tau*u)*.94/tau);
+      const rate=tau*(1-.94*Math.cos(tau*u))/(duration*(1-hold));
+      const dir=index===0?-1:1;
+      s.scale=1.48;
+      const tip=mole.z+mole.length*growth;
+      s.x=mole.x+dir*.39*R*Math.sin(a);
+      s.z=tip+6+.27*R*(1-Math.cos(a));
+      dx=dir*.39*R*Math.cos(a)*rate;
+      dz=.27*R*Math.sin(a)*rate;
+      if(ready && phase<=hold){
+        s.state="docked_trading";
+        s.berthSlot=index;
+        s.yaw=dir*Math.PI/2;
+        dx=dz=0;
+        if(prev!==s.state || s.trace.arcLine.userData.tip!==tip){
+          s.trace.arcLine.userData.tip=tip;
+          syncDockedTradeArc(s);
+        }
+      } else s.state=u<.5?"departing":"approaching";
+    } else if(s.id===1 || s.id===4) {
+      // Parallel tow lanes and two semicircular turns, inside the head and mouth.
+      const turn=2.65, start=p.canalRange[0]+turn, end=f-turn;
+      const length=end-start, arc=Math.PI*turn, loop=2*(length+arc);
+      const d=(seaClock*3.35+loop*(s.id===1?.22:.72))%loop;
+      s.scale=.78;
+      if(d<length) {
+        s.x=c-turn; s.z=start+d; dz=3.35;
+      } else if(d<length+arc) {
+        const a=(d-length)/turn;
+        s.x=c-turn*Math.cos(a); s.z=end+turn*Math.sin(a);
+        dx=3.35*Math.sin(a); dz=3.35*Math.cos(a);
+      } else if(d<2*length+arc){
+        s.x=c+turn; s.z=end-(d-length-arc); dz=-3.35;
+      } else {
+        const a=(d-2*length-arc)/turn;
+        s.x=c+turn*Math.cos(a); s.z=start-turn*Math.sin(a);
+        dx=-3.35*Math.sin(a); dz=-3.35*Math.cos(a);
+      }
+    } else {
+      const east=s.id===5;
+      const side=s.id===6?-1:1;
+      const rate=6/(.32*R), a=rate*seaClock+s.phase;
+      const reach=.31*R*Math.sin(a), tack=R*(.071*Math.cos(a)+.016*Math.sin(3*a));
+      const along=.31*R*Math.cos(a)*rate, across=R*(-.071*Math.sin(a)+.048*Math.cos(3*a))*rate;
+      s.scale=.59;
+      s.x=east?p.eastCoastX+.20*R+tack:c+side*(.57*R+reach);
+      s.z=east?f-.26*R+reach:f+Math.max(.22*R,p.piers[0]!.length+.1*R)+tack;
+      dx=east?across:side*along;
+      dz=east?along:across;
+    }
+    s.speed=Math.hypot(dx,dz);
+    if(s.speed>0)s.yaw=Math.atan2(dx,dz);
+    s.direction=dz>=0?1:-1;
+  }
+
   function animate(elapsedSec: number, dtRaw: number, paused = false, waveTime=elapsedSec) {
     if (disposed || !group.visible) return;
     const dt = paused ? 0 : Math.min(0.08, Math.max(0, dtRaw)) * machineSpeedMult;
 
     let idleRingIdx = 0, links=0;
     wakes.begin(dt,waveTime);
+    if(marinePlan)seaClock+=dt;
 
     for (let si = 0; si < ships.length; si++) {
       const s = ships[si]!;
@@ -1559,7 +1682,8 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const prevYaw = s.yaw;
 
       // ---- 1. Advance GTA-style Docking & Navigation State Machine ----
-      if (dt > 0) {
+      if (marinePlan) sailCoast(s,marinePlan);
+      else if (dt > 0) {
         if (s.state === "approaching" || s.state === "departing") {
           // Cruise smoothly along the curved river channel
           // Keep the length of the leading hull clear, even when both
@@ -1712,7 +1836,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       }
 
       // Hard geometric river-corridor safety clamp every frame (impossible to collide with wharf, pilings, or banks!)
-      clampShipToSafeWater(s);
+      if (!marinePlan) clampShipToSafeWater(s);
 
       const rawTurnRate = dt > 1e-4 ? wrapAngleDiff(s.yaw, prevYaw) / dt : 0;
       s.turnRate = lerp(s.turnRate, Math.max(-1.6, Math.min(1.6, rawTurnRate)), Math.min(1, dt * 6 + 0.1));
@@ -1721,7 +1845,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const hwAtZ = riverHalfWidth(s.z);
       const bankFrac = Math.abs(s.x - riverCenterX(s.z)) / Math.max(1, hwAtZ);
       const edgeFactor = Math.max(0.25, 1.0 - bankFrac * 0.72);
-      const wave = sampleRiverWave(s.x, s.z, waveTime, edgeFactor);
+      const wave = sampleRiverWave(s.x, s.z, waveTime, marinePlan ? coastalWaveEdge(marinePlan,s.x,s.z) : edgeFactor, marinePlan);
 
       const sinY = Math.sin(s.yaw);
       const cosY = Math.cos(s.yaw);
@@ -1739,9 +1863,11 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       s.root.rotation.set(0, s.yaw, 0);
       if(s.state==="docked_trading" && s.berthSlot>=0 && links+40<=ropePoints.count) {
         for(let d=-1;d<=1;d+=2){
-          const x=s.x+currentBerth.side*.74*s.scale, z=s.z+d*1.52*s.scale;
-          const tx=currentBerth.pierX+currentBerth.side*.27;
-          const tz=currentBerth.z+BERTH_SLOT_Z_OFFSETS[s.berthSlot]!+d*1.98;
+          const mole=marinePlan?.moles[s.berthSlot];
+          const x=s.x+(mole ? d*1.52 : currentBerth.side*.74)*s.scale;
+          const z=s.z+(mole ? -.74 : d*1.52)*s.scale;
+          const tx=mole ? mole.x+d*1.55 : currentBerth.pierX+currentBerth.side*.27;
+          const tz=mole ? s.z-4.2 : currentBerth.z+BERTH_SLOT_Z_OFFSETS[s.berthSlot]!+d*1.98;
           for(let j=0;j<20;j++){
             const t=Math.floor((j+1)/2)*.1;
             const y=lerp(s.root.position.y+.82*s.scale,.63,t)-t*(1-t)*.92;
@@ -1750,11 +1876,14 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
         }
       }
       s.root.scale.setScalar(s.scale);
+      if(s.foreAndAft.visible)s.foreAndAft.rotation.y=.56*Math.sin(s.yaw+.42);
+      s.hullPivot.scale.x=s.foreAndAft.visible ? .7 : 1;
       s.hullPivot.rotation.set(pitch, 0, roll);
 
       // Authentic river-barge tabernacle mast lowering & sail furling when passing underneath stone river bridges!
-      const bridgeAnim = evaluateBridgeProximity(s.z, s.direction);
-      const lowerStep = dt > 0 ? Math.min(1, dt * 4.2) : 1;
+      const bridgeAnim = marinePlan && s.id!==1 && s.id!==4 ?
+        {lowerTarget:0} : evaluateBridgeProximity(s.z, s.direction);
+      const lowerStep = !marinePlan && dt > 0 ? Math.min(1, dt * 4.2) : 1;
       s.bridgeLowerT = lerp(s.bridgeLowerT, bridgeAnim.lowerTarget, lowerStep);
       const lowered = s.bridgeLowerT;
       // Hinge mast cleanly aft up to ~79° (`-1.38 rad`) so masthead drops well below the stone bridge arch underside!
@@ -1811,7 +1940,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       if (showTrace) {
         const slotZOff = s.berthSlot >= 0 ? BERTH_SLOT_Z_OFFSETS[s.berthSlot]! : 0;
         _arcFrom.set(s.x, waterY + wave.y + 0.92, s.z);
-        _arcTo.set(currentBerth.bankX, 1.35, currentBerth.z + slotZOff * 0.45);
+        tradeEndpoint(s,slotZOff);
         _arcMid.set(
           (_arcFrom.x + _arcTo.x) * 0.5,
           Math.max(_arcFrom.y, _arcTo.y) + 2.75,
@@ -1850,9 +1979,9 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       if (dt > 0) {
         st.age += dt;
         // Subtle downstream river current drift
-        st.z += 0.55 * dt;
+        if(!marinePlan || st.z<marinePlan.seafrontZ)st.z += .55 * dt;
       }
-      if (st.age >= st.maxAge) {
+      if (st.age >= st.maxAge || (marinePlan && !marinePlan.isWater(st.x,st.z))) {
         st.active = false;
         continue;
       }
@@ -1860,7 +1989,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const expand = 1.0 + u * 1.35;
       const fade = Math.pow(1.0 - u, 1.55) * st.intensity;
       if (fade < 0.03) continue;
-      const w = sampleRiverWave(st.x, st.z, waveTime, 0.7);
+      const w = sampleRiverWave(st.x, st.z, waveTime, marinePlan ? coastalWaveEdge(marinePlan,st.x,st.z) : .7, marinePlan);
       _pos.set(st.x, waterY + w.y + 0.042, st.z);
       _quat.setFromAxisAngle(_up, st.yaw);
       _scale.set(st.baseW * expand * (0.18 + 0.82 * fade), 1.0, st.baseL * (1.0 + u * 0.65) * (0.18 + 0.82 * fade));

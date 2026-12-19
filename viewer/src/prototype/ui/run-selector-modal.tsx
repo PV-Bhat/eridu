@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fmtStat, type ModelLabId } from "../brand";
+import { CORPUS_FACTS } from "../corpus-facts";
 import {
   CLASSIC_MAXED_CITY_ID,
   CLASSIC_MAXED_CITY_NAME,
@@ -507,7 +508,7 @@ export function RunSelectorFunnelImpl({
     const tags = new Set<string>();
     for (const row of rows) {
       const r = row.run;
-      // Community OpenEridu cities have their own dedicated "OpenEridu Cities" chip — never emit a duplicate Provider pill!
+      // Community Open Eridu cities have their own dedicated "Open Eridu Cities" chip — never emit a duplicate Provider pill!
       if (!r.isCommunityCity && !r.id.startsWith("cities/")) {
         presentLabs.add(r.labId);
         if (!labMeta.has(r.labId)) {
@@ -749,11 +750,11 @@ export function RunSelectorFunnelImpl({
                   const narrowed = visible.length !== poolTotal || activeChips.length > 0;
                   return narrowed ? (
                     <>
-                      Showing <b>{visible.length}</b> of {poolTotal} worlds · <b>{counts.labCount}</b> labs
+                      Showing <b>{visible.length}</b> of {poolTotal} · Corpus: <b>{CORPUS_FACTS.totalCompleteRuns}</b> complete ({CORPUS_FACTS.totalStandardRuns} standard · {CORPUS_FACTS.totalContribRuns} cooperative · {CORPUS_FACTS.totalContinuations} continuations) · <b>{CORPUS_FACTS.modelCount}</b> models · <b>{CORPUS_FACTS.labCount}</b> labs
                     </>
                   ) : (
                     <>
-                      <b>{visible.length}</b> worlds · <b>{counts.labCount}</b> labs
+                      <b>{CORPUS_FACTS.totalCompleteRuns}</b> complete worlds ({CORPUS_FACTS.totalStandardRuns} standard · {CORPUS_FACTS.totalContribRuns} cooperative · {CORPUS_FACTS.totalContinuations} continuations) · <b>{CORPUS_FACTS.modelCount}</b> models · <b>{CORPUS_FACTS.labCount}</b> labs
                     </>
                   );
                 })()}
@@ -1580,7 +1581,7 @@ export function RunSelectorFunnelImpl({
           );
         })()}
 
-        {/* ── OpenEridu Coupled-App Quick-Guide Bar (C6-EX-2) ── */}
+        {/* ── Open Eridu Coupled-App Quick-Guide Bar (C6-EX-2) ── */}
         <div class={`rf-submit-bar${submitGuideOpen ? " is-open" : ""}`}>
           <div class="rf-submit-summary">
             <span class="rf-submit-kicker">Open Eridu</span>

@@ -1,142 +1,441 @@
+/**
+ * OpenERiDU — Sleek Thin Bar-Graph Score Columns (`score-columns.ts`)
+ *
+ * Sprint 5 Blueprint §6 & §3.4:
+ *   - Pure bar-graph data geometry (zero masonry plinths, cornices, gilt trim, or flutes).
+ *   - Thin footprints: Agents `2.4 × 2.4`, Total `3.6 × 3.6` (ignores `site.width`).
+ *   - Unlit `MeshBasicMaterial({ vertexColors: true, fog: false })` with fixed face shading
+ *     baked into vertex colours (`top 1.00`, `±X 0.90`, `±Z 0.78`) multiplied by house colour.
+ *   - Trade's obsidian BackSide border (`#151a25`) and zero-based obsidian foot tile (`3.4×0.08×3.4` / `5.0`).
+ *   - `niceStep` horizontal scale notches (1, 2, or 5 × 10^n, max 12/bar, skipped in log mode).
+ *   - Ink total bar (`#1b2133`), invisible `4.4`-wide pick box, `row.top = h + 0.5`.
+ *   - Exposes `getScale(): { agentTick: number; totalTick: number }`.
+ */
+
 import {
-  BoxGeometry, Color, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Raycaster,
+  BackSide,
+  BoxGeometry,
+  Color,
+  Float32BufferAttribute,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  MeshBasicMaterial,
+  Raycaster,
 } from "three";
-import { getAgentColorIdentity } from "./avatar-mannequin";
-import { Masonry } from "./masonry";
+import { getAgentColorIdentity } from "./agent-palette";
 import type { ObservatoryState, ResearchDayFrame } from "./types";
 
 export const defaults = {
-  columns: true, citadel: false, logarithmic: false, signals: true,
-  trade: false, policies: false, sleep: false, pawns: true, walkers: true, carts: true,
+  columns: true,
+  citadel: true,
+  logarithmic: false,
+  signals: true,
+  trade: false,
+  policies: false,
+  sleep: false,
+  pawns: true,
+  walkers: true,
+  carts: true,
 };
 export type Layers = typeof defaults;
-export function showsColumns(s:ObservatoryState) {
-  return s.view==="score" || (s.view==="custom" && (s.layers??defaults).columns);
+
+/** Zero-based bar heights (Sprint 5 Blueprint §6). */
+export const AGENT_BASE_HEIGHT = 0.6;
+export const CASTLE_BASE_HEIGHT = 0.6;
+/** Vertical rise span for an agent reaching the run's Day 100 peak-agent benchmark. */
+export const AGENT_RISE_SPAN = 62.0;
+/** Vertical rise span for the Total Score bar reaching the run's Day 100 city total. */
+export const CASTLE_RISE_SPAN = 76.0;
+/** Minimum clearance ensuring the Total bar is strictly taller than every agent bar. */
+export const CASTLE_MIN_LEAD = 10.0;
+
+export const AGENT_BAR_WIDTH = 2.4;
+export const TOTAL_BAR_WIDTH = 3.6;
+export const AGENT_FOOT_WIDTH = 3.4;
+export const TOTAL_FOOT_WIDTH = 5.0;
+export const FOOT_TILE_HEIGHT = 0.08;
+export const PICK_BOX_WIDTH = 4.4;
+export const TOTAL_BAR_INK_HEX = 0x1b2133;
+export const OBSIDIAN_BORDER_HEX = 0x151a25;
+
+export function showsColumns(s: ObservatoryState) {
+  return s.view === "score" || (s.view === "custom" && (s.layers ?? defaults).columns);
 }
-export function readLayers(query:URLSearchParams):Layers {
+export function readLayers(query: URLSearchParams): Layers {
   const values = query.get("layers")?.split(",");
-  if(!values)return defaults;
-  return Object.fromEntries(Object.keys(defaults).map(key=>[key,values.includes(key)])) as Layers;
+  if (!values) return defaults;
+  return Object.fromEntries(Object.keys(defaults).map((key) => [key, values.includes(key)])) as Layers;
 }
-export function scaled(value:number, peak:number, log:boolean) {
-  if(!(peak>0) || !(value>0))return 0;
-  return log ? Math.log1p(value)/Math.log1p(peak) : value/peak;
+
+/** Exact net wealth contributed (score added) by an agent above Day-0 starting endowment (default 147). */
+export function agentScoreAdded(wealth: number, startWealthPerAgent = 147): number {
+  if (!Number.isFinite(wealth)) return 0;
+  return Math.max(0, Math.round(wealth - startWealthPerAgent));
 }
-// The Citadel shares the first district interval. Beyond the peak we
-// compress each doubling into one additional course of the monument.
-export function cityHeight(total:number, peak:number, log:boolean) {
-  if(!(peak>0) || total<=peak)return 74*scaled(total,peak,log);
-  return 74+10*Math.log2(total/peak);
+
+export function scaled(value: number, peak: number, log: boolean) {
+  if (!(peak > 0) || !(value > 0)) return 0;
+  return log ? Math.log1p(value) / Math.log1p(peak) : value / peak;
 }
-export type Site = {x:number;z:number;width:number};
-export function createScoreColumns(){
-  const group=new Group();
-  group.name="Recorded wealth · district columns";
-  group.visible=false;
-  const shaft=new BoxGeometry(1,1,1).translate(0,.5,0);
-  const brass=0xe6b35c, marble=0xffefca, ink=0x32353c;
-  // Build the cornice in world-height units so a tiny value never
-  // acquires a giant roof. The top of the shaft is the data mark.
-  const capital=new Masonry();
-  capital.box(0,0,0,1.08,.22,1.08,ink);
-  capital.box(0,.22,0,1.16,.22,1.16,brass);
-  capital.box(0,.44,0,1.09,.24,1.09,marble);
-  capital.box(0,.68,0,.91,.11,.91,ink);
-  capital.box(0,.79,0,.67,.085,.67,brass);
-  const plinth=new Masonry();
-  plinth.box(0,0,0,1.32,.37,1.32,ink);
-  plinth.box(0,.37,0,1.2,.23,1.2,marble);
-  plinth.box(0,.6,0,1.12,.15,1.12,brass);
-  const trim=new Masonry();
-  for(const x of [-.483,.483])for(const z of [-.483,.483])
-    trim.box(x,0,z,.056,1,.056,brass);
-  // Three flutes on each elevation catch light when a cap is viewed
-  // almost edge-on. The unbroken shaft remains the quantitative mark.
-  for(const s of [-1,1])for(const offset of [-.25,0,.25]){
-    trim.box(.501*s,0,offset,.008,1,.012,0xd7ac64);
-    trim.box(offset,0,.501*s,.012,1,.008,0xd7ac64);
+
+/**
+ * Monotonic, strictly non-decreasing rise above zero-based foot height.
+ */
+export function columnRise(value: number, ref: number, span: number, log: boolean): number {
+  if (!(ref > 0) || !(value > 0)) return 0;
+  if (log) return span * (Math.log1p(value) / Math.log1p(ref));
+  if (value <= ref) return span * (value / ref);
+  return span + 14 * Math.log2(value / ref);
+}
+
+/** Total Score height: always clears the tallest agent bar by `CASTLE_MIN_LEAD`. */
+export function cityHeight(
+  total: number,
+  cityRef: number,
+  log: boolean,
+  tallestAgentHeight = AGENT_BASE_HEIGHT,
+) {
+  const raw = CASTLE_BASE_HEIGHT + columnRise(total, Math.max(1, cityRef), CASTLE_RISE_SPAN, log);
+  return Math.max(raw, tallestAgentHeight + CASTLE_MIN_LEAD);
+}
+
+/** Pure helper: 1, 2, or 5 × 10^n nice scale step (Sprint 5 Blueprint §6). */
+export function niceStep(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 1;
+  const exp = Math.floor(Math.log10(raw));
+  const pow = Math.pow(10, exp);
+  const frac = raw / pow;
+  const niceFrac = frac <= 1.5 ? 1 : frac <= 3.5 ? 2 : frac <= 7.5 ? 5 : 10;
+  return niceFrac * pow;
+}
+
+/** Builds a unit box [0..1] in Y with fixed face shading baked into vertex colours (top 1.0, ±X 0.90, ±Z 0.78). */
+function buildShadedUnitBarGeometry(): BoxGeometry {
+  const geo = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const norm = geo.getAttribute("normal");
+  const count = norm.count;
+  const cols = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const nx = norm.getX(i);
+    const ny = norm.getY(i);
+    let shade = 0.78; // ±Z faces
+    if (ny > 0.5) shade = 1.0; // top face
+    else if (ny < -0.5) shade = 0.7; // bottom face
+    else if (Math.abs(nx) > 0.5) shade = 0.9; // ±X faces
+    cols[i * 3] = shade;
+    cols[i * 3 + 1] = shade;
+    cols[i * 3 + 2] = shade;
   }
-  const pigment = new MeshStandardMaterial({roughness:.55,metalness:.06});
-  const gilt = new MeshStandardMaterial({vertexColors:true,metalness:.3,roughness:.4});
-  const capacity=256;
-  const pillars=new InstancedMesh(shaft,pigment,capacity);
-  const caps=new InstancedMesh(capital.geometry(),gilt,capacity);
-  const feet=new InstancedMesh(plinth.geometry(),gilt,capacity);
-  const bands=new InstancedMesh(trim.geometry(),gilt,capacity);
-  const courses=new InstancedMesh(capital.geometry(),gilt,32);
-  const meshes=[pillars,caps,feet,bands,courses];
-  for(const mesh of meshes){ mesh.frustumCulled=false; mesh.count=0; group.add(mesh); }
-  const matrix=new Matrix4(), color=new Color();
-  type Column = Site & {seat:string;value:number;height:number;target:number;hex:number;top:number};
-  const markers=new Map<string,Column>();
-  let rows:Column[]=[],source="",elapsed=0;
-  function paint(){
-    let i=0,steps=0;
-    for(const row of rows){
-      const {x,z,width:w,height:h}=row;
-      matrix.makeScale(w,1,w).setPosition(x,.25,z);
-      feet.setMatrixAt(i,matrix);
-      matrix.setPosition(x,1+h,z);
-      caps.setMatrixAt(i,matrix);
-      if(row.seat==="castle")for(let y=74;y<h-.5 && steps<32;y+=10){
-        matrix.makeScale(w*.92,.66,w*.92).setPosition(x,1+y,z);
-        courses.setMatrixAt(steps++,matrix);
+  geo.setAttribute("color", new Float32BufferAttribute(cols, 3));
+  return geo;
+}
+
+export interface ScoreColumnUpdateOptions {
+  /** Fixed Act I Day 100 city total score for the active run so heights never shrink day-to-day. */
+  runScaleScore?: number;
+  /** Act II autonomous machine score multiplier (`>= 1`). */
+  machineScoreMultiplier?: number;
+}
+
+export type Site = { x: number; z: number; width: number };
+
+export function createScoreColumns() {
+  const group = new Group();
+  group.name = "Recorded wealth · bar graph";
+  group.visible = false;
+
+  const barGeo = buildShadedUnitBarGeometry();
+  const unitBoxGeo = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const centeredBoxGeo = new BoxGeometry(1, 1, 1);
+
+  const barMat = new MeshBasicMaterial({ vertexColors: true, fog: false });
+  const borderMat = new MeshBasicMaterial({ color: OBSIDIAN_BORDER_HEX, side: BackSide, fog: false });
+  const footMat = new MeshBasicMaterial({ color: OBSIDIAN_BORDER_HEX, fog: false });
+  const notchMat = new MeshBasicMaterial({ color: 0xffffff, fog: false });
+  const pickMat = new MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    colorWrite: false,
+    fog: false,
+  });
+
+  const capacity = 256;
+  const notchCapacity = 512;
+
+  const bars = new InstancedMesh(barGeo, barMat, capacity);
+  const borders = new InstancedMesh(unitBoxGeo, borderMat, capacity);
+  const feet = new InstancedMesh(unitBoxGeo, footMat, capacity);
+  const notches = new InstancedMesh(centeredBoxGeo, notchMat, notchCapacity);
+  const pickBoxes = new InstancedMesh(unitBoxGeo, pickMat, capacity);
+
+  const meshes = [bars, borders, feet, notches, pickBoxes];
+  const matrix = new Matrix4();
+  const color = new Color();
+
+  // Pre-allocate instanceColor buffers at init so shader prewarm compiles USE_INSTANCING_COLOR
+  bars.setColorAt(0, color.setHex(0xffffff));
+  notches.setColorAt(0, color.setHex(0xffffff));
+
+  for (const mesh of meshes) {
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    group.add(mesh);
+  }
+
+  type Column = Site & {
+    seat: string;
+    value: number;
+    height: number;
+    target: number;
+    hex: number;
+    top: number;
+    barWidth: number;
+    footWidth: number;
+    ref: number;
+    span: number;
+    tick: number;
+  };
+  const markers = new Map<string, Column>();
+  let rows: Column[] = [];
+  let source = "";
+  let elapsed = 0;
+  let fallbackCityRef = 0;
+  let fallbackAgentRef = 0;
+  let currentLogMode = false;
+  let currentAgentTick = 100;
+  let currentTotalTick = 1000;
+
+  function paint() {
+    let i = 0;
+    let notchCount = 0;
+
+    for (const row of rows) {
+      const { x, z, barWidth: w, footWidth: fw, height: h } = row;
+      const safeH = Math.max(0.05, h);
+
+      // Obsidian foot tile at y = 0 (3.4×0.08×3.4 agent, 5.0×0.08×5.0 total)
+      matrix.makeScale(fw, FOOT_TILE_HEIGHT, fw).setPosition(x, 0, z);
+      feet.setMatrixAt(i, matrix);
+
+      // Bar shaft standing on the foot tile
+      matrix.makeScale(w, safeH, w).setPosition(x, FOOT_TILE_HEIGHT, z);
+      bars.setMatrixAt(i, matrix);
+
+      // Trade's obsidian BackSide border: (w + 0.16, h + 0.08, w + 0.16)
+      matrix.makeScale(w + 0.16, safeH + 0.08, w + 0.16).setPosition(x, FOOT_TILE_HEIGHT, z);
+      borders.setMatrixAt(i, matrix);
+
+      // Invisible 4.4-wide pick box for effortless clicking on thin bars
+      const pw = Math.max(PICK_BOX_WIDTH, w + 0.8);
+      matrix.makeScale(pw, Math.max(2.0, safeH + 0.5), pw).setPosition(x, 0, z);
+      pickBoxes.setMatrixAt(i, matrix);
+
+      // Horizontal scale notches (max 12 per bar; skipped in log mode)
+      if (!currentLogMode && row.tick > 0 && row.value > row.tick) {
+        const maxNotches = Math.min(12, Math.floor((row.value - 1e-6) / row.tick));
+        color.setHex(row.hex).multiplyScalar(0.62);
+        const baseH = row.seat === "castle" ? CASTLE_BASE_HEIGHT : AGENT_BASE_HEIGHT;
+        const maxNotchY = FOOT_TILE_HEIGHT + safeH - 0.14;
+        for (let k = 1; k <= maxNotches && notchCount < notchCapacity; k++) {
+          const valAtTick = k * row.tick;
+          const y = FOOT_TILE_HEIGHT + baseH + columnRise(valAtTick, row.ref, row.span, false);
+          if (y >= maxNotchY) break;
+          matrix.makeScale(w + 0.02, 0.07, w + 0.02).setPosition(x, y, z);
+          notches.setMatrixAt(notchCount, matrix);
+          notches.setColorAt(notchCount, color);
+          notchCount++;
+        }
       }
-      matrix.makeScale(w,Math.max(.001,h),w).setPosition(x,1,z);
-      pillars.setMatrixAt(i,matrix);
-      bands.setMatrixAt(i,matrix);
-      row.top=h+2.6;
+
+      row.top = safeH + 0.5;
       i++;
     }
-    for(const mesh of meshes){mesh.count=mesh===courses?steps:i;mesh.instanceMatrix.needsUpdate=true;mesh.boundingSphere=null;}
+
+    bars.count = i;
+    borders.count = i;
+    feet.count = i;
+    pickBoxes.count = i;
+    notches.count = notchCount;
+
+    for (const mesh of meshes) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.boundingSphere = null;
+    }
+    if (notches.instanceColor) notches.instanceColor.needsUpdate = true;
   }
-  function update(frame:ResearchDayFrame,state:ObservatoryState,sites:Map<string,Site>){
-    const layers=state.layers??defaults;
-    const max=Math.max(0,...frame.agents.map(a=>a.wealth));
-    rows=[];
-    function append(seat:string,value:number,target:number,hex:number){
-      const site=sites.get(seat);
-      if(!site || rows.length===capacity)return;
-      const previous=source===frame.sourceId?markers.get(seat):undefined;
-      const row={...site,seat,value,target,hex,height:previous?.height??target,top:0};
-      pillars.setColorAt(rows.length,color.setHex(hex));
+
+  function update(
+    frame: ResearchDayFrame,
+    state: ObservatoryState,
+    sites: Map<string, Site>,
+    opts?: ScoreColumnUpdateOptions,
+  ) {
+    const layers = state.layers ?? defaults;
+    currentLogMode = Boolean(layers.logarithmic);
+    const sameRun = source === frame.sourceId;
+    if (!sameRun) {
+      fallbackCityRef = 0;
+      fallbackAgentRef = 0;
+    }
+
+    const nAgents = Math.max(1, frame.agents.length);
+    const startPerAgent =
+      typeof frame.startWealth === "number" && frame.startWealth >= 0 && frame.agents.length > 0
+        ? frame.startWealth / frame.agents.length
+        : 147;
+    const mult =
+      Number.isFinite(opts?.machineScoreMultiplier) && (opts?.machineScoreMultiplier ?? 1) > 1
+        ? opts!.machineScoreMultiplier!
+        : 1;
+
+    const addedValues = frame.agents.map((a) => Math.round(agentScoreAdded(a.wealth, startPerAgent) * mult));
+    const maxTodayAdded = Math.max(0, ...addedValues);
+    const cityTotal = Math.max(0, Math.round(Math.max(0, frame.score) * mult));
+
+    let cityRef: number;
+    let agentRef: number;
+    if (opts?.runScaleScore && Number.isFinite(opts.runScaleScore) && opts.runScaleScore > 0) {
+      cityRef = Math.max(100, opts.runScaleScore);
+      agentRef = Math.max(
+        50,
+        nAgents <= 1 ? cityRef : Math.min(cityRef, (cityRef / nAgents) * Math.min(nAgents, 2.2)),
+      );
+    } else {
+      fallbackCityRef = Math.max(fallbackCityRef, cityTotal, 100);
+      fallbackAgentRef = Math.max(fallbackAgentRef, maxTodayAdded, 1);
+      cityRef = fallbackCityRef;
+      agentRef = fallbackAgentRef;
+    }
+
+    currentAgentTick = niceStep(agentRef / 5);
+    currentTotalTick = niceStep(cityRef / 5);
+
+    rows = [];
+    function append(
+      seat: string,
+      value: number,
+      target: number,
+      hex: number,
+      barWidth: number,
+      footWidth: number,
+      ref: number,
+      span: number,
+      tick: number,
+    ) {
+      const site = sites.get(seat);
+      if (!site || rows.length === capacity) return;
+      const previous = sameRun ? markers.get(seat) : undefined;
+      const row: Column = {
+        ...site,
+        width: barWidth,
+        seat,
+        value,
+        target,
+        hex,
+        height: previous?.height ?? target,
+        top: 0,
+        barWidth,
+        footWidth,
+        ref,
+        span,
+        tick,
+      };
+      bars.setColorAt(rows.length, color.setHex(hex));
       rows.push(row);
     }
-    if(showsColumns(state)){
-      frame.agents.forEach((a,i)=>{
-        const house=getAgentColorIdentity(a.seat,a.index??i);
-        append(a.seat,a.wealth,74*scaled(a.wealth,max,layers.logarithmic),Number.parseInt(house.baseHex.slice(1),16));
+
+    let tallestAgentHeight = AGENT_BASE_HEIGHT;
+    if (showsColumns(state)) {
+      frame.agents.forEach((a, i) => {
+        const val = addedValues[i] ?? 0;
+        const house = getAgentColorIdentity(a.seat, a.index ?? i);
+        const h = AGENT_BASE_HEIGHT + columnRise(val, agentRef, AGENT_RISE_SPAN, layers.logarithmic);
+        if (h > tallestAgentHeight) tallestAgentHeight = h;
+        append(
+          a.seat,
+          val,
+          h,
+          Number.parseInt(house.baseHex.slice(1), 16),
+          AGENT_BAR_WIDTH,
+          AGENT_FOOT_WIDTH,
+          agentRef,
+          AGENT_RISE_SPAN,
+          currentAgentTick,
+        );
       });
     }
-    if(layers.citadel && (state.view==="score"||state.view==="custom"))
-      append("castle",frame.score,cityHeight(frame.score,max,layers.logarithmic),0xb76528);
-    source=frame.sourceId;
+    if (layers.citadel && (state.view === "score" || state.view === "custom")) {
+      const cHeight = cityHeight(cityTotal, cityRef, layers.logarithmic, tallestAgentHeight);
+      append(
+        "castle",
+        cityTotal,
+        cHeight,
+        TOTAL_BAR_INK_HEX,
+        TOTAL_BAR_WIDTH,
+        TOTAL_FOOT_WIDTH,
+        cityRef,
+        CASTLE_RISE_SPAN,
+        currentTotalTick,
+      );
+    }
+    source = frame.sourceId;
     markers.clear();
-    rows.forEach(row=>markers.set(row.seat,row));
-    if(pillars.instanceColor)pillars.instanceColor.needsUpdate=true;
-    group.visible=rows.length>0;
-    elapsed=0;
+    rows.forEach((row) => markers.set(row.seat, row));
+    if (bars.instanceColor) bars.instanceColor.needsUpdate = true;
+    group.visible = rows.length > 0;
+    elapsed = 0;
     paint();
   }
-  function animate(dt:number){
-    if(!rows.length || elapsed>=.26)return false;
-    const fraction=Math.min(1,dt/(.26-elapsed));
-    elapsed+=dt;
-    let changed=false;
-    for(const row of rows)if(row.height!==row.target){
-      row.height+=(row.target-row.height)*(1-(1-fraction)**2);
-      changed=true;
+
+  function animate(dt: number) {
+    if (!rows.length || elapsed >= 0.26) return false;
+    const fraction = Math.min(1, dt / (0.26 - elapsed));
+    elapsed += dt;
+    let changed = false;
+    for (const row of rows) {
+      if (row.height !== row.target) {
+        row.height += (row.target - row.height) * (1 - (1 - fraction) ** 2);
+        changed = true;
+      }
     }
-    if(changed)paint();
+    if (changed) paint();
     return changed;
   }
-  function hit(ray:Raycaster){
-    if(!rows.length)return null;
-    const nearest=ray.intersectObjects([pillars,caps,feet],false)[0];
-    return nearest?.instanceId==null?null:rows[nearest.instanceId]?.seat??null;
+
+  function hit(ray: Raycaster) {
+    if (!rows.length) return null;
+    const nearest = ray.intersectObjects([pickBoxes, bars], false)[0];
+    return nearest?.instanceId == null ? null : rows[nearest.instanceId]?.seat ?? null;
   }
-  return {group,markers,animate,update,hit,dispose(){
-    for(const mesh of meshes){mesh.geometry.dispose();mesh.dispose();}
-    pigment.dispose();gilt.dispose();
-  }};
+
+  function getScale(): { agentTick: number; totalTick: number } {
+    return {
+      agentTick: currentLogMode ? 0 : currentAgentTick,
+      totalTick: currentLogMode ? 0 : currentTotalTick,
+    };
+  }
+
+  return {
+    group,
+    markers,
+    animate,
+    update,
+    hit,
+    getScale,
+    dispose() {
+      for (const mesh of meshes) {
+        mesh.dispose();
+      }
+      barGeo.dispose();
+      unitBoxGeo.dispose();
+      centeredBoxGeo.dispose();
+      barMat.dispose();
+      borderMat.dispose();
+      footMat.dispose();
+      notchMat.dispose();
+      pickMat.dispose();
+    },
+  };
 }

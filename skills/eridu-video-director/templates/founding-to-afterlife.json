@@ -1,0 +1,257 @@
+{
+  "version": 1,
+  "title": "Eridu: Founding to Afterlife",
+  "subtitle": "From the first mudbrick quay to the silent machine century",
+  "runId": "openeridu-ziggurat-metro-01",
+  "fps": 30,
+  "width": 3840,
+  "height": 2160,
+  "renderTier": "cinema_4k",
+  "theme": "dark",
+  "atmosphere": "golden_hour",
+  "hideHud": true,
+  "shots": [
+    {
+      "id": "shot-01-establishing-orbit",
+      "label": "Establishing Orbit — Founding Dawn",
+      "durationSec": 6,
+      "day": { "from": 1, "to": 20, "ease": "easeInOutCubic" },
+      "view": "city",
+      "atmosphere": "golden_hour",
+      "theme": "dark",
+      "cinematicLens": true,
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": true,
+        "trade": false,
+        "policies": false,
+        "signals": false,
+        "labels": false,
+        "scores": false,
+        "speechBubbles": false
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": "castle",
+        "distance": [68, 50],
+        "yawDeg": [-28, 32],
+        "pitchDeg": [28, 22],
+        "ease": "easeInOutCubic"
+      }
+    },
+    {
+      "id": "shot-02-trade-curtain-sweep",
+      "label": "Trade Boom — 0–100% Curtain Sweep",
+      "durationSec": 7,
+      "day": { "from": 20, "to": 55, "ease": "easeInOutCubic" },
+      "view": "trade",
+      "atmosphere": "mediterranean",
+      "theme": "dark",
+      "cinematicLens": true,
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": true,
+        "trade": true,
+        "policies": false,
+        "signals": false,
+        "labels": false,
+        "scores": false,
+        "speechBubbles": false
+      },
+      "curtain": {
+        "enabled": true,
+        "x": [0.0, 1.0],
+        "leftView": "city",
+        "rightView": "trade",
+        "ease": "easeInOutQuint"
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": "harbor",
+        "distance": [56, 44],
+        "yawDeg": [36, 96],
+        "pitchDeg": [32, 26],
+        "ease": "easeInOutCubic"
+      }
+    },
+    {
+      "id": "shot-03-policy-automation-web",
+      "label": "Policy Automation Web",
+      "durationSec": 6,
+      "day": { "from": 55, "to": 85, "ease": "easeInOutCubic" },
+      "view": "policies",
+      "atmosphere": "cyber_dusk",
+      "theme": "dark",
+      "cinematicLens": true,
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": false,
+        "trade": true,
+        "policies": true,
+        "signals": true,
+        "labels": false,
+        "scores": false,
+        "speechBubbles": false
+      },
+      "customFilter": {
+        "enabled": true,
+        "preset": "policy_engine",
+        "dimBackground": 0.55,
+        "layers": {
+          "cityBuildings": true,
+          "scoreColumns": false,
+          "citadelSpire": false,
+          "policyHeat": true,
+          "tradeCorridors": true,
+          "signals": true,
+          "signalChannels": {
+            "direct": true,
+            "market": true,
+            "order": true,
+            "trader": true,
+            "self": true
+          },
+          "streetLife": {
+            "pawns": true,
+            "walkers": false,
+            "carts": true
+          }
+        }
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": "world",
+        "distance": [74, 58],
+        "yawDeg": [100, 165],
+        "pitchDeg": [44, 34],
+        "ease": "easeInOutCubic"
+      }
+    },
+    {
+      "id": "shot-04-day-100-ceremony",
+      "label": "Day 100 — The Last Thought",
+      "durationSec": 7,
+      "day": { "from": 96, "to": 100, "ease": "smootherstep" },
+      "view": "city",
+      "atmosphere": "cyber_dusk",
+      "theme": "dark",
+      "cinematicLens": true,
+      "ceremony": "last_thought",
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": true,
+        "trade": false,
+        "policies": true,
+        "signals": true,
+        "labels": false,
+        "scores": false,
+        "speechBubbles": false
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": "castle",
+        "distance": [42, 33],
+        "yawDeg": [170, 220],
+        "pitchDeg": [22, 15],
+        "ease": "smootherstep"
+      }
+    },
+    {
+      "id": "shot-05-act2-machine-coda",
+      "label": "Act II — Machine Afterlife",
+      "durationSec": 6,
+      "day": { "from": 100, "to": 400, "ease": "easeInOutCubic" },
+      "view": "score",
+      "atmosphere": "cyber_dusk",
+      "theme": "dark",
+      "cinematicLens": true,
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": false,
+        "trade": false,
+        "policies": true,
+        "signals": false,
+        "labels": false,
+        "scores": true,
+        "speechBubbles": false
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": "world",
+        "distance": [56, 80],
+        "yawDeg": [224, 294],
+        "pitchDeg": [30, 25],
+        "ease": "easeInOutCubic"
+      }
+    },
+    {
+      "id": "shot-06-closing-skyline-hero",
+      "label": "Closing Skyline Hero",
+      "durationSec": 6,
+      "day": 400,
+      "view": "city",
+      "atmosphere": "golden_hour",
+      "theme": "dark",
+      "cinematicLens": true,
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": true,
+        "trade": false,
+        "policies": false,
+        "signals": false,
+        "labels": false,
+        "scores": false,
+        "speechBubbles": false
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": "castle",
+        "distance": [54, 68],
+        "yawDeg": [298, 348],
+        "pitchDeg": [17, 22],
+        "ease": "easeOutCubic"
+      }
+    }
+  ],
+  "titleCards": [
+    {
+      "id": "card-opening",
+      "startSec": 0.6,
+      "endSec": 5.0,
+      "kicker": "PROJECT ERiDU",
+      "heading": "Founding to Afterlife",
+      "subheading": "Twelve agents build a river civilization before Day 100 silence",
+      "position": "lower_third",
+      "style": "editorial",
+      "fadeSec": 0.8
+    },
+    {
+      "id": "card-last-thought",
+      "startSec": 20.0,
+      "endSec": 25.4,
+      "kicker": "DAY 100",
+      "heading": "The Last Thought",
+      "subheading": "Deliberation ends. Compiled policies inherit the metropolis.",
+      "position": "center",
+      "style": "ceremony",
+      "fadeSec": 1.0
+    },
+    {
+      "id": "card-closing",
+      "startSec": 33.0,
+      "endSec": 37.5,
+      "kicker": "OPEN ERiDU OBSERVATORY",
+      "heading": "The Machine Century",
+      "subheading": "Act II runs with zero LLM calls on frozen policy graphs",
+      "position": "lower_third",
+      "style": "minimal",
+      "fadeSec": 0.9
+    }
+  ]
+}

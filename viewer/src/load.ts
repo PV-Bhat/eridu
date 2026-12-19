@@ -204,6 +204,14 @@ export class Run {
 // Shared cache of opened runs by base path so Split Viewer and tab switches never refetch 101 snapshots redundantly.
 const runCache = new Map<string, Promise<Run>>();
 
+export type PackedRunLoader = (base: string) => Promise<Run | null>;
+let packedRunLoader: PackedRunLoader | null = null;
+
+/** Register an optional static `.epack` run loader checked before `/data/<base>/...` fetches. */
+export function setPackedRunLoader(loader: PackedRunLoader | null) {
+  packedRunLoader = loader;
+}
+
 /** Register an already-opened Run under its base path so Split Viewer reuses its snapshot/summary caches. */
 export function registerRun(base: string, run: Run) {
   if (!base) return;
@@ -233,7 +241,13 @@ export function openCachedRun(base: string, makeFetch?: (base: string) => FetchT
           }
           return null;
         };
-    p = new Run(fetcher).open();
+    p = (async () => {
+      if (!makeFetch && packedRunLoader) {
+        const packed = await packedRunLoader(base);
+        if (packed) return packed;
+      }
+      return new Run(fetcher).open();
+    })();
     p.catch(() => runCache.delete(base));
     runCache.set(base, p);
   }

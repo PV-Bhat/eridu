@@ -12,11 +12,13 @@
  */
 
 import type { ComponentChildren } from "preact";
+import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fmtStat } from "./brand";
 import { isResearchDayCached } from "./run-adapter";
 import { COMMODITY_HEX, type AfterlifePoint, type AfterlifeSeries, type ResearchDayFrame, type TimelineMilestone } from "./types";
 import { Button, Separator, ToggleGroup, ToggleGroupItem } from "./ui/primitives";
+import { soundscape, type SoundMilestoneKind } from "./soundscape";
 import "./timeline-deck.css";
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -158,17 +160,18 @@ export function formatGapRatio(ratio: number): string {
   return `${ratio.toFixed(2)}×`;
 }
 
-/** Curated Cities: Skylines-style showcase camera bookmarks. */
-export type ShowcaseCameraPreset = "overview" | "citadel" | "harbor" | "street" | "suburbs";
+/** Curated Cities: Skylines-style showcase camera bookmarks & Camera Director presets. */
+export type ShowcaseCameraPreset = "overview" | "citadel" | "harbor" | "street" | "suburbs" | "isometric" | "free_orbit";
 
 export const SHOWCASE_CAMERA_BOOKMARKS: readonly {
   id: ShowcaseCameraPreset;
   label: string;
   subtitle: string;
+  keyHint?: string;
 }[] = [
-  { id: "overview", label: "Grand Overview", subtitle: "Grand Metropolis Valley" },
+  { id: "overview", label: "Isometric", subtitle: "Grand Metropolis Valley", keyHint: "I" },
+  { id: "harbor", label: "Harbor View", subtitle: "Riverfront, Bridges & Port", keyHint: "H" },
   { id: "citadel", label: "Citadel Piazza", subtitle: "Eridu Sovereign Citadel" },
-  { id: "harbor", label: "River & Harbor", subtitle: "Riverfront, Bridges & Port" },
   { id: "street", label: "Street Life", subtitle: "Sunlit Promenade & Carts" },
   { id: "suburbs", label: "Suburban Fringe", subtitle: "Skyline Taper & Countryside" },
 ];
@@ -208,10 +211,23 @@ export interface BottomTimelineDeckProps {
   tourCount?: number;
   tourIndex?: number;
   onStepTour?: () => void;
-  /** Curated 1-click Cities: Skylines showcase camera presets rendered inside the `Tour ▾` menu. */
+  /** Curated 1-click Cities: Skylines showcase camera presets rendered inside the `Camera ▾` Director menu. */
   onSelectCameraPreset?: (preset: ShowcaseCameraPreset) => void;
   activeCameraPreset?: ShowcaseCameraPreset | null;
-  /** Optional listener notified when the `Tour ▾` menu opens or closes (avoids overlapping nearby helper pills). */
+  /** Camera Director modes (Cinematic Tour, Follow Agent, Free Orbit). */
+  cinematicTourActive?: boolean;
+  onToggleCinematicTour?: () => void;
+  followAgentActive?: boolean;
+  followedAgentLabel?: string | null;
+  onToggleFollowAgent?: () => void;
+  freeOrbitActive?: boolean;
+  onResetFreeOrbit?: () => void;
+  /** Optional procedural WebAudio soundscape state & toggle (`M`). Defaults to internal `soundscape` singleton when omitted. */
+  audioEnabled?: boolean;
+  onToggleAudio?: () => void;
+  /** Optional callback invoked when a user clicks a timeline drama marker (camera swoop + highlight). */
+  onJumpToMilestone?: (milestone: TimelineMilestone) => void;
+  /** Optional listener notified when the `Camera ▾` Director menu opens or closes (avoids overlapping nearby helper pills). */
   onTourMenuOpenChange?: (open: boolean) => void;
   /** Launch the interactive 4-beat "Why Policies Compound" Story Walkthrough from the `Tour ▾` menu (EX-1). */
   onStartStoryWalkthrough?: () => void;
@@ -286,6 +302,17 @@ export interface BottomTimelineDeckProps {
   dockRef?: { current: HTMLElement | null };
   /** Optional curated warm-brass badge shown in place of the disabled Act II toggle on architectural showcase cities. */
   showcaseBadgeLabel?: string | null;
+  /** When true, switches from position: absolute to flex item inside SouthDockLayout so the bar shifts smoothly beside SouthLegendDrawer. */
+  embeddedInSouthDock?: boolean;
+  /** Optional compact active-filter chip shown at the far left of .etd-topbar whenever the legend drawer is closed. */
+  activeFilterChip?: {
+    label: string;
+    summary?: string;
+    enabled: boolean;
+    legendOpen: boolean;
+    onOpenLegend: () => void;
+    onToggleEnabled: (next: boolean) => void;
+  } | null;
   /** Cyber-Sumer theme (dark default). Also honours any ancestor `[data-theme="light"]`. */
   theme?: "dark" | "light";
   className?: string;
@@ -296,6 +323,14 @@ export interface BottomTimelineDeckProps {
 /* ────────────────────────────────────────────────────────────────────────── */
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** Returns `summary` only when it adds distinct information beyond `label` (avoids "Signals Signals ON"). */
+export function dedupeFilterChipSummary(label: string, summary?: string | null): string | null {
+  const cleanSummary = summary?.trim() ?? "";
+  if (!cleanSummary) return null;
+  if (cleanSummary.toLowerCase() === label.trim().toLowerCase()) return null;
+  return cleanSummary;
+}
 
 /** Era header copy for the viewer & dock. */
 export function deckEraLabel(inAct2: boolean): { eyebrow: string; title: string } {
@@ -664,12 +699,23 @@ const TAB_DEFS: ReadonlyArray<{ id: ProductionTab; label: string; sub: string }>
 
 const SECTOR_GOODS = ["grain", "bread", "flax", "cloth", "clay", "bricks", "timber", "furniture", "wine"] as const;
 
-const MILESTONE_ICON: Record<TimelineMilestone["kind"], string> = {
+const MILESTONE_ICON: Record<SoundMilestoneKind, string> = {
   castle: "Castle",
   monument: "Monument",
   wealth: "Wealth",
   policy: "Policy",
+  trade: "Trade Boom",
+  crisis: "Crisis",
+  rank_change: "Lead Change",
 };
+
+/** Classify a recorded milestone into its archival drama category for marker color, shape, and chime. */
+export function classifyMilestoneDrama(m: TimelineMilestone): SoundMilestoneKind {
+  const hay = `${m.title} ${m.detail}`.toLowerCase();
+  if (/stall|revers|refus|crisis|collapse|drop|shortage|deficit|halt|fail/.test(hay)) return "crisis";
+  if (/trade|caravan|harbor|port|cart|export|market|boom|order/.test(hay)) return "trade";
+  return m.kind;
+}
 
 const PREFS_KEY = "eridu.timelineDeck.v1";
 interface DeckPrefs { open: boolean; tab: ProductionTab; scale: ProductionScale; activity: ActivityMetric }
@@ -738,6 +784,8 @@ interface DeckLaneProps {
   liveFrontierDay?: number | null;
   /** C7-EX-1: Called when user clicks the glowing live-frontier pin to snap straight to live & resume Follow Live. */
   onSnapLiveFrontier?: () => void;
+  /** Called when clicking a timeline drama marker diamond (camera swoop + audio chime). */
+  onMilestoneClick?: (milestone: TimelineMilestone, drama: SoundMilestoneKind) => void;
   /** Custom key handling (return true when handled). */
   onKey?: (key: string, cur: number) => boolean;
 }
@@ -747,7 +795,7 @@ function DeckLane(props: DeckLaneProps) {
     uid, variant, startDay, endDay, value, curve, milestones = [], disabled, paused,
     ariaLabel, valueText, resetKey, message, startCap, endCap, laneRef, renderTip, onScrub,
     onScrubbingChange, onDragDayChange,
-    liveFrontierDay = null, onSnapLiveFrontier, onKey,
+    liveFrontierDay = null, onSnapLiveFrontier, onMilestoneClick, onKey,
   } = props;
   const elRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
@@ -1004,15 +1052,16 @@ function DeckLane(props: DeckLaneProps) {
         {!message && milestones.slice(0, 14).map((m) => {
           if (m.day < startDay || m.day > endDay) return null;
           const pct = slotCenterPct(m.day, startDay, endDay);
+          const drama = classifyMilestoneDrama(m);
           return (
             <button
               key={`${m.day}-${m.kind}-${m.title}`}
               type="button"
-              class={`etd-diamond k-${m.kind}${value === m.day ? " is-current" : ""}`}
+              class={`etd-diamond k-${m.kind} d-${drama}${value === m.day ? " is-current" : ""}`}
               style={`left:${pct.toFixed(3)}%`}
               tabIndex={disabled ? -1 : 0}
               disabled={disabled}
-              aria-label={`Jump to milestone Day ${m.day}: ${m.title}`}
+              aria-label={`Jump to ${MILESTONE_ICON[drama]} milestone Day ${m.day}: ${m.title}`}
               onPointerDown={(e) => e.stopPropagation()}
               onPointerEnter={() => { if (!draggingRef.current) setHover({ day: m.day, milestone: m }); }}
               onPointerMove={(e) => { if (!draggingRef.current) e.stopPropagation(); }}
@@ -1021,7 +1070,11 @@ function DeckLane(props: DeckLaneProps) {
               onFocus={() => setHover({ day: m.day, milestone: m })}
               onMouseLeave={() => { if (!draggingRef.current) setHover(null); }}
               onBlur={() => setHover(null)}
-              onClick={(e) => { e.stopPropagation(); onScrubRef.current(m.day, "key"); }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onScrubRef.current(m.day, "key");
+                onMilestoneClick?.(m, drama);
+              }}
             >
               <i aria-hidden="true" />
             </button>
@@ -1046,13 +1099,17 @@ function DeckLane(props: DeckLaneProps) {
           style={`left:${clamp(hoverPct, 9, 91).toFixed(2)}%`}
           role="tooltip"
         >
-          {hover.milestone ? (
-            <>
-              <em class={`etd-tip-kind k-${hover.milestone.kind}`}>{MILESTONE_ICON[hover.milestone.kind]} · Day {hover.milestone.day}</em>
-              <b>{hover.milestone.title}</b>
-              <span>{hover.milestone.detail}</span>
-            </>
-          ) : tipContent}
+          {hover.milestone ? (() => {
+            const drama = classifyMilestoneDrama(hover.milestone);
+            return (
+              <>
+                <em class={`etd-tip-kind k-${hover.milestone.kind} d-${drama}`}>{MILESTONE_ICON[drama]} · Day {hover.milestone.day}</em>
+                <b>{hover.milestone.title}</b>
+                <span>{hover.milestone.detail}</span>
+                <em class="etd-tip-cta">Click to jump &amp; inspect</em>
+              </>
+            );
+          })() : tipContent}
         </div>
       )}
 
@@ -1571,7 +1628,7 @@ function ProductionStage(props: ProductionStageProps) {
       if (tab === "activity") {
         return (
           <span class="etd-stage-msg">
-            Agents removed at D{totalDays} — 0 LLM calls. Agent activity is frozen; {frame ? <b>{fmtStat(frame.totalPolicies)} policies</b> : "the compiled policies"} keep running the city.
+            Agents removed at D{totalDays} — 0 LLM calls. The D{totalDays} building layout is held constant while {frame ? <b>{fmtStat(frame.totalPolicies)} compiled policies</b> : "compiled policies"} keep compounding wealth (switch to Score view to see vertical wealth spires grow).
           </span>
         );
       }
@@ -2236,7 +2293,7 @@ function SectorBreakdown({
   if (!frame || !data) return <div class="etd-stage-blocked centered"><span class="etd-stage-msg">Day snapshot not loaded.</span></div>;
   return (
     <div class="etd-sector-wrap">
-      <div class="etd-why-strip" role="group" aria-label="Why this run scaled — causal KPIs">
+      <div class="etd-why-strip" role="group" aria-label="Run summary metrics">
         {data.kpis.map((k) => (
           <div key={k.id} class={`etd-why-kpi tone-${k.tone}`}>
             <span class="etd-why-lbl">{k.label}</span>
@@ -2288,13 +2345,19 @@ function SectorBreakdown({
 
 const DEFAULT_SPEEDS = [1, 2, 4, 8] as const;
 
-export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
+function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
   const {
     sourceId, currentDay, totalDays, afterlifeDay, timeline, milestones = [], frame, currentScore,
     playing, speed, speeds = DEFAULT_SPEEDS, transportDisabled = false, playDisabled = false,
     canStepBack = true, canStepForward = true, loadFailed = false,
     onTogglePlay, onSetSpeed, onStepBack, onStepForward,
-    tourCount = 0, tourIndex = -1, onStepTour, onSelectCameraPreset, activeCameraPreset = null, showReplay = false, onReplay,
+    tourCount = 0, tourIndex = -1, onStepTour, onSelectCameraPreset, activeCameraPreset = null,
+    cinematicTourActive = false, onToggleCinematicTour,
+    followAgentActive = false, followedAgentLabel = null, onToggleFollowAgent,
+    freeOrbitActive = false, onResetFreeOrbit,
+    audioEnabled: controlledAudioEnabled, onToggleAudio,
+    onJumpToMilestone,
+    showReplay = false, onReplay,
     continuation, afterlifeLastDay, protocolTargetDay = 400, machineDisplay, machineChip, llmCallsText = "—",
     onScrubDay, onScrubAfterlifeDay, onScrubbingChange, onEnterAgentsRemoved, onExitAgentsRemoved, onRetryAfterlife, onOpenEconomy,
     resetKey, isDayCached = isResearchDayCached, productionOpen, onProductionOpenChange,
@@ -2302,7 +2365,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     rivalOptions = [], selectedRivalId: controlledRivalId, onSelectRivalId, onSelectRivalAtDay, rivalLoading = false,
     isLiveRun = false, committedDays, targetDays, followingLive = false, onToggleFollowLive, onFollowLiveChange,
     canTriggerAfterlife = false, afterlifeTriggerRunning = false, onTriggerAfterlife,
-    hideScoreReadout = false, showcaseBadgeLabel, dockRef, theme, className,
+    hideScoreReadout = false, showcaseBadgeLabel, dockRef, embeddedInSouthDock = false, activeFilterChip = null, theme, className,
   } = props;
 
   const uid = useMemo(() => `etd${++deckUid}`, []);
@@ -2323,6 +2386,33 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
   const [activity, setActivity] = useState<ActivityMetric>(prefsRef.current.activity);
   const [rivalIdState, setRivalIdState] = useState<string | null>(null);
   const [activeDragDay, setActiveDragDay] = useState<number | null>(null);
+  const [localAudioEnabled, setLocalAudioEnabled] = useState<boolean>(() => soundscape.isEnabled());
+  useEffect(() => soundscape.subscribe(setLocalAudioEnabled), []);
+  const isAudioOn = controlledAudioEnabled !== undefined ? controlledAudioEnabled : localAudioEnabled;
+  const handleToggleAudio = useCallback(() => {
+    if (onToggleAudio) {
+      onToggleAudio();
+      return;
+    }
+    soundscape.toggle();
+  }, [onToggleAudio]);
+  useEffect(() => {
+    if (onToggleAudio) return; // Parent owns `M` shortcut when controlled
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+      if (e.key === "m" || e.key === "M") {
+        soundscape.toggle();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onToggleAudio]);
+  const handleMilestoneClick = useCallback((milestone: TimelineMilestone, drama: SoundMilestoneKind) => {
+    soundscape.playMilestone(drama);
+    onJumpToMilestone?.(milestone);
+  }, [onJumpToMilestone]);
   const barsOpen = productionOpen ?? barsOpenState;
   const activeRivalId = controlledRivalId !== undefined ? controlledRivalId : rivalIdState;
   const handleSelectRivalId = useCallback((id: string | null) => {
@@ -2422,11 +2512,12 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     return () => ro.disconnect();
   }, [inAct2, barsOpen, hasAct2]);
 
-  /* Act I scrub throttling (cached days ≤ 12.5 Hz, uncached multi-MB days debounced 180 ms, flushed on release) */
+  /* Act I scrub throttling: cached days rAF-coalesced (1 per display frame), uncached days debounced 110ms, flushed on release */
   const lastEmitDayRef = useRef<number | null>(null);
   const pendingDayRef = useRef<number | null>(null);
   const lastEmitTsRef = useRef(0);
   const timerRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
   const onScrubDayRef = useRef(onScrubDay);
   onScrubDayRef.current = onScrubDay;
   const onScrubAfterRef = useRef(onScrubAfterlifeDay);
@@ -2434,6 +2525,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
 
   const clearTimer = () => {
     if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null; }
+    if (rafRef.current !== null) { window.cancelAnimationFrame(rafRef.current); rafRef.current = null; }
   };
   const flushAct1 = useCallback((day: number) => {
     clearTimer();
@@ -2446,15 +2538,14 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
   const scheduleAct1 = useCallback((day: number) => {
     if (day === lastEmitDayRef.current && pendingDayRef.current === null) return;
     if (isDayCached(sourceId, day)) {
-      const elapsed = performance.now() - lastEmitTsRef.current;
-      if (elapsed >= 60) { flushAct1(day); return; }
       pendingDayRef.current = day;
-      if (timerRef.current === null) {
-        timerRef.current = window.setTimeout(() => {
-          timerRef.current = null;
+      if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null; }
+      if (rafRef.current === null) {
+        rafRef.current = window.requestAnimationFrame(() => {
+          rafRef.current = null;
           const t = pendingDayRef.current;
           if (t !== null) flushAct1(t);
-        }, Math.max(16, 60 - elapsed));
+        });
       }
       return;
     }
@@ -2502,6 +2593,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
 
   const enterAct2 = useCallback(() => {
     if (!hasAct2 || transportDisabled) return;
+    soundscape.playActTransition(true);
     const remembered = lastAct2DayRef.current;
     const target = clamp(remembered ?? act2Start, act2Start, maxAfterDay);
     if (onEnterAgentsRemoved) onEnterAgentsRemoved(target);
@@ -2509,6 +2601,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
   }, [hasAct2, transportDisabled, act2Start, maxAfterDay, onEnterAgentsRemoved]);
 
   const exitAct2 = useCallback(() => {
+    soundscape.playActTransition(false);
     if (onExitAgentsRemoved) onExitAgentsRemoved();
     else onScrubDayRef.current(safeTotal);
   }, [onExitAgentsRemoved, safeTotal]);
@@ -2588,7 +2681,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
   return (
     <footer
       ref={(el) => { footerRef.current = el; if (dockRef) dockRef.current = el; }}
-      class={`obs-bottom-dock eridu-timeline-dock${!playing ? " is-paused" : ""}${inAct2 ? " is-act2" : " is-act1"}${isLiveRun && !inAct2 ? " is-live-dock" : ""}${barsOpen ? " bars-open" : ""}${className ? ` ${className}` : ""}`}
+      class={`obs-bottom-dock eridu-timeline-dock${!playing ? " is-paused" : ""}${inAct2 ? " is-act2" : " is-act1"}${isLiveRun && !inAct2 ? " is-live-dock" : ""}${barsOpen ? " bars-open" : ""}${embeddedInSouthDock ? " is-south-embedded" : ""}${className ? ` ${className}` : ""}`}
       aria-label={`ERiDU Timeline Deck — ${era.title}`}
       data-era={inAct2 ? "machine" : "swarm"}
       data-theme={theme}
@@ -2631,6 +2724,38 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
       {/* ── Tier 1: Archival Atlas South Chronometer Control Strip (Time & Era ONLY) ── */}
       <div class="etd-topbar">
         <div class="etd-tb-left">
+          {activeFilterChip && !activeFilterChip.legendOpen && (() => {
+            const chipSummary = dedupeFilterChipSummary(activeFilterChip.label, activeFilterChip.summary);
+            return (
+              <div
+                class={`etd-filter-chip${activeFilterChip.enabled ? " is-on" : " is-off"}`}
+                data-filter-chip="true"
+                data-filter-enabled={activeFilterChip.enabled ? "true" : "false"}
+              >
+                <button
+                  type="button"
+                  class="etd-filter-chip-open"
+                  title={chipSummary ? `${activeFilterChip.label}: ${chipSummary} — click to open legend` : `Open ${activeFilterChip.label} legend`}
+                  aria-label={`Open ${activeFilterChip.label} legend`}
+                  onClick={() => activeFilterChip.onOpenLegend()}
+                >
+                  <span class="etd-filter-chip-label">{activeFilterChip.label}</span>
+                  {chipSummary && <span class="etd-filter-chip-summary">{chipSummary}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={activeFilterChip.enabled}
+                  aria-label={activeFilterChip.enabled ? `Turn ${activeFilterChip.label} filter off` : `Turn ${activeFilterChip.label} filter on`}
+                  class={`etd-filter-chip-toggle${activeFilterChip.enabled ? " is-on" : ""}`}
+                  title={activeFilterChip.enabled ? "Turn filter off" : "Turn filter on"}
+                  onClick={() => activeFilterChip.onToggleEnabled(!activeFilterChip.enabled)}
+                >
+                  {activeFilterChip.enabled ? "ON" : "OFF"}
+                </button>
+              </div>
+            );
+          })()}
           <Button
             variant={playing ? "outline" : "default"}
             size="icon-sm"
@@ -2659,7 +2784,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
               className="etd-step-btn"
               onClick={onStepBack}
               disabled={transportDisabled || !canStepBack}
-              title="Previous day"
+              title="Previous day (←)"
               aria-label="Previous day"
             >
               ‹
@@ -2675,7 +2800,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
               className="etd-step-btn"
               onClick={onStepForward}
               disabled={transportDisabled || !canStepForward}
-              title="Next day"
+              title="Next day (→)"
               aria-label="Next day"
             >
               ›
@@ -2719,48 +2844,108 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             ))}
           </ToggleGroup>
 
-          {(onStartStoryWalkthrough || onSelectCameraPreset || (tourCount > 0 && onStepTour)) && (
+          {(onStartStoryWalkthrough || onSelectCameraPreset || onToggleCinematicTour || onToggleFollowAgent || onResetFreeOrbit || (tourCount > 0 && onStepTour)) && (
             <div class="etd-tour-wrap" ref={tourMenuRef}>
               <Button
-                variant={tourMenuOpen || storyWalkthroughActive || tourIndex >= 0 || activeCameraPreset != null ? "outline" : "ghost"}
+                variant={tourMenuOpen || storyWalkthroughActive || cinematicTourActive || followAgentActive || tourIndex >= 0 || activeCameraPreset != null ? "outline" : "ghost"}
                 size="sm"
-                className={`etd-tour-trigger${tourMenuOpen || storyWalkthroughActive || tourIndex >= 0 || activeCameraPreset != null ? " is-active" : ""}`}
-                disabled={transportDisabled && !onSelectCameraPreset && !onStartStoryWalkthrough}
+                className={`etd-tour-trigger${tourMenuOpen || storyWalkthroughActive || cinematicTourActive || followAgentActive || tourIndex >= 0 || activeCameraPreset != null ? " is-active" : ""}`}
+                disabled={transportDisabled && !onSelectCameraPreset && !onStartStoryWalkthrough && !onToggleCinematicTour && !onToggleFollowAgent && !onResetFreeOrbit}
                 aria-haspopup="menu"
                 aria-expanded={tourMenuOpen}
                 onClick={() => setTourMenuOpen((v) => !v)}
-                title="Interactive Story Walkthrough, showcase camera views & guided tour"
+                title="Camera Director — modes (T/F/O), showcase views (I/H), story walkthrough & milestones"
               >
-                <span>Tour{tourIndex >= 0 ? ` ${tourIndex + 1}/${tourCount}` : ""}</span>
+                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="etd-cam-ico">
+                  <rect x="2" y="4.2" width="8.6" height="7.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35" />
+                  <path d="M10.6 6.6 L14 4.8 L14 11.2 L10.6 9.4 Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+                </svg>
+                <span>
+                  {followAgentActive
+                    ? "Following"
+                    : cinematicTourActive
+                      ? "Touring"
+                      : tourIndex >= 0
+                        ? `Tour ${tourIndex + 1}/${tourCount}`
+                        : "Camera"}
+                </span>
                 <ChevronDownIcon open={tourMenuOpen} className="etd-tour-caret" />
               </Button>
               {tourMenuOpen && (
-                <div class="etd-tour-pop" role="menu" aria-label="Story walkthrough, showcase views and guided tour">
-                  {onStartStoryWalkthrough && (
-                    <div class="etd-tour-sec is-story">
-                      <span class="etd-tour-eyebrow">Interactive Explainer</span>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        class={`etd-tour-item is-story-btn${storyWalkthroughActive ? " is-active" : ""}`}
-                        onClick={() => {
-                          onStartStoryWalkthrough();
-                          setTourMenuOpen(false);
-                        }}
-                      >
-                        <span class="etd-tour-play" aria-hidden="true">✦</span>
-                        <span class="etd-tour-txt">
-                          <b>Why Policies Compound (4-Beat Story)</b>
-                          <small>Act I Policies → Trade → 0-LLM Machine</small>
-                        </span>
-                      </button>
+                <div class="etd-tour-pop" role="menu" aria-label="Camera Director">
+                  {(onToggleCinematicTour || onToggleFollowAgent || onResetFreeOrbit) && (
+                    <div class="etd-tour-sec is-modes">
+                      <span class="etd-tour-eyebrow">Camera Director</span>
+                      {onToggleCinematicTour && (
+                        <button
+                          type="button"
+                          role="menuitemcheckbox"
+                          aria-checked={cinematicTourActive}
+                          class={`etd-tour-item${cinematicTourActive ? " is-active" : ""}`}
+                          onClick={() => {
+                            soundscape.playCameraSwoop();
+                            onToggleCinematicTour();
+                            setTourMenuOpen(false);
+                          }}
+                        >
+                          <span class="etd-tour-mark" aria-hidden="true" />
+                          <span class="etd-tour-txt">
+                            <b>Cinematic Tour</b>
+                            <small>{cinematicTourActive ? "Auto-orbit active · click to stop" : "Slow sweeping showcase orbit"}</small>
+                          </span>
+                          <kbd class="etd-kbd">T</kbd>
+                          {cinematicTourActive && <span class="etd-tour-check" aria-hidden="true">✓</span>}
+                        </button>
+                      )}
+                      {onToggleFollowAgent && (
+                        <button
+                          type="button"
+                          role="menuitemcheckbox"
+                          aria-checked={followAgentActive}
+                          class={`etd-tour-item${followAgentActive ? " is-active" : ""}`}
+                          onClick={() => {
+                            soundscape.playCameraSwoop();
+                            onToggleFollowAgent();
+                            setTourMenuOpen(false);
+                          }}
+                        >
+                          <span class="etd-tour-mark" aria-hidden="true" />
+                          <span class="etd-tour-txt">
+                            <b>Follow Agent</b>
+                            <small>{followAgentActive && followedAgentLabel ? `Tracking ${followedAgentLabel}` : "Lock camera onto a citizen POV"}</small>
+                          </span>
+                          <kbd class="etd-kbd">F</kbd>
+                          {followAgentActive && <span class="etd-tour-check" aria-hidden="true">✓</span>}
+                        </button>
+                      )}
+                      {onResetFreeOrbit && (
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={freeOrbitActive}
+                          class={`etd-tour-item${freeOrbitActive ? " is-active" : ""}`}
+                          onClick={() => {
+                            soundscape.playUiTick();
+                            onResetFreeOrbit();
+                            setTourMenuOpen(false);
+                          }}
+                        >
+                          <span class="etd-tour-mark" aria-hidden="true" />
+                          <span class="etd-tour-txt">
+                            <b>Free Orbit</b>
+                            <small>Manual pan, rotate &amp; zoom</small>
+                          </span>
+                          <kbd class="etd-kbd">O</kbd>
+                          {freeOrbitActive && <span class="etd-tour-check" aria-hidden="true">✓</span>}
+                        </button>
+                      )}
                     </div>
                   )}
                   {onSelectCameraPreset && (
                     <div class="etd-tour-sec">
-                      <span class="etd-tour-eyebrow">Showcase Camera Views</span>
+                      <span class="etd-tour-eyebrow">Signature Views</span>
                       {SHOWCASE_CAMERA_BOOKMARKS.map((bm) => {
-                        const isCur = activeCameraPreset === bm.id;
+                        const isCur = activeCameraPreset === bm.id || (bm.id === "overview" && activeCameraPreset === "isometric");
                         return (
                           <button
                             key={bm.id}
@@ -2769,6 +2954,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
                             aria-checked={isCur}
                             class={`etd-tour-item${isCur ? " is-active" : ""}`}
                             onClick={() => {
+                              soundscape.playCameraSwoop();
                               onSelectCameraPreset(bm.id);
                               setTourMenuOpen(false);
                             }}
@@ -2778,10 +2964,32 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
                               <b>{bm.label}</b>
                               <small>{bm.subtitle}</small>
                             </span>
+                            {bm.keyHint && <kbd class="etd-kbd">{bm.keyHint}</kbd>}
                             {isCur && <span class="etd-tour-check" aria-hidden="true">✓</span>}
                           </button>
                         );
                       })}
+                    </div>
+                  )}
+                  {onStartStoryWalkthrough && (
+                    <div class="etd-tour-sec is-story">
+                      <span class="etd-tour-eyebrow">Interactive Explainer</span>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        class={`etd-tour-item is-story-btn${storyWalkthroughActive ? " is-active" : ""}`}
+                        onClick={() => {
+                          soundscape.playUiTick();
+                          onStartStoryWalkthrough();
+                          setTourMenuOpen(false);
+                        }}
+                      >
+                        <span class="etd-tour-play" aria-hidden="true">✦</span>
+                        <span class="etd-tour-txt">
+                          <b>Why Policies Compound (4-Beat Story)</b>
+                          <small>Act I Policies → Trade → Running on Code Alone</small>
+                        </span>
+                      </button>
                     </div>
                   )}
                   {tourCount > 0 && onStepTour && (
@@ -2794,6 +3002,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
                         disabled={transportDisabled}
                         onClick={() => {
                           if (transportDisabled) return;
+                          soundscape.playUiTick();
                           onStepTour();
                           setTourMenuOpen(false);
                         }}
@@ -2810,6 +3019,28 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
               )}
             </div>
           )}
+
+          <Button
+            variant={isAudioOn ? "outline" : "ghost"}
+            size="icon-sm"
+            className={`etd-audio-btn${isAudioOn ? " is-on" : ""}`}
+            aria-pressed={isAudioOn}
+            onClick={handleToggleAudio}
+            title={isAudioOn ? "Mute ambient soundscape & bronze chimes (M)" : "Enable ambient soundscape & bronze chimes (M)"}
+            aria-label={isAudioOn ? "Mute soundscape" : "Enable soundscape"}
+          >
+            {isAudioOn ? (
+              <svg viewBox="0 0 16 16" width="12.5" height="12.5" aria-hidden="true">
+                <path d="M2.6 6.2H5l3.3-2.9v9.4L5 9.8H2.6z" fill="currentColor" />
+                <path d="M10.4 5.5a3.6 3.6 0 010 5M12.3 3.7a6.1 6.1 0 010 8.6" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 16 16" width="12.5" height="12.5" aria-hidden="true">
+                <path d="M2.6 6.2H5l3.3-2.9v9.4L5 9.8H2.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+                <path d="M10.4 6l3.4 4M13.8 6l-3.4 4" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+              </svg>
+            )}
+          </Button>
 
           {showReplay && onReplay && (
             <Button
@@ -2835,31 +3066,41 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
         <span class="etd-sr-only" data-telem="act2-llm-calls">{llmCallsText}</span>
 
         <div class="etd-tb-right">
-          {/* Clean Act I | Act II Segmented Era Switch */}
+          {/* Dramatic Day-100 "Inference Shutoff" Act I | Act II Gate */}
           {!hasAct2 && resolvedShowcaseBadge ? (
             <span class="etd-showcase-stamp" role="status" title="Classic ERiDU handcrafted L1–L10 architectural showcase city">
               {resolvedShowcaseBadge}
             </span>
           ) : (
-            <div class="etd-era-control">
+            <div class={`etd-era-control${inAct2 ? " is-act2" : ""}`}>
               <ToggleGroup label="Simulation era" className="etd-era-tg">
                 <ToggleGroupItem
                   pressed={!inAct2}
                   disabled={transportDisabled}
                   onClick={() => { if (inAct2) exitAct2(); }}
-                  title={`Act I — Agents Playing (Days 1 → ${safeTotal})`}
+                  title={`Act I — Agents playing (Days 1 → ${safeTotal})`}
+                  className="etd-era-act1"
                 >
-                  Act I
+                  {inAct2 ? (
+                    <>
+                      <span class="etd-act-long">← Agents playing</span>
+                      <span class="etd-act-short">Act I</span>
+                    </>
+                  ) : "Act I"}
                 </ToggleGroupItem>
+                <span class="etd-era-gate-mark" aria-hidden="true" title={`Day ${safeTotal} Inference Shutoff threshold`}>
+                  D{safeTotal}
+                </span>
                 {!hasAct2 && !isLiveRun && canTriggerAfterlife && onTriggerAfterlife ? (
                   <ToggleGroupItem
                     pressed={false}
                     warm
                     disabled={transportDisabled || afterlifeTriggerRunning}
                     onClick={onTriggerAfterlife}
-                    title="Run deterministic 0-LLM Act II autonomous continuation (Days 100 → 400) via local runner"
+                    title={`Day ${safeTotal} — the last thought. Run continuation on code alone (D${safeTotal} → D400)`}
+                    className="etd-era-act2"
                   >
-                    {afterlifeTriggerRunning ? "Running Act II…" : "Run Act II"}
+                    {afterlifeTriggerRunning ? "Starting…" : "Run Act II"}
                   </ToggleGroupItem>
                 ) : (
                   <ToggleGroupItem
@@ -2869,11 +3110,12 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
                     onClick={() => { if (!inAct2) enterAct2(); }}
                     title={
                       hasAct2
-                        ? `Act II — Only Policies and Signals Remain (D${safeTotal} → D${act2TargetDay} · 0 LLM calls · ${gateStatus.text})`
-                        : "No autonomous machine continuation recorded for this run"
+                        ? `Day ${safeTotal} — the last thought → Running on code alone (D${safeTotal} → D${act2TargetDay} · ${gateStatus.text})`
+                        : "No continuation recorded for this run"
                     }
+                    className="etd-era-act2"
                   >
-                    Act II
+                    {inAct2 ? "Code Alone" : "Agents Removed"}
                   </ToggleGroupItem>
                 )}
               </ToggleGroup>
@@ -2892,7 +3134,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
 
           <Separator orientation="vertical" />
 
-          {onStudy && <Button variant="ghost" size="sm" aria-expanded={studyOpen}
+          {onStudy && <Button variant="ghost" size="sm" className="etd-study-btn" aria-expanded={studyOpen}
             onClick={onStudy} title="Pin a day, compare districts and inspect the ledger">Study day</Button>}
           <Button
             variant="outline"
@@ -2975,6 +3217,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             onScrub={scrubAct2}
             onScrubbingChange={onScrubbingChange}
             onDragDayChange={setActiveDragDay}
+            onMilestoneClick={handleMilestoneClick}
             onKey={(key, cur) => {
               if (key === "ArrowLeft" && cur <= act2Start) { exitAct2(); return true; }
               return false;
@@ -3023,6 +3266,7 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
             onScrub={scrubAct1}
             onScrubbingChange={onScrubbingChange}
             onDragDayChange={setActiveDragDay}
+            onMilestoneClick={handleMilestoneClick}
             renderTip={(day) => {
               if (hasLiveHorizon && day > safeCommitted) {
                 return (
@@ -3057,3 +3301,5 @@ export function BottomTimelineDeck(props: BottomTimelineDeckProps) {
     </footer>
   );
 }
+
+export const BottomTimelineDeck = memo(BottomTimelineDeckImpl);

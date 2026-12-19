@@ -28,7 +28,6 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
-  CanvasTexture,
   CapsuleGeometry,
   Color,
   ConeGeometry,
@@ -41,17 +40,19 @@ import {
   PlaneGeometry,
   RingGeometry,
   SphereGeometry,
-  Sprite,
-  SpriteMaterial,
-  SRGBColorSpace,
   TorusGeometry,
 } from "three";
 import {
   getAgentColorIdentity,
   getAgentOutfit,
   type AgentOutfit,
-} from "./avatar-mannequin";
-import type { AgentDistrictData, ResearchDayFrame } from "./types";
+} from "./agent-palette";
+import {
+  computeSleepProgress01,
+  deriveAgentSeatState,
+} from "./stage/agent-tokens";
+import type { SeatTextureStore } from "./stage/seat-texture";
+import type { AgentDistrictData, ResearchDayFrame, StageMode } from "./types";
 
 export interface DistrictPlazaAnchor {
   x: number;
@@ -69,6 +70,17 @@ export interface AgentCharacters3DSystem {
   ): void;
   setVisible(visible: boolean): void;
   setLodAltitude(altitude: number, renderDistMult?: number): void;
+  /** Sprint 3: Camera-aware stage prominence scale (`uStage` in `[0, 1]`). */
+  setStageProminence(
+    uStage: number,
+    cameraDistance?: number,
+    viewportHeightPx?: number,
+    fovDeg?: number,
+  ): void;
+  /** Sprint 3: Mode-conditional machine-era hiding (always visible in `"agents"` / `"policies"`). */
+  setPresentationMode(mode: StageMode, machineEraActive?: boolean): void;
+  /** Sprint 3: Zero-allocation write of live head sockets + evidence-gated states to `SeatTextureStore`. */
+  syncSeatTexture(seatTexture: SeatTextureStore): void;
   animate(elapsedSec: number, dt: number, paused?: boolean): void;
   getPawnPositions(): Map<string, { x: number; y: number; z: number }>;
   dispose(): void;
@@ -80,7 +92,6 @@ interface AgentActor {
   plinthGroup: Group;
   plinthInlayMat: MeshBasicMaterial;
   plinthBandMat: MeshStandardMaterial;
-  pavilionGroup: Group;
   characterRoot: Group;
   characterPivot: Group;
   hipGroup: Group;
@@ -110,18 +121,20 @@ interface AgentActor {
   clothMat: MeshStandardMaterial;
   trimMat: MeshStandardMaterial;
   capeMat: MeshStandardMaterial;
-  blanketMat: MeshStandardMaterial;
-  canopyTrimMat: MeshStandardMaterial;
-  zzzGroup: Group;
-  zzzSprites: { sprite: Sprite; mat: SpriteMaterial; offset: number }[];
+  slotIndex: number;
+  queuedInboxCount: number;
 
   awake: boolean;
   selected: boolean;
   /** Live telemetry from `ResearchDayFrame` driving expressive plaza poses. */
   policiesFiredToday: number;
+  policyFiredTodayCount: number;
   actionsToday: number;
   postedToday: boolean;
   buildingToday: boolean;
+  wakeCause?: string;
+  sleepUntil?: number | string | null;
+  currentDay: number;
   /** Smooth 0 (awake strolling) -> 1 (asleep resting in shaded pavilion) blend. */
   sleepBlend: number;
   /** Smooth 0..1 greeting blend when selected & awake. */
@@ -140,11 +153,10 @@ interface AgentActor {
   active: boolean;
 }
 
-/** Natural architectural hero-citizen scale (`3.05 * 0.72 ≈ 2.20u` — ~0.95× Guild Hall doorway height). */
+/** Natural architectural hero-citizen scale (`3.05 * 0.72 ≈ 2.20u`, <= 0.4× house height). */
 const CITIZEN_SCALE = 0.72;
-/** Offset shaded rest pavilion neatly beside the Guild Hall portico. */
-const PAVILION_LOCAL_X = 1.85;
-const PAVILION_LOCAL_Z = -0.55;
+const CITIZEN_WORLD_HEIGHT = 2.2;
+const CITIZEN_MIN_VISIBLE_PX = 10;
 
 const WARM_ALABASTER_CLAY = new Color(0xcfc3b2);
 const NATURAL_LINEN_CLAY = new Color(0xcbb89d);
@@ -154,54 +166,6 @@ const ANTIQUE_BRONZE_BAND = new Color(0x6c553b);
 
 function harmonizeCeramicColor(baseHex: string, target: Color): Color {
   return target.set(baseHex).lerp(WARM_ALABASTER_CLAY, 0.24);
-}
-
-function harmonizeWovenDyeColor(baseHex: string, target: Color): Color {
-  return target.set(baseHex).lerp(NATURAL_LINEN_CLAY, 0.44);
-}
-
-/** Delicate warm-gold italic sleep wisp (`z` / `zz`). */
-function makeDelicateSleepWispTex(label: string): CanvasTexture | null {
-  if (typeof document === "undefined") return null;
-  const c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 64;
-  const ctx = c.getContext("2d");
-  if (!ctx) return null;
-  ctx.clearRect(0, 0, 64, 64);
-
-  ctx.font = "italic 600 32px Georgia, 'Times New Roman', serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.shadowColor = "rgba(217, 175, 92, 0.45)";
-  ctx.shadowBlur = 5;
-  ctx.fillStyle = "#f2dfa8";
-  ctx.fillText(label, 32, 34);
-
-  const tex = new CanvasTexture(c);
-  tex.colorSpace = SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-/** Softly draped cream-linen courtyard pavilion sun-canopy with gentle catenary swag between beams. */
-function buildDrapedCanopyGeo(w: number, d: number): BufferGeometry {
-  const geo = new PlaneGeometry(w, d, 8, 8);
-  geo.rotateX(-Math.PI * 0.5);
-  const pos = geo.getAttribute("position") as BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    const nx = x / (w * 0.5);
-    const nz = z / (d * 0.5);
-    const ridge = (1 - Math.abs(nx)) * 0.20;
-    const swag = -0.06 * (1 - nx * nx) * Math.cos(nz * Math.PI * 0.5);
-    const valance = Math.max(Math.abs(nx), Math.abs(nz)) > 0.92 ? -0.09 : 0;
-    pos.setY(i, ridge + swag + valance);
-  }
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-  return geo;
 }
 
 /** Gently curved flowing cape panel geometry that hangs downward from y = 0 to y = -height. */
@@ -431,28 +395,6 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
   const shuttleGeo = trackGeo(new CapsuleGeometry(0.062, 0.34, 5, 8));
   shuttleGeo.rotateZ(Math.PI * 0.5);
 
-  // Grounded Mesopotamian Shaded Courtyard Pavilion / Loggia Geometries
-  const daisGeo = trackGeo(new BoxGeometry(2.16, 0.14, 2.94));
-  const daisStepGeo = trackGeo(new BoxGeometry(2.36, 0.06, 3.12));
-  const pillarGeo = trackGeo(new CylinderGeometry(0.065, 0.078, 1.96, 7));
-  const pillarBaseGeo = trackGeo(new BoxGeometry(0.22, 0.12, 0.22));
-  const beamLongGeo = trackGeo(new BoxGeometry(0.11, 0.12, 2.86));
-  const beamShortGeo = trackGeo(new BoxGeometry(2.08, 0.12, 0.11));
-  const canopyClothGeo = trackGeo(buildDrapedCanopyGeo(2.30, 3.04));
-  const canopyTrimLongGeo = trackGeo(new BoxGeometry(0.04, 0.075, 3.02));
-  const canopyTrimShortGeo = trackGeo(new BoxGeometry(2.28, 0.075, 0.04));
-
-  // Carved Cedar Daybed under Pavilion
-  const daybedFrameGeo = trackGeo(new BoxGeometry(1.08, 0.18, 2.12));
-  const daybedLegGeo = trackGeo(new BoxGeometry(0.11, 0.24, 0.11));
-  const daybedHeadGeo = trackGeo(new BoxGeometry(1.14, 0.52, 0.10));
-  const daybedFootGeo = trackGeo(new BoxGeometry(1.12, 0.32, 0.09));
-  const mattressGeo = trackGeo(new BoxGeometry(0.98, 0.16, 1.98));
-  const bolsterGeo = trackGeo(new CylinderGeometry(0.12, 0.12, 0.82, 10));
-  bolsterGeo.rotateZ(Math.PI * 0.5);
-  const blanketGeo = trackGeo(new BoxGeometry(1.04, 0.30, 1.24));
-  const blanketFoldGeo = trackGeo(new BoxGeometry(1.06, 0.32, 0.17));
-
   // Earthy, architecturally integrated shared PBR materials
   const travertineMat = new MeshStandardMaterial({ color: 0xd2c3ab, roughness: 0.84, metalness: 0.03 });
   const travertineDarkMat = new MeshStandardMaterial({ color: 0xb7a488, roughness: 0.87, metalness: 0.03 });
@@ -479,7 +421,6 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
     metalness: 0.0,
     side: DoubleSide,
   });
-  const warmIvoryMattressMat = new MeshStandardMaterial({ color: 0xefe7d8, roughness: 0.92, metalness: 0.0 });
   const stylusTipMat = new MeshBasicMaterial({ color: 0x7dd3fc });
 
   const sharedMats: (MeshStandardMaterial | MeshBasicMaterial)[] = [
@@ -497,16 +438,16 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
     wheatMat,
     weatheredCedarMat,
     unbleachedLinenMat,
-    warmIvoryMattressMat,
     stylusTipMat,
   ];
-
-  const wispTexSmall = makeDelicateSleepWispTex("z");
-  const wispTexPair = makeDelicateSleepWispTex("zz");
 
   const actors = new Map<string, AgentActor>();
   let visibleFlag = true;
   let lodVisible = true;
+  let machineEraActive = false;
+  let lastCamDist = 120;
+  let lastViewportH = 900;
+  let lastFovDeg = 42;
   let disposed = false;
 
   function addHeadgearMeshes(
@@ -993,16 +934,6 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
       metalness: 0.04,
       side: DoubleSide,
     });
-    const blanketMat = new MeshStandardMaterial({
-      color: harmonizeWovenDyeColor(id.baseHex, new Color()),
-      roughness: 0.90,
-      metalness: 0.0,
-    });
-    const canopyTrimMat = new MeshStandardMaterial({
-      color: harmonizeWovenDyeColor(id.baseHex, new Color()),
-      roughness: 0.86,
-      metalness: 0.02,
-    });
     const plinthBandMat = new MeshStandardMaterial({
       color: ANTIQUE_BRONZE_BAND.clone(),
       roughness: 0.44,
@@ -1053,88 +984,7 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
     }
     root.add(plinthGroup);
 
-    // 2. Architecturally Grounded Mesopotamian Shaded Courtyard Pavilion / Loggia (for Asleep rest)
-    const pavilionGroup = new Group();
-    pavilionGroup.name = "ShadedRestPavilion";
-    pavilionGroup.position.set(PAVILION_LOCAL_X, 0, PAVILION_LOCAL_Z);
-    pavilionGroup.visible = false;
-
-    const daisStep = new Mesh(daisStepGeo, travertineDarkMat);
-    daisStep.position.set(0, 0.03, 0);
-    daisStep.receiveShadow = true;
-    const dais = new Mesh(daisGeo, travertineMat);
-    dais.position.set(0, 0.07, 0);
-    dais.castShadow = true;
-    dais.receiveShadow = true;
-    pavilionGroup.add(daisStep, dais);
-
-    for (const [px, pz] of [[-0.96, -1.34], [0.96, -1.34], [-0.96, 1.34], [0.96, 1.34]] as const) {
-      const pBase = new Mesh(pillarBaseGeo, travertineDarkMat);
-      pBase.position.set(px, 0.20, pz);
-      const pillar = new Mesh(pillarGeo, weatheredCedarMat);
-      pillar.position.set(px, 1.14, pz);
-      pillar.castShadow = true;
-      pavilionGroup.add(pBase, pillar);
-    }
-    for (const bx of [-0.96, 0.96] as const) {
-      const longBeam = new Mesh(beamLongGeo, weatheredCedarMat);
-      longBeam.position.set(bx, 2.08, 0);
-      longBeam.castShadow = true;
-      pavilionGroup.add(longBeam);
-    }
-    for (const bz of [-1.34, 0.0, 1.34] as const) {
-      const shortBeam = new Mesh(beamShortGeo, weatheredCedarMat);
-      shortBeam.position.set(0, 2.11, bz);
-      pavilionGroup.add(shortBeam);
-    }
-
-    const canopyCloth = new Mesh(canopyClothGeo, unbleachedLinenMat);
-    canopyCloth.position.set(0, 2.18, 0);
-    canopyCloth.castShadow = true;
-    canopyCloth.receiveShadow = true;
-    pavilionGroup.add(canopyCloth);
-
-    for (const sx of [-1.14, 1.14] as const) {
-      const trimLong = new Mesh(canopyTrimLongGeo, canopyTrimMat);
-      trimLong.position.set(sx, 2.09, 0);
-      pavilionGroup.add(trimLong);
-    }
-    for (const sz of [-1.51, 1.51] as const) {
-      const trimShort = new Mesh(canopyTrimShortGeo, canopyTrimMat);
-      trimShort.position.set(0, 2.09, sz);
-      pavilionGroup.add(trimShort);
-    }
-
-    const daybedFrame = new Mesh(daybedFrameGeo, weatheredCedarMat);
-    daybedFrame.position.set(0, 0.34, 0);
-    daybedFrame.castShadow = true;
-    daybedFrame.receiveShadow = true;
-    pavilionGroup.add(daybedFrame);
-
-    for (const [lx, lz] of [[-0.46, -0.96], [0.46, -0.96], [-0.46, 0.96], [0.46, 0.96]] as const) {
-      const leg = new Mesh(daybedLegGeo, weatheredCedarMat);
-      leg.position.set(lx, 0.22, lz);
-      pavilionGroup.add(leg);
-    }
-    const headBoard = new Mesh(daybedHeadGeo, weatheredCedarMat);
-    headBoard.position.set(0, 0.54, -1.03);
-    headBoard.castShadow = true;
-    const footBoard = new Mesh(daybedFootGeo, weatheredCedarMat);
-    footBoard.position.set(0, 0.44, 1.03);
-    const mattress = new Mesh(mattressGeo, warmIvoryMattressMat);
-    mattress.position.set(0, 0.49, 0);
-    mattress.receiveShadow = true;
-    const bolster = new Mesh(bolsterGeo, unbleachedLinenMat);
-    bolster.position.set(0, 0.62, -0.74);
-    const blanket = new Mesh(blanketGeo, blanketMat);
-    blanket.position.set(0, 0.68, 0.28);
-    blanket.castShadow = true;
-    const blanketFold = new Mesh(blanketFoldGeo, unbleachedLinenMat);
-    blanketFold.position.set(0, 0.70, -0.32);
-    pavilionGroup.add(headBoard, footBoard, mattress, bolster, blanket, blanketFold);
-    root.add(pavilionGroup);
-
-    // 3. Articulated Smooth Sculpted 3D Android Guildmaster (`CITIZEN_SCALE = 0.72` -> `~2.20u` standing)
+    // 2. Articulated Smooth Sculpted 3D Android Guildmaster (`CITIZEN_SCALE = 0.72` -> `~2.20u` standing)
     const characterRoot = new Group();
     characterRoot.name = "CitizenStrollAnchor";
     const characterPivot = new Group();
@@ -1298,25 +1148,6 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
     characterRoot.add(characterPivot);
     root.add(characterRoot);
 
-    // 4. Delicate Warm-Gold Floating Sleep Wisps above Shaded Pavilion Pillow
-    const zzzGroup = new Group();
-    zzzGroup.name = "SleepWisps";
-    zzzGroup.position.set(PAVILION_LOCAL_X, 0, PAVILION_LOCAL_Z);
-    zzzGroup.visible = false;
-    const zzzSprites: { sprite: Sprite; mat: SpriteMaterial; offset: number }[] = [];
-    for (let zi = 0; zi < 3; zi++) {
-      const mat = new SpriteMaterial({
-        map: (zi === 1 ? wispTexPair : wispTexSmall) ?? undefined,
-        transparent: true,
-        opacity: 0.0,
-        depthWrite: false,
-      });
-      const sp = new Sprite(mat);
-      sp.renderOrder = 7;
-      zzzGroup.add(sp);
-      zzzSprites.push({ sprite: sp, mat, offset: zi / 3 });
-    }
-    root.add(zzzGroup);
     group.add(root);
 
     const initSleep = agent.awake ? 0 : 1;
@@ -1326,7 +1157,6 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
       plinthGroup,
       plinthInlayMat,
       plinthBandMat,
-      pavilionGroup,
       characterRoot,
       characterPivot,
       hipGroup,
@@ -1356,16 +1186,18 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
       clothMat,
       trimMat,
       capeMat,
-      blanketMat,
-      canopyTrimMat,
-      zzzGroup,
-      zzzSprites,
+      slotIndex: idx,
+      queuedInboxCount: agent.queuedInboxCount ?? 0,
       awake: agent.awake,
       selected: false,
       policiesFiredToday: agent.firingsToday ?? 0,
+      policyFiredTodayCount: agent.policyFiredTodayCount ?? 0,
       actionsToday: 0,
       postedToday: Boolean(agent.boardPost?.updatedToday),
       buildingToday: (agent.pendingBuildsToday ?? 0) + (agent.pendingUpgradesToday ?? 0) > 0,
+      wakeCause: agent.wakeCause,
+      sleepUntil: agent.sleepUntil,
+      currentDay: 0,
       sleepBlend: initSleep,
       selectBlend: 0,
       awakeEyeHex,
@@ -1376,8 +1208,8 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
       anchorY: 0,
       anchorZ: 0,
       anchorYaw: 0,
-      curLocalX: initSleep > 0.5 ? PAVILION_LOCAL_X : 0,
-      curLocalZ: initSleep > 0.5 ? PAVILION_LOCAL_Z : 0,
+      curLocalX: 0,
+      curLocalZ: 0,
       curFacingYaw: 0,
       active: true,
     };
@@ -1395,13 +1227,82 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
     a.clothMat.dispose();
     a.trimMat.dispose();
     a.capeMat.dispose();
-    a.blanketMat.dispose();
-    a.canopyTrimMat.dispose();
-    for (const z of a.zzzSprites) z.mat.dispose();
   }
 
   function updateVisibility() {
-    group.visible = visibleFlag && lodVisible;
+    // Zero lens-dependent state in agent-characters-3d.ts (Blueprint §2.1).
+    group.visible = visibleFlag && lodVisible && !machineEraActive;
+  }
+
+  function setPresentationMode(_mode: StageMode, nextMachineEraActive?: boolean) {
+    if (typeof nextMachineEraActive === "boolean") {
+      machineEraActive = nextMachineEraActive;
+    }
+    updateVisibility();
+  }
+
+  function setStageProminence(
+    _uStage: number,
+    cameraDistance?: number,
+    viewportHeightPx?: number,
+    fovDeg?: number,
+  ) {
+    // Lens prominence NEVER changes citizen scale or adds props (Blueprint §2.1).
+    // Store camera projection metrics solely for far-zoom (< 10 px) figure culling.
+    if (typeof cameraDistance === "number" && Number.isFinite(cameraDistance)) {
+      lastCamDist = Math.max(10, cameraDistance);
+    }
+    if (typeof viewportHeightPx === "number" && Number.isFinite(viewportHeightPx)) {
+      lastViewportH = Math.max(360, viewportHeightPx);
+    }
+    if (typeof fovDeg === "number" && Number.isFinite(fovDeg)) {
+      lastFovDeg = Math.max(15, Math.min(90, fovDeg));
+    }
+  }
+
+  function computeAvatarScale(selected: boolean): number {
+    return selected ? 1.12 : 1.0;
+  }
+
+  function computeProjectedHeightPx(scale: number): number {
+    const fovRad = (lastFovDeg * Math.PI) / 180;
+    const worldPerPx = (2 * lastCamDist * Math.tan(fovRad * 0.5)) / lastViewportH;
+    if (worldPerPx <= 1e-6) return 999;
+    return (CITIZEN_WORLD_HEIGHT * scale) / worldPerPx;
+  }
+
+  function syncSeatTexture(seatTexture: SeatTextureStore): void {
+    for (const a of actors.values()) {
+      if (!a.active) continue;
+      const idx = seatTexture.indexOf(a.seat);
+      if (idx < 0) continue;
+      const c = Math.cos(a.anchorYaw);
+      const s = Math.sin(a.anchorYaw);
+      const wx = a.anchorX + a.curLocalX * c + a.curLocalZ * s;
+      const wz = a.anchorZ - a.curLocalX * s + a.curLocalZ * c;
+      const sc = computeAvatarScale(a.selected);
+      const hy = a.anchorY + (a.awake ? 2.45 : 2.38) * sc;
+      seatTexture.writeHead(idx, wx, hy, wz, sc);
+      const stateCode = deriveAgentSeatState(
+        {
+          awake: a.awake,
+          policyFiredTodayCount: a.policyFiredTodayCount,
+          wakeCause: a.wakeCause,
+        },
+        { machineEraActive },
+      );
+      const sleepProg = computeSleepProgress01(
+        { awake: a.awake, sleepUntil: a.sleepUntil },
+        a.currentDay,
+      );
+      seatTexture.writeState(
+        idx,
+        stateCode,
+        sleepProg,
+        a.policyFiredTodayCount,
+        a.selected ? 1 : 0,
+      );
+    }
   }
 
   function sync(
@@ -1438,15 +1339,18 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
         (ag.pendingBuildsToday ?? 0) + (ag.pendingUpgradesToday ?? 0) > 0 ||
         todayActions.some((item) => item.kind === "built" || item.kind === "upgraded");
       actor.policiesFiredToday = ag.firingsToday ?? 0;
+      actor.policyFiredTodayCount = ag.policyFiredTodayCount ?? 0;
       actor.actionsToday = todayActions.length + (ag.pendingBuildsToday ?? 0) + (ag.pendingUpgradesToday ?? 0);
       actor.postedToday = Boolean(ag.boardPost?.updatedToday);
       actor.buildingToday = builtToday;
+      actor.wakeCause = ag.wakeCause;
+      actor.sleepUntil = ag.sleepUntil;
+      actor.currentDay = frame.day;
+      actor.queuedInboxCount = Math.max(0, ag.queuedInboxCount ?? 0);
 
-      // Harmonize exact Color Nickname lacquer & muted Mesopotamian woven textiles
+      // Harmonize exact Color Nickname lacquer
       const id = getAgentColorIdentity(ag.seat, ag.index ?? i);
       harmonizeCeramicColor(id.baseHex, actor.lacquerMat.color);
-      harmonizeWovenDyeColor(id.baseHex, actor.blanketMat.color);
-      harmonizeWovenDyeColor(id.baseHex, actor.canopyTrimMat.color);
       actor.plinthInlayMat.color.copy(actor.selected ? SELECTED_GOLD : MUTED_BRONZE);
       actor.plinthBandMat.color.copy(actor.selected ? SELECTED_GOLD : ANTIQUE_BRONZE_BAND);
 
@@ -1485,21 +1389,20 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
     for (const a of actors.values()) {
       if (!a.active) continue;
 
-      // Smoothly track district plaza anchor
+      // Track district plaza anchor at strict world scale (<= 1.12 when selected, 1.0 otherwise)
       const posStep = dt > 0 ? Math.min(1, dt * 10.0) : 1;
       a.root.position.x = lerp(a.root.position.x, a.anchorX, posStep);
       a.root.position.y = lerp(a.root.position.y, a.anchorY, posStep);
       a.root.position.z = lerp(a.root.position.z, a.anchorZ, posStep);
       a.root.rotation.y = a.anchorYaw;
+      const rootScale = computeAvatarScale(a.selected);
+      a.root.scale.setScalar(rootScale);
 
-      // Smooth Awake <-> Asleep transition
-      const targetSleep = a.awake ? 0 : 1;
-      if (blendRate > 0) {
-        a.sleepBlend = lerp(a.sleepBlend, targetSleep, blendRate);
-        if (Math.abs(a.sleepBlend - targetSleep) < 0.004) a.sleepBlend = targetSleep;
-      } else {
-        a.sleepBlend = targetSleep;
-      }
+      // Far-zoom figure culling (< 10 px tall) & asleep figure hidden outdoors (ZERO props!)
+      const projPx = computeProjectedHeightPx(rootScale);
+      const showOutdoorCitizen = a.awake && projPx >= CITIZEN_MIN_VISIBLE_PX;
+
+      a.sleepBlend = a.awake ? 0 : 1;
       const s = a.sleepBlend;
       const awakeW = 1 - s;
 
@@ -1508,19 +1411,18 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
       a.selectBlend = blendRate > 0 ? lerp(a.selectBlend, targetSelect, blendRate * 1.2) : targetSelect;
       const selW = a.selectBlend;
 
-      // Shaded Mesopotamian pavilion visibility
-      a.pavilionGroup.visible = s > 0.04;
-      if (a.pavilionGroup.visible) {
-        const pop = smoothstep01(Math.min(1, s * 1.6));
-        a.pavilionGroup.scale.set(pop, pop, pop);
-      }
-
-      // Octagonal carved-travertine & inlaid-bronze plinth (glows subtle burnished gold ONLY when selected!)
-      a.plinthGroup.visible = awakeW > 0.15 || a.selected;
+      a.characterRoot.visible = showOutdoorCitizen;
+      // Small octagonal travertine plinth kept under awake/selected citizen only
+      a.plinthGroup.visible = showOutdoorCitizen;
       a.plinthGroup.position.set(0, 0, 0.24);
-      a.plinthInlayMat.opacity = a.selected
-        ? 0.86 + 0.12 * Math.sin(elapsedSec * 4.0)
-        : 0.28 * awakeW;
+      a.plinthInlayMat.opacity = a.selected ? 0.9 : 0.28;
+
+      if (!showOutdoorCitizen) {
+        a.curLocalX = 0;
+        a.curLocalZ = 0;
+        a.policyRuneMesh.visible = false;
+        continue;
+      }
 
       // ---- 1. Multi-Waypoint Plaza Patrol ----
       const patrol = samplePlazaPatrol(elapsedSec, a.phase, a.cyclePeriod);
@@ -1529,20 +1431,18 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
       const gestureGate = patrol.pauseBlend * pauseW * (1 - selW);
 
       // Select dominant telemetry-driven pause pose
-      // Keep a firing readable during a short day even between patrol stops.
-      const conducting = .5 + .5*Math.sin(elapsedSec*3.4+a.phase);
+      const conducting = 0.5 + 0.5 * Math.sin(elapsedSec * 3.4 + a.phase);
       const orchestrateW = a.policiesFiredToday > 0
-        ? Math.max(gestureGate, awakeW * (.46 + .32*conducting)*(1-selW)) : 0;
+        ? Math.max(gestureGate, awakeW * (0.46 + 0.32 * conducting) * (1 - selW)) : 0;
       const broadcastW = a.postedToday && orchestrateW < 0.35 ? gestureGate : a.postedToday && patrol.spotIndex === 0 ? gestureGate : 0;
       const surveyW =
         orchestrateW < 0.25 && broadcastW < 0.25
-          ? gestureGate * (a.buildingToday || a.actionsToday > 0 ? 1 : .62)
+          ? gestureGate * (a.buildingToday || a.actionsToday > 0 ? 1 : 0.62)
           : 0;
       const ambientInspectW = Math.max(0, gestureGate - Math.max(orchestrateW, broadcastW, surveyW));
 
-      // Blend horizontal position cleanly between patrol & shaded pavilion daybed
-      const localX = lerp(patrol.lx, PAVILION_LOCAL_X, s);
-      const localZ = lerp(patrol.lz, PAVILION_LOCAL_Z, s);
+      const localX = patrol.lx;
+      const localZ = patrol.lz;
       a.curLocalX = localX;
       a.curLocalZ = localZ;
 
@@ -1674,13 +1574,12 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
         0,
       );
 
-      // Delicate golden rune pulse above right hand during Policy-Orchestrating pose!
+      // Small golden policy rune above right hand during Policy-Orchestrating pose
       const showRune = orchestrateW > 0.18 && awakeW > 0.5;
       a.policyRuneMesh.visible = showRune;
       if (showRune) {
         a.policyRuneMesh.rotation.z = elapsedSec * 1.4 + a.phase;
-        const pulse = 0.85 + 0.18 * Math.sin(elapsedSec * 4.2 + a.phase);
-        a.policyRuneMesh.scale.setScalar(pulse);
+        a.policyRuneMesh.scale.setScalar(1.0);
         a.policyRuneMat.opacity = Math.min(0.85, orchestrateW * 0.82);
       }
 
@@ -1735,24 +1634,6 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
         a.eyeRightMesh.scale.set(eyeScaleX, eyeScaleY, 1);
         a.mouthMesh.scale.set(isAsleep ? 0.52 : 0.92 + 0.16 * broadcastW, 1, 1);
       }
-
-      // ---- 7. Delicate Warm-Gold Floating Sleep Wisps ----
-      const showZzz = s > 0.68;
-      a.zzzGroup.visible = showZzz;
-      if (showZzz) {
-        const zVis = (s - 0.68) / 0.32;
-        for (let zi = 0; zi < a.zzzSprites.length; zi++) {
-          const item = a.zzzSprites[zi]!;
-          const p = ((elapsedSec * 0.22 + item.offset + a.phase * 0.17) % 1 + 1) % 1;
-          const driftX = Math.sin(p * Math.PI * 2 + a.phase) * 0.16;
-          const riseY = 0.98 + p * 0.92;
-          const driftZ = -0.74 + Math.cos(p * Math.PI * 2) * 0.08;
-          item.sprite.position.set(driftX, riseY, driftZ);
-          const sc = 0.20 + p * 0.18;
-          item.sprite.scale.set(sc, sc, 1);
-          item.mat.opacity = Math.sin(p * Math.PI) * 0.62 * zVis;
-        }
-      }
     }
   }
 
@@ -1781,8 +1662,6 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
     actors.clear();
     for (const g of sharedGeos) g.dispose();
     for (const m of sharedMats) m.dispose();
-    wispTexSmall?.dispose();
-    wispTexPair?.dispose();
   }
 
   return {
@@ -1790,6 +1669,9 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
     sync,
     setVisible,
     setLodAltitude,
+    setStageProminence,
+    setPresentationMode,
+    syncSeatTexture,
     animate,
     getPawnPositions,
     dispose,

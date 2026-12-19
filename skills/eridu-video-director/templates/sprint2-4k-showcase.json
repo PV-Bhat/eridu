@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "title": "OpenERiDU — 4K Cinematic Showcase",
+  "subtitle": "Founding, Trade Curtain, Signal Spotlight & The Last Thought",
+  "runId": "openeridu-ziggurat-metro-01",
+  "fps": 30,
+  "width": 3840,
+  "height": 2160,
+  "renderTier": "cinema_4k",
+  "theme": "light",
+  "atmosphere": "golden_hour",
+  "hideHud": true,
+  "shots": [
+    {
+      "id": "establishing-orbit",
+      "label": "Golden Hour Establishing Orbit",
+      "durationSec": 2.5,
+      "day": { "from": 15, "to": 35, "ease": "easeInOutCubic" },
+      "view": "city",
+      "atmosphere": "golden_hour",
+      "camera": {
+        "kind": "orbit",
+        "target": "castle",
+        "distance": [210, 175],
+        "yawDeg": [20, 46],
+        "pitchDeg": [30, 26],
+        "fovDeg": 45,
+        "ease": "smootherstep"
+      }
+    },
+    {
+      "id": "trade-curtain-sweep",
+      "label": "Full 0-100% Curtain Reveal (City vs Trade)",
+      "durationSec": 3.0,
+      "day": 68,
+      "view": "trade",
+      "atmosphere": "golden_hour",
+      "curtain": {
+        "enabled": true,
+        "x": [0.0, 1.0],
+        "leftView": "city",
+        "rightView": "trade",
+        "ease": "easeInOutCubic",
+        "hairline": true
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": "world",
+        "distance": [185, 165],
+        "yawDeg": [46, 68],
+        "pitchDeg": 32,
+        "fovDeg": 44,
+        "ease": "easeInOutCubic"
+      }
+    },
+    {
+      "id": "signal-custom-spotlight",
+      "label": "Custom Filter HQ Beacons & Citadel Spotlight",
+      "durationSec": 2.5,
+      "day": 88,
+      "view": "custom",
+      "atmosphere": "mediterranean",
+      "customFilter": {
+        "enabled": true,
+        "preset": "signal_nerves",
+        "dimBackground": 0.55,
+        "layers": {
+          "cityBuildings": true,
+          "scoreColumns": false,
+          "citadelSpire": false,
+          "tradeCorridors": false,
+          "signals": true,
+          "signalChannels": {
+            "direct": true,
+            "market": true,
+            "order": true,
+            "trader": true,
+            "self": true
+          }
+        }
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": "castle",
+        "distance": [165, 140],
+        "yawDeg": [68, 96],
+        "pitchDeg": [34, 28],
+        "fovDeg": 42,
+        "ease": "smootherstep"
+      }
+    },
+    {
+      "id": "act1-ceremony",
+      "label": "The Last Thought Ceremony (Act I Cutoff Day 200)",
+      "durationSec": 2.0,
+      "day": 200,
+      "view": "city",
+      "atmosphere": "cyber_dusk",
+      "theme": "dark",
+      "ceremony": "last_thought",
+      "camera": {
+        "kind": "orbit",
+        "target": "castle",
+        "distance": [148, 186],
+        "yawDeg": [96, 114],
+        "pitchDeg": [40, 36],
+        "fovDeg": 44,
+        "ease": "easeOutCubic"
+      }
+    }
+  ],
+  "titleCards": [
+    {
+      "id": "opening-card",
+      "startSec": 0.2,
+      "endSec": 2.2,
+      "kicker": "OPENERIDU · 4K CINEMA ENGINE",
+      "heading": "Eridu: Living Agent Civilization",
+      "subheading": "Deterministic 4K offline rendering driven by native repo skill",
+      "position": "lower_third",
+      "style": "editorial",
+      "fadeSec": 0.35
+    },
+    {
+      "id": "curtain-card",
+      "startSec": 2.8,
+      "endSec": 5.2,
+      "kicker": "0–100% CURTAIN SWEEP",
+      "heading": "Sunlit City ↔ Automated Trade Corridors",
+      "position": "top_left",
+      "style": "minimal",
+      "fadeSec": 0.3
+    },
+    {
+      "id": "signals-card",
+      "startSec": 5.8,
+      "endSec": 7.8,
+      "kicker": "FIRST-CLASS CUSTOM FILTER",
+      "heading": "HQ Self-Beacons & Citadel Architecture",
+      "subheading": "Self-signal obelisks rising across the 26-tower Ziggurat skyline",
+      "position": "lower_third",
+      "style": "editorial",
+      "fadeSec": 0.3
+    }
+  ]
+}

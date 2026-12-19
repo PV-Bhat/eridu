@@ -425,7 +425,7 @@ function craneMastPedestal(
   return baseY + pedH + mastH;
 }
 
-/** Stone millrace trough + timber launder flume feeding an animated overshot wooden waterwheel (`spinZ`). */
+/** Recessed stone millrace trough + recessed timber launder flume feeding an animated overshot wooden waterwheel (`spinZ`, zero Z-fighting!). */
 function waterwheelMillrace(
   body: MeshComposer,
   x: number,
@@ -434,8 +434,15 @@ function waterwheelMillrace(
   wheelR: number,
   elevated = false,
 ): AnimatedSubPart {
-  body.box(1.62, 0.20, 0.70, PALETTE.stoneMid, x, baseY, z);
-  body.box(1.48, 0.22, 0.50, PALETTE.waterBlue, x, baseY + 0.02, z);
+  // Recessed stone millrace floor (`baseY .. baseY + 0.08`) + 4 non-overlapping rim walls (`baseY + 0.08 .. baseY + 0.25`)
+  body.box(1.62, 0.08, 0.70, PALETTE.stoneDark, x, baseY, z);
+  body.box(1.62, 0.17, 0.10, PALETTE.stoneLight, x, baseY + 0.08, z - 0.30);
+  body.box(1.62, 0.17, 0.10, PALETTE.stoneLight, x, baseY + 0.08, z + 0.30);
+  body.box(0.10, 0.17, 0.50, PALETTE.stoneLight, x - 0.76, baseY + 0.08, z);
+  body.box(0.10, 0.17, 0.50, PALETTE.stoneLight, x + 0.76, baseY + 0.08, z);
+  // Water strictly `0.10u` above recessed stone floor & `0.07u` below coping rim!
+  body.box(1.40, 0.09, 0.48, PALETTE.waterBlue, x, baseY + 0.09, z);
+
   const axleY = baseY + wheelR + 0.28;
   body.box(0.16, axleY - baseY + 0.24, 0.16, PALETTE.timberDark, x, baseY + 0.16, z - 0.30);
   if (elevated) {
@@ -443,8 +450,11 @@ function waterwheelMillrace(
     body.box(0.46, axleY + wheelR - baseY + 0.05, 0.46, PALETTE.stoneLight, x, baseY, z - 0.92);
   }
   const flumeY = axleY + wheelR + 0.04;
-  body.box(0.32, 0.14, 1.15, PALETTE.timberMid, x, flumeY, z - 0.42);
-  body.box(0.20, 0.06, 1.06, PALETTE.waterBlue, x, flumeY + 0.10, z - 0.42);
+  // Recessed timber launder trough (`0.08u` strict water clearance above timber bed!)
+  body.box(0.34, 0.06, 1.15, PALETTE.timberMid, x, flumeY, z - 0.42);
+  body.box(0.06, 0.13, 1.15, PALETTE.timberDark, x - 0.14, flumeY + 0.06, z - 0.42);
+  body.box(0.06, 0.13, 1.15, PALETTE.timberDark, x + 0.14, flumeY + 0.06, z - 0.42);
+  body.box(0.20, 0.07, 1.08, PALETTE.waterBlue, x, flumeY + 0.07, z - 0.42);
   return buildAnimatedWaterwheel(wheelR, [x, axleY, z]);
 }
 
@@ -3305,6 +3315,48 @@ function buildWineryL10(): AssetBundle {
 // ============================================================================
 // Public Export
 // ============================================================================
+
+export const CLASSIC_WORKSHOP_TIER_BUILDERS: Record<ClassicWorkshopTierKey, () => AssetBundle> = {
+  bakeryL4: buildBakeryL4,
+  bakeryL5: buildBakeryL5,
+  bakeryL6: buildBakeryL6,
+  bakeryL7: buildBakeryL7,
+  bakeryL8: buildBakeryL8,
+  bakeryL9: buildBakeryL9,
+  bakeryL10: buildBakeryL10,
+
+  weaveryL4: buildWeaveryL4,
+  weaveryL5: buildWeaveryL5,
+  weaveryL6: buildWeaveryL6,
+  weaveryL7: buildWeaveryL7,
+  weaveryL8: buildWeaveryL8,
+  weaveryL9: buildWeaveryL9,
+  weaveryL10: buildWeaveryL10,
+
+  kilnL4: buildKilnL4,
+  kilnL5: buildKilnL5,
+  kilnL6: buildKilnL6,
+  kilnL7: buildKilnL7,
+  kilnL8: buildKilnL8,
+  kilnL9: buildKilnL9,
+  kilnL10: buildKilnL10,
+
+  joineryL4: buildJoineryL4,
+  joineryL5: buildJoineryL5,
+  joineryL6: buildJoineryL6,
+  joineryL7: buildJoineryL7,
+  joineryL8: buildJoineryL8,
+  joineryL9: buildJoineryL9,
+  joineryL10: buildJoineryL10,
+
+  wineryL4: buildWineryL4,
+  wineryL5: buildWineryL5,
+  wineryL6: buildWineryL6,
+  wineryL7: buildWineryL7,
+  wineryL8: buildWineryL8,
+  wineryL9: buildWineryL9,
+  wineryL10: buildWineryL10,
+};
 
 export function buildClassicWorkshopTiers(): Record<ClassicWorkshopTierKey, AssetBundle> {
   return {

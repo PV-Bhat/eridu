@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useState, useEffect } from "preact/hooks";
+import { useState, useEffect, useRef } from "preact/hooks";
 import { currentPreset, presets, standard, type Graphics, type Preset } from "./graphics";
 import type { ObservatoryState } from "./types";
 import "./display-settings.css";
@@ -10,6 +10,7 @@ interface Props {
   saved:boolean;
   canvas:HTMLCanvasElement|null;
   close:()=>void;
+  getFps?:()=>number;
   children:ComponentChildren;
 }
 
@@ -33,20 +34,68 @@ const descriptions={
   light:"Locks lightweight models at every zoom. Landmarks keep their distinctive shapes.",
 };
 
-export function DisplaySettings({state,patch,close,canvas,saved,children}:Props){
+export function DisplaySettings({state,patch,close,canvas,saved,getFps,children}:Props){
   const [page,setPage]=useState<"graphics"|"world"|"more">("graphics");
   const [dimensions,setDimensions]=useState("");
+  const [slowAtMaximum,setSlowAtMaximum]=useState(false);
+  const lowFpsSinceRef=useRef<number|null>(null);
+  const g=state.graphics??standard;
+  const preset=currentPreset(state);
+
   useEffect(()=>{
     if(!canvas)return;
-    const update=()=>setDimensions(canvas.width+" × "+canvas.height);
+    const update=()=>{
+      const cssW=canvas.clientWidth||window.innerWidth||1;
+      const pct=Math.max(1,Math.round((canvas.width/cssW)*100));
+      setDimensions(`Rendering ${canvas.width} × ${canvas.height} at ${pct}%`);
+    };
     update();
     const observer=new MutationObserver(update);
     observer.observe(canvas,{attributes:true,attributeFilter:["width","height"]});
-    return ()=>observer.disconnect();
-  },[canvas]);
-  const g=state.graphics??standard;
+    const ro=typeof ResizeObserver!=="undefined"?new ResizeObserver(update):null;
+    ro?.observe(canvas);
+    window.addEventListener("resize",update);
+    return ()=>{
+      observer.disconnect();
+      ro?.disconnect();
+      window.removeEventListener("resize",update);
+    };
+  },[canvas,g.resolution]);
+
+  useEffect(()=>{
+    if(preset!=="maximum" || !getFps){
+      lowFpsSinceRef.current=null;
+      setSlowAtMaximum(false);
+      return;
+    }
+    const tick=()=>{
+      const fps=getFps();
+      if(fps>0 && fps<20){
+        const now=performance.now();
+        if(lowFpsSinceRef.current==null)lowFpsSinceRef.current=now;
+        else if(now-lowFpsSinceRef.current>=3000)setSlowAtMaximum(true);
+      } else {
+        lowFpsSinceRef.current=null;
+        setSlowAtMaximum(false);
+      }
+    };
+    tick();
+    const id=window.setInterval(tick,500);
+    return ()=>window.clearInterval(id);
+  },[preset,getFps]);
+
+  useEffect(()=>{
+    const onKey=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"){
+        e.stopPropagation();
+        close();
+      }
+    };
+    document.addEventListener("keydown",onKey,true);
+    return ()=>document.removeEventListener("keydown",onKey,true);
+  },[close]);
+
   const change=(p:Partial<Graphics>)=>patch({graphics:{...g,...p}});
-  const preset=currentPreset(state);
   const pick=<K extends "resolution"|"shadows"|"reflections"|"contact"|"bloom"|"haze">(
     key:K,label:string,options:readonly (readonly [Graphics[K],string])[]
   )=><label class="display-row"><span>{label}</span>
@@ -65,6 +114,12 @@ export function DisplaySettings({state,patch,close,canvas,saved,children}:Props)
       <h4>Quality {preset===undefined && <small>Custom</small>}</h4>
       <Choices<Preset> name="Quality preset" value={preset} select={p=>patch(presets[p])}
         options={[["performance","Performance"],["balanced","Balanced"],["maximum","Maximum"]]}/>
+      {slowAtMaximum && preset==="maximum" && (
+        <div class="display-slow-note" role="status">
+          <span>Running slowly at Maximum</span>
+          <button type="button" onClick={()=>patch(presets.balanced)}>Use Balanced</button>
+        </div>
+      )}
       <h4>Building detail</h4>
       <Choices name="Building detail" value={g.buildings} select={buildings=>change({buildings})}
         options={[["light","Light"],["adaptive","Adaptive"],["full","Full"]]}/>
@@ -81,7 +136,7 @@ export function DisplaySettings({state,patch,close,canvas,saved,children}:Props)
       {pick("contact","Contact shading",effects)}
       {pick("reflections","River reflections",effects)}
       {pick("bloom","Bloom",[["off","Off"],["soft","Soft"],["full","Full"]])}
-      {pick("haze","Valley haze",[["off","Off"],["light","Light"],["natural","Natural"]])}
+      {pick("haze","Valley haze",[["off","Off"],["light","Subtle"],["natural","Natural"]])}
       <div class="display-rule"/>
       <label class="display-row"><span>Tilt-shift diorama</span>
         <input type="checkbox" checked={!!state.cinematicLens} onChange={e=>patch({cinematicLens:e.currentTarget.checked})}/>

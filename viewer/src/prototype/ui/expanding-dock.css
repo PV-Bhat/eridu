@@ -1,0 +1,531 @@
+/* ============================================================================
+ * Project ERiDU — Physical Expanding Button-Board Left Dock (Wave 2)
+ * Design System: Archival Atlas (tokens.css)
+ *
+ * Single `.eridu-board` container always mounted:
+ * - Folded: clipped to 44×44px keycap via GPU-only `clip-path` (ZERO rail!).
+ * - Expanded: unfolds to full rounded 10px physical Button Board (`200ms` open / `160ms` close).
+ * Zero width/height animation · Zero backdrop-filter blur · Zero pulse · Zero 999px pills.
+ * ============================================================================ */
+
+.eridu-expanding-dock {
+  position: fixed;
+  left: 12px;
+  top: calc(var(--topnav-bottom, 58px) + 12px);
+  z-index: 36;
+  pointer-events: none;
+  font-family: var(--font-sans);
+  color: var(--foreground);
+}
+
+/* Folded state wrapper: strictly 44x44 physical box, ZERO invisible hit area */
+.eridu-expanding-dock.is-folded {
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* ── Single Physical Board Container ─────────────────────────────── */
+.eridu-board {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 296px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - var(--topnav-bottom, 58px) - var(--dock-h, 72px) - 36px);
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-elevated);
+  background-image: var(--atlas-grain);
+  transform-origin: top left;
+  pointer-events: auto;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 3px 0 color-mix(in srgb, var(--border-strong) 75%, transparent),
+    0 14px 32px -12px rgba(26, 20, 14, 0.28);
+  transition:
+    opacity 140ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 140ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+[data-theme="dark"] .eridu-board {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 225, 0.06),
+    0 3px 0 #0e0b08,
+    0 16px 36px -12px rgba(0, 0, 0, 0.62);
+}
+
+.eridu-expanding-dock.is-folded .eridu-board {
+  width: 44px;
+  height: 44px;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.eridu-expanding-dock.is-expanded .eridu-board {
+  visibility: visible;
+  opacity: 1;
+  overflow-y: auto;
+  pointer-events: auto;
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+/* ── Top-Left 44×44 Physical Trigger Keycap (anchored at 0,0) ─────────────── */
+.eed-trigger {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  appearance: none;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-elevated);
+  background-image: var(--atlas-grain);
+  color: var(--foreground);
+  cursor: pointer;
+  box-shadow: var(--shadow-keycap, inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 var(--border-strong));
+  transition:
+    transform 100ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow 100ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 120ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 120ms ease;
+}
+
+.eridu-expanding-dock.is-expanded .eed-trigger {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.eed-trigger:hover {
+  color: var(--primary-text, var(--primary));
+}
+
+.eed-trigger:active {
+  transform: translateY(1px);
+  box-shadow: var(--shadow-keycap-pressed, inset 0 1px 2px rgba(26, 20, 14, 0.16));
+}
+
+.eed-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.eed-trigger-icon {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+/* Static 3px active-lens left notch colored by active lens when view !== "city" */
+.eed-trigger-notch {
+  position: absolute;
+  left: 3px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--eed-lens-accent, var(--primary));
+  pointer-events: none;
+}
+
+/* Floating tooltip rendered outside clipped board */
+.eed-trigger-tip {
+  position: absolute;
+  left: 54px;
+  top: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: var(--shadow-popover);
+  opacity: 0;
+  transform: translateX(-4px);
+  pointer-events: none;
+  transition: opacity 120ms var(--ease-atlas), transform 120ms var(--ease-atlas);
+}
+
+.eridu-expanding-dock.is-folded:has(.eed-trigger:hover) .eed-trigger-tip,
+.eridu-expanding-dock.is-folded:has(.eed-trigger:focus-visible) .eed-trigger-tip {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* ── Inner Board Content (staggered rows on open, instant reverse on close) ── */
+.eed-board-inner {
+  padding: 10px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+
+.eridu-expanding-dock.is-expanded .eed-board-inner {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 120ms ease 40ms;
+}
+
+.eed-row {
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 110ms ease,
+    transform 120ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.eridu-expanding-dock.is-expanded .eed-row {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 160ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 180ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1));
+  transition-delay: calc(60ms + var(--eed-row, 0) * 12ms);
+}
+
+/* Header row */
+.eed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.eed-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.eed-home-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--accent-warm);
+  cursor: pointer;
+  box-shadow: 0 1px 0 var(--border);
+  transition:
+    transform 100ms var(--ease-atlas),
+    border-color 120ms var(--ease-atlas),
+    background-color 120ms var(--ease-atlas);
+}
+
+.eed-home-btn:hover {
+  border-color: var(--accent-warm);
+  background: var(--accent-warm-soft);
+}
+
+.eed-home-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.eed-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--foreground);
+  letter-spacing: -0.01em;
+}
+
+.eed-fold-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-recessed);
+  color: var(--foreground-secondary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 0 var(--border);
+  transition:
+    transform 100ms var(--ease-atlas),
+    border-color 120ms var(--ease-atlas),
+    color 120ms var(--ease-atlas),
+    background-color 120ms var(--ease-atlas);
+}
+
+.eed-fold-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+  background: var(--accent);
+}
+
+.eed-fold-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+/* Section Labels */
+.eed-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eed-section + .eed-section {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+
+.eed-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--muted-foreground);
+  padding: 0 2px;
+}
+
+/* Recessed physical key well */
+.eed-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  border-radius: 6px;
+  background: var(--surface-recessed);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 2px rgba(26, 20, 14, 0.07);
+}
+
+[data-theme="dark"] .eed-grid {
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.32);
+}
+
+/* Physical tactile keycap button */
+.eed-key {
+  appearance: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 34px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-keycap, inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 1.5px 0 var(--border-strong));
+  transition:
+    transform 90ms var(--ease-atlas),
+    box-shadow 90ms var(--ease-atlas),
+    background-color 120ms var(--ease-atlas),
+    border-color 120ms var(--ease-atlas),
+    color 120ms var(--ease-atlas);
+}
+
+[data-theme="dark"] .eed-key {
+  box-shadow: var(--shadow-keycap, inset 0 1px 0 rgba(255, 245, 225, 0.05), 0 1.5px 0 #100d0a);
+}
+
+.eed-key:hover {
+  border-color: var(--primary);
+  color: var(--primary-text, var(--primary));
+}
+
+.eed-key:active {
+  transform: translateY(1px);
+  box-shadow: var(--shadow-keycap-pressed, inset 0 1px 2px rgba(26, 20, 14, 0.12));
+}
+
+.eed-key[aria-pressed="true"],
+.eed-key.is-active {
+  background: var(--eed-key-accent, var(--primary));
+  border-color: var(--eed-key-accent, var(--primary));
+  color: var(--primary-foreground);
+  font-weight: 600;
+  transform: translateY(1px);
+  box-shadow: var(--shadow-keycap-pressed, inset 0 1px 2px rgba(0, 0, 0, 0.22));
+}
+
+.eed-key.is-lens[aria-pressed="true"][style*="--eed-key-accent"],
+.eed-key.is-lens.is-active[style*="--eed-key-accent"] {
+  color: var(--background);
+}
+
+.eed-key.is-primary-action {
+  grid-column: span 2;
+  min-height: 36px;
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.eed-key.is-primary-action[aria-pressed="true"],
+.eed-key.is-primary-action.is-active {
+  background: var(--eed-key-accent, var(--foreground));
+  border-color: var(--eed-key-accent, var(--foreground));
+  color: var(--background);
+}
+
+.eed-key.is-split {
+  grid-column: span 2;
+}
+
+.eed-key.is-split[aria-pressed="true"],
+.eed-key.is-split.is-active {
+  background: var(--foreground);
+  border-color: var(--foreground);
+  color: var(--background);
+}
+
+.eed-key-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.eed-key-left span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eed-key-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  opacity: 0.9;
+}
+
+.eed-key-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.eed-key-count {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+.eed-key-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  background: var(--surface-recessed);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1;
+}
+
+.eed-key[aria-pressed="true"] .eed-key-hint,
+.eed-key.is-active .eed-key-hint {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+}
+
+.eed-key:focus-visible,
+.eed-home-btn:focus-visible,
+.eed-fold-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Narrow (< 900px): single bottom tray above South dock */
+@media (max-width: 899px) {
+  .eridu-expanding-dock.is-expanded .eridu-board {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    top: auto;
+    bottom: calc(var(--dock-h, 72px) + 20px);
+    width: auto;
+    max-width: none;
+    max-height: min(52dvh, 440px);
+    border-radius: 6px;
+  }
+  .eed-trigger-tip {
+    display: none;
+  }
+}
+
+/* Mobile (<= 640px): >= 44px touch targets */
+@media (max-width: 640px) {
+  .eridu-expanding-dock {
+    top: calc(var(--topnav-bottom, 52px) + 8px);
+    left: 10px;
+  }
+  .eed-key,
+  .eed-key.is-primary-action,
+  .eed-home-btn,
+  .eed-fold-btn {
+    min-height: 44px;
+  }
+  .eed-home-btn {
+    width: 44px;
+  }
+  .eed-trigger-tip {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eridu-board,
+  .eed-board-inner,
+  .eed-row,
+  .eed-trigger,
+  .eed-trigger-tip,
+  .eed-key,
+  .eed-home-btn,
+  .eed-fold-btn {
+    animation: none !important;
+    transition: none !important;
+    transition-delay: 0ms !important;
+  }
+}

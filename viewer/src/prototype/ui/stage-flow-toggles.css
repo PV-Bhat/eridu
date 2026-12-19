@@ -1,0 +1,297 @@
+/* ============================================================================
+ * OpenERiDU Sprint 3 — Stage Flow Toggles & Talk-vs-Trade Balance Bar
+ * Zero blur · Zero backdrop-filter · Zero animate-pulse · Radius <= 6px
+ * Twilight / Dawn AA compliant via ui/tokens.css
+ * ============================================================================ */
+
+.sft-root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: var(--font-sans);
+  color: var(--foreground);
+}
+
+.sft-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sft-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sft-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sft-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-recessed);
+  color: var(--foreground-secondary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 140ms var(--ease-atlas),
+              border-color 140ms var(--ease-atlas),
+              color 140ms var(--ease-atlas);
+}
+
+.sft-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+
+.sft-toggle.is-on {
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+
+.sft-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sft-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: 0 0 8px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+}
+
+.sft-toggle.is-on .sft-swatch {
+  background: var(--sft-accent, var(--primary));
+  border-color: var(--sft-accent, var(--primary));
+}
+
+.sft-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sft-toggle-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.sft-state-dot {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.sft-toggle.is-on .sft-state-dot {
+  color: var(--sft-accent-text, var(--primary-text));
+}
+
+.sft-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1;
+}
+
+.sft-expand-btn {
+  width: 24px;
+  height: 30px;
+  flex: 0 0 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sft-expand-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+
+.sft-subpanel {
+  margin-left: 12px;
+  padding: 5px 7px;
+  border-left: 2px solid var(--border-strong);
+  background: var(--surface);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sft-subnote {
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+}
+
+.sft-subtoggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface-recessed);
+  color: var(--foreground-secondary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.sft-subtoggle.is-on {
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+
+.sft-sig-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.sft-density-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface-recessed);
+  font-size: 11.5px;
+  color: var(--foreground-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sft-density-row b {
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.sft-show-all-btn {
+  appearance: none;
+  padding: 2px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--card);
+  color: var(--primary-text);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sft-show-all-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.sft-show-all-btn[aria-pressed="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.sft-more {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sft-more-trigger {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sft-more-trigger:hover {
+  color: var(--foreground);
+}
+
+/* ── Talk vs trade balance bar ── */
+.sft-balance {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sft-balance-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--foreground-secondary);
+}
+
+.sft-balance-counts {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+
+.sft-balance-svg {
+  display: block;
+  width: 100%;
+  height: 8px;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}

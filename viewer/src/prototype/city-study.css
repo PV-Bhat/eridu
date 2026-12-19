@@ -105,32 +105,19 @@ header.study-heading button:last-child {font-size:18px;padding:0 6px}
   .study-panel {max-height:calc(100dvh - 196px)}
 }
 
-/* The pre-existing inspector widgets used fixed dark backgrounds and white
-   labels. Give each data layer the same surface/ink pair as its parent. */
-.obs-hud :is(.obs-legend-card,.obs-inspector) :is(.obs-card-head,.obs-cart-legs,.obs-cart-policies,.obs-cart-summary,
-  .obs-circuit-card,.obs-inline-toggle,.obs-prod-block,.obs-trade-legend,.obs-trade-unit-sub,.obs-pol-code-bar,
-  .obs-pol-dsl-box,.obs-pol-dsl-toggle,.obs-rule-lines,.obs-sig-coverage) {
+/* Keep city-study legend cards and study-specific overrides scoped to city-study / legend surfaces;
+   inspector contrast is owned permanently by policy/policy-inspector.css. */
+.obs-hud .obs-legend-card :is(.obs-card-head,.obs-inline-toggle,.obs-prod-block,.obs-trade-legend,.obs-trade-unit-sub,.obs-sig-coverage) {
   background:var(--surface-recessed);
   border-color:var(--border);
   color:var(--foreground);
 }
-.obs-hud :is(.obs-legend-card,.obs-inspector) :is(.obs-circuit-head h4,.obs-stat-strip span,.obs-flow-top b,.obs-trade-head b,
-  .eridu-color-rule,.obs-trade-legend span,.tb-val,.tb-name,.obs-hint,.obs-key-list li,.obs-inline-toggle span,.obs-cart-leg-row b,
-  .leg-pol,.leg-eid,.leg-cause,.obs-pol-row .p-top b,.obs-pol-row .obs-pol-plain,.obs-rule-lines span,.obs-circuit-lbl,
-  .obs-cart-sub-lbl,.obs-pol-dsl-toggle,.obs-cart-summary,.obs-legend-body label,.obs-stat-strip,.obs-sig-coverage) {
+.obs-hud .obs-legend-card :is(.obs-stat-strip span,.obs-flow-top b,.obs-trade-head b,
+  .eridu-color-rule,.obs-trade-legend span,.tb-val,.tb-name,.obs-hint,.obs-key-list li,.obs-inline-toggle span,
+  .obs-legend-body label,.obs-stat-strip,.obs-sig-coverage) {
   color:var(--foreground);
   text-shadow:none;
 }
-.obs-hud .obs-inspector :is(.obs-cart-leg-row,.obs-cart-leg-row .leg-cause,.obs-mini-btn,.obs-pol-row,.obs-pol-code-panel) {
-  background:var(--surface);color:var(--foreground);border-color:var(--border);
-}
-.obs-hud .obs-inspector .obs-cart-pol-btn,
-.obs-hud .obs-inspector .obs-circuit-eyebrow {color:var(--primary)}
-.obs-hud .obs-inspector .obs-pol-row.selected {
-  background:var(--primary-soft);
-  box-shadow:inset 3px 0 var(--primary);
-}
-.obs-hud .obs-inspector .obs-pol-fade {background:linear-gradient(transparent,var(--surface))}
 .obs-hud .obs-legend-card :is(.obs-metric-tabs button,.obs-prod-btn,.obs-chk-btn) {
   color:var(--foreground);background:var(--surface);border-color:var(--border);
 }

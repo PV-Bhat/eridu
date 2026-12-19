@@ -1,4 +1,3 @@
-import { FOOTWAY, footwayLift } from "./bridge-section";
 import {
   Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Vector3, PlaneGeometry, ShaderMaterial,
 } from "three";
@@ -14,13 +13,13 @@ export function quayLaneX(z:number,side:number,dir:number,bridges:CityRoadGraph[
   let x=riverCenterX(z)+side*(riverHalfWidth(z)+1.34+dir*.36);
   for(const bridge of bridges){
     const c=Math.cos(bridge.angle),s=Math.sin(bridge.angle);
-    const reach=7*Math.max(.95,(bridge.span+2.2)/14)+1.2;
+    const reach=7*Math.max(.95,(bridge.span+2.2)/14)+1.55;
     const toe=bridge.z+side*reach*s;
     const distance=Math.abs(z-toe);
-    if(distance>=12 || Math.abs(c)<.1)continue;
+    if(distance>=12.8 || Math.abs(c)<.1)continue;
     const edge=bridge.x+(side*reach-(z-bridge.z)*s)/c;
-    const shift=Math.max(0,side*(edge-x)+.42*dir);
-    const u=Math.min(1,(12-distance)/6.7);
+    const shift=Math.max(0,side*(edge-x)+.45*dir);
+    const u=Math.min(1,(12.8-distance)/7.0);
     x+=side*shift*u*u*(3-2*u);
   }
   return x;
@@ -203,10 +202,12 @@ export function createPorters() {
     shader.vertexShader=gait+shader.vertexShader
       .replace("#include <begin_vertex>","vec3 transformed=pose(position);")
       .replace("#include <color_vertex>",`
-        // Preserve the skin, cargo and leather pigment under a dyed tunic.
+        // Preserve the skin, cargo and leather pigment under an authentic Mesopotamian/Mediterranean dyed tunic.
         float lot=fract(instanceColor.b*23.37);
-        vec3 dye=lot<.23?vec3(.18,.48,.56):lot<.45?vec3(.76,.25,.13):
-                 lot<.65?vec3(.9,.53,.18):lot<.8?vec3(.4,.55,.3):vec3(1.,.98,.93);
+        vec3 dye=lot<.13?vec3(.14,.30,.56):lot<.25?vec3(.54,.19,.28):
+                 lot<.39?vec3(.78,.26,.14):lot<.52?vec3(.92,.58,.18):
+                 lot<.65?vec3(.18,.50,.54):lot<.77?vec3(.40,.54,.28):
+                 lot<.88?vec3(.68,.31,.22):vec3(1.,.96,.88);
         vColor=vec4(color.rgb*mix(vec3(1.),dye,step(.92,color.r)*step(.69,color.g)),1.);
       `);
   };
@@ -232,7 +233,7 @@ export function createPorters() {
       void main(){v=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec2 v;
       void main(){gl_FragColor=vec4(.043,.029,.053,.69*exp(-13.*dot(v,v)));}`,
-  }),480);
+  }),800);
   shade.frustumCulled=false;
   shade.count=0;
   group.add(shade);
@@ -249,7 +250,7 @@ export function createPorters() {
     const scale=.84+seed*.17;
     matrix.makeRotationY(yaw).scale(tempScale.setScalar(scale)).setPosition(x,y,z);
     mesh.setMatrixAt(i,matrix);
-    if(castShade && shade.count<480){
+    if(castShade && shade.count<800){
       matrix.makeRotationY(yaw).scale(tempScale.set(role===4?1.65:1.29,1,role===4?2.85:1.55));
       matrix.setPosition(x-.055,y+.024,z-.047);
       shade.setMatrixAt(shade.count++,matrix);
@@ -264,50 +265,107 @@ export function createPorters() {
   function animate(t:number) {
     if(!graph)return;
     begin();
-    for(let side=-1;side<=1;side+=2) {
-      // The quay has a passing lane and a slower lane by the stalls.
-      // Ease into a rest at each market pitch before carrying on.
-      for(let dir=-1;dir<=1;dir+=2) {
-        const count=4+stage*3+Math.min(4,loads);
-        for(let i=0;i<count;i++){
-          const dist=t*(dir>0?1.13:1.04)+parcelSeed(i,side)*.89;
-          const slot=i*16/count+dist/6.45;
-          const phase=Math.min(1,(slot%1)*1.24);
-          const progress=dir>0?phase*phase*(3-2*phase):slot%1;
-          const pace=dir>0?Math.min(1,phase*(1-phase)*5.5):1;
-          const along=(Math.floor(slot)+progress)*6.45;
-          const z=dir*((along+3.225)%103.2-51.6)+side*.65;
-          const x=quayLaneX(z,side,dir,graph.bridges);
-          const heading=quayLaneX(z+.35,side,dir,graph.bridges)-quayLaneX(z-.35,side,dir,graph.bridges);
-          const yaw=Math.atan2(heading,.7)+(dir<0?Math.PI:0);
-          const role=i%4===0?1:i%4===2?3:0;
-          // Keep the index even while passing behind the harbor office.
-          if(side>0 && Math.abs(z-berth.z)<6.2) {serial++;continue;}
-          person(x,.19,z,yaw,role,along,pace);
+    // Closed continuous promenade stadium loops along the river embankments:
+    // walkers turn smoothly at both ends and well clear of the Harbor berth —
+    // ZERO teleporting, ZERO random appearing/disappearing, ZERO castle-side stall clipping,
+    // and ZERO bridge-parapet clipping! (Real road walkers & horse couriers cross bridges in motion.ts.)
+    const emitBankLoop = (
+      side: -1 | 1,
+      zMin: number,
+      zMax: number,
+      count: number,
+      seedSalt: number,
+      includeRider: boolean,
+    ) => {
+      const straight = zMax - zMin;
+      if (straight < 10 || count <= 0) return;
+      const turnHalf = 0.44;
+      const turnArc = Math.PI * turnHalf;
+      const perim = 2 * straight + 2 * turnArc;
+      const bridges = graph!.bridges;
+      for (let i = 0; i < count; i++) {
+        const riding = includeRider && i === 0;
+        const role = riding ? 4 : i % 5 === 0 ? 1 : i % 5 === 1 ? 3 : i % 5 === 2 ? 2 : i % 5 === 3 ? 0 : 0;
+        const rolePace = role === 4 ? 1.48 : role === 2 ? 1.04 : role === 3 ? 0.86 : role === 1 ? 0.92 : 1.0;
+        const speed = riding ? rolePace : rolePace * (0.94 + parcelSeed(i, seedSalt + 7) * 0.22);
+        const travel = (i + parcelSeed(i, seedSalt) * 0.45) * (perim / count) + t * speed;
+        const s = ((travel % perim) + perim) % perim;
+        let z: number;
+        let laneOff: number;
+        let dirSign: number;
+        let yawOverride: number | null = null;
+        if (s < straight) {
+          // Northbound straight leg on outer lane
+          z = zMin + s;
+          laneOff = 1;
+          dirSign = 1;
+        } else if (s < straight + turnArc) {
+          // Smooth semicircular turnaround at zMax
+          const a = ((s - straight) / turnArc) * Math.PI;
+          z = zMax + Math.sin(a) * turnHalf;
+          laneOff = Math.cos(a);
+          dirSign = 0;
+          const dz = Math.cos(a);
+          const dx = -Math.sin(a) * side * 0.42;
+          yawOverride = Math.atan2(dx, dz);
+        } else if (s < 2 * straight + turnArc) {
+          // Southbound straight leg on inner lane
+          z = zMax - (s - straight - turnArc);
+          laneOff = -1;
+          dirSign = -1;
+        } else {
+          // Smooth semicircular turnaround at zMin
+          const a = ((s - 2 * straight - turnArc) / turnArc) * Math.PI;
+          z = zMin - Math.sin(a) * turnHalf;
+          laneOff = -Math.cos(a);
+          dirSign = 0;
+          const dz = -Math.cos(a);
+          const dx = Math.sin(a) * side * 0.42;
+          yawOverride = Math.atan2(dx, dz);
         }
+        const x = quayLaneX(z, side, laneOff, bridges);
+        let yaw: number;
+        if (yawOverride !== null) {
+          yaw = yawOverride;
+        } else {
+          const heading = quayLaneX(z + 0.35, side, laneOff, bridges) - quayLaneX(z - 0.35, side, laneOff, bridges);
+          yaw = Math.atan2(heading, 0.7) + (dirSign < 0 ? Math.PI : 0);
+        }
+        person(x, 0.19, z, yaw, role, travel, role === 3 ? 0.92 : 1.0);
       }
-      for(const b of graph.bridges){
-        const scale=Math.max(.95,(b.span+2.2)/14);
-        const count=2+stage*2;
-        for(let i=0;i<count;i++){
-          const riding=stage>=2 && i===(side>0?1:5);
-          const travel=(i+parcelSeed(i,side)*.39)*14*scale/count+t*1.38;
-          const k=side*((travel/scale)%14-7);
-          const u=k*scale,v=side*FOOTWAY;
-          const c=Math.cos(b.angle),s=Math.sin(b.angle);
-          const y=Math.max(.11,1.242-1.2052*Math.max(0,Math.abs(k)-5.95)/1.05);
-          person(b.x+u*c-v*s,y+footwayLift(k),b.z+u*s+v*c,side*Math.PI/2-b.angle,riding?4:i%3===0?3:i%3===1?1:0,travel);
-        }
-      }
-      const f=graph.castleForum;
-      const half=(f.maxX-f.minX)*.5-4.8;
-      for(let dir=-1;dir<=1;dir+=2){
-        const count=3+stage*3;
-        for(let i=0;i<count;i++){
-          const travel=(i+parcelSeed(i,dir)*.53)*2*half/count+t;
-          const u=dir*(travel%(2*half)-half);
-          person(f.cx+u,.13,f.cz+side*((f.maxZ-f.minZ)*.5-6.28+dir*.52),dir*Math.PI/2,i%3===0?2:0,travel);
-        }
+    };
+
+    const stageBase = [4, 8, 13, 18][Math.max(0, Math.min(3, Math.floor(stage)))] ?? 12;
+    const baseCount = stageBase + Math.min(4, Math.floor(Math.max(0, loads) / 3));
+    // West Bank: one uninterrupted continuous closed promenade circuit
+    emitBankLoop(-1, -46, 46, baseCount, 11, stage >= 2);
+    // East Bank: two clean closed promenade circuits flanking the Harbor plaza (never crossing/vanishing inside berth!)
+    const harborClear = 8.6;
+    const northMax = Math.min(44, berth.z - harborClear);
+    const southMin = Math.max(-44, berth.z + harborClear);
+    const northSpan = Math.max(0, northMax - (-46));
+    const southSpan = Math.max(0, 46 - southMin);
+    const totalEast = Math.max(1, northSpan + southSpan);
+    const northCount = northSpan >= 12 ? Math.max(2, Math.round(baseCount * (northSpan / totalEast))) : 0;
+    const southCount = southSpan >= 12 ? Math.max(2, baseCount - northCount) : 0;
+    emitBankLoop(1, -46, northMax, northCount, 29, stage >= 2 && northCount >= southCount);
+    emitBankLoop(1, southMin, 46, southCount, 47, stage >= 2 && southCount > northCount);
+    // Dockside trade-loading crew pacing short loops flanking the Harbor berth (stage >= 1 & active trade)
+    if (stage >= 1 && loads > 0) {
+      const dockCrew = stage >= 3 ? 4 : 2;
+      const bridges = graph!.bridges;
+      for (let i = 0; i < dockCrew; i++) {
+        const flank = i % 2 === 0 ? -1 : 1;
+        const zCenter = berth.z + flank * (6.2 + Math.floor(i / 2) * 1.4);
+        const phase = t * (0.38 + i * 0.05) + i * 1.7;
+        const swayZ = Math.sin(phase) * 1.35;
+        const z = zCenter + swayZ;
+        const x = quayLaneX(z, 1, flank > 0 ? -0.55 : 0.55, bridges);
+        const movingNorth = Math.cos(phase) >= 0;
+        const walkSpeed = Math.min(1, Math.abs(Math.cos(phase)) * 1.6);
+        const yaw = movingNorth ? 0 : Math.PI;
+        const role = i % 2 === 0 ? 3 : 2;
+        person(x, 0.19, z, yaw, role, t * 0.72 + i * 2.1, walkSpeed);
       }
     }
     finish();

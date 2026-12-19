@@ -1,15 +1,28 @@
-import { getAgentColorIdentity } from "./avatar-mannequin";
+import { getAgentColorIdentity } from "./agent-palette";
 import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
   Color,
+  CylinderGeometry,
+  DoubleSide,
   Group,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
   InstancedMesh,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
   PCFShadowMap,
   PerspectiveCamera,
   Plane,
   PlaneGeometry,
   Raycaster,
+  RingGeometry,
+  ShaderMaterial,
+  SphereGeometry,
   SRGBColorSpace,
   Scene,
   Vector2,
@@ -22,7 +35,7 @@ import { createAgentCharacters3D } from "./agent-characters-3d";
 import { cityVisibility } from "./city-visibility";
 import { createActorBatch } from "./actor-batch";
 import { createCityArchitecture } from "./architecture";
-import { createAssetRegistry, disposeAssetRegistry, type AssetRegistry } from "./assets";
+import { createAssetRegistry, disposeAssetRegistry, getMaterializedAssetCount, type AssetRegistry } from "./assets";
 import { buildCityRoadGraph, pickHexIdAt, seedOf, type CityRoadGraph } from "./grid";
 import { createHarborShipsSystem } from "./harbor-ships";
 import { createRiverfront, settlementStage } from "./riverfront";
@@ -35,6 +48,17 @@ import {
 } from "./living-city";
 import { createLightingAndPost, createObservatoryMaterials, MUTED_ROOF_PALETTE } from "./materials";
 import { createCityMotion, type OverlayArcPickInfo } from "./motion";
+import { createStageController, type StagePassSnapshot } from "./stage/stage-controller";
+import { finishRunSwitch, getArrivalEvents } from "../arrival";
+import {
+  DeferredShadowBakeController,
+  getBootPerfMarks,
+  markBootPhase,
+  recordFirstFramePrograms,
+  recordPmremBakeMs,
+  recordProgramBreakdown,
+  type StageCoverageAuditReport,
+} from "./perf/boot-critical";
 import { awaitPrefetchDay } from "./run-adapter";
 import {
   ARCHITECTURAL_STYLE_BY_ID,
@@ -44,13 +68,20 @@ import {
   type ArchitecturalStyleId,
   type AtmospherePreset,
   type CrossStyleStack,
+  type CurtainPresentedCallback,
+  type HudSafeInsets as SharedHudSafeInsets,
   type InfoView,
+  type LensStats,
   type MachineEraVisualState,
   type ObservatoryState,
   type ObservatoryTelemetry,
   type OpenEriduTheme,
   type ProjectedLabel,
   type RenderDistancePreset,
+  type ScoreScaleInfo,
+  type StageFlowConfig,
+  type StageMode,
+  type StageState,
   type ResearchDayFrame,
   type RisingLotDebug,
   type RoadAppearanceId,
@@ -85,7 +116,113 @@ export type ShowcaseCameraPreset =
   | "overview"
   | "citadel"
   | "harbor"
-  | "suburbs";
+  | "suburbs"
+  | "isometric"
+  | "free_orbit";
+
+export interface DirectShotOptions {
+  target: readonly [number, number, number];
+  distance: number;
+  yawDeg: number;
+  pitchDeg: number;
+  durationMs: number;
+  ease: "glide" | "cut";
+  orbitDegPerSec?: number;
+}
+
+export interface WorldAnchor {
+  pos: [number, number, number];
+  radius: number;
+}
+
+export type InferenceStateMode = "live" | "shutting" | "machine";
+
+export interface InferenceStateOptions {
+  order?: readonly string[];
+  durationMs?: number;
+}
+
+export type FlourishKind = "castle_up" | "monument_done" | "first_guild" | "rank_leader";
+
+export interface FlourishFocus {
+  kind?: "seat" | "castle" | "world";
+  seat?: string;
+  pos?: readonly [number, number, number];
+  radius?: number;
+}
+
+export type RenderTier = "interactive" | "studio" | "cinema_4k";
+export type ClockMode = "wall" | "fixed";
+
+export interface CinemaStepResult {
+  renderCount: number;
+  timeSec: number;
+  drawCalls: number;
+  triangles: number;
+  frameReady: boolean;
+}
+
+export interface BootMarks {
+  registryReadyMs: number | null;
+  firstFramePresentedMs: number | null;
+}
+
+export interface PerfMetrics {
+  renderTier: RenderTier;
+  coldBootMs: number;
+  materialsInitMs: number;
+  assetsInitMs: number;
+  archInitMs: number;
+  lastBuildMs: number;
+  scrubBuildCount: number;
+  scrubBuildP50Ms: number;
+  scrubBuildP95Ms: number;
+  frameStats: FrameTimeStats;
+  drawCalls: number;
+  triangles: number;
+  renderCount: number;
+  idleSkippedFrames: number;
+  pixelRatio: number;
+  shadowBakeCount?: number;
+  precompileDone?: boolean;
+  /** Real integer WebGL program count (`renderer.info.programs.length`). */
+  programs: number;
+  programCountAtFrame0?: number | null;
+  programBreakdown?: { frame0Programs: number | null; totalPrograms: number } | null;
+  programsBeforeStage: number;
+  programsAfterStage: number;
+  /** Exact integer Δprograms across Stage/Policy activation (gate: `=== 0`, never `null`). */
+  deltaPrograms: number;
+  /** Active Sprint 3 overlay draw count (tokens + ribbons + dials <= 13). */
+  overlayDrawCount: number;
+  textureUpgrade?: {
+    currentTexResolution: number;
+    upgradeStartMs: number | null;
+    upgradeDoneMs: number | null;
+    upgradeDurationMs: number | null;
+    longestTaskMs: number;
+    tasksCompleted: number;
+    totalTasks: number;
+  };
+  bootMarks: BootMarks;
+  materializedBundles: {
+    base: number;
+    highTier: number;
+    total: number;
+    materializedPools: number;
+    registeredPoolSpecs: number;
+    atFirstFrameTotal: number | null;
+  };
+}
+
+export interface FrameTimeStats {
+  avgMs: number;
+  p95Ms: number;
+  maxMs: number;
+  fps: number;
+  sampleCount: number;
+  inFlight: boolean;
+}
 
 export interface ProjectedOverlayArcCallout {
   arc: OverlayArcPickInfo;
@@ -94,17 +231,12 @@ export interface ProjectedOverlayArcCallout {
   pinned: boolean;
 }
 
-/** C7-SK-1: Extra viewport safe insets (px) for open HUD drawers (New Run Studio, Active Jobs, ProductionStage, Inspectors). */
-export interface HudSafeInsets {
-  top?: number;
-  right?: number;
-  bottom?: number;
-  left?: number;
-}
+/** Extra viewport safe insets (px) for open HUD drawers (Inspector, Rail, Legend, Dock). */
+export type HudSafeInsets = Partial<SharedHudSafeInsets>;
 
 export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
-  setFrame(frame: ResearchDayFrame): void;
+  setFrame(frame: ResearchDayFrame, opts?: { mode?: "preview" | "commit" }): void;
   prepareFrame(next:ResearchDayFrame,imminent?:boolean):Promise<void>;
   setDistrictStudy(anchor: ResearchDayFrame | null, metric: Measure): void;
   focusSeat(seat: string): void;
@@ -116,18 +248,22 @@ export interface MountedObservatoryScene {
   setHudSafeInsets(insets: HudSafeInsets): void;
   clearPinnedOverlayArc(): void;
   setCameraPreset(preset: ShowcaseCameraPreset): void;
-  setCameraPose(pos: [number, number, number], target: [number, number, number]): void;
+  setCameraPose(pos: [number, number, number], target: [number, number, number], fovDeg?: number): void;
   getCameraPose(): number[];
   setPausedRender(paused: boolean): void;
   setMachineEraVisual(visual: MachineEraVisualState): void;
+  /** Fixed Act I Day 100 city total score for monotonic 3D Score Bar scaling across days. */
+  setRunScaleScore(score: number): void;
   getBuildingScaleRatio(): number;
   getRisingLotDebug(): RisingLotDebug;
   captureDataUrl(): string | null;
   captureSnapshotPng(): string | null;
   /** Studio & Settings: viewer render distance (`near` 0.65x | `balanced` 1.0x | `far` 1.55x | `ultra` 2.45x). */
   setRenderDistance(preset: RenderDistancePreset): void;
-  /** Studio & Settings: city lighting & sky preset (`golden_hour` | `mediterranean` | `cyber_dusk`). */
+  /** Studio & Settings: city lighting & sky preset (`golden_hour` | `mediterranean` | `cyber_dusk` | `dawn_eridu`). */
   setAtmospherePreset(preset: AtmospherePreset): void;
+  /** Alias for `setAtmospherePreset` (Brand/Cinema API compatibility, e.g. `setTimeOfDay("dawn_eridu")`). */
+  setTimeOfDay?(preset: AtmospherePreset): void;
   /** Studio & Settings: social-media tilt-shift + vignette + vibrance + soft bloom lens. */
   setCinematicLens(enabled: boolean): void;
   /** Studio & Settings: master toggle for living-city VFX (smoke, birds, glints, mist, lanterns, pennants, cloud shadows). */
@@ -142,6 +278,79 @@ export interface MountedObservatoryScene {
   setLevelPreviewOverride(level: number | null): void;
   getRenderSettings(): ObservatoryRenderSettings;
   getLivingCityStats(): LivingCityStats;
+  /** Director API (§5): Eased cinematic camera shot with optional dwell orbit drift, terrain clamp & zero gimbal flips. */
+  directShot?(opts: DirectShotOptions): Promise<void>;
+  /** Director API (§5): Fires immediately on any user camera input (pointerdown, wheel, camera keys) so Director yields. */
+  onUserCameraInput?(cb: () => void): () => void;
+  /** Director API (§5): World anchor & framing radius for a citizen's district/home. */
+  getSeatAnchor?(seat: string): WorldAnchor | null;
+  /** Director API (§5): World anchor & framing radius for the central Eridu Citadel. */
+  getCastleAnchor?(): WorldAnchor | null;
+  /** Director API (§5): World anchor & framing radius for a named monument. */
+  getMonumentAnchor?(name: string): WorldAnchor | null;
+  /** Director API (§5): Day-100 "The Last Thought" sequential mind-light dimming & cool machine route glow. */
+  setInferenceState?(mode: InferenceStateMode, opts?: InferenceStateOptions): void;
+  /** Director API (§5): Single eased <=1.5s world flourish (no confetti/particles) + persistent leader banner. */
+  flourish?(kind: FlourishKind, focus: FlourishFocus): void;
+  /** Director API (§4c): Trigger a 2.0s one-shot road-hugging policy-firing pulse for Follow mode. */
+  triggerPolicyFirePulse?(
+    target: string | { fromSeat: string; toSeat?: string; good?: string },
+    opts?: { durationMs?: number; reducedMotion?: boolean },
+  ): number;
+  /** Rolling frame-time stats for 60 FPS flight verification. */
+  getFrameTimeStats?(): FrameTimeStats;
+  /** Two-tier render profile (`interactive` | `studio` | `cinema_4k`). */
+  setRenderTier(tier: RenderTier): void;
+  getRenderTier(): RenderTier;
+  /** Deterministic offline 4K cinema clock control. */
+  setClockMode(mode: ClockMode, opts?: { timeSec?: number }): void;
+  advanceFixedStep(dtSec: number): CinemaStepResult;
+  setCinemaClock(paused: boolean, timeSec?: number): void;
+  stepCinemaFrame(dtSec: number): CinemaStepResult;
+  isFrameReady(): boolean;
+  /** Shader precompilation & day-load readiness signals. */
+  precompileViews(): Promise<void>;
+  setDayLoadInFlight(loading: boolean): void;
+  /** Unified camera anchor resolver (`castle` | `harbor` | `world` | `{ seat }`). */
+  resolveAnchor(name: "castle" | "harbor" | "world" | { seat: string }): WorldAnchor | null;
+  /** Forward focus-seat dimming to motion/architecture layers. */
+  setFocusSeats?(seats: ReadonlySet<string> | null, dim?: number): void;
+  /** Full 0%..100% curtain split hook with zero-waste single-pass fast paths at 0% and 100%. */
+  setCurtainSplit(enabled: boolean, xRatio01: number, rightViewSpec?: InfoView): void;
+  /** Sprint 5: Zero-React-commit live curtain split drag setter (consumed at top of next `tick`). */
+  setCurtainSplitLive(ratio01: number): void;
+  /** Sprint 5: Current Score bar graph notch steps (`agentTick`, `totalTick`; 0 in log mode). */
+  getScoreScale(): ScoreScaleInfo;
+  /** Shifts camera projection horizontally via `camera.setViewOffset` for the 340px Thread Rail without moving camera matrices! */
+  setViewOffsetPx(rightInsetPx: number): void;
+  /** Imperative zero-React-commit Stage mode setter (`city` -> 0.0, `policies` -> 0.35, `agents` -> 1.0). */
+  setStageMode(mode: StageMode, immediate?: boolean): void;
+  /** Imperative 6-bit Stage flow bitmask + independent harborSales toggle (zero rebuilds). */
+  setStageFlows(flows: Partial<StageFlowConfig>): void;
+  /** Returns current live Stage state (`mode`, `phase`, `targetPhase`, `flows`). */
+  getStageState(): StageState;
+  /** Returns current lens route counts & per-channel stats for legends (`Showing N of M`). */
+  getLensStats(): LensStats;
+  /** True when Stage phase has settled at its target (`|phase - target| < 0.005`). */
+  isStageSettled(): boolean;
+  /** Frames a list of agent seats inside the visible viewport LEFT of the right rail (honoring `setViewOffset`). */
+  frameSeats(seatIds: readonly string[], rightInsetPx?: number): { pos: [number, number, number]; target: [number, number, number]; framedCount: number };
+  /** Available horizontal map width excluding the right ConversationRail (`viewportW - rightInsetPx`). */
+  getAvailableMapWidthPx(): number;
+  /** Current WebGL curtain scissor X in CSS pixels (`round(availableMapW * splitRatio)`). */
+  getCurtainSplitPx(): number;
+  /** Bidirectional highlight from ConversationRail into 3D message ribbons. */
+  setHighlightedMessageId(messageId: string | null): void;
+  /** Bidirectional highlight from CircuitPlate / PolicyTablet into 3D ME Floor Clock-Dials. */
+  setHighlightedPolicyId(policyId: string | null): void;
+  /** Sets active policy seat & circuit focus (used by CircuitPlate & cinema-api). */
+  setPolicyFocus(seat: string | null, policyId?: string | null): void;
+  /** Projects an agent seat's live 3D head/disc anchor to viewport CSS pixels for anchored `<CircuitPlate>`. */
+  projectSeatToScreen(seat: string): { x: number; y: number; visible: boolean } | null;
+  /** Traverses all scene roots and records Stage porcelain coverage audit in `window.__ERIDU_PERF__.stageCoverage`. */
+  auditStageCoverage(): StageCoverageAuditReport;
+  /** Boot, scrub, and frame-time performance telemetry. */
+  getPerfMetrics(): PerfMetrics;
   dispose(): void;
 }
 
@@ -157,6 +366,9 @@ export interface ObservatoryCallbacks {
   onSelectBuilding?: (building: SelectedBuilding | null) => void;
   onOverlayArcCallout?: (callout: ProjectedOverlayArcCallout | null) => void;
   onStatePatch?: (patch: Partial<ObservatoryState>) => void;
+  onBootProgress?: (fraction: number, title: string, detail: string) => void;
+  /** Sprint 5: Invoked right after `presentFrame` with the exact integer CSS px drawn for the Curtain seam. */
+  onCurtainPresented?: CurtainPresentedCallback;
   getRuns?: () => RunOption[];
 }
 
@@ -175,7 +387,35 @@ const _groundPlane = new Plane(new Vector3(0, 1, 0), 0);
 const _raycaster = new Raycaster();
 const _ndc = new Vector2();
 const _hit = new Vector3();
+const _wheelHit = new Vector3();
 const _proj = new Vector3();
+const _worldUp = new Vector3(0, 1, 0);
+const _sunRight = new Vector3();
+const _sunUp = new Vector3();
+
+/** Sprint 5 (§2.2): Single integer CSS pixel formula for Curtain split (zero inset anywhere). */
+export function computeCurtainSplitPx(ratio01: number, cssWidthPx: number): number {
+  const safeW = Math.max(1, Math.round(Number.isFinite(cssWidthPx) ? cssWidthPx : 1));
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio01) ? ratio01 : 0.5));
+  return Math.round(safeW * clamped);
+}
+
+/** Sprint 5 (§1.3 item 3): Fog haze density multiplier & clamp (<= 0.00060). */
+export function computeEffectiveFogDensity(
+  baseDensity: number,
+  distScale: number,
+  haze: "off" | "light" | "natural",
+): number {
+  const mult = haze === "off" ? 0 : haze === "light" ? 1.48 : 2.22;
+  return Math.min(0.00060, Math.max(0, baseDensity * distScale * mult));
+}
+
+/** Sprint 5 (W8): Quantize directional shadow half-extent to 1.25x geometric steps to eliminate zoom edge shimmer. */
+export function quantizeShadowExtent(rawExt: number, minExt = 85, maxExt = 680): number {
+  const clamped = Math.max(minExt, Math.min(maxExt, Number.isFinite(rawExt) ? rawExt : minExt));
+  const stepIdx = Math.max(0, Math.round(Math.log(clamped / 85) / Math.log(1.25)));
+  return Math.max(minExt, Math.min(maxExt, 85 * Math.pow(1.25, stepIdx)));
+}
 
 // Persistent in-memory LRU cache of deterministic CityRoadGraphs across run switches (Game Cache L3!)
 const CITY_GRAPH_LRU = new Map<string, CityRoadGraph>();
@@ -212,12 +452,75 @@ export function mountObservatoryScene(
   initialState: ObservatoryState,
   callbacks: ObservatoryCallbacks = {},
 ): MountedObservatoryScene {
+  const bootT0 = performance.now();
   let state: ObservatoryState = { ...initialState };
   let graphics=normalizeGraphics(state.graphics);
   let frame: ResearchDayFrame | null = null;
   let pendingPresentation = false;
   let graph: CityRoadGraph | null = null;
   let disposed = false;
+  let renderTier: RenderTier = "interactive";
+  let clockMode: ClockMode = "wall";
+  let dayLoadInFlight = false;
+  let compilePending = false;
+  let firstFramePresentedMarked = false;
+  let firstRenderWallTs: number | null = null;
+  let firstSetFrameMarked = false;
+  let firstDrawMarked = false;
+  let idleUpgradeScheduled = false;
+  let idlePrecompileRequested = false;
+  let idlePrecompileStarted = false;
+  let precompileDone = false;
+  let shadowBakeCount = 0;
+  let registryReadyMs: number | null = null;
+  let firstFramePresentedMs: number | null = null;
+  let firstFrameMaterializedBundles: number | null = null;
+  let pendingCommitFrame: ResearchDayFrame | null = null;
+  let lastShadowBakeTs = 0;
+  let baseInteractiveDpr = 1.0;
+  let scrubShadowTimer: ReturnType<typeof setTimeout> | null = null;
+  let shadowSettleTimer: ReturnType<typeof setTimeout> | null = null;
+  let cachedCssW = Math.max(1, canvas.clientWidth || (typeof window !== "undefined" ? window.innerWidth : 1280) || 1280);
+  let cachedCssH = Math.max(1, canvas.clientHeight || (typeof window !== "undefined" ? window.innerHeight : 720) || 720);
+  let pendingCurtainSplitRatio: number | null = null;
+  let lastPresentedCurtainSplitPx = -1;
+  let lastSentStageCurtainSplitPx: number | null = null;
+  let curtainCityDirty = true;
+  let curtainLensDirty = true;
+  let curtainAlternator = 0;
+  let lastCurtainCamHash = "";
+  let lastCurtainStateHash = "";
+  const markCurtainTargetsDirty = (city = true, lens = true) => {
+    if (city) curtainCityDirty = true;
+    if (lens) curtainLensDirty = true;
+  };
+  // Sprint 5 (R1 + ?qa=1): Track every canvas backing resize and verify same-task presentFrame redraw.
+  const qaModeEnabled =
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("qa") === "1";
+  interface QaResizeEntry {
+    tsMs: number;
+    w: number;
+    h: number;
+    pr: number;
+    caller: string;
+    redrawnInSameTask: boolean;
+  }
+  const qaResizeLog: QaResizeEntry[] = [];
+  let pendingQaResizeEntry: QaResizeEntry | null = null;
+  if (qaModeEnabled && typeof window !== "undefined") {
+    const perfBag = ((window as unknown as { __ERIDU_PERF__?: Record<string, unknown> }).__ERIDU_PERF__ ??= {});
+    perfBag.resizeLog = qaResizeLog;
+  }
+  let lastSetFrameTs = 0;
+  const SCRUB_BUILD_WINDOW = 64;
+  const scrubBuildTimesMs = new Float64Array(SCRUB_BUILD_WINDOW);
+  let scrubBuildHead = 0;
+  let scrubBuildTotal = 0;
+  let scrubBuildSamples = 0;
+  let materialsInitMs = 0;
+  let assetsInitMs = 0;
+  let archInitMs = 0;
+  let coldBootMs = 0;
 
   const renderer = new WebGLRenderer({
     canvas,
@@ -237,35 +540,56 @@ export function mountObservatoryScene(
   const dbgExt = glCtx.getExtension("WEBGL_debug_renderer_info");
   const gpuVendorStr = dbgExt ? String(glCtx.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) || "") : "";
   const isIntegratedGpu = /Intel|UHD|Iris|HD Graphics|SwiftShader|llvmpipe/i.test(gpuVendorStr);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isIntegratedGpu ? 1.0 : 1.5));
+  baseInteractiveDpr = Math.min(window.devicePixelRatio || 1, isIntegratedGpu ? 1.0 : 1.5);
+  renderer.setPixelRatio(baseInteractiveDpr);
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(42, 16 / 9, 2.2, 4800);
+  callbacks.onBootProgress?.(0.26, "Raising the city", "materials and environment");
 
+  const matsT0 = performance.now();
+  markBootPhase("mountStart");
   const mats = createObservatoryMaterials(renderer);
+  materialsInitMs = Math.round((performance.now() - matsT0) * 100) / 100;
+  recordPmremBakeMs(mats.pmremBakeMs);
+  markBootPhase("matsDone");
   scene.environment = mats.envMap;
+  callbacks.onBootProgress?.(0.32, "Raising the city", "sunlight and shadows");
+
+  // Cold Dawn #4: Defer initial expensive directional shadow bake on interactive boot from frame 0 -> idle+1 with smooth uShadowFade!
+  const isGalleryUrl = typeof window !== "undefined" && Boolean(new URLSearchParams(window.location.search).get("gallery"));
+  const shadowDefer = new DeferredShadowBakeController(!isGalleryUrl);
+  if (shadowDefer.isAwaitingFirstBake) {
+    renderer.shadowMap.needsUpdate = false;
+    mats.stageUniforms.uShadowFade.value = 0.0;
+  }
 
   /**
-   * Shader-based shadow suppression for Trade & Split Compare Right Half:
-   *   - Drives `@art-textures`'s `mats.uniforms.uDisableShadows` directly so `sunLight.castShadow` NEVER toggles
-   *     per frame in Split Compare (ZERO lighting/shader program state churn -> +10–15 FPS Split win!).
+   * Shader-based shadow gate (§6.2):
+   *   - `sunLight.castShadow` and `renderer.shadowMap.enabled` NEVER change after boot (`Δprograms = 0`).
+   *   - Delegates strictly to `mats.setUserShadowsDisabled` / `mats.uniforms.uDisableShadows`.
    */
   function applyShadowSuppression(disableShadows: boolean) {
-    if(graphics.shadows==='off')return;
+    if (graphics.shadows === "off") {
+      mats.setUserShadowsDisabled?.(true);
+      if (mats.uniforms?.uDisableShadows) mats.uniforms.uDisableShadows.value = 1.0;
+      return;
+    }
+    mats.setUserShadowsDisabled?.(false);
     if (mats.uniforms?.uDisableShadows) {
       mats.uniforms.uDisableShadows.value = disableShadows ? 1.0 : 0.0;
-      lighting.sunLight.castShadow = true;
-    } else {
-      const want = !disableShadows;
-      if (lighting.sunLight.castShadow !== want) {
-        lighting.sunLight.castShadow = want;
-        if (want) shadowDirty = true;
-      }
     }
   }
 
+  const assetsT0 = performance.now();
   const assets = createAssetRegistry();
+  assetsInitMs = Math.round((performance.now() - assetsT0) * 100) / 100;
+  try {
+    performance.mark?.("eridu:registryReady");
+  } catch { /* ignore */ }
+  registryReadyMs = Math.round((performance.now() - bootT0) * 100) / 100;
   const lighting = createLightingAndPost(renderer, scene, camera);
+  callbacks.onBootProgress?.(0.38, "Raising the city", "architecture and streets");
 
   // Share the analytical boundary between the two city-only post passes.
   interface SplitMaskPass {
@@ -293,23 +617,95 @@ export function mountObservatoryScene(
     if (splitLensPass?.uniforms?.uSplitX) splitLensPass.uniforms.uSplitX.value = splitU;
   }
 
+  const archT0 = performance.now();
   const arch = createCityArchitecture(mats, assets);
+  archInitMs = Math.round((performance.now() - archT0) * 100) / 100;
+  markBootPhase("archDone");
+  (arch as { setOnHighTiersLoaded?: (cb: () => void) => void }).setOnHighTiersLoaded?.(() => {
+    if (!firstFramePresentedMarked) pendingPresentation = true;
+    shadowDirty = true;
+    if (stageController.transition.tracks.hideDecor) {
+      arch.setStageVisibility(true, stageController.transition.phase);
+      scheduleDeferredStageCoverageAudit();
+    }
+    markFrameDirty();
+  });
   const motion = createCityMotion(mats, assets);
+  motion.group.matrixAutoUpdate = false;
+  motion.group.updateMatrix();
   const living = createLivingCity();
   const riverfront = createRiverfront(mats.riverWaterMat,assets,mats,
     ()=>new Worker(new URL('./courts.worker.ts',import.meta.url),{type:'module'}),
-    ()=>{shadowDirty=true;markFrameDirty()});
+    ()=>{
+      shadowDirty=true;
+      if (riverfrontStageDecorHidden) {
+        enforceRiverfrontStageDecorHidden();
+        scheduleDeferredStageCoverageAudit();
+      }
+      markFrameDirty();
+    });
+  riverfront.group.matrixAutoUpdate = false;
+  riverfront.group.updateMatrix();
   let lastStage=-1;
+  let lastFrontierBucket=-1;
   scene.add(riverfront.group);
   const score = createScoreColumns();
+  let runScaleScore = 0;
+  function scoreUpdateOptions() {
+    return {
+      runScaleScore: runScaleScore > 0 ? runScaleScore : undefined,
+      machineScoreMultiplier: machineEraState.active ? Math.max(1, machineEraState.scoreMultiplier ?? 1) : 1,
+    };
+  }
   scene.add(score.group);
   function scoreHit(x:number, rect:DOMRect) {
-    if(!score.markers.size || (state.splitCompare && x-rect.left < rect.width*(state.splitRatio??.5)))return null;
+    if(!score.markers.size || (state.splitCompare && x-rect.left < getCurtainSplitPx()))return null;
     return score.hit(_raycaster);
   }
+  let riverfrontStageDecorHidden = false;
+  const savedRiverfrontChildVis = new WeakMap<Object3D, boolean>();
+
+  function enforceRiverfrontStageDecorHidden(): void {
+    const children = riverfront.group.children;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]!;
+      const isRiverWaterMesh = child instanceof Mesh && child.material === mats.riverWaterMat;
+      if (isRiverWaterMesh) {
+        child.visible = true;
+        continue;
+      }
+      if (!savedRiverfrontChildVis.has(child)) {
+        savedRiverfrontChildVis.set(child, child.visible);
+      }
+      child.visible = false;
+    }
+  }
+
+  function setRiverfrontStageDecorHidden(hidden: boolean): void {
+    if (hidden === riverfrontStageDecorHidden) {
+      if (hidden) enforceRiverfrontStageDecorHidden();
+      return;
+    }
+    riverfrontStageDecorHidden = hidden;
+    if (hidden) {
+      enforceRiverfrontStageDecorHidden();
+    } else {
+      const children = riverfront.group.children;
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i]!;
+        const isRiverWaterMesh = child instanceof Mesh && child.material === mats.riverWaterMat;
+        if (isRiverWaterMesh) continue;
+        const prev = savedRiverfrontChildVis.get(child);
+        if (prev !== undefined) {
+          child.visible = prev;
+        }
+      }
+    }
+  }
+
   function drawLens(draw:()=>void){
     score.group.visible=score.markers.size>0;
-    riverfront.guilds.visible=!showsColumns(state);
+    riverfront.guilds.visible=!showsColumns(state) && !riverfrontStageDecorHidden;
     if(riverfront.guilds.visible && (state.view!=="city" || state.splitCompare)){
       const custom=state.view==="custom" ? state.layers??defaults : null;
       riverfront.tintGuilds(custom?.sleep?"awake":custom?.policies || state.view==="city"?"policies":state.view,arch.districtPigment);
@@ -319,10 +715,13 @@ export function mountObservatoryScene(
   }
   function activity(isLens:boolean){
     const layers=isLens && state.view==="custom" ? state.layers??defaults : null;
-    const walkers=layers?.walkers??(livingCityOn && graphics.crowds);
+    const hideStageWalkers = stageController.transition.tracks.hideDecor;
+    const walkers = !hideStageWalkers && (layers?.walkers??(livingCityOn && graphics.crowds));
     motion.setStreetActivity(walkers,layers?.carts??true);
-    riverfront.setActivity(walkers,livingCityOn && graphics.fountains);
-    agentChars.setVisible((layers?.pawns??state.showAgentPawns??true) && !machineEraState.active && !galleryMode);
+    riverfront.setActivity(walkers,!hideStageWalkers && livingCityOn && graphics.fountains);
+    // Sprint 3 R2: Machine-era avatar hiding is conditional on "city" mode (agents stay visible as protagonists in Stage/Policies!).
+    const hideForMachineEra = machineEraState.active && state.view === "city";
+    agentChars.setVisible((layers?.pawns??state.showAgentPawns??true) && !hideForMachineEra && !galleryMode);
   }
   const districtStudy = createDistrictStudy();
   scene.add(districtStudy.group);
@@ -334,12 +733,546 @@ export function mountObservatoryScene(
   }
   const harborShips = createHarborShipsSystem();
   const agentChars = createAgentCharacters3D();
+  callbacks.onBootProgress?.(0.45, "Raising the city", "geometry built");
   let actorsDirty=true;
   const paint = cityVisibility([arch.group,motion.group,riverfront.group,agentChars.group,harborShips.group]);
   const multiDraw=renderer.extensions.has("WEBGL_multi_draw");
   const actors = [createActorBatch(agentChars.group,multiDraw), createActorBatch(harborShips.group,multiDraw)];
   arch.setExternalSystems({ agentCharacters: true, harborShips: true });
-  scene.add(arch.group, motion.group, living.group, harborShips.group, agentChars.group);
+  const stageController = createStageController({
+    renderer,
+    mats,
+    lighting,
+    arch,
+    motion,
+    agentChars,
+    onSelectSeat: (seat) => callbacks.onSelectSeat?.(seat),
+    setWalkersHidden: (hidden, tradeFlowActive) => {
+      setRiverfrontStageDecorHidden(hidden);
+      living.setSplitHalfVisible(!hidden);
+      living.group.visible = !hidden && livingCityOn && !galleryMode;
+      harborShips.setVisible(!hidden && (state.view === "city" || state.splitCompare) && !galleryMode);
+      const showWalkers = !hidden && livingCityOn && graphics.crowds;
+      const showCarts = !hidden || tradeFlowActive;
+      motion.setStreetActivity(showWalkers, showCarts);
+      riverfront.setActivity(showWalkers, !hidden && livingCityOn && graphics.fountains);
+      if (hidden && !stageController.transition.isTransitioning) {
+        scheduleDeferredStageCoverageAudit();
+      }
+    },
+    onStageSettled: () => {
+      // §2.5: Flush batched actor matrices on every lens settle so paused City never retains stage residue!
+      actorsDirty = true;
+      markFrameDirty();
+      scheduleDeferredStageCoverageAudit();
+    },
+  });
+
+  // §1.2 Theme observation + Sprint 5 (§1.3 + W4): bind single-source atmosphere sync to terrain haze + `.obs-shell` `--stage-bg`.
+  const shellElForAtmosphere =
+    typeof document !== "undefined"
+      ? ((canvas.closest(".obs-shell") ?? document.querySelector(".obs-shell")) as HTMLElement | null)
+      : null;
+  lighting.bindAtmosphereTargets?.(
+    (mats.meadowTerrainMat.userData.uHorizonHazeCol as { value: Color } | undefined) ?? null,
+    shellElForAtmosphere,
+  );
+  const readShellPlateTheme = (): "light" | "dark" => {
+    if (typeof document !== "undefined") {
+      const shell = canvas.closest(".obs-shell") ?? document.querySelector(".obs-shell");
+      const attr = shell?.getAttribute("data-theme");
+      if (attr === "dark") return "dark";
+      if (attr === "light") return "light";
+    }
+    return state.atmospherePreset === "cyber_dusk" ? "dark" : "light";
+  };
+  let activePlateTheme: "light" | "dark" = readShellPlateTheme();
+  const applyPlateThemeEverywhere = (nextTheme: "light" | "dark", markDirty = true) => {
+    activePlateTheme = nextTheme;
+    mats.setPlateTheme?.(nextTheme);
+    lighting.setPlateTheme?.(nextTheme);
+    arch.setPlateTheme?.(nextTheme);
+    markCurtainTargetsDirty(false, true);
+    if (markDirty) markFrameDirty();
+  };
+  applyPlateThemeEverywhere(activePlateTheme, false);
+  let themeObserver: MutationObserver | null = null;
+  if (typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
+    const shell = canvas.closest(".obs-shell") ?? document.querySelector(".obs-shell");
+    if (shell) {
+      themeObserver = new MutationObserver(() => {
+        const nextTheme = readShellPlateTheme();
+        if (nextTheme !== activePlateTheme) {
+          applyPlateThemeEverywhere(nextTheme);
+        }
+      });
+      themeObserver.observe(shell, { attributes: true, attributeFilter: ["data-theme"] });
+    }
+  }
+  let deferredCoverageTimer: ReturnType<typeof setTimeout> | null = null;
+  function scheduleDeferredStageCoverageAudit(): void {
+    if (disposed || deferredCoverageTimer !== null) return;
+    // Wait cleanly past the 420ms morph window + 1 idle beat before running the automatic background audit
+    deferredCoverageTimer = setTimeout(() => {
+      deferredCoverageTimer = null;
+      if (disposed) return;
+      if (stageController.transition.isTransitioning) {
+        scheduleDeferredStageCoverageAudit();
+        return;
+      }
+      if (stageController.transition.tracks.hideDecor) {
+        runStageCoverageAudit();
+      }
+    }, 180);
+  }
+  function runStageCoverageAudit(): StageCoverageAuditReport {
+    return stageController.auditStageCoverage({
+      arch: arch.group,
+      motion: motion.group,
+      riverfront: riverfront.group,
+      harbor: harborShips.group,
+      living: living.group,
+      agentChars: agentChars.group,
+      stage: stageController.group,
+    });
+  }
+  function projectSeatToScreen(seat: string): { x: number; y: number; visible: boolean } | null {
+    if (!seat) return null;
+    let found = stageController.tokens.readSeatWorldHeadInto(seat, _proj);
+    if (!found) {
+      const anc = getSeatAnchor(seat);
+      if (!anc) return null;
+      _proj.set(anc.pos[0], anc.pos[1] + 2.4, anc.pos[2]);
+      found = true;
+    }
+    if (!found) return null;
+    camera.updateMatrixWorld();
+    _proj.project(camera);
+    const w = cachedCssW;
+    const h = cachedCssH;
+    const x = Math.round((_proj.x * 0.5 + 0.5) * w);
+    const y = Math.round((-_proj.y * 0.5 + 0.5) * h);
+    const visible = _proj.z >= -1 && _proj.z <= 1 && x >= -40 && x <= w + 40 && y >= -40 && y <= h + 40;
+    return { x, y, visible };
+  }
+  function getAvailableMapWidthPx(): number {
+    const w = cachedCssW;
+    if (state.splitCompare) return w;
+    const inset = railRightInsetPx > 0.5 && w > railRightInsetPx + 120 ? railRightInsetPx : 0;
+    return Math.max(1, w - inset);
+  }
+  function getCurtainSplitPx(): number {
+    return computeCurtainSplitPx(state.splitRatio ?? 0.5, cachedCssW);
+  }
+  function frameSeats(
+    seatIds: readonly string[],
+    rightInsetPx?: number,
+  ): { pos: [number, number, number]; target: [number, number, number]; framedCount: number } {
+    if (typeof rightInsetPx === "number" && Number.isFinite(rightInsetPx)) {
+      // Preserve live ResizeObserver-measured rail width when active (never overwrite 420px with a hardcoded 340px fallback!)
+      const effectiveInset =
+        rightInsetPx > 0 && railRightInsetPx > 0 ? railRightInsetPx : rightInsetPx;
+      setViewOffsetPx(effectiveInset);
+    }
+    const ids =
+      seatIds && seatIds.length > 0
+        ? seatIds
+        : frame
+          ? frame.agents.map((a) => a.seat)
+          : [];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let sumY = 0;
+    let count = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const seat = ids[i]!;
+      const anc = getSeatAnchor(seat);
+      if (!anc) continue;
+      const [ax, ay, az] = anc.pos;
+      if (!Number.isFinite(ax) || !Number.isFinite(az)) continue;
+      if (ax < minX) minX = ax;
+      if (ax > maxX) maxX = ax;
+      if (az < minZ) minZ = az;
+      if (az > maxZ) maxZ = az;
+      sumY += ay;
+      count++;
+    }
+    if (count === 0) {
+      const curPose: [number, number, number] = [camera.position.x, camera.position.y, camera.position.z];
+      const curTgt: [number, number, number] = [target.x, target.y, target.z];
+      return { pos: curPose, target: curTgt, framedCount: 0 };
+    }
+    const cx = (minX + maxX) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+    const cy = Math.max(MIN_TARGET_Y, sumY / count + 1.2);
+    const spanX = Math.max(16, maxX - minX + 18);
+    const spanZ = Math.max(16, maxZ - minZ + 18);
+    const radius = Math.hypot(spanX * 0.5, spanZ * 0.5);
+    const w = Math.max(1, canvas.clientWidth || window.innerWidth);
+    const h = Math.max(1, canvas.clientHeight || window.innerHeight);
+    const availW = getAvailableMapWidthPx();
+    const effAspect = Math.max(0.55, availW / h);
+    const vFovRad = (camera.fov * Math.PI) / 180;
+    const tanHalfV = Math.tan(vFovRad * 0.5);
+    const tanHalfH = tanHalfV * effAspect;
+    // Compute distance so BOTH horizontal (left-of-rail) and vertical spans fit cleanly with 1.38x breathing room!
+    const distV = (spanZ * 0.5 * 1.42) / Math.max(0.15, tanHalfV);
+    const distH = (spanX * 0.5 * 1.42) / Math.max(0.15, tanHalfH);
+    const distR = (radius * 1.38) / Math.max(0.15, Math.min(tanHalfV, tanHalfH));
+    const fitDist = clamp(Math.max(count === 1 ? 42 : 48, distV, distH, distR), 34, 340);
+    const elevPitch = count <= 2 ? 0.68 : 0.74; // ~39-42 deg clear isometric stage view
+    const azimYaw = 0.42;
+    const horiz = fitDist * Math.cos(elevPitch);
+    const camX = cx + Math.sin(azimYaw) * horiz;
+    const camY = Math.max(18, cy + fitDist * Math.sin(elevPitch));
+    const camZ = cz + Math.cos(azimYaw) * horiz;
+    setCameraPose([camX, camY, camZ], [cx, cy, cz]);
+    applyCameraRailOffset();
+    if (clockMode === "fixed" && graph && frame) {
+      renderFrame();
+    }
+    return {
+      pos: [Math.round(camX * 10) / 10, Math.round(camY * 10) / 10, Math.round(camZ * 10) / 10],
+      target: [Math.round(cx * 10) / 10, Math.round(cy * 10) / 10, Math.round(cz * 10) / 10],
+      framedCount: count,
+    };
+  }
+  const curtainStageSnap: StagePassSnapshot = stageController.capturePassState();
+  if (shadowDefer.isAwaitingFirstBake) {
+    lighting.setShadowFade(0.0);
+  }
+  scene.add(arch.group, motion.group, living.group, harborShips.group, agentChars.group, stageController.group);
+
+  // ---------------------------------------------------------------- Director Ceremony, Mind Lights & World Flourishes (§4a, §4d, §5)
+  const MAX_MIND_LIGHTS = 128;
+  const directorGroup = new Group();
+  directorGroup.name = "DirectorCeremonyAndFlourishes";
+  scene.add(directorGroup);
+
+  // Per-agent Guild/Home "Last Ember" Ceremony Rig (shown ONLY during Day-100 "shutting" fade; strictly zero pulse/breath, hidden in "live" & "machine")
+  const mindQuadGeo = new PlaneGeometry(1, 1);
+  const mindInstGeo = new InstancedBufferGeometry();
+  mindInstGeo.index = mindQuadGeo.index;
+  mindInstGeo.setAttribute("position", mindQuadGeo.getAttribute("position"));
+  mindInstGeo.setAttribute("uv", mindQuadGeo.getAttribute("uv"));
+  const mindOriginAttr = new InstancedBufferAttribute(new Float32Array(MAX_MIND_LIGHTS * 3), 3);
+  const mindStateAttr = new InstancedBufferAttribute(new Float32Array(MAX_MIND_LIGHTS * 3), 3); // x: intensity [0..1], y: seed, z: size
+  mindInstGeo.setAttribute("aOrigin", mindOriginAttr);
+  mindInstGeo.setAttribute("aState", mindStateAttr);
+  mindInstGeo.instanceCount = 0;
+
+  const mindLightOpacityUniform = { value: 1.0 };
+  const mindLightMat = new ShaderMaterial({
+    name: "Director_MindLights",
+    uniforms: {
+      uOpacity: mindLightOpacityUniform,
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aOrigin;
+      attribute vec3 aState;
+      varying vec2 vUv;
+      varying float vIntensity;
+      void main() {
+        vUv = uv;
+        vIntensity = aState.x;
+        float sz = aState.z * (0.55 + 0.45 * aState.x);
+        vec4 mv = modelViewMatrix * vec4(aOrigin, 1.0);
+        mv.xy += position.xy * sz;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying float vIntensity;
+      void main() {
+        if (vIntensity <= 0.004 || uOpacity <= 0.004) discard;
+        vec2 q = vUv * 2.0 - 1.0;
+        float r2 = dot(q, q);
+        if (r2 > 1.0) discard;
+        float core = exp(-r2 * 13.5);
+        float halo = exp(-r2 * 3.2) * 0.42;
+        vec3 warmGold = vec3(1.0, 0.80, 0.42);
+        vec3 deepEmber = vec3(0.92, 0.44, 0.16);
+        vec3 ivory = vec3(1.0, 0.96, 0.84);
+        vec3 baseCol = mix(deepEmber, warmGold, clamp(vIntensity * 1.15, 0.0, 1.0));
+        vec3 col = mix(baseCol, ivory, core * 0.72);
+        float a = (core + halo) * vIntensity * uOpacity;
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(col * a, 1.0);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+  });
+  const mindLightMesh = new Mesh(mindInstGeo, mindLightMat);
+  mindLightMesh.name = "Director_MindLights";
+  mindLightMesh.frustumCulled = false;
+  mindLightMesh.matrixAutoUpdate = false;
+  mindLightMesh.renderOrder = 7;
+  mindLightMesh.visible = false;
+  directorGroup.add(mindLightMesh);
+
+  // Per-agent Mind-Light Inference Ceremony state
+  interface MindLightSlot {
+    seat: string;
+    awake: boolean;
+    x: number;
+    y: number;
+    z: number;
+    seed: number;
+    size: number;
+    dimStartSec: number;
+    currentIntensity: number;
+  }
+  let mindLightSlots: MindLightSlot[] = [];
+  let inferenceMode: InferenceStateMode = "live";
+  let inferenceClockSec = 0;
+  let inferenceDurationSec = 3.0;
+
+  function syncMindLightSlots() {
+    if (!frame || !graph) {
+      mindLightSlots = [];
+      mindInstGeo.instanceCount = 0;
+      mindLightMesh.visible = false;
+      return;
+    }
+    const plazas = arch.getDistrictPlazaAnchors();
+    const prevBySeat = new Map(mindLightSlots.map((s) => [s.seat, s] as const));
+    const nextSlots: MindLightSlot[] = [];
+    const originArr = mindOriginAttr.array as Float32Array;
+    const stateArr = mindStateAttr.array as Float32Array;
+    const count = Math.min(MAX_MIND_LIGHTS, frame.agents.length);
+    for (let i = 0; i < count; i++) {
+      const a = frame.agents[i]!;
+      const plaza = plazas.get(a.seat);
+      const nodeIdx = graph.byId.get(a.seat);
+      const node = nodeIdx !== undefined ? graph.nodes[nodeIdx] : undefined;
+      const x = plaza ? plaza.x : (node?.x ?? 0);
+      const z = plaza ? plaza.z : (node?.z ?? 0);
+      const y = 6.4 + Math.min(3.2, (a.guildHallCount > 0 ? 1.4 : 0) + (a.maxHouseLevel || 1) * 0.25);
+      const prev = prevBySeat.get(a.seat);
+      const seed = (i * 0.6180339887) % 1;
+      const size = a.guildHallCount > 0 ? 3.2 : 2.5;
+      const baseIntensity = inferenceMode === "machine" ? 0.0 : a.awake ? 1.0 : 0.08;
+      const currentIntensity = inferenceMode === "shutting" && prev ? prev.currentIntensity : baseIntensity;
+      nextSlots.push({
+        seat: a.seat,
+        awake: a.awake,
+        x,
+        y,
+        z,
+        seed,
+        size,
+        dimStartSec: prev?.dimStartSec ?? 0,
+        currentIntensity,
+      });
+      originArr[i * 3] = x;
+      originArr[i * 3 + 1] = y;
+      originArr[i * 3 + 2] = z;
+      stateArr[i * 3] = currentIntensity;
+      stateArr[i * 3 + 1] = seed;
+      stateArr[i * 3 + 2] = size;
+    }
+    mindLightSlots = nextSlots;
+    mindInstGeo.instanceCount = nextSlots.length;
+    mindOriginAttr.needsUpdate = true;
+    mindStateAttr.needsUpdate = true;
+    syncDirectorRigVisibility();
+  }
+
+  function syncDirectorRigVisibility() {
+    const cityVisible = (state.view === "city" || state.splitCompare) && !galleryMode;
+    directorGroup.visible = cityVisible;
+    // Per Directive #96: Keep ember orbs hidden in Act I ("live") & "machine" — show ONLY during the ~3s "shutting" fade!
+    mindLightMesh.visible =
+      cityVisible &&
+      mindLightSlots.length > 0 &&
+      inferenceMode === "shutting" &&
+      inferenceClockSec < inferenceDurationSec + 0.45;
+  }
+
+  function updateInferenceCeremony(dtSec: number): boolean {
+    let stillAnimating = false;
+    if (inferenceMode === "shutting") {
+      inferenceClockSec += dtSec;
+      const stateArr = mindStateAttr.array as Float32Array;
+      const fadeSpan = 0.34;
+      let anyLit = false;
+      for (let i = 0; i < mindLightSlots.length; i++) {
+        const sl = mindLightSlots[i]!;
+        const startVal = sl.awake ? 1.0 : 0.0;
+        const localT = clamp((inferenceClockSec - sl.dimStartSec) / fadeSpan, 0, 1);
+        const eased = 1 - localT * localT * (3 - 2 * localT);
+        sl.currentIntensity = startVal * eased;
+        stateArr[i * 3] = sl.currentIntensity;
+        if (sl.currentIntensity > 0.004) anyLit = true;
+      }
+      mindStateAttr.needsUpdate = true;
+      // Keep animating throughout the ceremony so carts keep gliding while minds go quiet!
+      stillAnimating = anyLit || inferenceClockSec < inferenceDurationSec + 0.45;
+    }
+    syncDirectorRigVisibility();
+    return stillAnimating;
+  }
+
+  // World Flourish Rig (ZERO particles, ZERO confetti — 1 eased architectural ring + translucent light veil <= 1.4s)
+  const flourishRingGeo = new RingGeometry(0.84, 1.0, 48);
+  flourishRingGeo.rotateX(-Math.PI / 2);
+  const flourishRingMat = new MeshBasicMaterial({
+    color: 0xf4c462,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+  });
+  const flourishRingMesh = new Mesh(flourishRingGeo, flourishRingMat);
+  flourishRingMesh.name = "Director_FlourishRing";
+  flourishRingMesh.visible = false;
+  flourishRingMesh.renderOrder = 6;
+  directorGroup.add(flourishRingMesh);
+
+  const flourishVeilGeo = new CylinderGeometry(0.92, 1.0, 1.0, 32, 1, true);
+  flourishVeilGeo.translate(0, 0.5, 0);
+  const flourishVeilOpacityUniform = { value: 0 };
+  const flourishVeilColorUniform = { value: new Color(0xf4c462) };
+  const flourishVeilMat = new ShaderMaterial({
+    name: "Director_FlourishVeil",
+    uniforms: {
+      uOpacity: flourishVeilOpacityUniform,
+      uColor: flourishVeilColorUniform,
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      void main() {
+        float vertical = smoothstep(0.0, 0.18, vUv.y) * (1.0 - smoothstep(0.28, 1.0, vUv.y));
+        float a = vertical * uOpacity;
+        if (a < 0.003) discard;
+        gl_FragColor = vec4(uColor * a, 1.0);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+  });
+  const flourishVeilMesh = new Mesh(flourishVeilGeo, flourishVeilMat);
+  flourishVeilMesh.name = "Director_FlourishVeil";
+  flourishVeilMesh.visible = false;
+  flourishVeilMesh.renderOrder = 6;
+  directorGroup.add(flourishVeilMesh);
+
+  // Subtle Persistent Rivalry Leader Banner (§4d — bronze staff + crimson/gold swallowtail pennant at #1 home)
+  const leaderBannerGroup = new Group();
+  leaderBannerGroup.name = "Director_LeaderBanner";
+  leaderBannerGroup.visible = false;
+  const bannerStaffGeo = new CylinderGeometry(0.055, 0.075, 5.8, 6);
+  bannerStaffGeo.translate(0, 2.9, 0);
+  const bannerStaffMat = new MeshStandardMaterial({ color: 0x5c4328, roughness: 0.42, metalness: 0.65 });
+  const bannerStaffMesh = new Mesh(bannerStaffGeo, bannerStaffMat);
+  bannerStaffMesh.castShadow = true;
+  leaderBannerGroup.add(bannerStaffMesh);
+
+  const bannerFinialGeo = new SphereGeometry(0.15, 8, 6);
+  const bannerFinialMat = new MeshStandardMaterial({ color: 0xe2ae48, roughness: 0.28, metalness: 0.85 });
+  const bannerFinialMesh = new Mesh(bannerFinialGeo, bannerFinialMat);
+  bannerFinialMesh.position.y = 5.85;
+  leaderBannerGroup.add(bannerFinialMesh);
+
+  const bannerClothGeo = new BufferGeometry();
+  bannerClothGeo.setAttribute(
+    "position",
+    new BufferAttribute(
+      new Float32Array([
+        0, 5.58, 0,  2.15, 5.26, 0,  0, 4.46, 0,
+        2.15, 5.26, 0,  1.65, 4.92, 0,  0, 4.46, 0,
+      ]),
+      3,
+    ),
+  );
+  bannerClothGeo.computeVertexNormals();
+  const bannerClothMat = new MeshStandardMaterial({
+    color: 0xa63429,
+    emissive: 0x3a120c,
+    emissiveIntensity: 0.22,
+    roughness: 0.62,
+    metalness: 0.08,
+    side: DoubleSide,
+  });
+  const bannerClothMesh = new Mesh(bannerClothGeo, bannerClothMat);
+  leaderBannerGroup.add(bannerClothMesh);
+  directorGroup.add(leaderBannerGroup);
+
+  interface ActiveFlourish {
+    kind: FlourishKind;
+    elapsedSec: number;
+    durationSec: number;
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    height: number;
+  }
+  let activeFlourish: ActiveFlourish | null = null;
+  let leaderBannerUnfurlSec = -1;
+  let leaderBannerSeat: string | null = null;
+
+  function updateFlourish(dtSec: number): boolean {
+    let busy = false;
+    if (activeFlourish) {
+      activeFlourish.elapsedSec += dtSec;
+      const t = clamp(activeFlourish.elapsedSec / activeFlourish.durationSec, 0, 1);
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      const bell = Math.sin(t * Math.PI);
+      const rScale = activeFlourish.radius * (0.48 + 0.62 * easeOut);
+      flourishRingMesh.visible = true;
+      flourishRingMesh.position.set(activeFlourish.x, activeFlourish.y + 0.24, activeFlourish.z);
+      flourishRingMesh.scale.set(rScale, 1, rScale);
+      flourishRingMat.opacity = bell * 0.56;
+
+      flourishVeilMesh.visible = true;
+      flourishVeilMesh.position.set(activeFlourish.x, activeFlourish.y + 0.1, activeFlourish.z);
+      flourishVeilMesh.scale.set(activeFlourish.radius * (0.62 + 0.22 * easeOut), activeFlourish.height * (0.45 + 0.55 * easeOut), activeFlourish.radius * (0.62 + 0.22 * easeOut));
+      flourishVeilOpacityUniform.value = bell * 0.34;
+
+      if (t >= 1) {
+        activeFlourish = null;
+        flourishRingMesh.visible = false;
+        flourishVeilMesh.visible = false;
+        flourishRingMat.opacity = 0;
+        flourishVeilOpacityUniform.value = 0;
+      } else {
+        busy = true;
+      }
+    }
+    if (leaderBannerUnfurlSec >= 0) {
+      leaderBannerUnfurlSec += dtSec;
+      const t = clamp(leaderBannerUnfurlSec / 1.15, 0, 1);
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      bannerClothMesh.scale.set(0.08 + 0.92 * easeOut, 0.35 + 0.65 * easeOut, 1);
+      if (t >= 1) {
+        leaderBannerUnfurlSec = -1;
+        bannerClothMesh.scale.set(1, 1, 1);
+      } else {
+        busy = true;
+      }
+    }
+    return busy;
+  }
 
   // ---------------------------------------------------------------- Studio Render Settings (Render Distance / Atmosphere / Lens / Living City)
   let renderDistancePreset: RenderDistancePreset = state.renderDistance ?? "far";
@@ -466,12 +1399,12 @@ export function mountObservatoryScene(
   let fogWrittenDensity = -1;
   let shadowCoverageScale = 1;
 
-  /** Re-applies the render-distance fog scale on top of whatever base density the active lighting path wrote. */
+  /** Re-applies the render-distance fog scale on top of whatever base density the active lighting path wrote (§1.3 item 3). */
   function syncFogDistance() {
     const fog = scene.fog as { density?: number } | null;
     if (!fog || typeof fog.density !== "number") return;
     if (fog.density !== fogWrittenDensity) fogBaseDensity = fog.density;
-    const next = fogBaseDensity * fogDistScale * ({off:0,light:.46,natural:1})[graphics.haze];
+    const next = computeEffectiveFogDensity(fogBaseDensity, fogDistScale, graphics.haze);
     fog.density = next;
     fogWrittenDensity = next;
   }
@@ -711,16 +1644,46 @@ export function mountObservatoryScene(
       sunY = off[1];
       sunZ = off[2];
     }
-    // Keep directional sun cleanly elevated above tall OpenEridu skyscrapers so upper spires cast full shadow ribbons!
+    // Astra R1: Decouple shadow-frustum clearance from artistic sun elevation!
+    // Scale the light distance uniformly along the SAME artistic ray so tall towers cast magnificent long shadows
+    // without ever lifting the sun angle or shifting apparent time of day.
+    const sunDir = lighting.skyUniforms.uSunDir.value.set(sunX, sunY, sunZ).normalize();
+    let rayScale = 1.0;
     const skyline = arch.getSkylineBounds();
     if (skyline.maxHeight > 18) {
-      sunY = Math.max(sunY, skyline.maxHeight * 2.1 + 92);
+      const neededY = skyline.maxHeight * 2.1 + 92;
+      if (neededY > sunY) {
+        rayScale = clamp(neededY / Math.max(36, sunY), 1.0, 2.8);
+      }
     }
-    lighting.sunLight.position.set(target.x + sunX, sunY, target.z + sunZ);
-    lighting.sunLight.target.position.set(target.x, 0, target.z);
+    // Sprint 5 (W8): Snap directional shadow light target to the shadow-map texel grid in light space
+    // so every shadow bake shifts by an exact integer number of shadow texels (zero edge shimmer/crawl).
+    const shadowMapW = Math.max(256, lighting.sunLight.shadow.mapSize.width || 1024);
+    const curShadowExt = Math.max(45, Math.abs(lighting.sunLight.shadow.camera.right - lighting.sunLight.shadow.camera.left) * 0.5);
+    const texelSize = (2 * curShadowExt) / shadowMapW;
+    _sunRight.crossVectors(_worldUp, sunDir);
+    if (_sunRight.lengthSq() < 1e-6) {
+      _sunRight.set(1, 0, 0);
+    } else {
+      _sunRight.normalize();
+    }
+    _sunUp.crossVectors(sunDir, _sunRight).normalize();
+    const uSnap = Math.round((target.x * _sunRight.x + target.z * _sunRight.z) / texelSize) * texelSize;
+    const vSnap = Math.round((target.x * _sunUp.x + target.z * _sunUp.z) / texelSize) * texelSize;
+    const wProj = target.x * sunDir.x + target.z * sunDir.z;
+    const snapX = _sunRight.x * uSnap + _sunUp.x * vSnap + sunDir.x * wProj;
+    const snapY = _sunRight.y * uSnap + _sunUp.y * vSnap + sunDir.y * wProj;
+    const snapZ = _sunRight.z * uSnap + _sunUp.z * vSnap + sunDir.z * wProj;
+    lighting.sunLight.position.set(
+      snapX + sunX * rayScale,
+      snapY + sunY * rayScale,
+      snapZ + sunZ * rayScale,
+    );
+    lighting.sunLight.target.position.set(snapX, snapY, snapZ);
     lighting.sunLight.target.updateMatrixWorld();
-    lighting.skyUniforms.uSunDir.value.set(sunX, sunY, sunZ).normalize();
-    const qKey = Math.round(sunY);
+    // Synchronize river water sun-glint direction directly with the live scene sun across all presets & Machine Era!
+    (mats as { setSunDirection?: (dir: Vector3) => void }).setSunDirection?.(sunDir);
+    const qKey = Math.round(sunY * rayScale) * 31 + Math.round(sunDir.y * 1000);
     if (qKey !== lastSunElevKey) {
       lastSunElevKey = qKey;
       shadowDirty = true;
@@ -747,33 +1710,68 @@ export function mountObservatoryScene(
     // Keep photographic cloud skybox centered on camera XZ so horizon haze never drifts when panning across the valley!
     lighting.skyDome.position.set(camera.position.x, 0, camera.position.z);
 
-    // Dynamic altitude-scaled near plane -> 11x depth-buffer precision at N=100 Macro (zero river Z-fighting!)
-    const desiredNear = Math.max(Math.min(.8,dist*.04), alt * 0.015);
+    // Dynamic altitude-scaled near plane -> 2x tighter depth-buffer precision at street/mid zoom (eliminates distant coplanar Z-fighting)
+    const desiredNear = Math.max(Math.min(1.4, dist * 0.055), alt * 0.025);
     if (Math.abs(camera.near - desiredNear) > 0.15) {
       camera.near = desiredNear;
       camera.updateProjectionMatrix();
     }
 
-    // High-FPS Quantized Shadow-Map Sync: NEVER re-rasterize directional shadows while smoothly orbiting or tiny panning!
-    // Triggers ONLY on LOD tier change, >= 10u target displacement, or >= 22% altitude shift.
+    // Sprint 5 (W8): Texel-snapped target, 1.25x quantized shadow extent, and deferred shadow bakes during camera motion
+    // (bake immediately only when target exits central 60% of covered box; otherwise bake 120ms after motion settles).
+    const prevLodTier = lastLodTier;
     const tier = detectZoomTier(alt);
-    const altRatioDelta =
-      lastShadowAlt <= 0 ? 1 : Math.abs(alt - lastShadowAlt) / Math.max(1, lastShadowAlt);
+    const curShadowExt = Math.max(85, Math.abs(lighting.sunLight.shadow.camera.right - lighting.sunLight.shadow.camera.left) * 0.5);
+    const skyline = arch.getSkylineBounds();
+    const tallPad = skyline.maxHeight > 18 ? skyline.maxHeight * 1.55 : 0;
+    const desiredShadowExt = quantizeShadowExtent((dist * 0.92 + tallPad) * shadowCoverageScale, 85, 680 * shadowCoverageScale);
+    const centralRadius = curShadowExt * 0.60;
+    const leftCentralBox =
+      lastShadowDist < 0 ||
+      Math.abs(target.x - lastShadowTarget.x) > centralRadius ||
+      Math.abs(target.z - lastShadowTarget.z) > centralRadius;
+    const extentChanged = Math.abs(desiredShadowExt - curShadowExt) > 1.0;
+    const targetShifted = lastShadowTarget.distanceToSquared(target) > 16;
+    const isCameraActivelyMoving =
+      dragMode !== "none" ||
+      keys.size > 0 ||
+      activeShot !== null ||
+      Math.abs(desiredDist - dist) > 0.5 ||
+      target.distanceToSquared(desiredTarget) > 0.05;
+
+    lastLodTier = tier;
     if (
-      tier !== lastLodTier ||
-      lastShadowTarget.distanceToSquared(target) >= 100 ||
-      altRatioDelta >= 0.22 ||
-      lastShadowDist < 0
+      leftCentralBox ||
+      clockMode === "fixed" ||
+      renderTier === "cinema_4k" ||
+      (!isCameraActivelyMoving && (extentChanged || targetShifted))
     ) {
-      lastLodTier = tier;
+      if (shadowSettleTimer !== null) {
+        clearTimeout(shadowSettleTimer);
+        shadowSettleTimer = null;
+      }
       lastShadowTarget.copy(target);
       lastShadowDist = dist;
       lastShadowAlt = alt;
+      lighting.setShadowExtent(desiredShadowExt);
       syncSunPositionForTarget();
-      const skyline = arch.getSkylineBounds();
-      const tallPad = skyline.maxHeight > 18 ? skyline.maxHeight * 1.55 : 0;
-      lighting.setShadowExtent(clamp((dist * 0.92 + tallPad) * shadowCoverageScale, 85, 680 * shadowCoverageScale));
       shadowDirty = true;
+    } else if (extentChanged || targetShifted) {
+      if (shadowSettleTimer !== null) clearTimeout(shadowSettleTimer);
+      shadowSettleTimer = setTimeout(() => {
+        shadowSettleTimer = null;
+        if (disposed || graphics.shadows === "off") return;
+        const sk = arch.getSkylineBounds();
+        const tp = sk.maxHeight > 18 ? sk.maxHeight * 1.55 : 0;
+        const ext = quantizeShadowExtent((dist * 0.92 + tp) * shadowCoverageScale, 85, 680 * shadowCoverageScale);
+        lastShadowTarget.copy(target);
+        lastShadowDist = dist;
+        lastShadowAlt = camera.position.y;
+        lighting.setShadowExtent(ext);
+        syncSunPositionForTarget();
+        shadowDirty = true;
+        markFrameDirty();
+      }, 120);
     }
 
     // Drive 3-Tier Zoom-Out Map Simplification (`Close < 95`, `Mid 95..280`, `Macro >= 280`) + Street Per-Bucket Distance LOD
@@ -786,8 +1784,335 @@ export function mountObservatoryScene(
     agentChars.setLodAltitude(alt, renderDistMult);
     cameraDirty = false;
     overlaysDirty = true;
-    aqueductVisDirty = true;
+    // Sprint 5 (P10): Only recompute aqueduct visibility when altitude tier changes (not every camera step).
+    if (tier !== prevLodTier) aqueductVisDirty = true;
     markFrameDirty();
+  }
+
+  // ---------------------------------------------------------------- Director Shot, User-Input Yield & World Anchors (§5)
+  interface ActiveDirectShot {
+    startTarget: Vector3;
+    endTarget: Vector3;
+    startDist: number;
+    endDist: number;
+    startYaw: number;
+    endYaw: number;
+    startPitch: number;
+    endPitch: number;
+    elapsedMs: number;
+    durationMs: number;
+    orbitRadPerSec: number;
+    resolve: () => void;
+  }
+  let activeShot: ActiveDirectShot | null = null;
+  let shotOrbitRadPerSec = 0;
+  const userCameraInputListeners = new Set<() => void>();
+
+  function prefersReducedMotion(): boolean {
+    return typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  }
+
+  function cancelDirectShot() {
+    shotOrbitRadPerSec = 0;
+    if (activeShot) {
+      const done = activeShot.resolve;
+      activeShot = null;
+      done();
+    }
+  }
+
+  function onUserCameraInput(cb: () => void): () => void {
+    userCameraInputListeners.add(cb);
+    return () => {
+      userCameraInputListeners.delete(cb);
+    };
+  }
+
+  function notifyUserCameraInput() {
+    cancelDirectShot();
+    cancelLensPitchTween(true);
+    for (const cb of userCameraInputListeners) {
+      try {
+        cb();
+      } catch {
+        /* isolate listener error */
+      }
+    }
+  }
+
+  function directShot(opts: DirectShotOptions): Promise<void> {
+    stopJourney(false);
+    cancelDirectShot();
+    returning = false;
+    momentum.fill(0);
+
+    const limit = Math.max(110, (graph?.outerRadius ?? 120) * 1.15);
+    const endTarget = new Vector3(
+      clamp(Number.isFinite(opts.target[0]) ? opts.target[0] : 0, -limit, limit),
+      Math.max(MIN_TARGET_Y, Number.isFinite(opts.target[1]) ? opts.target[1] : MIN_TARGET_Y),
+      clamp(Number.isFinite(opts.target[2]) ? opts.target[2] : 0, -limit, limit),
+    );
+    const endDist = clamp(Number.isFinite(opts.distance) ? opts.distance : dist, MIN_DIST, MAX_DIST);
+    const endPitch = clamp(
+      ((Number.isFinite(opts.pitchDeg) ? opts.pitchDeg : (pitch * 180) / Math.PI) * Math.PI) / 180,
+      MIN_PITCH,
+      MAX_PITCH,
+    );
+    const rawYaw = ((Number.isFinite(opts.yawDeg) ? opts.yawDeg : (yaw * 180) / Math.PI) * Math.PI) / 180;
+    // Shortest angular delta prevents gimbal flips / full-circle spins
+    const yawDelta = Math.atan2(Math.sin(rawYaw - yaw), Math.cos(rawYaw - yaw));
+    const endYaw = yaw + yawDelta;
+
+    const reduced = prefersReducedMotion();
+    const rawDuration = Number.isFinite(opts.durationMs) ? opts.durationMs : 1800;
+    const isCut = opts.ease === "cut" || reduced;
+    const durationMs = isCut ? Math.min(Math.max(0, rawDuration), 400) : clamp(rawDuration, 16, 12000);
+    const orbitRadPerSec = reduced
+      ? 0
+      : ((Number.isFinite(opts.orbitDegPerSec) ? opts.orbitDegPerSec! : 0) * Math.PI) / 180;
+
+    if (durationMs <= 16) {
+      target.copy(endTarget);
+      desiredTarget.copy(endTarget);
+      dist = desiredDist = endDist;
+      pitch = desiredPitch = endPitch;
+      yaw = desiredYaw = endYaw;
+      shotOrbitRadPerSec = orbitRadPerSec;
+      syncCameraFromSpherical();
+      return Promise.resolve();
+    }
+
+    return new Promise<void>((resolve) => {
+      activeShot = {
+        startTarget: target.clone(),
+        endTarget,
+        startDist: dist,
+        endDist,
+        startYaw: yaw,
+        endYaw,
+        startPitch: pitch,
+        endPitch,
+        elapsedMs: 0,
+        durationMs,
+        orbitRadPerSec,
+        resolve,
+      };
+      markFrameDirty();
+    });
+  }
+
+  function getSeatAnchor(seat: string): WorldAnchor | null {
+    if (!graph) return null;
+    const plaza = arch.getDistrictPlazaAnchors().get(seat);
+    if (plaza) {
+      return { pos: [plaza.x, 2.0, plaza.z], radius: 16 };
+    }
+    const idx = graph.byId.get(seat);
+    if (idx === undefined) return null;
+    const node = graph.nodes[idx];
+    if (!node) return null;
+    return { pos: [node.x, 2.0, node.z], radius: 16 };
+  }
+
+  function getCastleAnchor(): WorldAnchor | null {
+    if (!graph) return null;
+    const cn = graph.nodes[0];
+    const cx = cn ? cn.x : graph.castleForum.cx;
+    const cz = cn ? cn.z : graph.castleForum.cz;
+    const crownY = arch.getCastleCrownY();
+    return { pos: [cx, clamp(crownY * 0.35, 2.0, 18.0), cz], radius: 26 };
+  }
+
+  function getHarborWorldPos(): { x: number; y: number; z: number } | null {
+    const berth = arch.getHarborBerthAnchor();
+    if (berth && Number.isFinite(berth.x) && Number.isFinite(berth.z)) {
+      return { x: berth.x, y: 2.0, z: berth.z };
+    }
+    if (graph?.harborPos && Number.isFinite(graph.harborPos.x) && Number.isFinite(graph.harborPos.z)) {
+      return { x: graph.harborPos.x, y: 2.0, z: graph.harborPos.z };
+    }
+    return null;
+  }
+
+  function getMonumentAnchor(name: string): WorldAnchor | null {
+    if (!graph) return null;
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const want = norm(name || "");
+    if (want === "harbor") {
+      const hp = getHarborWorldPos();
+      return hp ? { pos: [hp.x, hp.y, hp.z], radius: 34 } : null;
+    }
+    const anchors = arch.getEconomicBuildingAnchors();
+    let best: (typeof anchors)[number] | null = null;
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i]!;
+      if (a.kind !== "monument" || !a.monumentName) continue;
+      const got = norm(a.monumentName);
+      if (want && got === want) {
+        best = a;
+        break;
+      }
+      if (!best && want && (got.includes(want) || want.includes(got))) {
+        best = a;
+      }
+    }
+    if (best) {
+      return {
+        pos: [best.x, 3.0, best.z],
+        radius: Math.max(12, Math.hypot(best.halfW || 4, best.halfD || 4) * 2.5),
+      };
+    }
+    return getCastleAnchor();
+  }
+
+  function setInferenceState(mode: InferenceStateMode, opts?: InferenceStateOptions) {
+    inferenceMode = mode;
+    const durMs = Math.max(400, Number.isFinite(opts?.durationMs) ? opts!.durationMs! : 3000);
+    inferenceDurationSec = durMs / 1000;
+    const order = opts?.order ?? (frame ? frame.agents.filter((a) => a.awake).map((a) => a.seat) : []);
+
+    if (mode === "live") {
+      inferenceClockSec = 0;
+      syncMindLightSlots();
+      living.setInferenceState?.("live");
+      (motion as { setMachineMode?: (active: boolean) => void }).setMachineMode?.(false);
+      if (!machineEraState.active) {
+        mats.setMachineEraAtmosphere?.(false, 0);
+      }
+    } else if (mode === "shutting") {
+      inferenceClockSec = 0;
+      if (mindLightSlots.length === 0) syncMindLightSlots();
+      const rankBySeat = new Map<string, number>();
+      for (let i = 0; i < order.length; i++) rankBySeat.set(order[i]!, i);
+      const awakeCount = Math.max(1, order.length || mindLightSlots.filter((s) => s.awake).length);
+      const spreadSec = Math.max(0.4, inferenceDurationSec - 0.34);
+      let fallbackIdx = 0;
+      const stateArr = mindStateAttr.array as Float32Array;
+      for (let i = 0; i < mindLightSlots.length; i++) {
+        const sl = mindLightSlots[i]!;
+        const rank = rankBySeat.has(sl.seat) ? rankBySeat.get(sl.seat)! : (sl.awake ? fallbackIdx++ : awakeCount);
+        sl.dimStartSec = awakeCount <= 1 ? 0.1 : (Math.min(rank, awakeCount - 1) / Math.max(1, awakeCount - 1)) * spreadSec;
+        sl.currentIntensity = sl.awake ? 1.0 : 0.0;
+        stateArr[i * 3] = sl.currentIntensity;
+      }
+      mindStateAttr.needsUpdate = true;
+      living.setInferenceState?.("shutting", { order });
+    } else {
+      // "machine": minds off; single data-driven route-glow source via trade-pipelines (`motion.setMachineMode(true)`) + desaturated slate lanterns
+      const stateArr = mindStateAttr.array as Float32Array;
+      for (let i = 0; i < mindLightSlots.length; i++) {
+        mindLightSlots[i]!.currentIntensity = 0.0;
+        stateArr[i * 3] = 0.0;
+      }
+      mindStateAttr.needsUpdate = true;
+      living.setInferenceState?.("machine", { order });
+      (motion as { setMachineMode?: (active: boolean) => void }).setMachineMode?.(true);
+      mats.setMachineEraAtmosphere?.(true, Math.max(0.25, machineEraState.progress));
+    }
+    syncDirectorRigVisibility();
+    markFrameDirty();
+  }
+
+  function flourish(kind: FlourishKind, focus: FlourishFocus) {
+    let fx = 0;
+    let fy = 0;
+    let fz = 0;
+    let rad = focus.radius ?? 10;
+    if (focus.pos) {
+      fx = focus.pos[0];
+      fy = Math.max(0, focus.pos[1]);
+      fz = focus.pos[2];
+    } else if (focus.seat) {
+      const a = getSeatAnchor(focus.seat);
+      if (a) {
+        fx = a.pos[0];
+        fy = 0;
+        fz = a.pos[2];
+        rad = focus.radius ?? a.radius * 0.65;
+      }
+    } else if (focus.kind === "castle" || kind === "castle_up") {
+      const c = getCastleAnchor();
+      if (c) {
+        fx = c.pos[0];
+        fy = 0;
+        fz = c.pos[2];
+        rad = focus.radius ?? 15;
+      }
+    }
+
+    const reduced = prefersReducedMotion();
+    if (kind === "rank_leader") {
+      leaderBannerGroup.visible = true;
+      leaderBannerGroup.position.set(fx + 2.4, 0, fz + 2.4);
+      leaderBannerSeat = focus.seat ?? leaderBannerSeat;
+      leaderBannerUnfurlSec = reduced ? -1 : 0;
+      if (reduced) bannerClothMesh.scale.set(1, 1, 1);
+      else bannerClothMesh.scale.set(0.08, 0.35, 1);
+    }
+
+    if (reduced) {
+      markFrameDirty();
+      return;
+    }
+
+    const colorHex =
+      kind === "castle_up"
+        ? 0xf4c462
+        : kind === "monument_done"
+          ? 0xf2a84c
+          : kind === "first_guild"
+            ? 0xe4b85e
+            : 0xd96b43;
+    flourishRingMat.color.setHex(colorHex);
+    flourishVeilColorUniform.value.setHex(colorHex);
+    activeFlourish = {
+      kind,
+      elapsedSec: 0,
+      durationSec: kind === "castle_up" || kind === "monument_done" ? 1.4 : 1.2,
+      x: fx,
+      y: fy,
+      z: fz,
+      radius: clamp(rad, 4.5, 22),
+      height: kind === "castle_up" ? 34 : kind === "monument_done" ? 18 : kind === "first_guild" ? 12 : 9,
+    };
+    markFrameDirty();
+  }
+
+  // Rolling frame-time stats for 60 FPS flight proof (§5)
+  const FRAME_TIME_WINDOW = 120;
+  const frameTimesMs = new Float64Array(FRAME_TIME_WINDOW);
+  let frameTimeHead = 0;
+  let frameTimeCount = 0;
+  function recordFrameTime(ms: number) {
+    if (!Number.isFinite(ms) || ms <= 0 || ms > 500) return;
+    frameTimesMs[frameTimeHead] = ms;
+    frameTimeHead = (frameTimeHead + 1) % FRAME_TIME_WINDOW;
+    if (frameTimeCount < FRAME_TIME_WINDOW) frameTimeCount++;
+  }
+  function getFrameTimeStats(): FrameTimeStats {
+    if (frameTimeCount === 0) {
+      return { avgMs: 0, p95Ms: 0, maxMs: 0, fps: Math.round(currentFps), sampleCount: 0, inFlight: activeShot !== null };
+    }
+    const vals: number[] = [];
+    let sum = 0;
+    let max = 0;
+    for (let i = 0; i < frameTimeCount; i++) {
+      const v = frameTimesMs[i]!;
+      vals.push(v);
+      sum += v;
+      if (v > max) max = v;
+    }
+    vals.sort((a, b) => a - b);
+    const p95 = vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.95))]!;
+    const avg = sum / frameTimeCount;
+    return {
+      avgMs: Math.round(avg * 100) / 100,
+      p95Ms: Math.round(p95 * 100) / 100,
+      maxMs: Math.round(max * 100) / 100,
+      fps: Math.round((1000 / Math.max(1, avg)) * 10) / 10,
+      sampleCount: frameTimeCount,
+      inFlight: activeShot !== null,
+    };
   }
 
   let showcaseToastUntilMs = 0;
@@ -797,6 +2122,7 @@ export function mountObservatoryScene(
     immediate = false,
   ) {
     stopJourney();
+    cancelDirectShot();
     if (
       preset === "overview" ||
       preset === "citadel" ||
@@ -855,10 +2181,11 @@ export function mountObservatoryScene(
       const crownClearH = Math.max(28, skyline.maxHeight * 1.24);
       const focusY = Math.max(MIN_TARGET_Y, Math.min(46, crownClearH * 0.36));
       const vFovRad = (camera.fov * Math.PI) / 180;
-      const aspect = Math.max(1.2, camera.aspect || 16 / 9);
+      // Astra R1: Honor true viewport aspect on portrait screens (e.g. 390x844) instead of clamping to 1.2!
+      const aspect = Math.max(0.42, camera.aspect || 16 / 9);
       const hFovHalf = Math.atan(Math.tan(vFovRad * 0.5) * aspect);
       const effectiveSpan = Math.max(26, skyline.spanRadius);
-      const distForWidth = (effectiveSpan * 1.34) / Math.max(0.35, Math.sin(hFovHalf));
+      const distForWidth = (effectiveSpan * 1.34) / Math.max(0.18, Math.sin(hFovHalf));
       const distForHeight =
         (crownClearH * 0.68) / Math.max(0.28, Math.tan(vFovRad * 0.5)) + effectiveSpan * 0.42;
       desiredTarget.set(cx, focusY, cz);
@@ -878,6 +2205,18 @@ export function mountObservatoryScene(
       desiredDist = clamp(outer * 2.22, 458, 960);
       desiredPitch = 0.48;
       desiredYaw = 0.50;
+    } else if (preset === "isometric") {
+      // Classic crisp 35.264° / 45° architectural isometric view framing Eridu Citadel & Euphrates bend
+      desiredTarget.set(cn ? cn.x * 0.25 : 0, MIN_TARGET_Y, cn ? cn.z * 0.25 : 0);
+      desiredDist = clamp(outer * 1.12, 210, 320);
+      desiredPitch = 0.6154797;
+      desiredYaw = Math.PI * 0.25;
+    } else if (preset === "free_orbit") {
+      // Release Director/Tour cleanly at current camera pose
+      desiredTarget.copy(target);
+      desiredDist = dist;
+      desiredPitch = pitch;
+      desiredYaw = yaw;
     } else {
       // "district" | "hero": Classic sunlit Caesar III / PT City vista framing seeded inland Castle, river bridges & perimeter highways
       desiredTarget.set(cn ? cn.x * 0.38 : -4, MIN_TARGET_Y, cn ? cn.z * 0.38 : 4);
@@ -896,8 +2235,16 @@ export function mountObservatoryScene(
     }
   }
 
-  function setCameraPose(pos: [number, number, number], tgt: [number, number, number]) {
+  function setCameraPose(pos: [number, number, number], tgt: [number, number, number], fovDeg?: number) {
+    cancelDirectShot();
     momentum.fill(0);
+    if (fovDeg !== undefined && Number.isFinite(fovDeg)) {
+      const nextFov = clamp(fovDeg, 20, 85);
+      if (Math.abs(camera.fov - nextFov) > 0.01) {
+        camera.fov = nextFov;
+        camera.updateProjectionMatrix();
+      }
+    }
     target.set(tgt[0], Math.max(MIN_TARGET_Y, tgt[1]), tgt[2]);
     desiredTarget.copy(target);
     const dx = pos[0] - tgt[0];
@@ -930,6 +2277,7 @@ export function mountObservatoryScene(
     if (!graph) return;
     const idx = graph.byId.get(seat);
     if (idx === undefined) return;
+    cancelDirectShot();
     // Clear any stale building selection ring so only ONE clean selection frame appears!
     arch.setSelectedBuilding(null);
     const node = graph.nodes[idx]!;
@@ -942,6 +2290,7 @@ export function mountObservatoryScene(
   }
 
   function focusBuilding(worldPos: readonly [number, number, number], radius = 5.0) {
+    cancelDirectShot();
     const r = Math.max(2.2, Number.isFinite(radius) ? radius : 5.0);
     const liftY = Math.max(MIN_TARGET_Y, (worldPos[1] || 0) + Math.min(8.0, r * 0.55));
     desiredTarget.set(worldPos[0], liftY, worldPos[2]);
@@ -981,6 +2330,7 @@ export function mountObservatoryScene(
     }
     if (k === "home") {
       e.preventDefault();
+      notifyUserCameraInput();
       applyCameraPreset("macro");
       return;
     }
@@ -989,6 +2339,7 @@ export function mountObservatoryScene(
       k === "q" || k === "e" ||
       k === "arrowup" || k === "arrowdown" || k === "arrowleft" || k === "arrowright"
     ) {
+      notifyUserCameraInput();
       keys.add(k);
       markFrameDirty();
     }
@@ -1015,8 +2366,7 @@ export function mountObservatoryScene(
   function isOverlayArcPickingActive(clientX: number, rect: DOMRect): boolean {
     if (state.cinema || hideHudMode || motion.getPickableOverlayArcCount() === 0) return false;
     if (state.splitCompare) {
-      const ratio = clamp(state.splitRatio ?? 0.5, 0.2, 0.8);
-      return clientX - rect.left >= rect.width * ratio;
+      return clientX - rect.left >= getCurtainSplitPx();
     }
     return state.view !== "city";
   }
@@ -1097,6 +2447,7 @@ export function mountObservatoryScene(
     if (e.button === 0) dragMode = "pan";
     else if (e.button === 2 || e.button === 1) dragMode = "orbit";
     else return;
+    notifyUserCameraInput();
     downX = lastX = e.clientX;
     downY = lastY = e.clientY;
     movedPx = 0;
@@ -1192,6 +2543,7 @@ export function mountObservatoryScene(
               if (hovered !== lastHoverHexId) {
                 lastHoverHexId = hovered;
                 motion.setHoveredHex(graph, hovered);
+                overlaysDirty = true;
                 markFrameDirty();
               }
             }
@@ -1200,6 +2552,7 @@ export function mountObservatoryScene(
             const hoveredBldg = arch.pickBuilding(_raycaster.ray);
             const nextBldgId = hoveredBldg?.id ?? null;
             if (hovered !== lastHoverHexId || nextBldgId !== lastHoverBldgId) {
+              if (hovered !== lastHoverHexId) overlaysDirty = true;
               lastHoverHexId = hovered;
               lastHoverBldgId = nextBldgId;
               motion.setHoveredHex(graph, hovered);
@@ -1232,6 +2585,28 @@ export function mountObservatoryScene(
         callbacks.onScoreHover?.(col);
         markFrameDirty();
         return;
+      }
+      const onLeftCityHalf = Boolean(
+        state.splitCompare && e.clientX - rect.left < getCurtainSplitPx(),
+      );
+      if (!onLeftCityHalf && (state.view === "agents" || state.view === "policies")) {
+        const hitGround = _raycaster.ray.intersectPlane(_groundPlane, _hit) ? { x: _hit.x, z: _hit.z } : null;
+        const stageHit = stageController.pickStage(_raycaster.ray, hitGround);
+        if (stageHit) {
+          arch.setSelectedBuilding(null);
+          callbacks.onSelectBuilding?.(null);
+          if (stageHit.kind === "dial_pip" && stageHit.pip) {
+            stageController.setPolicyFocus(stageHit.pip.seat, stageHit.pip.policyId);
+            callbacks.onSelectSeat?.(stageHit.pip.seat);
+          } else if (stageHit.kind === "ribbon" && stageHit.ribbon) {
+            stageController.setHighlightedMessageId(stageHit.ribbon.messageIds[0] ?? null);
+            callbacks.onSelectSeat?.(stageHit.ribbon.fromSeat);
+          } else if (stageHit.seat) {
+            callbacks.onSelectSeat?.(stageHit.seat);
+          }
+          markFrameDirty();
+          return;
+        }
       }
       if (isOverlayArcPickingActive(e.clientX, rect)) {
         const pickedArc = motion.pickOverlayArc(_raycaster.ray);
@@ -1294,15 +2669,16 @@ export function mountObservatoryScene(
 
   const onWheel = (e: WheelEvent) => {
     stopJourney();
+    notifyUserCameraInput();
     e.preventDefault();
-    const beforeHit = rayToGround(e.clientX, e.clientY, _hit) ? _hit.clone() : null;
+    const hasBeforeHit = rayToGround(e.clientX, e.clientY, _wheelHit);
     const factor = Math.exp(clamp(e.deltaY, -180, 180) * 0.0011);
     const nextDist = clamp(desiredDist * factor, MIN_DIST, MAX_DIST);
     const ratio = nextDist / desiredDist;
     desiredDist = nextDist;
-    // Zoom smoothly toward cursor point on the ground (Cities: Skylines style!)
-    if (beforeHit && ratio < 0.999) {
-      desiredTarget.lerp(beforeHit, (1 - ratio) * 0.38);
+    // Zoom smoothly toward cursor point on the ground (Cities: Skylines style; P11 scratch vector)
+    if (hasBeforeHit && ratio < 0.999) {
+      desiredTarget.lerp(_wheelHit, (1 - ratio) * 0.38);
       clampTarget();
     }
     markFrameDirty();
@@ -1313,6 +2689,7 @@ export function mountObservatoryScene(
     callbacks.onScoreHover?.(null);
     if (canvas.style.cursor === "pointer") canvas.style.cursor = "";
     if (lastHoverHexId !== null || lastHoverBldgId !== null || (pinnedArcId === null && lastHoverArcId !== null)) {
+      if (lastHoverHexId !== null) overlaysDirty = true;
       lastHoverHexId = null;
       lastHoverBldgId = null;
       motion.setHoveredHex(null, null);
@@ -1340,14 +2717,133 @@ export function mountObservatoryScene(
     desiredTarget.z = clamp(desiredTarget.z, -limit, limit);
   }
 
+  // §1.1 Lens camera pitch rule: if pitch < 30° on entering a lens, ease pitch to 38° over 600ms and restore on return to City.
+  const LENS_MIN_PITCH_RAD = (30 * Math.PI) / 180;
+  const LENS_TARGET_PITCH_RAD = (38 * Math.PI) / 180;
+  const LENS_PITCH_TWEEN_SEC = 0.6;
+  let savedCityPitchForLens: number | null = null;
+  let lensPitchTween: { from: number; to: number; elapsed: number; duration: number } | null = null;
+  let lastVisualView: InfoView = state.view;
+  let lastLensTransitionMeta: { from: InfoView; to: InfoView; tsMs: number } | null = null;
+
+  function cancelLensPitchTween(clearSaved = false) {
+    lensPitchTween = null;
+    if (clearSaved) savedCityPitchForLens = null;
+  }
+
+  function startLensPitchTween(targetPitch: number) {
+    const clampedTarget = clamp(targetPitch, MIN_PITCH, MAX_PITCH);
+    const reduced =
+      typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+    if (clockMode === "fixed" || reduced) {
+      lensPitchTween = null;
+      desiredPitch = pitch = clampedTarget;
+      syncCameraFromSpherical();
+      return;
+    }
+    lensPitchTween = {
+      from: pitch,
+      to: clampedTarget,
+      elapsed: 0,
+      duration: LENS_PITCH_TWEEN_SEC,
+    };
+    desiredPitch = clampedTarget;
+    markFrameDirty();
+  }
+
+  function stepLensPitchTween(dt: number): boolean {
+    if (!lensPitchTween) return false;
+    lensPitchTween.elapsed += dt;
+    const u = clamp(lensPitchTween.elapsed / lensPitchTween.duration, 0, 1);
+    const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    pitch = clamp(lensPitchTween.from + (lensPitchTween.to - lensPitchTween.from) * ease, MIN_PITCH, MAX_PITCH);
+    desiredPitch = pitch;
+    syncCameraFromSpherical();
+    if (u >= 1) {
+      lensPitchTween = null;
+    }
+    return true;
+  }
+
+  // §1.3 Theme toggle atmosphere cross-fade (400ms smooth golden hour <-> dusk blend in City)
+  let atmoFade: {
+    elapsed: number;
+    duration: number;
+    fromSunCol: Color;
+    toSunCol: Color;
+    fromFillCol: Color;
+    toFillCol: Color;
+    fromFogCol: Color;
+    toFogCol: Color;
+    fromZenith: Color;
+    toZenith: Color;
+    fromHorizon: Color;
+    toHorizon: Color;
+    fromHemiSky: Color;
+    toHemiSky: Color;
+    fromHemiGround: Color;
+    toHemiGround: Color;
+  } | null = null;
+
+  function stepAtmosphereFade(dt: number): boolean {
+    if (!atmoFade) return false;
+    if (state.view !== "city" && !state.splitCompare) {
+      atmoFade = null;
+      return false;
+    }
+    atmoFade.elapsed += dt;
+    const u = clamp(atmoFade.elapsed / atmoFade.duration, 0, 1);
+    const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    lighting.sunLight.color.copy(atmoFade.fromSunCol).lerp(atmoFade.toSunCol, ease);
+    lighting.fillLight.color.copy(atmoFade.fromFillCol).lerp(atmoFade.toFillCol, ease);
+    lighting.skyUniforms.uZenithColor.value.copy(atmoFade.fromZenith).lerp(atmoFade.toZenith, ease);
+    lighting.skyUniforms.uHorizonColor.value.copy(atmoFade.fromHorizon).lerp(atmoFade.toHorizon, ease);
+    lighting.hemiLight.color.copy(atmoFade.fromHemiSky).lerp(atmoFade.toHemiSky, ease);
+    lighting.hemiLight.groundColor.copy(atmoFade.fromHemiGround).lerp(atmoFade.toHemiGround, ease);
+    lighting.syncHorizonFogColor?.();
+    if (u >= 1) {
+      atmoFade = null;
+    }
+    return true;
+  }
+
   // ---------------------------------------------------------------- View Swapping & Pixel-Locked Split
   function applyVisualView(view: InfoView, applied?:InfoView) {
+    const prevView = lastVisualView;
+    lastVisualView = view;
+    if (prevView !== view) {
+      lastLensTransitionMeta = { from: prevView, to: view, tsMs: Math.round(performance.now()) };
+      // §1.1 Camera pitch rule on City <-> Lens transitions
+      if (!state.splitCompare && prevView === "city" && view !== "city") {
+        if (desiredPitch < LENS_MIN_PITCH_RAD) {
+          savedCityPitchForLens = desiredPitch;
+          startLensPitchTween(LENS_TARGET_PITCH_RAD);
+        } else {
+          savedCityPitchForLens = null;
+        }
+      } else if (!state.splitCompare && prevView !== "city" && view === "city") {
+        if (savedCityPitchForLens !== null) {
+          const restore = savedCityPitchForLens;
+          savedCityPitchForLens = null;
+          startLensPitchTween(restore);
+        }
+      }
+    }
+    // §2.5: Flush batched actor matrices at the START of every lens transition even when paused!
+    actorsDirty = true;
+    markFrameDirty();
+
     const activeOverlayView: InfoView = state.splitCompare && view === "city" ? "policies" : view;
     const combined=view==="custom" ? state.layers??defaults : null;
     const ground:InfoView = combined?.sleep ? "awake" : combined?.policies ? "policies"
       : view==="score" || combined ? "city" : activeOverlayView;
     if(frame){
-      score.update(frame,state,(showsColumns(state) || combined?.citadel) ? arch.scoreSites() : new Map());
+      score.update(
+        frame,
+        state,
+        (showsColumns(state) || combined?.citadel) ? arch.scoreSites() : new Map(),
+        scoreUpdateOptions(),
+      );
     }
     callbacks.onScoreHover?.(null);
     arch.setShowAgentPawns(state.showAgentPawns ?? true);
@@ -1359,22 +2855,27 @@ export function mountObservatoryScene(
       signalFilter: state.signalFilter ?? "all",
     });
     if (state.splitCompare) {
-      // Keep Left half pure sunlit City colors while preparing Right half overlays (`policies`/`awake`/`signals`/`trade`)!
+      // Keep Left half pure sunlit City colors while preparing Right half survey plate lens overlays
       mats.applyInfoViewMaterials(activeOverlayView);
       arch.applyView("city", state.policyMetric);
-      arch.prepareSplitOverlay?.(ground, state.policyMetric);
+      arch.prepareSplitOverlay?.(ground === "agents" ? "city" : ground, state.policyMetric);
       motion.updateOverlay(state, activeOverlayView);
+      stageController.setView(activeOverlayView, true);
     } else {
-      applyShadowSuppression(view === "trade");
+      // §1.2: Sun shadows stay ON at 45% intensity in all lenses (unless user set graphics.shadows === "off")
+      applyShadowSuppression(false);
       motion.setAnalysisTrafficHidden(
         (view === "signals" || view === "policies") && !(state.showTrafficInAnalysis ?? false),
       );
       mats.applyInfoViewMaterials(view);
-      mats.setSplitViewUniforms?.(view === "city" ? 0.0 : view==="score" || view==="custom" ? .62 : 1.0, view === "trade" ? 1.0 : 0.0);
-      lighting.setInfoViewLighting(view);
-      if (view !== "city") applyNeutralAnalysisLighting();
-      if(ground!==applied)arch.applyView(ground, state.policyMetric);
+      // Zero instant `uWhiteout` sets! ALL non-City lenses tween smoothly over 420ms via `stageController.setView`!
+      mats.setSplitViewUniforms?.(0.0, view === "trade" ? 1.0 : 0.0, 0.0);
+      if (view === "city") {
+        lighting.setInfoViewLighting("city");
+      }
+      if (ground !== applied) arch.applyView(ground, state.policyMetric);
       motion.updateOverlay(state, activeOverlayView);
+      stageController.setView(view, clockMode === "fixed");
     }
     syncLivingCityView();
   }
@@ -1406,7 +2907,13 @@ export function mountObservatoryScene(
     actorsDirty=true;
     living.setView(state.view, state.splitCompare);
     living.setSplitHalfVisible(true);
-    harborShips.setVisible((isCity || state.splitCompare) && !galleryMode);
+    harborShips.setVisible((isCity || state.splitCompare) && !riverfrontStageDecorHidden && !galleryMode);
+    if (riverfrontStageDecorHidden) {
+      living.group.visible = false;
+      enforceRiverfrontStageDecorHidden();
+    } else {
+      living.group.visible = livingCityOn && !galleryMode;
+    }
     mats.setCloudShadows?.(!state.splitCompare && !isCity ? 0 : cityCloudStrength());
     // Photographic CC0 cloud skybox + PMREM IBL in Act I city view (cleanly disabled in whiteout analysis lenses & Act II dynamic twilight!)
     lighting.setSkyboxPreset(atmospherePreset, isAct1CitySky, (envTex) => {
@@ -1418,28 +2925,90 @@ export function mountObservatoryScene(
     }
     // Filmic LUT & Tilt-Shift (`cinematicLens`) stay active on full City view AND on the left City half of Split Compare (`vUv.x < uSplitX`),
     // while strictly bypassed in full whiteout analysis lenses (`trade`/`policies`/`signals`/`awake`)!
-    setPostSplitX(state.splitCompare ? clamp(state.splitRatio ?? 0.5, 0.2, 0.8) : 1.0);
+    setPostSplitX(state.splitCompare ? clamp(state.splitRatio ?? 0.5, 0, 1) : 1.0);
     lighting.setAtmosphereLut(atmospherePreset, showCityPost, machineEraState.active ? 0.65 : 1.0);
     lighting.setCinematicLens(cinematicLensOn && showCityPost);
   }
 
-  function resize() {
-    const w = Math.max(1, canvas.clientWidth || window.innerWidth);
-    const h = Math.max(1, canvas.clientHeight || window.innerHeight);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    lighting.resize(w, h);
+  const hudSafeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+  let railRightInsetPx = 0;
+
+  function applyCameraRailOffset() {
+    if (state.splitCompare) {
+      camera.clearViewOffset();
+      return;
+    }
+    const w = cachedCssW;
+    const h = cachedCssH;
+    const effectiveRight = Math.max(railRightInsetPx, hudSafeInsets.right);
+    const effectiveLeft = hudSafeInsets.left;
+    const netShiftX = (effectiveRight - effectiveLeft) * 0.5;
+    if (Math.abs(netShiftX) > 0.5 && w > effectiveRight + effectiveLeft + 120) {
+      // Shift optical frustum cleanly so the visible city centers inside the shared safe map rectangle
+      // WITHOUT modifying camera.position, camera.quaternion, or camera.matrixWorld!
+      camera.setViewOffset(w, h, netShiftX, 0, w, h);
+    } else {
+      camera.clearViewOffset();
+    }
+  }
+
+  function setViewOffsetPx(rightInsetPx: number) {
+    const next = Math.max(0, Math.round(Number.isFinite(rightInsetPx) ? rightInsetPx : 0));
+    if (next === railRightInsetPx) return;
+    railRightInsetPx = next;
+    applyCameraRailOffset();
+    overlaysDirty = true;
+    markFrameDirty();
+    if (clockMode === "fixed" && graph && frame) {
+      renderFrame();
+    }
+  }
+
+  function recordCanvasResize(caller: string) {
+    if (!qaModeEnabled) return;
+    const entry: QaResizeEntry = {
+      tsMs: Math.round(performance.now()),
+      w: cachedCssW,
+      h: cachedCssH,
+      pr: Math.round(renderer.getPixelRatio() * 100) / 100,
+      caller,
+      redrawnInSameTask: false,
+    };
+    qaResizeLog.push(entry);
+    pendingQaResizeEntry = entry;
+    queueMicrotask(() => {
+      if (pendingQaResizeEntry === entry && !entry.redrawnInSameTask && !disposed) {
+        console.warn("[Eridu QA R1] canvas resized without redraw", caller, entry);
+      }
+    });
+  }
+
+  function resize(caller = "resize", syncPresent = false) {
+    cachedCssW = Math.max(1, canvas.clientWidth || window.innerWidth || 1);
+    cachedCssH = Math.max(1, canvas.clientHeight || window.innerHeight || 1);
+    camera.aspect = cachedCssW / cachedCssH;
+    applyCameraRailOffset();
+    const didResize = lighting.resize(cachedCssW, cachedCssH);
+    if (didResize) {
+      markCurtainTargetsDirty(true, true);
+      recordCanvasResize(caller);
+    }
     overlaysDirty = true;
     aqueductVisDirty = true;
     markFrameDirty();
+    // Sprint 5 (W3 + Rule R1): Any canvas backing size change must redraw synchronously in the same task.
+    if (didResize && syncPresent && frame && graph && !disposed && !renderPaused) {
+      syncCurtainSplitBeforeStep();
+      stepWorld(0, false);
+      presentFrame(true, performance.now());
+    }
   }
 
-  const ro = new ResizeObserver(() => resize());
+  const ro = new ResizeObserver(() => resize("ResizeObserver", true));
   ro.observe(canvas);
-  resize();
+  resize("init", false);
 
   // ---------------------------------------------------------------- Floating District Nameplates & Live Speech Bubbles Projection
-  const hudSafeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
   function setHudSafeInsets(insets: HudSafeInsets) {
     const nextTop = Math.max(0, Math.round(insets.top ?? 0));
@@ -1458,9 +3027,15 @@ export function mountObservatoryScene(
     hudSafeInsets.right = nextRight;
     hudSafeInsets.bottom = nextBottom;
     hudSafeInsets.left = nextLeft;
+    // §6.3 & §7.1: forward safe insets to StageController (medallion tags & dependency callouts) and center camera in safe rectangle
+    stageController.setSafeInsets({ top: nextTop, right: nextRight, bottom: nextBottom, left: nextLeft });
+    if (!state.splitCompare) {
+      applyCameraRailOffset();
+    }
     overlaysDirty = false;
     emitProjectedLabels();
     emitSpeechBubbles();
+    markFrameDirty();
   }
 
   function emitSpeechBubbles() {
@@ -1478,8 +3053,8 @@ export function mountObservatoryScene(
       return;
     }
 
-    const w = canvas.clientWidth || 1;
-    const h = canvas.clientHeight || 1;
+    const w = cachedCssW;
+    const h = cachedCssH;
     const charPositions = agentChars.getPawnPositions();
     const pawnPositions = charPositions.size > 0 ? charPositions : arch.getAgentPawnPositions();
 
@@ -1537,7 +3112,7 @@ export function mountObservatoryScene(
           day,
           isToday,
           moreCount: 0,
-          colorCss: getAgentColorIdentity(info.agent.seat,info.agent.index).baseHex,
+          colorCss: getAgentColorIdentity(info.agent.seat, info.agent.index).baseHex,
           priority,
           distSq,
         });
@@ -1650,8 +3225,8 @@ export function mountObservatoryScene(
       return;
     }
 
-    const w = canvas.clientWidth || 1;
-    const h = canvas.clientHeight || 1;
+    const w = cachedCssW;
+    const h = cachedCssH;
     const out: ProjectedLabel[] = [];
     const placedBoxes: [number, number][] = [];
     const forceMinX = 68 + hudSafeInsets.left;
@@ -1663,6 +3238,7 @@ export function mountObservatoryScene(
     const labelMinY = 86 + hudSafeInsets.top;
     const labelMaxY = h - 118 - hudSafeInsets.bottom;
 
+    const hasScoreColumns = score.markers.size > 0;
     const tryAdd = (
       id: string,
       kind: "agent" | "castle" | "harbor",
@@ -1678,26 +3254,46 @@ export function mountObservatoryScene(
       force = false,
     ) => {
       const column=score.markers.get(id);
+      let sx = 0;
+      let sy = 0;
       if(column) {
-        _proj.set(column.x,column.top,column.z).project(camera);
-        if(state.splitCompare && _proj.x*.5+.5 < (state.splitRatio??.5))return;
-        if(id==="castle")text="TOTAL · CITY SCORE";
-      } else _proj.set(wx, wy, wz).project(camera);
-      if (_proj.z < -1 || _proj.z > 1) return;
-      const sx = (_proj.x * 0.5 + 0.5) * w;
-      const sy = (-_proj.y * 0.5 + 0.5) * h;
-      // C2-SK-2 + C7-SK-1: HUD-drawer-aware nameplate safe margins (clears Top Bar, Left Rail,
-      // Top-Right Toolbar, AND any active bottom/side HUD drawers including on landmarks!).
-      if (force) {
-        if (sx < forceMinX || sx > forceMaxX || sy < forceMinY || sy > forceMaxY) return;
+        _proj.set(column.x,column.top + 0.7,column.z).project(camera);
+        if (state.splitCompare && (_proj.x * 0.5 + 0.5) * w < getCurtainSplitPx()) return;
+        if (id === "castle") text = "Total";
+        // If a very tall bar's crown projects above the top viewport edge, keep its label
+        // cleanly anchored inside the upper safe margin as long as its column shaft is on-screen!
+        if (_proj.z < -1 || _proj.z > 1) return;
+        sx = (_proj.x * 0.5 + 0.5) * w;
+        sy = (-_proj.y * 0.5 + 0.5) * h;
+        const topClampY = 74 + hudSafeInsets.top;
+        const botClampY = h - (hudSafeInsets.bottom > 0 ? 116 + hudSafeInsets.bottom : 108);
+        if (sy < topClampY) {
+          _proj.set(column.x, Math.max(2, column.height * 0.45), column.z).project(camera);
+          if (_proj.z < -1 || _proj.z > 1) return;
+          const midY = (-_proj.y * 0.5 + 0.5) * h;
+          if (midY < topClampY - 40 || midY > h + 40) return;
+          sx = (_proj.x * 0.5 + 0.5) * w;
+          sy = Math.max(topClampY, Math.min(botClampY, midY));
+        }
+        if (sx < 56 || sx > w - 56 || sy > botClampY) return;
       } else {
-        if (sx < labelMinX || sx > labelMaxX || sy < labelMinY || sy > labelMaxY) return;
-        if (sx < 210 + hudSafeInsets.left && sy < 138 + hudSafeInsets.top) return;
-        if (sx > Math.max(w * 0.55, w - 430) && sy < 130 + hudSafeInsets.top) return;
+        _proj.set(wx, wy, wz).project(camera);
+        if (_proj.z < -1 || _proj.z > 1) return;
+        sx = (_proj.x * 0.5 + 0.5) * w;
+        sy = (-_proj.y * 0.5 + 0.5) * h;
+        // C2-SK-2 + C7-SK-1: HUD-drawer-aware nameplate safe margins (clears Top Bar, Left Rail,
+        // Top-Right Toolbar, AND any active bottom/side HUD drawers including on landmarks!).
+        if (force) {
+          if (sx < forceMinX || sx > forceMaxX || sy < forceMinY || sy > forceMaxY) return;
+        } else {
+          if (sx < labelMinX || sx > labelMaxX || sy < labelMinY || sy > labelMaxY) return;
+          if (sx < 210 + hudSafeInsets.left && sy < 138 + hudSafeInsets.top) return;
+          if (sx > Math.max(w * 0.55, w - 430) && sy < 130 + hudSafeInsets.top) return;
+        }
       }
 
-      // Screen-space decluttering so N=100 Macro never becomes a wall of overlapping pills!
-      if (!force) {
+      // Screen-space decluttering for City view; score-bar labels resolve exact pill layout with vertical nudging in React!
+      if (!force && !column) {
         for (const [px, py] of placedBoxes) {
           if (Math.abs(sx - px) < 76 && Math.abs(sy - py) < 26) return;
         }
@@ -1734,10 +3330,33 @@ export function mountObservatoryScene(
           n.z,
           a.displayName,
           a.specialization,
-          getAgentColorIdentity(a.seat,a.index).baseHex,
+          getAgentColorIdentity(a.seat, a.index).baseHex,
           a.awake,
           true,
           a.policyCount,
+          true,
+        );
+      }
+    }
+
+    // Priority 1b: Hovered Agent District in City view (replaces overview nameplate clutter with crisp on-hover discovery!)
+    if (lastHoverHexId && lastHoverHexId !== "castle" && lastHoverHexId !== state.selectedSeat && state.view === "city") {
+      const hIdx = graph.byId.get(lastHoverHexId);
+      const ha = frame.agents.find((ag) => ag.seat === lastHoverHexId);
+      if (hIdx !== undefined && ha) {
+        const hn = graph.nodes[hIdx]!;
+        tryAdd(
+          ha.seat,
+          "agent",
+          hn.x,
+          6.5,
+          hn.z,
+          ha.displayName,
+          ha.specialization,
+          getAgentColorIdentity(ha.seat, ha.index).baseHex,
+          ha.awake,
+          false,
+          ha.policyCount,
           true,
         );
       }
@@ -1764,34 +3383,45 @@ export function mountObservatoryScene(
       undefined,
       true,
     );
-    const berthLabelPos = arch.getHarborBerthAnchor();
-    const harborLabelY = Math.max(12.2, arch.getHarborCrownY() + 2.2);
-    tryAdd(
-      "harbor",
-      "harbor",
-      berthLabelPos.x,
-      harborLabelY,
-      berthLabelPos.z,
-      "Harbor",
-      `${frame.castle.openTraders} traders`,
-      "#4f7396",
-      undefined,
-      false,
-      undefined,
-    );
+    if (!hasScoreColumns) {
+      const berthLabelPos = arch.getHarborBerthAnchor();
+      const harborLabelY = Math.max(12.2, arch.getHarborCrownY() + 2.2);
+      tryAdd(
+        "harbor",
+        "harbor",
+        berthLabelPos.x,
+        harborLabelY,
+        berthLabelPos.z,
+        "Harbor",
+        `${frame.castle.openTraders} traders`,
+        "#4f7396",
+        undefined,
+        false,
+        undefined,
+      );
+    }
 
-    // Priority 3: Agent Districts (Smart Nameplate LOD: smoothly hide secondary district pills when zoomed closely < 54u onto street detail!)
+    // Priority 3: Agent Districts
+    // Astra R1 / #114 Defect #2: Suppress ordinary agent district nameplates in resting City view until hovered or selected!
+    // Always show all district labels in analysis lenses (policies/awake/signals/trade/score) and district-study comparisons.
     const comparing = districtStudy.markers.size > 0;
-    if (camera.position.y >= 54 || comparing || score.markers.size) {
+    const showAllDistrictLabels = comparing || hasScoreColumns || state.view !== "city";
+    if (showAllDistrictLabels && (camera.position.y >= 54 || comparing || hasScoreColumns)) {
       const agentOrder = frame.agents.map((a, i) => {
         const n = graph!.nodes[i + 1]!;
         const dSq = (n.x - camera.position.x) ** 2 + (n.z - camera.position.z) ** 2;
         return { a, n, dSq };
       });
       const magnitude = (id: string) => Math.abs(districtStudy.markers.get(id)?.change ?? 0);
-      agentOrder.sort((u, v) => comparing ? magnitude(v.a.seat)-magnitude(u.a.seat) : u.dSq - v.dSq);
+      agentOrder.sort((u, v) =>
+        hasScoreColumns
+          ? (score.markers.get(v.a.seat)?.value ?? -1) - (score.markers.get(u.a.seat)?.value ?? -1)
+          : comparing
+            ? magnitude(v.a.seat) - magnitude(u.a.seat)
+            : u.dSq - v.dSq,
+      );
 
-      const maxLabels = frame.agentCount > 40 ? 28 : frame.agentCount + 2;
+      const maxLabels = hasScoreColumns ? frame.agentCount + 4 : frame.agentCount > 40 ? 28 : frame.agentCount + 2;
       for (const { a, n } of agentOrder) {
         if (out.length >= maxLabels) break;
         if (a.seat === state.selectedSeat) continue;
@@ -1814,7 +3444,7 @@ export function mountObservatoryScene(
           n.z,
           a.displayName,
           sub,
-          getAgentColorIdentity(a.seat,a.index).baseHex,
+          getAgentColorIdentity(a.seat, a.index).baseHex,
           a.awake,
           false,
           a.policyCount,
@@ -1830,6 +3460,7 @@ export function mountObservatoryScene(
   let rafId = 0;
   let lastTs = performance.now();
   let elapsedSec = 0;
+  let animSec = 0;
   let quayTime = 0;
   let citizenTime = 0;
   let cadence = 1;
@@ -1838,6 +3469,7 @@ export function mountObservatoryScene(
   let currentFps = 0;
   let lastLabelEmit = 0;
   let lastTelemetryEmit = 0;
+  let lastStageMorphEndTs = -1e9;
   let renderPaused = false;
   let machineCartSpeedMult = 1.0;
   let machineAnimSpeedMult = 1.0;
@@ -1940,11 +3572,8 @@ export function mountObservatoryScene(
       lighting.fillLight.intensity = pal.fillIntensity;
       renderer.toneMappingExposure = pal.exposure;
       lighting.setBloomStrength(pal.bloom);
-      if (scene.fog && "color" in scene.fog) {
-        (scene.fog as { color: Color; density?: number }).color.copy(_dayFogCol);
-        if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = pal.fogDensity;
-        }
+      if (scene.fog && "density" in scene.fog && typeof (scene.fog as { density?: number }).density === "number") {
+        (scene.fog as { density: number }).density = pal.fogDensity;
       }
       if (skyUniforms) {
         skyUniforms.uZenithColor?.value.copy(_dayZenith);
@@ -1952,7 +3581,7 @@ export function mountObservatoryScene(
         skyUniforms.uSunColor?.value.copy(_daySunHalo);
       }
       lighting.skyUniforms.uGroundColor.value.setHex(pal.skyGround);
-      terrainHorizonHazeUniform?.value.copy(_dayHorizon);
+      lighting.syncHorizonFogColor?.();
       if (sceneHemiLight) {
         sceneHemiLight.color.copy(_dayHemiSky);
         sceneHemiLight.groundColor.copy(_dayHemiGround);
@@ -1983,18 +3612,15 @@ export function mountObservatoryScene(
       lighting.fillLight.intensity = 0.60 + 0.10 * p;
       renderer.toneMappingExposure = 0.86 - 0.04 * p;
       lighting.setBloomStrength(0.0);
-      if (scene.fog && "color" in scene.fog) {
-        (scene.fog as { color: Color; density?: number }).color.copy(_dayFogCol).lerp(_twilightFogCol, blend);
-        if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = 0.00044 + 0.00010 * p;
-        }
+      if (scene.fog && "density" in scene.fog && typeof (scene.fog as { density?: number }).density === "number") {
+        (scene.fog as { density: number }).density = 0.00044 + 0.00010 * p;
       }
       if (skyUniforms) {
         skyUniforms.uZenithColor?.value.copy(_dayZenith).lerp(_twilightZenith, blend);
         skyUniforms.uHorizonColor?.value.copy(_dayHorizon).lerp(_twilightHorizon, blend);
         skyUniforms.uSunColor?.value.copy(_daySunHalo).lerp(_twilightSunCol, blend);
       }
-      terrainHorizonHazeUniform?.value.copy(_dayHorizon).lerp(_twilightHorizon, blend);
+      lighting.syncHorizonFogColor?.();
       if (sceneHemiLight) {
         sceneHemiLight.color.copy(_dayHemiSky).lerp(_twilightHemiSky, blend);
         sceneHemiLight.groundColor.copy(_dayHemiGround).lerp(_deepDuskHemiGround, blend * 0.72);
@@ -2012,18 +3638,15 @@ export function mountObservatoryScene(
       lighting.fillLight.intensity = 0.56 + 0.14 * p;
       renderer.toneMappingExposure = 0.96 - 0.04 * p;
       lighting.setBloomStrength(0.025 + 0.025 * p);
-      if (scene.fog && "color" in scene.fog) {
-        (scene.fog as { color: Color; density?: number }).color.copy(_dayFogCol).lerp(_decelFogCol, blend);
-        if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = 0.00032 + 0.00008 * p;
-        }
+      if (scene.fog && "density" in scene.fog && typeof (scene.fog as { density?: number }).density === "number") {
+        (scene.fog as { density: number }).density = 0.00032 + 0.00008 * p;
       }
       if (skyUniforms) {
         skyUniforms.uZenithColor?.value.copy(_dayZenith).lerp(_decelZenith, blend);
         skyUniforms.uHorizonColor?.value.copy(_dayHorizon).lerp(_decelHorizon, blend);
         skyUniforms.uSunColor?.value.copy(_daySunHalo).lerp(_decelSunCol, blend);
       }
-      terrainHorizonHazeUniform?.value.copy(_dayHorizon).lerp(_decelHorizon, blend);
+      lighting.syncHorizonFogColor?.();
       if (sceneHemiLight) {
         sceneHemiLight.color.copy(_dayHemiSky).lerp(_decelHemiSky, blend);
         sceneHemiLight.groundColor.copy(_dayHemiGround).lerp(_decelHemiGround, blend);
@@ -2055,20 +3678,15 @@ export function mountObservatoryScene(
       renderer.toneMappingExposure = p <= 0.5 ? 1.02 - 0.02 * stage1 : 1.00 - 0.08 * stage2;
       // Restrained warm ember bloom so bronze crowns, furnace windows & terracotta conduits glow crisply without frost
       lighting.setBloomStrength(p <= 0.5 ? 0.03 + 0.02 * stage1 : 0.05 + 0.015 * stage2);
-      if (scene.fog && "color" in scene.fog) {
-        lerp3((scene.fog as { color: Color }).color, _dayFogCol, _midDuskFogCol, _deepDuskFogCol);
-        if (typeof (scene.fog as { density?: number }).density === "number") {
-          (scene.fog as { density: number }).density = p <= 0.5 ? 0.00028 : 0.00028 + 0.00024 * stage2;
-        }
+      if (scene.fog && "density" in scene.fog && typeof (scene.fog as { density?: number }).density === "number") {
+        (scene.fog as { density: number }).density = p <= 0.5 ? 0.00028 : 0.00028 + 0.00024 * stage2;
       }
       if (skyUniforms) {
         if (skyUniforms.uZenithColor) lerp3(skyUniforms.uZenithColor.value, _dayZenith, _midDuskZenith, _deepDuskZenith);
         if (skyUniforms.uHorizonColor) lerp3(skyUniforms.uHorizonColor.value, _dayHorizon, _midDuskHorizon, _deepDuskHorizon);
         if (skyUniforms.uSunColor) lerp3(skyUniforms.uSunColor.value, _daySunHalo, _midDuskSunHalo, _deepDuskSunHalo);
       }
-      if (terrainHorizonHazeUniform) {
-        lerp3(terrainHorizonHazeUniform.value, _dayHorizon, _midDuskHorizon, _deepDuskHorizon);
-      }
+      lighting.syncHorizonFogColor?.();
       if (sceneHemiLight) {
         lerp3(sceneHemiLight.color, _dayHemiSky, _midDuskHemiSky, _deepDuskHemiSky);
         lerp3(sceneHemiLight.groundColor, _dayHemiGround, _midDuskHemiGround, _deepDuskHemiGround);
@@ -2122,6 +3740,15 @@ export function mountObservatoryScene(
 
     mats.setAtmosphere?.(effPreset);
     living.setAtmosphere(effPreset);
+    (motion as { setDuskBoost?: (amount: number) => void }).setDuskBoost?.(
+      effPreset === "cyber_dusk"
+        ? 0.85
+        : effPreset === "dawn_eridu"
+          ? 0.45
+          : machineEraState.active
+            ? clamp(machineEraState.progress * 0.8, 0.25, 0.9)
+            : 0.0,
+    );
   }
 
   function applyCityThemeOverride(theme: OpenEriduTheme | null | undefined) {
@@ -2147,21 +3774,60 @@ export function mountObservatoryScene(
   }
 
   function applyAtmospherePreset(preset: AtmospherePreset) {
-    atmospherePreset = preset === "mediterranean" || preset === "cyber_dusk" ? preset : "golden_hour";
+    const prevSunCol = lighting.sunLight.color.clone();
+    const prevFillCol = lighting.fillLight.color.clone();
+    const prevFogCol = (scene.fog as { color?: Color } | null)?.color?.clone() ?? new Color(0xedd9be);
+    const prevZenith = lighting.skyUniforms.uZenithColor.value.clone();
+    const prevHorizon = lighting.skyUniforms.uHorizonColor.value.clone();
+    const prevHemiSky = lighting.hemiLight.color.clone();
+    const prevHemiGround = lighting.hemiLight.groundColor.clone();
+
+    atmospherePreset =
+      preset === "mediterranean" || preset === "cyber_dusk" || preset === "dawn_eridu" ? preset : "golden_hour";
+    const nextPlateTheme = readShellPlateTheme();
+    if (nextPlateTheme !== activePlateTheme) {
+      applyPlateThemeEverywhere(nextPlateTheme);
+    }
     applyAtmospherePaletteBase();
     if (state.view === "city" || state.splitCompare) {
       lighting.setInfoViewLighting("city");
       applyMachineEraLighting();
+      const reduced =
+        typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+      if (clockMode === "wall" && !reduced && firstFramePresentedMarked) {
+        // §1.3: cross-fade City atmosphere (golden hour <-> dusk) smoothly over 400ms
+        atmoFade = {
+          elapsed: 0,
+          duration: 0.4,
+          fromSunCol: prevSunCol,
+          toSunCol: lighting.sunLight.color.clone(),
+          fromFillCol: prevFillCol,
+          toFillCol: lighting.fillLight.color.clone(),
+          fromFogCol: prevFogCol,
+          toFogCol: ((scene.fog as { color?: Color } | null)?.color ?? new Color(0xedd9be)).clone(),
+          fromZenith: prevZenith,
+          toZenith: lighting.skyUniforms.uZenithColor.value.clone(),
+          fromHorizon: prevHorizon,
+          toHorizon: lighting.skyUniforms.uHorizonColor.value.clone(),
+          fromHemiSky: prevHemiSky,
+          toHemiSky: lighting.hemiLight.color.clone(),
+          fromHemiGround: prevHemiGround,
+          toHemiGround: lighting.hemiLight.groundColor.clone(),
+        };
+        lighting.sunLight.color.copy(prevSunCol);
+        lighting.fillLight.color.copy(prevFillCol);
+        lighting.skyUniforms.uZenithColor.value.copy(prevZenith);
+        lighting.skyUniforms.uHorizonColor.value.copy(prevHorizon);
+        lighting.hemiLight.color.copy(prevHemiSky);
+        lighting.hemiLight.groundColor.copy(prevHemiGround);
+        lighting.syncHorizonFogColor?.();
+      }
     }
     syncLivingCityView();
     lastSunElevKey = -1;
     syncSunPositionForTarget();
     shadowDirty = true;
-    if (state.view !== "city" && !state.splitCompare) {
-      // Restore whiteout analysis lighting cleanly (never tinted by the preset).
-      lighting.setInfoViewLighting(state.view);
-      applyNeutralAnalysisLighting();
-    }
+    markCurtainTargetsDirty(true, false);
     markFrameDirty();
   }
 
@@ -2205,12 +3871,15 @@ export function mountObservatoryScene(
     const resizeNeeded=graphics.resolution!==next.resolution;
     graphics=next;
     arch.setBuildingQuality(next.buildings);
+    // §6.2 Shadow gate: update `uDisableShadows` & `sunLight.shadow.intensity` with ZERO shader recompiles!
+    mats.setUserShadowsDisabled?.(next.shadows === "off");
     lighting.setGraphics(next);
-    if(resizeNeeded)resize();
     syncFogDistance();
     syncLivingCityView();
     cameraDirty=true;
-    shadowDirty=true;
+    shadowDirty = next.shadows !== "off";
+    markCurtainTargetsDirty(true, true);
+    if(resizeNeeded)resize("applyGraphics", true);
     markFrameDirty();
   }
 
@@ -2218,7 +3887,7 @@ export function mountObservatoryScene(
     return {
       graphics:{...graphics},
       pixelRatio:renderer.getPixelRatio(),
-      shadowSize:lighting.sunLight.castShadow?lighting.sunLight.shadow.mapSize.x:0,
+      shadowSize: graphics.shadows === "off" ? 0 : lighting.sunLight.shadow.mapSize.x,
       renderDistance: renderDistancePreset,
       renderDistanceMultiplier: renderDistMult,
       atmospherePreset,
@@ -2251,8 +3920,14 @@ export function mountObservatoryScene(
     motion.setMachineEraVisual(machineEraState);
     living.setMachineEraVisual(machineEraState, arch.getAct2StackAnchors());
     harborShips.setMachineEraVisual(machineEraState);
+    mats.setMachineEraAtmosphere?.(machineEraState.active, machineEraState.progress);
     applyMachineEraLighting();
     syncLivingCityView();
+    syncDirectorRigVisibility();
+    if (frame && (showsColumns(state) || (state.layers ?? defaults).citadel) && (state.view === "score" || state.view === "custom")) {
+      score.update(frame, state, arch.scoreSites(), scoreUpdateOptions());
+      overlaysDirty = true;
+    }
     // Cleanly clear any stale hover/selection ring when entering Act II so no district outline lingers!
     if (machineEraState.active && !wasActive) {
       motion.setHoveredHex(null, null);
@@ -2284,167 +3959,250 @@ export function mountObservatoryScene(
     camera.updateMatrixWorld();
     const city = !state.splitCompare && state.view==="city" && !galleryMode;
     if(graphics.shadows==='off')shadowDirty=false;
-    const shadows = renderer.shadowMap.needsUpdate || shadowDirty;
+    const nowBake = performance.now();
+    const canBakeShadowNow =
+      !shadowDefer.isAwaitingFirstBake &&
+      (clockMode === "fixed" ||
+        renderTier === "cinema_4k" ||
+        lastShadowBakeTs === 0 ||
+        nowBake - lastShadowBakeTs >= 250);
+    const willBakeShadow =
+      !shadowDefer.isAwaitingFirstBake &&
+      graphics.shadows !== "off" &&
+      lighting.sunLight.castShadow &&
+      (renderer.shadowMap.needsUpdate || (shadowDirty && canBakeShadowNow));
     const analysis=!state.splitCompare && (state.view==="score" || state.view==="custom");
-    arch.prepareParcels(camera,city||analysis,shadows,analysis?score.markers:undefined);
-    riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic
-      && (state.view === "city" || state.splitCompare || state.view==="custom" || state.view==="score");
-    paint(camera, (city||analysis) && !shadows, drawScene, state.renderDistance==="ultra");
+    arch.prepareParcels(camera,city||analysis,willBakeShadow,analysis?score.markers:undefined);
+    // §1.1 Continuity contract: river, bridges, and quays remain visible in EVERY lens (including Signals, Trade, Awake).
+    riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic;
+    paint(camera, (city||analysis) && !willBakeShadow, drawScene, state.renderDistance==="ultra");
     if(followupSun) {
       // The first presented frame already has the new measurements and
       // parcels. Re-light them on the next beat to avoid two upload peaks.
       followupSun=false;
-      if(!shadows && graphics.shadows!=="off"){
+      if(!willBakeShadow && graphics.shadows!=="off"){
         syncSunPositionForTarget();
         shadowDirty=true;
       }
     }
     if (pendingPresentation && frame) {
       pendingPresentation = false;
+      const presentedTs = performance.now();
+      (window as unknown as { __ERIDU_LAST_PRESENTED__?: { day: number; ts: number } }).__ERIDU_LAST_PRESENTED__ = {
+        day: frame.day,
+        ts: presentedTs,
+      };
+      try { performance.mark?.(`eridu:dayPresented:${frame.day}`); } catch { /* ignore */ }
+      markBootPhase("dayPresented");
       callbacks.onPresented?.(frame);
+    }
+    if (!firstFramePresentedMarked && frame && renderCount > 0) {
+      const nowPresent = performance.now();
+      if (firstRenderWallTs === null) firstRenderWallTs = nowPresent;
+      // Cold Dawn E7: Emit firstFramePresented immediately once the first real city frame draws on interactive boot
+      // (eliminating the 300-987ms hold while async high-tier bundles finish upgrading in the background;
+      // cinema_4k/fixed still waits strictly for `!highTiersLoading` in `isFrameReady()`!).
+      const highTiersLoading = Boolean((arch as { isHighTiersLoading?: () => boolean }).isHighTiersLoading?.());
+      const waitForHighTiers = clockMode === "fixed" || renderTier === "cinema_4k";
+      if (!waitForHighTiers || !highTiersLoading) {
+        firstFramePresentedMarked = true;
+        markBootPhase("firstFramePresented");
+        markBootPhase("interactiveReady");
+        firstFramePresentedMs = Math.round((nowPresent - bootT0) * 100) / 100;
+        const poolStats = arch.getMaterializedPoolStats?.();
+        firstFrameMaterializedBundles =
+          getMaterializedAssetCount(assets) + (poolStats?.materializedHighTiers ?? 0);
+        if (!idleUpgradeScheduled) {
+          idleUpgradeScheduled = true;
+          (mats as { scheduleIdleTextureUpgrade?: () => void }).scheduleIdleTextureUpgrade?.();
+        }
+        if (!idlePrecompileStarted) {
+          // Yield 1 paint frame so Cold Dawn firstFramePresented completes completely unobstructed,
+          // then run bounded priority idle prewarm (stage overlays -> composer -> score/motion -> eridu:prewarmDone)!
+          requestAnimationFrame(() => {
+            if (!disposed) schedulePostFirstFramePrecompile();
+          });
+        }
+      } else {
+        markFrameDirty();
+      }
     }
   }
 
   function drawScene() {
     frameDirty = false;
     renderCount++;
+    const isFirstDraw = !firstDrawMarked && frame !== null;
+    if (isFirstDraw) {
+      firstDrawMarked = true;
+      markBootPhase("firstDrawStart");
+    }
     (window as unknown as { __ERIDU_RENDER_COUNT?: number }).__ERIDU_RENDER_COUNT = renderCount;
-    if (shadowDirty && lighting.sunLight.castShadow) {
-      renderer.shadowMap.needsUpdate = true;
-      shadowDirty = false;
+    if (shadowDefer.isAwaitingFirstBake) {
+      renderer.shadowMap.needsUpdate = false;
+    } else if (shadowDirty && graphics.shadows !== "off" && lighting.sunLight.castShadow) {
+      const nowBake = performance.now();
+      const canBakeNow =
+        clockMode === "fixed" ||
+        renderTier === "cinema_4k" ||
+        lastShadowBakeTs === 0 ||
+        nowBake - lastShadowBakeTs >= 250;
+      if (canBakeNow) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowDirty = false;
+        shadowBakeCount++;
+        lastShadowBakeTs = nowBake;
+      } else if (scrubShadowTimer === null) {
+        scrubShadowTimer = setTimeout(() => {
+          scrubShadowTimer = null;
+          if (disposed) return;
+          shadowDirty = true;
+          markFrameDirty();
+        }, 90);
+      }
     }
     if (state.splitCompare) {
-      // Flush any deferred composer resize (e.g. after resizing while in Trade view) BEFORE reading `composer.readBuffer`!
-      (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
-      // Zero-Alloc Pixel-Locked Single-WebGL Split View: City (Left) vs Active Info-View (Right)!
-      // Renders both halves into `composer.readBuffer` so Filmic LUT + Tilt-Shift (`cinematicLens`) run cleanly on `vUv.x < uSplitX`
-      // while the Right whiteout analysis half stays 100% crisp and ungraded!
+      // Sprint 5 (§2.2 + §2.3 Curtain Step A & B):
+      // Two offscreen sRGB targets (`curtainCity`, `curtainLens`) rendered with complete single-view state ONLY when stale,
+      // then composited via one full-screen wipe quad at exact `uSplitX = splitPx / cachedCssW` (zero inset, shared full-frame camera).
       const rightView: InfoView = state.view === "city" ? "policies" : state.view;
-      renderer.getSize(_splitSize);
-      const w = Math.max(1, Math.floor(_splitSize.x));
-      const h = Math.max(1, Math.floor(_splitSize.y));
-      const ratio = clamp(state.splitRatio ?? 0.5, 0.2, 0.8);
-      const rt = lighting.composer.readBuffer;
-      const useSplitComposer = Boolean(rt && (lighting.isLutEnabled() || lighting.isCinematicLensEnabled()));
+      const splitPx = getCurtainSplitPx();
+      const splitUv = cachedCssW > 0 ? clamp(splitPx / cachedCssW, 0, 1) : 0.5;
+      const skipLeft = splitPx <= 0;
+      const skipRight = splitPx >= cachedCssW;
 
-      const targetW = useSplitComposer ? rt.width : w;
-      const targetH = useSplitComposer ? rt.height : h;
-      const splitPx = Math.max(1, Math.min(targetW - 1, Math.round(targetW * ratio)));
-      const exactSplitU = splitPx / targetW;
-      setPostSplitX(exactSplitU);
-
-      renderer.autoClear = true;
-
-      // Left half: Sunlit City (shadows ON, live traffic ON, photographic skybox ON!)
-      applyShadowSuppression(false);
-      motion.setAnalysisTrafficHidden(false);
-      mats.setSplitViewUniforms?.(0.0, 0.0, 0.0);
-      lighting.setInfoViewLighting("city");
-      if (!machineEraState.active) applyMachineEraLighting();
-      const cityExposure = renderer.toneMappingExposure;
-      lighting.setSkyboxActive(!machineEraState.active && !galleryMode);
-      syncFogDistance();
-      mats.setCloudShadows?.(cityCloudStrength());
-      living.setSplitHalfVisible(true);
-      score.group.visible=false;
-      riverfront.guilds.visible=true;
-      activity(false);
-      harborShips.setVisible(!galleryMode);
-      arch.setSplitOverlayHalf?.("city");
-      motion.setOverlayVisible(false);
-      camera.setViewOffset(targetW, targetH, 0, 0, splitPx, targetH);
-      if (useSplitComposer) {
-        rt.scissorTest = true;
-        rt.viewport.set(0, 0, splitPx, targetH);
-        rt.scissor.set(0, 0, splitPx, targetH);
-        renderer.setRenderTarget(rt);
-      } else {
-        renderer.setScissorTest(true);
-        renderer.setViewport(0, 0, splitPx, targetH);
-        renderer.setScissor(0, 0, splitPx, targetH);
-      }
-      renderer.info.reset();
-      renderer.render(scene, camera);
-      const leftCalls = renderer.info.render.calls;
-      const leftTris = renderer.info.render.triangles;
-
-      // Right half: Active Info-View (in-shader `uDisableShadows` for Trade -> ZERO phantom shadows, ZERO duplicate shadow-map pass!)
-      renderer.shadowMap.needsUpdate = false;
-      applyShadowSuppression(rightView === "trade");
-      motion.setAnalysisTrafficHidden(
-        (rightView === "signals" || rightView === "policies") && !(state.showTrafficInAnalysis ?? false),
-      );
-      // The Trade lens normally flattens lots in the vertex shader.
-      // Compare keeps shared heights and only suppresses shadows.
-      mats.setSplitViewUniforms?.(rightView==="score" || rightView==="custom" ? .62 : 1, 0, rightView === "trade" ? 1.0 : 0.0);
-      lighting.setInfoViewLighting(rightView);
-      if (!machineEraState.active) lighting.sunLight.color.setHex(0xfff1d6);
-      lighting.setSkyboxActive(false);
-      syncFogDistance();
-      mats.setCloudShadows?.(0);
-      living.setSplitHalfVisible(false);
-      // The quay group owns masonry, plazas and guild towers too. Keep
-      // their transforms intact across the seam, only mute the activity.
-      activity(true);
-      harborShips.setVisible(false);
-      const mix=rightView==="custom"?state.layers??defaults:null;
-      arch.setSplitOverlayHalf?.(mix?.sleep ? "awake" : mix?.policies ? "policies"
-        : mix || rightView==="score" ? "city" : rightView);
-      motion.setOverlayVisible(true);
-      camera.setViewOffset(targetW, targetH, splitPx, 0, targetW - splitPx, targetH);
-      if (useSplitComposer) {
-        rt.viewport.set(splitPx, 0, targetW - splitPx, targetH);
-        rt.scissor.set(splitPx, 0, targetW - splitPx, targetH);
-        renderer.setRenderTarget(rt);
-      } else {
-        renderer.setViewport(splitPx, 0, targetW - splitPx, targetH);
-        renderer.setScissor(splitPx, 0, targetW - splitPx, targetH);
-      }
-      renderer.info.reset();
-      drawLens(()=>renderer.render(scene, camera));
-      const rightCalls = renderer.info.render.calls;
-      const rightTris = renderer.info.render.triangles;
-
-      harborShips.setVisible(!galleryMode);
-      applyShadowSuppression(false);
       camera.clearViewOffset();
-
-      let postCalls = 0;
-      let postTris = 0;
-      if (useSplitComposer) {
-        rt.scissorTest = false;
-        rt.viewport.set(0, 0, targetW, targetH);
-        rt.scissor.set(0, 0, targetW, targetH);
-        renderer.setRenderTarget(null);
-        renderer.setViewport(0, 0, w, h);
-        renderer.setScissorTest(false);
-        // Run composer post passes (`lutPass` + `lensPass` masked strictly to `vUv.x < exactSplitU` + `outputPass`) WITHOUT re-rendering the scene!
-        renderer.toneMappingExposure = cityExposure;
-        const prevRenderEnabled = composerRenderPass ? composerRenderPass.enabled : true;
-        const prevBloomEnabled = lighting.bloomPass.enabled;
-        if (composerRenderPass) composerRenderPass.enabled = false;
-        lighting.bloomPass.enabled = false;
-        const prevAutoReset = renderer.info.autoReset;
-        renderer.info.autoReset = false;
-        renderer.info.reset();
-        lighting.composer.render();
-        postCalls = renderer.info.render.calls;
-        postTris = renderer.info.render.triangles;
-        renderer.info.autoReset = prevAutoReset;
-        if (composerRenderPass) composerRenderPass.enabled = prevRenderEnabled;
-        lighting.bloomPass.enabled = prevBloomEnabled;
-      } else {
-        renderer.setViewport(0, 0, w, h);
-        renderer.setScissorTest(false);
+      const ce = camera.matrixWorld.elements;
+      const pe = camera.projectionMatrix.elements;
+      const camHash = `${ce[0]!.toFixed(4)},${ce[4]!.toFixed(4)},${ce[8]!.toFixed(4)},${ce[12]!.toFixed(3)},${ce[13]!.toFixed(3)},${ce[14]!.toFixed(3)},${pe[0]!.toFixed(4)},${pe[5]!.toFixed(4)}`;
+      const stateHash = `${frame?.sourceId ?? ""}|${frame?.day ?? -1}|${rightView}|${activePlateTheme}|${atmospherePreset}|${state.selectedSeat ?? ""}|${state.selectedPolicyId ?? ""}|${state.tradeGood ?? ""}|${state.signalFilter ?? ""}|${state.policyMetric ?? ""}|${state.stageFlows?.mask ?? 0}|${graphics.resolution}|${graphics.shadows}|${cachedCssW}x${cachedCssH}`;
+      if (camHash !== lastCurtainCamHash || stateHash !== lastCurtainStateHash) {
+        lastCurtainCamHash = camHash;
+        lastCurtainStateHash = stateHash;
+        curtainCityDirty = true;
+        curtainLensDirty = true;
       }
-      // Report HONEST total left + right + post draws & triangles!
+      if (stageController.transition.isTransitioning || atmoFade !== null || shadowDirty || clockMode === "fixed") {
+        curtainCityDirty = true;
+        curtainLensDirty = true;
+      } else if (state.playing || journey !== null || arch.getRisingLotCount() > 0) {
+        if (!curtainCityDirty && !curtainLensDirty) {
+          if (curtainAlternator === 0) curtainCityDirty = true;
+          else curtainLensDirty = true;
+          curtainAlternator = 1 - curtainAlternator;
+        }
+      }
+
+      const needRenderLeft = !skipLeft && curtainCityDirty;
+      const needRenderRight = !skipRight && curtainLensDirty;
+      let leftCalls = 0;
+      let leftTris = 0;
+      let rightCalls = 0;
+      let rightTris = 0;
+
+      if (needRenderLeft || needRenderRight) {
+        renderer.autoClear = true;
+        const prevLutActive = lighting.isLutEnabled();
+        const prevCinematicLens = lighting.isCinematicLensEnabled();
+        stageController.capturePassState(curtainStageSnap);
+        try {
+          if (needRenderLeft) {
+            // Left half: complete single-view City state through full Filmic LUT + ACES + sRGB pipeline
+            stageController.applyCurtainLeftCityPass();
+            for (const actor of actors) actor.sync(true);
+            applyShadowSuppression(false);
+            motion.setAnalysisTrafficHidden(false);
+            mats.setSplitViewUniforms?.(0.0, 0.0, 0.0);
+            lighting.setInfoViewLighting("city");
+            applyMachineEraLighting();
+            lighting.setSkyboxActive(!machineEraState.active && !galleryMode);
+            lighting.setAtmosphereLut(atmospherePreset, true, machineEraState.active ? 0.65 : 1.0);
+            lighting.setCinematicLens(cinematicLensOn);
+            syncFogDistance();
+            mats.setCloudShadows?.(cityCloudStrength());
+            living.setSplitHalfVisible(true);
+            living.group.visible = livingCityOn && !galleryMode;
+            score.group.visible = false;
+            riverfront.guilds.visible = true;
+            activity(false);
+            harborShips.setVisible(!galleryMode);
+            arch.setSplitOverlayHalf?.("city");
+            motion.setOverlayVisible(false);
+            renderer.info.reset();
+            lighting.renderToCurtainTarget?.("city");
+            leftCalls = renderer.info.render.calls;
+            leftTris = renderer.info.render.triangles;
+            curtainCityDirty = false;
+          }
+
+          if (needRenderRight) {
+            // Right half: complete single-view Survey Plate Lens through diagram + OutputPass pipeline
+            renderer.shadowMap.needsUpdate = false;
+            applyShadowSuppression(false);
+            const hideRightTraffic =
+              !stageController.isTradeFlowActive() &&
+              (rightView === "agents" ||
+                ((rightView === "signals" || rightView === "policies") && !(state.showTrafficInAnalysis ?? false)));
+            motion.setAnalysisTrafficHidden(hideRightTraffic);
+            mats.setSplitViewUniforms?.(0.0, rightView === "trade" ? 1.0 : 0.0, 0.0);
+            lighting.setSkyboxActive(false);
+            mats.setCloudShadows?.(0);
+            living.setSplitHalfVisible(false);
+            living.group.visible = false;
+            activity(true);
+            harborShips.setVisible(false);
+            const mix = rightView === "custom" ? state.layers ?? defaults : null;
+            arch.setSplitOverlayHalf?.(
+              rightView === "agents" || rightView === "signals"
+                ? "city"
+                : rightView === "policies"
+                  ? "policies"
+                  : mix?.sleep
+                    ? "awake"
+                    : mix?.policies
+                      ? "policies"
+                      : mix || rightView === "score"
+                        ? "city"
+                        : rightView,
+            );
+            stageController.applyCurtainRightPass(rightView);
+            syncFogDistance();
+            for (const actor of actors) actor.sync(true);
+            motion.setOverlayVisible(true);
+            renderer.info.reset();
+            drawLens(() => lighting.renderToCurtainTarget?.("lens"));
+            rightCalls = renderer.info.render.calls;
+            rightTris = renderer.info.render.triangles;
+            curtainLensDirty = false;
+          }
+        } finally {
+          stageController.restorePassState(curtainStageSnap);
+          lighting.setAtmosphereLut(atmospherePreset, prevLutActive, machineEraState.active ? 0.65 : 1.0);
+          lighting.setCinematicLens(prevCinematicLens);
+          for (const actor of actors) actor.sync(true);
+          harborShips.setVisible(!galleryMode);
+          applyShadowSuppression(false);
+          applyCameraRailOffset();
+          renderer.setScissorTest(false);
+        }
+      }
+
+      renderer.info.reset();
+      lighting.compositeCurtain?.(splitUv);
+      const postCalls = renderer.info.render.calls;
+      const postTris = renderer.info.render.triangles;
       lastSceneDrawCalls = leftCalls + rightCalls + postCalls;
       lastSceneTriangles = leftTris + rightTris + postTris;
     } else {
       setPostSplitX(1.0);
-      applyShadowSuppression(state.view === "trade");
+      applyShadowSuppression(false);
+      const hideStageTraffic =
+        (state.view === "agents" || state.view === "policies") &&
+        stageController.transition.tracks.hideDecor &&
+        !stageController.isTradeFlowActive();
       motion.setAnalysisTrafficHidden(
-        (state.view === "signals" || state.view === "policies") && !(state.showTrafficInAnalysis ?? false),
+        hideStageTraffic ||
+          ((state.view === "signals" || state.view === "policies") && !(state.showTrafficInAnalysis ?? false)),
       );
       motion.setOverlayVisible(true);
       syncFogDistance();
@@ -2459,6 +4217,21 @@ export function mountObservatoryScene(
       if (frameCalls > 0) {
         lastSceneDrawCalls = frameCalls;
         lastSceneTriangles = frameTris;
+      }
+    }
+    if (isFirstDraw) {
+      markBootPhase("firstDrawEnd");
+      const progs = (renderer.info as unknown as { programs?: Array<{ cacheKey?: string; name?: string }> }).programs;
+      recordFirstFramePrograms(Array.isArray(progs) ? progs.length : 0);
+      recordProgramBreakdown(progs, true);
+      if (shadowDefer.isAwaitingFirstBake) {
+        shadowDefer.scheduleAfterFirstDraw(() => {
+          if (disposed) return;
+          mats.stageUniforms.uShadowFade.value = shadowDefer.fade01;
+          lighting.setShadowFade(shadowDefer.fade01);
+          shadowDirty = true;
+          markFrameDirty();
+        });
       }
     }
   }
@@ -2492,52 +4265,41 @@ export function mountObservatoryScene(
       overlayArrows: ov.arrows,
       signalsEdgesTotal: ov.signalsEdgesTotal,
       signalsEdgesDrawn: ov.signalsEdgesDrawn,
+      lensStats: stageController.getLensStats(),
+      scoreScale: score.getScale(),
       atlasesLoaded: mats.atlasesLoaded,
       aqueductVisibility: liveAqueductVisibility(),
       ...(lod as unknown as Record<string, unknown>),
     } as ObservatoryTelemetry;
   }
 
-  function tick(ts: number) {
-    if (disposed) return;
-    rafId = requestAnimationFrame(tick);
-
-    // Freeze background 3D WebGL draws cleanly while full-screen Economy & Statistics modal is open!
-    if (renderPaused) {
-      lastTs = ts;
-      return;
-    }
-
-    // Clamp only the physics step. Clamping telemetry too hid sub-20 FPS stalls.
-    const elapsed = Math.max(0.001, (ts - lastTs) / 1000);
-    const dt = Math.min(0.05, elapsed);
-    lastTs = ts;
+  function stepWorld(dt: number, forceAnimate: boolean) {
     elapsedSec += dt;
     // A shipment can take longer to traverse a city than the day stays
     // on screen. Animate the existing fleet locally with the observer day
     // pinned. The ledger, event time and agent state never advance here.
-    if(journey && journey.ship!==null){
-      const boat=harborShips.observe(journey.ship);
-      if(!boat || keys.size || Math.hypot(boat.x-desiredTarget.x,boat.z-desiredTarget.z)>20)stopJourney();
+    if (journey && journey.ship !== null) {
+      const boat = harborShips.observe(journey.ship);
+      if (!boat || keys.size || Math.hypot(boat.x - desiredTarget.x, boat.z - desiredTarget.z) > 20) stopJourney();
       else {
-        journey.elapsed+=dt;
-        desiredTarget.set(boat.x,1,boat.z);
-        const nearBridge=graph?.bridges.some(b=>Math.abs(b.z-boat.z)<8);
-        desiredPitch=nearBridge?1.06:.63;
-        if(journey.lastPercent<0 || Math.floor(journey.elapsed*3)>Math.floor((journey.elapsed-dt)*3)){
+        journey.elapsed += dt;
+        desiredTarget.set(boat.x, 1, boat.z);
+        const nearBridge = graph?.bridges.some((b) => Math.abs(b.z - boat.z) < 8);
+        desiredPitch = nearBridge ? 1.06 : 0.63;
+        if (journey.lastPercent < 0 || Math.floor(journey.elapsed * 3) > Math.floor((journey.elapsed - dt) * 3)) {
           callbacks.onVessel?.(boat);
-          journey.lastPercent=0;
-          journey.report(0,boat.state==="docked trading");
+          journey.lastPercent = 0;
+          journey.report(0, boat.state === "docked trading");
         }
       }
     } else if (journey) {
       const at = motion.journeyTarget(journey.id);
       if (!at || keys.size || (journey.moving && at.queued)) stopJourney(!keys.size);
       else {
-        journey.elapsed+=dt;
+        journey.elapsed += dt;
         journey.moving ||= !at.queued;
         frameShipment(at);
-        const pct = Math.floor(at.progress*100);
+        const pct = Math.floor(at.progress * 100);
         if (journey.lastPercent !== (at.queued ? -2 : pct)) {
           journey.lastPercent = at.queued ? -2 : pct;
           journey.report(pct, at.queued);
@@ -2573,42 +4335,241 @@ export function mountObservatoryScene(
       clampTarget();
     }
 
-    // Critically damped smooth camera interpolation (skip all camera/LOD updates once settled -> zero idle churn!)
-    const targetErrSq = target.distanceToSquared(desiredTarget);
-    const yawErr = Math.abs(desiredYaw - yaw);
-    const pitchErr = Math.abs(desiredPitch - pitch);
-    const distErr = Math.abs(desiredDist - dist);
-    const cameraMoving =
-      cameraDirty || keys.size > 0 || targetErrSq > 1e-6 || yawErr > 1e-4 || pitchErr > 1e-4 || distErr > 1e-3;
-    if (cameraMoving) {
-      // Ease into a moving target, then tighten the spring to prevent lag.
-      const k=journey ? 2.4+Math.min(1,journey.elapsed/1.35)*8 : returning?4.6:11.5;
-      const smooth = 1 - Math.exp(-k * dt);
-      if(returning && distErr<.01 && targetErrSq<.001)returning=false;
-      if(journey || returning) {
-        momentum.fill(0);
-        target.lerp(desiredTarget,smooth);
-        yaw+=(desiredYaw-yaw)*smooth;
-        pitch+=(desiredPitch-pitch)*smooth;
-        dist+=(desiredDist-dist)*smooth;
+    let cameraMoving = false;
+    if (activeShot) {
+      if (dt === 0) {
+        syncCameraFromSpherical();
+        cameraMoving = true;
       } else {
-        const rate=dragMode==="none"?20:34;
-        target.set(coast(0,target.x,desiredTarget.x,dt,rate),coast(1,target.y,desiredTarget.y,dt,rate),
-          coast(2,target.z,desiredTarget.z,dt,rate));
-        yaw=coast(3,yaw,desiredYaw,dt,rate);
-        pitch=clamp(coast(4,pitch,desiredPitch,dt,rate),MIN_PITCH,MAX_PITCH);
-        dist=clamp(coast(5,dist,desiredDist,dt,20),MIN_DIST,MAX_DIST);
-        if(targetErrSq<1e-5 && yawErr<.0002 && pitchErr<.0002 && distErr<.002)momentum.fill(0);
+        activeShot.elapsedMs += dt * 1000;
+        const u = clamp(activeShot.elapsedMs / Math.max(1, activeShot.durationMs), 0, 1);
+        const s = u * u * u * (u * (u * 6 - 15) + 10);
+        target.lerpVectors(activeShot.startTarget, activeShot.endTarget, s);
+        dist = activeShot.startDist + (activeShot.endDist - activeShot.startDist) * s;
+        yaw = activeShot.startYaw + (activeShot.endYaw - activeShot.startYaw) * s;
+        pitch = clamp(activeShot.startPitch + (activeShot.endPitch - activeShot.startPitch) * s, MIN_PITCH, MAX_PITCH);
+        desiredTarget.copy(target);
+        desiredDist = dist;
+        desiredYaw = yaw;
+        desiredPitch = pitch;
+        momentum.fill(0);
+        cameraMoving = true;
+        if (u >= 1) {
+          const done = activeShot.resolve;
+          shotOrbitRadPerSec = activeShot.orbitRadPerSec;
+          activeShot = null;
+          shadowDirty = true;
+          done();
+        }
+        syncCameraFromSpherical();
       }
-      syncCameraFromSpherical();
+    } else {
+      if (shotOrbitRadPerSec !== 0 && dragMode === "none" && keys.size === 0 && !journey) {
+        desiredYaw += shotOrbitRadPerSec * dt;
+        yaw = desiredYaw;
+        momentum[3] = 0;
+        cameraMoving = true;
+      }
+      const targetErrSq = target.distanceToSquared(desiredTarget);
+      const yawErr = Math.abs(desiredYaw - yaw);
+      const pitchErr = Math.abs(desiredPitch - pitch);
+      const distErr = Math.abs(desiredDist - dist);
+      cameraMoving =
+        cameraMoving ||
+        cameraDirty ||
+        keys.size > 0 ||
+        targetErrSq > 1e-6 ||
+        yawErr > 1e-4 ||
+        pitchErr > 1e-4 ||
+        distErr > 1e-3;
+      if (cameraMoving) {
+        const k = journey ? 2.4 + Math.min(1, journey.elapsed / 1.35) * 8 : returning ? 4.6 : 11.5;
+        const smooth = 1 - Math.exp(-k * dt);
+        if (returning && distErr < 0.01 && targetErrSq < 0.001) returning = false;
+        if (dt === 0) {
+          target.copy(desiredTarget);
+          yaw = desiredYaw;
+          pitch = desiredPitch;
+          dist = desiredDist;
+        } else if (journey || returning) {
+          momentum.fill(0);
+          target.lerp(desiredTarget, smooth);
+          yaw += (desiredYaw - yaw) * smooth;
+          pitch += (desiredPitch - pitch) * smooth;
+          dist += (desiredDist - dist) * smooth;
+        } else {
+          const rate = dragMode === "none" ? 20 : 34;
+          target.set(
+            coast(0, target.x, desiredTarget.x, dt, rate),
+            coast(1, target.y, desiredTarget.y, dt, rate),
+            coast(2, target.z, desiredTarget.z, dt, rate),
+          );
+          yaw = coast(3, yaw, desiredYaw, dt, rate);
+          pitch = clamp(coast(4, pitch, desiredPitch, dt, rate), MIN_PITCH, MAX_PITCH);
+          dist = clamp(coast(5, dist, desiredDist, dt, 20), MIN_DIST, MAX_DIST);
+          if (targetErrSq < 1e-5 && yawErr < 0.0002 && pitchErr < 0.0002 && distErr < 0.002) momentum.fill(0);
+        }
+        syncCameraFromSpherical();
+      }
     }
 
-    // NP-4: Zero-Idle-Draw Smart Render-on-Demand when PAUSED & camera settled!
-    // Skips redundant 60 FPS WebGL + EffectComposer passes (~95% GPU savings, especially in 2x-pass Split Compare!)
-    // while waking in < 1ms on ANY camera move, hover/selection, state change, rise animation, resize, or Play toggle.
+    const lensPitchMoving = stepLensPitchTween(dt);
+    const atmoFading = stepAtmosphereFade(dt);
     const hasActiveRise = arch.getRisingLotCount() > 0;
-    if(score.animate(dt)){frameDirty=true;overlaysDirty=true;}
-    const shouldRender = state.playing || journey !== null || cameraMoving || frameDirty || shadowDirty || hasActiveRise;
+    const ceremonyBusy = updateInferenceCeremony(dt);
+    const flourishBusy = updateFlourish(dt);
+    const ceremonyKeepRolling = ceremonyBusy;
+    if (score.animate(dt)) {
+      frameDirty = true;
+      overlaysDirty = true;
+    }
+    // Cold Dawn #4: advance smooth shadow fade-in after idle+1 shadow bake
+    const shadowFading = shadowDefer.stepFade(dt * 1000);
+    if (shadowFading) {
+      mats.stageUniforms.uShadowFade.value = shadowDefer.fade01;
+      lighting.setShadowFade(shadowDefer.fade01);
+    }
+    // Survey plate 420ms cubic ease-in-out tween + Canvas2D ink overlay + DOM medallions (runs even when paused)
+    const stageBusy = stageController.update({
+      dtMs: dt * 1000,
+      elapsedSec,
+      camera,
+      cameraDistance: dist,
+      cameraAltitude: camera.position.y,
+      focusX: target.x,
+      focusZ: target.z,
+      viewportWidthPx: cachedCssW,
+      viewportHeightPx: cachedCssH,
+      fixedClock: clockMode === "fixed",
+      machineEraActive: machineEraState.active,
+    });
+    if (wasStageBusy && !stageBusy) {
+      // §2.5: flush actor matrices cleanly on transition settle even when simulation is paused!
+      actorsDirty = true;
+      frameDirty = true;
+    }
+    wasStageBusy = stageBusy;
+    const worldAnimating = forceAnimate || state.playing || ceremonyKeepRolling;
+    const shouldRender =
+      worldAnimating ||
+      journey !== null ||
+      cameraMoving ||
+      lensPitchMoving ||
+      atmoFading ||
+      frameDirty ||
+      shadowDirty ||
+      shadowFading ||
+      stageBusy ||
+      hasActiveRise ||
+      flourishBusy;
+
+    if (shouldRender) {
+      if (worldAnimating) {
+        animSec += dt * machineAnimSpeedMult;
+        mats.updateMaterials(animSec);
+        arch.animate(animSec);
+        if (arch.consumeShadowRefresh()) shadowDirty = true;
+        living.animate(animSec);
+        lighting.updateSkyDrift(animSec);
+      } else if (hasActiveRise) {
+        animSec += dt;
+        arch.animate(animSec);
+        if (arch.consumeShadowRefresh()) shadowDirty = true;
+      }
+      const targetCadence = actorCadence(state.speed);
+      cadence = dt > 0 ? cadence + (targetCadence - cadence) * (1 - Math.exp(-dt * 9)) : targetCadence;
+      const actorDt = dt * cadence * machineAnimSpeedMult;
+      if (worldAnimating || journey) quayTime += actorDt;
+      if (worldAnimating) citizenTime += actorDt;
+      if (actorsDirty || worldAnimating || journey) {
+        if (livingCityOn && !galleryMode && !frame?.isSynthetic) riverfront.animate(quayTime);
+        harborShips.animate(quayTime, actorDt, !worldAnimating && journey?.ship == null, mats.uniforms.uTime.value);
+        agentChars.animate(citizenTime, actorDt, !worldAnimating);
+      }
+      motion.animate(dt, (worldAnimating && dt > 0) || journey !== null, journey ? 0.42 : cadence * machineCartSpeedMult);
+    }
+    return { shouldRender, cameraMoving };
+  }
+
+  let wasCameraMovingForLabels = false;
+
+  function syncCurtainSplitBeforeStep(): number | null {
+    if (pendingCurtainSplitRatio !== null) {
+      state = { ...state, splitRatio: pendingCurtainSplitRatio };
+      pendingCurtainSplitRatio = null;
+      overlaysDirty = true;
+    }
+    if (!state.splitCompare) {
+      if (lastSentStageCurtainSplitPx !== null) {
+        lastSentStageCurtainSplitPx = null;
+        stageController.setCurtainSplitPx(null);
+      }
+      lastPresentedCurtainSplitPx = -1;
+      return null;
+    }
+    const splitPx = getCurtainSplitPx();
+    if (splitPx !== lastSentStageCurtainSplitPx) {
+      lastSentStageCurtainSplitPx = splitPx;
+      stageController.setCurtainSplitPx(splitPx);
+    }
+    return splitPx;
+  }
+
+  function presentFrame(forceLabels: boolean, ts = 0, isCameraMoving = false) {
+    renderFrame();
+    if (pendingQaResizeEntry) {
+      pendingQaResizeEntry.redrawnInSameTask = true;
+      pendingQaResizeEntry = null;
+    }
+    if (qaModeEnabled && (isCameraMoving || dragMode !== "none" || state.splitCompare)) {
+      sampleQaFrameLuminance("frame");
+    }
+    const morphCoolingDown =
+      stageController.transition.isTransitioning || (ts > 0 && ts - lastStageMorphEndTs < 180);
+    // Sprint 5 (P4): 66ms label/bubble emit cadence while camera moves; immediate emit on settle.
+    const labelCadenceMs = isCameraMoving ? 66 : 32;
+    const justSettled = wasCameraMovingForLabels && !isCameraMoving;
+    wasCameraMovingForLabels = isCameraMoving;
+    if (forceLabels || (justSettled && !morphCoolingDown)) {
+      lastLabelEmit = ts;
+      overlaysDirty = false;
+      emitProjectedLabels();
+      emitSpeechBubbles();
+    } else if (overlaysDirty && !morphCoolingDown && ts - lastLabelEmit > labelCadenceMs) {
+      lastLabelEmit = ts;
+      overlaysDirty = false;
+      emitProjectedLabels();
+      emitSpeechBubbles();
+    }
+  }
+
+  function tick(ts: number) {
+    if (disposed) return;
+    rafId = requestAnimationFrame(tick);
+
+    // Freeze background 3D WebGL draws cleanly while full-screen Economy & Statistics modal is open,
+    // or while deterministic offline 4K cinema clock is in fixed mode!
+    if (renderPaused || clockMode !== "wall") {
+      lastTs = ts;
+      return;
+    }
+
+    // Clamp only the physics step. Clamping telemetry too hid sub-20 FPS stalls.
+    const elapsed = Math.max(0.001, (ts - lastTs) / 1000);
+    const dt = Math.min(0.05, elapsed);
+    lastTs = ts;
+
+    // Sprint 5 (§2.2): Single clock — consume pending Curtain split & sync ink/medallion clip BEFORE stepWorld!
+    const activeCurtainSplitPx = syncCurtainSplitBeforeStep();
+    const { shouldRender, cameraMoving } = stepWorld(dt, false);
+    const isInteracting = dragMode !== "none" || cameraMoving || keys.size > 0;
+    // Sprint 5 (P3): Uniform-only raymarch tap cap while moving, restored 160ms after settle.
+    lighting.setInteractionQuality?.(isInteracting, () => markFrameDirty());
+    if (stageController.transition.isTransitioning) {
+      lastStageMorphEndTs = ts;
+    }
+    const morphCoolingDown =
+      stageController.transition.isTransitioning || ts - lastStageMorphEndTs < 180;
 
     if (shouldRender) {
       if (wasIdlePaused) {
@@ -2616,30 +4577,16 @@ export function mountObservatoryScene(
         fpsAccum = 0;
         fpsFrames = 0;
       }
-      const animSec = elapsedSec * machineAnimSpeedMult;
-      if (state.playing) {
-        mats.updateMaterials(animSec);
-        arch.animate(animSec);
-        if (arch.consumeShadowRefresh()) shadowDirty = true;
-        living.animate(animSec);
-        lighting.updateSkyDrift(animSec);
-      } else if (hasActiveRise) {
-        arch.animate(animSec);
-        if (arch.consumeShadowRefresh()) shadowDirty = true;
+      const renderT0 = performance.now();
+      presentFrame(false, ts, isInteracting);
+      // Sprint 5 (§2.2): Notify CurtainOverlay handle in the exact same task straight after presentFrame!
+      if (state.splitCompare && activeCurtainSplitPx !== null && activeCurtainSplitPx !== lastPresentedCurtainSplitPx) {
+        lastPresentedCurtainSplitPx = activeCurtainSplitPx;
+        callbacks.onCurtainPresented?.(activeCurtainSplitPx, clamp(state.splitRatio ?? 0.5, 0, 1));
       }
-      const targetCadence = actorCadence(state.speed);
-      cadence += (targetCadence-cadence) * (1-Math.exp(-dt*9));
-      const actorDt = dt * cadence * machineAnimSpeedMult;
-      if (state.playing || journey) quayTime += actorDt;
-      if (state.playing) citizenTime += actorDt;
-      if (actorsDirty || state.playing || journey) {
-        if (livingCityOn && !galleryMode && !frame?.isSynthetic) riverfront.animate(quayTime);
-        harborShips.animate(quayTime, actorDt, !state.playing && journey?.ship==null, mats.uniforms.uTime.value);
-        agentChars.animate(citizenTime, actorDt, !state.playing);
-      }
-      motion.animate(dt, state.playing || journey !== null, journey ? .42 : cadence * machineCartSpeedMult);
-
-      renderFrame();
+      const renderMs = performance.now() - renderT0;
+      const frameMs = Math.max(renderMs, elapsed * 1000);
+      recordFrameTime(frameMs);
 
       fpsAccum += elapsed;
       fpsFrames++;
@@ -2651,16 +4598,20 @@ export function mountObservatoryScene(
     } else {
       wasIdlePaused = true;
       idleSkippedFrames++;
+      if (wasCameraMovingForLabels) {
+        wasCameraMovingForLabels = false;
+        overlaysDirty = false;
+        emitProjectedLabels();
+        emitSpeechBubbles();
+      } else if (overlaysDirty && !morphCoolingDown && ts - lastLabelEmit > 32) {
+        lastLabelEmit = ts;
+        overlaysDirty = false;
+        emitProjectedLabels();
+        emitSpeechBubbles();
+      }
     }
 
-    // Dirty-gated floating labels & speech bubbles (30Hz silky glide while moving, 0Hz when settled!) + telemetry (~4Hz)
-    if (overlaysDirty && ts - lastLabelEmit > 32) {
-      lastLabelEmit = ts;
-      overlaysDirty = false;
-      emitProjectedLabels();
-      emitSpeechBubbles();
-    }
-    if (shouldRender && ts - lastTelemetryEmit > 250) {
+    if (shouldRender && !morphCoolingDown && ts - lastTelemetryEmit > 250) {
       lastTelemetryEmit = ts;
       callbacks.onTelemetry?.(currentTelemetry());
     }
@@ -2668,16 +4619,527 @@ export function mountObservatoryScene(
 
   // ---------------------------------------------------------------- Public Handle + QA Debug API
   let lastBuildMs = 0;
+  let lastAppliedViewSig = "";
+  let lastStructureSig = "";
+  let wasStageBusy = false;
+  let bootCompileStarted = false;
 
-  function setFrame(nextFrame: ResearchDayFrame) {
+  /**
+   * Non-blocking boot shader warm-up (§1.3, §6.2):
+   * Calls `renderer.compileAsync(scene, camera)` and polls program readiness (`k of n`)
+   * across progress `0.45 -> 0.90` so the navy pre-dawn dawn animates smoothly without blocking rAF.
+   */
+  function startBootCompileAsyncProgress(): void {
+    if (bootCompileStarted || disposed || clockMode === "fixed" || galleryMode) return;
+    const precompileParam =
+      typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("precompile") : null;
+    if (precompileParam === "off") return;
+    const asyncCompiler = renderer as unknown as {
+      compileAsync?: (s: Scene, c: PerspectiveCamera) => Promise<unknown>;
+    };
+    if (typeof asyncCompiler.compileAsync !== "function") return;
+    bootCompileStarted = true;
+    compilePending = true;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      compilePending = false;
+      callbacks.onBootProgress?.(0.90, "Raising the city", "shaders ready");
+      markFrameDirty();
+    };
+    const readReadyFraction = (): { ready: number; total: number } => {
+      const progs = (renderer.info as unknown as { programs?: Array<{ isReady?: () => boolean }> }).programs;
+      if (!Array.isArray(progs) || progs.length === 0) return { ready: 0, total: 0 };
+      let ready = 0;
+      for (let i = 0; i < progs.length; i++) {
+        const p = progs[i];
+        if (!p || typeof p.isReady !== "function" || p.isReady()) ready++;
+      }
+      return { ready, total: progs.length };
+    };
+    pollTimer = setInterval(() => {
+      if (disposed || finished) {
+        if (pollTimer !== null) clearInterval(pollTimer);
+        pollTimer = null;
+        return;
+      }
+      const { ready, total } = readReadyFraction();
+      if (total > 0) {
+        const frac = 0.45 + 0.45 * Math.min(1, ready / total);
+        callbacks.onBootProgress?.(frac, "Raising the city", `shaders ${ready} of ${total}`);
+      }
+    }, 50);
+    const safetyTimer = setTimeout(done, 4500);
+    Promise.resolve(asyncCompiler.compileAsync(scene, camera))
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(safetyTimer);
+        done();
+      });
+  }
+
+  function recordScrubBuild(ms: number) {
+    if (!Number.isFinite(ms) || ms < 0) return;
+    scrubBuildTimesMs[scrubBuildHead] = ms;
+    scrubBuildHead = (scrubBuildHead + 1) % SCRUB_BUILD_WINDOW;
+    scrubBuildTotal++;
+    if (scrubBuildSamples < SCRUB_BUILD_WINDOW) scrubBuildSamples++;
+  }
+
+  function clearScrubShadowTimer() {
+    if (scrubShadowTimer !== null) {
+      clearTimeout(scrubShadowTimer);
+      scrubShadowTimer = null;
+    }
+    if (shadowSettleTimer !== null) {
+      clearTimeout(shadowSettleTimer);
+      shadowSettleTimer = null;
+    }
+  }
+
+  function setRenderTier(tier: RenderTier) {
+    const next: RenderTier = tier === "studio" || tier === "cinema_4k" ? tier : "interactive";
+    if (renderTier === next) return;
+    renderTier = next;
+    clearScrubShadowTimer();
+    const archOpt = arch as { setLodForceMax?: (forceMax: boolean) => void };
+    const motionOpt = motion as { setRenderTier?: (t: RenderTier) => void };
+    let didTierResize = false;
+
+    if (next === "interactive") {
+      archOpt.setLodForceMax?.(false);
+      didTierResize = Boolean(lighting.setRenderTierConfig?.("interactive"));
+      motionOpt.setRenderTier?.("interactive");
+      living.setRenderTier?.("interactive");
+    } else if (next === "studio") {
+      archOpt.setLodForceMax?.(false);
+      didTierResize = Boolean(lighting.setRenderTierConfig?.("studio"));
+      applyRenderDistance("far");
+      motionOpt.setRenderTier?.("studio");
+      living.setRenderTier?.("studio");
+    } else {
+      // "cinema_4k": exact window.devicePixelRatio (bypasses iGPU cap!), zero LOD pop, 4096 shadows, ultra far plane
+      archOpt.setLodForceMax?.(true);
+      didTierResize = Boolean(lighting.setRenderTierConfig?.("cinema_4k"));
+      applyRenderDistance("ultra");
+      living.setEnabled(true);
+      living.setRenderTier?.("cinema_4k");
+      motionOpt.setRenderTier?.("cinema_4k");
+      followupSun = false;
+      shadowDefer.forceImmediate();
+      mats.stageUniforms.uShadowFade.value = 1.0;
+      lighting.setShadowFade(1.0);
+      shadowDirty = true;
+      void (arch as { ensureHighTiersReady?: () => Promise<void> }).ensureHighTiersReady?.();
+    }
+    (mats as { setTextureTier?: (t: RenderTier) => void }).setTextureTier?.(next);
+    markCurtainTargetsDirty(true, true);
+    if (didTierResize) {
+      recordCanvasResize("setRenderTier");
+    }
+    resize("setRenderTier", true);
+    cameraDirty = true;
+    shadowDirty = true;
+    markFrameDirty();
+    if (didTierResize && frame && graph && !disposed && !renderPaused) {
+      syncCurtainSplitBeforeStep();
+      stepWorld(0, false);
+      presentFrame(true, performance.now());
+    }
+  }
+
+  function getRenderTier(): RenderTier {
+    return renderTier;
+  }
+
+  function setClockMode(mode: ClockMode, opts?: { timeSec?: number }) {
+    clockMode = mode === "fixed" ? "fixed" : "wall";
+    if (clockMode === "fixed") {
+      shadowDefer.forceImmediate();
+      mats.stageUniforms.uShadowFade.value = 1.0;
+      lighting.setShadowFade(1.0);
+    }
+    if (opts?.timeSec !== undefined && Number.isFinite(opts.timeSec)) {
+      const t = Math.max(0, opts.timeSec);
+      elapsedSec = animSec = quayTime = citizenTime = t;
+      mats.updateMaterials(animSec);
+      living.animate(animSec);
+      lighting.updateSkyDrift(animSec);
+    }
+    if (clockMode === "wall") {
+      lastTs = performance.now();
+    }
+    markFrameDirty();
+  }
+
+  function setCinemaClock(paused: boolean, timeSec?: number) {
+    setClockMode(paused ? "fixed" : "wall", { timeSec });
+  }
+
+  function setDayLoadInFlight(loading: boolean) {
+    dayLoadInFlight = Boolean(loading);
+  }
+
+  function schedulePostFirstFramePrecompile() {
+    if (idlePrecompileStarted || disposed) return;
+    idlePrecompileStarted = true;
+    const r = renderer as { compile?: (s: Group | Scene, c: PerspectiveCamera, ts?: Scene | null) => void };
+    const compileGroupInScene = (rootObj: Group) => {
+      const savedVis: Array<{ obj: Object3D; vis: boolean }> = [];
+      const savedCounts: Array<{ mesh: InstancedMesh; count: number }> = [];
+      rootObj.traverse((obj) => {
+        savedVis.push({ obj, vis: obj.visible });
+        obj.visible = true;
+        if (
+          obj instanceof InstancedMesh &&
+          obj.count === 0 &&
+          obj.instanceMatrix &&
+          obj.instanceMatrix.count >= 1
+        ) {
+          savedCounts.push({ mesh: obj, count: obj.count });
+          obj.count = 1;
+        }
+      });
+      const prevRt = renderer.getRenderTarget();
+      const offscreenRt = lighting.composer?.renderTarget1 ?? null;
+      try {
+        if (offscreenRt) renderer.setRenderTarget(offscreenRt);
+        r.compile?.(rootObj, camera, scene);
+      } catch { /* ignore */ } finally {
+        renderer.setRenderTarget(prevRt);
+        for (let i = 0; i < savedCounts.length; i++) {
+          const sc = savedCounts[i]!;
+          sc.mesh.count = sc.count;
+        }
+        for (let i = savedVis.length - 1; i >= 0; i--) {
+          const sv = savedVis[i]!;
+          sv.obj.visible = sv.vis;
+        }
+      }
+    };
+    // Opus R4 #309 / R5 #325: bounded post-present idle prewarm strictly in priority order:
+    //   1) Composer / diagram target (`OutputPass` 1x1 warm render so SRGB+ACES defines compile!)
+    //   2) Stage overlay programs (ribbons, envelopes, dials, tokens, avatars) inside `scene` + offscreen RT!
+    //   3) Score & motion overlays inside `scene` + offscreen RT!
+    const slots: Array<() => Promise<void> | void> = [
+      () => {
+        (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
+        (lighting as { prewarmDiagramTarget?: () => void }).prewarmDiagramTarget?.();
+      },
+      async () => {
+        await stageController.prewarmOverlayShaders(camera, scene, () => {
+          for (const actor of actors) actor.sync(true);
+        });
+      },
+      () => {
+        compileGroupInScene(score.group);
+      },
+      () => {
+        compileGroupInScene(motion.group);
+      },
+    ];
+    let idx = 0;
+    const finishPrewarm = () => {
+      precompileDone = true;
+      const progs = (renderer.info as unknown as { programs?: Array<{ cacheKey?: string; name?: string }> }).programs;
+      recordProgramBreakdown(progs, false);
+      markBootPhase("prewarmDone");
+    };
+    const scheduleNext = (fn: () => void) => {
+      if (typeof window !== "undefined" && typeof (window as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback === "function") {
+        (window as { requestIdleCallback: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback(fn, { timeout: 90 });
+      } else {
+        setTimeout(fn, 16);
+      }
+    };
+    const runSlot = () => {
+      if (disposed) return;
+      if (idx >= slots.length) {
+        finishPrewarm();
+        return;
+      }
+      const step = slots[idx++]!;
+      Promise.resolve(step())
+        .catch(() => {})
+        .finally(() => {
+          if (idx >= slots.length) {
+            finishPrewarm();
+          } else {
+            scheduleNext(runSlot);
+          }
+        });
+    };
+    scheduleNext(runSlot);
+  }
+
+  async function precompileViews(): Promise<void> {
+    // Opus #242 1(a): Present the city frame FIRST! In interactive mode, defer lens precompilation
+    // strictly until AFTER `eridu:firstFramePresented` fires, one lightweight slot per idle tick.
+    if (renderTier === "cinema_4k" || clockMode === "fixed") {
+      compilePending = true;
+      const savedScoreVisible = score.group.visible;
+      try {
+        (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
+        (lighting as { prewarmDiagramTarget?: () => void }).prewarmDiagramTarget?.();
+        const r = renderer as { compileAsync?: (s: Group | Scene, c: PerspectiveCamera) => Promise<unknown>; compile?: (s: Group | Scene, c: PerspectiveCamera) => void };
+        score.group.visible = true;
+        if (typeof r.compileAsync === "function") {
+          await r.compileAsync(score.group, camera);
+          await r.compileAsync(scene, camera);
+        } else {
+          r.compile?.(score.group, camera);
+          r.compile?.(scene, camera);
+        }
+        precompileDone = true;
+      } catch {
+        /* ignore compile errors on unsupported mock renderers */
+      } finally {
+        score.group.visible = savedScoreVisible;
+        compilePending = false;
+        markFrameDirty();
+      }
+      return;
+    }
+
+    idlePrecompileRequested = true;
+    if (firstFramePresentedMarked && !idlePrecompileStarted) {
+      schedulePostFirstFramePrecompile();
+    }
+  }
+
+  function isFrameReady(): boolean {
+    const skyReady = (lighting as { isSkyboxReady?: () => boolean }).isSkyboxReady?.() ?? true;
+    const highTiersLoading = Boolean((arch as { isHighTiersLoading?: () => boolean }).isHighTiersLoading?.());
+    return (
+      !disposed &&
+      frame !== null &&
+      !pendingPresentation &&
+      !dayLoadInFlight &&
+      !highTiersLoading &&
+      Boolean(mats.atlasesLoaded) &&
+      skyReady &&
+      !compilePending &&
+      !shadowDirty
+    );
+  }
+
+  function resolveAnchor(name: "castle" | "harbor" | "world" | { seat: string }): WorldAnchor | null {
+    if (name === "castle") return getCastleAnchor();
+    if (name === "harbor") {
+      if (!graph) return null;
+      return { pos: [graph.harborPos.x, 2, graph.harborPos.z], radius: 34 };
+    }
+    if (name === "world") {
+      if (!graph) return null;
+      const g = graph as { cityExtentRadius?: number; outerRadius?: number };
+      return { pos: [0, 0, 0], radius: g.cityExtentRadius ?? g.outerRadius ?? 210 };
+    }
+    if (typeof name === "object" && name !== null && typeof name.seat === "string") {
+      return getSeatAnchor(name.seat);
+    }
+    return null;
+  }
+
+  function setFocusSeats(seats: ReadonlySet<string> | null, dim?: number) {
+    (motion as { setFocusSeats?: (s: ReadonlySet<string> | null, d?: number) => void }).setFocusSeats?.(seats, dim);
+    (arch as { setFocusSeats?: (s: ReadonlySet<string> | null, d?: number) => void }).setFocusSeats?.(seats, dim);
+    markFrameDirty();
+  }
+
+  function advanceFixedStep(dtSec: number): CinemaStepResult {
+    if (clockMode === "wall") {
+      throw new Error("setClockMode('fixed') first");
+    }
+    const dt = Number.isFinite(dtSec) && dtSec > 0 ? dtSec : 0;
+    if (pendingCommitFrame && frame === pendingCommitFrame) {
+      pendingCommitFrame = null;
+    }
+    const activeSplitPx = syncCurtainSplitBeforeStep();
+    stepWorld(dt, true);
+    actorsDirty = true;
+    followupSun = false;
+    clearScrubShadowTimer();
+    if (graphics.shadows !== "off" && lighting.sunLight.castShadow && shadowDirty) {
+      renderer.shadowMap.needsUpdate = true;
+    } else if (graphics.shadows === "off" || !lighting.sunLight.castShadow) {
+      shadowDirty = false;
+    }
+    presentFrame(true);
+    if (state.splitCompare && activeSplitPx !== null && activeSplitPx !== lastPresentedCurtainSplitPx) {
+      lastPresentedCurtainSplitPx = activeSplitPx;
+      callbacks.onCurtainPresented?.(activeSplitPx, clamp(state.splitRatio ?? 0.5, 0, 1));
+    }
+    shadowDirty = false;
+
+    return {
+      renderCount,
+      timeSec: animSec,
+      drawCalls: lastSceneDrawCalls,
+      triangles: lastSceneTriangles,
+      frameReady: isFrameReady(),
+    };
+  }
+
+  function stepCinemaFrame(dtSec: number): CinemaStepResult {
+    if (clockMode !== "fixed") {
+      setClockMode("fixed");
+    }
+    return advanceFixedStep(dtSec);
+  }
+
+  function setCurtainSplitLive(ratio01: number) {
+    pendingCurtainSplitRatio = clamp(Number.isFinite(ratio01) ? ratio01 : 0.5, 0, 1);
+    markFrameDirty();
+  }
+
+  function getScoreScale(): ScoreScaleInfo {
+    return score.getScale();
+  }
+
+  function setCurtainSplit(enabled: boolean, xRatio01: number, rightViewSpec?: InfoView) {
+    const nextEnabled = Boolean(enabled);
+    const nextRatio = clamp(Number.isFinite(xRatio01) ? xRatio01 : 0.5, 0, 1);
+    const nextView = rightViewSpec !== undefined ? rightViewSpec : state.view;
+    const onlyRatioChanged = nextEnabled === Boolean(state.splitCompare) && nextView === state.view;
+    pendingCurtainSplitRatio = null;
+    const patch: Partial<ObservatoryState> = {
+      splitCompare: nextEnabled,
+      splitRatio: nextRatio,
+    };
+    if (rightViewSpec !== undefined) {
+      patch.view = nextView;
+    }
+    state = { ...state, ...patch };
+    applyCameraRailOffset();
+    const splitPx = syncCurtainSplitBeforeStep();
+    setPostSplitX(nextEnabled ? nextRatio : 1.0);
+    if (!onlyRatioChanged) {
+      markCurtainTargetsDirty(true, true);
+      applyVisualView(state.view);
+      applyMachineEraLighting();
+      overlaysDirty = false;
+      emitProjectedLabels();
+      emitSpeechBubbles();
+    }
+    markFrameDirty();
+    if (clockMode === "fixed" && graph && frame) {
+      renderFrame();
+      if (nextEnabled && splitPx !== null) {
+        lastPresentedCurtainSplitPx = splitPx;
+        callbacks.onCurtainPresented?.(splitPx, nextRatio);
+      }
+    }
+    callbacks.onStatePatch?.(patch);
+  }
+
+  function getPerfMetrics(): PerfMetrics {
+    let scrubP50 = 0;
+    let scrubP95 = 0;
+    if (scrubBuildSamples > 0) {
+      const vals: number[] = [];
+      for (let i = 0; i < scrubBuildSamples; i++) {
+        vals.push(scrubBuildTimesMs[i]!);
+      }
+      vals.sort((a, b) => a - b);
+      scrubP50 = vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.5))]!;
+      scrubP95 = vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.95))]!;
+    }
+    const bootMarksState = getBootPerfMarks();
+    const livePrograms = Array.isArray((renderer.info as unknown as { programs?: unknown[] }).programs)
+      ? (renderer.info as unknown as { programs: unknown[] }).programs.length
+      : 0;
+    const programsBeforeStage = bootMarksState.programsBeforeStage ?? livePrograms;
+    const programsAfterStage = bootMarksState.programsAfterStage ?? livePrograms;
+    const deltaPrograms = Math.max(0, programsAfterStage - programsBeforeStage);
+    const overlayDrawCount = stageController.getOverlayDrawCount();
+    return {
+      renderTier,
+      coldBootMs,
+      materialsInitMs,
+      assetsInitMs,
+      archInitMs,
+      lastBuildMs,
+      scrubBuildCount: scrubBuildTotal,
+      scrubBuildP50Ms: Math.round(scrubP50 * 100) / 100,
+      scrubBuildP95Ms: Math.round(scrubP95 * 100) / 100,
+      frameStats: getFrameTimeStats(),
+      drawCalls: lastSceneDrawCalls,
+      triangles: lastSceneTriangles,
+      renderCount,
+      idleSkippedFrames,
+      pixelRatio: renderer.getPixelRatio(),
+      shadowBakeCount,
+      precompileDone,
+      programs: livePrograms,
+      programCountAtFrame0:
+        bootMarksState.programsAtFirstFrame ??
+        (typeof window !== "undefined"
+          ? ((window as unknown as { __ERIDU_PERF__?: { programBreakdown?: { frame0Programs?: number | null } } })
+              .__ERIDU_PERF__?.programBreakdown?.frame0Programs ?? null)
+          : null),
+      programBreakdown:
+        typeof window !== "undefined"
+          ? ((window as unknown as {
+              __ERIDU_PERF__?: { programBreakdown?: { frame0Programs: number | null; totalPrograms: number } };
+            }).__ERIDU_PERF__?.programBreakdown ?? {
+              frame0Programs: bootMarksState.programsAtFirstFrame,
+              totalPrograms: livePrograms,
+            })
+          : { frame0Programs: bootMarksState.programsAtFirstFrame, totalPrograms: livePrograms },
+      programsBeforeStage,
+      programsAfterStage,
+      deltaPrograms,
+      overlayDrawCount,
+      textureUpgrade: (mats as { getTextureUpgradeStats?: () => PerfMetrics["textureUpgrade"] }).getTextureUpgradeStats?.(),
+      bootMarks: {
+        registryReadyMs,
+        firstFramePresentedMs,
+      },
+      materializedBundles: (() => {
+        const base = getMaterializedAssetCount(assets);
+        const poolStats = arch.getMaterializedPoolStats?.();
+        const highTier = poolStats?.materializedHighTiers ?? 0;
+        return {
+          base,
+          highTier,
+          total: base + highTier,
+          materializedPools: poolStats?.materializedPools ?? 0,
+          registeredPoolSpecs: poolStats?.registeredSpecs ?? 0,
+          atFirstFrameTotal: firstFrameMaterializedBundles,
+        };
+      })(),
+    };
+  }
+
+  function setFrame(nextFrame: ResearchDayFrame, opts?: { mode?: "preview" | "commit" }) {
+    const isFirstSetFrame = !firstSetFrameMarked;
+    if (isFirstSetFrame) {
+      firstSetFrameMarked = true;
+      try { performance.mark?.("eridu:setFrameStart"); } catch { /* ignore */ }
+    }
+    const mode = opts?.mode ?? "commit";
+    const isPreview = mode === "preview";
     if (frame !== nextFrame) stopJourney(false);
     const buildT0 = performance.now();
+    const isRapidScrub = lastSetFrameTs > 0 && buildT0 - lastSetFrameTs < 120;
+    lastSetFrameTs = buildT0;
     const prevSource = frame?.sourceId;
     const prevCount = frame?.agentCount;
     const advancing=state.playing && frame && frame.sourceId===nextFrame.sourceId &&
       frame.agentCount===nextFrame.agentCount && nextFrame.day>frame.day && nextFrame.day-frame.day<=2;
     frame = nextFrame;
-    pendingPresentation = true;
+    pendingPresentation = !isPreview;
+    if (isPreview) {
+      pendingCommitFrame = nextFrame;
+    } else {
+      pendingCommitFrame = null;
+    }
 
     // Cache coherent Master Grid across days AND across run switches (Game Cache L3 -> instant run switches!)
     if (!graph || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
@@ -2701,7 +5163,32 @@ export function mountObservatoryScene(
         callbacks.onStatePatch?.({ architecturalStyle: nextFrame.architecturalStyle });
       }
     }
-    const rebuiltStructure = arch.rebuild(graph, nextFrame, state.view, state.policyMetric);
+    let needsHighTiers = (nextFrame.castle.level ?? 1) >= 4 || (nextFrame.cityTierLevel ?? 0) >= 4;
+    if (!needsHighTiers) {
+      const ags = nextFrame.agents;
+      for (let i = 0; i < ags.length; i++) {
+        if ((ags[i]!.maxHouseLevel ?? 1) >= 4) {
+          needsHighTiers = true;
+          break;
+        }
+      }
+    }
+    if (needsHighTiers) {
+      void (arch as { ensureHighTiersReady?: () => Promise<void> }).ensureHighTiersReady?.();
+    }
+    const nextStructSig = arch.getStructureSignature?.(graph, nextFrame) ?? "";
+    const skipArchPreview =
+      isPreview &&
+      prevSource === nextFrame.sourceId &&
+      prevCount === nextFrame.agentCount &&
+      nextStructSig.length > 0 &&
+      nextStructSig === lastStructureSig;
+    const rebuiltStructure = skipArchPreview
+      ? false
+      : arch.rebuild(graph, nextFrame, state.view, state.policyMetric);
+    if (!skipArchPreview && nextStructSig.length > 0) {
+      lastStructureSig = nextStructSig;
+    }
     if (rebuiltStructure && state.selectedBuilding) {
       syncResolvedSelectedBuilding();
     } else {
@@ -2710,7 +5197,7 @@ export function mountObservatoryScene(
     syncPhotoModeHidden();
     applyCityThemeOverride(nextFrame.cityTheme);
     const skyline = arch.getSkylineBounds();
-    if (skyline.maxHeight > 18 && !advancing) {
+    if (skyline.maxHeight > 18 && !advancing && !isPreview) {
       const neededFar = clamp(Math.max(camera.far, 5600), 5600, 9600);
       if (Math.abs(camera.far - neededFar) > 1) {
         camera.far = neededFar;
@@ -2723,6 +5210,13 @@ export function mountObservatoryScene(
     motion.setHoveredHex(null, null);
     arch.setHoveredBuilding(null);
     motion.setLevelPreviewOverride(activeLevelOverride);
+    // §6.2: Preview path skips `motion.rebuild` completely; commit runs full rebuild once on release!
+    if (isPreview) {
+      markFrameDirty();
+      lastBuildMs = Math.round((performance.now() - buildT0) * 10) / 10;
+      recordScrubBuild(lastBuildMs);
+      return;
+    }
     motion.rebuild(graph, nextFrame, state, arch.getEconomicBuildingAnchors());
     districtStudy.rebuild(nextFrame,graph);
     syncRoadsToMotion();
@@ -2730,16 +5224,33 @@ export function mountObservatoryScene(
     const newLots = rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount;
     if (!nextFrame.isSynthetic && !galleryMode) {
       const stage=settlementStage(nextFrame.totalBuildings);
-      const loads=nextFrame.carts.filter(t=>t.toKind==="harbor" || t.fromSeat==="harbor").length;
-      riverfront.rebuild(graph,newLots || stage!==lastStage ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights(),stage,loads,
+      const frontierBucket=nextFrame.totalBuildings < 80 ? 0 : 1;
+      let loads = 0;
+      const carts = nextFrame.carts;
+      for (let i = 0; i < carts.length; i++) {
+        const t = carts[i]!;
+        if (t.toKind === "harbor" || t.fromSeat === "harbor") loads++;
+      }
+      riverfront.rebuild(graph,newLots || stage!==lastStage || frontierBucket!==lastFrontierBucket ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights(),stage,loads,
         arch.getHarborBerthAnchor(),activeLevelOverride ?? nextFrame.cityTierLevel ?? nextFrame.castle.level,
-        state.playing && nextFrame.day < nextFrame.totalDays);
+        state.playing && nextFrame.day < nextFrame.totalDays, nextFrame.totalBuildings);
+      if (riverfrontStageDecorHidden) {
+        enforceRiverfrontStageDecorHidden();
+      }
+      living.setProsperity?.(stage, loads);
       lastStage=stage;
+      lastFrontierBucket=frontierBucket;
     }
     if (newLots) {
       living.rebuild(graph, arch.getEconomicBuildingAnchors(), arch.getDecorAnchors());
       living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     }
+    if (prevSource !== nextFrame.sourceId) {
+      leaderBannerGroup.visible = false;
+      leaderBannerSeat = null;
+      leaderBannerUnfurlSec = -1;
+    }
+    syncMindLightSlots();
     harborShips.setFrame(
       nextFrame,
       arch.getHarborBerthAnchor(),
@@ -2751,13 +5262,39 @@ export function mountObservatoryScene(
     }
     actorsDirty=true;
     agentChars.sync(nextFrame, arch.getDistrictPlazaAnchors(), state.selectedSeat);
-    // The frame rebuild has already committed the active surface once.
-    applyVisualView(state.view, state.view);
+    const castleAnchor = getCastleAnchor();
+    const harborPos = getHarborWorldPos();
+    stageController.syncFrame(
+      nextFrame,
+      state.selectedSeat,
+      machineEraState.active,
+      castleAnchor ? { x: castleAnchor.pos[0], y: castleAnchor.pos[1], z: castleAnchor.pos[2] } : null,
+      harborPos,
+    );
+    // Skip redundant heavy applyVisualView work when only day/frame changed and view/split/context hasn't changed!
+    const viewSig = `${state.view}|${state.splitCompare ? 1 : 0}|${state.policyMetric}|${state.showAgentPawns ?? 1}|${state.tradeProducerGood ?? ""}|${state.tradeGood ?? ""}|${state.selectedSeat ?? ""}|${state.cartFilter ?? ""}|${state.signalFilter ?? ""}|${state.showTrafficInAnalysis ?? 0}|${state.layers ? JSON.stringify(state.layers) : ""}`;
+    if (viewSig !== lastAppliedViewSig) {
+      lastAppliedViewSig = viewSig;
+      applyVisualView(state.view, state.view);
+    } else if (showsColumns(state) || (state.view === "custom" && (state.layers ?? defaults).citadel)) {
+      score.update(nextFrame, state, arch.scoreSites(), scoreUpdateOptions());
+    }
     applyMachineEraLighting();
     if(advancing && rebuiltStructure){
       followupSun=true;
     } else if (rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
-      shadowDirty = true;
+      if (renderTier === "interactive" && isRapidScrub && clockMode === "wall") {
+        if (scrubShadowTimer !== null) clearTimeout(scrubShadowTimer);
+        scrubShadowTimer = setTimeout(() => {
+          scrubShadowTimer = null;
+          if (disposed || renderTier !== "interactive") return;
+          shadowDirty = true;
+          markFrameDirty();
+        }, 90);
+      } else {
+        clearScrubShadowTimer();
+        shadowDirty = true;
+      }
     }
 
     if (!hasInitialCameraFramed || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
@@ -2802,10 +5339,19 @@ export function mountObservatoryScene(
     }
     aqueductVisDirty = true;
     overlaysDirty = false;
+    markCurtainTargetsDirty(true, true);
     markFrameDirty();
     emitProjectedLabels();
     emitSpeechBubbles();
     lastBuildMs = Math.round((performance.now() - buildT0) * 10) / 10;
+    recordScrubBuild(lastBuildMs);
+    if (isFirstSetFrame) {
+      try { performance.mark?.("eridu:setFrameDone"); } catch { /* ignore */ }
+      startBootCompileAsyncProgress();
+    } else if (prevSource && prevSource !== nextFrame.sourceId) {
+      // Sprint 5 (W5): Run switch keeps previous city crisp (zero canvas opacity dip; coral hairline stays).
+      finishRunSwitch();
+    }
     callbacks.onTelemetry?.(currentTelemetry());
   }
 
@@ -2876,6 +5422,17 @@ export function mountObservatoryScene(
     } else if (lensChanged || livingChanged) {
       syncLivingCityView();
     }
+    if (state.stageFlows !== undefined && state.stageFlows !== prev.stageFlows) {
+      stageController.setStageFlows(state.stageFlows);
+      markCurtainTargetsDirty(false, true);
+    }
+    if (prev.splitCompare !== state.splitCompare) {
+      applyCameraRailOffset();
+      syncCurtainSplitBeforeStep();
+      markCurtainTargetsDirty(true, true);
+    } else if (prev.splitRatio !== state.splitRatio) {
+      syncCurtainSplitBeforeStep();
+    }
     const needsFullVisualRebuild =
       prev.view !== state.view || prev.layers !== state.layers ||
       prev.policyMetric !== state.policyMetric ||
@@ -2888,16 +5445,23 @@ export function mountObservatoryScene(
       prev.cartFilter !== state.cartFilter ||
       prev.tradePathMode !== state.tradePathMode ||
       prev.tradeGood !== state.tradeGood ||
-      prev.signalFilter !== state.signalFilter;
+      prev.signalFilter !== state.signalFilter ||
+      prev.signalChannels !== state.signalChannels;
 
     if (needsFullVisualRebuild) {
-      shadowDirty = true;
+      // Pure lens/view switches do NOT move buildings — avoid forcing a full directional shadow-map re-bake on every lens click (G-P8)!
+      if (prev.splitCompare !== state.splitCompare) shadowDirty = true;
+      markCurtainTargetsDirty(true, true);
       applyVisualView(state.view);
       if(!showsColumns(prev) && showsColumns(state) && !state.splitCompare &&
         prev.view!=="custom" && prev.view!=="score")frameColumns();
       applyMachineEraLighting();
+      if (clockMode === "fixed" && graph && frame) {
+        renderFrame();
+      }
     } else if (needsOverlayOnly) {
       // Fast `<1ms` overlay + route-house-tint refresh (recolors Origin/Destination/Hub houses without geometry rebuild!)
+      markCurtainTargetsDirty(false, true);
       const activeOverlayView: InfoView = state.splitCompare && state.view === "city" ? "policies" : state.view;
       arch.setRouteContext({
         tradeGood: state.tradeGood,
@@ -2945,6 +5509,19 @@ export function mountObservatoryScene(
   function captureDataUrl(): string | null {
     try {
       renderFrame();
+      const lensActive = state.view !== "city" || Boolean(state.splitCompare);
+      const inkCanvas = lensActive ? stageController.getInkCanvas() : null;
+      if (inkCanvas && inkCanvas.width > 0 && inkCanvas.height > 0 && typeof document !== "undefined") {
+        const composite = document.createElement("canvas");
+        composite.width = canvas.width;
+        composite.height = canvas.height;
+        const ctx = composite.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(canvas, 0, 0, composite.width, composite.height);
+          ctx.drawImage(inkCanvas, 0, 0, composite.width, composite.height);
+          return composite.toDataURL("image/png");
+        }
+      }
       return canvas.toDataURL("image/png");
     } catch {
       return null;
@@ -3060,7 +5637,7 @@ export function mountObservatoryScene(
     focusBuilding: (worldPos: readonly [number, number, number], radius?: number) => focusBuilding(worldPos, radius),
     setHideHud: (hidden: boolean) => setHideHud(hidden),
     setCameraPreset: (preset: ShowcaseCameraPreset) => applyCameraPreset(preset, true),
-    setCameraPose: (pos: [number, number, number], tgt: [number, number, number]) => setCameraPose(pos, tgt),
+    setCameraPose: (pos: [number, number, number], tgt: [number, number, number], fovDeg?: number) => setCameraPose(pos, tgt, fovDeg),
     setPausedRender,
     captureDataUrl,
     getActiveCarts: () => motion.getActiveCarts(),
@@ -3085,6 +5662,13 @@ export function mountObservatoryScene(
       dockedShips: harborShips.getDockedShipCount(),
       drawCalls: lastSceneDrawCalls,
       triangles: lastSceneTriangles,
+      programs: Array.isArray((renderer.info as unknown as { programs?: unknown[] }).programs)
+        ? (renderer.info as unknown as { programs: unknown[] }).programs.length
+        : 0,
+      programCount: Array.isArray((renderer.info as unknown as { programs?: unknown[] }).programs)
+        ? (renderer.info as unknown as { programs: unknown[] }).programs.length
+        : 0,
+      overlayDrawCount: stageController.getOverlayDrawCount(),
       renderCount,
       idleSkippedFrames,
       pickableOverlayArcs: motion.getPickableOverlayArcCount(),
@@ -3098,6 +5682,7 @@ export function mountObservatoryScene(
     setMachineEraVisual,
     setRenderDistance: (preset: RenderDistancePreset) => publicSetRenderDistance(preset),
     setAtmospherePreset: (preset: AtmospherePreset) => publicSetAtmospherePreset(preset),
+    setTimeOfDay: (preset: AtmospherePreset) => publicSetAtmospherePreset(preset),
     setCinematicLens: (enabled: boolean) => publicSetCinematicLens(enabled),
     setLivingCityEnabled: (enabled: boolean) => publicSetLivingCity(enabled),
     setArchitecturalStyle: (style: ArchitecturalStyleId) => publicSetArchitecturalStyle(style),
@@ -3108,14 +5693,189 @@ export function mountObservatoryScene(
     getHudSafeInsets: () => ({ ...hudSafeInsets }),
     getRenderSettings,
     getLivingCityStats: () => ({ ...living.getStats() }) as Record<string, unknown>,
+    directShot,
+    onUserCameraInput,
+    getSeatAnchor,
+    getCastleAnchor,
+    getMonumentAnchor,
+    setInferenceState,
+    flourish,
+    triggerPolicyFirePulse: (
+      target: string | { fromSeat: string; toSeat?: string; good?: string },
+      opts?: { durationMs?: number; reducedMotion?: boolean },
+    ) => {
+      const n = (
+        motion as {
+          triggerPolicyFirePulse?: (
+            t: string | { fromSeat: string; toSeat?: string; good?: string },
+            o?: { durationMs?: number; reducedMotion?: boolean },
+          ) => number;
+        }
+      ).triggerPolicyFirePulse?.(target, opts) ?? 0;
+      if (n > 0) markFrameDirty();
+      return n;
+    },
+    getFrameTimeStats,
+    setRenderTier,
+    getRenderTier,
+    setClockMode,
+    advanceFixedStep,
+    setCinemaClock,
+    stepCinemaFrame,
+    isFrameReady,
+    precompileViews,
+    setDayLoadInFlight,
+    resolveAnchor,
+    setFocusSeats,
+    setCurtainSplit,
+    setCurtainSplitLive,
+    getScoreScale,
+    setViewOffsetPx,
+    setStageMode: (mode: StageMode, immediate?: boolean) => {
+      actorsDirty = true;
+      // Preserve non-City survey plate lenses (`signals`, `trade`, `awake`, `score`, `custom`) when a caller maps them to legacy StageMode `"city"`.
+      const targetView: InfoView =
+        mode === "city" &&
+        state.view !== "city" &&
+        state.view !== "agents" &&
+        state.view !== "policies"
+          ? state.view
+          : mode;
+      stageController.setView(targetView, immediate);
+      markFrameDirty();
+    },
+    setStageFlows: (flows: Partial<StageFlowConfig>) => {
+      stageController.setStageFlows(flows);
+      markFrameDirty();
+    },
+    getStageState: () => stageController.getStageState(),
+    getLensStats: () => stageController.getLensStats(),
+    isStageSettled: () => stageController.isSettled(),
+    frameSeats,
+    getAvailableMapWidthPx,
+    getCurtainSplitPx,
+    setHighlightedMessageId: (messageId: string | null) => {
+      stageController.setHighlightedMessageId(messageId);
+      markFrameDirty();
+    },
+    setHighlightedPolicyId: (policyId: string | null) => {
+      stageController.setHighlightedPolicyId(policyId);
+      markFrameDirty();
+    },
+    setPolicyFocus: (seat: string | null, policyId?: string | null) => {
+      stageController.setPolicyFocus(seat, policyId);
+      markFrameDirty();
+    },
+    projectSeatToScreen,
+    auditStageCoverage: runStageCoverageAudit,
+    getPerfMetrics,
   };
   window.__ERIDU_PROTO__ = protoApi;
 
+  // Sprint 5 (§1.1 + §6.5): QA-only per-frame moving luminance flash sampler + 500ms idle sampler behind `?qa=1`.
+  let qaFlashTimer: ReturnType<typeof setInterval> | null = null;
+  let qaContextLostCount = 0;
+  let qaLastContextLostTsMs: number | null = null;
+  let qaSampleCtx: CanvasRenderingContext2D | null = null;
+  let qaFlashLog: Array<Record<string, unknown>> | null = null;
+  let qaPrevLuma2: number | null = null;
+  let qaPrevLuma1: number | null = null;
+  let qaFrameSampleCount = 0;
+  const onWebglContextLost = () => {
+    qaContextLostCount++;
+    qaLastContextLostTsMs = Math.round(performance.now());
+  };
+  function sampleQaFrameLuminance(source: "frame" | "interval"): void {
+    if (!qaSampleCtx || !qaFlashLog || disposed || canvas.width <= 0 || canvas.height <= 0) return;
+    try {
+      qaSampleCtx.drawImage(canvas, 0, 0, 16, 16);
+      const pixels = qaSampleCtx.getImageData(0, 0, 16, 16).data;
+      let sum = 0;
+      const count = 16 * 16;
+      for (let i = 0; i < pixels.length; i += 4) {
+        sum += 0.2126 * pixels[i]! + 0.7152 * pixels[i + 1]! + 0.0722 * pixels[i + 2]!;
+      }
+      const meanLuma = Math.round((sum / count) * 100) / 100;
+      if (source === "frame") {
+        qaFrameSampleCount++;
+        const perfBag = (window as unknown as { __ERIDU_PERF__?: Record<string, unknown> }).__ERIDU_PERF__;
+        if (perfBag) perfBag.qaFrameSampleCount = qaFrameSampleCount;
+        if (qaPrevLuma2 !== null && qaPrevLuma1 !== null) {
+          const dPrev = Math.abs(qaPrevLuma1 - qaPrevLuma2);
+          const dNext = Math.abs(qaPrevLuma1 - meanLuma);
+          if (dPrev > 12 && dNext > 12) {
+            qaFlashLog.push({
+              kind: "spike",
+              tsMs: Math.round(performance.now()),
+              meanLuma: qaPrevLuma1,
+              prevLuma: qaPrevLuma2,
+              nextLuma: meanLuma,
+              delta: Math.round(Math.min(dPrev, dNext) * 100) / 100,
+              lens: state.view,
+              day: frame?.day ?? null,
+              lastLensTransition: lastLensTransitionMeta ? { ...lastLensTransitionMeta } : null,
+              contextLostCount: qaContextLostCount,
+              lastContextLostTsMs: qaLastContextLostTsMs,
+            });
+          }
+        }
+        qaPrevLuma2 = qaPrevLuma1;
+        qaPrevLuma1 = meanLuma;
+      }
+      if (meanLuma > 225) {
+        qaFlashLog.push({
+          kind: "bright",
+          source,
+          tsMs: Math.round(performance.now()),
+          meanLuma,
+          lens: state.view,
+          day: frame?.day ?? null,
+          lastLensTransition: lastLensTransitionMeta ? { ...lastLensTransitionMeta } : null,
+          contextLostCount: qaContextLostCount,
+          lastContextLostTsMs: qaLastContextLostTsMs,
+          arrivalEvents: getArrivalEvents(),
+        });
+      }
+    } catch { /* ignore tainted/unavailable canvas readback */ }
+  }
+  if (qaModeEnabled && typeof document !== "undefined") {
+    canvas.addEventListener("webglcontextlost", onWebglContextLost);
+    const perfBag = ((window as unknown as { __ERIDU_PERF__?: Record<string, unknown> }).__ERIDU_PERF__ ??= {});
+    qaFlashLog = [];
+    perfBag.flashLog = qaFlashLog;
+    perfBag.resizeLog = qaResizeLog;
+    perfBag.qaFrameSampleCount = 0;
+    const sampleCanvas = document.createElement("canvas");
+    sampleCanvas.width = 16;
+    sampleCanvas.height = 16;
+    qaSampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+    if (qaSampleCtx) {
+      qaFlashTimer = setInterval(() => sampleQaFrameLuminance("interval"), 500);
+    }
+  }
+
   syncCameraFromSpherical();
+  coldBootMs = Math.round((performance.now() - bootT0) * 100) / 100;
   rafId = requestAnimationFrame(tick);
 
   function dispose() {
     disposed = true;
+    themeObserver?.disconnect();
+    themeObserver = null;
+    if (qaFlashTimer !== null) {
+      clearInterval(qaFlashTimer);
+      qaFlashTimer = null;
+    }
+    if (qaModeEnabled) {
+      canvas.removeEventListener("webglcontextlost", onWebglContextLost);
+    }
+    clearScrubShadowTimer();
+    if (deferredCoverageTimer !== null) {
+      clearTimeout(deferredCoverageTimer);
+      deferredCoverageTimer = null;
+    }
+    cancelDirectShot();
+    userCameraInputListeners.clear();
     cancelAnimationFrame(rafId);
     ro.disconnect();
     window.removeEventListener("keydown", onKeyDown);
@@ -3130,6 +5890,20 @@ export function mountObservatoryScene(
     if (window.__ERIDU_PROTO__) delete window.__ERIDU_PROTO__;
     if (galleryGroup) scene.remove(galleryGroup);
     galleryGeoToDispose?.dispose();
+    scene.remove(directorGroup);
+    mindQuadGeo.dispose();
+    mindInstGeo.dispose();
+    mindLightMat.dispose();
+    flourishRingGeo.dispose();
+    flourishRingMat.dispose();
+    flourishVeilGeo.dispose();
+    flourishVeilMat.dispose();
+    bannerStaffGeo.dispose();
+    bannerStaffMat.dispose();
+    bannerFinialGeo.dispose();
+    bannerFinialMat.dispose();
+    bannerClothGeo.dispose();
+    bannerClothMat.dispose();
     arch.dispose();
     motion.dispose();
     living.dispose();
@@ -3137,6 +5911,8 @@ export function mountObservatoryScene(
     score.dispose();
     districtStudy.dispose();
     for (const actor of actors) actor.dispose();
+    shadowDefer.dispose();
+    stageController.dispose();
     harborShips.dispose();
     agentChars.dispose();
     disposeAssetRegistry(assets);
@@ -3167,12 +5943,23 @@ export function mountObservatoryScene(
     getCameraPose: () => [...camera.position.toArray(),...target.toArray()],
     setPausedRender,
     setMachineEraVisual,
+    setRunScaleScore(nextScore: number) {
+      const clean = Number.isFinite(nextScore) && nextScore > 0 ? nextScore : 0;
+      if (Math.abs(clean - runScaleScore) < 1e-3) return;
+      runScaleScore = clean;
+      if (frame && (showsColumns(state) || (state.layers ?? defaults).citadel) && (state.view === "score" || state.view === "custom")) {
+        score.update(frame, state, arch.scoreSites(), scoreUpdateOptions());
+        overlaysDirty = true;
+        markFrameDirty();
+      }
+    },
     getBuildingScaleRatio: () => arch.getBuildingScaleRatio(),
     getRisingLotDebug: () => arch.getRisingLotDebug(),
     captureDataUrl,
     captureSnapshotPng,
     setRenderDistance: publicSetRenderDistance,
     setAtmospherePreset: publicSetAtmospherePreset,
+    setTimeOfDay: publicSetAtmospherePreset,
     setCinematicLens: publicSetCinematicLens,
     setLivingCityEnabled: publicSetLivingCity,
     setArchitecturalStyle: publicSetArchitecturalStyle,
@@ -3181,6 +5968,44 @@ export function mountObservatoryScene(
     setLevelPreviewOverride: publicSetLevelPreviewOverride,
     getRenderSettings,
     getLivingCityStats: () => living.getStats(),
+    directShot,
+    onUserCameraInput,
+    getSeatAnchor,
+    getCastleAnchor,
+    getMonumentAnchor,
+    setInferenceState,
+    flourish,
+    triggerPolicyFirePulse: protoApi.triggerPolicyFirePulse,
+    getFrameTimeStats,
+    setRenderTier,
+    getRenderTier,
+    setClockMode,
+    advanceFixedStep,
+    setCinemaClock,
+    stepCinemaFrame,
+    isFrameReady,
+    precompileViews,
+    setDayLoadInFlight,
+    resolveAnchor,
+    setFocusSeats,
+    setCurtainSplit,
+    setCurtainSplitLive,
+    getScoreScale,
+    setViewOffsetPx,
+    setStageMode: protoApi.setStageMode,
+    setStageFlows: protoApi.setStageFlows,
+    getStageState: protoApi.getStageState,
+    getLensStats: protoApi.getLensStats,
+    isStageSettled: protoApi.isStageSettled,
+    frameSeats,
+    getAvailableMapWidthPx,
+    getCurtainSplitPx,
+    setHighlightedMessageId: protoApi.setHighlightedMessageId,
+    setHighlightedPolicyId: protoApi.setHighlightedPolicyId,
+    setPolicyFocus: protoApi.setPolicyFocus,
+    projectSeatToScreen,
+    auditStageCoverage: runStageCoverageAudit,
+    getPerfMetrics,
     dispose,
   };
 }

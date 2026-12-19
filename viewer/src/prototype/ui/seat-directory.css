@@ -1,0 +1,274 @@
+/* ============================================================================
+ * OpenERiDU — Real Citizens Directory Popover (§3.6)
+ *
+ * Slot: left 66px, top --topnav-bottom + 12, width 320px, z-index 40.
+ * Narrow (< 900px): single bottom tray above South timeline dock.
+ * ============================================================================ */
+
+.sd-popover {
+  position: fixed;
+  top: calc(var(--topnav-bottom, 58px) + 12px);
+  left: 66px;
+  width: 320px;
+  max-width: calc(100vw - 80px);
+  max-height: calc(100dvh - var(--topnav-bottom, 58px) - var(--dock-h, 68px) - 32px);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md, 4px);
+  border: 1px solid var(--border);
+  background-color: var(--surface-elevated);
+  background-image: var(--atlas-grain);
+  color: var(--foreground);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.sd-head {
+  flex: 0 0 42px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sd-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--foreground);
+}
+
+.sd-close {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 3px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sd-close:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.sd-controls {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sd-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--card);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+
+.sd-search::placeholder {
+  color: var(--muted-foreground);
+}
+
+.sd-sort-wrap {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sd-sort-lbl {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.sd-sort {
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--card);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.sd-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+
+.sd-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.sd-row {
+  appearance: none;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-left: 2px solid transparent;
+  background: var(--card);
+  color: var(--foreground);
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sd-row:hover {
+  background: var(--accent);
+}
+
+.sd-row.is-selected {
+  background: var(--surface-recessed);
+  border-left-color: var(--primary);
+}
+
+.sd-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.sd-crest {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sd-crest svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.sd-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sd-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
+.sd-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+.sd-id {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.sd-role {
+  font-size: 11px;
+  color: var(--foreground-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sd-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--foreground-secondary);
+  white-space: nowrap;
+}
+
+.sd-state.is-awake {
+  color: var(--foreground);
+}
+
+.sd-state.is-asleep {
+  color: var(--c-rest);
+}
+
+.sd-state-mark {
+  display: inline-flex;
+  width: 10px;
+  height: 10px;
+}
+
+.sd-state-mark svg {
+  width: 10px;
+  height: 10px;
+  display: block;
+}
+
+.sd-wealth {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  text-align: right;
+  min-width: 44px;
+}
+
+/* Narrow (< 900px): single bottom tray */
+@media (max-width: 899px) {
+  .sd-popover {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(var(--dock-h, 72px) + 20px);
+    width: auto;
+    max-width: none;
+    max-height: min(52dvh, 440px);
+    border-radius: var(--radius-lg, 6px);
+  }
+  .sd-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .sd-row {
+    min-height: 44px;
+  }
+}

@@ -30,6 +30,12 @@ export const presets = {
   balanced:{graphics:standard,renderDistance:"far",livingCity:true},
   maximum:{graphics:{...standard,buildings:"full",resolution:"200",shadows:"4096",
     reflections:"ultra",contact:"ultra",bloom:"full"},renderDistance:"ultra",livingCity:true},
+  studio:{graphics:{...standard,buildings:"adaptive",resolution:"150",shadows:"2048",
+    reflections:"high",contact:"high",bloom:"soft",haze:"natural"},
+    renderDistance:"far",livingCity:true},
+  cinema:{graphics:{...standard,buildings:"full",resolution:"200",shadows:"4096",
+    reflections:"ultra",contact:"ultra",bloom:"soft",haze:"natural"},
+    renderDistance:"ultra",livingCity:true},
 } as const;
 export type Preset = keyof typeof presets;
 
@@ -74,7 +80,7 @@ export function restoreDisplay(base:ObservatoryState,search:string,storage?:Pick
     result.renderDistance=choice(saved.renderDistance,["near","balanced","far","ultra"] as const,base.renderDistance??"far");
     const query=new URLSearchParams(search);
     if(!query.has("sky"))
-      result.atmospherePreset=choice(saved.atmospherePreset,["golden_hour","mediterranean","cyber_dusk"] as const,base.atmospherePreset??"golden_hour");
+      result.atmospherePreset=choice(saved.atmospherePreset,["golden_hour","mediterranean","cyber_dusk","dawn_eridu"] as const,base.atmospherePreset??"golden_hour");
     const keys:Partial<Record<typeof flags[number],string>>={showLabels:"labels",showSpeechBubbles:"bubbles",showAgentPawns:"pawns"};
     for(const k of flags)if(typeof saved[k]==="boolean" && !query.has(keys[k]??k))result[k]=saved[k];
     return result;
@@ -91,10 +97,10 @@ export function storeDisplay(state:ObservatoryState,storage?:Pick<Storage,"setIt
 }
 
 // Render scale is relative to CSS pixels. Bound total frame-buffer memory
-// even when a window moves from a small panel to a large high-DPI screen.
+// even when a window moves from a small panel to a large high-DPI screen (capped at 8.3M px / 3840x2160).
 export function pixelRatio(mode:Graphics["resolution"],automatic:number,w:number,h:number,maxSize:number) {
   const requested=mode==="auto"?automatic:Number(mode)/100;
-  return Math.min(requested,maxSize/Math.max(1,w,h),Math.sqrt(12_000_000/Math.max(1,w*h)));
+  return Math.min(requested,maxSize/Math.max(1,w,h),Math.sqrt(8_300_000/Math.max(1,w*h)));
 }
 
 // Remove only progressively smaller trim, never switch the whole district

@@ -9,7 +9,7 @@
 
 import type { ResearchDayFrame } from "./types";
 
-export const GAME_CACHE_SCHEMA_VERSION = 5;
+export const GAME_CACHE_SCHEMA_VERSION = 6;
 const DB_NAME = "eridu-game-cache";
 const STORE_NAME = "day_frames";
 const MAX_STORED_FRAMES = 450;

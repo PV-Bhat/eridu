@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Project ERiDU v11 — Interactive 3D Multi-Agent Civilization Observatory. Watch AI agents build, trade, legislate, and evolve a handcrafted sunlit Mediterranean-Mesopotamian metropolis across 10 architectural levels."
+      content="Project ERiDU v12 on Open Eridu — Interactive 3D Multi-Agent Civilization Observatory. Watch AI agents build, trade, legislate, and evolve a handcrafted sunlit Mediterranean-Mesopotamian metropolis across 10 architectural levels."
     />
-    <meta name="theme-color" content="#f5efe3" />
+    <meta name="theme-color" content="#121826" />
+    <style>html, body { background: #121826; color-scheme: dark; margin: 0; }</style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -15,10 +16,10 @@
       media="print" onload="this.media='all'"
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
     />
-    <meta property="og:site_name" content="Project ERiDU" />
+    <meta property="og:site_name" content="Open Eridu" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="%VITE_SITE_URL%/" />
-    <meta property="og:title" content="Project ERiDU v11 — Multi-Agent Civilization Observatory" />
+    <meta property="og:title" content="Project ERiDU v12 — Open Eridu Civilization Observatory" />
     <meta
       property="og:description"
       content="Explore living AI-built cities in interactive 3D: handcrafted L1–L10 Mediterranean-Mesopotamian architecture, real-time trade & signal overlays, and day-by-day civilization evolution."
@@ -26,33 +27,71 @@
     <meta property="og:image" content="%VITE_SITE_URL%/brand/eridu-og-preview.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta
-      property="og:image:alt"
-      content="Project ERiDU handcrafted Classic Mediterranean-Mesopotamian multi-agent city along a sunlit river"
-    />
+    <meta property="og:image:alt" content="open ERiDU multi-agent civilization observatory along a twilight river" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Project ERiDU v11 — Multi-Agent Civilization Observatory" />
+    <meta name="twitter:title" content="Project ERiDU v12 — Open Eridu Civilization Observatory" />
     <meta
       name="twitter:description"
       content="Interactive 3D Multi-Agent Civilization Observatory featuring handcrafted L1–L10 architecture, trade & signal lenses, and day-by-day city evolution."
     />
     <meta name="twitter:image" content="%VITE_SITE_URL%/brand/eridu-og-preview.jpg" />
-    <meta
-      name="twitter:image:alt"
-      content="Project ERiDU handcrafted Classic Mediterranean-Mesopotamian multi-agent city along a sunlit river"
-    />
-    <link rel="icon" type="image/png" href="/brand/eridu-sunburst-64.png" />
+    <meta name="twitter:image:alt" content="open ERiDU multi-agent civilization observatory" />
+    <link rel="icon" type="image/svg+xml" href="./brand/open-eridu-sun-mark.svg" />
     <link rel="stylesheet" href="/src/arrival.css" />
-    <title>Project ERiDU v11 — Multi-Agent Civilization Observatory</title>
+    <title>Project ERiDU v12 — Open Eridu Observatory</title>
   </head>
   <body>
     <div id="app"></div>
-    <div id="arrival" role="status" aria-live="polite">
-      <div class="imprint">ERiDU<small>CIVILIZATION OBSERVATORY</small></div>
+    <div id="arrival" role="status" aria-live="polite" data-state="loading" data-stage="1" style="--arrival-progress:0.05;--dawn-glow-alpha:0.011">
+      <div class="arrival-veil" aria-hidden="true"></div>
+      <div class="arrival-dawn-glow" aria-hidden="true"></div>
+      <div
+        class="arrival-horizon-wrap"
+        role="progressbar"
+        aria-label="Observatory loading progress"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="5"
+      >
+        <div class="arrival-horizon-line"></div>
+      </div>
+      <div class="arrival-stage" aria-hidden="true">
+        <svg class="arrival-logo-svg" viewBox="0 0 1024 455" role="img" aria-label="open ERiDU">
+          <defs>
+            <clipPath id="above-horizon">
+              <rect x="0" y="0" width="1024" height="263" />
+            </clipPath>
+          </defs>
+          <g id="sunburst-clipped" clip-path="url(#above-horizon)">
+            <g id="sunburst" fill="none" stroke="#e8846b" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" opacity="1" transform="translate(0 22.8)">
+              <circle id="sun-disc" cx="505.14" cy="207.86" r="39.82" vector-effect="non-scaling-stroke" />
+              <path id="ray-1" vector-effect="non-scaling-stroke" style="transform-origin:505.14px 207.86px" d="M480.5 194l-1 1 0 1-1 1 0 1-1 1 0 3-1 1 0 4-.5 .5-10 0-.9-.5 0-1-1.6-2-2.5-2.4-5-2.8-7-3.1-20.1-7.7 1.1-.5 2-.2 4 1 3 0 3 .8 4 .3 3 .7 3 .1 4 .8 9 0 3-.8 1-.6 3-3 2 1.9 1 0 1 1 1 0 2 2 1 0 .5 .5Z" />
+              <path id="ray-2" vector-effect="non-scaling-stroke" style="transform-origin:505.14px 207.86px" d="M460 156.1l12 10.2 7 4.9 4 1.6 2 .2 6-2.3 .5 1.3 1 1 0 2 1 1 0 2 1 1 0 1 1 1-.5 .5-2 0-1 1-1 0-2 2-1 0-6.5 6.5 0 1-.5 .5-1-1-1 0-2-2-1 0-1-1-1 0-2.3-2.5 .8-1 .3-3-.3-3-1.3-3-5.2-9-6.4-10Z" />
+              <path id="ray-3" vector-effect="non-scaling-stroke" style="transform-origin:505.14px 207.86px" d="M505 126.4l1.6 8.6 .1 5 .8 3 .1 5 .8 3 .2 4 .7 2 .3 3 .9 2 .2 2 .8 1 .1 1 2.9 3 4.5 1.5 .4 .5 .1 1-1 1 0 2-1 1 0 1-1 1 0 2-.5 .5-4 0-1-1-12 0-1 1-3 0-.5-.5 0-1-1-1 0-2-1-1 0-2-1-1 0-1 .5-.7 1-.1 1-.6 2-.5 2.2-2.1 1.8-4.3 2-9.7 .1-4 .8-4 .1-4 .8-4 .2-5Z" />
+              <path id="ray-4" vector-effect="non-scaling-stroke" style="transform-origin:505.14px 207.86px" d="M550.6 157l-.3 1-1.5 2-.4 1-1.6 2-.3 1-.9 1-3.8 6-3.6 7-.9 3-.1 2 1.2 3 .7 1-1.1 1.5-1 0-1 1-1 0-2 2-1 0-1 1-1 0-9-9-1 0-1-1-1 0-1-1-1 0-.5-.5 1-1 0-2 1-1 0-1 1-1 0-2 1.5-2 5 2 2 0 3-1 6-4 12-10.2 2-1.2Z" />
+              <path id="ray-5" vector-effect="non-scaling-stroke" style="transform-origin:505.14px 207.86px" d="M581.5 188l-20.5 7.8-8 3.7-5 3.1-2.2 2.4-.8 2-.4 7-.6 .5-4 0-1-1-4 0-1.5-1.5 0-10-1-1 0-3-1-1 0-1-1-1 0-1-1-1 .5-.5 1 0 1-1 1 0 2-2 1 0 1-1 1 0 1-.9 2 1.9 3 1.3 9 .2 5-.8 4-.2 3-.8 3 0 3-.8 4-.2 3-.8 3 .2Z" />
+            </g>
+          </g>
+          <g id="open" fill="#f3ede6" fill-rule="evenodd" opacity="0.7">
+            <path id="open-o" d="M363 123.5l-3 .2-2 .7-2 .2-10-.1-3-.9-2 0-2-.8-2-.2-1-.6-2-.5-1-.6-1-.2-6-2.9-3-2-4-3.1-5.4-5.7-2.9-4-2.9-5-.9-2-.6-2-.6-1-.3-2-.6-1-.2-3-.8-3 .1-9 .8-3 .1-2 .8-2 .1-1 1.1-3 1.9-4 1.8-3 .9-1 1.1-2 3.5-3.8 6-5.6 3-2 1-.3 1-.9 1-.2 1-.8 1-.2 1-.8 1-.1 1-.8 1-.1 1-.6 2-.4 2-.9 2-.1 2-.9 8-.4 9 .4 2 .8 3 .4 1 .7 2 .2 1 .7 1 .2 3 1.2 6 3.4 4 2.8 7.1 7.1 3.9 6 3.5 8 .3 2 .8 2 0 2 .9 4 0 6-.8 3-.1 3-1 2-.2 2-.7 1-.1 1-1.2 3-2.2 4-1.9 3-4.1 5-2.2 2.2-5 3.9-8 4.3-3 1.2-1 .1-2 1-1 0ZM341 49.8l-1 .6-4 1.4-6 3.7-3.9 3.5-2.7 3-3.1 5-2 5-.2 2-.9 4 .2 5 .6 2.1 .1 1.9 .9 2 0 1 3 5.8 3.2 4.2 3.8 3.5 6 3.8 2 1 6 2.1 3 .2 2 .7 6 .1 4-.9 2 0 2-.9 2-.3 1-.8 1 0 1-.8 1-.2 4-2.3 5-4.1 4.2-5.1 .4-1 .8-1 .2-1 .9-1 0-1 .9-1 .2-2 .7-1 .9-7-.6-4-.2-3-.9-2-.1-1-1.4-3-3.1-5-5.9-6-5-3.4-1-.2-1-.8-1-.1-1-.8-2-.4-1-.6-2-.1-2-.8-12-.1-1 .1-2 .8Z" />
+            <path id="open-p" d="M491 44.2l4 3.6 3.2 3.2 3.8 6 2.7 7 .1 1 .8 2 .1 2 .9 3 0 15-.8 3-.2 3-2.9 8-2.5 5-1.6 2-.4 1-7.2 7.1-3 2-4 2.2-3 1.3-1 .2-1 .7-2 .3-1 .6-3 .4-2 .8-4 .1-4 .5-3-.1-3-.5-4-.1-2-.8-2-.1-2-.8-2-.4-8-3.6-3-2-5-4.2-.8 .4-.2 37.3-.2 .7-.8 .4-12-.1-.3-.3-.3-1 0-113 .6-.4 1-.1 11 0 1 .4 .1 9.1 .2 1 .7 .3 3-2.8 3-2.1 6-3 1-.1 1-.7 2-.4 1-.6 2-.2 2-.9 3-.1 3-.9 12 0 3 .9 3 .1 2 1 2 .1 1 .7 2 .5 1 .6 1 .2 5 2.7ZM451 49.7l-5 2-2 1-2 1.5-1 .4-6.6 6.4-2.7 4-1.6 3-1.1 3 0 1-.9 3 0 10 .7 2 .3 2 2.1 5 1.8 2.9 2.4 3.1 3.6 3.5 6 4 3 1.1 1 .7 2 .4 1 .6 3 .3 3 .8 5 0 3-.8 3-.2 1-.6 2-.3 1-.8 2-.6 5-2.8 5-4.5 3.2-3.8 .4-1 .9-1 .3-1 .7-1 .2-1 .8-1 0-1 1-2 .1-2 .8-2 .1-8-1-3-.2-2-.7-1-.1-1-1.3-3-4.1-6-4.1-4.1-3-2.2-3.1-1.7-2.9-1.4-1-.1-1-.6-5-1.2-11 0-2 .7Z" />
+            <path id="open-e" d="M586 121.7l-1 0-2 1-2 .1-2 .8-3 .1-3 .8-10 .1-2-.1-3-.8-3-.2-1-.6-2-.3-2-.9-1 0-1-.8-2-.6-5-2.6-2-1.3-5-4-2.4-2.4-3.9-5-3.8-7-1.3-4-.6-1-.1-2-.8-2-.8-9 .7-9 .7-2 .3-2 1.8-5 1.6-3 .2-1 4-6 4.4-4.5 3-2.8 3-2.1 8-4.2 1 0 1-.7 2-.3 1-.7 1-.2 2-.1 2-.9 9-.4 9 .5 2 .9 2 .1 1 .6 2 .3 1 .7 2 .4 1 .8 1 .1 1 .8 1 .3 2 1.1 7 5.1 3.3 3.2 3.1 4 1.1 2 .8 1 .3 1 1.7 3 2.7 8 0 2 .8 3 .1 8-.9 .9-76 0-.7 1.1 .9 3 .3 2 .6 1 .1 1 1.3 3 1.8 3 3.1 4 2.6 2.5 6 4 1 .2 1 .8 1 .2 1 .7 3 1 2 .3 1 .5 8 .7 7-.5 2-.8 2-.2 1-.8 2-.6 5-2.7 5.4-5.3 1.6-2.4 1-.5 13-.1 1.1 1-1.8 4-4.1 6-3.2 3.4-5 4-3 1.7-5 2.5-1 .2ZM536.3 70l.7 .6 1 0 59 0 .7-.6-.1-1-1.2-3-2.2-4-3-4-5.2-4.4-1-.2-1-.9-4-1.9-1-.1-2-.8-2-.3-1-.6-7-.2-6 .2-2 .8-2 .2-1 .6-4 1.4-3 1.7-1 .9-1 .4-6.3 6.2-3.3 6Z" />
+            <path id="open-n" d="M706 123l-12 0-.5-1 0-52-.1-1-.8-2-.2-2-1.3-3-2.3-4-3.8-4-3-2.2-2-1.1-1-.1-1-.8-2-.2-2-.9-5-.1-7 .3-1 .6-2 .2-1 .7-2 .5-2 1-3 1.9-3.4 3.2-2.6 3-2.4 4-.3 1-.6 1-.4 2-.6 1-.2 3-.8 4 0 46-.7 1-12 0-.7-1 0-85 .7-.5 12 0 .7 .5 0 10 .3 .8 3-2.8 4-3 4-2.4 1-.3 1-.7 1-.2 1-.6 2-.4 1-.7 3-.4 2-.8 14 0 1 .2 1 .6 3 .4 1 .7 1 .1 3 1.2 5 2.7 5.5 4.6 3.3 4 2.7 5 1.3 3 .1 1 .8 2 .2 2 .7 2 .1 57Z" />
+          </g>
+          <g id="eridu-wordmark" fill="#f3ede6" fill-rule="evenodd" opacity="1">
+            <path id="E" d="M51 209.2l189 0 .4 .8 0 42-.4 1.2-135 .2-1 0-1 .6-.1 26 1.1 1.2 126 0 .7 .8 .1 1 0 40-.8 .7-126 .1-.5 .2-.5 1-.1 26 .4 1 1.7 .4 136 0 1 .2 .3 1.4 0 50-.3 1.2-190 .2-1.5-.4-.2-195Z" />
+            <path id="R" d="M255 209.5l1-.4 125 0 7 .8 3 .1 3 .7 3 .3 2 .7 2 .1 1 .6 5 1.4 5 2 7 3.7 1 .9 1 .3 4 2.9 4.9 4.4 5.5 6 4 6 4.7 10 1.4 5 .5 1 .2 2 .7 2 .2 3 .8 3 .3 9-.2 12-.9 4-.1 2.2-2 7.8-1.8 5-.7 1-.2 1-.8 1-.1 1-.9 1-.3 1-4.1 6-4.5 5-5.6 5.2-6 4.2-1 .2-4.2 2.4-5.8 2.5-.7 .5-.3 1 30.6 40 2.6 3 1.2 2 11 14 1.2 2 1.9 2 1.8 3-.3 .3-1 .1-60 0-2-.4-24.7-35-1.7-2-3.2-5-1.8-2-12.6-17.8-1-.3-45 0-1 .5-.3 1.6-.2 60-1.5 .4-46 0-1-.3-.3-1.1 0-194ZM303.7 255l0 39 .1 1 1.2 .5 78-.1 2-.8 2-.3 1-.7 1-.3 4.6-3.3 3.8-5 2-5 .1-9-1.2-4-1-2-2.1-3-3.2-3.2-6-3.2-2-.1-2-.8-2-.2-75 0Z" />
+            <path id="i-stem" d="M476 263.3l57-.2 1 .3 .4 .6 0 140-.4 1.2-57 .2-1.3-.4-.1-141Z" />
+            <path id="D" d="M564 209.2l105-.1 8 .9 4 0 3 .7 3 .2 3 .9 2 0 2 .9 2 .1 1 .6 2 .3 6 2 4 1.8 1 .1 1 .8 1 .1 1 .8 1 .2 6 3.2 7 4.3 4 2.8 6 5.2 4.8 5 6.4 8 5.1 8 .2 1 .8 1 .2 1 1.7 3 3.4 9 .3 2 .7 1 .2 2 .9 2 .1 2 .8 2 .2 3 .7 2 .1 4 1 5-.1 20-.9 4-.1 4-.8 2-.1 3-.9 2 0 2-.9 2-.2 2-2.6 8-3.9 9-5.9 10-6.8 9-9.4 9.4-8 6.1-7 4.2-8 3.9-7 2.8-5 1.4-1 .7-2 0-2 1-2 .1-2 .8-3 .2-2 .8-4 .1-5 .9-110-.1-.4-1.3 0-194ZM612 256l0 96 .5 1 .5 .2 58 0 3-.9 2 0 2-.9 2-.2 1-.6 2-.4 4-1.8 8-4.9 5.1-4.5 4.4-5 2-3 .3-1 .9-1 1.9-4 1.9-5 0-1 .9-2 .3-3 .8-2 0-15-.9-3-.2-3-.7-1-.2-2-3-7-2.8-5-3.7-4.9-3-3.1-5-3.9-8-4.4-9-3.2-3-.2-2-.7-59-.2Z" />
+            <path id="U" d="M773 209.3l1-.2 51 .1 .4 .8 0 103 .9 4 .2 3 .6 1 1.2 5 2.3 5 3.8 6 7.6 7.6 4 2.9 7 3.5 2 .6 1 .6 2 .3 1 .7 2 .1 3 .9 9 .6 9-.6 5-1.2 5-1.6 8-4.1 7-5.5 5.2-5.8 3.2-5 .1-1 .9-1 .1-1 .7-1 .5-2 .6-1 1.9-9 0-105 .8-.9 51 0 1 .3 .3 .6 0 116-.9 5-.1 4-.7 2-.2 3-.8 2-.4 3-.6 1-.1 2-5 13-1.7 3-.2 1-.8 1-.3 1-3 5-7 9-5.5 5.4-8 6.2-10 5.8-9 4-4 1.1-2 .9-1 .1-2 .9-2 .1-2 .8-2 .2-2 .7-3 .3-2 .7-4 .1-4 .9-14 .5-19-.6-3-.7-4-.2-2-.7-3-.2-2-.8-3-.3-1-.6-6-1.4-1-.6-2-.5-1-.5-1-.1-1-.7-2-.6-1-.7-1 0-1-.9-1-.1-1-.8-1-.2-4-2.2-7-4.2-4-2.9-4.4-4.2-6.6-7-3.1-4-5.1-8-.3-1-.8-1-.2-1-.7-1-2.9-7-1.9-6 0-1-.9-2-.1-2-.8-2-.1-2-.8-3-.1-3-.8-3-.9-17 0-104Z" />
+          </g>
+        </svg>
+      </div>
       <div class="reading">
-        <strong>Opening the observatory</strong>
-        <div class="progress" aria-hidden="true"><i data-complete></i><i></i><i></i><i></i></div>
-        <span>Project ERiDU · v11</span>
+        <span class="arrival-status">Surveying the valley</span>
+        <div class="arrival-gate" hidden>
+          <button type="button" class="arrival-enter-btn">Enter the city</button>
+        </div>
       </div>
     </div>
     <script type="module" src="/src/boot.ts"></script>

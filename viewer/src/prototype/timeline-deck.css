@@ -1998,6 +1998,16 @@
 
 /* ── Wave 3: Title Sequence, Chronicle, Ceremonies & Director Anchors ───── */
 
+@keyframes eridu-title-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 .eridu-title-overlay {
   position: fixed;
   inset: 0;
@@ -2006,38 +2016,91 @@
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  padding: 32px 24px max(48px, env(safe-area-inset-bottom) + 28px);
-  background:
-    radial-gradient(ellipse 72% 48% at 50% 62%, rgba(245, 239, 227, 0.72) 0%, rgba(245, 239, 227, 0.18) 65%, transparent 100%),
-    linear-gradient(to top, rgba(245, 239, 227, 0.88) 0%, rgba(245, 239, 227, 0.34) 38%, transparent 72%);
+  padding: 28px 24px max(40px, env(safe-area-inset-bottom) + 24px);
+  background: linear-gradient(
+    to top,
+    rgba(245, 239, 227, 0.86) 0,
+    rgba(245, 239, 227, 0.76) 150px,
+    rgba(245, 239, 227, 0.42) 265px,
+    rgba(245, 239, 227, 0) 380px
+  );
   color: var(--foreground);
   text-align: center;
   pointer-events: auto;
+  animation: eridu-title-enter 380ms var(--ease-atlas) both;
   transition: opacity 420ms var(--ease-atlas);
 }
 [data-theme="dark"] .eridu-title-overlay {
-  background:
-    radial-gradient(ellipse 72% 48% at 50% 62%, rgba(22, 18, 14, 0.78) 0%, rgba(22, 18, 14, 0.22) 65%, transparent 100%),
-    linear-gradient(to top, rgba(22, 18, 14, 0.9) 0%, rgba(22, 18, 14, 0.38) 38%, transparent 72%);
+  background: linear-gradient(
+    to top,
+    rgba(14, 18, 28, 0.86) 0,
+    rgba(14, 18, 28, 0.76) 150px,
+    rgba(14, 18, 28, 0.42) 265px,
+    rgba(14, 18, 28, 0) 380px
+  );
 }
 .eridu-title-overlay h1,
 .eridu-title-wordmark {
+  position: relative;
+  isolation: isolate;
   margin: 0;
-  font-family: var(--font-serif);
-  font-size: clamp(38px, 6vw, 68px);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.04;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   color: var(--foreground);
 }
+.eridu-title-wordmark::before {
+  content: "";
+  position: absolute;
+  inset: -28% -22% -12%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    rgba(245, 239, 227, 0.72) 0,
+    rgba(245, 239, 227, 0.5) 45%,
+    rgba(245, 239, 227, 0) 72%
+  );
+}
+[data-theme="dark"] .eridu-title-wordmark::before {
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    rgba(14, 18, 28, 0.72) 0,
+    rgba(14, 18, 28, 0.5) 45%,
+    rgba(14, 18, 28, 0) 72%
+  );
+}
+.eridu-title-lockup {
+  display: block;
+  width: clamp(220px, 32vw, 360px);
+  max-width: calc(100vw - 48px);
+  height: auto;
+  color: var(--foreground);
+  filter: drop-shadow(0 1px 6px rgba(245, 239, 227, 0.55));
+}
+[data-theme="dark"] .eridu-title-lockup {
+  filter: drop-shadow(0 2px 10px rgba(8, 11, 18, 0.65));
+}
+.eridu-title-lockup-sun {
+  color: #e0703a;
+}
+[data-theme="dark"] .eridu-title-lockup-sun {
+  color: #f08a45;
+}
 .eridu-title-tagline {
-  margin: 10px 0 22px;
+  margin: 10px 0 20px;
   max-width: 520px;
   font-family: var(--font-sans);
   font-size: 14.5px;
-  font-weight: 400;
+  font-weight: 450;
   line-height: 1.5;
+  color: var(--foreground);
+  text-shadow: 0 1px 6px rgba(245, 239, 227, 0.72);
+}
+[data-theme="dark"] .eridu-title-tagline {
   color: var(--foreground-secondary);
+  text-shadow: 0 1px 8px rgba(8, 11, 18, 0.75);
 }
 .eridu-title-actions {
   display: flex;
@@ -2070,19 +2133,53 @@
   font-weight: 600;
 }
 .eridu-title-imprint {
-  margin-top: 22px;
+  margin-top: 18px;
+  max-width: calc(100vw - 32px);
   font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--foreground-secondary);
+  text-shadow: 0 1px 4px rgba(245, 239, 227, 0.65);
+}
+[data-theme="dark"] .eridu-title-imprint {
   color: var(--muted-foreground);
+  text-shadow: 0 1px 6px rgba(8, 11, 18, 0.75);
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .eridu-title-actions button {
+    min-height: 44px;
+    height: 44px;
+    padding: 0 20px;
+    font-size: 13.5px;
+  }
+}
+@media (max-width: 520px) {
+  .eridu-title-overlay {
+    padding: 20px 16px max(28px, env(safe-area-inset-bottom) + 18px);
+  }
+  .eridu-title-tagline {
+    font-size: 13.5px;
+    margin: 8px 0 16px;
+  }
+  .eridu-title-actions {
+    gap: 8px;
+  }
+  .eridu-title-actions button {
+    padding: 0 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eridu-title-overlay {
+    animation: none;
+  }
 }
 
 /* Bottom-left 3-line Chronicle feed */
 .eridu-chronicle {
   position: fixed;
   left: 56px;
-  bottom: 86px;
+  bottom: 96px;
   z-index: 28;
   width: min(340px, calc(100vw - 80px));
   display: flex;
@@ -2153,7 +2250,7 @@
 .eridu-chronicle-log {
   position: fixed;
   left: 56px;
-  bottom: 86px;
+  bottom: 96px;
   z-index: 44;
   width: min(380px, calc(100vw - 80px));
   max-height: min(460px, 60dvh);

@@ -235,6 +235,8 @@ export interface StageController {
 
   /** Current active new 3D overlay draw calls (0 — all lens linework lives on Canvas2D). */
   getOverlayDrawCount(): number;
+  /** Reads the cached world head coordinate for a seat without instantiating legacy 3D token meshes. */
+  readSeatWorldHeadInto?(seat: string, out: Vector3): boolean;
   /** Pre-compiles avatar shaders in bounded idle slice so first lens activation has `Δprograms = 0`. */
   prewarmOverlayShaders(camera: PerspectiveCamera, targetScene?: Scene | null, onSyncActors?: () => void): Promise<void>;
   /** Audits EVERY Mesh/InstancedMesh across arch/motion/riverfront/harbor/living/stage for Stage coverage. */
@@ -269,13 +271,38 @@ export function createStageController(deps: StageControllerDeps): StageControlle
   const seatTexture = createSeatTextureStore({ renderer });
   const networkTracker: StageNetworkTracker = createStageNetworkTracker();
 
-  // Retained for API/type compatibility only — never mounted in the 3D scene (§2.2).
-  const tokens = createAgentTokens();
-  const ribbons = createMessageRibbonsLayer();
-  const dials = createMeDials3D();
-  tokens.setVisible(false);
-  ribbons.group.visible = false;
-  dials.setVisible(false);
+  // Sprint 6 (F8): Legacy 3D stage layers (`tokens`, `ribbons`, `dials`) are NEVER mounted in the 3D scene (§2.2).
+  // Construct them lazily on first property access so cold boot pays zero sync geometry/material allocation cost!
+  let lazyTokens: AgentTokensSystem | null = null;
+  let lazyRibbons: MessageRibbonsLayer | null = null;
+  let lazyDials: MeDials3DController | null = null;
+  const ensureTokens = (): AgentTokensSystem => {
+    if (!lazyTokens) {
+      lazyTokens = createAgentTokens();
+      lazyTokens.setVisible(false);
+      if (lastFrame) {
+        lazyTokens.sync(lastFrame, anchorMap, lastSelectedSeat, {
+          machineEraActive: lastMachineEra,
+        });
+        lazyTokens.setVisible(false);
+      }
+    }
+    return lazyTokens;
+  };
+  const ensureRibbons = (): MessageRibbonsLayer => {
+    if (!lazyRibbons) {
+      lazyRibbons = createMessageRibbonsLayer();
+      lazyRibbons.group.visible = false;
+    }
+    return lazyRibbons;
+  };
+  const ensureDials = (): MeDials3DController => {
+    if (!lazyDials) {
+      lazyDials = createMeDials3D();
+      lazyDials.setVisible(false);
+    }
+    return lazyDials;
+  };
 
   // Mount Screen-Space Canvas2D Ink Overlay (z-index 4) & DOM Seat Medallions (z-index 5)
   const overlayParent =
@@ -347,6 +374,7 @@ export function createStageController(deps: StageControllerDeps): StageControlle
     }
   }
 
+  let stageDisposed = false;
   let lastHideDecor = false;
   let lastAppliedStageWhiteout = 0;
   let lastAppliedStagePhase = 0;
@@ -650,12 +678,13 @@ export function createStageController(deps: StageControllerDeps): StageControlle
     }
     seatTexture.commit();
 
-    // Keep token anchor slots synced ONLY so `scene.ts:734` `readSeatWorldHeadInto` resolves world coordinates;
-    // `tokens.group` is never added to the 3D scene.
-    tokens.sync(lastFrame, anchorMap, lastSelectedSeat, {
-      machineEraActive: lastMachineEra,
-    });
-    tokens.setVisible(false);
+    // Sync legacy tokens ONLY if a caller already materialized them (`tokens.group` is never in the 3D scene).
+    if (lazyTokens) {
+      lazyTokens.sync(lastFrame, anchorMap, lastSelectedSeat, {
+        machineEraActive: lastMachineEra,
+      });
+      lazyTokens.setVisible(false);
+    }
 
     networkTracker.update(lastFrame, lastSelectedSeat);
     overlayDirty = true;
@@ -804,10 +833,23 @@ export function createStageController(deps: StageControllerDeps): StageControlle
     group,
     seatTexture,
     dayLoop,
-    tokens,
-    ribbons,
-    dials,
+    get tokens() {
+      return ensureTokens();
+    },
+    get ribbons() {
+      return ensureRibbons();
+    },
+    get dials() {
+      return ensureDials();
+    },
     transition,
+
+    readSeatWorldHeadInto(seat: string, out: Vector3): boolean {
+      const anc = anchorMap.get(seat);
+      if (!anc) return false;
+      out.set(anc.x, anc.y + 2.4, anc.z);
+      return true;
+    },
 
     setView,
     setStageMode,
@@ -1124,43 +1166,127 @@ export function createStageController(deps: StageControllerDeps): StageControlle
     getOverlayDrawCount,
 
     async prewarmOverlayShaders(camera, targetScene = null, onSyncActors) {
+      if (stageDisposed) return;
       const r = renderer as unknown as {
+        compileAsync?: (o: Object3D, c: PerspectiveCamera, ts?: Scene | null) => Promise<unknown>;
         compile?: (o: Object3D, c: PerspectiveCamera, ts?: Scene | null) => void;
       };
-      if (typeof r.compile !== "function") return;
-      const savedVis: Array<{ obj: Object3D; vis: boolean }> = [];
-      const savedCounts: Array<{ mesh: InstancedMesh; count: number }> = [];
-      const prevRt = renderer.getRenderTarget();
+      if (typeof r.compileAsync !== "function" && typeof r.compile !== "function") return;
+
+      type IdleDeadlineLike = { timeRemaining: () => number; didTimeout?: boolean };
+      type RicFn = (cb: (deadline: IdleDeadlineLike) => void, opts?: { timeout: number }) => number;
+
+      const waitIdleSlice = (): Promise<void> =>
+        new Promise((resolve) => {
+          const schedule = () => {
+            if (stageDisposed) {
+              resolve();
+              return;
+            }
+            const ric = (globalThis as { requestIdleCallback?: RicFn }).requestIdleCallback;
+            if (typeof ric === "function") {
+              ric(
+                (deadline) => {
+                  if (stageDisposed) {
+                    resolve();
+                    return;
+                  }
+                  if (deadline && !deadline.didTimeout && deadline.timeRemaining() <= 8) {
+                    schedule();
+                    return;
+                  }
+                  resolve();
+                },
+                { timeout: 1200 },
+              );
+            } else {
+              setTimeout(resolve, 16);
+            }
+          };
+          schedule();
+        });
+
       const offscreenRt = lighting.composer?.renderTarget1 ?? null;
+      const uniqueTargets: Array<Mesh | InstancedMesh> = [];
+      const seenVariantKeys = new Set<string>();
+
       try {
         onSyncActors?.();
         agentChars.group.traverse((obj) => {
-          savedVis.push({ obj, vis: obj.visible });
-          obj.visible = true;
-          if (
-            obj instanceof InstancedMesh &&
-            obj.count === 0 &&
-            obj.instanceMatrix &&
-            obj.instanceMatrix.count >= 1
-          ) {
-            savedCounts.push({ mesh: obj, count: obj.count });
-            obj.count = 1;
-          }
+          if (!(obj instanceof Mesh || obj instanceof InstancedMesh)) return;
+          const matsArr = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+          if (matsArr.length === 0) return;
+          const geo = obj.geometry;
+          const attrs = geo?.attributes ?? {};
+          const matKey = matsArr.map((m) => `${m.type}:${m.customProgramCacheKey?.() ?? ""}:${m.id}`).join("|");
+          const variantKey = [
+            matKey,
+            obj instanceof InstancedMesh ? "I" : "M",
+            obj instanceof InstancedMesh && obj.instanceColor ? "IC" : "",
+            obj.receiveShadow ? "RS" : "",
+            attrs.color ? "VC" : "",
+            attrs.uv ? "UV" : "",
+            attrs.tangent ? "TG" : "",
+          ].join(";");
+          if (seenVariantKeys.has(variantKey)) return;
+          seenVariantKeys.add(variantKey);
+          uniqueTargets.push(obj);
         });
-        if (offscreenRt) renderer.setRenderTarget(offscreenRt);
-        r.compile(agentChars.group, camera, targetScene);
+
+        // Sprint 6 R2 (P6): Strictly ONE unique compile target per deadline-checked idle slice
+        // (`deadline.timeRemaining() > 8ms`), restoring visibility/count synchronously before each
+        // yield so post-reveal frames stay < 50ms while preserving `deltaProgramsStage === 0`!
+        const pending: Promise<unknown>[] = [];
+        for (let i = 0; i < uniqueTargets.length; i++) {
+          if (stageDisposed) break;
+          await waitIdleSlice();
+          if (stageDisposed) break;
+
+          const target = uniqueTargets[i]!;
+          const savedVis: Array<{ obj: Object3D; vis: boolean }> = [];
+          let savedCount: number | null = null;
+          let cur: Object3D | null = target;
+          while (cur) {
+            savedVis.push({ obj: cur, vis: cur.visible });
+            cur.visible = true;
+            if (cur === agentChars.group) break;
+            cur = cur.parent;
+          }
+          if (
+            target instanceof InstancedMesh &&
+            target.count === 0 &&
+            target.instanceMatrix &&
+            target.instanceMatrix.count >= 1
+          ) {
+            savedCount = target.count;
+            target.count = 1;
+          }
+
+          const prevRt = renderer.getRenderTarget();
+          try {
+            if (offscreenRt) renderer.setRenderTarget(offscreenRt);
+            if (typeof r.compileAsync === "function") {
+              pending.push(Promise.resolve(r.compileAsync(target, camera, targetScene)).catch(() => {}));
+            } else {
+              r.compile?.(target, camera, targetScene);
+            }
+          } finally {
+            renderer.setRenderTarget(prevRt);
+            if (savedCount !== null && target instanceof InstancedMesh) {
+              target.count = savedCount;
+            }
+            for (let k = savedVis.length - 1; k >= 0; k--) {
+              const sv = savedVis[k]!;
+              sv.obj.visible = sv.vis;
+            }
+          }
+        }
+        if (pending.length > 0) {
+          await Promise.all(pending);
+        }
       } catch {
         // Safe fallback on headless mock renderers
       } finally {
-        renderer.setRenderTarget(prevRt);
-        for (let i = 0; i < savedCounts.length; i++) {
-          const sc = savedCounts[i]!;
-          sc.mesh.count = sc.count;
-        }
-        for (let i = savedVis.length - 1; i >= 0; i--) {
-          const sv = savedVis[i]!;
-          sv.obj.visible = sv.vis;
-        }
         void lastCameraDistance;
         void lastFovDeg;
       }
@@ -1247,15 +1373,16 @@ export function createStageController(deps: StageControllerDeps): StageControlle
     },
 
     dispose() {
+      stageDisposed = true;
       if (reducedMotionMql && typeof reducedMotionMql.removeEventListener === "function") {
         reducedMotionMql.removeEventListener("change", onReducedMotionChange);
       }
       motion.setInkOverlayBridge?.(null);
       inkOverlay.dispose();
       medallions.dispose();
-      tokens.dispose();
-      ribbons.dispose();
-      dials.dispose();
+      lazyTokens?.dispose();
+      lazyRibbons?.dispose();
+      lazyDials?.dispose();
       seatTexture.dispose();
     },
   };

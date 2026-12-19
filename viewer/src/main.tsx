@@ -3,7 +3,7 @@ import type { RunEntry } from "./app";
 import { resolvePublicUrl } from "./public-url";
 import "./style.css";
 
-// Root `/` launches the flagship Project ERiDU v11 Observatory by default; `?classic=1` opens the legacy viewer.
+// Root `/` launches the flagship Project ERiDU v12 Observatory by default; `?classic=1` opens the legacy viewer.
 // Dynamically split so the classic viewer (`./app` + `./load`) ships ZERO bytes on the prototype boot path (Gate G-P2).
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("app")!;

@@ -1367,7 +1367,7 @@ export function buildProductionChartSvg(opts: {
   parts.push(
     `<line x1="${px}" y1="408" x2="${px + pw}" y2="408" stroke="${border}" stroke-width="1"/>`,
     `<text x="${px}" y="430" fill="${ink}" font-family="${font}" font-size="11.5" font-weight="650">${escSvg(`Run: ${opts.runName}${agentPart} · Day ${opts.currentDay ?? opts.endDay}/${opts.endDay}`)}</text>`,
-    `<text x="${px + pw}" y="430" text-anchor="end" fill="${muted}" font-family="${font}" font-size="11" font-weight="650">${escSvg("Project ERiDU v11 · Open-Source Multi-Agent Observatory")}</text>`,
+    `<text x="${px + pw}" y="430" text-anchor="end" fill="${muted}" font-family="${font}" font-size="11" font-weight="650">${escSvg("Project ERiDU v12 · Open Eridu Observatory")}</text>`,
     `</svg>`,
   );
   return parts.join("\n");

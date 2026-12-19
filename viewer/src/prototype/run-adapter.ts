@@ -18,8 +18,9 @@ import {
   recordColdCompute,
   recordMemoryCacheHit,
   recordServerCacheHit,
-  writePersistedDayFrame,
+  writePersistedDayFrameIdle,
 } from "./game-cache";
+import { markBootPhase, recordWorkerFallbackUsed } from "./perf/boot-critical";
 import { hexSpiral } from "./grid";
 import { MUTED_ROOF_PALETTE } from "./materials";
 import {
@@ -609,7 +610,7 @@ let cachedRunsPromise: Promise<RunOption[]> | null = null;
 
 export type CorpusRunOption = RunOption & { corpusOnly?: boolean };
 
-interface PackedRunBundleV1 {
+export interface PackedRunBundleV1 {
   v: 1;
   manifest: Manifest;
   summary: DaySummary[];
@@ -747,6 +748,18 @@ function loadPackedRunBundle(
     return Promise.reject(new RunLoadError(sourceId, 0, `No pack registered for ${sourceId}`));
   }
   const p = (async () => {
+    // Sprint 6 (F7): Fetch, decompress, and JSON.parse packed `.epack` bundles off the main thread when Worker is available.
+    const channel = getDefaultDayWorkerChannel();
+    if (channel && typeof document !== "undefined") {
+      const publicBase = new URL(resolvePublicUrl("/"), document.baseURI).href;
+      const workerOut = await channel.submit(
+        { kind: "decodePacked", source: sourceId, packUrl, publicBase },
+        (ev) => emitPackedProgress(sourceId, ev),
+      );
+      if (workerOut && "kind" in workerOut && workerOut.kind === "packed" && workerOut.bundle) {
+        return workerOut.bundle;
+      }
+    }
     const res = await fetch(resolvePublicUrl(packUrl), { cache: "force-cache" });
     if (!res.ok) throw new RunLoadError(sourceId, 0, `HTTP ${res.status} loading packed run ${packUrl}`);
     const bytes = await readResponseWithProgress(res, sourceId);
@@ -4362,7 +4375,7 @@ async function loadCommunityDayInternal(
 
     if (!evRes.unavailable) {
       dayFrameCache.set(cacheKey, frame);
-      void writePersistedDayFrame(persistedKey, frame);
+      writePersistedDayFrameIdle(persistedKey, frame);
     }
     return frame;
   })();
@@ -4386,34 +4399,61 @@ export function loadRunAfterlife(
 }
 
 export interface DayRequest {
+  kind?: "day";
   source: string;
   name: string;
   day: number;
   key: string;
   publicBase: string;
-  manifest: Manifest;
-  summary: DaySummary[];
+  manifest?: Manifest;
+  summary?: DaySummary[];
   afterlife: AfterlifeLoadResult;
   /** Cold Dawn #2: when true, worker returns `{ frame, snapshotScore }` for authoritative final-day continuation validation. */
   wrapResult?: boolean;
   /** When true, caller handles `writePersistedDayFrame` after continuation validation so persisted frames are always validated. */
   deferPersist?: boolean;
+  /** Sprint 6 (F7): when true, worker streams snapshot byte progress events back to the main thread. */
+  reportProgress?: boolean;
 }
+export interface PackedDecodeRequest {
+  kind: "decodePacked";
+  source: string;
+  packUrl: string;
+  publicBase: string;
+}
+export type DayWorkerRequest = DayRequest | PackedDecodeRequest;
 export interface DayWorkerResult {
   frame: ResearchDayFrame;
   snapshotScore: number | null;
 }
+export interface PackedWorkerResult {
+  kind: "packed";
+  bundle: PackedRunBundleV1;
+}
+export type DayWorkerResponse = ResearchDayFrame | DayWorkerResult | PackedWorkerResult;
 export type DayReader = (request: DayRequest) => Promise<ResearchDayFrame | DayWorkerResult | null>;
+type InternalDayReader = (
+  request: DayRequest,
+  onProgress?: RunLoadProgressCallback,
+) => Promise<ResearchDayFrame | DayWorkerResult | null>;
 
-let defaultDayWorkerChannel: ReturnType<typeof workerChannel<DayRequest, DayWorkerResult | ResearchDayFrame>> | null = null;
-function getDefaultDayReader(): DayReader | undefined {
+let defaultDayWorkerChannel: ReturnType<
+  typeof workerChannel<DayWorkerRequest, DayWorkerResponse, RunLoadProgressEvent>
+> | null = null;
+function getDefaultDayWorkerChannel() {
   if (typeof Worker === "undefined" || typeof document === "undefined") return undefined;
   if (!defaultDayWorkerChannel) {
-    defaultDayWorkerChannel = workerChannel<DayRequest, DayWorkerResult | ResearchDayFrame>(
+    defaultDayWorkerChannel = workerChannel<DayWorkerRequest, DayWorkerResponse, RunLoadProgressEvent>(
       () => new Worker(new URL("./day.worker.ts", import.meta.url), { type: "module" }),
     );
   }
-  return defaultDayWorkerChannel.submit;
+  return defaultDayWorkerChannel;
+}
+function getDefaultDayReader(): InternalDayReader | undefined {
+  const ch = getDefaultDayWorkerChannel();
+  if (!ch) return undefined;
+  return (req, onProgress) =>
+    ch.submit(req, onProgress) as Promise<ResearchDayFrame | DayWorkerResult | null>;
 }
 
 export function warmPlaybackDay(source: string, day: number, read: DayReader) {
@@ -4421,6 +4461,19 @@ export function warmPlaybackDay(source: string, day: number, read: DayReader) {
 }
 
 const inFlightDayLoads = new Map<string, Promise<ResearchDayFrame>>();
+const looseProgressListeners = new Map<string, Set<RunLoadProgressCallback>>();
+
+function emitLooseProgress(cacheKey: string, event: RunLoadProgressEvent): void {
+  const listeners = looseProgressListeners.get(cacheKey);
+  if (!listeners || listeners.size === 0) return;
+  for (const fn of listeners) {
+    try {
+      fn(event);
+    } catch {
+      // Never let UI progress listener break day loading
+    }
+  }
+}
 
 /** Background-prefetch adjacent research days (`day + 1`) sharing in-flight promises -> `<80ms` day steps! */
 export function prefetchResearchDay(sourceId: string, requestedDay: number): void {
@@ -4569,10 +4622,16 @@ async function loadResearchDayInternal(
       expectedD100Score: expectedD100,
       expectedTargetDay: 400,
     });
-    const allMsgs = Array.isArray(bundle.messages) ? bundle.messages : [];
+    const allMsgs = Array.isArray(bundle.messages) ? bundle.messages.slice().sort((a, b) => a.day - b.day) : [];
+    const sortedFrames = bundle.frames.slice().sort((a, b) => a.day - b.day);
+    let msgCursor = 0;
     let targetFrame: ResearchDayFrame | null = null;
-    for (const rawFrame of bundle.frames) {
-      const dayMsgs = allMsgs.filter((m) => m.day <= rawFrame.day);
+    for (let fi = 0; fi < sortedFrames.length; fi++) {
+      const rawFrame = sortedFrames[fi]!;
+      while (msgCursor < allMsgs.length && allMsgs[msgCursor]!.day <= rawFrame.day) {
+        msgCursor++;
+      }
+      const dayMsgs = msgCursor === 0 ? [] : allMsgs.slice(0, msgCursor);
       const hydrated: ResearchDayFrame = {
         ...rawFrame,
         labLogo: rawFrame.labLogo ? resolvePublicUrl(rawFrame.labLogo) : rawFrame.labLogo,
@@ -4585,6 +4644,7 @@ async function loadResearchDayInternal(
       dayFrameCache.set(`${resolvedId}|${hydrated.day}`, hydrated);
       if (hydrated.day === day) targetFrame = hydrated;
     }
+    markBootPhase("dayFrameResolved");
     if (targetFrame) return targetFrame;
     const fallback = bundle.frames[Math.max(0, Math.min(bundle.frames.length - 1, day - 1))]!;
     return dayFrameCache.get(`${resolvedId}|${fallback.day}`) ?? fallback;
@@ -4618,33 +4678,53 @@ async function loadResearchDayInternal(
       return cached;
     }
 
+    const cleanupLooseListener = () => {
+      if (!onProgress) return;
+      const set = looseProgressListeners.get(cacheKey);
+      if (!set) return;
+      set.delete(onProgress);
+      if (set.size === 0) looseProgressListeners.delete(cacheKey);
+    };
+    if (onProgress) {
+      let set = looseProgressListeners.get(cacheKey);
+      if (!set) {
+        set = new Set();
+        looseProgressListeners.set(cacheKey, set);
+      }
+      set.add(onProgress);
+    }
+
     // Always share an in-flight background prefetch (even when caller passes an AbortSignal),
     // racing only the caller's wait against `signal` so playback never duplicate-fetches `day + 1`.
     const existing = inFlightDayLoads.get(cacheKey);
     if (existing) {
-      const frame = signal
-        ? await new Promise<ResearchDayFrame>((resolve, reject) => {
-            if (signal.aborted) {
-              reject(makeAbortError());
-              return;
-            }
-            const onAbort = () => reject(makeAbortError());
-            signal.addEventListener("abort", onAbort, { once: true });
-            existing.then(
-              (val) => {
-                signal.removeEventListener("abort", onAbort);
-                resolve(val);
-              },
-              (err) => {
-                signal.removeEventListener("abort", onAbort);
-                reject(err);
-              },
-            );
-          })
-        : await existing;
-      if (signal?.aborted) throw makeAbortError();
-      scheduleNextDay();
-      return frame;
+      try {
+        const frame = signal
+          ? await new Promise<ResearchDayFrame>((resolve, reject) => {
+              if (signal.aborted) {
+                reject(makeAbortError());
+                return;
+              }
+              const onAbort = () => reject(makeAbortError());
+              signal.addEventListener("abort", onAbort, { once: true });
+              existing.then(
+                (val) => {
+                  signal.removeEventListener("abort", onAbort);
+                  resolve(val);
+                },
+                (err) => {
+                  signal.removeEventListener("abort", onAbort);
+                  reject(err);
+                },
+              );
+            })
+          : await existing;
+        if (signal?.aborted) throw makeAbortError();
+        scheduleNextDay();
+        return frame;
+      } finally {
+        cleanupLooseListener();
+      }
     }
 
     const loadPromise = (async () => {
@@ -4677,6 +4757,8 @@ async function loadResearchDayInternal(
           }
         }
         dayFrameCache.set(cacheKey, persistedFrame);
+        emitLooseProgress(cacheKey, { phase: "hydrate", loadedBytes: 0, totalBytes: null, fraction: 1 });
+        markBootPhase("dayFrameResolved");
         return persistedFrame;
       }
       const summaryRows = Array.isArray(run.summary) ? run.summary : [];
@@ -4700,7 +4782,7 @@ async function loadResearchDayInternal(
       void continuation.catch(() => {});
       // Cold Dawn #2: Route BOTH intermediate AND final-day (`day === maxDay`) decodes through `day.worker.ts`
       // in parallel with continuation loading, returning authoritative `snapshotScore` for baseline validation!
-      const effectiveReader = read ?? getDefaultDayReader();
+      const effectiveReader: InternalDayReader | undefined = read ?? getDefaultDayReader();
       if (effectiveReader && !isLiveSource && typeof document !== "undefined") {
         // Relative exports resolve against the viewer document. A worker
         // runs under assets/ and would otherwise read a different archive.
@@ -4708,6 +4790,7 @@ async function loadResearchDayInternal(
         const isFinalDay = day === maxDay;
         const useWrapped = !read; // built-in reader always requests `{ frame, snapshotScore }`
         const workerReq: DayRequest = {
+          kind: "day",
           source: resolvedId,
           name: runName,
           day,
@@ -4718,9 +4801,10 @@ async function loadResearchDayInternal(
           afterlife: { status: "missing", series: null },
           ...(useWrapped ? { wrapResult: true } : {}),
           deferPersist: true,
+          reportProgress: true,
         };
         const [rawWorkerOut, rawAfterlifeRes] = await Promise.all([
-          effectiveReader(workerReq),
+          effectiveReader(workerReq, (ev) => emitLooseProgress(cacheKey, ev)),
           continuation,
         ]);
         if (signal?.aborted) throw makeAbortError();
@@ -4757,15 +4841,19 @@ async function loadResearchDayInternal(
             unwrappedFrame.afterlifeResult = afterlifeRes;
             unwrappedFrame.afterlife = afterlifeRes.series ?? undefined;
             dayFrameCache.set(cacheKey, unwrappedFrame);
-            void writePersistedDayFrame(persistedKey, unwrappedFrame);
+            writePersistedDayFrameIdle(persistedKey, unwrappedFrame);
+            markBootPhase("dayFrameResolved");
             return unwrappedFrame;
           }
         }
+        // Sprint 6 (F0): Attribute silent worker fallback explicitly in boot telemetry.
+        recordWorkerFallbackUsed(true);
       }
       const [snapshot,evResult,rawAfterlifeRes]=await Promise.all([
         run.snapshot(day),loadDayEventsFast(resolvedId,run,day,signal),continuation,
       ]);
       if (signal?.aborted) throw makeAbortError();
+      emitLooseProgress(cacheKey, { phase: "hydrate", loadedBytes: 0, totalBytes: null, fraction: 1 });
       const expectedD100 =
         day === maxDay && typeof snapshot.score === "number" && Number.isFinite(snapshot.score) && snapshot.score > 0
           ? Math.round(snapshot.score)
@@ -4794,8 +4882,9 @@ async function loadResearchDayInternal(
       // while NEVER caching frames with unavailable day events so Retry immediately re-fetches!
       if (!evResult.eventsUnavailable) {
         dayFrameCache.set(cacheKey, frame);
-        void writePersistedDayFrame(persistedKey, frame);
+        writePersistedDayFrameIdle(persistedKey, frame);
       }
+      markBootPhase("dayFrameResolved");
       return frame;
     })();
 
@@ -4805,6 +4894,7 @@ async function loadResearchDayInternal(
       scheduleNextDay();
       return frame;
     } finally {
+      cleanupLooseListener();
       if (!signal && inFlightDayLoads.get(cacheKey) === loadPromise) inFlightDayLoads.delete(cacheKey);
     }
   } catch (err) {

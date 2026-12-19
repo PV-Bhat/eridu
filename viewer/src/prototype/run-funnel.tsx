@@ -88,7 +88,7 @@ export function funnelScenarioTag(run: EnrichedRunOption): FunnelScenarioTag {
 }
 
 export const TAG_LABELS: Record<string, string> = {
-  community: "OpenEridu Cities",
+  community: "Open Eridu Cities",
   castle: "Castle",
   solo: "Solo",
   prompt: "Prompt Experiments",
@@ -750,8 +750,8 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
           onClick={onOpenRunSelector}
           onMouseEnter={prefetchRunSelectorModal}
           onFocus={prefetchRunSelectorModal}
-          title="open ERiDU — Multi-Agent Civilization Observatory (browse runs · R)"
-          aria-label="open ERiDU Civilization Observatory"
+          title="Project ERiDU v12 — Open Eridu Civilization Observatory (browse runs · R)"
+          aria-label="Project ERiDU v12"
         >
           <svg
             viewBox="420 120 172 158"
@@ -770,9 +770,10 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
             <rect x="476" y="263" width="59" height="12" rx="1" />
           </svg>
           <span class="rf-nm-brand-word">
-            <span class="rf-nm-brand-open">open</span>
+            <span class="rf-nm-brand-project">project</span>
             <span class="rf-nm-brand-eridu">ERiDU</span>
           </span>
+          <span class="rf-nm-brand-ver">v12</span>
         </button>
 
         <Separator orientation="vertical" className="rf-nm-sep rf-nm-brand-sep" />

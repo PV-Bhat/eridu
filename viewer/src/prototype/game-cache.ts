@@ -119,6 +119,26 @@ export async function writePersistedDayFrame(key: string, frame: ResearchDayFram
   }
 }
 
+/**
+ * Sprint 6 (F7): Defer IndexedDB frame persistence to browser idle time so structured-clone
+ * serialization never competes with `setFrame`, shader compile, or arrival reveal.
+ */
+export function writePersistedDayFrameIdle(key: string, frame: ResearchDayFrame): void {
+  const run = () => {
+    void writePersistedDayFrame(key, frame);
+  };
+  if (typeof window !== "undefined") {
+    const ric = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+    }).requestIdleCallback;
+    if (typeof ric === "function") {
+      ric(run, { timeout: 2500 });
+      return;
+    }
+  }
+  setTimeout(run, 400);
+}
+
 async function prunePersistedFrames(db: IDBDatabase): Promise<void> {
   return new Promise((resolve) => {
     try {

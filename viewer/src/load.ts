@@ -65,10 +65,17 @@ export class Run {
   }
 
   async open(): Promise<this> {
-    this.manifest = await this.json<Manifest>("observer/run_manifest.json");
-    this.summary = (await this.json<{ days: DaySummary[] }>("observer/aggregates/daily_summary.json")).days;
-    this.delivery = await this.json<DeliveryAudit>("observer/aggregates/delivery_audit.json");
-    this.compute = await this.json<ComputeSummary>("observer/aggregates/compute_summary.json");
+    // Sprint 6 (F7): Fetch all 4 run metadata/aggregate files in parallel instead of 4 sequential round-trips.
+    const [manifest, summaryDoc, delivery, compute] = await Promise.all([
+      this.json<Manifest>("observer/run_manifest.json"),
+      this.json<{ days: DaySummary[] }>("observer/aggregates/daily_summary.json"),
+      this.json<DeliveryAudit>("observer/aggregates/delivery_audit.json"),
+      this.json<ComputeSummary>("observer/aggregates/compute_summary.json"),
+    ]);
+    this.manifest = manifest;
+    this.summary = summaryDoc.days;
+    this.delivery = delivery;
+    this.compute = compute;
     return this;
   }
 
@@ -231,7 +238,8 @@ export function openCachedRun(base: string, makeFetch?: (base: string) => FetchT
             const url = isLiveBase
               ? `/data/${base}/${path}?_t=${Date.now()}`
               : `/data/${base}/${path}`;
-            const res = await fetch(resolvePublicUrl(url), { cache: "no-store" });
+            // Sprint 6 (F7): Completed run snapshots/aggregates are immutable — allow HTTP caching for fast warm reloads!
+            const res = await fetch(resolvePublicUrl(url), { cache: isLiveBase ? "no-store" : "default" });
             if (res.ok) return await res.text();
             if (attempt < delays.length && (res.status === 404 || res.status === 503)) {
               await new Promise((r) => setTimeout(r, delays[attempt]));

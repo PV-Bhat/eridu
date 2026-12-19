@@ -73,6 +73,8 @@ import {
   type RoadAppearanceTextureSet,
   type SteampunkStyleMaterialSet,
 } from "./assets/steampunk-textures";
+import { getArrivalEvents, onArrivalComplete } from "../arrival";
+import { installProgramAudit } from "./perf/program-audit";
 import type { ArchitecturalStyleId, AtmospherePreset, InfoView, RoadAppearanceId } from "./types";
 
 export type { ConcreteRoadAppearanceId, SteampunkStyleMaterialSet } from "./assets/steampunk-textures";
@@ -243,6 +245,8 @@ export interface ObservatoryMaterials {
   getCloudShadowStrength?: () => number;
   /** Updates PBR IBL environment reflections across all scene materials (e.g. from loaded CC0 cloud skyboxes). */
   setEnvironmentMap?: (envTex: Texture) => void;
+  /** Sprint 6 (F4): Registers external PBR materials (e.g. architecture/motion) so skybox env swaps update them with zero shader split. */
+  registerEnvMaterial?: (mat: MeshStandardMaterial) => void;
   /** Syncs atmosphere-reactive materials (especially GTA river water reflections & sun-glint path) to active preset. */
   setAtmosphere?: (preset: AtmospherePreset) => void;
   /** Locks water sun-glints and specular highlights directly to the live scene sun direction vector. */
@@ -252,8 +256,10 @@ export interface ObservatoryMaterials {
   /** Live-switches all road, curb, junction & courtyard textures across the 4 Sumer-Steampunk road appearances with zero GPU leaks. */
   setRoadAppearance: (appearance: Exclude<RoadAppearanceId, "auto">) => void;
   getRoadAppearance?: () => Exclude<RoadAppearanceId, "auto">;
-  /** Progressively upgrades fast-boot 128² procedural PBR textures to 256² during browser idle slices (<=50ms/slot). */
-  scheduleIdleTextureUpgrade?: () => void;
+  /** Progressively upgrades fast-boot 128² procedural PBR textures to 256² during browser idle slices (1 texture/slice, >8ms remaining). */
+  scheduleIdleTextureUpgrade?: (delayMs?: number) => void;
+  /** Sprint 6 R2 (P3): Pre-uploads Frame-1 atlases & shared shader textures to GPU during the compile hold so firstDraw never stalls on texture uploads. */
+  initBootTextures?: (targetRenderer?: WebGLRenderer) => void;
   /** Telemetry for post-first-frame idle procedural PBR texture upgrade (Opus #251). */
   getTextureUpgradeStats?: () => {
     currentTexResolution: number;
@@ -316,6 +322,8 @@ export interface LightingAndPost {
   ensureComposerSize: () => void;
   /** Pre-allocates the analytical MSAA `diagram` render target during arrival splash so first lens switch has 0 target-alloc hitch (G-P8). */
   prewarmDiagramTarget?: () => void;
+  /** Sprint 6 R2 (P3): Compiles active Frame-1 composer post-pass materials (LUT/bloom/output) against their exact matching render targets during the compile hold. */
+  precompilePostPasses?: (targetRenderer?: WebGLRenderer, targetCamera?: Camera) => Promise<void>;
   /** Sprint 5 (§1.3 item 1): Computes linear sky horizon colour from live sky uniforms. */
   skyHorizonLinear?: (out?: Color) => Color;
   /** Sprint 5 (§1.3 + W4): Binds terrain horizon haze uniform and `.obs-shell` element for single-source atmosphere sync. */
@@ -2192,14 +2200,15 @@ float eriduCloudShade(vec3 viewPos) {
   ): void => {
     mat.roughnessMap = null;
     markStageCovered(mat, flattenable ? "building" : "landmark");
-    // Program Diet: `uInfoRough` is a uniform — exclude it from `customProgramCacheKey` to avoid duplicate programs!
-    const key = flattenable
-      ? `eridu_whiteout_flat_v12_stage_${surfaceTag}`
-      : `eridu_whiteout_v12_stage_${surfaceTag}`;
-    const stageCapScale = flattenable ? STAGE_CAP_ORDINARY : STAGE_CAP_LANDMARK;
+    // Sprint 6 R2 Program Diet: `uIsBrickPool`, `uIsTimberPool`, `uIsStonePool`, `uIsFoliagePool`, `uIsReedPool`,
+    // `uAllowTradeFlatten`, `uTopLift`, `uAllowMetalHighlight`, and `uInfoRough` are uniforms — collapsing all 7
+    // asset whiteout keys down to 2 (`roof` vs unified `masonry`) with bit-for-bit identical shading!
     const isRoof = surfaceTag === "roof";
+    const key = isRoof ? "eridu_whiteout_v14_stage_roof" : "eridu_whiteout_v14_stage_masonry";
+    const stageCapScale = flattenable ? STAGE_CAP_ORDINARY : STAGE_CAP_LANDMARK;
     const isBrickPool = surfaceTag === "brick";
     const isTimberPool = surfaceTag === "timber";
+    const isStonePool = surfaceTag === "stone";
     const isReedPool = surfaceTag === "reeds";
     const isFoliagePool = surfaceTag === "foliage" || isReedPool;
     const allowMetalHighlight = surfaceTag === "stone" || surfaceTag === "plaster" || surfaceTag === "brick";
@@ -2209,52 +2218,62 @@ float eriduCloudShade(vec3 viewPos) {
       shader.uniforms.uWhiteout = whiteoutUniform;
       shader.uniforms.uLanterns = eraNightUniform;
       shader.uniforms.uTradeFlatten = tradeFlattenUniform;
+      shader.uniforms.uAllowTradeFlatten = { value: flattenable ? 1.0 : 0.0 };
+      shader.uniforms.uTopLift = { value: flattenable ? 1.0 : 0.98 };
+      shader.uniforms.uAllowMetalHighlight = { value: allowMetalHighlight ? 1.0 : 0.0 };
+      shader.uniforms.uIsBrickPool = { value: isBrickPool ? 1.0 : 0.0 };
+      shader.uniforms.uIsTimberPool = { value: isTimberPool ? 1.0 : 0.0 };
+      shader.uniforms.uIsStonePool = { value: isStonePool ? 1.0 : 0.0 };
+      shader.uniforms.uIsFoliagePool = { value: isFoliagePool ? 1.0 : 0.0 };
+      shader.uniforms.uIsReedPool = { value: isReedPool ? 1.0 : 0.0 };
       shader.uniforms.uInfoRough = { value: infoRoughness };
       shader.uniforms.uFlatAlabasterCol = { value: flatAlabasterCol };
       shader.uniforms.uLandmarkAlabasterCol = { value: landmarkAlabasterCol };
       bindStageUniforms(shader, stageCapScale, 0.0);
 
       let vShader =
-        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}${isReedPool ? "uniform float uTime;\n" : ""}uniform float uWhiteout;\nuniform float uTradeFlatten;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
+        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}${isRoof ? "" : "uniform float uTime;\nuniform float uIsReedPool;\nuniform float uIsBrickPool;\nuniform float uIsTimberPool;\nuniform float uIsFoliagePool;\n"}uniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uAllowTradeFlatten;\nuniform float uAllowMetalHighlight;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
         shader.vertexShader.replace(
           "#include <beginnormal_vertex>",
           `#include <beginnormal_vertex>\n${STAGE_FLATTEN_BEGINNORMAL_GLSL}`,
         );
-      const reedWindSway = isReedPool
-        ? `
-          // World-coherent traveling river breeze on foxtail stalks & plumes (pebbles/roots at y <= 0.16 stay pinned)
-          float _reedH = smoothstep(0.16, 1.26, position.y);
-          float _reedFlex = _reedH * _reedH;
-          if (_reedFlex > 0.0005) {
-            vec3 _reedOrigin = vec3(0.0);
-            #ifdef USE_INSTANCING
-              _reedOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-            #else
-              _reedOrigin = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-            #endif
-            float _gPhase = _reedOrigin.x * 0.12 + _reedOrigin.z * 0.095 - uTime * 1.48;
-            float _gWave = sin(_gPhase) + 0.45 * sin(_gPhase * 1.93 + 1.4);
-            float _flut = sin(uTime * 3.35 + _reedOrigin.x * 0.72 + _reedOrigin.z * 0.64 + position.x * 4.2 + position.z * 3.6);
-            vec3 _windW = vec3(
-              (_gWave * 0.175 + _flut * 0.036) * _reedFlex,
-              0.0,
-              (_gWave * 0.105 + _flut * 0.028) * _reedFlex
-            );
-            #ifdef USE_INSTANCING
-              vec3 _axX = normalize((modelMatrix * vec4(instanceMatrix[0].xyz, 0.0)).xyz);
-              vec3 _axZ = normalize((modelMatrix * vec4(instanceMatrix[2].xyz, 0.0)).xyz);
-              float _lx = dot(_windW, _axX);
-              float _lz = dot(_windW, _axZ);
-            #else
-              float _lx = _windW.x;
-              float _lz = _windW.z;
-            #endif
-            transformed.x += _lx;
-            transformed.z += _lz;
-            transformed.y -= (_lx * _lx + _lz * _lz) * 0.42;
+      const reedWindSway = isRoof
+        ? ""
+        : `
+          if (uIsReedPool > 0.5) {
+            // World-coherent traveling river breeze on foxtail stalks & plumes (pebbles/roots at y <= 0.16 stay pinned)
+            float _reedH = smoothstep(0.16, 1.26, position.y);
+            float _reedFlex = _reedH * _reedH;
+            if (_reedFlex > 0.0005) {
+              vec3 _reedOrigin = vec3(0.0);
+              #ifdef USE_INSTANCING
+                _reedOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+              #else
+                _reedOrigin = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+              #endif
+              float _gPhase = _reedOrigin.x * 0.12 + _reedOrigin.z * 0.095 - uTime * 1.48;
+              float _gWave = sin(_gPhase) + 0.45 * sin(_gPhase * 1.93 + 1.4);
+              float _flut = sin(uTime * 3.35 + _reedOrigin.x * 0.72 + _reedOrigin.z * 0.64 + position.x * 4.2 + position.z * 3.6);
+              vec3 _windW = vec3(
+                (_gWave * 0.175 + _flut * 0.036) * _reedFlex,
+                0.0,
+                (_gWave * 0.105 + _flut * 0.028) * _reedFlex
+              );
+              #ifdef USE_INSTANCING
+                vec3 _axX = normalize((modelMatrix * vec4(instanceMatrix[0].xyz, 0.0)).xyz);
+                vec3 _axZ = normalize((modelMatrix * vec4(instanceMatrix[2].xyz, 0.0)).xyz);
+                float _lx = dot(_windW, _axX);
+                float _lz = dot(_windW, _axZ);
+              #else
+                float _lx = _windW.x;
+                float _lz = _windW.z;
+              #endif
+              transformed.x += _lx;
+              transformed.z += _lz;
+              transformed.y -= (_lx * _lx + _lz * _lz) * 0.42;
+            }
           }
-        `
-        : "";
+        `;
       const worldPosCapture = `
           ${reedWindSway}
           vec4 _eriduWpLocal = vec4(transformed, 1.0);
@@ -2266,31 +2285,22 @@ float eriduCloudShade(vec3 viewPos) {
           vEriduWorldPos = (modelMatrix * _eriduWpLocal).xyz;
           vEriduWorldNormal = normalize(mat3(modelMatrix) * _eriduWN);
       `;
-      if (flattenable) {
-        vShader = vShader.replace(
-          "#include <begin_vertex>",
-          `
-          #include <begin_vertex>
+      vShader = vShader.replace(
+        "#include <begin_vertex>",
+        `
+        #include <begin_vertex>
+        if (uAllowTradeFlatten > 0.5) {
           #ifdef USE_INSTANCING_COLOR
             float instTintV = clamp(length(instanceColor.rgb - vec3(1.0)) * 2.8, 0.0, 1.0);
           #else
             float instTintV = 0.0;
           #endif
           transformed.y *= mix(1.0, 0.14, uTradeFlatten * (1.0 - instTintV * 0.86));
-          ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
-          ${worldPosCapture}
-          `,
-        );
-      } else {
-        vShader = vShader.replace(
-          "#include <begin_vertex>",
-          `
-          #include <begin_vertex>
-          ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
-          ${worldPosCapture}
-          `,
-        );
-      }
+        }
+        ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
+        ${worldPosCapture}
+        `,
+      );
       shader.vertexShader = "varying vec3 vCivicLocal; varying vec2 vGlassUV;\n" + vShader.replace(
         "#include <color_vertex>",
         `
@@ -2328,14 +2338,6 @@ float eriduCloudShade(vec3 viewPos) {
 
       // Classify the original face pigment before the district tint.
       // Eliminates bricks/stone mortar stamped onto fountain water, clay-pit mud, wooden beams, hedges, and bronze finials!
-      const suppressMapExpr = isRoof
-        ? "0.0"
-        : isTimberPool
-          ? "max(max(_mWater, _mMetal), max(_mFoliage, _mDarkRecess))"
-          : isFoliagePool
-            ? "max(max(_mWater, _mMetal), max(_mTimber, _mDarkRecess))"
-            : "max(max(_mWater, _mMetal), max(_mFoliage, max(_mTimber, max(_mEarthFlat, _mDarkRecess))))";
-
       const surfaceClassifyGlsl = isRoof
         ? `
           float _mWater = 0.0;
@@ -2364,16 +2366,14 @@ float eriduCloudShade(vec3 viewPos) {
             * (1.0 - _mWater);
 
           // 3. Burnished brass / bronze / gold finials (architectural pools only — never wheat/thatch!)
-          float _mMetal = ${
-            allowMetalHighlight
-              ? `smoothstep(0.60, 0.72, _vc.r)
-            * smoothstep(0.44, 0.56, _vc.g)
-            * smoothstep(0.28, 0.40, _vc.r - _vc.b)
-            * smoothstep(0.18, 0.28, _vc.g - _vc.b)
-            * (1.0 - smoothstep(0.20, 0.30, _vc.r - _vc.g))
-            * (1.0 - _mWater) * (1.0 - _mFoliage)`
-              : "0.0"
-          };
+          float _mMetal = uAllowMetalHighlight > 0.5
+            ? smoothstep(0.60, 0.72, _vc.r)
+              * smoothstep(0.44, 0.56, _vc.g)
+              * smoothstep(0.28, 0.40, _vc.r - _vc.b)
+              * smoothstep(0.18, 0.28, _vc.g - _vc.b)
+              * (1.0 - smoothstep(0.20, 0.30, _vc.r - _vc.g))
+              * (1.0 - _mWater) * (1.0 - _mFoliage)
+            : 0.0;
 
           // 4. Timber / cedar wood beams, crane posts, tree trunks & shutters (warm brown, excludes brick-red)
           float _mTimber = smoothstep(0.08, 0.16, _vc.r - _vc.b)
@@ -2388,18 +2388,21 @@ float eriduCloudShade(vec3 viewPos) {
           float _isEarthHue = smoothstep(0.08, 0.18, _vc.r - _vc.b)
             * (1.0 - smoothstep(1.85, 2.45, _rgRatio))
             * (1.0 - smoothstep(0.62, 0.74, _vcLum));
-          float _mEarthFlat = ${
-            isBrickPool
-              ? `max(_upFace, _isEarthHue * smoothstep(0.28, 0.56, _nyAbs)) * (1.0 - _mWater) * (1.0 - _mFoliage)`
-              : `_upFace * _isEarthHue * (1.0 - _mWater) * (1.0 - _mFoliage)`
-          };
+          float _mEarthFlat = mix(
+            _upFace * _isEarthHue,
+            max(_upFace, _isEarthHue * smoothstep(0.28, 0.56, _nyAbs)),
+            uIsBrickPool
+          ) * (1.0 - _mWater) * (1.0 - _mFoliage);
           // Prevent flat ground soil from stealing timber grain mask
           _mTimber *= (1.0 - _mEarthFlat * 0.75);
 
           // 6. Dark window / doorway recesses & forged iron
           float _mDarkRecess = (1.0 - smoothstep(0.15, 0.24, _vcLum)) * (1.0 - _mWater);
 
-          float _mSuppressMap = ${suppressMapExpr};
+          float _supFoliage = _mFoliage * (1.0 - uIsFoliagePool);
+          float _supTimber = _mTimber * (1.0 - uIsTimberPool);
+          float _supEarth = _mEarthFlat * (1.0 - max(uIsTimberPool, uIsFoliagePool));
+          float _mSuppressMap = max(max(_mWater, _mMetal), max(_mDarkRecess, max(_supFoliage, max(_supTimber, _supEarth))));
         `;
 
       // Surface class depends only on the authored vertex color and normal.
@@ -2467,7 +2470,6 @@ float eriduCloudShade(vec3 viewPos) {
       // Unified Warm Limestone / Navy Slate Survey Plate shader mix (Blueprint §1.2 & §4.4):
       // Both `uWhiteout` and `uStageWhiteout` output identical plate colours (22% light / 15% dark roof hue kept,
       // <= 60% Policies brass district shade mixed into plate colour, Trade semantic tint preserved when `uTradeFlatten > 0.5`).
-      const topLiftExpr = flattenable ? "1.0" : "0.98";
       const plateMixGlsl = isRoof
         ? `
           float _effPlateW = max(uWhiteout, uStageWhiteout);
@@ -2480,19 +2482,15 @@ float eriduCloudShade(vec3 viewPos) {
             diffuseColor.rgb = mix(diffuseColor.rgb, _roofPlate, _effPlateW);
           }
         `
-        : isFoliagePool
-          ? `
-            float _effPlateW = max(uWhiteout, uStageWhiteout);
-            if (_effPlateW > 0.004) {
+        : `
+          float _effPlateW = max(uWhiteout, uStageWhiteout);
+          if (_effPlateW > 0.004) {
+            if (uIsFoliagePool > 0.5) {
               diffuseColor.rgb = mix(diffuseColor.rgb, uStageTreeCol, _effPlateW * uStageTreeMix);
-            }
-          `
-          : `
-            float _effPlateW = max(uWhiteout, uStageWhiteout);
-            if (_effPlateW > 0.004) {
+            } else {
               vec3 _stWn = normalize(vEriduWorldNormal + vec3(0.0, 0.0001, 0.0));
               float _stUp = clamp(_stWn.y, 0.0, 1.0);
-              vec3 _stBaseCol = mix(uStageParcelEdgeCol, uStageReliefTopCol * ${topLiftExpr}, smoothstep(0.18, 0.72, _stUp));
+              vec3 _stBaseCol = mix(uStageParcelEdgeCol, uStageReliefTopCol * uTopLift, smoothstep(0.18, 0.72, _stUp));
               float _stStepShade = mix(0.95, 1.0, clamp(vStageHeight01 * 0.7 + _stUp * 0.3, 0.0, 1.0));
               vec3 _plateCol = _stBaseCol * _stStepShade;
               if (vInstanceTint > 0.005) {
@@ -2501,7 +2499,8 @@ float eriduCloudShade(vec3 viewPos) {
               }
               diffuseColor.rgb = mix(diffuseColor.rgb, _plateCol, _effPlateW);
             }
-          `;
+          }
+        `;
 
       const postColorMix = `
           #include <color_fragment>
@@ -2511,7 +2510,7 @@ float eriduCloudShade(vec3 viewPos) {
 
       const fShader = surfaceVaryings +
         STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL +
-        `uniform float uTime;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
+        `${isRoof ? "" : "uniform float uIsTimberPool;\nuniform float uIsStonePool;\nuniform float uIsFoliagePool;\n"}uniform float uTime;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uTopLift;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
         shader.fragmentShader
           .replace(
             "#include <map_fragment>",
@@ -2604,45 +2603,46 @@ float eriduCloudShade(vec3 viewPos) {
             `
             #include <emissivemap_fragment>
             float _effEmissW = max(uWhiteout, uStageWhiteout);
-            ${allowMetalHighlight || surfaceTag === "body" || isTimberPool ? `
+            ${!isRoof ? `
             // Classic window UVs carry their own coordinates. Resolve the
             // sash and transom only when the view can distinguish them.
             vec2 pane = vGlassUV;
             vec2 footprint = fwidth(pane);
-            if (_effEmissW < .01 && pane.x >= 31.99) {
-              ${arcade}            } else if (_effEmissW < 0.01 && pane.x >= 0.0 && pane.x <= 1.0 && abs(vEriduWorldNormal.y) < 0.16) {
-              vec2 dist = abs(pane-vec2(0.5,0.65));
-              vec2 frame = smoothstep(vec2(0.008),vec2(0.038)+footprint*0.34,dist);
-              vec2 border = min(pane,1.0-pane);
-              float detail = 1.0-smoothstep(0.075,0.27,max(footprint.x,footprint.y));
-              float clear = mix(0.88,frame.x*frame.y*smoothstep(0.012,0.058,min(border.x,border.y)),detail);
-              vec3 viewDir = normalize(cameraPosition-vEriduWorldPos);
-              float rim = pow(max(0.0,1.0-abs(dot(normalize(vEriduWorldNormal),viewDir))),3.0);
-              float dusk = clamp(uLanterns*2.7,0.0,1.0);
-              float sky = 0.19+0.46*rim+0.42*pane.y;
-              // Smooth room gradients avoid slicing a pane at a grid boundary.
-              float room = 0.5+0.5*sin(dot(vEriduWorldPos,vec3(0.74,1.52,0.65)));
-              vec3 glass = mix(vec3(0.012,0.028,0.044),vec3(0.107,0.192,0.235),sky);
-              glass *= (1.0-dusk*0.9)*(0.35+0.55*room);
-              float lamp = dusk*${isTimberPool ? "(0.52+0.48*room)" : "smoothstep(0.45,0.91,room)"};
-              vec3 lit = mix(vec3(1.0,0.54,0.19),vec3(1.0,0.34,0.055),room);
-              totalEmissiveRadiance += (glass + lit*lamp*(1.75-0.65*pane.y))*clear;
-            } else if (${isTimberPool?"false":"true"} && uLanterns > 0.001 && _effEmissW < 0.01 && _mDarkRecess > 0.2
-                && abs(vEriduWorldNormal.y) < 0.16 && vEriduWorldPos.y > 1.15) {
-              vec3 bay = floor(vEriduWorldPos * vec3(0.32, 0.30, 0.32) + 0.5);
-              float seed = fract(sin(dot(bay,vec3(12.81,31.72,7.53))) * 4245.18);
-              float glow = smoothstep(0.35,0.87,seed) * _mDarkRecess * min(1.0, uLanterns * 2.45);
-              totalEmissiveRadiance += vec3(1.65,0.67,0.15) * glow;
-            }` : ""}
-            ${surfaceTag==="stone" ? `
-            // Grazing pools of amber light climb the keep and gate piers.
-            if (_effEmissW<.01 && uLanterns>.001) {
-              vec2 wall=abs(vCivicLocal.xz);
-              float u=min(wall.x,wall.y),v=max(wall.x,wall.y);
-              float h=max(.0,vCivicLocal.y);
-              float cone=1.-smoothstep(.0,.9+h*.16,min(abs(u-2.2),abs(u-6.65)));
-              float reach=smoothstep(4.5,6.8,v)*(1.-smoothstep(1.,10.,h))*(1.-smoothstep(9.,11.,v));
-              totalEmissiveRadiance+=vec3(.95,.39,.093)*reach*(.11+.69*cone)*min(uLanterns*2.7,1.);
+            if (uIsFoliagePool < 0.5) {
+              if (_effEmissW < .01 && pane.x >= 31.99) {
+                ${arcade}              } else if (_effEmissW < 0.01 && pane.x >= 0.0 && pane.x <= 1.0 && abs(vEriduWorldNormal.y) < 0.16) {
+                vec2 dist = abs(pane-vec2(0.5,0.65));
+                vec2 frame = smoothstep(vec2(0.008),vec2(0.038)+footprint*0.34,dist);
+                vec2 border = min(pane,1.0-pane);
+                float detail = 1.0-smoothstep(0.075,0.27,max(footprint.x,footprint.y));
+                float clear = mix(0.88,frame.x*frame.y*smoothstep(0.012,0.058,min(border.x,border.y)),detail);
+                vec3 viewDir = normalize(cameraPosition-vEriduWorldPos);
+                float rim = pow(max(0.0,1.0-abs(dot(normalize(vEriduWorldNormal),viewDir))),3.0);
+                float dusk = clamp(uLanterns*2.7,0.0,1.0);
+                float sky = 0.19+0.46*rim+0.42*pane.y;
+                // Smooth room gradients avoid slicing a pane at a grid boundary.
+                float room = 0.5+0.5*sin(dot(vEriduWorldPos,vec3(0.74,1.52,0.65)));
+                vec3 glass = mix(vec3(0.012,0.028,0.044),vec3(0.107,0.192,0.235),sky);
+                glass *= (1.0-dusk*0.9)*(0.35+0.55*room);
+                float lamp = dusk * mix(smoothstep(0.45,0.91,room), 0.52+0.48*room, uIsTimberPool);
+                vec3 lit = mix(vec3(1.0,0.54,0.19),vec3(1.0,0.34,0.055),room);
+                totalEmissiveRadiance += (glass + lit*lamp*(1.75-0.65*pane.y))*clear;
+              } else if (uIsTimberPool < 0.5 && uLanterns > 0.001 && _effEmissW < 0.01 && _mDarkRecess > 0.2
+                  && abs(vEriduWorldNormal.y) < 0.16 && vEriduWorldPos.y > 1.15) {
+                vec3 bay = floor(vEriduWorldPos * vec3(0.32, 0.30, 0.32) + 0.5);
+                float seed = fract(sin(dot(bay,vec3(12.81,31.72,7.53))) * 4245.18);
+                float glow = smoothstep(0.35,0.87,seed) * _mDarkRecess * min(1.0, uLanterns * 2.45);
+                totalEmissiveRadiance += vec3(1.65,0.67,0.15) * glow;
+              }
+              // Grazing pools of amber light climb the keep and gate piers (stone pools only).
+              if (uIsStonePool > 0.5 && _effEmissW<.01 && uLanterns>.001) {
+                vec2 wall=abs(vCivicLocal.xz);
+                float u=min(wall.x,wall.y),v=max(wall.x,wall.y);
+                float h=max(.0,vCivicLocal.y);
+                float cone=1.-smoothstep(.0,.9+h*.16,min(abs(u-2.2),abs(u-6.65)));
+                float reach=smoothstep(4.5,6.8,v)*(1.-smoothstep(1.,10.,h))*(1.-smoothstep(9.,11.,v));
+                totalEmissiveRadiance+=vec3(.95,.39,.093)*reach*(.11+.69*cone)*min(uLanterns*2.7,1.);
+              }
             }` : ""}
             if (_mWater > 0.02 && _effEmissW < 0.99) {
               vec3 _fwV = normalize(vViewPosition);
@@ -2659,6 +2659,49 @@ float eriduCloudShade(vec3 viewPos) {
     };
   };
 
+  // Sprint 6 R2 Program Diet: Shared uniform descriptor & GLSL snippet unifying all StageSurfaceKind
+  // variants into 1 program for `applyStandardWhiteoutShader` and 1 program for `applySteampunkWhiteoutShader`!
+  const STAGE_PLATE_MIX_ONE = { value: 1.0 };
+  const resolveStagePlateParams = (stageSurface: StageSurfaceKind) => {
+    const shouldCrush = stageSurface === "building" || stageSurface === "landmark" || stageSurface === "roof";
+    const plateMode = stageSurface === "roof" ? 1.0 : stageSurface === "building" || stageSurface === "landmark" ? 2.0 : 0.0;
+    const flatPlateCol =
+      stageSurface === "water"
+        ? stageUniforms.uStageWaterCol
+        : stageSurface === "parcel"
+          ? stageUniforms.uStageParcelCol
+          : stageSurface === "road"
+            ? stageUniforms.uStageRoadCol
+            : stageSurface === "bridge"
+              ? stageUniforms.uStageBridgeCol
+              : stageSurface === "tree"
+                ? stageUniforms.uStageTreeCol
+                : stageUniforms.uStageGroundCol;
+    const flatPlateMix = stageSurface === "tree" ? stageUniforms.uStageTreeMix : STAGE_PLATE_MIX_ONE;
+    const topLift = stageSurface === "landmark" ? 0.98 : 1.0;
+    return { shouldCrush, plateMode, flatPlateCol, flatPlateMix, topLift };
+  };
+  const STAGE_BEGINNORMAL_GATED_GLSL = STAGE_FLATTEN_BEGINNORMAL_GLSL.replace(
+    "if (uStageFlatten > 0.0005)",
+    "if (uStageShouldCrush > 0.5 && uStageFlatten > 0.0005)",
+  );
+  const UNIFIED_STAGE_PLATE_FRAG_GLSL = (effVar: string) => `
+    if (${effVar} > 0.004) {
+      if (uStagePlateMode < 0.5) {
+        diffuseColor.rgb = mix(diffuseColor.rgb, uStageFlatPlateCol, ${effVar} * uStageFlatPlateMix);
+      } else if (uStagePlateMode < 1.5) {
+        vec3 _stRoofTarget = mix(uStageRoofBaseCol, diffuseColor.rgb, uStageRoofHueKeep);
+        diffuseColor.rgb = mix(diffuseColor.rgb, _stRoofTarget, ${effVar});
+      } else {
+        vec3 _stWn = normalize(vEriduWorldNormal);
+        float _stUp = clamp(_stWn.y, 0.0, 1.0);
+        vec3 _stBaseCol = mix(uStageParcelEdgeCol, uStageReliefTopCol * uStageTopLift, smoothstep(0.18, 0.72, _stUp));
+        float _stStepShade = mix(0.95, 1.0, clamp(vStageHeight01 * 0.7 + _stUp * 0.3, 0.0, 1.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, _stBaseCol * _stStepShade, ${effVar});
+      }
+    }
+  `;
+
   const applyStandardWhiteoutShader = (
     mat: MeshStandardMaterial,
     infoHex: number,
@@ -2667,31 +2710,33 @@ float eriduCloudShade(vec3 viewPos) {
     layerRank: StageLayerRankName = stageSurface === "ground" || stageSurface === "parcel" ? "pads" : "relief",
   ): void => {
     markStageCovered(mat, stageSurface);
-    // Program Diet: `uInfoCol`, `uInfoRough`, `uStageLayerLift` are all uniforms — share minimal programs per surface kind!
-    const key = `eridu_std_whiteout_v7_stage_${stageSurface}`;
+    // Sprint 6 R2 Program Diet: all `StageSurfaceKind` variants share ONE compiled program via uniforms!
+    const key = "eridu_std_whiteout_v8_stage";
     const infoCol = new Color(infoHex);
-    const shouldCrush = stageSurface === "building" || stageSurface === "landmark" || stageSurface === "roof";
+    const { shouldCrush, plateMode, flatPlateCol, flatPlateMix, topLift } = resolveStagePlateParams(stageSurface);
     const capScale = stageSurface === "landmark" ? STAGE_CAP_LANDMARK : STAGE_CAP_ORDINARY;
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWhiteout = whiteoutUniform;
       shader.uniforms.uInfoCol = { value: infoCol };
       shader.uniforms.uInfoRough = { value: infoRoughness };
+      shader.uniforms.uStageShouldCrush = { value: shouldCrush ? 1.0 : 0.0 };
+      shader.uniforms.uStagePlateMode = { value: plateMode };
+      shader.uniforms.uStageFlatPlateCol = flatPlateCol;
+      shader.uniforms.uStageFlatPlateMix = flatPlateMix;
+      shader.uniforms.uStageTopLift = { value: topLift };
       bindStageUniforms(shader, capScale, 0.0, layerRank);
-      let vStd =
-        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}varying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\n` +
-        shader.vertexShader;
-      if (shouldCrush) {
-        vStd = vStd.replace(
+      const vStd =
+        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}uniform float uStageShouldCrush;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\n` +
+        shader.vertexShader.replace(
           "#include <beginnormal_vertex>",
-          `#include <beginnormal_vertex>\n${STAGE_FLATTEN_BEGINNORMAL_GLSL}`,
+          `#include <beginnormal_vertex>\n${STAGE_BEGINNORMAL_GATED_GLSL}`,
         );
-      }
       shader.vertexShader = vStd.replace(
         "#include <begin_vertex>",
         `
         #include <begin_vertex>
-        ${shouldCrush ? STAGE_FLATTEN_BEGINVERTEX_GLSL : "vStageRippleT = 0.0; vStageHeight01 = 0.0; if (uStageWhiteout > 0.0005 && uStageLayerLift > 0.0) { transformed.y += uStageLayerLift * uStageWhiteout; }"}
+        ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
         vec4 _eriduStdWp = vec4(transformed, 1.0);
         vec3 _eriduStdWn = objectNormal;
         #ifdef USE_INSTANCING
@@ -2702,9 +2747,8 @@ float eriduCloudShade(vec3 viewPos) {
         vEriduWorldNormal = normalize(mat3(modelMatrix) * _eriduStdWn);
         `,
       );
-      const stdPlateBody = buildStagePorcelainFragGlsl(stageSurface).replace(/\buStageWhiteout\b/g, "_effStdW");
       const fShader =
-        `${STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL}uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\n` +
+        `${STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL}uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\nuniform float uStagePlateMode;\nuniform vec3 uStageFlatPlateCol;\nuniform float uStageFlatPlateMix;\nuniform float uStageTopLift;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\n` +
         shader.fragmentShader
           .replace(
             "#include <color_fragment>",
@@ -2716,7 +2760,7 @@ float eriduCloudShade(vec3 viewPos) {
               float _sPat = 1.0 + 0.055 * sin(vEriduWorldPos.x * 0.14 + cos(vEriduWorldPos.z * 0.12) * 1.3);
               diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * _sAo * _sPat, 1.0 - _effStdW);
             }
-            ${stdPlateBody}
+            ${UNIFIED_STAGE_PLATE_FRAG_GLSL("_effStdW")}
             `,
           )
           .replace(
@@ -2988,6 +3032,7 @@ float eriduCloudShade(vec3 viewPos) {
     kind: "broadleaf" | "cypress",
   ): void => {
     const amp = kind === "broadleaf" ? 0.085 : 0.065;
+    const windAmpUniform = { value: amp };
     const windSnippet = `
       vec4 _treeInstWp = vec4(0.0, 0.0, 0.0, 1.0);
       #ifdef USE_INSTANCING
@@ -2996,19 +3041,21 @@ float eriduCloudShade(vec3 viewPos) {
       vec3 _treeWorldOrigin = (modelMatrix * _treeInstWp).xyz;
       float _windWeight = smoothstep(0.55, 3.6, transformed.y);
       float _windPhase = uTime * 1.65 + _treeWorldOrigin.x * 0.17 + _treeWorldOrigin.z * 0.13 + transformed.y * 0.45;
-      transformed.x += sin(_windPhase) * ${amp.toFixed(4)} * _windWeight;
-      transformed.z += cos(_windPhase * 0.82 + 1.1) * ${(amp * 0.78).toFixed(4)} * _windWeight;
+      transformed.x += sin(_windPhase) * uCanopyWindAmp * _windWeight;
+      transformed.z += cos(_windPhase * 0.82 + 1.1) * (uCanopyWindAmp * 0.78) * _windWeight;
     `;
 
-    mat.customProgramCacheKey = () => `eridu_vice_city_tree_canopy_v2_${kind}`;
+    // Sprint 6 (F6): Canopy wind amplitude is a uniform so broadleaf & cypress share one program key!
+    mat.customProgramCacheKey = () => "eridu_vice_city_tree_canopy_v3";
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = timeUniform;
+      shader.uniforms.uCanopyWindAmp = windAmpUniform;
       shader.uniforms.uWhiteout = whiteoutUniform;
       shader.uniforms.uStageWhiteout = stageUniforms.uStageWhiteout;
       shader.uniforms.uStageTreeCol = stageUniforms.uStageTreeCol;
       shader.uniforms.uStageTreeMix = stageUniforms.uStageTreeMix;
       shader.vertexShader =
-        `uniform float uTime;\nvarying vec3 vEriduWorldPos;\n` +
+        `uniform float uTime;\nuniform float uCanopyWindAmp;\nvarying vec3 vEriduWorldPos;\n` +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
           `
@@ -3037,11 +3084,12 @@ float eriduCloudShade(vec3 viewPos) {
     };
 
     // Matching wind-synced dappled shadow depth material!
-    depthMat.customProgramCacheKey = () => `eridu_vice_city_tree_depth_v1_${kind}`;
+    depthMat.customProgramCacheKey = () => "eridu_vice_city_tree_depth_v2";
     depthMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = timeUniform;
+      shader.uniforms.uCanopyWindAmp = windAmpUniform;
       shader.vertexShader =
-        `uniform float uTime;\n` +
+        `uniform float uTime;\nuniform float uCanopyWindAmp;\n` +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
           `
@@ -4342,8 +4390,8 @@ float eriduRidge2(vec2 p) {
   ): void => {
     markStageCovered(mat, layerRank === "roads" ? "road" : "pad");
     const isPadSurface = layerRank === "pads" || layerRank === "plinths";
-    // Program Diet: `uWorldScale`, `uInfoRoadCol`, `uSunSheen`, `uStageLayerLift` are uniforms -> 2 shared programs (`pad`/`road`)!
-    mat.customProgramCacheKey = () => `eridu_world_road_v8_stage_${isPadSurface ? "pad" : "road"}`;
+    // Sprint 6 R2 Program Diet: `uWorldScale`, `uStageRoadCol`, `uSunSheen`, `uStageLayerLift` are all uniforms -> 1 shared program!
+    mat.customProgramCacheKey = () => "eridu_world_road_v8_stage";
     const layerLiftVal = stageLayerLiftOffset(layerRank);
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWhiteout = whiteoutUniform;
@@ -4729,37 +4777,39 @@ float eriduRidge2(vec2 p) {
     mat: MeshStandardMaterial,
     infoHex: number,
     infoRoughness = 0.94,
-    isEmissive = false,
+    _isEmissive = false,
     stageSurface: StageSurfaceKind = "building",
     groundY = 0.0,
   ): void => {
     markStageCovered(mat, stageSurface);
-    const shouldCrush = stageSurface === "building" || stageSurface === "landmark" || stageSurface === "roof";
+    const { shouldCrush, plateMode, flatPlateCol, flatPlateMix, topLift } = resolveStagePlateParams(stageSurface);
     const capScale = stageSurface === "landmark" ? STAGE_CAP_LANDMARK : STAGE_CAP_ORDINARY;
     const layerRank: StageLayerRankName = stageSurface === "ground" || stageSurface === "parcel" ? "plinths" : "relief";
-    // Program Diet: `uInfoCol`, `uInfoRough`, `uStageLocalCapScale`, `uStageLayerLift` are uniforms -> share across all styles/towers!
-    const key = `eridu_sp_whiteout_v5_stage_${isEmissive ? 1 : 0}_${stageSurface}`;
+    // Sprint 6 R2 Program Diet: ALL steampunk/skyscraper/citadel materials share ONE program via uniforms!
+    const key = "eridu_sp_whiteout_v6_stage";
     const infoCol = new Color(infoHex);
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWhiteout = whiteoutUniform;
       shader.uniforms.uInfoCol = { value: infoCol };
       shader.uniforms.uInfoRough = { value: infoRoughness };
+      shader.uniforms.uStageShouldCrush = { value: shouldCrush ? 1.0 : 0.0 };
+      shader.uniforms.uStagePlateMode = { value: plateMode };
+      shader.uniforms.uStageFlatPlateCol = flatPlateCol;
+      shader.uniforms.uStageFlatPlateMix = flatPlateMix;
+      shader.uniforms.uStageTopLift = { value: topLift };
       bindStageUniforms(shader, capScale, groundY, layerRank);
-      let vShader =
-        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}varying vec3 vEriduWorldNormal;\n` +
-        shader.vertexShader;
-      if (shouldCrush) {
-        vShader = vShader.replace(
+      const vShader =
+        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}uniform float uStageShouldCrush;\nvarying vec3 vEriduWorldNormal;\n` +
+        shader.vertexShader.replace(
           "#include <beginnormal_vertex>",
-          `#include <beginnormal_vertex>\n${STAGE_FLATTEN_BEGINNORMAL_GLSL}`,
+          `#include <beginnormal_vertex>\n${STAGE_BEGINNORMAL_GATED_GLSL}`,
         );
-      }
       shader.vertexShader = vShader.replace(
         "#include <begin_vertex>",
         `
         #include <begin_vertex>
-        ${shouldCrush ? STAGE_FLATTEN_BEGINVERTEX_GLSL : "vStageRippleT = 0.0; vStageHeight01 = 0.0;"}
+        ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
         vec3 _spWn = objectNormal;
         #ifdef USE_INSTANCING
           _spWn = mat3(instanceMatrix) * _spWn;
@@ -4767,16 +4817,15 @@ float eriduRidge2(vec2 p) {
         vEriduWorldNormal = normalize(mat3(modelMatrix) * _spWn);
         `,
       );
-      const spPlateBody = buildStagePorcelainFragGlsl(stageSurface).replace(/\buStageWhiteout\b/g, "_effSpW");
-      let fShader =
-        `${STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL}uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\nvarying vec3 vEriduWorldNormal;\n` +
+      const fShader =
+        `${STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL}uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\nuniform float uStagePlateMode;\nuniform vec3 uStageFlatPlateCol;\nuniform float uStageFlatPlateMix;\nuniform float uStageTopLift;\nvarying vec3 vEriduWorldNormal;\n` +
         shader.fragmentShader
           .replace(
             "#include <color_fragment>",
             `
             #include <color_fragment>
             float _effSpW = max(uWhiteout, uStageWhiteout);
-            ${spPlateBody}
+            ${UNIFIED_STAGE_PLATE_FRAG_GLSL("_effSpW")}
             `,
           )
           .replace(
@@ -4792,16 +4841,14 @@ float eriduRidge2(vec2 p) {
             #include <metalnessmap_fragment>
             metalnessFactor *= (1.0 - max(uWhiteout, uStageWhiteout));
             `,
+          )
+          .replace(
+            "#include <emissivemap_fragment>",
+            `
+            #include <emissivemap_fragment>
+            totalEmissiveRadiance *= (1.0 - max(uWhiteout, uStageWhiteout));
+            `,
           );
-      if (isEmissive) {
-        fShader = fShader.replace(
-          "#include <emissivemap_fragment>",
-          `
-          #include <emissivemap_fragment>
-          totalEmissiveRadiance *= (1.0 - max(uWhiteout, uStageWhiteout));
-          `,
-        );
-      }
       shader.fragmentShader = injectDisableShadows(shader, fShader);
     };
   };
@@ -5232,6 +5279,19 @@ float eriduRidge2(vec2 p) {
     awakeColumnMat,
   ];
 
+  const envMaterialSet = new Set<MeshStandardMaterial>(envMaterials);
+
+  const registerEnvMaterial = (mat: MeshStandardMaterial): void => {
+    if (!mat) return;
+    if (!envMaterialSet.has(mat)) {
+      envMaterialSet.add(mat);
+      envMaterials.push(mat);
+    }
+    if (mat.envMap !== currentEnvMap) {
+      mat.envMap = currentEnvMap;
+    }
+  };
+
   const setEnvironmentMap = (nextEnv: Texture): void => {
     currentEnvMap = nextEnv;
     for (let i = 0; i < envMaterials.length; i++) {
@@ -5262,120 +5322,355 @@ float eriduRidge2(vec2 p) {
   };
 
   let materialsDisposed = false;
+  let bootTexturesInitialized = false;
   let idleUpgradeScheduled = false;
+  let idleUpgradeTimer: ReturnType<typeof setTimeout> | null = null;
+  let idleUpgradeArrivalUnsub: (() => void) | null = null;
   let currentTexResolution = _proceduralTexSize;
   let upgradeStartMs: number | null = null;
   let upgradeDoneMs: number | null = null;
   let upgradeLongestTaskMs = 0;
   let upgradeTasksCompleted = 0;
-  let upgradeTotalTasks = 6;
+  let upgradeTotalTasks = 21;
 
-  const swapTexImage = (dst: Texture, src: Texture): void => {
+  // Sprint 6 R2 (P3): Pre-upload Frame-1 atlases & shared shader textures during the compile hold
+  // so GPU texture uploads & mipmap generation never stall `firstDraw`!
+  const initBootTextures = (targetRenderer: WebGLRenderer = renderer): void => {
+    if (bootTexturesInitialized || materialsDisposed) return;
+    const initTex = (targetRenderer as unknown as { initTexture?: (t: Texture) => void }).initTexture;
+    if (typeof initTex !== "function") {
+      bootTexturesInitialized = true;
+      return;
+    }
+    bootTexturesInitialized = true;
+    const bootTextures: Texture[] = [
+      flatNormalTex,
+      whiteLinearTex,
+      paperWhiteTex,
+      lattice,
+      cloudCover,
+      shade.texture,
+      envMap,
+      waterRippleNormal,
+      meadow.albedo,
+      meadow.normal,
+      strataMicro.albedo,
+      strataMicro.normal,
+      riverBankPbr.albedo,
+      riverBankPbr.normal,
+      riverBankPbr.roughness,
+      quayWallPbr.albedo,
+      quayWallPbr.normal,
+      quayWallPbr.roughness,
+      archMicro.albedo,
+      archMicro.normal,
+      archMicro.roughness,
+      roofShingle.albedo,
+      roofShingle.normal,
+      roofShingle.roughness,
+      troweledPlasterPbr.albedo,
+      troweledPlasterPbr.neutralAlbedo,
+      troweledPlasterPbr.normal,
+      troweledPlasterPbr.roughness,
+      cedarTimberPbr.albedo,
+      cedarTimberPbr.neutralAlbedo,
+      cedarTimberPbr.normal,
+      cedarTimberPbr.roughness,
+      dressedStonePbr.albedo,
+      dressedStonePbr.neutralAlbedo,
+      dressedStonePbr.normal,
+      dressedStonePbr.roughness,
+      weatheredBrickPbr.albedo,
+      weatheredBrickPbr.neutralAlbedo,
+      weatheredBrickPbr.normal,
+      weatheredBrickPbr.roughness,
+      foliagePbr.albedo,
+      foliagePbr.neutralAlbedo,
+      foliagePbr.normal,
+      foliagePbr.roughness,
+      rockStrataPbr.albedo,
+      rockStrataPbr.normal,
+      rockStrataPbr.roughness,
+      canopyBroadleafTex,
+      canopyCypressTex,
+      courtyardPbr.albedo,
+      courtyardPbr.normal,
+      courtyardPbr.roughness,
+      parkGrassPbr.albedo,
+      parkGrassPbr.normal,
+      parkGrassPbr.roughness,
+      roadDirtTex,
+    ];
+    const activeRoad = roadAppearanceCache.get(activeRoadAppearance);
+    if (activeRoad) {
+      bootTextures.push(
+        activeRoad.road.albedo,
+        activeRoad.road.normal,
+        activeRoad.road.roughness,
+        activeRoad.curb.albedo,
+        activeRoad.curb.normal,
+        activeRoad.curb.roughness,
+      );
+    }
+    const seen = new Set<Texture>();
+    for (let i = 0; i < bootTextures.length; i++) {
+      const tex = bootTextures[i];
+      if (!tex || seen.has(tex)) continue;
+      seen.add(tex);
+      try {
+        initTex.call(targetRenderer, tex);
+      } catch {
+        // Safe fallback on headless mock renderers
+      }
+    }
+  };
+
+  const swapTexImage = (dst: Texture, src: Texture, uploadRenderer?: WebGLRenderer): void => {
     dst.dispose();
     dst.image = src.image;
     dst.needsUpdate = true;
     src.dispose();
+    if (uploadRenderer) {
+      const initTex = (uploadRenderer as unknown as { initTexture?: (t: Texture) => void }).initTexture;
+      if (typeof initTex === "function") {
+        try {
+          initTex.call(uploadRenderer, dst);
+        } catch {
+          // Safe fallback on headless mock renderers
+        }
+      }
+    }
   };
 
-  const makeUpgradeTasks = (targetSize: number): Array<() => void> => [
+  interface TextureSwapPair {
+    dst: Texture;
+    src: Texture;
+  }
+
+  const makeUpgradeFamilyGenerators = (targetSize: number): Array<() => TextureSwapPair[]> => [
     () => {
       const prev = _proceduralTexSize;
       _proceduralTexSize = targetSize;
       try {
         const next = makeMeadowTextures(maxAniso);
-        swapTexImage(meadow.albedo, next.albedo);
-        swapTexImage(meadow.normal, next.normal);
-      } finally { _proceduralTexSize = prev; }
+        return [
+          { dst: meadow.albedo, src: next.albedo },
+          { dst: meadow.normal, src: next.normal },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
     },
     () => {
       const prev = _proceduralTexSize;
       _proceduralTexSize = targetSize;
       try {
         const next = makeTroweledPlasterPbr(maxAniso);
-        swapTexImage(troweledPlasterPbr.albedo, next.albedo);
-        swapTexImage(troweledPlasterPbr.neutralAlbedo, next.neutralAlbedo);
-        swapTexImage(troweledPlasterPbr.normal, next.normal);
-        swapTexImage(troweledPlasterPbr.roughness, next.roughness);
-      } finally { _proceduralTexSize = prev; }
+        return [
+          { dst: troweledPlasterPbr.albedo, src: next.albedo },
+          { dst: troweledPlasterPbr.neutralAlbedo, src: next.neutralAlbedo },
+          { dst: troweledPlasterPbr.normal, src: next.normal },
+          { dst: troweledPlasterPbr.roughness, src: next.roughness },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
     },
     () => {
       const prev = _proceduralTexSize;
       _proceduralTexSize = targetSize;
       try {
         const next = makeCedarTimberPbr(maxAniso);
-        swapTexImage(cedarTimberPbr.albedo, next.albedo);
-        swapTexImage(cedarTimberPbr.neutralAlbedo, next.neutralAlbedo);
-        swapTexImage(cedarTimberPbr.normal, next.normal);
-        swapTexImage(cedarTimberPbr.roughness, next.roughness);
-      } finally { _proceduralTexSize = prev; }
+        return [
+          { dst: cedarTimberPbr.albedo, src: next.albedo },
+          { dst: cedarTimberPbr.neutralAlbedo, src: next.neutralAlbedo },
+          { dst: cedarTimberPbr.normal, src: next.normal },
+          { dst: cedarTimberPbr.roughness, src: next.roughness },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
     },
     () => {
       const prev = _proceduralTexSize;
       _proceduralTexSize = targetSize;
       try {
         const next = makeDressedStonePbr(maxAniso);
-        swapTexImage(dressedStonePbr.albedo, next.albedo);
-        swapTexImage(dressedStonePbr.neutralAlbedo, next.neutralAlbedo);
-        swapTexImage(dressedStonePbr.normal, next.normal);
-        swapTexImage(dressedStonePbr.roughness, next.roughness);
-      } finally { _proceduralTexSize = prev; }
+        return [
+          { dst: dressedStonePbr.albedo, src: next.albedo },
+          { dst: dressedStonePbr.neutralAlbedo, src: next.neutralAlbedo },
+          { dst: dressedStonePbr.normal, src: next.normal },
+          { dst: dressedStonePbr.roughness, src: next.roughness },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
     },
     () => {
       const prev = _proceduralTexSize;
       _proceduralTexSize = targetSize;
       try {
         const next = makeWeatheredBrickPbr(maxAniso);
-        swapTexImage(weatheredBrickPbr.albedo, next.albedo);
-        swapTexImage(weatheredBrickPbr.neutralAlbedo, next.neutralAlbedo);
-        swapTexImage(weatheredBrickPbr.normal, next.normal);
-        swapTexImage(weatheredBrickPbr.roughness, next.roughness);
-      } finally { _proceduralTexSize = prev; }
+        return [
+          { dst: weatheredBrickPbr.albedo, src: next.albedo },
+          { dst: weatheredBrickPbr.neutralAlbedo, src: next.neutralAlbedo },
+          { dst: weatheredBrickPbr.normal, src: next.normal },
+          { dst: weatheredBrickPbr.roughness, src: next.roughness },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
     },
     () => {
       const prev = _proceduralTexSize;
       _proceduralTexSize = targetSize;
       try {
         const next = makeMediterraneanRoofTextures(maxAniso);
-        swapTexImage(roofShingle.albedo, next.albedo);
-        swapTexImage(roofShingle.normal, next.normal);
-        swapTexImage(roofShingle.roughness, next.roughness);
-      } finally { _proceduralTexSize = prev; }
+        return [
+          { dst: roofShingle.albedo, src: next.albedo },
+          { dst: roofShingle.normal, src: next.normal },
+          { dst: roofShingle.roughness, src: next.roughness },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
     },
   ];
 
-  const scheduleIdleTextureUpgrade = (): void => {
+  // Sprint 6 R2 (P6): Defer idle texture upgrades until >= 1.2s after `onArrivalComplete` (with safe fallback)
+  // and split upgrades to strictly ONE texture swap+upload per deadline-checked idle slice (`timeRemaining() > 8ms`)!
+  const scheduleIdleTextureUpgrade = (delayMs = 1200): void => {
     const interactiveTarget = 256;
     if (idleUpgradeScheduled || materialsDisposed || currentTexResolution >= interactiveTarget) return;
     if (typeof document === "undefined") return;
     idleUpgradeScheduled = true;
-    const tasks = makeUpgradeTasks(interactiveTarget);
-    upgradeTotalTasks = tasks.length;
-    upgradeStartMs = Math.round(performance.now() * 10) / 10;
-    let idx = 0;
-    const runNext = (): void => {
-      if (materialsDisposed || idx >= tasks.length || currentTexResolution >= interactiveTarget) {
-        if (!materialsDisposed && currentTexResolution < interactiveTarget) currentTexResolution = interactiveTarget;
+
+    const minDelay = Math.max(0, Number.isFinite(delayMs) ? delayMs : 1200);
+    const generators = makeUpgradeFamilyGenerators(interactiveTarget);
+    const pendingSwaps: TextureSwapPair[] = [];
+    let genIdx = 0;
+    // 6 family CPU builds + 21 single-texture swaps (2+4+4+4+4+3)
+    upgradeTotalTasks = generators.length + 21;
+
+    type IdleDeadlineLike = { timeRemaining: () => number; didTimeout?: boolean };
+    type RicFn = (cb: (deadline: IdleDeadlineLike) => void, opts?: { timeout: number }) => number;
+
+    const scheduleIdleSlice = (fn: () => void): void => {
+      if (materialsDisposed) return;
+      const ric = (globalThis as { requestIdleCallback?: RicFn }).requestIdleCallback;
+      if (typeof ric === "function") {
+        ric(
+          (deadline) => {
+            if (materialsDisposed) return;
+            if (deadline && !deadline.didTimeout && deadline.timeRemaining() <= 8) {
+              scheduleIdleSlice(fn);
+              return;
+            }
+            fn();
+          },
+          { timeout: 1400 },
+        );
+      } else {
+        idleUpgradeTimer = setTimeout(() => {
+          idleUpgradeTimer = null;
+          if (!materialsDisposed) fn();
+        }, 48);
+      }
+    };
+
+    const runNextSlice = (): void => {
+      if (materialsDisposed || currentTexResolution >= interactiveTarget) {
+        while (pendingSwaps.length > 0) {
+          pendingSwaps.pop()?.src.dispose();
+        }
         if (upgradeDoneMs === null) upgradeDoneMs = Math.round(performance.now() * 10) / 10;
         return;
       }
-      const fn = tasks[idx++];
+      if (upgradeStartMs === null) {
+        upgradeStartMs = Math.round(performance.now() * 10) / 10;
+      }
       const t0 = performance.now();
-      try { fn?.(); } catch { /* headless fallback safe */ }
+      if (pendingSwaps.length > 0) {
+        // Strictly ONE texture swap + GPU pre-upload per idle slice!
+        const pair = pendingSwaps.shift()!;
+        try {
+          swapTexImage(pair.dst, pair.src, renderer);
+        } catch {
+          try {
+            pair.src.dispose();
+          } catch {
+            // Ignore
+          }
+        }
+        upgradeTasksCompleted++;
+      } else if (genIdx < generators.length) {
+        const gen = generators[genIdx++]!;
+        try {
+          const pairs = gen();
+          for (let i = 0; i < pairs.length; i++) {
+            pendingSwaps.push(pairs[i]!);
+          }
+        } catch {
+          // Headless fallback safe
+        }
+        upgradeTasksCompleted++;
+      }
       const taskMs = Math.round((performance.now() - t0) * 10) / 10;
       if (taskMs > upgradeLongestTaskMs) upgradeLongestTaskMs = taskMs;
-      upgradeTasksCompleted++;
-      if (idx < tasks.length) {
-        const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-        if (typeof ric === "function") ric(runNext, { timeout: 400 });
-        else setTimeout(runNext, 60);
+
+      if (pendingSwaps.length > 0 || genIdx < generators.length) {
+        scheduleIdleSlice(runNextSlice);
       } else {
         currentTexResolution = interactiveTarget;
         upgradeDoneMs = Math.round(performance.now() * 10) / 10;
       }
     };
-    const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-    if (typeof ric === "function") ric(runNext, { timeout: 400 });
-    else setTimeout(runNext, 60);
+
+    let started = false;
+    const startAfterDelay = (waitMs: number): void => {
+      if (started || materialsDisposed) return;
+      started = true;
+      if (idleUpgradeArrivalUnsub) {
+        idleUpgradeArrivalUnsub();
+        idleUpgradeArrivalUnsub = null;
+      }
+      if (idleUpgradeTimer !== null) {
+        clearTimeout(idleUpgradeTimer);
+        idleUpgradeTimer = null;
+      }
+      if (waitMs <= 0) {
+        scheduleIdleSlice(runNextSlice);
+      } else {
+        idleUpgradeTimer = setTimeout(() => {
+          idleUpgradeTimer = null;
+          if (!materialsDisposed) scheduleIdleSlice(runNextSlice);
+        }, waitMs);
+      }
+    };
+
+    let events: ReturnType<typeof getArrivalEvents> = [];
+    try {
+      events = getArrivalEvents();
+    } catch {
+      events = [];
+    }
+    const began = events.some((e) => e.kind === "begin");
+    const finished = events.find((e) => e.kind === "finish");
+    if (began && !finished) {
+      idleUpgradeArrivalUnsub = onArrivalComplete(() => {
+        startAfterDelay(minDelay);
+      });
+      // Safe fallback in case arrival dismissed silently or in headless harness
+      idleUpgradeTimer = setTimeout(() => {
+        idleUpgradeTimer = null;
+        startAfterDelay(minDelay);
+      }, 3500);
+    } else if (finished) {
+      const elapsedSinceReveal = Math.max(0, performance.now() - finished.tsMs);
+      startAfterDelay(Math.max(0, minDelay - elapsedSinceReveal));
+    } else {
+      startAfterDelay(minDelay);
+    }
   };
 
   const getTextureUpgradeStats = () => ({
@@ -5395,15 +5690,31 @@ float eriduRidge2(vec2 p) {
     if (materialsDisposed || typeof document === "undefined") return;
     const targetSize = tier === "cinema_4k" ? 1024 : tier === "studio" ? 512 : currentTexResolution;
     if (targetSize <= currentTexResolution) return;
-    const tasks = makeUpgradeTasks(targetSize);
-    for (let i = 0; i < tasks.length; i++) {
-      try { tasks[i]?.(); } catch { /* headless fallback safe */ }
+    const generators = makeUpgradeFamilyGenerators(targetSize);
+    for (let i = 0; i < generators.length; i++) {
+      try {
+        const pairs = generators[i]!();
+        for (let j = 0; j < pairs.length; j++) {
+          const p = pairs[j]!;
+          swapTexImage(p.dst, p.src);
+        }
+      } catch {
+        /* headless fallback safe */
+      }
     }
     currentTexResolution = targetSize;
   };
 
   const dispose = (): void => {
     materialsDisposed = true;
+    if (idleUpgradeTimer !== null) {
+      clearTimeout(idleUpgradeTimer);
+      idleUpgradeTimer = null;
+    }
+    if (idleUpgradeArrivalUnsub) {
+      idleUpgradeArrivalUnsub();
+      idleUpgradeArrivalUnsub = null;
+    }
     for (const tex of trackedTextures) tex.dispose();
     cloudCover.dispose();
     lattice.dispose();
@@ -5566,12 +5877,14 @@ float eriduRidge2(vec2 p) {
     },
     getCloudShadowStrength: () => cloudStrengthUniform.value,
     setEnvironmentMap,
+    registerEnvMaterial,
     setAtmosphere,
     setSunDirection,
     setMachineEraAtmosphere,
     setRoadAppearance,
     getRoadAppearance: () => activeRoadAppearance,
     scheduleIdleTextureUpgrade,
+    initBootTextures,
     getTextureUpgradeStats,
     setTextureTier,
     dispose,
@@ -6237,6 +6550,9 @@ export function createLightingAndPost(
   let desiredSkyPreset: AtmospherePreset = "golden_hour";
   let skyboxActive = true;
   let disposedFlag = false;
+  let skyIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  const programAudit = installProgramAudit(renderer);
+  let frame0Audited = false;
 
   const applyLoadedSky = (preset: AtmospherePreset, onEnvReady?: (envTex: Texture) => void): void => {
     const tex = skyTexCache.get(preset);
@@ -6254,6 +6570,139 @@ export function createLightingAndPost(
       scene.environment = envTarget.texture;
       onEnvReady?.(envTarget.texture);
     }
+  };
+
+  type SkyIdleDeadline = { timeRemaining: () => number; didTimeout?: boolean };
+  type SkyRicFn = (cb: (deadline: SkyIdleDeadline) => void, opts?: { timeout: number }) => number;
+
+  const runSkyIdleSlot = (minRemainingMs: number, fn: () => void): void => {
+    if (disposedFlag) return;
+    const ric = (globalThis as { requestIdleCallback?: SkyRicFn }).requestIdleCallback;
+    if (typeof ric === "function") {
+      ric(
+        (deadline) => {
+          if (disposedFlag) return;
+          if (deadline && !deadline.didTimeout && deadline.timeRemaining() <= minRemainingMs) {
+            runSkyIdleSlot(minRemainingMs, fn);
+            return;
+          }
+          fn();
+        },
+        { timeout: 1500 },
+      );
+    } else {
+      skyIdleTimer = setTimeout(() => {
+        skyIdleTimer = null;
+        if (!disposedFlag) fn();
+      }, 32);
+    }
+  };
+
+  const bakeSkyPmremSync = (preset: AtmospherePreset, tex: Texture): void => {
+    try {
+      if (!skyPmrem) {
+        skyPmrem = new PMREMGenerator(renderer);
+        skyPmrem.compileEquirectangularShader();
+      }
+      // Sprint 6 (F4): Downscale >1024px skybox equirectangular source to 1024x512 for PMREM baking
+      // so both procedural (`fromScene`) and skybox PMREMs share the exact 256 cube size (`5,256`) ->
+      // ZERO shader recompiles when the skybox finishes loading! Full-res `tex` still renders the sky dome.
+      let pmremInput: Texture = tex;
+      let tempDownscaleTex: CanvasTexture | null = null;
+      const img = tex.image as { width?: number; height?: number } | null;
+      if (img && typeof img.width === "number" && img.width > 1024 && typeof document !== "undefined") {
+        const c = document.createElement("canvas");
+        c.width = 1024;
+        c.height = 512;
+        const ctx = c.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img as CanvasImageSource, 0, 0, 1024, 512);
+          tempDownscaleTex = new CanvasTexture(c);
+          tempDownscaleTex.colorSpace = SRGBColorSpace;
+          tempDownscaleTex.mapping = EquirectangularReflectionMapping;
+          tempDownscaleTex.needsUpdate = true;
+          pmremInput = tempDownscaleTex;
+        }
+      }
+      const envRt = skyPmrem.fromEquirectangular(pmremInput);
+      tempDownscaleTex?.dispose();
+      skyEnvTargets.set(preset, envRt);
+    } catch {
+      // Graceful fallback to procedural PMREM envMap if headless WebGL skips PMREM
+    }
+  };
+
+  // Sprint 6 R2 (P6): Bake late skybox PMREM across bounded deadline-checked idle slots so
+  // late skybox arrival NEVER stalls reveal or post-reveal frames!
+  const bakeSkyPmremIdle = (
+    preset: AtmospherePreset,
+    tex: Texture,
+    onEnvReady?: (envTex: Texture) => void,
+  ): void => {
+    // Slot 1: Pre-upload equirectangular sky texture & apply sky dome visual
+    runSkyIdleSlot(8, () => {
+      const initTex = (renderer as unknown as { initTexture?: (t: Texture) => void }).initTexture;
+      if (typeof initTex === "function") {
+        try {
+          initTex.call(renderer, tex);
+        } catch {
+          // Ignore on mock renderers
+        }
+      }
+      if (desiredSkyPreset === preset) {
+        applyLoadedSky(preset, onEnvReady);
+      }
+      if (skyEnvTargets.has(preset)) return;
+
+      // Slot 2: Compile PMREM equirectangular shader & downscale 2K source to 1024x512 on CPU
+      let pmremInput: Texture = tex;
+      let tempDownscaleTex: CanvasTexture | null = null;
+      runSkyIdleSlot(10, () => {
+        try {
+          if (!skyPmrem) {
+            skyPmrem = new PMREMGenerator(renderer);
+            skyPmrem.compileEquirectangularShader();
+          }
+          const img = tex.image as { width?: number; height?: number } | null;
+          if (img && typeof img.width === "number" && img.width > 1024 && typeof document !== "undefined") {
+            const c = document.createElement("canvas");
+            c.width = 1024;
+            c.height = 512;
+            const ctx = c.getContext("2d");
+            if (ctx) {
+              ctx.drawImage(img as CanvasImageSource, 0, 0, 1024, 512);
+              tempDownscaleTex = new CanvasTexture(c);
+              tempDownscaleTex.colorSpace = SRGBColorSpace;
+              tempDownscaleTex.mapping = EquirectangularReflectionMapping;
+              tempDownscaleTex.needsUpdate = true;
+              pmremInput = tempDownscaleTex;
+            }
+          }
+        } catch {
+          tempDownscaleTex?.dispose();
+          tempDownscaleTex = null;
+          return;
+        }
+
+        // Slot 3: Run PMREM equirectangular bake & bind IBL environment map
+        runSkyIdleSlot(10, () => {
+          try {
+            if (skyPmrem && !skyEnvTargets.has(preset)) {
+              const envRt = skyPmrem.fromEquirectangular(pmremInput);
+              skyEnvTargets.set(preset, envRt);
+            }
+          } catch {
+            // Graceful fallback to procedural PMREM envMap
+          } finally {
+            tempDownscaleTex?.dispose();
+            tempDownscaleTex = null;
+          }
+          if (desiredSkyPreset === preset) {
+            applyLoadedSky(preset, onEnvReady);
+          }
+        });
+      });
+    });
   };
 
   const setSkyboxPreset = (
@@ -6289,18 +6738,13 @@ export function createLightingAndPost(
         tex.generateMipmaps = true;
         tex.needsUpdate = true;
         skyTexCache.set(preset, tex);
-        try {
-          if (!skyPmrem) {
-            skyPmrem = new PMREMGenerator(renderer);
-            skyPmrem.compileEquirectangularShader();
+        if (activeRenderTier === "cinema_4k") {
+          bakeSkyPmremSync(preset, tex);
+          if (desiredSkyPreset === preset) {
+            applyLoadedSky(preset, onEnvReady);
           }
-          const envRt = skyPmrem.fromEquirectangular(tex);
-          skyEnvTargets.set(preset, envRt);
-        } catch {
-          // Graceful fallback to procedural PMREM envMap if headless WebGL skips PMREM
-        }
-        if (desiredSkyPreset === preset) {
-          applyLoadedSky(preset, onEnvReady);
+        } else {
+          bakeSkyPmremIdle(preset, tex, onEnvReady);
         }
       },
       undefined,
@@ -6548,6 +6992,161 @@ export function createLightingAndPost(
     renderer.render(curtainQuadScene, curtainQuadCam);
   };
 
+  // Sprint 6 R2 (P3): Precompile active Frame-1 composer post-pass materials (LUT, bloom/composite,
+  // and output pass) against their exact matching render targets during the compile hold so ZERO
+  // post-pass shaders or sky textures stall inside `firstDraw`!
+  const precompilePostPasses = async (
+    targetRenderer: WebGLRenderer = renderer,
+    targetCamera: Camera = camera,
+  ): Promise<void> => {
+    if (disposedFlag) return;
+    applyComposerSizeIfDirty();
+    syncPostPassRouting();
+
+    const r = targetRenderer as unknown as {
+      initTexture?: (t: Texture) => void;
+      compileAsync?: (o: Mesh, c: Camera) => Promise<unknown>;
+      compile?: (o: Mesh, c: Camera) => void;
+      getRenderTarget: () => WebGLRenderTarget | null;
+      setRenderTarget: (rt: WebGLRenderTarget | null) => void;
+    };
+
+    // Upload fallback & any already-loaded skybox textures during the compile hold
+    if (typeof r.initTexture === "function") {
+      try {
+        r.initTexture(skyFallbackTex);
+        for (const skyTex of skyTexCache.values()) {
+          r.initTexture(skyTex);
+        }
+      } catch {
+        // Safe fallback on headless mock renderers
+      }
+    }
+
+    const compileQuad = (
+      mesh: Mesh | undefined,
+      rt: WebGLRenderTarget | null,
+      pending: Promise<unknown>[],
+    ): void => {
+      if (!mesh) return;
+      try {
+        r.setRenderTarget(rt);
+        if (typeof r.compileAsync === "function") {
+          pending.push(Promise.resolve(r.compileAsync(mesh, curtainQuadCam)).catch(() => {}));
+        } else if (typeof r.compile === "function") {
+          r.compile(mesh, curtainQuadCam);
+        }
+      } catch {
+        // Safe fallback on mock renderers
+      }
+    };
+
+    const syncLutUniformsForCompile = (pass: ShaderPass): void => {
+      if (pass.uniforms.tDiffuse) {
+        pass.uniforms.tDiffuse.value = composer.readBuffer.texture;
+      }
+      if (pass.uniforms.uCityDepth) {
+        pass.uniforms.uCityDepth.value = composer.readBuffer.depthTexture;
+      }
+      const projection = targetCamera.projectionMatrix.elements;
+      if (pass.uniforms.uProjection?.value && projection[0] && projection[5]) {
+        (pass.uniforms.uProjection.value as Vector2).set(projection[10]!, projection[14]!);
+        (pass.uniforms.uRayScale!.value as Vector2).set(1 / projection[0]!, 1 / projection[5]!);
+      }
+      if (pass.uniforms.uCameraHeight) {
+        pass.uniforms.uCameraHeight.value = targetCamera.position.y;
+      }
+    };
+
+    const prevRt = r.getRenderTarget();
+    const pending: Promise<unknown>[] = [];
+    try {
+      type PassWithQuad = { fsQuad?: { _mesh?: Mesh }; _fsQuad?: { _mesh?: Mesh } };
+
+      // 1. Active fused LUT + ToneMapping + sRGB Output pass (default Frame-1 path -> renders to screen `null`)
+      if (lutOutputPass?.enabled) {
+        syncLutUniformsForCompile(lutOutputPass);
+        const quadMesh = (lutOutputPass as unknown as PassWithQuad).fsQuad?._mesh;
+        compileQuad(quadMesh, null, pending);
+      }
+
+      // 2. Active unfused LUT pass (renders into HDR `composer.writeBuffer`)
+      if (lutPass.enabled) {
+        syncLutUniformsForCompile(lutPass);
+        const quadMesh = (lutPass as unknown as PassWithQuad).fsQuad?._mesh;
+        compileQuad(quadMesh, composer.writeBuffer, pending);
+      }
+
+      // 3. Active Cinematic Lens pass (only compiled if enabled on Frame 1)
+      if (lensPass.enabled) {
+        if (lensPass.uniforms.tDiffuse) {
+          lensPass.uniforms.tDiffuse.value = composer.readBuffer.texture;
+        }
+        const quadMesh = (lensPass as unknown as PassWithQuad).fsQuad?._mesh;
+        const target = outputPass.enabled ? composer.writeBuffer : null;
+        compileQuad(quadMesh, target, pending);
+      }
+
+      // 4. Active Bloom pass (only compiled if enabled on Frame 1 so unused bloom doesn't add 5+ programs!)
+      if (bloomPass.enabled) {
+        const bp = bloomPass as unknown as {
+          fsQuad?: { _mesh?: Mesh; material?: ShaderMaterial };
+          materialHighPassFilter?: ShaderMaterial;
+          separableBlurMaterials?: ShaderMaterial[];
+          compositeMaterial?: ShaderMaterial;
+          renderTargetBright?: WebGLRenderTarget;
+          renderTargetsHorizontal?: WebGLRenderTarget[];
+        };
+        const fsQuad = bp.fsQuad;
+        const origMat = fsQuad?.material;
+        try {
+          if (fsQuad && bp.materialHighPassFilter && bp.renderTargetBright) {
+            fsQuad.material = bp.materialHighPassFilter;
+            compileQuad(fsQuad._mesh, bp.renderTargetBright, pending);
+          }
+          if (fsQuad && Array.isArray(bp.separableBlurMaterials) && Array.isArray(bp.renderTargetsHorizontal)) {
+            for (let i = 0; i < bp.separableBlurMaterials.length; i++) {
+              const blurMat = bp.separableBlurMaterials[i];
+              const rt = bp.renderTargetsHorizontal[i] ?? bp.renderTargetBright ?? composer.writeBuffer;
+              if (blurMat && rt) {
+                fsQuad.material = blurMat;
+                compileQuad(fsQuad._mesh, rt, pending);
+              }
+            }
+          }
+          if (fsQuad && bp.compositeMaterial) {
+            fsQuad.material = bp.compositeMaterial;
+            compileQuad(fsQuad._mesh, composer.writeBuffer, pending);
+          }
+        } finally {
+          if (fsQuad && origMat) fsQuad.material = origMat;
+        }
+      }
+
+      // 5. Active OutputPass (only when unfused fallback or lens/bloom is active on Frame 1)
+      if (outputPass.enabled) {
+        let scratchRt: WebGLRenderTarget | null = null;
+        const prevRTS = outputPass.renderToScreen;
+        try {
+          scratchRt = new WebGLRenderTarget(1, 1);
+          outputPass.renderToScreen = false;
+          outputPass.render(targetRenderer, scratchRt, composer.readBuffer, 0, false);
+        } catch {
+          // Safe fallback on headless mock renderers
+        } finally {
+          outputPass.renderToScreen = prevRTS;
+          scratchRt?.dispose();
+        }
+      }
+    } finally {
+      r.setRenderTarget(prevRt);
+    }
+
+    if (pending.length > 0) {
+      await Promise.all(pending);
+    }
+  };
+
   const render = (): void => {
     const lutStrength = Number(lutPass.uniforms.uStrength?.value ?? 0);
     const needsComposer = !stageBypassPostActive && (bloomPass.enabled || lensPass.enabled || (lutActive && lutStrength > 0.005));
@@ -6561,6 +7160,12 @@ export function createLightingAndPost(
       renderer.setRenderTarget(null);
       resolveDiagram.render(renderer, diagram!, diagram!, 0, false);
     }
+    if (!frame0Audited) {
+      frame0Audited = true;
+      if (programAudit.enabled) {
+        programAudit.markFrame0();
+      }
+    }
   };
 
   let interactionMoving = false;
@@ -6568,6 +7173,11 @@ export function createLightingAndPost(
 
   const dispose = (): void => {
     disposedFlag = true;
+    programAudit.dispose();
+    if (skyIdleTimer !== null) {
+      clearTimeout(skyIdleTimer);
+      skyIdleTimer = null;
+    }
     if (interactionRestoreTimer !== null) {
       clearTimeout(interactionRestoreTimer);
       interactionRestoreTimer = null;
@@ -6776,6 +7386,7 @@ export function createLightingAndPost(
     skyUniforms: skyMat.uniforms as unknown as LightingAndPost["skyUniforms"],
     ensureComposerSize: applyComposerSizeIfDirty,
     prewarmDiagramTarget,
+    precompilePostPasses,
     skyHorizonLinear,
     bindAtmosphereTargets,
     syncHorizonFogColor,

@@ -14,6 +14,7 @@ import {
   Euler,
   Frustum,
   Group,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -944,6 +945,7 @@ class TransformPage {
   }
   publish(){
     this.target.count=this.count;
+    this.target.visible=this.count>0;
     this.target.instanceMatrix.array.set(this.data.subarray(0,this.count*16));
     this.target.instanceMatrix.needsUpdate=true;
   }
@@ -982,6 +984,15 @@ class LotBatch {
   }
 }
 
+function ensureWhiteInstanceColor(mesh: InstancedMesh, capacity?: number): void {
+  if (mesh.instanceColor) return;
+  const count = Math.max(1, capacity ?? mesh.instanceMatrix.count);
+  const colors = new Float32Array(count * 3);
+  colors.fill(1);
+  mesh.instanceColor = new InstancedBufferAttribute(colors, 3);
+  mesh.instanceColor.setUsage(DynamicDrawUsage);
+}
+
 class AssetPool {
   private readonly distantBody:BufferGeometry|null;
   private readonly distantRoof:BufferGeometry|null;
@@ -997,6 +1008,9 @@ class AssetPool {
     if (!list) {
       const mesh=new InstancedMesh(geometry,source.material,this.capacity);
       mesh.name="Parcels · "+this.key;
+      // Sprint 6 R2 Program Diet: pre-allocate white instanceColor so viewLists never compile a
+      // duplicate `USE_INSTANCING_COLOR=false` program before first color copy.
+      ensureWhiteInstanceColor(mesh, this.capacity);
       // Give nearer masonry the first depth write, ahead of the land and
       // distant hulls. Leave transparent painter order alone.
       if (!(source.material as Material).transparent) {
@@ -1296,6 +1310,9 @@ class AssetPool {
       const body = new InstancedMesh(initBodyGeo, bodyMat, perBucketCap);
       body.name="Lot · "+key;
       body.instanceMatrix.setUsage(DynamicDrawUsage);
+      // Sprint 6 R2 Program Diet: pre-allocate white instanceColor so early-compiled empty pools
+      // share the exact `USE_INSTANCING_COLOR` program used once `commit()` populates colors!
+      ensureWhiteInstanceColor(body, perBucketCap);
       body.castShadow = castShadow;
       body.receiveShadow = receiveShadow;
       body.count = 0;
@@ -1307,6 +1324,7 @@ class AssetPool {
         roof = new InstancedMesh(initRoofGeo, roofMat, perBucketCap);
         roof.name="Lot roof · "+key;
         roof.instanceMatrix.setUsage(DynamicDrawUsage);
+        ensureWhiteInstanceColor(roof, perBucketCap);
         roof.castShadow = castShadow;
         roof.receiveShadow = receiveShadow;
         if (roofDepthMat) roof.customDepthMaterial = roofDepthMat;
@@ -1320,8 +1338,10 @@ class AssetPool {
         anim = new InstancedMesh(bundle.animated.geometry, bodyMat, perBucketCap);
         anim.name="Lot motion · "+key;
         anim.instanceMatrix.setUsage(DynamicDrawUsage);
+        ensureWhiteInstanceColor(anim, perBucketCap);
         anim.castShadow = false;
-        anim.receiveShadow = false;
+        // Match `body.receiveShadow` so animated sub-parts never split a duplicate `receiveShadow=false` program!
+        anim.receiveShadow = receiveShadow;
         anim.count = 0;
         anim.frustumCulled = true;
         anim.boundingSphere = sphere;
@@ -3048,6 +3068,8 @@ export function createCityArchitecture(
   guildPlazaMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   guildPlazaMesh.receiveShadow = true;
   guildPlazaMesh.frustumCulled = false;
+  guildPlazaMesh.count = 0;
+  guildPlazaMesh.visible = false;
   group.add(guildPlazaMesh);
 
   let castlePlazaGeo = buildCastleForumGeometry();
@@ -3065,6 +3087,7 @@ export function createCityArchitecture(
   bridgePierMesh.receiveShadow = true;
   bridgePierMesh.frustumCulled = false;
   bridgePierMesh.count = 0;
+  bridgePierMesh.visible = false;
   group.add(bridgePierMesh);
 
   // Continuous Submerged Timber Wharf Pilings descending from Harbor dock (`y = +0.19`) deep into the riverbed (`y = -1.66` beneath `-0.58` waterline!)
@@ -3075,6 +3098,7 @@ export function createCityArchitecture(
   harborPilingMesh.receiveShadow = true;
   harborPilingMesh.frustumCulled = false;
   harborPilingMesh.count = 0;
+  harborPilingMesh.visible = false;
   group.add(harborPilingMesh);
 
   // Extended Timber Wharf Deck, Mooring Bollards, Timber Cargo Crane & Dockside Amphora/Crate Dressing
@@ -3085,6 +3109,7 @@ export function createCityArchitecture(
   harborDeckMesh.receiveShadow = true;
   harborDeckMesh.frustumCulled = false;
   harborDeckMesh.count = 0;
+  harborDeckMesh.visible = false;
   group.add(harborDeckMesh);
 
   const harborBollardGeo = new CylinderGeometry(0.16, 0.22, 0.62, 8);
@@ -3094,6 +3119,7 @@ export function createCityArchitecture(
   harborBollardMesh.receiveShadow = true;
   harborBollardMesh.frustumCulled = false;
   harborBollardMesh.count = 0;
+  harborBollardMesh.visible = false;
   group.add(harborBollardMesh);
 
   const harborCraneGeo = new BoxGeometry(1, 1, 1);
@@ -3103,6 +3129,7 @@ export function createCityArchitecture(
   harborCraneMesh.receiveShadow = true;
   harborCraneMesh.frustumCulled = false;
   harborCraneMesh.count = 0;
+  harborCraneMesh.visible = false;
   group.add(harborCraneMesh);
 
   const harborAmphoraGeo = new CylinderGeometry(0.14, 0.24, 0.72, 7);
@@ -3112,6 +3139,7 @@ export function createCityArchitecture(
   harborAmphoraMesh.receiveShadow = true;
   harborAmphoraMesh.frustumCulled = false;
   harborAmphoraMesh.count = 0;
+  harborAmphoraMesh.visible = false;
   group.add(harborAmphoraMesh);
 
   // Oriented Rectangular City-Block Heatmap Overlay (Policies & Awake Info-Views across ALL Voronoi blocks!)
@@ -3291,6 +3319,7 @@ export function createCityArchitecture(
             `,
           );
     };
+    mats.registerEnvMaterial?.(mat);
     producerMats[good] = mat;
   }
 
@@ -3564,7 +3593,8 @@ export function createCityArchitecture(
   registerPoolSpec("macroAqueductBroadleaf", () => assets.treeBroadleaf, 48, "macro_landmark", false, true, false, "timber", treeCanopyBroadleafMat, treeCanopyBroadleafDepthMat);
   registerPoolSpec("macroAqueductRock", () => assets.rockOutcrop, 64, "macro_landmark", false, true, false, "rock");
   if ("decorStreetLamp" in assetsAny) {
-    registerPoolSpec("decorStreetLamp", () => assetsAny.decorStreetLamp!, 260, "micro", false, false, false, "stone");
+    // Match `receiveShadow = true` with all other stone pools so lamps never split a duplicate shader program!
+    registerPoolSpec("decorStreetLamp", () => assetsAny.decorStreetLamp!, 260, "micro", false, true, false, "stone");
   }
   if ("decorMarketStall" in assetsAny) {
     registerPoolSpec("decorMarketStall", () => assetsAny.decorMarketStall!, MAX_AGENTS * 6, "micro", false, true, true, "timber");
@@ -3610,6 +3640,7 @@ export function createCityArchitecture(
   agentHaloMesh.receiveShadow = false;
   agentHaloMesh.frustumCulled = false;
   agentHaloMesh.count = 0;
+  agentHaloMesh.visible = false;
   agentHaloMesh.renderOrder = 8;
   group.add(agentHaloMesh);
 
@@ -3643,6 +3674,7 @@ export function createCityArchitecture(
   compoundPlinthMesh.receiveShadow = true;
   compoundPlinthMesh.frustumCulled = false;
   compoundPlinthMesh.count = 0;
+  compoundPlinthMesh.visible = false;
   group.add(compoundPlinthMesh);
 
   // Shared far-zoom visibility with `decorAqueductArch` & `decorAqueductCistern` (stays visible even > 440u!)
@@ -3653,6 +3685,7 @@ export function createCityArchitecture(
   aqueductPlinthMesh.receiveShadow = true;
   aqueductPlinthMesh.frustumCulled = false;
   aqueductPlinthMesh.count = 0;
+  aqueductPlinthMesh.visible = false;
   group.add(aqueductPlinthMesh);
 
   // Sculpted stone reservoir settling-basin water sheets nestled inside each aqueduct Castellum collar (macro-visible!)
@@ -3677,6 +3710,7 @@ export function createCityArchitecture(
   cityBlockPadMesh.receiveShadow = true;
   cityBlockPadMesh.frustumCulled = false;
   cityBlockPadMesh.count = 0;
+  cityBlockPadMesh.visible = false;
   group.add(cityBlockPadMesh);
 
   // ---------------------------------------------------------------- 5. Macro Regional Sculpted Pitched-Roof Town Clusters (ZERO flat colored slabs!)
@@ -4202,6 +4236,7 @@ export function createCityArchitecture(
     const bodyMesh = new InstancedMesh(bundle.body, resolvePoolSurfaceMat(surface, false), MAX_ACT2_ANNEXES);
     bodyMesh.name = `Act2Expansion_${key}_Body`;
     bodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    ensureWhiteInstanceColor(bodyMesh, MAX_ACT2_ANNEXES);
     bodyMesh.castShadow = true;
     bodyMesh.receiveShadow = true;
     bodyMesh.frustumCulled = false;
@@ -4214,6 +4249,7 @@ export function createCityArchitecture(
       roofMesh = new InstancedMesh(bundle.roof, mats.assetRoofMat, MAX_ACT2_ANNEXES);
       roofMesh.name = `Act2Expansion_${key}_Roof`;
       roofMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+      ensureWhiteInstanceColor(roofMesh, MAX_ACT2_ANNEXES);
       roofMesh.castShadow = true;
       roofMesh.receiveShadow = true;
       roofMesh.frustumCulled = false;
@@ -4290,6 +4326,7 @@ export function createCityArchitecture(
   if (act2BargeBodyMesh) {
     act2BargeBodyMesh.name = "SailingRiverCargoBargeMesh";
     act2BargeBodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    ensureWhiteInstanceColor(act2BargeBodyMesh, MAX_SAILING_BARGES);
     act2BargeBodyMesh.castShadow = false;
     act2BargeBodyMesh.receiveShadow = true;
     act2BargeBodyMesh.frustumCulled = false;
@@ -4371,6 +4408,7 @@ export function createCityArchitecture(
     MAX_PASTORAL_CYPRESS,
   );
   pastoralCypressMesh.name = "PastoralCypressGrovesMesh";
+  ensureWhiteInstanceColor(pastoralCypressMesh, MAX_PASTORAL_CYPRESS);
   pastoralCypressMesh.castShadow = false;
   pastoralCypressMesh.receiveShadow = true;
   pastoralCypressMesh.frustumCulled = false;
@@ -4388,6 +4426,7 @@ export function createCityArchitecture(
     MAX_PASTORAL_OLIVE,
   );
   pastoralOliveMesh.name = "PastoralOliveFoothillMesh";
+  ensureWhiteInstanceColor(pastoralOliveMesh, MAX_PASTORAL_OLIVE);
   pastoralOliveMesh.castShadow = false;
   pastoralOliveMesh.receiveShadow = true;
   pastoralOliveMesh.frustumCulled = false;
@@ -4400,6 +4439,9 @@ export function createCityArchitecture(
   function trunks(canopy:InstancedMesh,body:BufferGeometry){
     const stems=new InstancedMesh(body,mats.assetTimberMat,canopy.instanceMatrix.count);
     stems.name=canopy.name+" · bark";
+    // Match `treeCypress`/`treeBroadleaf` pools (`receiveShadow=true` + `USE_INSTANCING_COLOR`) -> 0 extra programs!
+    stems.receiveShadow=true;
+    ensureWhiteInstanceColor(stems, canopy.instanceMatrix.count);
     stems.visible=false;
     stems.frustumCulled=false;
     group.add(stems);
@@ -4510,6 +4552,7 @@ export function createCityArchitecture(
   const pastoralFarmGeo = buildPastoralFarmsteadGeo();
   const pastoralFarmMesh = new InstancedMesh(pastoralFarmGeo, mats.assetBodyMat, MAX_PASTORAL_FARMS);
   pastoralFarmMesh.name = "PastoralHillsideFarmsteadsMesh";
+  ensureWhiteInstanceColor(pastoralFarmMesh, MAX_PASTORAL_FARMS);
   pastoralFarmMesh.castShadow = false;
   pastoralFarmMesh.receiveShadow = true;
   pastoralFarmMesh.frustumCulled = false;
@@ -4591,6 +4634,7 @@ export function createCityArchitecture(
     envMapIntensity: 0.52,
   });
   mats.applyStageMaterialHook?.(skyscraperSolidMat, { landmark: true, infoHex: 0xe2e6ea, infoRoughness: 0.92 });
+  mats.registerEnvMaterial?.(skyscraperSolidMat);
   const skyscraperMetallicMat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 1.0,
@@ -4602,6 +4646,7 @@ export function createCityArchitecture(
     polygonOffsetUnits: -1,
   });
   mats.applyStageMaterialHook?.(skyscraperMetallicMat, { landmark: true, infoHex: 0xdce1e6, infoRoughness: 0.90 });
+  mats.registerEnvMaterial?.(skyscraperMetallicMat);
   const skyscraperGlazedMat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 1.0,
@@ -4613,6 +4658,7 @@ export function createCityArchitecture(
     polygonOffsetUnits: -1,
   });
   mats.applyStageMaterialHook?.(skyscraperGlazedMat, { landmark: true, infoHex: 0xdfe4e9, infoRoughness: 0.90 });
+  mats.registerEnvMaterial?.(skyscraperGlazedMat);
   const skyscraperWhiteoutMat = new MeshStandardMaterial({
     color: 0xe2e6ea,
     roughness: 0.92,
@@ -4639,6 +4685,7 @@ export function createCityArchitecture(
     polygonOffsetFactor: -1.5,
     polygonOffsetUnits: -1.5,
   });
+  mats.registerEnvMaterial?.(skyscraperGlassMat);
   // Sculpted Cyber-Sumer Citadel Plaza & Stepped Stone Plinth kit (carved ashlar PBR textures loaded lazily with towers!)
   const citadelApronGeo = makeWorldTiledBox(1.0, 0.24, 1.0, 0.20);
   citadelApronGeo.translate(0, 0.12, 0);
@@ -4659,6 +4706,7 @@ export function createCityArchitecture(
   });
   citadelBasaltApronMat.bumpScale = 0.22;
   mats.applyStageMaterialHook?.(citadelBasaltApronMat, { surfaceKind: "ground", infoHex: 0xe2e6ea, infoRoughness: 0.94 });
+  mats.registerEnvMaterial?.(citadelBasaltApronMat);
   const citadelBasaltPodiumMat = new MeshStandardMaterial({
     color: 0x3b312d,
     roughness: 1.0,
@@ -4668,6 +4716,7 @@ export function createCityArchitecture(
   });
   citadelBasaltPodiumMat.bumpScale = 0.26;
   mats.applyStageMaterialHook?.(citadelBasaltPodiumMat, { landmark: true, infoHex: 0xdfe4e8, infoRoughness: 0.93 });
+  mats.registerEnvMaterial?.(citadelBasaltPodiumMat);
   const citadelTravertinePodiumMat = new MeshStandardMaterial({
     color: 0xcab698,
     roughness: 1.0,
@@ -4677,6 +4726,7 @@ export function createCityArchitecture(
   });
   citadelTravertinePodiumMat.bumpScale = 0.26;
   mats.applyStageMaterialHook?.(citadelTravertinePodiumMat, { landmark: true, infoHex: 0xe2e6ea, infoRoughness: 0.93 });
+  mats.registerEnvMaterial?.(citadelTravertinePodiumMat);
   const citadelLampMat = new MeshBasicMaterial({
     color: 0xffc66e,
     toneMapped: false,
@@ -4687,30 +4737,35 @@ export function createCityArchitecture(
   citadelApronInst.castShadow = false;
   citadelApronInst.frustumCulled = false;
   citadelApronInst.count = 0;
+  citadelApronInst.visible = false;
 
   const citadelPlinthInst = new InstancedMesh(citadelPlinthGeo, citadelBasaltPodiumMat, 128);
   citadelPlinthInst.receiveShadow = true;
   citadelPlinthInst.castShadow = true;
   citadelPlinthInst.frustumCulled = false;
   citadelPlinthInst.count = 0;
+  citadelPlinthInst.visible = false;
 
   const citadelCurbInst = new InstancedMesh(citadelCurbGeo, citadelBasaltPodiumMat, 1024);
   citadelCurbInst.receiveShadow = true;
   citadelCurbInst.castShadow = false;
   citadelCurbInst.frustumCulled = false;
   citadelCurbInst.count = 0;
+  citadelCurbInst.visible = false;
 
   const citadelBollardInst = new InstancedMesh(citadelBollardGeo, citadelBasaltPodiumMat, 1024);
   citadelBollardInst.receiveShadow = true;
   citadelBollardInst.castShadow = false;
   citadelBollardInst.frustumCulled = false;
   citadelBollardInst.count = 0;
+  citadelBollardInst.visible = false;
 
   const citadelLampInst = new InstancedMesh(citadelLampGeo, citadelLampMat, 1024);
   citadelLampInst.receiveShadow = false;
   citadelLampInst.castShadow = false;
   citadelLampInst.frustumCulled = false;
   citadelLampInst.count = 0;
+  citadelLampInst.visible = false;
 
   const _ctMat4 = new Matrix4();
   const _ctPos = new Vector3();
@@ -5099,6 +5154,7 @@ export function createCityArchitecture(
     }
 
     guildPlazaMesh.count = plazaCount;
+    guildPlazaMesh.visible = plazaCount > 0;
     guildPlazaMesh.instanceMatrix.needsUpdate = true;
     blockHeatMesh.count = heatCount;
     blockHeatMesh.instanceMatrix.needsUpdate = true;
@@ -5240,10 +5296,10 @@ export function createCityArchitecture(
     agentHaloMesh.visible = !externalAgentCharacters && showAgentPawns && !isMacro && !machineEraVisual.active && agentHaloMesh.count > 0;
     agentBeamMesh.visible = !externalAgentCharacters && showAgentPawns && altitude > 48 && !isMacro && !machineEraVisual.active && agentBeamMesh.count > 0;
     macroMassingMesh.visible = isMacro;
-    compoundPlinthMesh.visible = !isMacro;
-    guildPlazaMesh.visible = !isMacro;
+    compoundPlinthMesh.visible = !isMacro && compoundPlinthMesh.count > 0;
+    guildPlazaMesh.visible = !isMacro && guildPlazaMesh.count > 0;
     // Keep urban lot foundation pads cohesive with boxy silhouette buildings through Region zoom, hiding only at Macro (`>= 380u`)!
-    cityBlockPadMesh.visible = !isMacro;
+    cityBlockPadMesh.visible = !isMacro && cityBlockPadMesh.count > 0;
     const showHarborDetails = !isMacro;
     harborDeckMesh.visible = showHarborDetails && harborDeckMesh.count > 0;
     harborBollardMesh.visible = showHarborDetails && altitude < 185 && harborBollardMesh.count > 0;
@@ -10747,10 +10803,15 @@ export function createCityArchitecture(
       // BEFORE decor/tree/annex passes so nothing clips their courtyards or plinths.
       skyscraperGroup.clear();
       citadelApronInst.count = 0;
+      citadelApronInst.visible = false;
       citadelPlinthInst.count = 0;
+      citadelPlinthInst.visible = false;
       citadelCurbInst.count = 0;
+      citadelCurbInst.visible = false;
       citadelBollardInst.count = 0;
+      citadelBollardInst.visible = false;
       citadelLampInst.count = 0;
+      citadelLampInst.visible = false;
       skyscraperGroup.add(citadelApronInst, citadelPlinthInst, citadelCurbInst, citadelBollardInst, citadelLampInst);
       let ctApronIdx = 0;
       let ctPlinthIdx = 0;
@@ -10987,9 +11048,13 @@ export function createCityArchitecture(
             setCourtyardInstance(citadelLampInst, ctLampIdx++, chosenX, 0.04, chosenZ, chosenYaw, bx, 0, bz, 1, 1, 1);
           }
           citadelApronInst.count = Math.min(128, ctApronIdx);
+          citadelApronInst.visible = citadelApronInst.count > 0;
           citadelPlinthInst.count = Math.min(128, ctPlinthIdx);
+          citadelPlinthInst.visible = citadelPlinthInst.count > 0;
           citadelCurbInst.count = Math.min(1024, ctCurbIdx);
+          citadelCurbInst.visible = citadelCurbInst.count > 0;
           citadelBollardInst.count = Math.min(1024, ctBollardIdx);
+          citadelBollardInst.visible = citadelBollardInst.count > 0;
           citadelLampInst.count = Math.min(1024, ctLampIdx);
           citadelApronInst.instanceMatrix.needsUpdate = true;
           citadelPlinthInst.instanceMatrix.needsUpdate = true;

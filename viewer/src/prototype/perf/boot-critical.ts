@@ -16,6 +16,16 @@
  * without black-shadow artifacts and never breaks deterministic `cinema_4k` / fixed-clock renders.
  */
 
+export interface PostRevealFrameGapEntry {
+  tsMs: number;
+  msSinceReveal: number;
+  gapMs: number;
+  renderMs: number;
+  activeTask: string;
+  recentTask: string | null;
+  recentTaskEndedAgoMs: number | null;
+}
+
 export interface EriduBootPerfMarks {
   shellPaintMs: number | null;
   sceneChunkLoadedMs: number | null;
@@ -23,8 +33,30 @@ export interface EriduBootPerfMarks {
   matsDoneMs: number | null;
   pmremBakeMs: number | null;
   archDoneMs: number | null;
+  motionDoneMs: number | null;
+  riverfrontDoneMs: number | null;
+  actorsDoneMs: number | null;
+  stageDoneMs: number | null;
+  mountEndMs: number | null;
+  dayFrameResolvedMs: number | null;
+  setFrameStartMs: number | null;
+  setFrameEndMs: number | null;
+  rendersBeforeSetFrame: number | null;
+  compileStartMs: number | null;
+  compileEndMs: number | null;
+  programsAtCompileEnd: number | null;
+  workerFallbackUsed: boolean;
   firstDrawStartMs: number | null;
   firstDrawEndMs: number | null;
+  programsAtFirstDrawStart: number | null;
+  programsAtFirstDrawEnd: number | null;
+  programsCompiledInFirstDraw: number | null;
+  texturesAtFirstDrawStart: number | null;
+  texturesAtFirstDrawEnd: number | null;
+  deltaTexturesFirstDraw: number | null;
+  geometriesAtFirstDrawStart: number | null;
+  geometriesAtFirstDrawEnd: number | null;
+  deltaGeometriesFirstDraw: number | null;
   dayPresentedMs: number | null;
   firstFramePresentedMs: number | null;
   interactiveReadyMs: number | null;
@@ -42,6 +74,9 @@ export interface EriduBootPerfMarks {
   morphP99Ms: number;
   morphMaxMs: number;
   newOverlayDraws: number;
+  postRevealGapCount: number;
+  maxPostRevealGapMs: number;
+  maxPostRevealGapTask: string | null;
 }
 
 export interface StageCoverageOffender {
@@ -80,11 +115,79 @@ export interface EriduPerfGlobal {
   programCountAtFrame0?: number | null;
   stageCoverage?: StageCoverageAuditReport;
   programBreakdown?: ProgramBreakdownReport;
+  postRevealGaps?: PostRevealFrameGapEntry[];
   [key: string]: unknown;
 }
 
 function nowMs(): number {
   return typeof performance !== "undefined" ? Math.round(performance.now() * 100) / 100 : 0;
+}
+
+function syncNativePerformanceMarks(boot: EriduBootPerfMarks): void {
+  if (typeof performance === "undefined" || typeof performance.getEntriesByName !== "function") return;
+  try {
+    if (boot.shellPaintMs === null) {
+      const entries = performance.getEntriesByName("eridu:shellPaint", "mark");
+      const first = entries[0];
+      if (first && Number.isFinite(first.startTime)) {
+        boot.shellPaintMs = Math.round(first.startTime * 100) / 100;
+      }
+    }
+    if (boot.sceneChunkLoadedMs === null) {
+      const entries = performance.getEntriesByName("eridu:sceneChunkLoaded", "mark");
+      const first = entries[0];
+      if (first && Number.isFinite(first.startTime)) {
+        boot.sceneChunkLoadedMs = Math.round(first.startTime * 100) / 100;
+      }
+    }
+  } catch {
+    // Ignore in environments without full Performance Timeline support
+  }
+}
+
+let activeBgTaskName: string | null = null;
+let lastBgTaskName: string | null = null;
+let lastBgTaskEndedAtMs: number | null = null;
+
+export function setActiveBackgroundTask(taskName: string | null): void {
+  if (taskName) {
+    activeBgTaskName = taskName;
+    lastBgTaskName = taskName;
+  } else {
+    if (activeBgTaskName) {
+      lastBgTaskName = activeBgTaskName;
+      lastBgTaskEndedAtMs = nowMs();
+    }
+    activeBgTaskName = null;
+  }
+}
+
+export function getActiveBackgroundTask(): {
+  current: string | null;
+  last: string | null;
+  lastEndedMs: number | null;
+} {
+  return {
+    current: activeBgTaskName,
+    last: lastBgTaskName,
+    lastEndedMs: lastBgTaskEndedAtMs,
+  };
+}
+
+export function withBackgroundTask<T>(taskName: string, fn: () => T): T {
+  const prev = activeBgTaskName;
+  setActiveBackgroundTask(taskName);
+  try {
+    return fn();
+  } finally {
+    if (prev) {
+      lastBgTaskName = taskName;
+      lastBgTaskEndedAtMs = nowMs();
+      activeBgTaskName = prev;
+    } else {
+      setActiveBackgroundTask(null);
+    }
+  }
 }
 
 function getOrInitBootMarks(): EriduBootPerfMarks {
@@ -102,8 +205,30 @@ function getOrInitBootMarks(): EriduBootPerfMarks {
       matsDoneMs: null,
       pmremBakeMs: null,
       archDoneMs: null,
+      motionDoneMs: null,
+      riverfrontDoneMs: null,
+      actorsDoneMs: null,
+      stageDoneMs: null,
+      mountEndMs: null,
+      dayFrameResolvedMs: null,
+      setFrameStartMs: null,
+      setFrameEndMs: null,
+      rendersBeforeSetFrame: null,
+      compileStartMs: null,
+      compileEndMs: null,
+      programsAtCompileEnd: null,
+      workerFallbackUsed: false,
       firstDrawStartMs: null,
       firstDrawEndMs: null,
+      programsAtFirstDrawStart: null,
+      programsAtFirstDrawEnd: null,
+      programsCompiledInFirstDraw: null,
+      texturesAtFirstDrawStart: null,
+      texturesAtFirstDrawEnd: null,
+      deltaTexturesFirstDraw: null,
+      geometriesAtFirstDrawStart: null,
+      geometriesAtFirstDrawEnd: null,
+      deltaGeometriesFirstDraw: null,
       dayPresentedMs: null,
       firstFramePresentedMs: null,
       interactiveReadyMs: null,
@@ -121,8 +246,12 @@ function getOrInitBootMarks(): EriduBootPerfMarks {
       morphP99Ms: 0,
       morphMaxMs: 0,
       newOverlayDraws: 0,
+      postRevealGapCount: 0,
+      maxPostRevealGapMs: 0,
+      maxPostRevealGapTask: null,
     };
   }
+  syncNativePerformanceMarks(g.__ERIDU_PERF__.boot);
   return g.__ERIDU_PERF__.boot;
 }
 
@@ -137,6 +266,16 @@ export function markBootPhase(
     | "mountStart"
     | "matsDone"
     | "archDone"
+    | "motionDone"
+    | "riverfrontDone"
+    | "actorsDone"
+    | "stageDone"
+    | "mountEnd"
+    | "dayFrameResolved"
+    | "setFrameStart"
+    | "setFrameEnd"
+    | "compileStart"
+    | "compileEnd"
     | "firstDrawStart"
     | "firstDrawEnd"
     | "dayPresented"
@@ -168,6 +307,36 @@ export function markBootPhase(
       break;
     case "archDone":
       boot.archDoneMs = t;
+      break;
+    case "motionDone":
+      boot.motionDoneMs = t;
+      break;
+    case "riverfrontDone":
+      boot.riverfrontDoneMs = t;
+      break;
+    case "actorsDone":
+      boot.actorsDoneMs = t;
+      break;
+    case "stageDone":
+      boot.stageDoneMs = t;
+      break;
+    case "mountEnd":
+      if (boot.mountEndMs === null) boot.mountEndMs = t;
+      break;
+    case "dayFrameResolved":
+      if (boot.dayFrameResolvedMs === null) boot.dayFrameResolvedMs = t;
+      break;
+    case "setFrameStart":
+      if (boot.setFrameStartMs === null) boot.setFrameStartMs = t;
+      break;
+    case "setFrameEnd":
+      if (boot.setFrameEndMs === null) boot.setFrameEndMs = t;
+      break;
+    case "compileStart":
+      if (boot.compileStartMs === null) boot.compileStartMs = t;
+      break;
+    case "compileEnd":
+      if (boot.compileEndMs === null) boot.compileEndMs = t;
       break;
     case "firstDrawStart":
       if (boot.firstDrawStartMs === null) boot.firstDrawStartMs = t;
@@ -209,6 +378,18 @@ export function recordPmremBakeMs(bakeMs: number): void {
   boot.pmremBakeMs = Math.round(bakeMs * 100) / 100;
 }
 
+export function recordWorkerFallbackUsed(used = true): void {
+  const boot = getOrInitBootMarks();
+  boot.workerFallbackUsed = Boolean(used);
+  if (used) {
+    try {
+      performance.mark?.("eridu:workerFallbackUsed");
+    } catch {
+      // Ignore
+    }
+  }
+}
+
 export function recordFirstFramePrograms(programCount: number): void {
   const boot = getOrInitBootMarks();
   const count = Math.max(0, Math.round(programCount));
@@ -231,6 +412,79 @@ export function recordFirstFramePrograms(programCount: number): void {
     } else if (g.__ERIDU_PERF__.programBreakdown.frame0Programs === null) {
       g.__ERIDU_PERF__.programBreakdown.frame0Programs = boot.programsAtFirstFrame;
     }
+  }
+}
+
+export function recordRendersBeforeSetFrame(renderCount: number): void {
+  const boot = getOrInitBootMarks();
+  if (boot.rendersBeforeSetFrame === null) {
+    boot.rendersBeforeSetFrame = Math.max(0, Math.round(renderCount));
+  }
+}
+
+export function recordProgramsAtCompileEnd(programCount: number): void {
+  const boot = getOrInitBootMarks();
+  if (boot.programsAtCompileEnd === null) {
+    boot.programsAtCompileEnd = Math.max(0, Math.round(programCount));
+  }
+}
+
+export function recordFirstDrawResourceCounts(snapshot: {
+  programsBefore: number;
+  programsAfter: number;
+  texturesBefore: number;
+  texturesAfter: number;
+  geometriesBefore: number;
+  geometriesAfter: number;
+}): void {
+  const boot = getOrInitBootMarks();
+  if (boot.programsAtFirstDrawEnd !== null) return;
+  const pBefore = Math.max(0, Math.round(snapshot.programsBefore));
+  const pAfter = Math.max(0, Math.round(snapshot.programsAfter));
+  const tBefore = Math.max(0, Math.round(snapshot.texturesBefore));
+  const tAfter = Math.max(0, Math.round(snapshot.texturesAfter));
+  const gBefore = Math.max(0, Math.round(snapshot.geometriesBefore));
+  const gAfter = Math.max(0, Math.round(snapshot.geometriesAfter));
+  boot.programsAtFirstDrawStart = pBefore;
+  boot.programsAtFirstDrawEnd = pAfter;
+  boot.programsCompiledInFirstDraw = Math.max(0, pAfter - pBefore);
+  boot.texturesAtFirstDrawStart = tBefore;
+  boot.texturesAtFirstDrawEnd = tAfter;
+  boot.deltaTexturesFirstDraw = tAfter - tBefore;
+  boot.geometriesAtFirstDrawStart = gBefore;
+  boot.geometriesAtFirstDrawEnd = gAfter;
+  boot.deltaGeometriesFirstDraw = gAfter - gBefore;
+}
+
+export function recordPostRevealFrameGap(entry: PostRevealFrameGapEntry): void {
+  const boot = getOrInitBootMarks();
+  const g = (typeof window !== "undefined" ? window : globalThis) as unknown as {
+    __ERIDU_PERF__?: EriduPerfGlobal;
+  };
+  if (!g.__ERIDU_PERF__) {
+    g.__ERIDU_PERF__ = { boot };
+  }
+  if (!Array.isArray(g.__ERIDU_PERF__.postRevealGaps)) {
+    g.__ERIDU_PERF__.postRevealGaps = [];
+  }
+  const clean: PostRevealFrameGapEntry = {
+    tsMs: Math.round(entry.tsMs * 100) / 100,
+    msSinceReveal: Math.round(entry.msSinceReveal * 100) / 100,
+    gapMs: Math.round(entry.gapMs * 100) / 100,
+    renderMs: Math.round(entry.renderMs * 100) / 100,
+    activeTask: entry.activeTask,
+    recentTask: entry.recentTask,
+    recentTaskEndedAgoMs:
+      entry.recentTaskEndedAgoMs !== null ? Math.round(entry.recentTaskEndedAgoMs * 100) / 100 : null,
+  };
+  g.__ERIDU_PERF__.postRevealGaps.push(clean);
+  if (g.__ERIDU_PERF__.postRevealGaps.length > 120) {
+    g.__ERIDU_PERF__.postRevealGaps.shift();
+  }
+  boot.postRevealGapCount++;
+  if (clean.gapMs > boot.maxPostRevealGapMs) {
+    boot.maxPostRevealGapMs = clean.gapMs;
+    boot.maxPostRevealGapTask = clean.activeTask;
   }
 }
 
@@ -361,7 +615,11 @@ export class DeferredShadowBakeController {
     if (boot.shadowFadeDoneMs === null) boot.shadowFadeDoneMs = nowMs();
   }
 
-  /** Schedules the deferred shadow bake on idle+1 after Frame 0 has presented. */
+  /**
+   * Sprint 6 (F9): Bake the first directional shadow map immediately on the next frame
+   * behind the 250ms opaque veil peak hold at full opacity (`uShadowFade = 1.0`),
+   * so the city reveals with final crisp shadows at first sight (zero fade-in, zero post-reveal stutter).
+   */
   scheduleAfterFirstDraw(onReady: () => void): void {
     if (!this._deferred || this._baked || this._scheduled) return;
     this._scheduled = true;
@@ -372,24 +630,20 @@ export class DeferredShadowBakeController {
       this._timeoutHandle = null;
       if (this._baked) return;
       this._baked = true;
-      this._fade01 = 0.02;
-      getOrInitBootMarks().shadowBakeCompletedMs = nowMs();
+      this._fade01 = 1.0;
+      const t = nowMs();
+      const boot = getOrInitBootMarks();
+      boot.shadowBakeCompletedMs = t;
+      boot.shadowFadeDoneMs = t;
       const cb = this._onBakeReady;
       this._onBakeReady = null;
       cb?.();
     };
 
-    const ric =
-      typeof window !== "undefined"
-        ? (window as unknown as {
-            requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
-          }).requestIdleCallback
-        : undefined;
-
-    if (typeof ric === "function") {
-      this._idleHandle = ric(trigger, { timeout: 140 });
+    if (typeof requestAnimationFrame === "function" && typeof document !== "undefined" && !document.hidden) {
+      this._idleHandle = requestAnimationFrame(trigger);
     } else {
-      this._timeoutHandle = setTimeout(trigger, 48);
+      this._timeoutHandle = setTimeout(trigger, 16);
     }
   }
 
@@ -411,6 +665,9 @@ export class DeferredShadowBakeController {
 
   private cancelScheduled(): void {
     if (this._idleHandle !== null && typeof window !== "undefined") {
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(this._idleHandle);
+      }
       const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
       cic?.(this._idleHandle);
       this._idleHandle = null;

@@ -1,71 +1,157 @@
+/// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
-import { BRAND_LOGO_VIEWBOX, brandIntroFrame, brandOutroFrame } from "./brand-intro";
+import pkg from "../../package.json";
+import indexHtmlRaw from "../../index.html?raw";
+import bootTsRaw from "../boot.ts?raw";
+import projectLogoSvgRaw from "../../public/brand/project-eridu-logo.svg?raw";
+import sunMarkSvgRaw from "../../public/brand/open-eridu-sun-mark.svg?raw";
+import cinemaBrandOverlayRaw from "./cinema-brand-overlay.tsx?raw";
+import prototypeIndexRaw from "./index.tsx?raw";
+import {
+  BRAND_LOGO_VIEWBOX,
+  PEAK_HOLD_SEC,
+  PROJECT_ERIDU_VERSION,
+  SUN_MIN_EXPOSURE,
+  SUN_PEAK_EXPOSURE,
+  SUN_REVEAL_TARGET_EXPOSURE,
+  VEIL_REVEAL_SEC,
+  brandIntroFrame,
+  brandOutroFrame,
+  dawnBandForProgress,
+  lighthouseLanternOpacity,
+  rayScalesForProgress,
+  skylineTierOpacities,
+  sunExposureForProgress,
+  sunTranslateYForExposure,
+} from "./brand-intro";
 
-describe("brandIntroFrame deterministic navy pre-dawn choreography (§1.3)", () => {
-  it("holds P0 pre-dawn with flat navy veil, rising coral sunburst (24px), and dawn glow 0 -> 22% alpha", () => {
-    const f0 = brandIntroFrame(0, { loadingProgress01: 0, holding: true });
-    expect(f0.phase).toBe("P0");
-    expect(f0.veil).toBe(1);
-    expect(f0.haloOpacity).toBeCloseTo(0, 5);
-    expect(f0.sunTranslateY).toBeCloseTo(24, 4);
-    expect(f0.glyphOpacity).toBe(1);
-    expect(f0.openOpacity).toBeCloseTo(0.7, 4);
+async function gzipByteLength(text: string): Promise<number> {
+  const encoded = new TextEncoder().encode(text);
+  const stream = new Blob([encoded]).stream().pipeThrough(new CompressionStream("gzip"));
+  const compressed = await new Response(stream).arrayBuffer();
+  return compressed.byteLength;
+}
 
-    const fMid = brandIntroFrame(0.2, { preDawnSec: 0.4, loadingProgress01: 0.65, holding: true });
-    expect(fMid.phase).toBe("P0");
-    expect(fMid.veil).toBe(1);
-    expect(fMid.horizonGrow01).toBeCloseTo(0.65, 5);
-    expect(fMid.haloOpacity).toBeCloseTo(0.22 * 0.65, 5);
-    expect(fMid.sunTranslateY).toBeCloseTo(24 * 0.35, 4);
-
-    const fFull = brandIntroFrame(0.4, { loadingProgress01: 1, holding: true });
-    expect(fFull.haloOpacity).toBeCloseTo(0.22, 5);
-    expect(fFull.sunTranslateY).toBeCloseTo(0, 4);
-    expect(fFull.sunY).toBeCloseTo(BRAND_LOGO_VIEWBOX.sunRestY, 4);
+describe("Sprint 6 §3 rising-sun choreography (brandIntroFrame)", () => {
+  it("maps sun exposure e(p) = 0.08 + 0.78*p across loading (Gate B3) and never shows full disc while loading", () => {
+    const samples: Array<[number, number]> = [
+      [0, 0.08],
+      [0.25, 0.275],
+      [0.5, 0.47],
+      [0.75, 0.665],
+      [1, 0.86],
+    ];
+    for (const [p, expectedExposure] of samples) {
+      const f = brandIntroFrame(0, { loadingProgress01: p, holding: true });
+      expect(f.phase).toBe("P0");
+      expect(f.veil).toBe(1);
+      expect(f.sunExposure).toBeCloseTo(expectedExposure, 4);
+      expect(f.sunExposure).toBeLessThan(1);
+      expect(f.sunTranslateY).toBeCloseTo(sunTranslateYForExposure(expectedExposure), 4);
+    }
+    expect(sunExposureForProgress(0)).toBeCloseTo(SUN_MIN_EXPOSURE, 5);
+    expect(sunExposureForProgress(1)).toBeCloseTo(SUN_PEAK_EXPOSURE, 5);
   });
 
-  it("never emits the deleted P1 flash phase and never exceeds 22% dawn glow alpha", () => {
-    for (let t = 0; t <= 0.8; t += 0.025) {
+  it("scales the 5 sun rays progressively after half-rise (center -> inner -> outer)", () => {
+    expect(rayScalesForProgress(0)).toEqual([0, 0, 0, 0, 0]);
+    expect(rayScalesForProgress(0.35)).toEqual([0, 0, 0, 0, 0]);
+    const rHalf = rayScalesForProgress(0.5);
+    expect(rHalf[2]).toBeCloseTo(0.6, 4);
+    expect(rHalf[1]).toBe(0);
+    expect(rHalf[0]).toBe(0);
+    const rMid = rayScalesForProgress(0.65);
+    expect(rMid[2]).toBe(1);
+    expect(rMid[1]).toBeCloseTo(0.6, 4);
+    expect(rMid[3]).toBeCloseTo(0.6, 4);
+    expect(rMid[0]).toBe(0);
+    expect(rMid[4]).toBe(0);
+    expect(rayScalesForProgress(0.9)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it("sweeps skyline lit tiers outward (Gate B5) and lights lighthouse lantern at p >= 0.92", () => {
+    expect(skylineTierOpacities(0.17)).toEqual([0, 0, 0, 0]);
+    const t38 = skylineTierOpacities(0.38);
+    expect(t38[0]).toBeCloseTo(1, 5);
+    expect(t38[1]).toBe(0);
+    expect(t38[2]).toBe(0);
+    expect(t38[3]).toBe(0);
+
+    const t58 = skylineTierOpacities(0.58);
+    expect(t58[0]).toBe(1);
+    expect(t58[1]).toBeCloseTo(1, 5);
+    expect(t58[2]).toBe(0);
+
+    const t78 = skylineTierOpacities(0.78);
+    expect(t78[2]).toBeCloseTo(1, 5);
+    expect(t78[3]).toBe(0);
+
+    const t98 = skylineTierOpacities(0.98);
+    expect(t98[0]).toBeCloseTo(1, 5);
+    expect(t98[1]).toBeCloseTo(1, 5);
+    expect(t98[2]).toBeCloseTo(1, 5);
+    expect(t98[3]).toBeCloseTo(1, 5);
+
+    expect(lighthouseLanternOpacity(0.91)).toBe(0);
+    expect(lighthouseLanternOpacity(0.96)).toBeCloseTo(0.5, 4);
+    expect(lighthouseLanternOpacity(1)).toBe(1);
+
+    const dawnHalf = dawnBandForProgress(0.5);
+    expect(dawnHalf.opacity).toBeCloseTo(Math.pow(0.5, 1.4), 5);
+    expect(dawnHalf.scaleY).toBeCloseTo(0.8, 5);
+  });
+
+  it("never emits deleted P1 flash and holds 250ms peak -> 700ms monotonic dissolve with steady sun & synchronized fade (Gate B7)", () => {
+    expect(SUN_REVEAL_TARGET_EXPOSURE).toBe(SUN_PEAK_EXPOSURE);
+    const peakTranslateY = sunTranslateYForExposure(SUN_PEAK_EXPOSURE);
+    let prevVeil = 1;
+    for (let t = 0; t <= PEAK_HOLD_SEC + VEIL_REVEAL_SEC + 0.05; t += 0.025) {
       const f = brandIntroFrame(t);
       expect(f.phase).not.toBe("P1");
       expect(f.haloOpacity).toBeLessThanOrEqual(0.22 + 1e-6);
       expect(f.veil).toBeGreaterThanOrEqual(0);
-      expect(f.veil).toBeLessThanOrEqual(1);
+      expect(f.veil).toBeLessThanOrEqual(prevVeil + 1e-6);
+      // Sun and caption opacity never exceed veil opacity; sun position stays constant during Beat 2 reveal
+      expect(f.sunOpacity).toBeLessThanOrEqual(f.veil + 1e-6);
+      expect(f.glyphOpacity).toBeLessThanOrEqual(f.veil + 1e-6);
+      expect(f.sunTranslateY).toBeCloseTo(peakTranslateY, 4);
+      prevVeil = f.veil;
     }
+
+    // During 0..250ms peak hold: veil stays 1, sun stays at 86% exposure, lantern lit
+    const fHold = brandIntroFrame(0.15);
+    expect(fHold.veil).toBe(1);
+    expect(fHold.sunExposure).toBeCloseTo(SUN_PEAK_EXPOSURE, 4);
+    expect(fHold.lanternOpacity).toBe(1);
+    expect(fHold.firstLightWashOpacity).toBe(0);
+
+    // At 250 + 300 = 550ms: lockup & sun faded, sun held steady at peak position, veil still fading
+    const f550 = brandIntroFrame(0.55);
+    expect(f550.settled).toBe(true);
+    expect(f550.glyphOpacity).toBeCloseTo(0, 4);
+    expect(f550.openOpacity).toBeCloseTo(0, 4);
+    expect(f550.sunOpacity).toBeCloseTo(0, 4);
+    expect(f550.sunTranslateY).toBeCloseTo(peakTranslateY, 3);
+    expect(f550.veil).toBeGreaterThan(0.1);
+    expect(f550.firstLightWashOpacity).toBeGreaterThan(0);
+
+    // At 250 + 700 = 950ms: veil completely dissolved
+    const f950 = brandIntroFrame(0.95);
+    expect(f950.phase).toBe("P4");
+    expect(f950.veil).toBeCloseTo(0, 4);
+    expect(f950.done).toBe(true);
   });
 
-  it("fades wordmark over first 300ms and veil over 700ms ease-out (<= 800ms total)", () => {
-    const fStart = brandIntroFrame(0.0);
-    expect(fStart.veil).toBeCloseTo(1, 4);
-    expect(fStart.glyphOpacity).toBeCloseTo(1, 4);
-    expect(fStart.openOpacity).toBeCloseTo(0.7, 4);
-
-    const f150 = brandIntroFrame(0.15);
-    expect(f150.phase).toBe("P2");
-    expect(f150.glyphOpacity).toBeLessThan(0.5);
-    expect(f150.veil).toBeGreaterThan(0.4);
-
-    const f300 = brandIntroFrame(0.30);
-    expect(f300.settled).toBe(true);
-    expect(f300.glyphOpacity).toBeCloseTo(0, 4);
-    expect(f300.openOpacity).toBeCloseTo(0, 4);
-    expect(f300.veil).toBeGreaterThan(0.1);
-
-    const f700 = brandIntroFrame(0.70);
-    expect(f700.phase).toBe("P4");
-    expect(f700.veil).toBeCloseTo(0, 4);
-    expect(f700.haloOpacity).toBeCloseTo(0, 4);
-    expect(f700.done).toBe(true);
-  });
-
-  it("is 100% pure deterministic and honors prefers-reduced-motion (220ms)", () => {
-    expect(brandIntroFrame(0.35, { preDawnSec: 0.4 })).toEqual(brandIntroFrame(0.35, { preDawnSec: 0.4 }));
-    const rmHold = brandIntroFrame(0, { holding: true, loadingProgress01: 0.5, reducedMotion: true });
-    expect(rmHold.sunTranslateY).toBe(0);
+  it("is 100% pure deterministic and honors prefers-reduced-motion with zero sun motion and 220ms fade (Gate B9)", () => {
+    expect(brandIntroFrame(0.45, { preDawnSec: 0.4 })).toEqual(brandIntroFrame(0.45, { preDawnSec: 0.4 }));
+    const rmHold0 = brandIntroFrame(0, { holding: true, loadingProgress01: 0, reducedMotion: true });
+    const rmHold1 = brandIntroFrame(0, { holding: true, loadingProgress01: 1, reducedMotion: true });
+    expect(rmHold0.sunTranslateY).toBe(0);
+    expect(rmHold1.sunTranslateY).toBe(0);
 
     const rmMid = brandIntroFrame(0.11, { reducedMotion: true });
     expect(rmMid.veil).toBeLessThan(0.5);
-    expect(rmMid.haloOpacity).toBeLessThanOrEqual(0.22);
+    expect(rmMid.sunTranslateY).toBe(0);
 
     const rmDone = brandIntroFrame(0.22, { reducedMotion: true });
     expect(rmDone.veil).toBeCloseTo(0, 4);
@@ -74,5 +160,79 @@ describe("brandIntroFrame deterministic navy pre-dawn choreography (§1.3)", () 
     const outro = brandOutroFrame(0.6, 2.5);
     expect(outro.opacity).toBe(1);
     expect(outro.scale).toBe(1);
+  });
+});
+
+describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets invariants", () => {
+  it("matches v{major} of viewer/package.json and has zero v11 or open ERiDU on loading screen (Gate B11)", () => {
+    const major = pkg.version.split(".")[0];
+    const expectedVersion = `v${major}`;
+    expect(PROJECT_ERIDU_VERSION).toBe(expectedVersion);
+
+    expect(indexHtmlRaw).toContain(`data-version="${expectedVersion}"`);
+    expect(indexHtmlRaw).toContain(`<title>Project ERiDU ${expectedVersion} — Open Eridu</title>`);
+    expect(indexHtmlRaw).toContain(`content="Project ERiDU ${expectedVersion} city on Open Eridu"`);
+    expect(indexHtmlRaw).not.toMatch(/\bv11\b/);
+    expect(indexHtmlRaw).not.toMatch(/open ERiDU|OpenERiDU|OpenEridu/);
+    expect(bootTsRaw).not.toMatch(/\bv11\b/);
+    expect(bootTsRaw).not.toMatch(/open ERiDU|OpenERiDU|OpenEridu/);
+    expect(projectLogoSvgRaw).toContain(`data-version="${expectedVersion}"`);
+    expect(sunMarkSvgRaw).not.toContain("currentColor");
+    expect(sunMarkSvgRaw).not.toMatch(/open ERiDU|OpenERiDU|OpenEridu/);
+
+    // Lockup geometry synced across all 4 copies: j-dot (x=334.3) maps to 224.3 + 334.3*0.84 = 505.112 (sun center 505.14)
+    const canonicalProjectTransform = 'transform="translate(224.3 9.3) scale(0.84)"';
+    expect(indexHtmlRaw).toContain(canonicalProjectTransform);
+    expect(projectLogoSvgRaw).toContain(canonicalProjectTransform);
+    expect(prototypeIndexRaw).toContain(canonicalProjectTransform);
+    expect(cinemaBrandOverlayRaw).toContain(canonicalProjectTransform);
+    expect(BRAND_LOGO_VIEWBOX.height).toBe(496);
+    expect(cinemaBrandOverlayRaw).toContain('data-full-version="v12.0.0"');
+  });
+
+  it("keeps index.html <= 26 KB raw, <= 9 KB gzip, skyline <= 5 KB paths, Dawn Orange canonical, two-flank beam, and Beat 0 version first (Gates B2, B8, B10)", async () => {
+    const rawBytes = new TextEncoder().encode(indexHtmlRaw).byteLength;
+    const gzBytes = await gzipByteLength(indexHtmlRaw);
+    expect(rawBytes).toBeLessThanOrEqual(26 * 1024);
+    expect(gzBytes).toBeLessThanOrEqual(9 * 1024);
+
+    // Skyline path data <= 5 KB
+    const skyStart = indexHtmlRaw.indexOf('<svg class="arrival-skyline-svg"');
+    const skyEnd = indexHtmlRaw.indexOf("</svg>", skyStart);
+    expect(skyStart).toBeGreaterThan(0);
+    const skyChunk = indexHtmlRaw.slice(skyStart, skyEnd);
+    const pathDataBytes = [...skyChunk.matchAll(/\sd="([^"]+)"/g)]
+      .reduce((acc, m) => acc + new TextEncoder().encode(m[1] ?? "").byteLength, 0);
+    expect(pathDataBytes).toBeGreaterThan(1000);
+    expect(pathDataBytes).toBeLessThanOrEqual(5 * 1024);
+
+    // No external stylesheet or font <link> in Beat 0 HTML
+    expect(indexHtmlRaw).not.toMatch(/<link[^>]+rel=["']stylesheet["']/i);
+    // Dawn Orange locked canonical (white-sun dead code removed)
+    expect(indexHtmlRaw).not.toContain('data-sun="white"');
+    expect(indexHtmlRaw).not.toContain("sun-disc-grad-white");
+    expect(indexHtmlRaw).not.toContain('get("sun")');
+    expect(indexHtmlRaw).toContain("--sun-disc-fill:url(#sun-disc-grad-orange)");
+    // Filled sun disc painted AFTER rays so rays emerge from behind the rim
+    expect(indexHtmlRaw).not.toContain('id="sunburst" fill="none"');
+    expect(indexHtmlRaw.indexOf('id="ray-5"')).toBeLessThan(indexHtmlRaw.indexOf('id="sun-disc"'));
+    // Two-flank honest horizon rail & beam bound to --arrival-progress (no --horizon-glide)
+    expect(indexHtmlRaw).toContain("arrival-horizon-rail--l");
+    expect(indexHtmlRaw).toContain("arrival-horizon-rail--r");
+    expect(indexHtmlRaw).toContain("arrival-horizon-line--l");
+    expect(indexHtmlRaw).toContain("arrival-horizon-line--r");
+    expect(indexHtmlRaw).not.toContain("--horizon-glide");
+    // Visible laptop watchtower lantern & no stray flat-roof dashes beside E/U
+    expect(indexHtmlRaw).toContain('cx="1380" cy="118"');
+    expect(indexHtmlRaw).not.toContain("M20 204H62");
+    expect(indexHtmlRaw).not.toContain("M980 200H1036");
+    // Beat 0 Owner Override: #version-stamp paints FIRST outside delayed #lockup-wordmark
+    expect(indexHtmlRaw.indexOf('id="version-stamp"')).toBeLessThan(indexHtmlRaw.indexOf('id="lockup-wordmark"'));
+    // Caption opacity tied directly to --glyph-opacity for synchronized Beat 2 dissolve
+    expect(indexHtmlRaw).toContain(".reading{");
+    expect(indexHtmlRaw).toContain("opacity:var(--glyph-opacity,1)");
+    // Horizon unit math aligns viewBox top offset (285u) to i-stem horizonY (263 - (-22))
+    expect(BRAND_LOGO_VIEWBOX.horizonY - BRAND_LOGO_VIEWBOX.minY).toBe(BRAND_LOGO_VIEWBOX.horizonOffsetY);
+    expect(indexHtmlRaw).toContain("top:calc(var(--horizon-y) - 285 * var(--u))");
   });
 });

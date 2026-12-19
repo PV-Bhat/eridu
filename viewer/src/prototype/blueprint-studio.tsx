@@ -115,7 +115,7 @@ const MATERIALS: readonly { id: CyberSumerMaterialId; label: string }[] = [
   { id: "cedar_lattice", label: "Cedar Lattice" },
 ];
 
-const FALLBACK_ARCHCODE = `# OpenEridu ArchCode Lab — Grand Ziggurat Observatory
+const FALLBACK_ARCHCODE = `# Open Eridu ArchCode Lab — Grand Ziggurat Observatory
 ziggurat_tier(y=0, w=26, d=26, h=24, color="#2c2420", trim="#d4a04a")
 colonnade_ring(y=24, r=11, h=14, count=12, color="#d8c8b0")
 for i in range(4):
@@ -865,7 +865,7 @@ export function BlueprintStudioModal({
       data-theme={theme}
       role="dialog"
       aria-modal="true"
-      aria-label="OpenEridu Modular 3D Building Studio"
+      aria-label="Open Eridu Modular 3D Building Studio"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -873,7 +873,7 @@ export function BlueprintStudioModal({
       <section ref={modalRef} tabIndex={-1} class="oe-studio-modal">
         <header class="oe-studio-head">
           <div class="oe-studio-brand">
-            <span class="oe-studio-crest">OpenEridu</span>
+            <span class="oe-studio-crest">Open Eridu</span>
             <div class="oe-studio-titles">
               <h2>
                 {isLiveCityBlueprints
@@ -1606,7 +1606,7 @@ export function BlueprintStudioModal({
                   <>
                     <div>
                       <div class="oe-sec-label">ArchCode Lab (For Modders &amp; PR Module Contributors)</div>
-                      <div class="oe-tier-cost-strip" aria-label="Canonical OpenEridu tier compute costs">
+                      <div class="oe-tier-cost-strip" aria-label="Canonical Open Eridu tier compute costs">
                         {([4, 5, 6] as const).map((t) => {
                           const activeTier = sandboxHeight >= 125 ? 6 : sandboxHeight >= 68 ? 5 : 4;
                           return (

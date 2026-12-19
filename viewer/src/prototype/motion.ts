@@ -1224,6 +1224,7 @@ export function createCityMotion(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  mats.registerEnvMaterial?.(cartMetalMat);
   const cartCargoMat = new MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
@@ -1232,6 +1233,7 @@ export function createCityMotion(
     ...(mats.envMap ? { envMap: mats.envMap } : {}),
     envMapIntensity: 0.40,
   });
+  mats.registerEnvMaterial?.(cartCargoMat);
   const cartEmissiveMat = new MeshBasicMaterial({
     color: 0xffffff,
     vertexColors: true,
@@ -1261,6 +1263,7 @@ export function createCityMotion(
       load=new InstancedMesh(makeFreight(kind),cartCargoMat,MAX_CARTS);
       load.name="LeveledCart · "+kind;
       load.count=0;
+      load.visible=false;
       load.instanceMatrix.setUsage(DynamicDrawUsage);
       load.frustumCulled=false;
       load.receiveShadow=true;
@@ -1277,6 +1280,7 @@ export function createCityMotion(
     body.castShadow = false;
     body.receiveShadow = true;
     body.count = 0;
+    body.visible = false;
     body.frustumCulled = false;
     for (let j = 0; j < MAX_CARTS; j++) body.setColorAt(j, _white);
     if (body.instanceColor) body.instanceColor.needsUpdate = true;
@@ -1289,6 +1293,7 @@ export function createCityMotion(
     metal.castShadow = false;
     metal.receiveShadow = true;
     metal.count = 0;
+    metal.visible = false;
     metal.frustumCulled = false;
     for (let j = 0; j < MAX_CARTS; j++) metal.setColorAt(j, _white);
     if (metal.instanceColor) metal.instanceColor.needsUpdate = true;
@@ -1302,6 +1307,7 @@ export function createCityMotion(
       emissive.castShadow = false;
       emissive.receiveShadow = false;
       emissive.count = 0;
+      emissive.visible = false;
       emissive.frustumCulled = false;
       for (let j = 0; j < MAX_CARTS; j++) emissive.setColorAt(j, _white);
       if (emissive.instanceColor) emissive.instanceColor.needsUpdate = true;
@@ -1325,6 +1331,7 @@ export function createCityMotion(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  mats.registerEnvMaterial?.(wheelSpokeMat);
   const wheelSpokeMesh = new InstancedMesh(wheelSpokeGeo, wheelSpokeMat, MAX_WHEEL_SPOKES);
   distantModel(wheelSpokeMesh,makeWheel(true));
   wheelSpokeMesh.name = "LeveledCartSpinningWheels";
@@ -1332,6 +1339,7 @@ export function createCityMotion(
   wheelSpokeMesh.castShadow = false;
   wheelSpokeMesh.receiveShadow = true;
   wheelSpokeMesh.count = 0;
+  wheelSpokeMesh.visible = false;
   wheelSpokeMesh.frustumCulled = false;
   for (let j = 0; j < MAX_WHEEL_SPOKES; j++) wheelSpokeMesh.setColorAt(j, _white);
   if (wheelSpokeMesh.instanceColor) wheelSpokeMesh.instanceColor.needsUpdate = true;
@@ -1386,6 +1394,7 @@ export function createCityMotion(
     rBody.castShadow = false;
     rBody.receiveShadow = true;
     rBody.count = 0;
+    rBody.visible = false;
     rBody.frustumCulled = false;
     // Initialize white body instanceColor ONCE at creation (zero per-frame body color GPU uploads!)
     for (let j = 0; j < MAX_GIFT_RIDERS; j++) rBody.setColorAt(j, _white);
@@ -1399,6 +1408,7 @@ export function createCityMotion(
       rRoof.castShadow = false;
       rRoof.receiveShadow = true;
       rRoof.count = 0;
+      rRoof.visible = false;
       rRoof.frustumCulled = false;
       group.add(rRoof);
     }
@@ -4060,13 +4070,19 @@ export function createCityMotion(
       cartRingMesh.visible = false;
     }
 
+    const showPoolVehicles = cartsEnabled && !analysisHideTraffic && currentAltitude < 245;
     for (let lvlIdx = 0; lvlIdx < MAX_CART_LEVEL; lvlIdx++) {
       const pool = leveledCartPools[lvlIdx]!;
       const cnt = _levelCounts[lvlIdx]!;
       const prevCnt = pool.body.count;
       pool.body.count = cnt;
+      pool.body.visible = showPoolVehicles && cnt > 0;
       pool.metal.count = cnt;
-      if (pool.emissive) pool.emissive.count = cnt;
+      pool.metal.visible = showPoolVehicles && cnt > 0;
+      if (pool.emissive) {
+        pool.emissive.count = cnt;
+        pool.emissive.visible = showPoolVehicles && cnt > 0;
+      }
       if (cnt > 0 || prevCnt > 0) {
         pool.body.instanceMatrix.needsUpdate = true;
         pool.metal.instanceMatrix.needsUpdate = true;
@@ -4145,13 +4161,16 @@ export function createCityMotion(
         cartRingMesh.visible = !hudHidden;
       }
     }
+    const showRiderVehicles = cartsEnabled && !analysisHideTraffic && currentAltitude < 245;
     const prevCnt = giftRiderPool.body.count;
     giftRiderPool.body.count = cnt;
+    giftRiderPool.body.visible = showRiderVehicles && cnt > 0;
     if (cnt > 0 || prevCnt > 0) {
       giftRiderPool.body.instanceMatrix.needsUpdate = true;
     }
     if (giftRiderPool.roof) {
       giftRiderPool.roof.count = cnt;
+      giftRiderPool.roof.visible = showRiderVehicles && cnt > 0;
       if (cnt > 0 || prevCnt > 0) {
         giftRiderPool.roof.instanceMatrix.needsUpdate = true;
         if (updateRoofColors && giftRiderPool.roof.instanceColor) {
@@ -6268,9 +6287,9 @@ export function createCityMotion(
     lastVisWalkers = showWalkers;
     for (let i = 0; i < leveledCartPools.length; i++) {
       const pool = leveledCartPools[i]!;
-      pool.body.visible = showVehicles;
-      pool.metal.visible = showVehicles;
-      if (pool.emissive) pool.emissive.visible = showVehicles;
+      pool.body.visible = showVehicles && pool.body.count > 0;
+      pool.metal.visible = showVehicles && pool.metal.count > 0;
+      if (pool.emissive) pool.emissive.visible = showVehicles && pool.emissive.count > 0;
     }
     for (const load of loads.values()) load.visible=showVehicles && load.count>0;
     if (!showVehicles) {
@@ -6279,8 +6298,8 @@ export function createCityMotion(
       riderPennantMesh.visible = false;
     }
     if (giftRiderPool) {
-      giftRiderPool.body.visible = showVehicles;
-      if (giftRiderPool.roof) giftRiderPool.roof.visible = showVehicles;
+      giftRiderPool.body.visible = showVehicles && giftRiderPool.body.count > 0;
+      if (giftRiderPool.roof) giftRiderPool.roof.visible = showVehicles && giftRiderPool.roof.count > 0;
     }
     pedestrians.group.visible = showWalkers && walkersEnabled;
     if (changed) {

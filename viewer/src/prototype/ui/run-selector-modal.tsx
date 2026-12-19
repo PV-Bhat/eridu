@@ -731,7 +731,7 @@ export function RunSelectorFunnelImpl({
         data-theme={theme}
         role="dialog"
         aria-modal="true"
-        aria-label="ERiDU v11 Simulation Archive"
+        aria-label="Open Eridu Simulation Archive"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onDialogKeyDown}
       >
@@ -879,9 +879,9 @@ export function RunSelectorFunnelImpl({
                     class={`rf-lab-pill is-community-pill${query.tag === "community" ? " is-on" : ""}${counts.communityCities === 0 ? " is-empty" : ""}`}
                     aria-pressed={query.tag === "community"}
                     onClick={() => patch({ tag: query.tag === "community" ? "all" : "community", lab: "all" })}
-                    title="Filter verified OpenEridu community skyscraper cities"
+                    title="Filter verified Open Eridu community skyscraper cities"
                   >
-                    <span>OpenEridu</span>
+                    <span>Open Eridu</span>
                     <em>{facets.tag.get("community") ?? counts.communityCities}</em>
                   </button>
                   {universe.labs.map((lab) => {
@@ -1583,7 +1583,7 @@ export function RunSelectorFunnelImpl({
         {/* ── OpenEridu Coupled-App Quick-Guide Bar (C6-EX-2) ── */}
         <div class={`rf-submit-bar${submitGuideOpen ? " is-open" : ""}`}>
           <div class="rf-submit-summary">
-            <span class="rf-submit-kicker">OpenEridu</span>
+            <span class="rf-submit-kicker">Open Eridu</span>
             <span class="rf-submit-copy">
               Launch an instant bot sandbox or frontier-model swarm, author Classic ERiDU landmarks or policies, and publish a verified permalink via GitHub PR.
             </span>
@@ -1704,7 +1704,7 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
           <span
             class="rf-badge is-verified"
             data-verified-badge="vanilla"
-            title="Full deterministic replay verified against vanilla OpenEridu physics, compute conservation & SHA-256 checksums"
+            title="Full deterministic replay verified against vanilla Open Eridu physics, compute conservation & SHA-256 checksums"
           >
             ✓ Verified Vanilla
           </span>

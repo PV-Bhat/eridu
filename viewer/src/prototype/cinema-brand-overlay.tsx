@@ -1,11 +1,16 @@
-import { BRAND_LOGO_VIEWBOX } from "./brand-intro";
+import { BRAND_LOGO_VIEWBOX, PROJECT_ERIDU_VERSION } from "./brand-intro";
 import type { CinemaBrandOverlayState } from "./cinema-api";
 
 const BRAND_LOGO_PATHS = {
-  openO: "M363.0 123.5L360.0 123.7L358.0 124.4L356.0 124.6L346.0 124.5L343.0 123.6L341.0 123.6L339.0 122.8L337.0 122.6L336.0 122.0L334.0 121.5L333.0 120.9L332.0 120.7L326.0 117.8L323.0 115.8L319.0 112.7L313.6 107.0L310.7 103.0L307.8 98.0L306.9 96.0L306.3 94.0L305.7 93.0L305.4 91.0L304.8 90.0L304.6 87.0L303.8 84.0L303.9 75.0L304.7 72.0L304.8 70.0L305.6 68.0L305.7 67.0L306.8 64.0L308.7 60.0L310.5 57.0L311.4 56.0L312.5 54.0L316.0 50.2L322.0 44.6L325.0 42.6L326.0 42.3L327.0 41.4L328.0 41.2L329.0 40.4L330.0 40.2L331.0 39.4L332.0 39.3L333.0 38.5L334.0 38.4L335.0 37.8L337.0 37.4L339.0 36.5L341.0 36.4L343.0 35.5L351.0 35.1L360.0 35.5L362.0 36.3L365.0 36.7L366.0 37.4L368.0 37.6L369.0 38.3L370.0 38.5L373.0 39.7L379.0 43.1L383.0 45.9L390.1 53.0L394.0 59.0L397.5 67.0L397.8 69.0L398.6 71.0L398.6 73.0L399.5 77.0L399.5 83.0L398.7 86.0L398.6 89.0L397.6 91.0L397.4 93.0L396.7 94.0L396.6 95.0L395.4 98.0L393.2 102.0L391.3 105.0L387.2 110.0L385.0 112.2L380.0 116.1L372.0 120.4L369.0 121.6L368.0 121.7L366.0 122.7L365.0 122.7ZM341.0 49.8L340.0 50.4L336.0 51.8L330.0 55.5L326.1 59.0L323.4 62.0L320.3 67.0L318.3 72.0L318.1 74.0L317.2 78.0L317.4 83.0L318.0 85.1L318.1 87.0L319.0 89.0L319.0 90.0L322.0 95.8L325.2 100.0L329.0 103.5L335.0 107.3L337.0 108.3L343.0 110.4L346.0 110.6L348.0 111.3L354.0 111.4L358.0 110.5L360.0 110.5L362.0 109.6L364.0 109.3L365.0 108.5L366.0 108.5L367.0 107.7L368.0 107.5L372.0 105.2L377.0 101.1L381.2 96.0L381.6 95.0L382.4 94.0L382.6 93.0L383.5 92.0L383.5 91.0L384.4 90.0L384.6 88.0L385.3 87.0L386.2 80.0L385.6 76.0L385.4 73.0L384.5 71.0L384.4 70.0L383.0 67.0L379.9 62.0L374.0 56.0L369.0 52.6L368.0 52.4L367.0 51.6L366.0 51.5L365.0 50.7L363.0 50.3L362.0 49.7L360.0 49.6L358.0 48.8L346.0 48.7L345.0 48.8L343.0 49.6Z",
-  openP: "M491.0 44.2L495.0 47.8L498.2 51.0L502.0 57.0L504.7 64.0L504.8 65.0L505.6 67.0L505.7 69.0L506.6 72.0L506.6 87.0L505.8 90.0L505.6 93.0L502.7 101.0L500.2 106.0L498.6 108.0L498.2 109.0L491.0 116.1L488.0 118.1L484.0 120.3L481.0 121.6L480.0 121.8L479.0 122.5L477.0 122.8L476.0 123.4L473.0 123.8L471.0 124.6L467.0 124.7L463.0 125.2L460.0 125.1L457.0 124.6L453.0 124.5L451.0 123.7L449.0 123.6L447.0 122.8L445.0 122.4L437.0 118.8L434.0 116.8L429.0 112.6L428.2 113.0L428.0 150.3L427.8 151.0L427.0 151.4L415.0 151.3L414.7 151.0L414.4 150.0L414.4 37.0L415.0 36.6L416.0 36.5L427.0 36.5L428.0 36.9L428.1 46.0L428.3 47.0L429.0 47.3L432.0 44.5L435.0 42.4L441.0 39.4L442.0 39.3L443.0 38.6L445.0 38.2L446.0 37.6L448.0 37.4L450.0 36.5L453.0 36.4L456.0 35.5L468.0 35.5L471.0 36.4L474.0 36.5L476.0 37.5L478.0 37.6L479.0 38.3L481.0 38.8L482.0 39.4L483.0 39.6L488.0 42.3ZM451.0 49.7L446.0 51.7L444.0 52.7L442.0 54.2L441.0 54.6L434.4 61.0L431.7 65.0L430.1 68.0L429.0 71.0L429.0 72.0L428.1 75.0L428.1 85.0L428.8 87.0L429.1 89.0L431.2 94.0L433.0 96.9L435.4 100.0L439.0 103.5L445.0 107.5L448.0 108.6L449.0 109.3L451.0 109.7L452.0 110.3L455.0 110.6L458.0 111.4L463.0 111.4L466.0 110.6L469.0 110.4L470.0 109.8L472.0 109.5L473.0 108.7L475.0 108.1L480.0 105.3L485.0 100.8L488.2 97.0L488.6 96.0L489.5 95.0L489.8 94.0L490.5 93.0L490.7 92.0L491.5 91.0L491.5 90.0L492.5 88.0L492.6 86.0L493.4 84.0L493.5 76.0L492.5 73.0L492.3 71.0L491.6 70.0L491.5 69.0L490.2 66.0L486.1 60.0L482.0 55.9L479.0 53.7L475.9 52.0L473.0 50.6L472.0 50.5L471.0 49.9L466.0 48.7L455.0 48.7L453.0 49.4Z",
-  openE: "M586.0 121.7L585.0 121.7L583.0 122.7L581.0 122.8L579.0 123.6L576.0 123.7L573.0 124.5L563.0 124.6L561.0 124.5L558.0 123.7L555.0 123.5L554.0 122.9L552.0 122.6L550.0 121.7L549.0 121.7L548.0 120.9L546.0 120.3L541.0 117.7L539.0 116.4L534.0 112.4L531.6 110.0L527.7 105.0L523.9 98.0L522.6 94.0L522.0 93.0L521.9 91.0L521.1 89.0L520.3 80.0L521.0 71.0L521.7 69.0L522.0 67.0L523.8 62.0L525.4 59.0L525.6 58.0L529.6 52.0L534.0 47.5L537.0 44.7L540.0 42.6L548.0 38.4L549.0 38.4L550.0 37.7L552.0 37.4L553.0 36.7L554.0 36.5L556.0 36.4L558.0 35.5L567.0 35.1L576.0 35.6L578.0 36.5L580.0 36.6L581.0 37.2L583.0 37.5L584.0 38.2L586.0 38.6L587.0 39.4L588.0 39.5L589.0 40.3L590.0 40.6L592.0 41.7L599.0 46.8L602.3 50.0L605.4 54.0L606.5 56.0L607.3 57.0L607.6 58.0L609.3 61.0L612.0 69.0L612.0 71.0L612.8 74.0L612.9 82.0L612.0 82.9L536.0 82.9L535.3 84.0L536.2 87.0L536.5 89.0L537.1 90.0L537.2 91.0L538.5 94.0L540.3 97.0L543.4 101.0L546.0 103.5L552.0 107.5L553.0 107.7L554.0 108.5L555.0 108.7L556.0 109.4L559.0 110.4L561.0 110.7L562.0 111.2L570.0 111.9L577.0 111.4L579.0 110.6L581.0 110.4L582.0 109.6L584.0 109.0L589.0 106.3L594.4 101.0L596.0 98.6L597.0 98.1L610.0 98.0L611.1 99.0L609.3 103.0L605.2 109.0L602.0 112.4L597.0 116.4L594.0 118.1L589.0 120.6L588.0 120.8ZM536.3 70.0L537.0 70.6L538.0 70.6L597.0 70.6L597.7 70.0L597.6 69.0L596.4 66.0L594.2 62.0L591.2 58.0L586.0 53.6L585.0 53.4L584.0 52.5L580.0 50.6L579.0 50.5L577.0 49.7L575.0 49.4L574.0 48.8L567.0 48.6L561.0 48.8L559.0 49.6L557.0 49.8L556.0 50.4L552.0 51.8L549.0 53.5L548.0 54.4L547.0 54.8L540.7 61.0L537.4 67.0Z",
-  openN: "M706.0 123.0L694.0 123.0L693.5 122.0L693.5 70.0L693.4 69.0L692.6 67.0L692.4 65.0L691.1 62.0L688.8 58.0L685.0 54.0L682.0 51.8L680.0 50.7L679.0 50.6L678.0 49.8L676.0 49.6L674.0 48.7L669.0 48.6L662.0 48.9L661.0 49.5L659.0 49.7L658.0 50.4L656.0 50.9L654.0 51.9L651.0 53.8L647.6 57.0L645.0 60.0L642.6 64.0L642.3 65.0L641.7 66.0L641.3 68.0L640.7 69.0L640.5 72.0L639.7 76.0L639.7 122.0L639.0 123.0L627.0 123.0L626.3 122.0L626.3 37.0L627.0 36.5L639.0 36.5L639.7 37.0L639.7 47.0L640.0 47.8L643.0 45.0L647.0 42.0L651.0 39.6L652.0 39.3L653.0 38.6L654.0 38.4L655.0 37.8L657.0 37.4L658.0 36.7L661.0 36.3L663.0 35.5L677.0 35.5L678.0 35.7L679.0 36.3L682.0 36.7L683.0 37.4L684.0 37.5L687.0 38.7L692.0 41.4L697.5 46.0L700.8 50.0L703.5 55.0L704.8 58.0L704.9 59.0L705.7 61.0L705.9 63.0L706.6 65.0L706.7 122.0Z",
+  project: [
+    "M51 14H64.4V26.1A46 44.5 0 1 1 64.4 88.9V129H51ZM64.4 57.5A32.6 31.1 0 1 0 129.6 57.5A32.6 31.1 0 1 0 64.4 57.5Z",
+    "M158 14H171.4V23.7A40 40 0 0 1 198 13.6H206V27H198A26.6 26.6 0 0 0 171.4 53.6V102H158Z",
+    "M263 13A47 44.5 0 1 1 263 102A47 44.5 0 1 1 263 13ZM263 26.4A33.6 31.1 0 1 0 263 88.6A33.6 31.1 0 1 0 263 26.4Z",
+    "M334.3 -14.3A7.8 7.8 0 1 1 334.3 1.3A7.8 7.8 0 1 1 334.3 -14.3ZM327.6 14H341V102A27 27 0 0 1 314 129H308V115.6H314A13.6 13.6 0 0 0 327.6 102Z",
+    "M448.8 61.2H370.6A32.6 31.1 0 0 0 428.4 77H444.4A46 44.5 0 1 1 448.8 61.2ZM371.8 48.6H434.2A32.6 31.1 0 0 0 371.8 48.6Z",
+    "M550.3 36H533.6A32.6 31.1 0 1 0 533.6 79H550.3A46 44.5 0 1 1 550.3 36Z",
+    "M576 -10H589.4V14H610V27H589.4V75A13.6 13.6 0 0 0 603 88.6H614V102H603A27 27 0 0 1 576 75V27H562V14H576Z",
+  ] as const,
   rays: [
     "M480.5 194.0L479.5 195.0L479.5 196.0L478.5 197.0L478.5 198.0L477.5 199.0L477.5 202.0L476.5 203.0L476.5 207.0L476.0 207.5L466.0 207.5L465.1 207.0L465.1 206.0L463.5 204.0L461.0 201.6L456.0 198.8L449.0 195.7L428.9 188.0L430.0 187.5L432.0 187.3L436.0 188.3L439.0 188.3L442.0 189.1L446.0 189.4L449.0 190.1L452.0 190.2L456.0 191.0L465.0 191.0L468.0 190.2L469.0 189.6L472.0 186.6L474.0 188.5L475.0 188.5L476.0 189.5L477.0 189.5L479.0 191.5L480.0 191.5L480.5 192.0Z",
     "M460.0 156.1L472.0 166.3L479.0 171.2L483.0 172.8L485.0 173.0L491.0 170.7L491.5 172.0L492.5 173.0L492.5 175.0L493.5 176.0L493.5 178.0L494.5 179.0L494.5 180.0L495.5 181.0L495.0 181.5L493.0 181.5L492.0 182.5L491.0 182.5L489.0 184.5L488.0 184.5L481.5 191.0L481.5 192.0L481.0 192.5L480.0 191.5L479.0 191.5L477.0 189.5L476.0 189.5L475.0 188.5L474.0 188.5L471.7 186.0L472.5 185.0L472.8 182.0L472.5 179.0L471.2 176.0L466.0 167.0L459.6 157.0Z",
@@ -36,29 +41,36 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
     openOpacity: number;
     glyphOpacity: number;
     glyphDx: readonly [number, number, number, number, number];
+    showVersion?: boolean;
   }) => (
     <svg
-      viewBox={`0 0 ${BRAND_LOGO_VIEWBOX.width} ${BRAND_LOGO_VIEWBOX.height}`}
+      viewBox={`0 ${BRAND_LOGO_VIEWBOX.minY} ${BRAND_LOGO_VIEWBOX.width} ${BRAND_LOGO_VIEWBOX.height}`}
       role="img"
-      aria-label="open ERiDU"
+      aria-label="Project ERiDU v12.0.0"
       style="display:block;width:100%;height:auto;overflow:visible;"
     >
       <defs>
         <clipPath id={`${opts.idPrefix}-clip`}>
-          <rect x="0" y="0" width="1024" height="263" />
+          <rect x="0" y={BRAND_LOGO_VIEWBOX.minY} width={BRAND_LOGO_VIEWBOX.width} height={BRAND_LOGO_VIEWBOX.horizonOffsetY} />
         </clipPath>
+        <radialGradient id={`${opts.idPrefix}-sun-grad`} cx="50%" cy="46%" r="56%">
+          <stop offset="0%" stop-color="#ffd9a3" />
+          <stop offset="56%" stop-color="#f39a4e" />
+          <stop offset="100%" stop-color="#e0703a" />
+        </radialGradient>
         <radialGradient id={`${opts.idPrefix}-halo`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
-          <stop offset="40%" stop-color="#ffe7c2" stop-opacity="0.92" />
-          <stop offset="100%" stop-color="#ffe7c2" stop-opacity="0" />
+          <stop offset="0%" stop-color="#ffd9a3" stop-opacity="0.92" />
+          <stop offset="45%" stop-color="#f08a45" stop-opacity="0.55" />
+          <stop offset="100%" stop-color="#f08a45" stop-opacity="0" />
         </radialGradient>
       </defs>
       {opts.embossOpacity > 0.001 && (
         <g fill="#f1ece6" fill-rule="evenodd" opacity={(opts.embossOpacity / 0.06).toFixed(4)}>
-          <path d={BRAND_LOGO_PATHS.openO} />
-          <path d={BRAND_LOGO_PATHS.openP} />
-          <path d={BRAND_LOGO_PATHS.openE} />
-          <path d={BRAND_LOGO_PATHS.openN} />
+          <g transform="translate(224.3 9.3) scale(0.84)">
+            {BRAND_LOGO_PATHS.project.map((d, i) => (
+              <path key={`ep-${i}`} d={d} />
+            ))}
+          </g>
           <path d={BRAND_LOGO_PATHS.E} />
           <path d={BRAND_LOGO_PATHS.R} />
           <path d={BRAND_LOGO_PATHS.iStem} />
@@ -77,30 +89,51 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
         />
       )}
       <g clip-path={`url(#${opts.idPrefix}-clip)`}>
-        <g fill="#ffffff" opacity={opts.sunOpacity.toFixed(4)} transform={`translate(0 ${opts.sunTranslateY.toFixed(2)})`}>
-          <circle cx="505.14" cy="207.86" r="39.82" />
+        <g opacity={opts.sunOpacity.toFixed(4)} transform={`translate(0 ${opts.sunTranslateY.toFixed(2)})`}>
           {BRAND_LOGO_PATHS.rays.map((d, i) => (
             <path
               key={i}
               d={d}
+              fill="#e87a3d"
               fill-rule="evenodd"
               transform={`translate(505.14 207.86) scale(${opts.rayScale[i]!.toFixed(4)}) translate(-505.14 -207.86)`}
             />
           ))}
+          <circle cx="505.14" cy="207.86" r="39.82" fill={`url(#${opts.idPrefix}-sun-grad)`} />
         </g>
       </g>
-      <g fill="#ffffff" fill-rule="evenodd" opacity={opts.openOpacity.toFixed(4)}>
-        <path d={BRAND_LOGO_PATHS.openO} />
-        <path d={BRAND_LOGO_PATHS.openP} />
-        <path d={BRAND_LOGO_PATHS.openE} />
-        <path d={BRAND_LOGO_PATHS.openN} />
+      <g fill="#f3ede6" fill-rule="evenodd" opacity={opts.openOpacity.toFixed(4)} transform="translate(224.3 9.3) scale(0.84)">
+        {BRAND_LOGO_PATHS.project.map((d, i) => (
+          <path key={`p-${i}`} d={d} />
+        ))}
       </g>
-      <g fill="#ffffff" fill-rule="evenodd" opacity={opts.glyphOpacity.toFixed(4)}>
+      <g fill="#f3ede6" fill-rule="evenodd" opacity={opts.glyphOpacity.toFixed(4)}>
         {[BRAND_LOGO_PATHS.E, BRAND_LOGO_PATHS.R, BRAND_LOGO_PATHS.iStem, BRAND_LOGO_PATHS.D, BRAND_LOGO_PATHS.U].map((d, i) => {
           const dxPx = opts.glyphDx[i]! * 196;
           return <path key={i} d={d} transform={dxPx === 0 ? undefined : `translate(${dxPx.toFixed(2)} 0)`} />;
         })}
       </g>
+      {opts.showVersion && (
+        <g
+          data-version={PROJECT_ERIDU_VERSION}
+          data-full-version="v12.0.0"
+          fill="none"
+          stroke="#f3ede6"
+          stroke-width="3.2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          opacity={(opts.glyphOpacity * 0.62).toFixed(4)}
+          transform="translate(7.3 0)"
+        >
+          <path d="M432 449L439 467L446 449" />
+          <path d="M459 447L465 442V467" />
+          <path d="M481 448A8 7.5 0 1 1 495 453L481 467H497" />
+          <circle cx="509" cy="466" r="1.9" fill="#f3ede6" stroke="none" />
+          <ellipse cx="529" cy="454.5" rx="8" ry="12.5" />
+          <circle cx="549" cy="466" r="1.9" fill="#f3ede6" stroke="none" />
+          <ellipse cx="569" cy="454.5" rx="8" ry="12.5" />
+        </g>
+      )}
     </svg>
   );
 
@@ -109,21 +142,16 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
       {intro && (
         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;">
           <div
-            style={`position:absolute;inset:0;background:linear-gradient(to bottom,#ffffff 0%,#ffffff ${((1 - intro.veilDrain01) * 100).toFixed(2)}%,rgba(255,255,255,0) ${Math.min(100, (1 - intro.veilDrain01) * 100 + 18).toFixed(2)}%);opacity:${intro.veil.toFixed(4)};`}
+            style={`position:absolute;inset:0;background:linear-gradient(to bottom,#0c111d 0%,#121826 34%,#171d31 56%,#0d1320 56%,#0a0f19 100%);opacity:${intro.veil.toFixed(4)};`}
           />
           {intro.horizonOpacity > 0.001 && (
             <div
-              style={`position:absolute;left:0;right:0;top:50%;height:1px;transform:translateY(calc(clamp(280px,38vw,720px) * 0.0347));opacity:${intro.horizonOpacity.toFixed(4)};`}
+              style={`position:absolute;left:0;right:0;top:56vh;height:1px;opacity:${intro.horizonOpacity.toFixed(4)};background:rgba(240,138,69,0.28);`}
             >
               <div
-                style={`width:100%;height:1px;background:#e8846b;transform-origin:49.33% 50%;transform:scaleX(${intro.horizonGrow01.toFixed(4)});`}
+                style={`width:100%;height:1px;background:#f08a45;transform-origin:49.33% 50%;transform:scaleX(${intro.horizonGrow01.toFixed(4)});`}
               />
             </div>
-          )}
-          {intro.glyphOpacity > 0.001 && (1 - intro.flipProgress01) > 0.001 && (
-            <div
-              style={`position:absolute;inset:0;background:linear-gradient(to bottom,rgba(18,24,38,0) 0%,rgba(18,24,38,${(0.30 * intro.glyphOpacity * (1 - intro.flipProgress01)).toFixed(4)}) 42%,rgba(18,24,38,${(0.36 * intro.glyphOpacity * (1 - intro.flipProgress01)).toFixed(4)}) 62%,rgba(18,24,38,0) 100%);`}
-            />
           )}
           <div style={`position:relative;width:clamp(280px,38vw,720px);opacity:${Math.max(0, 1 - intro.flipProgress01).toFixed(4)};`}>
             {renderFullSvg({
@@ -137,6 +165,7 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
               openOpacity: intro.openOpacity,
               glyphOpacity: intro.glyphOpacity,
               glyphDx: intro.glyphDx,
+              showVersion: true,
             })}
           </div>
         </div>
@@ -154,9 +183,10 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
               sunOpacity: outro.opacity,
               sunTranslateY: 0,
               rayScale: outro.rayScale,
-              openOpacity: outro.opacity,
+              openOpacity: outro.opacity * 0.7,
               glyphOpacity: outro.opacity,
               glyphDx: [0, 0, 0, 0, 0],
+              showVersion: true,
             })}
           </div>
         </div>
@@ -171,7 +201,7 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
             sunOpacity: 1,
             sunTranslateY: 0,
             rayScale: [1, 1, 1, 1, 1],
-            openOpacity: 1,
+            openOpacity: 0.7,
             glyphOpacity: 1,
             glyphDx: [0, 0, 0, 0, 0],
           })}

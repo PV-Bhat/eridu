@@ -49,14 +49,20 @@ import {
 import { createLightingAndPost, createObservatoryMaterials, MUTED_ROOF_PALETTE } from "./materials";
 import { createCityMotion, type OverlayArcPickInfo } from "./motion";
 import { createStageController, type StagePassSnapshot } from "./stage/stage-controller";
-import { finishRunSwitch, getArrivalEvents } from "../arrival";
+import { finishRunSwitch, getArrivalEvents, onArrivalComplete } from "../arrival";
 import {
   DeferredShadowBakeController,
+  getActiveBackgroundTask,
   getBootPerfMarks,
   markBootPhase,
+  recordFirstDrawResourceCounts,
   recordFirstFramePrograms,
   recordPmremBakeMs,
+  recordPostRevealFrameGap,
   recordProgramBreakdown,
+  recordProgramsAtCompileEnd,
+  recordRendersBeforeSetFrame,
+  withBackgroundTask,
   type StageCoverageAuditReport,
 } from "./perf/boot-critical";
 import { awaitPrefetchDay } from "./run-adapter";
@@ -366,7 +372,13 @@ export interface ObservatoryCallbacks {
   onSelectBuilding?: (building: SelectedBuilding | null) => void;
   onOverlayArcCallout?: (callout: ProjectedOverlayArcCallout | null) => void;
   onStatePatch?: (patch: Partial<ObservatoryState>) => void;
-  onBootProgress?: (fraction: number, title: string, detail: string) => void;
+  onBootProgress?: (
+    fraction: number,
+    title: string,
+    detail: string,
+    track?: "scene" | "city" | "shaders" | "data",
+    local01?: number,
+  ) => void;
   /** Sprint 5: Invoked right after `presentFrame` with the exact integer CSS px drawn for the Curtain seam. */
   onCurtainPresented?: CurtainPresentedCallback;
   getRuns?: () => RunOption[];
@@ -415,6 +427,29 @@ export function quantizeShadowExtent(rawExt: number, minExt = 85, maxExt = 680):
   const clamped = Math.max(minExt, Math.min(maxExt, Number.isFinite(rawExt) ? rawExt : minExt));
   const stepIdx = Math.max(0, Math.round(Math.log(clamped / 85) / Math.log(1.25)));
   return Math.max(minExt, Math.min(maxExt, 85 * Math.pow(1.25, stepIdx)));
+}
+
+/** Sprint 6 Round 2 (P6): Minimum delay after arrival veil finishes before background texture upgrade & idle prewarm start. */
+export const POST_REVEAL_IDLE_DELAY_MS = 1200;
+
+/** Sprint 6 Round 2 (P0): Frame gap threshold (ms) for post-reveal stall attribution. */
+export const POST_REVEAL_GAP_THRESHOLD_MS = 40;
+
+/** Sprint 6 Round 2 (P1): Hold all WebGL draws while `frame === null` and the arrival veil is still active. */
+export function shouldHoldEmptyValleyDraw(opts: {
+  hasFrame: boolean;
+  clockMode: ClockMode;
+  renderTier: RenderTier;
+  galleryMode: boolean;
+  arrivalVeilActive: boolean;
+}): boolean {
+  return (
+    !opts.hasFrame &&
+    opts.clockMode === "wall" &&
+    opts.renderTier !== "cinema_4k" &&
+    !opts.galleryMode &&
+    opts.arrivalVeilActive
+  );
 }
 
 // Persistent in-memory LRU cache of deterministic CityRoadGraphs across run switches (Game Cache L3!)
@@ -471,6 +506,16 @@ export function mountObservatoryScene(
   let idlePrecompileRequested = false;
   let idlePrecompileStarted = false;
   let precompileDone = false;
+  let arrivalVeilGone = false;
+  let diagramTargetPrewarmed = false;
+  let prewarmFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  let postRevealDelayTimer: ReturnType<typeof setTimeout> | null = null;
+  let revealCompleteWallTs: number | null = null;
+  let lastTickWallTs = 0;
+  let lastFrameRenderEndTs = 0;
+  let shadowBakedThisTick = false;
+  const earlyCompilePromises: Promise<unknown>[] = [];
+  const earlyCompiledMeshKeys = new Set<string>();
   let shadowBakeCount = 0;
   let registryReadyMs: number | null = null;
   let firstFramePresentedMs: number | null = null;
@@ -535,6 +580,12 @@ export function mountObservatoryScene(
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
+  // Sprint 6 Round 2 (P2): Skip redundant synchronous gl.getShaderInfoLog / gl.getProgramInfoLog / LINK_STATUS
+  // stalls on every WebGLProgram first-use in production (keep enabled in DEV and `?qa=1`).
+  const isDevBuild = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+  if (renderer.debug) {
+    renderer.debug.checkShaderErrors = isDevBuild || qaModeEnabled;
+  }
   // Detect integrated/software GPUs so we NEVER overwrite `@art-textures`'s `DPR = 1.0` fill optimization!
   const glCtx = renderer.getContext();
   const dbgExt = glCtx.getExtension("WEBGL_debug_renderer_info");
@@ -545,7 +596,7 @@ export function mountObservatoryScene(
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(42, 16 / 9, 2.2, 4800);
-  callbacks.onBootProgress?.(0.26, "Raising the city", "materials and environment");
+  callbacks.onBootProgress?.(0.26, "Raising the city", "materials and environment", "scene", 0.15);
 
   const matsT0 = performance.now();
   markBootPhase("mountStart");
@@ -554,7 +605,7 @@ export function mountObservatoryScene(
   recordPmremBakeMs(mats.pmremBakeMs);
   markBootPhase("matsDone");
   scene.environment = mats.envMap;
-  callbacks.onBootProgress?.(0.32, "Raising the city", "sunlight and shadows");
+  callbacks.onBootProgress?.(0.32, "Raising the city", "sunlight and shadows", "scene", 0.40);
 
   // Cold Dawn #4: Defer initial expensive directional shadow bake on interactive boot from frame 0 -> idle+1 with smooth uShadowFade!
   const isGalleryUrl = typeof window !== "undefined" && Boolean(new URLSearchParams(window.location.search).get("gallery"));
@@ -589,7 +640,129 @@ export function mountObservatoryScene(
   } catch { /* ignore */ }
   registryReadyMs = Math.round((performance.now() - bootT0) * 100) / 100;
   const lighting = createLightingAndPost(renderer, scene, camera);
-  callbacks.onBootProgress?.(0.38, "Raising the city", "architecture and streets");
+  callbacks.onBootProgress?.(0.38, "Raising the city", "architecture and streets", "scene", 0.65);
+
+  // Sprint 6 (F1 + F3 + F5): Helpers for offscreen-RT shader compilation (`srgb-linear`, zero wasted `srgb` programs!)
+  const precompileParamAtBoot =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("precompile") : null;
+
+  function shaderVariantKey(obj: Object3D): string | null {
+    const anyObj = obj as unknown as {
+      isMesh?: boolean;
+      isLine?: boolean;
+      isPoints?: boolean;
+      isSprite?: boolean;
+      isInstancedMesh?: boolean;
+      material?: { id?: number } | Array<{ id?: number }>;
+      geometry?: BufferGeometry;
+      instanceColor?: unknown;
+      receiveShadow?: boolean;
+    };
+    if (!(anyObj.isMesh || anyObj.isLine || anyObj.isPoints || anyObj.isSprite)) return null;
+    const rawMat = anyObj.material;
+    if (!rawMat) return null;
+    const matKey = Array.isArray(rawMat) ? rawMat.map((m) => m?.id ?? 0).join(",") : String(rawMat.id ?? 0);
+    const geo = anyObj.geometry;
+    const hasColor = geo?.attributes?.color ? 1 : 0;
+    const hasNormal = geo?.attributes?.normal ? 1 : 0;
+    const hasUv = geo?.attributes?.uv ? 1 : 0;
+    const hasInst = anyObj.isInstancedMesh ? 1 : 0;
+    const hasInstCol = anyObj.instanceColor ? 1 : 0;
+    const recvSh = anyObj.receiveShadow ? 1 : 0;
+    return `${matKey}|${hasInst}|${hasInstCol}|${hasColor}|${hasNormal}|${hasUv}|${recvSh}`;
+  }
+
+  function collectCompileTargets(
+    roots: readonly Object3D[],
+    opts: { includeHidden?: boolean; includeEmpty?: boolean; allowedMaterials?: ReadonlySet<unknown> } = {},
+  ): Object3D[] {
+    const includeHidden = Boolean(opts.includeHidden);
+    const includeEmpty = Boolean(opts.includeEmpty);
+    const allowedMats = opts.allowedMaterials ?? null;
+    const seenKeys = new Set<string>();
+    const out: Object3D[] = [];
+    const visit = (obj: Object3D) => {
+      if (!includeHidden && !obj.visible) return;
+      const isInst = obj instanceof InstancedMesh;
+      if (isInst && !includeEmpty && obj.count === 0) {
+        return;
+      }
+      const geo = (obj as unknown as { geometry?: BufferGeometry }).geometry;
+      if (geo instanceof InstancedBufferGeometry && !includeEmpty && geo.instanceCount === 0) {
+        return;
+      }
+      const key = shaderVariantKey(obj);
+      if (key !== null) {
+        let allowed = true;
+        if (allowedMats) {
+          const rawMat = (obj as unknown as { material?: unknown }).material;
+          if (Array.isArray(rawMat)) {
+            allowed = rawMat.some((m) => allowedMats.has(m));
+          } else {
+            allowed = allowedMats.has(rawMat);
+          }
+        }
+        if (allowed && !seenKeys.has(key)) {
+          seenKeys.add(key);
+          out.push(obj);
+        }
+      }
+      const children = obj.children;
+      for (let i = 0; i < children.length; i++) {
+        visit(children[i]!);
+      }
+    };
+    for (let i = 0; i < roots.length; i++) {
+      visit(roots[i]!);
+    }
+    return out;
+  }
+
+  function compileObjectsInOffscreenTarget(objects: readonly Object3D[], useAsync = true): Promise<void> {
+    if (objects.length === 0 || disposed) return Promise.resolve();
+    const r = renderer as unknown as {
+      compileAsync?: (o: Object3D, c: PerspectiveCamera, ts?: Scene | null) => Promise<unknown>;
+      compile?: (o: Object3D, c: PerspectiveCamera, ts?: Scene | null) => void;
+    };
+    if (typeof r.compileAsync !== "function" && typeof r.compile !== "function") return Promise.resolve();
+    (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
+    const prevRt = renderer.getRenderTarget();
+    const offscreenRt = lighting.composer?.renderTarget1 ?? null;
+    const pending: Promise<unknown>[] = [];
+    try {
+      if (offscreenRt) renderer.setRenderTarget(offscreenRt);
+      for (let i = 0; i < objects.length; i++) {
+        const obj = objects[i]!;
+        if (useAsync && typeof r.compileAsync === "function") {
+          pending.push(Promise.resolve(r.compileAsync(obj, camera, scene)).catch(() => {}));
+        } else {
+          r.compile?.(obj, camera, scene);
+        }
+      }
+    } catch {
+      // Safe fallback on mock renderers
+    } finally {
+      renderer.setRenderTarget(prevRt);
+    }
+    if (pending.length === 0) return Promise.resolve();
+    return Promise.all(pending).then(() => {});
+  }
+
+  function kickEarlyCompileObjects(objects: readonly Object3D[]): void {
+    if (disposed || clockMode === "fixed" || isGalleryUrl || precompileParamAtBoot === "off") return;
+    const fresh: Object3D[] = [];
+    for (let i = 0; i < objects.length; i++) {
+      const o = objects[i]!;
+      const dedupeKey = `${o.id}:${shaderVariantKey(o) ?? ""}`;
+      if (!earlyCompiledMeshKeys.has(dedupeKey)) {
+        earlyCompiledMeshKeys.add(dedupeKey);
+        fresh.push(o);
+      }
+    }
+    if (fresh.length === 0) return;
+    markBootPhase("compileStart");
+    earlyCompilePromises.push(compileObjectsInOffscreenTarget(fresh, true));
+  }
 
   // Share the analytical boundary between the two city-only post passes.
   interface SplitMaskPass {
@@ -621,18 +794,30 @@ export function mountObservatoryScene(
   const arch = createCityArchitecture(mats, assets);
   archInitMs = Math.round((performance.now() - archT0) * 100) / 100;
   markBootPhase("archDone");
+  // Sprint 6 Round 2: Compile ONLY already-populated sky & valley terrain meshes at `archDone` (`includeEmpty: false`).
+  // Empty `arch.group` InstancedMesh pools lack `instanceColor` until `arch.rebuild` runs, so precompiling them empty
+  // burned ~15-20 dead `USE_INSTANCING_COLOR=0` programs; P4 kicks populated `arch.group` right after `arch.rebuild`!
+  kickEarlyCompileObjects(
+    collectCompileTargets([scene, arch.group], {
+      includeHidden: false,
+      includeEmpty: false,
+    }),
+  );
   (arch as { setOnHighTiersLoaded?: (cb: () => void) => void }).setOnHighTiersLoaded?.(() => {
-    if (!firstFramePresentedMarked) pendingPresentation = true;
-    shadowDirty = true;
-    if (stageController.transition.tracks.hideDecor) {
-      arch.setStageVisibility(true, stageController.transition.phase);
-      scheduleDeferredStageCoverageAudit();
-    }
-    markFrameDirty();
+    withBackgroundTask("highTiersLoaded", () => {
+      if (!firstFramePresentedMarked) pendingPresentation = true;
+      shadowDirty = true;
+      if (stageController.transition.tracks.hideDecor) {
+        arch.setStageVisibility(true, stageController.transition.phase);
+        scheduleDeferredStageCoverageAudit();
+      }
+      markFrameDirty();
+    });
   });
   const motion = createCityMotion(mats, assets);
   motion.group.matrixAutoUpdate = false;
   motion.group.updateMatrix();
+  markBootPhase("motionDone");
   const living = createLivingCity();
   const riverfront = createRiverfront(mats.riverWaterMat,assets,mats,
     ()=>new Worker(new URL('./courts.worker.ts',import.meta.url),{type:'module'}),
@@ -649,7 +834,48 @@ export function mountObservatoryScene(
   let lastStage=-1;
   let lastFrontierBucket=-1;
   scene.add(riverfront.group);
-  const score = createScoreColumns();
+  markBootPhase("riverfrontDone");
+  kickEarlyCompileObjects(
+    collectCompileTargets([riverfront.group], { includeHidden: false, includeEmpty: false }),
+  );
+  // Sprint 6 (F8): Lazily construct Score Columns on first use (or post-reveal idle prewarm) so Frame-1 sync mount pays zero cost!
+  type ScoreColumnsSystem = ReturnType<typeof createScoreColumns>;
+  let scoreImpl: ScoreColumnsSystem | null = null;
+  const emptyScoreMarkers = new Map<string, never>() as ScoreColumnsSystem["markers"];
+  const ensureScore = (): ScoreColumnsSystem => {
+    if (!scoreImpl) {
+      scoreImpl = createScoreColumns();
+      scoreImpl.group.visible = false;
+      scene.add(scoreImpl.group);
+    }
+    return scoreImpl;
+  };
+  const score = {
+    get group() {
+      return ensureScore().group;
+    },
+    get isInitialized() {
+      return scoreImpl !== null;
+    },
+    get markers() {
+      return scoreImpl ? scoreImpl.markers : emptyScoreMarkers;
+    },
+    hit(rc: Raycaster) {
+      return scoreImpl ? scoreImpl.hit(rc) : null;
+    },
+    update(...args: Parameters<ScoreColumnsSystem["update"]>) {
+      return ensureScore().update(...args);
+    },
+    animate(dt: number) {
+      return scoreImpl ? scoreImpl.animate(dt) : false;
+    },
+    getScale() {
+      return scoreImpl ? scoreImpl.getScale() : { agentTick: 0, totalTick: 0 };
+    },
+    dispose() {
+      scoreImpl?.dispose();
+    },
+  };
   let runScaleScore = 0;
   function scoreUpdateOptions() {
     return {
@@ -657,7 +883,6 @@ export function mountObservatoryScene(
       machineScoreMultiplier: machineEraState.active ? Math.max(1, machineEraState.scoreMultiplier ?? 1) : 1,
     };
   }
-  scene.add(score.group);
   function scoreHit(x:number, rect:DOMRect) {
     if(!score.markers.size || (state.splitCompare && x-rect.left < getCurtainSplitPx()))return null;
     return score.hit(_raycaster);
@@ -704,13 +929,14 @@ export function mountObservatoryScene(
   }
 
   function drawLens(draw:()=>void){
-    score.group.visible=score.markers.size>0;
+    const hasCols = score.markers.size > 0;
+    if (score.isInitialized) score.group.visible = hasCols;
     riverfront.guilds.visible=!showsColumns(state) && !riverfrontStageDecorHidden;
     if(riverfront.guilds.visible && (state.view!=="city" || state.splitCompare)){
       const custom=state.view==="custom" ? state.layers??defaults : null;
       riverfront.tintGuilds(custom?.sleep?"awake":custom?.policies || state.view==="city"?"policies":state.view,arch.districtPigment);
     }
-    if(score.group.visible)arch.drawWithColumns(score.markers,draw);
+    if(hasCols)arch.drawWithColumns(score.markers,draw);
     else draw();
   }
   function activity(isLens:boolean){
@@ -723,8 +949,36 @@ export function mountObservatoryScene(
     const hideForMachineEra = machineEraState.active && state.view === "city";
     agentChars.setVisible((layers?.pawns??state.showAgentPawns??true) && !hideForMachineEra && !galleryMode);
   }
-  const districtStudy = createDistrictStudy();
-  scene.add(districtStudy.group);
+  // Sprint 6 (F8): Lazily construct District Study only when the user actually compares two days.
+  type DistrictStudySystem = ReturnType<typeof createDistrictStudy>;
+  let districtStudyImpl: DistrictStudySystem | null = null;
+  const emptyDistrictMarkers = new Map<string, never>() as DistrictStudySystem["markers"];
+  const ensureDistrictStudy = (): DistrictStudySystem => {
+    if (!districtStudyImpl) {
+      districtStudyImpl = createDistrictStudy();
+      scene.add(districtStudyImpl.group);
+    }
+    return districtStudyImpl;
+  };
+  const districtStudy = {
+    get group() {
+      return ensureDistrictStudy().group;
+    },
+    get markers() {
+      return districtStudyImpl ? districtStudyImpl.markers : emptyDistrictMarkers;
+    },
+    set(anchor: ResearchDayFrame | null, metric: Measure) {
+      if (!anchor && !districtStudyImpl) return;
+      ensureDistrictStudy().set(anchor, metric);
+    },
+    rebuild(f: ResearchDayFrame | null, g: CityRoadGraph | null) {
+      if (!districtStudyImpl) return;
+      districtStudyImpl.rebuild(f, g);
+    },
+    dispose() {
+      districtStudyImpl?.dispose();
+    },
+  };
   function setDistrictStudy(anchor: ResearchDayFrame | null, metric: Measure) {
     districtStudy.set(anchor,metric);
     districtStudy.rebuild(frame,graph);
@@ -733,7 +987,8 @@ export function mountObservatoryScene(
   }
   const harborShips = createHarborShipsSystem();
   const agentChars = createAgentCharacters3D();
-  callbacks.onBootProgress?.(0.45, "Raising the city", "geometry built");
+  markBootPhase("actorsDone");
+  callbacks.onBootProgress?.(0.45, "Raising the city", "geometry built", "scene", 1.0);
   let actorsDirty=true;
   const paint = cityVisibility([arch.group,motion.group,riverfront.group,agentChars.group,harborShips.group]);
   const multiDraw=renderer.extensions.has("WEBGL_multi_draw");
@@ -767,6 +1022,7 @@ export function mountObservatoryScene(
       scheduleDeferredStageCoverageAudit();
     },
   });
+  markBootPhase("stageDone");
 
   // §1.2 Theme observation + Sprint 5 (§1.3 + W4): bind single-source atmosphere sync to terrain haze + `.obs-shell` `--stage-bg`.
   const shellElForAtmosphere =
@@ -838,7 +1094,10 @@ export function mountObservatoryScene(
   }
   function projectSeatToScreen(seat: string): { x: number; y: number; visible: boolean } | null {
     if (!seat) return null;
-    let found = stageController.tokens.readSeatWorldHeadInto(seat, _proj);
+    let found =
+      typeof stageController.readSeatWorldHeadInto === "function"
+        ? stageController.readSeatWorldHeadInto(seat, _proj)
+        : stageController.tokens.readSeatWorldHeadInto(seat, _proj);
     if (!found) {
       const anc = getSeatAnchor(seat);
       if (!anc) return null;
@@ -2996,8 +3255,9 @@ export function mountObservatoryScene(
     overlaysDirty = true;
     aqueductVisDirty = true;
     markFrameDirty();
-    // Sprint 5 (W3 + Rule R1): Any canvas backing size change must redraw synchronously in the same task.
-    if (didResize && syncPresent && frame && graph && !disposed && !renderPaused) {
+    // Sprint 5 (W3 + Rule R1): Any canvas backing size change must redraw synchronously in the same task
+    // (held only while the initial boot veil/compile hold is active before firstDraw).
+    if (didResize && syncPresent && frame && graph && !disposed && !renderPaused && !isBootDrawHeld()) {
       syncCurtainSplitBeforeStep();
       stepWorld(0, false);
       presentFrame(true, performance.now());
@@ -3366,7 +3626,7 @@ export function mountObservatoryScene(
     const castleNode = graph.nodes[0]!;
     const effectiveCastleLevel =
       activeLevelOverride !== null ? activeLevelOverride : Math.max(1, frame.castle.level);
-    const castleLabelText = `ERIDU CITADEL · L${effectiveCastleLevel}`;
+    const castleLabelText = `CITADEL · L${effectiveCastleLevel}`;
     const castleSubtext = `${frame.castle.monumentsBuilt.length} monuments`;
     const castleLabelY = Math.max(14.5, arch.getCastleCrownY() + 3.0);
     tryAdd(
@@ -4008,33 +4268,39 @@ export function mountObservatoryScene(
         firstFramePresentedMarked = true;
         markBootPhase("firstFramePresented");
         markBootPhase("interactiveReady");
+        startQaFlashSamplerIfNeeded();
         firstFramePresentedMs = Math.round((nowPresent - bootT0) * 100) / 100;
         const poolStats = arch.getMaterializedPoolStats?.();
         firstFrameMaterializedBundles =
           getMaterializedAssetCount(assets) + (poolStats?.materializedHighTiers ?? 0);
-        if (!idleUpgradeScheduled) {
-          idleUpgradeScheduled = true;
-          (mats as { scheduleIdleTextureUpgrade?: () => void }).scheduleIdleTextureUpgrade?.();
-        }
-        if (!idlePrecompileStarted) {
-          // Yield 1 paint frame so Cold Dawn firstFramePresented completes completely unobstructed,
-          // then run bounded priority idle prewarm (stage overlays -> composer -> score/motion -> eridu:prewarmDone)!
-          requestAnimationFrame(() => {
-            if (!disposed) schedulePostFirstFramePrecompile();
-          });
-        }
+        // Sprint 6 Round 2 (P6): Warm diagram target behind the opaque veil peak hold (2 rAFs after first draw,
+        // right after shadowDefer) so zero OutputPass compile spikes occur after reveal, and defer texture upgrade
+        // + sliced idle prewarm strictly to `>= 1.2s` after `onArrivalComplete`!
+        scheduleDiagramPrewarmBehindVeil();
+        maybeSchedulePostRevealPrecompile();
       } else {
         markFrameDirty();
       }
     }
   }
 
+  function readLiveProgramCount(): number {
+    const progs = (renderer.info as unknown as { programs?: unknown[] }).programs;
+    return Array.isArray(progs) ? progs.length : 0;
+  }
+
   function drawScene() {
     frameDirty = false;
     renderCount++;
     const isFirstDraw = !firstDrawMarked && frame !== null;
+    let firstDrawProgsBefore = 0;
+    let firstDrawTexBefore = 0;
+    let firstDrawGeoBefore = 0;
     if (isFirstDraw) {
       firstDrawMarked = true;
+      firstDrawProgsBefore = readLiveProgramCount();
+      firstDrawTexBefore = renderer.info.memory?.textures ?? 0;
+      firstDrawGeoBefore = renderer.info.memory?.geometries ?? 0;
       markBootPhase("firstDrawStart");
     }
     (window as unknown as { __ERIDU_RENDER_COUNT?: number }).__ERIDU_RENDER_COUNT = renderCount;
@@ -4051,6 +4317,7 @@ export function mountObservatoryScene(
         renderer.shadowMap.needsUpdate = true;
         shadowDirty = false;
         shadowBakeCount++;
+        shadowBakedThisTick = true;
         lastShadowBakeTs = nowBake;
       } else if (scrubShadowTimer === null) {
         scrubShadowTimer = setTimeout(() => {
@@ -4122,7 +4389,7 @@ export function mountObservatoryScene(
             mats.setCloudShadows?.(cityCloudStrength());
             living.setSplitHalfVisible(true);
             living.group.visible = livingCityOn && !galleryMode;
-            score.group.visible = false;
+            if (score.isInitialized) score.group.visible = false;
             riverfront.guilds.visible = true;
             activity(false);
             harborShips.setVisible(!galleryMode);
@@ -4222,15 +4489,26 @@ export function mountObservatoryScene(
     if (isFirstDraw) {
       markBootPhase("firstDrawEnd");
       const progs = (renderer.info as unknown as { programs?: Array<{ cacheKey?: string; name?: string }> }).programs;
-      recordFirstFramePrograms(Array.isArray(progs) ? progs.length : 0);
+      const progsAfter = Array.isArray(progs) ? progs.length : 0;
+      recordFirstDrawResourceCounts({
+        programsBefore: firstDrawProgsBefore,
+        programsAfter: progsAfter,
+        texturesBefore: firstDrawTexBefore,
+        texturesAfter: renderer.info.memory?.textures ?? 0,
+        geometriesBefore: firstDrawGeoBefore,
+        geometriesAfter: renderer.info.memory?.geometries ?? 0,
+      });
+      recordFirstFramePrograms(progsAfter);
       recordProgramBreakdown(progs, true);
       if (shadowDefer.isAwaitingFirstBake) {
         shadowDefer.scheduleAfterFirstDraw(() => {
           if (disposed) return;
-          mats.stageUniforms.uShadowFade.value = shadowDefer.fade01;
-          lighting.setShadowFade(shadowDefer.fade01);
-          shadowDirty = true;
-          markFrameDirty();
+          withBackgroundTask("shadowDeferBake", () => {
+            mats.stageUniforms.uShadowFade.value = shadowDefer.fade01;
+            lighting.setShadowFade(shadowDefer.fade01);
+            shadowDirty = true;
+            markFrameDirty();
+          });
         });
       }
     }
@@ -4521,7 +4799,7 @@ export function mountObservatoryScene(
       pendingQaResizeEntry.redrawnInSameTask = true;
       pendingQaResizeEntry = null;
     }
-    if (qaModeEnabled && (isCameraMoving || dragMode !== "none" || state.splitCompare)) {
+    if (qaModeEnabled && firstFramePresentedMarked && (isCameraMoving || dragMode !== "none" || state.splitCompare)) {
       sampleQaFrameLuminance("frame");
     }
     const morphCoolingDown =
@@ -4547,6 +4825,11 @@ export function mountObservatoryScene(
     if (disposed) return;
     rafId = requestAnimationFrame(tick);
 
+    const tickNow = performance.now();
+    const wallGapMs = lastTickWallTs > 0 ? Math.max(0, tickNow - lastTickWallTs) : 0;
+    lastTickWallTs = tickNow;
+    shadowBakedThisTick = false;
+
     // Freeze background 3D WebGL draws cleanly while full-screen Economy & Statistics modal is open,
     // or while deterministic offline 4K cinema clock is in fixed mode!
     if (renderPaused || clockMode !== "wall") {
@@ -4571,7 +4854,12 @@ export function mountObservatoryScene(
     const morphCoolingDown =
       stageController.transition.isTransitioning || ts - lastStageMorphEndTs < 180;
 
-    if (shouldRender) {
+    // Sprint 6 Round 2 (P1 + F2): Hold ALL WebGL draws while `frame === null` behind the arrival veil
+    // (eliminating the 1.32s hidden empty-valley draw -> `rendersBeforeSetFrame === 0`) AND hold initial
+    // first draw until parallel shader compilation finishes so rAF stays smooth!
+    const holdBootDraw = isBootDrawHeld();
+    let renderMsThisTick = 0;
+    if (shouldRender && !holdBootDraw) {
       if (wasIdlePaused) {
         wasIdlePaused = false;
         fpsAccum = 0;
@@ -4584,8 +4872,9 @@ export function mountObservatoryScene(
         lastPresentedCurtainSplitPx = activeCurtainSplitPx;
         callbacks.onCurtainPresented?.(activeCurtainSplitPx, clamp(state.splitRatio ?? 0.5, 0, 1));
       }
-      const renderMs = performance.now() - renderT0;
-      const frameMs = Math.max(renderMs, elapsed * 1000);
+      renderMsThisTick = performance.now() - renderT0;
+      lastFrameRenderEndTs = renderT0 + renderMsThisTick;
+      const frameMs = Math.max(renderMsThisTick, elapsed * 1000);
       recordFrameTime(frameMs);
 
       fpsAccum += elapsed;
@@ -4611,6 +4900,38 @@ export function mountObservatoryScene(
       }
     }
 
+    // Sprint 6 Round 2 (P0): Tag any post-reveal `> 40ms` frame gap with the active/recent background task!
+    if (firstFramePresentedMarked && (revealCompleteWallTs !== null || !isArrivalVeilActive())) {
+      if (revealCompleteWallTs === null) {
+        revealCompleteWallTs = firstRenderWallTs ?? tickNow;
+      }
+      const observedGapMs = Math.max(wallGapMs, renderMsThisTick);
+      if (observedGapMs > POST_REVEAL_GAP_THRESHOLD_MS && tickNow >= revealCompleteWallTs) {
+        const bg = getActiveBackgroundTask();
+        const texStats = (mats as {
+          getTextureUpgradeStats?: () => { upgradeStartMs: number | null; upgradeDoneMs: number | null };
+        }).getTextureUpgradeStats?.();
+        const texUpgradeActive =
+          texStats !== undefined && texStats.upgradeStartMs !== null && texStats.upgradeDoneMs === null;
+        const recentAgoMs = bg.lastEndedMs !== null ? Math.max(0, tickNow - bg.lastEndedMs) : null;
+        const activeTask =
+          bg.current ??
+          (bg.last && recentAgoMs !== null && recentAgoMs <= observedGapMs + 24 ? bg.last : null) ??
+          (texUpgradeActive ? "textureUpgrade" : null) ??
+          (shadowBakedThisTick ? "shadowBake" : null) ??
+          (renderMsThisTick > 30 ? "renderFrame" : "unattributed");
+        recordPostRevealFrameGap({
+          tsMs: tickNow,
+          msSinceReveal: Math.max(0, tickNow - revealCompleteWallTs),
+          gapMs: observedGapMs,
+          renderMs: renderMsThisTick,
+          activeTask,
+          recentTask: bg.last,
+          recentTaskEndedAgoMs: recentAgoMs,
+        });
+      }
+    }
+
     if (shouldRender && !morphCoolingDown && ts - lastTelemetryEmit > 250) {
       lastTelemetryEmit = ts;
       callbacks.onTelemetry?.(currentTelemetry());
@@ -4625,21 +4946,22 @@ export function mountObservatoryScene(
   let bootCompileStarted = false;
 
   /**
-   * Non-blocking boot shader warm-up (§1.3, §6.2):
-   * Calls `renderer.compileAsync(scene, camera)` and polls program readiness (`k of n`)
-   * across progress `0.45 -> 0.90` so the navy pre-dawn dawn animates smoothly without blocking rAF.
+   * Sprint 6 (F1 + F2 + F3 + F5): Non-blocking offscreen-RT boot shader warm-up.
+   * Compiles ONLY visible non-empty Frame-1 city groups into `lighting.composer.renderTarget1`
+   * (`srgb-linear` — eliminating ~110 wasted `srgb` programs!), joins with early `archDone`
+   * overlap promises, holds initial first draw until ready (12s safety timeout), and emits
+   * truthful `shaders k of n` progress while rAF runs smoothly!
    */
   function startBootCompileAsyncProgress(): void {
     if (bootCompileStarted || disposed || clockMode === "fixed" || galleryMode) return;
-    const precompileParam =
-      typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("precompile") : null;
-    if (precompileParam === "off") return;
+    if (precompileParamAtBoot === "off") return;
     const asyncCompiler = renderer as unknown as {
-      compileAsync?: (s: Scene, c: PerspectiveCamera) => Promise<unknown>;
+      compileAsync?: (s: Object3D, c: PerspectiveCamera, ts?: Scene | null) => Promise<unknown>;
     };
     if (typeof asyncCompiler.compileAsync !== "function") return;
     bootCompileStarted = true;
     compilePending = true;
+    markBootPhase("compileStart");
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let finished = false;
     const done = () => {
@@ -4650,7 +4972,9 @@ export function mountObservatoryScene(
         pollTimer = null;
       }
       compilePending = false;
-      callbacks.onBootProgress?.(0.90, "Raising the city", "shaders ready");
+      markBootPhase("compileEnd");
+      recordProgramsAtCompileEnd(readLiveProgramCount());
+      callbacks.onBootProgress?.(0.90, "Raising the city", "shaders ready", "shaders", 1);
       markFrameDirty();
     };
     const readReadyFraction = (): { ready: number; total: number } => {
@@ -4671,12 +4995,81 @@ export function mountObservatoryScene(
       }
       const { ready, total } = readReadyFraction();
       if (total > 0) {
-        const frac = 0.45 + 0.45 * Math.min(1, ready / total);
-        callbacks.onBootProgress?.(frac, "Raising the city", `shaders ${ready} of ${total}`);
+        const local01 = Math.min(1, ready / total);
+        const frac = 0.45 + 0.45 * local01;
+        callbacks.onBootProgress?.(frac, "Raising the city", `shaders ${ready} of ${total}`, "shaders", local01);
       }
     }, 50);
-    const safetyTimer = setTimeout(done, 4500);
-    Promise.resolve(asyncCompiler.compileAsync(scene, camera))
+    // Sprint 6 (F2): Raise safety timeout from 4.5s to 12s so GPU parallel compile finishes cleanly
+    // without dropping into a synchronous first-draw stall!
+    const safetyTimer = setTimeout(done, 12000);
+    // Sprint 6 Round 2 (P3): Finalize Frame-1 actor batches & parcel visibility/counts BEFORE collecting compile targets
+    // so `compileAsync` compiles the exact active Frame-1 meshes and zero new programs compile inside `firstDraw`!
+    for (const actor of actors) actor.sync(true);
+    actorsDirty = false;
+    camera.updateMatrixWorld();
+    const bootCity = !state.splitCompare && state.view === "city" && !galleryMode;
+    const bootAnalysis = !state.splitCompare && (state.view === "score" || state.view === "custom");
+    const bootWillBakeShadow =
+      !shadowDefer.isAwaitingFirstBake &&
+      graphics.shadows !== "off" &&
+      lighting.sunLight.castShadow &&
+      (renderer.shadowMap.needsUpdate || shadowDirty);
+    arch.prepareParcels(
+      camera,
+      bootCity || bootAnalysis,
+      bootWillBakeShadow,
+      bootAnalysis ? score.markers : undefined,
+    );
+    riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic;
+
+    // Sprint 6 (F5): Collect ONLY visible non-empty meshes from the active Frame-1 city groups
+    // (+ sky dome), skipping score columns, district study, Act II / director rigs, stage overlays,
+    // and empty instanced pools!
+    const frame1Roots: Object3D[] = [
+      arch.group,
+      motion.group,
+      riverfront.group,
+      living.group,
+      harborShips.group,
+      agentChars.group,
+    ];
+    for (let i = 0; i < scene.children.length; i++) {
+      const ch = scene.children[i]!;
+      if (
+        ch.visible &&
+        ch !== arch.group &&
+        ch !== motion.group &&
+        ch !== riverfront.group &&
+        ch !== living.group &&
+        ch !== harborShips.group &&
+        ch !== agentChars.group &&
+        ch !== stageController.group &&
+        ch !== directorGroup &&
+        (!scoreImpl || ch !== scoreImpl.group) &&
+        (!districtStudyImpl || ch !== districtStudyImpl.group)
+      ) {
+        frame1Roots.push(ch);
+      }
+    }
+    const frame1Targets = collectCompileTargets(frame1Roots, {
+      includeHidden: false,
+      includeEmpty: false,
+    });
+    const frame1Promise = compileObjectsInOffscreenTarget(frame1Targets, true);
+    // Sprint 6 Round 2 (P3): Precompile composer post passes & upload boot textures during the compile hold
+    // (optional-cast idiom so `neon-perf-r2` merges independently) so ZERO programs or textures stall `firstDraw`!
+    (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
+    const postPassPromise = Promise.resolve(
+      (lighting as { precompilePostPasses?: (r: WebGLRenderer, c: PerspectiveCamera) => unknown }).precompilePostPasses?.(
+        renderer,
+        camera,
+      ),
+    ).catch(() => {});
+    const bootTexPromise = Promise.resolve(
+      (mats as { initBootTextures?: (r: WebGLRenderer) => unknown }).initBootTextures?.(renderer),
+    ).catch(() => {});
+    Promise.all([...earlyCompilePromises, frame1Promise, postPassPromise, bootTexPromise])
       .catch(() => {})
       .finally(() => {
         clearTimeout(safetyTimer);
@@ -4786,62 +5179,236 @@ export function mountObservatoryScene(
     dayLoadInFlight = Boolean(loading);
   }
 
+  function isArrivalVeilActive(): boolean {
+    if (arrivalVeilGone || galleryMode) return false;
+    const events = getArrivalEvents();
+    if (events.some((e) => e.kind === "finish")) {
+      arrivalVeilGone = true;
+      return false;
+    }
+    return events.some((e) => e.kind === "begin");
+  }
+
+  function isBootDrawHeld(): boolean {
+    const holdEmptyValley = shouldHoldEmptyValleyDraw({
+      hasFrame: frame !== null,
+      clockMode,
+      renderTier,
+      galleryMode: Boolean(galleryMode),
+      arrivalVeilActive: isArrivalVeilActive(),
+    });
+    const holdForCompile =
+      compilePending && !firstDrawMarked && clockMode === "wall" && renderTier !== "cinema_4k" && !galleryMode;
+    return holdEmptyValley || holdForCompile;
+  }
+
+  /**
+   * Sprint 6 Round 2 (P6): Warm the diagram resolve OutputPass behind the 250ms opaque veil peak hold
+   * (2 rAFs after first draw, right after deferred shadow bake) so it never spikes post-reveal frames
+   * and never adds to `programsAtFirstFrame` or `firstDraw` latency.
+   */
+  function scheduleDiagramPrewarmBehindVeil(): void {
+    if (disposed || diagramTargetPrewarmed || galleryMode || !isArrivalVeilActive()) return;
+    const runBehindVeil = () => {
+      if (disposed || diagramTargetPrewarmed || !isArrivalVeilActive()) return;
+      diagramTargetPrewarmed = true;
+      withBackgroundTask("prewarmDiagramTarget", () => {
+        (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
+        (lighting as { prewarmDiagramTarget?: () => void }).prewarmDiagramTarget?.();
+      });
+    };
+    if (typeof requestAnimationFrame === "function" && typeof document !== "undefined" && !document.hidden) {
+      requestAnimationFrame(() => {
+        if (disposed || diagramTargetPrewarmed || !isArrivalVeilActive()) return;
+        requestAnimationFrame(runBehindVeil);
+      });
+    } else {
+      setTimeout(runBehindVeil, 32);
+    }
+  }
+
+  function schedulePostRevealBackgroundWork(): void {
+    if (disposed || postRevealDelayTimer !== null || (idleUpgradeScheduled && idlePrecompileStarted)) return;
+    postRevealDelayTimer = setTimeout(() => {
+      postRevealDelayTimer = null;
+      if (disposed) return;
+      if (!idleUpgradeScheduled) {
+        idleUpgradeScheduled = true;
+        withBackgroundTask("scheduleIdleTextureUpgrade", () => {
+          (mats as { scheduleIdleTextureUpgrade?: (delayMs?: number) => void }).scheduleIdleTextureUpgrade?.(0);
+        });
+      }
+      if (!idlePrecompileStarted) {
+        schedulePostFirstFramePrecompile();
+      }
+    }, POST_REVEAL_IDLE_DELAY_MS);
+  }
+
+  // Sprint 6 Round 2 (P6): Strictly defer texture upgrades & idle prewarm until `>= 1.2s` AFTER
+  // the arrival veil completes so reveal & welcome-card frames have every gap `< 50ms`!
+  const arrivalCompleteUnsub = onArrivalComplete(() => {
+    arrivalVeilGone = true;
+    if (revealCompleteWallTs === null) revealCompleteWallTs = performance.now();
+    if (prewarmFallbackTimer !== null) {
+      clearTimeout(prewarmFallbackTimer);
+      prewarmFallbackTimer = null;
+    }
+    if (firstFramePresentedMarked && !disposed) {
+      schedulePostRevealBackgroundWork();
+    }
+  });
+
+  function maybeSchedulePostRevealPrecompile(): void {
+    if (disposed || (idleUpgradeScheduled && idlePrecompileStarted)) return;
+    const hasActiveVeil = isArrivalVeilActive();
+    if (!hasActiveVeil || galleryMode) {
+      if (revealCompleteWallTs === null) revealCompleteWallTs = performance.now();
+      schedulePostRevealBackgroundWork();
+      return;
+    }
+    // Safety fallback in case arrival was dismissed without emitting or in headless runs
+    if (prewarmFallbackTimer === null) {
+      prewarmFallbackTimer = setTimeout(() => {
+        prewarmFallbackTimer = null;
+        arrivalVeilGone = true;
+        if (revealCompleteWallTs === null) revealCompleteWallTs = performance.now();
+        if (!disposed) {
+          schedulePostRevealBackgroundWork();
+        }
+      }, 1500);
+    }
+  }
+
   function schedulePostFirstFramePrecompile() {
     if (idlePrecompileStarted || disposed) return;
     idlePrecompileStarted = true;
-    const r = renderer as { compile?: (s: Group | Scene, c: PerspectiveCamera, ts?: Scene | null) => void };
-    const compileGroupInScene = (rootObj: Group) => {
-      const savedVis: Array<{ obj: Object3D; vis: boolean }> = [];
-      const savedCounts: Array<{ mesh: InstancedMesh; count: number }> = [];
-      rootObj.traverse((obj) => {
-        savedVis.push({ obj, vis: obj.visible });
-        obj.visible = true;
-        if (
-          obj instanceof InstancedMesh &&
-          obj.count === 0 &&
-          obj.instanceMatrix &&
-          obj.instanceMatrix.count >= 1
-        ) {
-          savedCounts.push({ mesh: obj, count: obj.count });
-          obj.count = 1;
+    const r = renderer as unknown as {
+      compileAsync?: (s: Object3D, c: PerspectiveCamera, ts?: Scene | null) => Promise<unknown>;
+      compile?: (s: Object3D, c: PerspectiveCamera, ts?: Scene | null) => void;
+    };
+    const waitForIdleBudget = (minRemainingMs = 8): Promise<void> =>
+      new Promise((resolve) => {
+        let deferrals = 0;
+        const maxDeferrals = 6;
+        const ric =
+          typeof window !== "undefined"
+            ? (
+                window as {
+                  requestIdleCallback?: (
+                    cb: (deadline: { didTimeout: boolean; timeRemaining: () => number }) => void,
+                    o?: { timeout: number },
+                  ) => number;
+                }
+              ).requestIdleCallback
+            : undefined;
+        if (typeof ric === "function") {
+          const onIdle = (deadline: { didTimeout: boolean; timeRemaining: () => number }) => {
+            if (disposed) {
+              resolve();
+              return;
+            }
+            const remaining = typeof deadline?.timeRemaining === "function" ? deadline.timeRemaining() : minRemainingMs;
+            const tooCloseToRender = performance.now() - lastFrameRenderEndTs < 4;
+            if (!deadline?.didTimeout && (remaining < minRemainingMs || tooCloseToRender) && deferrals < maxDeferrals) {
+              deferrals++;
+              ric(onIdle, { timeout: 600 });
+              return;
+            }
+            resolve();
+          };
+          ric(onIdle, { timeout: 600 });
+        } else {
+          setTimeout(resolve, 32);
         }
       });
-      const prevRt = renderer.getRenderTarget();
+    const compileGroupSlicedAsync = async (rootObj: Group, taskLabel: string) => {
+      if (disposed) return;
+      const uniqueTargets = collectCompileTargets([rootObj], {
+        includeHidden: true,
+        includeEmpty: true,
+      });
+      if (uniqueTargets.length === 0) return;
       const offscreenRt = lighting.composer?.renderTarget1 ?? null;
+      const pending: Promise<unknown>[] = [];
       try {
-        if (offscreenRt) renderer.setRenderTarget(offscreenRt);
-        r.compile?.(rootObj, camera, scene);
-      } catch { /* ignore */ } finally {
-        renderer.setRenderTarget(prevRt);
-        for (let i = 0; i < savedCounts.length; i++) {
-          const sc = savedCounts[i]!;
-          sc.mesh.count = sc.count;
+        // Sprint 6 Round 2 (P6): Pace idle prewarm strictly to ONE target per deadline-checked idle slice
+        // (`timeRemaining() >= 8ms`), restoring visibility/count immediately after each synchronous dispatch
+        // so hidden meshes never flash across frames and every post-reveal frame gap stays `< 50ms`!
+        for (let i = 0; i < uniqueTargets.length; i++) {
+          if (disposed) break;
+          await waitForIdleBudget(8);
+          if (disposed) break;
+          const target = uniqueTargets[i]!;
+          withBackgroundTask(taskLabel, () => {
+            const prevVis = target.visible;
+            let savedInstCount: number | null = null;
+            const prevRt = renderer.getRenderTarget();
+            try {
+              target.visible = true;
+              if (
+                target instanceof InstancedMesh &&
+                target.count === 0 &&
+                target.instanceMatrix &&
+                target.instanceMatrix.count >= 1
+              ) {
+                savedInstCount = target.count;
+                target.count = 1;
+              }
+              if (offscreenRt) renderer.setRenderTarget(offscreenRt);
+              if (typeof r.compileAsync === "function") {
+                pending.push(Promise.resolve(r.compileAsync(target, camera, scene)).catch(() => {}));
+              } else {
+                r.compile?.(target, camera, scene);
+              }
+            } finally {
+              renderer.setRenderTarget(prevRt);
+              if (savedInstCount !== null && target instanceof InstancedMesh) {
+                target.count = savedInstCount;
+              }
+              target.visible = prevVis;
+            }
+          });
         }
-        for (let i = savedVis.length - 1; i >= 0; i--) {
-          const sv = savedVis[i]!;
-          sv.obj.visible = sv.vis;
+        if (pending.length > 0) {
+          await Promise.all(pending);
         }
-      }
+      } catch { /* ignore */ }
     };
-    // Opus R4 #309 / R5 #325: bounded post-present idle prewarm strictly in priority order:
-    //   1) Composer / diagram target (`OutputPass` 1x1 warm render so SRGB+ACES defines compile!)
-    //   2) Stage overlay programs (ribbons, envelopes, dials, tokens, avatars) inside `scene` + offscreen RT!
-    //   3) Score & motion overlays inside `scene` + offscreen RT!
+    // Bounded post-reveal async idle prewarm strictly in priority order:
+    //   1) Composer / diagram target fallback (if not already warmed behind the opaque veil)
+    //   2) Stage overlay programs (avatars) via sliced idle prewarm
+    //   3) Score columns, motion empty pools, and deferred architecture lens/overlay pools (1 target/slice)
     const slots: Array<() => Promise<void> | void> = [
-      () => {
-        (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
-        (lighting as { prewarmDiagramTarget?: () => void }).prewarmDiagramTarget?.();
-      },
       async () => {
-        await stageController.prewarmOverlayShaders(camera, scene, () => {
-          for (const actor of actors) actor.sync(true);
+        if (diagramTargetPrewarmed) return;
+        await waitForIdleBudget(10);
+        if (disposed || diagramTargetPrewarmed) return;
+        diagramTargetPrewarmed = true;
+        withBackgroundTask("prewarmDiagramTarget", () => {
+          (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
+          (lighting as { prewarmDiagramTarget?: () => void }).prewarmDiagramTarget?.();
         });
       },
-      () => {
-        compileGroupInScene(score.group);
+      async () => {
+        await waitForIdleBudget(10);
+        if (disposed) return;
+        await stageController.prewarmOverlayShaders(camera, scene, () => {
+          withBackgroundTask("prewarmOverlayShaders", () => {
+            for (const actor of actors) actor.sync(true);
+          });
+        });
       },
-      () => {
-        compileGroupInScene(motion.group);
+      async () => {
+        await waitForIdleBudget(10);
+        if (disposed) return;
+        const scoreGrp = withBackgroundTask("prewarmScoreInit", () => score.group);
+        await compileGroupSlicedAsync(scoreGrp, "prewarmScoreGroup");
+      },
+      async () => {
+        await compileGroupSlicedAsync(motion.group, "prewarmMotionGroup");
+      },
+      async () => {
+        await compileGroupSlicedAsync(arch.group, "prewarmArchGroup");
       },
     ];
     let idx = 0;
@@ -4851,55 +5418,60 @@ export function mountObservatoryScene(
       recordProgramBreakdown(progs, false);
       markBootPhase("prewarmDone");
     };
-    const scheduleNext = (fn: () => void) => {
-      if (typeof window !== "undefined" && typeof (window as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback === "function") {
-        (window as { requestIdleCallback: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback(fn, { timeout: 90 });
-      } else {
-        setTimeout(fn, 16);
+    const runAll = async () => {
+      while (!disposed && idx < slots.length) {
+        const step = slots[idx++]!;
+        try {
+          await step();
+        } catch {
+          /* ignore */
+        }
       }
-    };
-    const runSlot = () => {
-      if (disposed) return;
-      if (idx >= slots.length) {
+      if (!disposed) {
         finishPrewarm();
-        return;
       }
-      const step = slots[idx++]!;
-      Promise.resolve(step())
-        .catch(() => {})
-        .finally(() => {
-          if (idx >= slots.length) {
-            finishPrewarm();
-          } else {
-            scheduleNext(runSlot);
-          }
-        });
     };
-    scheduleNext(runSlot);
+    void runAll();
   }
 
   async function precompileViews(): Promise<void> {
     // Opus #242 1(a): Present the city frame FIRST! In interactive mode, defer lens precompilation
-    // strictly until AFTER `eridu:firstFramePresented` fires, one lightweight slot per idle tick.
+    // strictly until AFTER the arrival veil is gone, using sliced async prewarm.
     if (renderTier === "cinema_4k" || clockMode === "fixed") {
       compilePending = true;
       const savedScoreVisible = score.group.visible;
+      const prevRt = renderer.getRenderTarget();
       try {
         (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
         (lighting as { prewarmDiagramTarget?: () => void }).prewarmDiagramTarget?.();
-        const r = renderer as { compileAsync?: (s: Group | Scene, c: PerspectiveCamera) => Promise<unknown>; compile?: (s: Group | Scene, c: PerspectiveCamera) => void };
+        const offscreenRt = lighting.composer?.renderTarget1 ?? null;
+        const r = renderer as unknown as {
+          compileAsync?: (s: Object3D, c: PerspectiveCamera, ts?: Scene | null) => Promise<unknown>;
+          compile?: (s: Object3D, c: PerspectiveCamera, ts?: Scene | null) => void;
+        };
         score.group.visible = true;
-        if (typeof r.compileAsync === "function") {
-          await r.compileAsync(score.group, camera);
-          await r.compileAsync(scene, camera);
-        } else {
-          r.compile?.(score.group, camera);
-          r.compile?.(scene, camera);
+        // Sprint 6 (F1): Bind `lighting.composer.renderTarget1` around cinema compile so zero wasted `srgb` programs build!
+        if (offscreenRt) renderer.setRenderTarget(offscreenRt);
+        let pScore: Promise<unknown> | undefined;
+        let pScene: Promise<unknown> | undefined;
+        try {
+          if (typeof r.compileAsync === "function") {
+            pScore = r.compileAsync(score.group, camera, scene);
+            pScene = r.compileAsync(scene, camera);
+          } else {
+            r.compile?.(score.group, camera, scene);
+            r.compile?.(scene, camera);
+          }
+        } finally {
+          renderer.setRenderTarget(prevRt);
         }
+        if (pScore) await pScore;
+        if (pScene) await pScene;
         precompileDone = true;
       } catch {
         /* ignore compile errors on unsupported mock renderers */
       } finally {
+        renderer.setRenderTarget(prevRt);
         score.group.visible = savedScoreVisible;
         compilePending = false;
         markFrameDirty();
@@ -4909,7 +5481,7 @@ export function mountObservatoryScene(
 
     idlePrecompileRequested = true;
     if (firstFramePresentedMarked && !idlePrecompileStarted) {
-      schedulePostFirstFramePrecompile();
+      maybeSchedulePostRevealPrecompile();
     }
   }
 
@@ -5121,7 +5693,8 @@ export function mountObservatoryScene(
     const isFirstSetFrame = !firstSetFrameMarked;
     if (isFirstSetFrame) {
       firstSetFrameMarked = true;
-      try { performance.mark?.("eridu:setFrameStart"); } catch { /* ignore */ }
+      recordRendersBeforeSetFrame(renderCount);
+      markBootPhase("setFrameStart");
     }
     const mode = opts?.mode ?? "commit";
     const isPreview = mode === "preview";
@@ -5196,6 +5769,17 @@ export function mountObservatoryScene(
     }
     syncPhotoModeHidden();
     applyCityThemeOverride(nextFrame.cityTheme);
+    // Sprint 6 Round 2 (P4): Kick async shader compile for newly populated `arch.group` meshes right after
+    // `arch.rebuild` inside the first `setFrame` so GPU compilation overlaps `motion.rebuild`, riverfront,
+    // living, ships, agents, and stage sync!
+    if (isFirstSetFrame && !isPreview) {
+      kickEarlyCompileObjects(
+        collectCompileTargets([arch.group], {
+          includeHidden: false,
+          includeEmpty: false,
+        }),
+      );
+    }
     const skyline = arch.getSkylineBounds();
     if (skyline.maxHeight > 18 && !advancing && !isPreview) {
       const neededFar = clamp(Math.max(camera.far, 5600), 5600, 9600);
@@ -5347,6 +5931,14 @@ export function mountObservatoryScene(
     recordScrubBuild(lastBuildMs);
     if (isFirstSetFrame) {
       try { performance.mark?.("eridu:setFrameDone"); } catch { /* ignore */ }
+      markBootPhase("setFrameEnd");
+      callbacks.onBootProgress?.(
+        0.78,
+        "Raising the city",
+        `Day ${nextFrame.day} · ${nextFrame.agentCount} agents · ${nextFrame.totalBuildings.toLocaleString()} buildings`,
+        "city",
+        1.0,
+      );
       startBootCompileAsyncProgress();
     } else if (prevSource && prevSource !== nextFrame.sourceId) {
       // Sprint 5 (W5): Run switch keeps previous city crisp (zero canvas opacity dip; coral hairline stays).
@@ -5838,6 +6430,10 @@ export function mountObservatoryScene(
       }
     } catch { /* ignore tainted/unavailable canvas readback */ }
   }
+  function startQaFlashSamplerIfNeeded(): void {
+    if (!qaModeEnabled || !qaSampleCtx || qaFlashTimer !== null || disposed) return;
+    qaFlashTimer = setInterval(() => sampleQaFrameLuminance("interval"), 500);
+  }
   if (qaModeEnabled && typeof document !== "undefined") {
     canvas.addEventListener("webglcontextlost", onWebglContextLost);
     const perfBag = ((window as unknown as { __ERIDU_PERF__?: Record<string, unknown> }).__ERIDU_PERF__ ??= {});
@@ -5849,17 +6445,25 @@ export function mountObservatoryScene(
     sampleCanvas.width = 16;
     sampleCanvas.height = 16;
     qaSampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
-    if (qaSampleCtx) {
-      qaFlashTimer = setInterval(() => sampleQaFrameLuminance("interval"), 500);
-    }
+    // Sprint 6 (F10): Do NOT start `qaFlashTimer` during mount — start strictly after `interactiveReady`!
   }
 
   syncCameraFromSpherical();
   coldBootMs = Math.round((performance.now() - bootT0) * 100) / 100;
+  markBootPhase("mountEnd");
   rafId = requestAnimationFrame(tick);
 
   function dispose() {
     disposed = true;
+    arrivalCompleteUnsub();
+    if (prewarmFallbackTimer !== null) {
+      clearTimeout(prewarmFallbackTimer);
+      prewarmFallbackTimer = null;
+    }
+    if (postRevealDelayTimer !== null) {
+      clearTimeout(postRevealDelayTimer);
+      postRevealDelayTimer = null;
+    }
     themeObserver?.disconnect();
     themeObserver = null;
     if (qaFlashTimer !== null) {

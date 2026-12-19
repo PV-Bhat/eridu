@@ -12,7 +12,7 @@
  *     luminous trade-transfer cargo trace arcs between ship deck and Harbor crane/warehouse, then
  *     cast off and return to the river channel.
  *   - Multi-layer speed-reactive water trails:
- *       1. Diverging Kelvin V-wake scaled dynamically by speed,
+ *       1. World-space history ribbon following the stern through turns,
  *       2. World-space curved churning stern foam trail stamps (ring buffer in one InstancedMesh),
  *       3. Cutwater bow spray foam collar at cruising speed,
  *       4. Soft expanding concentric idle ripples while moored at the Harbor pier.
@@ -47,6 +47,7 @@ import {
 } from "three";
 import { riverCenterX, riverHalfWidth } from "./grid";
 import { sumerianCargoHexFor } from "./assets/leveled-carts";
+import { createWakeFleet } from "./stern-trails";
 import { sampleRiverWave } from "./materials";
 import { COMMODITY_HEX, type MachineEraVisualState, type ResearchDayFrame } from "./types";
 
@@ -86,7 +87,7 @@ export interface HarborShipsSystem {
   setMachineEraVisual(visual: MachineEraVisualState): void;
   setVisible(visible: boolean): void;
   setLodAltitude(altitude: number, renderDistMult?: number): void;
-  animate(elapsedSec: number, dt: number, paused?: boolean): void;
+  animate(elapsedSec: number, dt: number, paused?: boolean, waveTime?:number): void;
   getActiveShipCount(): number;
   getDockedShipCount(): number;
   dispose(): void;
@@ -121,8 +122,6 @@ interface MerchantShipActor {
   mastPivot: Group;
   sailMesh: Mesh;
   pennantMesh: Mesh;
-  wakeVMesh: Mesh;
-  wakeVMat: MeshBasicMaterial;
   bowSprayMesh: Mesh;
   bowSprayMat: MeshBasicMaterial;
   cargoMeshes: Mesh[];
@@ -217,94 +216,6 @@ function makeWoodPlankCanvasTex(): CanvasTexture | null {
     ctx.fillStyle = "rgba(24, 14, 8, 0.72)";
     ctx.fillRect(0, y, 256, 2);
   }
-  const tex = new CanvasTexture(c);
-  tex.colorSpace = SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function makeKelvinWakeTex(): CanvasTexture | null {
-  if (typeof document === "undefined") return null;
-  const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext("2d");
-  if (!ctx) return null;
-  ctx.clearRect(0, 0, 256, 256);
-
-  // Delicate translucent lacy Kelvin V-wake (ZERO opaque central chalk wedge so AT-1 turquoise water shines through!)
-  for (const side of [-1, 1] as const) {
-    // 1. Soft pale-seafoam outer diverging wave wash
-    const washGrad = ctx.createLinearGradient(128, 14, 128 + side * 112, 248);
-    washGrad.addColorStop(0.0, "rgba(212, 244, 248, 0.0)");
-    washGrad.addColorStop(0.14, "rgba(218, 246, 250, 0.42)");
-    washGrad.addColorStop(0.55, "rgba(202, 238, 245, 0.22)");
-    washGrad.addColorStop(1.0, "rgba(190, 232, 242, 0.0)");
-
-    ctx.strokeStyle = washGrad;
-    ctx.lineCap = "round";
-    ctx.globalAlpha = 0.52;
-    ctx.lineWidth = 14;
-    ctx.beginPath();
-    ctx.moveTo(128 + side * 7, 18);
-    ctx.quadraticCurveTo(128 + side * 52, 126, 128 + side * 106, 244);
-    ctx.stroke();
-
-    // 2. Broken lacy foam-crest filigree along the diverging Kelvin arm
-    const crestGrad = ctx.createLinearGradient(128, 16, 128 + side * 108, 244);
-    crestGrad.addColorStop(0.0, "rgba(232, 250, 252, 0.0)");
-    crestGrad.addColorStop(0.12, "rgba(236, 252, 255, 0.72)");
-    crestGrad.addColorStop(0.58, "rgba(216, 244, 248, 0.34)");
-    crestGrad.addColorStop(1.0, "rgba(204, 238, 246, 0.0)");
-    ctx.strokeStyle = crestGrad;
-    ctx.setLineDash([16, 9, 8, 7]);
-    ctx.lineWidth = 4.2;
-    ctx.globalAlpha = 0.68;
-    ctx.beginPath();
-    ctx.moveTo(128 + side * 9, 20);
-    ctx.quadraticCurveTo(128 + side * 56, 124, 128 + side * 102, 238);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // 3. Feathered echelon cusp wavelets angled inward along each Kelvin arm
-    ctx.strokeStyle = "rgba(224, 248, 252, 0.48)";
-    ctx.lineWidth = 2.6;
-    for (let k = 1; k <= 8; k++) {
-      const t = k / 9;
-      const px = 128 + side * (11 + t * 88);
-      const py = 24 + t * 204;
-      ctx.globalAlpha = (1 - t * 0.78) * 0.46;
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.quadraticCurveTo(
-        px - side * (6 + t * 8),
-        py + 8,
-        px - side * (12 + t * 15),
-        py + 19,
-      );
-      ctx.stroke();
-    }
-  }
-
-  // 4. Gossamer rudder slipstream (feathered lace streaks only — NO solid white triangle!)
-  ctx.setLineDash([10, 10, 5, 8]);
-  ctx.lineWidth = 2.4;
-  for (const offset of [-5, 0, 5]) {
-    const g = ctx.createLinearGradient(128 + offset, 18, 128 + offset * 2.2, 185);
-    g.addColorStop(0.0, "rgba(224, 248, 252, 0.0)");
-    g.addColorStop(0.16, "rgba(224, 248, 252, 0.32)");
-    g.addColorStop(0.65, "rgba(206, 240, 246, 0.12)");
-    g.addColorStop(1.0, "rgba(196, 234, 244, 0.0)");
-    ctx.strokeStyle = g;
-    ctx.globalAlpha = offset === 0 ? 0.44 : 0.30;
-    ctx.beginPath();
-    ctx.moveTo(128 + offset, 20);
-    ctx.lineTo(128 + offset * 2.4, 182);
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 1.0;
-
   const tex = new CanvasTexture(c);
   tex.colorSpace = SRGBColorSpace;
   tex.needsUpdate = true;
@@ -744,7 +655,8 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
 
   // Shared procedural textures & reusable geometries (ZERO brick texture!)
   const plankTex = makeWoodPlankCanvasTex();
-  const wakeVTex = makeKelvinWakeTex();
+  const wakes = createWakeFleet(MAX_SHIPS, waterY);
+  group.add(wakes.mesh);
   const foamStampTex = makeFoamStampTex();
   const bowSprayTex = makeBowSprayTex();
   const idleRippleTex = makeIdleRippleTex();
@@ -765,10 +677,6 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   const crateGeo = new BoxGeometry(0.46, 0.40, 0.46);
   const amphoraGeo = new CylinderGeometry(0.11, 0.17, 0.44, 7);
   const rudderGeo = new BoxGeometry(0.08, 0.58, 0.72);
-
-  const wakeVGeo = new PlaneGeometry(4.8, 12.5);
-  wakeVGeo.rotateX(-Math.PI * 0.5);
-  wakeVGeo.translate(0, 0, -6.2); // Extends cleanly behind ship stern (-Z)
 
   const bowSprayGeo = new PlaneGeometry(2.35, 2.0);
   bowSprayGeo.rotateX(-Math.PI * 0.5);
@@ -1059,7 +967,6 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     crateGeo,
     amphoraGeo,
     rudderGeo,
-    wakeVGeo,
     bowSprayGeo,
     stampGeo,
     idleRingGeo,
@@ -1190,22 +1097,6 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       cargoMats.push(cMat);
     }
 
-    // 5. Layer 1: Speed-reactive translucent lacy Kelvin V-wake mesh anchored cleanly on water surface
-    const wakeVMat = new MeshBasicMaterial({
-      color: 0xd8f4f6,
-      map: wakeVTex,
-      transparent: true,
-      opacity: 0.0,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-    ownedMaterials.push(wakeVMat);
-    const wakeVMesh = new Mesh(wakeVGeo, wakeVMat);
-    wakeVMesh.position.set(0, 0.045, 0);
-    wakeVMesh.renderOrder = 2;
-    root.add(wakeVMesh);
-
     // 6. Layer 3: Delicate feathered bow cutwater spray collar
     const bowSprayMat = new MeshBasicMaterial({
       color: 0xe2f7f9,
@@ -1297,8 +1188,6 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       mastPivot,
       sailMesh,
       pennantMesh,
-      wakeVMesh,
-      wakeVMat,
       bowSprayMesh,
       bowSprayMat,
       cargoMeshes,
@@ -1496,6 +1385,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       s.active = i < targetActiveShips;
       s.root.visible = s.active;
       if (!s.active) {
+        wakes.clear(s.id);
         s.trace.group.visible = false;
         if (s.berthSlot >= 0 && berthOccupants[s.berthSlot] === s.id) {
           berthOccupants[s.berthSlot] = -1;
@@ -1655,11 +1545,12 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   ropes.geometry.setDrawRange(0,0);
   group.add(ropes);
 
-  function animate(elapsedSec: number, dtRaw: number, paused = false) {
+  function animate(elapsedSec: number, dtRaw: number, paused = false, waveTime=elapsedSec) {
     if (disposed || !group.visible) return;
     const dt = paused ? 0 : Math.min(0.08, Math.max(0, dtRaw)) * machineSpeedMult;
 
     let idleRingIdx = 0, links=0;
+    wakes.begin(dt,waveTime);
 
     for (let si = 0; si < ships.length; si++) {
       const s = ships[si]!;
@@ -1830,7 +1721,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const hwAtZ = riverHalfWidth(s.z);
       const bankFrac = Math.abs(s.x - riverCenterX(s.z)) / Math.max(1, hwAtZ);
       const edgeFactor = Math.max(0.25, 1.0 - bankFrac * 0.72);
-      const wave = sampleRiverWave(s.x, s.z, elapsedSec, edgeFactor);
+      const wave = sampleRiverWave(s.x, s.z, waveTime, edgeFactor);
 
       const sinY = Math.sin(s.yaw);
       const cosY = Math.cos(s.yaw);
@@ -1875,14 +1766,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       s.sailMesh.scale.set(1.0, lerp(baseSailH, 0.14, lowered), Math.max(0.16, sailBillow));
       s.pennantMesh.rotation.y = Math.sin(elapsedSec * 5.2 + s.phase) * 0.24 * (1 - lowered * 0.75);
 
-      // ---- 3. Update Layer 1 (Kelvin V-Wake) & Layer 3 (Bow Spray) ----
-      const wakeVis = speedNorm > 0.08;
-      s.wakeVMesh.visible = wakeVis;
-      if (wakeVis) {
-        s.wakeVMat.opacity = Math.min(0.52, speedNorm * 0.54);
-        s.wakeVMesh.scale.set(0.58 + speedNorm * 0.54, 1.0, 0.48 + speedNorm * 0.66);
-      }
-
+      wakes.track(s.id,s.x,s.z,s.yaw,s.scale,speedNorm);
       const bowVis = speedNorm > 0.22;
       s.bowSprayMesh.visible = bowVis;
       if (bowVis) {
@@ -1976,7 +1860,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const expand = 1.0 + u * 1.35;
       const fade = Math.pow(1.0 - u, 1.55) * st.intensity;
       if (fade < 0.03) continue;
-      const w = sampleRiverWave(st.x, st.z, elapsedSec, 0.7);
+      const w = sampleRiverWave(st.x, st.z, waveTime, 0.7);
       _pos.set(st.x, waterY + w.y + 0.042, st.z);
       _quat.setFromAxisAngle(_up, st.yaw);
       _scale.set(st.baseW * expand * (0.18 + 0.82 * fade), 1.0, st.baseL * (1.0 + u * 0.65) * (0.18 + 0.82 * fade));
@@ -1985,6 +1869,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     }
     ropes.geometry.setDrawRange(0,links);
     if(links)ropePoints.needsUpdate=true;
+    wakes.finish();
     wakeStampMesh.count = stampDrawCount;
     wakeStampMesh.instanceMatrix.needsUpdate = true;
   }
@@ -2010,7 +1895,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     for (const g of ownedGeometries) g.dispose();
     for (const m of ownedMaterials) m.dispose();
     plankTex?.dispose();
-    wakeVTex?.dispose();
+    wakes.dispose();
     foamStampTex?.dispose();
     bowSprayTex?.dispose();
     idleRippleTex?.dispose();

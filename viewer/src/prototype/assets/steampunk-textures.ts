@@ -69,7 +69,7 @@ export interface RoadAppearanceTextureSet {
   dispose: () => void;
 }
 
-const TEX_SIZE = 512;
+const TEX_SIZE = 256;
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -710,6 +710,185 @@ function buildStyleGlassMaps(style: ArchitecturalStyleId, anisotropy: number): S
 }
 
 /**
+ * Builds a single Sumer-Steampunk Style Material Set with 5 PBR channels
+ * (`solid`, `metallic`, `glazed`, `emissive`, `glass`) and `polygonOffset` on overlays.
+ */
+export function createSingleSteampunkStyleMaterial(
+  style: ArchitecturalStyleId,
+  envMap: THREE.Texture | null,
+  anisotropy = 8,
+): SteampunkStyleMaterialSet {
+  const safeAniso = Math.max(1, Math.min(8, Math.floor(Number.isFinite(anisotropy) ? anisotropy : 8)));
+  const solidMaps = buildStyleSolidMaps(style, safeAniso);
+  const metalMaps = buildStyleMetallicMaps(style, safeAniso);
+  const glazedMaps = buildStyleGlazedMaps(style, safeAniso);
+  const glassMaps = buildStyleGlassMaps(style, safeAniso);
+
+  const cfg: Record<
+    ArchitecturalStyleId,
+    {
+      solidTintHex: number;
+      solidEnv: number;
+      solidMetal: number;
+      metalVal: number;
+      glazedMetal: number;
+      emissiveHex: number;
+      emissiveInt: number;
+      glassOpacity: number;
+    }
+  > = {
+    bastion_fort: {
+      solidTintHex: 0xfff5e6,
+      solidEnv: 0.66,
+      solidMetal: 0.05,
+      metalVal: 0.84,
+      glazedMetal: 0.12,
+      emissiveHex: 0xf59e3d,
+      emissiveInt: 1.35,
+      glassOpacity: 0.72,
+    },
+    rotunda_arcade: {
+      solidTintHex: 0xffffff,
+      solidEnv: 0.56,
+      solidMetal: 0.04,
+      metalVal: 0.88,
+      glazedMetal: 0.14,
+      emissiveHex: 0xffc864,
+      emissiveInt: 1.25,
+      glassOpacity: 0.68,
+    },
+    samarra_spiral: {
+      solidTintHex: 0xfff8eb,
+      solidEnv: 0.56,
+      solidMetal: 0.04,
+      metalVal: 0.86,
+      glazedMetal: 0.14,
+      emissiveHex: 0xf59e2d,
+      emissiveInt: 1.32,
+      glassOpacity: 0.66,
+    },
+    aqueduct_conservatory: {
+      solidTintHex: 0xfff8ec,
+      solidEnv: 0.58,
+      solidMetal: 0.03,
+      metalVal: 0.78,
+      glazedMetal: 0.12,
+      emissiveHex: 0xffd98a,
+      emissiveInt: 1.18,
+      glassOpacity: 0.58,
+    },
+  };
+  const c = cfg[style];
+
+  const solid = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(c.solidTintHex),
+    vertexColors: true,
+    map: solidMaps.albedo,
+    normalMap: solidMaps.normal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    bumpMap: solidMaps.bump,
+    bumpScale: 0.24,
+    roughnessMap: solidMaps.roughness,
+    roughness: 1.0,
+    metalness: c.solidMetal,
+    envMap,
+    envMapIntensity: c.solidEnv,
+  });
+
+  const metallic = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0xffffff),
+    vertexColors: true,
+    map: metalMaps.albedo,
+    normalMap: metalMaps.normal,
+    normalScale: new THREE.Vector2(0.82, 0.82),
+    bumpMap: metalMaps.bump,
+    bumpScale: 0.20,
+    roughnessMap: metalMaps.roughness,
+    roughness: 1.0,
+    metalness: c.metalVal,
+    envMap,
+    envMapIntensity: 1.15,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  const glazed = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0xffffff),
+    vertexColors: true,
+    map: glazedMaps.albedo,
+    normalMap: glazedMaps.normal,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    bumpMap: glazedMaps.bump,
+    bumpScale: 0.22,
+    roughnessMap: glazedMaps.roughness,
+    roughness: 1.0,
+    metalness: c.glazedMetal,
+    envMap,
+    envMapIntensity: 1.05,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  const emissive = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0xffffff),
+    vertexColors: true,
+    emissive: new THREE.Color(c.emissiveHex),
+    emissiveIntensity: c.emissiveInt,
+    roughness: 0.35,
+    metalness: 0.12,
+    envMap,
+    envMapIntensity: 0.65,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  const glass = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0xffffff),
+    vertexColors: true,
+    map: glassMaps.albedo,
+    normalMap: glassMaps.normal,
+    normalScale: new THREE.Vector2(0.62, 0.62),
+    bumpMap: glassMaps.bump,
+    bumpScale: 0.16,
+    roughnessMap: glassMaps.roughness,
+    roughness: 1.0,
+    metalness: 0.24,
+    transparent: true,
+    opacity: c.glassOpacity,
+    depthWrite: true,
+    envMap,
+    envMapIntensity: 1.25,
+    polygonOffset: true,
+    polygonOffsetFactor: -1.5,
+    polygonOffsetUnits: -1.5,
+  });
+
+  const all = [solid, metallic, glazed, emissive, glass] as const;
+
+  return {
+    style,
+    solid,
+    metallic,
+    glazed,
+    emissive,
+    glass,
+    all,
+    dispose: () => {
+      solidMaps.dispose();
+      metalMaps.dispose();
+      glazedMaps.dispose();
+      glassMaps.dispose();
+      for (let i = 0; i < all.length; i++) {
+        all[i]!.dispose();
+      }
+    },
+  };
+}
+
+/**
  * Builds all 4 Sumer-Steampunk Style Material Sets (`bastion_fort`, `rotunda_arcade`,
  * `samarra_spiral`, `aqueduct_conservatory`) with 5 PBR channels each (`solid`, `metallic`,
  * `glazed`, `emissive`, `glass`) and `polygonOffset` on all overlay channels for zero Z-fighting!
@@ -718,183 +897,11 @@ export function createSteampunkStyleMaterials(
   envMap: THREE.Texture | null,
   anisotropy = 8,
 ): Record<ArchitecturalStyleId, SteampunkStyleMaterialSet> {
-  const safeAniso = Math.max(1, Math.min(8, Math.floor(Number.isFinite(anisotropy) ? anisotropy : 8)));
-
-  const buildSet = (style: ArchitecturalStyleId): SteampunkStyleMaterialSet => {
-    const solidMaps = buildStyleSolidMaps(style, safeAniso);
-    const metalMaps = buildStyleMetallicMaps(style, safeAniso);
-    const glazedMaps = buildStyleGlazedMaps(style, safeAniso);
-    const glassMaps = buildStyleGlassMaps(style, safeAniso);
-
-    const cfg: Record<
-      ArchitecturalStyleId,
-      {
-        solidTintHex: number;
-        solidEnv: number;
-        solidMetal: number;
-        metalVal: number;
-        glazedMetal: number;
-        emissiveHex: number;
-        emissiveInt: number;
-        glassOpacity: number;
-      }
-    > = {
-      bastion_fort: {
-        solidTintHex: 0xfff5e6,
-        solidEnv: 0.66,
-        solidMetal: 0.05,
-        metalVal: 0.84,
-        glazedMetal: 0.12,
-        emissiveHex: 0xf59e3d,
-        emissiveInt: 1.35,
-        glassOpacity: 0.72,
-      },
-      rotunda_arcade: {
-        solidTintHex: 0xffffff,
-        solidEnv: 0.56,
-        solidMetal: 0.04,
-        metalVal: 0.88,
-        glazedMetal: 0.14,
-        emissiveHex: 0xffc864,
-        emissiveInt: 1.25,
-        glassOpacity: 0.68,
-      },
-      samarra_spiral: {
-        solidTintHex: 0xfff8eb,
-        solidEnv: 0.56,
-        solidMetal: 0.04,
-        metalVal: 0.86,
-        glazedMetal: 0.14,
-        emissiveHex: 0xf59e2d,
-        emissiveInt: 1.32,
-        glassOpacity: 0.66,
-      },
-      aqueduct_conservatory: {
-        solidTintHex: 0xfff8ec,
-        solidEnv: 0.58,
-        solidMetal: 0.03,
-        metalVal: 0.78,
-        glazedMetal: 0.12,
-        emissiveHex: 0xffd98a,
-        emissiveInt: 1.18,
-        glassOpacity: 0.58,
-      },
-    };
-    const c = cfg[style];
-
-    const solid = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(c.solidTintHex),
-      vertexColors: true,
-      map: solidMaps.albedo,
-      normalMap: solidMaps.normal,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      bumpMap: solidMaps.bump,
-      bumpScale: 0.24,
-      roughnessMap: solidMaps.roughness,
-      roughness: 1.0,
-      metalness: c.solidMetal,
-      envMap,
-      envMapIntensity: c.solidEnv,
-    });
-
-    const metallic = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0xffffff),
-      vertexColors: true,
-      map: metalMaps.albedo,
-      normalMap: metalMaps.normal,
-      normalScale: new THREE.Vector2(0.82, 0.82),
-      bumpMap: metalMaps.bump,
-      bumpScale: 0.20,
-      roughnessMap: metalMaps.roughness,
-      roughness: 1.0,
-      metalness: c.metalVal,
-      envMap,
-      envMapIntensity: 1.15,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-
-    const glazed = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0xffffff),
-      vertexColors: true,
-      map: glazedMaps.albedo,
-      normalMap: glazedMaps.normal,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      bumpMap: glazedMaps.bump,
-      bumpScale: 0.22,
-      roughnessMap: glazedMaps.roughness,
-      roughness: 1.0,
-      metalness: c.glazedMetal,
-      envMap,
-      envMapIntensity: 1.05,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-
-    const emissive = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0xffffff),
-      vertexColors: true,
-      emissive: new THREE.Color(c.emissiveHex),
-      emissiveIntensity: c.emissiveInt,
-      roughness: 0.35,
-      metalness: 0.12,
-      envMap,
-      envMapIntensity: 0.65,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-
-    const glass = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0xffffff),
-      vertexColors: true,
-      map: glassMaps.albedo,
-      normalMap: glassMaps.normal,
-      normalScale: new THREE.Vector2(0.62, 0.62),
-      bumpMap: glassMaps.bump,
-      bumpScale: 0.16,
-      roughnessMap: glassMaps.roughness,
-      roughness: 1.0,
-      metalness: 0.24,
-      transparent: true,
-      opacity: c.glassOpacity,
-      depthWrite: true,
-      envMap,
-      envMapIntensity: 1.25,
-      polygonOffset: true,
-      polygonOffsetFactor: -1.5,
-      polygonOffsetUnits: -1.5,
-    });
-
-    const all = [solid, metallic, glazed, emissive, glass] as const;
-
-    return {
-      style,
-      solid,
-      metallic,
-      glazed,
-      emissive,
-      glass,
-      all,
-      dispose: () => {
-        solidMaps.dispose();
-        metalMaps.dispose();
-        glazedMaps.dispose();
-        glassMaps.dispose();
-        for (let i = 0; i < all.length; i++) {
-          all[i]!.dispose();
-        }
-      },
-    };
-  };
-
   return {
-    bastion_fort: buildSet("bastion_fort"),
-    rotunda_arcade: buildSet("rotunda_arcade"),
-    samarra_spiral: buildSet("samarra_spiral"),
-    aqueduct_conservatory: buildSet("aqueduct_conservatory"),
+    bastion_fort: createSingleSteampunkStyleMaterial("bastion_fort", envMap, anisotropy),
+    rotunda_arcade: createSingleSteampunkStyleMaterial("rotunda_arcade", envMap, anisotropy),
+    samarra_spiral: createSingleSteampunkStyleMaterial("samarra_spiral", envMap, anisotropy),
+    aqueduct_conservatory: createSingleSteampunkStyleMaterial("aqueduct_conservatory", envMap, anisotropy),
   };
 }
 
@@ -1279,67 +1286,104 @@ function buildRoadSurfaceMaps(id: ConcreteRoadAppearanceId, isCurb: boolean, ani
   return finalizePbrBuffers(buf, id === "earth_cobble" ? 1.45 : 1.85, anisotropy);
 }
 
-/** Builds all 4 distinct Sumer-Steampunk road appearance PBR texture sets (`earth_cobble`, `travertine_avenue`, `basalt_bastion`, `lapis_tramway`). */
-export function createRoadAppearanceTextureSets(
-  anisotropy = 8,
-): Record<ConcreteRoadAppearanceId, RoadAppearanceTextureSet> {
-  const safeAniso = Math.max(1, Math.min(8, Math.floor(Number.isFinite(anisotropy) ? anisotropy : 8)));
-
-  const buildRoadSet = (
-    id: ConcreteRoadAppearanceId,
-    roadRoughness: number,
-    roadMetalness: number,
-    roadNormalScale: number,
-    curbColorHex: number,
-    highwayTrim: RoadAppearanceTextureSet["highwayTrim"],
-  ): RoadAppearanceTextureSet => {
-    const road = buildRoadSurfaceMaps(id, false, safeAniso);
-    const curb = buildRoadSurfaceMaps(id, true, safeAniso);
-    return {
-      id,
-      road,
-      curb,
-      roadRoughness,
-      roadMetalness,
-      roadNormalScale,
-      curbColorHex,
-      highwayTrim,
-      dispose: () => {
-        road.dispose();
-        curb.dispose();
-      },
-    };
-  };
-
-  return {
-    earth_cobble: buildRoadSet("earth_cobble", 0.88, 0.02, 0.64, 0xe8dcc6, {
+const ROAD_APPEARANCE_CONFIGS: Record<
+  ConcreteRoadAppearanceId,
+  {
+    roadRoughness: number;
+    roadMetalness: number;
+    roadNormalScale: number;
+    curbColorHex: number;
+    highwayTrim: RoadAppearanceTextureSet["highwayTrim"];
+  }
+> = {
+  earth_cobble: {
+    roadRoughness: 0.88,
+    roadMetalness: 0.02,
+    roadNormalScale: 0.64,
+    curbColorHex: 0xe8dcc6,
+    highwayTrim: {
       basaltHex: 0xbda886,
       bronzeHex: 0xcab695,
       dividerHex: 0xc4b08e,
       kerbHex: 0xe2d6be,
       railTrackStrength: 0.0,
-    }),
-    travertine_avenue: buildRoadSet("travertine_avenue", 0.72, 0.04, 0.84, 0xefe2c6, {
+    },
+  },
+  travertine_avenue: {
+    roadRoughness: 0.72,
+    roadMetalness: 0.04,
+    roadNormalScale: 0.84,
+    curbColorHex: 0xefe2c6,
+    highwayTrim: {
       basaltHex: 0xa65638,
       bronzeHex: 0xc99a4a,
       dividerHex: 0xa28868,
       kerbHex: 0xeadcc0,
       railTrackStrength: 0.0,
-    }),
-    basalt_bastion: buildRoadSet("basalt_bastion", 0.66, 0.15, 0.94, 0xd4c6b0, {
+    },
+  },
+  basalt_bastion: {
+    roadRoughness: 0.66,
+    roadMetalness: 0.15,
+    roadNormalScale: 0.94,
+    curbColorHex: 0xd4c6b0,
+    highwayTrim: {
       basaltHex: 0x5c5349,
       bronzeHex: 0xd99c46,
       dividerHex: 0xc48b3e,
       kerbHex: 0xa89a86,
       railTrackStrength: 0.0,
-    }),
-    lapis_tramway: buildRoadSet("lapis_tramway", 0.66, 0.11, 0.86, 0xeae0c8, {
+    },
+  },
+  lapis_tramway: {
+    roadRoughness: 0.66,
+    roadMetalness: 0.11,
+    roadNormalScale: 0.86,
+    curbColorHex: 0xeae0c8,
+    highwayTrim: {
       basaltHex: 0x1f4678,
       bronzeHex: 0xd9aa4c,
       dividerHex: 0x28538a,
       kerbHex: 0xe2d6be,
       railTrackStrength: 1.0,
-    }),
+    },
+  },
+};
+
+/** Builds a single Sumer-Steampunk road appearance PBR texture set on demand. */
+export function createSingleRoadAppearanceTextureSet(
+  id: ConcreteRoadAppearanceId,
+  anisotropy = 8,
+): RoadAppearanceTextureSet {
+  const safeAniso = Math.max(1, Math.min(8, Math.floor(Number.isFinite(anisotropy) ? anisotropy : 8)));
+  const c = ROAD_APPEARANCE_CONFIGS[id];
+  const road = buildRoadSurfaceMaps(id, false, safeAniso);
+  const curb = buildRoadSurfaceMaps(id, true, safeAniso);
+  return {
+    id,
+    road,
+    curb,
+    roadRoughness: c.roadRoughness,
+    roadMetalness: c.roadMetalness,
+    roadNormalScale: c.roadNormalScale,
+    curbColorHex: c.curbColorHex,
+    highwayTrim: c.highwayTrim,
+    dispose: () => {
+      road.dispose();
+      curb.dispose();
+    },
+  };
+}
+
+/** Builds all 4 distinct Sumer-Steampunk road appearance PBR texture sets (`earth_cobble`, `travertine_avenue`, `basalt_bastion`, `lapis_tramway`). */
+export function createRoadAppearanceTextureSets(
+  anisotropy = 8,
+): Record<ConcreteRoadAppearanceId, RoadAppearanceTextureSet> {
+  return {
+    earth_cobble: createSingleRoadAppearanceTextureSet("earth_cobble", anisotropy),
+    travertine_avenue: createSingleRoadAppearanceTextureSet("travertine_avenue", anisotropy),
+    basalt_bastion: createSingleRoadAppearanceTextureSet("basalt_bastion", anisotropy),
+    lapis_tramway: createSingleRoadAppearanceTextureSet("lapis_tramway", anisotropy),
   };
 }
 

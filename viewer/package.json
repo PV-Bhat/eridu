@@ -1,5 +1,6 @@
 {
   "name": "eridu-viewer",
+  "version": "12.0.0",
   "private": true,
   "type": "module",
   "scripts": {

@@ -589,10 +589,12 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(isLabelInHudSafeZone({ x: 600, y: 400, visible: true }, 1440, 900, { hasLegend: false, hasInspector: false, hasModal: true })).toBe(false);
     expect(isLabelInHudSafeZone({ x: 600, y: 820, visible: true }, 1440, 900, { hasLegend: false, hasInspector: false })).toBe(false);
 
-    // Round 14: Draggable Split ratio clamping, URL cartFilter/splitRatio parsing, & stable selected cart resolution
+    // Sprint 2 (G-C1): Full-screen 0%..100% Curtain ratio clamping, URL cartFilter/splitRatio parsing, & stable selected cart resolution
     expect(clampSplitRatio(0.5)).toBe(0.5);
-    expect(clampSplitRatio(0.05)).toBe(0.22);
-    expect(clampSplitRatio(0.95)).toBe(0.78);
+    expect(clampSplitRatio(0.05)).toBe(0.05);
+    expect(clampSplitRatio(0.95)).toBe(0.95);
+    expect(clampSplitRatio(-0.2)).toBe(0);
+    expect(clampSplitRatio(1.4)).toBe(1);
     expect(clampSplitRatio(Number.NaN)).toBe(0.5);
 
     const parsedR14 = initialObservatoryStateFromSearch("?prototype=1&split=1&splitRatio=0.62&cartFilter=policy");

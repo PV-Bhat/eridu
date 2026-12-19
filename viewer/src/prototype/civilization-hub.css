@@ -10,230 +10,10 @@
  * ZERO 999px pills, ZERO blinking/pulsing dots, ZERO neon glow, ZERO card soup.
  * ============================================================================ */
 
-/* ---------- 1. West Index Rail & Popovers (Archival Parchment alignment) ---------- */
-.obs-left-rail.is-minimal-rail {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  bottom: auto;
-  width: 44px;
-  padding: 6px 5px;
-  gap: 5px;
-  border-radius: var(--radius-md);
-  background-color: var(--surface-translucent);
-  background-image: var(--atlas-grain);
-  border: 1px solid var(--border);
-  -webkit-backdrop-filter: var(--backdrop-subtle);
-  backdrop-filter: var(--backdrop-subtle);
-  box-shadow: var(--shadow-sheet);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  z-index: 32;
-  overflow: visible;
-  color: var(--foreground-secondary);
-}
-
-.eridu-rail-emblem {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-xs);
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  display: grid;
-  place-items: center;
-  padding: 0;
-  cursor: pointer;
-  transition: border-color 120ms var(--ease-atlas);
-}
-.eridu-rail-emblem:hover {
-  border-color: var(--primary);
-}
-.eridu-rail-emblem img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.eridu-rail-divider {
-  width: 24px;
-  height: 1px;
-  margin: 2px 0;
-  background: var(--border);
-}
-
-.eridu-rail-tile {
-  position: relative;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--foreground-secondary);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: background-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
-}
-.eridu-rail-tile:hover {
-  background: var(--muted);
-  border-color: var(--border);
-  color: var(--foreground);
-}
-.eridu-rail-tile.is-active {
-  background: var(--primary-soft);
-  color: var(--primary);
-  border-color: var(--primary);
-}
-
-/* World Lenses & Display Popovers */
-.eridu-rail-popover {
-  position: absolute;
-  top: 12px;
-  left: 66px;
-  width: 292px;
-  max-height: calc(100vh - 140px);
-  overflow-y: auto;
-  background-color: var(--surface-elevated);
-  background-image: var(--atlas-grain);
-  color: var(--foreground);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  -webkit-backdrop-filter: var(--backdrop-subtle);
-  backdrop-filter: var(--backdrop-subtle);
-  box-shadow: var(--shadow-popover);
-  padding: 12px;
-  z-index: 30;
-  animation: eriduAtlasFade 160ms var(--ease-atlas);
-}
+/* West Rail retired (ui/expanding-dock.css); Display popover layout lives in prototype.css */
 @keyframes eriduAtlasFade {
   from { opacity: 0; transform: translateY(-2px); }
   to { opacity: 1; transform: none; }
-}
-
-.eridu-pop-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-}
-.eridu-pop-head h3 {
-  margin: 0;
-  font: 500 14px/1.2 var(--font-serif);
-  color: var(--foreground);
-  letter-spacing: -0.005em;
-}
-.eridu-pop-close {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--muted-foreground);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  transition: background-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas);
-}
-.eridu-pop-close:hover {
-  background: var(--muted);
-  color: var(--foreground);
-}
-
-.eridu-pop-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.eridu-pop-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--foreground-secondary);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas);
-}
-.eridu-pop-item:hover {
-  background: var(--muted);
-  color: var(--foreground);
-}
-.eridu-pop-item.is-active {
-  background: var(--primary-soft);
-  border-color: var(--primary);
-  color: var(--foreground);
-}
-.eridu-pop-item-ico {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-xs);
-  background: var(--background);
-  border: 1px solid var(--border);
-  display: grid;
-  place-items: center;
-  flex: none;
-  color: inherit;
-}
-.eridu-pop-item.is-active .eridu-pop-item-ico {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-foreground);
-}
-.eridu-pop-item-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-.eridu-pop-item-text b {
-  font: 500 12px/1.25 var(--font-sans);
-  color: inherit;
-}
-.eridu-pop-item-text small {
-  font: 400 11px/1.3 var(--font-sans);
-  color: var(--muted-foreground);
-}
-.eridu-pop-kbd {
-  font: 500 10px/1 var(--font-mono);
-  color: var(--muted-foreground);
-  background: var(--background);
-  border: 1px solid var(--border);
-  padding: 3px 5px;
-  border-radius: var(--radius-xs);
-}
-.eridu-pop-sec-lbl {
-  margin: 10px 2px 5px;
-  font: 500 10px/1.2 var(--font-sans);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted-foreground);
-}
-.eridu-toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 7px 8px;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  border-bottom: 1px solid var(--border);
-  font: 500 12px/1.2 var(--font-sans);
-  color: var(--foreground);
-  cursor: pointer;
-}
-.eridu-toggle-row input {
-  accent-color: var(--primary);
-  width: 14px;
-  height: 14px;
 }
 
 /* ---------- 2. Hub Backdrop — Archival Vellum Veil ---------- */
@@ -242,14 +22,44 @@
   inset: 0;
   padding: 12px 16px calc(var(--dock-h, 74px) + 16px) 68px;
   background: var(--veil);
-  -webkit-backdrop-filter: var(--backdrop-subtle);
-  backdrop-filter: var(--backdrop-subtle);
   z-index: 26;
   display: flex;
   flex-direction: column;
   color: var(--foreground);
   font-family: var(--font-sans);
   animation: eriduAtlasFade 160ms var(--ease-atlas);
+}
+
+/* Right-anchored War-Room Agent Dossier over the LIVE unpaused 3D city (Opus R1 §3.1 / Gate G-A1) */
+.eridu-frosted-backdrop.is-dossier-drawer {
+  top: calc(var(--topnav-bottom, 58px) + 10px);
+  right: 12px;
+  bottom: calc(var(--dock-h, 74px) + 14px);
+  left: auto;
+  width: min(62vw, 980px);
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.eridu-frosted-backdrop.is-dossier-drawer .eridu-hub-container {
+  max-width: none;
+  pointer-events: auto;
+}
+.eridu-frosted-backdrop.is-dossier-drawer .eridu-command-split {
+  grid-template-columns: 316px minmax(0, 1fr);
+}
+.eridu-frosted-backdrop.is-dossier-drawer .eridu-player-card {
+  grid-template-columns: 1fr;
+}
+.eridu-frosted-backdrop.is-dossier-drawer .eridu-impact-strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+.eridu-frosted-backdrop.is-dossier-drawer .eridu-impact-strip .eridu-keyline-sep {
+  display: none;
+}
+.eridu-frosted-backdrop.is-dossier-drawer .eridu-impact-col {
+  padding: 0;
 }
 
 .eridu-hub-container {
@@ -528,7 +338,7 @@
 .eridu-rank-mark.rank-3 {
   border-color: var(--accent-warm);
   background: var(--accent-warm-soft);
-  color: var(--accent-warm);
+  color: var(--accent-warm-text, var(--accent-warm));
 }
 
 /* ---------- 4. Main Hub Body ---------- */
@@ -554,6 +364,475 @@
 }
 
 /* ---------- 5. Single-Plane Hairline Citizen Folio ---------- */
+.eridu-command-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 326px minmax(0, 1fr);
+  gap: 10px;
+  overflow: hidden;
+}
+
+.eridu-roster-rail {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--surface);
+  background-image: var(--atlas-grain);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sheet);
+  overflow: hidden;
+}
+
+.eridu-roster-utility {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+
+.eridu-roster-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eridu-roster-search {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--input);
+  background: var(--surface);
+  color: var(--foreground);
+  font: 400 12px/1 var(--font-sans);
+}
+.eridu-roster-search::placeholder {
+  color: var(--muted-foreground);
+}
+.eridu-roster-search:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.eridu-roster-count {
+  flex: none;
+  font: 500 10.5px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.eridu-roster-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.eridu-roster-tg {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  height: 24px;
+  padding: 2px;
+}
+.eridu-roster-tg .ui-toggle-item {
+  width: 100%;
+  height: 18px;
+  padding: 0 3px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.eridu-roster-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.eridu-roster-empty {
+  padding: 24px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font: 400 12px/1.3 var(--font-sans);
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+.eridu-roster-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  height: 54px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: 54px;
+  transition: background-color 110ms var(--ease-atlas);
+}
+.eridu-roster-row.is-virtual {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 110ms var(--ease-atlas);
+}
+@media (prefers-reduced-motion: reduce) {
+  .eridu-roster-row.is-virtual {
+    transition: background-color 110ms var(--ease-atlas);
+  }
+}
+.eridu-roster-rank-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.eridu-rank-delta {
+  font: 600 9px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.eridu-rank-delta.is-up {
+  color: var(--primary-text, var(--primary));
+}
+.eridu-rank-delta.is-down {
+  color: var(--destructive);
+}
+.eridu-house-sigil {
+  display: block;
+  flex: none;
+}
+
+/* Strategy Ruler Folio Hero Header (88px portrait + 26px serif + day delta + 32px primary verbs) */
+.eridu-hero-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.eridu-hero-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.eridu-hero-portrait {
+  flex: none;
+  width: 88px;
+  height: 88px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--agent-accent, var(--primary));
+  background: var(--background);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.eridu-hero-portrait > svg {
+  display: block;
+}
+.eridu-hero-header .eridu-card-identity {
+  flex: 1;
+  min-width: 0;
+}
+.eridu-hero-vitals {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.eridu-hero-vitals b {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.eridu-card-title.is-hero-28 {
+  font-family: var(--font-serif);
+  font-size: 26px;
+  line-height: 1.05;
+  letter-spacing: -0.015em;
+}
+.eridu-hero-rank-delta {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.eridu-hero-rank-delta.is-up {
+  color: var(--primary-text, var(--primary));
+}
+.eridu-hero-rank-delta.is-down {
+  color: var(--destructive);
+}
+.eridu-hero-right-top {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px;
+}
+.eridu-hero-wealth-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.1;
+}
+.eridu-hero-big-delta {
+  font: 600 20px/1.05 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.eridu-hero-big-delta.is-up {
+  color: var(--primary-text, var(--primary));
+}
+.eridu-hero-big-delta.is-down {
+  color: var(--destructive);
+}
+.eridu-hero-wealth-box small {
+  font: 400 10px/1.2 var(--font-mono);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.eridu-hero-action-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.eridu-hero-verb-btn {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  gap: 6px;
+  font: 600 12px/1 var(--font-sans);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.eridu-hero-verb-btn svg {
+  flex: none;
+}
+
+/* Clickable 4-Node Causal Strip Buttons */
+.eridu-ov-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  padding: 5px 6px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  transition: background-color 110ms var(--ease-atlas), border-color 110ms var(--ease-atlas);
+}
+.eridu-ov-btn:hover {
+  background: var(--muted);
+  border-color: var(--border);
+}
+.eridu-ov-btn.is-active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+.eridu-roster-row:last-child {
+  border-bottom: 0;
+}
+.eridu-roster-row:hover {
+  background: var(--muted);
+}
+.eridu-roster-row.is-selected {
+  background: var(--primary-soft);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.eridu-roster-row.is-asleep {
+  opacity: 0.78;
+}
+
+.eridu-roster-rank {
+  font: 600 10.5px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+.eridu-roster-rank.rank-1 {
+  color: var(--accent-brass);
+}
+.eridu-roster-rank.rank-2 {
+  color: var(--foreground);
+}
+.eridu-roster-rank.rank-3 {
+  color: var(--accent-warm-text, var(--accent-warm));
+}
+
+.eridu-roster-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--background);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex: none;
+}
+
+.eridu-roster-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.eridu-roster-line1 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.eridu-roster-name {
+  font: 600 12px/1.15 var(--font-sans);
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.eridu-status-glyph {
+  flex: none;
+  font: 600 9.5px/1 var(--font-mono);
+  color: var(--muted-foreground);
+}
+.eridu-status-glyph.is-awake {
+  color: var(--primary-text, var(--primary));
+}
+.eridu-status-glyph.is-code {
+  color: var(--accent-brass);
+}
+.eridu-status-glyph.is-asleep {
+  color: var(--muted-foreground);
+}
+
+.eridu-roster-line2 {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font: 400 10.5px/1.15 var(--font-sans);
+  color: var(--muted-foreground);
+}
+.eridu-roster-role {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.eridu-roster-dot {
+  flex: none;
+  color: var(--border-strong);
+}
+.eridu-roster-auto {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.eridu-roster-auto.is-danger {
+  color: var(--destructive);
+}
+
+.eridu-roster-metrics {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex: none;
+}
+.eridu-roster-wealth {
+  font: 600 11.5px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.eridu-sparkline {
+  display: block;
+}
+.eridu-roster-bar {
+  display: block;
+  width: 48px;
+  height: 3px;
+  background: var(--muted);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.eridu-roster-bar > em {
+  display: block;
+  height: 100%;
+  background: var(--agent-accent, var(--primary));
+}
+
+.eridu-roster-actions {
+  position: static;
+  transform: none;
+  display: none;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  flex: none;
+}
+.eridu-roster-row:hover .eridu-roster-actions,
+.eridu-roster-row.is-selected .eridu-roster-actions,
+.eridu-roster-row:focus-within .eridu-roster-actions {
+  display: inline-flex;
+}
+.eridu-roster-row:hover .eridu-roster-metrics,
+.eridu-roster-row.is-selected .eridu-roster-metrics,
+.eridu-roster-row:focus-within .eridu-roster-metrics {
+  display: none;
+}
+
+.eridu-qact-btn {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--foreground-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 100ms var(--ease-atlas), color 100ms var(--ease-atlas), border-color 100ms var(--ease-atlas);
+}
+.eridu-qact-btn:hover {
+  background: var(--muted);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+.eridu-qact-btn.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.eridu-dossier-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .eridu-player-card {
   position: relative;
   width: 100%;
@@ -565,8 +844,273 @@
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sheet);
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 1fr;
   overflow: hidden;
+  color: var(--foreground);
+}
+
+.eridu-card-left-meta {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 0 2px;
+  border-top: 1px solid var(--border);
+  font: 400 11px/1.25 var(--font-sans);
+  color: var(--muted-foreground);
+}
+.eridu-card-left-meta b {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.eridu-card-status-txt.is-awake i {
+  color: var(--primary-text, var(--primary));
+}
+.eridu-card-status-txt.is-code i {
+  color: var(--accent-brass);
+}
+.eridu-card-status-txt i {
+  font-style: normal;
+  margin-right: 3px;
+}
+
+.eridu-card-left-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.eridu-follow-pov-btn {
+  width: 100%;
+}
+
+/* Today's Impact Hero Strip (4-column hairline strip, ZERO card-in-card soup) */
+.eridu-impact-strip {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr) 1px minmax(0, 1fr) 1px minmax(0, 1fr);
+  align-items: stretch;
+  padding: 9px 18px;
+  background: var(--background);
+  border-bottom: 1px solid var(--border);
+}
+.eridu-impact-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 12px;
+  min-width: 0;
+}
+.eridu-impact-col:first-child {
+  padding-left: 0;
+}
+.eridu-impact-col:last-child {
+  padding-right: 0;
+}
+.eridu-impact-k {
+  font: 600 9.5px/1.1 var(--font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.eridu-impact-val-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.eridu-impact-val {
+  font: 600 17px/1.15 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.eridu-impact-val small,
+.eridu-impact-unit {
+  font: 500 11.5px/1 var(--font-mono);
+  color: var(--muted-foreground);
+}
+.eridu-impact-col.is-danger .eridu-impact-val {
+  color: var(--destructive);
+}
+.eridu-impact-delta {
+  font-style: normal;
+  font: 600 10.5px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.eridu-impact-delta.is-up {
+  color: var(--primary-text, var(--primary));
+}
+.eridu-impact-delta.is-down {
+  color: var(--destructive);
+}
+.eridu-impact-edge {
+  font-style: normal;
+  font: 500 10.5px/1 var(--font-mono);
+  color: var(--primary-text, var(--primary));
+}
+.eridu-impact-sub {
+  font: 400 10.5px/1.25 var(--font-sans);
+  color: var(--muted-foreground);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* Verbatim Public Board Statement Quote Banner */
+.eridu-hero-quote {
+  flex: none;
+  margin: 0;
+  padding: 7px 18px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  border-left: 2px solid var(--accent-brass);
+  background: var(--accent-brass-soft);
+}
+.eridu-hero-quote-text {
+  font: 400 12px/1.4 var(--font-serif);
+  font-style: italic;
+  color: var(--foreground);
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.eridu-hero-quote-meta {
+  flex: none;
+  font-style: normal;
+  font: 500 10px/1 var(--font-mono);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+/* Overview Causal Summary Strip (2-line wrap, ZERO ellipsis truncation) */
+.eridu-overview-causal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+.eridu-ov-node {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.eridu-ov-k {
+  font: 600 9.5px/1.1 var(--font-sans);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.eridu-ov-v {
+  font: 600 11.5px/1.25 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+}
+.eridu-ov-node small {
+  font: 400 10px/1.25 var(--font-sans);
+  color: var(--muted-foreground);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+}
+.eridu-ov-node.is-up .eridu-ov-v {
+  color: var(--primary-text, var(--primary));
+}
+.eridu-ov-node.is-danger .eridu-ov-v {
+  color: var(--destructive);
+}
+.eridu-ov-arrow {
+  font: 500 11px/1 var(--font-mono);
+  color: var(--border-strong);
+  user-select: none;
+  align-self: center;
+}
+
+/* Scannable 5-Second Policy Circuits */
+.eridu-pol-circuit.is-refused {
+  border-left: 2px solid var(--destructive);
+  padding-left: 10px;
+}
+.eridu-pol-circuit.is-fired {
+  border-left: 2px solid var(--primary);
+  padding-left: 10px;
+}
+.eridu-pol-stamp {
+  flex: none;
+  font: 600 10px/1.1 var(--font-mono);
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.eridu-pol-stamp.is-executed {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-text, var(--primary));
+}
+.eridu-pol-stamp.is-refused,
+.eridu-pol-stamp.is-broken {
+  background: var(--destructive-soft);
+  border-color: var(--destructive);
+  color: var(--destructive);
+}
+.eridu-pol-stamp.is-paused {
+  background: var(--accent-warm-soft);
+  border-color: var(--accent-warm);
+  color: var(--accent-warm-text, var(--accent-warm));
+}
+
+.eridu-pol-grammar {
+  margin: 6px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.eridu-pol-gline {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  font: 400 11.5px/1.38 var(--font-sans);
+}
+.eridu-pol-gline dt {
+  font: 600 9.5px/1.2 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.eridu-pol-gline dd {
+  margin: 0;
+  color: var(--foreground-secondary);
+  word-break: break-word;
+}
+.eridu-pol-gline dd.is-today {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
   color: var(--foreground);
 }
 
@@ -768,7 +1312,7 @@
   border: 0;
   background: transparent;
   padding: 2px 0;
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
   font: 500 11px/1 var(--font-sans);
   cursor: pointer;
 }
@@ -1160,7 +1704,7 @@
 }
 .eridu-wa-sender {
   font: 600 11px/1.2 var(--font-sans);
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
   margin-bottom: 3px;
 }
 .eridu-wa-text {
@@ -1184,11 +1728,11 @@
   border-radius: var(--radius-xs);
   border: 1px solid var(--border);
   background: var(--background);
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
   font-size: 9.5px;
 }
 .eridu-wa-tick.is-read {
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
 }
 
 /* ---------- 7. Citizen Lobby Grid ---------- */
@@ -1410,7 +1954,7 @@
 }
 .eridu-reader-pill:hover {
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
 }
 
 /* ---------- 9. Interactive Network Visualizers (Archival Atlas Parchment) ---------- */
@@ -1552,7 +2096,7 @@
 .eridu-net-export-btn.is-saved {
   border-color: var(--primary);
   background: var(--primary-soft);
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
 }
 
 .eridu-net-telemetry-strip {
@@ -1662,7 +2206,7 @@
   color: var(--muted-foreground);
 }
 .eridu-net-hub-btn.is-bottleneck .eridu-nt-hub-meta small {
-  color: var(--accent-warm);
+  color: var(--accent-warm-text, var(--accent-warm));
 }
 .eridu-nt-hub-meta b {
   font: 600 12px/1 var(--font-sans);
@@ -1995,7 +2539,7 @@
 }
 .eridu-strip-chip.is-active {
   background: var(--primary-soft);
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
   border-color: var(--primary);
 }
 .eridu-strip-chip small {
@@ -2095,7 +2639,7 @@
   color: var(--muted-foreground);
 }
 .eridu-ego-lbl.dest {
-  color: var(--accent-warm);
+  color: var(--accent-warm-text, var(--accent-warm));
 }
 .eridu-ego-chips {
   display: flex;
@@ -2113,7 +2657,7 @@
 }
 .eridu-ego-btn:hover {
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
 }
 .eridu-single-pol-actions {
   margin-top: auto;
@@ -2172,7 +2716,7 @@
 .badge-run {
   background: var(--accent-warm-soft);
   border-color: var(--accent-warm);
-  color: var(--accent-warm);
+  color: var(--accent-warm-text, var(--accent-warm));
 }
 .badge-ref {
   background: var(--destructive-soft);
@@ -2208,7 +2752,7 @@
   color: var(--foreground-secondary);
 }
 .eridu-io-pill.in {
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
   border-color: var(--primary);
   background: var(--primary-soft);
 }
@@ -2220,7 +2764,7 @@
 .eridu-text-btn {
   border: 0;
   background: transparent;
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
   font: 500 11px/1 var(--font-sans);
   cursor: pointer;
   padding: 2px 0;
@@ -2365,7 +2909,7 @@
 .eridu-split-pill.is-active,
 .eridu-split-snap.is-active {
   background: var(--surface);
-  color: var(--primary);
+  color: var(--primary-text, var(--primary));
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(26, 20, 14, 0.08);
 }
@@ -2383,9 +2927,59 @@
   border-color: var(--destructive);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1024px) {
+  .eridu-command-split {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
   .eridu-player-card {
-    grid-template-columns: 204px minmax(0, 1fr);
+    grid-template-columns: 1fr;
+  }
+  .eridu-impact-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+  }
+  .eridu-impact-strip .eridu-keyline-sep {
+    display: none;
+  }
+  .eridu-impact-col {
+    padding: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .eridu-frosted-backdrop,
+  .eridu-frosted-backdrop.is-dossier-drawer {
+    inset: 0;
+    width: auto;
+    padding: 8px 8px calc(var(--dock-h, 74px) + 8px) 8px;
+    pointer-events: auto;
+  }
+  .eridu-pano-top {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 8px 10px;
+  }
+  .eridu-hub-nav {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+  }
+  .eridu-command-split {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(190px, 36%) minmax(0, 1fr);
+  }
+  .eridu-player-card {
+    grid-template-columns: 1fr;
+  }
+  .eridu-card-left {
+    display: none;
+  }
+  .eridu-overview-causal {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+  .eridu-ov-arrow {
+    display: none;
   }
   .eridu-dossier-split {
     grid-template-columns: 1fr;
@@ -2396,5 +2990,42 @@
   }
   .eridu-nt-hub-wrap {
     margin-left: 0;
+  }
+}
+
+/* Wave 3 Visual Polish: center mannequin portrait vertically & keep mobile dossier above floating dock trigger */
+.eridu-card-mannequin-stage {
+  justify-content: center;
+  padding: 8px 0;
+}
+@media (max-width: 768px) {
+  .eridu-frosted-backdrop,
+  .eridu-frosted-backdrop.is-dossier-drawer {
+    background: var(--veil);
+    z-index: 42;
+  }
+}
+@media (max-width: 768px) {
+  .eridu-frosted-backdrop.is-dossier-drawer .eridu-command-split {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(170px, 34%) minmax(0, 1fr);
+  }
+  .eridu-frosted-backdrop.is-dossier-drawer .eridu-player-card {
+    grid-template-columns: 1fr;
+  }
+  .eridu-hero-portrait {
+    width: 68px;
+    height: 68px;
+  }
+  .eridu-hero-portrait > svg {
+    width: 66px;
+    height: 66px;
+  }
+  .eridu-card-title.is-hero-28 {
+    font-size: 21px;
+  }
+  .eridu-hero-top {
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }

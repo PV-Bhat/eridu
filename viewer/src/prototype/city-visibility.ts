@@ -3,10 +3,25 @@ import {
   InstancedMesh, Matrix4, Mesh, Object3D, Sphere, Vector3,
 } from "three";
 
+const variants=new WeakMap<Object3D,{street:BufferGeometry;valley:BufferGeometry}>();
+// Swap just the surface. Both keep the same transform, gait clock,
+// articulation and instance stream. Never mutate the shared source mesh.
+export function distantModel(mesh:InstancedMesh,valley:BufferGeometry){
+  const street=mesh.geometry;
+  variants.set(mesh,{street,valley});
+  street.addEventListener("dispose",()=>valley.dispose());
+}
+
 // Terrain and curbs span the map. Rejecting the whole mesh never saves a
 // triangle. Partition the immutable source once, keeping a single draw and
 // conservative bounds for triangles that cross tile boundaries.
-export function tileSurface(g:BufferGeometry, span:number) {
+export interface SurfaceTiles {
+  ids:Uint16Array|Uint32Array;
+  bounds:Float32Array;
+}
+// Transfer one index stream and six bounds plus end per tile. The first
+// visible frame can then select its draw range without walking every face.
+export function partition(g:BufferGeometry,span:number,transfer?:ArrayBuffer[]):SurfaceTiles {
   const pos=g.getAttribute("position");
   const tiles=new Map<number,{box:Box3; ids:number[]}>();
   const point=new Vector3();
@@ -25,30 +40,55 @@ export function tileSurface(g:BufferGeometry, span:number) {
       tile.box.expandByPoint(point.fromBufferAttribute(pos,n));
     }
   }
-  if(!g.index)g.setIndex(new BufferAttribute(pos.count>65535 ? new Uint32Array(length) : new Uint16Array(length),1));
+  const ids=g.index?.array instanceof Uint32Array || pos.count>65535 ? new Uint32Array(length) : new Uint16Array(length);
+  const bounds=new Float32Array(tiles.size*7);
+  let cursor=0,k=0;
+  for(const t of tiles.values()){
+    t.box.min.toArray(bounds,k);
+    t.box.max.toArray(bounds,k+3);
+    ids.set(t.ids,cursor);
+    cursor+=t.ids.length;
+    bounds[k+6]=cursor;
+    k+=7;
+  }
+  transfer?.push(ids.buffer,bounds.buffer);
+  return {ids,bounds};
+}
+const prepared=new WeakMap<BufferGeometry,SurfaceTiles>();
+export function stageTiles(g:BufferGeometry,tiles:SurfaceTiles){
+  prepared.set(g,tiles);
+}
+export function tileSurface(g:BufferGeometry,span:number){
+  const {ids,bounds}=prepared.get(g)??partition(g,span);
+  prepared.delete(g);
+  const length=ids.length;
+  if(!g.index)g.setIndex(new BufferAttribute(new (ids instanceof Uint16Array?Uint16Array:Uint32Array)(length),1));
   const index=g.index!;
   index.setUsage(DynamicDrawUsage);
-  const blocks=Array.from(tiles.values(), t=>({
-    box:t.box, offset:-1, ids:index.array instanceof Uint16Array ? new Uint16Array(t.ids) : new Uint32Array(t.ids),
-  }));
+  const offsets=new Int32Array(bounds.length/7).fill(-1);
+  const box=new Box3();
   let first=true;
   return (view:Frustum|null)=>{
     // A tile which stayed at its previous offset still has the right
     // indices. In particular, losing the last tile is only a draw-range
     // change. Preserve queued writes if the previous draw was skipped.
     let n=0, start=length, end=0;
-    for(const block of blocks){
-      if(view && !view.intersectsBox(block.box)){
-        block.offset=-1;
-        continue;
+    for(let i=0,k=0,from=0;i<offsets.length;i++,k+=7){
+      const to=bounds[k+6]!;
+      box.min.fromArray(bounds,k);
+      box.max.fromArray(bounds,k+3);
+      if(view && !view.intersectsBox(box)){
+        offsets[i]=-1;
+      }else{
+        if(offsets[i]!==n){
+          offsets[i]=n;
+          index.array.set(ids.subarray(from,to),n);
+          start=Math.min(start,n);
+          end=n+to-from;
+        }
+        n+=to-from;
       }
-      if(block.offset!==n){
-        block.offset=n;
-        index.array.set(block.ids,n);
-        start=Math.min(start,n);
-        end=n+block.ids.length;
-      }
-      n+=block.ids.length;
+      from=to;
     }
     if(first || n!==g.drawRange.count) g.setDrawRange(0,n);
     first=false;
@@ -82,7 +122,13 @@ export function cityVisibility(groups:Group[]) {
   const surfaces=new WeakMap<BufferGeometry,ReturnType<typeof tileSurface>>();
   const changed:Backup[]=[];
   let active:Frustum|null=null;
+  let far=false;
+  const swapped:InstancedMesh[]=[];
   function visit(o:Object3D) {
+    if(far && o instanceof InstancedMesh){
+      const shape=variants.get(o);
+      if(shape){o.geometry=shape.valley;swapped.push(o)}
+    }
     const span = citySurfaces.get(o.name);
     if(span && o instanceof Mesh && o.geometry.hasAttribute("position")) {
       let clip=surfaces.get(o.geometry);
@@ -94,7 +140,7 @@ export function cityVisibility(groups:Group[]) {
       return;
     }
     if(!active || !(o instanceof InstancedMesh) || o.count<5 || !o.layers.isEnabled(0))return;
-    if(!o.name.startsWith("LeveledCart") && !o.name.startsWith("Articulation ·") && !o.name.startsWith("Promenade crew") && !o.name.startsWith("Pastoral"))return;
+    if(!o.name.startsWith("Lot motion ·") && !o.name.startsWith("LeveledCart") && !o.name.startsWith("Articulation ·") && !o.name.startsWith("Promenade crew") && !o.name.startsWith("Pastoral"))return;
     const geo=o.geometry as BufferGeometry;
     if(!geo.boundingSphere)geo.computeBoundingSphere();
     const src=o.instanceMatrix.array, tint=o.instanceColor?.array;
@@ -136,12 +182,15 @@ export function cityVisibility(groups:Group[]) {
       }
     }
   }
-  return (camera:Camera, compact:boolean, draw:()=>void)=>{
+  return (camera:Camera, compact:boolean, draw:()=>void, full=false)=>{
+    far=!full && camera.position.y>(far?64:72);
     active=compact?frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;
     try {
       for(const group of groups) group.traverseVisible(visit);
       draw();
     } finally {
+      for(const o of swapped)o.geometry=variants.get(o)!.street;
+      swapped.length=0;
       for(const {mesh,matrices,colors,count} of changed){
         mesh.count=count;
         mesh.instanceMatrix.array.set(matrices.subarray(0,count*16));

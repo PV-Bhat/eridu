@@ -375,6 +375,136 @@ function cornerQuoins(
   }
 }
 
+/** Varied Mediterranean botanical leaf palette (deep cypress shadow -> sunlit sage highlight). */
+const BOTANICAL_GREENS = [0x2d4a2b, 0x3b5e36, 0x4f7744, 0x668d54] as const;
+
+/**
+ * Lean sculpted organic foliage cushion/lobe (`5–6` radial segments = 20–24 tris).
+ * Replaces flat green boxes, crude single cones, and chunky faceted dodeca/octa blobs.
+ */
+function addFoliageTuft(
+  body: MeshComposer,
+  rx: number,
+  h: number,
+  rz: number,
+  segs: number,
+  hex: number,
+  x: number,
+  y: number,
+  z: number,
+  seed = 0,
+  topRatio = 0.62,
+): void {
+  const verts: number[] = [];
+  const pushTri = (a: [number, number, number], b: [number, number, number], d: [number, number, number]) => {
+    verts.push(a[0], a[1], a[2], b[0], b[1], b[2], d[0], d[1], d[2]);
+  };
+  const ringMid: [number, number, number][] = [];
+  const ringTop: [number, number, number][] = [];
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2 + seed * 0.7;
+    const j1 = 0.88 + 0.20 * Math.abs(Math.sin(i * 2.3 + seed * 1.9));
+    const j2 = 0.90 + 0.16 * Math.abs(Math.cos(i * 1.7 + seed * 2.4));
+    ringMid.push([Math.cos(a) * rx * j1, h * 0.32, Math.sin(a) * rz * j1]);
+    ringTop.push([Math.cos(a) * rx * topRatio * j2, h * 0.76, Math.sin(a) * rz * topRatio * j2]);
+  }
+  const bot: [number, number, number] = [0, 0, 0];
+  const apex: [number, number, number] = [Math.sin(seed) * rx * 0.05, h, Math.cos(seed) * rz * 0.05];
+  for (let i = 0; i < segs; i++) {
+    const n = (i + 1) % segs;
+    pushTri(bot, ringMid[i]!, ringMid[n]!);
+    pushTri(ringMid[i]!, ringTop[i]!, ringTop[n]!);
+    pushTri(ringMid[i]!, ringTop[n]!, ringMid[n]!);
+    pushTri(ringTop[i]!, apex, ringTop[n]!);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(new Float32Array(verts), 3));
+  body.addGeometry(g, hex, { x, y, z }, { bottom: 0.84, top: 1.12, jitter: 0.03 });
+  g.dispose();
+}
+
+/**
+ * Multi-tuft organic hedgerow / botanical planter bed replacing flat solid-green box strips.
+ * Places an optional stone curb + recessed dark loam soil + staggered sculpted shrub cushions
+ * in varied botanical greens (`#2d4a2b`, `#3b5e36`, `#4f7744`, `#668d54`) with optional blossoms.
+ */
+function sculptedHedgeStrip(
+  body: MeshComposer,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  d: number,
+  h: number,
+  opts: {
+    curb?: boolean;
+    curbColor?: number;
+    blossoms?: boolean;
+    blossomColor?: number;
+    maxTufts?: number;
+    bright?: boolean;
+    segs?: number;
+  } = {},
+): void {
+  const alongX = w >= d;
+  const span = alongX ? w : d;
+  const cross = alongX ? d : w;
+  let shrubBaseY = y;
+  if (opts.curb) {
+    const curbH = Math.min(0.18, h * 0.42);
+    body.box(w, curbH, d, opts.curbColor ?? PALETTE.stoneLight, x, y, z);
+    body.box(Math.max(0.08, w - 0.10), 0.05, Math.max(0.08, d - 0.10), PALETTE.soilDark, x, y + curbH - 0.02, z);
+    shrubBaseY = y + curbH;
+  }
+  const shrubH = Math.max(0.12, y + h - shrubBaseY);
+  const maxT = opts.maxTufts ?? 5;
+  const count = Math.max(1, Math.min(maxT, Math.round(span / Math.max(0.28, cross * 1.15))));
+  // Strictly clamp lobe radii & spacing inside [w, d] footprint (accounting for 1.08x organic radial jitter!)
+  const rCross = Math.max(0.055, cross * 0.44);
+  const rAlong = Math.min(span * 0.45, Math.max(rCross, (span / Math.max(1, count)) * 0.50));
+  const usable = Math.max(0, span - rAlong * 2.18);
+  const segs = opts.segs ?? 5;
+  for (let i = 0; i < count; i++) {
+    const frac = count === 1 ? 0 : i / (count - 1) - 0.5;
+    const alongOff = frac * usable;
+    const latOff = ((i % 2) * 2 - 1) * Math.min(cross * 0.04, Math.max(0, cross * 0.5 - rCross * 1.09));
+    const px = alongX ? x + alongOff : x + latOff;
+    const pz = alongX ? z + latOff : z + alongOff;
+    const seed = x * 1.7 + z * 2.3 + i * 1.37;
+    const colIdx = (i + (opts.bright ? 2 : 0)) % BOTANICAL_GREENS.length;
+    const hVar = shrubH * (0.86 + ((i * 7 + 3) % 4) * 0.055);
+    addFoliageTuft(
+      body,
+      alongX ? rAlong : rCross,
+      hVar,
+      alongX ? rCross : rAlong,
+      segs,
+      BOTANICAL_GREENS[colIdx]!,
+      px,
+      shrubBaseY,
+      pz,
+      seed,
+      0.66,
+    );
+    if (opts.blossoms && (i % 2 === 0 || count <= 2)) {
+      const bCol = opts.blossomColor ?? (i % 4 === 0 ? PALETTE.clothCrimson : PALETTE.clothOchre);
+      addFoliageTuft(
+        body,
+        Math.min(0.11, rCross * 0.42),
+        Math.min(0.11, shrubH * 0.34),
+        Math.min(0.11, rCross * 0.42),
+        4,
+        bCol,
+        px + (alongX ? 0 : latOff * 0.4),
+        shrubBaseY + hVar * 0.72,
+        pz + (alongX ? latOff * 0.4 : 0),
+        seed + 0.9,
+        0.55,
+      );
+    }
+  }
+}
+
 /** Warm cedar pergola trellis with overhanging rafters & subtle olive greenery for terraces/courtyards. */
 function cedarPergola(
   body: MeshComposer,
@@ -399,9 +529,10 @@ function cedarPergola(
     body.box(0.065, 0.06, d + 0.18, PALETTE.timberLight, x + rx, y + h + 0.02, z);
   }
   if (hasGreens) {
-    octa(body, Math.min(w, d) * 0.24, PALETTE.leafDark, x - w * 0.16, y + h + 0.12, z - d * 0.10, 1.35, 0.48, 1.25, 0.3);
-    octa(body, Math.min(w, d) * 0.22, PALETTE.leafMid, x + w * 0.14, y + h + 0.13, z + d * 0.08, 1.30, 0.46, 1.20, 1.0);
-    octa(body, Math.min(w, d) * 0.18, PALETTE.leafLight, x - w * 0.02, y + h + 0.16, z + d * 0.12, 1.20, 0.42, 1.15, 0.6);
+    const r = Math.min(w, d) * 0.32;
+    addFoliageTuft(body, r * 1.15, 0.22, r, 5, BOTANICAL_GREENS[0], x - w * 0.18, y + h + 0.06, z - d * 0.10, x + 0.3, 0.68);
+    addFoliageTuft(body, r * 1.10, 0.24, r * 0.96, 5, BOTANICAL_GREENS[1], x + w * 0.16, y + h + 0.06, z + d * 0.08, z + 1.1, 0.66);
+    addFoliageTuft(body, r * 0.90, 0.20, r * 0.88, 5, BOTANICAL_GREENS[3], x - w * 0.02, y + h + 0.10, z + d * 0.10, x + z, 0.62);
   }
 }
 
@@ -430,7 +561,7 @@ function steppedParapet(
   }
 }
 
-/** Subtle street-level terracotta-and-cream shop/doorway awning with dark cedar side brackets. */
+/** Subtle street-level terracotta-and-cream shop/doorway awning with dark cedar side brackets (zero coplanar stripe overlap). */
 function terracottaAwning(
   body: MeshComposer,
   x: number,
@@ -442,11 +573,19 @@ function terracottaAwning(
 ): void {
   const ry = facing === "+z" ? 0 : facing === "-z" ? Math.PI : facing === "+x" ? Math.PI * 0.5 : -Math.PI * 0.5;
   const slope = 0.34;
-  centeredBox(body, w, 0.065, d, PALETTE.terracotta, x, topY, z, slope, ry, 0);
-  centeredBox(body, w * 0.24, 0.075, d + 0.012, PALETTE.clothCream, x, topY + 0.01, z, slope, ry, 0);
+  // 3 non-overlapping side-by-side canopy panels (terracotta | cream | terracotta) with crisp 0.004u seam clearance
+  const bands: readonly [number, number, number][] = [
+    [-0.31, 0.376, PALETTE.terracotta],
+    [0, 0.240, PALETTE.clothCream],
+    [0.31, 0.376, PALETTE.terracotta],
+  ];
+  for (const [cxFrac, wFrac, col] of bands) {
+    const [sx, sz] = rotXZ(x, z, cxFrac * w, 0, ry);
+    centeredBox(body, Math.max(0.04, w * wFrac - 0.004), 0.07, d, col, sx, topY, sz, slope, ry, 0);
+  }
   for (const sx of [-1, 1]) {
     const [bx, bz] = rotXZ(x, z, sx * (w * 0.42), -d * 0.16, ry);
-    body.box(0.065, 0.24, d * 0.62, PALETTE.timberDark, bx, topY - 0.22, bz, ry);
+    body.box(0.065, 0.22, d * 0.62, PALETTE.timberDark, bx, topY - 0.26, bz, ry);
   }
 }
 
@@ -572,25 +711,40 @@ function stripedAwning(
   const [rx0, rz0] = rotXZ(x, z, 0, d * 0.44, ry);
   body.box(w, 0.07, 0.07, PALETTE.timberDark, rx0, postBaseY + postH - 0.04, rz0, ry);
 
-  // Sloped agent-colored roof canopy
-  centeredBox(roof, w, 0.07, d, PALETTE.whiteRoofBase, x, topY, z, slope, ry, 0);
-
-  // Two crisp cream canvas stripes proud by 0.015 on top
-  const stripeW = w * 0.19;
-  for (const sx of [-0.24, 0.24]) {
-    const [sxPos, szPos] = rotXZ(x, z, sx * w, 0, ry);
-    centeredBox(body, stripeW, 0.08, d + 0.01, PALETTE.clothCream, sxPos, topY + 0.008, szPos, slope, ry, 0);
-  }
-
-  // Return the stripes over the rail, where they are visible at street
-  // level. The two cream panels follow the exact edges of the roof bands.
-  const edges = [-0.5,-0.335,-0.145,0.145,0.335,0.5];
-  for (let i = 0; i < edges.length-1; i++) {
-    const a=edges[i]!, b=edges[i+1]!;
-    const [u,v] = rotXZ(x,z,(a+b)*w/2,Math.cos(slope)*d*0.5+0.012,ry);
-    const height=0.16+(i%2)*0.043;
-    (i%2 ? body : roof).box((b-a)*w,height,0.045,i%2 ? PALETTE.clothCream : PALETTE.whiteRoofBase,
-      u,topY-drop-height+0.02,v,ry);
+  // 5 crisp non-overlapping side-by-side sloped canopy panels (ZERO double-layer Z-fighting on top or underside!)
+  const edges = [-0.5, -0.335, -0.145, 0.145, 0.335, 0.5];
+  for (let i = 0; i < edges.length - 1; i++) {
+    const a = edges[i]!;
+    const b = edges[i + 1]!;
+    const panelW = Math.max(0.04, (b - a) * w - 0.005);
+    const [sxPos, szPos] = rotXZ(x, z, (a + b) * w * 0.5, 0, ry);
+    const isCream = i % 2 === 1;
+    centeredBox(
+      isCream ? body : roof,
+      panelW,
+      0.072,
+      d,
+      isCream ? PALETTE.clothCream : PALETTE.whiteRoofBase,
+      sxPos,
+      topY,
+      szPos,
+      slope,
+      ry,
+      0,
+    );
+    // Crisp scalloped hanging valance lappets tucked cleanly beneath the front canopy lip (zero face overlap)
+    const [u, v] = rotXZ(x, z, (a + b) * w * 0.5, Math.cos(slope) * d * 0.5 + 0.025, ry);
+    const height = 0.145 + (i % 2) * 0.038;
+    (isCream ? body : roof).box(
+      panelW,
+      height,
+      0.04,
+      isCream ? PALETTE.clothCream : PALETTE.whiteRoofBase,
+      u,
+      topY - drop - height - 0.01,
+      v,
+      ry,
+    );
   }
 }
 
@@ -604,25 +758,38 @@ function classicalColumn(body: MeshComposer, x: number, y: number, z: number, r:
   body.box(r * 2.6, capH, r * 2.6, PALETTE.stoneLight, x, y + baseH + shaftH, z);
 }
 
-/** Slender Italian/Mesopotamian cypress tree in a small stone planter or soil pad. */
+/** Refined multi-tier sculpted Mediterranean cypress tree with visible bark trunk & layered organic foliage crowns. */
 function cypressTree(body: MeshComposer, x: number, y: number, z: number, h = 1.9, planter = true): void {
   let trunkY = y;
   if (planter) {
-    body.box(0.46, 0.22, 0.46, PALETTE.stoneLight, x, y, z);
+    body.box(0.46, 0.20, 0.46, PALETTE.stoneLight, x, y, z);
+    body.box(0.36, 0.04, 0.36, PALETTE.soilDark, x, y + 0.18, z);
     trunkY = y + 0.20;
   }
-  body.cyl(0.06, 0.08, h * 0.24, 5, PALETTE.timberDark, x, trunkY, z);
-  body.cone(h * 0.20, h * 0.46, 6, PALETTE.leafDark, x, trunkY + h * 0.18, z);
-  body.cone(h * 0.17, h * 0.48, 6, PALETTE.leafMid, x, trunkY + h * 0.42, z, Math.PI / 6);
-  body.cone(h * 0.11, h * 0.34, 6, PALETTE.leafLight, x, trunkY + h * 0.68, z);
+  const crownH = h;
+  body.cyl(0.055, 0.085, crownH * 0.26, 5, PALETTE.timberDark, x, trunkY, z);
+  const seed = x * 1.9 + z * 2.7;
+  addFoliageTuft(body, crownH * 0.17, crownH * 0.36, crownH * 0.165, 5, BOTANICAL_GREENS[0], x, trunkY + crownH * 0.16, z, seed, 0.72);
+  addFoliageTuft(body, crownH * 0.155, crownH * 0.38, crownH * 0.15, 5, BOTANICAL_GREENS[1], x + crownH * 0.012, trunkY + crownH * 0.34, z - crownH * 0.01, seed + 1.1, 0.68);
+  addFoliageTuft(body, crownH * 0.125, crownH * 0.36, crownH * 0.12, 5, BOTANICAL_GREENS[2], x - crownH * 0.01, trunkY + crownH * 0.52, z + crownH * 0.01, seed + 2.3, 0.60);
+  addFoliageTuft(body, crownH * 0.082, crownH * 0.30, crownH * 0.08, 5, BOTANICAL_GREENS[3], x, trunkY + crownH * 0.72, z, seed + 3.5, 0.46);
 }
 
-/** Stepped Mediterranean turquoise reflecting fountain with brass center finial. */
+/** Stepped Mediterranean turquoise reflecting fountain with recessed stone basin (`>= 0.09u` water clearance, zero Z-fighting). */
 function courtyardFountain(body: MeshComposer, x: number, y: number, z: number, size: number): void {
-  body.box(size, 0.26, size, PALETTE.stoneLight, x, y, z);
-  body.box(size - 0.24, 0.10, size - 0.24, ACCENT.waterTurquoise, x, y + 0.19, z);
-  body.cyl(0.11, 0.16, 0.44, 6, PALETTE.stoneLight, x, y + 0.22, z);
-  octa(body, 0.12, PALETTE.brass, x, y + 0.72, z, 0.9, 1.3, 0.9);
+  const rim = Math.min(0.14, size * 0.16);
+  const inner = Math.max(0.24, size - rim * 2);
+  // Recessed stone basin floor (`y .. y + 0.11`)
+  body.box(size, 0.11, size, PALETTE.stoneDark, x, y, z);
+  // 4 non-overlapping stone rim walls (`y + 0.11 .. y + 0.28`)
+  body.box(size, 0.17, rim, PALETTE.stoneLight, x, y + 0.11, z - (size * 0.5 - rim * 0.5));
+  body.box(size, 0.17, rim, PALETTE.stoneLight, x, y + 0.11, z + (size * 0.5 - rim * 0.5));
+  body.box(rim, 0.17, inner, PALETTE.stoneLight, x - (size * 0.5 - rim * 0.5), y + 0.11, z);
+  body.box(rim, 0.17, inner, PALETTE.stoneLight, x + (size * 0.5 - rim * 0.5), y + 0.11, z);
+  // Cleanly recessed turquoise water surface (`y + 0.13 .. y + 0.21` = 0.10u strictly above stone floor, 0.07u below rim!)
+  body.box(inner - 0.02, 0.08, inner - 0.02, ACCENT.waterTurquoise, x, y + 0.13, z);
+  body.cyl(0.11, 0.16, 0.52, 6, PALETTE.stoneLight, x, y + 0.11, z);
+  octa(body, 0.12, PALETTE.brass, x, y + 0.69, z, 0.9, 1.3, 0.9);
 }
 
 // ---------------------------------------------------------------- Signature Workshop Yard Props
@@ -658,8 +825,9 @@ function oakBarrel(body: MeshComposer, x: number, y: number, z: number, s = 1.0,
 
 function woodenCrate(body: MeshComposer, x: number, y: number, z: number, s = 0.52, ry = 0): void {
   body.box(s, s, s, PALETTE.timberLight, x, y, z, ry);
-  body.box(s + 0.04, 0.07, s + 0.04, PALETTE.timberDark, x, y, z, ry);
-  body.box(s + 0.04, 0.07, s + 0.04, PALETTE.timberDark, x, y + s - 0.07, z, ry);
+  // Inset bottom & top framing bands by 0.025u from crate base/lid so top/bottom faces NEVER Z-fight!
+  body.box(s + 0.04, 0.065, s + 0.04, PALETTE.timberDark, x, y + 0.025, z, ry);
+  body.box(s + 0.04, 0.065, s + 0.04, PALETTE.timberDark, x, y + s - 0.09, z, ry);
 }
 
 function woodpile(body: MeshComposer, x: number, y: number, z: number, ry = 0): void {
@@ -760,17 +928,16 @@ function vineArbor(
     body.box(0.08, 0.07, d + 0.24, PALETTE.timberLight, x + rx, y + h, z);
   }
 
-  // Organic multi-clump green vine foliage draped across the trellis (NOT a flat boxy slab!)
-  body.box(w * 0.94, 0.12, d * 0.94, PALETTE.leafDark, x, y + h + 0.04, z);
+  // Organic multi-tuft sculpted grapevine canopy foliage draped across the trellis (zero flat green slab!)
   const clumps: readonly [number, number, number, number, number][] = [
-    [-w * 0.24, -d * 0.24, 0.34, PALETTE.leafMid, 0.2],
-    [w * 0.22, -d * 0.18, 0.32, PALETTE.leafLight, 0.7],
-    [-w * 0.18, d * 0.22, 0.33, PALETTE.leafLight, 1.2],
-    [w * 0.24, d * 0.24, 0.30, PALETTE.leafMid, 0.4],
-    [0, 0, 0.38, PALETTE.leafLight, 0.9],
+    [-w * 0.28, -d * 0.24, 0.36, BOTANICAL_GREENS[0], 0.2],
+    [w * 0.26, -d * 0.20, 0.34, BOTANICAL_GREENS[1], 0.7],
+    [-w * 0.22, d * 0.24, 0.35, BOTANICAL_GREENS[2], 1.2],
+    [w * 0.26, d * 0.24, 0.33, BOTANICAL_GREENS[1], 0.4],
+    [0, 0, 0.42, BOTANICAL_GREENS[3], 0.9],
   ];
-  for (const [cx, cz, r, col, ry] of clumps) {
-    octa(body, r, col, x + cx, y + h + 0.18, z + cz, 1.35, 0.56, 1.35, ry);
+  for (const [cx, cz, r, col, seed] of clumps) {
+    addFoliageTuft(body, r * 1.18, 0.26, r * 1.12, 5, col, x + cx, y + h + 0.04, z + cz, seed, 0.68);
   }
 
   // Sunlit clusters of deep burgundy wine grapes hanging clearly along the OUTER front & east pergola beams!
@@ -855,11 +1022,11 @@ function buildWindmillTower(
     octa(body, 0.10, PALETTE.brass, x, capBaseY + capH + 0.38, z, 0.9, 1.3, 0.9);
   }
 
-  // Protruding timber axle housing projecting cleanly past the balcony toward +Z
+  // Protruding timber axle housing projecting cleanly past the balcony & adjacent gable eaves toward +Z (+0.15u clearance)
   const axleY = capBaseY + capH * 0.22;
-  const hubProj = balcR + 0.24;
-  body.box(0.42, 0.36, hubProj * 0.72, PALETTE.timberMid, x, axleY - 0.18, z + hubProj * 0.42);
-  centeredCyl(body, 0.12, 0.14, hubProj * 0.45, 6, PALETTE.timberDark, x, axleY, z + hubProj * 0.82, Math.PI * 0.5, 0, 0);
+  const hubProj = balcR + 0.39;
+  body.box(0.42, 0.36, hubProj * 0.74, PALETTE.timberMid, x, axleY - 0.18, z + hubProj * 0.42);
+  centeredCyl(body, 0.12, 0.14, hubProj * 0.50, 6, PALETTE.timberDark, x, axleY, z + hubProj * 0.80, Math.PI * 0.5, 0, 0);
 
   return { axleY, axleZ: z + hubProj + 0.10 };
 }
@@ -900,10 +1067,10 @@ function buildWindmillSails(bladeLen: number, pivot: readonly [number, number, n
     // Outer wooden rail parallel to spar
     place(sailW, midR, 0.06, span, 0.06, PALETTE.timberMid, 0.06);
 
-    // 3 crisp lattice cross-rungs tying spar to outer rail (open, airy silhouette)
+    // 3 crisp lattice cross-rungs tying spar to outer rail (recessed slightly from outer rail Z for zero Z-fighting)
     for (let k = 0; k < 3; k++) {
       const rPos = innerR + (k / 2) * span;
-      place(sailW * 0.5, rPos, sailW + 0.04, 0.055, 0.06, PALETTE.timberMid, 0.06);
+      place(sailW * 0.5, rPos, sailW + 0.02, 0.055, 0.046, PALETTE.timberMid, 0.056);
     }
 
     // Crisp cream canvas sailcloth stretched behind the wooden lattice
@@ -2122,13 +2289,19 @@ function buildWeaveryL2(): AssetBundle {
 
   // Timber dye-vat deck + stone millrace trough & rotating overshot wooden waterwheel (`spinZ`)!
   body.box(1.44, 0.24, 1.95, PALETTE.timberMid, 2.08, baseY, -0.95);
-  // Blue water millrace channel running along X right beneath the spinning waterwheel
-  body.box(1.48, 0.16, 0.62, PALETTE.stoneMid, 2.12, baseY, 0.36);
-  body.box(1.36, 0.18, 0.44, PALETTE.waterBlue, 2.12, baseY + 0.02, 0.36);
-  // Timber axle support post & overhead launder water flume feeding the wheel
+  // Recessed stone millrace channel running along X right beneath the spinning waterwheel (`>= 0.09u` water clearance!)
+  body.box(1.48, 0.07, 0.62, PALETTE.stoneDark, 2.12, baseY, 0.36);
+  body.box(1.48, 0.15, 0.09, PALETTE.stoneLight, 2.12, baseY + 0.07, 0.36 - 0.265);
+  body.box(1.48, 0.15, 0.09, PALETTE.stoneLight, 2.12, baseY + 0.07, 0.36 + 0.265);
+  body.box(0.09, 0.15, 0.44, PALETTE.stoneLight, 2.12 - 0.695, baseY + 0.07, 0.36);
+  body.box(0.09, 0.15, 0.44, PALETTE.stoneLight, 2.12 + 0.695, baseY + 0.07, 0.36);
+  body.box(1.28, 0.09, 0.42, PALETTE.waterBlue, 2.12, baseY + 0.08, 0.36);
+  // Timber axle support post & recessed overhead launder water flume feeding the wheel
   body.box(0.14, 1.15, 0.14, PALETTE.timberDark, 2.12, baseY + 0.16, 0.08);
-  body.box(0.28, 0.12, 1.10, PALETTE.timberMid, 2.12, baseY + 1.66, -0.14);
-  body.box(0.16, 0.06, 1.02, PALETTE.waterBlue, 2.12, baseY + 1.74, -0.14);
+  body.box(0.28, 0.06, 1.10, PALETTE.timberMid, 2.12, baseY + 1.66, -0.14);
+  body.box(0.05, 0.12, 1.10, PALETTE.timberDark, 2.12 - 0.115, baseY + 1.72, -0.14);
+  body.box(0.05, 0.12, 1.10, PALETTE.timberDark, 2.12 + 0.115, baseY + 1.72, -0.14);
+  body.box(0.16, 0.07, 1.04, PALETTE.waterBlue, 2.12, baseY + 1.73, -0.14);
   const animated = buildAnimatedWaterwheel(0.66, [2.12, baseY + 0.92, 0.36]);
   dyeVat(body, 1.96, baseY + 0.24, -1.48, ACCENT.dyeIndigo);
   dyeVat(body, 1.96, baseY + 0.24, -0.62, ACCENT.dyeCrimson);
@@ -2197,12 +2370,18 @@ function buildWeaveryL3(): AssetBundle {
 
   // Shaded dye-yard canopy on +X with 3 dye vats + rotating overshot wooden waterwheel (`spinZ`)!
   body.box(1.38, 0.22, 2.25, PALETTE.timberMid, 2.32, baseY, -1.25);
-  // Blue water millrace channel running along X right beneath the spinning waterwheel
-  body.box(1.50, 0.16, 0.60, PALETTE.stoneMid, 2.40, baseY, 0.22);
-  body.box(1.38, 0.18, 0.42, PALETTE.waterBlue, 2.40, baseY + 0.02, 0.22);
+  // Recessed stone millrace channel running along X right beneath the spinning waterwheel (`>= 0.09u` water clearance!)
+  body.box(1.50, 0.07, 0.60, PALETTE.stoneDark, 2.40, baseY, 0.22);
+  body.box(1.50, 0.15, 0.09, PALETTE.stoneLight, 2.40, baseY + 0.07, 0.22 - 0.255);
+  body.box(1.50, 0.15, 0.09, PALETTE.stoneLight, 2.40, baseY + 0.07, 0.22 + 0.255);
+  body.box(0.09, 0.15, 0.42, PALETTE.stoneLight, 2.40 - 0.705, baseY + 0.07, 0.22);
+  body.box(0.09, 0.15, 0.42, PALETTE.stoneLight, 2.40 + 0.705, baseY + 0.07, 0.22);
+  body.box(1.30, 0.09, 0.40, PALETTE.waterBlue, 2.40, baseY + 0.08, 0.22);
   body.box(0.14, 1.18, 0.14, PALETTE.timberDark, 2.40, baseY + 0.16, -0.06);
-  body.box(0.28, 0.12, 0.96, PALETTE.timberMid, 2.40, baseY + 1.72, -0.22);
-  body.box(0.16, 0.06, 0.88, PALETTE.waterBlue, 2.40, baseY + 1.80, -0.22);
+  body.box(0.28, 0.06, 0.96, PALETTE.timberMid, 2.40, baseY + 1.72, -0.22);
+  body.box(0.05, 0.12, 0.96, PALETTE.timberDark, 2.40 - 0.115, baseY + 1.78, -0.22);
+  body.box(0.05, 0.12, 0.96, PALETTE.timberDark, 2.40 + 0.115, baseY + 1.78, -0.22);
+  body.box(0.16, 0.07, 0.90, PALETTE.waterBlue, 2.40, baseY + 1.79, -0.22);
   const animated = buildAnimatedWaterwheel(0.68, [2.40, baseY + 0.94, 0.22]);
   for (const sz of [-2.28, -0.20]) {
     body.box(0.09, 1.78, 0.09, PALETTE.timberDark, 2.92, baseY + 0.22, sz);
@@ -3298,7 +3477,7 @@ export function buildMegaGuild(): AssetBundle {
 
 // ================================================================ 9. ROUND 10 MEDIEVAL-STEAMPUNK / SUMERPUNK LANDMARKS (Tier-4 ×500 & Tier-5 ×1,000+ Apex)
 
-/** Wrap a continuous lush emerald hanging-garden hedge & cascading foliage band around a ziggurat terrace edge. */
+/** Wrap a sculpted multi-tuft hanging-garden botanical hedgerow & trailing foliage band around a ziggurat terrace edge. */
 function hangingGardenRing(
   body: MeshComposer,
   cx: number,
@@ -3311,19 +3490,40 @@ function hangingGardenRing(
 ): void {
   const hw = w * 0.5;
   const hd = d * 0.5;
-  // Low stone planter curb + rich green hedge strips along all 4 perimeter edges
+  const maxTufts = Math.max(3, Math.min(5, Math.round(Math.max(w, d) / 1.35)));
+  // Sculpted organic shrub clusters seated in recessed stone planter rims along all 4 perimeter edges
   for (const sz of [-1, 1]) {
-    body.box(w, height, band, PALETTE.leafDark, cx, y, cz + sz * (hd - band * 0.45));
-    body.box(w - 0.16, height * 0.62, band * 0.68, PALETTE.leafLight, cx, y + height * 0.72, cz + sz * (hd - band * 0.48));
+    sculptedHedgeStrip(body, cx, y, cz + sz * (hd - band * 0.45), w - 0.10, band, height * 1.18, {
+      curb: true,
+      maxTufts,
+      bright: sz > 0,
+      segs: 4,
+    });
   }
   for (const sx of [-1, 1]) {
-    body.box(band, height, d - band * 1.4, PALETTE.leafMid, cx + sx * (hw - band * 0.45), y, cz);
-    body.box(band * 0.68, height * 0.58, d - band * 1.6, SUMER.gardenEmerald, cx + sx * (hw - band * 0.48), y + height * 0.72, cz);
+    sculptedHedgeStrip(body, cx + sx * (hw - band * 0.45), y, cz, band, Math.max(0.4, d - band * 2.1), height * 1.14, {
+      curb: true,
+      maxTufts: Math.max(2, maxTufts - 1),
+      bright: sx > 0,
+      segs: 4,
+    });
   }
-  // Cascading corner hanging-vine clusters draped slightly down over the cornice
+  // Soft rounded cascading corner foliage clusters draped over the cornice
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      octa(body, 0.24, PALETTE.leafLight, cx + sx * (hw - 0.12), y + height * 0.25, cz + sz * (hd - 0.12), 1.1, 1.35, 1.1, 0.5);
+      addFoliageTuft(
+        body,
+        0.22,
+        height * 1.25,
+        0.22,
+        4,
+        BOTANICAL_GREENS[2],
+        cx + sx * (hw - 0.14),
+        y - height * 0.10,
+        cz + sz * (hd - 0.14),
+        sx * 2.1 + sz * 3.3,
+        0.64,
+      );
     }
   }
 }
@@ -3891,10 +4091,13 @@ export function buildCitadelExtractor(): AssetBundle {
     body.box(0.46, 2.35, 0.68, PALETTE.stoneMid, ax, baseY, aqZ);
     body.box(0.54, 0.14, 0.76, PALETTE.stoneLight, ax, aqY - 0.12, aqZ);
   }
-  // Continuous brass-rimmed stone aqueduct channel brimming with shimmering turquoise water!
-  body.box(4.85, 0.38, 0.74, PALETTE.stoneLight, -0.95, aqY, aqZ);
-  body.box(4.92, 0.10, 0.80, PALETTE.brass, -0.95, aqY + 0.34, aqZ);
-  body.box(4.70, 0.14, 0.48, ACCENT.waterTurquoise, -0.95, aqY + 0.30, aqZ);
+  // Recessed brass-rimmed stone aqueduct channel brimming with shimmering turquoise water (`0.12u` above stone floor!)
+  body.box(4.85, 0.24, 0.74, PALETTE.stoneLight, -0.95, aqY, aqZ);
+  body.box(4.85, 0.18, 0.13, PALETTE.stoneLight, -0.95, aqY + 0.24, aqZ - 0.305);
+  body.box(4.85, 0.18, 0.13, PALETTE.stoneLight, -0.95, aqY + 0.24, aqZ + 0.305);
+  body.box(4.92, 0.06, 0.16, PALETTE.brass, -0.95, aqY + 0.42, aqZ - 0.31);
+  body.box(4.92, 0.06, 0.16, PALETTE.brass, -0.95, aqY + 0.42, aqZ + 0.31);
+  body.box(4.70, 0.10, 0.46, ACCENT.waterTurquoise, -0.95, aqY + 0.26, aqZ);
 
   // Terraced Golden Wheat, Flowering Cerulean Flax & Timber Estate Planters (front courtyard!)
   // Left golden wheat terrace
@@ -4086,9 +4289,9 @@ export function buildApexZiggurat(): AssetBundle {
       roof.dome(0.86, 8, PALETTE.whiteRoofBase, px, baseY + 1.78, pz, 0.92);
       body.cyl(0.035, 0.05, 0.34, 6, SUMER.brassBright, px, baseY + 2.54, pz);
       octa(body, 0.11, SUMER.brassBright, px, baseY + 2.92, pz, 0.85, 1.35, 0.85);
-      // Encircling emerald corner garden hedges
-      body.box(0.46, 0.36, 1.76, PALETTE.leafMid, px - sx * 1.12, baseY, pz);
-      body.box(1.76, 0.36, 0.46, PALETTE.leafLight, px, baseY, pz - sz * 1.12);
+      // Encircling sculpted corner botanical garden hedges
+      sculptedHedgeStrip(body, px - sx * 1.12, baseY, pz, 0.44, 1.72, 0.40, { curb: true, maxTufts: 3 });
+      sculptedHedgeStrip(body, px, baseY, pz - sz * 1.12, 1.72, 0.44, 0.40, { curb: true, maxTufts: 3, bright: true });
     }
   }
 
@@ -4170,16 +4373,20 @@ export function buildApexZiggurat(): AssetBundle {
 
 // ================================================================ 10. ROUND 12 SHOULDER-TO-SHOULDER URBAN ROW BLOCKS
 
-/** Compact terracotta window flower-box bursting with lush greenery & bright blossoms on any cardinal wall face. */
+/** Compact terracotta window flower-box bursting with sculpted botanical foliage & bright blossoms on any cardinal wall face. */
 function windowFlowerBox(body: MeshComposer, x: number, y: number, z: number, w: number, facing: FaceDir, blossomCol: number = PALETTE.clothCrimson): void {
   const ry = facing === "+z" ? 0 : facing === "-z" ? Math.PI : facing === "+x" ? Math.PI * 0.5 : -Math.PI * 0.5;
-  const put = (bw: number, bh: number, bd: number, col: number, lx: number, ly: number, lz: number) => {
-    const [wx, wz] = rotXZ(x, z, lx, lz, ry);
-    body.box(bw, bh, bd, col, wx, y + ly, wz, ry);
-  };
-  put(w + 0.08, 0.13, 0.16, PALETTE.terracotta, 0, -0.14, 0.09);
-  put(w + 0.04, 0.12, 0.14, PALETTE.leafMid, 0, -0.02, 0.09);
-  put(w * 0.42, 0.07, 0.09, blossomCol, 0, 0.07, 0.11);
+  const alongX = facing === "+z" || facing === "-z";
+  const [px, pz] = rotXZ(x, z, 0, 0.09, ry);
+  body.box(w + 0.08, 0.13, 0.16, PALETTE.terracotta, px, y - 0.14, pz, ry);
+  const rLong = Math.max(0.08, w * 0.20);
+  const rShort = 0.07;
+  for (const fx of [-w * 0.24, 0, w * 0.24]) {
+    const [tx, tz] = rotXZ(x, z, fx, 0.09, ry);
+    addFoliageTuft(body, alongX ? rLong : rShort, 0.13, alongX ? rShort : rLong, 4, fx === 0 ? BOTANICAL_GREENS[2] : BOTANICAL_GREENS[1], tx, y - 0.02, tz, x + fx * 3.1, 0.65);
+  }
+  const [bx, bz] = rotXZ(x, z, 0, 0.10, ry);
+  addFoliageTuft(body, alongX ? Math.max(0.07, w * 0.14) : 0.06, 0.09, alongX ? 0.06 : Math.max(0.07, w * 0.14), 4, blossomCol, bx, y + 0.06, bz, x + z, 0.55);
 }
 
 /** Lean stone-lintel rear/courtyard doorway (3 boxes = 36 tris) for crisp 360° back facades. */
@@ -4213,7 +4420,7 @@ function timberBalcony(body: MeshComposer, x: number, y: number, wallZ: number, 
     body.box(0.065, 0.34, 0.065, PALETTE.timberMid, x + sx, y + 0.08, wallZ + dir * (d - 0.03));
   }
   body.box(w + 0.04, 0.06, 0.07, PALETTE.timberDark, x, y + 0.40, wallZ + dir * (d - 0.03));
-  body.box(w * 0.68, 0.14, 0.12, PALETTE.leafLight, x, y + 0.10, wallZ + dir * (d - 0.08));
+  sculptedHedgeStrip(body, x, y + 0.08, wallZ + dir * (d - 0.08), w * 0.68, 0.14, 0.18, { maxTufts: 3, bright: true });
 }
 
 /**
@@ -4374,7 +4581,7 @@ export function buildUrbanRowHouses(): AssetBundle {
   rowCourtyardDoor(body, cx - 0.36, baseY, -1.03, 0.54, 0.92, "-z");
   terracottaAwning(body, cx - 0.36, baseY + 1.14, -1.16, 0.84, 0.30, "-z");
   body.cyl(0.12, 0.09, 0.28, 6, ACCENT.clayPot, cx + 0.88, baseY, 1.16);
-  body.box(0.18, 0.12, 0.18, PALETTE.leafMid, cx + 0.88, baseY + 0.26, 1.16);
+  addFoliageTuft(body, 0.13, 0.18, 0.13, 5, BOTANICAL_GREENS[2], cx + 0.88, baseY + 0.26, 1.16, cx + 0.7, 0.62);
   // Dual-face upper shuttered windows (front +Z & rear -Z) + flower-boxes
   dualFaceWindowPair(body, cx, baseY + 1.54, 0, 2.06, 0.44, 0.40, 0.46, "z", { shutterColor: ACCENT.shutterGreen, sillColor: PALETTE.timberMid });
   windowFlowerBox(body, cx - 0.44, baseY + 1.52, 1.03, 0.44, "+z", PALETTE.clothOchre);
@@ -4481,7 +4688,7 @@ export function buildImperialRowInsula(): AssetBundle {
       for (const rx of [-0.82, 0.82]) {
         body.box(0.055, 0.34, 0.055, PALETTE.brass, bx + rx, baseY + 1.44, wz + s * 0.25);
       }
-      body.box(1.42, 0.18, 0.15, PALETTE.leafMid, bx, baseY + 1.47, wz + s * 0.20);
+      sculptedHedgeStrip(body, bx, baseY + 1.47, wz + s * 0.20, 1.38, 0.16, 0.20, { maxTufts: 3, blossoms: true });
     }
   }
 
@@ -4489,7 +4696,7 @@ export function buildImperialRowInsula(): AssetBundle {
   const s4Y = baseY + 3.56;
   body.box(6.72, 0.94, 2.10, PALETTE.plasterWarm, 0, s4Y, 0);
   for (const sz of [-1, 1]) {
-    body.box(6.88, 0.24, 0.22, PALETTE.leafMid, 0, s4Y, sz * 1.18);
+    sculptedHedgeStrip(body, 0, s4Y, sz * 1.18, 6.72, 0.24, 0.28, { curb: true, maxTufts: 6, bright: sz > 0 });
     for (const sx of [-1, 1]) {
       steppedParapet(body, sx * 2.64, s4Y, sz * 1.24, 0.92, 0.14, "x", PALETTE.plasterWarm, PALETTE.stoneLight);
     }
@@ -4752,15 +4959,21 @@ export function buildUrbanQuarterBlock(): AssetBundle {
   const addLeanAwning = (x: number, topY: number, z: number, w: number, d: number, facing: FaceDir, crimson = true) => {
     const ry = facing === "+z" ? 0 : facing === "-z" ? Math.PI : facing === "+x" ? Math.PI * 0.5 : -Math.PI * 0.5;
     const slope = 0.32;
-    if (crimson) {
-      centeredBox(body, w, 0.07, d, PALETTE.clothCrimson, x, topY, z, slope, ry, 0);
-    } else {
-      centeredBox(roof, w, 0.07, d, PALETTE.whiteRoofBase, x, topY, z, slope, ry, 0);
+    const edges = [-0.5, -0.335, -0.145, 0.145, 0.335, 0.5];
+    for (let i = 0; i < edges.length - 1; i++) {
+      const a = edges[i]!;
+      const b = edges[i + 1]!;
+      const panelW = Math.max(0.04, (b - a) * w - 0.005);
+      const [sx, sz] = rotXZ(x, z, (a + b) * w * 0.5, 0, ry);
+      const isCream = i % 2 === 1;
+      if (isCream) {
+        centeredBox(body, panelW, 0.072, d, PALETTE.clothCream, sx, topY, sz, slope, ry, 0);
+      } else if (crimson) {
+        centeredBox(body, panelW, 0.072, d, PALETTE.clothCrimson, sx, topY, sz, slope, ry, 0);
+      } else {
+        centeredBox(roof, panelW, 0.072, d, PALETTE.whiteRoofBase, sx, topY, sz, slope, ry, 0);
+      }
     }
-    const [sx1, sz1] = rotXZ(x, z, -w * 0.24, 0, ry);
-    const [sx2, sz2] = rotXZ(x, z, w * 0.24, 0, ry);
-    centeredBox(body, w * 0.19, 0.08, d + 0.01, PALETTE.clothCream, sx1, topY + 0.008, sz1, slope, ry, 0);
-    centeredBox(body, w * 0.19, 0.08, d + 0.01, PALETTE.clothCream, sx2, topY + 0.008, sz2, slope, ry, 0);
   };
 
   // ---- 8 VARIED CONNECTED MEDITERRANEAN TOWNHOUSES (steep gables, crisp hips, pergola terrace, staggered 2.0..4.54u <= 4.60!) ----
@@ -4775,7 +4988,7 @@ export function buildUrbanQuarterBlock(): AssetBundle {
   // H2 (South-East Center — Tall 3-Story Sunlit Ochre + Dramatic Front Cross-Gable + Flower Balcony, peak ~4.46 <= 4.60!)
   addQuarterHouse(1.02, 3.36, 2.58, 2.46, 3.08, SUMER.sandstoneGold, PALETTE.stoneLight, ACCENT.shutterBlue, "z", "+z", true);
   body.box(1.48, 0.07, 0.20, PALETTE.timberDark, 1.02, baseY + 1.10, 4.68);
-  body.box(1.40, 0.13, 0.12, PALETTE.leafMid, 1.02, baseY + 1.17, 4.71);
+  sculptedHedgeStrip(body, 1.02, baseY + 1.17, 4.71, 1.36, 0.14, 0.18, { maxTufts: 3, blossoms: true });
   leanGableRoof(body, roof, 2.46, baseY + 3.08, 2.58, 1.08, 1.02, 3.36, Math.PI * 0.5, SUMER.sandstoneGold, 0.16, 0.10);
 
   // H3 (SE Corner — Terracotta-Blush 2.5-Story Corner Tavern + Pitched Gable along Z + East Awning + South Street Window)
@@ -4820,30 +5033,24 @@ export function buildUrbanQuarterBlock(): AssetBundle {
   addQuarterHouse(3.48, -0.42, 2.32, 2.24, 2.86, PALETTE.plasterCream, PALETTE.stoneLight, ACCENT.shutterGreen, "x", "+x", true);
   addCrispHip(3.48, baseY + 2.86, -0.42, 2.32, 2.24, 1.02);
 
-  // ---- 4 ARCHED ALLEYWAY ENTRANCES (N / S / E / W) WITH GREEN PLANTER CAPS ----
+  // ---- 4 ARCHED ALLEYWAY ENTRANCES (N / S / E / W) WITH SCULPTED BOTANICAL PLANTERS ----
   body.box(1.28, 0.42, 0.54, PALETTE.stoneLight, -0.92, baseY + 1.54, 4.26);
-  body.box(1.06, 0.18, 0.32, PALETTE.leafMid, -0.92, baseY + 1.96, 4.26);
+  sculptedHedgeStrip(body, -0.92, baseY + 1.96, 4.26, 1.04, 0.32, 0.22, { maxTufts: 3, blossoms: true });
   body.box(1.26, 0.42, 0.54, PALETTE.stoneLight, -0.92, baseY + 1.54, -4.26);
-  body.box(1.04, 0.18, 0.32, PALETTE.leafMid, -0.92, baseY + 1.96, -4.26);
+  sculptedHedgeStrip(body, -0.92, baseY + 1.96, -4.26, 1.02, 0.32, 0.22, { maxTufts: 3 });
   body.box(0.54, 0.42, 0.98, PALETTE.stoneLight, -4.32, baseY + 1.54, -1.20);
   body.box(0.54, 0.42, 0.94, PALETTE.stoneLight, 4.32, baseY + 1.54, 1.10);
 
   // ---- INTIMATE PAVED INNER COURTYARD: Covered Stone Well + Twin Tall Italian Cypresses ----
   openCyl(body, 0.46, 0.50, 0.52, 6, PALETTE.stoneLight, -0.25, baseY + 0.04, -0.15);
-  body.box(0.62, 0.06, 0.62, ACCENT.waterTurquoise, -0.25, baseY + 0.48, -0.15);
+  body.box(0.62, 0.08, 0.62, ACCENT.waterTurquoise, -0.25, baseY + 0.44, -0.15);
   body.box(0.08, 0.78, 0.08, PALETTE.timberDark, -0.60, baseY + 0.48, -0.15);
   body.box(0.08, 0.78, 0.08, PALETTE.timberDark, 0.10, baseY + 0.48, -0.15);
   roof.hipRoof(1.06, 0.42, 0.88, 0.36, 0.08, PALETTE.whiteRoofBase, -0.25, baseY + 1.24, -0.15);
 
-  // Twin lush courtyard Italian cypresses rising cleanly above inner eaves
-  for (const [cx, cz, s] of [
-    [1.30, -0.92, 1.08],
-    [-1.18, 1.04, 0.94],
-  ] as const) {
-    body.box(0.46, 0.22, 0.46, PALETTE.stoneLight, cx, baseY + 0.04, cz);
-    body.cone(0.38 * s, 1.38 * s, 6, PALETTE.leafDark, cx, baseY + 0.26, cz);
-    body.cone(0.28 * s, 1.26 * s, 6, PALETTE.leafLight, cx, baseY + 1.18 * s, cz, Math.PI / 6);
-  }
+  // Twin sculpted courtyard Italian cypresses rising cleanly above inner eaves
+  cypressTree(body, 1.30, baseY + 0.04, -0.92, 2.25, true);
+  cypressTree(body, -1.18, baseY + 0.04, 1.04, 1.96, true);
 
   return finalize("urbanQuarterBlock", body, roof, { width: 9.8, depth: 9.8, height: 4.6 });
 }
@@ -4869,21 +5076,20 @@ export function buildImperialQuarterBlock(): AssetBundle {
   body.box(10.02, 0.12, 10.02, PALETTE.stoneLight, 0, 0.16, 0);
   const baseY = 0.28;
 
-  // ---- INNER EMERALD HANGING-GARDEN COURT (turquoise basin + gilded fountain obelisk + lush hedges + 3 tall cypresses) ----
-  body.box(2.38, 0.24, 2.38, PALETTE.stoneLight, 0, baseY, 0);
-  body.box(1.94, 0.08, 1.94, ACCENT.waterTurquoise, 0, baseY + 0.20, 0);
-  body.box(0.24, 0.84, 0.24, PALETTE.stoneMid, 0, baseY + 0.22, 0);
+  // ---- INNER EMERALD HANGING-GARDEN COURT (recessed turquoise basin + gilded fountain obelisk + sculpted hedges + cypresses) ----
+  body.box(2.38, 0.10, 2.38, PALETTE.stoneDark, 0, baseY, 0);
+  body.box(2.38, 0.16, 0.20, PALETTE.stoneLight, 0, baseY + 0.10, -1.09);
+  body.box(2.38, 0.16, 0.20, PALETTE.stoneLight, 0, baseY + 0.10, 1.09);
+  body.box(0.20, 0.16, 1.98, PALETTE.stoneLight, -1.09, baseY + 0.10, 0);
+  body.box(0.20, 0.16, 1.98, PALETTE.stoneLight, 1.09, baseY + 0.10, 0);
+  body.box(1.94, 0.09, 1.94, ACCENT.waterTurquoise, 0, baseY + 0.11, 0);
+  body.box(0.24, 0.94, 0.24, PALETTE.stoneMid, 0, baseY + 0.10, 0);
   octa(body, 0.18, SUMER.brassBright, 0, baseY + 1.18, 0, 0.9, 1.5, 0.9);
   for (const s of [-1, 1]) {
-    body.box(2.86, 0.28, 0.34, PALETTE.leafMid, 0, baseY, s * 1.58);
+    sculptedHedgeStrip(body, 0, baseY, s * 1.58, 2.76, 0.34, 0.32, { curb: true, maxTufts: 4, blossoms: true });
   }
-  for (const [cx, cz, s] of [
-    [-1.64, -1.64, 1.20],
-    [1.64, 1.64, 1.12],
-  ] as const) {
-    body.cone(0.36 * s, 1.52 * s, 6, PALETTE.leafDark, cx, baseY + 0.04, cz);
-    body.cone(0.26 * s, 1.34 * s, 6, PALETTE.leafLight, cx, baseY + 1.06 * s, cz, Math.PI / 6);
-  }
+  cypressTree(body, -1.64, baseY, -1.64, 2.45, false);
+  cypressTree(body, 1.64, baseY, 1.64, 2.28, false);
 
   // Steep crisp-ridge Mediterranean hip roof with slim terracotta ridge cap (ZERO flat brass plateaus!)
   const addSteepHip = (hx: number, topY: number, hz: number, w: number, d: number, roofH: number) => {
@@ -4936,9 +5142,10 @@ export function buildImperialQuarterBlock(): AssetBundle {
 
     const topY = baseY + h;
     if (crown === "belvedere") {
-      // Emerald terrace hedge + Story 4 sunlit cream belvedere with dark arched loggias (ZERO yellow glass!) + steep tiled hip roof
-      body.box(w + 0.04, 0.18, d + 0.04, PALETTE.leafMid, cx, topY, cz);
-      const pY = topY + 0.16;
+      // Sculpted terrace planter ledge + Story 4 sunlit cream belvedere with dark arched loggias + steep tiled hip roof
+      body.box(w + 0.06, 0.14, d + 0.06, PALETTE.stoneLight, cx, topY, cz);
+      sculptedHedgeStrip(body, cx, topY + 0.12, cz + oz * (d * 0.44), w - 0.12, 0.26, 0.22, { maxTufts: 3, bright: true });
+      const pY = topY + 0.14;
       const pw = w * 0.72;
       const pd = d * 0.72;
       body.box(pw, 0.92, pd, PALETTE.plasterCream, cx, pY, cz);
@@ -4954,8 +5161,8 @@ export function buildImperialQuarterBlock(): AssetBundle {
       leanGableRoof(body, roof, w - 0.04, topY, d - 0.04, 1.12, cx, cz, 0, wallCol, 0.12, 0.09);
       addChimneyPot(cx - ox * 0.72, topY + 0.24, cz - oz * 0.72, 0.82);
     } else {
-      // Sunlit terraced corner roof: emerald hanging-garden rim + steep narrow-ridge hipped roof + terracotta chimney pot
-      body.box(w + 0.04, 0.18, d + 0.04, PALETTE.leafMid, cx, topY, cz);
+      // Sunlit terraced corner roof: stone cornice + sculpted corner botanical planters + steep narrow-ridge hipped roof
+      body.box(w + 0.06, 0.14, d + 0.06, PALETTE.stoneLight, cx, topY, cz);
       addSteepHip(cx, topY + 0.14, cz, w - 0.04, d - 0.04, 1.12);
       addChimneyPot(cx - ox * 0.68, topY + 0.42, cz - oz * 0.68, 0.72);
     }
@@ -5036,11 +5243,11 @@ export function buildImperialQuarterBlock(): AssetBundle {
   body.box(1.02, 0.10, 1.40, lapisTrim, 4.12, baseY + 3.24, 1.30);
   roof.hipRoof(1.14, 0.44, 1.46, 0.10, 0.58, PALETTE.whiteRoofBase, 4.12, baseY + 3.34, 1.30);
 
-  // Travertine gateway arches spanning North Alley (-Z) & West Alley (-X) topped with emerald planter strips
+  // Travertine gateway arches spanning North Alley (-Z) & West Alley (-X) topped with sculpted botanical planters
   body.box(1.22, 0.42, 0.64, travertinePier, 0, baseY + 1.62, -4.38);
-  body.box(1.04, 0.18, 0.38, PALETTE.leafMid, 0, baseY + 2.04, -4.38);
+  sculptedHedgeStrip(body, 0, baseY + 2.04, -4.38, 1.04, 0.36, 0.22, { maxTufts: 3, blossoms: true });
   body.box(0.64, 0.42, 1.42, travertinePier, -4.38, baseY + 1.62, -1.30);
-  body.box(0.38, 0.18, 1.18, PALETTE.leafMid, -4.38, baseY + 2.04, -1.30);
+  sculptedHedgeStrip(body, -4.38, baseY + 2.04, -1.30, 0.36, 1.18, 0.22, { maxTufts: 3 });
 
   return finalize("imperialQuarterBlock", body, roof, { width: 10.2, depth: 10.2, height: 7.2 });
 }
@@ -5312,6 +5519,38 @@ export function buildConstructionLarge(): AssetBundle {
 
 // ================================================================ Public Export
 
+export const WORKSHOP_AND_CIVIC_BUILDERS: Record<WorkshopAndCivicAssetKey, () => AssetBundle> = {
+  houseL1: buildHouseL1,
+  houseL2: buildHouseL2,
+  houseL3: buildHouseL3,
+  houseL4: buildHouseL4,
+  greatHouse: buildGreatHouse,
+
+  guildHallL1: buildGuildHallL1,
+  guildHallL2: buildGuildHallL2,
+  guildHallL3: buildGuildHallL3,
+
+  bakeryL1: buildBakeryL1,
+  bakeryL2: buildBakeryL2,
+  bakeryL3: buildBakeryL3,
+
+  weaveryL1: buildWeaveryL1,
+  weaveryL2: buildWeaveryL2,
+  weaveryL3: buildWeaveryL3,
+
+  kilnL1: buildKilnL1,
+  kilnL2: buildKilnL2,
+  kilnL3: buildKilnL3,
+
+  joineryL1: buildJoineryL1,
+  joineryL2: buildJoineryL2,
+  joineryL3: buildJoineryL3,
+
+  wineryL1: buildWineryL1,
+  wineryL2: buildWineryL2,
+  wineryL3: buildWineryL3,
+};
+
 export function buildWorkshopAndCivicAssets(): WorkshopAndCivicAssets {
   return {
     houseL1: buildHouseL1(),
@@ -5401,6 +5640,8 @@ export {
   buildCelestialHalo,
   buildFountainJet,
   buildTwinAcropolisBanners,
+  addFoliageTuft,
+  sculptedHedgeStrip,
   finalize as finalizeClassicBundle,
 };
 export type { FaceDir };

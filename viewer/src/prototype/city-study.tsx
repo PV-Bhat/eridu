@@ -36,7 +36,7 @@ const angles = [
 const skies = [["mediterranean","Noon"],["golden_hour","Gold"],["cyber_dusk","Dusk"]] as const;
 const pages = ["Growth","Policies","Trade","Signals","Sleep"] as const;
 type Page = typeof pages[number];
-const pageForView:Record<InfoView,Page> = {city:"Growth",policies:"Policies",trade:"Trade",signals:"Signals",awake:"Sleep"};
+const pageForView:Record<InfoView,Page> = {score:"Growth",custom:"Growth",city:"Growth",agents:"Sleep",policies:"Policies",trade:"Trade",signals:"Signals",awake:"Sleep"};
 
 export function JourneyButton({scene,id,ready,onPrepare}:{
   scene: MountedObservatoryScene|null; id:string; ready:boolean; onPrepare:()=>void;
@@ -213,17 +213,57 @@ export function CityStudy(p:Props) {
         </div>
         <div class="study-heading"><strong>{hint || cellsByPair.size+" directed pairs"}</strong>
           {selected && <button onClick={()=>{choose("");showHint("");}}>Show all</button>}</div>
-        {visible.map(e=><section class="study-edge">
-          <div class="study-heading">
-            <button onClick={()=>focus(e.from)}>{dot(e.from)}{name(e.from)}</button>
-            <span>→</span>
-            <button onClick={()=>focus(e.to)}>{dot(e.to)}{name(e.to)}</button>
-            <small>{e.broken?"Broken":!e.active?"Idle":number(e.weight)+" "+e.label}</small>
-          </div>
-          {e.trips.map(t=><button type="button" class="study-row study-trip" onClick={()=>select(t)}>
-            <b>{number(t.qty)} {t.good}</b><span>{t.by==="policy"?"Policy":"Hand"} · L{t.cartLevel??1}</span><b>Trace ›</b>
-          </button>)}
-        </section>)}
+        {visible.map((e) => {
+          const channelMeta = (() => {
+            if (trade) return null;
+            if (e.broken) return { glyph: "⚠", label: "Broken", color: "#dc2626" };
+            switch (e.label) {
+              case "market":
+                return { glyph: "▪", label: "Market", color: "#7c3aed" };
+              case "order":
+                return { glyph: "◎", label: "Order", color: "#d97706" };
+              case "trader":
+                return { glyph: "»", label: "Trader", color: "#0f766e" };
+              case "import":
+                return { glyph: "◇", label: "Import", color: "#0d9488" };
+              case "self":
+                return { glyph: "◆", label: "HQ", color: "#2563eb" };
+              default:
+                return { glyph: "◈", label: "Direct", color: "#2563eb" };
+            }
+          })();
+          return (
+            <section class="study-edge">
+              <div class="study-heading">
+                <button onClick={() => focus(e.from)}>{dot(e.from)}{name(e.from)}</button>
+                <span>→</span>
+                <button onClick={() => focus(e.to)}>{dot(e.to)}{name(e.to)}</button>
+                {channelMeta ? (
+                  <small style={{ display: "inline-flex", alignItems: "center", gap: "4px", color: channelMeta.color, fontWeight: 600 }}>
+                    <span aria-hidden="true">{channelMeta.glyph}</span>
+                    <span>{channelMeta.label}</span>
+                    {!e.active && !e.broken ? <span>· Idle</span> : e.weight > 1 ? <span>· {number(e.weight)}</span> : null}
+                  </small>
+                ) : (
+                  <small>{e.broken ? "Broken" : !e.active ? "Idle" : number(e.weight) + " " + e.label}</small>
+                )}
+              </div>
+              {e.trips.map((t) => {
+                const ownerNote =
+                  t.by === "policy" && t.policySeat && t.policySeat !== e.from
+                    ? ` · via ${name(t.policySeat)}`
+                    : "";
+                return (
+                  <button type="button" class="study-row study-trip" onClick={() => select(t)}>
+                    <b>{number(t.qty)} {t.good}</b>
+                    <span>{t.by === "policy" ? "Policy" : "Manual"}{ownerNote} · L{t.cartLevel ?? 1}</span>
+                    <b>Trace ›</b>
+                  </button>
+                );
+              })}
+            </section>
+          );
+        })}
       </>}
     </>;
   }
@@ -254,22 +294,66 @@ export function CityStudy(p:Props) {
         </>}
       </>;
     }
-    if (page==="Policies") return <>
-      <div class="study-heading"><strong>{number(f.totalFiringsToday)} firings</strong><strong>{number(f.totalRefusalsToday)} refusals</strong></div>
-      <p>Open a policy to see its condition, actions and circuit in the city.</p>
-      {f.agents.flatMap(a=>a.policies).sort((a,b)=>b.firedToday-a.firedToday || b.refusedToday-a.refusedToday).map(policy=>
-        <button type="button" class="study-row" onClick={()=>{patch({view:"policies",playing:false});p.inspect(policy.seat,policy.id);}}>
-          <span>{dot(policy.seat)}{name(policy.seat)}<small>{policy.name || policy.id}</small></span>
-          <b>{policy.paused?"Paused":policy.firedToday+" fired"}</b>
-          {policy.refusedToday>0 && <em>{policy.refusedToday} refused</em>}
-        </button>)}
-      {!f.totalPolicies && <p>No recorded policies yet.</p>}
-    </>;
+    if (page==="Policies") {
+      const allPolicies = f.agents
+        .flatMap((a) => a.policies)
+        .sort((a, b) => b.firedToday - a.firedToday || b.refusedToday - a.refusedToday);
+      const pausedCount = allPolicies.filter((pol) => pol.paused).length;
+      return <>
+        <div class="study-heading">
+          <strong>{number(f.totalFiringsToday)} firings · {number(f.totalRefusalsToday)} refusals</strong>
+          <small>{number(allPolicies.length - pausedCount)} active{pausedCount > 0 ? ` · ${number(pausedCount)} paused` : ""}</small>
+        </div>
+        <p>Select any policy to jump to its condition, actions, and city circuit.</p>
+        {allPolicies.map((policy) => {
+          const stateGlyph = policy.importBroken
+            ? "⚠ Broken"
+            : policy.paused
+              ? "❚❚ Paused"
+              : policy.firedToday > 0
+                ? `✓ ${policy.firedToday} fired`
+                : "○ Idle";
+          return (
+            <button
+              type="button"
+              class="study-row"
+              onClick={() => { patch({ view: "policies", playing: false }); p.inspect(policy.seat, policy.id); }}
+            >
+              <span>{dot(policy.seat)}{name(policy.seat)}<small>{policy.name || policy.id}</small></span>
+              <b>{stateGlyph}</b>
+              {policy.refusedToday > 0 && <em>✕ {policy.refusedToday} refused</em>}
+            </button>
+          );
+        })}
+        {!f.totalPolicies && <p>No recorded policies yet.</p>}
+      </>;
+    }
+    const formatWake = (cause?: string): string => {
+      if (!cause) return "Awake";
+      const c = cause.trim();
+      if (!c || c === "scheduled" || c === "scheduled turn") return "Scheduled turn";
+      if (c.startsWith("wake_policy:signal:")) return `Signal: ${c.slice("wake_policy:signal:".length)}`;
+      if (c.startsWith("wake_policy:message:")) return `Message from ${c.slice("wake_policy:message:".length)}`;
+      return c.replace(/_/g, " ");
+    };
+    const formatSleep = (until: number | string | null | undefined): string => {
+      if (until == null || until === "") return "Asleep";
+      const s = String(until).trim();
+      if (s === "wake_policy" || s === "wake_rule") return "Asleep · wake policy";
+      if (/^\d+$/.test(s)) return `Asleep until Day ${s}`;
+      return `Asleep · ${s.replace(/_/g, " ")}`;
+    };
+    const totalSeats = Math.max(1, f.awakeCount + f.asleepCount);
+    const sleepPct = Math.round((f.asleepCount / totalSeats) * 100);
     return <>
-      <p>{f.awakeCount} awake · {f.asleepCount} asleep. A sleeping agent can still have policies fire.</p>
+      <div class="study-heading">
+        <strong>{f.awakeCount} awake · {f.asleepCount} asleep</strong>
+        <small>{sleepPct}% resting</small>
+      </div>
+      <p>Sleeping agents take no waking turns yet keep running their programs.</p>
       {f.agents.slice().sort((a,b)=>Number(a.awake)-Number(b.awake)||b.firingsToday-a.firingsToday).map(a=>
         <button type="button" class="study-row" onClick={()=>p.focus(a.seat)}>
-          <span>{dot(a.seat)}{name(a.seat)}<small>{a.awake?(a.wakeCause||"Awake"):a.sleepUntil!=null?"Asleep until day "+a.sleepUntil:"Asleep"}</small></span>
+          <span>{dot(a.seat)}{name(a.seat)}<small>{a.awake ? formatWake(a.wakeCause) : formatSleep(a.sleepUntil)}</small></span>
           <b>{a.firingsToday} fired</b>
         </button>)}
     </>;

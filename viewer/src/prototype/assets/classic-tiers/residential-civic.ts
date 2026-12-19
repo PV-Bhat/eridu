@@ -3,6 +3,7 @@ import type { AnimatedSubPart, AssetBundle } from "../types";
 import {
   ACCENT,
   SUMER,
+  addFoliageTuft,
   archedDoorway,
   buildArmillarySphere,
   buildRooftopPennant,
@@ -23,6 +24,7 @@ import {
   openCyl,
   overhangingGableRoof,
   rotXZ,
+  sculptedHedgeStrip,
   steppedParapet,
   stripedAwning,
   terracottaAwning,
@@ -118,9 +120,16 @@ function cantileverBalcony(
   put(w + 0.04, 0.065, 0.075, railCol, 0, 0.44, d - 0.03);
 
   if (opts.hasFlowers !== false) {
+    const alongX = facing === "+z" || facing === "-z";
+    const rLong = Math.max(0.08, w * 0.15);
+    const rShort = 0.065;
     put(w * 0.64, 0.13, 0.14, PALETTE.terracotta, 0, 0.09, d - 0.12);
-    put(w * 0.60, 0.12, 0.12, PALETTE.leafMid, 0, 0.225, d - 0.12);
-    put(w * 0.34, 0.065, 0.09, opts.blossomColor ?? PALETTE.clothCrimson, 0, 0.35, d - 0.12);
+    for (const fx of [-w * 0.19, 0, w * 0.19]) {
+      const [tx, tz] = rotXZ(x, z, fx, d - 0.12, ry);
+      addFoliageTuft(body, alongX ? rLong : rShort, 0.14, alongX ? rShort : rLong, 4, fx === 0 ? 0x4f7744 : 0x3b5e36, tx, y + 0.21, tz, x + fx * 3.1, 0.65);
+    }
+    const [bx, bz] = rotXZ(x, z, 0, d - 0.12, ry);
+    addFoliageTuft(body, alongX ? Math.max(0.06, w * 0.11) : 0.055, 0.09, alongX ? 0.055 : Math.max(0.06, w * 0.11), 4, opts.blossomColor ?? PALETTE.clothCrimson, bx, y + 0.30, bz, x + z, 0.56);
   }
 }
 
@@ -210,7 +219,7 @@ function windowRow(
 }
 
 /**
- * Low Mediterranean garden planter hedge bed seated cleanly on a terrace or courtyard floor.
+ * Sculpted Mediterranean botanical planter hedge bed seated cleanly on a terrace or courtyard floor (zero flat green boxes!).
  */
 function terracePlanter(
   body: MeshComposer,
@@ -221,13 +230,12 @@ function terracePlanter(
   d: number,
   hasBlossoms = false,
 ): void {
-  body.box(w, 0.22, d, PALETTE.stoneLight, x, y, z);
-  body.box(w - 0.12, 0.24, d - 0.12, PALETTE.leafDark, x, y + 0.16, z);
-  body.box(w - 0.22, 0.18, d - 0.22, PALETTE.leafLight, x, y + 0.34, z);
-  if (hasBlossoms) {
-    octa(body, 0.11, PALETTE.clothCrimson, x - w * 0.22, y + 0.50, z, 1.0, 0.75, 1.0, 0.4);
-    octa(body, 0.11, PALETTE.clothOchre, x + w * 0.22, y + 0.50, z, 1.0, 0.75, 1.0, 1.1);
-  }
+  sculptedHedgeStrip(body, x, y, z, w, d, 0.52, {
+    curb: true,
+    curbColor: PALETTE.stoneLight,
+    blossoms: hasBlossoms,
+    maxTufts: Math.max(2, Math.min(5, Math.round(Math.max(w, d) / 0.52))),
+  });
 }
 
 /**
@@ -3282,14 +3290,21 @@ function buildMidriseUnit(body: MeshComposer, roof: MeshComposer, baseY: number,
     const [ax, az] = rotXZ(x, z, 0, halfOut + awD * 0.46, ry);
     const slope = 0.30;
     const topY = baseY + shopH - 0.18;
-    if (spec.awningCrimson) {
-      centeredBox(body, awW, 0.07, awD, PALETTE.clothCrimson, ax, topY, az, slope, ry, 0);
-    } else {
-      centeredBox(roof, awW, 0.07, awD, PALETTE.whiteRoofBase, ax, topY, az, slope, ry, 0);
-    }
-    for (const s of [-0.24, 0.24]) {
-      const [sx, sz] = rotXZ(ax, az, s * awW, 0, ry);
-      centeredBox(body, awW * 0.19, 0.08, awD + 0.01, PALETTE.clothCream, sx, topY + 0.008, sz, slope, ry, 0);
+    // 5 crisp non-overlapping side-by-side sloped awning strips (ZERO double-layer Z-fighting!)
+    const edges = [-0.5, -0.335, -0.145, 0.145, 0.335, 0.5];
+    for (let i = 0; i < edges.length - 1; i++) {
+      const a = edges[i]!;
+      const b = edges[i + 1]!;
+      const panelW = Math.max(0.04, (b - a) * awW - 0.005);
+      const [sx, sz] = rotXZ(ax, az, (a + b) * awW * 0.5, 0, ry);
+      const isCream = i % 2 === 1;
+      if (isCream) {
+        centeredBox(body, panelW, 0.072, awD, PALETTE.clothCream, sx, topY, sz, slope, ry, 0);
+      } else if (spec.awningCrimson) {
+        centeredBox(body, panelW, 0.072, awD, PALETTE.clothCrimson, sx, topY, sz, slope, ry, 0);
+      } else {
+        centeredBox(roof, panelW, 0.072, awD, PALETTE.whiteRoofBase, sx, topY, sz, slope, ry, 0);
+      }
     }
   }
 
@@ -3822,6 +3837,35 @@ function buildUrbanMidriseBlockL10(): AssetBundle {
 }
 
 // ================================================================ Public Registry Builder
+
+export const CLASSIC_RESIDENTIAL_CIVIC_BUILDERS: Record<ClassicResidentialCivicKey, () => AssetBundle> = {
+  houseL5: buildHouseL5,
+  houseL6: buildHouseL6,
+  houseL7: buildHouseL7,
+  houseL8: buildHouseL8,
+  houseL9: buildHouseL9,
+  houseL10: buildHouseL10,
+
+  greatHouseL4: buildGreatHouseL4,
+  greatHouseL5: buildGreatHouseL5,
+  greatHouseL6: buildGreatHouseL6,
+  greatHouseL7: buildGreatHouseL7,
+  greatHouseL8: buildGreatHouseL8,
+  greatHouseL9: buildGreatHouseL9,
+  greatHouseL10: buildGreatHouseL10,
+
+  guildHallL4: buildGuildHallL4,
+  guildHallL5: buildGuildHallL5,
+  guildHallL6: buildGuildHallL6,
+  guildHallL7: buildGuildHallL7,
+  guildHallL8: buildGuildHallL8,
+  guildHallL9: buildGuildHallL9,
+  guildHallL10: buildGuildHallL10,
+
+  urbanMidriseBlockL6: buildUrbanMidriseBlockL6,
+  urbanMidriseBlockL8: buildUrbanMidriseBlockL8,
+  urbanMidriseBlockL10: buildUrbanMidriseBlockL10,
+};
 
 export function buildClassicResidentialCivicTiers(): Record<ClassicResidentialCivicKey, AssetBundle> {
   return {

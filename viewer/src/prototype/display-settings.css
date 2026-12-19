@@ -1,0 +1,114 @@
+.obs-shell .eridu-rail-popover.display-settings {
+  display:flex;
+  flex-direction:column;
+  width:min(340px,calc(100vw - 83px));
+  padding:0;
+  overflow:hidden;
+  color:var(--foreground);
+  background-color:var(--surface-elevated);
+  font:400 12px/1.45 var(--font-sans, Inter, sans-serif);
+  pointer-events:auto;
+  z-index:40;
+}
+.display-settings .eridu-pop-head {border:0; margin:0; padding:13px 15px 9px;}
+.display-settings .eridu-pop-head h3 {font:500 24px/1.1 var(--font-serif);}
+.display-settings .display-choices {display:flex;gap:2px;}
+.display-settings .display-choices button {
+  flex:1;
+  background:transparent;
+  color:var(--muted-foreground);
+  font-weight:500;
+  font-family:inherit;
+  font-size:12px;
+  padding:7px 3px;
+  cursor:pointer;
+  border:1px solid transparent;
+  border-radius:var(--radius-sm);
+}
+.display-settings > .display-choices {padding:0 15px; border-bottom:1px solid var(--border);}
+.display-settings > .display-choices button {border-radius:0;border-bottom:2px solid transparent;}
+.display-settings > .display-choices button[aria-pressed=true] {
+  border-bottom-color:var(--primary);color:var(--primary);font-weight:600;
+}
+.display-settings .display-body {overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; min-height:0; padding:0 16px 14px;}
+.display-settings h4 {display:flex;justify-content:space-between;font-size:12px;line-height:1.3;font-weight:600;margin:15px 0 7px;}
+.display-settings .display-body .display-choices {
+  border-radius:var(--radius-md);
+  padding:2px;
+  border:1px solid var(--border);
+  background:var(--muted);
+}
+.display-settings .display-body .display-choices button[aria-pressed=true] {
+  background:var(--primary);
+  color:var(--primary-foreground);
+}
+.display-settings .display-choices button:hover:not([aria-pressed=true]) {background:var(--surface);color:var(--foreground);}
+.display-settings .display-row {display:flex; min-height:36px; align-items:center; justify-content:space-between; gap:8px;cursor:pointer;}
+.display-settings .display-row select {
+  font:inherit;
+  cursor:pointer;
+  color:var(--foreground);background-color:var(--surface-elevated);
+  border:1px solid var(--border-strong);border-radius:var(--radius-sm);
+  padding:4px 5px;
+  width:112px;
+}
+.display-settings .display-row input {accent-color:var(--primary);width:15px;height:15px;margin:0;}
+.display-settings .display-row:has(:disabled) {opacity:.55;cursor:default;}
+.display-settings .display-rule {margin:9px 0 7px;border-top:1px solid var(--border);}
+.display-settings :is(p,small) {font-size:11.5px;color:var(--muted-foreground);font-weight:400;}
+.display-settings p {margin:7px 0 0;line-height:1.4;}
+.display-settings .display-slow-note {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-top:8px;
+  padding:6px 8px;
+  border-radius:var(--radius-sm);
+  border:1px solid var(--border-strong);
+  background:var(--surface-recessed);
+  font-size:11.5px;
+  color:var(--foreground);
+}
+.display-settings .display-slow-note button {
+  appearance:none;
+  padding:3px 8px;
+  border-radius:var(--radius-xs);
+  border:1px solid var(--primary);
+  background:var(--primary-soft);
+  color:var(--primary-text);
+  font:600 11px/1.2 var(--font-sans, Inter, sans-serif);
+  cursor:pointer;
+  white-space:nowrap;
+}
+.display-settings .display-slow-note button:hover {
+  background:var(--primary);
+  color:var(--primary-foreground);
+}
+.display-settings footer {border-top:1px solid var(--border);padding:10px 16px;display:flex;gap:8px;justify-content:space-between;align-items:center;font-size:11px;color:var(--muted-foreground);font-variant-numeric:tabular-nums;}
+.display-settings :focus-visible {outline:2px solid var(--ring, var(--primary));outline-offset:1px;}
+@media (max-width:899px) {
+  .obs-shell .eridu-rail-popover.display-settings {
+    left:8px;
+    right:8px;
+    top:auto;
+    bottom:calc(var(--dock-h, 72px) + 20px);
+    width:auto;
+    max-width:none;
+    max-height:min(52dvh, 440px);
+    border-radius:var(--radius-lg, 6px);
+  }
+  .display-settings .display-choices button,
+  .display-settings .eridu-pop-close {
+    min-height:44px;
+  }
+  .display-settings .eridu-pop-close {
+    min-width:44px;
+  }
+  .display-settings .display-row {
+    min-height:44px;
+  }
+}
+@media (max-width:490px) {
+  .display-settings .display-choices button {font-size:11px;}
+}

@@ -647,13 +647,57 @@ function addColumn(
   box(b.metallic, r * 2.55, capH + 0.016, r * 2.55, pal.metal, x, y + h - capH, z, ry);
 }
 
-/** Sculpted Mediterranean cypress tree grounded inside a planter or terrace. */
+/** Lean organic sculpted botanical foliage lobe (`5` radial segs = 20 tris). */
+function addOrganicLobe(
+  m: MeshComposer,
+  rx: number,
+  h: number,
+  rz: number,
+  hex: number,
+  x: number,
+  y: number,
+  z: number,
+  seed = 0,
+  topRatio = 0.62,
+): void {
+  const segs = 5;
+  const verts: number[] = [];
+  const push = (a: [number, number, number], b: [number, number, number], d: [number, number, number]) => {
+    verts.push(a[0], a[1], a[2], b[0], b[1], b[2], d[0], d[1], d[2]);
+  };
+  const mid: [number, number, number][] = [];
+  const top: [number, number, number][] = [];
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2 + seed * 0.7;
+    const j1 = 0.88 + 0.20 * Math.abs(Math.sin(i * 2.3 + seed * 1.9));
+    const j2 = 0.90 + 0.16 * Math.abs(Math.cos(i * 1.7 + seed * 2.4));
+    mid.push([Math.cos(a) * rx * j1, h * 0.32, Math.sin(a) * rz * j1]);
+    top.push([Math.cos(a) * rx * topRatio * j2, h * 0.76, Math.sin(a) * rz * topRatio * j2]);
+  }
+  const bot: [number, number, number] = [0, 0, 0];
+  const apex: [number, number, number] = [Math.sin(seed) * rx * 0.05, h, Math.cos(seed) * rz * 0.05];
+  for (let i = 0; i < segs; i++) {
+    const n = (i + 1) % segs;
+    push(bot, mid[i]!, mid[n]!);
+    push(mid[i]!, top[i]!, top[n]!);
+    push(mid[i]!, top[n]!, mid[n]!);
+    push(top[i]!, apex, top[n]!);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(verts), 3));
+  m.addGeometry(g, hex, { x, y, z }, { bottom: 0.84, top: 1.12, jitter: 0.03 });
+  g.dispose();
+}
+
+/** Refined multi-tier sculpted Mediterranean cypress tree grounded inside a planter or terrace (zero crude cones!). */
 function addCypress(b: PBRBuckets, pal: StylePalette, x: number, y: number, z: number, scale = 1.0): void {
   const s = scale;
-  drum(b.solid, 0.055 * s, 0.08 * s, 0.30 * s, 6, pal.timber, x, y, z);
-  b.solid.cone(0.26 * s, 0.72 * s, 6, pal.foliageDark, x, y + 0.22 * s, z);
-  b.solid.cone(0.20 * s, 0.62 * s, 6, pal.foliage, x, y + 0.56 * s, z, 0.5);
-  b.solid.cone(0.12 * s, 0.46 * s, 6, pal.foliageLight, x, y + 0.88 * s, z, 1.0);
+  const seed = x * 1.9 + z * 2.7;
+  drum(b.solid, 0.055 * s, 0.085 * s, 0.34 * s, 5, pal.timber, x, y, z);
+  addOrganicLobe(b.solid, 0.24 * s, 0.56 * s, 0.23 * s, pal.foliageDark, x, y + 0.20 * s, z, seed, 0.72);
+  addOrganicLobe(b.solid, 0.21 * s, 0.56 * s, 0.20 * s, pal.foliage, x + 0.015 * s, y + 0.46 * s, z - 0.012 * s, seed + 1.2, 0.66);
+  addOrganicLobe(b.solid, 0.16 * s, 0.50 * s, 0.15 * s, pal.foliageLight, x - 0.012 * s, y + 0.72 * s, z + 0.01 * s, seed + 2.4, 0.58);
+  addOrganicLobe(b.solid, 0.10 * s, 0.40 * s, 0.10 * s, pal.foliageLight, x, y + 0.96 * s, z, seed + 3.6, 0.44);
 }
 
 /** Sculpted corner brazier pedestal + bronze tripod bowl + amber flame pod. */
@@ -1996,10 +2040,15 @@ function addRoleSignatureProps(
         addLinkedWing(-1, 0, wTopNeg - groundY, wingD, "terrace", level >= 3);
       }
       addVariant2CornerTurret(totalH * 0.38);
-      // Front framed reflecting basin & flanking cypresses on the dressed stone terrace
+      // Front recessed framed reflecting basin (`0.14u` water clearance above floor, strictly clear of central apronH & steps!)
       const poolZ = Math.min(halfCD - 0.34, halfS + 0.38);
-      box(b.solid, Math.min(1.75, baseW * 0.40), 0.18, 0.62, pal.stoneLight, 0, groundY, poolZ);
-      box(b.glass, Math.min(1.42, baseW * 0.32), 0.08, 0.38, pal.water, 0, groundY + 0.14, poolZ);
+      const poolW = Math.min(1.75, baseW * 0.40);
+      const poolInW = Math.max(0.32, poolW - 0.24);
+      box(b.solid, poolW, 0.25, 0.11, pal.stoneLight, 0, groundY, poolZ - 0.255);
+      box(b.solid, poolW, 0.25, 0.11, pal.stoneLight, 0, groundY, poolZ + 0.255);
+      box(b.solid, 0.11, 0.25, 0.40, pal.stoneLight, -(poolW * 0.5 - 0.055), groundY, poolZ);
+      box(b.solid, 0.11, 0.25, 0.40, pal.stoneLight, poolW * 0.5 - 0.055, groundY, poolZ);
+      box(b.glass, poolInW, 0.06, 0.38, pal.water, 0, groundY + 0.155, poolZ);
       for (const sx of [-1, 1]) {
         const cx = sx * Math.min(halfCW - 0.36, halfS * 0.58);
         box(b.solid, 0.40, 0.22, 0.40, pal.stoneLight, cx, groundY, poolZ);
@@ -2168,8 +2217,10 @@ function addRoleSignatureProps(
       b.metallic.cone(0.60, 0.48, 10, pal.metal, wtX, groundY + 1.30 + legH, 0);
       for (const sz of [-1, 1]) {
         const pz = sz * (halfCD - 0.36);
-        box(b.solid, 1.75, 0.24, 0.54, pal.stoneLight, 0, groundY, pz);
-        box(b.solid, 1.50, 0.10, 0.36, pal.foliage, 0, groundY + 0.21, pz);
+        box(b.solid, 1.75, 0.22, 0.54, pal.stoneLight, 0, groundY, pz);
+        for (const ox of [-0.52, 0, 0.52]) {
+          addOrganicLobe(b.solid, 0.30, 0.24, 0.22, ox === 0 ? pal.foliageLight : pal.foliage, ox, groundY + 0.20, pz, ox * 2.1 + sz, 0.65);
+        }
       }
       addVariant2CornerTurret(totalH * 0.50);
       break;
@@ -2180,8 +2231,12 @@ function addRoleSignatureProps(
       const ghTop = safeTop(Math.min(totalH * 0.54, (podiumH + 0.68 + level * 0.19) * wingHBoost));
       addLinkedWing(1, 0, ghTop - groundY, wingD, "barrel_glass", true);
       const fx = -Math.min(halfCW - 0.52, wingX);
-      box(b.solid, 1.04, 0.24, 1.32, pal.stoneLight, fx, groundY, 0);
-      box(b.glass, 0.78, 0.08, 1.06, pal.water, fx, groundY + 0.19, 0);
+      // Recessed stone retting basin (`0.15u` water clearance above terrace floor, strictly clear of central apronH!)
+      box(b.solid, 1.04, 0.27, 0.12, pal.stoneLight, fx, groundY, -0.60);
+      box(b.solid, 1.04, 0.27, 0.12, pal.stoneLight, fx, groundY, 0.60);
+      box(b.solid, 0.12, 0.27, 1.08, pal.stoneLight, fx - 0.46, groundY, 0);
+      box(b.solid, 0.12, 0.27, 1.08, pal.stoneLight, fx + 0.46, groundY, 0);
+      box(b.glass, 0.78, 0.06, 1.06, pal.water, fx, groundY + 0.16, 0);
       for (const rz of [-1.08, 1.08]) {
         box(b.solid, 0.09, 1.28, 0.09, pal.timber, fx - 0.34, groundY, rz);
         box(b.solid, 0.09, 1.28, 0.09, pal.timber, fx + 0.34, groundY, rz);

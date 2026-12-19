@@ -1,54 +1,29 @@
+import {partition,stageTiles} from "./city-visibility";
 import {
-  AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
   CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
 } from "three";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
 import type { BuildingRoadFootprint, HarborBerthAnchor } from "./architecture";
-import type { MachineEraVisualState } from "./types";
+import type { InfoView, MachineEraVisualState } from "./types";
 import { CURB_TOP_Y, type AvenueLight } from "./road-mesh";
 
 import { Masonry, parcelSeed, type Point } from "./masonry";
+import type { AssetRegistry } from "./assets/types";
+import type { ObservatoryMaterials } from "./materials";
+import { createGroves, type Planting, type ShrubPlanting } from "./groves";
 import { createPorters } from "./street-life";
 import { crane, portFurniture, roofLife, createFountains } from "./city-craft";
 const tau = Math.PI * 2;
 const stone = 0xe7bf89, coping = 0xffe7b5, cedar = 0x824129, bronze = 0x503635, gold = 0xde9336;
 const silk = [0x98432e,0x446a69,0xb37c3a,0x384e67,0x863e3b];
 
-// Folded, asymmetric leaf masses catch a cool underside and a dry,
-// silver-green sunward edge. No solid hedge cuboids.
-function crown(m:Masonry,x:number,y:number,z:number,w:number,h:number,tone:number,segments=7) {
-  const start=m.positions.length;
-  const low:Point[] = [], high:Point[]=[];
-  for(let i=0;i<segments;i++){
-    const a=tau*i/segments+x;
-    const r=w*(.78+.29*parcelSeed(x+i,z));
-    const dx=Math.cos(a)*r,dz=Math.sin(a)*r;
-    low.push([x+dx,y+h*(.24+.12*parcelSeed(i,z)),z+dz]);
-    high.push([x+dx*.79,y+h*(.58+.21*parcelSeed(x,i)),z+dz*.83]);
-  }
-  for(let i=0;i<segments;i++) {
-    const j=(i+1)%segments;
-    m.triangle([x,y,z],low[i]!,low[j]!,0x394730);
-    m.panel(low[i]!,high[i]!,high[j]!,low[j]!,i%3===0?0x52603b:tone);
-    m.triangle(high[i]!,[x+w*.21,y+h,z],high[j]!,tone===0x2f4a36?0x455b3f:i%2?0x839060:0x727d50);
-  }
-  m.flutter(start,.64);
+type Park=Masonry & {plots?:Planting[]; shrubs?:ShrubPlanting[]};
+function cypress(m:Park,x:number,y:number,z:number,h:number) {
+  (m.plots??=[]).push({species:"cypress",x,y,z,height:h});
 }
-function cypress(m:Masonry,x:number,y:number,z:number,h:number) {
-  m.taper(x,y,z,.17,.1,h*.42,0x705038,5);
-  crown(m,x,y+h*.13,z,h*.139,h*.67,0x2f4a36);
-  crown(m,x+.065,y+h*.42,z,h*.095,h*.58,0x2f4a36);
-}
-function olive(m:Masonry,x:number,y:number,z:number,h:number,small=false){
-  m.taper(x,y,z,h*.08,h*.052,h*.64,0x6a4c34,6);
-  for(let k=0;k<(small?3:6);k++) {
-    const a=k*2.4+x;
-    const r=h*(.18+.08*Math.sin(z+k));
-    const dx=r*Math.sin(a),dz=r*Math.cos(a);
-    const base=y+h*(.35+k*.043);
-    m.triangle([x-.12,y+h*.25,z],[x+.12,y+h*.25,z],[x+dx,base+h*.25,z+dz],0x725336);
-    crown(m,x+dx,base,z+dz,h*.29,h*(.45+.12*parcelSeed(k,z)),k%2?0x63714a:0x5b6e44,small?5:7);
-  }
+function olive(m:Park,x:number,y:number,z:number,h:number,small=false){
+  (m.plots??=[]).push({species:"olive",x,y,z,height:h*(small?.91:1.04)});
 }
 function palm(m:Masonry,x:number,y:number,z:number,h:number) {
   const phase=x*11.3+z;
@@ -81,19 +56,34 @@ function palm(m:Masonry,x:number,y:number,z:number,h:number) {
     m.flutter(start,1.34);
   }
 }
-function bed(m:Masonry,x:number,y:number,z:number,w:number,d:number,angle=0) {
-  m.box(x,y,z,w,.27,d,0xb49b77,angle);
+function bed(m:Park,x:number,y:number,z:number,w:number,d:number,angle=0,trunkClearRadius=0) {
+  // Subtle dark contact-shadow base plinth so planter beds feel deeply seated on stone paving.
+  m.box(x,y,z,w+.12,.045,d+.12,0x6a5a46,angle);
+  // Dressed limestone planter basin with proud travertine coping, corner pilasters and recessed garden loam (>= 0.05u step).
+  m.box(x,y+.045,z,w,.225,d,0xb49b77,angle);
   m.box(x,y+.27,z,w+.14,.12,d+.14,0xd4be9b,angle);
-  m.box(x,y+.38,z,w-.19,.06,d-.19,0x634931,angle);
-  for(let j=0;j<Math.ceil(w*d*1.65);j++){
-    const u=(parcelSeed(x+j,z)-.5)*(w-.38),v=(parcelSeed(z-j,x)-.5)*(d-.38);
-    const px=x+u*Math.cos(angle)+v*Math.sin(angle),pz=z+v*Math.cos(angle)-u*Math.sin(angle);
-    const h=.29+parcelSeed(x,j)*.62;
-    crown(m,px,y+.39,pz,.31+h*.28,h,j%3?0x536040:0x6f7448,5);
-    if(j%3===2) for(let k=0;k<4;k++) {
-      const a=j+k*2.4;
-      m.triangle([px,y+.52,pz],[px+.08,y+.44+h,pz],[px+Math.cos(a)*.26,y+.59+h,pz+Math.sin(a)*.26],k%2?0x995742:0xb7806d);
+  m.box(x,y+.39,z,w-.19,.05,d-.19,0x634931,angle);
+  const c=Math.cos(angle), s=Math.sin(angle);
+  if (w >= 2.2 || d >= 2.2) {
+    const pxOff = w * 0.48, pzOff = d * 0.48;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const lx = sx * pxOff, lz = sz * pzOff;
+      m.box(x + lx * c + lz * s, y, z + lz * c - lx * s, 0.22, 0.43, 0.22, 0xcab28e, angle);
     }
+  }
+  const shrubs=(m.shrubs??=[]);
+  const count=Math.max(2,Math.min(10,Math.round(w*d*1.15)));
+  const maxU=Math.max(.14,(w-.54)*.5), maxV=Math.max(.18,(d-.58)*.5);
+  for(let j=0;j<count;j++){
+    const u=(parcelSeed(x+j*1.7,z)-.5)*2*maxU;
+    const v=(parcelSeed(z-j*2.3,x)-.5)*2*maxV;
+    if(trunkClearRadius>0 && Math.hypot(u,v)<trunkClearRadius)continue;
+    const px=x+u*c+v*s, pz=z+v*c-u*s;
+    const h=.46+parcelSeed(x,j*3.1)*.44;
+    const r=.34+h*.30;
+    // Rooted woody Mediterranean shrub stem under the alpha-card foliage tuft.
+    m.taper(px,y+.43,pz,.048,.026,h*.42,0x5a402c,5);
+    shrubs.push({x:px,y:y+.44,z:pz,radius:r,height:h,bloom:j%3===2});
   }
 }
 
@@ -103,19 +93,29 @@ export function settlementStage(buildings: number) {
   return buildings < 400 ? 0 : buildings < 1200 ? 1 : buildings < 3200 ? 2 : 3;
 }
 
-function cultivate(m: Masonry,graph:CityRoadGraph,taken:Set<number>,stage:number) {
+type ExclusionZone = { x: number; z: number; r: number };
+
+function cultivate(m: Park,graph:CourtMap,taken:Set<number>,stage:number,exclusions:readonly ExclusionZone[],totalBuildings?:number) {
   const key=(x:number,z:number)=>x*65536+z;
   const f=graph.castleForum;
+  const isClearOfZones=(px:number,pz:number,pad=0)=>{
+    for(let k=0;k<exclusions.length;k++){
+      const z=exclusions[k]!;
+      const rr=z.r+pad;
+      if((px-z.x)**2+(pz-z.z)**2<rr*rr)return false;
+    }
+    return true;
+  };
   // Carve blocks of arable floodplain from vacant two-unit cells. Preserve
-  // the towpath, forum, active production footprints and bridge aprons.
+  // the towpath, forum, active production footprints, parks, fountains, rocks and bridge aprons.
   const available=(x:number,z:number)=>{
     const u=x*2+1, v=z*2+1;
     return !taken.has(key(x,z)) && Math.abs(u-riverCenterX(v))>riverHalfWidth(v)+7 &&
       (u<f.minX-2 || u>f.maxX+2 || v<f.minZ-2 || v>f.maxZ+2) &&
-      (u/142)**2+(v/132)**2<1;
+      (u/142)**2+(v/132)**2<1 && isClearOfZones(u,v,1.0);
   };
-  const tilth=[0xb99453,0x927341,0x99774d,0x8c8a47,0x869255,0xa58448];
-  const barley=[0xd9b567,0xcfaa5c,0xb87e4c,0xa4a05a,0x99a764,0xe2c472];
+  const tilth=[0xb99453,0x927341,0x99774d,0x8c8a47,0x73854d,0xa58448];
+  const barley=[0xd9b567,0xcfaa5c,0xb87e4c,0xa4a05a,0x7d8f55,0xe2c472];
   for(let j=-65;j<65;j++)for(let i=-70;i<70;i++){
     if(!available(i,j))continue;
     const seed=parcelSeed(i,j);
@@ -128,35 +128,47 @@ function cultivate(m: Masonry,graph:CityRoadGraph,taken:Set<number>,stage:number
     }
     if(d<3) continue;
     for(let k=0;k<w;k++)for(let l=0;l<d;l++)taken.add(key(i+k,j+l));
-    if(parcelSeed(i+71,j)<.09+stage*.18)continue;
+    // Wave 4 (#114 Defect #5): Scale farmland density cleanly with settlement growth so Day 1 frontier stays open sunlit meadow!
+    const isEarlyFrontier = totalBuildings !== undefined && totalBuildings < 80;
+    const farmSkip = isEarlyFrontier ? 0.86 : stage === 0 ? 0.62 : stage === 1 ? 0.36 : 0.24;
+    if(parcelSeed(i+71,j)<farmSkip)continue;
     const x=i*2+w,z=j*2+d;
     const crop=Math.floor(seed*6);
     const orchard=crop===4;
     const base=tilth[crop]!, tips=barley[crop]!;
-    m.box(x,0,z,2*w-.45,.11,2*d-.48,base);
-    const cross=parcelSeed(i,j+13)>.55;
-    const half=cross?d:w,long=cross?w:d;
-    for(let k=0;k<half*2-1;k++) {
-      const along=k-half+1;
-      const tint=k%4===0?base:tips;
-      const y=.12+parcelSeed(k,i)*.14;
-      const edge=long-.45;
-      const at=(a:number,b:number,h:number):Point=>cross?[x+b,h,z+a]:[x+a,h,z+b];
-      m.panel(at(along-.37,-edge,.12),at(along-.37,edge,.12),at(along+.37,edge,y),at(along+.37,-edge,y),tint);
-    }
     if (orchard) {
-      for(let u=-w+2;u<w-1;u+=4.2)for(let v=-d+2;v<d-1;v+=4.2)
-        olive(m,x+u,0,z+v,1.9+parcelSeed(u+i,v)*1.3,true);
+      // Natural Mediterranean olive grove rooted directly into the valley meadow —
+      // NO harsh raised bright-lime striped grass rug clashing with valley turf!
+      for(let u=-w+2;u<w-1;u+=4.2)for(let v=-d+2;v<d-1;v+=4.2){
+        const tx=x+u, tz=z+v;
+        if(!isClearOfZones(tx,tz,.35))continue;
+        m.taper(tx,0,tz,.62,.48,.06,0x6d5a3e,7);
+        olive(m,tx,0,tz,1.9+parcelSeed(u+i,v)*1.3,true);
+      }
+    } else {
+      // Grounded arable tilth bed (height 0.06u) with pitched 3D crop ridges (zero coplanar overlap!).
+      m.box(x,0,z,2*w-.45,.06,2*d-.48,base);
+      const cross=parcelSeed(i,j+13)>.55;
+      const half=cross?d:w,long=cross?w:d;
+      for(let k=0;k<half*2-1;k++) {
+        const along=k-half+1;
+        const tint=k%4===0?base:tips;
+        const crest=.14+parcelSeed(k,i)*.12;
+        const edge=long-.45;
+        const at=(a:number,b:number,h:number):Point=>cross?[x+b,h,z+a]:[x+a,h,z+b];
+        m.panel(at(along-.39,-edge,.06),at(along-.39,edge,.06),at(along,edge,crest),at(along,-edge,crest),tint);
+        m.panel(at(along,-edge,crest),at(along,edge,crest),at(along+.39,edge,.06),at(along+.39,-edge,.06),base);
+      }
     }
-    if (seed<.24 || (crop===5 && w>4)) {
-      // Stone lined water race and a narrow bank path.
-      m.box(x,.08,z-d+.12,2*w,.09,.78,0x675638);
-      m.box(x,.17,z-d+.12,2*w,.015,.52,0x567c78);
-      m.box(x,.12,z-d+.55,2*w,.12,.17,0xc0ad83);
+    if (!orchard && (seed<.24 || (crop===5 && w>4))) {
+      // Stone-lined irrigation race with crisp zero-overlap vertical & lateral coping clearance.
+      m.box(x,.065,z-d+.12,2*w,.075,.72,0x675638);
+      m.box(x,.14,z-d+.12,2*w,.048,.48,0x4d7774);
+      m.box(x,.065,z-d+.57,2*w,.185,.18,0xc4b088);
     }
     if((i+j)%3===0) {
       for(let k=0;k<d;k++)m.box(x-w+.17,.04,z-d+1+k*2,.4,.46+.1*parcelSeed(i,k),1.96,k%2?0xb7a381:0xbba888);
-      if (seed<.46) cypress(m,x-w+1,0,z+d-1,4.2+seed*3);
+      if (seed<.46 && isClearOfZones(x-w+1,z+d-1,.35)) cypress(m,x-w+1,0,z+d-1,3.2+seed*1.8);
     }
     if(stage===0 && w>=4 && d>=4 && !orchard) {
       // Split-rail enclosures, staggered chalk blocks and orchard shelter.
@@ -172,9 +184,12 @@ function cultivate(m: Masonry,graph:CityRoadGraph,taken:Set<number>,stage:number
         }
       }
       if(w>6 && seed<.32 && (i-j)%5!==0){
-        for(let k=0;k<4;k++)cypress(m,x-w+1.12,0,z-d+1.4+k*(2*d-2.8)/3,4.2+1.34*parcelSeed(k,i));
+        for(let k=0;k<4;k++){
+          const cx=x-w+1.12, cz=z-d+1.4+k*(2*d-2.8)/3;
+          if(isClearOfZones(cx,cz,.35)) cypress(m,cx,0,cz,3.2+1.1*parcelSeed(k,i));
+        }
       }
-      if(w>=6 && d>=5 && parcelSeed(j,i+79)>.72) {
+      if(w>=6 && d>=5 && parcelSeed(j,i+79)>(isEarlyFrontier ? .92 : .72)) {
         const u=x+w-3.13,v=z-d+2.86;
         m.box(u,.24,v,4.96,.14,4.8,0xbb975b);
         m.box(u,.38,v,3.54,2.1,2.96,0xf1d697);
@@ -262,33 +277,53 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
   }
 
   // The promenade follows the same river function as the dressed stone
-  // retaining wall. Keep the center of the towpath continuous.
+  // retaining wall. Keep the center of the towpath continuous, and use ONE
+  // local bank tangent frame so benches and planter beds never collide.
   for (const {x,z,side,i,yaw} of quayStations(graph)) {
     const y = 0.18;
-    const px = x+side*3.68;
     const angle = yaw;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const at = (outward: number, along: number, height = 0): Point => [
+      x + side * outward * c + along * s,
+      y + height,
+      z - side * outward * s + along * c,
+    ];
     const variation=parcelSeed(i,side);
-    if(stage>=2 && (i===6 || i===12)){
-      crane(m,px,z,side,angle);
-    } else if (i%3===1 && (stage>=2 || i%2===1)) {
-      souk(x+side*3.35,y,z,angle,silk[(i+(side+1))%5]!);
+    const isCrane = stage >= 2 && (i === 6 || i === 12);
+    const isSouk = !isCrane && i % 3 === 1 && (stage >= 2 || i % 2 === 1);
+    if (isCrane) {
+      const [cx, , cz] = at(3.65, 0, 0);
+      crane(m, cx, cz, side, angle);
+    } else if (isSouk) {
+      const [sx, , sz] = at(3.35, 0, 0);
+      souk(sx, y, sz, angle, silk[(i + (side + 1)) % 5]!);
     } else {
-      bed(m,px,y,z,1.32,3.8+variation*.91,angle);
-      if(variation<.4) palm(m,px,y+.42,z,5.1+variation*4.4);
-      else if(variation<.7) olive(m,px,y+.42,z,3.3+variation);
-      else for(const k of [-1,0,1]) cypress(m,px+k*Math.sin(angle)*1.25,y+.42,z+k*Math.cos(angle)*1.25,4.2+variation*2.35-k*k*1.6);
-    }
-    if(i%3!==1){
-      // A slatted water-facing bench, with iron feet clear of the walkers.
-      const bench=(depth:number,height:number)=>[
-        x+side*depth*Math.cos(angle)+2.67*Math.sin(angle),y+height,
-        z-side*depth*Math.sin(angle)+2.67*Math.cos(angle)] as Point;
-      for(const d of [-1,1]){
-        const [u,h,v]=bench(3.08,0);
-        m.box(u+d*.69*Math.sin(angle),h,v+d*.69*Math.cos(angle),.47,.43,.16,bronze,angle);
+      // Shift planter cleanly onto the -along bay (-2.35..+0.45) leaving a dedicated
+      // >= 0.85u stone alcove beside it for the water-facing bench (+1.31..+2.99).
+      const bedAlong = -0.95;
+      const bedLen = 2.45 + variation * 0.30;
+      const [bx, , bz] = at(3.65, bedAlong, 0);
+      const hasCenterTree = variation < 0.7;
+      bed(m, bx, y, bz, 1.28, bedLen, angle, hasCenterTree ? 0.42 : 0);
+      if (variation < 0.4) palm(m, bx, y + 0.44, bz, 4.8 + variation * 3.2);
+      else if (variation < 0.7) olive(m, bx, y + 0.44, bz, 3.1 + variation * 0.8);
+      else {
+        for (const k of [-1, 0, 1]) {
+          const [tx, , tz] = at(3.65, bedAlong + k * 0.76, 0);
+          cypress(m, tx, y + 0.44, tz, 3.4 + variation * 1.4 - k * k * 0.9);
+        }
       }
-      for(const k of [0,1,2])m.box(...bench(2.84+.19*k,.43),.16,.11,1.83,cedar,angle);
-      for(const k of [0,1])m.box(...bench(3.33,.54+.2*k),.12,.18,1.83,cedar,angle);
+    }
+    if (i % 3 !== 1 && !isCrane) {
+      // Water-facing slatted cedar bench in its own clear stone promenade recess
+      // (along = +2.15, span [+1.31..+2.99] -> >= 0.86u clear of planter & >= 2.0u from palm trunk!).
+      const benchAlong = 2.15;
+      for (const d of [-1, 1]) {
+        const [u, h, v] = at(3.12, benchAlong + d * 0.64, 0);
+        m.box(u, h, v, 0.46, 0.43, 0.15, bronze, angle);
+      }
+      for (const k of [0, 1, 2]) m.box(...at(2.90 + 0.18 * k, benchAlong, 0.43), 0.15, 0.11, 1.68, cedar, angle);
+      for (const k of [0, 1]) m.box(...at(3.38, benchAlong, 0.54 + 0.20 * k), 0.12, 0.18, 1.68, cedar, angle);
     }
     // Step down the sloping strip between the wharf and bank road.
     for(let k=-2;k<=2;k++){
@@ -296,7 +331,7 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
       const bx=riverCenterX(v)+side*(riverHalfWidth(v)+5.48);
       m.box(bx,-.15,v,1.5,.44,1.12,k%2?0xb39c7c:0xc2a987,angle);
       m.box(bx+.47*side,.29,v,.51,.21,1.12,0xe0c7a2,angle);
-      if(k===-2 && variation>.28)cypress(m,bx,.29,v,4.2+variation);
+      if(k===-2 && variation>.28)cypress(m,bx,.29,v,3.4+variation*.9);
       else if(loads>0 && Math.abs(k)<=1 && i%3!==0){
         const h=.46+.2*parcelSeed(v,i);
         m.taper(bx,.29,v,.18,.36,h,0x995131,7);
@@ -304,20 +339,55 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
         m.taper(bx,.51+h,v,.15,.17,.13,0xc17b4e,7);
       }
     }
-    lamp(x+0.5*side,y,z);
+    lamp(x+0.5*side,y,z, stage >= 3 ? 3.22 : stage >= 2 ? 2.98 : 2.58);
+    // Stage 3 metropolis splendor: ornate bronze-and-gold harbor braziers flanking major quay bays
+    if (stage >= 3 && (i === 4 || i === 8 || i === 10 || i === 14)) {
+      const [brx, , brz] = at(0.95, 2.35, 0);
+      m.taper(brx, y, brz, 0.34, 0.24, 0.38, stone, 6);
+      m.taper(brx, y + 0.38, brz, 0.16, 0.28, 0.42, bronze, 6);
+      m.taper(brx, y + 0.80, brz, 0.32, 0.36, 0.10, gold, 6);
+      m.taper(brx, y + 0.90, brz, 0.22, 0.06, 0.24, 0xffb200, 6);
+      lights.push(brx, y + 1.04, brz);
+      for (let k = 0; k < 10; k++) {
+        pools.push(brx, y + 0.036, brz);
+        poolColors.push(1.0, 0.48, 0.11);
+        for (const a of [k * tau / 10, (k + 1) * tau / 10]) {
+          pools.push(brx + Math.sin(a) * 2.2, y + 0.036, brz + Math.cos(a) * 2.2);
+          poolColors.push(0, 0, 0);
+        }
+      }
+    }
     for (const j of [-2,2]) {
       const bx = x+side*0.31+Math.sin(angle)*j;
       const bz = z+Math.cos(angle)*j;
-      m.taper(bx,-0.87,bz,0.19,0.17,1.43,cedar,6);
-      m.taper(bx,0.35,bz,0.22,0.22,0.13,bronze,6);
+      // Wet olive-slate waterline foundation collar + timber mooring bollard
+      m.taper(bx,-0.88,bz,0.28,0.24,0.44,0x3d4239,6);
+      m.taper(bx,-0.44,bz,0.20,0.17,1.00,cedar,6);
+      m.taper(bx,0.35,bz,0.22,0.22,0.13,stage >= 2 ? gold : bronze,6);
     }
-    if (loads>0 && i%(loads>10?3:5) === 2) {
+    // Irregular natural riverbank reed tufts & wet stone blocks along quay foundation waterlines
+    if (variation > 0.34 && !isCrane) {
+      const reedCount = 3 + Math.floor(variation * 3);
+      for (let r = 0; r < reedCount; r++) {
+        const along = (parcelSeed(i + r * 3.1, side * 5.7) - 0.5) * 4.2;
+        const [rx, , rz] = at(-0.18 - parcelSeed(r, i) * 0.22, along, 0);
+        const rh = 0.58 + parcelSeed(r * 2.3, z) * 0.48;
+        const start = m.positions.length;
+        const ang = parcelSeed(i, r) * Math.PI;
+        const ox = Math.cos(ang) * 0.08, oz = Math.sin(ang) * 0.08;
+        m.triangle([rx - ox, -0.62, rz - oz], [rx + ox, -0.62, rz + oz], [rx + oz * 1.4, -0.62 + rh, rz - ox * 1.4], r % 2 === 0 ? 0x52643a : 0x627345);
+        m.flutter(start, 0.72);
+      }
+      // Wet weathered foundation masonry ledge hugging the waterline
+      const [wx, , wz] = at(0.08, (variation - 0.5) * 1.4, 0);
+      m.box(wx, -0.82, wz, 0.46, 0.42, 2.2 + variation * 1.3, 0x474a40, angle);
+    }
+    if (loads>0 && !isCrane && !isSouk && i%(loads>10?3:5) === 2) {
       for (const k of [-1,0,1]) {
-        const bx = px + k*Math.sin(angle);
-        const bz = z+k*Math.cos(angle);
-        m.box(bx-1.11*side,y,bz,0.72,0.68,0.8,0xb67a44,angle);
-        m.box(bx-1.11*side,y+0.18,bz,0.76,0.08,0.82,cedar,angle);
-        m.box(bx-1.11*side,y+0.51,bz,0.76,0.08,0.82,cedar,angle);
+        const [cx, , cz] = at(2.38, -0.95 + k * 0.86, 0);
+        m.box(cx,y,cz,0.72,0.68,0.8,0xb67a44,angle);
+        m.box(cx,y+0.18,cz,0.76,0.08,0.82,cedar,angle);
+        m.box(cx,y+0.51,cz,0.76,0.08,0.82,cedar,angle);
       }
     }
   }
@@ -377,35 +447,46 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     }
     for (const end of [-1,1]) {
       const z = f.cz+end*(halfDepth-3.25);
-      bed(m,x,y,z,4.84,3.97);
-      olive(m,x,y+.42,z,4.83);
-      cypress(m,x+sign*1.45,y+.42,z+end*.79,6.8);
-      cypress(m,x+sign*1.6,y+.42,z-end*.89,4.25);
+      bed(m,x,y,z,4.84,3.97,0,0.52);
+      olive(m,x,y+.44,z,4.1);
+      cypress(m,x+sign*1.45,y+.44,z+end*.79,5.2);
+      cypress(m,x+sign*1.6,y+.44,z-end*.89,3.7);
       for (const k of [-1,1]) lamp(x+k*2.7,y,f.cz+end*length/2,3.85);
     }
     for (const end of [-1,1]) {
       const z = f.cz+end*(halfDepth-1.04);
       for (let i=0;i<4;i++) {
         const u=f.cx+sign*(5.6+i*2.72);
-        bed(m,u,y,z,2.61,1.47);
-        if(i===2)cypress(m,u,y+.45,z,3.8);
+        bed(m,u,y,z,2.61,1.47,0,i===2?0.36:0);
+        if(i===2)cypress(m,u,y+.45,z,3.5);
       }
     }
   }
   portFurniture(m,graph,berth);
-  return { masonry:m.geometry(), fabric:fabric.geometry(), basins, lights, pools, poolColors };
+  return {
+    plantings:(m as Park).plots??[],
+    shrubs:(m as Park).shrubs??[],
+    masonry:m.geometry(),
+    fabric:fabric.geometry(),
+    basins,
+    lights,
+    pools,
+    poolColors,
+  };
 }
 
 const lampGlass = 0xffb200;
 const lapis = 0x25445d;
 const firedClay = 0xae4a24;
+const _guildToneA = new Color();
+const _guildToneB = new Color();
 
 // Recessed round-headed windows, relief courses, four buttresses and
 // alternating glazed clay / bronze bands tie the campanile to the keep.
 function guildLantern(m:Masonry,b:BuildingRoadFootprint) {
   const gild=b.guild!, x=b.x,z=b.z,form=gild.seat%3;
   const r=Math.min(2.48,Math.min(b.halfW,b.halfD)*.65);
-  const tile=new Color(gild.tile).lerp(new Color(form===1?0x33515a:0xb45232),.58).getHex();
+  const tile=_guildToneA.setHex(gild.tile).lerp(_guildToneB.setHex(form===1?0x33515a:0xb45232),.58).getHex();
   const base=gild.top*.40;
   const shoulder=gild.top*.70+.9;
   const ledge=shoulder+2.55+form*.66;
@@ -461,98 +542,36 @@ function guildLantern(m:Masonry,b:BuildingRoadFootprint) {
   m.taper(x,peak+.49,z,.13,0,1.22,bronze,6);
 }
 
-// Sweep beyond the master grid too. Irregular river bends leave pieces of
-// otherwise valuable land outside the rectangular inventory of city blocks.
-function infill(m:Masonry,graph:CityRoadGraph,taken:Set<number>, annex:Masonry) {
-  const f=graph.castleForum, key=(i:number,j:number)=>i*65536+j;
-  const free=(i:number,j:number)=>{
-    const x=i*2+1,z=j*2+1;
-    return !taken.has(key(i,j)) && Math.abs(x-riverCenterX(z))>riverHalfWidth(z)+7 &&
-      (x<f.minX-2 || x>f.maxX+2 || z<f.minZ-2 || z>f.maxZ+2);
-  };
-  let inner=0,outer=0;
-  for(let j=-64;j<64;j++) for(let i=-66;i<66;i++){
-    const x=i*2+4,z=j*2+4;
-    const d=Math.hypot(x,z);
-    const prime=d<99 || (Math.abs(x-riverCenterX(z))<55 && Math.abs(z)<132);
-    if((!prime && (outer>=165 || d>142)) || (prime && inner>=125))continue;
-    if(!free(i+1,j+1))continue;
-    let room=true;
-    for(let u=0;u<4 && room;u++)for(let v=0;v<4;v++)if(!free(i+u,j+v)){room=false;break;}
-    if(!room)continue;
-    for(let u=0;u<4;u++)for(let v=0;v<4;v++)taken.add(key(i+u,j+v));
-    const s=parcelSeed(i,j);
-    const block=prime?m:annex;
-    if(prime)inner++;else outer++;
-    block.box(x,0,z,7.86,.13,7.91,0xb59570);
-    if(prime && s<.36){
-      block.box(x,.13,z,6.7,.32,6.7,stone);
-      block.box(x,.45,z,6.25,.18,6.25,0x64623c);
-      cypress(block,x-1.94,.63,z-1.7,5.6+s*7);
-      cypress(block,x-1.94,.63,z+1.7,4.7+s*4);
-      olive(block,x+1.1,.63,z,4.62,true);
-    }else{
-      const h=prime?2.7+s*1.9:6.7+s*12;
-      const roof=prime?(s>.74?lapis:0x9a4933):0x72331d;
-      block.box(x-.51,.13,z-.96,5.55,h,4.87,prime?0xd4b67c:0xa97847);
-      block.box(x-.51,h+.08,z-.96,5.9,.26,5.19,bronze);
-      block.box(x-.51,h+.34,z-.96,6.14,.31,5.25,roof);
-      block.box(x-.51,h+.65,z-.96,4.94,.38,4.12,roof);
-      block.box(x-.51,h+1.03,z-.96,3.98,.28,2.85,roof);
-      for(const u of [-2,-.54,.92]){
-        block.box(x+u,.14,z+1.5,1.16,1.92,.1,cedar);
-        if(h>4)block.box(x+u,h-1.61,z+1.51,.82,1.09,.12,lampGlass);
-      }
-      for(const k of [0,1,2])block.box(x+1.7,.14+k*.43,z+2.74,2.96-k*.47,.39,1.35,k===1?cedar:0x9c5e38);
-      // Painted lintel, service shutters and coping give the backs of the
-      // courts as much relief as their doorways when orbiting.
-      block.box(x-.51,h-.38,z-.96,5.69,.2,4.98,cedar);
-      block.box(x-.51,.29,z-.96,5.64,.27,4.98,0x897250);
-      for(const side of [-1,1]){
-        block.box(x-.51+side*2.8,h*.47,z-.96,.14,.95,2.77,lapis);
-        block.box(x-.51+side*1.27,h*.47,z-3.41,.84,.92,.11,cedar);
-      }
-      if(prime)cypress(block,x+3.03,.14,z-2.37,5.4+s);
-      if(!prime){
-        block.taper(x+1.25,h+.6,z-1.64,.52,.33,4.8,bronze,7);
-        block.taper(x+1.25,h+5.25,z-1.64,.47,.47,.42,lampGlass,7);
-        block.box(x-.5,h-2,z-.96,5.7,.27,5,gold);
-      }
-    }
-  }
-  // Narrow residual lots between the towpath and the first diagonal road
-  // cannot host a warehouse. Fit planted terraces on the same exclusion grid.
-  let plots=0;
-  for(let j=-68;j<68 && plots<165;j++)for(let i=-43;i<43;i++){
-    const x=i*2+2,z=j*2+2;
-    if(Math.abs(x-riverCenterX(z))>55 || !free(i,j) || !free(i+1,j) ||
-      !free(i,j+1) || !free(i+1,j+1))continue;
-    for(const u of [i,i+1])for(const v of [j,j+1])taken.add(key(u,v));
-    const s=parcelSeed(x,z);
-    m.box(x,.01,z,3.8,.33,3.86,stone);
-    m.box(x,.34,z,3.52,.23,3.51,0x66653e);
-    if(s>.5)cypress(m,x,.57,z,5+s*2);
-    else olive(m,x,.57,z,3.62,true);
-    plots++;
-  }
-
-  // Distribute terracotta planters along residual single-cell strips. The
-  // same conservative road and parcel mask keeps these inside the curb.
-  for(let j=-69;j<69;j++) for(let i=-40;i<40;i++) {
-    const x=i*2+1,z=j*2+1;
-    if(Math.abs(x-riverCenterX(z))>50 || !free(i,j))continue;
-    const s=parcelSeed(x,z);
-    if(s<.29 || (!free(i+1,j) && !free(i,j+1)))continue;
-    m.box(x,.02,z,1.88,.32,1.88,0xb57851);
-    m.box(x,.34,z,1.68,.22,1.68,0x89854e);
-    if(s>.66) cypress(m,x,.56,z,3.2+s*1.9);
-    else crown(m,x,.5,z,.86,1.62,0x737942,6);
-    taken.add(key(i,j));
-  }
+type Surface=Record<string,{data:Float32Array;size:number}>;
+export type CourtMap=Pick<CityRoadGraph,"cityBlocks"|"castleForum"|"roadNodes"|"roadSegments">;
+export type CourtRequest={
+  revision:number;
+  map:CourtMap;
+  lots:readonly BuildingRoadFootprint[];
+  stage:number;
+  totalBuildings?:number;
+};
+function packSurface(g:BufferGeometry):Surface {
+  const arrays:Surface={};
+  for(const [key,a] of Object.entries(g.attributes))
+    arrays[key]={data:a.array as Float32Array,size:a.itemSize};
+  return arrays;
 }
+function unpackSurface(arrays:Surface) {
+  const g=new BufferGeometry();
+  for(const [key,a] of Object.entries(arrays))g.setAttribute(key,new BufferAttribute(a.data,a.size));
+  return g;
+}
+export function makeCourts({map,lots,stage,revision,totalBuildings}:CourtRequest){
+  const works:Park=new Masonry(),plots:Planting[]=[];
+  const court=plantCourtyards(map,lots,stage,works,null,plots,totalBuildings);
+  return {revision,tiles:partition(court,21),court:packSurface(court),works:packSurface(works.geometry()),plots,orchards:works.plots??[]};
+}
+type CourtResult=ReturnType<typeof makeCourts>;
 
-export function plantCourtyards(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[],stage=3,annex=new Masonry()) {
-  const m = new Masonry();
+export function plantCourtyards(graph: CourtMap, footprints: readonly BuildingRoadFootprint[],stage=3,_annex=new Masonry(),towers?:Masonry|null,plots:Planting[]=[],totalBuildings?:number) {
+  const m:Park = new Masonry();
+  m.plots=plots;
   const taken = new Set<number>();
   const key = (i: number,j: number) => i*65536+j;
   const mark = (x: number,z: number,w: number,d: number) => {
@@ -560,36 +579,51 @@ export function plantCourtyards(graph: CityRoadGraph, footprints: readonly Build
       for(let j=Math.floor((z-d)/2);j<=Math.floor((z+d)/2);j++) taken.add(key(i,j));
   };
   const guilds=new Set<number>();
+  const exclusions: ExclusionZone[] = [];
   for (const b of footprints) {
-    if(stage>=2 && b.guild && !guilds.has(b.guild.seat)){
-      guildLantern(m,b);
+    if(towers!==null && stage>=2 && b.guild && !guilds.has(b.guild.seat)){
+      guildLantern(towers??m,b);
       guilds.add(b.guild.seat);
     }
+    const isDecor = /^decor/i.test(b.poolKey);
+    const isRock = /rockOutcrop|macroAqueductRock/i.test(b.poolKey);
     const s = Math.abs(Math.sin(b.yaw)), c = Math.abs(Math.cos(b.yaw));
-    const setback=stage>=3 ? .34 : .91;
+    const setback = isDecor ? 1.75 : isRock ? 1.15 : .91;
     mark(b.x,b.z,b.halfW*c+b.halfD*s+setback,b.halfD*c+b.halfW*s+setback);
+    if (isDecor) {
+      exclusions.push({ x: b.x, z: b.z, r: Math.hypot(b.halfW, b.halfD) + 1.35 });
+    } else if (isRock) {
+      exclusions.push({ x: b.x, z: b.z, r: Math.hypot(b.halfW, b.halfD) + 0.85 });
+    }
   }
+  const isClearOfExclusions = (tx: number, tz: number) => {
+    for (let k = 0; k < exclusions.length; k++) {
+      const ex = exclusions[k]!;
+      if ((tx - ex.x) ** 2 + (tz - ex.z) ** 2 < ex.r * ex.r) return false;
+    }
+    return true;
+  };
   for (const seg of graph.roadSegments) {
     const a=graph.roadNodes[seg.u]!, b=graph.roadNodes[seg.v]!;
-    const margin=seg.width/2+(stage>=3 ? .67 : 1.18);
+    const margin=seg.width/2+1.18;
     const steps=Math.max(1,Math.ceil(seg.length/2));
     for (let i=0;i<=steps;i++) mark(a.x+(b.x-a.x)*i/steps,a.z+(b.z-a.z)*i/steps,margin,margin);
   }
-  if (stage<3) cultivate(m,graph,taken,stage);
-  else {
-    infill(m,graph,taken,annex);
-    roofLife(m,footprints);
-  }
+  // Keep open floodplain outside recorded districts as cultivated agricultural
+  // fields and orchards across every settlement stage (never stamp synthetic
+  // box-roof warehouses or stone-bordered tree grids onto unbuilt riverbanks).
+  cultivate(m,graph,taken,stage,exclusions,totalBuildings);
+  if (stage>=2) roofLife(m,footprints);
   let planted=0;
   for (const b of graph.cityBlocks) {
     if (b.isCivicPlaza || planted >= 450) continue;
     for (let j=0;j<6;j++) {
       const x=b.x+(j%3-1)*b.width*0.215, z=b.z+(j<3?1:-1)*b.depth*0.19;
       if (taken.has(key(Math.floor(x/2), Math.floor(z/2)))) continue;
+      if (!isClearOfExclusions(x, z)) continue;
       const seed=Math.abs(Math.sin(31*x+45*z));
-      const h=2+seed*3;
-      if(seed<.44)cypress(m,x,0,z,3+h);
-      else olive(m,x,0,z,h,true);
+      if(seed<.44)cypress(m,x,0,z,2.9+seed*2.0);
+      else olive(m,x,0,z,2.2+seed*1.4,true);
       mark(x,z,1.98,1.98);
       planted++;
     }
@@ -661,7 +695,7 @@ function createPharos() {
     place(b:HarborBerthAnchor,tier:number) {
       enabled=tier>=7;
       const x=(tier>=10?-4.22:-4.18)*1.12,z=(tier>=10?-2.48:-2.42)*1.12;
-      const y=.18+(tier>=10?7.84:6.4)*1.12;
+      const y=.24+(tier>=10?7.84:6.4)*1.12;
       const c=Math.cos(b.yaw),s=Math.sin(b.yaw);
       group.position.set(b.x+x*c+z*s,y,b.z+z*c-x*s);
       glint.position.y=-y-.49;
@@ -679,13 +713,17 @@ function createPharos() {
   };
 }
 
-export function createRiverfront(water:Material) {
+export function createRiverfront(water:Material,assets:AssetRegistry,mats:ObservatoryMaterials,
+  createWorker?:()=>Worker,repaint:()=>void=()=>{}) {
+  const grove=createGroves(assets,mats),orchards=createGroves(assets,mats);
+  let onShore:Planting[]=[],inCourts:Planting[]=[];
   const porters=createPorters(),pharos=createPharos();
   const group = new Group();
   const surface = new MeshLambertMaterial({vertexColors:true,side:DoubleSide});
   const shore = new Mesh(new BufferGeometry(),surface);
   const clock={value:0};
   const fountains=createFountains(clock);
+  let spray=true;
   group.add(fountains.water);
   // Weight only foliage and hanging cloth. A shared world phase lets
   // gusts travel along both banks without bending trunks or parapets.
@@ -731,6 +769,23 @@ export function createRiverfront(water:Material) {
           totalEmissiveRadiance+=vec3(2.4,.93,.14)*max(uLitBays,uEra*.79);
         }`);
   };
+  // One shared monument mesh. A second pigment stream follows the seat
+  // owning each triangle, so the split never depends on duplicate models.
+  const guildMaterial=masonry.clone();
+  guildMaterial.onBeforeCompile=(shader,renderer)=>{
+    masonry.onBeforeCompile(shader,renderer);
+    shader.uniforms.uWhiteout=mats.uniforms.uWhiteout;
+    shader.vertexShader="attribute vec3 district; uniform float uWhiteout;\n"+shader.vertexShader.replace(
+      "#include <color_vertex>",`#include <color_vertex>
+      vColor.rgb=mix(vColor.rgb,district*(.78+.22*dot(vColor.rgb,vec3(.21,.72,.07))),uWhiteout);`);
+  };
+  const guilds = new Mesh(new BufferGeometry(),guildMaterial);
+  let spires="";
+  const towers=new Map<number,{key:string;surface:Surface}>();
+  const courses:{seat:number;start:number;end:number;last:number}[]=[];
+  const tone=new Color();
+  guilds.name="Guild belltowers";
+  guilds.castShadow=guilds.receiveShadow=true;
   const canopy = new Mesh(new BufferGeometry(),masonry);
   canopy.name="CityCourts";
   shore.name="RiverMarkets";
@@ -750,16 +805,19 @@ export function createRiverfront(water:Material) {
   }));
   beacons.visible=annex.visible=standards.visible=false;
   annex.receiveShadow=true;
-  group.add(annex,standards,beacons);
+  group.add(annex,standards,beacons,grove.group,orchards.group);
   // Preserve the D100 buildings. Express observed score growth through an
   // illustrative peripheral works layer, without creating any observer IDs.
   let ratio=1;
+  let flagStreets:readonly AvenueLight[]|undefined;
   function setWorks(){
     const growth=Math.min(1,Math.log(Math.max(1,ratio))/Math.log(40));
     era.value=growth;
     beacons.visible=standards.visible=growth>.025;
-    annex.visible=growth>.10;
+    annex.visible=growth>.10 && Boolean(annex.geometry.getAttribute("position")?.count);
     annex.scale.y=.25+.87*growth;
+    orchards.group.visible=annex.visible;
+    orchards.group.scale.y=annex.scale.y;
     standards.scale.y=.77+.55*growth;
     beacons.scale.y=standards.scale.y;
   }
@@ -784,29 +842,111 @@ export function createRiverfront(water:Material) {
         gl_FragColor=vec4(vec3(1.,0.46,0.12)*(0.58*falloff+3.8*pow(falloff,14.)),uNight);
       }`,
   }));
-  group.add(shore,canopy,pools,lights,fabric,porters.group,pharos.group);
+  group.add(guilds,shore,canopy,pools,lights,fabric,porters.group,pharos.group);
   let lastStage=-1,lastLoads=-1;
   let current: CityRoadGraph | null = null;
   let streets: readonly AvenueLight[] | undefined;
+  // A single outstanding job and one overwriteable pending slot bound both
+  // memory and latency on a fast timeline. A scrub or run change supersedes
+  // every older job. The measured seats and their guilds always update now.
+  let worker:Worker|undefined, disabled=false, busy=false;
+  let latest:CourtRequest|undefined;
+  let revision=0;
+  let lastCourtsGraph: CityRoadGraph | null = null;
+  let lastCourtsStage = -1;
+  let lastCourtsFrontier = -1;
+  let lastCourtsFootprintLen = -1;
+  let lastCourtsFootprintHash = 0;
+  function showCourts(data:CourtResult){
+    canopy.geometry.dispose();
+    annex.geometry.dispose();
+    canopy.geometry=unpackSurface(data.court);
+    stageTiles(canopy.geometry,data.tiles);
+    annex.geometry=unpackSurface(data.works);
+    inCourts=data.plots;
+    grove.plant(onShore,inCourts);
+    orchards.plant(data.orchards);
+    setWorks();
+  }
+  function fallback(){
+    worker?.terminate();
+    worker=undefined;
+    disabled=true;
+    busy=false;
+    const job=latest;
+    latest=undefined;
+    if(job){showCourts(makeCourts(job));repaint()}
+  }
+  function dispatch(){
+    if(!latest || busy)return;
+    try{
+      if(!worker){
+        worker=createWorker!();
+        worker.onerror=e=>{e.preventDefault();fallback()};
+        worker.onmessageerror=fallback;
+        worker.onmessage=({data}:MessageEvent<CourtResult>)=>{
+          busy=false;
+          if(latest?.revision===data.revision){
+            latest=undefined;
+            showCourts(data);
+            repaint();
+          }
+          dispatch();
+        };
+      }
+      busy=true;
+      worker.postMessage(latest);
+    }catch{fallback()}
+  }
+
   return {
     group,
+    guilds,
+    tintGuilds(view:InfoView,pigment:(seat:number,view:InfoView)=>number){
+      const attr=guilds.geometry.getAttribute("district");
+      if(!attr)return;
+      for(const row of courses){
+        const hex=pigment(row.seat,view);
+        if(row.last===hex)continue;
+        tone.setHex(hex);
+        for(let i=row.start;i<row.end;i++)attr.setXYZ(i,tone.r,tone.g,tone.b);
+        attr.needsUpdate=true;
+        row.last=hex;
+      }
+    },
+    setActivity(crowds:boolean,jets:boolean){
+      porters.group.visible=crowds;
+      spray=jets;
+      fountains.water.visible=jets && !!fountains.water.geometry.getAttribute("position")?.count;
+    },
     animate(time:number) {
       clock.value=time;
       pharos.animate(time);
-      porters.animate(time);
+      if(porters.group.visible)porters.animate(time);
     },
     setMachine(visual:MachineEraVisualState){
       ratio=visual.active && Number.isFinite(visual.scoreMultiplier) ? visual.scoreMultiplier! : 1;
       setWorks();
     },
     setBeacon:pharos.place,
-    rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number, berth:HarborBerthAnchor,tier:number) {
+    rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number, berth:HarborBerthAnchor,tier:number,streaming=false,totalBuildings?:number) {
+      const sameDistrict=graph===current && stage===lastStage;
       pharos.place(berth,tier);
       porters.sync(graph,stage,loads,berth);
       const bucket=loads>10?11:loads>0?1:0;
+      // Most expansion is in local side streets. Preserve the waterfront
+      // when the boulevard lamp coordinates and load tier have not changed.
+      if(streets && avenues && avenues.length===streets.length && avenues.every((a,i)=>{
+        const b=streets![i]!;
+        return a.x===b.x && a.z===b.z && a.ux===b.ux && a.uz===b.uz && a.district===b.district;
+      }))avenues=streets;
       if (graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket) {
         const data = buildPromenade(graph,avenues,stage,bucket,berth);
+        onShore=data.plantings;
+        grove.plantShrubs(data.shrubs);
+        if(!footprints)grove.plant(onShore,inCourts);
         fountains.place(data.basins);
+        fountains.water.visible &&= spray;
         lastStage=stage;
         lastLoads=bucket;
         fabric.geometry.dispose();
@@ -831,9 +971,73 @@ export function createRiverfront(water:Material) {
         lights.geometry.setAttribute("position",new Float32BufferAttribute(data.lights,3));
       }
       if (!footprints) return;
-      canopy.geometry.dispose();
-      const works=new Masonry(),flags=new Masonry(), points:number[]=[];
-      canopy.geometry = plantCourtyards(graph,footprints,stage,works);
+      const seats=new Map<number,BuildingRoadFootprint>();
+      if(stage>=2)for(const b of footprints)if(b.guild && !seats.has(b.guild.seat))seats.set(b.guild.seat,b);
+      const signatures=Array.from(seats.values(),b=>[b.guild!.seat,b.x,b.z,
+        Math.min(2.48,Math.min(b.halfW,b.halfD)*.65),b.guild!.top,b.guild!.tile].join(","));
+      const signature=signatures.join("|");
+      if(spires!==signature){
+        spires=signature;
+        let size=0;
+        courses.length=0;
+        for(const [seat,b] of seats){
+          const key=signatures[courses.length]!;
+          let item=towers.get(seat);
+          if(item?.key!==key){
+            const builder=new Masonry();
+            guildLantern(builder,b);
+            item={key,surface:packSurface(builder.geometry())};
+            towers.set(seat,item);
+          }
+          const end=size+item.surface.position!.data.length/3;
+          courses.push({seat,start:size,end,last:-1});
+          size=end;
+        }
+        // Pack surviving surfaces into one draw without retessellating
+        // their arches, caps, lanterns and normals on a neighbor's promotion.
+        const mesh=new BufferGeometry();
+        for(const channel of ["position","normal","color"]){
+          const data=new Float32Array(size*3);
+          for(const row of courses)data.set(towers.get(row.seat)!.surface[channel]!.data,row.start*3);
+          mesh.setAttribute(channel,new BufferAttribute(data,3));
+        }
+        mesh.setAttribute("district",new BufferAttribute(new Float32Array(size*3).fill(1),3));
+        guilds.geometry.dispose();
+        guilds.geometry=mesh;
+      }
+      const frontierBucket = totalBuildings !== undefined && totalBuildings < 80 ? 0 : 1;
+      let fpHash = 2166136261 >>> 0;
+      for (let i = 0; i < footprints.length; i++) {
+        const b = footprints[i]!;
+        fpHash = Math.imul(fpHash ^ Math.round(b.x * 4), 16777619) >>> 0;
+        fpHash = Math.imul(fpHash ^ Math.round(b.z * 4), 16777619) >>> 0;
+        fpHash = Math.imul(fpHash ^ Math.round(b.halfW * 8), 16777619) >>> 0;
+      }
+      const courtsUnchanged =
+        graph === lastCourtsGraph &&
+        stage === lastCourtsStage &&
+        frontierBucket === lastCourtsFrontier &&
+        footprints.length === lastCourtsFootprintLen &&
+        fpHash === lastCourtsFootprintHash;
+      if (!courtsUnchanged) {
+        lastCourtsGraph = graph;
+        lastCourtsStage = stage;
+        lastCourtsFrontier = frontierBucket;
+        lastCourtsFootprintLen = footprints.length;
+        lastCourtsFootprintHash = fpHash;
+        const {cityBlocks,castleForum,roadNodes,roadSegments}=graph;
+        const job={revision:++revision,map:{cityBlocks,castleForum,roadNodes,roadSegments},lots:footprints,stage,totalBuildings};
+        if(streaming && sameDistrict && !disabled && createWorker){
+          latest=job;
+          dispatch();
+        }else{
+          latest=undefined;
+          showCourts(makeCourts(job));
+        }
+      }
+      const flags=new Masonry(),points:number[]=[];
+      if(flagStreets===avenues)return;
+      flagStreets=avenues;
       // A hanging, split-tail vermilion standard per avenue cluster. The
       // braziers follow the existing curb positions, never the active lanes.
       for(const {x,z,ux,uz} of avenues ?? []){
@@ -855,9 +1059,8 @@ export function createRiverfront(water:Material) {
         flags.triangle(point(1.13,3.8),point(2.13,3.8),point(2.13,4.84),0xc03815);
         flags.flutter(silkStart,1.24);
       }
-      for(const o of [standards,annex,beacons])o.geometry.dispose();
+      for(const o of [standards,beacons])o.geometry.dispose();
       standards.geometry=flags.geometry();
-      annex.geometry=works.geometry();
       beacons.geometry=new BufferGeometry().setAttribute("position",new Float32BufferAttribute(points,3));
       setWorks();
     },
@@ -870,11 +1073,16 @@ export function createRiverfront(water:Material) {
       lights.material.uniforms.uNight!.value = t;
     },
     dispose() {
-      for (const o of [shore,canopy,pools,lights,fabric,annex,standards,beacons,...basins]) o.geometry.dispose();
+      latest=undefined;
+      worker?.terminate();
+      for (const o of [guilds,shore,canopy,pools,lights,fabric,annex,standards,beacons,...basins]) o.geometry.dispose();
       fountains.dispose();
+      grove.dispose();
+      orchards.dispose();
       porters.dispose();
       pharos.dispose();
       beacons.material.dispose();
+      guildMaterial.dispose();
       masonry.dispose();
       silkMat.dispose();
       surface.dispose();

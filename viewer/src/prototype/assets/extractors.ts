@@ -51,7 +51,7 @@ const ACCENT = {
   horseMuzzle: 0xa2724d,
   horseSock: 0x4b2a17,
   horseMane: 0x331d11,
-  grassBase: 0x6c8948,
+  grassBase: 0x6f7f47,
   brickVivid: 0xc44e2d,
   wineBurgundy: 0x7a233d,
   breadCrust: 0xd9963c,
@@ -66,7 +66,7 @@ const ACCENT = {
   waterFoam: 0xcbe8ec,
   flowerRose: 0xc84b52,
   flowerMarigold: 0xe6a82e,
-  lawnBright: 0x5c8b43,
+  lawnBright: 0x6a7e46,
   hedgeDark: 0x2c5224,
   brassBright: 0xdfa944,
   skinWarm: 0xdca57c,
@@ -758,10 +758,100 @@ function addHaybale(c: MeshComposer, w: number, h: number, d: number, x: number,
 }
 
 /** Sculpted wooden cargo crate with darker structural frame rim. */
+/** Wooden cargo crate with raised dark timber bands inset 0.025u from top/bottom lids (ZERO Z-fighting!). */
 function addCrate(c: MeshComposer, s: number, x: number, y: number, z: number, ry = 0): void {
   c.box(s, s, s, PALETTE.timberLight, x, y, z, ry);
-  c.box(s + 0.04, 0.08, s + 0.04, PALETTE.timberDark, x, y, z, ry);
-  c.box(s + 0.04, 0.08, s + 0.04, PALETTE.timberDark, x, y + s - 0.08, z, ry);
+  c.box(s + 0.04, 0.07, s + 0.04, PALETTE.timberDark, x, y + 0.025, z, ry);
+  c.box(s + 0.04, 0.07, s + 0.04, PALETTE.timberDark, x, y + s - 0.095, z, ry);
+}
+
+/** Recessed stone-coped water basin/canal (`>= 0.08u` strict water clearance above basin floor, zero corner Z-fighting!). */
+function addRecessedWaterBasin(
+  c: MeshComposer,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  d: number,
+  h: number,
+  copingHex: number = PALETTE.stoneLight,
+  rimW = 0.14,
+): void {
+  const rim = Math.min(rimW, w * 0.24, d * 0.24);
+  const innerW = Math.max(0.12, w - rim * 2);
+  const innerD = Math.max(0.12, d - rim * 2);
+  const floorH = Math.max(0.04, h - 0.13);
+  const wallTopY = y + h - 0.01;
+  const wallH = Math.max(0.07, wallTopY - (y + floorH));
+
+  c.box(w, floorH, d, PALETTE.stoneDark, x, y, z);
+  c.box(w, wallH, rim, PALETTE.stoneMid, x, y + floorH, z - (d * 0.5 - rim * 0.5));
+  c.box(w, wallH, rim, PALETTE.stoneMid, x, y + floorH, z + (d * 0.5 - rim * 0.5));
+  c.box(rim, wallH, innerD, PALETTE.stoneMid, x - (w * 0.5 - rim * 0.5), y + floorH, z);
+  c.box(rim, wallH, innerD, PALETTE.stoneMid, x + (w * 0.5 - rim * 0.5), y + floorH, z);
+
+  const capW = rim + 0.02;
+  c.box(w + 0.04, 0.05, capW, copingHex, x, wallTopY, z - (d * 0.5 - rim * 0.5 + 0.01));
+  c.box(w + 0.04, 0.05, capW, copingHex, x, wallTopY, z + (d * 0.5 - rim * 0.5 + 0.01));
+  c.box(capW, 0.05, Math.max(0.06, innerD - 0.01), copingHex, x - (w * 0.5 - rim * 0.5 + 0.01), wallTopY, z);
+  c.box(capW, 0.05, Math.max(0.06, innerD - 0.01), copingHex, x + (w * 0.5 - rim * 0.5 + 0.01), wallTopY, z);
+
+  const waterBotY = y + floorH + 0.02;
+  const waterTopY = y + h - 0.03;
+  const waterH = Math.max(0.07, waterTopY - waterBotY);
+  c.box(Math.max(0.08, innerW - 0.02), waterH, Math.max(0.08, innerD - 0.02), ACCENT.turquoiseWater, x, waterBotY, z);
+}
+
+const EXTRACTOR_BOTANICAL_GREENS = [0x2d4a2b, 0x3b5e36, 0x4f7744, 0x668d54] as const;
+
+/** Multi-tuft sculpted botanical hedgerow replacing flat green boxes across parks, monuments, castles & orchards. */
+function addSculptedHedgeRow(
+  c: MeshComposer,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  d: number,
+  h: number,
+  opts: {
+    curb?: boolean;
+    bright?: boolean;
+    maxTufts?: number;
+    blossoms?: boolean;
+    segs?: number;
+  } = {},
+): void {
+  const alongX = w >= d;
+  const span = alongX ? w : d;
+  const cross = alongX ? d : w;
+  let baseY = y;
+  if (opts.curb) {
+    const curbH = Math.min(0.14, h * 0.38);
+    c.box(w, curbH, d, PALETTE.stoneLight, x, y, z);
+    baseY = y + curbH;
+  }
+  const shrubH = Math.max(0.14, y + h - baseY);
+  const maxT = opts.maxTufts ?? 4;
+  const count = Math.max(1, Math.min(maxT, Math.round(span / Math.max(0.28, cross * 1.15))));
+  const rCross = Math.max(0.08, cross * 0.44);
+  const rAlong = Math.min(span * 0.45, Math.max(rCross, (span / Math.max(1, count)) * 0.50));
+  const usable = Math.max(0, span - rAlong * 2.18);
+  const segs = opts.segs ?? 5;
+  for (let i = 0; i < count; i++) {
+    const frac = count === 1 ? 0 : i / (count - 1) - 0.5;
+    const alongOff = frac * usable;
+    const latOff = ((i % 2) * 2 - 1) * Math.min(cross * 0.04, Math.max(0, cross * 0.5 - rCross * 1.09));
+    const px = alongX ? x + alongOff : x + latOff;
+    const pz = alongX ? z + latOff : z + alongOff;
+    const seed = x * 1.9 + z * 2.3 + i * 1.41;
+    const col = EXTRACTOR_BOTANICAL_GREENS[(i + (opts.bright ? 2 : 0)) % EXTRACTOR_BOTANICAL_GREENS.length]!;
+    const hVar = shrubH * (0.88 + ((i * 5 + 1) % 3) * 0.06);
+    addOrganicLeafCluster(c, alongX ? rAlong : rCross, hVar, alongX ? rCross : rAlong, segs, col, px, baseY, pz, seed, 0.66);
+    if (opts.blossoms && i % 2 === 0) {
+      const bCol = i % 4 === 0 ? ACCENT.flowerRose : ACCENT.flowerMarigold;
+      addOrganicLeafCluster(c, Math.min(0.11, rCross * 0.42), Math.min(0.11, shrubH * 0.34), Math.min(0.11, rCross * 0.42), 4, bCol, px, baseY + hVar * 0.72, pz, seed + 0.8, 0.56);
+    }
+  }
 }
 
 /** Tied burlap grain/produce sack sitting cleanly at `y`. */
@@ -1224,12 +1314,9 @@ function buildFarmL1(): AssetBundle {
   const b = new MeshComposer();
   const r = new MeshComposer();
 
-  // Rural soil base + stone-coped irrigation channel (`ACCENT.turquoiseWater` -> live water ripples!)
+  // Rural soil base + recessed stone-coped irrigation channel (`>= 0.08u` strict water clearance!)
   b.box(6.5, 0.08, 6.5, PALETTE.soilDark, 0, 0, 0);
-  b.box(6.3, 0.16, 0.64, PALETTE.stoneMid, 0, 0.06, 2.74);
-  b.box(6.34, 0.05, 0.12, PALETTE.stoneLight, 0, 0.21, 2.46);
-  b.box(6.34, 0.05, 0.12, PALETTE.stoneLight, 0, 0.21, 3.02);
-  b.box(6.1, 0.09, 0.36, ACCENT.turquoiseWater, 0, 0.14, 2.74);
+  addRecessedWaterBasin(b, 0, 0.06, 2.74, 6.3, 0.64, 0.18, PALETTE.stoneLight, 0.12);
 
   // Split-rail wooden fences anchored by low warm limestone corner piers
   addSplitRailFence(b, -3.14, -3.14, -3.14, 2.25, 0.06, 5);
@@ -1284,10 +1371,7 @@ function buildFarmL2(): AssetBundle {
   b.box(3.4, 0.18, 3.2, PALETTE.stoneMid, 1.65, 0.06, -1.65); // raised NE wheat terrace curb
   b.box(3.46, 0.05, 3.26, PALETTE.stoneLight, 1.65, 0.21, -1.65);
   b.box(3.15, 0.12, 2.95, PALETTE.soilDark, 1.65, 0.17, -1.65);
-  b.box(6.6, 0.18, 0.66, PALETTE.stoneMid, 0, 0.06, 2.94);
-  b.box(6.64, 0.05, 0.12, PALETTE.stoneLight, 0, 0.23, 2.66);
-  b.box(6.64, 0.05, 0.12, PALETTE.stoneLight, 0, 0.23, 3.22);
-  b.box(6.35, 0.10, 0.38, ACCENT.turquoiseWater, 0, 0.15, 2.94);
+  addRecessedWaterBasin(b, 0, 0.06, 2.94, 6.6, 0.66, 0.20, PALETTE.stoneLight, 0.12);
 
   // Warm limestone dry-stone North boundary wall + rustic split-rail side fences
   addDryStoneWall(b, -3.32, -3.32, 3.32, -3.32, 0.06, 0.42, 0.22);
@@ -1334,8 +1418,7 @@ function buildFarmL2(): AssetBundle {
   b.dodeca(0.42, PALETTE.strawGold, -2.42, 0.66, -0.15, 1.15, 0.72, 0.82, 0.22);
   addHaybale(b, 0.82, 0.46, 0.50, -0.55, 0.08, -0.18, -0.1);
   addHaybale(b, 0.76, 0.44, 0.48, -0.55, 0.54, -0.18, 0.15);
-  b.box(0.98, 0.30, 0.48, PALETTE.stoneLight, 0.10, 0.08, -2.65);
-  b.box(0.78, 0.10, 0.30, ACCENT.turquoiseWater, 0.10, 0.30, -2.65);
+  addRecessedWaterBasin(b, 0.10, 0.08, -2.65, 0.98, 0.48, 0.28, PALETTE.stoneLight, 0.09);
 
   return {
     id: "farmL2",
@@ -1349,16 +1432,13 @@ function buildFarmL3(): AssetBundle {
   const b = new MeshComposer();
   const r = new MeshComposer();
 
-  // Grand Grain Estate: warm dressed-limestone dry-stone estate walls + stone-coped irrigation canal
+  // Grand Grain Estate: warm dressed-limestone dry-stone estate walls + recessed stone-coped irrigation canal
   b.box(7.3, 0.08, 7.3, PALETTE.soilDark, 0, 0, 0);
-  b.box(7.1, 0.22, 0.72, PALETTE.stoneMid, 0, 0.06, 3.10);
-  b.box(7.14, 0.05, 0.12, PALETTE.stoneLight, 0, 0.26, 2.80);
-  b.box(7.14, 0.05, 0.12, PALETTE.stoneLight, 0, 0.26, 3.40);
-  b.box(6.8, 0.12, 0.42, ACCENT.turquoiseWater, 0, 0.17, 3.10);
+  addRecessedWaterBasin(b, 0, 0.06, 3.10, 7.1, 0.72, 0.23, PALETTE.stoneLight, 0.13);
   // Crisp timber footbridge with low side kerbs crossing the irrigation canal
-  b.box(1.15, 0.08, 0.94, PALETTE.timberLight, -0.65, 0.29, 3.10);
-  b.box(0.08, 0.10, 0.96, PALETTE.timberDark, -1.18, 0.33, 3.10);
-  b.box(0.08, 0.10, 0.96, PALETTE.timberDark, -0.12, 0.33, 3.10);
+  b.box(1.15, 0.08, 0.94, PALETTE.timberLight, -0.65, 0.33, 3.10);
+  b.box(0.08, 0.10, 0.96, PALETTE.timberDark, -1.18, 0.37, 3.10);
+  b.box(0.08, 0.10, 0.96, PALETTE.timberDark, -0.12, 0.37, 3.10);
 
   addDryStoneWall(b, -3.52, -3.52, 3.52, -3.52, 0.06, 0.44, 0.24);
   addDryStoneWall(b, -3.52, -3.52, -3.52, 2.58, 0.06, 0.42, 0.22);
@@ -1412,8 +1492,7 @@ function buildFarmL3(): AssetBundle {
   addHaybale(b, 0.80, 0.44, 0.48, 0.30, 0.08, -0.68, 0.15);
   addSack(b, 0.22, 0.46, PALETTE.clothCream, 1.15, 0.08, -0.72);
   addSack(b, 0.22, 0.44, PALETTE.thatch, 1.54, 0.08, -0.65);
-  b.box(1.08, 0.32, 0.50, PALETTE.stoneLight, 2.45, 0.08, -0.45);
-  b.box(0.90, 0.11, 0.32, ACCENT.turquoiseWater, 2.45, 0.31, -0.45);
+  addRecessedWaterBasin(b, 2.45, 0.08, -0.45, 1.08, 0.50, 0.30, PALETTE.stoneLight, 0.09);
 
   return {
     id: "farmL3",
@@ -1481,15 +1560,10 @@ function buildFlaxFieldL2(): AssetBundle {
   addFlaxRow(b, 5.8, 0.66, 0.0, 0.08, 2.40, 3);
   addFlaxRow(b, 2.6, 0.62, 1.85, 0.08, -2.55, 4);
 
-  // Stone-coped retting trough basin (center-east) filled with crisp turquoise water & soaked flax bundles
-  b.box(2.26, 0.34, 1.36, PALETTE.stoneMid, 1.92, 0.08, -1.25);
-  b.box(2.30, 0.06, 0.16, PALETTE.stoneLight, 1.92, 0.40, -1.86);
-  b.box(2.30, 0.06, 0.16, PALETTE.stoneLight, 1.92, 0.40, -0.64);
-  b.box(0.16, 0.06, 1.38, PALETTE.stoneLight, 0.85, 0.40, -1.25);
-  b.box(0.16, 0.06, 1.38, PALETTE.stoneLight, 2.99, 0.40, -1.25);
-  b.box(1.94, 0.14, 1.04, ACCENT.turquoiseWater, 1.92, 0.30, -1.25);
-  b.box(0.68, 0.11, 0.24, PALETTE.strawGold, 1.55, 0.41, -1.22, 0.14);
-  b.box(0.66, 0.11, 0.24, PALETTE.flaxBlue, 2.28, 0.41, -1.30, -0.12);
+  // Recessed stone-coped retting trough basin (center-east) filled with crisp turquoise water & soaked flax bundles
+  addRecessedWaterBasin(b, 1.92, 0.08, -1.25, 2.26, 1.36, 0.34, PALETTE.stoneLight, 0.15);
+  b.box(0.68, 0.11, 0.24, PALETTE.strawGold, 1.55, 0.36, -1.22, 0.14);
+  b.box(0.66, 0.11, 0.24, PALETTE.flaxBlue, 2.28, 0.36, -1.30, -0.12);
 
   // Timber Flax-Drying Barn (NW) with framed doorway, slatted vents & eaves purlins
   b.plinth(3.0, 2.35, 0.22, PALETTE.stoneMid, -1.65, 0.06, -1.80);
@@ -1542,17 +1616,11 @@ function buildFlaxFieldL3(): AssetBundle {
   addFlaxRow(b, 3.4, 0.60, -1.55, 0.08, 0.42, 3);
   addFlaxRow(b, 3.4, 0.60, -1.55, 0.08, -0.35, 4);
 
-  // Stone-Coped Retting Pool (NE) + irrigation feeder rill (`ACCENT.turquoiseWater` -> live water ripples!)
-  b.box(2.56, 0.36, 1.76, PALETTE.stoneMid, 2.02, 0.08, -2.25);
-  b.box(2.60, 0.06, 0.18, ACCENT.travertine, 2.02, 0.42, -3.05);
-  b.box(2.60, 0.06, 0.18, ACCENT.travertine, 2.02, 0.42, -1.45);
-  b.box(0.18, 0.06, 1.78, ACCENT.travertine, 0.82, 0.42, -2.25);
-  b.box(0.18, 0.06, 1.78, ACCENT.travertine, 3.22, 0.42, -2.25);
-  b.box(2.16, 0.15, 1.36, ACCENT.turquoiseWater, 2.02, 0.32, -2.25);
-  b.box(0.75, 0.12, 0.28, PALETTE.strawGold, 1.60, 0.44, -2.18, 0.18);
-  b.box(0.72, 0.12, 0.26, PALETTE.flaxBlue, 2.42, 0.44, -2.35, -0.15);
-  b.box(0.54, 0.14, 1.75, PALETTE.stoneLight, 0.22, 0.08, -2.25);
-  b.box(0.32, 0.09, 1.65, ACCENT.turquoiseWater, 0.22, 0.17, -2.25);
+  // Recessed Stone-Coped Retting Pool (NE) + irrigation feeder rill (`>= 0.08u` strict water clearance!)
+  addRecessedWaterBasin(b, 2.02, 0.08, -2.25, 2.56, 1.76, 0.36, ACCENT.travertine, 0.16);
+  b.box(0.75, 0.12, 0.28, PALETTE.strawGold, 1.60, 0.38, -2.18, 0.18);
+  b.box(0.72, 0.12, 0.26, PALETTE.flaxBlue, 2.42, 0.38, -2.35, -0.15);
+  addRecessedWaterBasin(b, 0.22, 0.08, -2.25, 0.56, 1.75, 0.19, PALETTE.stoneLight, 0.10);
 
   // Grand Flax Drying Barn (NW) with belt-course timber sill, framed doorway, louvered vents & eaves purlins
   b.plinth(3.15, 2.45, 0.26, PALETTE.stoneLight, -1.78, 0.06, -1.98);
@@ -1611,9 +1679,9 @@ function buildClayPitL1(): AssetBundle {
   // Warm alluvial river-clay excavation floor (raw earth ochre-umber — NEVER red brick!)
   b.box(6.5, 0.08, 6.5, ACCENT.clayAlluvial, 0, 0, 0);
 
-  // Recessed natural seepage pool at pit bottom: wet dark silt margin + clean turquoise water + damp reed tufts
-  b.cyl(1.16, 1.32, 0.05, 9, ACCENT.claySiltDark, -0.58, 0.06, 0.34);
-  b.cyl(0.92, 0.98, 0.06, 9, ACCENT.turquoiseWater, -0.58, 0.08, 0.34);
+  // Recessed natural seepage pool at pit bottom: wet dark silt margin + clean turquoise water (`0.08u` clearance!)
+  b.cyl(1.16, 1.32, 0.03, 9, ACCENT.claySiltDark, -0.58, 0.08, 0.34);
+  b.cyl(0.92, 0.98, 0.08, 9, ACCENT.turquoiseWater, -0.58, 0.11, 0.34);
   for (const [rx, rz, rh] of [[-1.44, 0.56, 0.34], [-1.32, 0.86, 0.28], [0.18, 0.88, 0.30]] as const) {
     b.cone(0.06, rh, 4, PALETTE.flaxStem, rx, 0.09, rz, rx * 2);
   }
@@ -1706,9 +1774,9 @@ function buildClayPitL2(): AssetBundle {
   // Deeper 3-tier alluvial river-clay excavation pit (warm alluvial ochre/sand — NEVER red brick!)
   b.box(6.9, 0.08, 6.9, ACCENT.clayAlluvial, 0, 0, 0);
 
-  // Natural recessed seepage pool at pit bottom with wet silt margin, stepping stones & clean turquoise water
-  b.cyl(1.30, 1.46, 0.05, 10, ACCENT.claySiltDark, -0.70, 0.06, 0.44);
-  b.cyl(1.04, 1.12, 0.06, 10, ACCENT.turquoiseWater, -0.70, 0.08, 0.44);
+  // Natural recessed seepage pool at pit bottom (`0.08u` clearance above silt bed!)
+  b.cyl(1.30, 1.46, 0.03, 10, ACCENT.claySiltDark, -0.70, 0.08, 0.44);
+  b.cyl(1.04, 1.12, 0.08, 10, ACCENT.turquoiseWater, -0.70, 0.11, 0.44);
   b.box(0.38, 0.08, 0.30, PALETTE.stoneMid, 0.32, 0.07, 0.62, 0.24);
   b.box(0.32, 0.08, 0.26, PALETTE.stoneLight, 0.16, 0.07, 1.02, -0.18);
   for (const [rx, rz, rh] of [[-1.72, 0.66, 0.36], [-1.58, 0.96, 0.30], [-0.45, 1.48, 0.32]] as const) {
@@ -1836,9 +1904,9 @@ function buildClayPitL3(): AssetBundle {
   // Grand Mesopotamian Alluvial Clay Excavation Yard (warm raw alluvial loam — ZERO dark red brick floor!)
   b.box(7.3, 0.08, 7.3, ACCENT.clayAlluvial, 0, 0, 0);
 
-  // Natural recessed seepage lagoon at pit bottom: wet dark silt margin + shimmering turquoise water + drainage boards + reeds
-  b.cyl(1.36, 1.54, 0.05, 10, ACCENT.claySiltDark, -1.08, 0.06, 0.46);
-  b.cyl(1.10, 1.20, 0.06, 10, ACCENT.turquoiseWater, -1.08, 0.08, 0.46);
+  // Natural recessed seepage lagoon at pit bottom (`0.08u` clearance above silt bed!)
+  b.cyl(1.36, 1.54, 0.03, 10, ACCENT.claySiltDark, -1.08, 0.08, 0.46);
+  b.cyl(1.10, 1.20, 0.08, 10, ACCENT.turquoiseWater, -1.08, 0.11, 0.46);
   b.box(0.82, 0.07, 0.34, PALETTE.timberMid, -0.05, 0.09, 0.56, 0.12);
   for (const [rx, rz, rh] of [[-2.14, 0.72, 0.38], [-1.96, 1.06, 0.32], [-0.42, 1.48, 0.34]] as const) {
     b.cone(0.065, rh, 4, PALETTE.flaxStem, rx, 0.09, rz, rx * 2.1);
@@ -1937,10 +2005,15 @@ function buildClayPitL3(): AssetBundle {
   b.box(2.50, 0.11, 0.12, PALETTE.timberMid, sx, 2.06, sz - 1.02);
   b.box(2.44, 1.56, 0.16, PALETTE.plasterWarm, sx, 0.38, sz - 1.04);
   b.box(2.48, 0.10, 0.20, PALETTE.timberDark, sx, 1.14, sz - 1.04);
-  // Two-chamber clay-washing basin (ochre clay slip + clean turquoise rinse water!) + raw clay loaf drying rack!
-  b.box(1.52, 0.38, 0.88, PALETTE.stoneMid, sx - 0.28, 0.38, sz + 0.16);
-  b.box(0.62, 0.12, 0.62, ACCENT.clayOchreWarm, sx - 0.62, 0.68, sz + 0.16);
-  b.box(0.62, 0.12, 0.62, ACCENT.turquoiseWater, sx + 0.06, 0.68, sz + 0.16);
+  // Two-chamber recessed clay-washing basin (ochre clay slip + clean turquoise rinse water, >= 0.08u clearance!)
+  b.box(1.52, 0.24, 0.88, PALETTE.stoneDark, sx - 0.28, 0.38, sz + 0.16);
+  b.box(1.52, 0.16, 0.12, PALETTE.stoneMid, sx - 0.28, 0.62, sz + 0.16 - 0.38);
+  b.box(1.52, 0.16, 0.12, PALETTE.stoneMid, sx - 0.28, 0.62, sz + 0.16 + 0.38);
+  b.box(0.12, 0.16, 0.64, PALETTE.stoneMid, sx - 0.98, 0.62, sz + 0.16);
+  b.box(0.12, 0.16, 0.64, PALETTE.stoneMid, sx + 0.42, 0.62, sz + 0.16);
+  b.box(0.08, 0.16, 0.64, PALETTE.stoneMid, sx - 0.28, 0.62, sz + 0.16);
+  b.box(0.58, 0.09, 0.60, ACCENT.clayOchreWarm, sx - 0.62, 0.64, sz + 0.16);
+  b.box(0.58, 0.09, 0.60, ACCENT.turquoiseWater, sx + 0.06, 0.64, sz + 0.16);
   addRawClayLoafRack(b, sx + 0.32, 0.38, sz - 0.64, 0);
   r.gableRoof(3.06, 0.98, 2.86, PALETTE.whiteRoofBase, sx, 2.14, sz);
   b.box(3.12, 0.10, 0.12, PALETTE.timberDark, sx, 3.10, sz);
@@ -2249,10 +2322,9 @@ function buildCastle(): AssetBundle {
     }
   };
 
-  // Compact emerald hanging-garden planter helper echoing castleL3's Babylonian battlements
+  // Sculpted botanical hanging-garden planter helper (zero flat green boxes!)
   const addL1GardenBed = (w: number, d: number, x: number, y: number, z: number, bright = false) => {
-    b.box(w, 0.24, d, ACCENT.hedgeDark, x, y, z);
-    b.box(w * 0.84, 0.18, d * 0.80, bright ? PALETTE.leafLight : PALETTE.leafMid, x, y + 0.22, z);
+    addSculptedHedgeRow(b, x, y, z, w, d, 0.38, { bright, maxTufts: 3 });
   };
 
   // 1. Stepped Dressed-Limestone Acropolis Plinth + Warm Travertine Courtyard + Ceremonial South Stairs (+Z)
@@ -2469,10 +2541,8 @@ function buildCastle(): AssetBundle {
     // Low carved travertine courtyard planter framing the processional runner
     b.box(1.18, 0.28, 0.98, ACCENT.travertine, sx, wallY, 2.30);
     addL1GardenBed(0.96, 0.78, sx, wallY + 0.24, 2.30, sx > 0);
-    // Slender Mediterranean courtyard cypress sprouting cleanly inside each royal planter
-    b.cyl(0.08, 0.10, 0.38, 5, PALETTE.timberDark, sx, wallY + 0.32, 2.30);
-    b.cone(0.36, 1.12, 5, PALETTE.leafDark, sx, wallY + 0.62, 2.30);
-    b.cone(0.25, 0.96, 5, PALETTE.leafMid, sx, wallY + 1.24, 2.30, 0.4);
+    // Refined multi-tier Mediterranean courtyard cypress sprouting cleanly inside each royal planter
+    addCypressTree(b, sx, wallY + 0.26, 2.30, 0.40);
   }
   // SW Courtyard Stables Lean-To (warm timber-framed plaster wall + terracotta roof + golden haybale)
   b.box(2.25, 1.24, 1.48, PALETTE.plasterWarm, -3.45, wallY, 3.42);
@@ -2511,32 +2581,32 @@ function buildHarbor(): AssetBundle {
   b.box(0.55, 0.38, 1.35, PALETTE.stoneDark, 0.22, 0, 2.85);
 
   // KayKit `building_docks`-inspired Individual-Plank Timber Wharf Decking jutting into River (-X)!
-  // Heavy longitudinal timber stringer beams beneath the pier planks
+  // Heavy longitudinal timber stringer beams beneath the pier planks (stopping cleanly at seawall edge +0.20)
   for (const sz of [-3.15, -1.75, -0.35]) {
-    b.box(5.35, 0.16, 0.22, PALETTE.timberDark, -2.02, 0.54, sz);
+    b.box(4.92, 0.16, 0.22, PALETTE.timberDark, -2.24, 0.52, sz);
   }
-  // Rhythmic transverse oak deck planks across the main pier (authentic planked dock texture!)
-  for (let i = 0; i < 12; i++) {
+  // Rhythmic transverse oak deck planks across the main pier (stopping cleanly before seawall edge +0.20!)
+  for (let i = 0; i < 11; i++) {
     const px = -4.52 + i * 0.44;
     const shade = i % 3 === 0 ? PALETTE.timberLight : i % 3 === 1 ? PALETTE.timberMid : ACCENT.woodCutEnd;
     b.box(0.36, 0.12, 3.38 + (i % 2) * 0.08, shade, px, 0.68, -1.75);
   }
-  // South quay apron boardwalk connecting seawall to ship mooring berth
-  b.box(0.20, 0.16, 4.35, PALETTE.timberDark, -0.56, 0.54, 1.55);
-  b.box(0.20, 0.16, 4.35, PALETTE.timberDark, 0.42, 0.54, 1.55);
-  for (let i = 0; i < 9; i++) {
-    const pz = -0.25 + i * 0.47;
-    b.box(1.42 + (i % 2) * 0.06, 0.12, 0.38, i % 2 === 0 ? PALETTE.timberLight : PALETTE.timberMid, -0.06, 0.68, pz);
+  // South quay apron boardwalk starting cleanly SOUTH of main pier (`z >= 0.20`) and flush at seawall edge (`x <= +0.20`, zero Z-fighting!)
+  b.box(0.18, 0.16, 3.64, PALETTE.timberDark, -0.56, 0.52, 1.94);
+  b.box(0.18, 0.16, 3.64, PALETTE.timberDark, 0.04, 0.52, 1.94);
+  for (let i = 0; i < 8; i++) {
+    const pz = 0.22 + i * 0.47;
+    b.box(0.94 + (i % 2) * 0.04, 0.12, 0.38, i % 2 === 0 ? PALETTE.timberLight : PALETTE.timberMid, -0.26, 0.68, pz);
   }
 
-  // Sturdy cylindrical timber pilings descending cleanly to y = 0 + horizontal cross-braces
+  // Sturdy cylindrical timber pilings seated cleanly beneath the plank deck (`h = 0.68`, zero deck pokethrough!)
   for (const px of [-4.45, -3.05, -1.65, -0.35]) {
     for (const pz of [-3.22, -1.75, -0.28]) {
-      b.cyl(0.15, 0.17, 0.90, 6, PALETTE.timberDark, px, 0, pz);
+      b.cyl(0.15, 0.17, 0.68, 6, PALETTE.timberDark, px, 0, pz);
     }
   }
   for (const pz of [0.85, 2.25, 3.55]) {
-    b.cyl(0.15, 0.17, 0.90, 6, PALETTE.timberDark, -0.58, 0, pz);
+    b.cyl(0.15, 0.17, 0.68, 6, PALETTE.timberDark, -0.58, 0, pz);
   }
   // Iron-capped mooring bollards with coiled hemp dock ropes!
   for (const [bx, bz] of [[-4.35, -0.32], [-2.55, -0.32], [-0.52, 1.15], [-0.52, 3.25]] as const) {
@@ -2637,10 +2707,14 @@ function buildMonumentMarket(): AssetBundle {
   b.plinth(6.4, 6.4, 0.28, PALETTE.stoneMid, 0, 0, 0);
   b.box(5.8, 0.06, 5.8, ACCENT.stonePaver, 0, 0.26, 0);
 
-  // Central Octagonal Limestone & Brass Fountain
-  b.cyl(1.12, 1.22, 0.46, 8, PALETTE.stoneLight, 0, 0.28, 0);
-  b.cyl(0.94, 0.94, 0.14, 8, PALETTE.waterBlue, 0, 0.64, 0);
-  b.cyl(0.24, 0.34, 0.92, 8, PALETTE.stoneLight, 0, 0.68, 0);
+  // Central Recessed Octagonal Limestone & Brass Fountain (`0.10u` strict water clearance above stone floor!)
+  b.cyl(1.12, 1.22, 0.30, 8, PALETTE.stoneDark, 0, 0.28, 0);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    b.box(0.18, 0.20, 0.90, PALETTE.stoneLight, Math.cos(a) * 1.04, 0.58, Math.sin(a) * 1.04, -a);
+  }
+  b.cyl(0.94, 0.94, 0.10, 8, PALETTE.waterBlue, 0, 0.60, 0);
+  b.cyl(0.24, 0.34, 1.00, 8, PALETTE.stoneLight, 0, 0.58, 0);
   b.cyl(0.56, 0.22, 0.24, 8, PALETTE.brass, 0, 1.56, 0);
   b.cyl(0.10, 0.14, 0.56, 6, PALETTE.brass, 0, 1.80, 0);
   b.cone(0.20, 0.32, 6, ACCENT.waterShallow, 0, 2.34, 0);
@@ -2670,10 +2744,24 @@ function buildMonumentMarket(): AssetBundle {
     b.box(0.44, 0.32, 0.42, PALETTE.terracotta, wx(0.02, 0.02), 0.94, wz(0.02, 0.02), ry);
     b.box(0.42, 0.26, 0.40, PALETTE.grapePurple, wx(0.48, 0.06), 0.94, wz(0.48, 0.06), ry);
 
-    // Striped canopy awning (alternating roof-tinted base + colorful cloth stripes!)
-    addCenteredBox(r, 1.82, 0.10, 1.32, PALETTE.whiteRoofBase, sx, 1.76, sz, 0.26, ry, 0);
-    for (const st of [-0.56, 0.0, 0.56]) {
-      addCenteredBox(b, 0.32, 0.13, 1.34, stripeHex, wx(st, 0), 1.77, wz(st, 0), 0.26, ry, 0);
+    // Non-overlapping 5-stripe sloped canopy awning (zero coplanar top/underside Z-fighting!)
+    const stripXs = [-0.72, -0.36, 0, 0.36, 0.72];
+    for (let si = 0; si < stripXs.length; si++) {
+      const lx = stripXs[si]!;
+      const isColor = si % 2 === 0;
+      addCenteredBox(
+        isColor ? b : r,
+        0.354,
+        0.10,
+        1.32,
+        isColor ? stripeHex : PALETTE.whiteRoofBase,
+        wx(lx, 0),
+        1.76,
+        wz(lx, 0),
+        0.26,
+        ry,
+        0,
+      );
     }
   }
 
@@ -2737,10 +2825,10 @@ function buildMonumentTavern(): AssetBundle {
     b.box(0.10, 0.09, 1.98, PALETTE.timberLight, rx, 2.02, 1.70);
   }
   // Organic clustered grapevine canopy leaves draping across the open rafters
-  b.dodeca(0.68, PALETTE.leafDark, -1.95, 2.24, 1.35, 1.25, 0.42, 1.05, 0.3);
-  b.dodeca(0.72, PALETTE.leafMid, -1.05, 2.28, 1.85, 1.35, 0.44, 1.10, 1.1);
-  b.dodeca(0.64, PALETTE.leafLight, -0.15, 2.24, 1.48, 1.18, 0.40, 1.02, 2.0);
-  b.dodeca(0.56, PALETTE.leafLight, -1.62, 2.22, 2.15, 1.15, 0.36, 0.85, 0.7);
+  addOrganicLeafCluster(b, 0.82, 0.38, 0.68, 6, EXTRACTOR_BOTANICAL_GREENS[0], -1.95, 2.08, 1.35, 0.3, 0.66);
+  addOrganicLeafCluster(b, 0.88, 0.42, 0.72, 6, EXTRACTOR_BOTANICAL_GREENS[1], -1.05, 2.08, 1.85, 1.1, 0.66);
+  addOrganicLeafCluster(b, 0.74, 0.36, 0.64, 6, EXTRACTOR_BOTANICAL_GREENS[2], -0.15, 2.08, 1.48, 2.0, 0.64);
+  addOrganicLeafCluster(b, 0.64, 0.32, 0.54, 5, EXTRACTOR_BOTANICAL_GREENS[3], -1.62, 2.10, 2.15, 0.7, 0.62);
   // Hanging grape clusters under pergola
   for (const [gx, gz] of [[-1.85, 1.35], [-0.85, 2.05], [-0.15, 1.45]] as const) {
     b.dodeca(0.16, PALETTE.grapePurple, gx, 1.84, gz, 0.85, 1.2, 0.85);
@@ -3104,9 +3192,14 @@ function buildBridgeArch(): AssetBundle {
 
   // 4. Crisp Flat Honey-Travertine Flagstone Roadway Deck: top surface at EXACTLY y = 1.35 across z in [-5.95, +5.95]!
   b.box(4.92, 0.12, 11.90, ACCENT.travertine, 0, deckY - 0.12, 0);
-  // Subtle dressed limestone road curb stones flush at y = 1.35 along roadway edges
-  b.box(0.26, 0.14, 11.90, PALETTE.stoneLight, -2.36, deckY - 0.14, 0);
-  b.box(0.26, 0.14, 11.90, PALETTE.stoneLight, 2.36, deckY - 0.14, 0);
+  // Raised warm-limestone pedestrian path, with a subtle ochre kerb nosing.
+  const bridgeFootwayHex = 0xd3c4a7;
+  for(const side of [-1,1]){
+    b.box(.74,.122,11.90,bridgeFootwayHex,side*2.09,deckY,0);
+    b.box(.067,.129,11.90,ACCENT.brassBright,side*1.754,deckY,0);
+    for(const dir of [-1,1])addWedge(b,.74,deckY+.082,1.05,bridgeFootwayHex,
+      side*2.09,.04,dir*6.475,dir>0?Math.PI:0);
+  }
 
   // Smooth Honey-Travertine Approach Ramps sloping cleanly from y = 1.35 at z = ±5.95 to y = 0.04 at z = ±7.0
   addWedge(b, 4.96, deckY - 0.04, 1.05, ACCENT.travertine, 0, 0.04, -6.475, 0);
@@ -3134,35 +3227,19 @@ function buildBridgeArch(): AssetBundle {
 
     // 4 Sculpted Cutwater Pier & Bridgehead Pedestals per side (`z = -5.75, -2.25, +2.25, +5.75`)
     for (const bz of [-5.75, -2.25, 2.25, 5.75]) {
-      const isRiverPier = Math.abs(bz) < 3.0;
       b.box(0.52, 0.68, 0.56, sandstoneWall, sx, deckY, bz);
       b.box(0.56, 0.10, 0.60, ACCENT.lapisDeep, sx, deckY + 0.54, bz);
       b.box(0.58, 0.10, 0.62, PALETTE.plasterCream, sx, deckY + 0.68, bz);
 
       const capTopY = deckY + 0.78; // 2.13
-      if (isRiverPier) {
-        // Wrought-iron & burnished-brass classical bridge lamp bollard with warm honey-parchment glass (ZERO neon yellow!)
-        b.cyl(0.10, 0.15, 0.12, 6, PALETTE.iron, sx, capTopY, bz);
-        b.cyl(0.115, 0.115, 0.05, 6, PALETTE.brass, sx, capTopY + 0.12, bz);
-        b.cyl(0.055, 0.075, 0.16, 6, PALETTE.iron, sx, capTopY + 0.16, bz);
-        // Muted warm honey-parchment lantern core framed by 4 wrought-iron corner bars
-        b.cyl(0.115, 0.095, 0.24, 6, lanternParchment, sx, capTopY + 0.32, bz);
-        b.cyl(0.125, 0.125, 0.035, 6, PALETTE.iron, sx, capTopY + 0.30, bz);
-        for (const lx of [-0.085, 0.085]) {
-          for (const lz of [-0.085, 0.085]) {
-            b.box(0.026, 0.25, 0.026, PALETTE.iron, sx + lx, capTopY + 0.32, bz + lz);
-          }
-        }
-        // Stepped antique-iron pyramidal lantern hood + gilded brass finial (peak y = 2.90 <= 2.95!)
-        b.cone(0.175, 0.14, 6, PALETTE.iron, sx, capTopY + 0.56, bz);
-        b.cyl(0.02, 0.04, 0.09, 5, ACCENT.brassBright, sx, capTopY + 0.68, bz);
-      } else {
-        // Sculpted classical travertine & burnished-brass bridgehead amphora urn bollard (peak y = 2.56!)
-        b.box(0.36, 0.09, 0.36, ACCENT.travertine, sx, capTopY, bz);
-        b.cyl(0.14, 0.08, 0.16, 8, PALETTE.brass, sx, capTopY + 0.09, bz);
-        b.cyl(0.16, 0.14, 0.06, 8, ACCENT.brassBright, sx, capTopY + 0.25, bz);
-        b.cone(0.10, 0.12, 6, ACCENT.brassBright, sx, capTopY + 0.31, bz);
-      }
+      // Squared lanterns on keyed stone sockets. Narrow the depth
+      // along the bridge to compensate for the span stretch.
+      b.box(.31,.117,.146,ACCENT.travertine,sx,capTopY,bz);
+      b.box(.235,.287,.104,lanternParchment,sx,capTopY+.117,bz);
+      for(const sign of [-1,1])b.box(.032,.306,.122,PALETTE.iron,sx+sign*.116,capTopY+.11,bz);
+      b.box(.305,.069,.154,PALETTE.iron,sx,capTopY+.4,bz);
+      b.hipRoof(.332,.132,.18,.088,.053,ACCENT.lapisDeep,sx,capTopY+.469,bz);
+      b.box(.088,.073,.053,PALETTE.brass,sx,capTopY+.601,bz);
     }
   }
 
@@ -4180,20 +4257,19 @@ export function buildDecorParkGarden(): AssetBundle {
   b.box(3.72, 0.14, 3.72, PALETTE.stoneLight, 0, 0, 0);
   b.box(3.48, 0.08, 3.48, ACCENT.lawnBright, 0, 0.10, 0);
 
-  // Warm travertine cross-paths + central octagonal travertine court
+  // Warm travertine cross-paths (split E/W wings so cross-paths never Z-fight at center!) + central octagonal court
   b.box(0.68, 0.05, 3.56, ACCENT.travertine, 0, 0.16, 0);
-  b.box(3.56, 0.05, 0.68, ACCENT.travertine, 0, 0.16, 0);
+  b.box(1.44, 0.05, 0.68, ACCENT.travertine, -1.06, 0.16, 0);
+  b.box(1.44, 0.05, 0.68, ACCENT.travertine, 1.06, 0.16, 0);
   b.cyl(0.76, 0.80, 0.07, 8, PALETTE.stoneLight, 0, 0.16, 0, 0, Math.PI / 8);
-  b.cyl(0.62, 0.64, 0.04, 8, ACCENT.travertine, 0, 0.21, 0, 0, Math.PI / 8);
+  b.cyl(0.62, 0.64, 0.04, 8, ACCENT.travertine, 0, 0.23, 0, 0, Math.PI / 8);
 
-  // Clipped boxwood hedge perimeter with 4 crisp cardinal openings & limestone gate bollards on ALL 4 entries!
+  // Sculpted multi-tuft boxwood hedgerow perimeter with 4 crisp cardinal openings & limestone gate bollards!
   const hY = 0.18;
   for (const s of [-1, 1]) {
     for (const seg of [-1.06, 1.06]) {
-      b.box(1.16, 0.34, 0.28, ACCENT.hedgeDark, seg, hY, s * 1.60);
-      b.box(1.10, 0.08, 0.22, PALETTE.leafMid, seg, hY + 0.32, s * 1.60);
-      b.box(0.28, 0.34, 1.16, ACCENT.hedgeDark, s * 1.60, hY, seg);
-      b.box(0.22, 0.08, 1.10, PALETTE.leafMid, s * 1.60, hY + 0.32, seg);
+      addSculptedHedgeRow(b, seg, hY, s * 1.60, 1.14, 0.28, 0.40, { maxTufts: 3, bright: s > 0 });
+      addSculptedHedgeRow(b, s * 1.60, hY, seg, 0.28, 1.14, 0.40, { maxTufts: 3, bright: seg > 0 });
     }
     // Carved limestone gate bollards with beveled travertine caps on N/S AND E/W entries!
     for (const [bx, bz] of [
@@ -4258,18 +4334,19 @@ export function buildDecorParkGarden(): AssetBundle {
 export function buildDecorFountainPlaza(): AssetBundle {
   const b = new MeshComposer();
 
-  // Stepped carved travertine courtyard plaza with cardinal paving bands & inlaid lapis octagonal collar
+  // Stepped carved travertine courtyard plaza with non-overlapping cardinal paving bands & inlaid lapis octagonal collar
   b.plinth(3.92, 3.92, 0.16, PALETTE.stoneMid, 0, 0, 0);
-  b.box(3.64, 0.06, 3.64, ACCENT.travertine, 0, 0.15, 0);
-  // Subtle recessed cardinal stone runner inlays framing the octagonal centerpiece
-  b.box(0.56, 0.03, 3.58, PALETTE.stoneLight, 0, 0.19, 0);
-  b.box(3.58, 0.03, 0.56, PALETTE.stoneLight, 0, 0.19, 0);
-  // Inlaid glazed-lapis octagonal mosaic collar + raised cream travertine step
-  b.cyl(1.48, 1.50, 0.04, 8, ACCENT.lapisMid, 0, 0.20, 0, 0, Math.PI / 8);
-  b.cyl(1.26, 1.28, 0.05, 8, PALETTE.plasterCream, 0, 0.21, 0, 0, Math.PI / 8);
+  b.box(3.64, 0.05, 3.64, ACCENT.travertine, 0, 0.15, 0);
+  // Crisp proud cardinal stone runner inlays (`+0.025u` proud, split E/W so zero center crossing Z-fight!)
+  b.box(0.56, 0.03, 3.58, PALETTE.stoneLight, 0, 0.195, 0);
+  b.box(1.50, 0.03, 0.56, PALETTE.stoneLight, -1.04, 0.195, 0);
+  b.box(1.50, 0.03, 0.56, PALETTE.stoneLight, 1.04, 0.195, 0);
+  // Inlaid glazed-lapis octagonal mosaic collar + raised cream travertine step (clean >= 0.025u vertical steps)
+  b.cyl(1.48, 1.50, 0.03, 8, ACCENT.lapisMid, 0, 0.225, 0, 0, Math.PI / 8);
+  b.cyl(1.26, 1.28, 0.03, 8, PALETTE.plasterCream, 0, 0.255, 0, 0, Math.PI / 8);
 
-  // True hollowed carved-travertine octagonal water basin (`y = 0.24..0.73`)
-  b.cyl(1.13, 1.23, 0.30, 8, PALETTE.stoneLight, 0, 0.24, 0, 0, Math.PI / 8);
+  // True hollowed carved-travertine octagonal water basin (`y = 0.28..0.74`)
+  b.cyl(1.13, 1.23, 0.26, 8, PALETTE.stoneLight, 0, 0.28, 0, 0, Math.PI / 8);
   const basinR = 1.06;
   const sideLen = 2 * basinR * Math.tan(Math.PI / 8) + 0.04;
   for (let i = 0; i < 8; i++) {
@@ -4279,22 +4356,21 @@ export function buildDecorFountainPlaza(): AssetBundle {
     b.box(0.18, 0.19, sideLen, ACCENT.travertine, rx, 0.50, rz, -a);
     b.box(0.22, 0.055, sideLen + 0.04, PALETTE.plasterCream, rx, 0.675, rz, -a);
   }
-  // Crisp recessed turquoise basin water surface (`y = 0.56..0.65`, clean blue channel -> live animated water ripples!)
+  // Crisp recessed turquoise basin water surface (`y = 0.56..0.65`, `0.11u` strictly above floor!)
   b.cyl(1.00, 1.00, 0.09, 8, ACCENT.turquoiseWater, 0, 0.56, 0, 0, Math.PI / 8);
-  b.cyl(0.44, 0.48, 0.025, 10, ACCENT.waterFoam, 0, 0.64, 0, 0, Math.PI / 10);
+  b.cyl(0.44, 0.48, 0.03, 10, ACCENT.waterFoam, 0, 0.65, 0, 0, Math.PI / 10);
 
   // Graceful Multi-Tier Sculpted Limestone & Burnished-Bronze Classical Urn Centerpiece
   // 1. Stepped carved travertine pedestal rising from pool center (`y = 0.56..1.16`)
   b.cyl(0.32, 0.38, 0.14, 8, PALETTE.stoneLight, 0, 0.56, 0);
   b.cyl(0.20, 0.26, 0.46, 10, ACCENT.travertine, 0, 0.70, 0);
   b.cyl(0.25, 0.22, 0.06, 10, ACCENT.bronzeDark, 0, 1.12, 0);
-  // 2. Wide 12-sided flared burnished-bronze catchment bowl brimming cleanly with turquoise water (`y = 1.17..1.47`)
+  // 2. Wide 12-sided flared burnished-bronze catchment bowl brimming cleanly with turquoise water (`0.065u` above brass floor!)
   b.cyl(0.46, 0.20, 0.14, 12, ACCENT.bronzeDark, 0, 1.17, 0);
-  b.cyl(0.59, 0.46, 0.12, 12, PALETTE.brass, 0, 1.30, 0);
-  // Flared gilded outer lip (`y = 1.38..1.425`) framing crisp proud turquoise water (`y = 1.425..1.455`, ZERO Z-fighting!)
-  b.cyl(0.64, 0.58, 0.045, 12, ACCENT.brassBright, 0, 1.38, 0);
-  b.cyl(0.54, 0.54, 0.032, 12, ACCENT.turquoiseWater, 0, 1.425, 0);
-  b.cyl(0.27, 0.23, 0.018, 10, ACCENT.waterFoam, 0, 1.457, 0);
+  b.cyl(0.59, 0.46, 0.09, 12, PALETTE.brass, 0, 1.30, 0);
+  b.cyl(0.64, 0.58, 0.09, 12, ACCENT.brassBright, 0, 1.39, 0);
+  b.cyl(0.54, 0.54, 0.065, 12, ACCENT.turquoiseWater, 0, 1.40, 0);
+  b.cyl(0.27, 0.23, 0.025, 10, ACCENT.waterFoam, 0, 1.465, 0);
   // 3. Lathe-profiled Classical Burnished-Bronze Amphora Urn Finial (`y = 1.44..2.22`)
   b.cyl(0.11, 0.16, 0.14, 10, ACCENT.bronzeDark, 0, 1.44, 0);
   b.cyl(0.22, 0.11, 0.18, 10, PALETTE.brass, 0, 1.58, 0);
@@ -4359,18 +4435,19 @@ export function buildDecorFountainPlaza(): AssetBundle {
 export function buildDecorGazebo(): AssetBundle {
   const b = new MeshComposer();
 
-  // Hedged manicured lawn base + gravel cardinal entries
+  // Hedged manicured lawn base + non-overlapping gravel cardinal entries
   b.box(3.52, 0.12, 3.52, PALETTE.stoneMid, 0, 0, 0);
-  b.box(3.32, 0.08, 3.32, ACCENT.lawnBright, 0, 0.08, 0);
-  b.box(0.72, 0.05, 3.40, PALETTE.plasterWarm, 0, 0.13, 0);
-  b.box(3.40, 0.05, 0.72, PALETTE.plasterWarm, 0, 0.13, 0);
+  b.box(3.32, 0.06, 3.32, ACCENT.lawnBright, 0, 0.10, 0);
+  b.box(0.72, 0.04, 3.40, PALETTE.plasterWarm, 0, 0.15, 0);
+  b.box(1.34, 0.04, 0.72, PALETTE.plasterWarm, -1.03, 0.15, 0);
+  b.box(1.34, 0.04, 0.72, PALETTE.plasterWarm, 1.03, 0.15, 0);
 
-  // Corner clipped hedges & bright floral clusters
+  // Corner sculpted botanical hedges & organic floral clusters
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      b.box(0.92, 0.30, 0.24, ACCENT.hedgeDark, sx * 1.10, 0.14, sz * 1.48);
-      b.box(0.24, 0.30, 0.92, ACCENT.hedgeDark, sx * 1.48, 0.14, sz * 1.10);
-      b.dodeca(0.16, sx * sz > 0 ? ACCENT.flowerRose : ACCENT.flowerMarigold, sx * 1.16, 0.28, sz * 1.16, 1.2, 0.68, 1.2);
+      addSculptedHedgeRow(b, sx * 1.10, 0.16, sz * 1.48, 0.90, 0.24, 0.34, { maxTufts: 3, bright: sx > 0 });
+      addSculptedHedgeRow(b, sx * 1.48, 0.16, sz * 1.10, 0.24, 0.90, 0.34, { maxTufts: 3, bright: sz > 0 });
+      addOrganicLeafCluster(b, 0.18, 0.18, 0.18, 5, sx * sz > 0 ? ACCENT.flowerRose : ACCENT.flowerMarigold, sx * 1.16, 0.18, sz * 1.16, sx * 3 + sz, 0.60);
     }
   }
 
@@ -4389,9 +4466,10 @@ export function buildDecorGazebo(): AssetBundle {
     b.cyl(0.085, 0.10, 1.44, 8, PALETTE.plasterCream, cx, floorY + 0.10, cz);
     b.cyl(0.14, 0.10, 0.12, 8, PALETTE.stoneLight, cx, floorY + 1.54, cz);
   }
-  // Small carved marble garden planter inside the rotunda
+  // Small carved marble garden planter inside the rotunda with sculpted olive foliage
   b.cyl(0.26, 0.32, 0.34, 8, PALETTE.stoneLight, 0, floorY, 0);
-  b.dodeca(0.24, PALETTE.leafLight, 0, floorY + 0.50, 0, 1.0, 0.8, 1.0);
+  addOrganicLeafCluster(b, 0.24, 0.30, 0.24, 6, EXTRACTOR_BOTANICAL_GREENS[1], 0, floorY + 0.32, 0, 0.7, 0.66);
+  addOrganicLeafCluster(b, 0.16, 0.20, 0.16, 5, EXTRACTOR_BOTANICAL_GREENS[3], 0.04, floorY + 0.44, -0.03, 1.9, 0.60);
 
   // Circular marble entablature frieze & brass trim cornice
   b.cyl(1.06, 1.04, 0.24, 12, PALETTE.plasterCream, 0, floorY + 1.66, 0);
@@ -4424,11 +4502,11 @@ export function buildDecorGazebo(): AssetBundle {
 export function buildDecorStatuePlinth(): AssetBundle {
   const b = new MeshComposer();
 
-  // Courtyard base + trimmed emerald boxwood corner hedges
+  // Courtyard base + sculpted botanical corner hedgerows
   b.plinth(2.70, 2.70, 0.18, PALETTE.stoneMid, 0, 0, 0);
   for (const s of [-1, 1]) {
-    b.box(0.82, 0.28, 0.24, ACCENT.hedgeDark, 0, 0.18, s * 1.18);
-    b.box(0.24, 0.28, 0.82, ACCENT.hedgeDark, s * 1.18, 0.18, 0);
+    addSculptedHedgeRow(b, 0, 0.18, s * 1.18, 0.82, 0.24, 0.32, { maxTufts: 3, bright: s > 0 });
+    addSculptedHedgeRow(b, s * 1.18, 0.18, 0, 0.24, 0.82, 0.32, { maxTufts: 3, bright: s < 0 });
   }
 
   // Stepped Sandstone & Deep Glazed-Lapis Ceremonial Pedestal
@@ -4584,11 +4662,13 @@ export function buildDecorAqueductCistern(): AssetBundle {
     b.box(0.26, 0.50, 1.36, PALETTE.stoneLight, s * 1.47, 4.42, 0);
     b.box(0.30, 0.08, 1.36, PALETTE.brass, s * 1.47, 4.86, 0);
   }
-  // Wide shimmering open turquoise settling pool sitting cleanly INSIDE the stone parapet walls (`y = 4.42 -> 4.80`)!
+  // Wide shimmering open turquoise settling pool sitting cleanly INSIDE the stone parapet walls (`y = 4.42 -> 4.80`, zero foam Z-fighting!)
   b.box(2.74, 0.38, 2.74, ACCENT.turquoiseWater, 0, 4.42, 0);
-  b.box(0.96, 0.04, 0.96, ACCENT.waterFoam, 0, 4.79, 0, Math.PI / 4);
-  b.box(0.34, 0.04, 2.54, ACCENT.waterFoam, 0, 4.79, 0);
-  b.box(2.54, 0.04, 0.34, ACCENT.waterFoam, 0, 4.79, 0);
+  b.box(0.96, 0.035, 0.96, ACCENT.waterFoam, 0, 4.80, 0, Math.PI / 4);
+  b.box(0.32, 0.03, 0.84, ACCENT.waterFoam, 0, 4.80, -0.84);
+  b.box(0.32, 0.03, 0.84, ACCENT.waterFoam, 0, 4.80, 0.84);
+  b.box(0.84, 0.03, 0.32, ACCENT.waterFoam, -0.84, 4.80, 0);
+  b.box(0.84, 0.03, 0.32, ACCENT.waterFoam, 0.84, 4.80, 0);
 
   // Corner-Pillared Open Pavilion Hood (`y = 5.02 -> 6.35 <= 6.40`) keeping the glowing water basin visible!
   for (const sx of [-1.14, 1.14]) {
@@ -4679,35 +4759,38 @@ export function buildDecorMarketStall(): AssetBundle {
   // Front brass-tipped oak awning spreader bar tucked cleanly behind the valance
   addCenteredCyl(b, 0.032, 0.032, 2.38, 6, PALETTE.brass, 0, 1.66, 0.86, 0, 0, Math.PI / 2);
 
-  // Paneled plank display counter (vertical corner/center stiles + bottom rail + beveled light-oak top!)
+  // Paneled plank display counter (clean non-coplanar stile/rail depth separation!)
   b.box(2.14, 0.68, 0.90, PALETTE.timberMid, 0, 0.08, 0.14);
-  b.box(2.20, 0.07, 0.96, PALETTE.timberDark, 0, 0.08, 0.14);
+  b.box(2.18, 0.07, 0.92, PALETTE.timberDark, 0, 0.08, 0.14);
   for (const sx of [-1.04, 0, 1.04]) {
-    b.box(0.09, 0.68, 0.06, PALETTE.timberDark, sx, 0.08, 0.59);
+    b.box(0.09, 0.68, 0.05, PALETTE.timberDark, sx, 0.08, 0.605);
   }
   b.box(2.24, 0.09, 1.04, PALETTE.timberLight, 0, 0.76, 0.14);
 
-  // Rich Woven Terracotta-and-Cream Striped Cloth Awning with raised seam ribs & scalloped overhanging valance!
+  // Rich Woven Terracotta-and-Cream Striped Cloth Awning with clean >= 0.025u separation (ZERO Z-fighting!)
   const stripeXs = [-0.94, -0.47, 0.0, 0.47, 0.94];
   for (let i = 0; i < stripeXs.length; i++) {
     const sx = stripeXs[i]!;
     const isColor = i % 2 === 0;
+    // Slight 0.008u seam gap between adjacent stripes eliminates coplanar side-face bleeding
     if (isColor) {
-      addCenteredBox(r, 0.47, 0.085, 1.90, PALETTE.whiteRoofBase, sx, 1.87, -0.02, 0.20, 0, 0);
+      addCenteredBox(r, 0.462, 0.082, 1.90, PALETTE.whiteRoofBase, sx, 1.875, -0.02, 0.20, 0, 0);
     } else {
-      addCenteredBox(b, 0.47, 0.085, 1.90, PALETTE.clothCream, sx, 1.87, -0.02, 0.20, 0, 0);
+      addCenteredBox(b, 0.462, 0.082, 1.90, PALETTE.clothCream, sx, 1.875, -0.02, 0.20, 0, 0);
     }
-    // Crisp scalloped hanging cloth valance lappet along front eaves (+Z)
+    // Crisp scalloped hanging cloth valance lappet seated strictly BELOW the sloped awning front lip (`top 1.63 < 1.644`!)
+    // Lower tongue (`y = 1.42..1.49`) meets upper valance (`y = 1.49..1.63`) cleanly with ZERO Z-overlap!
     const valHex = isColor ? ACCENT.awningTerracotta : PALETTE.clothCream;
-    b.box(0.45, 0.16, 0.055, valHex, sx, 1.50, 0.90);
-    b.box(0.32, 0.07, 0.055, valHex, sx, 1.44, 0.90); // lower scalloped tongue!
+    b.box(0.44, 0.14, 0.045, valHex, sx, 1.49, 0.89);
+    b.box(0.30, 0.07, 0.045, valHex, sx, 1.42, 0.89);
   }
-  // Subtle woven seam cord ribs dividing the cloth stripes + matching draped side valances
+  // Raised woven seam cord ribs proudly crowning the stripe seams (`+0.032u` proud of roof top!)
   for (const rx of [-0.705, -0.235, 0.235, 0.705]) {
-    addCenteredBox(b, 0.028, 0.035, 1.88, PALETTE.timberDark, rx, 1.92, -0.02, 0.20, 0, 0);
+    addCenteredBox(b, 0.028, 0.034, 1.88, PALETTE.timberDark, rx, 1.932, -0.02, 0.20, 0, 0);
   }
-  for (const sx of [-1.17, 1.17]) {
-    addCenteredBox(b, 0.045, 0.16, 1.72, ACCENT.awningTerracotta, sx, 1.78, -0.02, 0.20, 0, 0);
+  // Side valances cleanly tucked BELOW the sloped outer awning edges (`y = 1.72, h = 0.11 -> top 1.775 < 1.832`!)
+  for (const sx of [-1.145, 1.145]) {
+    addCenteredBox(b, 0.04, 0.11, 1.72, ACCENT.awningTerracotta, sx, 1.72, -0.02, 0.20, 0, 0);
   }
 
   // Overflowing Goods atop Counter & Prominently Flanking the Front of the Stall!
@@ -4917,10 +5000,14 @@ export function buildCastleL3(): AssetBundle {
     g.dispose();
   };
 
-  // Crisp terraced hanging-garden planter helper (lean 24 tris per lush multi-tone hedge bed!)
+  // Sculpted terraced hanging-garden planter helper (lean multi-tuft organic foliage, zero flat green boxes, <= 6200 tri budget!)
   const addGardenBed = (w: number, d: number, x: number, y: number, z: number, bright = false) => {
-    b.box(w, 0.34, d, ACCENT.hedgeDark, x, y, z);
-    b.box(w * 0.84, 0.24, d * 0.80, bright ? PALETTE.leafLight : PALETTE.leafMid, x, y + 0.32, z);
+    addSculptedHedgeRow(b, x, y, z, w, d, 0.52, {
+      curb: false,
+      bright,
+      maxTufts: Math.max(w, d) > 3.0 ? 2 : 1,
+      segs: 4,
+    });
   };
 
   // Lean staggered dark mullioned limestone window (24–36 tris/window, ZERO Z-fighting, ZERO daytime neon yellow!)
@@ -5191,9 +5278,10 @@ export function buildCastleL3(): AssetBundle {
   }
   for (const sx of [-4.72, 4.72]) {
     for (const sz of [-4.72, 4.72]) {
-      b.cyl(0.11, 0.14, 0.45, 5, PALETTE.timberDark, sx, t2Y, sz);
-      b.cone(0.52, 1.65, 5, PALETTE.leafDark, sx, t2Y + 0.38, sz);
-      b.cone(0.38, 1.45, 5, PALETTE.leafMid, sx, t2Y + 1.32, sz, 0.3);
+      b.cyl(0.09, 0.13, 0.50, 5, PALETTE.timberDark, sx, t2Y, sz);
+      addOrganicLeafCluster(b, 0.42, 0.96, 0.40, 4, EXTRACTOR_BOTANICAL_GREENS[0], sx, t2Y + 0.38, sz, sx + sz, 0.72);
+      addOrganicLeafCluster(b, 0.32, 0.94, 0.31, 4, EXTRACTOR_BOTANICAL_GREENS[1], sx, t2Y + 0.94, sz, sx * 2 - sz, 0.64);
+      addOrganicLeafCluster(b, 0.20, 0.78, 0.20, 4, EXTRACTOR_BOTANICAL_GREENS[3], sx, t2Y + 1.56, sz, sz * 2, 0.48);
     }
   }
 
@@ -5795,13 +5883,13 @@ export function buildRuralOrchardPlot(): AssetBundle {
     const [ox, oz, s] = oliveSpots[i]!;
     // Gnarled slightly leaning dark-bark olive trunk + twin fork limbs
     addCenteredCyl(b, 0.11 * s, 0.17 * s, 0.96 * s, 6, PALETTE.timberDark, ox, 0.08 + 0.46 * s, oz, 0.12 * (i % 2 ? 1 : -1), 0, 0.10 * (i % 2 ? -1 : 1));
-    // Airy Mediterranean silvery-olive foliage clusters (3 overlapping faceted crowns!)
-    b.dodeca(0.62 * s, ACCENT.oliveLeaf, ox, 0.08 + 1.48 * s, oz, 1.22, 0.72, 1.15, i * 1.1);
-    b.dodeca(0.46 * s, PALETTE.leafMid, ox - 0.36 * s, 0.08 + 1.28 * s, oz + 0.24 * s, 1.05, 0.68, 1.02, i + 2);
-    b.dodeca(0.44 * s, PALETTE.leafLight, ox + 0.34 * s, 0.08 + 1.56 * s, oz - 0.20 * s, 1.02, 0.66, 1.05, i + 4);
+    // Airy Mediterranean silvery-olive sculpted organic foliage clusters (zero chunky dodecas!)
+    addOrganicLeafCluster(b, 0.68 * s, 0.86 * s, 0.64 * s, 6, EXTRACTOR_BOTANICAL_GREENS[2], ox, 0.08 + 0.94 * s, oz, i * 1.1, 0.66);
+    addOrganicLeafCluster(b, 0.48 * s, 0.62 * s, 0.46 * s, 5, EXTRACTOR_BOTANICAL_GREENS[1], ox - 0.34 * s, 0.08 + 0.92 * s, oz + 0.22 * s, i + 2, 0.64);
+    addOrganicLeafCluster(b, 0.46 * s, 0.64 * s, 0.46 * s, 5, EXTRACTOR_BOTANICAL_GREENS[3], ox + 0.32 * s, 0.08 + 1.16 * s, oz - 0.18 * s, i + 4, 0.62);
   }
 
-  // 3 Sunlit Grapevine Trellis Rows in the South-East quadrant laden with purple grape clusters!
+  // 3 Sunlit Grapevine Trellis Rows in the South-East quadrant laden with sculpted foliage & purple grape clusters!
   for (const vz of [0.22, 1.02, 1.80]) {
     // Low plowed furrow bed
     b.box(2.12, 0.12, 0.42, ACCENT.soilWarm, 1.12, 0.08, vz);
@@ -5810,9 +5898,8 @@ export function buildRuralOrchardPlot(): AssetBundle {
       b.box(0.08, 0.92, 0.08, PALETTE.timberDark, px, 0.12, vz);
     }
     b.box(1.98, 0.06, 0.06, PALETTE.timberMid, 1.12, 0.86, vz);
-    // Lush draped vine foliage + hanging purple grape clusters!
-    b.box(1.88, 0.42, 0.34, PALETTE.leafMid, 1.12, 0.56, vz);
-    b.box(1.74, 0.22, 0.26, PALETTE.leafLight, 1.12, 0.92, vz);
+    // Sculpted multi-tuft vine foliage + hanging purple grape clusters!
+    addSculptedHedgeRow(b, 1.12, 0.56, vz, 1.88, 0.36, 0.56, { maxTufts: 4, bright: vz > 1.0 });
     for (const gx of [0.46, 0.96, 1.46, 1.84]) {
       b.box(0.14, 0.18, 0.38, PALETTE.grapePurple, gx, 0.58, vz);
     }
@@ -5897,49 +5984,127 @@ export function buildRuralWheatPatch(): AssetBundle {
 }
 
 /**
- * 8. Natural Riverbank Reed & Stone Cluster (`riverReeds`, bounds `2.0 × 2.0 × 1.4`):
- *    Smooth mossy grey river pebbles & bank tufts anchoring 11 gently fanning tall green-ochre
- *    riverbank reeds topped with velvety brown cattails for natural outer river bends!
+ * 8. Natural Riverbank Foxtail Reed & Stone Cluster (`riverReeds`, bounds `2.0 × 2.0 × 1.4`):
+ *    Smooth mossy grey river pebbles & sedge root tussocks anchoring arching basal grass blades
+ *    and 10 curved multi-segment stalks topped with plush, nodding golden-cream foxtail plumes
+ *    (swaying coherently in the river breeze via GPU vertex shader; maxY <= 1.38 <= 1.4!).
  */
 export function buildRiverReeds(): AssetBundle {
   const b = new MeshComposer();
 
-  // Smooth river cobblestones & low mossy riverbank turf grounded at y = 0.000
-  b.cyl(0.26, 0.34, 0.24, 7, ACCENT.riverPebble, -0.34, 0, 0.24);
-  b.cyl(0.20, 0.28, 0.18, 7, PALETTE.stoneMid, 0.28, 0, -0.26);
-  b.cyl(0.16, 0.22, 0.15, 6, ACCENT.riverPebble, 0.42, 0, 0.32);
-  b.cyl(0.18, 0.24, 0.14, 6, PALETTE.stoneDark, -0.18, 0, -0.38);
-  // Mossy grass root tufts nestled between stones
-  b.box(0.68, 0.14, 0.56, ACCENT.hedgeDark, -0.06, 0, 0.02, 0.35);
-  b.box(0.54, 0.12, 0.48, PALETTE.leafMid, 0.18, 0, -0.08, -0.45);
+  // Smooth river cobblestones & low mossy riverbank turf grounded at y = 0.000 (pinned motionless in wind)
+  b.cyl(0.24, 0.32, 0.20, 7, ACCENT.riverPebble, -0.34, 0, 0.24);
+  b.cyl(0.18, 0.26, 0.16, 7, PALETTE.stoneMid, 0.28, 0, -0.26);
+  b.cyl(0.15, 0.21, 0.14, 6, ACCENT.riverPebble, 0.42, 0, 0.30);
+  b.cyl(0.17, 0.23, 0.13, 6, PALETTE.stoneDark, -0.18, 0, -0.36);
+  // Layered dark-moss & sedge root tussocks nestled between wet stones
+  b.cyl(0.32, 0.42, 0.13, 7, ACCENT.hedgeDark, -0.05, 0, 0.02);
+  b.cyl(0.24, 0.34, 0.11, 7, PALETTE.leafDark, 0.16, 0, -0.08);
+  b.cyl(0.20, 0.28, 0.10, 6, PALETTE.leafMid, -0.22, 0, 0.10);
 
-  // 11 Gracefully Fanning Riverbank Reeds + 5 Velvety Brown Cattail Spikes (maxY ≈ 1.32 <= 1.4!)
-  const reeds: readonly [number, number, number, number, number, number, boolean][] = [
-    [-0.14, 0.04, 1.22, 0.12, -0.10, PALETTE.leafDark, true],
-    [0.06, -0.06, 1.28, -0.10, 0.12, ACCENT.reedOchre, true],
-    [-0.36, -0.10, 1.06, 0.18, -0.18, PALETTE.leafMid, true],
-    [0.26, 0.14, 1.14, -0.16, 0.18, ACCENT.reedOchre, true],
-    [-0.02, 0.24, 1.18, 0.20, 0.04, PALETTE.leafDark, true],
-    [-0.28, 0.18, 0.88, 0.24, -0.14, PALETTE.leafLight, false],
-    [0.36, -0.06, 0.94, -0.14, 0.24, PALETTE.leafMid, false],
-    [-0.44, 0.06, 0.78, 0.14, -0.26, ACCENT.reedOchre, false],
-    [0.14, -0.28, 0.96, -0.24, 0.10, PALETTE.leafDark, false],
-    [-0.12, -0.24, 0.86, -0.22, -0.12, PALETTE.leafLight, false],
-    [0.44, 0.18, 0.74, 0.16, 0.28, PALETTE.leafMid, false],
+  // Helper: place a tapered cylinder segment cleanly between two 3D points (p0 -> p1)
+  const addSegment = (
+    x0: number, y0: number, z0: number,
+    x1: number, y1: number, z1: number,
+    rBot: number, rTop: number,
+    segs: number,
+    col: number,
+  ): void => {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-4) return;
+    const horiz = Math.hypot(dx, dz);
+    const ry = Math.atan2(dx, dz);
+    const rx = Math.atan2(horiz, dy);
+    b.cyl(rTop, rBot, len, segs, col, x0, y0, z0, rx, ry, 0);
+  };
+
+  // 12 Gracefully Arching Basal Sedge & Reed Grass Blades fanning around the tussock
+  const bladeTints = [0x446432, 0x56773b, 0x6c8a45, 0x82954e] as const;
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * Math.PI * 2 + (i % 3) * 0.19;
+    const baseR = 0.08 + (i % 4) * 0.075;
+    const bx = Math.cos(ang) * baseR;
+    const bz = Math.sin(ang) * baseR;
+    const reach = 0.30 + (i % 3) * 0.11;
+    const hPeak = 0.34 + (i % 4) * 0.10;
+    const midX = bx + Math.cos(ang) * (reach * 0.56);
+    const midY = 0.05 + hPeak * 0.72;
+    const midZ = bz + Math.sin(ang) * (reach * 0.56);
+    const tipX = bx + Math.cos(ang) * reach;
+    const tipY = 0.05 + hPeak * 0.86;
+    const tipZ = bz + Math.sin(ang) * reach;
+    const bCol = bladeTints[i % bladeTints.length]!;
+    addSegment(bx, 0.04, bz, midX, midY, midZ, 0.022, 0.015, 4, bCol);
+    addSegment(midX, midY, midZ, tipX, tipY, tipZ, 0.015, 0.004, 4, ACCENT.reedOchre);
+  }
+
+  // 10 Multi-Segment Arching Foxtail Reeds: 7 tall feathery golden-buff nodding foxtails + 3 slender young culms
+  // Tuple: [baseX, baseZ, height, azimuth, bendReach, stalkCol, hasFoxtail]
+  const foxtails: readonly [number, number, number, number, number, number, boolean][] = [
+    [-0.10,  0.04, 1.04,  0.42, 0.24, PALETTE.leafDark,  true],
+    [ 0.06, -0.05, 1.08, -1.08, 0.26, ACCENT.reedOchre,  true],
+    [-0.26, -0.10, 0.92,  2.25, 0.28, PALETTE.leafMid,   true],
+    [ 0.22,  0.12, 0.96, -0.35, 0.27, ACCENT.reedOchre,  true],
+    [-0.02,  0.20, 0.99,  1.45, 0.25, PALETTE.leafDark,  true],
+    [ 0.14, -0.22, 0.88, -2.15, 0.26, PALETTE.leafMid,   true],
+    [-0.22,  0.16, 0.84,  2.85, 0.25, ACCENT.reedOchre,  true],
+    [ 0.32, -0.04, 0.76, -0.78, 0.24, PALETTE.leafLight, false],
+    [-0.34,  0.02, 0.70,  3.05, 0.24, PALETTE.leafMid,   false],
+    [ 0.04, -0.28, 0.74, -1.72, 0.23, PALETTE.leafDark,  false],
   ];
 
-  for (const [rx, rz, h, tiltX, tiltZ, col, hasCattail] of reeds) {
-    // Tip offset from base (rx, 0.04, rz) under rotation (tiltX, tiltZ)
-    const tipX = rx - Math.sin(tiltZ) * h;
-    const tipY = 0.04 + Math.cos(tiltX) * Math.cos(tiltZ) * h;
-    const tipZ = rz + Math.sin(tiltX) * h;
-    addCenteredBox(b, 0.048, h, 0.048, col, (rx + tipX) * 0.5, (0.04 + tipY) * 0.5, (rz + tipZ) * 0.5, tiltX, 0, tiltZ);
-    if (hasCattail) {
-      // Velvety dark-brown cattail head near reed tip (with crisp tiny reed spike poking out top!)
-      const ctX = rx - Math.sin(tiltZ) * (h * 0.84);
-      const ctY = 0.04 + Math.cos(tiltX) * Math.cos(tiltZ) * (h * 0.84);
-      const ctZ = rz + Math.sin(tiltX) * (h * 0.84);
-      addCenteredCyl(b, 0.052, 0.052, 0.22, 5, ACCENT.cattailBrown, ctX, ctY, ctZ, tiltX, 0, tiltZ);
+  // Plush sunlit Mesopotamian foxtail plume palette (ochre collar -> golden wheat -> silky buff -> pale cream tip)
+  const PLUME_COLLAR = 0x9f9252;
+  const PLUME_BELLY = 0xc8ae68;
+  const PLUME_UPPER = 0xdcc586;
+  const PLUME_TIP = 0xefe1b4;
+
+  for (const [rx, rz, h, az, bend, stalkCol, hasFoxtail] of foxtails) {
+    const dirX = Math.cos(az);
+    const dirZ = Math.sin(az);
+    // 3-segment gracefully arching stalk (vertical root -> gentle bow -> arching neck)
+    const p0x = rx, p0y = 0.05, p0z = rz;
+    const p1x = rx + dirX * (bend * 0.16), p1y = 0.05 + h * 0.36, p1z = rz + dirZ * (bend * 0.16);
+    const p2x = rx + dirX * (bend * 0.50), p2y = 0.05 + h * 0.72, p2z = rz + dirZ * (bend * 0.50);
+    const p3x = rx + dirX * (bend * 0.92), p3y = 0.05 + h * 0.98, p3z = rz + dirZ * (bend * 0.92);
+
+    addSegment(p0x, p0y, p0z, p1x, p1y, p1z, 0.021, 0.017, 5, stalkCol);
+    addSegment(p1x, p1y, p1z, p2x, p2y, p2z, 0.017, 0.013, 5, stalkCol);
+    addSegment(p2x, p2y, p2z, p3x, p3y, p3z, 0.013, 0.010, 5, ACCENT.reedOchre);
+
+    if (hasFoxtail) {
+      // Plush 4-tier arching & nodding foxtail plume (total plume length ≈ 0.30u, gently drooping at tip)
+      const q1x = p3x + dirX * 0.055, q1y = p3y + 0.055, q1z = p3z + dirZ * 0.055;
+      const q2x = q1x + dirX * 0.080, q2y = q1y + 0.072, q2z = q1z + dirZ * 0.080;
+      const q3x = q2x + dirX * 0.088, q3y = q2y + 0.052, q3z = q2z + dirZ * 0.088;
+      const q4x = q3x + dirX * 0.075, q4y = q3y + 0.012, q4z = q3z + dirZ * 0.075;
+
+      addSegment(p3x, p3y, p3z, q1x, q1y, q1z, 0.014, 0.044, 6, PLUME_COLLAR);
+      addSegment(q1x, q1y, q1z, q2x, q2y, q2z, 0.044, 0.060, 6, PLUME_BELLY);
+      addSegment(q2x, q2y, q2z, q3x, q3y, q3z, 0.060, 0.038, 6, PLUME_UPPER);
+      addSegment(q3x, q3y, q3z, q4x, q4y, q4z, 0.038, 0.007, 6, PLUME_TIP);
+
+      // Two delicate flared bristle tufts along the plume flank for feathery foxtail texture
+      const perpX = -dirZ;
+      const perpZ = dirX;
+      addSegment(
+        q1x + perpX * 0.014, q1y + 0.01, q1z + perpZ * 0.014,
+        q2x + perpX * 0.046 + dirX * 0.02, q2y + 0.024, q2z + perpZ * 0.046 + dirZ * 0.02,
+        0.022, 0.008, 4, PLUME_UPPER,
+      );
+      addSegment(
+        q1x - perpX * 0.014, q1y + 0.01, q1z - perpZ * 0.014,
+        q2x - perpX * 0.046 + dirX * 0.02, q2y + 0.024, q2z - perpZ * 0.046 + dirZ * 0.02,
+        0.022, 0.008, 4, PLUME_TIP,
+      );
+    } else {
+      // Young green-ochre culm seed tip
+      const q1x = p3x + dirX * 0.075, q1y = p3y + 0.085, q1z = p3z + dirZ * 0.075;
+      addSegment(p3x, p3y, p3z, q1x, q1y, q1z, 0.012, 0.024, 5, PLUME_COLLAR);
+      addSegment(q1x, q1y, q1z, q1x + dirX * 0.06, q1y + 0.045, q1z + dirZ * 0.06, 0.024, 0.005, 5, PLUME_UPPER);
     }
   }
 
@@ -5953,6 +6118,36 @@ export function buildRiverReeds(): AssetBundle {
 // ================================================================================
 // Public Export
 // ================================================================================
+
+export const EXTRACTOR_AND_WORLD_BUILDERS: Record<ExtractorAndWorldAssetKey, () => AssetBundle> = {
+  farmL1: buildFarmL1,
+  farmL2: buildFarmL2,
+  farmL3: buildFarmL3,
+  flaxFieldL1: buildFlaxFieldL1,
+  flaxFieldL2: buildFlaxFieldL2,
+  flaxFieldL3: buildFlaxFieldL3,
+  clayPitL1: buildClayPitL1,
+  clayPitL2: buildClayPitL2,
+  clayPitL3: buildClayPitL3,
+  woodlotL1: buildWoodlotL1,
+  woodlotL2: buildWoodlotL2,
+  woodlotL3: buildWoodlotL3,
+  castle: buildCastle,
+  harbor: buildHarbor,
+  monumentMarket: buildMonumentMarket,
+  monumentTavern: buildMonumentTavern,
+  monumentTownHall: buildMonumentTownHall,
+  monumentChurch: buildMonumentChurch,
+  monumentTemple: buildMonumentTemple,
+  monumentWatchtower: buildMonumentWatchtower,
+  bridgeArch: buildBridgeArch,
+  cartWood: buildCartWood,
+  agentMeeple: buildAgentMeeple,
+  treeCypress: buildTreeCypress,
+  treeBroadleaf: buildTreeBroadleaf,
+  rockOutcrop: buildRockOutcrop,
+  stockpileYard: buildStockpileYard,
+};
 
 export function buildExtractorAndWorldAssets(): ExtractorAndWorldAssets {
   return {

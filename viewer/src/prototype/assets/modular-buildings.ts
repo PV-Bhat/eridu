@@ -747,13 +747,44 @@ function addCarvedCornice(
   box(b.metallic, w + 0.44, 0.052, w + 0.44, pal.metal, 0, yTop - 0.060, 0);
 }
 
-/** Sculpted Mediterranean Cypress tree (grounded at `y` inside a planter or courtyard). */
+/** Refined multi-tier sculpted Mediterranean Cypress tree (grounded at `y` inside a planter or courtyard, zero crude cones!). */
 function addCypressTree(b: PBRBuckets, pal: ResolvedPaletteHex, x: number, y: number, z: number, scale = 1.0): void {
   const s = scale;
-  b.solid.cyl(0.06 * s, 0.09 * s, 0.36 * s, 6, pal.timber, x, y, z);
-  b.solid.cone(0.30 * s, 0.88 * s, 6, pal.foliageDark, x, y + 0.26 * s, z);
-  b.solid.cone(0.24 * s, 0.78 * s, 6, pal.foliage, x, y + 0.64 * s, z, 0.5);
-  b.solid.cone(0.15 * s, 0.58 * s, 6, pal.foliageLight, x, y + 1.02 * s, z, 1.0);
+  b.solid.cyl(0.06 * s, 0.09 * s, 0.38 * s, 5, pal.timber, x, y, z);
+  const addTier = (r: number, h: number, hex: number, ox: number, ty: number, oz: number, seed: number, topRatio: number) => {
+    const segs = 5;
+    const verts: number[] = [];
+    const push = (a: [number, number, number], c: [number, number, number], d: [number, number, number]) => {
+      verts.push(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    };
+    const mid: [number, number, number][] = [];
+    const top: [number, number, number][] = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2 + seed * 0.7;
+      const j1 = 0.88 + 0.18 * Math.abs(Math.sin(i * 2.3 + seed * 1.9));
+      const j2 = 0.90 + 0.15 * Math.abs(Math.cos(i * 1.7 + seed * 2.4));
+      mid.push([Math.cos(a) * r * j1, h * 0.32, Math.sin(a) * r * j1]);
+      top.push([Math.cos(a) * r * topRatio * j2, h * 0.76, Math.sin(a) * r * topRatio * j2]);
+    }
+    const bot: [number, number, number] = [0, 0, 0];
+    const apex: [number, number, number] = [0, h, 0];
+    for (let i = 0; i < segs; i++) {
+      const n = (i + 1) % segs;
+      push(bot, mid[i]!, mid[n]!);
+      push(mid[i]!, top[i]!, top[n]!);
+      push(mid[i]!, top[n]!, mid[n]!);
+      push(top[i]!, apex, top[n]!);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(verts), 3));
+    b.solid.addGeometry(g, hex, { x: x + ox, y: ty, z: z + oz }, { bottom: 0.84, top: 1.12, jitter: 0.03 });
+    g.dispose();
+  };
+  const seed = x * 1.9 + z * 2.7;
+  addTier(0.28 * s, 0.64 * s, pal.foliageDark, 0, y + 0.24 * s, 0, seed, 0.72);
+  addTier(0.24 * s, 0.64 * s, pal.foliage, 0.015 * s, y + 0.56 * s, -0.012 * s, seed + 1.2, 0.66);
+  addTier(0.18 * s, 0.56 * s, pal.foliageLight, -0.01 * s, y + 0.88 * s, 0.01 * s, seed + 2.4, 0.56);
+  addTier(0.12 * s, 0.44 * s, pal.foliageLight, 0, y + 1.18 * s, 0, seed + 3.6, 0.44);
 }
 
 /** Sculpted Mesopotamian Date Palm (curved segmented trunk + 6 graceful frond blades). */

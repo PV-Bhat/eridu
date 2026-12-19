@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "project-eridu"
-version = "11.2.0"
-description = "Project ERiDU v11 — Multi-Agent Civilization Benchmark (v11.1 Immutable Engine + v11.2 Analysis Suite & 3D Observatory)"
+version = "12.0.0"
+description = "Project ERiDU v12 — Multi-Agent Civilization Benchmark & Open Eridu 3D Observatory"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"

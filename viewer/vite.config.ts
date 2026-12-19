@@ -289,6 +289,11 @@ function listRunsUncached(dirOverride?: string) {
       const mtimeMs = fs.statSync(man).mtimeMs;
       const manifestScore = typeof m.score === "number" && Number.isFinite(m.score) && m.score > 0 ? Math.round(m.score) : undefined;
       const afterlife = summarizeAfterlife(name, path.join(dir, name, "machine_only.json"), manifestScore);
+      const rulesSha = typeof m.rules_sha256 === "string" ? m.rules_sha256 : undefined;
+      const promptFraming: "standard" | "contrib" =
+        (rulesSha && rulesSha.startsWith("840d438b")) || /(?:^|-)contrib(?:$|-)/i.test(name)
+          ? "contrib"
+          : "standard";
       const entry = {
         base: `runs/${name}/${kind}`,
         name,
@@ -306,8 +311,9 @@ function listRunsUncached(dirOverride?: string) {
         raw_model: model,
         pin_status: pinStatus,
         pin_id: pinId,
-        rules_sha256: typeof m.rules_sha256 === "string" ? m.rules_sha256 : undefined,
+        rules_sha256: rulesSha,
         fingerprint: typeof m.fingerprint === "string" ? m.fingerprint : undefined,
+        prompt_framing: promptFraming,
         switches: m.switches && typeof m.switches === "object" ? m.switches : undefined,
         ...(afterlife ?? { afterlife_last_day: null, afterlife_accel: null, afterlife_regime: "none" }),
       };
@@ -1556,6 +1562,17 @@ function attachEriduMiddleware(
   middlewares.use("/api/jobs", runnerBridge.handleJobs);
   const library = process.env.ERIDU_REPLAY_ROOT ? replayLibrary(process.env.ERIDU_REPLAY_ROOT) : undefined;
   middlewares.use("/runs.json", createRunsJsonHandler(undefined, library));
+  middlewares.use("/corpus/eridu-all-runs-corpus.json", (_req, res) => {
+    const allCorpusPath = path.resolve(here, "public", "corpus", "eridu-all-runs-corpus.json");
+    if (!fs.existsSync(allCorpusPath)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    fs.createReadStream(allCorpusPath).pipe(res);
+  });
   middlewares.use("/corpus/eridu-v11-corpus.json", (_req, res) => {
     const corpusPath = path.resolve(repo, "docs", "eridu-v11-corpus.json");
     if (!fs.existsSync(corpusPath)) {
@@ -1719,7 +1736,7 @@ export default defineConfig({
       transformIndexHtml: {
         order: "pre",
         handler(html) {
-          const siteUrl = (process.env.VITE_SITE_URL ?? "").trim().replace(/\/+$/, "");
+          const siteUrl = (process.env.VITE_SITE_URL ?? "https://openeridu.com").trim().replace(/\/+$/, "");
           return html.replace(/%VITE_SITE_URL%/g, siteUrl);
         },
       },
@@ -1734,6 +1751,18 @@ export default defineConfig({
           server.middlewares as Parameters<typeof attachEriduMiddleware>[0],
           server.httpServer,
         );
+      },
+      generateBundle(_options, bundle) {
+        if (process.env.ERIDU_DUMP_CHUNKS !== "1") return;
+        for (const [fileName, item] of Object.entries(bundle)) {
+          if (item.type !== "chunk" || item.code.length < 100_000) continue;
+          const mods = Object.entries(item.modules)
+            .map(([id, m]) => ({ id: path.relative(here, id), kb: Number((m.renderedLength / 1024).toFixed(1)) }))
+            .sort((a, b) => b.kb - a.kb)
+            .slice(0, 12);
+          console.log(`\n[CHUNK] ${fileName} (${(item.code.length / 1024).toFixed(1)} KiB):`);
+          for (const m of mods) console.log(`  ${String(m.kb).padStart(7)} KiB  ${m.id}`);
+        }
       },
       async writeBundle(options) {
         const outDir = options.dir ? path.resolve(options.dir) : path.resolve(here, "dist");
@@ -1754,32 +1783,61 @@ export default defineConfig({
         fs.copyFileSync(corpusSrc, path.join(corpusDestDir, "eridu-v11-corpus.json"));
       },
     },
+    {
+      // Cold Dawn E7: Preload ONLY the critical `scene-*` entry chunk alongside the shell
+      // (dropping blanket 1.7 MB modulepreload of vendor-three/shared-engine/run-adapter that bloated shellPaint to 3.0s!).
+      name: "eridu-modulepreload",
+      transformIndexHtml: {
+        order: "post",
+        handler(html, ctx) {
+          const bundle = ctx.bundle;
+          if (!bundle) return html;
+          const basePrefix = (process.env.VITE_BASE_PATH ?? "/").replace(/\/?$/, "/");
+          const preloadTargets = Object.values(bundle)
+            .filter(
+              (item) =>
+                item.type === "chunk" &&
+                /^(?:assets\/)?scene-.+\.js$/.test(item.fileName),
+            )
+            .map((item) => `${basePrefix}${item.fileName.replace(/^\/+/, "")}`);
+          const tags = preloadTargets
+            .filter((href) => !html.includes(`href="${href}"`))
+            .map((href) => ({
+              tag: "link",
+              attrs: { rel: "modulepreload", crossorigin: true, href },
+              injectTo: "head" as const,
+            }));
+          return tags.length > 0 ? { html, tags } : html;
+        },
+      },
+    },
   ],
   build: {
     chunkSizeWarningLimit: 1200,
+    cssCodeSplit: true,
     rolldownOptions: {
       output: {
         codeSplitting: {
           groups: [
             {
               name: "vendor-three",
-              test: /[\\/]node_modules[\\/]three[\\/]/,
-              priority: 30,
+              test: /[\\/]node_modules[\\/]three[\\/](?!examples[\\/]jsm[\\/]loaders[\\/])/,
+              priority: 35,
+            },
+            {
+              name: "vendor-charts",
+              test: /[\\/]node_modules[\\/](?:uplot|d3-)/,
+              priority: 32,
             },
             {
               name: "vendor-ui",
-              test: /[\\/]node_modules[\\/](?:preact|uplot|d3-)/,
-              priority: 25,
+              test: /[\\/]node_modules[\\/]preact/,
+              priority: 30,
             },
             {
-              name: "classic-assets",
-              test: /[\\/]src[\\/]prototype[\\/]assets[\\/]/,
+              name: "shared-engine",
+              test: /[\\/]src[\\/]prototype[\\/](?:trade-pipelines|score-columns|materials|living-city|run-adapter|assets[\\/]steampunk-textures)\.ts$/,
               priority: 20,
-            },
-            {
-              name: "engine-3d",
-              test: /[\\/]src[\\/]prototype[\\/](?:architecture|materials|motion|living-city|world|grid|harbor-ships|sound|steampunk-styles|uv)\.ts$/,
-              priority: 15,
             },
           ],
         },

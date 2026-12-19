@@ -8,9 +8,67 @@
  *   - Paused simulation border & day-bar accent, floating clickable District Nameplates, Agent Search Jump, and Free Camera toggle
  */
 
+import { defaults, readLayers } from "./score-columns";
+import {workerChannel} from "./worker-channel";
+import {
+  LayerSheet,
+  SouthDockLayout,
+  SouthLegendDrawer,
+  selectLensWithLegend,
+  closeLegendKeepFilter,
+  setFilterEnabled,
+  type LayerControls,
+  type LegendFilterState,
+} from "./layer-sheet";
+import { ExpandingDock } from "./ui/expanding-dock";
+import { publishSafeArea } from "./ui/safe-area";
+import { SeatDirectory } from "./ui/seat-directory";
+import {
+  EastScopeBar,
+  EastTab,
+  enterAgentsEastState,
+  leaveAgentsEastState,
+  pickCitizensAgentEastState,
+  selectAgentEastState,
+  type EastScopeAgentInfo,
+  type EastSheetState,
+} from "./ui/east-scope";
+import { OutcomeMarker, PolicyInspectorTab } from "./policy/policy-inspector-tab";
+import { describePolicy, sentenceCasePolicyTitle } from "./policy/policy-sentence";
+import "./policy/policy-inspector.css";
+import { renderInkLegendSampleSvg } from "./stage/ink-overlay";
+import type { ConversationRail as ConversationRailType } from "./ui/conversation-rail";
+import type { StageFlowToggles as StageFlowTogglesType } from "./ui/stage-flow-toggles";
+import {
+  DEFAULT_STAGE_FLOW_CONFIG,
+  StageFlowFlag,
+  type CurtainPresentedCallback,
+  type LensStats,
+  type ScoreScaleInfo,
+  type StageFlowConfig,
+} from "./types";
+import {
+  DEFAULT_CUSTOM_FILTER,
+  applyCustomFilterPreset,
+  fromStoryboardCustomFilter,
+  customFilterToLayers,
+  customFilterToSignalFilter,
+  describeCustomFilterSummary,
+  type CustomFilterConfig,
+} from "./ui/custom-filter-model";
+import type { CustomFilterPanel as CustomFilterPanelType } from "./ui/custom-filter";
+import type { CurtainOverlay as CurtainOverlayType, CurtainOverlayHandle } from "./ui/curtain-overlay";
+function clampCurtainRatio(ratio: number): number {
+  if (!Number.isFinite(ratio)) return 0.5;
+  return ratio <= 0 ? 0 : ratio >= 1 ? 1 : ratio;
+}
+import { SIGNAL_CHANNEL_SPECS } from "./trade-pipelines";
+import type { ActiveTitleCard } from "./storyboard";
+import type { CinemaBrandOverlayState, CinemaRuntimeBridge, EriduCinemaApi } from "./cinema-api";
+import type { CinemaBrandOverlay as CinemaBrandOverlayType } from "./cinema-brand-overlay";
+import { arrivalTrack, beginArrival, finishArrival, getArrivalEvents, onArrivalComplete, type ArrivalTrack } from "../arrival";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { GOOD_COLOR } from "../icons";
-import { openCachedRun } from "../load";
 import { agentName } from "../names";
 import {
   fmtStat,
@@ -30,11 +88,9 @@ import {
   DEFAULT_ARCHITECTURAL_STYLE,
   DEFAULT_ATMOSPHERE_PRESET,
   DEFAULT_OBSERVATORY_STATE,
-  DEFAULT_RENDER_DISTANCE,
   DEFAULT_ROAD_APPEARANCE,
   MAX_BUILDING_LEVEL,
   MAX_CART_LEVEL,
-  RENDER_DISTANCE_PRESETS,
   ROAD_APPEARANCES,
   ROLE_ZONE,
   type AfterlifeLoadResult,
@@ -56,7 +112,6 @@ import {
   type PolicyMetric,
   type PolicyRecord,
   type ProjectedLabel,
-  type RenderDistancePreset,
   type ResearchDayFrame,
   type RoadAppearanceId,
   type RoleAggregate,
@@ -77,29 +132,217 @@ import {
   isResearchDayCached,
   listAvailableRuns,
   loadResearchDay,
+  prewarmInitialRunFromSearch,
   loadRunAfterlife,
   loadRunAfterlifeResult,
-  prefetchResearchDay,
+  warmPlaybackDay, type DayRequest,
   refreshLiveRunState,
   refreshRunsCatalog,
   resolveInitialSource,
   resolvePublicUrl,
   RunLoadError,
 } from "./run-adapter";
-import { buildAgentIdentityMap, getAgentColorIdentity, MannequinHeadshot, type AgentColorIdentity } from "./avatar-mannequin";
-import { CivilizationHub, type HubSection } from "./civilization-hub";
+// Cold Dawn: start initial day fetch at shell eval (eliminates 644ms idle gap before setFrame).
+if (typeof window !== "undefined") {
+  try {
+    void prewarmInitialRunFromSearch();
+  } catch {
+    /* ignore */
+  }
+}
+import { buildAgentIdentityMap, getAgentColorIdentity, type AgentColorIdentity } from "./agent-palette";
+import type { MannequinHeadshot as MannequinHeadshotType } from "./avatar-mannequin";
+import type { CivilizationHub as CivilizationHubType, HubSection } from "./civilization-hub";
+import type { BlueprintStudioModal as BlueprintStudioModalType } from "./blueprint-studio";
+import type {
+  LiveActivityDock as LiveActivityDockType,
+  NewRunStudio as NewRunStudioType,
+  ActiveCityForkTemplate,
+  LiveCatalogRunSummary,
+  RunnerCapabilities,
+  RunnerJobInfo,
+} from "./run-studio";
+import type { AgentWakeTracePanel as AgentWakeTracePanelType } from "./wake-trace";
+import type { StoryWalkthroughCard as StoryWalkthroughCardType, StoryWalkthroughContext } from "./story-walkthrough";
+import type { StudioCardMeta, StudioCardRivalGap } from "./studio-card";
+import type { FindingsModal as FindingsModalType, FindingsModalHelpers } from "./findings-modal";
 
-const CivilizationHubWithWake = CivilizationHub as (
-  props: Parameters<typeof CivilizationHub>[0] & {
+/** Zero-dependency Preact lazy component wrapper for dynamic-import code splitting (carves ~500 KB out of main.js). */
+function createLazyModal<P extends object>(
+  loader: () => Promise<(props: P) => ReturnType<typeof CivilizationHubType> | null>,
+  label: string,
+) {
+  type CompFn = (props: P) => ReturnType<typeof CivilizationHubType> | null;
+  let cached: CompFn | null = null;
+  let inflight: Promise<CompFn> | null = null;
+  const preload = (): Promise<CompFn> => {
+    if (cached) return Promise.resolve(cached);
+    if (!inflight) {
+      inflight = loader().then((fn) => {
+        cached = fn;
+        return fn;
+      });
+    }
+    return inflight;
+  };
+  function LazyModalWrapper(props: P) {
+    const [box, setBox] = useState<{ fn: CompFn } | null>(() => (cached ? { fn: cached } : null));
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+      if (cached) {
+        setBox({ fn: cached });
+        return;
+      }
+      let alive = true;
+      preload()
+        .then((fn) => {
+          if (alive) setBox({ fn });
+        })
+        .catch(() => {
+          inflight = null;
+          if (alive) setFailed(true);
+        });
+      return () => {
+        alive = false;
+      };
+    }, []);
+    if (box) {
+      const Resolved = box.fn;
+      return <Resolved {...props} />;
+    }
+    if (failed) {
+      return (
+        <div class="obs-lazy-loading" role="status" style="position:fixed;right:20px;bottom:84px;z-index:80;padding:8px 12px;background:var(--surface-elevated);border:1px solid var(--border-strong);border-radius:6px;font:500 12px/1.3 var(--font-sans);color:var(--foreground);">
+          Failed to load {label}
+        </div>
+      );
+    }
+    return (
+      <div class="obs-lazy-loading" role="status" aria-live="polite" style="position:fixed;right:20px;bottom:84px;z-index:80;padding:7px 12px;background:var(--surface-elevated);border:1px solid var(--border-strong);border-radius:6px;font:500 12px/1.3 var(--font-sans);color:var(--muted-foreground);">
+        Loading {label}…
+      </div>
+    );
+  }
+  LazyModalWrapper.preload = preload;
+  return LazyModalWrapper;
+}
+
+const prefetchCitizensHub = () => {
+  void Promise.all([import("./civilization-hub"), import("./civilization-hub.css")]);
+};
+const prefetchFindingsModal = () => {
+  void import("./findings-modal");
+};
+
+const CivilizationHubWithWake = createLazyModal<
+  Parameters<typeof CivilizationHubType>[0] & {
     runBase?: string;
     privateMode?: boolean;
     onJumpDay?: (day: number) => void;
-  },
-) => ReturnType<typeof CivilizationHub>;
-import { BlueprintStudioModal } from "./blueprint-studio";
-import { TopNavigationBar, RunSelectorFunnel, ClassicTempleIcon, getLiveRunMeta, type StrategicGapStory } from "./run-funnel";
+    onFollowIn3D?: (seat: string) => void;
+    followingSeat?: string | null;
+    prevFrame?: ResearchDayFrame | null;
+    onPreviewFocusSeat?: (seat: string) => void;
+    onCausalFilter3D?: (slice: { seat: string; kind: "wake" | "policies" | "carts" | "outcome" } | null) => void;
+    activeCausalSlice?: { seat: string; kind: "wake" | "policies" | "carts" | "outcome" } | null;
+  }
+>(
+  () =>
+    Promise.all([import("./civilization-hub"), import("./civilization-hub.css")]).then(
+      ([m]) => m.CivilizationHub as unknown as (props: Parameters<typeof CivilizationHubType>[0]) => ReturnType<typeof CivilizationHubType>,
+    ),
+  "Citizens",
+);
+
+const BlueprintStudioModal = createLazyModal<Parameters<typeof BlueprintStudioModalType>[0]>(
+  () => import("./blueprint-studio").then((m) => m.BlueprintStudioModal),
+  "Blueprint Studio",
+);
+
+const FrontierFindingsModal = createLazyModal<Parameters<typeof FindingsModalType>[0]>(
+  () => import("./findings-modal").then((m) => m.FindingsModal),
+  "Findings",
+);
+
+const NewRunStudio = createLazyModal<Parameters<typeof NewRunStudioType>[0]>(
+  () => import("./run-studio").then((m) => m.NewRunStudio),
+  "New Run Studio",
+);
+
+const LiveActivityDock = createLazyModal<Parameters<typeof LiveActivityDockType>[0]>(
+  () => import("./run-studio").then((m) => m.LiveActivityDock),
+  "Live Activity",
+);
+
+const AgentWakeTracePanel = createLazyModal<Parameters<typeof AgentWakeTracePanelType>[0]>(
+  () => import("./wake-trace").then((m) => m.AgentWakeTracePanel),
+  "Wake Trace",
+);
+
+const StoryWalkthroughCard = createLazyModal<Parameters<typeof StoryWalkthroughCardType>[0]>(
+  () => import("./story-walkthrough").then((m) => m.StoryWalkthroughCard),
+  "Story Walkthrough",
+);
+
+const CustomFilterPanel = createLazyModal<Parameters<typeof CustomFilterPanelType>[0]>(
+  () => import("./ui/custom-filter").then((m) => m.CustomFilterPanel),
+  "Custom Filter",
+);
+
+const MannequinHeadshot = createLazyModal<Parameters<typeof MannequinHeadshotType>[0]>(
+  () => import("./avatar-mannequin").then((m) => m.MannequinHeadshot),
+  "Portrait",
+);
+
+const CinemaBrandOverlay = createLazyModal<Parameters<typeof CinemaBrandOverlayType>[0]>(
+  () => import("./cinema-brand-overlay").then((m) => m.CinemaBrandOverlay),
+  "Brand",
+);
+
+const STORY_BEAT_IDS = [
+  "agents-policies",
+  "division-of-labor",
+  "agents-removed",
+  "compare-models",
+] as const;
+
+const STATIC_FALLBACK_CAPABILITIES: RunnerCapabilities = {
+  localRunner: false,
+  privateMode: false,
+  pythonAvailable: false,
+  activeLiveRuns: 0,
+  maxSeats: 20,
+  presets: ["castle", "machines", "full"],
+};
+
+let runStudioModulePromise: Promise<typeof import("./run-studio")> | null = null;
+function loadRunStudioModule() {
+  if (!runStudioModulePromise) runStudioModulePromise = import("./run-studio");
+  return runStudioModulePromise;
+}
+
+import {
+  TopNavigationBar,
+  RunSelectorFunnel,
+  ClassicTempleIcon,
+  getLiveRunMeta,
+  resolveSandboxIdentity,
+  findSiblingBranch,
+  type StrategicGapStory,
+} from "./run-funnel";
 import { Button, Separator, TabsList, TabsTrigger } from "./ui/primitives";
 import { computeCanonicalAutomation, deriveCanonicalCitizenRole, formatArchivalTitle } from "./ui/citizen-metrics";
+import { deriveFollowTelemetry, FollowTelemetryCard } from "./ui/follow-telemetry";
+import { deriveBeats, deriveMachineBeats, extractRunStoryBeats, summarizeSeek, type StoryBeat } from "./story-beats";
+import {
+  createDirectorState,
+  getYieldRemainingSec,
+  step as stepDirector,
+  type DirectorMode,
+  type DirectorShot,
+  type DirectorState,
+} from "./director";
+import { soundscape } from "./soundscape";
 
 const TopNavigationBarAtlas = TopNavigationBar as (
   props: Parameters<typeof TopNavigationBar>[0] & {
@@ -115,22 +358,12 @@ const TopNavigationBarAtlas = TopNavigationBar as (
     hasSkyscrapers?: boolean;
     onToggleLiveDock?: () => void;
     liveDockOpen?: boolean;
+    audioEnabled?: boolean;
+    onToggleAudio?: () => void;
+    cameraModeLabel?: string | null;
+    onOpenCameraDirector?: () => void;
   },
 ) => ReturnType<typeof TopNavigationBar>;
-import {
-  LiveActivityDock,
-  NewRunStudio,
-  STATIC_FALLBACK_CAPABILITIES,
-  fetchRunnerCapabilities,
-  fetchRunnerJobs,
-  startAfterlifeJob,
-  stopRunnerJob,
-  type ActiveCityForkTemplate,
-  type LiveCatalogRunSummary,
-  type RunnerCapabilities,
-  type RunnerJobInfo,
-} from "./run-studio";
-import { AgentWakeTracePanel } from "./wake-trace";
 import {
   BottomTimelineDeck,
   formatGapRatio,
@@ -141,26 +374,113 @@ import {
   type RivalComparisonRun,
   type ShowcaseCameraPreset,
 } from "./timeline-deck";
-import { StoryWalkthroughCard, STORY_BEAT_IDS, type StoryWalkthroughContext } from "./story-walkthrough";
-import { composeStudioCardPng, formatShareSummary, type StudioCardMeta, type StudioCardRivalGap } from "./studio-card";
-import {
-  mountObservatoryScene,
-  type MountedObservatoryScene,
-  type ObservatoryCallbacks,
-  type ProjectedOverlayArcCallout,
+import type {
+  DirectShotOptions,
+  FlourishKind,
+  MountedObservatoryScene,
+  ObservatoryCallbacks,
+  ProjectedOverlayArcCallout,
 } from "./scene";
-import "./civilization-hub.css";
 import "./prototype.css";
-import { PacePlate } from "./pace-plate";
-import { CityStudy, JourneyButton } from "./city-study";
-import "./city-study.css";
+import type { CityStudy as CityStudyType, JourneyButton as JourneyButtonType } from "./city-study";
+const CityStudy = createLazyModal<Parameters<typeof CityStudyType>[0]>(
+  () => Promise.all([import("./city-study"), import("./city-study.css")]).then(([m]) => m.CityStudy),
+  "City Study",
+);
+const JourneyButton = createLazyModal<Parameters<typeof JourneyButtonType>[0]>(
+  () => Promise.all([import("./city-study"), import("./city-study.css")]).then(([m]) => m.JourneyButton),
+  "Journey",
+);
+import type { DisplaySettings as DisplaySettingsType } from "./display-settings";
+const DisplaySettings = createLazyModal<Parameters<typeof DisplaySettingsType>[0]>(
+  () => Promise.all([import("./display-settings"), import("./civilization-hub.css")]).then(([m]) => m.DisplaySettings),
+  "Display Settings",
+);
+const ConversationRail = createLazyModal<Parameters<typeof ConversationRailType>[0]>(
+  () => import("./ui/conversation-rail").then((m) => m.ConversationRail),
+  "Conversations",
+);
+const StageFlowToggles = createLazyModal<Parameters<typeof StageFlowTogglesType>[0]>(
+  () => import("./ui/stage-flow-toggles").then((m) => m.StageFlowToggles),
+  "Stage Flows",
+);
+const CurtainOverlay = createLazyModal<Parameters<typeof CurtainOverlayType>[0]>(
+  () => import("./ui/curtain-overlay").then((m) => m.CurtainOverlay),
+  "Curtain Split",
+);
+import { restoreDisplay, storeDisplay } from "./graphics";
+
+/** Pure deterministic broadcast title card overlay for 4K Storyboard renders (zero CSS transitions; zero blur; opacity driven by f(t)). */
+function CinemaTitleLayer({ cards }: { cards: readonly ActiveTitleCard[] }) {
+  if (!cards.length) return null;
+  return (
+    <div
+      class="eridu-cinema-title-layer"
+      aria-live="off"
+      style="position:fixed;inset:0;pointer-events:none;z-index:72;"
+    >
+      {cards.map((card) => {
+        const pos = card.position ?? (card.style === "ceremony" ? "center" : "lower_third");
+        const styleKind = card.style ?? "editorial";
+        const alpha = Math.max(0, Math.min(1, card.opacity01)).toFixed(4);
+        const scrimStyle =
+          pos === "center"
+            ? "left:0;right:0;top:50%;transform:translateY(-50%);padding:48px 64px;background:linear-gradient(to bottom,rgba(10,11,15,0) 0%,rgba(10,11,15,0.35) 26%,rgba(10,11,15,0.38) 74%,rgba(10,11,15,0) 100%);display:flex;justify-content:center;"
+            : pos === "top_left"
+              ? "left:0;right:0;top:0;padding:44px 56px 56px;background:linear-gradient(to bottom,rgba(10,11,15,0.36) 0%,rgba(10,11,15,0.20) 58%,rgba(10,11,15,0) 100%);"
+              : "left:0;right:0;bottom:0;padding:64px 64px 56px;background:linear-gradient(to top,rgba(10,11,15,0.38) 0%,rgba(10,11,15,0.22) 60%,rgba(10,11,15,0) 100%);";
+        const boxStyle =
+          styleKind === "ceremony"
+            ? "text-align:center;max-width:920px;padding:18px 28px;background:transparent;color:#fbf6ec;text-shadow:0 1px 2px rgba(0,0,0,0.92),0 2px 16px rgba(0,0,0,0.62);"
+            : styleKind === "minimal"
+              ? "display:inline-block;text-align:left;max-width:740px;padding:14px 22px;background:rgba(16,14,12,0.76);border-left:4px solid #d4a64a;border-radius:4px;color:#faf5ea;text-shadow:0 1px 2px rgba(0,0,0,0.88);"
+              : "display:inline-block;text-align:left;max-width:860px;padding:20px 28px;background:rgba(16,14,12,0.82);border:1px solid rgba(212,166,74,0.48);border-left:4px solid #d4a64a;border-radius:6px;color:#fbf6ec;text-shadow:0 1px 2px rgba(0,0,0,0.9);";
+        return (
+          <div
+            key={card.id}
+            data-cinema-title-card={card.id}
+            style={`position:absolute;${scrimStyle}opacity:${alpha};`}
+          >
+            <div style={boxStyle}>
+              {card.kicker && (
+                <div style="font:600 13px/1.25 var(--font-sans,system-ui);letter-spacing:0.18em;text-transform:uppercase;color:#e8c474;margin-bottom:8px;">
+                  {card.kicker}
+                </div>
+              )}
+              <div
+                style={
+                  styleKind === "ceremony"
+                    ? "font:500 50px/1.14 var(--font-serif,Georgia,serif);letter-spacing:0.03em;"
+                    : styleKind === "minimal"
+                      ? "font:600 44px/1.16 var(--font-serif,Georgia,serif);"
+                      : "font:500 46px/1.15 var(--font-serif,Georgia,serif);"
+                }
+              >
+                {card.heading}
+              </div>
+              {card.subheading && (
+                <div style="font:500 20px/1.42 var(--font-sans,system-ui);color:rgba(251,246,236,0.92);margin-top:8px;">
+                  {card.subheading}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 
 const INFO_VIEWS: readonly { id: InfoView; label: string; short: string; key: string }[] = [
   { id: "city", label: "City", short: "City", key: "1" },
-  { id: "policies", label: "Policy Density", short: "Policies", key: "2" },
-  { id: "signals", label: "Signals", short: "Signals", key: "3" },
-  { id: "trade", label: "Trade & Carts", short: "Trade", key: "4" },
-  { id: "awake", label: "Sleep", short: "Sleep", key: "5" },
+  { id: "agents", label: "Agents", short: "Agents", key: "2" },
+  { id: "policies", label: "Policies", short: "Policies", key: "3" },
+  { id: "signals", label: "Signals", short: "Signals", key: "4" },
+  { id: "trade", label: "Trade & Carts", short: "Trade", key: "5" },
+  { id: "awake", label: "Sleep", short: "Sleep", key: "6" },
+  { id: "score", label: "Score", short: "Score", key: "7" },
+  { id: "custom", label: "Custom", short: "Custom", key: "8" },
 ];
 
 export type SignalFilterMode = ObservatoryState["signalFilter"];
@@ -511,7 +831,7 @@ export function enrichRunOption(run: RunOption): EnrichedRunOption {
     ...run,
     labId,
     labName: run.labName ?? brand.labName,
-    labShort: run.isCommunityCity ? (run.submissionAuthor || "OpenEridu") : brand.labShort,
+    labShort: run.isCommunityCity ? (run.submissionAuthor || "Open Eridu") : brand.labShort,
     labLogo: resolvePublicUrl(run.labLogo ?? brand.logoUrl),
     labColor: run.labColor ?? brand.accentHex,
     seriesHex: brand.seriesHex,
@@ -822,7 +1142,7 @@ export function resolveMachineDayDisplay(
 export function countRuns(runs: readonly RunOption[]) {
   const enriched = runs.map(enrichRunOption);
   const realRuns = enriched.filter((r) => r.kind === "real");
-  const aiLabRuns = realRuns.filter((r) => !r.isSmoke && !r.isCommunityCity && !r.id.startsWith("cities/") && r.scenario !== "OpenEridu");
+  const aiLabRuns = realRuns.filter((r) => !r.isSmoke && !r.isCommunityCity && !r.id.startsWith("cities/") && r.scenario !== "OpenEridu" && r.scenario !== "Open Eridu");
   const smokeRuns = realRuns.filter((r) => r.isSmoke);
   const benchmarkRuns = enriched.filter((r) => r.kind === "synthetic");
   const aiLabCount = new Set(
@@ -1872,7 +2192,7 @@ export function buildFullProvenanceText(opts: {
       : null;
   const protoSuffix = formatProtocolContinuationSuffix(pub, "->");
   return [
-    `Project ERiDU v11 — Run Provenance`,
+    `Project ERiDU v12 — Run Provenance`,
     `Run ID: ${opts.runName} (${opts.title})`,
     `Lab / Model: ${opts.labName} · ${opts.rawModel}`,
     `Model Pin: ${opts.pinStatus === "verified" ? `Verified (${opts.pinId ?? "pinned"})` : "Unpinned (live alias — provider returned no immutable digest)"}`,
@@ -2523,7 +2843,7 @@ export function buildSocialFeed(
   const colorBySeat = new Map<string, string>();
   const nameBySeat = new Map<string, string>();
   for (const a of frame.agents) {
-    colorBySeat.set(a.seat, `#${a.colorHex.toString(16).padStart(6, "0")}`);
+    colorBySeat.set(a.seat, getAgentColorIdentity(a.seat,a.index).baseHex);
     nameBySeat.set(a.seat, a.displayName);
   }
   const entries: SocialFeedEntry[] = [];
@@ -2742,10 +3062,10 @@ export function dayFromScrubRatio(ratio: number, totalDays: number): number {
   return 1 + Math.round(clamped * (maxDay - 1));
 }
 
-/** Clamp draggable Split Compare divider ratio cleanly into [0.22, 0.78] (default 0.5). */
+/** Clamp draggable Split Compare / Curtain divider ratio cleanly across full viewport [0, 1] (default 0.5). */
 export function clampSplitRatio(ratio: number): number {
   if (!Number.isFinite(ratio)) return 0.5;
-  return Math.max(0.22, Math.min(0.78, ratio));
+  return Math.max(0, Math.min(1, ratio));
 }
 
 export type SelectedCartStatus = "active" | "in_transit" | "completed";
@@ -2935,7 +3255,8 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
     next.playing = false;
   }
   const view = p.get("lens") ?? p.get("view");
-  if (view === "city" || view === "policies" || view === "signals" || view === "trade" || view === "awake") next.view = view;
+  if (view === "city" || view === "agents" || view === "policies" || view === "signals" || view === "trade" || view === "awake" || view==="score" || view==="custom") next.view = view;
+  next.layers=readLayers(p);
   const agentParam = p.get("agent") ?? p.get("seat");
   if (agentParam && agentParam.trim()) {
     const raw = agentParam.trim();
@@ -3052,7 +3373,7 @@ export function filterAgents(agents: readonly AgentDistrictData[], query: string
 
 /** Labels for single-WebGL pixel-locked Split View (`City` left vs active Info-View right). */
 export function splitViewTags(view: InfoView, day: number): { left: string; right: string } {
-  const rightView = view === "city" ? "Policy Density" : (INFO_VIEWS.find((v) => v.id === view)?.label ?? "Overlay");
+  const rightView = view === "city" ? "Policies" : (INFO_VIEWS.find((v) => v.id === view)?.label ?? "Overlay");
   return {
     left: `City · Day ${day}`,
     right: `${rightView} · Day ${day}`,
@@ -3100,6 +3421,7 @@ async function loadObservatoryHistory(sourceId: string, totalDays: number): Prom
     }
     rows = [...rows].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
   } else {
+    const { openCachedRun } = await import("../load");
     const run = await openCachedRun(sourceId);
     rows = [...run.summary].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
   }
@@ -3194,6 +3516,7 @@ async function loadTimelineSummary(sourceId: string, totalDays: number): Promise
       rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.days) ? parsed.days : []);
     }
   } else {
+    const { openCachedRun } = await import("../load");
     const run = await openCachedRun(sourceId);
     rows = [...run.summary];
   }
@@ -3284,7 +3607,11 @@ function ZoneLevelAndPieBlock({ zones }: { zones: readonly ZoneSummary[] }) {
   );
 }
 
+
 function ViewIcon({ id }: { id: InfoView }) {
+  if(id==="score" || id==="custom")return <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+    {id==="score"?<path d="M2 16h14M3 14V8h2v6m3 0V2h2v12m3 0V5h2v9"/>:<path d="M2 4h14M2 9h14M2 14h14M6 2v4m6 1v4m-5 1v4"/>}
+  </svg>;
   if (id === "city") {
     return (
       <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
@@ -3378,6 +3705,7 @@ function MeepleAvatarSvg({
     </div>
   );
 }
+
 
 const HOME_PORTRAIT_SRC: Record<HomeBuildingKind, string> = {
   ziggurat: resolvePublicUrl("/brand/buildings/ziggurat.png"),
@@ -3500,6 +3828,7 @@ function DonutChartSvg({
 
 /** Compact Cities: Skylines Info-View Legend & Metric Card (top-left normally, right-pane docked in Split Compare). */
 function InfoViewLegendCard({
+  layers,
   view,
   policyMetric,
   cartFilter,
@@ -3520,7 +3849,16 @@ function InfoViewLegendCard({
   onTradeProducer,
   onToggleTraffic,
   onClose,
+  embedded = false,
+  customFilter,
+  onCustomFilterChange,
+  onStageFlowsChange,
+  onToggleSignalChannel,
+  onSelectSignalChannelPill,
+  lensStats,
+  theme,
 }: {
+  layers: LayerControls;
   view: InfoView;
   policyMetric: PolicyMetric;
   cartFilter: CartFilterMode;
@@ -3543,13 +3881,21 @@ function InfoViewLegendCard({
   onTradeProducer: (g: TradeProducerGood) => void;
   onToggleTraffic: (show: boolean) => void;
   onClose: () => void;
+  embedded?: boolean;
+  customFilter?: CustomFilterConfig;
+  onCustomFilterChange?: (next: CustomFilterConfig) => void;
+  onStageFlowsChange?: (next: StageFlowConfig) => void;
+  onToggleSignalChannel?: (ch: import("./trade-pipelines").SignalChannelId) => void;
+  onSelectSignalChannelPill?: (channel: "all" | "direct" | "order" | "market" | "trader") => void;
+  lensStats?: LensStats | null;
+  theme?: "light" | "dark";
 }) {
-  if (view === "city") return null;
+  if (view === "city" && !embedded) return null;
 
-  const [collapsedInSplit, setCollapsedInSplit] = useState(false);
-  const [rightDockCollapsed, setRightDockCollapsed] = useState(false);
   const eventsUnavailable = Boolean(frame?.eventsUnavailable);
-  const pStats = useMemo(() => policyMetricStats(frame, policyMetric), [frame, policyMetric]);
+  void policyMetric;
+  void onMetric;
+  void onSignalFilter;
   const trips = useMemo(()=> (frame?.carts??[]).filter(t=>!good || t.good===good),[frame,good]);
   const tradeMix = useMemo(() => commodityMixOf(trips, cartFilter), [trips, cartFilter]);
   const tradeSlices = useMemo(() => {
@@ -3567,252 +3913,240 @@ function InfoViewLegendCard({
     [tradeMix],
   );
   const handCarts = totalRoutes - policyCarts;
+  const stageFlowsNow = layers.state.stageFlows ?? DEFAULT_STAGE_FLOW_CONFIG;
+  const showAllRoutes = Boolean(stageFlowsNow.showAllRoutes);
+  const toggleShowAllRoutes = () => onStageFlowsChange?.({ ...stageFlowsNow, showAllRoutes: !showAllRoutes });
 
-  const [viewportWidth, setViewportWidth] = useState<number>(() => (typeof window !== "undefined" ? window.innerWidth : 1440));
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const onResize = () => setViewportWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+  // Worked real example for Policies legend (§4.5): first fired policy of seat with most firings today
+  const policyWorkedExample = useMemo(() => {
+    if (!frame || view !== "policies") return null;
+    const sortedAgents = [...frame.agents].sort((a, b) => b.firingsToday - a.firingsToday || a.index - b.index);
+    const topAgent = sortedAgents[0];
+    if (!topAgent || topAgent.firingsToday <= 0) return null;
+    const fired = [...topAgent.policies]
+      .sort((a, b) => a.orderIndex - b.orderIndex)
+      .find((p) => p.firedToday > 0 || p.outcomeToday === "applied" || p.outcomeToday === "partial");
+    if (!fired) return null;
+    const idMap = buildAgentIdentityMap(frame.agents);
+    const seatLabel = (s: string) => idMap.get(s)?.nickname ?? agentName(s);
+    const sent = describePolicy(fired, frame.day, seatLabel);
+    const whenLead = sent.when.toLowerCase() === "every day" ? "Every day" : `When ${sent.when}`;
+    return {
+      owner: seatLabel(topAgent.seat),
+      title: sentenceCasePolicyTitle(fired.name),
+      sentence: `${whenLead} → ${sent.action}`,
+      count: sent.outcome.count,
+    };
+  }, [frame, view]);
 
-  const clampedRatio = clampSplitRatio(splitRatio);
-  const splitPct = (clampedRatio * 100).toFixed(2);
-  const rightPanePct = ((1 - clampedRatio) * 100).toFixed(2);
-  const vw = viewportWidth;
-  const rightPanePx = (1 - clampedRatio) * vw;
-  const isSplitNarrow = splitCompare && clampedRatio > 0.7;
-  const tightWithInspector = splitCompare && rightInspectorKind !== "none" && rightPanePx < 780;
-  const dockBottomInSplit = tightWithInspector && (rightInspectorKind === "cart" || rightInspectorKind === "building");
-  const compactPillInSplit = tightWithInspector && rightInspectorKind === "agent" && !collapsedInSplit;
-  // Sol R3 P1-2: Guarantee mathematically 0px overlap between expanded legend and right 404px Agent Inspector at all split ratios.
-  const rightAvailBesideAgentInspector = rightPanePx - 446;
-  const dockLeftInSplit = splitCompare && rightInspectorKind === "agent" && rightAvailBesideAgentInspector < 280;
-  const constrainRightForAgentInspector = splitCompare && rightInspectorKind === "agent" && rightAvailBesideAgentInspector >= 280;
-  const viewLabel = INFO_VIEWS.find((v) => v.id === view)?.label ?? "Lens";
+  // Signals channel pill filter selection (§5.3)
+  const activeSigChannels = layers.state.signalChannels;
+  const isSigChannelOn = (id: "direct" | "order" | "market" | "trader") => activeSigChannels?.[id] !== false;
+  const sigPillSelected: "all" | "direct" | "order" | "market" | "trader" = (() => {
+    const ids = ["direct", "order", "market", "trader"] as const;
+    const onIds = ids.filter((id) => isSigChannelOn(id));
+    if (onIds.length === 1) return onIds[0]!;
+    return "all";
+  })();
 
-  // Reset manual expand/collapse whenever exiting tight agent-drawer Split state or exiting Split Compare
-  useEffect(() => {
-    if (!(tightWithInspector && rightInspectorKind === "agent")) setCollapsedInSplit(false);
-  }, [tightWithInspector, rightInspectorKind]);
-  useEffect(() => {
-    if (!splitCompare) setRightDockCollapsed(false);
-  }, [splitCompare]);
-
-  const flushRightInSplit = splitCompare && rightInspectorKind === "none";
-
-  if (flushRightInSplit && rightDockCollapsed) {
-    return (
-      <button
-        type="button"
-        class="obs-legend-pill is-right-docked"
-        style="right:14px;left:auto;top:calc(var(--topnav-bottom, 68px) + 46px);"
-        onClick={() => setRightDockCollapsed(false)}
-        title={`Expand ${viewLabel} legend`}
-        aria-expanded="false"
-      >
-        <span class="obs-legend-pill-dot" aria-hidden="true" />
-        <span>{viewLabel}</span>
-        <span aria-hidden="true">▾</span>
-      </button>
-    );
-  }
-
-  if (compactPillInSplit) {
-    const pillLeft = dockLeftInSplit
-      ? railLeftOffset
-      : Math.max(railLeftOffset, Math.min(vw - 560, Math.round(clampedRatio * vw) + 10));
-    return (
-      <button
-        type="button"
-        class="obs-legend-pill"
-        style={`left:${pillLeft}px;top:calc(var(--topnav-bottom, 68px) + 82px);`}
-        onClick={() => setCollapsedInSplit(true)}
-        title={`Expand ${viewLabel} legend`}
-      >
-        <span>{viewLabel}</span>
-        <span>▾</span>
-      </button>
-    );
-  }
-
-  const cardStyle = splitCompare
-    ? flushRightInSplit
-      ? `right:14px;left:auto;width:min(264px, calc(${rightPanePct}% - 22px));top:calc(var(--topnav-bottom, 68px) + 46px);max-height:calc(100vh - var(--topnav-bottom, 68px) - var(--dock-h, 114px) - 58px);overflow-y:auto;`
-      : dockBottomInSplit
-        ? `left:calc(${splitPct}% + 10px);width:min(252px, calc(${rightPanePct}% - 20px));top:auto;bottom:146px;`
-        : dockLeftInSplit
-          ? `left:${railLeftOffset}px;width:min(252px, calc(${splitPct}% - ${railLeftOffset + 14}px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
-          : constrainRightForAgentInspector
-            ? `left:calc(${splitPct}% + 12px);width:min(252px, calc(${rightPanePct}% - 446px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
-            : isSplitNarrow
-              ? `left:calc(${splitPct}% + 10px);width:min(252px, calc(${rightPanePct}% - 20px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
-              : `left:calc(${splitPct}% + 12px);width:min(252px, calc(${rightPanePct}% - 24px));top:calc(var(--topnav-bottom, 68px) + 82px);max-height:calc(100vh - var(--topnav-bottom, 68px) - 234px);overflow-y:auto;`
-    : `left:${railLeftOffset}px;`;
+  void splitCompare;
+  void splitRatio;
+  void railLeftOffset;
+  void rightInspectorKind;
+  void onClose;
+  void embedded;
 
   return (
-    <section
-      class={`obs-legend-card v-${view}${splitCompare ? " in-split" : ""}${flushRightInSplit ? " is-right-docked" : ""}${isSplitNarrow ? " in-split-narrow" : ""}${dockBottomInSplit ? " split-dock-bottom" : ""}`}
-      style={cardStyle}
-      aria-label="Info-View Legend"
-    >
-      <header class="obs-card-head">
-        <h3>{viewLabel}</h3>
-        <div class="obs-head-actions">
-          {flushRightInSplit && (
-            <button
-              type="button"
-              class="obs-x obs-legend-collapse-btn"
-              onClick={() => setRightDockCollapsed(true)}
-              aria-label={`Collapse ${viewLabel} legend`}
-              title="Collapse legend to compact pill"
-            >
-              ▴
-            </button>
-          )}
-          {tightWithInspector && rightInspectorKind === "agent" && (
-            <button type="button" class="obs-x" onClick={() => setCollapsedInSplit(false)} aria-label="Collapse legend" title="Collapse legend">▴</button>
-          )}
-          <button type="button" class="obs-x" onClick={onClose} aria-label="Return to City view">×</button>
+    <>
+      {view === "agents" && (
+        <div class="obs-legend-body">
+          <StageFlowToggles
+            config={stageFlowsNow}
+            onChange={(next) => onStageFlowsChange?.(next)}
+            signalChannels={layers.state.signalChannels}
+            onToggleSignalChannel={onToggleSignalChannel}
+            talkCount={frame?.messages?.length ?? 0}
+            tradeCount={frame?.carts?.length ?? 0}
+            lensStats={lensStats}
+            enableHotkeys
+            theme={theme}
+          />
         </div>
-      </header>
-
+      )}
+      {view === "score" && <LayerSheet {...layers} />}
+      {view === "custom" && (
+        customFilter && onCustomFilterChange
+          ? <CustomFilterPanel config={customFilter} onChange={onCustomFilterChange} frame={frame} />
+          : <LayerSheet {...layers} />
+      )}
       {view === "policies" && (
-        <div class="obs-legend-body">
-          <div class="eridu-house-legend" aria-label="Policy density color scale">
-            <div class="eridu-house-legend-head">
-              <span>District Color</span>
-              <span>Policy Density Ramp</span>
+        <div class="obs-legend-body" data-theme={theme}>
+          {policyWorkedExample && (
+            <div class="pl-example">
+              <span class="pl-example-meta">
+                {policyWorkedExample.owner} · {policyWorkedExample.title}
+              </span>
+              <span class="pl-example-text">
+                {policyWorkedExample.sentence} · Fired ×{policyWorkedExample.count}
+              </span>
             </div>
-            <div class="eridu-color-rule">Darker districts have higher values of the selected metric.</div>
-            <div class="eridu-ramp-bar" style="height:8px;border-radius:999px;background:linear-gradient(90deg,#d8cfc4 0%,#d9a75c 38%,#c85a32 74%,#9b2c1a 100%);margin:5px 0 4px;" aria-hidden="true" />
-            <div class="eridu-house-legend-grid">
-              <span class="eridu-house-swatch"><i style="background:#d8cfc4" />0 (None)</span>
-              <span class="eridu-house-swatch"><i style="background:#d9a75c" />Low</span>
-              <span class="eridu-house-swatch"><i style="background:#c85a32" />High</span>
-              <span class="eridu-house-swatch"><i style="background:#9b2c1a" />Peak</span>
-            </div>
+          )}
+          <div class="pl-outcome-grid" aria-label="Policy outcomes">
+            <span class="pl-outcome-item"><OutcomeMarker kind="fired" />Fired</span>
+            <span class="pl-outcome-item"><OutcomeMarker kind="idle" />Idle</span>
+            <span class="pl-outcome-item"><OutcomeMarker kind="refused" />Refused</span>
+            <span class="pl-outcome-item"><OutcomeMarker kind="unknown" />Unknown</span>
           </div>
-          <div class="obs-metric-tabs" role="group" aria-label="Policy Density metric">
-            {POLICY_METRICS.map((m) => (
-              <button
-                type="button"
-                aria-pressed={policyMetric === m.id}
-                onClick={() => onMetric(m.id)}
-              >
-                {m.label}
-              </button>
-            ))}
+          <div class="pl-shade-row" aria-label="District policy shade key">
+            <span>Fewer</span>
+            <span class="pl-swatches" aria-hidden="true">
+              <i class="pl-swatch s1" />
+              <i class="pl-swatch s2" />
+              <i class="pl-swatch s3" />
+            </span>
+            <span>More policies fired today</span>
           </div>
-          <div class="obs-stat-strip">
-            <span>Total: <b>{formatCompact(pStats.total)}</b></span>
-            <span>Avg: <b>{pStats.avg.toFixed(1)}</b></span>
-            <span>Max: <b>{formatCompact(pStats.max)}</b></span>
-          </div>
-          <label class="obs-inline-toggle">
-            <input
-              type="checkbox"
-              checked={showTrafficInAnalysis}
-              onChange={(e) => onToggleTraffic((e.currentTarget as HTMLInputElement).checked)}
-            />
-            <span>Show city movement</span>
-          </label>
+          {(() => {
+            const shown = lensStats?.lens === "policies" ? lensStats.shown : null;
+            const total = lensStats?.lens === "policies" ? lensStats.total : null;
+            if (shown == null || total == null || total <= 0) return null;
+            return (
+              <div class="sl-density-row">
+                <span>
+                  Showing <b>{shown}</b> of <b>{total}</b> dependencies
+                </span>
+                {(shown < total || showAllRoutes) && (
+                  <button
+                    type="button"
+                    class="sl-show-all-btn"
+                    aria-pressed={showAllRoutes}
+                    onClick={toggleShowAllRoutes}
+                  >
+                    {showAllRoutes ? "Top 10" : "Show all"}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 
-      {view === "signals" && (
-        <div class="obs-legend-body">
-          <div class="eridu-house-legend" aria-label="House signal roles">
-            <div class="eridu-house-legend-head">
-              <span>District Color</span>
-              <span>Net Signal Role</span>
-            </div>
-            <div class="eridu-color-rule">District colors show each agent’s role in the network.</div>
-            <div class="eridu-house-legend-grid">
-              <span class="eridu-house-swatch"><i style="background:#d8a956" />Net Source</span>
-              <span class="eridu-house-swatch"><i style="background:#c85a32" />Net Reader</span>
-              <span class="eridu-house-swatch"><i style="background:#6b7db3" />Balanced Hub</span>
-              <span class="eridu-house-swatch"><i style="background:#38bdf8" />Self-Signal</span>
-            </div>
-          </div>
-          <div class="obs-metric-tabs sig-filter-tabs" role="group" aria-label="Signal sensing layer filter">
-            {SIGNAL_FILTER_OPTIONS.map((opt) => (
+      {view === "signals" && (() => {
+        const directCount = lensStats?.lens === "signals" && lensStats.byChannel ? lensStats.byChannel.direct.total : sigCounts.direct;
+        const ordersCount = lensStats?.lens === "signals" && lensStats.byChannel ? lensStats.byChannel.orders.total : sigCounts.orders;
+        const marketCount = lensStats?.lens === "signals" && lensStats.byChannel ? lensStats.byChannel.market.total : sigCounts.market;
+        const traderCount = lensStats?.lens === "signals" && lensStats.byChannel ? lensStats.byChannel.trader.total : sigCounts.traders;
+        const allCount = directCount + ordersCount + marketCount + traderCount;
+        const total = lensStats?.lens === "signals" ? lensStats.total : (telemetry?.signalsEdgesTotal ?? allCount);
+        const drawn = lensStats?.lens === "signals" ? lensStats.shown : telemetry?.signalsEdgesDrawn;
+        const sampleTheme = theme === "dark" ? "dark" : "light";
+        return (
+          <div class="obs-legend-body" data-theme={theme}>
+            <div class="sl-pill-grid" role="group" aria-label="Signal channels">
               <button
                 type="button"
-                aria-pressed={signalFilter === opt.id}
-                onClick={() => onSignalFilter(opt.id)}
+                class="sl-pill"
+                aria-pressed={sigPillSelected === "all"}
+                disabled={allCount === 0}
+                onClick={() => onSelectSignalChannelPill?.("all")}
               >
-                {opt.label}
+                <span>All</span>
+                <span class="sl-pill-count">{eventsUnavailable ? "—" : allCount}</span>
               </button>
-            ))}
-          </div>
-          <div class="obs-stat-strip wrap">
-            <span>Direct: <b>{eventsUnavailable ? "—" : sigCounts.direct}</b></span>
-            <span>Market: <b>{eventsUnavailable ? "—" : sigCounts.market}</b></span>
-            <span>Orders/Port: <b>{eventsUnavailable ? "—" : sigCounts.orders + sigCounts.traders}</b></span>
-            <span>Beacons: <b>{eventsUnavailable ? "—" : sigCounts.selfBeacons}</b></span>
-            {!eventsUnavailable && sigCounts.broken > 0 && <span class="bad">Broken: <b>{sigCounts.broken}</b></span>}
-          </div>
-          {selectedAgentName ? (
-            <div class="obs-sig-coverage focused">
-              Focused on <b>{selectedAgentName}</b> — showing all outgoing &amp; incoming links
+              <button
+                type="button"
+                class="sl-pill"
+                aria-pressed={sigPillSelected === "direct"}
+                disabled={directCount === 0}
+                onClick={() => onSelectSignalChannelPill?.(sigPillSelected === "direct" ? "all" : "direct")}
+              >
+                <span
+                  class="sl-pill-sample"
+                  aria-hidden="true"
+                  dangerouslySetInnerHTML={{ __html: renderInkLegendSampleSvg("direct", sampleTheme) }}
+                />
+                <span>Direct</span>
+                <span class="sl-pill-count">{eventsUnavailable ? "—" : directCount}</span>
+              </button>
+              <button
+                type="button"
+                class="sl-pill"
+                aria-pressed={sigPillSelected === "order"}
+                disabled={ordersCount === 0}
+                onClick={() => onSelectSignalChannelPill?.(sigPillSelected === "order" ? "all" : "order")}
+              >
+                <span
+                  class="sl-pill-sample"
+                  aria-hidden="true"
+                  dangerouslySetInnerHTML={{ __html: renderInkLegendSampleSvg("orders", sampleTheme) }}
+                />
+                <span>Orders</span>
+                <span class="sl-pill-count">{eventsUnavailable ? "—" : ordersCount}</span>
+              </button>
+              <button
+                type="button"
+                class="sl-pill"
+                aria-pressed={sigPillSelected === "market"}
+                disabled={marketCount === 0}
+                onClick={() => onSelectSignalChannelPill?.(sigPillSelected === "market" ? "all" : "market")}
+              >
+                <span
+                  class="sl-pill-sample"
+                  aria-hidden="true"
+                  dangerouslySetInnerHTML={{ __html: renderInkLegendSampleSvg("market", sampleTheme) }}
+                />
+                <span>Market</span>
+                <span class="sl-pill-count">{eventsUnavailable ? "—" : marketCount}</span>
+              </button>
+              <button
+                type="button"
+                class="sl-pill"
+                aria-pressed={sigPillSelected === "trader"}
+                disabled={traderCount === 0}
+                onClick={() => onSelectSignalChannelPill?.(sigPillSelected === "trader" ? "all" : "trader")}
+              >
+                <span
+                  class="sl-pill-sample"
+                  aria-hidden="true"
+                  dangerouslySetInnerHTML={{ __html: renderInkLegendSampleSvg("trader", sampleTheme) }}
+                />
+                <span>Trader</span>
+                <span class="sl-pill-count">{eventsUnavailable ? "—" : traderCount}</span>
+              </button>
             </div>
-          ) : (() => {
-            const total = telemetry?.signalsEdgesTotal ?? sigCounts.totalEdges;
-            const drawn = telemetry?.signalsEdgesDrawn;
-            if (drawn !== undefined && total > 0 && drawn < total) {
-              return (
-                <div class="obs-sig-coverage">
-                  Showing <b>{drawn}</b> of <b>{total}</b> corridors — click any agent to show all its links
-                </div>
-              );
-            }
-            return null;
-          })()}
-          <ul class="obs-key-list">
-            <li><i class="sw-line cyan" />Direct cross-agent signals &amp; library imports</li>
-            <li><i class="sw-line violet" />Market, listing &amp; request reads</li>
-            <li><i class="sw-line gold" />Castle order sensing</li>
-            <li><i class="sw-line teal" />Harbor trader sensing</li>
-            <li class="obs-key-sep" aria-hidden="true" />
-            <li>
-              <svg class="sw-glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <circle cx="8" cy="8" r="6.5" fill="rgba(56,189,248,0.22)" />
-                <circle cx="8" cy="8" r="4" fill="#38bdf8" stroke="#e0f2fe" stroke-width="1" />
-              </svg>
-              <span>Source HQ (FROM)</span>
-            </li>
-            <li>
-              <svg class="sw-glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <circle cx="8" cy="8" r="5.4" fill="none" stroke="#c084fc" stroke-width="2.1" />
-              </svg>
-              <span>Destination HQ (TO)</span>
-            </li>
-            <li>
-              <svg class="sw-glyph" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <polygon points="8,1.5 14,8 8,14.5 2,8" fill="#fbbf24" stroke="#fef3c7" stroke-width="1" />
-              </svg>
-              <span>Self-Signal HQ Beacon</span>
-            </li>
-            <li>
-              <svg class="sw-glyph" viewBox="0 0 22 14" width="18" height="12" aria-hidden="true">
-                <line x1="1" y1="4" x2="21" y2="4" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
-                <line x1="1" y1="10.5" x2="21" y2="10.5" stroke="#c084fc" stroke-width="2" stroke-dasharray="3.5 2.5" stroke-linecap="round" />
-              </svg>
-              <span>Focused agent: solid out · dashed in</span>
-            </li>
-            {sigCounts.broken > 0 && <li><i class="sw-line red" />Broken / missing signal reference</li>}
-          </ul>
-          <label class="obs-inline-toggle">
-            <input
-              type="checkbox"
-              checked={showTrafficInAnalysis}
-              onChange={(e) => onToggleTraffic((e.currentTarget as HTMLInputElement).checked)}
-            />
-            <span>Show city movement</span>
-          </label>
-        </div>
-      )}
+            <div class="sl-direction-note">Arrows point to the reader.</div>
+            {selectedAgentName ? (
+              <div class="obs-sig-coverage focused">
+                Focused on <b>{selectedAgentName}</b> · showing all links
+              </div>
+            ) : drawn !== undefined && total > 0 ? (
+              <div class="sl-density-row">
+                <span>
+                  Showing <b>{drawn}</b> of <b>{total}</b>
+                </span>
+                {(drawn < total || showAllRoutes) && (
+                  <button
+                    type="button"
+                    class="sl-show-all-btn"
+                    aria-pressed={showAllRoutes}
+                    onClick={toggleShowAllRoutes}
+                  >
+                    {showAllRoutes ? "Top 12" : "Show all"}
+                  </button>
+                )}
+              </div>
+            ) : null}
+            <label class="obs-inline-toggle">
+              <input
+                type="checkbox"
+                checked={showTrafficInAnalysis}
+                onChange={(e) => onToggleTraffic((e.currentTarget as HTMLInputElement).checked)}
+              />
+              <span>Show city movement</span>
+            </label>
+          </div>
+        );
+      })()}
 
       {view === "trade" && (
         <div class="obs-legend-body">
@@ -3865,7 +4199,7 @@ function InfoViewLegendCard({
           </label>
           {/* Crisp Sorted Horizontal Commodity Bars */}
           <div class="obs-trade-head">
-            <span>Transferred today · Day {frame?.day ?? 0}</span>
+            <span>Transferred · Day {frame?.day ?? 0}</span>
             <b>{eventsUnavailable ? "—" : `${formatCompact(tradeMix.totalQty)} units`}</b>
           </div>
           {!eventsUnavailable && tradeMix.filtered.length > 0 && (
@@ -3916,7 +4250,7 @@ function InfoViewLegendCard({
           <p class="obs-hint">Column height reflects daily compute spent per district.</p>
         </div>
       )}
-    </section>
+    </>
   );
 }
 
@@ -3937,2009 +4271,20 @@ const ARCHIVE_SCALES: readonly { id: RunArchiveScaleFilter; label: string }[] = 
   { id: "3", label: "3 Agents" },
 ];
 
-const ARCHIVE_SORTS: readonly { id: RunArchiveSort; label: string }[] = [
-  { id: "score", label: "Day 100 Score" },
-  { id: "newest", label: "Newest" },
-  { id: "model", label: "Model" },
-  { id: "scale", label: "Team Size" },
-];
-
-/** Flagship ERiDU v11 Simulation Archive / Run Chooser Modal (hotkey R): Editorial Stories + Compact Global-Log Research Table. */
-function RunArchiveModal({
-  runs,
-  activeSourceId,
-  loadedSeriesMap,
-  failedAfterlifeMap,
-  catalogError = null,
-  onRetryCatalog,
-  onSelectRun,
-  onOpenFindings,
-  onClose,
-}: {
-  runs: readonly RunOption[];
-  activeSourceId: string;
-  loadedSeriesMap?: ReadonlyMap<string, MaybeValidatedSeries>;
-  failedAfterlifeMap?: ReadonlyMap<string, string | UnavailableContinuationInfo>;
-  catalogError?: string | null;
-  onRetryCatalog?: () => void;
-  onSelectRun: (run: RunOption) => void;
-  onOpenFindings: () => void;
-  onClose: () => void;
-}) {
-  const [lab, setLab] = useState<RunArchiveLabFilter>("all");
-  const [scale, setScale] = useState<RunArchiveScaleFilter>("all");
-  const [hideSmoke, setHideSmoke] = useState(true);
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<RunArchiveSort>("score");
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  useModalFocusTrap(dialogRef, true, onClose);
-  useEffect(() => {
-    searchInputRef.current?.focus();
-  }, []);
-
-  const runSummary = useMemo(() => countRuns(runs), [runs]);
-  const enrichedAll = runSummary.enriched;
-  const visibleRuns = useMemo(
-    () => filterAndSortRuns(runs, { lab, scale, hideSmoke, search, sort }),
-    [runs, lab, scale, hideSmoke, search, sort],
-  );
-  const counts = useMemo(
-    () => computeArchiveCounts(runs, visibleRuns.length, hideSmoke),
-    [runs, visibleRuns.length, hideSmoke],
-  );
-  const labCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const r of enrichedAll) {
-      if (hideSmoke && r.isSmoke && r.labId !== "synthetic") continue;
-      map.set(r.labId, (map.get(r.labId) ?? 0) + 1);
-    }
-    return map;
-  }, [enrichedAll, hideSmoke]);
-
-  // ONE global log scale across the entire archive — never rescales when switching filters!
-  const { globalMinScore, globalMaxScore } = useMemo(() => {
-    const scores = enrichedAll.map((r) => r.finalScore).filter((s) => s > 0);
-    return {
-      globalMinScore: scores.length ? Math.min(...scores) : 100,
-      globalMaxScore: scores.length ? Math.max(...scores) : 14_000_000,
-    };
-  }, [enrichedAll]);
-
-  // Dynamically derive ALL 3 Editorial Story Cards strictly from resolved/validated continuations (ZERO stale catalog scores!)
-  const storyCards = useMemo(() => {
-    const aiRuns = runSummary.aiLabRuns.filter((r) => r.finalScore > 0);
-    const resolvedScoreOf = (r: EnrichedRunOption) => {
-      const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
-      return disp.isValid && !disp.loadFailed && disp.score != null ? disp.score : r.finalScore;
-    };
-    const byScore = [...aiRuns].sort((a, b) => resolvedScoreOf(b) - resolvedScoreOf(a));
-    const featured = byScore[0] ?? null;
-    const featuredCellCount = featured
-      ? aiRuns.filter((r) => r.modelName === featured.modelName && r.agents === featured.agents).length
-      : 0;
-    const featuredN10Runs = featured
-      ? aiRuns.filter((r) => r.modelName === featured.modelName && r.agents === 10)
-      : [];
-    const featuredN10Median = featuredN10Runs.length
-      ? computeMedian(featuredN10Runs.map((r) => r.finalScore))
-      : 0;
-    const featuredN10Count = featuredN10Runs.length;
-
-    // Best small-team (3 agents) afterlife multiplier breakout (valid continuations only!)
-    const smallWithAfter = aiRuns
-      .filter((r) => {
-        if (r.agents !== 3) return false;
-        const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
-        return disp.isValid && !disp.loadFailed && !disp.catalogMismatch && disp.score != null && disp.score > r.finalScore;
-      })
-      .sort((a, b) => {
-        const sa = resolveArchiveRunDisplay(a, loadedSeriesMap?.get(a.name), failedAfterlifeMap?.get(a.name)).score ?? 0;
-        const sb = resolveArchiveRunDisplay(b, loadedSeriesMap?.get(b.name), failedAfterlifeMap?.get(b.name)).score ?? 0;
-        return (sb / b.finalScore) - (sa / a.finalScore);
-      });
-    const breakout = smallWithAfter[0] ?? aiRuns.find((r) => r.agents === 3) ?? null;
-
-    // Notable verified protocol-stop run (strictly afterlifeStallVerified === true, NEVER unverified incomplete!)
-    const stalled = aiRuns
-      .filter((r) => {
-        const pub = resolvePublishedContinuationSummary(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
-        return pub.isValid && !pub.loadFailed && pub.stallVerified && pub.lastDay != null && pub.lastDay < pub.targetDay;
-      })
-      .sort((a, b) => b.finalScore - a.finalScore)[0] ?? null;
-
-    return { featured, featuredCellCount, featuredN10Median, featuredN10Count, breakout, stalled };
-  }, [runSummary.aiLabRuns, loadedSeriesMap, failedAfterlifeMap]);
-
-  const copyRunLink = async (e: Event, run: EnrichedRunOption) => {
-    e.stopPropagation();
-    const url = buildDeepLinkUrl(`${location.origin}${location.pathname}`, { run: run.name });
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedId(run.id);
-      window.setTimeout(() => setCopiedId((cur) => (cur === run.id ? null : cur)), 1600);
-    } catch {
-      // Only confirm Copied! after clipboard write actually resolves
-    }
-  };
-
-  return (
-    <div class="obs-modal-backdrop" onClick={onClose}>
-      <div ref={dialogRef} tabIndex={-1} class="obs-archive-modal" role="dialog" aria-modal="true" aria-label="ERiDU v11 Simulation Archive" onClick={(e) => e.stopPropagation()}>
-        <header class="obs-archive-head">
-          <div class="obs-archive-brand">
-            <img src={resolvePublicUrl("/brand/eridu-logo-sm.png")} alt="Project ERiDU" class="obs-archive-tablet" />
-            <div class="obs-archive-title-col">
-              <div class="obs-archive-title-row">
-                <h2>SIMULATION ARCHIVE</h2>
-                <span class="obs-ver-badge">ERiDU v11</span>
-              </div>
-              <small>
-                <b>{counts.aiLabRuns}</b> AI-lab runs · {counts.aiLabCount} AI Labs
-                {counts.benchmarkCount > 0 ? ` · ${counts.benchmarkCount} stress benchmarks` : ""}
-                {counts.smokeCount > 0 ? ` · ${counts.smokeCount} smoke tests (${hideSmoke ? "hidden" : "shown"})` : ""}
-                {" · "}Showing <b>{counts.showing}</b> of {counts.totalPool}
-              </small>
-            </div>
-          </div>
-          <div class="obs-archive-head-right">
-            <button
-              type="button"
-              class="obs-archive-findings-btn"
-              onClick={() => { onClose(); onOpenFindings(); }}
-              title="Open Empirical Findings paper & figures (F)"
-            >
-              Findings (F) →
-            </button>
-            <input
-              ref={searchInputRef}
-              type="search"
-              class="obs-archive-search"
-              placeholder="Search model, seed, regime, run ID…"
-              aria-label="Search simulation archive"
-              value={search}
-              onInput={(e) => setSearch((e.currentTarget as HTMLInputElement).value)}
-            />
-            <button type="button" class="obs-x" onClick={onClose} aria-label="Close Simulation Archive">×</button>
-          </div>
-        </header>
-
-        {/* 3 Dynamic Editorial Story Cards (zero hardcoded scores; strictly obeys live/server validation) */}
-        <div class="obs-story-strip">
-          {storyCards.featured && (() => {
-            const r = storyCards.featured;
-            const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
-            const headScore = disp.isValid && !disp.loadFailed && disp.score != null ? fmtStat(disp.score) : fmtStat(r.finalScore);
-            return (
-              <button
-                type="button"
-                class="obs-story-card"
-                onClick={() => { onSelectRun(r); onClose(); }}
-              >
-                <span class="sc-eyebrow">
-                  Featured Run · {r.agents ?? "?"} agents{storyCards.featuredCellCount === 1 ? " · n=1 seed" : ` · n=${storyCards.featuredCellCount} seeds`}
-                </span>
-                <b>
-                  {r.modelShort} ({r.agents ?? "?"} agents) · {headScore}
-                  {disp.loadFailed
-                    ? disp.unavailableKind === "missing" ? " · Missing (404)" : " · Load failed"
-                    : !disp.isValid ? " · Invalid" : disp.catalogMismatch ? " · Mismatch" : ""}
-                </b>
-                <small>
-                  Reaches {fmtStat(r.finalScore)} by D100
-                  {disp.loadFailed
-                    ? disp.unavailableKind === "missing"
-                      ? " · Continuation missing (HTTP 404)"
-                      : " · Continuation unavailable (load failed)"
-                    : disp.isValid && disp.score != null
-                      ? ` → ${fmtStat(disp.score)} by D${disp.lastDay ?? disp.targetDay} (0 LLM calls${disp.catalogMismatch ? " · Catalog Mismatch" : ""})`
-                      : disp.hasContinuation && !disp.isValid
-                        ? " · Continuation invalid (D400 score withheld)"
-                        : ""}
-                  {storyCards.featuredN10Median > 0 ? ` · ${r.modelShort} 10-agent median: ${fmtStat(storyCards.featuredN10Median)}, n=${storyCards.featuredN10Count}` : ""}.
-                </small>
-              </button>
-            );
-          })()}
-          {storyCards.breakout && (() => {
-            const r = storyCards.breakout;
-            const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
-            const mult = r.finalScore > 0 && disp.isValid && !disp.loadFailed && disp.score != null
-              ? Math.round(disp.score / r.finalScore)
-              : null;
-            return (
-              <button
-                type="button"
-                class="obs-story-card"
-                onClick={() => { onSelectRun(r); onClose(); }}
-              >
-                <span class="sc-eyebrow">Small-Team Breakout · {r.agents ?? 3} agents</span>
-                <b>{r.modelShort} ({r.agents ?? 3} agents){mult ? ` · ${mult}×` : ""} Afterlife</b>
-                <small>
-                  {r.name}: {fmtStat(r.finalScore)} (D100) → {disp.isValid && !disp.loadFailed && disp.score != null ? fmtStat(disp.score) : "—"} (D{disp.lastDay ?? disp.targetDay}){mult ? ` · ${mult}×` : ""} on compiled policies, economy &amp; scheduled traders (0 LLM calls).
-                </small>
-              </button>
-            );
-          })()}
-          {storyCards.stalled ? (() => {
-            const r = storyCards.stalled;
-            const disp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
-            return (
-              <button
-                type="button"
-                class="obs-story-card accent"
-                onClick={() => { onSelectRun(r); onClose(); }}
-              >
-                <span class="sc-eyebrow">Protocol Stop · {r.agents ?? "?"} agents</span>
-                <b>{r.modelShort} ({r.agents ?? "?"} agents) · Stalled D{disp.lastDay ?? r.afterlifeLastDay}</b>
-                <small>
-                  {r.name} halts at Day {disp.lastDay ?? r.afterlifeLastDay} (10 consecutive days &lt;0.1%/day · {fmtStat(disp.score ?? r.finalScore)}) — contrasting with accelerating machines.
-                </small>
-              </button>
-            );
-          })() : (
-            <button
-              type="button"
-              class="obs-story-card accent"
-              onClick={() => { onClose(); onOpenFindings(); }}
-            >
-              <span class="sc-eyebrow">Empirical Paper · 3 Figures</span>
-              <b>Cross-Lab Scaling &amp; Regimes →</b>
-              <small>
-                Compare all {counts.aiLabCount} AI labs across 3–20 agents and Days 100→400 autonomous machine regimes.
-              </small>
-            </button>
-          )}
-        </div>
-
-        {/* Official Model Lab Filter Pills */}
-        <div class="obs-archive-labs" role="tablist" aria-label="Filter by AI Lab">
-          {ARCHIVE_LAB_FILTERS.map((lf) => {
-            const cnt = lf.id === "all"
-              ? enrichedAll.filter((r) => !(hideSmoke && r.isSmoke && r.labId !== "synthetic")).length
-              : (labCounts.get(lf.id) ?? 0);
-            if (lf.id !== "all" && cnt === 0) return null;
-            return (
-              <button
-                type="button"
-                role="tab"
-                class={`obs-lab-pill${lab === lf.id ? " active" : ""}`}
-                aria-selected={lab === lf.id}
-                onClick={() => setLab(lf.id)}
-              >
-                {lf.logo && (
-                  <img
-                    src={lf.logo}
-                    alt=""
-                    class={`obs-lab-ico${isMonochromeLabLogo(lf.id) ? " mono" : ""}`}
-                  />
-                )}
-                <span>{lf.label}</span>
-                <em>{cnt}</em>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Scale, Smoke Filter & Sort Toolbar */}
-        <div class="obs-archive-toolbar">
-          <div class="obs-scale-seg" role="group" aria-label="Filter by agent count">
-            {ARCHIVE_SCALES.map((sc) => (
-              <button
-                type="button"
-                aria-pressed={scale === sc.id}
-                onClick={() => setScale(sc.id)}
-              >
-                {sc.label}
-              </button>
-            ))}
-          </div>
-
-          <label class="obs-smoke-toggle" title={`${counts.smokeCount} short smoke tests in archive`}>
-            <input
-              type="checkbox"
-              checked={hideSmoke}
-              onChange={(e) => setHideSmoke((e.currentTarget as HTMLInputElement).checked)}
-            />
-            <span>Hide Smoke Tests ({counts.smokeCount})</span>
-          </label>
-
-          <div class="obs-sort-seg" role="group" aria-label="Sort simulations">
-            {ARCHIVE_SORTS.map((st) => (
-              <button
-                type="button"
-                aria-pressed={sort === st.id}
-                onClick={() => setSort(st.id)}
-              >
-                {st.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Persistent Catalog Error Banner (independent of direct-run frame loads!) */}
-        {catalogError && (
-          <div class="obs-catalog-error" role="alert">
-            <div>
-              <b>Catalog unavailable</b>
-              <span>{catalogError}</span>
-            </div>
-            {onRetryCatalog && (
-              <button type="button" class="ab-btn primary" onClick={onRetryCatalog}>
-                Retry Catalog
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Compact Sortable Research Table with Global Log10 Score Bars */}
-        <div class="obs-archive-body table-mode">
-          {visibleRuns.length === 0 ? (
-            <div class="obs-archive-empty">
-              <p>No simulations match the active filters.</p>
-              <button
-                type="button"
-                class="obs-mini-btn"
-                onClick={() => { setLab("all"); setScale("all"); setHideSmoke(false); setSearch(""); }}
-              >
-                Reset filters
-              </button>
-            </div>
-          ) : (
-            <table class="obs-archive-table">
-              <thead>
-                <tr>
-                  <th>Model &amp; Run</th>
-                  <th class="num">N</th>
-                  <th>Seed</th>
-                  <th>Day 100 Score <small>(global log scale)</small></th>
-                  <th class="num">Per-Agent</th>
-                  <th>Day 400 &amp; Regime</th>
-                  <th class="act">Share</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleRuns.map((r) => {
-                  const isActive = r.id === activeSourceId;
-                  const barPct = globalLogBarPct(r.finalScore, globalMinScore, globalMaxScore);
-                  const perAgent = r.finalScore > 0 && r.agents && r.agents > 0 ? r.finalScore / r.agents : 0;
-                  const archDisp = resolveArchiveRunDisplay(r, loadedSeriesMap?.get(r.name), failedAfterlifeMap?.get(r.name));
-                  return (
-                    <tr
-                      key={r.id}
-                      data-archive-run={r.name}
-                      class={`obs-arch-row${isActive ? " is-active" : ""}${r.isSmoke ? " is-smoke" : ""}`}
-                      onClick={() => { onSelectRun(r); onClose(); }}
-                    >
-                      <td class="col-model">
-                        <div class="arch-model-cell">
-                          <span class="arch-logo-box" style={`border-color:color-mix(in srgb, ${r.labColor} 45%, rgba(148,163,184,0.22))`}>
-                            <img
-                              src={r.labLogo}
-                              alt={r.labName}
-                              class={`arch-logo-img${isMonochromeLabLogo(r.labId) ? " mono" : ""}`}
-                            />
-                          </span>
-                          <div class="arch-model-text">
-                            <div class="arch-model-top">
-                              <button
-                                type="button"
-                                class="arch-row-btn"
-                                aria-label={`Load ${r.modelName} (${r.name})`}
-                                onClick={(e) => { e.stopPropagation(); onSelectRun(r); onClose(); }}
-                              >
-                                {r.modelName}
-                              </button>
-                              {isActive && <span class="rc-active-pill">ACTIVE</span>}
-                              {isCorpusOnlyRun(r) && (
-                                <span
-                                  class="rc-tag scenario"
-                                  data-corpus-badge="true"
-                                  title="Benchmark metrics hydrated from tracked docs/eridu-v11-corpus.json (download local runs/ for 3D replay)"
-                                >
-                                  Corpus
-                                </span>
-                              )}
-                              {r.isSmoke && <span class="rc-smoke-pill">Smoke</span>}
-                              {r.scenario && r.scenario !== "Castle" && <span class="rc-tag scenario">{r.scenario}</span>}
-                            </div>
-                            <code class="arch-run-id">{r.name}</code>
-                          </div>
-                        </div>
-                      </td>
-                      <td class="num col-n">{r.agents ?? "—"}</td>
-                      <td class="col-seed">{r.seed ? `#${r.seed}` : "—"}</td>
-                      <td class="col-score">
-                        <div class="arch-score-wrap">
-                          <b>{r.finalScore > 0 ? formatCompact(r.finalScore) : "—"}</b>
-                          <div class="arch-log-bar" aria-hidden="true">
-                            {barPct > 0 && <i style={`width:${barPct.toFixed(1)}%;background:${r.labColor}`} />}
-                          </div>
-                        </div>
-                      </td>
-                      <td class="num col-per">{perAgent > 0 ? formatCompact(perAgent) : "—"}</td>
-                      <td class="col-afterlife">
-                        <div class="arch-reg-cell">
-                          {archDisp.scoreText ? (
-                            <b class="arch-d400">{archDisp.scoreText}</b>
-                          ) : null}
-                          <span class={`obs-regime-badge ${archDisp.badgeCls}`}>{archDisp.badgeLabel}</span>
-                        </div>
-                      </td>
-                      <td class="act">
-                        <button
-                          type="button"
-                          class={`rc-copy-btn${copiedId === r.id ? " copied" : ""}`}
-                          onClick={(e) => { void copyRunLink(e, r); }}
-                          onKeyDown={(e) => { e.stopPropagation(); }}
-                          title="Copy shareable run link"
-                        >
-                          {copiedId === r.id ? "Copied!" : "Copy"}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Colorblind-safe SVG marker glyph (`circle | triangle | square | diamond | down-triangle | cross`) for Findings plots. */
-function SvgMarkerGlyph({
-  shape,
-  cx,
-  cy,
-  r = 4.4,
-  fill,
-  stroke,
-  strokeWidth = 1.2,
-  fillOpacity = 1,
-}: {
-  shape: ModelMarkerShape | "down-triangle" | "cross";
-  cx: number;
-  cy: number;
-  r?: number;
-  fill: string;
-  stroke: string;
-  strokeWidth?: number;
-  fillOpacity?: number;
-}) {
-  if (shape === "triangle") {
-    const pts = `${cx},${cy - r * 1.15} ${cx + r * 1.05},${cy + r * 0.85} ${cx - r * 1.05},${cy + r * 0.85}`;
-    return <polygon points={pts} fill={fill} fill-opacity={fillOpacity} stroke={stroke} stroke-width={strokeWidth} class="obs-fig-dot" />;
-  }
-  if (shape === "down-triangle") {
-    const pts = `${cx - r * 1.05},${cy - r * 0.85} ${cx + r * 1.05},${cy - r * 0.85} ${cx},${cy + r * 1.15}`;
-    return <polygon points={pts} fill={fill} fill-opacity={fillOpacity} stroke={stroke} stroke-width={strokeWidth} class="obs-fig-dot" />;
-  }
-  if (shape === "square") {
-    const s = r * 1.65;
-    return <rect x={cx - s / 2} y={cy - s / 2} width={s} height={s} rx="1" fill={fill} fill-opacity={fillOpacity} stroke={stroke} stroke-width={strokeWidth} class="obs-fig-dot" />;
-  }
-  if (shape === "diamond") {
-    const d = r * 1.22;
-    const pts = `${cx},${cy - d} ${cx + d},${cy} ${cx},${cy + d} ${cx - d},${cy}`;
-    return <polygon points={pts} fill={fill} fill-opacity={fillOpacity} stroke={stroke} stroke-width={strokeWidth} class="obs-fig-dot" />;
-  }
-  if (shape === "cross") {
-    const d = r * 0.9;
-    return (
-      <path
-        d={`M${cx - d},${cy - d} L${cx + d},${cy + d} M${cx + d},${cy - d} L${cx - d},${cy + d}`}
-        stroke={stroke}
-        stroke-width={Math.max(1.8, strokeWidth)}
-        stroke-linecap="round"
-        class="obs-fig-dot"
-      />
-    );
-  }
-  return <circle cx={cx} cy={cy} r={r} fill={fill} fill-opacity={fillOpacity} stroke={stroke} stroke-width={strokeWidth} class="obs-fig-dot" />;
-}
-
-/** De-overlap vertical label Y positions cleanly inside [minY..maxY] for direct right-end line labels. */
-function spreadLabelYs(items: Array<{ id: string; y: number }>, minGap: number, minY: number, maxY: number): Map<string, number> {
-  const sorted = [...items].sort((a, b) => a.y - b.y);
-  const out = new Map<string, number>();
-  let prevY = minY - minGap;
-  for (const it of sorted) {
-    const nextY = Math.max(minY, Math.max(it.y, prevY + minGap));
-    out.set(it.id, nextY);
-    prevY = nextY;
-  }
-  // Push upward gently if the bottom overflowed maxY
-  const rev = [...sorted].reverse();
-  let nextCap = maxY;
-  for (const it of rev) {
-    const cur = out.get(it.id)!;
-    if (cur > nextCap) {
-      out.set(it.id, nextCap);
-      nextCap -= minGap;
-    } else {
-      nextCap = cur - minGap;
-    }
-  }
-  return out;
-}
-
-/** Full-Screen ERiDU v11 Empirical Findings Research Page (hotkey F + top of EXPLORE rail). */
-function FindingsModal({
-  runs,
-  activeRunName,
-  activeAfterlifeSeries,
-  sharedSeriesMap,
-  sharedFailedMap,
-  onSeriesFetched,
-  onSeriesFailed,
-  onSelectRun,
-  onClose,
-}: {
-  runs: readonly RunOption[];
-  activeRunName?: string | null;
-  activeAfterlifeSeries?: AfterlifeSeries | null;
-  sharedSeriesMap?: ReadonlyMap<string, AfterlifeSeries>;
-  sharedFailedMap?: ReadonlyMap<string, string | UnavailableContinuationInfo>;
-  onSeriesFetched?: (entries: ReadonlyArray<readonly [string, AfterlifeSeries]>) => void;
-  onSeriesFailed?: (entries: ReadonlyArray<readonly [string, UnavailableContinuationInfo]>) => void;
-  onSelectRun: (run: RunOption) => void;
-  onClose: () => void;
-}) {
-  const [methodsOpen, setMethodsOpen] = useState(false);
-  const [exclPopoverOpen, setExclPopoverOpen] = useState(false);
-  const [fig1PerAgent, setFig1PerAgent] = useState(true);
-  const [fig2Indexed, setFig2Indexed] = useState(false);
-  const [rulesCohort, setRulesCohort] = useState<string>("all");
-  const [copiedBib, setCopiedBib] = useState(false);
-  const [hoverTip, setHoverTip] = useState<{ fig: 1 | 2 | 3; xPct: number; yPct: number; title: string; detail: string } | null>(null);
-  const [hoveredRunId, setHoveredRunId] = useState<string | null>(null);
-  const [fig2HoveredId, setFig2HoveredId] = useState<string | null>(null);
-  const [clusterPicker, setClusterPicker] = useState<{
-    fig: 1 | 3;
-    xPct: number;
-    yPct: number;
-    items: Array<{ run: EnrichedRunOption; meta: string }>;
-  } | null>(null);
-  const [fetchedSeriesByRun, setFetchedSeriesByRun] = useState<Record<string, AfterlifeSeries>>({});
-  const [failedSeriesByRun, setFailedSeriesByRun] = useState<Record<string, UnavailableContinuationInfo>>({});
-  const [unavailableAfterlifeCount, setUnavailableAfterlifeCount] = useState(0);
-  const [loadingAfterlife, setLoadingAfterlife] = useState(false);
-  const inFlightNamesRef = useRef<Set<string>>(new Set());
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-  const pendingAfterlifeFetchRef = useRef<Promise<void> | null>(null);
-  const effectiveSeriesMapRef = useRef<Map<string, AfterlifeSeries>>(new Map());
-  const effectiveFailedMapRef = useRef<Map<string, UnavailableContinuationInfo>>(new Map());
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const clusterPickerRef = useRef<HTMLDivElement>(null);
-  const clusterTriggerRef = useRef<Element | null>(null);
-  const fig1Ref = useRef<HTMLElement>(null);
-  const fig2Ref = useRef<HTMLElement>(null);
-  const fig3Ref = useRef<HTMLElement>(null);
-  const paceRef = useRef<HTMLElement>(null);
-
-  const closeClusterPicker = useCallback((restoreFocus = true) => {
-    setClusterPicker(null);
-    if (restoreFocus) {
-      const trig = clusterTriggerRef.current;
-      window.requestAnimationFrame(() => {
-        if (trig && (trig instanceof HTMLElement || trig instanceof SVGElement) && trig.isConnected) {
-          trig.focus();
-        }
-      });
-    }
-  }, []);
-
-  const handleFindingsEscape = useCallback(() => {
-    if (clusterPickerRef.current) {
-      closeClusterPicker(true);
-      return;
-    }
-    onClose();
-  }, [closeClusterPicker, onClose]);
-
-  useModalFocusTrap(dialogRef, true, handleFindingsEscape);
-
-  // Focus management for .obs-cluster-picker: auto-focus first run button, trap Tab/Shift+Tab, Escape closes ONLY picker & restores focus to clicked marker
-  useEffect(() => {
-    if (!clusterPicker) return undefined;
-    const focusFirst = () => {
-      const firstBtn = clusterPickerRef.current?.querySelector<HTMLElement>(".obs-cluster-btn");
-      firstBtn?.focus();
-    };
-    const raf = window.requestAnimationFrame(focusFirst);
-    const onKeyCapture = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        closeClusterPicker(true);
-        return;
-      }
-      if (e.key === "Tab") {
-        const box = clusterPickerRef.current;
-        if (!box) return;
-        const focusables = Array.from(box.querySelectorAll<HTMLElement>("button:not([disabled]), [tabindex]:not([tabindex='-1'])"));
-        if (!focusables.length) return;
-        const first = focusables[0]!;
-        const last = focusables[focusables.length - 1]!;
-        const active = document.activeElement as HTMLElement | null;
-        if (e.shiftKey) {
-          if (!active || active === first || !box.contains(active)) {
-            e.preventDefault();
-            e.stopPropagation();
-            e.stopImmediatePropagation();
-            last.focus();
-          }
-        } else if (!active || active === last || !box.contains(active)) {
-          e.preventDefault();
-          e.stopPropagation();
-          e.stopImmediatePropagation();
-          first.focus();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyCapture, true);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener("keydown", onKeyCapture, true);
-    };
-  }, [clusterPicker, closeClusterPicker]);
-
-  const runSummary = useMemo(() => countRuns(runs), [runs]);
-  const allAiLabRuns = runSummary.aiLabRuns;
-  const aiLabCount = runSummary.aiLabCount;
-
-  // Distinct rules_sha256 cohorts for scientific cohort filtering
-  const rulesCohorts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const r of allAiLabRuns) {
-      const key = r.rulesSha ? r.rulesSha.slice(0, 8) : "untagged";
-      map.set(key, (map.get(key) ?? 0) + 1);
-    }
-    return [...map.entries()].sort((a, b) => b[1] - a[1]);
-  }, [allAiLabRuns]);
-
-  const cohortRuns = useMemo(
-    () => (rulesCohort === "all"
-      ? allAiLabRuns
-      : allAiLabRuns.filter((r) => (r.rulesSha ? r.rulesSha.slice(0, 8) : "untagged") === rulesCohort)),
-    [allAiLabRuns, rulesCohort],
-  );
-  const cohortWithAfterlife = useMemo(
-    () => cohortRuns.filter((r) => r.afterlifeLastDay != null && r.afterlifeLastDay > 100),
-    [cohortRuns],
-  );
-
-  // Single unified loaded-series & load-failure maps (merges shared Archive/Findings state + Fig. 2 fetched + active run!)
-  const effectiveLoadedSeriesMap = useMemo(() => {
-    const map = new Map<string, AfterlifeSeries>();
-    if (sharedSeriesMap) {
-      for (const [k, v] of sharedSeriesMap.entries()) map.set(k, v);
-    }
-    for (const [k, v] of Object.entries(fetchedSeriesByRun)) map.set(k, v);
-    if (activeRunName && activeAfterlifeSeries) map.set(activeRunName, activeAfterlifeSeries);
-    effectiveSeriesMapRef.current = map;
-    return map;
-  }, [sharedSeriesMap, fetchedSeriesByRun, activeRunName, activeAfterlifeSeries]);
-
-  const effectiveFailedMap = useMemo(() => {
-    const map = new Map<string, UnavailableContinuationInfo>();
-    if (sharedFailedMap) {
-      for (const [k, v] of sharedFailedMap.entries()) {
-        const norm = normalizeUnavailableContinuation(v);
-        if (norm) map.set(k, norm);
-      }
-    }
-    for (const [k, v] of Object.entries(failedSeriesByRun)) map.set(k, v);
-    // Clear any stale failure once a valid series loaded for that run
-    for (const k of effectiveLoadedSeriesMap.keys()) map.delete(k);
-    effectiveFailedMapRef.current = map;
-    return map;
-  }, [sharedFailedMap, failedSeriesByRun, effectiveLoadedSeriesMap]);
-
-  // Representative runs for Figure 2: ranked strictly by validated continuation summary using effectiveLoadedSeriesMap + effectiveFailedMap!
-  const fig2Targets = useMemo(
-    () => selectFig2RepresentativeRuns(cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap),
-    [cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap],
-  );
-
-  useEffect(() => {
-    const toFetch = fig2Targets.filter(
-      (r) => !effectiveLoadedSeriesMap.has(r.name) && !effectiveFailedMap.has(r.name) && !inFlightNamesRef.current.has(r.name),
-    );
-    if (!toFetch.length) {
-      const missingCount = fig2Targets.filter((r) => !effectiveLoadedSeriesMap.has(r.name)).length + effectiveFailedMap.size;
-      setUnavailableAfterlifeCount(missingCount);
-      if (inFlightNamesRef.current.size === 0) setLoadingAfterlife(false);
-      return;
-    }
-    for (const r of toFetch) inFlightNamesRef.current.add(r.name);
-    setLoadingAfterlife(true);
-    const job = Promise.all(
-      toFetch.map(async (run) => {
-        try {
-          const res = await loadRunAfterlifeResult(run.name, {
-            expectedD100Score: run.finalScore > 0 ? run.finalScore : undefined,
-            expectedTargetDay: run.afterlifeTargetDay ?? 400,
-          });
-          if (res.status === "ok" && res.series) return { kind: "ok" as const, name: run.name, series: res.series };
-          if (res.status === "error") {
-            return { kind: "unavailable" as const, name: run.name, info: { kind: "error" as const, message: res.error || "Load failed" } };
-          }
-          if (res.status === "missing") {
-            return { kind: "unavailable" as const, name: run.name, info: { kind: "missing" as const, message: "HTTP 404 continuation missing" } };
-          }
-          return null;
-        } finally {
-          inFlightNamesRef.current.delete(run.name);
-        }
-      }),
-    )
-      .then((res) => {
-        if (!mountedRef.current) return;
-        const okEntries: Array<readonly [string, AfterlifeSeries]> = [];
-        const errEntries: Array<readonly [string, UnavailableContinuationInfo]> = [];
-        for (const item of res) {
-          if (!item) continue;
-          if (item.kind === "ok") okEntries.push([item.name, item.series] as const);
-          else errEntries.push([item.name, item.info] as const);
-        }
-        if (okEntries.length > 0) {
-          const nextMap = new Map(effectiveSeriesMapRef.current);
-          for (const [k, v] of okEntries) nextMap.set(k, v);
-          effectiveSeriesMapRef.current = nextMap;
-          onSeriesFetched?.(okEntries);
-          setFetchedSeriesByRun((prev) => {
-            const copy = { ...prev };
-            for (const [k, v] of okEntries) copy[k] = v;
-            return copy;
-          });
-        }
-        if (errEntries.length > 0) {
-          const nextFail = new Map(effectiveFailedMapRef.current);
-          for (const [k, v] of errEntries) nextFail.set(k, v);
-          effectiveFailedMapRef.current = nextFail;
-          onSeriesFailed?.(errEntries);
-          setFailedSeriesByRun((prev) => {
-            const copy = { ...prev };
-            for (const [k, v] of errEntries) copy[k] = v;
-            return copy;
-          });
-        }
-        if (inFlightNamesRef.current.size === 0) setLoadingAfterlife(false);
-      })
-      .catch(() => {
-        if (mountedRef.current && inFlightNamesRef.current.size === 0) setLoadingAfterlife(false);
-      });
-    pendingAfterlifeFetchRef.current = job;
-  }, [fig2Targets, effectiveLoadedSeriesMap, effectiveFailedMap, onSeriesFetched, onSeriesFailed]);
-
-  const afterlifeCurves = useMemo(() => {
-    const out: Array<{ run: EnrichedRunOption; series: AfterlifeSeries }> = [];
-    for (const run of fig2Targets) {
-      if (effectiveFailedMap.has(run.name)) continue;
-      const s = effectiveLoadedSeriesMap.get(run.name);
-      if (s) out.push({ run, series: s });
-    }
-    return out;
-  }, [fig2Targets, effectiveLoadedSeriesMap, effectiveFailedMap]);
-
-  const exclusionReasonOf = (
-    r: EnrichedRunOption,
-    seriesMap?: ReadonlyMap<string, AfterlifeSeries>,
-    failMap?: ReadonlyMap<string, string | UnavailableContinuationInfo>,
-  ): string =>
-    computePublicationExclusionReason(
-      r,
-      (seriesMap ?? effectiveLoadedSeriesMap).get(r.name),
-      (failMap ?? effectiveFailedMap).get(r.name),
-    );
-
-  const exportCsv = async () => {
-    if (pendingAfterlifeFetchRef.current) {
-      try { await pendingAfterlifeFetchRef.current; } catch { /* ignore */ }
-    }
-    const map = effectiveSeriesMapRef.current;
-    const failMap = effectiveFailedMapRef.current;
-    const lines = cohortRuns.map((r) => buildFindingsCsvRow(r, exclusionReasonOf(r, map, failMap), map.get(r.name), failMap.get(r.name)));
-    const blob = new Blob([[FINDINGS_CSV_HEADER, ...lines].join("\n")], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "eridu-v11-findings.csv";
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-
-  const exportJson = async () => {
-    if (pendingAfterlifeFetchRef.current) {
-      try { await pendingAfterlifeFetchRef.current; } catch { /* ignore */ }
-    }
-    const map = effectiveSeriesMapRef.current;
-    const failMap = effectiveFailedMapRef.current;
-    const payload = {
-      version: "ERiDU v11",
-      generatedAt: new Date().toISOString(),
-      cohort: rulesCohort,
-      completedAiLabRuns: cohortRuns.length,
-      runsWithContinuation: cohortWithAfterlife.length,
-      reproducibilityNote: "Runs without verified immutable snapshot digests are recorded under their live provider model aliases (pinStatus: unpinned).",
-      runs: cohortRuns.map((r) => buildFindingsJsonRecord(r, exclusionReasonOf(r, map, failMap), map.get(r.name), failMap.get(r.name))),
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "eridu-v11-findings.json";
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-
-  const copyBibtex = async () => {
-    try {
-      await navigator.clipboard.writeText(buildBibtexCitation());
-      setCopiedBib(true);
-      window.setTimeout(() => setCopiedBib(false), 1800);
-    } catch { /* ignore */ }
-  };
-
-  // --- FIGURE 1: Swarm Scaling (9 distinct per-model colors + shapes, TRUE median, break across missing N, exact exclusions) ---
-  const nTicks = [3, 5, 10, 20] as const;
-  const fig1Data = useMemo(() => {
-    const validN = new Set<number>(nTicks);
-    let exclNonStdN = 0;
-    let exclShortOrZero = 0;
-    const excludedRuns: Array<{ run: EnrichedRunOption; reason: string }> = [];
-    const pts: Array<{ run: EnrichedRunOption; n: number; val: number }> = [];
-    for (const r of cohortRuns) {
-      if (r.days < 100 || r.finalScore <= 0) {
-        exclShortOrZero++;
-        excludedRuns.push({ run: r, reason: r.days < 100 ? `Incomplete (${r.days}d < 100d)` : "Zero final score" });
-        continue;
-      }
-      if (r.agents === undefined || !validN.has(r.agents)) {
-        exclNonStdN++;
-        excludedRuns.push({ run: r, reason: `Non-standard team size (${r.agents ?? "?"} agents)` });
-        continue;
-      }
-      pts.push({ run: r, n: r.agents, val: fig1PerAgent ? r.finalScore / r.agents : r.finalScore });
-    }
-    const byModel = new Map<string, {
-      model: string;
-      short: string;
-      color: string;
-      shape: ModelMarkerShape;
-      dash: string;
-      labId: ModelLabId;
-      cells: Map<number, typeof pts>;
-    }>();
-    for (const p of pts) {
-      let row = byModel.get(p.run.modelName);
-      if (!row) {
-        row = {
-          model: p.run.modelName,
-          short: p.run.modelShort,
-          color: p.run.seriesHex,
-          shape: p.run.markerShape,
-          dash: p.run.dashArray,
-          labId: p.run.labId,
-          cells: new Map(),
-        };
-        byModel.set(p.run.modelName, row);
-      }
-      const list = row.cells.get(p.n) ?? [];
-      list.push(p);
-      row.cells.set(p.n, list);
-    }
-    const vals = pts.map((p) => p.val);
-    const minVal = vals.length ? Math.min(...vals) : 100;
-    const maxVal = vals.length ? Math.max(...vals) : 1_000_000;
-    const minPow = Math.floor(Math.log10(Math.max(10, minVal)));
-    const maxPow = Math.ceil(Math.log10(Math.max(100, maxVal)));
-    return {
-      pts,
-      models: [...byModel.values()],
-      minPow,
-      maxPow,
-      excludedTotal: exclNonStdN + exclShortOrZero,
-      exclNonStdN,
-      exclShortOrZero,
-      excludedRuns,
-    };
-  }, [cohortRuns, fig1PerAgent]);
-
-  // --- FIGURE 3: Autonomous Machine Regime Map (Lab Color + Regime Shape + Honest Dedicated Bottom Strip, unified with effectiveLoadedSeriesMap + effectiveFailedMap!) ---
-  const fig3Data = useMemo(
-    () => computeFig3RegimeData(cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap),
-    [cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap],
-  );
-  const regimeSensitivity = useMemo(
-    () => computeRegimeSensitivity(cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap),
-    [cohortWithAfterlife, effectiveLoadedSeriesMap, effectiveFailedMap],
-  );
-
-  const regimeShape = (reg: AfterlifeRegime): ModelMarkerShape | "down-triangle" | "cross" => {
-    if (reg === "accelerating") return "triangle";
-    if (reg === "linear") return "circle";
-    if (reg === "decelerating") return "down-triangle";
-    return "cross";
-  };
-
-  // Shared SVG geometry (extra right margin PR=116 for crisp direct right-end line labels!)
-  const FW = 820, FH = 304, PL = 68, PR = 116, PT = 20, PB = 38;
-  const plotW = FW - PL - PR;
-  const plotH = FH - PT - PB;
-
-  // Fig 1 mappers
-  const f1X = (n: number) => PL + ((Math.log10(n) - Math.log10(2.6)) / (Math.log10(23) - Math.log10(2.6))) * plotW;
-  const f1Y = (v: number) => {
-    const lv = Math.log10(Math.max(1, v));
-    const span = Math.max(1, fig1Data.maxPow - fig1Data.minPow);
-    return PT + plotH - ((lv - fig1Data.minPow) / span) * plotH;
-  };
-  const f1YPows = Array.from({ length: Math.max(2, fig1Data.maxPow - fig1Data.minPow + 1) }, (_, i) => fig1Data.minPow + i);
-
-  // Place right-end labels for 20-agent series at the right margin, and series ending at <=10 agents cleanly next to their last real point — nudged clear of nearby plotted seed dots (e.g. Inkling 2S)!
-  const fig1RightLabels = useMemo(() => {
-    const rightCol: Array<{ id: string; y: number; x: number; lastN: number; label: string; color: string }> = [];
-    const inlineCol: Array<{ id: string; y: number; x: number; lastN: number; label: string; color: string }> = [];
-    const plottedDots: Array<{ cx: number; cy: number }> = [];
-    fig1Data.models.forEach((m, mi) => {
-      for (const [n, list] of m.cells.entries()) {
-        list.forEach((p, si) => {
-          const jitter = (si - (list.length - 1) / 2) * 5.2 + ((mi % 3) - 1) * 2.2;
-          plottedDots.push({ cx: f1X(n) + jitter, cy: f1Y(p.val) });
-        });
-      }
-      const present = nTicks.filter((n) => (m.cells.get(n)?.length ?? 0) > 0);
-      if (!present.length) return;
-      const lastN = present[present.length - 1]!;
-      const med = computeMedian(m.cells.get(lastN)!.map((p) => p.val));
-      const item = { id: m.model, x: f1X(lastN), y: f1Y(med), lastN, label: m.short, color: m.color };
-      if (lastN === 20) rightCol.push(item);
-      else inlineCol.push(item);
-    });
-    const rightY = spreadLabelYs(rightCol.map((r) => ({ id: r.id, y: r.y })), 13.5, PT + 8, PT + plotH - 4);
-    const inlineY = spreadLabelYs(inlineCol.map((r) => ({ id: r.id, y: r.y })), 14.5, PT + 8, PT + plotH - 4);
-    const inlinePlaced = inlineCol.map((r) => {
-      const lx = r.x + 17;
-      let ly = inlineY.get(r.id) ?? r.y;
-      const labelW = Math.max(46, r.label.length * 5.8);
-      const hitsDot = (candY: number) =>
-        plottedDots.some((d) => d.cx >= lx - 9 && d.cx <= lx + labelW + 6 && Math.abs(d.cy - candY) < 11.5);
-      // Also avoid resting directly on top of a neighboring series line at the same Y (e.g. Inkling 2S vs Inkling 2M dashed line)
-      const hitsLine = (candY: number) =>
-        rightCol.some((rc) => Math.abs(rc.y - candY) < 9.5);
-      if (hitsDot(ly) || hitsLine(ly)) {
-        for (const dy of [-13, -18, 14, -24, 22, -30, 30]) {
-          const cand = Math.max(PT + 9, Math.min(PT + plotH - 4, ly + dy));
-          if (!hitsDot(cand) && !hitsLine(cand)) {
-            ly = cand;
-            break;
-          }
-        }
-      }
-      return { ...r, lx, ly, isRightEdge: false, hasLeader: Math.abs(ly - r.y) > 2.5 || lx - r.x > 14 };
-    });
-    return [
-      ...rightCol.map((r) => ({ ...r, lx: FW - PR + 9, ly: rightY.get(r.id) ?? r.y, isRightEdge: true, hasLeader: true })),
-      ...inlinePlaced,
-    ];
-  }, [fig1Data]);
-
-  // Fig 2 mappers (Days 100 -> 400)
-  const f2Meta = useMemo(() => {
-    let minV = Infinity, maxV = -Infinity;
-    for (const { series } of afterlifeCurves) {
-      const base = Math.max(1, series.d100Score);
-      for (const pt of series.points) {
-        const v = fig2Indexed ? pt.score / base : pt.score;
-        if (v > 0) {
-          if (v < minV) minV = v;
-          if (v > maxV) maxV = v;
-        }
-      }
-    }
-    if (!Number.isFinite(minV)) { minV = fig2Indexed ? 1 : 1000; maxV = fig2Indexed ? 100 : 1_000_000_000; }
-    const minPow = Math.floor(Math.log10(Math.max(fig2Indexed ? 0.5 : 10, minV)));
-    const maxPow = Math.ceil(Math.log10(Math.max(fig2Indexed ? 10 : 1000, maxV)));
-    return { minPow, maxPow };
-  }, [afterlifeCurves, fig2Indexed]);
-  const f2X = (day: number) => PL + ((Math.max(100, Math.min(400, day)) - 100) / 300) * plotW;
-  const f2Y = (v: number) => {
-    const lv = Math.log10(Math.max(fig2Indexed ? 0.5 : 1, v));
-    const span = Math.max(1, f2Meta.maxPow - f2Meta.minPow);
-    return PT + plotH - ((lv - f2Meta.minPow) / span) * plotH;
-  };
-  const f2YPows = Array.from({ length: Math.max(2, f2Meta.maxPow - f2Meta.minPow + 1) }, (_, i) => f2Meta.minPow + i);
-
-  const fig2RightLabels = useMemo(() => {
-    const raw = afterlifeCurves
-      .filter(({ series }) => !series.stallVerified && series.regime !== "stalled" && series.regime !== "incomplete" && series.lastDay >= series.targetDay && series.points.length > 0)
-      .map(({ run, series }) => {
-        const base = Math.max(1, series.d100Score);
-        const last = series.points[series.points.length - 1]!;
-        const v = fig2Indexed ? last.score / base : last.score;
-        return { id: run.id, y: f2Y(v), label: `${run.modelShort}`, color: run.seriesHex };
-      });
-    // Generous 16px minGap vertically de-collides Inkling 2M / Inkling 2S / Opus 5.5 cleanly clear of adjacent curves!
-    const yMap = spreadLabelYs(raw.map((r) => ({ id: r.id, y: r.y })), 16, PT + 8, PT + plotH - 4);
-    return raw.map((r) => ({ ...r, ly: yMap.get(r.id) ?? r.y }));
-  }, [afterlifeCurves, fig2Indexed, f2Meta]);
-
-  // De-collided early-stop / incomplete endpoint labels in Figure 2 (prevents `Neon D139` / `Neon D145` / `Neon D163` collisions!)
-  const fig2StubLabelPos = useMemo(() => {
-    const raw = afterlifeCurves
-      .filter(({ series }) => {
-        const { isVerifiedStall, isIncomplete } = formatFig2SeriesStatus(series);
-        return (isVerifiedStall || isIncomplete) && series.points.length > 0;
-      })
-      .map(({ run, series }) => {
-        const base = Math.max(1, series.d100Score);
-        const last = series.points[series.points.length - 1]!;
-        const v = fig2Indexed ? last.score / base : last.score;
-        return { id: run.id, day: last.day, x: f2X(last.day), y: f2Y(v) };
-      });
-    // Cluster nearby X stubs (< 115 SVG px apart) and vertically spread each cluster with 16.5px clearance + subtle horizontal stagger!
-    const sorted = [...raw].sort((a, b) => a.x - b.x || a.y - b.y);
-    const out = new Map<string, { lx: number; ly: number; y: number }>();
-    let cluster: typeof sorted = [];
-    const flush = () => {
-      if (!cluster.length) return;
-      const byY = [...cluster].sort((a, b) => a.y - b.y || a.x - b.x);
-      const yMap = spreadLabelYs(byY.map((c) => ({ id: c.id, y: c.y })), 16.5, PT + 10, PT + plotH - 5);
-      const maxX = FW - PR - 72;
-      byY.forEach((c, idx) => {
-        const stagger = byY.length >= 2 && c.day >= 130 && c.day <= 175 ? (idx % 2) * 14 : 0;
-        const lx = Math.min(maxX, c.x + 12 + stagger);
-        out.set(c.id, { lx, ly: yMap.get(c.id) ?? c.y, y: c.y });
-      });
-      cluster = [];
-    };
-    for (const item of sorted) {
-      if (cluster.length > 0 && item.x - cluster[cluster.length - 1]!.x > 115) flush();
-      cluster.push(item);
-    }
-    flush();
-    return out;
-  }, [afterlifeCurves, fig2Indexed, f2Meta]);
-
-  // Fig 3 mappers: TRUE dynamic Y-axis enclosing EVERY positive run (0 clipped dots, 0 overflow chevrons!)
-  const f3Meta = useMemo(() => {
-    const xs = fig3Data.plotted.map((p) => p.perAgent);
-    const ys = fig3Data.plotted.map((p) => p.accel);
-    const minXP = Math.floor(Math.log10(Math.max(10, xs.length ? Math.min(...xs) : 100)));
-    const maxXP = Math.ceil(Math.log10(Math.max(1000, xs.length ? Math.max(...xs) : 1_000_000)));
-    const minPosAccel = ys.length ? Math.min(...ys) : 0.25;
-    const maxPosAccel = ys.length ? Math.max(...ys) : 20;
-    const minLogY = Math.log10(Math.min(0.25, minPosAccel / 1.25));
-    const maxLogY = Math.log10(Math.max(20, maxPosAccel * 1.25));
-    return { minXP, maxXP, minLogY, maxLogY, minPosAccel };
-  }, [fig3Data.plotted]);
-  const f3X = (v: number) => PL + ((Math.log10(Math.max(10, v)) - f3Meta.minXP) / Math.max(1, f3Meta.maxXP - f3Meta.minXP)) * plotW;
-  const f3Y = (v: number) => {
-    const clampedLog = Math.max(f3Meta.minLogY, Math.min(f3Meta.maxLogY, Math.log10(v)));
-    return PT + plotH - ((clampedLog - f3Meta.minLogY) / Math.max(0.2, f3Meta.maxLogY - f3Meta.minLogY)) * plotH;
-  };
-  const f3TickBase = f3Meta.minPosAccel < 0.25 ? [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100] : [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100];
-  const f3Ticks = f3TickBase.filter((v) => Math.log10(v) >= f3Meta.minLogY - 0.01 && Math.log10(v) <= f3Meta.maxLogY + 0.01);
-
-  const fig3PlottedCoords = useMemo(() => {
-    const base = fig3Data.plotted.map((pt) => {
-      const cx = f3X(pt.perAgent);
-      const cy = f3Y(pt.accel);
-      const clippedLow = Math.log10(pt.accel) < f3Meta.minLogY - 1e-6;
-      const clippedHigh = Math.log10(pt.accel) > f3Meta.maxLogY + 1e-6;
-      return { ...pt, cx, cy, clippedLow, clippedHigh };
-    });
-    // Render hovered/focused dot LAST so it sits on top in SVG z-order!
-    return [...base].sort((a, b) => (a.run.name === hoveredRunId ? 1 : b.run.name === hoveredRunId ? -1 : 0));
-  }, [fig3Data.plotted, f3Meta, hoveredRunId]);
-
-  const handleFig3PointClick = (clicked: typeof fig3PlottedCoords[number], triggerEl: Element | null) => {
-    // Match exact hit-area overlap radius (2 * r=6.5 + 0.5 = 13.5 SVG units) so ALL overlapping pairs open .obs-cluster-picker!
-    const nearby = fig3PlottedCoords.filter((other) => Math.hypot(other.cx - clicked.cx, other.cy - clicked.cy) <= 13.5);
-    if (nearby.length <= 1) {
-      setClusterPicker(null);
-      selectAndClose(clicked.run);
-      return;
-    }
-    clusterTriggerRef.current = triggerEl;
-    const xPct = Math.max(18, Math.min(82, (clicked.cx / FW) * 100));
-    const yPct = Math.max(22, Math.min(82, (clicked.cy / FH) * 100));
-    setClusterPicker({
-      fig: 3,
-      xPct,
-      yPct,
-      items: nearby
-        .sort((a, b) => Math.hypot(a.cx - clicked.cx, a.cy - clicked.cy) - Math.hypot(b.cx - clicked.cx, b.cy - clicked.cy))
-        .map((it) => ({
-          run: it.run,
-          meta: `${fmtStat(it.perAgent)}/ag · ${it.accel.toFixed(2)}×`,
-        })),
-    });
-  };
-
-  const showFloatingTip = (fig: 1 | 2 | 3, svgX: number, svgY: number, title: string, detail: string) => {
-    const xPct = Math.max(18, Math.min(82, (svgX / FW) * 100));
-    const yPct = Math.max(18, Math.min(84, (svgY / FH) * 100));
-    setHoverTip({ fig, xPct, yPct, title, detail });
-  };
-
-  const selectAndClose = (run: RunOption) => {
-    onSelectRun(run);
-    onClose();
-  };
-
-  const scrollToRef = (ref: { current: HTMLElement | null }) => {
-    ref.current?.scrollIntoView({ behavior: ref === paceRef ? "instant" : "smooth", block: "start" });
-  };
-
-  return (
-    <div class="obs-modal-backdrop findings-backdrop" onClick={onClose}>
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        class="obs-findings-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="ERiDU v11 Empirical Findings"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Compact Atmospheric Key-Art Hero Header (never clips Fig 2 x-axis on scroll!) */}
-        <header class="obs-findings-hero">
-          <img src={resolvePublicUrl("/brand/eridu-hero-banner.jpg")} alt="" class="obs-findings-banner-bg" aria-hidden="true" />
-          <div class="obs-findings-banner-scrim" />
-          <div class="obs-findings-hero-content">
-            <div class="obs-findings-top-row">
-              <div class="obs-findings-brand">
-                <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="Project ERiDU" class="obs-findings-logo" />
-                <div>
-                  <div class="obs-archive-title-row">
-                    <h1>Empirical findings</h1>
-                    <span class="obs-ver-badge">ERiDU v11</span>
-                  </div>
-                  <p class="obs-findings-sub">
-                    Autonomous civilization scaling across <b>{cohortRuns.length}</b> AI-lab runs (<b>{cohortRuns.filter((r) => r.days >= 100 && r.finalScore > 0).length}</b> complete ≥100d · <b>{cohortWithAfterlife.length}</b> with Days 100–400 continuations) and <b>{aiLabCount}</b> frontier AI labs.
-                  </p>
-                </div>
-              </div>
-              <div class="obs-findings-actions">
-                <button type="button" class={`obs-findings-btn${methodsOpen ? " active" : ""}`} onClick={() => setMethodsOpen((v) => !v)}>
-                  {methodsOpen ? "Hide Methods" : "Methods & Protocol"}
-                </button>
-                <button type="button" class="obs-findings-btn" onClick={exportCsv}>Export CSV</button>
-                <button type="button" class="obs-findings-btn" onClick={exportJson}>Export JSON</button>
-                <button type="button" class="obs-findings-btn primary" onClick={() => { void copyBibtex(); }}>
-                  {copiedBib ? "BibTeX Copied ✓" : "Copy BibTeX"}
-                </button>
-                <button type="button" class="obs-x obs-findings-close" onClick={onClose} aria-label="Close Findings">×</button>
-              </div>
-            </div>
-          </div>
-        </header>
-
-        {/* Figure Quick-Jump Bar + Rules Version (rules_sha256) Cohort Pills */}
-        <div class="obs-findings-jump">
-          <div class="obs-jump-pills" role="navigation" aria-label="Jump to figure">
-            <button type="button" class="obs-jump-pill" onClick={() => scrollToRef(fig1Ref)}>Fig 1 · Scaling</button>
-            <button type="button" class="obs-jump-pill" onClick={() => scrollToRef(fig2Ref)}>Fig 2 · Afterlife</button>
-            <button type="button" class="obs-jump-pill" onClick={() => scrollToRef(fig3Ref)}>Fig 3 · Regimes</button>
-            <button type="button" class="obs-jump-pill" onClick={()=>scrollToRef(paceRef)}>Fig 4 · Machine pace</button>
-          </div>
-          {rulesCohorts.length > 0 && (
-            <div class="obs-cohort-pills" role="group" aria-label="Filter by rules version">
-              <span class="obs-cohort-lbl">Rules SHA:</span>
-              <button
-                type="button"
-                class="obs-cohort-pill"
-                aria-pressed={rulesCohort === "all"}
-                onClick={() => setRulesCohort("all")}
-              >
-                All Rules ({allAiLabRuns.length})
-              </button>
-              {rulesCohorts.map(([sha, cnt]) => (
-                <button
-                  type="button"
-                  class="obs-cohort-pill"
-                  aria-pressed={rulesCohort === sha}
-                  onClick={() => setRulesCohort(sha)}
-                  title={`Filter to rules_sha256 cohort ${sha} (${cnt} runs)`}
-                >
-                  {sha} ({cnt})
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div class="obs-findings-scroll">
-          {methodsOpen && (
-            <section class="obs-methods-box" aria-label="Experimental Methods">
-              <h3>Experimental Protocol, Accounting &amp; Reproducibility</h3>
-              <p>
-                <b>Act I — Swarm Era (Days 1–100):</b> Teams of 3, 5, 10, or 20 independent LLM agents coordinate over a shared economy, writing compiled signals and ordered policies into their Guild Halls. Score equals exact snapshot Gross Wealth minus Start Wealth (<code>agentCount × 147</code>, e.g. <code>2,940</code> for 20 agents). Compute Surplus is tracked separately and never added to Score.
-              </p>
-              <p>
-                <b>Act II — Autonomous Machine Continuation (Days 100–400 · 0 Model Calls):</b> At Day 100, all LLM turns cease permanently. The underlying economy, scheduled harbor traders, and compiled policy machines continue executing for up to 300 additional days under zero model calls, verified to exact <code>±1</code> Day 100 baseline parity against each run manifest. Runs halt early when <b>ten consecutive daily gains fall below 0.1%</b> (classified as <i>Stalled</i> when verified; short unverified files are labeled <i>Incomplete</i>). Because Day 400 settles final escrow/orders, dynamical gain acceleration uses <b>fixed 30-day endpoint windows (Days 369–399 vs Days 100–130)</b> anchored to pre-settlement Day 399, with the ratio rounded to 3 decimal places before classification: <code>lateMeanGain(D369→D399) / earlyMeanGain(D100→D130)</code>. Runs with <code>earlyMeanGain ≤ 0</code> (<i>Undefined</i>) or <code>lateMeanGain ≤ 0</code> (<i>Reversal</i>) appear in a dedicated bottom strip rather than clamped onto the log axis.
-              </p>
-              <p>
-                <b>Regime Thresholds &amp; Sensitivity Check:</b> The acceleration ratio compares the mean daily gain of the final 30-day pre-settlement window (Days 369–399) against the initial 30-day window (Days 100–130), rounded to 3 decimal places before classification; a ratio &gt;1.5× indicates &gt;50% faster late-window daily gain rate (comparing two endpoint windows summarizes net acceleration rather than proving monotonic compounding on every intermediate day). The ERiDU v11 benchmark reporting band <code>[0.9×, 1.5×]</code> separates net deceleration (<code>&lt;0.9×</code>) from &gt;50% faster late-window gain rate (<code>&gt;1.5×</code>; see live symmetric <code>[0.80×, 1.25×]</code> sensitivity check below). Across the <b>{regimeSensitivity.total}</b> plotted runs in this cohort: primary <code>[0.9×, 1.5×]</code> yields <b>{regimeSensitivity.primary.accelerating}</b> Accelerating / <b>{regimeSensitivity.primary.nearLinear}</b> Near-Linear / <b>{regimeSensitivity.primary.decelerating}</b> Decelerating, whereas the live symmetric log-band sensitivity table <code>[0.80×, 1.25×]</code> (<code>1/1.25</code> to <code>1.25</code>) yields <b>{regimeSensitivity.symmetric.accelerating}</b> Accelerating / <b>{regimeSensitivity.symmetric.nearLinear}</b> Near-Linear / <b>{regimeSensitivity.symmetric.decelerating}</b> Decelerating
-                {regimeSensitivity.flagshipAccel != null
-                  ? ` — notably, flagship astra-castle-n20-01 (${regimeSensitivity.flagshipAccel.toFixed(2)}×, +${((regimeSensitivity.flagshipAccel - 1) * 100).toFixed(1)}%) shifts from Near-Linear to Accelerating under the tighter symmetric band.`
-                  : "."}
-              </p>
-              <p>
-                <b>Model Pin Reproducibility Note:</b> Where a provider API returned no immutable snapshot digest, runs are labeled <i>Unpinned (live alias)</i> in Run Spec, CSV/JSON exports, and BibTeX notes. Use the <b>Rules SHA</b> cohort pills above to isolate identical engine rules hashes.
-              </p>
-            </section>
-          )}
-
-          {/* FIGURE 1: Swarm Scaling */}
-          <section ref={fig1Ref} id="findings-fig-1" class="obs-fig-card">
-            <div class="obs-fig-head">
-              <div>
-                <span class="obs-fig-kicker">
-                  <span>Figure 1 · Team Scaling · {fig1Data.pts.length} of {cohortRuns.length} runs plotted</span>
-                  {fig1Data.excludedTotal > 0 && (
-                    <span class="obs-excl-wrap">
-                      {" · "}
-                      <button
-                        type="button"
-                        class="obs-excl-btn"
-                        aria-expanded={exclPopoverOpen}
-                        onClick={() => setExclPopoverOpen((v) => !v)}
-                        title={fig1Data.excludedRuns.map((e) => `${e.run.name}: ${e.reason}`).join("\n")}
-                      >
-                        {fig1Data.excludedTotal} excluded ⓘ
-                      </button>
-                      {" "}({fig1Data.exclNonStdN} non-standard N · {fig1Data.exclShortOrZero} &lt;100d)
-                      {exclPopoverOpen && (
-                        <div class="obs-excl-popover" role="region" aria-label="Excluded runs list">
-                          <div class="obs-cluster-head">
-                            <span>Excluded from Fig 1 ({fig1Data.excludedTotal})</span>
-                            <button type="button" class="obs-x" onClick={() => setExclPopoverOpen(false)} aria-label="Close excluded runs list">×</button>
-                          </div>
-                          {fig1Data.excludedRuns.map(({ run, reason }) => (
-                            <button
-                              key={run.id}
-                              type="button"
-                              class="obs-cluster-btn"
-                              onClick={() => { setExclPopoverOpen(false); selectAndClose(run); }}
-                            >
-                              <i style={`background:${run.labColor}`} />
-                              <span>{run.name}</span>
-                              <small>{reason}</small>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </span>
-                  )}
-                  <span>{" · "}{fig1Data.models.length} models · {rulesCohort === "all" ? `Descriptive pooled view (${rulesCohorts.length} rules hashes)` : `Rules ${rulesCohort}`}</span>
-                </span>
-                <h2>Swarm Scaling: Day 100 Score vs. Team Size (3, 5, 10, 20 agents)</h2>
-                <p>Log-log medians (true even-n average; lines break across missing sizes). Solid shapes mark single-rules-hash replicated cells (≥ 2 distinct seeds); hollow outlines mark single-seed or mixed-hash pooled cells. Click or press Enter on any point to load that simulation.</p>
-              </div>
-              <div class="obs-scale-seg" role="group" aria-label="Figure 1 metric">
-                <button type="button" aria-pressed={fig1PerAgent} onClick={() => setFig1PerAgent(true)}>Per-Agent</button>
-                <button type="button" aria-pressed={!fig1PerAgent} onClick={() => setFig1PerAgent(false)}>Total Score</button>
-              </div>
-            </div>
-            <div class="obs-fig-chart">
-              <svg viewBox={`0 0 ${FW} ${FH}`} class="obs-fig-svg">
-                <text x={14} y={PT + plotH / 2} text-anchor="middle" class="st-axis-title" transform={`rotate(-90 14 ${PT + plotH / 2})`}>
-                  {fig1PerAgent ? "Day 100 Score / Agent (Log)" : "Day 100 Total Score (Log)"}
-                </text>
-                {f1YPows.map((pw) => {
-                  const y = f1Y(Math.pow(10, pw));
-                  return (
-                    <g>
-                      <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
-                      <text x={PL - 8} y={y + 3.5} text-anchor="end" class="st-axis">{fmtStat(Math.pow(10, pw))}</text>
-                    </g>
-                  );
-                })}
-                {nTicks.map((n) => {
-                  const x = f1X(n);
-                  const nCount = fig1Data.pts.filter((p) => p.n === n).length;
-                  return (
-                    <g>
-                      <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
-                      <text x={x} y={FH - 15} text-anchor="middle" class="st-axis">{n} agents</text>
-                      <text x={x} y={FH - 3} text-anchor="middle" class="fig-sub-axis">n={nCount} runs</text>
-                    </g>
-                  );
-                })}
-                {/* True median segments — break across missing adjacent team sizes! */}
-                {fig1Data.models.map((m) => {
-                  const segs: string[] = [];
-                  let cur: string[] = [];
-                  for (const n of nTicks) {
-                    const list = m.cells.get(n);
-                    if (list && list.length > 0) {
-                      const med = computeMedian(list.map((p) => p.val));
-                      cur.push(`${f1X(n).toFixed(1)},${f1Y(med).toFixed(1)}`);
-                    } else {
-                      if (cur.length >= 2) segs.push(cur.join(" "));
-                      cur = [];
-                    }
-                  }
-                  if (cur.length >= 2) segs.push(cur.join(" "));
-                  return segs.map((ptsStr, idx) => (
-                    <polyline
-                      key={`${m.model}-${idx}`}
-                      data-model={m.model}
-                      fill="none"
-                      stroke={m.color}
-                      stroke-width="2.1"
-                      stroke-dasharray={m.dash || undefined}
-                      opacity="0.88"
-                      points={ptsStr}
-                    />
-                  ));
-                })}
-                {/* Direct endpoint labels (right margin for 20-agent series; inline next to last point for <=10-agent series — NEVER crosses 20 agents!) */}
-                {fig1RightLabels.map((lbl) => (
-                  <g key={`lbl-${lbl.id}`}>
-                    {(lbl.isRightEdge || lbl.hasLeader) && (
-                      <line x1={lbl.x + 5} x2={lbl.lx - 3} y1={lbl.y} y2={lbl.ly} stroke={lbl.color} stroke-width="0.7" opacity="0.45" />
-                    )}
-                    <text x={lbl.lx} y={lbl.ly + 3} fill={lbl.color} font-size="9.5" font-weight="700">{lbl.label}</text>
-                  </g>
-                ))}
-                {/* Individual clickable & keyboard-accessible seed points w/ tight r=6.5 hit ring */}
-                {fig1Data.models.map((m, mi) =>
-                  [...m.cells.entries()].map(([n, list]) => {
-                    const cellMed = computeMedian(list.map((p) => p.val));
-                    // Strictly key replication by (full rules_sha256, distinct seed) — NEVER label mixed-hash cells as replicated!
-                    const byFullHash = new Map<string, { count: number; seeds: Set<string> }>();
-                    for (const item of list) {
-                      const fullHash = item.run.rulesSha || "untagged";
-                      let bucket = byFullHash.get(fullHash);
-                      if (!bucket) { bucket = { count: 0, seeds: new Set() }; byFullHash.set(fullHash, bucket); }
-                      bucket.count += 1;
-                      bucket.seeds.add(item.run.seed || item.run.name);
-                    }
-                    const hashEntries = [...byFullHash.entries()].sort((a, b) => a[1].count - b[1].count);
-                    const isMixedHash = hashEntries.length >= 2;
-                    const singleHash = hashEntries.length === 1 ? hashEntries[0]! : null;
-                    const isStrictlyReplicated = !!singleHash && singleHash[0] !== "untagged" && singleHash[1].seeds.size >= 2;
-                    const mixedBreakdown = hashEntries.map(([h, b]) => `${b.count} (${h === "untagged" ? "untagged" : h.slice(0, 8)})`).join(" + ");
-                    const cellStatusLabel = isStrictlyReplicated
-                      ? `replicated n=${list.length} (${singleHash![1].seeds.size} seeds · rules ${singleHash![0].slice(0, 8)})`
-                      : isMixedHash
-                        ? `Pooled descriptive median · ${mixedBreakdown}`
-                        : `single-seed n=${list.length} (rules ${singleHash ? (singleHash[0] === "untagged" ? "untagged" : singleHash[0].slice(0, 8)) : "untagged"})`;
-                    return list.map((p, si) => {
-                      const jitter = (si - (list.length - 1) / 2) * 5.2 + ((mi % 3) - 1) * 2.2;
-                      const cx = f1X(n) + jitter;
-                      const cy = f1Y(p.val);
-                      const isHollow = !isStrictlyReplicated;
-                      const tipTitle = `${p.run.modelName} (${p.run.name}) · ${n} agents`;
-                      const tipDetail = `${fig1PerAgent ? `${fmtStat(p.val)}/ag` : fmtStat(p.val)} · median ${fmtStat(cellMed)} · ${cellStatusLabel}`;
-                      return (
-                        <g
-                          key={p.run.id}
-                          class="obs-fig-hit"
-                          role="button"
-                          tabIndex={0}
-                          data-run-id={p.run.name}
-                          data-run-name={p.run.name}
-                          data-model={m.model}
-                          data-median={Math.round(cellMed)}
-                          aria-label={`Load ${tipTitle}: ${tipDetail}`}
-                          onMouseEnter={() => showFloatingTip(1, cx, cy, tipTitle, tipDetail)}
-                          onFocus={() => showFloatingTip(1, cx, cy, tipTitle, tipDetail)}
-                          onMouseLeave={() => setHoverTip(null)}
-                          onBlur={() => setHoverTip(null)}
-                          onClick={() => selectAndClose(p.run)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectAndClose(p.run); }
-                          }}
-                        >
-                          <circle cx={cx} cy={cy} r="6.5" fill="transparent" />
-                          <SvgMarkerGlyph
-                            shape={m.shape}
-                            cx={cx}
-                            cy={cy}
-                            r={4.3}
-                            fill={isHollow ? "#0d131e" : m.color}
-                            stroke={isHollow ? m.color : "#0d131e"}
-                            strokeWidth={isHollow ? 1.9 : 1.1}
-                          />
-                        </g>
-                      );
-                    });
-                  }),
-                )}
-              </svg>
-              {hoverTip?.fig === 1 && (
-                <div class="obs-floating-tip" style={`left:${hoverTip.xPct.toFixed(1)}%;top:${hoverTip.yPct.toFixed(1)}%`}>
-                  <div>{hoverTip.title}</div>
-                  <small>{hoverTip.detail}</small>
-                </div>
-              )}
-              <div class="obs-fig-foot">
-                <div class="obs-fig-legend">
-                  {fig1Data.models.map((m) => (
-                    <span>
-                      <svg class="fig-line-swatch" viewBox="0 0 22 8" width="22" height="8" aria-hidden="true">
-                        <line x1="0" y1="4" x2="22" y2="4" stroke={m.color} stroke-width="2.2" stroke-dasharray={m.dash || undefined} />
-                      </svg>
-                      {m.model}
-                    </span>
-                  ))}
-                  <span class="fig-key-hollow"><i />Single-seed or mixed-rules cell</span>
-                </div>
-                <p class="obs-fig-fn">Solid &amp; dashed strokes distinguish models within each AI lab.</p>
-              </div>
-            </div>
-          </section>
-
-          {/* FIGURE 2: After the Agents Leave (Days 100 -> 400 · 0 Model Calls) */}
-          <section ref={fig2Ref} id="findings-fig-2" class="obs-fig-card">
-            <div class="obs-fig-head">
-              <div>
-                <span class="obs-fig-kicker">
-                  Figure 2 · Autonomous Machine Continuation ({afterlifeCurves.length} selected examples from {cohortWithAfterlife.length} of {cohortRuns.length} runs with continuation{unavailableAfterlifeCount > 0 ? ` · ${unavailableAfterlifeCount} unavailable` : ""})
-                </span>
-                <h2>After the Agents Leave: Days 100 → 400 (0 Model Calls)</h2>
-                <p>Selection rule: highest-scoring continuation per model plus all verified early-stop runs (ten consecutive daily gains &lt;0.1%, e.g. D126, D163). Economy, scheduled traders &amp; compiled policies continue under 0 LLM calls; acceleration compares fixed 30-day endpoint windows (Days 369–399 vs Days 100–130), ratio rounded to 3 decimal places before classification.</p>
-              </div>
-              <div class="obs-scale-seg" role="group" aria-label="Figure 2 scale">
-                <button type="button" aria-pressed={!fig2Indexed} onClick={() => setFig2Indexed(false)}>Absolute</button>
-                <button type="button" aria-pressed={fig2Indexed} onClick={() => setFig2Indexed(true)}>Indexed ×D100</button>
-              </div>
-            </div>
-            <div class="obs-fig-chart">
-              {loadingAfterlife && afterlifeCurves.length === 0 ? (
-                <div class="obs-muted pad">Loading machine-only continuation trajectories…</div>
-              ) : afterlifeCurves.length === 0 ? (
-                <div class="obs-muted pad">No machine-only continuation files found for this cohort.</div>
-              ) : (
-                <>
-                  <svg viewBox={`0 0 ${FW} ${FH}`} class="obs-fig-svg">
-                    <text x={14} y={PT + plotH / 2} text-anchor="middle" class="st-axis-title" transform={`rotate(-90 14 ${PT + plotH / 2})`}>
-                      {fig2Indexed ? "Multiple of Day 100 (Log)" : "Score (Log)"}
-                    </text>
-                    {f2YPows.map((pw) => {
-                      const val = Math.pow(10, pw);
-                      const y = f2Y(val);
-                      return (
-                        <g>
-                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
-                          <text x={PL - 8} y={y + 3.5} text-anchor="end" class="st-axis">
-                            {fig2Indexed ? `${val >= 1 ? fmtStat(val) : val}×` : fmtStat(val)}
-                          </text>
-                        </g>
-                      );
-                    })}
-                    {[100, 150, 200, 250, 300, 350, 400].map((d) => {
-                      const x = f2X(d);
-                      return (
-                        <g>
-                          <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(226,186,144,0.12)" stroke-width="1" />
-                          <text x={x} y={FH - 10} text-anchor="middle" class="st-axis">Day {d}</text>
-                        </g>
-                      );
-                    })}
-                    {/* Pre-settlement Day 399 reference hairline */}
-                    <line x1={f2X(399)} x2={f2X(399)} y1={PT} y2={PT + plotH} stroke="rgba(245,158,11,0.38)" stroke-dasharray="3 3" stroke-width="1" />
-                    {afterlifeCurves.map(({ run, series }) => {
-                      const base = Math.max(1, series.d100Score);
-                      const step = Math.max(1, Math.floor(series.points.length / 90));
-                      const sampled = series.points.filter((_, idx) => idx % step === 0 || idx === series.points.length - 1);
-                      const ptsStr = sampled.map((pt) => `${f2X(pt.day).toFixed(1)},${f2Y(fig2Indexed ? pt.score / base : pt.score).toFixed(1)}`).join(" ");
-                      const lastPt = sampled[sampled.length - 1];
-                      const lx = lastPt ? f2X(lastPt.day) : f2X(400);
-                      const ly = lastPt ? f2Y(fig2Indexed ? lastPt.score / base : lastPt.score) : PT;
-                      const { isVerifiedStall, isIncomplete, tooltipRegimeLabel } = formatFig2SeriesStatus(series);
-                      const tipTitle = `${run.modelName} (${run.name})`;
-                      const tipDetail = `D100 ${fmtStat(series.d100Score)} → D${series.lastDay} ${fmtStat(series.lastScore)} (${series.multToEnd.toFixed(1)}× · ${tooltipRegimeLabel})`;
-                      const probe = `${run.modelName} ${run.modelShort}`.toLowerCase();
-                      const isInkling2M = /inkling.*mini|\b2m\b/.test(probe);
-                      const isInkling2S = /inkling.*small|\b2s\b/.test(probe);
-                      const isOpus55 = /\bopus\b/.test(probe);
-                      const curveOpacity = fig2HoveredId && fig2HoveredId !== run.id ? 0.22 : 1;
-                      const waypointDays = isInkling2S
-                        ? [150, 250, 350]
-                        : isInkling2M
-                          ? [175, 275, 375]
-                          : isOpus55
-                            ? [200, 300]
-                            : [];
-                      const waypoints = waypointDays
-                        .map((wd) => series.points.find((p) => p.day === wd))
-                        .filter((p): p is AfterlifeSeries["points"][number] => Boolean(p));
-                      return (
-                        <g
-                          key={run.id}
-                          class="obs-fig-curve obs-fig-hit"
-                          role="button"
-                          tabIndex={0}
-                          data-run-name={run.name}
-                          opacity={curveOpacity}
-                          aria-label={`Load ${tipTitle}: ${tipDetail}`}
-                          onMouseEnter={() => { setFig2HoveredId(run.id); showFloatingTip(2, lx, ly, tipTitle, tipDetail); }}
-                          onFocus={() => { setFig2HoveredId(run.id); showFloatingTip(2, lx, ly, tipTitle, tipDetail); }}
-                          onMouseLeave={() => { setFig2HoveredId(null); setHoverTip(null); }}
-                          onBlur={() => { setFig2HoveredId(null); setHoverTip(null); }}
-                          onClick={() => selectAndClose(run)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectAndClose(run); }
-                          }}
-                        >
-                          {(() => {
-                            const strokeStyle = isVerifiedStall || isIncomplete
-                              ? { width: "2", dash: "4 3", offset: undefined as string | undefined }
-                              : isInkling2M
-                                ? { width: "2.2", dash: "2 3", offset: undefined as string | undefined }
-                                : isInkling2S
-                                  ? { width: "1.6", dash: undefined as string | undefined, offset: undefined as string | undefined }
-                                  : isOpus55
-                                    ? { width: "2.3", dash: "7 3", offset: "3" }
-                                    : { width: "2.3", dash: run.dashArray || undefined, offset: undefined as string | undefined };
-                            return (
-                              <polyline
-                                fill="none"
-                                stroke={run.seriesHex}
-                                stroke-width={fig2HoveredId === run.id ? String(Number(strokeStyle.width) + 0.7) : strokeStyle.width}
-                                stroke-dasharray={strokeStyle.dash}
-                                stroke-dashoffset={strokeStyle.offset}
-                                points={ptsStr}
-                              />
-                            );
-                          })()}
-                          {/* Staggered waypoint markers at exact recorded days for tight lower-cluster traceability (Inkling 2S / 2M / Opus 5.5) */}
-                          {waypoints.map((wp) => {
-                            const wx = f2X(wp.day);
-                            const wy = f2Y(fig2Indexed ? wp.score / base : wp.score);
-                            if (isInkling2S) {
-                              return <circle key={`wp-${wp.day}`} cx={wx} cy={wy} r={2.8} fill="#f8fafc" stroke={run.seriesHex} stroke-width="1.3" />;
-                            }
-                            if (isInkling2M) {
-                              return <SvgMarkerGlyph key={`wp-${wp.day}`} shape="diamond" cx={wx} cy={wy} r={3.2} fill="#0d131e" stroke="#cbd5e1" strokeWidth={1.5} />;
-                            }
-                            return <SvgMarkerGlyph key={`wp-${wp.day}`} shape="triangle" cx={wx} cy={wy} r={3.3} fill="#fb7185" stroke="#0d131e" strokeWidth={1.0} />;
-                          })}
-                          {lastPt && (
-                            <>
-                              <circle cx={lx} cy={ly} r="10" fill="transparent" />
-                              <SvgMarkerGlyph
-                                shape={isVerifiedStall ? "cross" : isIncomplete ? "square" : run.markerShape}
-                                cx={lx}
-                                cy={ly}
-                                r={4.1}
-                                fill={isVerifiedStall ? "#f43f5e" : isIncomplete ? "#0d131e" : run.seriesHex}
-                                stroke={isVerifiedStall ? "#fda4af" : isIncomplete ? run.seriesHex : "#0d131e"}
-                                strokeWidth={isIncomplete ? 1.8 : 1.2}
-                              />
-                              {(isVerifiedStall || isIncomplete) && (() => {
-                                const pos = fig2StubLabelPos.get(run.id);
-                                const tx = pos ? pos.lx : lx + 10;
-                                const ty = pos ? pos.ly : ly;
-                                return (
-                                  <>
-                                    {Math.abs(ty - ly) > 1.5 && (
-                                      <line x1={lx + 4} y1={ly} x2={tx - 2} y2={ty} stroke="#fda4af" stroke-width="0.8" opacity="0.65" />
-                                    )}
-                                    <text x={tx} y={ty + 3.2} class="fig-end-lbl">
-                                      {isVerifiedStall ? `${run.modelShort} D${series.lastDay}` : `${run.modelShort} Inc. D${series.lastDay}`}
-                                    </text>
-                                  </>
-                                );
-                              })()}
-                            </>
-                          )}
-                        </g>
-                      );
-                    })}
-                    {/* Direct right-end line labels + leader ticks for Day 400 curves */}
-                    {fig2RightLabels.map((lbl) => (
-                      <g key={`f2lbl-${lbl.id}`} opacity={fig2HoveredId && fig2HoveredId !== lbl.id ? 0.25 : 1}>
-                        <line x1={FW - PR + 2} y1={lbl.y} x2={FW - PR + 7} y2={lbl.ly} stroke={lbl.color} stroke-width="0.9" opacity="0.65" />
-                        <text x={FW - PR + 9} y={lbl.ly + 3} fill={lbl.color} font-size="9.5" font-weight="700">
-                          {lbl.label}
-                        </text>
-                      </g>
-                    ))}
-                  </svg>
-                  {/* Round 32 (Opus P2 #6): Dedicated Non-Overlapping Zoomed Inset magnifying 10k -> 50k (Days 100 -> 400) with evenly spaced 10k..50k ticks & left-anchored early-stop stub labels! */}
-                  {!fig2Indexed && (() => {
-                    const insetMin = 10_000;
-                    const insetMax = 50_000;
-                    const lowerCurves = afterlifeCurves.filter(({ series }) =>
-                      series.points.some((p) => p.score >= 8_000 && p.score <= insetMax * 1.15) &&
-                      series.lastScore <= insetMax * 1.25,
-                    );
-                    if (lowerCurves.length < 2) return null;
-                    const IH = 112, IPT = 22, IPB = 18;
-                    const iPlotH = IH - IPT - IPB;
-                    const iY = (v: number) => {
-                      const cl = Math.max(insetMin, Math.min(insetMax, v));
-                      return IPT + iPlotH - ((cl - insetMin) / (insetMax - insetMin)) * iPlotH;
-                    };
-                    const iTicks = [10_000, 20_000, 30_000, 40_000, 50_000];
-                    const fmtInsetScore = (s: number) =>
-                      s >= 1_000 && s < 100_000 ? `${(s / 1_000).toFixed(1)}k` : fmtStat(s);
-                    const fullSpanInset = lowerCurves.filter(({ series }) => series.lastDay >= 360);
-                    const earlyStopInset = lowerCurves.filter(({ series }) => series.lastDay < 360);
-                    const insetRightRaw = fullSpanInset.map(({ run, series }) => {
-                      const last = series.points[series.points.length - 1]!;
-                      return { id: run.id, y: iY(last.score), label: `${run.modelShort} (${fmtInsetScore(last.score)})`, color: run.seriesHex };
-                    });
-                    const insetYMap = spreadLabelYs(insetRightRaw.map((r) => ({ id: r.id, y: r.y })), 12.5, IPT + 6, IPT + iPlotH - 3);
-                    return (
-                      <div class="obs-fig2-inset-wrap" aria-label="Zoomed lower cluster inset 10k to 50k">
-                        <svg viewBox={`0 0 ${FW} ${IH}`} class="obs-fig-svg obs-fig2-inset-svg">
-                          <rect x={PL} y={IPT} width={plotW} height={iPlotH} rx={3} fill="rgba(12, 18, 28, 0.72)" stroke="rgba(148, 163, 184, 0.25)" stroke-width="1" />
-                          <text x={PL + 6} y={IPT - 6} fill="#cbd5e1" font-size="9.5" font-weight="700" letter-spacing="0.03em">
-                            ZOOMED INSET · LOWER CLUSTER (10k → 50k LINEAR SCALE, DAYS 100–400)
-                          </text>
-                          {iTicks.map((tv) => {
-                            const y = iY(tv);
-                            return (
-                              <g key={`it-${tv}`}>
-                                <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(148,163,184,0.14)" stroke-width="1" />
-                                <text x={PL - 8} y={y + 3} text-anchor="end" class="st-axis">{`${Math.round(tv / 1000)}k`}</text>
-                              </g>
-                            );
-                          })}
-                          {[100, 200, 300, 400].map((d) => {
-                            const x = f2X(d);
-                            return (
-                              <g key={`ix-${d}`}>
-                                <line x1={x} x2={x} y1={IPT} y2={IPT + iPlotH} stroke="rgba(148,163,184,0.12)" stroke-width="1" />
-                                <text x={x} y={IH - 4} text-anchor="middle" class="st-axis">D{d}</text>
-                              </g>
-                            );
-                          })}
-                          {lowerCurves.map(({ run, series }) => {
-                            const step = Math.max(1, Math.floor(series.points.length / 90));
-                            const sampled = series.points.filter((_, idx) => idx % step === 0 || idx === series.points.length - 1);
-                            const ptsStr = sampled.map((pt) => `${f2X(pt.day).toFixed(1)},${iY(pt.score).toFixed(1)}`).join(" ");
-                            const probe = `${run.modelName} ${run.modelShort}`.toLowerCase();
-                            const is2M = /inkling.*mini|\b2m\b/.test(probe);
-                            const is2S = /inkling.*small|\b2s\b/.test(probe);
-                            const isOpus = /\bopus\b/.test(probe);
-                            const isStub = series.lastDay < 360;
-                            const strokeStyle = isStub
-                              ? { width: "2", dash: "4 3", offset: undefined as string | undefined }
-                              : is2M
-                                ? { width: "2.2", dash: "2 3", offset: undefined as string | undefined }
-                                : is2S
-                                  ? { width: "1.8", dash: undefined as string | undefined, offset: undefined as string | undefined }
-                                  : isOpus
-                                    ? { width: "2.2", dash: "7 3", offset: "3" }
-                                    : { width: "2", dash: run.dashArray || undefined, offset: undefined as string | undefined };
-                            const wpDays = is2S ? [150, 250, 350] : is2M ? [175, 275, 375] : isOpus ? [200, 300] : [];
-                            const wps = wpDays
-                              .map((wd) => series.points.find((p) => p.day === wd))
-                              .filter((p): p is AfterlifeSeries["points"][number] => Boolean(p));
-                            return (
-                              <g
-                                key={`inset-${run.id}`}
-                                opacity={fig2HoveredId && fig2HoveredId !== run.id ? 0.22 : 1}
-                                style="cursor:pointer"
-                                onMouseEnter={() => setFig2HoveredId(run.id)}
-                                onMouseLeave={() => setFig2HoveredId(null)}
-                                onClick={() => selectAndClose(run)}
-                              >
-                                <polyline
-                                  fill="none"
-                                  stroke={run.seriesHex}
-                                  stroke-width={strokeStyle.width}
-                                  stroke-dasharray={strokeStyle.dash}
-                                  stroke-dashoffset={strokeStyle.offset}
-                                  points={ptsStr}
-                                />
-                                {wps.map((wp) => {
-                                  const wx = f2X(wp.day);
-                                  const wy = iY(wp.score);
-                                  if (is2S) return <circle key={`iwp-${wp.day}`} cx={wx} cy={wy} r={2.8} fill="#f8fafc" stroke={run.seriesHex} stroke-width="1.3" />;
-                                  if (is2M) return <SvgMarkerGlyph key={`iwp-${wp.day}`} shape="diamond" cx={wx} cy={wy} r={3.2} fill="#0d131e" stroke="#cbd5e1" strokeWidth={1.5} />;
-                                  return <SvgMarkerGlyph key={`iwp-${wp.day}`} shape="triangle" cx={wx} cy={wy} r={3.3} fill="#fb7185" stroke="#0d131e" strokeWidth={1.0} />;
-                                })}
-                              </g>
-                            );
-                          })}
-                          {/* Early-stopped stub curves (e.g. Terra D126, Neon D145/D163) de-collided cleanly beside their endpoints! */}
-                          {(() => {
-                            const insetStubRaw = earlyStopInset.map(({ run, series }) => {
-                              const last = series.points[series.points.length - 1]!;
-                              return { id: run.id, run, series, last, sx: f2X(last.day), sy: iY(last.score) };
-                            });
-                            const insetStubYMap = spreadLabelYs(
-                              insetStubRaw.map((s) => ({ id: s.id, y: s.sy })),
-                              13.5,
-                              IPT + 7,
-                              IPT + iPlotH - 3,
-                            );
-                            return insetStubRaw.map(({ id, run, series, last, sx, sy }) => {
-                              const ty = insetStubYMap.get(id) ?? sy;
-                              return (
-                                <g key={`istub-${id}`} data-inset-stub={run.name} opacity={fig2HoveredId && fig2HoveredId !== id ? 0.25 : 1}>
-                                  <SvgMarkerGlyph
-                                    shape="cross"
-                                    cx={sx}
-                                    cy={sy}
-                                    r={3.8}
-                                    fill="#f43f5e"
-                                    stroke="#fda4af"
-                                    strokeWidth={1.3}
-                                  />
-                                  {Math.abs(ty - sy) > 1.5 && (
-                                    <line x1={sx + 4} y1={sy} x2={sx + 9} y2={ty} stroke="#fda4af" stroke-width="0.8" opacity="0.65" />
-                                  )}
-                                  <text x={sx + 10} y={ty + 3} fill="#fda4af" font-size="9" font-weight="700">
-                                    {run.modelShort} D{series.lastDay} ({fmtInsetScore(last.score)})
-                                  </text>
-                                </g>
-                              );
-                            });
-                          })()}
-                          {insetRightRaw.map((lbl) => {
-                            const ly = insetYMap.get(lbl.id) ?? lbl.y;
-                            return (
-                              <g key={`ilbl-${lbl.id}`} opacity={fig2HoveredId && fig2HoveredId !== lbl.id ? 0.25 : 1}>
-                                <line x1={FW - PR + 2} y1={lbl.y} x2={FW - PR + 7} y2={ly} stroke={lbl.color} stroke-width="0.9" opacity="0.65" />
-                                <text x={FW - PR + 9} y={ly + 3} fill={lbl.color} font-size="9" font-weight="700">{lbl.label}</text>
-                              </g>
-                            );
-                          })}
-                        </svg>
-                      </div>
-                    );
-                  })()}
-                  {hoverTip?.fig === 2 && (
-                    <div class="obs-floating-tip" style={`left:${hoverTip.xPct.toFixed(1)}%;top:${hoverTip.yPct.toFixed(1)}%`}>
-                      <div>{hoverTip.title}</div>
-                      <small>{hoverTip.detail}</small>
-                    </div>
-                  )}
-                  <div class="obs-fig-foot">
-                    <div class="obs-fig-legend">
-                      {afterlifeCurves.map(({ run, series }) => {
-                        const isVerifiedStall = series.stallVerified === true;
-                        const isIncomplete = !isVerifiedStall && (series.regime === "incomplete" || series.lastDay < series.targetDay);
-                        const probe = `${run.modelName} ${run.modelShort}`.toLowerCase();
-                        const swatchStyle = isVerifiedStall || isIncomplete
-                          ? { width: "2", dash: "4 3", offset: undefined as string | undefined }
-                          : /inkling.*mini|\b2m\b/.test(probe)
-                            ? { width: "2.2", dash: "2 3", offset: undefined as string | undefined }
-                            : /inkling.*small|\b2s\b/.test(probe)
-                              ? { width: "1.6", dash: undefined as string | undefined, offset: undefined as string | undefined }
-                              : /\bopus\b/.test(probe)
-                                ? { width: "2.3", dash: "7 3", offset: "3" }
-                                : { width: "2.2", dash: run.dashArray || undefined, offset: undefined as string | undefined };
-                        return (
-                          <button
-                            type="button"
-                            class="fig-leg-btn"
-                            onMouseEnter={() => setFig2HoveredId(run.id)}
-                            onMouseLeave={() => setFig2HoveredId(null)}
-                            onFocus={() => setFig2HoveredId(run.id)}
-                            onBlur={() => setFig2HoveredId(null)}
-                            onClick={() => selectAndClose(run)}
-                          >
-                            <svg class="fig-line-swatch" viewBox="0 0 22 8" width="22" height="8" aria-hidden="true">
-                              <line
-                                x1="0"
-                                y1="4"
-                                x2="22"
-                                y2="4"
-                                stroke={run.seriesHex}
-                                stroke-width={swatchStyle.width}
-                                stroke-dasharray={swatchStyle.dash}
-                                stroke-dashoffset={swatchStyle.offset}
-                              />
-                            </svg>
-                            <span>{run.modelShort} ({run.agents} ag)</span>
-                            <em>{formatFig2SeriesStatus(series).legendLabel}</em>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <p class="obs-fig-fn">Solid &amp; dashed strokes distinguish models within each AI lab; short dashed endpoints mark verified protocol stops (✕) or incomplete records (□).</p>
-                  </div>
-                </>
-              )}
-            </div>
-          </section>
-
-          {/* FIGURE 3: Autonomous Machine Regime Map */}
-          <section ref={fig3Ref} id="findings-fig-3" class="obs-fig-card">
-            <div class="obs-fig-head">
-              <div>
-                <span class="obs-fig-kicker">
-                  Figure 3 · Dynamical Regimes ({fig3Data.plotted.length} plotted · {fig3Data.excluded.length} in Stalled/Undefined strip)
-                </span>
-                <h2>Autonomous Machine Regime Map: Day 100 Productivity vs. 30-Day Gain Acceleration</h2>
-                <p>Color encodes AI Lab; shape encodes 30-day dynamical regime (<code>lateMeanGain / earlyMeanGain</code>). Stalled &amp; Undefined (<code>earlyMeanGain ≤ 0</code>) runs appear honestly in the dedicated strip below — never clamped onto the log axis.</p>
-              </div>
-            </div>
-            <div class="obs-fig-chart">
-              {fig3Data.plotted.length === 0 && fig3Data.excluded.length === 0 ? (
-                <div class="obs-muted pad">No afterlife regime data available in this cohort.</div>
-              ) : (
-                <>
-                  <svg viewBox={`0 0 ${FW} ${FH}`} class="obs-fig-svg" onClick={() => closeClusterPicker(false)}>
-                    <text x={14} y={PT + plotH / 2} text-anchor="middle" class="st-axis-title" transform={`rotate(-90 14 ${PT + plotH / 2})`}>
-                      30d Gain Accel (Late / Early, Log)
-                    </text>
-                    {/* True dynamic positive log ticks enclosing EVERY plotted run (0 clipped dots, 0 chevrons!) */}
-                    {f3Ticks.map((v) => {
-                      const y = f3Y(v);
-                      if (y < PT - 2 || y > PT + plotH + 2) return null;
-                      return (
-                        <g>
-                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke="rgba(226,186,144,0.14)" stroke-width="1" />
-                          <text x={PL - 8} y={y + 3.5} text-anchor="end" class="st-axis">{v >= 1 ? `${fmtStat(v)}×` : `${v}×`}</text>
-                        </g>
-                      );
-                    })}
-                    {/* Inline right-edge regime threshold lines (1.5x Accelerating & 0.9x Decelerating) */}
-                    {([
-                      { v: 1.5, label: "1.5× Accelerating", color: "#34d399" },
-                      { v: 0.9, label: "0.9× Decelerating", color: "#fbbf24" },
-                    ] as const).map((th) => {
-                      const y = f3Y(th.v);
-                      if (y < PT || y > PT + plotH) return null;
-                      return (
-                        <g>
-                          <line x1={PL} x2={FW - PR} y1={y} y2={y} stroke={th.color} stroke-dasharray="4 3" stroke-width="1.2" opacity="0.72" />
-                          <text x={FW - PR + 6} y={y + 3} fill={th.color} font-size="9.5" font-weight="700">{th.label}</text>
-                        </g>
-                      );
-                    })}
-                    {Array.from({ length: Math.max(2, f3Meta.maxXP - f3Meta.minXP + 1) }, (_, i) => f3Meta.minXP + i).map((pw) => {
-                      const x = f3X(Math.pow(10, pw));
-                      return (
-                        <g>
-                          <line x1={x} x2={x} y1={PT} y2={PT + plotH} stroke="rgba(226,186,144,0.12)" stroke-width="1" />
-                          <text x={x} y={FH - 19} text-anchor="middle" class="st-axis">{fmtStat(Math.pow(10, pw))}/ag</text>
-                        </g>
-                      );
-                    })}
-                    <text x={PL + plotW / 2} y={FH - 3} text-anchor="middle" class="st-axis-title">
-                      Day 100 Score / Agent (Log)
-                    </text>
-                    {fig3PlottedCoords.map((pt) => {
-                      const tipTitle = `${pt.run.modelName} (${pt.run.name}) · ${pt.run.agents} agents`;
-                      const tipDetail = `${fmtStat(pt.perAgent)}/ag · 30d Accel ${pt.accel.toFixed(2)}× (${formatRegimeBadge(pt.regime, pt.run.afterlifeLastDay).label})${pt.run.rulesSha ? ` · rules ${pt.run.rulesSha.slice(0, 8)}` : ""}`;
-                      const isHot = hoveredRunId === pt.run.name;
-                      return (
-                        <g
-                          key={pt.run.id}
-                          class="obs-fig-hit"
-                          role="button"
-                          tabIndex={0}
-                          data-run-id={pt.run.name}
-                          data-run-name={pt.run.name}
-                          data-regime={pt.regime}
-                          data-clipped={pt.clippedLow || pt.clippedHigh ? "true" : "false"}
-                          aria-label={`Load ${tipTitle}: ${tipDetail}`}
-                          onMouseEnter={() => { setHoveredRunId(pt.run.name); showFloatingTip(3, pt.cx, pt.cy, tipTitle, tipDetail); }}
-                          onFocus={() => { setHoveredRunId(pt.run.name); showFloatingTip(3, pt.cx, pt.cy, tipTitle, tipDetail); }}
-                          onMouseLeave={() => { setHoveredRunId(null); setHoverTip(null); }}
-                          onBlur={() => { setHoveredRunId(null); setHoverTip(null); }}
-                          onClick={(e) => { e.stopPropagation(); handleFig3PointClick(pt, e.currentTarget); }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectAndClose(pt.run); }
-                          }}
-                        >
-                          <circle cx={pt.cx} cy={pt.cy} r="6.5" fill="transparent" />
-                          <SvgMarkerGlyph
-                            shape={regimeShape(pt.regime)}
-                            cx={pt.cx}
-                            cy={pt.cy}
-                            r={isHot ? 5.8 : 4.8}
-                            fill={pt.run.labColor}
-                            fillOpacity={isHot ? 1 : 0.82}
-                            stroke={isHot ? "#ffffff" : "#0d131e"}
-                            strokeWidth={isHot ? 1.8 : 1.15}
-                          />
-                        </g>
-                      );
-                    })}
-                  </svg>
-                  {hoverTip?.fig === 3 && !clusterPicker && (
-                    <div class="obs-floating-tip" style={`left:${hoverTip.xPct.toFixed(1)}%;top:${hoverTip.yPct.toFixed(1)}%`}>
-                      <div>{hoverTip.title}</div>
-                      <small>{hoverTip.detail}</small>
-                    </div>
-                  )}
-                  {clusterPicker?.fig === 3 && (
-                    <div
-                      ref={clusterPickerRef}
-                      class="obs-cluster-picker"
-                      role="menu"
-                      aria-label="Choose run from overlapping cluster"
-                      style={`left:${clusterPicker.xPct.toFixed(1)}%;top:${clusterPicker.yPct.toFixed(1)}%`}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div class="obs-cluster-head">
-                        <span>{clusterPicker.items.length} overlapping runs</span>
-                        <button type="button" class="obs-x" onClick={() => closeClusterPicker(true)} aria-label="Close cluster picker">×</button>
-                      </div>
-                      {clusterPicker.items.map((it) => (
-                        <button
-                          key={it.run.id}
-                          type="button"
-                          role="menuitem"
-                          data-run-id={it.run.name}
-                          class="obs-cluster-btn"
-                          onClick={() => { setClusterPicker(null); selectAndClose(it.run); }}
-                        >
-                          <i style={`background:${it.run.labColor}`} />
-                          <span>{it.run.name}</span>
-                          <small>{it.meta}</small>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Dedicated Horizontal Strip for Stalled, Incomplete, Reversal & Undefined Runs (ZERO fake clamping!) */}
-                  {fig3Data.excluded.length > 0 && (
-                    <div class="obs-fig3-strip" aria-label="Stalled, Incomplete, Reversal and Undefined continuation runs">
-                      <div class="obs-fig3-strip-head">
-                        <span>Stalled, Reversal &amp; Undefined Continuations ({fig3Data.excluded.length})</span>
-                        <small>Separated honestly from positive log acceleration axis — click any run to inspect</small>
-                      </div>
-                      <div class="obs-fig3-strip-chips">
-                        {fig3Data.excluded.map((ex) => (
-                          <button
-                            key={ex.run.id}
-                            type="button"
-                            data-run-id={ex.run.name}
-                            data-run-name={ex.run.name}
-                            class={`obs-fig3-chip${ex.regime === "undefined" || ex.regime === "incomplete" ? " kind-undef" : ""}`}
-                            onClick={() => selectAndClose(ex.run)}
-                            title={`${ex.run.modelName} (${ex.run.name}) · ${ex.reason}`}
-                          >
-                            <i style={`background:${ex.run.labColor}`} />
-                            <span>{ex.regime === "incomplete" ? "□" : "✕"} {ex.run.modelShort} ({ex.run.agents} ag)</span>
-                            <em>{ex.badge}</em>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div class="obs-fig-foot">
-                    <div class="obs-fig-legend">
-                      <span><b>▲</b> Accelerating (&gt;1.5×)</span>
-                      <span><b>●</b> Near-Linear (0.9–1.5×)</span>
-                      <span><b>▼</b> Decelerating (&lt;0.9×)</span>
-                      <span><b>✕</b> Stalled / Incomplete / Mismatch / Reversal / Undefined (strip above)</span>
-                      <span><i style="background:#10b981" />OpenAI ({fig3Data.labCounts.get("openai") ?? 0})</span>
-                      <span><i style="background:#60a5fa" />DeepMind ({fig3Data.labCounts.get("google") ?? 0})</span>
-                      <span><i style="background:#e0815e" />Anthropic ({fig3Data.labCounts.get("anthropic") ?? 0})</span>
-                      <span><i style="background:#cbd5e1" />Thinking Machines ({fig3Data.labCounts.get("thinkingmachines") ?? 0})</span>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </section>
-          <section ref={paceRef} id="findings-fig-4" aria-label="Archived machine pace">
-            <PacePlate url={resolvePublicUrl("/corpus/eridu-v11-corpus.json")} active={activeRunName} cohort={rulesCohort}/>
-          </section>
-        </div>
-      </div>
-    </div>
-  );
-}
+const FINDINGS_MODAL_HELPERS: FindingsModalHelpers = {
+  countRuns,
+  normalizeUnavailableContinuation,
+  selectFig2RepresentativeRuns,
+  computePublicationExclusionReason,
+  computeFig3RegimeData,
+  computeRegimeSensitivity,
+  formatFig2SeriesStatus,
+  formatRegimeBadge,
+  csvHeader: FINDINGS_CSV_HEADER,
+  buildFindingsCsvRow,
+  buildFindingsJsonRecord,
+  buildBibtexCitation,
+};
 
 /** Slim Anchored ERiDU v11 Run Spec & Provenance Popover (hotkey I). */
 function SettlementInfoPopover({
@@ -5969,7 +4314,7 @@ function SettlementInfoPopover({
 
   const brand = useMemo(() => resolveModelBrand(frame.modelId ?? activeRun?.rawModel ?? activeRun?.modelId, frame.runName), [frame.modelId, activeRun?.rawModel, activeRun?.modelId, frame.runName]);
   const title = frame.displayTitle ?? activeRun?.displayTitle ?? frame.runName;
-  const logoUrl = frame.labLogo ?? activeRun?.labLogo ?? brand.logoUrl;
+  const logoUrl = resolvePublicUrl(frame.labLogo ?? activeRun?.labLogo ?? brand.logoUrl);
   const labId = frame.labId ?? activeRun?.labId ?? brand.labId;
   const seed = frame.seed ?? activeRun?.seed;
   const pinStatus = frame.pinStatus ?? activeRun?.pinStatus;
@@ -6063,7 +4408,7 @@ function SettlementInfoPopover({
           <img src={logoUrl} alt="" class={`obs-spec-logo${isMonochromeLabLogo(labId) ? " mono" : ""}`} />
           <div class="obs-spec-title-col">
             <h3>{title}</h3>
-            <small>ERiDU {frame.eriduVersion ?? "v11"} · {frame.runName}</small>
+            <small>Project ERiDU {frame.eriduVersion ?? "v12"} · {frame.runName}</small>
           </div>
         </div>
         <button type="button" class="obs-x" onClick={onClose} aria-label="Close Run Spec">×</button>
@@ -6117,9 +4462,12 @@ function SettlementInfoPopover({
                       Invalid · {formatValidationReason(liveSeriesMeta?.malformedReason)}
                     </span>
                   ) : (
-                    <span class={`obs-regime-badge ${afterlifeReg.cls}`}>
+                    <span
+                      class={`obs-regime-badge ${afterlifeReg.cls}`}
+                      title="Act II 30-day late vs. early growth pace ratio (distinct from the top bar's Day 400 ÷ Day 100 cumulative score multiple)"
+                    >
                       {afterlifeReg.label}
-                      {resolvedAfterlife.accel != null ? ` · ${resolvedAfterlife.accel.toFixed(2)}×` : ""}
+                      {resolvedAfterlife.accel != null ? ` · ${resolvedAfterlife.accel.toFixed(2)}× pace` : ""}
                     </span>
                   )}
                   {resolvedAfterlife.catalogMismatch && (
@@ -6158,6 +4506,7 @@ function SettlementInfoPopover({
     </div>
   );
 }
+
 
 const LEADERBOARD_SORTS: readonly { id: LeaderboardSortKey; label: string }[] = [
   { id: "wealth", label: "Wealth" },
@@ -6658,7 +5007,7 @@ function ScoresModal({
                       <div class="obs-race-list compact-all">
                         {raceRows.map((row) => {
                           const a = row.agent;
-                          const colorCss = `#${a.colorHex.toString(16).padStart(6, "0")}`;
+                          const colorCss = getAgentColorIdentity(a.seat,a.index).baseHex;
                           return (
                             <button
                               type="button"
@@ -7088,6 +5437,7 @@ function ScoresModal({
   );
 }
 
+
 /** Left-Docked Agents Roster & Live Visibility Controls Drawer. */
 function AgentsDrawer({
   frame,
@@ -7198,7 +5548,7 @@ function AgentsDrawer({
       {/* Live MMORPG Agent Roster */}
       <div class="obs-roster-list">
         {rows.map((a) => {
-          const colorCss = `#${a.colorHex.toString(16).padStart(6, "0")}`;
+          const colorCss = getAgentColorIdentity(a.seat,a.index).baseHex;
           const arch = deriveArchetypeFromRoles(a);
           const home = deriveHomeBuildingFromRoles(a);
           const isSelected = state.selectedSeat === a.seat;
@@ -7445,6 +5795,7 @@ function SpeechBubblesLayer({
     </div>
   );
 }
+
 
 /** Full-Width Two-Act Interactive Log-Scaled Milestone Scrubber (Act I: Swarm Era 1–100 | Act II: Autonomous Machine 100→400). */
 function TimelineScrubTrack({
@@ -8014,112 +6365,6 @@ function TimelineScrubTrack({
   );
 }
 
-/** Single-Policy Simplified Circuit Card synced 1:1 with the 3D city circuit overlay. */
-function PolicyCircuitCard({
-  policy,
-  onJumpSeat,
-  onClearPolicy,
-}: {
-  policy: PolicyRecord;
-  onJumpSeat: (seat: string) => void;
-  onClearPolicy: () => void;
-}) {
-  const [expandedRule, setExpandedRule] = useState(false);
-  const realActions = useMemo(() => cleanPolicyActions(policy.actions), [policy.actions]);
-  const longDo = (policy.doText?.length ?? 0) > 120;
-
-  return (
-    <div class="obs-circuit-card">
-      <div class="obs-circuit-head">
-        <div>
-          <span class="obs-circuit-eyebrow">Policy Circuit · #{policy.orderIndex + 1}</span>
-          <h4>{humanizePolicyName(policy.name)}</h4>
-        </div>
-        <button type="button" class="obs-mini-btn" onClick={onClearPolicy}>Clear circuit</button>
-      </div>
-
-      {/* 1. Inward Signal Intake (Cyan) */}
-      <div class="obs-circuit-sec in">
-        <div class="obs-circuit-lbl">← Inward Signal Intake ({policy.inwardSignals.length})</div>
-        {policy.inwardSignals.length === 0 ? (
-          <p class="obs-muted">No external/named signal inputs (local state condition).</p>
-        ) : (
-          <div class="obs-pill-list">
-            {policy.inwardSignals.map((sig) => (
-              <button
-                type="button"
-                class={`obs-sig-pill in${sig.broken ? " broken" : ""}`}
-                onClick={() => onJumpSeat(sig.ownerSeat)}
-                title={`Jump to ${agentName(sig.ownerSeat)}`}
-              >
-                <b>{agentName(sig.ownerSeat)}</b>/{sig.signalName}
-                <em>= {sig.valueText}</em>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* 2. Policy Rule (Plain English, compact by default so Outward & Actions always fit in view) */}
-      <div class="obs-circuit-sec rule">
-        <div class="obs-circuit-lbl">
-          <span>Policy Rule</span>
-          <span class={`obs-outcome st-${policy.outcomeToday}`}>
-            {policy.paused ? "paused" : policy.outcomeToday}
-            {policy.loopPassesToday > 1 ? ` · ×${policy.loopPassesToday} loops` : ""}
-          </span>
-        </div>
-        <div class="obs-rule-lines">
-          <div><small>When</small><span class={expandedRule ? "" : "obs-clamp-2"}>{policy.whenText || "always"}</span></div>
-          <div><small>Do</small><span class={expandedRule ? "" : "obs-clamp-3"}>{policy.doText || "—"}</span></div>
-          {policy.elseText && <div><small>Else</small><span class={expandedRule ? "" : "obs-clamp-2"}>{policy.elseText}</span></div>}
-        </div>
-        {longDo && (
-          <button type="button" class="obs-rule-toggle" onClick={() => setExpandedRule((v) => !v)}>
-            {expandedRule ? "Collapse rule" : "Expand full rule"}
-          </button>
-        )}
-        {policy.reasonToday && <p class="obs-refusal-note">Refused: {policy.reasonToday}</p>}
-      </div>
-
-      {/* 3. Outward Broadcasts (Emerald) & Physical Actions (Amber) */}
-      <div class="obs-circuit-sec out">
-        <div class="obs-circuit-lbl">→ Outward Broadcasts & Physical Actions ({policy.outwardBroadcasts.length + realActions.length})</div>
-        {policy.outwardBroadcasts.length === 0 && realActions.length === 0 ? (
-          <p class="obs-muted">No outward broadcasts or physical actions recorded.</p>
-        ) : (
-          <div class="obs-pill-list">
-            {policy.outwardBroadcasts.map((b) => (
-              <div class="obs-sig-pill out">
-                <span class="tag">{b.kind}</span>
-                <span>{b.summary || b.name}</span>
-                {b.targetSeats.length > 0 && (
-                  <span class="targets">
-                    → {b.targetSeats.slice(0, 4).map((s) => (
-                      <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(s)}>{agentName(s)}</button>
-                    ))}
-                    {b.targetSeats.length > 4 && <em>+{b.targetSeats.length - 4}</em>}
-                  </span>
-                )}
-              </div>
-            ))}
-            {realActions.map((act) => (
-              <div class={`obs-sig-pill act${act.executedToday ? " ran" : ""}`}>
-                <span class="tag">{act.verb}</span>
-                <span>{act.summary}</span>
-                {act.targetSeat && act.targetSeat !== "castle" && act.targetSeat !== "harbor" && (
-                  <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(act.targetSeat!)}>
-                    → {agentName(act.targetSeat)}
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
 
 const ROLE_LEVEL_FALLBACK: Readonly<Record<BuildingRole, { maxStories: number; title: string }>> = {
   "guild hall": { maxStories: 10, title: "Grand Civic Guild Hall" },
@@ -8295,6 +6540,7 @@ function LevelProgressionTrack({
   );
 }
 
+
 /** Goal-Gradient 10-Step Cart Evolution Bar (L1 Timber Handcart -> L10 Apex Articulated Steam-Tram). */
 function CartEvolutionTrack({
   cartLevel,
@@ -8376,6 +6622,7 @@ function CartEvolutionTrack({
     </div>
   );
 }
+
 
 /** Single Cart Inspector Card (PT City Oil Truck style) with stable trip status & L1->L10 Cart Evolution bar. */
 function CartInspectorCard({
@@ -9000,6 +7247,7 @@ function AgentInspectorDrawer({
   focusMessageId = null,
   selectedPolicyId,
   onSelectPolicy,
+  onHoverPolicy,
   onJumpSeat,
   onFocus,
   followCam = false,
@@ -9009,6 +7257,10 @@ function AgentInspectorDrawer({
   privateMode = false,
   onJumpDay,
   onActiveTabChange,
+  inAgentsLens = false,
+  totalMessages = null,
+  onSwitchToAllAgents,
+  onCollapse,
   onClose,
 }: {
   agent: AgentDistrictData;
@@ -9020,6 +7272,7 @@ function AgentInspectorDrawer({
   focusMessageId?: string | null;
   selectedPolicyId: string | null;
   onSelectPolicy: (id: string | null) => void;
+  onHoverPolicy?: (id: string | null) => void;
   onJumpSeat: (seat: string, tab?: CharacterCardTab, focusMessageId?: string | null) => void;
   onFocus: () => void;
   followCam?: boolean;
@@ -9029,33 +7282,23 @@ function AgentInspectorDrawer({
   privateMode?: boolean;
   onJumpDay?: (day: number) => void;
   onActiveTabChange?: (tab: EastFolioTab) => void;
+  inAgentsLens?: boolean;
+  totalMessages?: number | null;
+  onSwitchToAllAgents?: () => void;
+  onCollapse?: () => void;
   onClose: () => void;
 }) {
   const [folioTab, setFolioTab] = useState<EastFolioTab>(() => mapLegacyCardTabToFolio(initialTab));
   const [rawActionsOpen, setRawActionsOpen] = useState<boolean>(() => initialTab === "actions");
   const [moreMetricsOpen, setMoreMetricsOpen] = useState(false);
-  const [policyTab, setPolicyTab] = useState<PolicyFilterTab>("all");
-  const [expandedDslIds, setExpandedDslIds] = useState<Set<string>>(() => new Set());
   const [boardFocusGlow, setBoardFocusGlow] = useState(false);
   const talkListRef = useRef<HTMLDivElement>(null);
   const boardPostRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
 
-  useModalFocusTrap(cardRef, true, onClose);
-
   useEffect(() => {
     onActiveTabChange?.(folioTab);
   }, [folioTab, onActiveTabChange]);
-
-  const toggleDslCode = (id: string, e: Event) => {
-    e.stopPropagation();
-    setExpandedDslIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
 
   useEffect(() => {
     if (selectedPolicyId) setFolioTab("policies");
@@ -9092,10 +7335,6 @@ function AgentInspectorDrawer({
     () => BUILDING_ROLES.map((r) => agent.roles?.[r]).filter((agg): agg is RoleAggregate => !!agg && agg.count > 0),
     [agent.roles],
   );
-  const visiblePolicies = useMemo(() => filterPoliciesByTab(agent.policies, policyTab), [agent.policies, policyTab]);
-  const selectedPolicy = selectedPolicyId
-    ? agent.policies.find((p) => p.id === selectedPolicyId) ?? null
-    : null;
   const identityMap = useMemo(() => buildAgentIdentityMap(frame.agents), [frame.agents]);
   const agentIdentity = identityMap.get(agent.seat);
   const colorCss = agentIdentity?.baseHex ?? `#${agent.colorHex.toString(16).padStart(6, "0")}`;
@@ -9158,7 +7397,7 @@ function AgentInspectorDrawer({
 
   const seatColorMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const a of frame.agents) map.set(a.seat, `#${a.colorHex.toString(16).padStart(6, "0")}`);
+    for (const a of frame.agents) map.set(a.seat, getAgentColorIdentity(a.seat,a.index).baseHex);
     return map;
   }, [frame.agents]);
 
@@ -9175,12 +7414,33 @@ function AgentInspectorDrawer({
 
   const statusSubtitle = agent.awake
     ? "Awake"
-    : agent.sleepUntil
-      ? `Asleep until D${agent.sleepUntil}`
-      : "Asleep";
+    : agent.sleepUntil == null || agent.sleepUntil === ""
+      ? "Asleep"
+      : /^\d+$/.test(String(agent.sleepUntil).trim())
+        ? `Asleep until D${String(agent.sleepUntil).trim()}`
+        : String(agent.sleepUntil).trim() === "wake_policy" || String(agent.sleepUntil).trim() === "wake_rule"
+          ? "Asleep · wake policy"
+          : `Asleep · ${String(agent.sleepUntil).replace(/_/g, " ")}`;
 
   return (
-    <div ref={cardRef} tabIndex={-1} class="obs-inspector rpg-card ef-folio" role="dialog" aria-modal="false" aria-label={`${agent.displayName} Citizen Folio`}>
+    <div ref={cardRef} tabIndex={-1} class="obs-inspector rpg-card ef-folio" role="region" aria-label={`${agent.displayName} Citizen Folio`}>
+      {/* 0. Shared East Scope Bar (› collapse always present; × deselect & close) */}
+      <EastScopeBar
+        mode="agent"
+        inAgentsLens={inAgentsLens}
+        agent={{
+          seat: agent.seat,
+          index: agent.index,
+          nickname: agentIdentity?.nickname ?? agent.displayName,
+        }}
+        totalMessages={totalMessages}
+        hasSelection
+        onSelectAgentMode={() => {}}
+        onSelectAllMode={onSwitchToAllAgents}
+        onCollapse={onCollapse ?? onClose}
+        onDeselectClose={onClose}
+      />
+
       {/* 1. Top Utility Bar (32px) */}
       <div class="ef-util-bar">
         <div class="ef-util-left">
@@ -9256,16 +7516,6 @@ function AgentInspectorDrawer({
               </svg>
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="ef-icon-btn"
-            onClick={onClose}
-            title="Close (Esc)"
-            aria-label="Close citizen folio"
-          >
-            ×
-          </Button>
         </div>
       </div>
 
@@ -9375,6 +7625,8 @@ function AgentInspectorDrawer({
           <AgentWakeTracePanel
             seat={agent.seat}
             day={frame.day}
+            agent={agent}
+            frame={frame}
             runBase={runBase}
             totalDays={frame.totalDays}
             privateMode={privateMode}
@@ -9556,144 +7808,16 @@ function AgentInspectorDrawer({
         </section>
       )}
 
-      {/* TAB 3: POLICIES (Tabbed Policies + Single-Policy 3D Circuit) */}
+      {/* TAB 3: POLICIES — Unified East-sheet policy inspector (§4.1–4.3) */}
       {folioTab === "policies" && (
-        <div class="obs-rpg-body policies-tab">
-          {selectedPolicy && (
-            <PolicyCircuitCard
-              policy={selectedPolicy}
-              onJumpSeat={onJumpSeat}
-              onClearPolicy={() => onSelectPolicy(null)}
-            />
-          )}
-          <section class="obs-sec policies-sec">
-            <div class="obs-sec-head">
-              <h4>District Policies ({visiblePolicies.length}/{agent.policies.length})</h4>
-              <span>
-                {agent.firingsToday} fired
-                {agent.refusalsToday > 0 ? ` · ${agent.refusalsToday} refused` : ""}
-              </span>
-            </div>
-            <div class="obs-pol-tabs" role="tablist" aria-label="Policy filter tabs">
-              {POLICY_TABS.map((t) => (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={policyTab === t.id}
-                  onClick={() => setPolicyTab(t.id)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            {visiblePolicies.length === 0 ? (
-              <p class="obs-muted">No policies in this tab.</p>
-            ) : (
-              <div class="obs-pol-list-wrap">
-                <div class="obs-pol-list">
-                  {visiblePolicies.map((p) => {
-                    const isSelected = p.id === selectedPolicyId;
-                    const cb = policyCircuitBadges(p);
-                    const ranToday = p.firedToday > 0;
-                    const isActiveGreen = ranToday && p.refusedToday === 0 && !p.paused;
-                    const isIdleOnly = !ranToday && p.refusedToday === 0;
-                    const isRefusedOnly = !ranToday && p.refusedToday > 0;
-                    const showDsl = expandedDslIds.has(p.id);
-                    const plainSummary = plainEnglishPolicySummary(p);
-                    const rowStateCls = `${ranToday ? " is-ran" : isIdleOnly ? " is-idle" : isRefusedOnly ? " is-refused-only" : ""}`;
-                    return (
-                      <div
-                        key={p.id}
-                        class={`obs-pol-row-wrap obs-policy-item st-${p.outcomeToday}${isActiveGreen ? " cs-active" : ""}${isSelected ? " selected" : ""}${p.paused && !ranToday ? " paused" : ""}${rowStateCls}`}
-                      >
-                        <button
-                          type="button"
-                          class={`obs-pol-row st-${p.outcomeToday}${isActiveGreen ? " cs-active" : ""}${isSelected ? " selected" : ""}${p.paused && !ranToday ? " paused" : ""}${rowStateCls}`}
-                          aria-pressed={isSelected}
-                          onClick={() => onSelectPolicy(isSelected ? null : p.id)}
-                        >
-                          <span class="p-idx">#{p.orderIndex + 1}</span>
-                          <div class="p-main">
-                            <div class="p-top">
-                              <b>{humanizePolicyName(p.name)}</b>
-                              {isSelected && <span class="p-sel-pill">Viewing</span>}
-                              {p.importRef && (
-                                <span class={`p-imp${p.importBroken ? " bad" : ""}`} title={`Imported from ${p.importRef}`}>
-                                  import
-                                </span>
-                              )}
-                              <span class="p-io-pills">
-                                {cb.inCount > 0 && (
-                                  <span
-                                    class={`io-tag in${cb.crossIn ? " cross" : ""}`}
-                                    title={`Inward signal intake: ${p.inwardSignals.map((s) => `${agentName(s.ownerSeat)}/${s.signalName}`).join(", ")}`}
-                                  >
-                                    IN
-                                  </span>
-                                )}
-                                {cb.outCount > 0 && (
-                                  <span
-                                    class={`io-tag out${cb.crossOut ? " cross" : ""}`}
-                                    title={`Outward broadcasts: ${p.outwardBroadcasts.map((b) => b.name || b.kind).join(", ")}`}
-                                  >
-                                    OUT
-                                  </span>
-                                )}
-                                {cb.actCount > 0 && (
-                                  <span
-                                    class={`io-tag act${cb.crossAct ? " cross" : ""}`}
-                                    title={`Actions: ${cleanPolicyActions(p.actions).map((a) => a.summary).join("; ")}`}
-                                  >
-                                    ACT
-                                  </span>
-                                )}
-                              </span>
-                            </div>
-                            <span class="obs-pol-plain">{plainSummary}</span>
-                          </div>
-                          <div class="p-badges">
-                            {p.firedToday > 0 && (
-                              <span class="b-fire" title={`Executed ${p.firedToday} time(s) on Day ${frame.day}`}>
-                                Ran ×{p.firedToday} today
-                              </span>
-                            )}
-                            {p.firedToday === 0 && p.refusedToday === 0 && (
-                              <span class="b-idle" title={p.paused ? "Policy paused — did not run today" : "Condition not triggered on this day"}>
-                                {p.paused ? "Paused" : "Idle today"}
-                              </span>
-                            )}
-                            {p.loopPassesToday > 1 && <span class="b-loop">↻{p.loopPassesToday}</span>}
-                            {p.refusedToday > 0 && <span class="b-ref" title={`Refused ${p.refusedToday} time(s) on Day ${frame.day}`}>!{p.refusedToday} refused</span>}
-                          </div>
-                        </button>
-                        <div class="obs-pol-code-bar">
-                          <button
-                            type="button"
-                            class="obs-pol-dsl-toggle"
-                            aria-expanded={showDsl}
-                            onClick={(e) => toggleDslCode(p.id, e)}
-                          >
-                            {showDsl ? "Hide policy code" : "View policy code"}
-                          </button>
-                        </div>
-                        {showDsl && (
-                          <div class="obs-pol-code-panel">
-                            <div class="obs-pol-dsl-box">
-                              {p.whenText && <div><b>when:</b> {p.whenText}</div>}
-                              {p.doText && <div><b>do:</b> {p.doText}</div>}
-                              {p.elseText && <div><b>else:</b> {p.elseText}</div>}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                {visiblePolicies.length > 5 && <div class="obs-pol-fade" aria-hidden="true" />}
-              </div>
-            )}
-          </section>
-        </div>
+        <PolicyInspectorTab
+          agent={agent}
+          frame={frame}
+          selectedPolicyId={selectedPolicyId}
+          onSelectPolicy={onSelectPolicy}
+          onHoverPolicy={onHoverPolicy}
+          onJumpSeat={(seat) => onJumpSeat(seat, "policies")}
+        />
       )}
 
       {/* TAB 4: ASSETS (Buildings, Stockpile, District Tier & Active Signals) */}
@@ -9803,6 +7927,7 @@ function AgentInspectorDrawer({
   );
 }
 
+
 interface ProjectedOverlayStore {
   labels: ProjectedLabel[];
   bubbles: SpeechBubbleAnchor[];
@@ -9827,7 +7952,9 @@ function ProjectedOverlaysHost(props: {
   effectiveAfterlifeDay: number | null;
   selectedSeat: string | null;
   suppressUnselectedOverlays: boolean;
+  hideLegacyLandmarks?: boolean;
   suppressSelectedBubble: boolean;
+  suppressBubbleSeat?: string | null;
   vw: number;
   vh: number;
   hudSafeOpts: {
@@ -9843,6 +7970,7 @@ function ProjectedOverlaysHost(props: {
   policyCountBySeat: Map<string, number>;
   frame: ResearchDayFrame | null;
   levelPreviewOverride?: number | null;
+  labelLiftPx?: number;
   onJumpToSeat: (seat: string, tab?: CharacterCardTab, focusMsgId?: string | null) => void;
   onDismissArcCallout?: () => void;
 }) {
@@ -9855,13 +7983,16 @@ function ProjectedOverlaysHost(props: {
     effectiveAfterlifeDay,
     selectedSeat,
     suppressUnselectedOverlays,
+    hideLegacyLandmarks = false,
     suppressSelectedBubble,
+    suppressBubbleSeat = null,
     vw,
     vh,
     hudSafeOpts,
     policyCountBySeat,
     frame,
     levelPreviewOverride = null,
+    labelLiftPx = 0,
     onJumpToSeat,
     onDismissArcCallout,
   } = props;
@@ -9893,10 +8024,12 @@ function ProjectedOverlaysHost(props: {
   // CONSENSUS P0-1: 0 unsolicited speech bubbles at rest!
   // Render a clean speech callout ONLY for the currently hovered or selected citizen,
   // and SUPPRESS whenever Messages tab is open in East Folio or a major overlay is open.
-  const activeSpeechSeat =
+  const rawSpeechSeat =
     suppressUnselectedOverlays
       ? null
       : hoveredLabelId ?? (!suppressSelectedBubble ? selectedSeat : null);
+  const activeSpeechSeat =
+    rawSpeechSeat && suppressBubbleSeat && rawSpeechSeat === suppressBubbleSeat ? null : rawSpeechSeat;
 
   const visibleBubbles =
     showSpeechBubbles && !cinema && !infoOpen && effectiveAfterlifeDay == null && activeSpeechSeat && bubbles.length > 0
@@ -9910,31 +8043,50 @@ function ProjectedOverlaysHost(props: {
   const activeBubbleSeats = visibleBubbles.length > 0 ? new Set(visibleBubbles.map((b) => b.seat)) : null;
 
   // CONSENSUS P0-1: Cap resting citizen nameplates to at most 3 calm plates (top 3 by wealth + hovered/selected)
-  // in BOTH Act I and Act II; hide all unselected citizen nameplates when BuildingInspector / ProductionStage / NewRunStudio is open.
+  // in BOTH Act I and Act II; in 3D Score Bar mode, display crisp Agent + Score labels on EVERY visible bar with gentle vertical nudging instead of blank towers!
   const visibleLabels = (() => {
     if (!showLabels || cinema || labels.length === 0) return [] as ProjectedLabel[];
-    const candidates: Array<{ l: ProjectedLabel; prio: number; w: number; h: number; isPinned: boolean }> = [];
+    const hasScoreBars = labels.some((l) => l.wealth != null);
+    const candidates: Array<{ l: ProjectedLabel; prio: number; w: number; h: number; isPinned: boolean; isScoreBar: boolean }> = [];
     for (const l of labels) {
-      if (!isLabelInHudSafeZone(l, vw, vh, hudSafeOpts)) continue;
+      const isScoreBar = l.wealth != null;
+      if (isScoreBar) {
+        // Keep score bar labels visible across the full 3D canvas outside modals, HUD header, bottom dock, and open left Score card
+        if (!l.visible || hudSafeOpts.hasModal) continue;
+        if (l.x < 52 || l.x > vw - 52 || l.y < 64 || l.y > vh - 102) continue;
+        if (hudSafeOpts.hasLegend && l.x < 332 && l.y < 368) continue;
+        if (hudSafeOpts.hasInspector && l.x > vw - 404 - 52) continue;
+      } else {
+        if (!isLabelInHudSafeZone(l, vw, vh, hudSafeOpts)) continue;
+      }
       const isAgent = l.kind === "agent";
+      if (!isAgent && !isScoreBar && hideLegacyLandmarks) continue;
       const isPinned = Boolean(l.selected || focusedLabelId === l.id || hoveredLabelId === l.id);
       if (isAgent && suppressUnselectedOverlays && !isPinned) continue;
       if (isAgent && activeBubbleSeats !== null && activeBubbleSeats.has(l.id)) continue;
 
       const ident = isAgent ? identityMap.get(l.id) : undefined;
       const ag = isAgent ? agentBySeat.get(l.id) : undefined;
-      const mainLen = (ident?.nickname ?? l.text).length;
+      const mainText = isScoreBar && l.kind === "castle" ? "TOTAL" : (ident?.nickname ?? l.text);
+      const mainLen = mainText.length;
       const seatLen = isAgent && isPinned ? l.text.length : 0;
       const polW = isAgent && isPinned && l.policyCount && l.policyCount > 0 ? 44 : 0;
-      const w = Math.min(220, Math.max(76, (mainLen + seatLen) * 6.6 + polW + 24 + (l.change != null ? 68 : 0)));
-      const h = 24;
-      const wealthRankScore = ag ? Math.min(40_000, Math.max(0, ag.wealth)) : 0;
+      const valTextLen = isScoreBar ? (l.wealth! > 0 ? fmtStat(l.wealth!).length + 1 : 1) : 0;
+      const w = isScoreBar
+        ? Math.min(188, Math.max(78, mainLen * 6.4 + valTextLen * 6.8 + seatLen * 6.0 + 30))
+        : Math.min(220, Math.max(76, (mainLen + seatLen) * 6.6 + polW + 24 + (l.change != null ? 68 : 0)));
+      const h = isScoreBar ? 22 : 24;
+      const wealthRankScore = isScoreBar
+        ? Math.min(55_000, Math.max(0, l.wealth ?? 0))
+        : ag
+          ? Math.min(40_000, Math.max(0, ag.wealth))
+          : 0;
       const prio =
         (isPinned ? 100_000 : 0) +
-        (!isAgent ? 60_000 : 0) +
-        (l.change != null ? Math.min(50000,Math.abs(l.change)) : wealthRankScore) +
+        (!isAgent ? 80_000 : 0) +
+        (l.change != null ? Math.min(50000, Math.abs(l.change)) : wealthRankScore) +
         (l.policyCount ?? 0) * 5;
-      candidates.push({ l, prio, w, h, isPinned });
+      candidates.push({ l, prio, w, h, isPinned, isScoreBar });
     }
     candidates.sort((a, b) => b.prio - a.prio);
 
@@ -9944,25 +8096,38 @@ function ProjectedOverlaysHost(props: {
       x2: b.x + 115,
       y2: b.y + 4,
     }));
-    const padX = 6;
-    const padY = 5;
-    const maxUnpinnedAgents = suppressUnselectedOverlays ? 0 : labels.some(l=>l.change!=null) ? 9 : 3;
+    const padX = hasScoreBars ? 3 : 6;
+    const padY = hasScoreBars ? 2 : 5;
+    const maxUnpinnedAgents = suppressUnselectedOverlays ? 0 : hasScoreBars ? 48 : labels.some((l) => l.change != null) ? 9 : 3;
     let unpinnedAgentCount = 0;
     const accepted: ProjectedLabel[] = [];
+    const nudgeOffsets = [0, -24, 24, -48, 48];
     for (const c of candidates) {
       if (c.l.kind === "agent" && !c.isPinned && unpinnedAgentCount >= maxUnpinnedAgents) continue;
-      const rect = {
-        x1: c.l.x - c.w * 0.5 - padX,
-        y1: c.l.y - c.h - padY,
-        x2: c.l.x + c.w * 0.5 + padX,
-        y2: c.l.y + padY,
-      };
-      const overlaps = occupied.some(
-        (o) => rect.x1 < o.x2 && rect.x2 > o.x1 && rect.y1 < o.y2 && rect.y2 > o.y1,
-      );
-      if (overlaps && !c.isPinned) continue;
-      occupied.push(rect);
-      accepted.push(c.l);
+      let placedY = c.l.y;
+      let fits = false;
+      const tries = c.isScoreBar ? nudgeOffsets : [0];
+      for (const dy of tries) {
+        const cy = c.l.y + dy;
+        if (cy < 68 || cy > vh - 104) continue;
+        const rect = {
+          x1: c.l.x - c.w * 0.5 - padX,
+          y1: cy - c.h - padY,
+          x2: c.l.x + c.w * 0.5 + padX,
+          y2: cy + padY,
+        };
+        const overlaps = occupied.some(
+          (o) => rect.x1 < o.x2 && rect.x2 > o.x1 && rect.y1 < o.y2 && rect.y2 > o.y1,
+        );
+        if (!overlaps || c.isPinned) {
+          occupied.push(rect);
+          placedY = cy;
+          fits = true;
+          break;
+        }
+      }
+      if (!fits) continue;
+      accepted.push(placedY === c.l.y ? c.l : { ...c.l, y: placedY });
       if (c.l.kind === "agent" && !c.isPinned) unpinnedAgentCount++;
     }
     return accepted;
@@ -9974,23 +8139,39 @@ function ProjectedOverlaysHost(props: {
         <div class="obs-labels-layer" aria-label="District Nameplates">
           {visibleLabels.map((l) => {
             const isAgent = l.kind === "agent";
+            const isScoreBar = l.wealth != null;
             const ag = isAgent ? agentBySeat.get(l.id) : undefined;
             const ident = isAgent ? identityMap.get(l.id) : undefined;
             const isExpanded = Boolean(l.selected || hoveredLabelId === l.id || focusedLabelId === l.id);
             const seatTag = isAgent && isExpanded ? l.text : null;
             const labelText =
-              l.kind === "castle" && levelPreviewOverride != null
-                ? (/\bL\d+\b/i.test(l.text) ? l.text.replace(/\bL\d+\b/i, `L${levelPreviewOverride}`) : `${l.text} L${levelPreviewOverride}`)
-                : l.text;
-            const hoverTitle = isAgent
-              ? `${l.text} (${ident?.nickname ?? l.text})${ag ? ` · ${deriveCanonicalCitizenRole(ag)}` : ""} · ${l.awake ? "Awake" : "Asleep"}${l.policyCount ? ` · ${l.policyCount} pol` : ""} — click to inspect`
-              : `${labelText}${l.subtext ? ` · ${l.subtext}` : ""}`;
+              isScoreBar && l.kind === "castle"
+                ? "Total"
+                : l.kind === "castle" && levelPreviewOverride != null
+                  ? (/\bL\d+\b/i.test(l.text) ? l.text.replace(/\bL\d+\b/i, `L${levelPreviewOverride}`) : `${l.text} L${levelPreviewOverride}`)
+                  : l.text;
+            const showNameText = !isScoreBar || !isAgent || isExpanded;
+            const scoreBadge =
+              isScoreBar
+                ? l.kind === "castle"
+                  ? fmtStat(l.wealth!)
+                  : l.wealth! > 0
+                    ? `+${fmtStat(l.wealth!)}`
+                    : "0"
+                : null;
+            const hoverTitle = isScoreBar
+              ? isAgent
+                ? `${ident?.nickname ?? l.text} (${l.text}) · Score added: +${l.wealth!.toLocaleString("en-US")}${ag ? ` · ${deriveCanonicalCitizenRole(ag)}` : ""} — click to inspect`
+                : `Total city score: ${l.wealth!.toLocaleString("en-US")}`
+              : isAgent
+                ? `${l.text} (${ident?.nickname ?? l.text})${ag ? ` · ${deriveCanonicalCitizenRole(ag)}` : ""} · ${l.awake ? "Awake" : "Asleep"}${l.policyCount ? ` · ${l.policyCount} pol` : ""} — click to inspect`
+                : `${labelText}${l.subtext ? ` · ${l.subtext}` : ""}`;
             return (
               <button
                 key={l.id}
                 type="button"
-                class={`obs-nameplate kind-${l.kind}${l.selected ? " selected" : ""}${isExpanded ? " is-expanded" : ""}${l.awake === false ? " asleep" : ""}`}
-                style={`transform:translate3d(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px,0) translate(-50%,-100%)`}
+                class={`obs-nameplate kind-${l.kind}${isScoreBar ? " is-score-bar" : ""}${l.selected ? " selected" : ""}${isExpanded ? " is-expanded" : ""}${l.awake === false ? " asleep" : ""}`}
+                style={`transform:translate3d(${l.x.toFixed(1)}px,${(l.y - (isAgent && !isScoreBar && labelLiftPx > 0 ? labelLiftPx : 0)).toFixed(1)}px,0) translate(-50%,-100%)`}
                 onClick={() => { if (isAgent) onJumpToSeat(l.id); }}
                 onFocus={() => { if (isAgent) setFocusedLabelId(l.id); }}
                 onBlur={() => { if (isAgent) setFocusedLabelId((cur) => (cur === l.id ? null : cur)); }}
@@ -10000,13 +8181,10 @@ function ProjectedOverlaysHost(props: {
                 title={hoverTitle}
                 aria-label={hoverTitle}
               >
-                <i class="np-bar" style={`background:${ident?.baseHex ?? l.colorCss}`} />
-                <span class="np-text">{ident?.nickname ?? labelText}</span>
+                <i class="np-bar" style={`background:${isScoreBar && l.kind === "castle" ? "var(--foreground)" : (ident?.baseHex ?? l.colorCss)}`} />
+                {showNameText && <span class="np-text">{ident?.nickname ?? labelText}</span>}
+                {scoreBadge != null && <span class="np-value">{scoreBadge}</span>}
                 {l.change != null && <strong class="district-delta" style={{background:l.colorCss}}>{l.subtext}</strong>}
-                {seatTag && <span class="np-seat">{seatTag}</span>}
-                {isAgent && isExpanded && l.policyCount !== undefined && l.policyCount > 0 && (
-                  <span class="np-pol">{l.policyCount} pol</span>
-                )}
               </button>
             );
           })}
@@ -10036,12 +8214,12 @@ function ProjectedOverlaysHost(props: {
         const fromShort = fromIdent?.nickname ?? arc.fromName;
         const toShort = toIdent?.nickname ?? arc.toName;
         const kindBadge = arc.broken
-          ? "BROKEN"
+          ? "Broken"
           : arc.kind === "trade"
-            ? "TRADE"
+            ? "Trade"
             : arc.kind === "policies"
-              ? "POLICY"
-              : "SIGNAL";
+              ? "Policy"
+              : "Signal";
         const jumpTab: CharacterCardTab =
           arc.kind === "policies" ? "policies" : arc.kind === "signals" ? "signals" : "talk";
         const canFocusFrom = arc.fromSeat !== "castle" && arc.fromSeat !== "harbor";
@@ -10085,7 +8263,7 @@ function ProjectedOverlaysHost(props: {
                       onJumpToSeat(arc.fromSeat, jumpTab);
                     }}
                   >
-                    Inspect {fromShort}
+                    Open {fromShort}
                   </button>
                 )}
                 {canFocusTo && (
@@ -10097,12 +8275,12 @@ function ProjectedOverlaysHost(props: {
                       onJumpToSeat(arc.toSeat, jumpTab);
                     }}
                   >
-                    Inspect {toShort}
+                    Open {toShort}
                   </button>
                 )}
               </div>
             ) : (
-              <div class="oac-hint">Click arc to pin &amp; inspect</div>
+              <div class="oac-hint">Click route to inspect</div>
             )}
           </div>
         );
@@ -10114,15 +8292,24 @@ function ProjectedOverlaysHost(props: {
 export function PrototypeApp() {
   const initMetaRef = useRef<ReturnType<typeof initialPanelAndEraFromSearch> | null>(null);
   if (!initMetaRef.current) initMetaRef.current = initialPanelAndEraFromSearch(location.search);
-  const [state, setState] = useState<ObservatoryState>(() => initialObservatoryStateFromSearch(location.search));
+  const [state,setState]=useState<ObservatoryState>(()=>restoreDisplay(initialObservatoryStateFromSearch(location.search),location.search));
+  const [hoverScore,setHoverScore]=useState<string|null>(null);
+  const [displaySaved,setDisplaySaved]=useState(true);
+  useEffect(()=>{
+    setDisplaySaved(storeDisplay(state));
+  },[state.graphics,state.renderDistance,state.atmospherePreset,state.livingCity,state.cinematicLens,
+    state.showLabels,state.showSpeechBubbles,state.showAgentPawns,state.soundFeedback]);
   const [runs, setRuns] = useState<RunOption[]>([]);
   const [frame, setFrame] = useState<ResearchDayFrame | null>(null);
+  // Keep the renderer alive through later run changes and recoverable load errors.
+  const [sceneRequested, setSceneRequested] = useState(false);
   const [loading, setLoading] = useState(true);
   const overlayStoreRef = useRef<ProjectedOverlayStore | null>(null);
   if (!overlayStoreRef.current) overlayStoreRef.current = createProjectedOverlayStore();
   const [telemetry, setTelemetry] = useState<ObservatoryTelemetry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogSettled, setCatalogSettled] = useState(false);
   const [catalogRetryNonce, setCatalogRetryNonce] = useState(0);
   const [loadError, setLoadError] = useState<{ runId: string; day: number; message: string } | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
@@ -10139,6 +8326,34 @@ export function PrototypeApp() {
   const [railMenu, setRailMenu] = useState<"none" | "lenses" | "studio">("none");
   const [hubSection, setHubSection] = useState<HubSection | null>(null);
   const [hubOpenChats, setHubOpenChats] = useState(false);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
+  const [hoveredPolicyId, setHoveredPolicyId] = useState<string | null>(null);
+  const [railRightInsetPx, setRailRightInsetPx] = useState(0);
+  const [seatDirectoryOpen, setSeatDirectoryOpen] = useState(false);
+  const [lensStats, setLensStats] = useState<LensStats | null>(null);
+  const [scoreScale, setScoreScale] = useState<ScoreScaleInfo | null>(null);
+  const [east, setEast] = useState<EastSheetState>(() =>
+    state.view === "agents"
+      ? { mode: state.selectedSeat ? "agent" : "all", collapsed: !state.selectedSeat }
+      : state.selectedSeat
+        ? { mode: "agent", collapsed: false }
+        : { mode: null, collapsed: false },
+  );
+  const eastRef = useRef<EastSheetState>(east);
+  eastRef.current = east;
+  const [lastSelectedSeat, setLastSelectedSeat] = useState<string | null>(state.selectedSeat);
+  useEffect(() => {
+    if (state.selectedSeat) setLastSelectedSeat(state.selectedSeat);
+  }, [state.selectedSeat]);
+  const curtainOverlayRef = useRef<CurtainOverlayHandle | null>(null);
+  const liveFpsRef = useRef<number>(60);
+  const previewRafRef = useRef<number | null>(null);
+  const pendingPreviewFrameRef = useRef<ResearchDayFrame | null>(null);
+  const legacyHubEnabled = useMemo(
+    () => typeof location !== "undefined" && new URLSearchParams(location.search).get("legacyHub") === "1",
+    [],
+  );
   const [productionOpen, setProductionOpen] = useState(
     () => Boolean(initMetaRef.current?.productionOpen || initMetaRef.current?.rivalParam),
   );
@@ -10174,6 +8389,7 @@ export function PrototypeApp() {
   const pendingAfterlifeRunRef = useRef<string | null>(null);
   const followingLiveRef = useRef(followingLive);
   followingLiveRef.current = followingLive;
+  const curtainDraggingRef = useRef(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [craftOpen, setCraftOpen] = useState(false);
   const prevCityTierRef = useRef<{ sourceId: string; tier: number } | null>(null);
@@ -10202,6 +8418,134 @@ export function PrototypeApp() {
   const [cameraMenu,setCameraMenu] = useState(false);
   const welcomeTourTimersRef = useRef<number[]>([]);
   const [cacheResetTick, setCacheResetTick] = useState(0);
+
+  // ── Wave 3 Director, Chronicle, Opening Title, Day-100 Ceremony, Highlight Reel, Follow POV & Audio ──
+  const [audioEnabled, setAudioEnabled] = useState<boolean>(() => soundscape.isEnabled());
+  const [directorMode, setDirectorMode] = useState<DirectorMode>("director");
+  const [directorYieldSec, setDirectorYieldSec] = useState(0);
+  const [followedSeat, setFollowedSeat] = useState<string | null>(null);
+  const [chronicleLog, setChronicleLog] = useState<StoryBeat[]>([]);
+  const [chronicleVisible, setChronicleVisible] = useState<Array<{ beat: StoryBeat; expiresAt: number }>>([]);
+  const [chronicleLogOpen, setChronicleLogOpen] = useState(false);
+  const [titleOverlayOpen, setTitleOverlayOpen] = useState<boolean>(() => {
+    try {
+      const sp = new URLSearchParams(location.search);
+      return !(
+        sp.has("run") ||
+        sp.has("day") ||
+        sp.has("era") ||
+        sp.has("panel") ||
+        sp.has("view") ||
+        sp.has("pose") ||
+        sp.has("zoom") ||
+        sp.has("gallery") ||
+        sp.has("classic") ||
+        sp.has("cinema") ||
+        sp.has("arrival_preview")
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [titleOverlayReady, setTitleOverlayReady] = useState<boolean>(false);
+  // Sprint 2: Physical Expanding Button-Board Dock, Filter-Persistent Bottom-Left Legend, First-Class Custom Filter & 4K Cinema Runtime
+  const [dockOpen, setDockOpen] = useState(false);
+  const [legendFilter, setLegendFilter] = useState<LegendFilterState>(() => ({
+    activeView: state.view,
+    filterEnabled: state.view !== "city",
+    legendOpen: state.view !== "city",
+    lastNonCityView: state.view !== "city" ? state.view : "trade",
+  }));
+  const [customFilter, setCustomFilter] = useState<CustomFilterConfig>(() => ({
+    ...DEFAULT_CUSTOM_FILTER,
+    enabled: state.view === "custom",
+  }));
+  const [cinemaRenderActive, setCinemaRenderActive] = useState<boolean>(() => {
+    try {
+      const sp = new URLSearchParams(location.search);
+      return sp.get("cinema") === "1" || sp.get("cinema") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [cinemaTitleCards, setCinemaTitleCards] = useState<ActiveTitleCard[]>([]);
+  const [cinemaBrandOverlay, setCinemaBrandOverlay] = useState<CinemaBrandOverlayState>({
+    intro: null,
+    outro: null,
+    watermark: false,
+  });
+  const [cinemaCurtainHairline, setCinemaCurtainHairline] = useState(true);
+  const [activeCausalSlice, setActiveCausalSlice] = useState<{
+    seat: string;
+    kind: "wake" | "policies" | "carts" | "outcome";
+  } | null>(null);
+  const telemetryRef = useRef<ObservatoryTelemetry | null>(null);
+  telemetryRef.current = telemetry;
+  const chronicleLogRef = useRef<StoryBeat[]>([]);
+  chronicleLogRef.current = chronicleLog;
+
+  if (typeof window !== "undefined") {
+    const nextCount = (window.__ERIDU_RENDER_COUNT__ ?? 0) + 1;
+    window.__ERIDU_RENDER_COUNT__ = nextCount;
+    (window as unknown as { __ERIDU_APP_RENDER_COUNT?: number }).__ERIDU_APP_RENDER_COUNT = nextCount;
+  }
+  const [lastThoughtState, setLastThoughtState] = useState<{
+    agentCount: number;
+    totalPolicies: number;
+    day: number;
+    hasContinuation: boolean;
+  } | null>(null);
+  const [reelCaption, setReelCaption] = useState<{ day: number; title: string } | null>(null);
+  const [branchVeilUrl, setBranchVeilUrl] = useState<string | null>(null);
+  const [branchTitleCard, setBranchTitleCard] = useState<{
+    title: string;
+    accent: string;
+    stats: string;
+  } | null>(null);
+  const [, setPreviewRunId] = useState<string | null>(null);
+  const [prevFollowFrame, setPrevFollowFrame] = useState<ResearchDayFrame | null>(null);
+
+  const directorStateRef = useRef<DirectorState>(
+    createDirectorState({
+      mode: "director",
+      speed: state.speed,
+      reducedMotion:
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    }),
+  );
+  const prevBeatFrameRef = useRef<ResearchDayFrame | null>(null);
+  const trailingCartCountsRef = useRef<number[]>([]);
+  const knownGuildSeatsRef = useRef<Set<string>>(new Set());
+  const lastLeaderSeatRef = useRef<string | null>(null);
+  const prevAfterlifeDayRef = useRef<number | null>(null);
+  const ceremonyShownRunsRef = useRef<Set<string>>(new Set());
+  const ceremonyTimerRef = useRef<number | null>(null);
+  const branchVeilTimerRef = useRef<number | null>(null);
+  const branchCardTimerRef = useRef<number | null>(null);
+  const pendingBranchPoseRef = useRef<{ sourceId: string; pose: number[] } | null>(null);
+  const initialFlightRanRef = useRef(false);
+  const lastThoughtActiveRef = useRef(false);
+  lastThoughtActiveRef.current = lastThoughtState !== null;
+  const lastChaseSeatRef = useRef<string | null>(null);
+  const prevFollowYieldRef = useRef<number>(0);
+  const reelActiveRef = useRef(false);
+  const reelSavedPositionRef = useRef<{ day: number; afterlifeDay: number | null } | null>(null);
+
+  useEffect(() => {
+    const unsub = soundscape.subscribe((on) => setAudioEnabled(on));
+    return () => {
+      unsub();
+      soundscape.setAmbientActive(false);
+    };
+  }, []);
+
+  const handleToggleAudio = useCallback(() => {
+    const next = soundscape.toggle();
+    setAudioEnabled(next);
+    setState((prev) => ({ ...prev, soundFeedback: next }));
+  }, []);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     try {
       const saved = window.localStorage.getItem("eridu.atlas.theme");
@@ -10219,12 +8563,20 @@ export function PrototypeApp() {
       } catch {
         // ignore storage errors
       }
+      const nextAtmo: AtmospherePreset = next === "dark" ? "cyber_dusk" : "golden_hour";
+      sceneRef.current?.setAtmospherePreset(nextAtmo);
+      setState((prev) => ({ ...prev, atmospherePreset: nextAtmo }));
       return next;
     });
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    const targetAtmo: AtmospherePreset = theme === "dark" ? "cyber_dusk" : "golden_hour";
+    if (sceneRef.current && stateRef.current.atmospherePreset !== targetAtmo) {
+      sceneRef.current.setAtmospherePreset(targetAtmo);
+      setState((prev) => (prev.atmospherePreset === targetAtmo ? prev : { ...prev, atmospherePreset: targetAtmo }));
+    }
+  }, [theme, sceneRequested]);
   const [leftDrawer, setLeftDrawer] = useState<"none" | "agents" | "board">("none");
   const [characterInitialTab, setCharacterInitialTab] = useState<CharacterCardTab>("trace");
   const [eastFolioTab, setEastFolioTab] = useState<EastFolioTab>("activity");
@@ -10259,23 +8611,61 @@ export function PrototypeApp() {
   const afterlifeDayRef = useRef<number | null>(afterlifeDay);
   afterlifeDayRef.current = afterlifeDay;
 
-  // Dynamic ResizeObserver measuring real bottom dock & top nav heights -> --dock-h & --topnav-bottom so ZERO overlap can ever occur!
+  // Unified single-publisher safe area (§6.3 + Sprint 5 §3.3):
+  // Map gets full width back whenever the East sheet is collapsed to its top-right tab.
+  const allAgentsSheetExpanded = state.view === "agents" && east.mode === "all" && !east.collapsed;
+  const agentSheetExpanded = Boolean(state.selectedSeat && !east.collapsed);
+  const eastSheetOpenNow = Boolean(
+    !titleOverlayOpen &&
+    !lastThoughtState &&
+    hubSection === null &&
+    (allAgentsSheetExpanded ||
+      agentSheetExpanded ||
+      vessel ||
+      studyOpen ||
+      cameraMenu ||
+      state.selectedBuilding ||
+      state.selectedCartId),
+  );
+  const westLegendOpenNow = Boolean(
+    legendFilter.legendOpen &&
+    hubSection === null &&
+    railMenu === "none" &&
+    !seatDirectoryOpen &&
+    !titleOverlayOpen &&
+    !lastThoughtState &&
+    !(viewport.w < 900 && (eastSheetOpenNow || dockOpen)),
+  );
+
   useEffect(() => {
     const dock = dockRef.current;
     const shell = shellRef.current;
     if (!shell) return;
     const sync = () => {
-      if (dock) {
-        const h = Math.ceil(dock.getBoundingClientRect().height);
-        if (h > 0) shell.style.setProperty("--dock-h", `${h}px`);
-      }
+      const dockH = dock ? Math.ceil(dock.getBoundingClientRect().height) : 68;
       const topNav = shell.querySelector<HTMLElement>(".rf-topnav");
-      if (topNav) {
-        const rect = topNav.getBoundingClientRect();
-        if (rect.height > 0) shell.style.setProperty("--topnav-bottom", `${Math.ceil(rect.bottom) + 10}px`);
-      } else {
-        shell.style.setProperty("--topnav-bottom", "14px");
-      }
+      const topNavBottom = topNav
+        ? Math.ceil(topNav.getBoundingClientRect().bottom) + 10
+        : 14;
+      const published = publishSafeArea(
+        shell,
+        sceneRef.current as (MountedObservatoryScene & {
+          setViewOffsetPx?: (rightInsetPx: number) => void;
+        }) | null,
+        {
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          topNavBottomPx: topNavBottom,
+          dockHeightPx: dockH > 0 ? dockH : 68,
+          eastSheetOpen: eastSheetOpenNow,
+          westLegendOpen: westLegendOpenNow,
+          extraBottomPx: productionOpen ? 296 : 0,
+          extraRightPx: Math.max(runStudioOpen ? 464 : 0, liveDockOpen || dockExpanded ? 436 : 0),
+          extraLeftPx: hubSection !== null ? 440 : 0,
+          cinema: state.cinema,
+        },
+      );
+      setRailRightInsetPx((prev) => (prev === published.eastWidth ? prev : published.eastWidth));
     };
     sync();
     if (typeof ResizeObserver === "undefined") return;
@@ -10289,7 +8679,21 @@ export function PrototypeApp() {
       ro.disconnect();
       mo?.disconnect();
     };
-  }, [state.cinema, afterlifeDay, frame?.sourceId, hubSection, viewport.w, viewport.h]);
+  }, [
+    state.cinema,
+    afterlifeDay,
+    frame?.sourceId,
+    hubSection,
+    viewport.w,
+    viewport.h,
+    eastSheetOpenNow,
+    westLegendOpenNow,
+    productionOpen,
+    runStudioOpen,
+    liveDockOpen,
+    dockExpanded,
+    sceneRequested,
+  ]);
 
   useEffect(() => {
     const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
@@ -10319,6 +8723,8 @@ export function PrototypeApp() {
     setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
+    setDockOpen(false);
+    setSeatDirectoryOpen(false);
   }, []);
 
   const openArchiveModal = useCallback(() => {
@@ -10331,6 +8737,8 @@ export function PrototypeApp() {
     setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
+    setDockOpen(false);
+    setSeatDirectoryOpen(false);
   }, []);
 
   const openFindingsModal = useCallback(() => {
@@ -10343,6 +8751,8 @@ export function PrototypeApp() {
     setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
+    setDockOpen(false);
+    setSeatDirectoryOpen(false);
   }, []);
 
   const openBlueprintStudio = useCallback((blueprintId?: string | null) => {
@@ -10357,6 +8767,8 @@ export function PrototypeApp() {
     setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
+    setDockOpen(false);
+    setSeatDirectoryOpen(false);
   }, []);
 
   const openNewRunStudio = useCallback(() => {
@@ -10370,6 +8782,8 @@ export function PrototypeApp() {
     setCraftOpen(false);
     setHubSection(null);
     setRailMenu("none");
+    setDockOpen(false);
+    setSeatDirectoryOpen(false);
   }, []);
 
   const toggleHubSection = useCallback((section: HubSection, openChats = false) => {
@@ -10382,7 +8796,21 @@ export function PrototypeApp() {
     setShareOpen(false);
     setCraftOpen(false);
     setLeftDrawer("none");
+    setDockOpen(false);
     setHubOpenChats(openChats);
+    // Citizens button & G hotkey open the real Citizens directory popover (§3.6) without changing lens
+    if (section === "citizens" && !legacyHubEnabled) {
+      setHubSection(null);
+      setSeatDirectoryOpen((cur) => {
+        const next = !cur;
+        if (next && typeof window !== "undefined" && window.innerWidth < 900) {
+          setLegendFilter((lf) => ({ ...lf, legendOpen: false }));
+        }
+        return next;
+      });
+      return;
+    }
+    setSeatDirectoryOpen(false);
     setHubSection((cur) => {
       if (section === "citizens") return cur === "citizens" || cur === "board" ? null : "citizens";
       if (section === "messages") {
@@ -10390,10 +8818,14 @@ export function PrototypeApp() {
       }
       return cur === section ? null : section;
     });
-  }, []);
+  }, [legacyHubEnabled]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<MountedObservatoryScene | null>(null);
+  const dayReader=useMemo(()=>workerChannel<DayRequest,ResearchDayFrame>(
+    ()=>new Worker(new URL("./day.worker.ts",import.meta.url),{type:"module"})
+  ),[state.sourceId]);
+  useEffect(()=>()=>dayReader.dispose(),[dayReader]);
   const stateRef = useRef(state);
   stateRef.current = state;
   const runsRef = useRef(runs);
@@ -10438,15 +8870,186 @@ export function PrototypeApp() {
     });
   }, []);
 
+  const selectLens = useCallback((view: InfoView) => {
+    setDockOpen(false);
+    setRailMenu("none");
+    setSeatDirectoryOpen(false);
+    setLegendFilter((prev) => selectLensWithLegend(prev, view));
+    const curSeat = stateRef.current.selectedSeat;
+    if (view === "agents") {
+      setEast((prev) => enterAgentsEastState(curSeat, prev));
+      if (curSeat) setCharacterInitialTab("talk");
+    } else {
+      setEast((prev) => leaveAgentsEastState(curSeat, prev));
+      if (curSeat) setCharacterInitialTab(view === "policies" ? "policies" : "trace");
+    }
+    if (view === "city") {
+      const sc = sceneRef.current as (MountedObservatoryScene & {
+        setFocusSeats?: (seats: ReadonlySet<string> | null, dim?: number) => void;
+      }) | null;
+      sc?.setFocusSeats?.(null);
+      patchState({ view: "city", splitCompare: false, legendOpen: false, selectedBuilding: null, selectedCartId: null });
+    } else if (view === "custom") {
+      setCustomFilter((prev) => {
+        // Opus R1 §2.3: first-time open applies meaningful `signal_nerves` preset
+        const next =
+          !prev.enabled && prev.presetId === null
+            ? applyCustomFilterPreset("signal_nerves", prev)
+            : { ...prev, enabled: true };
+        const sig = customFilterToSignalFilter(next);
+        const legacySigMode: ObservatoryState["signalFilter"] =
+          sig.mode === "direct" || sig.mode === "market" ? sig.mode : "all";
+        patchState({
+          view: "custom",
+          lens: "custom",
+          legendOpen: true,
+          selectedBuilding: null,
+          selectedCartId: null,
+          layers: customFilterToLayers(next),
+          signalFilter: legacySigMode,
+          signalChannels: sig.channelMap,
+          customFilter: next,
+          tradePathMode: next.layers.tradePathMode,
+          tradeGood: next.layers.tradeGood,
+          showAgentPawns: next.layers.streetLife.pawns,
+          showTrafficInAnalysis: next.layers.streetLife.carts,
+        });
+        return next;
+      });
+    } else if (view === "policies") {
+      // Sprint 3: Policy Lens auto-enables ME Dials in stageFlows
+      const curFlows = stateRef.current.stageFlows ?? DEFAULT_STAGE_FLOW_CONFIG;
+      patchState({
+        view: "policies",
+        lens: "policies",
+        legendOpen: true,
+        selectedBuilding: null,
+        selectedCartId: null,
+        stageFlows: { ...curFlows, mask: curFlows.mask | StageFlowFlag.ME_DIALS },
+      });
+    } else {
+      patchState({ view, lens: view, legendOpen: true, selectedBuilding: null, selectedCartId: null });
+    }
+  }, [patchState]);
+
+  const toggleSplitCompare = useCallback(() => {
+    const nextSplit = !stateRef.current.splitCompare;
+    if (nextSplit) {
+      // §3.2 Matrix: Turning Curtain on closes west popovers & Study day and collapses East sheet to tab
+      setDockOpen(false);
+      setRailMenu("none");
+      setSeatDirectoryOpen(false);
+      setStudyOpen(false);
+      setEast((prev) => (prev.mode ? { ...prev, collapsed: true } : prev));
+      patchState({
+        splitCompare: true,
+        view: stateRef.current.view === "city" ? "trade" : stateRef.current.view,
+      });
+    } else {
+      const sc = sceneRef.current as (MountedObservatoryScene & {
+        setCurtainSplit?: (enabled: boolean, xRatio01: number, rightViewSpec?: InfoView) => void;
+      }) | null;
+      sc?.setCurtainSplit?.(false, 0.5);
+      patchState({ splitCompare: false });
+    }
+  }, [patchState]);
+
+  const closeLegendKeepingFilter = useCallback(() => {
+    setLegendFilter((prev) => closeLegendKeepFilter(prev));
+    patchState({ legendOpen: false });
+  }, [patchState]);
+
+  const toggleFilterEnabled = useCallback((enabled: boolean) => {
+    setLegendFilter((prev) => {
+      const next = setFilterEnabled(prev, enabled);
+      const renderedView = next.filterEnabled ? next.activeView : "city";
+      if (!next.filterEnabled) {
+        const sc = sceneRef.current as (MountedObservatoryScene & {
+          setFocusSeats?: (seats: ReadonlySet<string> | null, dim?: number) => void;
+        }) | null;
+        sc?.setFocusSeats?.(null);
+      }
+      patchState({ view: renderedView, lens: next.lastNonCityView });
+      return next;
+    });
+  }, [patchState]);
+
+  const applyCustomFilterConfig = useCallback((nextCfg: CustomFilterConfig) => {
+    setCustomFilter(nextCfg);
+    const sig = customFilterToSignalFilter(nextCfg);
+    const legacySigMode: ObservatoryState["signalFilter"] =
+      sig.mode === "direct" || sig.mode === "market" ? sig.mode : "all";
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setFocusSeats?: (seats: ReadonlySet<string> | null, dim?: number) => void;
+    }) | null;
+    if (nextCfg.enabled && nextCfg.selectedSeats.length > 0) {
+      sc?.setFocusSeats?.(new Set(nextCfg.selectedSeats), Math.max(0.1, 1 - nextCfg.dimBackground));
+    } else {
+      sc?.setFocusSeats?.(null);
+    }
+    const patch: Partial<ObservatoryState> = {
+      view: nextCfg.enabled ? "custom" : "city",
+      lens: nextCfg.enabled ? "custom" : stateRef.current.lens,
+      layers: customFilterToLayers(nextCfg),
+      signalFilter: legacySigMode,
+      signalChannels: sig.channelMap,
+      customFilter: nextCfg,
+      tradePathMode: nextCfg.layers.tradePathMode,
+      tradeGood: nextCfg.layers.tradeGood,
+      showAgentPawns: nextCfg.layers.streetLife.pawns,
+      showTrafficInAnalysis: nextCfg.layers.streetLife.carts,
+    };
+    if (nextCfg.selectedSeats.length === 1) {
+      patch.selectedSeat = nextCfg.selectedSeats[0]!;
+    } else if (nextCfg.selectedSeats.length === 0 && stateRef.current.view === "custom") {
+      patch.selectedSeat = null;
+    }
+    setLegendFilter((prev) => ({
+      ...prev,
+      activeView: nextCfg.enabled ? "custom" : prev.activeView,
+      filterEnabled: nextCfg.enabled,
+      lastNonCityView: nextCfg.enabled ? "custom" : prev.lastNonCityView,
+    }));
+    patchState(patch);
+  }, [patchState]);
+
   // Load available real runs + Synthetic N=100 / N=37 benchmarks (persistent catalogError stays independent of direct-run frame loads!)
   useEffect(() => {
     let alive = true;
+    arrivalTrack("catalog", 0.35, "Charting recorded worlds");
     listAvailableRuns()
       .then((list) => {
         if (!alive) return;
         setRuns(list);
         setCatalogError(null);
-        const resolved = resolveInitialSource(list, stateRef.current.sourceId);
+        let resolved = resolveInitialSource(list, stateRef.current.sourceId);
+        // Directive #116: Cold launch (no ?run= deep link) defaults to a curated featured LLM run with valid Act II continuation (>= 3x multiple) rather than a bot sandbox or live partial run!
+        if (stateRef.current.sourceId === "auto" && !new URLSearchParams(location.search).has("run")) {
+          const heroCandidates = list.filter((r) => {
+            if (r.kind !== "real" || isCorpusOnlyRun(r)) return false;
+            if (getLiveRunMeta(r).isLive) return false;
+            const enr = enrichRunOption(r);
+            if (enr.isSmoke || resolveSandboxIdentity(enr)) return false;
+            if ((r.days ?? 0) < 80) return false;
+            return true;
+          });
+          if (heroCandidates.length > 0) {
+            const heroScore = (r: RunOption) => {
+              const d100 = r.finalScore ?? 0;
+              const lastA = r.afterlifeLastDay ?? 0;
+              const mult = d100 > 0 && r.afterlifeLastScore ? r.afterlifeLastScore / d100 : 0;
+              const validCont = lastA > (r.days ?? 100) && r.afterlifeStallVerified !== true && r.afterlifeRegime !== "stalled" && r.afterlifeRegime !== "reversal";
+              const tier3x = validCont && mult >= 3 ? 2 : validCont && mult >= 1.5 ? 1 : 0;
+              return tier3x * 1e14 + Math.min(20, r.agents ?? 0) * 1e11 + d100;
+            };
+            heroCandidates.sort((a, b) => heroScore(b) - heroScore(a));
+            const best = heroCandidates[0]!;
+            resolved = { sourceId: best.id, defaultDay: Math.max(1, best.days || 100), corpusOnlyRunName: undefined };
+          }
+        }
+        const targetMeta = list.find((r) => r.id === resolved.sourceId);
+        const targetLabel = targetMeta?.name ?? resolved.sourceId.replace(/^runs\//, "").replace(/\/export$/, "");
+        arrivalTrack("catalog", 1, targetLabel);
         const searchHasDay = new URLSearchParams(location.search).has("day");
         if (resolved.corpusOnlyRunName) {
           setLoadError(null);
@@ -10468,6 +9071,9 @@ export function PrototypeApp() {
         if (stateRef.current.sourceId === "auto") {
           setError(`Could not list runs: ${msg}`);
         }
+      })
+      .finally(() => {
+        if (alive) setCatalogSettled(true);
       });
     return () => { alive = false; };
   }, [catalogRetryNonce]);
@@ -10479,13 +9085,69 @@ export function PrototypeApp() {
     const requestedSource = state.sourceId;
     const requestedDay = state.day;
     if (!requestedSource || requestedSource === "auto") return;
+    // Wait for listAvailableRuns() before fetching a community city without an explicit ?day= param;
+    // otherwise openCommunityBundle()'s shared promise gets aborted when resolved.defaultDay updates day 12 -> 100!
+    if (
+      !catalogSettled &&
+      requestedSource.startsWith("cities/") &&
+      !new URLSearchParams(location.search).has("day")
+    ) {
+      return;
+    }
     let alive = true;
     const reqSeq = ++loadSeqRef.current;
     const ac = new AbortController();
     setLoading(true);
     setLoadError(null);
-    loadResearchDay(requestedSource, requestedDay, ac.signal)
-      .then((f) => {
+    (sceneRef.current as (MountedObservatoryScene & { setDayLoadInFlight?: (loading: boolean) => void }) | null)?.setDayLoadInFlight?.(true);
+    const changingRun = frameRef.current?.sourceId !== requestedSource;
+    const isColdBoot = !sceneRef.current;
+    const runMeta = runsRef.current.find((r) => r.id === requestedSource || r.name === requestedSource);
+    const runLabel = runMeta?.name ?? requestedSource.replace(/^runs\//, "").replace(/\/export$/, "");
+    const fmtBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+    if (changingRun && isColdBoot && !scoresOpen && !archiveOpen && !findingsOpen && !error) {
+      beginArrival();
+      arrivalTrack("catalog", 1, runLabel);
+      arrivalTrack("data", 0.05, runLabel);
+    }
+    const onLoadProgress = changingRun && isColdBoot
+      ? (ev: { phase: "download" | "decompress" | "hydrate"; loadedBytes: number; totalBytes: number | null; fraction: number }) => {
+          if (!alive || ac.signal.aborted) return;
+          if (ev.phase === "download") {
+            const detail =
+              ev.totalBytes && ev.totalBytes > 0
+                ? `${runLabel} · ${fmtBytes(ev.loadedBytes)} / ${fmtBytes(ev.totalBytes)}`
+                : ev.loadedBytes > 0
+                  ? `${runLabel} · ${fmtBytes(ev.loadedBytes)}`
+                  : runLabel;
+            const frac = Number.isFinite(ev.fraction) ? Math.max(0, Math.min(1, ev.fraction)) : 0;
+            arrivalTrack("data", 0.05 + frac * 0.70, detail);
+          } else if (ev.phase === "decompress") {
+            arrivalTrack("data", 0.85, runLabel);
+          } else if (ev.phase === "hydrate") {
+            arrivalTrack("data", 0.94, runLabel);
+          }
+        }
+      : undefined;
+    // Cold Dawn #1: start loading & mounting the 3D scene module IMMEDIATELY in parallel
+    // with loadResearchDay() as soon as a valid 3D source resolves (never serialize behind day decode!).
+    setSceneRequested(true);
+    // The playback scheduler owns lookahead while running. At 8× the
+    // adjacent day may be very large and is never part of this stride.
+    loadResearchDay(requestedSource, requestedDay, ac.signal, !stateRef.current.playing, onLoadProgress)
+      .then(async (f) => {
+        if(alive && !ac.signal.aborted && stateRef.current.playing && !changingRun)
+          await sceneRef.current?.prepareFrame(f);
+        if (changingRun && isColdBoot && alive && !ac.signal.aborted) {
+          arrivalTrack("data", 1, runLabel);
+          arrivalTrack(
+            "city",
+            0.15,
+            `Day ${f.day} · ${f.agentCount} agents · ${f.totalBuildings.toLocaleString()} buildings`,
+          );
+          // Let the caption and rising sun paint before the synchronous WebGL/geometry build.
+          if (!document.hidden) await new Promise<void>(resolve => setTimeout(resolve, 0));
+        }
         if (
           !alive ||
           ac.signal.aborted ||
@@ -10495,11 +9157,47 @@ export function PrototypeApp() {
         ) {
           return;
         }
+        // Push frame to WebGL scene FIRST so GPU present starts immediately before Preact HUD reconciliation (G-P6!)
+        // §6.2 Scrub coalescing: while dragging, issue at most one `preview` setFrame per animation frame (latest wins).
+        const scEx = sceneRef.current as (MountedObservatoryScene & {
+          setDayLoadInFlight?: (loading: boolean) => void;
+          setFrame: (frame: ResearchDayFrame, opts?: { mode?: "preview" | "commit" }) => void;
+        }) | null;
+        scEx?.setDayLoadInFlight?.(false);
+        if (isScrubbingRef.current) {
+          pendingPreviewFrameRef.current = f;
+          if (previewRafRef.current == null) {
+            previewRafRef.current = requestAnimationFrame(() => {
+              previewRafRef.current = null;
+              const latest = pendingPreviewFrameRef.current;
+              pendingPreviewFrameRef.current = null;
+              if (!latest) return;
+              const curSc = sceneRef.current as (MountedObservatoryScene & {
+                setFrame: (frame: ResearchDayFrame, opts?: { mode?: "preview" | "commit" }) => void;
+              }) | null;
+              curSc?.setFrame(latest, { mode: isScrubbingRef.current ? "preview" : "commit" });
+            });
+          }
+        } else {
+          if (previewRafRef.current != null) {
+            cancelAnimationFrame(previewRafRef.current);
+            previewRafRef.current = null;
+          }
+          pendingPreviewFrameRef.current = null;
+          scEx?.setFrame(f, { mode: "commit" });
+          if (changingRun && isColdBoot && scEx) {
+            arrivalTrack(
+              "city",
+              1,
+              `Day ${f.day} · ${f.agentCount} agents · ${f.totalBuildings.toLocaleString()} buildings`,
+            );
+          }
+        }
         setFrame(f);
+        setSceneRequested(true);
         setLoading(false);
-        setError(null);
+        if (sceneRef.current) setError(null);
         setLoadError(null);
-        sceneRef.current?.setFrame(f);
         // Pause autoplay cleanly when events HTTP failed so Day 100 Act I stays locked showing POLICY RUNS (TODAY) = "—" + Retry!
         if (f.eventsUnavailable) {
           setState((prev) =>
@@ -10513,17 +9211,30 @@ export function PrototypeApp() {
         }
       })
       .catch((err) => {
+        const isAbortErr = Boolean(
+          err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError",
+        );
         if (
           !alive ||
           ac.signal.aborted ||
-          (err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError") ||
           reqSeq !== loadSeqRef.current ||
           stateRef.current.sourceId !== requestedSource ||
           stateRef.current.day !== requestedDay
         ) {
           return;
         }
+        // If a shared cached bundle promise was aborted by a prior effect cleanup while OUR signal is still active,
+        // retry once after microtask cleanup instead of silently hanging at 20%!
+        if (isAbortErr) {
+          window.setTimeout(() => {
+            if (alive && !ac.signal.aborted && reqSeq === loadSeqRef.current) {
+              setRetryNonce((n) => n + 1);
+            }
+          }, 30);
+          return;
+        }
         setLoading(false);
+        (sceneRef.current as (MountedObservatoryScene & { setDayLoadInFlight?: (loading: boolean) => void }) | null)?.setDayLoadInFlight?.(false);
         setFrame(null);
         setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         if (err instanceof RunLoadError) {
@@ -10540,116 +9251,412 @@ export function PrototypeApp() {
       alive = false;
       ac.abort();
     };
-  }, [state.sourceId, state.day, retryNonce]);
+  }, [state.sourceId, state.day, retryNonce, catalogSettled]);
 
-  // Mount Three.js Research Observatory scene once
+  // Research dialogs suspend rendering and errors can preclude a frame.
   useEffect(() => {
+    if (error || loadError || scoresOpen || archiveOpen || findingsOpen) finishArrival(true);
+  }, [error, loadError, scoresOpen, archiveOpen, findingsOpen]);
+
+  // Idle-preload lazy UI chunks after first frame
+  useEffect(() => {
+    if (!sceneRequested) return;
+    const t = window.setTimeout(() => {
+      void ConversationRail.preload?.();
+      void StageFlowToggles.preload?.();
+      void CurtainOverlay.preload?.();
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [sceneRequested]);
+
+  useEffect(() => {
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setStageMode?: (mode: "city" | "agents" | "policies") => void;
+      setStageFlows?: (flows: StageFlowConfig) => void;
+      setHighlightedMessageId?: (id: string | null) => void;
+    }) | null;
+    if (!sc) return;
+    const isDirectStageView =
+      state.view === "city" || state.view === "agents" || state.view === "policies";
+    const flows = state.stageFlows ?? DEFAULT_STAGE_FLOW_CONFIG;
+    const rafId = requestAnimationFrame(() => {
+      if (isDirectStageView) {
+        sc.setStageMode?.(state.view as "city" | "agents" | "policies");
+      }
+      sc.setStageFlows?.(flows);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [sceneRequested, state.view, state.stageFlows]);
+
+  useEffect(() => {
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setHighlightedMessageId?: (id: string | null) => void;
+    }) | null;
+    sc?.setHighlightedMessageId?.(highlightedMessageId ?? selectedMessageId);
+  }, [highlightedMessageId, selectedMessageId]);
+
+  useEffect(() => {
+    const sc = sceneRef.current as (MountedObservatoryScene & {
+      setHighlightedPolicyId?: (id: string | null) => void;
+      setPolicyFocus?: (seat: string | null, policyId: string | null) => void;
+    }) | null;
+    sc?.setHighlightedPolicyId?.(hoveredPolicyId ?? state.selectedPolicyId);
+    sc?.setPolicyFocus?.(state.selectedSeat, state.selectedPolicyId);
+  }, [hoveredPolicyId, state.selectedSeat, state.selectedPolicyId]);
+
+  // Mount 3D WebGL scene asynchronously via dynamic import("./scene") (Opus R1 B1: removes scene + three from main.js!)
+  useEffect(() => {
+    if (!sceneRequested) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     let handle: MountedObservatoryScene | null = null;
-    try {
-      const sceneCallbacks: ObservatoryCallbacks & {
-        onSelectBuilding?: (b: SelectedBuilding | null) => void;
-        onBubbles?: (nextBubbles: SpeechBubbleAnchor[]) => void;
-      } = {
-        onTelemetry: (t) => {
-          setTelemetry((prev) => {
-            if (
-              prev &&
-              prev.detectedZoom === t.detectedZoom &&
-              prev.instances === t.instances &&
-              prev.activeCarts === t.activeCarts &&
-              prev.giftRiderCount === t.giftRiderCount &&
-              prev.signalsEdgesTotal === t.signalsEdgesTotal &&
-              prev.signalsEdgesDrawn === t.signalsEdgesDrawn &&
-              prev.agentCount === t.agentCount &&
-              prev.atlasesLoaded === t.atlasesLoaded
-            ) {
-              return prev;
-            }
-            return t;
-          });
-        },
-        onLabels: (nextLabels) => {
-          const store = overlayStoreRef.current;
-          if (!store) return;
-          store.labels = nextLabels;
-          notifyProjectedOverlayStore(store);
-        },
-        onBubbles: (nextBubbles) => {
-          const store = overlayStoreRef.current;
-          if (!store) return;
-          store.bubbles = nextBubbles;
-          notifyProjectedOverlayStore(store);
-        },
-        onOverlayArcCallout: (nextCallout) => {
-          const store = overlayStoreRef.current;
-          if (!store) return;
-          store.arcCallout = nextCallout;
-          notifyProjectedOverlayStore(store);
-        },
-        onSelectSeat: (seat) => {
-          if (seat) setCharacterInitialTab(stateRef.current.view === "policies" ? "policies" : "talk");
-          patchState({ selectedSeat: seat, selectedCartId: null, selectedBuilding: null });
-        },
-        onVessel: v=>{
-          setVessel(v);
-          if(v) {
-            setStudyOpen(false); setCameraMenu(false);
-            patchState({playing:false,selectedSeat:null,selectedPolicyId:null,selectedBuilding:null,selectedCartId:null});
-          }
-        },
-        onSelectCart: (cartId) => patchState({ selectedCartId: cartId, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null }),
-        onSelectBuilding: (building) => patchState({ selectedBuilding: building, selectedCartId: null, selectedSeat: null, selectedPolicyId: null }),
-        onStatePatch: (patch) => patchState(patch),
-        getRuns: () => runsRef.current,
-      };
-      handle = mountObservatoryScene(canvas, stateRef.current, sceneCallbacks);
-      sceneRef.current = handle;
-      if (frameRef.current) handle.setFrame(frameRef.current);
+    let cancelled = false;
+    let frameKickRaf = 0;
 
-      const api = window.__ERIDU_PROTO__;
-      if (api) {
-        const origSetState = api.setState.bind(api);
-        api.setState = (patch: Partial<ObservatoryState>) => {
-          if (patch.day !== undefined && patch.day <= (frameRef.current?.totalDays ?? 100)) {
-            setAfterlifeDay(null);
+    void import("./scene")
+      .then(({ mountObservatoryScene }) => {
+        if (typeof performance !== "undefined" && typeof performance.mark === "function") {
+          try {
+            performance.mark("eridu:sceneChunkLoaded");
+          } catch {
+            /* ignore */
           }
-          origSetState(patch);
-          patchState(patch);
+        }
+        if (cancelled) return;
+        arrivalTrack("scene", 0.15, "module ready");
+        const sceneCallbacks: ObservatoryCallbacks & {
+          onSelectBuilding?: (b: SelectedBuilding | null) => void;
+          onBubbles?: (nextBubbles: SpeechBubbleAnchor[]) => void;
+        } = {
+          onScoreHover: setHoverScore,
+          onPresented: (f) => {
+            if (f.sourceId === stateRef.current.sourceId) {
+              arrivalTrack("firstFrame", 1);
+              finishArrival();
+              const pendingPose = pendingBranchPoseRef.current;
+              if (pendingPose && pendingPose.sourceId === f.sourceId && pendingPose.pose.length >= 6) {
+                pendingBranchPoseRef.current = null;
+                const p = pendingPose.pose;
+                sceneRef.current?.setCameraPose([p[0]!, p[1]!, p[2]!], [p[3]!, p[4]!, p[5]!]);
+                if (branchVeilTimerRef.current != null) window.clearTimeout(branchVeilTimerRef.current);
+                branchVeilTimerRef.current = window.setTimeout(() => {
+                  setBranchVeilUrl(null);
+                  branchVeilTimerRef.current = null;
+                }, 140);
+              }
+            }
+          },
+          onTelemetry: (t) => {
+            if (typeof t.fps === "number" && Number.isFinite(t.fps)) {
+              liveFpsRef.current = t.fps;
+            }
+            const scWithStats = sceneRef.current as (MountedObservatoryScene & {
+              getLensStats?: () => LensStats | null;
+            }) | null;
+            const nextStats = scWithStats?.getLensStats?.() ?? t.lensStats ?? null;
+            if (nextStats) {
+              setLensStats((prev) => {
+                if (
+                  prev &&
+                  prev.lens === nextStats.lens &&
+                  prev.shown === nextStats.shown &&
+                  prev.total === nextStats.total &&
+                  prev.byChannel?.direct.total === nextStats.byChannel?.direct.total &&
+                  prev.byChannel?.orders.total === nextStats.byChannel?.orders.total &&
+                  prev.byChannel?.market.total === nextStats.byChannel?.market.total &&
+                  prev.byChannel?.trader.total === nextStats.byChannel?.trader.total
+                ) {
+                  return prev;
+                }
+                return nextStats;
+              });
+            }
+            const nextScoreScale =
+              t.scoreScale ??
+              (sceneRef.current as (MountedObservatoryScene & { getScoreScale?: () => ScoreScaleInfo }) | null)?.getScoreScale?.();
+            if (nextScoreScale) {
+              setScoreScale((prev) =>
+                prev && prev.agentTick === nextScoreScale.agentTick && prev.totalTick === nextScoreScale.totalTick
+                  ? prev
+                  : nextScoreScale,
+              );
+            }
+            setTelemetry((prev) => {
+              if (
+                prev &&
+                prev.detectedZoom === t.detectedZoom &&
+                prev.instances === t.instances &&
+                prev.activeCarts === t.activeCarts &&
+                prev.giftRiderCount === t.giftRiderCount &&
+                prev.signalsEdgesTotal === t.signalsEdgesTotal &&
+                prev.signalsEdgesDrawn === t.signalsEdgesDrawn &&
+                prev.agentCount === t.agentCount &&
+                prev.atlasesLoaded === t.atlasesLoaded
+              ) {
+                return prev;
+              }
+              return t;
+            });
+          },
+          onLabels: (nextLabels) => {
+            const store = overlayStoreRef.current;
+            if (!store) return;
+            store.labels = nextLabels;
+            notifyProjectedOverlayStore(store);
+          },
+          onBubbles: (nextBubbles) => {
+            const store = overlayStoreRef.current;
+            if (!store) return;
+            store.bubbles = nextBubbles;
+            notifyProjectedOverlayStore(store);
+          },
+          onOverlayArcCallout: (nextCallout) => {
+            const store = overlayStoreRef.current;
+            if (!store) return;
+            store.arcCallout = nextCallout;
+            notifyProjectedOverlayStore(store);
+          },
+          onSelectSeat: (seat) => {
+            if (seat) {
+              const v = stateRef.current.view;
+              setCharacterInitialTab(v === "policies" ? "policies" : v === "agents" ? "talk" : "trace");
+              setStudyOpen(false);
+              setEast((prev) => selectAgentEastState(prev));
+              if (typeof window !== "undefined" && window.innerWidth < 900) {
+                setDockOpen(false);
+                setRailMenu("none");
+                setSeatDirectoryOpen(false);
+              }
+            } else {
+              setEast(stateRef.current.view === "agents" ? { mode: "all", collapsed: true } : { mode: null, collapsed: false });
+            }
+            patchState({ selectedSeat: seat, selectedCartId: null, selectedBuilding: null });
+          },
+          onCurtainPresented: ((splitCssPx: number, ratio01: number) => {
+            curtainOverlayRef.current?.setLivePx(splitCssPx, ratio01);
+          }) as CurtainPresentedCallback,
+          onVessel: v => {
+            setVessel(v);
+            if (v) {
+              setStudyOpen(false); setCameraMenu(false);
+              patchState({ playing: false, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null });
+            }
+          },
+          onSelectCart: (cartId) => patchState({ selectedCartId: cartId, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null }),
+          onSelectBuilding: (building) => patchState({ selectedBuilding: building, selectedCartId: null, selectedSeat: null, selectedPolicyId: null }),
+          onStatePatch: (patch) => {
+            if (curtainDraggingRef.current) return;
+            patchState(patch);
+          },
+          onBootProgress: (fraction, title, detail) => {
+            const normTitle = (title ?? "").trim().toLowerCase();
+            const normDetail = (detail ?? "").trim().toLowerCase();
+            if (
+              normTitle === "catalog" ||
+              normTitle === "data" ||
+              normTitle === "scene" ||
+              normTitle === "city" ||
+              normTitle === "shaders" ||
+              normTitle === "firstframe"
+            ) {
+              const track = (normTitle === "firstframe" ? "firstFrame" : normTitle) as ArrivalTrack;
+              arrivalTrack(track, fraction, detail);
+              return;
+            }
+            if (normDetail.includes("shader")) {
+              const shaderLocal = normDetail.includes("ready")
+                ? 1
+                : fraction <= 1 && fraction > 0.64
+                  ? Math.max(0, Math.min(1, (fraction - 0.64) / 0.28))
+                  : fraction;
+              arrivalTrack("shaders", shaderLocal, detail);
+              return;
+            }
+            const sceneLocal = fraction <= 0.45
+              ? Math.max(0, Math.min(1, (fraction - 0.2) / 0.25))
+              : Math.max(0, Math.min(1, fraction));
+            arrivalTrack("scene", sceneLocal, detail);
+          },
+          getRuns: () => runsRef.current,
         };
-        const origSetStyle = api.setArchitecturalStyle?.bind(api);
-        api.setArchitecturalStyle = (style: ArchitecturalStyleId) => {
-          origSetStyle?.(style);
-          patchState({ architecturalStyle: style, crossStyleStack: null });
+        handle = mountObservatoryScene(canvas, stateRef.current, sceneCallbacks);
+        sceneRef.current = handle;
+        arrivalTrack("scene", 1);
+        const mountedRun = runsRef.current.find((r) => r.id === stateRef.current.sourceId);
+        const mountedScale = mountedRun?.finalScore ?? frameRef.current?.score ?? 0;
+        if (mountedScale > 0) handle.setRunScaleScore(mountedScale);
+        const kickInitialFrame = () => {
+          if (cancelled || !handle || !frameRef.current) return;
+          const f = frameRef.current;
+          const summary = `Day ${f.day} · ${f.agentCount} agents · ${f.totalBuildings.toLocaleString()} buildings`;
+          handle.setFrame(f);
+          arrivalTrack("city", 1, summary);
+          void (handle as MountedObservatoryScene & { precompileViews?: () => Promise<void> }).precompileViews?.();
         };
-        const origSetStack = api.setCrossStyleStack?.bind(api);
-        api.setCrossStyleStack = (stack: CrossStyleStack | null) => {
-          origSetStack?.(stack);
-          patchState({ crossStyleStack: stack });
-        };
-        const origSetRoad = api.setRoadAppearance?.bind(api);
-        api.setRoadAppearance = (road: RoadAppearanceId) => {
-          origSetRoad?.(road);
-          patchState({ roadAppearance: road });
-        };
-        const origSetLvl = api.setLevelPreviewOverride?.bind(api);
-        api.setLevelPreviewOverride = (level: number | null) => {
-          origSetLvl?.(level);
-          patchState({ levelPreviewOverride: level });
-        };
-      }
-    } catch (err) {
-      console.error("[ERIDU WebGL init error]", err);
-      (window as unknown as { __ERIDU_WEBGL_ERR__?: string }).__ERIDU_WEBGL_ERR__ =
-        err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
-      setError(`WebGL Observatory could not start: ${err instanceof Error ? err.message : String(err)}`);
-    }
+        if (frameRef.current) {
+          const f = frameRef.current;
+          arrivalTrack(
+            "city",
+            0.5,
+            `Day ${f.day} · ${f.agentCount} agents · ${f.totalBuildings.toLocaleString()} buildings`,
+          );
+          if (document.hidden) {
+            kickInitialFrame();
+          } else {
+            frameKickRaf = window.requestAnimationFrame(kickInitialFrame);
+          }
+        }
+
+        const api = window.__ERIDU_PROTO__;
+        if (api) {
+          const origSetState = api.setState.bind(api);
+          api.setState = (patch: Partial<ObservatoryState>) => {
+            if (patch.day !== undefined && patch.day <= (frameRef.current?.totalDays ?? 100)) {
+              setAfterlifeDay(null);
+            }
+            origSetState(patch);
+            patchState(patch);
+          };
+          const origSetStyle = api.setArchitecturalStyle?.bind(api);
+          api.setArchitecturalStyle = (style: ArchitecturalStyleId) => {
+            origSetStyle?.(style);
+            patchState({ architecturalStyle: style, crossStyleStack: null });
+          };
+          const origSetStack = api.setCrossStyleStack?.bind(api);
+          api.setCrossStyleStack = (stack: CrossStyleStack | null) => {
+            origSetStack?.(stack);
+            patchState({ crossStyleStack: stack });
+          };
+          const origSetRoad = api.setRoadAppearance?.bind(api);
+          api.setRoadAppearance = (road: RoadAppearanceId) => {
+            origSetRoad?.(road);
+            patchState({ roadAppearance: road });
+          };
+          const origSetLvl = api.setLevelPreviewOverride?.bind(api);
+          api.setLevelPreviewOverride = (level: number | null) => {
+            origSetLvl?.(level);
+            patchState({ levelPreviewOverride: level });
+          };
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error("[ERIDU WebGL init error]", err);
+        (window as unknown as { __ERIDU_WEBGL_ERR__?: string }).__ERIDU_WEBGL_ERR__ =
+          err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
+        setError(`WebGL Observatory could not start: ${err instanceof Error ? err.message : String(err)}`);
+      });
+
     return () => {
+      cancelled = true;
+      if (frameKickRaf) window.cancelAnimationFrame(frameKickRaf);
       handle?.dispose();
       sceneRef.current = null;
     };
-  }, [patchState]);
+  }, [patchState, sceneRequested]);
+
+  // Lazy-install deterministic window.__ERIDU_CINEMA__ v1 runtime API (0 bytes of cinema-api/storyboard on normal interactive boot!)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let disposed = false;
+    let realApi: EriduCinemaApi | null = null;
+    let loadPromise: Promise<EriduCinemaApi> | null = null;
+
+    const buildBridge = (): CinemaRuntimeBridge => ({
+      getScene: () => sceneRef.current as ReturnType<CinemaRuntimeBridge["getScene"]>,
+      getState: () => stateRef.current,
+      getFrame: () => frameRef.current,
+      getAfterlifeLastDay: () => {
+        const curRun = runsRef.current.find((r) => r.id === stateRef.current.sourceId);
+        return afterlifeSeriesRef.current?.lastDay ?? curRun?.afterlifeLastDay ?? null;
+      },
+      getAtlasesLoaded: () => Boolean(telemetryRef.current?.atlasesLoaded),
+      getChronicleBeats: () => chronicleLogRef.current,
+      patchState,
+      setTheme: (nextTheme) => setTheme(nextTheme),
+      setAfterlifeDay: (d) => setAfterlifeDay(d),
+      setCinemaMode: (active) => {
+        setCinemaRenderActive(active);
+        if (active) setTitleOverlayOpen(false);
+      },
+      setCinemaTitleCards: (cards) => setCinemaTitleCards(cards),
+      setCinemaBrandOverlay: (brand) => setCinemaBrandOverlay(brand),
+      setCinemaCurtainHairline: (hairline) => setCinemaCurtainHairline(hairline),
+      setLastThoughtOverlay: (st) => setLastThoughtState(st),
+      applyCustomFilter: applyCustomFilterConfig,
+      loadDayFrame: (sourceId, day) => loadResearchDay(sourceId, day),
+      warmDayFrame: (sourceId, day) => {
+        void loadResearchDay(sourceId, day).catch(() => {});
+      },
+      switchRunId: async (runId) => {
+        const needle = runId.trim().toLowerCase();
+        const match = runsRef.current.find(
+          (r) =>
+            r.id.toLowerCase() === needle ||
+            r.name.toLowerCase() === needle ||
+            (r.communitySlug ?? "").toLowerCase() === needle,
+        );
+        const nextSource = match?.id ?? (runId.includes("/") ? runId : `runs/${runId}/export`);
+        patchState({ sourceId: nextSource, day: 1, playing: false });
+        const loaded = await loadResearchDay(nextSource, 1);
+        frameRef.current = loaded;
+        setFrame(loaded);
+        sceneRef.current?.setFrame(loaded);
+      },
+      commitLoadedFrame: (loaded) => {
+        frameRef.current = loaded;
+        setFrame(loaded);
+      },
+    });
+
+    const ensureCinemaApi = (): Promise<EriduCinemaApi> => {
+      if (realApi) return Promise.resolve(realApi);
+      if (!loadPromise) {
+        loadPromise = Promise.all([
+          import("./cinema-api"),
+          CinemaBrandOverlay.preload().catch(() => null),
+        ]).then(([{ createCinemaApi }]) => {
+          const api = createCinemaApi(buildBridge());
+          if (!disposed) {
+            realApi = api;
+            window.__ERIDU_CINEMA__ = api;
+          }
+          return api;
+        });
+      }
+      return loadPromise;
+    };
+
+    const proxyApi = {
+      version: 1 as const,
+      ready: async () => (await ensureCinemaApi()).ready(),
+      load: async (sb: unknown, opts?: Parameters<EriduCinemaApi["load"]>[1]) => (await ensureCinemaApi()).load(sb, opts),
+      renderFrameAt: async (tSec: number) => (await ensureCinemaApi()).renderFrameAt(tSec),
+      isFrameReady: () => {
+        if (realApi) return realApi.isFrameReady();
+        const sc = sceneRef.current as (MountedObservatoryScene & { isFrameReady?: () => boolean }) | null;
+        return Boolean(sc && frameRef.current && (sc.isFrameReady ? sc.isFrameReady() : telemetryRef.current?.atlasesLoaded));
+      },
+      advanceFixedStep: (dtSec: number) => {
+        if (realApi) return realApi.advanceFixedStep(dtSec);
+        const sc = sceneRef.current as (MountedObservatoryScene & { advanceFixedStep?: (dt: number) => ReturnType<EriduCinemaApi["advanceFixedStep"]> }) | null;
+        return sc?.advanceFixedStep?.(dtSec) ?? { renderCount: 0, timeSec: 0, drawCalls: 0, triangles: 0, frameReady: false };
+      },
+      getRunStoryBeats: () => [...chronicleLogRef.current],
+      unload: () => { realApi?.unload(); },
+    } as unknown as EriduCinemaApi;
+
+    window.__ERIDU_CINEMA__ = proxyApi;
+    if (cinemaRenderActive) {
+      void ensureCinemaApi();
+    }
+    return () => {
+      disposed = true;
+      if (window.__ERIDU_CINEMA__ === proxyApi || window.__ERIDU_CINEMA__ === realApi) {
+        delete window.__ERIDU_CINEMA__;
+      }
+    };
+  }, [patchState, applyCustomFilterConfig, cinemaRenderActive]);
 
   // Push ObservatoryState changes to 3D scene
   useEffect(() => {
@@ -10661,7 +9668,7 @@ export function PrototypeApp() {
     const sc = sceneRef.current as (MountedObservatoryScene & { setPausedRender?: (paused: boolean) => void }) | null;
     sc?.setPausedRender?.(scoresOpen || archiveOpen || findingsOpen);
     return () => { sc?.setPausedRender?.(false); };
-  }, [scoresOpen, archiveOpen, findingsOpen]);
+  }, [sceneRequested, scoresOpen, archiveOpen, findingsOpen]);
 
   // Sync canonical shareable URL deep-link (?run=&era=&day=&lens=&panel=&agent=&zoom=&split=)
   const activePanel: ObservatoryPanel = findingsOpen
@@ -10758,7 +9765,10 @@ export function PrototypeApp() {
     const q = url.searchParams;
     if (state.atmospherePreset && state.atmospherePreset !== DEFAULT_ATMOSPHERE_PRESET) q.set("sky",state.atmospherePreset);
     if (state.splitCompare) q.set("splitRatio",String(state.splitRatio));
-    if (state.view==="trade") {
+    if(state.view==="score" || state.view==="custom"){
+      q.set("layers",Object.entries(state.layers??defaults).filter(([,on])=>on).map(([k])=>k).join(","));
+    }
+    if (state.view==="trade" || state.view==="custom") {
       if (state.tradePathMode==="streets") q.set("paths","streets");
       if (state.tradeGood) q.set("good",state.tradeGood);
       if (state.cartFilter!=="all") q.set("cartFilter",state.cartFilter);
@@ -10774,7 +9784,7 @@ export function PrototypeApp() {
     frame?.isSynthetic,
     frame?.submission?.slug,
     state.tradeGood, state.cartFilter, state.tradePathMode, state.tradeProducerGood, state.signalFilter,
-    state.splitRatio, state.atmospherePreset, state.policyMetric,
+    state.layers, state.splitRatio, state.atmospherePreset, state.policyMetric,
     runs,
     state.sourceId,
     state.view,
@@ -10913,9 +9923,17 @@ export function PrototypeApp() {
     // Warm the next step (and +2 steps at high speed) in RAM so 4×/8× hit cache in <2ms!
     if (state.day < frame.totalDays) {
       const nextStepDay = Math.min(frame.totalDays, state.day + step);
-      prefetchResearchDay(state.sourceId, nextStepDay);
+      const warm=(d:number)=>void warmPlaybackDay(state.sourceId,d,dayReader.submit)
+        .then(next=>{
+          const now=stateRef.current;
+          if(!now.playing || now.sourceId!==state.sourceId)return;
+          const imminent=now.speed===state.speed && now.day===state.day && d===nextStepDay;
+          return sceneRef.current?.prepareFrame(next,imminent);
+        })
+        .catch(()=>{}); // On failure the visible request owns retry and pause.
+      warm(nextStepDay);
       if (state.speed >= 4 && nextStepDay < frame.totalDays) {
-        prefetchResearchDay(state.sourceId, Math.min(frame.totalDays, nextStepDay + step));
+        warm(Math.min(frame.totalDays, nextStepDay + step));
       }
     }
 
@@ -10997,6 +10015,14 @@ export function PrototypeApp() {
     if (!sc?.setMachineEraVisual) return;
     const total = Math.max(1, frame?.totalDays ?? 100);
     const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
+    // Sync scene inference state with Act II Machine Era (unless mid-ceremony "shutting")
+    if (!lastThoughtActiveRef.current) {
+      if (afterlifeDay != null && afterlifeDay > total && validAfter) {
+        sc.setInferenceState?.("machine");
+      } else if (!frame || frame.day < total || !ceremonyShownRunsRef.current.has(frame.sourceId)) {
+        sc.setInferenceState?.("live");
+      }
+    }
     if (afterlifeDay == null || afterlifeDay <= total || !validAfter) {
       sc.setMachineEraVisual({ active: false, progress: 0, regime: "none", gainRatio: 1, scoreMultiplier: 1, peakScoreMultiplier: 1 });
       return;
@@ -11007,9 +10033,17 @@ export function PrototypeApp() {
   }, [afterlifeDay, afterlifeSeries, frame?.totalDays]);
 
   const jumpToSeat = useCallback((seat: string, tab?: CharacterCardTab, msgId?: string | null) => {
+    const v = stateRef.current.view;
     if (tab) setCharacterInitialTab(tab);
-    else setCharacterInitialTab(stateRef.current.view === "policies" ? "policies" : "talk");
+    else setCharacterInitialTab(v === "policies" ? "policies" : v === "agents" ? "talk" : "trace");
     setFocusMessageId(msgId ?? null);
+    setStudyOpen(false);
+    setEast({ mode: "agent", collapsed: false });
+    if (typeof window !== "undefined" && window.innerWidth < 900) {
+      setDockOpen(false);
+      setRailMenu("none");
+      setSeatDirectoryOpen(false);
+    }
     patchState({ selectedSeat: seat, selectedCartId: null, selectedBuilding: null, searchQuery: "" });
     setSearchFocused(false);
     sceneRef.current?.focusSeat(seat);
@@ -11174,10 +10208,13 @@ export function PrototypeApp() {
 
   const copyShareSummary = useCallback(() => {
     try {
-      const blurb = formatShareSummary(buildStudioCardMeta());
-      void navigator.clipboard?.writeText(blurb);
-      setSummaryCopied(true);
-      window.setTimeout(() => setSummaryCopied(false), 2000);
+      const meta = buildStudioCardMeta();
+      void import("./studio-card").then(({ formatShareSummary }) => {
+        const blurb = formatShareSummary(meta);
+        void navigator.clipboard?.writeText(blurb);
+        setSummaryCopied(true);
+        window.setTimeout(() => setSummaryCopied(false), 2000);
+      });
     } catch { /* ignore clipboard denial */ }
   }, [buildStudioCardMeta]);
 
@@ -11227,7 +10264,7 @@ export function PrototypeApp() {
     const rawUrl = sc?.captureSnapshotPng?.() ?? sc?.captureDataUrl?.();
     if (!rawUrl) return;
     const meta = buildStudioCardMeta();
-    const filename = `eridu-v11-${meta.runName}-${meta.isAct2 ? `m${meta.day}` : `d${meta.day}`}-${stateRef.current.view}.png`;
+    const filename = `eridu-v12-${meta.runName}-${meta.isAct2 ? `m${meta.day}` : `d${meta.day}`}-${stateRef.current.view}.png`;
 
     const download = (href: string) => {
       const a = document.createElement("a");
@@ -11237,7 +10274,8 @@ export function PrototypeApp() {
     };
 
     setStudioCardBusy(true);
-    void composeStudioCardPng(rawUrl, meta)
+    void import("./studio-card")
+      .then(({ composeStudioCardPng }) => composeStudioCardPng(rawUrl, meta))
       .then((cardUrl) => download(cardUrl))
       .catch(() => download(rawUrl))
       .finally(() => setStudioCardBusy(false));
@@ -11259,7 +10297,596 @@ export function PrototypeApp() {
   const stopWelcomeTour = useCallback(() => {
     for (const id of welcomeTourTimersRef.current) window.clearTimeout(id);
     welcomeTourTimersRef.current = [];
+    const wasActive = reelActiveRef.current;
+    reelActiveRef.current = false;
+    setReelCaption(null);
+    if (wasActive && reelSavedPositionRef.current) {
+      const saved = reelSavedPositionRef.current;
+      reelSavedPositionRef.current = null;
+      setAfterlifeDay(saved.afterlifeDay);
+      patchState({ day: saved.day, playing: false });
+    }
+  }, [patchState]);
+
+  // ── Wave 3 Director Shot Executor, Chronicle, Opening Flight, Day-100 Ceremony, Highlight Reel & Follow POV ──
+  const pushChronicleBeats = useCallback((beats: readonly StoryBeat[]) => {
+    if (!beats.length) return;
+    const now = Date.now();
+    setChronicleLog((prev) => {
+      const seen = new Set(prev.map((b) => b.id));
+      const added = beats.filter((b) => !seen.has(b.id));
+      if (!added.length) return prev;
+      return [...added, ...prev].slice(0, 120);
+    });
+    setChronicleVisible((prev) => {
+      const seen = new Set(prev.map((x) => x.beat.id));
+      const next = [...prev.filter((x) => x.expiresAt > now)];
+      for (const b of beats) {
+        if (seen.has(b.id)) continue;
+        seen.add(b.id);
+        next.unshift({ beat: b, expiresAt: now + 7_000 });
+      }
+      return next.slice(0, 3);
+    });
   }, []);
+
+  const executeDirectorShot = useCallback((shot: DirectorShot) => {
+    const sc = sceneRef.current;
+    if (!sc) return;
+    // Apply optional Sprint 2 layer/filter/curtain/atmosphere choreography when enabled on Director
+    if (shot.atmosphereHint) {
+      sc.setAtmospherePreset(shot.atmosphereHint);
+      patchState({ atmospherePreset: shot.atmosphereHint });
+    }
+    if (shot.recommendedFilter) {
+      applyCustomFilterConfig(fromStoryboardCustomFilter(shot.recommendedFilter));
+    } else if (shot.recommendedView) {
+      patchState({ view: shot.recommendedView });
+    }
+    if (shot.curtainSweep) {
+      const sweepScene = sc as MountedObservatoryScene & {
+        setCurtainSplit?: (enabled: boolean, x: number, rightView?: InfoView) => void;
+      };
+      sweepScene.setCurtainSplit?.(true, shot.curtainSweep.to, shot.curtainSweep.rightView);
+      patchState({
+        splitCompare: true,
+        splitRatio: clampCurtainRatio(shot.curtainSweep.to),
+        view: shot.curtainSweep.rightView,
+      });
+    }
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const ease: "glide" | "cut" = reduced ? "cut" : shot.ease;
+    const durationMs = reduced ? 400 : shot.durationMs;
+
+    if (sc.directShot) {
+      let target: [number, number, number] = [0, 8, 0];
+      let distance = 195;
+      let yawDeg = 32;
+      let pitchDeg = 28;
+      if (shot.focus.kind === "seat" && shot.focus.seat) {
+        const anchor = sc.getSeatAnchor?.(shot.focus.seat);
+        if (anchor) {
+          target = [anchor.pos[0], Math.max(4, anchor.pos[1] + 4), anchor.pos[2]];
+          distance = Math.max(66, Math.min(110, anchor.radius * 4.4));
+          yawDeg = 38;
+          pitchDeg = 30;
+        } else {
+          sc.focusSeat(shot.focus.seat);
+          return;
+        }
+      } else if (shot.focus.kind === "castle") {
+        const anchor = sc.getCastleAnchor?.();
+        if (anchor) {
+          target = [anchor.pos[0], Math.max(8, anchor.pos[1] + 6), anchor.pos[2]];
+          distance = Math.max(88, Math.min(138, anchor.radius * 4.8));
+          yawDeg = 24;
+          pitchDeg = 26;
+        } else {
+          sc.setCameraPreset("citadel");
+          return;
+        }
+      } else if (shot.focus.pos) {
+        target = [...shot.focus.pos];
+        distance = 175;
+      }
+      const opts: DirectShotOptions = {
+        target,
+        distance,
+        yawDeg,
+        pitchDeg,
+        durationMs,
+        ease,
+        orbitDegPerSec: reduced ? 0 : shot.orbitDegPerSec,
+      };
+      void sc.directShot(opts);
+      return;
+    }
+
+    if (shot.focus.kind === "seat" && shot.focus.seat) sc.focusSeat(shot.focus.seat);
+    else if (shot.focus.kind === "castle") sc.setCameraPreset("citadel");
+    else sc.setCameraPreset("overview");
+  }, [applyCustomFilterConfig, patchState]);
+
+  const runOpeningFlight = useCallback(() => {
+    if (initialFlightRanRef.current) return;
+    initialFlightRanRef.current = true;
+    const sc = sceneRef.current;
+    if (!sc?.directShot) return;
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      sc.setCameraPreset("overview");
+      return;
+    }
+    const castle = sc.getCastleAnchor?.();
+    const cx = castle?.pos[0] ?? 0;
+    const cz = castle?.pos[2] ?? 0;
+    // Astra §3: 4–6s motivated opening valley flight (river valley -> harbor/bridge -> citadel reveal -> stable 3/4 view)
+    void sc
+      .directShot({
+        target: [cx - 42, 6, cz + 56],
+        distance: 235,
+        yawDeg: -22,
+        pitchDeg: 22,
+        durationMs: 1800,
+        ease: "glide",
+        orbitDegPerSec: 1.8,
+      })
+      .then(() =>
+        sc.directShot?.({
+          target: [cx, 10, cz],
+          distance: 188,
+          yawDeg: 26,
+          pitchDeg: 28,
+          durationMs: 2600,
+          ease: "glide",
+          orbitDegPerSec: 0,
+        }),
+      );
+  }, []);
+
+  useEffect(() => {
+    let revealTimer: number | null = null;
+    const scheduleWelcomeReveal = () => {
+      if (revealTimer != null) return;
+      revealTimer = window.setTimeout(() => {
+        revealTimer = null;
+        setTitleOverlayReady(true);
+      }, 400);
+    };
+    const alreadyFinished =
+      getArrivalEvents().some((e) => e.kind === "finish") ||
+      (typeof document !== "undefined" && !document.getElementById("arrival"));
+    if (alreadyFinished && titleOverlayOpen && !titleOverlayReady) {
+      scheduleWelcomeReveal();
+    }
+    const unsub = onArrivalComplete(() => {
+      if (titleOverlayOpen) {
+        scheduleWelcomeReveal();
+      } else if (!initMetaRef.current?.skylineZoom) {
+        const sp = new URLSearchParams(location.search);
+        if (!sp.has("pose")) runOpeningFlight();
+      }
+    });
+    return () => {
+      unsub();
+      if (revealTimer != null) window.clearTimeout(revealTimer);
+    };
+  }, [runOpeningFlight, titleOverlayOpen, titleOverlayReady]);
+
+  const finishLastThoughtCeremony = useCallback((advanceToAct2: boolean) => {
+    if (ceremonyTimerRef.current != null) {
+      window.clearTimeout(ceremonyTimerRef.current);
+      ceremonyTimerRef.current = null;
+    }
+    const curCeremony = lastThoughtState;
+    setLastThoughtState(null);
+    const sc = sceneRef.current;
+    const shouldEnterAct2 = advanceToAct2 && Boolean(curCeremony?.hasContinuation);
+    if (shouldEnterAct2) {
+      sc?.setInferenceState?.("machine");
+      const nextDay = (curCeremony?.day ?? frameRef.current?.totalDays ?? 100) + 1;
+      setAfterlifeDay(nextDay);
+      patchState({ playing: true });
+    }
+    // When !hasContinuation: stay in the quiet dimmed end state (never relight the minds after "they went quiet"!).
+  }, [lastThoughtState, patchState]);
+
+  const startLastThoughtCeremony = useCallback((f: ResearchDayFrame, hasContinuation: boolean) => {
+    if (ceremonyShownRunsRef.current.has(f.sourceId)) return;
+    ceremonyShownRunsRef.current.add(f.sourceId);
+    stopWelcomeTour();
+    patchState({ playing: false });
+    setLastThoughtState({
+      agentCount: f.agentCount,
+      totalPolicies: f.totalPolicies,
+      day: f.totalDays,
+      hasContinuation,
+    });
+
+    const sc = sceneRef.current;
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const awakeOrder = f.agents
+      .filter((a) => a.awake)
+      .sort((a, b) => a.index - b.index)
+      .map((a) => a.seat);
+    const dimOrder = awakeOrder.length > 0 ? awakeOrder : f.agents.map((a) => a.seat);
+    sc?.setInferenceState?.("shutting", { order: dimOrder, durationMs: reduced ? 400 : 3200 });
+    soundscape.playActTransition(true);
+    if (sc?.directShot) {
+      const castle = sc.getCastleAnchor?.();
+      void sc.directShot({
+        target: castle ? [castle.pos[0], Math.max(10, castle.pos[1] + 6), castle.pos[2]] : [0, 12, 0],
+        distance: 205,
+        yawDeg: 30,
+        pitchDeg: 22,
+        durationMs: reduced ? 400 : 2200,
+        ease: reduced ? "cut" : "glide",
+        orbitDegPerSec: reduced ? 0 : 2.2,
+      });
+    } else {
+      sc?.setCameraPreset("skyline");
+    }
+
+    if (ceremonyTimerRef.current != null) window.clearTimeout(ceremonyTimerRef.current);
+    ceremonyTimerRef.current = window.setTimeout(() => {
+      ceremonyTimerRef.current = null;
+      setLastThoughtState(null);
+      if (hasContinuation) {
+        sceneRef.current?.setInferenceState?.("machine");
+        setAfterlifeDay(f.totalDays + 1);
+        patchState({ playing: true });
+      }
+      // Without Act II continuation: hold the quiet dimmed state (lights out, no machine glow).
+    }, reduced ? 2800 : 6200);
+  }, [patchState, stopWelcomeTour]);
+
+  useEffect(() => () => {
+    if (ceremonyTimerRef.current != null) window.clearTimeout(ceremonyTimerRef.current);
+    if (branchVeilTimerRef.current != null) window.clearTimeout(branchVeilTimerRef.current);
+    if (branchCardTimerRef.current != null) window.clearTimeout(branchCardTimerRef.current);
+  }, []);
+
+  // Subscribe to scene.onUserCameraInput (Law 3: 12s Director/Follow yield on any manual camera input)
+  useEffect(() => {
+    const sc = sceneRef.current;
+    if (!sc) return;
+    const handleInput = () => {
+      stopWelcomeTour();
+      const res = stepDirector(directorStateRef.current, { type: "user_input" }, Date.now());
+      directorStateRef.current = res.state;
+      setDirectorYieldSec(res.yieldRemainingSec);
+    };
+    const unsubScene = sc.onUserCameraInput?.(handleInput);
+    const canvas = canvasRef.current;
+    const onCanvasInput = () => {
+      if (titleOverlayOpen) setTitleOverlayOpen(false);
+      if (!unsubScene) handleInput();
+    };
+    canvas?.addEventListener("pointerdown", onCanvasInput, { passive: true });
+    canvas?.addEventListener("wheel", onCanvasInput, { passive: true });
+    return () => {
+      unsubScene?.();
+      canvas?.removeEventListener("pointerdown", onCanvasInput);
+      canvas?.removeEventListener("wheel", onCanvasInput);
+    };
+  }, [sceneRequested, stopWelcomeTour, titleOverlayOpen]);
+
+  // Sync Director playing & speed state + 1s heartbeat for yield countdown, 7s chronicle fade, and pending shots
+  useEffect(() => {
+    let cur = directorStateRef.current;
+    cur = stepDirector(cur, { type: "set_speed", speed: state.speed }, Date.now()).state;
+    cur = stepDirector(cur, { type: "set_playing", playing: state.playing }, Date.now()).state;
+    directorStateRef.current = cur;
+    soundscape.setAmbientActive(state.playing && !loadError && !archiveOpen);
+  }, [state.speed, state.playing, loadError, archiveOpen]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setChronicleVisible((prev) => {
+        const next = prev.filter((x) => x.expiresAt > now);
+        return next.length === prev.length ? prev : next;
+      });
+      const res = stepDirector(directorStateRef.current, { type: "tick" }, now);
+      directorStateRef.current = res.state;
+      setDirectorYieldSec(res.yieldRemainingSec);
+      if (
+        res.shot &&
+        !lastThoughtActiveRef.current &&
+        !archiveOpen &&
+        !findingsOpen &&
+        !scoresOpen &&
+        hubSection === null &&
+        !titleOverlayOpen
+      ) {
+        executeDirectorShot(res.shot);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [executeDirectorShot, archiveOpen, findingsOpen, scoresOpen, hubSection, titleOverlayOpen]);
+
+  // Reset Director beat history strictly on run switch (never derive beats across run changes!)
+  useEffect(() => {
+    prevBeatFrameRef.current = null;
+    setPrevFollowFrame(null);
+    trailingCartCountsRef.current = [];
+    knownGuildSeatsRef.current = new Set();
+    lastLeaderSeatRef.current = null;
+    prevAfterlifeDayRef.current = null;
+    setChronicleLog([]);
+    setChronicleVisible([]);
+    setFollowedSeat(null);
+    setFollowAgentCam(false);
+    const res = stepDirector(directorStateRef.current, { type: "reset" }, Date.now());
+    directorStateRef.current = res.state;
+    setDirectorMode(res.state.mode);
+    setDirectorYieldSec(0);
+  }, [state.sourceId]);
+
+  // Real Frame-Delta StoryBeat pipeline (Directive #65 & #84: day+1 playback -> deriveBeats, >1d forward seek -> summarizeSeek, rewind -> [])
+  useEffect(() => {
+    if (!frame) return;
+    const prev = prevBeatFrameRef.current;
+    if (!prev || prev.sourceId !== frame.sourceId) {
+      prevBeatFrameRef.current = frame;
+      setPrevFollowFrame(null);
+      trailingCartCountsRef.current = [frame.carts?.length ?? 0];
+      const guilds = new Set<string>();
+      for (const a of frame.agents) if (a.guildHallCount > 0) guilds.add(a.seat);
+      knownGuildSeatsRef.current = guilds;
+      const top = [...frame.agents].sort((a, b) => b.wealth - a.wealth || a.index - b.index)[0];
+      lastLeaderSeatRef.current = top?.seat ?? null;
+      return;
+    }
+    if (prev.day === frame.day) return;
+
+    const deltaDays = frame.day - prev.day;
+    setPrevFollowFrame(prev);
+    prevBeatFrameRef.current = frame;
+
+    if (deltaDays === 1) {
+      const beats = deriveBeats(prev, frame, {
+        trailingCartCounts: trailingCartCountsRef.current,
+        followSeat: directorStateRef.current.mode === "follow" ? followedSeat : null,
+        knownGuildSeats: knownGuildSeatsRef.current,
+        lastLeaderSeat: lastLeaderSeatRef.current,
+      });
+      trailingCartCountsRef.current = [...trailingCartCountsRef.current, frame.carts?.length ?? 0].slice(-3);
+      for (const a of frame.agents) if (a.guildHallCount > 0) knownGuildSeatsRef.current.add(a.seat);
+      const top = [...frame.agents].sort((a, b) => b.wealth - a.wealth || a.index - b.index)[0];
+      if (top) lastLeaderSeatRef.current = top.seat;
+
+      if (beats.length > 0) {
+        const res = stepDirector(directorStateRef.current, { type: "beats", beats }, Date.now());
+        directorStateRef.current = res.state;
+        setDirectorYieldSec(res.yieldRemainingSec);
+        pushChronicleBeats(res.chronicleBeats);
+
+        const topBeat = beats[0]!;
+        const hasShutoff = beats.some((b) => b.kind === "inference_shutoff");
+        if (hasShutoff && stateRef.current.playing && !ceremonyShownRunsRef.current.has(frame.sourceId)) {
+          const validAfter = isValidAfterlifeSeries(afterlifeSeriesRef.current) ? afterlifeSeriesRef.current : null;
+          const catMax = runsRef.current.find((r) => r.id === frame.sourceId)?.afterlifeLastDay ?? 0;
+          const hasCont = Boolean((validAfter && validAfter.lastDay > frame.totalDays) || catMax > frame.totalDays);
+          startLastThoughtCeremony(frame, hasCont);
+        } else {
+          soundscape.playStoryBeat(topBeat);
+          const sc = sceneRef.current;
+          const flourishMap: Partial<Record<StoryBeat["kind"], FlourishKind>> = {
+            castle_up: "castle_up",
+            monument_done: "monument_done",
+            first_guild: "first_guild",
+            rank_change: "rank_leader",
+          };
+          const fl = flourishMap[topBeat.kind];
+          if (fl && sc?.flourish) {
+            sc.flourish(fl, topBeat.focus);
+          }
+          if (
+            res.shot &&
+            !lastThoughtActiveRef.current &&
+            !archiveOpen &&
+            !findingsOpen &&
+            !scoresOpen &&
+            hubSection === null &&
+            !titleOverlayOpen
+          ) {
+            executeDirectorShot(res.shot);
+          }
+        }
+      }
+    } else if (deltaDays > 1 && !reelActiveRef.current) {
+      const summary = summarizeSeek(prev, frame);
+      if (summary) pushChronicleBeats([summary]);
+    }
+  }, [
+    frame,
+    followedSeat,
+    pushChronicleBeats,
+    executeDirectorShot,
+    startLastThoughtCeremony,
+    archiveOpen,
+    findingsOpen,
+    scoresOpen,
+    hubSection,
+    titleOverlayOpen,
+  ]);
+
+  // Act II Machine Era StoryBeats (running on code alone — drives Chronicle + Director camera cuts!)
+  useEffect(() => {
+    const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
+    if (effectiveAfterlifeDay == null || !validAfter) {
+      prevAfterlifeDayRef.current = null;
+      return;
+    }
+    const prevD = prevAfterlifeDayRef.current;
+    prevAfterlifeDayRef.current = effectiveAfterlifeDay;
+    if (prevD == null || effectiveAfterlifeDay <= prevD) return;
+    const beats = deriveMachineBeats(validAfter, prevD, effectiveAfterlifeDay);
+    if (!beats.length) return;
+    const res = stepDirector(directorStateRef.current, { type: "beats", beats }, Date.now());
+    directorStateRef.current = res.state;
+    setDirectorYieldSec(res.yieldRemainingSec);
+    pushChronicleBeats(res.chronicleBeats);
+    soundscape.playStoryBeat(beats[0]!);
+    if (
+      res.shot &&
+      !lastThoughtActiveRef.current &&
+      !archiveOpen &&
+      !findingsOpen &&
+      !scoresOpen &&
+      hubSection === null &&
+      !titleOverlayOpen
+    ) {
+      executeDirectorShot(res.shot);
+    }
+  }, [
+    effectiveAfterlifeDay,
+    afterlifeSeries,
+    pushChronicleBeats,
+    executeDirectorShot,
+    archiveOpen,
+    findingsOpen,
+    scoresOpen,
+    hubSection,
+    titleOverlayOpen,
+  ]);
+
+  // Follow Agent Live POV — Part A: Smooth 30° chase orbit issued ONLY on follow start, seat change, or yield expiry edge (zero daily snap jitter!)
+  useEffect(() => {
+    const prevYield = prevFollowYieldRef.current;
+    prevFollowYieldRef.current = directorYieldSec;
+    if (directorMode !== "follow" || !followedSeat) {
+      lastChaseSeatRef.current = null;
+      return;
+    }
+    const sc = sceneRef.current;
+    if (!sc) return;
+    const seatChanged = lastChaseSeatRef.current !== followedSeat;
+    const yieldJustExpired = prevYield > 0 && directorYieldSec === 0;
+    if ((!seatChanged && !yieldJustExpired) || directorYieldSec > 0) return;
+    lastChaseSeatRef.current = followedSeat;
+
+    const anchor = sc.getSeatAnchor?.(followedSeat);
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (anchor && sc.directShot) {
+      void sc.directShot({
+        target: [anchor.pos[0], Math.max(4, anchor.pos[1] + 3), anchor.pos[2]],
+        distance: Math.max(62, Math.min(92, anchor.radius * 3.8)),
+        yawDeg: 34,
+        pitchDeg: 30,
+        durationMs: reduced ? 400 : 1200,
+        ease: reduced ? "cut" : "glide",
+        orbitDegPerSec: reduced ? 0 : 2.2,
+      });
+    } else {
+      sc.focusSeat(followedSeat);
+    }
+  }, [directorMode, followedSeat, directorYieldSec]);
+
+  // Follow Agent Live POV — Part B: Per-day single-shot 2s policy-fire pulse along roads (§4c)
+  useEffect(() => {
+    if (directorMode !== "follow" || !followedSeat || !frame) return;
+    const sc = sceneRef.current;
+    if (!sc) return;
+    const followedAgentObj = frame.agents.find((a) => a.seat === followedSeat);
+    const hadPolicyFiringToday = Boolean(followedAgentObj?.policies.some((p) => p.firedToday > 0));
+    if (hadPolicyFiringToday) {
+      const reduced =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      sc.triggerPolicyFirePulse?.({ fromSeat: followedSeat }, { durationMs: 2000, reducedMotion: reduced });
+    }
+  }, [directorMode, followedSeat, frame?.day, frame]);
+
+  const setModeClean = useCallback((mode: DirectorMode, seat: string | null = null) => {
+    const res = stepDirector(directorStateRef.current, { type: "set_mode", mode, followSeat: seat }, Date.now());
+    directorStateRef.current = res.state;
+    setDirectorMode(res.state.mode);
+    setDirectorYieldSec(0);
+    setFollowedSeat(res.state.followSeat);
+    setFollowAgentCam(res.state.mode === "follow");
+  }, []);
+
+  const toggleDirectorMode = useCallback(() => {
+    if (directorMode === "director") {
+      setModeClean("free");
+    } else {
+      setModeClean("director");
+      soundscape.playUiTick();
+    }
+  }, [directorMode, setModeClean]);
+
+  // Sync Follow-mode focus filter dynamically so ./motion stays out of main.js (Opus R1 B1)
+  useEffect(() => {
+    const seat = directorMode === "follow" ? followedSeat : null;
+    if (!seat && !sceneRef.current) return;
+    let alive = true;
+    void import("./motion").then((m) => {
+      if (alive) m.setFollowFocusSeat(seat);
+    });
+    return () => {
+      alive = false;
+      void import("./motion").then((m) => m.setFollowFocusSeat(null));
+    };
+  }, [directorMode, followedSeat]);
+
+  const followSeatIn3D = useCallback((seat: string) => {
+    if (directorMode === "follow" && followedSeat === seat) {
+      setModeClean("director");
+      return;
+    }
+    setHubSection(null);
+    // Directive #125: Follow means the compact card + the 3D world, NOT the full inspector drawer!
+    patchState({ selectedSeat: null, selectedBuilding: null, selectedCartId: null });
+    setModeClean("follow", seat);
+    soundscape.playCameraSwoop();
+  }, [directorMode, followedSeat, patchState, setModeClean]);
+
+  const toggleFollowAgent = useCallback(() => {
+    if (directorMode === "follow") {
+      setModeClean("director");
+      return;
+    }
+    const f = frameRef.current;
+    const targetSeat =
+      stateRef.current.selectedSeat ??
+      (f ? [...f.agents].sort((a, b) => b.wealth - a.wealth || a.index - b.index)[0]?.seat ?? null : null);
+    if (!targetSeat) return;
+    followSeatIn3D(targetSeat);
+  }, [directorMode, followSeatIn3D, setModeClean]);
+
+  const jumpToChronicleBeat = useCallback((beat: StoryBeat) => {
+    setChronicleLogOpen(false);
+    const total = frameRef.current?.totalDays ?? 100;
+    if (beat.day > total) {
+      setAfterlifeDay(beat.day);
+    } else {
+      setAfterlifeDay(null);
+      patchState({ day: Math.max(1, Math.min(total, beat.day)), playing: false });
+    }
+    if (beat.focus.kind === "seat" && beat.focus.seat) {
+      patchState({ selectedSeat: beat.focus.seat, selectedBuilding: null, selectedCartId: null });
+      sceneRef.current?.focusSeat(beat.focus.seat);
+    } else if (beat.focus.kind === "castle") {
+      sceneRef.current?.setCameraPreset("citadel");
+    } else {
+      sceneRef.current?.setCameraPreset("overview");
+    }
+  }, [patchState]);
 
   useEffect(() => {
     const cancelIfTouring = (e: Event) => {
@@ -11268,18 +10895,6 @@ export function PrototypeApp() {
         const ke = e as KeyboardEvent;
         const target = ke.target instanceof Element ? ke.target : null;
         if (target?.closest("input, select, textarea")) return;
-        const k = ke.key.toLowerCase();
-        const cancelsTour =
-          ke.key === "Escape" ||
-          k === "w" ||
-          k === "a" ||
-          k === "s" ||
-          k === "d" ||
-          ke.key === "ArrowUp" ||
-          ke.key === "ArrowDown" ||
-          ke.key === "ArrowLeft" ||
-          ke.key === "ArrowRight";
-        if (!cancelsTour) return;
       }
       if (e.type === "pointerdown") {
         const target = e.target instanceof Element ? e.target : null;
@@ -11302,38 +10917,184 @@ export function PrototypeApp() {
     if (!quiet) stopWelcomeTour();
     setSkylineActive(false);
     setActiveCameraPreset(preset);
-    const sc = sceneRef.current as (MountedObservatoryScene & { setCameraPreset?: (p: string) => void }) | null;
-    sc?.setCameraPreset?.(preset);
-    if (!quiet) {
-      const meta = SHOWCASE_CAMERA_BOOKMARKS.find((b) => b.id === preset);
-      if (meta) showBrassToast("Showcase Camera", meta.label, meta.subtitle, "#d9a24b");
+    if (preset === "free_orbit") {
+      setModeClean("free");
     }
-  }, [stopWelcomeTour, showBrassToast]);
+    const sc = sceneRef.current;
+    sc?.setCameraPreset?.(preset as Parameters<MountedObservatoryScene["setCameraPreset"]>[0]);
+    if (!quiet) {
+      soundscape.playCameraSwoop();
+    }
+  }, [stopWelcomeTour, setModeClean]);
 
+  // Data-driven Highlight Reel replacing static startWelcomeTour (Directive #65 §4b & #106 story-arc rules)
   const startWelcomeTour = useCallback(() => {
     stopWelcomeTour();
-    const stops: readonly ShowcaseCameraPreset[] = ["overview", "citadel", "harbor", "street", "suburbs"];
-    const stepMs = 4000;
-    stops.forEach((preset, idx) => {
+    setTitleOverlayOpen(false);
+    const f = frameRef.current;
+    const ms = f?.milestones ?? [];
+    const safeTotal = Math.max(1, f?.totalDays ?? 100);
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // Snapshot user's current position so we restore it cleanly when the reel finishes or is skipped
+    reelSavedPositionRef.current = {
+      day: stateRef.current.day,
+      afterlifeDay: afterlifeDayRef.current,
+    };
+    reelActiveRef.current = true;
+
+    interface ReelShotSpec {
+      day: number;
+      title: string;
+      priority: number;
+      focus: StoryBeat["focus"];
+      act2?: boolean;
+    }
+
+    const candidates: ReelShotSpec[] = [];
+    const pushUnique = (item: ReelShotSpec) => {
+      if (!candidates.some((c) => c.day === item.day && c.title === item.title)) {
+        candidates.push(item);
+      }
+    };
+
+    const milestoneRank = (kind: string, title: string): number => {
+      const k = kind.toLowerCase();
+      const t = title.toLowerCase();
+      if (k === "castle" || t.includes("castle") || t.includes("citadel")) return 100;
+      if (k === "monument" || t.includes("monument") || t.includes("ziggurat")) return 95;
+      if (t.includes("guild")) return 80;
+      if (k === "rank_change" || t.includes("lead") || t.includes("overtake")) return 75;
+      if (k === "wealth") return 70;
+      if (k === "policy") return 55;
+      return 40;
+    };
+
+    for (const m of ms) {
+      if (m.day >= safeTotal) continue;
+      const prio = milestoneRank(m.kind, m.title);
+      if (prio < 55) continue;
+      pushUnique({
+        day: m.day,
+        title: m.title,
+        priority: prio,
+        focus: m.kind === "castle" || m.kind === "monument" ? { kind: "castle", radius: 26 } : { kind: "world", radius: 54 },
+      });
+    }
+
+    const beatRank = (kind: StoryBeat["kind"]): number => {
+      if (kind === "castle_up") return 100;
+      if (kind === "monument_done") return 95;
+      if (kind === "first_guild") return 80;
+      if (kind === "rank_change") return 75;
+      if (kind === "wealth_cross") return 70;
+      if (kind === "monument_started" || kind === "trade_boom") return 60;
+      return 0;
+    };
+
+    for (const b of chronicleLog) {
+      if (b.day >= safeTotal) continue;
+      const prio = beatRank(b.kind);
+      if (prio <= 0) continue;
+      pushUnique({
+        day: b.day,
+        title: b.title,
+        priority: prio,
+        focus: b.focus,
+      });
+    }
+
+    // Rank by dramatic priority, take top 4, then sort chronologically into a true rising story arc
+    const topAct1 = candidates
+      .sort((a, b) => b.priority - a.priority || a.day - b.day)
+      .slice(0, 4)
+      .sort((a, b) => a.day - b.day);
+
+    // Always culminate on the Day-100 "the last thought" shot, then the Act II multiple if one exists
+    const arc: ReelShotSpec[] = [...topAct1];
+    arc.push({
+      day: safeTotal,
+      title: `Day ${safeTotal} — the last thought`,
+      priority: 100,
+      focus: { kind: "world", radius: 60 },
+    });
+    const validAfter = isValidAfterlifeSeries(afterlifeSeriesRef.current) ? afterlifeSeriesRef.current : null;
+    if (validAfter && validAfter.lastDay > safeTotal) {
+      arc.push({
+        day: validAfter.lastDay,
+        title: `×${validAfter.multToEnd.toFixed(1)} since the minds went quiet`,
+        priority: 90,
+        focus: { kind: "world", radius: 62 },
+        act2: true,
+      });
+    }
+
+    const stepMs = 4800;
+
+    if (topAct1.length >= 2 || arc.length >= 3) {
+      arc.forEach((item, idx) => {
+        const id = window.setTimeout(() => {
+          setReelCaption({ day: item.day, title: item.title });
+          if (item.act2) {
+            setAfterlifeDay(item.day);
+          } else {
+            setAfterlifeDay(null);
+            patchState({ day: Math.max(1, Math.min(safeTotal, item.day)), playing: false });
+          }
+          executeDirectorShot({
+            id: `reel:${idx}:${item.day}`,
+            beatId: `reel:${idx}`,
+            day: item.day,
+            focus: item.focus,
+            durationMs: reduced ? 400 : 2000,
+            ease: reduced ? "cut" : "glide",
+            dwellMs: 2800,
+            orbitDegPerSec: reduced ? 0 : 3.2,
+            title: item.title,
+            line: "",
+          });
+        }, idx * stepMs);
+        welcomeTourTimersRef.current.push(id);
+      });
+      const endId = window.setTimeout(() => {
+        stopWelcomeTour();
+      }, arc.length * stepMs);
+      welcomeTourTimersRef.current.push(endId);
+      return;
+    }
+
+    // Fallback when fewer than 3 qualifying beats exist: establishing -> harbor -> citadel via directShot
+    const fallbackStops: ReadonlyArray<{ title: string; focus: StoryBeat["focus"] }> = [
+      { title: "Valley Overview", focus: { kind: "world", radius: 60 } },
+      { title: "River & Harbor", focus: { kind: "world", pos: [-18, 6, 32], radius: 44 } },
+      { title: "Citadel Piazza", focus: { kind: "castle", radius: 26 } },
+    ];
+    fallbackStops.forEach((stop, idx) => {
       const id = window.setTimeout(() => {
-        triggerShowcaseCameraPreset(preset, true);
-        const meta = SHOWCASE_CAMERA_BOOKMARKS.find((b) => b.id === preset);
-        if (meta) {
-          showBrassToast(
-            `20s Guided Tour · ${idx + 1}/${stops.length}`,
-            meta.label,
-            meta.subtitle,
-            "#d9a24b",
-          );
-        }
+        setReelCaption({ day: f?.day ?? stateRef.current.day, title: stop.title });
+        executeDirectorShot({
+          id: `reel:fallback:${idx}`,
+          beatId: `reel:fallback:${idx}`,
+          day: f?.day ?? stateRef.current.day,
+          focus: stop.focus,
+          durationMs: reduced ? 400 : 2000,
+          ease: reduced ? "cut" : "glide",
+          dwellMs: 2800,
+          orbitDegPerSec: reduced ? 0 : 3.0,
+          title: stop.title,
+          line: "",
+        });
       }, idx * stepMs);
       welcomeTourTimersRef.current.push(id);
     });
     const endId = window.setTimeout(() => {
-      welcomeTourTimersRef.current = [];
-    }, stops.length * stepMs);
+      stopWelcomeTour();
+    }, fallbackStops.length * stepMs);
     welcomeTourTimersRef.current.push(endId);
-  }, [stopWelcomeTour, triggerShowcaseCameraPreset, showBrassToast]);
+  }, [stopWelcomeTour, chronicleLog, patchState, executeDirectorShot]);
 
   const focusSelectedBuilding = useCallback((b: SelectedBuilding) => {
     stopWelcomeTour();
@@ -11371,7 +11132,7 @@ export function PrototypeApp() {
   useEffect(() => {
     const sc = sceneRef.current as (MountedObservatoryScene & { setHideHud?: (hidden: boolean) => void }) | null;
     sc?.setHideHud?.(state.cinema);
-  }, [state.cinema]);
+  }, [sceneRequested, state.cinema]);
 
   // Celebratory Peak-End toast + chime when scrubbing/playing across city tier level-ups on maxed showcase cities!
   useEffect(() => {
@@ -11471,11 +11232,55 @@ export function PrototypeApp() {
       return;
     }
     setCorpusNotice(null);
+    setTitleOverlayOpen(false);
     const resolved = resolveInitialSource(runsRef.current, run.id);
+    // Directive §4e: Alternate timeline switch keeps camera pose + current day (clamped) + crossfade veil + 2s title card
+    const sc = sceneRef.current;
+    if (sc && stateRef.current.sourceId !== resolved.sourceId) {
+      try {
+        const pose = sc.getCameraPose();
+        if (pose.length >= 6) {
+          pendingBranchPoseRef.current = { sourceId: resolved.sourceId, pose };
+        }
+        const snap = sc.captureDataUrl();
+        if (snap) {
+          setBranchVeilUrl(snap);
+          if (branchVeilTimerRef.current != null) window.clearTimeout(branchVeilTimerRef.current);
+          branchVeilTimerRef.current = window.setTimeout(() => {
+            setBranchVeilUrl(null);
+            branchVeilTimerRef.current = null;
+          }, 1200);
+        }
+      } catch {
+        /* ignore canvas capture errors */
+      }
+      const enriched = enrichRunOption(run);
+      const d100 = enriched.finalScore > 0 ? fmtStat(enriched.finalScore) : "—";
+      const multStr =
+        enriched.afterlifeLastScore && enriched.finalScore > 0
+          ? `×${(enriched.afterlifeLastScore / enriched.finalScore).toFixed(1)} at D${enriched.afterlifeLastDay ?? 400}`
+          : `${enriched.days || 100} days recorded`;
+      setBranchTitleCard({
+        title: enriched.modelName || enriched.displayTitle,
+        accent: enriched.labColor || "#24476e",
+        stats: `${enriched.agents} agents · D100 ${d100} · ${multStr}`,
+      });
+      if (branchCardTimerRef.current != null) window.clearTimeout(branchCardTimerRef.current);
+      branchCardTimerRef.current = window.setTimeout(() => {
+        setBranchTitleCard(null);
+        branchCardTimerRef.current = null;
+      }, 2100);
+      soundscape.playBranchSwitch();
+    }
+    const maxNewDay = Math.max(1, run.days || resolved.defaultDay || 100);
+    const keptDay =
+      sc && stateRef.current.sourceId !== "auto" && stateRef.current.sourceId !== resolved.sourceId
+        ? Math.max(1, Math.min(maxNewDay, stateRef.current.day))
+        : resolved.defaultDay;
     setFocusMessageId(null);
     patchState({
       sourceId: resolved.sourceId,
-      day: resolved.defaultDay,
+      day: keptDay,
       selectedSeat: null,
       selectedPolicyId: null,
       selectedCartId: null,
@@ -11483,10 +11288,28 @@ export function PrototypeApp() {
     });
   }, [patchState, launchClassicMaxedCity]);
 
+  const cycleSiblingBranch = useCallback((dir: 1 | -1) => {
+    const enriched = runsRef.current.map(enrichRunOption);
+    const next = findSiblingBranch(enriched, stateRef.current.sourceId, dir);
+    if (next) selectRunOption(next);
+  }, [selectRunOption]);
+
   const handleScrubbingChange = useCallback((active: boolean) => {
     setIsScrubbing(active);
     if (!active) {
+      if (previewRafRef.current != null) {
+        cancelAnimationFrame(previewRafRef.current);
+        previewRafRef.current = null;
+      }
+      const pending = pendingPreviewFrameRef.current;
+      pendingPreviewFrameRef.current = null;
       lastAct1AdvanceTsRef.current = performance.now();
+      const targetFrame = pending ?? frameRef.current;
+      if (targetFrame && sceneRef.current) {
+        (sceneRef.current as MountedObservatoryScene & {
+          setFrame: (frame: ResearchDayFrame, opts?: { mode?: "preview" | "commit" }) => void;
+        }).setFrame(targetFrame, { mode: "commit" });
+      }
     }
   }, []);
 
@@ -11542,27 +11365,87 @@ export function PrototypeApp() {
   useEffect(() => {
     const anyModalOpen = findingsOpen || archiveOpen || scoresOpen || infoOpen || blueprintStudioOpen || shareOpen;
     const onKey = (e: KeyboardEvent) => {
+      if (lastThoughtActiveRef.current) {
+        if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
+          e.preventDefault();
+          finishLastThoughtCeremony(true);
+        }
+        return;
+      }
       if (e.key === "Escape") {
-        if (e.defaultPrevented || document.querySelector(".obs-cluster-picker")) return;
-        if (runStudioOpen) { setRunStudioOpen(false); return; }
-        if (blueprintStudioOpen) { setBlueprintStudioOpen(false); return; }
-        if (storyActive) { setStoryActive(false); return; }
-        if (shareOpen) { setShareOpen(false); return; }
-        if (craftOpen) { setCraftOpen(false); return; }
-        if (hubSection !== null) { setHubSection(null); return; }
-        if (railMenu !== "none") { setRailMenu("none"); return; }
-        if (findingsOpen) { setFindingsOpen(false); return; }
-        if (archiveOpen) { setArchiveOpen(false); return; }
-        if (scoresOpen) { setScoresOpen(false); return; }
-        if (infoOpen) { setInfoOpen(false); return; }
-        if (leftDrawer !== "none") { setLeftDrawer("none"); return; }
-        setHelpOpen(false);
-        if(!stateRef.current.cinema)setVessel(null);
-        setState((prev) => (prev.cinema
-          ? { ...prev, cinema: false }
-          : prev.selectedPolicyId
-            ? { ...prev, selectedPolicyId: null }
-            : { ...prev, selectedSeat: null, selectedCartId: null, selectedBuilding: null }));
+        if (document.querySelector(".obs-cluster-picker")) return;
+        // 1. Modals
+        if (findingsOpen) { e.preventDefault(); setFindingsOpen(false); return; }
+        if (archiveOpen) { e.preventDefault(); setArchiveOpen(false); return; }
+        if (scoresOpen) { e.preventDefault(); setScoresOpen(false); return; }
+        if (infoOpen) { e.preventDefault(); setInfoOpen(false); return; }
+        if (helpOpen) { e.preventDefault(); setHelpOpen(false); return; }
+        if (blueprintStudioOpen) { e.preventDefault(); setBlueprintStudioOpen(false); return; }
+        if (shareOpen) { e.preventDefault(); setShareOpen(false); return; }
+        if (craftOpen) { e.preventDefault(); setCraftOpen(false); return; }
+        if (runStudioOpen) { e.preventDefault(); setRunStudioOpen(false); return; }
+        if (titleOverlayOpen) { e.preventDefault(); setTitleOverlayOpen(false); runOpeningFlight(); return; }
+        if (chronicleLogOpen) { e.preventDefault(); setChronicleLogOpen(false); return; }
+        if (storyActive) { e.preventDefault(); setStoryActive(false); return; }
+        if (hubSection !== null) { e.preventDefault(); setHubSection(null); return; }
+        if (e.defaultPrevented) return;
+        // 2. West popovers
+        if (dockOpen) { e.preventDefault(); setDockOpen(false); return; }
+        if (railMenu !== "none") { e.preventDefault(); setRailMenu("none"); return; }
+        if (seatDirectoryOpen) { e.preventDefault(); setSeatDirectoryOpen(false); return; }
+        if (leftDrawer !== "none") { e.preventDefault(); setLeftDrawer("none"); return; }
+        if (directorMode === "follow") { e.preventDefault(); setModeClean("director"); return; }
+        // 3. Highlighted / selected message
+        if (selectedMessageId !== null || highlightedMessageId !== null) {
+          e.preventDefault();
+          setSelectedMessageId(null);
+          setHighlightedMessageId(null);
+          return;
+        }
+        // 4. Selection (cinema / policy / agent / building / cart / study / vessel / camera)
+        if (stateRef.current.cinema) {
+          e.preventDefault();
+          patchState({ cinema: false });
+          return;
+        }
+        if (stateRef.current.selectedPolicyId) {
+          e.preventDefault();
+          patchState({ selectedPolicyId: null });
+          return;
+        }
+        if (
+          stateRef.current.selectedSeat ||
+          stateRef.current.selectedCartId ||
+          stateRef.current.selectedBuilding ||
+          vessel ||
+          studyOpen ||
+          cameraMenu
+        ) {
+          e.preventDefault();
+          setVessel(null);
+          setStudyOpen(false);
+          setCameraMenu(false);
+          setFocusMessageId(null);
+          setEast(stateRef.current.view === "agents" ? { mode: "all", collapsed: true } : { mode: null, collapsed: false });
+          patchState({ selectedSeat: null, selectedPolicyId: null, selectedCartId: null, selectedBuilding: null });
+          return;
+        }
+        // 5. Expanded All agents (collapses to tab — never leaves Agents lens)
+        if (stateRef.current.view === "agents" && eastRef.current.mode === "all" && !eastRef.current.collapsed) {
+          e.preventDefault();
+          setEast({ mode: "all", collapsed: true });
+          return;
+        }
+        // 6. Curtain (never changes lens)
+        if (stateRef.current.splitCompare) {
+          e.preventDefault();
+          const sc = sceneRef.current as (MountedObservatoryScene & {
+            setCurtainSplit?: (enabled: boolean, xRatio01: number, rightViewSpec?: InfoView) => void;
+          }) | null;
+          sc?.setCurtainSplit?.(false, 0.5);
+          patchState({ splitCompare: false });
+          return;
+        }
         return;
       }
       if (anyModalOpen) return;
@@ -11572,35 +11455,86 @@ export function PrototypeApp() {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const onInteractiveControl = Boolean(target.closest("[role='slider'], [role='separator']"));
       const k = e.key.toLowerCase();
-      if (k === "1") patchState({ view: "city" });
-      else if (k === "2") patchState({ view: "policies" });
-      else if (k === "3") patchState({ view: "signals" });
-      else if (k === "4") patchState({ view: "trade" });
-      else if (k === "5") patchState({ view: "awake" });
+      if (k === "1") selectLens("city");
+      else if (k === "2") selectLens("agents");
+      else if (k === "3") selectLens("policies");
+      else if (k === "4") selectLens("signals");
+      else if (k === "5") selectLens("trade");
+      else if (k === "6") selectLens("awake");
+      else if (k === "7") selectLens("score");
+      else if (k === "8") selectLens("custom");
       else if (k === "z") triggerZoom("street");
       else if (k === "x") triggerZoom("district");
       else if (k === "c") triggerZoom("macro");
-      else if (k === "v" && !e.repeat) setState((prev) => ({ ...prev, splitCompare: !prev.splitCompare }));
+      else if (k === "v" && !e.repeat) {
+        toggleSplitCompare();
+      }
+      else if (e.shiftKey && k === "l" && !e.repeat) {
+        e.preventDefault();
+        toggleFilterEnabled(!legendFilter.filterEnabled);
+      }
+      else if (k === "l" && !e.repeat) {
+        e.preventDefault();
+        setLegendFilter((prev) => {
+          if (prev.legendOpen) return closeLegendKeepFilter(prev);
+          if (prev.activeView === "city") return selectLensWithLegend(prev, prev.lastNonCityView);
+          return { ...prev, legendOpen: true };
+        });
+      }
       else if (e.shiftKey && k === "n" && !e.repeat) {
         e.preventDefault();
         setRunStudioOpen((open) => !open);
       }
       else if (k === "n") setState((prev) => ({ ...prev, showLabels: !prev.showLabels }));
       else if (k === "g" && !e.repeat) toggleHubSection("citizens");
-      else if (k === "b" && !e.repeat) toggleHubSection("board");
       else if (k === "r" && !e.repeat) {
+        setTitleOverlayOpen(false);
         setArchiveOpen(true);
         setScoresOpen(false);
         setFindingsOpen(false);
         setInfoOpen(false);
       }
-      else if (k === "f" && !e.repeat) {
+      else if (e.key === "[" && !e.repeat) {
+        e.preventDefault();
+        cycleSiblingBranch(-1);
+      }
+      else if (e.key === "]" && !e.repeat) {
+        e.preventDefault();
+        cycleSiblingBranch(1);
+      }
+      else if (k === "d" && !e.repeat) {
+        e.preventDefault();
+        toggleDirectorMode();
+      }
+      else if (k === "m" && !e.repeat) {
+        e.preventDefault();
+        handleToggleAudio();
+      }
+      else if (k === "t" && !e.repeat) {
+        e.preventDefault();
+        if (reelCaption) stopWelcomeTour();
+        else startWelcomeTour();
+      }
+      else if (e.shiftKey && k === "f" && !e.repeat) {
         setFindingsOpen(true);
         setArchiveOpen(false);
         setScoresOpen(false);
         setInfoOpen(false);
       }
-      else if (k === "i") { setInfoOpen((v) => !v); setScoresOpen(false); setArchiveOpen(false); setFindingsOpen(false); }
+      else if (k === "f" && !e.repeat) {
+        e.preventDefault();
+        toggleFollowAgent();
+      }
+      else if (e.shiftKey && k === "i" && !e.repeat) {
+        setInfoOpen((v) => !v);
+        setScoresOpen(false);
+        setArchiveOpen(false);
+        setFindingsOpen(false);
+      }
+      else if (k === "i" && !e.repeat) {
+        e.preventDefault();
+        triggerShowcaseCameraPreset("isometric");
+      }
       else if (k === "e" && !e.repeat) {
         setScoresOpen(true);
         setScoresTab("overview");
@@ -11612,7 +11546,14 @@ export function PrototypeApp() {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
-      else if (k === "h") { e.preventDefault(); setState((prev) => ({ ...prev, cinema: !prev.cinema })); }
+      else if (e.shiftKey && k === "h" && !e.repeat) {
+        e.preventDefault();
+        setState((prev) => ({ ...prev, cinema: !prev.cinema }));
+      }
+      else if (k === "h" && !e.repeat) {
+        e.preventDefault();
+        setChronicleLogOpen((v) => !v);
+      }
       else if (e.key === "Tab" && stateRef.current.cinema) {
         // Tab cleanly restores HUD from Clean HUD for keyboard-first accessibility!
         e.preventDefault();
@@ -11673,7 +11614,46 @@ export function PrototypeApp() {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [patchState, togglePlayback, triggerZoom, findingsOpen, archiveOpen, scoresOpen, infoOpen, blueprintStudioOpen, runStudioOpen, shareOpen, craftOpen, leftDrawer, hubSection, railMenu, toggleHubSection]);
+  }, [
+    patchState,
+    togglePlayback,
+    triggerZoom,
+    findingsOpen,
+    archiveOpen,
+    scoresOpen,
+    infoOpen,
+    helpOpen,
+    blueprintStudioOpen,
+    runStudioOpen,
+    shareOpen,
+    craftOpen,
+    leftDrawer,
+    hubSection,
+    railMenu,
+    dockOpen,
+    seatDirectoryOpen,
+    selectedMessageId,
+    highlightedMessageId,
+    vessel,
+    studyOpen,
+    cameraMenu,
+    toggleSplitCompare,
+    toggleHubSection,
+    titleOverlayOpen,
+    chronicleLogOpen,
+    directorMode,
+    reelCaption,
+    runOpeningFlight,
+    finishLastThoughtCeremony,
+    setModeClean,
+    cycleSiblingBranch,
+    toggleDirectorMode,
+    handleToggleAudio,
+    stopWelcomeTour,
+    startWelcomeTour,
+    toggleFollowAgent,
+    triggerShowcaseCameraPreset,
+  ]);
 
   const selectedAgent = useMemo(
     () => (state.selectedSeat && frame ? frame.agents.find((a) => a.seat === state.selectedSeat) ?? null : null),
@@ -11735,6 +11715,12 @@ export function PrototypeApp() {
     }
     return null;
   }, [runs, state.sourceId, frame, timeline]);
+
+  // Anchor 3D Score Bars to the active run's Act I Day 100 scale so towers start at building level on Day 1 and ONLY rise monotonically!
+  useEffect(() => {
+    const scale = activeRunEnriched?.finalScore ?? 0;
+    if (scale > 0) sceneRef.current?.setRunScaleScore(scale);
+  }, [activeRunEnriched?.id, activeRunEnriched?.finalScore]);
 
   // ── Cycle 5/6 Coupled Live Simulation Studio, Runner Bridge & Incremental Live Streaming ──
   const existingRunNames = useMemo(() => runs.map((r) => r.name), [runs]);
@@ -11839,36 +11825,7 @@ export function PrototypeApp() {
     return { isLiveRun, committedDays, targetDays };
   }, [runs, state.sourceId, runnerJobs, liveOverride, frame?.totalDays]);
 
-  // C7-SK-1: Push active HUD drawer safe-zone insets into Three.js 3D bubble & nameplate culling
-  useEffect(() => {
-    const sc = sceneRef.current;
-    if (!sc) return;
-    if (state.cinema) {
-      sc.setHudSafeInsets({ top: 0, right: 0, bottom: 0, left: 0 });
-      return;
-    }
-    const hasInspector = Boolean(vessel || studyOpen || cameraMenu || state.selectedSeat || state.selectedBuilding || state.selectedCartId);
-    const right = Math.max(
-      runStudioOpen ? 464 : 0,
-      liveDockOpen || dockExpanded ? 436 : 0,
-      hasInspector ? 384 : 0,
-    );
-    const bottom = productionOpen ? 296 : 0;
-    const left = hubSection !== null ? 440 : 0;
-    sc.setHudSafeInsets({ top: 0, right, bottom, left });
-  }, [
-    Boolean(frame),
-    studyOpen, cameraMenu,
-    state.cinema,
-    productionOpen,
-    runStudioOpen,
-    liveDockOpen,
-    dockExpanded,
-    hubSection,
-    state.selectedSeat,
-    state.selectedBuilding,
-    state.selectedCartId,
-  ]);
+  // Safe area insets are published by the unified `publishSafeArea` effect above (§6.3).
 
   // Smoothly track selected agent in 3D when Follow Cam is enabled in AgentInspectorDrawer
   useEffect(() => {
@@ -11882,20 +11839,36 @@ export function PrototypeApp() {
     setFollowingLive(true);
   }, [state.sourceId]);
 
-  // Probe local runner bridge capabilities once on mount (404 on static hosts -> graceful fallback)
+  // Probe local runner bridge capabilities lazily after mount (deferred so run-studio stays out of main.js!)
   useEffect(() => {
     let alive = true;
-    void fetchRunnerCapabilities().then((caps) => {
+    const probe = () => {
       if (!alive) return;
-      setRunnerCaps(caps);
-      if (caps.localRunner) {
-        void fetchRunnerJobs().then((jobs) => {
-          if (alive) setRunnerJobs(jobs);
+      void fetch(resolvePublicUrl("/api/runner/capabilities"), { cache: "no-store" })
+        .then(async (resp) => {
+          if (!resp.ok) return null;
+          return (await resp.json()) as RunnerCapabilities;
+        })
+        .then((caps) => {
+          if (!alive || !caps) return;
+          setRunnerCaps(caps);
+          if (caps.localRunner) {
+            void loadRunStudioModule()
+              .then((m) => m.fetchRunnerJobs())
+              .then((jobs) => {
+                if (alive) setRunnerJobs(jobs);
+              })
+              .catch(() => {});
+          }
+        })
+        .catch(() => {
+          /* static hosting without local runner */
         });
-      }
-    });
+    };
+    const timer = window.setTimeout(probe, 600);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
   }, []);
 
@@ -11949,7 +11922,7 @@ export function PrototypeApp() {
         // Keep existing catalog intact on transient refresh errors
       });
     if (runnerCaps.localRunner) {
-      void fetchRunnerJobs().then((jobs) => setRunnerJobs(jobs));
+      void loadRunStudioModule().then((m) => m.fetchRunnerJobs()).then((jobs) => setRunnerJobs(jobs)).catch(() => {});
     }
   }, [runnerCaps.localRunner]);
 
@@ -11971,11 +11944,12 @@ export function PrototypeApp() {
   );
 
   const handleStopJob = useCallback(async (jobId: string) => {
-    const res = await stopRunnerJob(jobId);
+    const mod = await loadRunStudioModule();
+    const res = await mod.stopRunnerJob(jobId);
     if (res.ok && res.job) {
       setRunnerJobs((prev) => prev.map((j) => (j.id === jobId ? res.job! : j)));
     } else {
-      const fresh = await fetchRunnerJobs();
+      const fresh = await mod.fetchRunnerJobs();
       setRunnerJobs(fresh);
     }
   }, []);
@@ -12036,17 +12010,18 @@ export function PrototypeApp() {
   const handleTriggerAfterlife = useCallback(async () => {
     const runName = activeRunEnriched?.name;
     if (!runName || !runnerCaps.localRunner) return;
-    const res = await startAfterlifeJob(runName, 400);
+    const mod = await loadRunStudioModule();
+    const res = await mod.startAfterlifeJob(runName, 400);
     if (!res.ok) {
-      showBrassToast("0-LLM Act II Unavailable", runName, res.error, "#f87171");
+      showBrassToast("Autonomous era unavailable", runName, res.error, "#f87171");
       return;
     }
     setRunnerJobs((prev) => [res.job, ...prev.filter((j) => j.id !== res.job.id)]);
     pendingAfterlifeRunRef.current = runName;
     showBrassToast(
-      "0-LLM Act II Started",
+      "Running on code alone",
       runName,
-      "Simulating autonomous policy continuation to Day 400 with 0 API calls",
+      "Continuing the city to Day 400 on written programs alone",
       "#34d399",
     );
     handleRefreshCatalog();
@@ -12078,7 +12053,8 @@ export function PrototypeApp() {
     const poll = async () => {
       let latestJobs: RunnerJobInfo[] | null = null;
       if (runnerCaps.localRunner) {
-        latestJobs = await fetchRunnerJobs();
+        const mod = await loadRunStudioModule();
+        latestJobs = await mod.fetchRunnerJobs();
         if (!alive) return;
         setRunnerJobs((prev) => {
           if (
@@ -12868,7 +12844,9 @@ export function PrototypeApp() {
   }, [frame?.totalBuildings, telemetry?.instances]);
   const vw = viewport.w;
   const vh = viewport.h;
-  const splitDividerX = state.splitCompare ? splitRatio * vw : undefined;
+  const splitDividerX = state.splitCompare
+    ? (sceneRef.current?.getCurtainSplitPx?.() ?? Math.round(splitRatio * vw))
+    : undefined;
   const legendWidth = state.splitCompare ? 252 : state.view === "trade" ? 344 : 284;
   const legendHeight = state.view === "signals" ? 495 : state.view === "trade" ? 470 : 340;
   const hudSafeOpts = {
@@ -12888,10 +12866,21 @@ export function PrototypeApp() {
     }
     return map;
   }, [frame]);
+  const frameIdentityKey = frame ? `${frame.sourceId}|${frame.agents.map((a) => a.seat).join(",")}` : "";
   const frameIdentityMap = useMemo(
     () => (frame ? buildAgentIdentityMap(frame.agents) : new Map<string, AgentColorIdentity>()),
-    [frame],
+    [frameIdentityKey],
   );
+  const followTelemetry = useMemo(() => {
+    if (directorMode !== "follow" || !followedSeat || !frame) return null;
+    const ident = frameIdentityMap.get(followedSeat);
+    return deriveFollowTelemetry(
+      prevFollowFrame,
+      frame,
+      followedSeat,
+      ident ? { nickname: ident.nickname, baseHex: ident.baseHex } : undefined,
+    );
+  }, [directorMode, followedSeat, frame, prevFollowFrame, frameIdentityMap]);
   const searchMatches = useMemo(() => {
     if (!frame) return [];
     const base = filterAgents(frame.agents, state.searchQuery, 8);
@@ -12923,7 +12912,7 @@ export function PrototypeApp() {
   const showAfterlifeBanner = false;
 
   return (
-    <div ref={shellRef} data-theme={theme} class={`obs-shell has-topnav${state.cinema ? " cinema" : ""}${state.splitCompare ? " split" : ""}${!state.playing && !state.cinema ? " paused" : ""}${effectiveAfterlifeDay != null ? " in-act2" : ""}${hubSection !== null ? " hub-open" : ""}`}>
+    <div ref={shellRef} data-theme={theme} data-lens={state.view} class={`obs-shell has-topnav${state.cinema ? " cinema" : ""}${state.splitCompare ? " split" : ""}${!state.playing && !state.cinema ? " paused" : ""}${effectiveAfterlifeDay != null ? " in-act2" : ""}${hubSection !== null ? " hub-open" : ""}`}>
       {/* Full-Bleed Daylight 3D City Canvas */}
       <div class="obs-stage">
         <canvas ref={canvasRef} class="obs-canvas" />
@@ -13017,117 +13006,120 @@ export function PrototypeApp() {
           </div>
         )}
 
-        {/* Pixel-Locked Draggable Split Compare Divider + Tags (hidden cleanly in Photo Mode!) */}
-        {state.splitCompare && !state.cinema && (
-          <div class="obs-split-overlay">
-            <div
-              class="obs-split-divider"
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Split compare divider"
-              aria-valuemin={22}
-              aria-valuemax={78}
-              aria-valuenow={Math.round(splitRatio * 100)}
-              tabIndex={0}
-              style={`left:${splitPct}%`}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return;
-                e.stopPropagation();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                splitDraggingRef.current = true;
-                const vw = Math.max(1, window.innerWidth);
-                patchState({ splitRatio: clampSplitRatio(e.clientX / vw) });
-              }}
-              onPointerMove={(e) => {
-                if (!splitDraggingRef.current) return;
-                e.stopPropagation();
-                const vw = Math.max(1, window.innerWidth);
-                patchState({ splitRatio: clampSplitRatio(e.clientX / vw) });
-              }}
-              onPointerUp={(e) => {
-                if (splitDraggingRef.current) {
-                  splitDraggingRef.current = false;
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  }
-                }
-              }}
-              onPointerCancel={() => { splitDraggingRef.current = false; }}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); patchState({ splitRatio: clampSplitRatio(splitRatio - 0.04) }); }
-                else if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); patchState({ splitRatio: clampSplitRatio(splitRatio + 0.04) }); }
-                else if (e.key === "Home") { e.preventDefault(); e.stopPropagation(); patchState({ splitRatio: 0.22 }); }
-                else if (e.key === "End") { e.preventDefault(); e.stopPropagation(); patchState({ splitRatio: 0.78 }); }
-              }}
-              title="Drag to resize Split Compare panes (Left / Right arrow keys)"
-            >
-              <span class="obs-split-line" />
-              <span class="obs-split-grip" aria-hidden="true">⋮</span>
-            </div>
-            {!state.cinema && hubSection === null && (
-              <>
-                <div class="obs-split-tag left" style={`left:calc(${splitPct}% - 12px);top:calc(var(--topnav-bottom, 124px) + 46px);`}>{splitTags.left}</div>
-                <div class="obs-split-tag right" style={`left:calc(${splitPct}% + 12px);top:calc(var(--topnav-bottom, 124px) + 46px);`}>{splitTags.right}</div>
-                <div class="eridu-split-bar" role="toolbar" aria-label="Split Compare lens switcher">
-                  <span class="eridu-split-side-lbl">LEFT: <b>City</b></span>
-                  <span class="eridu-split-sep" aria-hidden="true">◧</span>
-                  <span class="eridu-split-side-lbl">RIGHT:</span>
-                  <div class="eridu-split-lens-group" role="group" aria-label="Right split lens">
-                    {(["policies", "signals", "trade", "awake"] as const).map((lid) => {
-                      const meta = INFO_VIEWS.find((v) => v.id === lid);
-                      const isActive = state.view === lid;
-                      return (
-                        <button
-                          key={lid}
-                          type="button"
-                          class={`eridu-split-pill${isActive ? " is-active" : ""}`}
-                          aria-pressed={isActive}
-                          onClick={() => patchState({ view: lid })}
-                        >
-                          {meta?.short ?? lid}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div class="eridu-split-snap-group" role="group" aria-label="Split position presets">
-                    {([0.35, 0.5, 0.65] as const).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        class={`eridu-split-snap${Math.abs(splitRatio - r) < 0.04 ? " is-active" : ""}`}
-                        onClick={() => patchState({ splitRatio: r })}
-                        title={`Snap divider to ${Math.round(r * 100)}%`}
-                      >
-                        {Math.round(r * 100)}%
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    class="eridu-split-exit"
-                    onClick={() => patchState({ splitCompare: false })}
-                    title="Exit Split Compare (V)"
-                    aria-label="Exit Split Compare"
-                  >
-                    × Exit
-                  </button>
-                </div>
-              </>
-            )}
+        {/* Pixel-Synced Full-Screen Draggable Curtain Overlay (Sprint 5 §2.2) */}
+        {state.splitCompare && (
+          <CurtainOverlay
+            ratio={splitRatio}
+            curtainRef={curtainOverlayRef}
+            onRatioChange={(next) => {
+              const r = clampCurtainRatio(next);
+              const sc = sceneRef.current as (MountedObservatoryScene & {
+                setCurtainSplit?: (enabled: boolean, xRatio01: number, rightViewSpec?: InfoView) => void;
+              }) | null;
+              sc?.setCurtainSplit?.(true, r);
+              patchState({ splitRatio: r });
+            }}
+            onDragRatio={(liveRatio) => {
+              const r = clampCurtainRatio(liveRatio);
+              const sc = sceneRef.current as (MountedObservatoryScene & {
+                setCurtainSplitLive?: (ratio01: number) => void;
+                setCurtainSplit?: (enabled: boolean, xRatio01: number, rightViewSpec?: InfoView) => void;
+              }) | null;
+              curtainDraggingRef.current = true;
+              try {
+                if (sc?.setCurtainSplitLive) sc.setCurtainSplitLive(r);
+                else sc?.setCurtainSplit?.(true, r);
+              } finally {
+                curtainDraggingRef.current = false;
+              }
+            }}
+            onCommitRatio={(finalRatio) => {
+              const r = clampCurtainRatio(finalRatio);
+              const sc = sceneRef.current as (MountedObservatoryScene & {
+                setCurtainSplit?: (enabled: boolean, xRatio01: number, rightViewSpec?: InfoView) => void;
+              }) | null;
+              sc?.setCurtainSplit?.(true, r);
+              patchState({ splitRatio: r });
+            }}
+            leftLabel={splitTags.left}
+            rightLabel={splitTags.right}
+            activeRightView={state.view}
+            onSelectRightView={(lid) => selectLens(lid)}
+            onExit={() => {
+              const sc = sceneRef.current as (MountedObservatoryScene & {
+                setCurtainSplit?: (enabled: boolean, xRatio01: number, rightViewSpec?: InfoView) => void;
+              }) | null;
+              sc?.setCurtainSplit?.(false, 0.5);
+              patchState({ splitCompare: false });
+            }}
+            cinemaMode={state.cinema || cinemaRenderActive}
+            hairline={cinemaCurtainHairline}
+            showLabels={!cinemaRenderActive && hubSection === null}
+          />
+        )}
+
+        {/* Deterministic 4K Storyboard Broadcast Title Cards & Sunrise Brand Intro/Outro/Watermark */}
+        <CinemaTitleLayer cards={cinemaTitleCards} />
+        {(cinemaBrandOverlay.intro || cinemaBrandOverlay.outro || cinemaBrandOverlay.watermark) && (
+          <CinemaBrandOverlay brand={cinemaBrandOverlay} />
+        )}
+
+        {/* Day-100 Ceremony when in cinema render mode (HUD unmounted; Opus #206 #3 no-blur scrim + >=44px heading / >=18px sub) */}
+        {cinemaRenderActive && lastThoughtState && (
+          <div
+            class="eridu-last-thought"
+            role="dialog"
+            aria-label="Day 100 — the last thought"
+            style="position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);padding:52px 64px;background:linear-gradient(to bottom,rgba(10,11,15,0) 0%,rgba(10,11,15,0.35) 26%,rgba(10,11,15,0.38) 74%,rgba(10,11,15,0) 100%);text-align:center;pointer-events:none;z-index:74;color:#fbf6ec;text-shadow:0 1px 2px rgba(0,0,0,0.92),0 2px 16px rgba(0,0,0,0.62);"
+          >
+            <h2 style="margin:0;font:500 50px/1.15 var(--font-serif,Georgia,serif);letter-spacing:0.03em;color:#fbf6ec;">
+              Day {lastThoughtState.day} — the last thought.
+            </h2>
+            <p style="margin:12px auto 0;max-width:780px;font:500 20px/1.45 var(--font-sans,system-ui);color:rgba(251,246,236,0.94);">
+              {lastThoughtState.hasContinuation
+                ? `${lastThoughtState.agentCount} minds go quiet. ${fmtStat(lastThoughtState.totalPolicies)} ${lastThoughtState.totalPolicies === 1 ? "program" : "programs"} they wrote ${lastThoughtState.totalPolicies === 1 ? "keeps" : "keep"} running.`
+                : `${lastThoughtState.agentCount} minds go quiet. Their ${fmtStat(lastThoughtState.totalPolicies)} ${lastThoughtState.totalPolicies === 1 ? "program remains" : "programs remain"}.`}
+            </p>
           </div>
         )}
 
         {/* Isolated 30Hz Projected District Nameplates & Live Overhead Speech Bubbles (ZERO PrototypeApp root re-renders!) */}
+        {/* In Agents/Policies/Signals lenses, DOM seat medallions own all seat & landmark tags (§2.3, §2.4). */}
         <ProjectedOverlaysHost
           store={overlayStoreRef.current}
-          showLabels={state.showLabels}
-          showSpeechBubbles={state.showSpeechBubbles}
-          cinema={state.cinema}
+          showLabels={
+            state.showLabels &&
+            !titleOverlayOpen &&
+            !lastThoughtState &&
+            state.view !== "agents" &&
+            state.view !== "policies" &&
+            state.view !== "signals" &&
+            state.view !== "trade"
+          }
+          hideLegacyLandmarks={state.view !== "city"}
+          showSpeechBubbles={
+            state.showSpeechBubbles &&
+            !titleOverlayOpen &&
+            !lastThoughtState &&
+            state.view !== "policies" &&
+            (state.view !== "agents" ||
+              (((state.stageFlows?.mask ?? DEFAULT_STAGE_FLOW_CONFIG.mask) & StageFlowFlag.MESSAGES_BOARD) !== 0))
+          }
+          labelLiftPx={state.view === "agents" ? 64 : 0}
+          cinema={state.cinema || titleOverlayOpen || lastThoughtState !== null}
           infoOpen={infoOpen}
           effectiveAfterlifeDay={effectiveAfterlifeDay}
           selectedSeat={state.selectedSeat}
-          suppressUnselectedOverlays={Boolean(state.selectedBuilding || productionOpen || runStudioOpen)}
+          suppressUnselectedOverlays={Boolean(
+            titleOverlayOpen ||
+            lastThoughtState ||
+            state.selectedBuilding ||
+            productionOpen ||
+            runStudioOpen ||
+            (telemetry?.detectedZoom ?? state.zoom) !== "street",
+          )}
           suppressSelectedBubble={Boolean(state.selectedSeat && eastFolioTab === "messages")}
+          suppressBubbleSeat={directorMode === "follow" && !state.selectedSeat && followTelemetry?.quote ? followedSeat : null}
           vw={vw}
           vh={vh}
           hudSafeOpts={hudSafeOpts}
@@ -13158,10 +13150,9 @@ export function PrototypeApp() {
         </div>
       )}
       {error && !loadError && <div class="obs-error" role="alert">{error}</div>}
-      {loading && !frame && !error && !loadError && <div class="obs-loading">Loading ERiDU v11 observatory…</div>}
 
-      {/* Photo / Showcase Mode: Whisper-subtle restore badge + Capture PNG (excluded from canvas-only captureSnapshotPng!) */}
-      {state.cinema && (
+      {/* Photo / Showcase Mode: Whisper-subtle restore badge + Capture PNG (unmounted in offline 4K cinema mode!) */}
+      {state.cinema && !cinemaRenderActive && (
         <div class="obs-cinema-bar" style="position:fixed;right:16px;bottom:14px;z-index:15;display:inline-flex;gap:8px;align-items:center;">
           <button
             type="button"
@@ -13187,11 +13178,11 @@ export function PrototypeApp() {
         </div>
       )}
 
-      {/* Minimal Game-UI HUD Overlay */}
-      {!state.cinema && (
+      {/* Minimal Game-UI HUD Overlay (cleanly UNMOUNTED during 4K cinema renders — Opus R1 §4.3!) */}
+      {!state.cinema && !cinemaRenderActive && (
         <div class="obs-hud">
-          {/* North Marginalia (Archival Atlas 44px Identity, Canonical Score & Tools Popover) */}
-          {hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (() => {
+          {/* North Marginalia (Archival Atlas Floating Northwest + Northeast Plates — hidden cleanly during Opening Title & Day-100 Ceremony) */}
+          {!titleOverlayOpen && !lastThoughtState && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (() => {
             const liveCityMaxLvl = frame
               ? Math.max(
                   1,
@@ -13212,6 +13203,18 @@ export function PrototypeApp() {
             const hasSkyscrapers = Boolean((frame?.towers?.length ?? 0) > 0 || bpCount > 0);
             return (
               <TopNavigationBarAtlas
+                onOpenDisplay={() => {
+                  setDockOpen(false);
+                  setSeatDirectoryOpen(false);
+                  setCameraMenu(false);
+                  setRailMenu((m) => {
+                    const next = m === "studio" ? "none" : "studio";
+                    if (next === "studio" && viewport.w < 900) {
+                      setEast((e) => (e.mode ? { ...e, collapsed: true } : e));
+                    }
+                    return next;
+                  });
+                }}
                 onOpenCamera={frame && !frame.isSynthetic && effectiveAfterlifeDay==null ? () => {
                   setStudyOpen(false);
                   setCameraMenu(true);
@@ -13269,17 +13272,13 @@ export function PrototypeApp() {
                   setShareOpen((v) => !v);
                   setCraftOpen(false);
                   setRailMenu("none");
+                  setDockOpen(false);
+                  setSeatDirectoryOpen(false);
                   setInfoOpen(false);
                   setLiveDockOpen(false);
                 }}
                 onEnterPhotoMode={enterPhotoMode}
-                onToggleSplitCompare={() => {
-                  const nextSplit = !state.splitCompare;
-                  patchState({
-                    splitCompare: nextSplit,
-                    view: nextSplit && state.view === "city" ? "trade" : state.view,
-                  });
-                }}
+                onToggleSplitCompare={toggleSplitCompare}
                 splitCompareActive={state.splitCompare}
                 onTriggerSkyline={triggerSkylineCamera}
                 hasSkyscrapers={hasSkyscrapers}
@@ -13290,207 +13289,137 @@ export function PrototypeApp() {
                   setShareOpen(false);
                 }}
                 liveDockOpen={liveDockOpen}
+                audioEnabled={audioEnabled}
+                onToggleAudio={handleToggleAudio}
+                cameraModeLabel={
+                  directorMode === "follow"
+                    ? `Follow · ${frameIdentityMap.get(followedSeat ?? "")?.nickname ?? followedSeat ?? "Agent"}`
+                    : directorMode === "director"
+                      ? "Director"
+                      : "Free Orbit"
+                }
+                onOpenCameraDirector={() => toggleDirectorMode()}
               />
             );
           })()}
 
-          {/* West Index Rail — 44px Archival Parchment Vertical Strip (5 Quiet Monochrome Icon Destinations) */}
-          <nav class="obs-left-rail is-minimal-rail" aria-label="ERiDU Primary Views">
-            <button
-              type="button"
-              class="eridu-rail-emblem"
-              onClick={() => {
+          {/* Physical Expanding Button-Board Left Dock (zero outer railing when folded — PI Vision & Opus R1 §2.1!) */}
+          {!titleOverlayOpen && !lastThoughtState && (
+            <ExpandingDock
+              activeView={state.view}
+              filterEnabled={state.view !== "city"}
+              splitCompare={state.splitCompare}
+              hubSection={seatDirectoryOpen ? "citizens" : hubSection}
+              findingsOpen={findingsOpen}
+              displayOpen={railMenu === "studio"}
+              open={dockOpen}
+              onOpenChange={(nextOpen) => {
+                setDockOpen(nextOpen);
+                if (nextOpen) {
+                  setRailMenu("none");
+                  setSeatDirectoryOpen(false);
+                  setCameraMenu(false);
+                  if (viewport.w < 900) {
+                    setLegendFilter((lf) => ({ ...lf, legendOpen: false }));
+                    setEast((e) => (e.mode ? { ...e, collapsed: true } : e));
+                  }
+                }
+              }}
+              theme={theme}
+              lensCounts={
+                frame && !frame.isSynthetic && effectiveAfterlifeDay == null
+                  ? {
+                      policies: frame.totalPolicies,
+                      signals: frame.signalEdges.length,
+                      trade: frame.carts.length,
+                      awake: frame.asleepCount,
+                    }
+                  : undefined
+              }
+              onSelectView={(v) => {
                 setHubSection(null);
                 setRailMenu("none");
+                setSeatDirectoryOpen(false);
+                selectLens(v);
+              }}
+              onToggleCustomFilter={() => {
+                setHubSection(null);
+                setRailMenu("none");
+                setSeatDirectoryOpen(false);
+                selectLens("custom");
+              }}
+              onToggleSplitCompare={toggleSplitCompare}
+              onOpenCitizens={() => {
+                setCameraMenu(false);
+                if (viewport.w < 900) {
+                  setEast((e) => (e.mode ? { ...e, collapsed: true } : e));
+                }
+                toggleHubSection("citizens", false);
+              }}
+              onOpenNetworks={() => toggleHubSection("messages", false)}
+              onToggleFindings={() => {
+                setSeatDirectoryOpen(false);
+                setDockOpen(false);
+                setRailMenu("none");
+                if (findingsOpen) setFindingsOpen(false);
+                else openFindingsModal();
+              }}
+              onPrefetchCitizens={prefetchCitizensHub}
+              onPrefetchNetworks={prefetchCitizensHub}
+              onPrefetchFindings={prefetchFindingsModal}
+              onToggleDisplay={() => {
+                setDockOpen(false);
+                setHubSection(null);
+                setSeatDirectoryOpen(false);
+                setCameraMenu(false);
+                setRailMenu((m) => {
+                  const next = m === "studio" ? "none" : "studio";
+                  if (next === "studio" && viewport.w < 900) {
+                    setEast((e) => (e.mode ? { ...e, collapsed: true } : e));
+                  }
+                  return next;
+                });
+              }}
+              onReturnHome={() => {
+                setHubSection(null);
+                setRailMenu("none");
+                setSeatDirectoryOpen(false);
                 setFindingsOpen(false);
                 setScoresOpen(false);
                 setArchiveOpen(false);
                 setLiveDockOpen(false);
-                patchState({ view: "city" });
+                selectLens("city");
               }}
-              title="Project ERiDU — Return to 3D Atlas"
-              aria-label="Project ERiDU Home"
-            >
-              <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="ERiDU" />
-            </button>
-
-            <div class="eridu-rail-divider" />
-
-            {/* 1. World Lenses (1–5) */}
-            <button
-              type="button"
-              class={`eridu-rail-tile${railMenu === "lenses" || state.view !== "city" ? " is-active" : ""}`}
-              aria-pressed={railMenu === "lenses"}
-              onClick={() => {
-                setHubSection(null);
-                setRailMenu((m) => (m === "lenses" ? "none" : "lenses"));
-              }}
-              title="World Lenses — City, Trade, Policies, Signals (1–5)"
-              aria-label="World Lenses"
-            >
-              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-                <path d="M10 3L2.5 7L10 11L17.5 7L10 3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-                <path d="M2.5 10.5L10 14.5L17.5 10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M2.5 14L10 18L17.5 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <span class="eridu-rail-tip" aria-hidden="true"><b>Lenses</b><kbd>1–5</kbd></span>
-            </button>
-
-            {/* 2. Citizens (G) */}
-            <button
-              type="button"
-              class={`eridu-rail-tile${hubSection === "citizens" || hubSection === "board" ? " is-active" : ""}`}
-              aria-pressed={hubSection === "citizens" || hubSection === "board"}
-              onClick={() => toggleHubSection("citizens", false)}
-              title="Citizens — Dossiers, Chats & Board (G)"
-              aria-label="Agent Civilization"
-            >
-              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-                <circle cx="10" cy="6.2" r="3" fill="none" stroke="currentColor" stroke-width="1.5" />
-                <path d="M4.6 16.6C5.3 13 7.3 11.5 10 11.5C12.7 11.5 14.7 13 15.4 16.6Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-              </svg>
-              <span class="eridu-rail-tip" aria-hidden="true"><b>Citizens</b><kbd>G</kbd></span>
-            </button>
-
-            {/* 3. Networks */}
-            <button
-              type="button"
-              class={`eridu-rail-tile${hubSection === "messages" || hubSection === "policies" || hubSection === "trade" ? " is-active" : ""}`}
-              aria-pressed={hubSection === "messages" || hubSection === "policies" || hubSection === "trade"}
-              onClick={() => toggleHubSection("messages", false)}
-              title="Networks — Connections, Policy Web & Trade Flows"
-              aria-label="Interaction Networks"
-            >
-              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-                <circle cx="10" cy="4.2" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
-                <circle cx="4.6" cy="14.6" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
-                <circle cx="15.4" cy="14.6" r="2" fill="none" stroke="currentColor" stroke-width="1.5" />
-                <path d="M8.8 6L5.8 12.6M11.2 6L14.2 12.6M6.8 14.6H13.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
-              </svg>
-              <span class="eridu-rail-tip" aria-hidden="true"><b>Networks</b></span>
-            </button>
-
-            {/* 4. Research Findings (F) */}
-            <button
-              type="button"
-              class={`eridu-rail-tile${findingsOpen ? " is-active" : ""}`}
-              aria-pressed={findingsOpen}
-              onClick={() => {
-                if (findingsOpen) setFindingsOpen(false);
-                else openFindingsModal();
-              }}
-              title="Research Findings & Scaling Analysis (F)"
-              aria-label="Research Findings"
-            >
-              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-                <rect x="3.2" y="3.2" width="13.6" height="13.6" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" />
-                <path d="M6.4 12.6L9.4 9.5L11.8 11.4L14.4 7.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <span class="eridu-rail-tip" aria-hidden="true"><b>Findings</b><kbd>F</kbd></span>
-            </button>
-
-            <div class="eridu-rail-divider" />
-
-            {/* 5. Display & Settings */}
-            <button
-              type="button"
-              class={`eridu-rail-tile${railMenu === "studio" ? " is-active" : ""}`}
-              aria-pressed={railMenu === "studio"}
-              onClick={() => {
-                setHubSection(null);
-                setRailMenu((m) => (m === "studio" ? "none" : "studio"));
-              }}
-              title="Display, Atmosphere & Cache Settings"
-              aria-label="Display & Settings"
-            >
-              <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-                <path d="M4 6H16M4 10H16M4 14H16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-                <circle cx="7.5" cy="6" r="1.6" fill="currentColor" />
-                <circle cx="13" cy="10" r="1.6" fill="currentColor" />
-                <circle cx="8.5" cy="14" r="1.6" fill="currentColor" />
-              </svg>
-              <span class="eridu-rail-tip" aria-hidden="true"><b>Display</b></span>
-            </button>
-          </nav>
-
-          {/* Rounded Antigravity-Style Lenses Menu */}
-          {railMenu === "lenses" && (
-            <aside class="eridu-rail-popover" aria-label="World Lenses Menu">
-              <div class="eridu-pop-head">
-                <h3>World Lenses</h3>
-                <button type="button" class="eridu-pop-close" onClick={() => setRailMenu("none")} aria-label="Minimize Lenses">×</button>
-              </div>
-              <div class="eridu-pop-list">
-                {INFO_VIEWS.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    class={`eridu-pop-item${state.view === v.id ? " is-active" : ""}`}
-                    onClick={() => {
-                      if (v.id === "city" && state.splitCompare) {
-                        patchState({ view: "city", splitCompare: false });
-                      } else {
-                        patchState({ view: v.id });
-                      }
-                      setRailMenu("none");
-                    }}
-                  >
-                    <span class="eridu-pop-item-ico"><ViewIcon id={v.id} /></span>
-                    <span class="eridu-pop-item-text">
-                      <b>{v.label}{frame && !frame.isSynthetic && effectiveAfterlifeDay==null && v.id!=="city" &&
-                        <span class="lens-count"> {v.id==="policies" ? frame.totalPolicies : v.id==="signals" ? frame.signalEdges.length :
-                          v.id==="trade" ? frame.carts.length : frame.asleepCount}</span>}</b>
-                      <small>
-                        {v.id === "city"
-                          ? "Full-color sunlit civilization"
-                          : v.id === "trade"
-                            ? "Moving routes & Origin/Dest houses"
-                            : v.id === "policies"
-                              ? "Policy paths & active districts"
-                              : v.id === "signals"
-                                ? "Cross-agent signal & market links"
-                                : "Awake reasoning vs. sleep automation"}
-                      </small>
-                    </span>
-                    <span class="eridu-pop-kbd">{v.key}</span>
-                  </button>
-                ))}
-              </div>
-              <div class="eridu-pop-sec-lbl">Compare Mode</div>
-              <div class="eridu-pop-list">
-                <button
-                  type="button"
-                  class={`eridu-pop-item${state.splitCompare ? " is-active" : ""}`}
-                  onClick={() => {
-                    const nextSplit = !state.splitCompare;
-                    patchState({
-                      splitCompare: nextSplit,
-                      view: nextSplit && state.view === "city" ? "trade" : state.view,
-                    });
-                    setRailMenu("none");
-                  }}
-                >
-                  <span class="eridu-pop-item-ico">◧</span>
-                  <span class="eridu-pop-item-text">
-                    <b>{state.splitCompare ? "Exit Split Compare" : "Split Compare"}</b>
-                    <small>City on left · instant lens bar on right</small>
-                  </span>
-                  <span class="eridu-pop-kbd">V</span>
-                </button>
-              </div>
-            </aside>
+            />
           )}
 
-          {/* Rounded Antigravity-Style Studio & Settings Menu */}
+          {/* Real Citizens Directory Popover (§3.6 — selects & flies to seat WITHOUT changing lens) */}
+          {seatDirectoryOpen && frame && !titleOverlayOpen && !lastThoughtState && (
+            <SeatDirectory
+              agents={frame.agents}
+              selectedSeat={state.selectedSeat}
+              onSelectSeat={(seat) => {
+                setEast(pickCitizensAgentEastState());
+                jumpToSeat(seat, state.view === "policies" ? "policies" : state.view === "agents" ? "talk" : "trace");
+              }}
+              onClose={() => setSeatDirectoryOpen(false)}
+              theme={theme}
+            />
+          )}
+
+          {/* Display Settings Popover (z-index 40 above dock) */}
           {railMenu === "studio" && (() => {
             const cStats = getGameCacheStats();
             void cacheResetTick;
             return (
-              <aside class="eridu-rail-popover" aria-label="Studio and Settings">
-                <div class="eridu-pop-head">
-                  <h3>Studio &amp; Settings</h3>
-                  <button type="button" class="eridu-pop-close" onClick={() => setRailMenu("none")} aria-label="Minimize Studio">×</button>
-                </div>
+              <DisplaySettings
+                state={state}
+                patch={patchState}
+                saved={displaySaved}
+                canvas={canvasRef.current}
+                getFps={() => liveFpsRef.current}
+                close={() => setRailMenu("none")}
+              >
                 <div class="eridu-pop-list">
                   <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openBlueprintStudio(null); }}>
                     <span class="eridu-pop-item-ico">🏛</span>
@@ -13508,16 +13437,16 @@ export function PrototypeApp() {
                   )}
                   <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); setShareOpen(true); }}>
                     <span class="eridu-pop-item-ico">🔗</span>
-                    <span class="eridu-pop-item-text"><b>Share City &amp; Submit PR</b><small>Copy permalink &amp; OpenEridu guide</small></span>
+                    <span class="eridu-pop-item-text"><b>Share City &amp; Submit PR</b><small>Copy permalink &amp; Open Eridu guide</small></span>
                   </button>
                   <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openArchiveModal(); }}>
                     <span class="eridu-pop-item-ico">🗂</span>
-                    <span class="eridu-pop-item-text"><b>Simulation Archive</b><small>Switch model runs &amp; seeds</small></span>
+                    <span class="eridu-pop-item-text"><b>Simulation archive</b><small>Switch model runs &amp; seeds</small></span>
                     <span class="eridu-pop-kbd">R</span>
                   </button>
                   <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); openEconomyModal("overview"); }}>
                     <span class="eridu-pop-item-ico">📈</span>
-                    <span class="eridu-pop-item-text"><b>Economy &amp; Trajectory</b><small>Score curves &amp; Act II machine era</small></span>
+                    <span class="eridu-pop-item-text"><b>Economy &amp; trajectory</b><small>Score curves &amp; Act II machine era</small></span>
                     <span class="eridu-pop-kbd">E</span>
                   </button>
                   <button
@@ -13532,73 +13461,28 @@ export function PrototypeApp() {
                     }}
                   >
                     <span class="eridu-pop-item-ico">◧</span>
-                    <span class="eridu-pop-item-text"><b>Split Compare</b><small>City left vs. active lens right</small></span>
+                    <span class="eridu-pop-item-text"><b>Split compare</b><small>City left vs. active lens right</small></span>
                     <span class="eridu-pop-kbd">V</span>
                   </button>
                   <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); captureStill(); }}>
                     <span class="eridu-pop-item-ico">📷</span>
-                    <span class="eridu-pop-item-text"><b>Capture Snapshot PNG</b><small>Save crisp 3D city frame</small></span>
+                    <span class="eridu-pop-item-text"><b>Capture snapshot PNG</b><small>Save crisp 3D city frame</small></span>
                   </button>
                   <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); patchState({ cinema: true }); }}>
                     <span class="eridu-pop-item-ico">👁</span>
-                    <span class="eridu-pop-item-text"><b>Hide HUD (Clean View)</b><small>Press H or Tab to restore</small></span>
+                    <span class="eridu-pop-item-text"><b>Hide HUD (clean view)</b><small>Press H or Tab to restore</small></span>
                     <span class="eridu-pop-kbd">H</span>
                   </button>
                 </div>
 
-                <div class="eridu-pop-sec-lbl">Render Distance</div>
-                <div class="eridu-seg-row" role="group" aria-label="Viewer Render Distance">
-                  {RENDER_DISTANCE_PRESETS.map((rd: RenderDistancePreset) => {
-                    const activeRd = state.renderDistance ?? DEFAULT_RENDER_DISTANCE;
-                    const label = rd === "near" ? "Near" : rd === "balanced" ? "Balanced" : rd === "far" ? "Far" : "Ultra";
-                    return (
-                      <button
-                        key={rd}
-                        type="button"
-                        class={`eridu-seg-btn${activeRd === rd ? " is-active" : ""}`}
-                        aria-pressed={activeRd === rd}
-                        onClick={() => patchState({ renderDistance: rd })}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div class="eridu-pop-sec-lbl">Atmosphere &amp; Theme</div>
-                <div class="eridu-seg-row" role="group" aria-label="3D Atmosphere Preset">
-                  {ATMOSPHERE_PRESET_IDS.map((ap: AtmospherePreset) => {
-                    const activeAp = state.atmospherePreset ?? DEFAULT_ATMOSPHERE_PRESET;
-                    const label = ap === "golden_hour" ? "Golden" : ap === "mediterranean" ? "Noon" : "Brass Dusk";
-                    return (
-                      <button
-                        key={ap}
-                        type="button"
-                        class={`eridu-seg-btn${activeAp === ap ? " is-active" : ""}`}
-                        aria-pressed={activeAp === ap}
-                        onClick={() => patchState({ atmospherePreset: ap })}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div class="eridu-pop-list" style="margin-top:4px;">
+                <div class="eridu-pop-sec-lbl">Interface</div>
+                <div class="eridu-pop-list">
                   <label class="eridu-toggle-row">
-                    <span>Dark Sumer-Steampunk UI</span>
+                    <span>Dark theme</span>
                     <input type="checkbox" checked={theme === "dark"} onChange={toggleTheme} />
                   </label>
                   <label class="eridu-toggle-row">
-                    <span>Living City VFX (Smoke &amp; Birds)</span>
-                    <input type="checkbox" checked={state.livingCity ?? true} onChange={(e) => patchState({ livingCity: (e.currentTarget as HTMLInputElement).checked })} />
-                  </label>
-                  <label class="eridu-toggle-row">
-                    <span>Tilt-shift diorama</span>
-                    <input type="checkbox" checked={state.cinematicLens ?? false} onChange={(e) => patchState({ cinematicLens: (e.currentTarget as HTMLInputElement).checked })} />
-                  </label>
-                  <label class="eridu-toggle-row">
-                    <span>Brass &amp; Steam Audio Feedback</span>
+                    <span>Audio feedback</span>
                     <input
                       type="checkbox"
                       checked={state.soundFeedback ?? false}
@@ -13614,20 +13498,20 @@ export function PrototypeApp() {
                 <div class="eridu-pop-sec-lbl">Display</div>
                 <div class="eridu-pop-list">
                   <label class="eridu-toggle-row">
-                    <span>District Nameplates</span>
+                    <span>District nameplates</span>
                     <input type="checkbox" checked={state.showLabels} onChange={(e) => patchState({ showLabels: (e.currentTarget as HTMLInputElement).checked })} />
                   </label>
                   <label class="eridu-toggle-row">
-                    <span>Speech Bubbles</span>
+                    <span>Speech bubbles</span>
                     <input type="checkbox" checked={state.showSpeechBubbles} onChange={(e) => patchState({ showSpeechBubbles: (e.currentTarget as HTMLInputElement).checked })} />
                   </label>
                   <label class="eridu-toggle-row">
-                    <span>3D Agent Pawns</span>
+                    <span>3D agent figures</span>
                     <input type="checkbox" checked={state.showAgentPawns} onChange={(e) => patchState({ showAgentPawns: (e.currentTarget as HTMLInputElement).checked })} />
                   </label>
                 </div>
 
-                <div class="eridu-pop-sec-lbl">Game Cache</div>
+                <div class="eridu-pop-sec-lbl">Game cache</div>
                 <div class="eridu-toggle-row" style="cursor:default;">
                   <span>
                     Cached: <b>{cStats.writes}</b> · Hits: <b>{cStats.l3MemoryHits + cStats.l2IndexedDbHits + cStats.l1ServerHits}</b>
@@ -13644,14 +13528,122 @@ export function PrototypeApp() {
                     Clear
                   </button>
                 </div>
-              </aside>
+              </DisplaySettings>
             );
           })()}
 
-          {/* Full-Screen Cyber-Sumer × Liquid Glass MMO Civilization & Network Hub */}
+          {/* East-Sheet Conversations Rail (Agents lens All-agents expanded — never overlaps South timeline scrubber!) */}
+          {state.view === "agents" && east.mode === "all" && !east.collapsed && !titleOverlayOpen && !lastThoughtState && hubSection === null && (() => {
+            const lastAg = lastSelectedSeat ? frame?.agents.find((a) => a.seat === lastSelectedSeat) ?? null : null;
+            const lastAgentInfo: EastScopeAgentInfo | null = lastAg
+              ? {
+                  seat: lastAg.seat,
+                  index: lastAg.index,
+                  nickname: frameIdentityMap.get(lastAg.seat)?.nickname ?? lastAg.displayName,
+                }
+              : null;
+            const collapseRail = () => {
+              setHighlightedMessageId(null);
+              setSelectedMessageId(null);
+              setEast((e) => ({ ...e, collapsed: true }));
+            };
+            return (
+              <ConversationRail
+                frame={frame}
+                selectedSeat={null}
+                lastAgent={lastAgentInfo}
+                onSwitchToAgent={
+                  lastAg
+                    ? () => {
+                        setHighlightedMessageId(null);
+                        setSelectedMessageId(null);
+                        jumpToSeat(lastAg.seat, "talk");
+                      }
+                    : undefined
+                }
+                onSelectSeat={(seat) => {
+                  if (seat) {
+                    setHighlightedMessageId(null);
+                    setSelectedMessageId(null);
+                    jumpToSeat(seat, "talk");
+                  }
+                }}
+                highlightedMessageId={highlightedMessageId}
+                selectedMessageId={selectedMessageId}
+                onHoverMessage={setHighlightedMessageId}
+                onSelectMessage={(msg: AgentChatMessage | null) => {
+                  setSelectedMessageId(msg?.id ?? null);
+                }}
+                mapMessagesVisible={
+                  (((state.stageFlows?.mask ?? DEFAULT_STAGE_FLOW_CONFIG.mask) & StageFlowFlag.MESSAGES_BOARD) !== 0)
+                }
+                onShowMapMessages={() => {
+                  const cur = state.stageFlows ?? DEFAULT_STAGE_FLOW_CONFIG;
+                  patchState({
+                    stageFlows: {
+                      ...cur,
+                      mask: cur.mask | StageFlowFlag.MESSAGES_BOARD,
+                    },
+                  });
+                }}
+                onCollapse={collapseRail}
+                onClose={collapseRail}
+                onOpenLegacyHub={legacyHubEnabled ? () => setHubSection("citizens") : undefined}
+                theme={theme}
+              />
+            );
+          })()}
+
+          {/* Collapsed East Tab (32px top-right: "Conversations 252" or "[crest] Ruby · 34") */}
+          {!titleOverlayOpen &&
+            !lastThoughtState &&
+            hubSection === null &&
+            !vessel &&
+            !studyOpen &&
+            !cameraMenu &&
+            !state.selectedBuilding &&
+            !state.selectedCartId &&
+            east.collapsed &&
+            ((east.mode === "all" && state.view === "agents") || (east.mode === "agent" && selectedAgent != null)) &&
+            (() => {
+              const totalMsgs = frame?.messages?.length ?? 0;
+              const agentMsgCount =
+                selectedAgent && frame
+                  ? (frame.messages ?? []).filter(
+                      (m) => m.from === selectedAgent.seat || m.to.includes(selectedAgent.seat) || m.broadcast,
+                    ).length
+                  : null;
+              const agentInfo: EastScopeAgentInfo | null = selectedAgent
+                ? {
+                    seat: selectedAgent.seat,
+                    index: selectedAgent.index,
+                    nickname: frameIdentityMap.get(selectedAgent.seat)?.nickname ?? selectedAgent.displayName,
+                    count: state.view === "agents" ? agentMsgCount : state.view === "policies" ? selectedAgent.policyCount : null,
+                  }
+                : null;
+              return (
+                <EastTab
+                  mode={east.mode === "agent" && selectedAgent ? "agent" : "all"}
+                  agent={agentInfo}
+                  totalMessages={totalMsgs}
+                  onExpand={() => {
+                    setEast((e) => ({ ...e, collapsed: false }));
+                    if (viewport.w < 900) {
+                      setDockOpen(false);
+                      setRailMenu("none");
+                      setSeatDirectoryOpen(false);
+                    }
+                  }}
+                  theme={theme}
+                />
+              );
+            })()}
+
+          {/* Right-Anchored Strategy Command Dossier over Live 3D City (Opus R1 §3.1 — ?legacyHub=1 fallback) */}
           {hubSection !== null && frame && (
             <CivilizationHubWithWake
               frame={frame}
+              prevFrame={prevFollowFrame}
               activeSection={hubSection}
               selectedSeat={state.selectedSeat}
               initialOpenChats={hubOpenChats}
@@ -13671,42 +13663,58 @@ export function PrototypeApp() {
                 setHubSection(s);
               }}
               onSelectSeat={(seat) => patchState({ selectedSeat: seat, selectedBuilding: null, selectedCartId: null })}
+              onPreviewFocusSeat={(seat: string) => {
+                const sc = sceneRef.current as (MountedObservatoryScene & {
+                  setFocusSeats?: (seats: ReadonlySet<string> | null, dim?: number) => void;
+                  resolveAnchor?: (name: { seat: string }) => { pos: [number, number, number]; radius: number } | null;
+                }) | null;
+                sc?.setFocusSeats?.(new Set([seat]), 0.2);
+                const anchor = sc?.resolveAnchor?.({ seat }) ?? sc?.getSeatAnchor?.(seat);
+                if (anchor && sc?.directShot) {
+                  void sc.directShot({
+                    target: [anchor.pos[0], Math.max(4, anchor.pos[1] + 4), anchor.pos[2]],
+                    distance: Math.max(76, Math.min(118, anchor.radius * 4.5)),
+                    yawDeg: 34,
+                    pitchDeg: 30,
+                    durationMs: 900,
+                    ease: "glide",
+                  });
+                } else {
+                  sc?.focusSeat(seat);
+                }
+              }}
+              activeCausalSlice={activeCausalSlice}
+              onCausalFilter3D={(slice: { seat: string; kind: "wake" | "policies" | "carts" | "outcome" } | null) => {
+                setActiveCausalSlice(slice);
+                const sc = sceneRef.current as (MountedObservatoryScene & {
+                  setFocusSeats?: (seats: ReadonlySet<string> | null, dim?: number) => void;
+                }) | null;
+                if (!slice) {
+                  sc?.setFocusSeats?.(null);
+                  return;
+                }
+                sc?.setFocusSeats?.(new Set([slice.seat]), 0.15);
+                if (slice.kind === "carts") selectLens("trade");
+                else if (slice.kind === "policies") selectLens("policies");
+                else if (slice.kind === "wake") selectLens("awake");
+                else if (slice.kind === "outcome") selectLens("score");
+              }}
               onFocusIn3D={(seat) => {
                 setHubSection(null);
                 patchState({ selectedSeat: seat, selectedBuilding: null, selectedCartId: null });
                 sceneRef.current?.focusSeat(seat);
               }}
+              onFollowIn3D={followSeatIn3D}
+              followingSeat={directorMode === "follow" ? followedSeat : null}
               onClose={() => {
                 setHubSection(null);
                 setHubOpenChats(false);
+                setActiveCausalSlice(null);
+                const sc = sceneRef.current as (MountedObservatoryScene & {
+                  setFocusSeats?: (seats: ReadonlySet<string> | null, dim?: number) => void;
+                }) | null;
+                sc?.setFocusSeats?.(null);
               }}
-            />
-          )}
-
-          {/* Contextual Info-View Legend Card (shown in 3D analysis lenses when frosted hub & popovers are closed) */}
-          {hubSection === null && railMenu === "none" && (leftDrawer === "none" || state.splitCompare) && (
-            <InfoViewLegendCard
-              view={state.view}
-              policyMetric={state.policyMetric}
-              cartFilter={activeCartFilter}
-              signalFilter={state.signalFilter ?? "all"}
-              tradeProducerGood={state.tradeProducerGood ?? "none"}
-              pathMode={state.tradePathMode ?? "corridors"} good={state.tradeGood ?? ""}
-              onPaths={(tradePathMode,tradeGood)=>patchState({tradePathMode,tradeGood,selectedCartId:null})}
-              showTrafficInAnalysis={state.showTrafficInAnalysis ?? false}
-              frame={frame}
-              telemetry={telemetry}
-              selectedAgentName={selectedAgent?.displayName ?? null}
-              splitCompare={state.splitCompare}
-              splitRatio={splitRatio}
-              railLeftOffset={railLeftOffset}
-              rightInspectorKind={rightInspectorKind}
-              onMetric={(m) => patchState({ policyMetric: m })}
-              onCartFilter={(f) => patchState({ cartFilter: f })}
-              onSignalFilter={(f) => patchState({ signalFilter: f })}
-              onTradeProducer={(g) => patchState({ tradeProducerGood: g })}
-              onToggleTraffic={(show) => patchState({ showTrafficInAnalysis: show })}
-              onClose={() => patchState({ view: "city" })}
             />
           )}
 
@@ -13726,8 +13734,8 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Celebratory Brass Toast Banner (Peak-End Rule: non-blocking 2.4s feedback on style switch, L10 city launch, or level-up) */}
-          {brassToast && !state.cinema && (
+          {/* Celebratory Brass Toast Banner (Peak-End Rule: suppressed in Stage views) */}
+          {brassToast && !state.cinema && state.view !== "agents" && state.view !== "policies" && (
             <div
               key={brassToast.key}
               class="obs-toast-brass"
@@ -13933,7 +13941,7 @@ export function PrototypeApp() {
               <div class="obs-share-popover" role="dialog" aria-label="Share City & Submit PR">
                 <header class="obs-share-head">
                   <div>
-                    <span class="obs-share-eyebrow">OpenEridu Permalink &amp; Provenance</span>
+                    <span class="obs-share-eyebrow">Open Eridu Permalink &amp; Provenance</span>
                     <h3>{sub?.title ?? activeRunEnriched?.displayTitle ?? frame.runName}</h3>
                   </div>
                   <button type="button" class="obs-x" onClick={() => setShareOpen(false)} aria-label="Close Share dialog">×</button>
@@ -14040,7 +14048,7 @@ export function PrototypeApp() {
             );
           })()}
 
-          {frame && !frame.isSynthetic && effectiveAfterlifeDay == null && (
+          {frame && !frame.isSynthetic && effectiveAfterlifeDay == null && (studyOpen || cameraMenu) && (
             <CityStudy key={frame.sourceId} scene={sceneRef.current} frame={frame} view={state.view} preset={activeCameraPreset}
               atmosphere={state.atmospherePreset ?? "golden_hour"} open={studyOpen} identities={frameIdentityMap}
               hidden={hubSection !== null || blueprintStudioOpen || findingsOpen || scoresOpen || archiveOpen || shareOpen || craftOpen ||
@@ -14100,16 +14108,17 @@ export function PrototypeApp() {
               onOpenBlueprintStudio={openBlueprintStudio}
               onClose={() => patchState({ selectedBuilding: null })}
             />
-          ) : selectedAgent && frame ? (
+          ) : selectedAgent && frame && !east.collapsed ? (
             <AgentInspectorDrawer
               agent={selectedAgent}
               frame={frame}
               levelPreviewOverride={state.levelPreviewOverride ?? null}
               onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
-              initialTab={characterInitialTab}
+              initialTab={state.view === "policies" ? "policies" : state.view === "agents" ? "talk" : characterInitialTab}
               focusMessageId={focusMessageId}
               selectedPolicyId={state.selectedPolicyId}
               onSelectPolicy={(id) => patchState({ selectedPolicyId: id })}
+              onHoverPolicy={setHoveredPolicyId}
               onJumpSeat={jumpToSeat}
               onFocus={() => sceneRef.current?.focusSeat(selectedAgent.seat)}
               followCam={followAgentCam}
@@ -14133,12 +14142,27 @@ export function PrototypeApp() {
                 patchState({ day: d, playing: false });
               }}
               onActiveTabChange={setEastFolioTab}
-              onClose={() => { setEastFolioTab("activity"); setFocusMessageId(null); patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null }); }}
+              inAgentsLens={state.view === "agents"}
+              totalMessages={frame.messages?.length ?? 0}
+              onSwitchToAllAgents={() => {
+                setFocusMessageId(null);
+                setHighlightedMessageId(null);
+                setSelectedMessageId(null);
+                setEast({ mode: "all", collapsed: false });
+                patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null });
+              }}
+              onCollapse={() => setEast({ mode: "agent", collapsed: true })}
+              onClose={() => {
+                setEastFolioTab("activity");
+                setFocusMessageId(null);
+                setEast(state.view === "agents" ? { mode: "all", collapsed: true } : { mode: null, collapsed: false });
+                patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null });
+              }}
             />
           ) : null)}
 
-          {/* EX-1: Interactive 4-Beat "Why Policies Compound" Story Walkthrough */}
-          {storyActive && frame && (() => {
+          {/* EX-1: Interactive 4-Beat "Why Policies Compound" Story Walkthrough (suppressed in Stage views) */}
+          {storyActive && frame && state.view !== "agents" && state.view !== "policies" && (() => {
             const safeTotal = Math.max(1, frame.totalDays || 100);
             const totalCarts = frame.carts?.length ?? 0;
             const policyCarts = frame.carts?.filter((c) => c.by === "policy").length ?? 0;
@@ -14178,16 +14202,246 @@ export function PrototypeApp() {
             );
           })()}
 
-          {/* Discreet One-Line Shortcuts Pill (toggled via Shortcuts / ?) */}
+          {/* Discreet One-Line Shortcuts Overlay (toggled via ?) */}
           {helpOpen && (
             <div class="obs-controls-hint" role="status" aria-label="Keyboard shortcuts">
-              <span><b>WASD</b> pan · <b>Right-drag</b> orbit · <b>Space</b> play · <b>R</b> archive · <b>Shift+N</b> Run Lab · <b>F</b> findings · <b>G</b> agents · <b>E</b> economy · <b>V</b> split · <b>/</b> search · <b>H</b> Photo Mode</span>
+              <span><b>Space</b> play · <b>←/→</b> step day · <b>D</b> director · <b>F</b> follow agent · <b>[ ]</b> flip timeline · <b>H</b> chronicle · <b>M</b> sound · <b>B</b> controls · <b>T</b> highlight reel · <b>I</b> isometric · <b>1–8</b> lenses · <b>Shift+H</b> clean view</span>
               <button type="button" class="obs-x" onClick={() => setHelpOpen(false)} aria-label="Dismiss shortcuts">×</button>
             </div>
           )}
 
-          {/* Monumental Cyber-Sumer Bottom Timeline Deck + Pop-Out Economic Production Bars + Agents Removed Shifter */}
-          {(() => {
+          {/* Wave 3: Full-Bleed Opening Title Overlay over the Live 3D Valley (Sprint 6 §5.1 — delayed 400ms after arrival reveal) */}
+          {titleOverlayOpen && titleOverlayReady && frame && !archiveOpen && !findingsOpen && !scoresOpen && (
+            <div
+              class="eridu-title-overlay"
+              role="region"
+              aria-label="Project ERiDU"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setTitleOverlayOpen(false);
+                  runOpeningFlight();
+                }
+              }}
+            >
+              <h1 class="eridu-title-wordmark">
+                <svg
+                  class="eridu-title-lockup"
+                  viewBox="36 -22 952 440"
+                  fill="currentColor"
+                  role="img"
+                  aria-label="Project ERiDU"
+                >
+                  <defs>
+                    <clipPath id="welcome-above-horizon">
+                      <rect x="0" y="-22" width="1024" height="285" />
+                    </clipPath>
+                    <radialGradient id="welcome-sun-grad" cx="50%" cy="46%" r="56%">
+                      <stop offset="0%" stop-color="#ffd9a3" />
+                      <stop offset="56%" stop-color="#f39a4e" />
+                      <stop offset="100%" stop-color="#e0703a" />
+                    </radialGradient>
+                  </defs>
+                  <g fill-rule="evenodd" opacity="0.9" transform="translate(224.3 9.3) scale(0.84)">
+                    <path d="M51 14H64.4V26.1A46 44.5 0 1 1 64.4 88.9V129H51ZM64.4 57.5A32.6 31.1 0 1 0 129.6 57.5A32.6 31.1 0 1 0 64.4 57.5Z" />
+                    <path d="M158 14H171.4V23.7A40 40 0 0 1 198 13.6H206V27H198A26.6 26.6 0 0 0 171.4 53.6V102H158Z" />
+                    <path d="M263 13A47 44.5 0 1 1 263 102A47 44.5 0 1 1 263 13ZM263 26.4A33.6 31.1 0 1 0 263 88.6A33.6 31.1 0 1 0 263 26.4Z" />
+                    <path d="M334.3 -14.3A7.8 7.8 0 1 1 334.3 1.3A7.8 7.8 0 1 1 334.3 -14.3ZM327.6 14H341V102A27 27 0 0 1 314 129H308V115.6H314A13.6 13.6 0 0 0 327.6 102Z" />
+                    <path d="M448.8 61.2H370.6A32.6 31.1 0 0 0 428.4 77H444.4A46 44.5 0 1 1 448.8 61.2ZM371.8 48.6H434.2A32.6 31.1 0 0 0 371.8 48.6Z" />
+                    <path d="M550.3 36H533.6A32.6 31.1 0 1 0 533.6 79H550.3A46 44.5 0 1 1 550.3 36Z" />
+                    <path d="M576 -10H589.4V14H610V27H589.4V75A13.6 13.6 0 0 0 603 88.6H614V102H603A27 27 0 0 1 576 75V27H562V14H576Z" />
+                  </g>
+                  <g clip-path="url(#welcome-above-horizon)">
+                    <g fill="#e87a3d">
+                      <path fill-rule="evenodd" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z" />
+                      <path fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z" />
+                      <path fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z" />
+                      <path fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z" />
+                      <path fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z" />
+                    </g>
+                    <circle cx="505.14" cy="207.86" r="39.82" fill="url(#welcome-sun-grad)" />
+                  </g>
+                  <g fill-rule="evenodd">
+                    <path d="M51 209.2H240V253.2L105 253.4L103 254L102.9 280L104 281.2H230L230.8 283V323L230 323.7L104 323.8L103 325L102.9 351L103.3 352L105 352.4L242 352.6V405.2L50.5 405L50.3 210Z" />
+                    <path d="M255 209.5L256 209.1H381L391 210L401 211.8L412 215.8L421 220.7L429.9 228L435.4 234L439.4 240L444.1 250L446 256L447.9 266L448.2 275L448 287L447 293.2L445 301L442.3 308L436.1 318L426 328.2L420 332.4L409 337.5L408 339L458.3 405H395L351 343.2L305 342.9L304 343.4L303.7 345L303.5 405L255 405.1ZM303.7 255V294L303.8 295L305 295.5L383 295.4L389 293.3L393.6 290L397.4 285L399.4 280L399.5 271L397.3 265L392 258.8L386 255.6L380 254.5H305Z" />
+                    <path d="M476 263.3L533 263.1L534.4 264L534 405.2L475.7 405Z" />
+                    <path d="M564 209.2L669 209.1L687 210.9L696 212.8L712 218.5L727 227L737 235L748.2 248L753.3 256L756.2 262L761.7 278L764.6 296L764.5 316L762.6 329L760.6 337L758 345L754.1 354L748.2 364L741.4 373L732 382.4L724 388.5L717 392.7L702 399.4L692 402.5L683 404.4L674 405.4L564 405.3L563.6 404V210ZM612 256V352L612.5 353L671 353.2L680 351.2L687 348.4L695 343.5L700.1 339L706.5 331L711.5 320L713.5 312V297L711.5 288L708.5 281L705.7 276L699 268L694 264.1L686 259.7L677 256.5L672 255.6L613 255.4Z" />
+                    <path d="M773 209.3L825 209.2L825.4 313L826.5 320L828.3 326L834.4 337L842 344.6L846 347.5L853 351L859 353.2L864 354.2L873 354.8L882 354.2L887 353L892 351.4L900 347.3L907 341.8L912.2 336L915.4 331L918.3 324L920.2 315V210L921 209.1L973 209.4L973.3 326L972.3 335L969.5 348L964.5 361L958.5 372L951.5 381L946 386.4L938 392.6L928 398.4L919 402.4L910 405.4L897 408.2L889 409.2L875 409.7L856 409.1L844 407.3L832 404.2L822 400.5L814 396.3L803 389.2L798.6 385L788.9 374L781.8 362L776.1 346L773.4 331L772.5 314V210Z" />
+                  </g>
+                </svg>
+              </h1>
+              <p class="eridu-title-tagline">
+                {(activeRunEnriched?.afterlifeLastDay ?? validAfterlifeSeries?.lastDay ?? 0) > (frame.totalDays || 100)
+                  ? "A hundred days of intelligence. Three hundred days of consequence."
+                  : "A living historical atlas of civilizations built by autonomous minds."}
+              </p>
+              <div class="eridu-title-actions">
+                <button
+                  type="button"
+                  class="is-primary"
+                  onClick={() => {
+                    setTitleOverlayOpen(false);
+                    setModeClean("director");
+                    setAfterlifeDay(null);
+                    patchState({ day: 1, speed: 1, playing: true });
+                    runOpeningFlight();
+                  }}
+                >
+                  Continue
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleOverlayOpen(false);
+                    openArchiveModal();
+                  }}
+                >
+                  Explore Branches
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleOverlayOpen(false);
+                    setModeClean("director");
+                    startWelcomeTour();
+                  }}
+                >
+                  Watch the Story
+                </button>
+              </div>
+              <div class="eridu-title-imprint">
+                <span>v12 · Open Eridu · {activeRunEnriched?.displayTitle ?? frame.runName} · Day {frame.day}</span>
+                {" · "}
+                <button
+                  type="button"
+                  style="background:none;border:0;color:inherit;font:inherit;text-transform:inherit;cursor:pointer;text-decoration:underline;padding:0;"
+                  onClick={handleToggleAudio}
+                >
+                  {audioEnabled ? "Sound on (M)" : "Sound muted (M)"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Wave 3: Alternate-Timeline Crossfade Veil & 2s Archival Title Card (§4e) */}
+          {branchVeilUrl && (
+            <img src={branchVeilUrl} alt="" class="eridu-branch-veil is-visible" aria-hidden="true" />
+          )}
+          {branchTitleCard && (
+            <div
+              class="eridu-branch-card"
+              role="status"
+              aria-live="polite"
+              style={`--branch-accent:${branchTitleCard.accent}`}
+            >
+              <b>{branchTitleCard.title}</b>
+              <span>{branchTitleCard.stats}</span>
+            </div>
+          )}
+
+          {/* Wave 3: Day-100 "The Last Thought" Box-Less Serif Ceremony (§4a) */}
+          {lastThoughtState && (
+            <div
+              class="eridu-last-thought"
+              role="dialog"
+              aria-label="Day 100 — the last thought"
+              onClick={() => finishLastThoughtCeremony(true)}
+            >
+              <h2>Day {lastThoughtState.day} — the last thought.</h2>
+              <p>
+                {lastThoughtState.hasContinuation
+                  ? `${lastThoughtState.agentCount} minds go quiet. ${fmtStat(lastThoughtState.totalPolicies)} ${lastThoughtState.totalPolicies === 1 ? "program" : "programs"} they wrote ${lastThoughtState.totalPolicies === 1 ? "keeps" : "keep"} running.`
+                  : `${lastThoughtState.agentCount} minds go quiet. Their ${fmtStat(lastThoughtState.totalPolicies)} ${lastThoughtState.totalPolicies === 1 ? "program remains" : "programs remain"}.`}
+              </p>
+              <small>Click or press Esc to continue</small>
+            </div>
+          )}
+
+          {/* Wave 3: Highlight Reel Minimal Folio Caption (§4b) */}
+          {reelCaption && !lastThoughtState && (
+            <div class="eridu-reel-caption" role="status" aria-live="polite">
+              <em>Day {reelCaption.day}</em>
+              <b>{reelCaption.title}</b>
+              <button
+                type="button"
+                class="obs-x"
+                onClick={stopWelcomeTour}
+                aria-label="Skip highlight reel"
+                title="Skip highlight reel"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {/* Wave 3: Bottom-Left 3-Line Chronicle Feed + Director Yield Indicator (§5) */}
+          {!titleOverlayOpen && !lastThoughtState && !chronicleLogOpen && !westLegendOpenNow && leftDrawer === "none" && railMenu === "none" && !seatDirectoryOpen && hubSection === null && !archiveOpen && !findingsOpen && !scoresOpen && state.view !== "agents" && state.view !== "policies" && (chronicleVisible.length > 0 || directorYieldSec > 0) && (
+            <aside class="eridu-chronicle" aria-label="Live Chronicle">
+              {chronicleVisible.slice(0, 3).map(({ beat }) => (
+                <button
+                  key={beat.id}
+                  type="button"
+                  class={`eridu-chronicle-item k-${beat.kind}`}
+                  onClick={() => jumpToChronicleBeat(beat)}
+                  title={`Jump to Day ${beat.day} · ${beat.evidence}`}
+                >
+                  <em>Day {beat.day}</em>
+                  <b>{beat.title}</b>
+                  <span>{beat.line}</span>
+                </button>
+              ))}
+              {directorYieldSec > 0 && (
+                <div class="eridu-chronicle-yield" role="status">
+                  <span>Director resumes in {directorYieldSec}s</span>
+                  <kbd class="etd-kbd">D</kbd>
+                </div>
+              )}
+            </aside>
+          )}
+
+          {/* Wave 3: Full Scrollable Run Chronicle Drawer (H key, §5) */}
+          {chronicleLogOpen && !lastThoughtState && (
+            <div class="eridu-chronicle-log" role="dialog" aria-label="Run Chronicle">
+              <div class="eridu-chronicle-log-head">
+                <span>Chronicle · {chronicleLog.length} recorded moments</span>
+                <button type="button" class="obs-x" onClick={() => setChronicleLogOpen(false)} aria-label="Close chronicle">×</button>
+              </div>
+              <div class="eridu-chronicle-log-list">
+                {chronicleLog.length === 0 ? (
+                  <div class="eridu-chronicle-item" style="cursor:default;">
+                    <b>No recorded moments yet</b>
+                    <span>Press Space to advance days — milestones and leadership shifts appear here.</span>
+                  </div>
+                ) : (
+                  chronicleLog.map((beat) => (
+                    <button
+                      key={beat.id}
+                      type="button"
+                      class={`eridu-chronicle-item k-${beat.kind}`}
+                      onClick={() => jumpToChronicleBeat(beat)}
+                    >
+                      <em>Day {beat.day} · {beat.evidence}</em>
+                      <b>{beat.title}</b>
+                      <span>{beat.line}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Wave 3: Follow POV Compact Telemetry Card (<= 280x140px, §4c & #125 — hidden when full inspector drawer is open!) */}
+          {directorMode === "follow" && followTelemetry && !state.selectedSeat && !titleOverlayOpen && !lastThoughtState && hubSection === null && !archiveOpen && !findingsOpen && !scoresOpen && (
+            <div class="eridu-follow-anchor">
+              <FollowTelemetryCard
+                data={followTelemetry}
+                onSelectPolicy={(seat, policyId) => inspectPolicy(seat, policyId)}
+                onClose={() => setModeClean("director")}
+              />
+            </div>
+          )}
+
+          {/* Monumental Cyber-Sumer Bottom Timeline Deck (hidden cleanly during Opening Title & Day-100 Ceremony) */}
+          {!titleOverlayOpen && !lastThoughtState && (() => {
             const transportDisabled = Boolean(loadError || !frame);
             const safeTotal = Math.max(1, frame?.totalDays ?? state.day);
             // Use authoritative requested `state.day` (clamped) for the timeline head so scrubbing uncached days NEVER snaps back while loading!
@@ -14215,9 +14469,113 @@ export function PrototypeApp() {
               },
               afterlifeSeries,
             );
+            const activeLensId = state.view !== "city" ? state.view : legendFilter.lastNonCityView;
+            const activeLensLabel = INFO_VIEWS.find((v) => v.id === activeLensId)?.label ?? "Filter";
+            const showSouthLegend =
+              legendFilter.legendOpen &&
+              hubSection === null &&
+              railMenu === "none" &&
+              !seatDirectoryOpen &&
+              !(viewport.w < 900 && (eastSheetOpenNow || dockOpen));
+            const foldLegendCompact = viewport.w >= 900 && viewport.w < 1100 && eastSheetOpenNow;
+            const showLegendFilterSwitch =
+              activeLensId !== "agents" && activeLensId !== "policies" && activeLensId !== "signals";
+            const filterActiveNow = state.view !== "city";
+            const filterSummary =
+              activeLensId === "custom" ? describeCustomFilterSummary(customFilter) : activeLensLabel;
             return (
-              <BottomTimelineDeck
-                dockRef={dockRef}
+              <SouthDockLayout legendOpen={showSouthLegend} theme={theme}>
+                <SouthLegendDrawer
+                  open={showSouthLegend}
+                  title={state.splitCompare ? `Right: ${activeLensLabel}` : activeLensLabel}
+                  filterEnabled={filterActiveNow}
+                  showFilterSwitch={showLegendFilterSwitch}
+                  foldedCompact={foldLegendCompact}
+                  onToggleFilter={toggleFilterEnabled}
+                  onClose={closeLegendKeepingFilter}
+                  theme={theme}
+                >
+                  <InfoViewLegendCard
+                    embedded
+                    layers={{
+                      state,
+                      patch: patchState,
+                      hover: hoverScore,
+                      frame,
+                      scoreMultiplier: effectiveAfterlifeDay != null && machineDisplay.multVsD100 != null ? machineDisplay.multVsD100 : 1,
+                      scoreScale,
+                    }}
+                    view={activeLensId}
+                    policyMetric={state.policyMetric}
+                    cartFilter={activeCartFilter}
+                    signalFilter={state.signalFilter ?? "all"}
+                    tradeProducerGood={state.tradeProducerGood ?? "none"}
+                    pathMode={state.tradePathMode ?? "corridors"}
+                    good={state.tradeGood ?? ""}
+                    onPaths={(tradePathMode, tradeGood) => patchState({ tradePathMode, tradeGood, selectedCartId: null })}
+                    showTrafficInAnalysis={state.showTrafficInAnalysis ?? false}
+                    frame={frame}
+                    telemetry={telemetry}
+                    lensStats={lensStats}
+                    theme={theme}
+                    selectedAgentName={
+                      selectedAgent
+                        ? (frameIdentityMap.get(selectedAgent.seat)?.nickname ?? selectedAgent.displayName)
+                        : null
+                    }
+                    splitCompare={state.splitCompare}
+                    splitRatio={splitRatio}
+                    railLeftOffset={railLeftOffset}
+                    rightInspectorKind={rightInspectorKind}
+                    onMetric={(m) => patchState({ policyMetric: m })}
+                    onCartFilter={(f) => patchState({ cartFilter: f })}
+                    onSignalFilter={(f) => patchState({ signalFilter: f })}
+                    onTradeProducer={(g) => patchState({ tradeProducerGood: g })}
+                    onToggleTraffic={(show) => patchState({ showTrafficInAnalysis: show })}
+                    onClose={closeLegendKeepingFilter}
+                    customFilter={customFilter}
+                    onCustomFilterChange={applyCustomFilterConfig}
+                    onStageFlowsChange={(stageFlows) => patchState({ stageFlows })}
+                    onToggleSignalChannel={(ch) => {
+                      const prev = state.signalChannels ?? {};
+                      patchState({ signalChannels: { ...prev, [ch]: prev[ch] === false } });
+                    }}
+                    onSelectSignalChannelPill={(channel) => {
+                      if (channel === "all") {
+                        patchState({
+                          signalFilter: "all",
+                          signalChannels: { direct: true, order: true, market: true, trader: true, self: true },
+                        });
+                      } else {
+                        patchState({
+                          signalFilter: channel === "direct" ? "direct" : channel === "market" ? "market" : "all",
+                          signalChannels: {
+                            direct: channel === "direct",
+                            order: channel === "order",
+                            market: channel === "market",
+                            trader: channel === "trader",
+                            self: false,
+                          },
+                        });
+                      }
+                    }}
+                  />
+                </SouthLegendDrawer>
+                <BottomTimelineDeck
+                  embeddedInSouthDock
+                  activeFilterChip={
+                    filterActiveNow || (!showSouthLegend && legendFilter.activeView !== "city")
+                      ? {
+                          label: activeLensLabel,
+                          summary: filterSummary,
+                          enabled: filterActiveNow,
+                          legendOpen: showSouthLegend,
+                          onOpenLegend: () => setLegendFilter((prev) => ({ ...prev, legendOpen: true })),
+                          onToggleEnabled: toggleFilterEnabled,
+                        }
+                      : null
+                  }
+                  dockRef={dockRef}
                 theme={theme}
                 sourceId={state.sourceId}
                 currentDay={curAct1Day}
@@ -14274,12 +14632,51 @@ export function PrototypeApp() {
                 onStepTour={stepTour}
                 onSelectCameraPreset={triggerShowcaseCameraPreset}
                 activeCameraPreset={activeCameraPreset}
+                cinematicTourActive={Boolean(reelCaption)}
+                onToggleCinematicTour={() => {
+                  if (reelCaption) stopWelcomeTour();
+                  else startWelcomeTour();
+                }}
+                followAgentActive={directorMode === "follow"}
+                followedAgentLabel={
+                  followedSeat
+                    ? (frameIdentityMap.get(followedSeat)?.nickname ?? followedSeat)
+                    : null
+                }
+                onToggleFollowAgent={toggleFollowAgent}
+                freeOrbitActive={directorMode === "free"}
+                onResetFreeOrbit={() => setModeClean("free")}
+                audioEnabled={audioEnabled}
+                onToggleAudio={handleToggleAudio}
+                onJumpToMilestone={(m) => {
+                  const total = frame?.totalDays ?? 100;
+                  if (m.day > total) setAfterlifeDay(m.day);
+                  else {
+                    setAfterlifeDay(null);
+                    patchState({ day: Math.max(1, Math.min(total, m.day)), playing: false });
+                  }
+                  if (m.kind === "castle" || m.kind === "monument") sceneRef.current?.setCameraPreset("citadel");
+                  else sceneRef.current?.setCameraPreset("overview");
+                }}
                 studyOpen={studyOpen}
                 onStudy={frame && !frame.isSynthetic && effectiveAfterlifeDay==null ? () => {
+                  const nextStudy = !studyOpen;
                   setProductionOpen(false);
-                  setStudyOpen(!studyOpen);
+                  setStudyOpen(nextStudy);
                   setCameraMenu(false);
-                  patchState({selectedCartId:null,selectedSeat:null,selectedBuilding:null,selectedPolicyId:null,playing:false,splitCompare:false});
+                  if (nextStudy) {
+                    const sc = sceneRef.current as (MountedObservatoryScene & {
+                      setCurtainSplit?: (enabled: boolean, xRatio01: number, rightViewSpec?: InfoView) => void;
+                    }) | null;
+                    sc?.setCurtainSplit?.(false, 0.5);
+                    setEast(stateRef.current.view === "agents" ? { mode: "all", collapsed: true } : { mode: null, collapsed: false });
+                    if (viewport.w < 900) {
+                      setDockOpen(false);
+                      setRailMenu("none");
+                      setSeatDirectoryOpen(false);
+                    }
+                    patchState({selectedCartId:null,selectedSeat:null,selectedBuilding:null,selectedPolicyId:null,playing:false,splitCompare:false});
+                  }
                 } : undefined}
                 onStartStoryWalkthrough={startStoryWalkthrough}
                 storyWalkthroughActive={storyActive}
@@ -14355,6 +14752,7 @@ export function PrototypeApp() {
                 }
                 resetKey={`${state.view}|${scoresOpen ? 1 : 0}|${archiveOpen ? 1 : 0}|${findingsOpen ? 1 : 0}|${state.cinema ? 1 : 0}`}
               />
+              </SouthDockLayout>
             );
           })()}
 
@@ -14386,27 +14784,30 @@ export function PrototypeApp() {
               onOpenNewRun={openNewRunStudio}
               activeLiveCount={activeLiveCount}
               onOpenFindings={openFindingsModal}
+              onPreviewRun={setPreviewRunId}
               onClose={() => setArchiveOpen(false)}
               theme={theme}
             />
           )}
 
-          {/* Cycle 5/6: Non-Blocking New Run Studio Slide-Over Drawer (hotkey Shift+N) */}
-          <NewRunStudio
-            open={runStudioOpen}
-            theme={theme}
-            capabilities={runnerCaps}
-            existingRunNames={existingRunNames}
-            initialConfig={studioInitialConfig}
-            activeCityTemplate={activeCityTemplate}
-            onClose={() => setRunStudioOpen(false)}
-            onJobStarted={handleJobStarted}
-            onWatchRun={handleWatchLiveRun}
-            onRefreshCatalog={handleRefreshCatalog}
-          />
+          {/* Cycle 5/6: Non-Blocking New Run Studio Slide-Over Drawer (hotkey Shift+N, lazy-loaded!) */}
+          {runStudioOpen && (
+            <NewRunStudio
+              open={runStudioOpen}
+              theme={theme}
+              capabilities={runnerCaps}
+              existingRunNames={existingRunNames}
+              initialConfig={studioInitialConfig}
+              activeCityTemplate={activeCityTemplate}
+              onClose={() => setRunStudioOpen(false)}
+              onJobStarted={handleJobStarted}
+              onWatchRun={handleWatchLiveRun}
+              onRefreshCatalog={handleRefreshCatalog}
+            />
+          )}
 
-          {/* Controlled Archival Live Simulations Sheet (ZERO floating bottom-right pill at rest — opened via North Marginalia `Live (N)`) */}
-          {!runStudioOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
+          {/* Controlled Archival Live Simulations Sheet (ZERO floating bottom-right pill at rest — lazy-loaded when opened!) */}
+          {liveDockOpen && !runStudioOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
             <LiveActivityDock
               open={liveDockOpen}
               onClose={() => setLiveDockOpen(false)}
@@ -14425,9 +14826,9 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* ERiDU v11 Empirical Findings Research Page (hotkey F) */}
+          {/* ERiDU Empirical Findings Research Monograph (hotkey F) */}
           {findingsOpen && (
-            <FindingsModal
+            <FrontierFindingsModal
               runs={runs.filter((r) => !r.isCommunityCity)}
               activeRunName={activeRunEnriched?.name ?? frame?.runName ?? null}
               activeAfterlifeSeries={afterlifeSeries}
@@ -14437,6 +14838,8 @@ export function PrototypeApp() {
               onSeriesFailed={handleSharedSeriesFailed}
               onSelectRun={selectRunOption}
               onClose={() => setFindingsOpen(false)}
+              theme={theme}
+              helpers={FINDINGS_MODAL_HELPERS}
             />
           )}
 
@@ -14463,3 +14866,4 @@ export function PrototypeApp() {
     </div>
   );
 }
+

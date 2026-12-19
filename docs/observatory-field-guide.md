@@ -31,6 +31,20 @@ Each cell compares one ten-day score gain to that run’s first ten machine days
 
 Switch the timeline to **Act II** to inspect the continuation in a single recording. The city preserves the day 100 spatial snapshot as machine scores advance. Compare the same camera at days 100, 250 and 400. The height of the outlying workshops and the vermilion standards along the avenues responds to the recorded score multiplier on a logarithmic scale, capped at 40×. Their positions illustrate growth. They add no buildings to the ledger. Country plots, guild belltowers and foot traffic illustrate settlement scale. Consult recorded counts, policies and event data for measurements.
 
+## Read a city in place
+
+Open **Lenses → Score** to replace each guild seat with a column in the house color. Hover a cap for the recorded wealth or select a column to inspect its agent. On the linear scale, a district worth half the current peak rises half as high. **Log** uses log(1 + wealth) to make smaller districts easier to compare. Negative balances sit at the baseline. The range follows the observation, so compare the displayed numbers when stepping between days.
+
+**Show Citadel Total Score Bar** gives the city its own bronze column. It shares the district ruler up to the peak. From that first brass collar upward each additional course represents a doubling of the total. Read the exact value at the crown or in the sheet. In Act II, the district observations still describe the final Act I snapshot.
+
+Open **Custom** and try **Score columns + Signals**. Then switch to **City**, turn on **Trade → Streets** and **Policies**, and choose one commodity. The recorded links show who communicated or exchanged goods. Check the event trace before attributing a transfer to a signal. In Split Compare the left side stays in City. The right shares the camera and landmarks, with only the requested score substitutions.
+
+## Tune the display
+
+Open **Tools → Display & Settings**. **Maximum** keeps the original meshes and enables the highest quality effects, subject to the device texture limit and a 12 megapixel back buffer. **Balanced** adapts trim and shading across distance. **Performance** favors lighter geometry. Choose **Light** or **Full** under Buildings to lock that choice independently of the other controls. The browser remembers display preferences locally. These preferences leave the recording unchanged.
+
+Zoom in on a cart to see the load, turning wheels and shadow on the paving. During playback the animation clock eases toward a cadence of 1, 1.26, 1.52 or 1.78 times normal at 1×, 2×, 4× and 8× respectively. The timeline advances through recorded observations. Stride and wheel motion illustrate journeys, so use the ledger for the timing of an exchange. A wake forms behind a moving vessel and persists along the path it actually sailed. A newly opened paused snapshot has no wake history.
+
 ## Run matched controls without a model key
 
 From the repository root with the usual engine environment installed, run the following command. Pick a fresh output directory for each experiment.
@@ -75,3 +89,11 @@ npm run measure:city -- "http://localhost:5173/?run=astra-castle-n20-01&day=100"
 The script verifies the run and day, then measures three passes at each of two elevations in a 1440 × 900 viewport. Each sweep has 54 measured camera steps after warmup. It requires a rendered frame for every step and rejects day drift. It reports browser, GPU, scene counts, timing, draws and triangles. The optional final directory enables camera captures and a pin, step and export check. Omit it to time an older viewer without Study day.
 
 Compare the same GPU, browser, settings, run and day, one instance at a time. Report the spread as well as the median. These numbers measure camera motion on a paused observation. They do not measure loading time, full-speed playback, model quality or engine throughput.
+
+For playback, start with at least 24 days remaining.
+
+```sh
+npm run measure:city -- "http://localhost:5173/?run=astra-castle-n20-01&day=56" --playback
+```
+
+The four consecutive six-day windows exercise 1× through 8× in order. The report includes observed days per second, rendered frames, frame intervals, delays over 100 ms and individual day arrivals. Replay identical windows on both revisions. The windows span different city sizes and event loads, so differences between windows alone cannot isolate the cost of a speed setting.

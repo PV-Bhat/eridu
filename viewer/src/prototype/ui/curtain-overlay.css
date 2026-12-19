@@ -1,0 +1,251 @@
+/* ============================================================================
+ * Project ERiDU — Full-Screen 0%..100% Draggable Curtain Overlay Styles
+ * Pure CSS var(--curtain-pct) positioning · Zero blur · Zero pulse · 44px touch
+ * ============================================================================ */
+
+.eridu-curtain-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Above canvas (0) and projected nameplates (4), strictly below .obs-hud (6) so HUD chrome sits cleanly over the hairline */
+  z-index: 5;
+  overflow: hidden;
+}
+
+.eridu-curtain-overlay.is-dragging {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.eridu-curtain-hairline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  will-change: transform;
+  background: var(--curtain-line, var(--foreground));
+  box-shadow: 0 0 0 1px rgba(18, 14, 10, 0.28);
+  pointer-events: none;
+}
+
+.eridu-curtain-hit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 44px;
+  will-change: transform;
+  pointer-events: auto;
+  cursor: col-resize;
+  touch-action: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  outline: none;
+}
+
+.eridu-curtain-hit:focus-visible .eridu-curtain-grip {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.eridu-curtain-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--curtain-handle-border, var(--foreground));
+  background: var(--curtain-handle-bg, var(--surface));
+  color: var(--foreground);
+  box-shadow: var(--shadow-sheet);
+  transition: transform 110ms var(--ease-atlas), border-color 110ms var(--ease-atlas);
+}
+
+.eridu-curtain-hit:hover .eridu-curtain-grip,
+.eridu-curtain-overlay.is-dragging .eridu-curtain-grip {
+  border-color: var(--primary);
+  transform: scaleX(1.1);
+}
+
+.eridu-curtain-grip-bars {
+  width: 6px;
+  height: 16px;
+  border-left: 1.5px solid var(--curtain-handle-border, var(--foreground));
+  border-right: 1.5px solid var(--curtain-handle-border, var(--foreground));
+}
+
+.eridu-curtain-readout {
+  opacity: 0;
+  padding: 2px 5px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sheet);
+  pointer-events: none;
+  transition: opacity 110ms var(--ease-atlas);
+}
+
+.eridu-curtain-hit:hover .eridu-curtain-readout,
+.eridu-curtain-hit:focus-visible .eridu-curtain-readout,
+.eridu-curtain-overlay.is-dragging .eridu-curtain-readout {
+  opacity: 1;
+}
+
+.eridu-curtain-label {
+  position: absolute;
+  top: calc(var(--topnav-bottom, 58px) + 52px);
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-translucent);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: var(--shadow-sheet);
+  pointer-events: none;
+  transition: opacity 120ms var(--ease-atlas);
+}
+
+.eridu-curtain-label.is-hidden {
+  opacity: 0;
+}
+
+.eridu-curtain-label--left {
+  left: 68px;
+}
+
+.eridu-curtain-label--right {
+  right: 14px;
+}
+
+.eridu-curtain-toolbar {
+  position: absolute;
+  top: calc(var(--topnav-bottom, 58px) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 140px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-translucent);
+  background-image: var(--atlas-grain);
+  color: var(--foreground);
+  box-shadow: var(--shadow-popover);
+  pointer-events: auto;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.eridu-curtain-tb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+
+.eridu-curtain-tb-kicker {
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.eridu-curtain-tb-static {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.eridu-curtain-lenses {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.eridu-curtain-lens-btn,
+.eridu-curtain-snap-btn {
+  appearance: none;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--foreground-secondary);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms var(--ease-atlas), border-color 110ms var(--ease-atlas), color 110ms var(--ease-atlas);
+}
+
+.eridu-curtain-snap-btn {
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.eridu-curtain-lens-btn:hover,
+.eridu-curtain-snap-btn:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.eridu-curtain-lens-btn.is-active,
+.eridu-curtain-snap-btn.is-active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-text, var(--primary));
+  font-weight: 600;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .eridu-curtain-grip {
+    width: 24px;
+    height: 48px;
+  }
+
+  .eridu-curtain-lens-btn,
+  .eridu-curtain-snap-btn {
+    min-height: 44px;
+    padding: 0 8px;
+  }
+
+  .eridu-curtain-toolbar {
+    top: calc(var(--topnav-bottom, 58px) + 6px);
+    max-width: calc(100vw - 24px);
+    padding: 4px 6px;
+    gap: 6px;
+  }
+
+  .eridu-curtain-label {
+    top: calc(var(--topnav-bottom, 58px) + 66px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eridu-curtain-grip,
+  .eridu-curtain-readout,
+  .eridu-curtain-label,
+  .eridu-curtain-lens-btn,
+  .eridu-curtain-snap-btn {
+    transition: none;
+  }
+}

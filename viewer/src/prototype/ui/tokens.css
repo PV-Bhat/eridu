@@ -11,42 +11,47 @@
 [data-theme="light"] {
   color-scheme: light;
 
-  /* --- shadcn/ui Semantic Color Tokens (Archival Parchment Default) --- */
-  --background: #f5efe3;
-  --foreground: #1e1914;
-  --card: #faf6ee;
-  --card-foreground: #1e1914;
-  --popover: #faf6ee;
-  --popover-foreground: #1e1914;
-  --primary: #24476e;
-  --primary-foreground: #faf6ee;
-  --secondary: #ece4d3;
-  --secondary-foreground: #1e1914;
-  --muted: #ece4d3;
-  --muted-foreground: #6e6253;
-  --accent: #e5dbc7;
-  --accent-foreground: #1e1914;
+  /* --- OpenERiDU Dawn Palette (Light — Opus Brand Spec §2, WCAG AA >= 4.5:1) --- */
+  --background: #f7f1ea;
+  --foreground: #1b2133;
+  --card: #fbf7f2;
+  --card-foreground: #1b2133;
+  --popover: #ffffff;
+  --popover-foreground: #1b2133;
+  --primary: #e8846b;
+  --primary-foreground: #1b2133;
+  --primary-text: #a84a36;
+  --secondary: #efe6dc;
+  --secondary-foreground: #1b2133;
+  --muted: #efe6dc;
+  --muted-foreground: #6b6577;
+  --accent: #e9ded2;
+  --accent-foreground: #1b2133;
   --destructive: #a63128;
-  --destructive-foreground: #faf6ee;
-  --border: #d5cbb8;
-  --border-strong: #b8aa92;
-  --input: #cbbfa9;
-  --ring: #24476e;
+  --destructive-foreground: #ffffff;
+  --border: #e3d6c8;
+  --border-strong: #c9b9a8;
+  --input: #d4c6b6;
+  --ring: #a84a36;
 
-  /* --- ERiDU Restrained Cartographic Accents (strictly scoped) --- */
-  --surface: #faf6ee;
-  --surface-translucent: rgba(246, 240, 229, 0.97);
-  --surface-elevated: rgba(250, 246, 238, 0.97);
-  --surface-recessed: #ece4d3;
-  --foreground-secondary: #53493d;
-  --accent-warm: #994226;
-  --accent-warm-soft: rgba(153, 66, 38, 0.10);
-  --accent-brass: #846123;
-  --accent-brass-soft: rgba(132, 97, 35, 0.11);
-  --primary-soft: rgba(36, 71, 110, 0.10);
+  /* --- OpenERiDU Dawn Chrome Surface & Horizon Accents (chrome-only; never on map overlays) --- */
+  --surface: #fbf7f2;
+  --surface-translucent: rgba(251, 247, 242, 0.97);
+  --surface-elevated: #ffffff;
+  --surface-recessed: #efe6dc;
+  --foreground-secondary: #43495c;
+  --accent-warm: #b8742f;
+  --accent-warm-text: #945a1e;
+  --accent-warm-soft: rgba(184, 116, 47, 0.12);
+  --accent-brass: #b8742f;
+  --accent-brass-soft: rgba(184, 116, 47, 0.12);
+  --primary-soft: rgba(232, 132, 107, 0.14);
   --destructive-soft: rgba(166, 49, 40, 0.10);
-  --code-bg: #efe8d8;
-  --veil: rgba(242, 235, 222, 0.84);
+  --code-bg: #efe6dc;
+  --veil: rgba(247, 241, 234, 0.86);
+  --logo-ink: #1b2133;
+  --logo-ink-on-image: #ffffff;
+  --horizon: linear-gradient(180deg, #3b3f63 0%, #8a5a66 55%, #d98a7a 80%, #f2b38a 100%);
 
   /* --- Archival Cotton Rag Texture (2.5% subtle paper fiber) --- */
   --atlas-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.34  0 0 0 0 0.26  0 0 0 0 0.15  0 0 0 0.032 0'/></filter><rect width='220' height='220' filter='url(%23p)'/></svg>");
@@ -76,6 +81,25 @@
      backdrop readback path when the camera moves behind the marginalia. */
   --backdrop-subtle: none;
 
+  /* --- Tactile Button-Board & Full-Screen Curtain Tokens --- */
+  --radius-board: 8px;
+  --shadow-keycap: 0 2px 0 rgba(26, 20, 14, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --shadow-keycap-pressed: 0 0 0 rgba(26, 20, 14, 0.10), inset 0 1px 2px rgba(26, 20, 14, 0.22);
+  --shadow-board: 0 2px 6px rgba(26, 20, 14, 0.12), 0 14px 32px -12px rgba(26, 20, 14, 0.24);
+  --curtain-line: var(--foreground);
+  --curtain-handle-bg: #ffffff;
+  --curtain-handle-border: var(--foreground);
+
+  /* --- Sprint 5 Semantic Colour Palette (one meaning each, §3.4) --- */
+  --c-select: #a84a36;
+  --c-select-fill: #e8846b;
+  --c-talk: #1a45c2;
+  --c-signal: #0a5a54;
+  --c-goods: #8a4900;
+  --c-fired: #356a3a;
+  --c-failed: #a63128;
+  --c-rest: #4a566e;
+
   /* --- Motion --- */
   --ease-atlas: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -83,50 +107,83 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* --- Nocturnal Folio (Lamp-lit dark archival cloth) --- */
-  --background: #171411;
-  --foreground: #efe8da;
-  --card: #1f1b17;
-  --card-foreground: #efe8da;
-  --popover: #221d18;
-  --popover-foreground: #efe8da;
-  --primary: #7ea6cf;
-  --primary-foreground: #12161b;
-  --secondary: #2a241e;
-  --secondary-foreground: #efe8da;
-  --muted: #29231d;
-  --muted-foreground: #9c8f7d;
-  --accent: #322b24;
-  --accent-foreground: #efe8da;
-  --destructive: #d96359;
-  --destructive-foreground: #1a0f0e;
-  --border: #383028;
-  --border-strong: #54483c;
-  --input: #473d33;
-  --ring: #7ea6cf;
+  /* --- OpenERiDU Twilight Palette (Dark — Opus Brand Spec §2, WCAG AA >= 4.5:1) --- */
+  --background: #121826;
+  --foreground: #f3ede6;
+  --card: #182033;
+  --card-foreground: #f3ede6;
+  --popover: #1f2940;
+  --popover-foreground: #f3ede6;
+  --primary: #e8846b;
+  --primary-foreground: #121826;
+  --primary-text: #f2a679;
+  --secondary: #1b2438;
+  --secondary-foreground: #f3ede6;
+  --muted: #1b2438;
+  --muted-foreground: #a9a3b4;
+  --accent: #24304a;
+  --accent-foreground: #f3ede6;
+  --destructive: #f07c74;
+  --destructive-foreground: #121826;
+  --border: #2c3752;
+  --border-strong: #3e4d70;
+  --input: #344160;
+  --ring: #e8846b;
 
-  --surface: #1f1b17;
-  --surface-translucent: rgba(27, 23, 19, 0.97);
-  --surface-elevated: rgba(34, 29, 24, 0.97);
-  --surface-recessed: #26201a;
-  --foreground-secondary: #c2b6a4;
-  --accent-warm: #d47652;
-  --accent-warm-soft: rgba(212, 118, 82, 0.14);
-  --accent-brass: #cca054;
-  --accent-brass-soft: rgba(204, 160, 84, 0.14);
-  --primary-soft: rgba(126, 166, 207, 0.14);
-  --destructive-soft: rgba(217, 99, 89, 0.14);
-  --code-bg: #14110e;
-  --veil: rgba(18, 15, 12, 0.80);
+  --surface: #182033;
+  --surface-translucent: rgba(24, 32, 51, 0.96);
+  --surface-elevated: #1f2940;
+  --surface-recessed: #151c2c;
+  --foreground-secondary: #cdc5bc;
+  --accent-warm: #e59a54;
+  --accent-warm-text: #e59a54;
+  --accent-warm-soft: rgba(229, 154, 84, 0.15);
+  --accent-brass: #e59a54;
+  --accent-brass-soft: rgba(229, 154, 84, 0.15);
+  --primary-soft: rgba(232, 132, 107, 0.16);
+  --destructive-soft: rgba(240, 124, 116, 0.16);
+  --code-bg: #0e1320;
+  --veil: rgba(12, 16, 28, 0.82);
+  --logo-ink: #ffffff;
+  --logo-ink-on-image: #ffffff;
+  --horizon: linear-gradient(180deg, #3b3f63 0%, #8a5a66 55%, #d98a7a 80%, #f2b38a 100%);
 
   --atlas-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 0.94  0 0 0 0 0.84  0 0 0 0.032 0'/></filter><rect width='220' height='220' filter='url(%23p)'/></svg>");
 
   --shadow-sheet: 0 1px 2px rgba(0, 0, 0, 0.34), 0 10px 28px -12px rgba(0, 0, 0, 0.56);
   --shadow-popover: 0 2px 8px rgba(0, 0, 0, 0.42), 0 14px 32px -10px rgba(0, 0, 0, 0.64);
+  --backdrop-subtle: none;
+
+  /* --- Tactile Button-Board & Full-Screen Curtain Tokens (Nocturnal Folio) --- */
+  --shadow-keycap: 0 2px 0 rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 244, 224, 0.08);
+  --shadow-keycap-pressed: 0 0 0 rgba(0, 0, 0, 0.36), inset 0 1px 3px rgba(0, 0, 0, 0.52);
+  --shadow-board: 0 4px 10px rgba(0, 0, 0, 0.44), 0 18px 36px -12px rgba(0, 0, 0, 0.68);
+  --curtain-line: var(--foreground);
+  --curtain-handle-bg: #1f2940;
+  --curtain-handle-border: var(--foreground);
+
+  /* --- Sprint 5 Semantic Colour Palette (Nocturnal Folio, §3.4) --- */
+  --c-select: #f2a679;
+  --c-select-fill: #e8846b;
+  --c-talk: #8db4f2;
+  --c-signal: #5fd0c2;
+  --c-goods: #f0a646;
+  --c-fired: #8fc98a;
+  --c-failed: #f07c74;
+  --c-rest: #a9b4cc;
 }
 
+/* Per-lens semantic accent (§3.4: dock notch, active lens key, 2px legend header rule, collapsed legend chip) */
+.obs-shell[data-lens="agents"] { --lens-accent: var(--c-talk); }
+.obs-shell[data-lens="policies"] { --lens-accent: var(--c-fired); }
+.obs-shell[data-lens="signals"] { --lens-accent: var(--c-signal); }
+.obs-shell[data-lens="trade"] { --lens-accent: var(--c-goods); }
+.obs-shell[data-lens="awake"] { --lens-accent: var(--c-rest); }
+.obs-shell[data-lens="score"],
+.obs-shell[data-lens="custom"] { --lens-accent: var(--foreground); }
+
 /* Neutralize legacy viewer/src/style.css:148 bare <section> box inside Archival Atlas views */
-:is(.obs-shell, .rf-funnel, .eridu-frosted-backdrop, .rs-studio-drawer, .oe-studio-modal) section {
+:where(.obs-shell, .rf-funnel, .eridu-frosted-backdrop, .rs-studio-drawer, .oe-studio-modal) section {
   background: transparent;
   border: 0;
   padding: 0;
@@ -251,7 +308,7 @@
 .ui-btn--outline[aria-expanded="true"] {
   background: var(--primary-soft);
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .ui-btn--warm {
   background: var(--accent-warm);
@@ -393,12 +450,12 @@
 .ui-badge--primary {
   background: var(--primary-soft);
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .ui-badge--warm {
   background: var(--accent-warm-soft);
   border-color: var(--accent-warm);
-  color: var(--accent-warm);
+  color: var(--accent-warm-text);
 }
 .ui-badge--destructive {
   background: var(--destructive-soft);
@@ -426,7 +483,7 @@
   color: var(--foreground);
 }
 .ui-collapsible-trigger[aria-expanded="true"] {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 /* Popover / Sheet Shared Parchment Surface */

@@ -31,6 +31,7 @@ import {
   octa,
   overhangingGableRoof,
   rotXZ,
+  sculptedHedgeStrip,
   stripedAwning,
   terracottaAwning,
   terracottaPot,
@@ -480,7 +481,12 @@ function addLogYardPile(c: MeshComposer, x: number, y: number, z: number, len = 
   }
 }
 
-/** Stone-coped irrigation/retting water basin with clear turquoise water (`>= 0.03u` separation). */
+/**
+ * Recessed stone-coped irrigation/retting water basin with strict vertical clearance:
+ *   - Recessed stone basin floor (`floorH = max(0.05, h - 0.14)`)
+ *   - 4 non-overlapping stone perimeter walls & travertine coping caps (zero corner Z-fighting!)
+ *   - Turquoise water top strictly `>= 0.08u–0.10u` ABOVE the basin floor & recessed `0.08u` BELOW the coping rim!
+ */
 function addStoneWaterBasin(
   c: MeshComposer,
   x: number,
@@ -491,13 +497,50 @@ function addStoneWaterBasin(
   h = 0.34,
   copingHex: number = RURAL.travertine,
 ): void {
-  c.box(w, h, d, PALETTE.stoneMid, x, y, z);
-  const rim = 0.16;
-  c.box(w + 0.05, 0.06, rim, copingHex, x, y + h - 0.02, z - (d * 0.5 - rim * 0.5));
-  c.box(w + 0.05, 0.06, rim, copingHex, x, y + h - 0.02, z + (d * 0.5 - rim * 0.5));
-  c.box(rim, 0.06, d + 0.05, copingHex, x - (w * 0.5 - rim * 0.5), y + h - 0.02, z);
-  c.box(rim, 0.06, d + 0.05, copingHex, x + (w * 0.5 - rim * 0.5), y + h - 0.02, z);
-  c.box(w - rim * 2.1, 0.12, d - rim * 2.1, RURAL.turquoiseWater, x, y + h - 0.12, z);
+  const rim = Math.min(0.16, w * 0.22, d * 0.22);
+  const innerW = Math.max(0.14, w - rim * 2);
+  const innerD = Math.max(0.14, d - rim * 2);
+  const floorH = Math.max(0.05, h - 0.14);
+  const wallTopY = y + h - 0.02;
+  const wallH = Math.max(0.08, wallTopY - (y + floorH));
+
+  // Recessed dark-stone basin floor (well below water surface -> zero Z-fighting at any altitude!)
+  c.box(w, floorH, d, PALETTE.stoneDark, x, y, z);
+
+  // 4 non-overlapping perimeter basin walls
+  c.box(w, wallH, rim, PALETTE.stoneMid, x, y + floorH, z - (d * 0.5 - rim * 0.5));
+  c.box(w, wallH, rim, PALETTE.stoneMid, x, y + floorH, z + (d * 0.5 - rim * 0.5));
+  c.box(rim, wallH, innerD, PALETTE.stoneMid, x - (w * 0.5 - rim * 0.5), y + floorH, z);
+  c.box(rim, wallH, innerD, PALETTE.stoneMid, x + (w * 0.5 - rim * 0.5), y + floorH, z);
+
+  // 4 non-overlapping dressed coping caps (top at y + h + 0.04, zero corner face overlap!)
+  const capW = rim + 0.03;
+  c.box(w + 0.06, 0.06, capW, copingHex, x, wallTopY, z - (d * 0.5 - rim * 0.5 + 0.015));
+  c.box(w + 0.06, 0.06, capW, copingHex, x, wallTopY, z + (d * 0.5 - rim * 0.5 + 0.015));
+  c.box(capW, 0.06, Math.max(0.08, innerD - 0.01), copingHex, x - (w * 0.5 - rim * 0.5 + 0.015), wallTopY, z);
+  c.box(capW, 0.06, Math.max(0.08, innerD - 0.01), copingHex, x + (w * 0.5 - rim * 0.5 + 0.015), wallTopY, z);
+
+  // Clean turquoise water surface strictly `>= 0.08u–0.10u` above basin floor and recessed `0.08u` below coping top
+  const waterBotY = y + floorH + 0.02;
+  const waterTopY = y + h - 0.04;
+  const waterH = Math.max(0.07, waterTopY - waterBotY);
+  c.box(Math.max(0.10, innerW - 0.025), waterH, Math.max(0.10, innerD - 0.025), RURAL.turquoiseWater, x, waterBotY, z);
+}
+
+/** Recessed overhead timber water launder flume (`>= 0.07u` water clearance above timber bed, zero Z-fighting). */
+function addRecessedTimberFlume(
+  c: MeshComposer,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  d: number,
+): void {
+  const side = Math.min(0.07, w * 0.18);
+  c.box(w, 0.08, d, PALETTE.timberDark, x, y, z);
+  c.box(side, 0.18, d, PALETTE.timberDark, x - (w * 0.5 - side * 0.5), y + 0.08, z);
+  c.box(side, 0.18, d, PALETTE.timberDark, x + (w * 0.5 - side * 0.5), y + 0.08, z);
+  c.box(Math.max(0.12, w - side * 2 - 0.02), 0.10, Math.max(0.12, d - 0.04), RURAL.turquoiseWater, x, y + 0.10, z);
 }
 
 /** Cylindrical timber-or-brass-banded stone granary silo crowned by an agent-tinted conical roof. */
@@ -651,10 +694,14 @@ function addGeodesicDomeRibs(
   }
 }
 
-/** Lush continuous emerald hanging-garden planter bed for Castle & Royal Terrace parapets. */
+/** Sculpted multi-tuft botanical hanging-garden bed for Castle & Royal Terrace parapets (zero flat green boxes!). */
 function addCastleGardenBed(b: MeshComposer, w: number, d: number, x: number, y: number, z: number, bright = false): void {
-  b.box(w, 0.34, d, RURAL.hedgeDark, x, y, z);
-  b.box(w * 0.84, 0.24, d * 0.80, bright ? PALETTE.leafLight : PALETTE.leafMid, x, y + 0.32, z);
+  sculptedHedgeStrip(b, x, y, z, w, d, 0.54, {
+    curb: true,
+    curbColor: PALETTE.stoneLight,
+    bright,
+    maxTufts: Math.max(2, Math.min(5, Math.round(Math.max(w, d) / 1.1))),
+  });
 }
 
 /** Animated bobbing clay hoist bucket sub-assembly (`mode: "bobY"`). */
@@ -806,17 +853,17 @@ function buildFarmL6(): AssetBundle {
   addDryStoneWall(b, -3.74, -3.74, -3.74, 3.68, 0.06, 0.50, 0.24);
   addDryStoneWall(b, 3.74, -3.74, 3.74, 3.68, 0.06, 0.50, 0.24);
 
-  // Broad Stone Mill-Race Canal running along South & feeding the East waterwheel pit!
+  // Broad Stone Mill-Race Canal along South + X-aligned stone wheel basin sized cleanly for the spinning waterwheel!
   addStoneWaterBasin(b, 0, 0.06, 3.22, 7.46, 0.88, 0.30, RURAL.travertine);
-  addStoneWaterBasin(b, 0.32, 0.06, 1.56, 1.18, 2.65, 0.26, PALETTE.stoneLight);
-  b.box(1.38, 0.10, 1.24, PALETTE.stoneLight, -1.45, 0.37, 3.22);
+  addStoneWaterBasin(b, 0.72, 0.06, 0.38, 2.08, 1.30, 0.28, PALETTE.stoneLight);
+  b.box(1.38, 0.10, 1.24, PALETTE.stoneLight, -1.45, 0.38, 3.22);
 
   // Split lush terraced golden wheat plots (West & SE)
   addWheatRow(b, 3.0, 0.64, -1.96, 0.08, 0.72, 1);
   addWheatRow(b, 3.0, 0.64, -1.96, 0.08, 1.52, 2);
   addWheatRow(b, 3.0, 0.64, -1.96, 0.08, 2.30, 3);
-  addWheatRow(b, 2.3, 0.64, 2.26, 0.08, 1.02, 4);
-  addWheatRow(b, 2.3, 0.64, 2.26, 0.08, 1.88, 5);
+  addWheatRow(b, 2.3, 0.64, 2.26, 0.08, 1.56, 4);
+  addWheatRow(b, 2.3, 0.64, 2.26, 0.08, 2.32, 5);
 
   // NW-Center: 2-Story Dressed-Stone & Plaster Water-Millhouse Barn with overhanging gable roof + stone sluice chute
   b.plinth(3.85, 2.95, 0.32, PALETTE.stoneLight, -1.55, 0.06, -1.88);
@@ -833,13 +880,12 @@ function buildFarmL6(): AssetBundle {
   overhangingGableRoof(b, r, 3.60, 3.33, 2.68, 1.56, -1.55, -1.88, 0, { wallColor: PALETTE.plasterCream });
   corbelledChimney(b, -2.84, 3.40, -2.62, 0.48, 1.75, PALETTE.brickWarm);
 
-  // Timber elevated mill-race flume feeding the Animated Overshot Waterwheel mounted on the East wall (`x = 0.54`)!
-  b.box(0.42, 1.58, 0.42, PALETTE.stoneMid, 0.46, 0.08, -2.62);
-  b.box(0.46, 0.24, 1.46, PALETTE.timberDark, 0.46, 1.62, -1.94);
-  b.box(0.30, 0.10, 1.38, RURAL.turquoiseWater, 0.46, 1.80, -1.94);
-  // Waterwheel axle housing anchored cleanly into mill wall + Animated Overshot Waterwheel (`spinZ`)!
-  b.box(0.34, 0.34, 0.42, PALETTE.timberDark, 0.32, 0.96, -0.88);
-  const animated = buildAnimatedWaterwheel(1.04, [0.48, 1.14, -0.44]);
+  // Recessed timber elevated mill-race flume & stone bearing pier behind the wheel basin (zero wall/rim clipping!)
+  b.box(0.42, 1.66, 0.42, PALETTE.stoneMid, 0.72, 0.08, -1.78);
+  b.box(0.32, 1.02, 0.32, PALETTE.stoneDark, 0.72, 0.08, -0.44);
+  b.box(0.24, 0.24, 0.76, PALETTE.timberDark, 0.72, 0.88, -0.10);
+  addRecessedTimberFlume(b, 0.72, 1.72, -0.96, 0.44, 1.72);
+  const animated = buildAnimatedWaterwheel(0.74, [0.72, 0.98, 0.38]);
 
   // NE: Tall Brass-Banded Stone Granary Silo (peaks at ~6.45u)
   addGranarySilo(b, r, 2.34, 0.06, -1.88, 1.20, 3.55, 1.64, { brassBands: true, finial: true });
@@ -908,7 +954,7 @@ function buildFarmL7(): AssetBundle {
   });
   // Subtle burnished-brass cornice band honoring High-Guild craft
   b.cyl(1.18, 1.18, 0.14, 8, PALETTE.brass, 2.18, 4.52, -1.86, 0, Math.PI / 8);
-  const animated = buildWindmillSails(1.78, [2.18, axleY, axleZ]);
+  const animated = buildWindmillSails(1.66, [2.18, axleY, axleZ]);
 
   // Courtyard harvest storytelling: haybales, grain sacks, cypresses & stone water basin
   addHaybale(b, 0.86, 0.48, 0.52, 0.58, 0.08, -0.18, 0.15);
@@ -940,7 +986,10 @@ function buildFarmL8(): AssetBundle {
   }
   addRomanArch(b, 1.15, 0.52, 0.72, 0.42, PALETTE.stoneLight, -3.44, 0.92, 0.95, Math.PI / 2, 5);
   addRomanArch(b, 1.15, 0.52, 0.72, 0.42, PALETTE.stoneLight, -3.44, 0.92, 2.30, Math.PI / 2, 5);
-  b.box(0.44, 0.10, 2.86, RURAL.turquoiseWater, -3.44, 1.62, 1.60);
+  b.box(0.46, 0.09, 2.86, PALETTE.stoneDark, -3.44, 1.56, 1.60);
+  b.box(0.08, 0.16, 2.86, PALETTE.stoneLight, -3.63, 1.65, 1.60);
+  b.box(0.08, 0.16, 2.86, PALETTE.stoneLight, -3.25, 1.65, 1.60);
+  b.box(0.28, 0.09, 2.80, RURAL.turquoiseWater, -3.44, 1.67, 1.60);
 
   // Two-tier stepped golden wheat terraces
   b.box(6.42, 0.18, 2.32, PALETTE.stoneMid, 0.36, 0.06, 1.62);
@@ -982,7 +1031,7 @@ function buildFarmL8(): AssetBundle {
     finial: true,
   });
   b.cyl(1.20, 1.20, 0.16, 8, PALETTE.brass, 2.18, 5.02, -1.78, 0, Math.PI / 8);
-  const animated = buildWindmillSails(1.70, [2.18, axleY, axleZ]);
+  const animated = buildWindmillSails(1.62, [2.18, axleY, axleZ]);
 
   // Courtyard storytelling: haybales, sacks, cypresses & olive tree
   addHaybale(b, 0.88, 0.48, 0.52, -1.72, 0.08, -0.06, 0.08);
@@ -1005,16 +1054,16 @@ function buildFarmL9(): AssetBundle {
   addDryStoneWall(b, -3.96, -3.96, -3.96, 3.86, 0.06, 0.56, 0.26);
   addDryStoneWall(b, 3.96, -3.96, 3.96, 3.86, 0.06, 0.56, 0.26);
 
-  // Broad Turquoise Mill-Race Canal + Stepped Wheat Terraces
+  // Broad Turquoise Mill-Race Canal + X-aligned Wheel Basin + Stepped Wheat Terraces
   addStoneWaterBasin(b, 0, 0.06, 3.38, 7.82, 0.92, 0.32, RURAL.travertine);
-  b.box(1.64, 0.12, 1.32, RURAL.travertine, -1.35, 0.40, 3.38);
-  addStoneWaterBasin(b, 0.52, 0.06, 1.56, 1.24, 2.85, 0.28, RURAL.travertine);
+  b.box(1.64, 0.12, 1.32, RURAL.travertine, -1.35, 0.42, 3.38);
+  addStoneWaterBasin(b, 0.78, 0.06, 0.42, 2.22, 1.38, 0.30, RURAL.travertine);
 
   addWheatRow(b, 3.35, 0.64, -1.96, 0.08, 0.62, 1);
   addWheatRow(b, 3.35, 0.64, -1.96, 0.08, 1.46, 2);
   addWheatRow(b, 3.35, 0.64, -1.96, 0.08, 2.30, 3);
-  addWheatRow(b, 2.35, 0.64, 2.42, 0.08, 0.92, 4);
-  addWheatRow(b, 2.35, 0.64, 2.42, 0.08, 1.82, 5);
+  addWheatRow(b, 2.35, 0.64, 2.42, 0.08, 1.56, 4);
+  addWheatRow(b, 2.35, 0.64, 2.42, 0.08, 2.34, 5);
 
   // NW: Grand 3-Story Stepped Mediterranean Harvest Villa with ground colonnaded porch + upper terrace wheat-garden deck!
   b.plinth(4.15, 3.25, 0.38, PALETTE.stoneLight, -1.68, 0.06, -1.96);
@@ -1034,9 +1083,14 @@ function buildFarmL9(): AssetBundle {
   for (const wx of [-2.86, -1.68, -0.50]) {
     framedWindow(b, wx, 2.42, -0.49, 0.52, 0.62, "+z", { shutters: true, shutterColor: WS_ACCENT.shutterGreen });
   }
-  // Stepped terrace ledge with lush emerald hanging-garden planter edge + recessed 3rd-story harvest loft!
+  // Stepped terrace ledge with sculpted multi-tuft hanging-garden parapet planter + recessed 3rd-story harvest loft!
   b.box(4.06, 0.22, 3.16, RURAL.travertine, -1.68, 3.68, -1.96);
-  b.box(3.74, 0.28, 0.38, PALETTE.leafMid, -1.68, 3.88, -0.56);
+  sculptedHedgeStrip(b, -1.68, 3.90, -0.56, 3.68, 0.36, 0.34, {
+    curb: true,
+    curbColor: RURAL.travertine,
+    blossoms: true,
+    maxTufts: 6,
+  });
   timberFramedBox(b, 2.96, 1.88, 2.18, -1.68, 3.90, -2.26, {
     wallColor: PALETTE.plasterWarm,
     quoins: true,
@@ -1047,11 +1101,12 @@ function buildFarmL9(): AssetBundle {
   hippedRoofWithEaves(b, r, 3.04, 5.78, 2.26, 1.52, -1.68, -2.26, { overhang: 0.48 });
   corbelledChimney(b, -2.86, 5.82, -2.88, 0.52, 1.96, PALETTE.brickWarm);
 
-  // Elevated stone flume & Animated Brass-Hubbed Overshot Waterwheel (`spinZ`) on East side of villa!
-  b.box(0.48, 1.88, 0.48, PALETTE.stoneLight, 0.54, 0.08, -2.74);
-  b.box(0.52, 0.26, 1.62, PALETTE.timberDark, 0.54, 1.92, -1.96);
-  b.box(0.34, 0.11, 1.54, RURAL.turquoiseWater, 0.54, 2.10, -1.96);
-  const animated = buildAnimatedWaterwheel(1.22, [0.56, 1.32, -0.44]);
+  // Elevated stone flume & Animated Brass-Hubbed Overshot Waterwheel (`spinZ`) seated cleanly inside X-aligned basin!
+  b.box(0.46, 1.82, 0.46, PALETTE.stoneLight, 0.78, 0.08, -1.86);
+  b.box(0.34, 1.10, 0.34, PALETTE.stoneDark, 0.78, 0.08, -0.44);
+  b.box(0.24, 0.24, 0.80, PALETTE.timberDark, 0.78, 0.96, -0.06);
+  addRecessedTimberFlume(b, 0.78, 1.88, -0.96, 0.48, 1.86);
+  const animated = buildAnimatedWaterwheel(0.80, [0.78, 1.06, 0.42]);
 
   // NE: Grand Brass-Banded & Lapis-Frieze Domed Octagonal Grain Silo (`~8.20u`!)
   addGranarySilo(b, r, 2.48, 0.06, -1.88, 1.32, 4.68, 2.18, { brassBands: true, lapisFrieze: true, finial: true });
@@ -1077,9 +1132,9 @@ function buildFarmL10(): AssetBundle {
 
   // Grand Stone-Coped Turquoise Irrigation Canal + Arched Travertine Bridge
   addStoneWaterBasin(b, 0, 0.06, 3.38, 7.86, 0.90, 0.32, RURAL.travertine);
-  b.box(1.72, 0.14, 1.34, RURAL.travertine, -0.42, 0.40, 3.38);
-  b.box(0.12, 0.22, 1.36, PALETTE.stoneLight, -1.24, 0.42, 3.38);
-  b.box(0.12, 0.22, 1.36, PALETTE.stoneLight, 0.40, 0.42, 3.38);
+  b.box(1.72, 0.14, 1.34, RURAL.travertine, -0.42, 0.42, 3.38);
+  b.box(0.12, 0.22, 1.36, PALETTE.stoneLight, -1.24, 0.44, 3.38);
+  b.box(0.12, 0.22, 1.36, PALETTE.stoneLight, 0.40, 0.44, 3.38);
 
   // Raised 2-tier golden harvest wheat beds across foreground
   b.box(7.32, 0.20, 2.36, PALETTE.stoneLight, 0, 0.06, 1.62);
@@ -1104,9 +1159,14 @@ function buildFarmL10(): AssetBundle {
   for (const wx of [-3.04, -1.90, -0.76]) {
     framedWindow(b, wx, 2.48, -0.57, 0.52, 0.62, "+z", { shutters: true, shutterColor: WS_ACCENT.shutterGreen });
   }
-  // Upper stepped conservatory-loft pavilion with lush terrace greenery & overhanging tiled hipped roof
+  // Upper stepped conservatory-loft pavilion with sculpted multi-tuft terrace greenery & overhanging tiled hipped roof
   b.box(3.94, 0.22, 3.12, RURAL.travertine, -1.90, 3.84, -2.02);
-  b.box(3.62, 0.30, 0.36, PALETTE.leafMid, -1.90, 4.04, -0.64);
+  sculptedHedgeStrip(b, -1.90, 4.06, -0.64, 3.58, 0.36, 0.34, {
+    curb: true,
+    curbColor: RURAL.travertine,
+    blossoms: true,
+    maxTufts: 6,
+  });
   timberFramedBox(b, 2.86, 1.98, 2.14, -1.90, 4.06, -2.30, { wallColor: PALETTE.plasterCream, quoins: true });
   b.box(2.96, 0.24, 2.24, RURAL.lapisDeep, -1.90, 5.76, -2.30);
   b.box(3.02, 0.08, 2.30, PALETTE.brass, -1.90, 5.98, -2.30);
@@ -1133,7 +1193,7 @@ function buildFarmL10(): AssetBundle {
   });
   b.cyl(1.22, 1.22, 0.28, 8, RURAL.lapisDeep, 2.22, 5.60, -1.76, 0, Math.PI / 8);
   b.cyl(1.26, 1.26, 0.12, 8, RURAL.brassBright, 2.22, 5.88, -1.76, 0, Math.PI / 8);
-  const animated = buildWindmillSails(1.72, [2.22, axleY, axleZ]);
+  const animated = buildWindmillSails(1.60, [2.22, axleY, axleZ]);
 
   // Courtyard storytelling: haystacks, flour sacks, olive tree & framing cypresses
   addHaybale(b, 0.88, 0.48, 0.52, 0.54, 0.08, -0.04, 0.14);
@@ -1230,15 +1290,16 @@ function buildFlaxFieldL5(): AssetBundle {
   addFlaxRow(b, 6.32, 0.62, 0.0, 0.24, 2.54, 2);
   addFlaxRow(b, 3.25, 0.62, -1.85, 0.08, 0.28, 3);
 
-  // East: Twin Stepped Turquoise Retting Basins connected by a stone sluice turning an Animated Waterwheel!
+  // East: Twin Stepped Turquoise Retting Basins connected by a recessed timber sluice turning an Animated Waterwheel in open water!
   addStoneWaterBasin(b, 2.15, 0.08, -2.35, 2.75, 1.88, 0.46, RURAL.travertine);
   addStoneWaterBasin(b, 2.15, 0.08, -0.02, 2.75, 1.56, 0.34, PALETTE.stoneLight);
-  b.box(0.76, 0.10, 0.26, PALETTE.flaxBlue, 1.75, 0.50, -2.32, 0.18);
-  b.box(0.74, 0.10, 0.26, PALETTE.strawGold, 2.55, 0.39, 0.02, -0.14);
-  // Connecting sluice chute & animated scutching waterwheel (`spinZ`)
-  b.box(0.46, 0.20, 1.18, PALETTE.timberDark, 0.72, 1.48, -1.25);
-  b.box(0.30, 0.09, 1.12, RURAL.turquoiseWater, 0.72, 1.64, -1.25);
-  const animated = buildAnimatedWaterwheel(0.96, [0.56, 1.06, -0.82]);
+  b.box(0.76, 0.10, 0.26, PALETTE.flaxBlue, 1.75, 0.46, -2.32, 0.18);
+  b.box(0.70, 0.10, 0.24, PALETTE.strawGold, 2.96, 0.35, 0.24, -0.14);
+  // Stone bearing pier + recessed overhead timber sluice feeding the wheel cleanly inside open water!
+  b.box(0.36, 1.58, 0.36, PALETTE.stoneMid, 1.86, 0.08, -1.16);
+  b.box(0.22, 0.22, 0.86, PALETTE.timberDark, 1.86, 0.94, -0.52);
+  addRecessedTimberFlume(b, 1.86, 1.78, -0.96, 0.42, 1.52);
+  const animated = buildAnimatedWaterwheel(0.74, [1.86, 1.04, -0.02]);
 
   // NW: 2-Story Stone & Half-Timbered Linen Scutching & Drying Hall with overhanging tiled hipped roof!
   b.plinth(3.72, 2.86, 0.30, PALETTE.stoneLight, -1.68, 0.06, -1.98);
@@ -1416,12 +1477,18 @@ function buildFlaxFieldL8(): AssetBundle {
   }
   addRomanArch(b, 1.06, 0.52, 0.74, 0.44, PALETTE.stoneLight, 3.44, 1.04, -1.80, Math.PI / 2, 5);
   addRomanArch(b, 1.06, 0.52, 0.74, 0.44, PALETTE.stoneLight, 3.44, 1.04, -0.50, Math.PI / 2, 5);
-  b.box(0.46, 0.10, 2.86, RURAL.turquoiseWater, 3.44, 1.78, -1.15);
+  b.box(0.48, 0.09, 2.86, PALETTE.stoneDark, 3.44, 1.72, -1.15);
+  b.box(0.08, 0.16, 2.86, PALETTE.stoneLight, 3.24, 1.81, -1.15);
+  b.box(0.08, 0.16, 2.86, PALETTE.stoneLight, 3.64, 1.81, -1.15);
+  b.box(0.28, 0.09, 2.80, RURAL.turquoiseWater, 3.44, 1.83, -1.15);
 
   addStoneWaterBasin(b, 1.82, 0.08, 0.02, 2.86, 1.98, 0.44, RURAL.travertine);
-  b.box(0.78, 0.11, 0.28, PALETTE.flaxBlue, 1.38, 0.48, 0.12, 0.14);
-  b.box(0.76, 0.11, 0.26, PALETTE.strawGold, 2.32, 0.48, -0.18, -0.14);
-  const animated = buildAnimatedWaterwheel(1.12, [0.36, 1.24, -0.42]);
+  b.box(0.66, 0.10, 0.24, PALETTE.flaxBlue, 2.66, 0.44, 0.44, 0.14);
+  b.box(0.66, 0.10, 0.24, PALETTE.strawGold, 2.66, 0.44, -0.34, -0.14);
+  // Stone axle bearing pier seated outside back basin rim supporting wheel strictly inside open water!
+  b.box(0.34, 1.24, 0.34, PALETTE.stoneMid, 1.46, 0.08, -1.16);
+  b.box(0.22, 0.22, 1.06, PALETTE.timberDark, 1.46, 1.08, -0.56);
+  const animated = buildAnimatedWaterwheel(0.82, [1.46, 1.18, 0.02]);
 
   // NW: Grand 3-Story Linen Manor Hall with subtle royal-lapis cornice frieze & stepped clerestory gable roof!
   b.plinth(4.36, 3.16, 0.38, PALETTE.stoneLight, -1.62, 0.06, -2.02);
@@ -1551,12 +1618,16 @@ function buildFlaxFieldL10(): AssetBundle {
   addFlaxRow(b, 6.66, 0.62, 0.0, 0.28, 1.94, 1);
   addFlaxRow(b, 6.66, 0.62, 0.0, 0.28, 2.80, 2);
 
-  // Grand Travertine-Coped Turquoise Retting Lagoon + Arched Stone Feeder Channel + Animated Waterwheel!
+  // Grand Travertine-Coped Turquoise Retting Lagoon + Bearing Pier + Animated Waterwheel strictly inside open water!
   addStoneWaterBasin(b, 0.28, 0.08, 0.12, 4.92, 1.76, 0.44, RURAL.travertine);
-  courtyardFountain(b, 1.48, 0.38, 0.12, 0.92);
-  b.box(0.84, 0.11, 0.28, PALETTE.flaxBlue, -0.78, 0.48, 0.12, 0.12);
-  b.box(0.82, 0.11, 0.28, PALETTE.strawGold, 2.28, 0.48, -0.18, -0.12);
-  const animated = buildAnimatedWaterwheel(1.22, [-1.52, 1.32, 0.12]);
+  courtyardFountain(b, 1.56, 0.26, 0.12, 0.92);
+  // Floating soaking sheaves placed cleanly in open water well clear of waterwheel spokes & fountain!
+  b.box(0.72, 0.10, 0.24, PALETTE.flaxBlue, 0.46, 0.44, 0.48, 0.12);
+  b.box(0.72, 0.10, 0.24, PALETTE.strawGold, 2.18, 0.44, -0.26, -0.12);
+  // Sturdy stone-and-timber axle bearing pier seated outside back basin rim (`z = -0.96`) supporting the waterwheel!
+  b.box(0.36, 1.32, 0.36, PALETTE.stoneLight, -0.94, 0.08, -0.96);
+  b.box(0.22, 0.22, 1.00, PALETTE.timberDark, -0.94, 1.15, -0.42);
+  const animated = buildAnimatedWaterwheel(0.88, [-0.94, 1.26, 0.12]);
 
   // Grand 3-Story U-Shaped Sovereign Flax & Linen Hall (North) with lapis-and-brass frieze & octagonal drying lantern!
   b.plinth(7.42, 2.94, 0.42, PALETTE.stoneLight, 0, 0.06, -2.26);
@@ -1633,9 +1704,9 @@ function addClayQuarryBase(
   // Warm alluvial river-clay floor (raw earth ochre/sand — NEVER red brick floor!)
   b.box(size, 0.08, size, RURAL.clayAlluvial, 0, 0, 0);
 
-  // Recessed natural seepage lagoon at pit bottom + reeds
-  b.cyl(1.38, 1.56, 0.05, 10, RURAL.claySiltDark, -1.12, 0.06, 0.56);
-  b.cyl(1.12, 1.22, 0.06, 10, RURAL.turquoiseWater, -1.12, 0.08, 0.56);
+  // Recessed natural seepage lagoon at pit bottom (`0.08u` strict water clearance above silt bed!) + reeds
+  b.cyl(1.38, 1.56, 0.03, 10, RURAL.claySiltDark, -1.12, 0.08, 0.56);
+  b.cyl(1.12, 1.22, 0.08, 10, RURAL.turquoiseWater, -1.12, 0.11, 0.56);
   b.box(0.84, 0.07, 0.34, PALETTE.timberMid, -0.05, 0.09, 0.64, 0.12);
   for (const [rx, rz, rh] of [[-2.20, 0.80, 0.38], [-2.00, 1.14, 0.32], [-0.46, 1.56, 0.34]] as const) {
     b.cone(0.065, rh, 4, PALETTE.flaxStem, rx, 0.09, rz, rx * 2.1);
@@ -1788,11 +1859,12 @@ function buildClayPitL6(): AssetBundle {
 
   addClayQuarryBase(b, 7.7, { deepen: 0.20, buttresses: true });
 
-  // Timber drainage flume & Animated Wooden Pit-Pumping Waterwheel (`spinZ`) lifting water from seepage lagoon!
-  b.box(0.50, 1.66, 0.50, PALETTE.stoneLight, -2.35, 0.08, -0.78);
-  b.box(0.50, 0.24, 1.65, PALETTE.timberDark, -2.35, 1.72, -0.02);
-  b.box(0.32, 0.10, 1.55, RURAL.turquoiseWater, -2.35, 1.90, -0.02);
-  const animated = buildAnimatedWaterwheel(1.12, [-1.52, 1.22, -0.18]);
+  // Recessed timber drainage flume & stone bearing pier aligned cleanly behind the Animated Pit-Pumping Waterwheel (`spinZ`)!
+  b.box(0.48, 1.98, 0.48, PALETTE.stoneLight, -1.52, 0.08, -1.74);
+  b.box(0.32, 1.20, 0.32, PALETTE.stoneDark, -1.52, 0.08, -0.66);
+  b.box(0.22, 0.22, 0.44, PALETTE.timberDark, -1.52, 1.04, -0.42);
+  addRecessedTimberFlume(b, -1.52, 2.04, -0.96, 0.46, 1.62);
+  const animated = buildAnimatedWaterwheel(0.92, [-1.52, 1.14, -0.18]);
 
   // NE: 2-Story Dressed-Stone & Warm Brick Clay-Molding Hall with slender corbelled brick chimney!
   const sx = 1.92;
@@ -2124,19 +2196,20 @@ function buildWoodlotL5(): AssetBundle {
   addRichCypress(b, 0.16, 0.08, -3.02, 0.96);
   addRichBroadleaf(b, -2.48, 0.08, -0.34, 0.84);
   addRichCypress(b, -3.12, 0.08, 1.64, 0.90);
-  addRichBroadleaf(b, -1.16, 0.08, 0.56, 0.72);
-  for (const [sx, sz] of [[-2.04, 2.74], [-0.42, 1.42]] as const) {
+  addRichBroadleaf(b, -1.96, 0.08, 0.68, 0.72);
+  for (const [sx, sz] of [[-2.04, 2.74], [-1.72, 1.82]] as const) {
     b.cyl(0.28, 0.38, 0.38, 7, PALETTE.timberDark, sx, 0.08, sz);
     b.cyl(0.24, 0.24, 0.04, 7, RURAL.woodCutEnd, sx, 0.45, sz);
   }
 
-  // Stone-Lined Forest Mill-Stream Canal along East-South feeding an Animated Overshot Waterwheel!
+  // Stone-Lined Forest Mill-Stream Canal & X-Aligned Wheel Basin feeding an Animated Overshot Waterwheel (zero clipping!)
   addStoneWaterBasin(b, 2.02, 0.06, 3.16, 3.36, 0.92, 0.30, RURAL.travertine);
-  addStoneWaterBasin(b, 0.64, 0.06, 1.42, 1.12, 2.92, 0.26, PALETTE.stoneLight);
-  b.box(0.46, 1.66, 0.46, PALETTE.stoneLight, 0.48, 0.08, -2.26);
-  b.box(0.48, 0.24, 1.62, PALETTE.timberDark, 0.48, 1.72, -1.48);
-  b.box(0.32, 0.10, 1.54, RURAL.turquoiseWater, 0.48, 1.90, -1.48);
-  const animated = buildAnimatedWaterwheel(1.12, [0.46, 1.24, -0.38]);
+  addStoneWaterBasin(b, -0.52, 0.06, 0.66, 2.04, 1.46, 0.30, PALETTE.stoneLight);
+  b.box(0.44, 1.68, 0.44, PALETTE.stoneLight, -0.52, 0.08, -1.56);
+  b.box(0.34, 1.00, 0.34, PALETTE.stoneDark, -0.52, 0.08, -0.28);
+  b.box(0.22, 0.22, 0.84, PALETTE.timberDark, -0.52, 0.86, 0.18);
+  addRecessedTimberFlume(b, -0.52, 1.74, -0.56, 0.46, 2.18);
+  const animated = buildAnimatedWaterwheel(0.72, [-0.52, 0.96, 0.66]);
 
   // East: 2-Story Timber-and-Stone Water Sawmill Hall with overhanging hipped tiled roof & open log-sawing deck
   const mx = 2.04;
@@ -2240,17 +2313,19 @@ function buildWoodlotL7(): AssetBundle {
   addRichCypress(b, -0.02, 0.08, -3.10, 1.08);
   addRichBroadleaf(b, -2.62, 0.08, -0.34, 0.88);
   addRichCypress(b, -3.22, 0.08, 1.76, 0.98);
-  for (const [sx, sz] of [[-1.88, 1.12], [-2.42, 2.94]] as const) {
+  for (const [sx, sz] of [[-2.24, 1.12], [-2.42, 2.94]] as const) {
     b.cyl(0.28, 0.38, 0.38, 7, PALETTE.timberDark, sx, 0.08, sz);
     b.cyl(0.24, 0.24, 0.04, 7, RURAL.woodCutEnd, sx, 0.45, sz);
   }
 
-  // Stone-Coped Mill-Race Pond & Elevated Timber Flume turning an Animated Overshot Waterwheel!
-  addStoneWaterBasin(b, 0.22, 0.06, 0.88, 1.32, 3.12, 0.32, RURAL.travertine);
-  b.box(0.50, 1.88, 0.50, PALETTE.stoneLight, 0.22, 0.08, -2.26);
-  b.box(0.52, 0.26, 1.72, PALETTE.timberDark, 0.22, 1.94, -1.42);
-  b.box(0.34, 0.11, 1.62, RURAL.turquoiseWater, 0.22, 2.14, -1.42);
-  const animated = buildAnimatedWaterwheel(1.24, [0.22, 1.34, -0.34]);
+  // X-Aligned Stone-Coped Mill-Race Pond + Grounded Stone Flume Piers + Animated Overshot Waterwheel (zero clipping!)
+  addStoneWaterBasin(b, -0.58, 0.06, 0.62, 2.16, 1.56, 0.34, RURAL.travertine);
+  // Solid stone & timber bearing piers anchored firmly outside the rear rim of the water basin
+  b.box(0.48, 1.78, 0.48, PALETTE.stoneLight, -0.58, 0.08, -1.68);
+  b.box(0.36, 1.06, 0.36, PALETTE.stoneDark, -0.58, 0.08, -0.40);
+  b.box(0.24, 0.24, 0.94, PALETTE.timberDark, -0.58, 0.92, 0.12);
+  addRecessedTimberFlume(b, -0.58, 1.84, -0.62, 0.48, 2.28);
+  const animated = buildAnimatedWaterwheel(0.76, [-0.58, 1.02, 0.62]);
 
   // NE: Grand 2.5-Story Stone & Heavy-Timber Sawmill Hall with open ground saw-arcade & overhanging hipped roof!
   const mx = 2.02;
@@ -2363,19 +2438,20 @@ function buildWoodlotL9(): AssetBundle {
   addRichCypress(b, -0.06, 0.08, -3.18, 1.18);
   addRichBroadleaf(b, -2.68, 0.08, -0.34, 0.92);
   addRichCypress(b, -3.28, 0.08, 1.82, 1.08);
-  for (const [sx, sz] of [[-1.96, 1.22], [-2.52, 3.04]] as const) {
+  for (const [sx, sz] of [[-2.28, 1.22], [-2.52, 3.04]] as const) {
     b.cyl(0.28, 0.38, 0.38, 7, PALETTE.timberDark, sx, 0.08, sz);
     b.cyl(0.24, 0.24, 0.04, 7, RURAL.woodCutEnd, sx, 0.45, sz);
   }
 
-  // Arched Stone Mill-Flume feeding turquoise mill-pond & large Animated Overshot Waterwheel!
-  addStoneWaterBasin(b, 0.16, 0.06, 0.88, 1.38, 3.24, 0.36, RURAL.travertine);
-  for (const az of [-2.42, -1.24]) {
-    b.box(0.48, 2.08, 0.48, PALETTE.stoneLight, 0.16, 0.08, az);
+  // Arched Stone Mill-Flume feeding X-Aligned turquoise mill-pond & Animated Overshot Waterwheel (zero clipping!)
+  addStoneWaterBasin(b, -0.60, 0.06, 0.62, 2.24, 1.62, 0.36, RURAL.travertine);
+  for (const az of [-1.76, -0.52]) {
+    b.box(0.46, 1.92, 0.46, PALETTE.stoneLight, -0.60, 0.08, az);
   }
-  addRomanArch(b, 0.94, 0.46, 0.68, 0.44, PALETTE.stoneLight, 0.16, 1.44, -1.83, Math.PI / 2, 5);
-  b.box(0.48, 0.11, 1.82, RURAL.turquoiseWater, 0.16, 2.16, -1.68);
-  const animated = buildAnimatedWaterwheel(1.32, [0.16, 1.42, -0.34]);
+  addRomanArch(b, 0.96, 0.46, 0.68, 0.42, PALETTE.stoneLight, -0.60, 1.32, -1.14, Math.PI / 2, 5);
+  b.box(0.24, 0.24, 0.98, PALETTE.timberDark, -0.60, 0.98, 0.06);
+  addRecessedTimberFlume(b, -0.60, 1.98, -0.64, 0.48, 2.40);
+  const animated = buildAnimatedWaterwheel(0.80, [-0.60, 1.08, 0.62]);
 
   // NE: Grand 3-Story Dressed-Limestone & Cedar Forestry Manor with overhanging tiled hipped roofs & lapis-and-brass frieze!
   const mx = 2.04;
@@ -2784,9 +2860,7 @@ function buildSovereignCastleTier(spec: CastleTierSpec): AssetBundle {
   }
   for (const sx of [-4.72, 4.72]) {
     for (const sz of [-4.72, 4.72]) {
-      b.cyl(0.11, 0.14, 0.46, 5, PALETTE.timberDark, sx, t2Y, sz);
-      b.cone(0.52, 1.72, 5, PALETTE.leafDark, sx, t2Y + 0.40, sz);
-      b.cone(0.38, 1.52, 5, PALETTE.leafMid, sx, t2Y + 1.36, sz, 0.3);
+      cypressTree(b, sx, t2Y, sz, 2.55, false);
     }
   }
 
@@ -3151,8 +3225,8 @@ function addMooredMerchantCog(b: MeshComposer, x: number, y: number, z: number, 
   b.box(1.04, 0.56, 1.46, PALETTE.timberLight, x + 1.12, y + 0.74, z);
   b.box(1.10, 0.10, 1.52, PALETTE.timberDark, x + 1.12, y + 1.28, z);
   for (const px of [x + 0.88, x + 1.32]) {
-    b.box(0.20, 0.22, 0.06, PALETTE.windowDark, px, y + 0.94, z + 0.73);
-    b.box(0.20, 0.22, 0.06, PALETTE.windowDark, px, y + 0.94, z - 0.73);
+    b.box(0.20, 0.22, 0.05, PALETTE.windowDark, px, y + 0.94, z + 0.745);
+    b.box(0.20, 0.22, 0.05, PALETTE.windowDark, px, y + 0.94, z - 0.745);
   }
   // Plank deck & amidships cargo crates/barrels
   b.box(2.15, 0.12, 1.34, RURAL.woodCutEnd, x - 0.32, y + 0.68, z);
@@ -3184,30 +3258,30 @@ function addHarborQuayAndPier(b: MeshComposer, widthScale = 1.0, hasLapisTrim = 
   }
   b.box(0.58, 0.42, 1.42, PALETTE.stoneDark, 0.24, 0, 2.92);
 
-  // Individual-plank oak timber wharf pier jutting into the river (-X)
+  // Individual-plank oak timber wharf pier jutting into the river (-X), terminating cleanly at stone seawall edge (+0.22)!
   for (const sz of [-3.22, -1.78, -0.34]) {
-    b.box(5.52, 0.16, 0.22, PALETTE.timberDark, -2.08, 0.58, sz);
+    b.box(5.04, 0.16, 0.22, PALETTE.timberDark, -2.30, 0.56, sz);
   }
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 11; i++) {
     const px = -4.64 + i * 0.45;
     const shade = i % 3 === 0 ? PALETTE.timberLight : i % 3 === 1 ? PALETTE.timberMid : RURAL.woodCutEnd;
     b.box(0.37, 0.12, 3.46 + (i % 2) * 0.08, shade, px, 0.72, -1.78);
   }
-  // South quay apron boardwalk connecting seawall to ship berth
-  b.box(0.20, 0.16, 4.46, PALETTE.timberDark, -0.58, 0.58, 1.62);
-  b.box(0.20, 0.16, 4.46, PALETTE.timberDark, 0.42, 0.58, 1.62);
-  for (let i = 0; i < 9; i++) {
-    const pz = -0.22 + i * 0.48;
-    b.box(1.44 + (i % 2) * 0.06, 0.12, 0.39, i % 2 === 0 ? PALETTE.timberLight : PALETTE.timberMid, -0.06, 0.72, pz);
+  // South quay apron boardwalk starting cleanly SOUTH of main pier (`z >= 0.22`) and flush with seawall edge (`x <= +0.22`, zero plank Z-fighting!)
+  b.box(0.18, 0.16, 3.74, PALETTE.timberDark, -0.58, 0.56, 1.98);
+  b.box(0.18, 0.16, 3.74, PALETTE.timberDark, 0.04, 0.56, 1.98);
+  for (let i = 0; i < 8; i++) {
+    const pz = 0.22 + i * 0.48;
+    b.box(0.96 + (i % 2) * 0.04, 0.12, 0.39, i % 2 === 0 ? PALETTE.timberLight : PALETTE.timberMid, -0.28, 0.72, pz);
   }
-  // Sturdy timber pilings grounded cleanly at y = 0 + iron mooring bollards & coiled hemp ropes!
+  // Sturdy timber pilings grounded cleanly at y = 0 and seated flush beneath the plank deck (`h = 0.72`, zero deck pokethrough!)
   for (const px of [-4.56, -3.12, -1.68, -0.34]) {
     for (const pz of [-3.28, -1.78, -0.28]) {
-      b.cyl(0.15, 0.17, 0.94, 6, PALETTE.timberDark, px, 0, pz);
+      b.cyl(0.15, 0.17, 0.72, 6, PALETTE.timberDark, px, 0, pz);
     }
   }
   for (const pz of [0.88, 2.30, 3.62]) {
-    b.cyl(0.15, 0.17, 0.94, 6, PALETTE.timberDark, -0.58, 0, pz);
+    b.cyl(0.15, 0.17, 0.72, 6, PALETTE.timberDark, -0.58, 0, pz);
   }
   for (const [bx, bz] of [[-4.46, -0.34], [-2.58, -0.34], [-0.52, 1.22], [-0.52, 3.32]] as const) {
     b.cyl(0.12, 0.14, 0.46, 6, PALETTE.iron, bx, 0.84, bz);
@@ -3301,8 +3375,8 @@ function buildHarborL7(): AssetBundle {
   framedWindow(b, hx + 0.78, 1.58, hz + 2.43, 0.56, 0.62, "+z", { shutters: true, shutterColor: WS_ACCENT.shutterBlue });
   framedWindow(b, hx - 0.76, 3.36, hz + 2.43, 0.54, 0.66, "+z", { shutters: true, shutterColor: WS_ACCENT.shutterBlue });
   framedWindow(b, hx + 0.76, 3.36, hz + 2.43, 0.54, 0.66, "+z", { shutters: true, shutterColor: WS_ACCENT.shutterBlue });
-  stripedAwning(b, r, hx - 2.04, 2.52, hz + 1.18, 1.48, 0.78, 1.12, "-x");
-  stripedAwning(b, r, hx + 0.78, 2.62, hz + 2.74, 1.18, 0.68, 0.98, "+z");
+  stripedAwning(b, r, hx - 2.04, 2.52, hz + 1.18, 1.48, 0.78, 0.88, "-x");
+  stripedAwning(b, r, hx + 0.78, 2.62, hz + 2.74, 1.18, 0.68, 0.88, "+z");
   b.box(0.15, 0.15, 0.96, PALETTE.timberDark, hx - 0.58, 4.72, hz + 2.82);
   b.cyl(0.12, 0.12, 0.08, 8, RURAL.brassBright, hx - 0.58, 4.56, hz + 3.18);
   hippedRoofWithEaves(b, r, 3.54, 5.24, 4.94, 1.68, hx, hz, { overhang: 0.48, ridgeW: 0.56, ridgeD: 2.56 });
@@ -3339,7 +3413,7 @@ function buildHarborL7(): AssetBundle {
   oakBarrel(b, 0.92, 0.88, 2.44, 1.08, false);
   oakBarrel(b, 0.92, 0.88, 3.16, 1.08, false);
   terracottaPot(b, 1.56, 0.88, 2.98, 1.30);
-  lumberStack(b, -3.12, 0.84, -2.56, 1.56, 3, 0.04);
+  lumberStack(b, -2.72, 0.84, -2.86, 1.14, 3, 0.04);
 
   return finalizeClassicBundle("harborL7", b, r, { width: 10.8, depth: 8.8, height: 8.9 }, animated);
 }
@@ -3379,8 +3453,8 @@ function buildHarborL10(): AssetBundle {
     framedWindow(b, wx, 4.78, hz + 2.62, 0.54, 0.64, "+z", { shutters: true, shutterColor: WS_ACCENT.shutterBlue });
   }
   b.box(3.72, 0.14, 0.24, RURAL.travertine, hx, 4.38, hz + 2.70);
-  stripedAwning(b, r, hx - 2.14, 2.66, hz + 1.28, 1.56, 0.82, 1.16, "-x");
-  stripedAwning(b, r, hx + 0.82, 2.74, hz + 2.94, 1.24, 0.72, 1.04, "+z");
+  stripedAwning(b, r, hx - 2.14, 2.66, hz + 1.28, 1.56, 0.82, 0.88, "-x");
+  stripedAwning(b, r, hx + 0.82, 2.74, hz + 2.94, 1.24, 0.72, 0.88, "+z");
   // Subtle royal Babylonian lapis & gilded brass cornice crowning the Customs Palace
   b.box(3.72, 0.28, 5.36, RURAL.lapisDeep, hx, 5.98, hz);
   b.box(3.78, 0.10, 5.42, RURAL.brassBright, hx, 6.26, hz);
@@ -3426,7 +3500,7 @@ function buildHarborL10(): AssetBundle {
   oakBarrel(b, 0.92, 0.88, 2.64, 1.12, false);
   oakBarrel(b, 0.92, 0.88, 3.38, 1.12, false);
   terracottaPot(b, 1.58, 0.88, 3.18, 1.35);
-  lumberStack(b, -3.08, 0.84, -2.62, 1.62, 3, 0.04);
+  lumberStack(b, -2.68, 0.84, -2.86, 1.14, 3, 0.04);
   cypressTree(b, 4.42, 0.88, 3.24, 2.4, true);
 
   return finalizeClassicBundle("harborL10", b, r, { width: 11.2, depth: 9.2, height: 10.7 }, animated);
@@ -3435,6 +3509,45 @@ function buildHarborL10(): AssetBundle {
 // ================================================================================
 // Public Export — All 38 Hand-Crafted Classic ERiDU Countryside, Castle & Harbor Tiers
 // ================================================================================
+
+const CASTLE_BUILDER_MAP = Object.fromEntries(
+  CASTLE_TIER_SPECS.map((spec) => [spec.id, () => buildSovereignCastleTier(spec)]),
+) as Record<"castleL4" | "castleL5" | "castleL6" | "castleL7" | "castleL8" | "castleL9" | "castleL10", () => AssetBundle>;
+
+export const CLASSIC_EXTRACTOR_CASTLE_BUILDERS: Record<ClassicExtractorCastleKey, () => AssetBundle> = {
+  farmL4: buildFarmL4,
+  farmL5: buildFarmL5,
+  farmL6: buildFarmL6,
+  farmL7: buildFarmL7,
+  farmL8: buildFarmL8,
+  farmL9: buildFarmL9,
+  farmL10: buildFarmL10,
+  flaxFieldL4: buildFlaxFieldL4,
+  flaxFieldL5: buildFlaxFieldL5,
+  flaxFieldL6: buildFlaxFieldL6,
+  flaxFieldL7: buildFlaxFieldL7,
+  flaxFieldL8: buildFlaxFieldL8,
+  flaxFieldL9: buildFlaxFieldL9,
+  flaxFieldL10: buildFlaxFieldL10,
+  clayPitL4: buildClayPitL4,
+  clayPitL5: buildClayPitL5,
+  clayPitL6: buildClayPitL6,
+  clayPitL7: buildClayPitL7,
+  clayPitL8: buildClayPitL8,
+  clayPitL9: buildClayPitL9,
+  clayPitL10: buildClayPitL10,
+  woodlotL4: buildWoodlotL4,
+  woodlotL5: buildWoodlotL5,
+  woodlotL6: buildWoodlotL6,
+  woodlotL7: buildWoodlotL7,
+  woodlotL8: buildWoodlotL8,
+  woodlotL9: buildWoodlotL9,
+  woodlotL10: buildWoodlotL10,
+  ...CASTLE_BUILDER_MAP,
+  harborL4: buildHarborL4,
+  harborL7: buildHarborL7,
+  harborL10: buildHarborL10,
+};
 
 export function buildClassicExtractorCastleTiers(): Record<ClassicExtractorCastleKey, AssetBundle> {
   const castles = {} as Record<

@@ -1,0 +1,70 @@
+/* Project ERiDU v12 — Rising-Sun Civilization Loading Screen & First-Light Wash (Sprint 6 §3)
+ * Beat 0 critical styles live inline in index.html so first paint requires zero network requests.
+ * This stylesheet adds interactive controls, Beat 2 first-light wash, and the post-boot run-switch hairline.
+ */
+
+#arrival .arrival-gate {
+  margin-top: 8px;
+}
+#arrival .arrival-enter-btn {
+  padding: 10px 22px;
+  border: 1px solid var(--horizon-lit-color, #f08a45);
+  border-radius: 4px;
+  background: #182033;
+  color: #f3ede6;
+  font: 500 13px/1.2 Inter, system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+}
+#arrival .arrival-enter-btn:hover {
+  background: #1f2940;
+}
+
+/* Beat 2 Reveal — thin warm "first light" wash over live city (250..1650ms, soft-light) */
+@keyframes eridu-first-light-fade {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+#eridu-first-light-wash {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  pointer-events: none;
+  background: rgba(255, 190, 130, 0.16);
+  mix-blend-mode: soft-light;
+  animation: eridu-first-light-fade 1400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: opacity;
+}
+@media (prefers-reduced-motion: reduce) {
+  #eridu-first-light-wash {
+    display: none;
+  }
+}
+
+/* Run-switch 2px dawn hairline under top bar (zero full-screen veil re-entry!) */
+#eridu-run-switch-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--topnav-bottom, 52px);
+  height: 2px;
+  z-index: 95;
+  pointer-events: none;
+  background: rgba(240, 138, 69, 0.22);
+  opacity: 0;
+  transition: opacity 0.18s ease-out;
+}
+#eridu-run-switch-bar[data-active="1"] {
+  opacity: 1;
+}
+#eridu-run-switch-bar .eridu-run-switch-fill {
+  width: 100%;
+  height: 100%;
+  background: #f08a45;
+  transform-origin: 0% 50%;
+  transform: scaleX(var(--switch-progress, 0.15));
+  transition: transform 0.16s ease-out;
+}

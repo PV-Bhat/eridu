@@ -1,5 +1,5 @@
 import { BoxGeometry, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, type BufferGeometry } from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Run, registerRun } from "../load";
 import type { Snapshot } from "../types";
 import {
@@ -42,6 +42,9 @@ import {
   type OBB2D,
 } from "./grid";
 import {
+  CURB_TOP_Y,
+  LANE_SURFACE_Y,
+  ROAD_SURFACE_Y,
   buildUnifiedRoadGeometries,
   curbWidthForTier,
   type UnifiedRoadNode,
@@ -1401,7 +1404,23 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       // (B) Warm transition Day 80 -> Day 99 -> Day 100 Event-404 -> post-Retry Day 100
       arch.setLodAltitude(115);
       arch.rebuild(sharedG20, d99Frame, "city", "policies");
-      arch.rebuild(sharedG20, { ...d100NoEvents, eventsUnavailable: true, eventsLoadError: "HTTP 404" }, "city", "policies");
+      const missingDay={ ...d100NoEvents, eventsUnavailable: true, eventsLoadError: "HTTP 404" };
+      const callbacks:FrameRequestCallback[]=[];
+      const districts=structuredClone(arch.getDistrictPlazaAnchors());
+      const lots=structuredClone(arch.getQuarterBlockPlacements());
+      vi.stubGlobal("requestAnimationFrame",(fn:FrameRequestCallback)=>callbacks.push(fn));
+      try {
+        arch.prepareLots(sharedG20,missingDay,"city","policies");
+        expect(callbacks.length).toBe(1);
+        while(callbacks.length)callbacks.shift()!(0);
+        // Even a completely prepared tomorrow must leave today's hit
+        // targets and on-screen lot coordinates intact.
+        expect(arch.getDistrictPlazaAnchors()).toEqual(districts);
+        expect(arch.getQuarterBlockPlacements()).toEqual(lots);
+        arch.rebuild(sharedG20,missingDay,"city","policies");
+      } finally {
+        vi.unstubAllGlobals();
+      }
       const structInst404 = arch.getInstanceCount();
       const ratio404 = arch.getBuildingScaleRatio();
       arch.rebuild(sharedG20, d100WithEvents, "city", "policies");
@@ -2164,4 +2183,248 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       disposeAssetRegistry(assets);
     }
   }, 25000);
+
+  it("ROAD & JUNCTION MESH DLC POLISH: 0.000u cul-de-sac curb continuity, zero curb-across-road inversions, zero pavement spikes & zero dirt-lane Z-fighting", () => {
+    interface Tri2D {
+      ax: number;
+      az: number;
+      bx: number;
+      bz: number;
+      cx: number;
+      cz: number;
+      minX: number;
+      maxX: number;
+      minZ: number;
+      maxZ: number;
+    }
+
+    const extractTris = (geo: BufferGeometry, yFilter: number | null = null): Tri2D[] => {
+      const p = geo.getAttribute("position");
+      const out: Tri2D[] = [];
+      for (let i = 0; i < p.count; i += 3) {
+        const ay = p.getY(i), by = p.getY(i + 1), cy = p.getY(i + 2);
+        if (yFilter !== null && (Math.abs(ay - yFilter) > 0.01 || Math.abs(by - yFilter) > 0.01 || Math.abs(cy - yFilter) > 0.01)) {
+          continue;
+        }
+        const ax = p.getX(i), az = p.getZ(i);
+        const bx = p.getX(i + 1), bz = p.getZ(i + 1);
+        const cx = p.getX(i + 2), cz = p.getZ(i + 2);
+        out.push({
+          ax, az, bx, bz, cx, cz,
+          minX: Math.min(ax, bx, cx), maxX: Math.max(ax, bx, cx),
+          minZ: Math.min(az, bz, cz), maxZ: Math.max(az, bz, cz),
+        });
+      }
+      return out;
+    };
+
+    const ptInTriStrict = (px: number, pz: number, t: Tri2D): boolean => {
+      const c1 = (t.bx - t.ax) * (pz - t.az) - (t.bz - t.az) * (px - t.ax);
+      const c2 = (t.cx - t.bx) * (pz - t.bz) - (t.cz - t.bz) * (px - t.bx);
+      const c3 = (t.ax - t.cx) * (pz - t.cz) - (t.az - t.cz) * (px - t.cx);
+      return (c1 > 1e-3 && c2 > 1e-3 && c3 > 1e-3) || (c1 < -1e-3 && c2 < -1e-3 && c3 < -1e-3);
+    };
+
+    const countOverlaps = (a: readonly Tri2D[], b: readonly Tri2D[], same = false): number => {
+      let n = 0;
+      for (let i = 0; i < a.length; i++) {
+        const ti = a[i]!;
+        const mx = (ti.ax + ti.bx + ti.cx) / 3;
+        const mz = (ti.az + ti.bz + ti.cz) / 3;
+        for (let k = 0; k < b.length; k++) {
+          if (same && i === k) continue;
+          const tk = b[k]!;
+          if (mx < tk.minX || mx > tk.maxX || mz < tk.minZ || mz > tk.maxZ) continue;
+          if (ptInTriStrict(mx, mz, tk)) {
+            n++;
+            break;
+          }
+        }
+      }
+      return n;
+    };
+
+    // 1. Degree-1 cul-de-sac curb continuity: ZERO split gap between straight curbs and curved cap on BOTH sides!
+    {
+      const nodes: UnifiedRoadNode[] = [
+        { id: 0, x: 0, z: 0, segments: [0], neighbors: [1], districtIndex: -1, isHighway: true },
+        { id: 1, x: 24, z: 0, segments: [0], neighbors: [0], districtIndex: -1, isHighway: true },
+      ];
+      const segs: UnifiedRoadSegment[] = [
+        { id: 0, u: 0, v: 1, tier: "highway", width: 5.6, length: 24, angle: 0, districtIndex: -1, bridge: null },
+      ];
+      const geos = buildUnifiedRoadGeometries(nodes, segs);
+      try {
+        expect(geos.segmentTrims[0]).toEqual([0, 0]);
+        const curbTops = extractTris(geos.curb, CURB_TOP_Y);
+        const hw = 2.8;
+        const cw = curbWidthForTier("highway");
+        // Verify BOTH left (-hw) and right (+hw) curb edges at x=0 have both straight-side (x>0) and cap-side (x<0)
+        // top triangles meeting at the exact same (0, ±hw) and (0, ±(hw+cw)) seam vertices (<1e-4 gap)!
+        for (const side of [-1, 1] as const) {
+          for (const zTarget of [side * hw, side * (hw + cw)]) {
+            let hasCapSide = false;
+            let hasStraightSide = false;
+            for (const t of curbTops) {
+              const verts = [[t.ax, t.az], [t.bx, t.bz], [t.cx, t.cz]] as const;
+              const hitsSeam = verts.some(([vx, vz]) => Math.abs(vx) < 1e-4 && Math.abs(vz - zTarget) < 1e-4);
+              if (!hitsSeam) continue;
+              const cx = (t.ax + t.bx + t.cx) / 3;
+              if (cx < -1e-3) hasCapSide = true;
+              if (cx > 1e-3) hasStraightSide = true;
+            }
+            expect(hasCapSide, `Cul-de-sac cap curb missing exact seam vertex at (0, ${zTarget})`).toBe(true);
+            expect(hasStraightSide, `Straight road curb missing exact seam vertex at (0, ${zTarget})`).toBe(true);
+          }
+        }
+        expect(countOverlaps(extractTris(geos.junction), extractTris(geos.highway), false)).toBe(0);
+      } finally {
+        geos.highway.dispose();
+        geos.local.dispose();
+        geos.lane.dispose();
+        geos.junction.dispose();
+        geos.curb.dispose();
+        geos.rails.dispose();
+        geos.roadsideAccents.dispose();
+        geos.bastionAccents.dispose();
+      }
+    }
+
+    // 2. Outer 90° & 120° highway bends + dirt lane joining outer bend elbow:
+    //    ZERO curb chords cutting across pavement/rails, ZERO white wedges poking outside curb, clean dirt bevel apron!
+    {
+      const nodes: UnifiedRoadNode[] = [
+        { id: 0, x: 0, z: 0, segments: [0, 1, 2], neighbors: [1, 2, 3], districtIndex: -1, isHighway: true },
+        { id: 1, x: 26, z: 0, segments: [0], neighbors: [0], districtIndex: -1, isHighway: true },
+        { id: 2, x: 0, z: 26, segments: [1], neighbors: [0], districtIndex: -1, isHighway: true },
+        { id: 3, x: -18, z: -20, segments: [2], neighbors: [0], districtIndex: -1, isHighway: false },
+      ];
+      const segs: UnifiedRoadSegment[] = [
+        { id: 0, u: 0, v: 1, tier: "highway", width: 5.6, length: 26, angle: 0, districtIndex: -1, bridge: null },
+        { id: 1, u: 0, v: 2, tier: "highway", width: 5.6, length: 26, angle: Math.PI * 0.5, districtIndex: -1, bridge: null },
+        { id: 2, u: 0, v: 3, tier: "lane", width: 2.2, length: Math.hypot(18, 20), angle: Math.atan2(-20, -18), districtIndex: -1, bridge: null },
+      ];
+      const geos = buildUnifiedRoadGeometries(nodes, segs);
+      try {
+        assertValidRoadGeo(geos.junction, "bend.junction", true);
+        assertValidRoadGeo(geos.lane, "bend.lane", true);
+        const jTris = extractTris(geos.junction);
+        const pavedRibs = [...extractTris(geos.highway), ...extractTris(geos.local)];
+        const curbTops = extractTris(geos.curb, CURB_TOP_Y);
+        const railTris = extractTris(geos.rails);
+        const laneTris = extractTris(geos.lane);
+
+        expect(countOverlaps(curbTops, jTris, false), "Outer bend curb must NEVER cut across junction pavement").toBe(0);
+        expect(countOverlaps(curbTops, pavedRibs, false), "Curb must NEVER cut across straight highway ribbon").toBe(0);
+        expect(countOverlaps(curbTops, railTris, false), "Outer bend curb must NEVER cut across brass tram rails").toBe(0);
+        expect(countOverlaps(jTris, jTris, true), "Junction triangles must NEVER self-overlap/Z-fight").toBe(0);
+        expect(countOverlaps(laneTris, laneTris, true), "Dirt lane & beveled apron must NEVER self-overlap").toBe(0);
+
+        // Node (0,0) must lie strictly INSIDE the paved bend junction (outer arc wraps outside the node, never chord-pinched!)
+        const nodeInsideJunction = jTris.some((t) => ptInTriStrict(0, 0, t));
+        expect(nodeInsideJunction, "Node center (0,0) must sit strictly inside the outer bend pavement").toBe(true);
+
+        // Dirt lane must stay cleanly trimmed away from paved node center (0,0) and strictly below ROAD_SURFACE_Y
+        expect(ROAD_SURFACE_Y - LANE_SURFACE_Y).toBeGreaterThanOrEqual(0.02);
+        const [laneTrimU] = geos.segmentTrims[2]!;
+        expect(laneTrimU, "Dirt lane joining paved bend must trim cleanly to outer curb").toBeGreaterThan(0.5);
+      } finally {
+        geos.highway.dispose();
+        geos.local.dispose();
+        geos.lane.dispose();
+        geos.junction.dispose();
+        geos.curb.dispose();
+        geos.rails.dispose();
+        geos.roadsideAccents.dispose();
+        geos.bastionAccents.dispose();
+      }
+    }
+
+    // 3. Rural dirt-lane network (4-way crossroads, oblique T-junction, 90° L-bend, rounded free dead-ends):
+    //    ZERO coplanar Z-fighting triangles + rounded caps on every free dirt end!
+    {
+      const nodes: UnifiedRoadNode[] = [
+        { id: 0, x: 0, z: 0, segments: [0, 1, 2, 3], neighbors: [1, 2, 3, 4], districtIndex: -1, isHighway: false },
+        { id: 1, x: 22, z: 0, segments: [0, 4], neighbors: [0, 5], districtIndex: -1, isHighway: false },
+        { id: 2, x: -22, z: 0, segments: [1], neighbors: [0], districtIndex: -1, isHighway: false },
+        { id: 3, x: 0, z: 22, segments: [2, 5], neighbors: [0, 5], districtIndex: -1, isHighway: false },
+        { id: 4, x: 0, z: -22, segments: [3, 6], neighbors: [0, 6], districtIndex: -1, isHighway: false },
+        { id: 5, x: 22, z: 22, segments: [4, 5], neighbors: [1, 3], districtIndex: -1, isHighway: false },
+        { id: 6, x: 16, z: -32, segments: [6], neighbors: [4], districtIndex: -1, isHighway: false },
+      ];
+      const mkLane = (id: number, u: number, v: number): UnifiedRoadSegment => {
+        const nu = nodes[u]!, nv = nodes[v]!;
+        return {
+          id, u, v, tier: "lane", width: 2.24,
+          length: Math.hypot(nv.x - nu.x, nv.z - nu.z),
+          angle: Math.atan2(nv.z - nu.z, nv.x - nu.x),
+          districtIndex: -1, bridge: null,
+        };
+      };
+      const segs = [mkLane(0, 0, 1), mkLane(1, 0, 2), mkLane(2, 0, 3), mkLane(3, 0, 4), mkLane(4, 1, 5), mkLane(5, 3, 5), mkLane(6, 4, 6)];
+      const geos = buildUnifiedRoadGeometries(nodes, segs);
+      try {
+        assertValidRoadGeo(geos.lane, "dirtGrid.lane", true);
+        const laneTris = extractTris(geos.lane);
+        expect(countOverlaps(laneTris, laneTris, true), "Dirt 4-way/T/L network must have ZERO overlapping coplanar Z-fighting tris").toBe(0);
+        // Free dead end at node 2 (-22, 0) must have rounded cap vertices extending cleanly behind x = -22!
+        const lPos = geos.lane.getAttribute("position");
+        let minX = Infinity;
+        for (let i = 0; i < lPos.count; i++) minX = Math.min(minX, lPos.getX(i));
+        expect(minX, "Free dirt lane end must have a rounded turnaround cap extending beyond -22").toBeLessThan(-22.8);
+      } finally {
+        geos.highway.dispose();
+        geos.local.dispose();
+        geos.lane.dispose();
+        geos.junction.dispose();
+        geos.curb.dispose();
+        geos.rails.dispose();
+        geos.roadsideAccents.dispose();
+        geos.bastionAccents.dispose();
+      }
+    }
+
+    // 4. Full N=20 city (both full metropolis Stage 3 AND early-village Stage 1 with mixed paved/dirt streets):
+    //    ZERO self-overlapping junctions, ZERO junction-vs-ribbon Z-fighting, ZERO curbs cutting inside roads, ZERO dirt Z-fighting!
+    for (const stage of [1, 3] as const) {
+      const segs =
+        stage === 3
+          ? sharedG20.roadSegments
+          : sharedG20.roadSegments.map((seg) => {
+              if (seg.bridge || seg.tier === "lane") return seg;
+              const a = sharedG20.roadNodes[seg.u]!;
+              const b = sharedG20.roadNodes[seg.v]!;
+              const dist = Math.hypot((a.x + b.x) * 0.5 - sharedG20.castleForum.cx, (a.z + b.z) * 0.5 - sharedG20.castleForum.cz);
+              if (dist > 34 + stage * 32) {
+                return { ...seg, tier: "lane" as const, width: Math.min(seg.width, seg.tier === "highway" ? 3.34 : 2.24) };
+              }
+              return { ...seg, width: Math.max(2.4, seg.width * (0.63 + stage * 0.12)) };
+            });
+      const geos = buildUnifiedRoadGeometries(sharedG20.roadNodes, segs);
+      try {
+        const jTris = extractTris(geos.junction);
+        const pavedRibs = [...extractTris(geos.highway), ...extractTris(geos.local)];
+        const curbTops = extractTris(geos.curb, CURB_TOP_Y);
+        const laneTris = extractTris(geos.lane);
+        const railTris = extractTris(geos.rails);
+
+        expect(countOverlaps(jTris, jTris, true), `Stage ${stage}: zero coplanar junction Z-fighting`).toBe(0);
+        expect(countOverlaps(jTris, pavedRibs, false), `Stage ${stage}: zero junction-over-ribbon overlap`).toBe(0);
+        expect(countOverlaps(pavedRibs, jTris, false), `Stage ${stage}: zero ribbon-over-junction overlap`).toBe(0);
+        expect(countOverlaps(curbTops, jTris, false), `Stage ${stage}: zero curbs cutting inside junction pavement`).toBe(0);
+        expect(countOverlaps(curbTops, pavedRibs, false), `Stage ${stage}: zero curbs cutting inside straight ribbons`).toBe(0);
+        expect(countOverlaps(curbTops, railTris, false), `Stage ${stage}: zero curbs cutting across tram rails`).toBe(0);
+        expect(countOverlaps(laneTris, laneTris, true), `Stage ${stage}: zero dirt-lane coplanar Z-fighting`).toBe(0);
+      } finally {
+        geos.highway.dispose();
+        geos.local.dispose();
+        geos.lane.dispose();
+        geos.junction.dispose();
+        geos.curb.dispose();
+        geos.rails.dispose();
+        geos.roadsideAccents.dispose();
+        geos.bastionAccents.dispose();
+      }
+    }
+  }, 20000);
 });

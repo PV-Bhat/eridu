@@ -156,13 +156,17 @@
   font-size: 13.5px;
   font-weight: 600;
   color: var(--foreground);
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "zero" 0;
 }
 .etd-day span {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 400;
   color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "zero" 0;
 }
 
 /* Static live follow trigger — ZERO blinking/pulsing dots */
@@ -194,10 +198,56 @@
 }
 .etd-era-tg {
   height: 24px;
+  gap: 0;
+  border-color: var(--border-strong);
 }
 .etd-era-tg .ui-toggle-item {
   padding: 0 8px;
   font-size: 11px;
+  letter-spacing: 0.01em;
+}
+.etd-era-gate-mark {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--accent-warm);
+  background: color-mix(in srgb, var(--accent-warm) 8%, var(--surface-recessed));
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  user-select: none;
+  pointer-events: none;
+}
+.etd-era-control.is-act2 .etd-era-gate-mark {
+  color: var(--accent-warm);
+  background: color-mix(in srgb, var(--accent-warm) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent-warm) 42%, var(--border));
+}
+.etd-era-act2[aria-pressed="true"] {
+  background: var(--accent-warm) !important;
+  color: var(--primary-foreground) !important;
+  border-color: var(--accent-warm) !important;
+  font-weight: 600;
+}
+
+.etd-cam-ico {
+  flex: none;
+  opacity: 0.82;
+}
+.etd-audio-btn {
+  color: var(--muted-foreground) !important;
+}
+.etd-audio-btn:hover {
+  color: var(--foreground) !important;
+}
+.etd-audio-btn.is-on {
+  color: var(--primary) !important;
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border)) !important;
+  background: var(--primary-soft) !important;
 }
 
 .etd-showcase-stamp {
@@ -248,11 +298,27 @@
 
 .etd-tour-pop {
   left: 0;
-  width: 260px;
+  width: 276px;
   padding: 6px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.etd-kbd {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 2px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-recessed);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
 }
 .etd-tour-sec {
   display: flex;
@@ -495,7 +561,7 @@
   font-weight: 600;
 }
 
-/* Milestone Diamonds — sharp engraved pins */
+/* Milestone Drama Markers — crisp engraved cartographic glyphs (ZERO pulse animations) */
 .etd-diamond {
   appearance: none;
   position: absolute;
@@ -513,21 +579,39 @@
 }
 .etd-diamond i {
   display: block;
-  width: 6px;
-  height: 6px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 1px;
   transform: rotate(45deg);
   background: var(--accent-brass);
   border: 1px solid var(--surface);
-  transition: transform 110ms var(--ease-atlas);
+  transition: transform 110ms var(--ease-atlas), background-color 110ms var(--ease-atlas);
 }
-.etd-diamond.k-castle i { background: var(--accent-warm); }
-.etd-diamond.k-policy i { background: var(--primary); }
-.etd-diamond.k-monument i { background: var(--accent-brass); }
+.etd-diamond.d-castle i,
+.etd-diamond.d-monument i {
+  width: 7.5px;
+  height: 7.5px;
+  background: var(--accent-brass);
+}
+.etd-diamond.d-wealth i {
+  background: var(--accent-warm);
+}
+.etd-diamond.d-policy i {
+  background: var(--primary);
+}
+.etd-diamond.d-trade i {
+  background: #2f7d7a;
+}
+.etd-diamond.d-crisis i {
+  width: 7.5px;
+  height: 7.5px;
+  background: var(--destructive);
+  border-radius: 0;
+}
 .etd-diamond:hover i,
 .etd-diamond:focus-visible i,
 .etd-diamond.is-current i {
-  transform: rotate(45deg) scale(1.3);
+  transform: rotate(45deg) scale(1.35);
 }
 
 .etd-hover-line {
@@ -604,6 +688,19 @@
   color: var(--muted-foreground);
 }
 .etd-tip-kind { color: var(--etd-accent) !important; }
+.etd-tip-kind.d-castle,
+.etd-tip-kind.d-monument { color: var(--accent-brass) !important; }
+.etd-tip-kind.d-trade { color: #2f7d7a !important; }
+.etd-tip-kind.d-crisis { color: var(--destructive) !important; }
+.etd-tip-cta {
+  margin-top: 2px;
+  padding-top: 3px;
+  width: 100%;
+  border-top: 1px solid var(--border);
+  font-size: 9px !important;
+  color: var(--muted-foreground) !important;
+  letter-spacing: 0.04em !important;
+}
 .etd-tip b {
   font-family: var(--font-mono);
   font-weight: 600;
@@ -716,6 +813,10 @@
 
 /* ── Expandable Pop-Out Production Stage (Archival Parchment Folio) ──────── */
 .etd-stage {
+  --chart-paper: rgba(250, 246, 238, .94);
+}
+[data-theme="dark"] .etd-stage { --chart-paper: rgba(34, 29, 24, .96); }
+.etd-stage {
   position: absolute;
   left: -1px;
   right: -1px;
@@ -724,7 +825,7 @@
   z-index: 20;
   border-radius: var(--radius-md);
   color: var(--foreground);
-  background-color: var(--surface-elevated);
+  background-color: var(--chart-paper);
   background-image: var(--atlas-grain);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-popover);
@@ -1784,14 +1885,702 @@
   .etd-tab small { display: none; }
   .etd-rb-hint { display: none; }
 }
+@media (max-width: 1360px), (max-height: 760px) {
+  .obs-bottom-dock.eridu-timeline-dock {
+    padding: 4px 10px 4px;
+    gap: 3px;
+  }
+  .etd-topbar {
+    height: 28px;
+  }
+  .etd-lane {
+    height: 26px;
+  }
+}
 @media (max-width: 1024px) {
   .obs-bottom-dock.eridu-timeline-dock { left: 12px; right: 12px; }
   .etd-stage-title { display: none; }
 }
+.etd-act-short {
+  display: none;
+}
+
+@media (max-width: 520px) {
+  .etd-act-long {
+    display: none;
+  }
+  .etd-act-short {
+    display: inline;
+  }
+}
+
+@media (max-width: 640px) {
+  .obs-bottom-dock.eridu-timeline-dock {
+    left: 8px;
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    padding: 5px 8px calc(4px + env(safe-area-inset-bottom) * 0.25);
+    gap: 4px;
+    max-width: calc(100vw - 16px);
+    overflow-x: hidden;
+  }
+  .etd-topbar {
+    height: 44px;
+    min-height: 44px;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .etd-tb-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .etd-tb-right {
+    flex: 0 0 auto;
+    margin-left: 0;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  /* Hide secondary desktop controls on phone so bottom dock stays 1 compact 44px row + thin scrubber (~92px total) */
+  .etd-speeds-tg,
+  .etd-tour-wrap,
+  .etd-audio-btn,
+  .etd-reset-btn,
+  .etd-study-btn,
+  .etd-prod-toggle,
+  .etd-info-wrap,
+  .etd-era-gate-mark,
+  .etd-live-btn,
+  .etd-topbar .ui-separator-vertical {
+    display: none !important;
+  }
+  .etd-topbar .ui-btn,
+  .etd-topbar .ui-btn-icon-sm,
+  .etd-era-tg .ui-toggle-item,
+  .etd-step-btn {
+    min-height: 44px;
+    min-width: 44px;
+    height: 44px;
+    font-size: 11.5px;
+    padding-inline: 8px;
+  }
+  .etd-day-stepper {
+    gap: 2px;
+  }
+  .etd-day-readout {
+    min-width: 0;
+    font-size: 11.5px;
+  }
+  .etd-era-tg {
+    height: 44px;
+    flex-wrap: nowrap;
+  }
+  .etd-era-act1 {
+    display: none !important;
+  }
+  .etd-era-control.is-act2 .etd-era-act1 {
+    display: inline-flex !important;
+  }
+  .etd-era-control.is-act2 .etd-era-act2 {
+    display: none !important;
+  }
+  .etd-lane {
+    height: 30px;
+  }
+  .etd-diamond {
+    pointer-events: none !important;
+  }
+}
+
+/* ── Wave 3: Title Sequence, Chronicle, Ceremonies & Director Anchors ───── */
+
+@keyframes eridu-title-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.eridu-title-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 28px 24px max(40px, env(safe-area-inset-bottom) + 24px);
+  background: linear-gradient(
+    to top,
+    rgba(245, 239, 227, 0.86) 0,
+    rgba(245, 239, 227, 0.76) 150px,
+    rgba(245, 239, 227, 0.42) 265px,
+    rgba(245, 239, 227, 0) 380px
+  );
+  color: var(--foreground);
+  text-align: center;
+  pointer-events: auto;
+  animation: eridu-title-enter 380ms var(--ease-atlas) both;
+  transition: opacity 420ms var(--ease-atlas);
+}
+[data-theme="dark"] .eridu-title-overlay {
+  background: linear-gradient(
+    to top,
+    rgba(14, 18, 28, 0.86) 0,
+    rgba(14, 18, 28, 0.76) 150px,
+    rgba(14, 18, 28, 0.42) 265px,
+    rgba(14, 18, 28, 0) 380px
+  );
+}
+.eridu-title-overlay h1,
+.eridu-title-wordmark {
+  position: relative;
+  isolation: isolate;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  color: var(--foreground);
+}
+.eridu-title-wordmark::before {
+  content: "";
+  position: absolute;
+  inset: -28% -22% -12%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    rgba(245, 239, 227, 0.72) 0,
+    rgba(245, 239, 227, 0.5) 45%,
+    rgba(245, 239, 227, 0) 72%
+  );
+}
+[data-theme="dark"] .eridu-title-wordmark::before {
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    rgba(14, 18, 28, 0.72) 0,
+    rgba(14, 18, 28, 0.5) 45%,
+    rgba(14, 18, 28, 0) 72%
+  );
+}
+.eridu-title-lockup {
+  display: block;
+  width: clamp(220px, 32vw, 360px);
+  max-width: calc(100vw - 48px);
+  height: auto;
+  color: var(--foreground);
+  filter: drop-shadow(0 1px 6px rgba(245, 239, 227, 0.55));
+}
+[data-theme="dark"] .eridu-title-lockup {
+  filter: drop-shadow(0 2px 10px rgba(8, 11, 18, 0.65));
+}
+.eridu-title-lockup-sun {
+  color: #e0703a;
+}
+[data-theme="dark"] .eridu-title-lockup-sun {
+  color: #f08a45;
+}
+.eridu-title-tagline {
+  margin: 10px 0 20px;
+  max-width: 520px;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 450;
+  line-height: 1.5;
+  color: var(--foreground);
+  text-shadow: 0 1px 6px rgba(245, 239, 227, 0.72);
+}
+[data-theme="dark"] .eridu-title-tagline {
+  color: var(--foreground-secondary);
+  text-shadow: 0 1px 8px rgba(8, 11, 18, 0.75);
+}
+.eridu-title-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.eridu-title-actions button {
+  appearance: none;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-atlas), border-color 140ms var(--ease-atlas);
+}
+.eridu-title-actions button:hover {
+  background: var(--muted);
+}
+.eridu-title-actions button.is-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+.eridu-title-imprint {
+  margin-top: 18px;
+  max-width: calc(100vw - 32px);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--foreground-secondary);
+  text-shadow: 0 1px 4px rgba(245, 239, 227, 0.65);
+}
+[data-theme="dark"] .eridu-title-imprint {
+  color: var(--muted-foreground);
+  text-shadow: 0 1px 6px rgba(8, 11, 18, 0.75);
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .eridu-title-actions button {
+    min-height: 44px;
+    height: 44px;
+    padding: 0 20px;
+    font-size: 13.5px;
+  }
+}
+@media (max-width: 520px) {
+  .eridu-title-overlay {
+    padding: 20px 16px max(28px, env(safe-area-inset-bottom) + 18px);
+  }
+  .eridu-title-tagline {
+    font-size: 13.5px;
+    margin: 8px 0 16px;
+  }
+  .eridu-title-actions {
+    gap: 8px;
+  }
+  .eridu-title-actions button {
+    padding: 0 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eridu-title-overlay {
+    animation: none;
+  }
+}
+
+/* Bottom-left 3-line Chronicle feed */
+.eridu-chronicle {
+  position: fixed;
+  left: 56px;
+  bottom: 96px;
+  z-index: 28;
+  width: min(340px, calc(100vw - 80px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+.eridu-chronicle-item {
+  pointer-events: auto;
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-left: 2px solid var(--primary);
+  border-radius: var(--radius-xs);
+  background: var(--surface-translucent);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: opacity 280ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
+}
+.eridu-chronicle-item:hover {
+  background: var(--surface-elevated);
+}
+.eridu-chronicle-item.k-castle_up,
+.eridu-chronicle-item.k-monument_done { border-left-color: var(--accent-brass); }
+.eridu-chronicle-item.k-inference_shutoff,
+.eridu-chronicle-item.k-machine_stall { border-left-color: var(--accent-warm); }
+.eridu-chronicle-item.k-rank_change { border-left-color: var(--primary); }
+.eridu-chronicle-item b {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--foreground);
+}
+.eridu-chronicle-item span {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--foreground-secondary);
+}
+.eridu-chronicle-item em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--muted-foreground);
+}
+.eridu-chronicle-yield {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-translucent);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--foreground-secondary);
+}
+
+/* Scrollable Chronicle Log drawer (H key) */
+.eridu-chronicle-log {
+  position: fixed;
+  left: 56px;
+  bottom: 96px;
+  z-index: 44;
+  width: min(380px, calc(100vw - 80px));
+  max-height: min(460px, 60dvh);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  background-color: var(--surface-elevated);
+  background-image: var(--atlas-grain);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-popover);
+  color: var(--foreground);
+  overflow: hidden;
+}
+.eridu-chronicle-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 500;
+}
+.eridu-chronicle-log-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.eridu-chronicle-log-list .eridu-chronicle-item {
+  border-radius: 0;
+  border-left-width: 2px;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  padding: 8px 12px;
+}
+.eridu-chronicle-log-list .eridu-chronicle-item:hover {
+  background: var(--muted);
+}
+
+/* Day-100 "The Last Thought" — box-less centered serif ceremony */
+.eridu-last-thought {
+  position: fixed;
+  inset: 0;
+  z-index: 56;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  background: radial-gradient(ellipse 56% 36% at 50% 50%, rgba(22, 18, 14, 0.66) 0%, rgba(22, 18, 14, 0.24) 68%, transparent 100%);
+  color: #faf6ee;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.eridu-last-thought h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(28px, 4.4vw, 48px);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  color: #faf6ee;
+}
+.eridu-last-thought p {
+  margin: 10px 0 0;
+  max-width: 520px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(250, 246, 238, 0.88);
+}
+.eridu-last-thought small {
+  margin-top: 18px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(250, 246, 238, 0.62);
+}
+
+/* Alternate Timeline Branch Crossfade Veil & 2s Title Card */
+.eridu-branch-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 52;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 420ms var(--ease-atlas);
+}
+.eridu-branch-veil.is-visible {
+  opacity: 1;
+}
+.eridu-branch-card {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 54;
+  min-width: 240px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  border-top: 2px solid var(--branch-accent, var(--primary));
+  background-color: var(--surface-elevated);
+  background-image: var(--atlas-grain);
+  box-shadow: var(--shadow-popover);
+  text-align: center;
+  color: var(--foreground);
+  pointer-events: none;
+}
+.eridu-branch-card b {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.eridu-branch-card span {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+
+/* Highlight Reel minimal folio caption */
+.eridu-reel-caption {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 42;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 6px 14px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-translucent);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  pointer-events: auto;
+}
+.eridu-reel-caption em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+.eridu-reel-caption b {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* Follow Agent Telemetry Card Anchor (<= 280x140px slot) */
+.eridu-follow-anchor {
+  position: fixed;
+  right: 16px;
+  bottom: 86px;
+  z-index: 29;
+  max-width: 280px;
+  max-height: 140px;
+  pointer-events: auto;
+}
+
+.etd-act-short {
+  display: none;
+}
+
+@media (max-width: 520px) {
+  .etd-act-long {
+    display: none;
+  }
+  .etd-act-short {
+    display: inline;
+  }
+}
+
+@media (max-width: 640px) {
+  .eridu-chronicle,
+  .eridu-chronicle-log {
+    left: 12px;
+    right: 12px;
+    bottom: max(116px, calc(116px + env(safe-area-inset-bottom)));
+    width: auto;
+    max-width: none;
+  }
+  .eridu-follow-anchor {
+    right: 12px;
+    left: 12px;
+    bottom: max(116px, calc(116px + env(safe-area-inset-bottom)));
+    max-width: none;
+  }
+  .eridu-title-actions button {
+    min-height: 44px;
+    padding: 0 18px;
+  }
+  .eridu-reel-caption {
+    bottom: max(116px, calc(116px + env(safe-area-inset-bottom)));
+  }
+}
+
+.obs-bottom-dock.eridu-timeline-dock.is-south-embedded {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  flex: 1 1 0%;
+  min-width: 0;
+  pointer-events: auto;
+  transition: max-width 220ms var(--ease-atlas);
+}
+
+/* When the South Legend drawer is open, hug it cleanly with 10px gap instead of centering at 1110px */
+.eridu-south-dock.has-legend-open .obs-bottom-dock.eridu-timeline-dock.is-south-embedded {
+  max-width: none;
+  margin-inline: 0;
+}
+@media (min-width: 1240px) {
+  .eridu-south-dock.has-legend-open .obs-bottom-dock.eridu-timeline-dock.is-south-embedded:not(.bars-open) {
+    max-width: none;
+    margin-inline: 0;
+  }
+}
+
+.etd-filter-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-recessed);
+  overflow: hidden;
+  font-family: var(--font-sans);
+}
+.etd-filter-chip.is-on {
+  border-color: var(--lens-accent, var(--foreground));
+  background: color-mix(in srgb, var(--lens-accent, var(--foreground)) 11%, var(--surface));
+}
+.etd-filter-chip-open {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 7px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.etd-filter-chip.is-on .etd-filter-chip-open {
+  color: var(--foreground);
+}
+.etd-filter-chip-open:hover {
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.etd-filter-chip-summary {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.etd-filter-chip-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 6px;
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.etd-filter-chip-toggle.is-on {
+  background: var(--lens-accent, var(--foreground));
+  border-left-color: var(--lens-accent, var(--foreground));
+  color: var(--background);
+}
+.etd-filter-chip-toggle:hover {
+  filter: brightness(1.06);
+}
+.etd-filter-chip-open:focus-visible,
+.etd-filter-chip-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+@media (max-width: 768px) {
+  .obs-bottom-dock.eridu-timeline-dock.is-south-embedded {
+    width: 100%;
+    flex: 0 0 auto;
+  }
+  .etd-filter-chip-summary {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .eridu-timeline-dock *,
   .eridu-timeline-dock *::before,
-  .eridu-timeline-dock *::after {
+  .eridu-timeline-dock *::after,
+  .eridu-title-overlay,
+  .eridu-chronicle-item,
+  .eridu-branch-veil {
     animation: none !important;
     transition: none !important;
   }

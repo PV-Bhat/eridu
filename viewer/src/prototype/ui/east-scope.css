@@ -1,0 +1,199 @@
+/* ============================================================================
+ * OpenERiDU — East Sheet Scope Bar & Top-Right Collapsed Tab (Sprint 5 §3.3)
+ * ============================================================================ */
+
+.es-scope-bar {
+  flex: 0 0 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+.es-seg-group {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--surface-recessed);
+}
+
+.es-seg-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--radius-xs, 2px);
+  background: transparent;
+  color: var(--foreground-secondary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 110ms var(--ease-atlas), color 110ms var(--ease-atlas);
+}
+
+.es-seg-btn:hover {
+  color: var(--foreground);
+}
+
+.es-seg-btn.is-active,
+.es-seg-btn[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: 0 1px 1px rgba(26, 20, 14, 0.10);
+}
+
+.es-seg-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 110px;
+}
+
+.es-seg-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.es-seg-btn.is-active .es-seg-count {
+  color: var(--foreground-secondary);
+}
+
+.es-single-ident {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.es-single-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.es-crest {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.es-crest svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.es-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.es-icon-btn {
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 3px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.es-icon-btn:hover {
+  border-color: var(--border);
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+/* Top-right 32px collapsed East tab */
+.eridu-east-tab {
+  position: fixed;
+  top: calc(var(--topnav-bottom, 58px) + 8px);
+  right: 12px;
+  z-index: 30;
+  height: 32px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm, 3px);
+  background-color: var(--surface-elevated);
+  background-image: var(--atlas-grain);
+  color: var(--foreground);
+  box-shadow: var(--shadow-sheet);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  pointer-events: auto;
+  white-space: nowrap;
+  transition: border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
+}
+
+.eridu-east-tab:hover {
+  border-color: var(--foreground);
+  background-color: var(--card);
+}
+
+.es-speech-ico {
+  flex: none;
+  color: var(--foreground-secondary);
+}
+
+.es-tab-label {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.es-tab-sep {
+  color: var(--muted-foreground);
+}
+
+.es-tab-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground-secondary);
+}
+
+@media (max-width: 899px) {
+  .eridu-east-tab {
+    min-height: 36px;
+    right: 8px;
+  }
+  .es-icon-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}

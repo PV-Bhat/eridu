@@ -1,3 +1,6 @@
+import { neighborhood } from "./neighborhood";
+import type { Site } from "./score-columns";
+import { continuesJourney } from "./playback";
 import {
   AdditiveBlending,
   BoxGeometry,
@@ -11,6 +14,7 @@ import {
   Euler,
   Frustum,
   Group,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -29,23 +33,21 @@ import {
   type Camera,
   type Material,
 } from "three";
-import {
-  createClassicHighTierRegistry,
-  disposeClassicHighTierRegistry,
-  type ClassicHighTierKey,
-} from "./assets";
+import type { ClassicHighTierKey, ClassicHighTierRegistry } from "./assets/classic-tiers";
+import { BRIDGE_WIDTH_SCALE } from "./bridge-section";
+import type { woodlandShade } from "./woodland";
+import { valleySurface } from "./valley-surface";
 import type { AnimatedPartMode, AssetBundle, AssetRegistry } from "./assets/types";
-import { compileBlueprintGeometry } from "./assets/blueprint-compiler";
-import {
-  applySkyscraperChannelTextures,
-  applySkyscraperUVs,
-  createSkyscraperPbrTextures,
+import type { compileBlueprintGeometry as CompileBlueprintGeometryFn } from "./assets/blueprint-compiler";
+import type {
+  applySkyscraperUVs as ApplySkyscraperUVsFn,
+  createSkyscraperPbrTextures as CreateSkyscraperPbrTexturesFn,
 } from "./assets/skyscraper-textures";
-import {
-  createStyledMeshCache,
-  getRoleLevelSpec,
-  type BuildingVariant,
-  type CompiledSteampunkMesh,
+import type {
+  BuildingVariant,
+  CompiledSteampunkMesh,
+  createStyledMeshCache as CreateStyledMeshCacheFn,
+  getRoleLevelSpec as GetRoleLevelSpecFn,
 } from "./assets/steampunk-styles";
 import {
   computePavedJunctionCircles,
@@ -119,7 +121,7 @@ const _zAxis = new Vector3(0, 0, 1);
 const _col = new Color();
 const _white = new Color(0xffffff);
 const _sunClay = new Color(0xe2b890);
-const _kilnTiles = [new Color(0xb45131), new Color(0xd79c5b), new Color(0x596573)];
+const _kilnTiles = [new Color(0xb45c3c), new Color(0xd09e68), new Color(0x6f685c)];
 function frontage(x:number, z:number) {
   const phase = Math.sin(x * 13.787 + z * 48.119) * 33927.382;
   return phase - Math.floor(phase);
@@ -137,13 +139,13 @@ function applySunBakedRoofColor(out: Color, hex: number, x: number, z: number, i
   if (isDistrict && hex !== 0xffffff) {
     out.getHSL(_roofHsl);
     if (_roofHsl.l < 0.44) {
-      out.setHSL(_roofHsl.h, Math.min(0.72, _roofHsl.s), 0.44 + (_roofHsl.l / 0.44) * 0.08);
-    } else if (_roofHsl.s > 0.72) {
-      out.setHSL(_roofHsl.h, 0.72, _roofHsl.l);
+      out.setHSL(_roofHsl.h, Math.min(0.34, _roofHsl.s), 0.44 + (_roofHsl.l / 0.44) * 0.08);
+    } else if (_roofHsl.s > 0.34) {
+      out.setHSL(_roofHsl.h, 0.34, _roofHsl.l);
     }
-    out.lerp(_sunClay, 0.18);
+    out.lerp(_sunClay, 0.34);
     const kiln = frontage(x, z);
-    out.lerp(_kilnTiles[Math.floor(kiln * 3)]!, .1 + .39 * frontage(z, x));
+    out.lerp(_kilnTiles[Math.floor(kiln * 3)]!, 0.24 + 0.38 * frontage(z, x));
   }
   const h1 = (Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
   const h2 = (Math.sin(x * 39.3468 + z * 11.135) * 24634.6345) % 1;
@@ -157,6 +159,8 @@ function applySunBakedRoofColor(out: Color, hex: number, x: number, z: number, i
   }
 }
 const _pickRaycaster = new Raycaster();
+
+import { parcelBand, type BuildingQuality } from "./graphics";
 
 export type LodTierName = "street_full" | "district_clean" | "wide_landmarks" | "macro_regional";
 
@@ -697,16 +701,16 @@ export function buildBoxySilhouetteGeometry(
       // C4-AW-1: Multi-house courtyard quarter — dressed stone plinth + emerald courtyard center +
       // 4 staggered Mediterranean townhouse wings with sunlit warm plaster variety & recessed story/arcade bays!
       const plinthTop = Math.min(yTop, yBase + 0.28);
-      pushSolidBox(minX + w * 0.02, maxX - w * 0.02, yBase, plinthTop, minZ + d * 0.02, maxZ - d * 0.02, facadeR * 0.86, facadeG * 0.84, facadeB * 0.79);
+      pushSolidBox(minX + w * 0.02, maxX - w * 0.02, yBase, plinthTop, minZ + d * 0.02, maxZ - d * 0.02, facadeR * 0.72, facadeG * 0.69, facadeB * 0.64);
       const gapX = w * 0.06;
       const gapZ = d * 0.06;
-      // Subtle courtyard foliage patch nestled in the center alley intersection (2 tris)
+      // Subtle courtyard foliage patch nestled in the center alley intersection (2 tris, >= 0.05u above plinth)
       pushQuad(
-        cx - gapX * 0.92, plinthTop + 0.015, cz + gapZ * 0.92,
-        cx + gapX * 0.92, plinthTop + 0.015, cz + gapZ * 0.92,
-        cx + gapX * 0.92, plinthTop + 0.015, cz - gapZ * 0.92,
-        cx - gapX * 0.92, plinthTop + 0.015, cz - gapZ * 0.92,
-        0.31, 0.47, 0.23,
+        cx - gapX * 0.92, plinthTop + 0.05, cz + gapZ * 0.92,
+        cx + gapX * 0.92, plinthTop + 0.05, cz + gapZ * 0.92,
+        cx + gapX * 0.92, plinthTop + 0.05, cz - gapZ * 0.92,
+        cx - gapX * 0.92, plinthTop + 0.05, cz - gapZ * 0.92,
+        0.34, 0.48, 0.27,
       );
 
       // Adaptive triangle guard guarantees >= 75% reduction (<= 25% of src tris) on every registry asset
@@ -815,14 +819,19 @@ function buildStreetOptimizedGeometry(src: BufferGeometry, minArea: number): Buf
     const ay = pos.getY(i0), by = pos.getY(i1), cy = pos.getY(i2);
     // ONLY strip ground-contact undersides (`y < 0.22`); NEVER strip elevated roof eaves (`y >= 0.22`)!
     if (ny < -0.82 && Math.max(ay, by, cy) < 0.22) continue;
-    if (minArea > 0 && uv.getX(i0)<64) {
+    const pane=uv.getX(i0)>=64;
+    const valley=minArea>=.12;
+    if(valley && ny<-.985)continue;
+    if (minArea > 0 && (!pane || valley)) {
       const ax = pos.getX(i0), az = pos.getZ(i0);
       const abx = pos.getX(i1) - ax, aby = by - ay, abz = pos.getZ(i1) - az;
       const acx = pos.getX(i2) - ax, acy = cy - ay, acz = pos.getZ(i2) - az;
       const cx = aby * acz - abz * acy;
       const cy2 = abz * acx - abx * acz;
       const cz = abx * acy - aby * acx;
-      if (0.5 * Math.hypot(cx, cy2, cz) < minArea) continue;
+      // Window returns are thin strips. Preserve the actual front pane
+      // and its UVs at every distance, even on the smallest buildings.
+      if (0.5 * Math.hypot(cx, cy2, cz) < (pane ? .036 : minArea)) continue;
     }
     keepIdx.push(i0);
   }
@@ -913,7 +922,11 @@ export function indexDrawSurface(geo: BufferGeometry | null) {
 // and lens colours. Build tight view lists without permuting those slots.
 interface ViewList {
   mesh: InstancedMesh;
+  isRoof: boolean;
   slots: number[];
+  source: InstancedMesh[];
+  matrixVersion: number[];
+  colorVersion: number[];
   firstDirty: number;
   lastDirty: number;
 }
@@ -921,16 +934,83 @@ const viewSphere = new Sphere();
 const viewProjection = new Matrix4();
 const viewFrustum = new Frustum();
 
+class TransformPage {
+  private readonly data:Float32Array;
+  count=0;
+  constructor(private readonly target:InstancedMesh){
+    this.data=new Float32Array(target.instanceMatrix.array.length);
+  }
+  setMatrixAt(index:number,matrix:Matrix4){
+    matrix.toArray(this.data,index*16);
+  }
+  publish(){
+    this.target.count=this.count;
+    this.target.visible=this.count>0;
+    this.target.instanceMatrix.array.set(this.data.subarray(0,this.count*16));
+    this.target.instanceMatrix.needsUpdate=true;
+  }
+}
+
+class LotBatch {
+  readonly entries:AssetEntry[]=[];
+  constructor(readonly source:AssetPool){}
+  get key(){return this.source.key}
+  get bundle(){return this.source.bundle}
+  get meshHalfX(){return this.source.meshHalfX}
+  get meshHalfZ(){return this.source.meshHalfZ}
+  get capacity(){return this.source.capacity}
+  get clickable(){return this.source.clickable}
+  get lodCategory(){return this.source.lodCategory}
+  push(entry: AssetEntry) {
+    if (this.entries.length >= this.capacity) return;
+    if (entry.selectable) {
+      if (entry.selectable.footprintShape === undefined) {
+        entry.selectable.footprintShape =
+          this.key === "decorFountainPlaza" || this.key === "decorGazebo" || this.key === "agentMeeple"
+            ? "circle"
+            : "rect";
+      }
+      if (entry.selectable.footprintHalfW === undefined) {
+        entry.selectable.footprintHalfW = Math.max(0.65, this.meshHalfX * entry.sx);
+      }
+      if (entry.selectable.footprintHalfD === undefined) {
+        entry.selectable.footprintHalfD = Math.max(0.65, this.meshHalfZ * entry.sz);
+      }
+      if (entry.selectable.footprintYaw === undefined) {
+        entry.selectable.footprintYaw = entry.ry;
+      }
+    }
+    this.entries.push(entry);
+  }
+}
+
+function ensureWhiteInstanceColor(mesh: InstancedMesh, capacity?: number): void {
+  if (mesh.instanceColor) return;
+  const count = Math.max(1, capacity ?? mesh.instanceMatrix.count);
+  const colors = new Float32Array(count * 3);
+  colors.fill(1);
+  mesh.instanceColor = new InstancedBufferAttribute(colors, 3);
+  mesh.instanceColor.setUsage(DynamicDrawUsage);
+}
+
 class AssetPool {
+  private readonly distantBody:BufferGeometry|null;
+  private readonly distantRoof:BufferGeometry|null;
+  private readonly bands:Uint8Array;
+  private readonly architectural:boolean;
+  quality:BuildingQuality="adaptive";
   private readonly middleBody: BufferGeometry | null;
   private viewLists = new Map<BufferGeometry,ViewList>();
   private drawingLists = false;
   districtMasonry?: {wall:Material;roof:Material};
-  private drawList(geometry: BufferGeometry, source: InstancedMesh) {
+  private drawList(geometry: BufferGeometry, source: InstancedMesh, isRoof = false) {
     let list=this.viewLists.get(geometry);
     if (!list) {
       const mesh=new InstancedMesh(geometry,source.material,this.capacity);
       mesh.name="Parcels · "+this.key;
+      // Sprint 6 R2 Program Diet: pre-allocate white instanceColor so viewLists never compile a
+      // duplicate `USE_INSTANCING_COLOR=false` program before first color copy.
+      ensureWhiteInstanceColor(mesh, this.capacity);
       // Give nearer masonry the first depth write, ahead of the land and
       // distant hulls. Leave transparent painter order alone.
       if (!(source.material as Material).transparent) {
@@ -944,21 +1024,21 @@ class AssetPool {
       mesh.customDepthMaterial=source.customDepthMaterial;
       mesh.receiveShadow=source.receiveShadow;
       source.parent!.add(mesh);
-      list={mesh,slots:[],firstDirty:Infinity,lastDirty:-1};
+      list={mesh,isRoof,slots:[],source:[],matrixVersion:[],colorVersion:[],firstDirty:Infinity,lastDirty:-1};
       this.viewLists.set(geometry,list);
     }
-    list.mesh.material=geometry===this.lodBodyGeo && this.districtMasonry ? this.districtMasonry.wall
-      : geometry===this.lodRoofGeo && this.districtMasonry ? this.districtMasonry.roof : source.material;
+    list.mesh.material=(geometry===this.lodBodyGeo || geometry===this.distantBody) && this.districtMasonry ? this.districtMasonry.wall
+      : (geometry===this.lodRoofGeo || geometry===this.distantRoof) && this.districtMasonry ? this.districtMasonry.roof : source.material;
     return list;
   }
 
-  prepareView(camera: Camera, frustum: Frustum | null, shadow: boolean, range: number) {
+  prepareView(camera: Camera, frustum: Frustum | null, shadow: boolean, range: number, excluded?:Map<PoolBucket,Set<number>>) {
     for (const {mesh} of this.viewLists.values()) {
       mesh.visible=false;
       mesh.count=0;
     }
-    const compact=!!frustum && this.entries.length>=2 &&
-      (!!this.lodBodyGeo || this.lodCategory==="landmark" || this.lodCategory==="macro_landmark");
+    const compact=!!frustum && (this.architectural || this.entries.length>=2) &&
+      (!!this.lodBodyGeo || this.key.startsWith("tree") || this.key.startsWith("macroAqueduct") || this.lodCategory==="landmark" || this.lodCategory==="macro_landmark");
     if (compact!==this.drawingLists) {
       for (const b of this.buckets) {
         for (const m of [b.body,b.roof]) if (m) {
@@ -975,12 +1055,18 @@ class AssetPool {
     const radius=Math.hypot(this.meshHalfX,this.meshHalfZ,halfHeight)+1;
     const add=(list: ViewList,source: InstancedMesh,i: number,slot: number)=>{
       const dst=list.mesh, index=dst.count++;
-      list.slots[index]=slot;
-      // The renderer also needs this for sorting and ray picks. Reuse
-      // the conservative sphere already measured for camera rejection.
+      // A bucket is contiguous in each list. Its conservative sphere
+      // already encloses every rotated lot, including the roof.
       const sphere=dst.boundingSphere??=new Sphere();
-      if(!index)sphere.copy(viewSphere);
-      else sphere.union(viewSphere);
+      if(index===0)sphere.copy(source.boundingSphere!);
+      else if(list.source[index-1]!==source)sphere.union(source.boundingSphere!);
+      const mv=source.instanceMatrix.version, cv=source.instanceColor?.version??-1;
+      if(list.slots[index]===slot && list.source[index]===source &&
+        list.matrixVersion[index]===mv && list.colorVersion[index]===cv)return;
+      list.source[index]=source;
+      list.slots[index]=slot;
+      list.matrixVersion[index]=mv;
+      list.colorVersion[index]=cv;
       // The buffer survives camera motion. A stationary block that stays
       // in its slot needs neither a CPU copy nor another GPU upload.
       const offset=index*16, values=dst.instanceMatrix.array;
@@ -1005,7 +1091,10 @@ class AssetPool {
     };
     for (const b of this.buckets) {
       if (!b.body.visible || !b.body.count) continue;
+      if(!shadow && !frustum.intersectsSphere(b.sphere))continue;
+      const hide=excluded?.get(b);
       for (let i=0;i<b.body.count;i++) {
+        if(hide?.has(i))continue;
         const slot=b.entryIndices[i]!;
         b.body.getMatrixAt(i,_mat4);
         viewSphere.center.set(0,halfHeight,0).applyMatrix4(_mat4);
@@ -1013,17 +1102,28 @@ class AssetPool {
         // Keep off-screen casters when updating the cached sun map.
         if (!shadow && !frustum.intersectsSphere(viewSphere)) continue;
         const distance=camera.position.distanceToSquared(viewSphere.center);
-        const far=this.lodBodyGeo && (this.usingLodGeo || distance>(range*2+viewSphere.radius)**2);
-        const medium=distance>(range+viewSphere.radius)**2;
-        const surface=far ? this.lodBodyGeo! : medium ? this.middleBody ?? full : full;
-        add(this.drawList(surface,b.body),b.body,i,slot);
-        if (b.roof && roof) add(this.drawList(far ? this.lodRoofGeo ?? roof : roof,b.roof),b.roof,i,slot);
+        const band=this.architectural && this.quality==="full" ? 0
+          : this.architectural && this.quality==="light" ? 4
+          : parcelBand(distance,range,viewSphere.radius,slot,this.bands[slot]!);
+        this.bands[slot]=band;
+        const proxy=band===4 || (!this.architectural && band===3);
+        const surface=proxy ? this.lodBodyGeo ?? this.middleBody ?? full
+          : band===0 ? this.bundle.body : band===1 ? full
+          : band===3 ? this.distantBody ?? this.middleBody ?? full : this.middleBody ?? full;
+        add(this.drawList(surface,b.body,false),b.body,i,slot);
+        if (b.roof && roof) {
+          const tiles=proxy ? this.lodRoofGeo ?? roof : band===0 ? this.bundle.roof ?? roof
+            : band>=2 ? this.distantRoof ?? roof : roof;
+          add(this.drawList(tiles,b.roof,true),b.roof,i,slot);
+        }
       }
     }
+    const visStage = this.visibleFlag && !this.whiteoutHidden && !this.stageHidden;
+    const roofVisStage = visStage && !this.stageHideRoofs;
     for (const list of this.viewLists.values()) {
       const {mesh,firstDirty,lastDirty}=list;
       if (!mesh.count) continue;
-      mesh.visible=true;
+      mesh.visible = list.isRoof ? roofVisStage : visStage;
       if(firstDirty<=lastDirty) {
         const length=lastDirty-firstDirty+1;
         mesh.instanceMatrix.clearUpdateRanges();
@@ -1060,11 +1160,14 @@ class AssetPool {
   readonly baseBodyMat: Material;
   readonly baseRoofMat: Material;
   readonly producerHighlightMat: Material;
-  readonly entries: AssetEntry[] = [];
+  entries: AssetEntry[] = [];
+  private prior?:AssetEntry[];
   readonly capacity: number;
   private visibleFlag = true;
   private animVisibleFlag = true;
   private whiteoutHidden = false;
+  private stageHidden = false;
+  private stageHideRoofs = false;
   private matricesDirty = true;
   private lastFlatten = false;
   private lastBoost = 1.0;
@@ -1110,6 +1213,8 @@ class AssetPool {
     this.producerHighlightMat = producerHighlightMat;
     this.producerGood = goodForPoolKey(key);
     this.capacity = capacity;
+    this.bands=new Uint8Array(capacity);
+    this.architectural=lodCategory==="building" || lodCategory==="landmark" || lodCategory==="macro_landmark";
     this.lodCategory = lodCategory;
     this.clickable = clickable;
     this.shaderFlattens = shaderFlattens;
@@ -1179,8 +1284,19 @@ class AssetPool {
     // Retain full building contours, glazing and roof textures through the
     // middle distance. Thin trim stops contributing before whole wings do.
     this.middleBody = this.streetBodyGeo && this.lodBodyGeo
-      ? buildStreetOptimizedGeometry(bundle.body,0.12)
+      ? buildStreetOptimizedGeometry(bundle.body,.3)
       : isHero && key!=="bridgeArch" ? buildStreetOptimizedGeometry(bundle.body,.024) : null;
+    // Retire finer trim on the same authored mesh, keeping the real
+    // roof pitch, UV-encoded windows and material at valley scale.
+    this.distantBody=this.architectural && this.middleBody
+      ? buildStreetOptimizedGeometry(bundle.body,isHero ? .12 : 1.32) : null;
+    // The survey roof uses the same authored tile UVs, colors and pitch.
+    // Avoid microfacet shading on sub-pixel ridges. Retain the detailed
+    // surface when the source has no detachable underside or trim.
+    this.distantRoof=lodCategory==="building" && this.middleBody && bundle.roof
+      ? buildStreetOptimizedGeometry(bundle.roof,.12) : null;
+    indexDrawSurface(this.distantRoof);
+    indexDrawSurface(this.distantBody);
     indexDrawSurface(this.middleBody);
     indexDrawSurface(this.streetBodyGeo);
     indexDrawSurface(this.streetRoofGeo);
@@ -1192,7 +1308,11 @@ class AssetPool {
     for (let q = 0; q < bucketCount; q++) {
       const sphere = new Sphere(new Vector3(0, 0, 0), 1);
       const body = new InstancedMesh(initBodyGeo, bodyMat, perBucketCap);
+      body.name="Lot · "+key;
       body.instanceMatrix.setUsage(DynamicDrawUsage);
+      // Sprint 6 R2 Program Diet: pre-allocate white instanceColor so early-compiled empty pools
+      // share the exact `USE_INSTANCING_COLOR` program used once `commit()` populates colors!
+      ensureWhiteInstanceColor(body, perBucketCap);
       body.castShadow = castShadow;
       body.receiveShadow = receiveShadow;
       body.count = 0;
@@ -1202,7 +1322,9 @@ class AssetPool {
       let roof: InstancedMesh | null = null;
       if (initRoofGeo) {
         roof = new InstancedMesh(initRoofGeo, roofMat, perBucketCap);
+        roof.name="Lot roof · "+key;
         roof.instanceMatrix.setUsage(DynamicDrawUsage);
+        ensureWhiteInstanceColor(roof, perBucketCap);
         roof.castShadow = castShadow;
         roof.receiveShadow = receiveShadow;
         if (roofDepthMat) roof.customDepthMaterial = roofDepthMat;
@@ -1214,9 +1336,12 @@ class AssetPool {
       let anim: InstancedMesh | null = null;
       if (bundle.animated) {
         anim = new InstancedMesh(bundle.animated.geometry, bodyMat, perBucketCap);
+        anim.name="Lot motion · "+key;
         anim.instanceMatrix.setUsage(DynamicDrawUsage);
+        ensureWhiteInstanceColor(anim, perBucketCap);
         anim.castShadow = false;
-        anim.receiveShadow = false;
+        // Match `body.receiveShadow` so animated sub-parts never split a duplicate `receiveShadow=false` program!
+        anim.receiveShadow = receiveShadow;
         anim.count = 0;
         anim.frustumCulled = true;
         anim.boundingSphere = sphere;
@@ -1237,21 +1362,35 @@ class AssetPool {
   addTo(group: Group) {
     for (let q = 0; q < this.buckets.length; q++) {
       const b = this.buckets[q]!;
+      b.body.matrixAutoUpdate = false;
+      b.body.updateMatrix();
       group.add(b.body);
-      if (b.roof) group.add(b.roof);
-      if (b.anim) group.add(b.anim);
+      if (b.roof) {
+        b.roof.matrixAutoUpdate = false;
+        b.roof.updateMatrix();
+        group.add(b.roof);
+      }
+      if (b.anim) {
+        b.anim.matrixAutoUpdate = false;
+        b.anim.updateMatrix();
+        group.add(b.anim);
+      }
     }
   }
 
   private syncBucketVisibility() {
-    const vis = this.visibleFlag && !this.whiteoutHidden;
-    const animVis = vis && this.animVisibleFlag;
+    const vis = this.visibleFlag && !this.whiteoutHidden && !this.stageHidden;
+    const roofVis = vis && !this.stageHideRoofs;
+    const animVis = vis && this.animVisibleFlag && !this.stageHideRoofs;
     for (let q = 0; q < this.buckets.length; q++) {
       const b = this.buckets[q]!;
       const hasAny = b.entryIndices.length > 0;
       b.body.visible = vis && hasAny;
-      if (b.roof) b.roof.visible = vis && hasAny;
+      if (b.roof) b.roof.visible = roofVis && hasAny;
       if (b.anim) b.anim.visible = animVis && hasAny;
+    }
+    for (const list of this.viewLists.values()) {
+      list.mesh.visible = (list.isRoof ? roofVis : vis) && list.mesh.count > 0;
     }
   }
 
@@ -1261,32 +1400,20 @@ class AssetPool {
     this.syncBucketVisibility();
   }
 
-  /**
-   * Instant `<0.01ms` Per-Bucket Distance-Aware LOD Geometry Swap:
-   *  - District/Region (`useGlobalLod = true`): all buckets use lightweight `lodBodyGeo`/`lodRoofGeo`.
-   *  - Street (`useGlobalLod = false`): foreground buckets within `<= 75u` of camera focus render 100% lush Street detail
-   *    (all gardens/flowers/eaves intact!), while far background buckets `> 75u` swap to lightweight `lodBodyGeo`/`lodRoofGeo`!
-   */
-  updateDistanceLod(focusX: number, focusZ: number, useGlobalLod: boolean, detailRadius = 92) {
-    if (useGlobalLod && this.usingLodGeo) return;
-    this.usingLodGeo = useGlobalLod;
-    const baseBody = this.streetBodyGeo ?? this.bundle.body;
-    const baseRoof = this.streetRoofGeo ?? this.bundle.roof;
-    const lodBody = this.lodBodyGeo ?? baseBody;
-    const lodRoof = this.lodRoofGeo ?? baseRoof;
-    const canSwapFar = this.lodBodyGeo !== null;
-    for (let q = 0; q < this.buckets.length; q++) {
-      const b = this.buckets[q]!;
-      let useLod = useGlobalLod;
-      if (!useGlobalLod && canSwapFar && b.entryIndices.length > 0) {
-        const edgeDist =
-          Math.hypot(b.sphere.center.x - focusX, b.sphere.center.z - focusZ) - b.sphere.radius * 0.62;
-        if (edgeDist > detailRadius) useLod = true;
-      }
-      const nextBody = useLod ? lodBody : baseBody;
-      const nextRoof = useLod ? lodRoof : baseRoof;
-      if (b.body.geometry !== nextBody) b.body.geometry = nextBody;
-      if (b.roof && nextRoof && b.roof.geometry !== nextRoof) b.roof.geometry = nextRoof;
+  /** Keep the chosen architecture on unbatched, split and morph frames too. */
+  updateDistanceLod(focusX:number,focusZ:number,global:boolean,detailRadius=92){
+    const useProxy=this.architectural?this.quality==="light":global;
+    if(useProxy && this.usingLodGeo)return;
+    this.usingLodGeo=useProxy;
+    const exact=this.architectural && this.quality==="full";
+    const baseBody=exact?this.bundle.body:this.streetBodyGeo??this.bundle.body;
+    const baseRoof=exact?this.bundle.roof:this.streetRoofGeo??this.bundle.roof;
+    for(const b of this.buckets){
+      const distant=!this.architectural && !!this.lodBodyGeo && b.entryIndices.length>0 &&
+        Math.hypot(b.sphere.center.x-focusX,b.sphere.center.z-focusZ)-b.sphere.radius*.62>detailRadius;
+      const light=useProxy || distant;
+      b.body.geometry=light ? this.lodBodyGeo??this.middleBody??baseBody : baseBody;
+      if(b.roof && baseRoof)b.roof.geometry=light?this.lodRoofGeo??baseRoof:baseRoof;
     }
   }
 
@@ -1298,6 +1425,8 @@ class AssetPool {
   disposeLod() {
     for (const {mesh} of this.viewLists.values()) mesh.dispose();
     this.viewLists.clear();
+    this.distantBody?.dispose();
+    this.distantRoof?.dispose();
     this.middleBody?.dispose();
     this.streetBodyGeo?.dispose();
     this.streetRoofGeo?.dispose();
@@ -1312,43 +1441,23 @@ class AssetPool {
     this.syncBucketVisibility();
   }
 
-  clear() {
-    this.entries.length = 0;
-    for (let q = 0; q < this.buckets.length; q++) {
-      const b = this.buckets[q]!;
-      b.entryIndices.length = 0;
-      b.body.count = 0;
-      b.body.visible = false;
-      if (b.roof) { b.roof.count = 0; b.roof.visible = false; }
-      if (b.anim) { b.anim.count = 0; b.anim.visible = false; }
-    }
-    this.matricesDirty = true;
-    this.lastView = null;
-    this.hasRisingEntries = false;
+  /** Instant `<0.001ms` UKKIN Stage visibility gate (`uStage >= 0.6` hides decor pools + ordinary roofs/crowns; restored per Curtain Wipe pass!). */
+  setStageVisibility(hideAll: boolean, hideRoofs: boolean) {
+    if (this.stageHidden === hideAll && this.stageHideRoofs === hideRoofs) return;
+    this.stageHidden = hideAll;
+    this.stageHideRoofs = hideRoofs;
+    this.syncBucketVisibility();
   }
 
-  push(entry: AssetEntry) {
-    if (this.entries.length >= this.capacity) return;
-    if (entry.riseStartSec !== undefined) this.hasRisingEntries = true;
-    if (entry.selectable) {
-      if (entry.selectable.footprintShape === undefined) {
-        entry.selectable.footprintShape =
-          this.key === "decorFountainPlaza" || this.key === "decorGazebo" || this.key === "agentMeeple"
-            ? "circle"
-            : "rect";
-      }
-      if (entry.selectable.footprintHalfW === undefined) {
-        entry.selectable.footprintHalfW = Math.max(0.65, this.meshHalfX * entry.sx);
-      }
-      if (entry.selectable.footprintHalfD === undefined) {
-        entry.selectable.footprintHalfD = Math.max(0.65, this.meshHalfZ * entry.sz);
-      }
-      if (entry.selectable.footprintYaw === undefined) {
-        entry.selectable.footprintYaw = entry.ry;
-      }
+  adopt(entries:AssetEntry[],clock:number) {
+    this.prior=this.entries;
+    this.entries=entries;
+    this.matricesDirty=true;
+    this.hasRisingEntries=false;
+    for(const entry of entries)if(entry.riseStartSec!==undefined){
+      entry.riseStartSec=clock;
+      this.hasRisingEntries=true;
     }
-    this.entries.push(entry);
-    this.matricesDirty = true;
   }
 
   /** Instant `<0.001ms` material swap (ZERO per-frame `instanceColor` buffer uploads!) for crisp Trade Producer highlighting! */
@@ -1376,9 +1485,27 @@ class AssetPool {
     routeRevision = 0,
   ) {
     const n = this.entries.length;
+    const before=this.prior;
+    if(before){
+      this.prior=undefined;
+      const unchanged=view==="city" && this.lastView==="city" &&
+        this.key!=="agentMeeple" && !this.hasRisingEntries &&
+        before.length===n && this.entries.every((e,i)=>{
+          const p=before[i]!;
+          return p.riseStartSec===undefined && p.x===e.x && p.y===e.y && p.z===e.z &&
+            p.sx===e.sx && p.sy===e.sy && p.sz===e.sz && p.ry===e.ry &&
+            p.tiltX===e.tiltX && p.seatIndex===e.seatIndex && p.roofColorHex===e.roofColorHex &&
+            p.phase===e.phase && p.isFlattenable===e.isFlattenable;
+        });
+      if(unchanged){
+        this.matricesDirty=false;
+        this.lastRouteRevision=routeRevision;
+      }else this.bands.fill(0);
+    }
     if (n === 0) {
       for (let q = 0; q < this.buckets.length; q++) {
         const b = this.buckets[q]!;
+        b.entryIndices.length=0;
         b.body.count = 0;
         b.body.visible = false;
         if (b.roof) { b.roof.count = 0; b.roof.visible = false; }
@@ -1452,8 +1579,9 @@ class AssetPool {
 
     const halfFoot = Math.max(this.bundle.bounds.width, this.bundle.bounds.depth) * 0.65;
     const bHeight = this.bundle.bounds.height;
-    const effVis = this.visibleFlag && !this.whiteoutHidden;
-    const effAnimVis = effVis && this.animVisibleFlag;
+    const effVis = this.visibleFlag && !this.whiteoutHidden && !this.stageHidden;
+    const effRoofVis = effVis && !this.stageHideRoofs;
+    const effAnimVis = effVis && this.animVisibleFlag && !this.stageHideRoofs;
 
     for (let q = 0; q < this.buckets.length; q++) {
       const b = this.buckets[q]!;
@@ -1463,7 +1591,7 @@ class AssetPool {
       if (b.anim) b.anim.count = bn;
       const hasAny = bn > 0;
       b.body.visible = effVis && hasAny;
-      if (b.roof) b.roof.visible = effVis && hasAny;
+      if (b.roof) b.roof.visible = effRoofVis && hasAny;
       if (b.anim) b.anim.visible = effAnimVis && hasAny;
       if (!hasAny) continue;
 
@@ -1522,39 +1650,24 @@ class AssetPool {
         for (let bi = 0; bi < bn; bi++) {
           const e = this.entries[b.entryIndices[bi]!]!;
           const flatten = view === "trade" && e.isFlattenable;
-          if (view === "city") {
+          if (view === "city" || view === "agents" || view === "signals" || view === "score" || view === "custom") {
             b.body.setColorAt(bi, _white);
             if (b.roof) {
               applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
               b.roof.setColorAt(bi, _col);
             }
           } else if (view === "policies") {
-            // Single-meaning Carved-Clay Policy Density ramp (#d8cfc4 -> #d9a75c -> #c85a32 -> #9b2c1a):
-            // NEVER override with net-flow origin/dest route colors in Policy Density view!
-            if (e.seatIndex >= 0) {
-              policyHeatColor(seatPolicyT[e.seatIndex] ?? 0, _col);
-              b.body.setColorAt(bi, _col);
-              if (b.roof) b.roof.setColorAt(bi, _col);
-            } else {
-              b.body.setColorAt(bi, _white);
-              if (b.roof) b.roof.setColorAt(bi, _white);
-            }
-          } else if (view === "signals") {
-            const rHex =
-              e.seatIndex >= 0
-                ? (seatRouteHex?.[e.seatIndex] ?? 0)
-                : this.key.startsWith("castle")
-                  ? castleRouteHex
-                  : this.key.startsWith("harbor")
-                    ? harborRouteHex
-                    : 0;
+            // §4.4 Policies district shade: brass tercile by policies fired today (mixed <= 60% into plate colour in shader).
+            const rHex = e.seatIndex >= 0 ? (seatRouteHex?.[e.seatIndex] ?? 0) : 0;
             if (rHex > 0) {
               _col.setHex(rHex);
               b.body.setColorAt(bi, _col);
-              if (b.roof) b.roof.setColorAt(bi, _col);
             } else {
               b.body.setColorAt(bi, _white);
-              if (b.roof) b.roof.setColorAt(bi, _white);
+            }
+            if (b.roof) {
+              applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
+              b.roof.setColorAt(bi, _col);
             }
           } else if (view === "awake") {
             if (e.isAwakeTintTarget && e.seatIndex >= 0) {
@@ -1653,30 +1766,22 @@ class AssetPool {
             b.roof.setColorAt(bi, _col);
           }
         } else if (view === "policies") {
-          if (e.seatIndex >= 0) {
-            policyHeatColor(seatPolicyT[e.seatIndex] ?? 0, _col);
-            b.body.setColorAt(bi, _col);
-            if (b.roof) b.roof.setColorAt(bi, _col);
-          } else {
-            b.body.setColorAt(bi, _white);
-            if (b.roof) b.roof.setColorAt(bi, _white);
-          }
-        } else if (view === "signals") {
-          const rHex =
-            e.seatIndex >= 0
-              ? (seatRouteHex?.[e.seatIndex] ?? 0)
-              : this.key.startsWith("castle")
-                ? castleRouteHex
-                : this.key.startsWith("harbor")
-                  ? harborRouteHex
-                  : 0;
+          const rHex = e.seatIndex >= 0 ? (seatRouteHex?.[e.seatIndex] ?? 0) : 0;
           if (rHex > 0) {
             _col.setHex(rHex);
             b.body.setColorAt(bi, _col);
-            if (b.roof) b.roof.setColorAt(bi, _col);
           } else {
             b.body.setColorAt(bi, _white);
-            if (b.roof) b.roof.setColorAt(bi, _white);
+          }
+          if (b.roof) {
+            applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
+            b.roof.setColorAt(bi, _col);
+          }
+        } else if (view === "signals" || view === "agents" || view === "score" || view === "custom") {
+          b.body.setColorAt(bi, _white);
+          if (b.roof) {
+            applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
+            b.roof.setColorAt(bi, _col);
           }
         } else if (view === "awake") {
           if (e.isAwakeTintTarget && e.seatIndex >= 0) {
@@ -2115,11 +2220,11 @@ function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
   const col = new Float32Array(totalVerts * 3);
   const heights = new Float32Array(totalVerts);
 
-  const cValley = new Color(0x6c934e);      // Sunlit Mediterranean valley grass
-  const cOliveMeadow = new Color(0x5b8244); // Deep olive-grove valley meadow
-  const cSunlitGrass = new Color(0x7da157); // Warm sunlit clover meadow patch
-  const cWheatTerrace = new Color(0x9d9c58);// Warm golden-ochre terraced farmland patchwork
-  const cOchreSoil = new Color(0x888d4f);   // Sun-baked terraced harvest field
+  const cValley = new Color(0x748e4c);      // Sunlit Mediterranean olive-meadow valley grass
+  const cOliveMeadow = new Color(0x617a42); // Deep olive-grove valley meadow
+  const cSunlitGrass = new Color(0x889b52); // Warm sunlit dry-clover meadow patch
+  const cWheatTerrace = new Color(0xa99e56);// Warm golden-ochre terraced farmland patchwork
+  const cOchreSoil = new Color(0x918a4d);   // Sun-baked terraced harvest field
   const cForest = new Color(0x38572d);      // Deep olive-cypress lower mountain slopes
   const cUpperForest = new Color(0x4b6539); // Sunlit Mediterranean pine-maquis upper foothills
   const cScree = new Color(0x94795c);       // Warm weathered sandstone / ochre talus scree
@@ -2286,6 +2391,7 @@ function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
   geo.setAttribute("uv", new BufferAttribute(uv, 2));
   geo.setAttribute("color", new BufferAttribute(col, 3));
   geo.setIndex(indices);
+  geo.userData.surface=valleySurface(pos,colsPerSide,zCount);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   return geo;
@@ -2758,14 +2864,36 @@ export interface DistrictPlazaAnchor {
 
 export interface CityArchitecture {
   group: Group;
+  prepareLots(graph:CityRoadGraph,next:ResearchDayFrame,view:InfoView,metric:PolicyMetric):void;
   rebuild(graph: CityRoadGraph, frame: ResearchDayFrame, view: InfoView, policyMetric: PolicyMetric): boolean;
   applyView(view: InfoView, policyMetric: PolicyMetric): void;
   prepareSplitOverlay(view: InfoView, policyMetric: PolicyMetric): void;
   setSplitOverlayHalf(view: InfoView): void;
+  /**
+   * Survey plate visibility gate: keeps roofs, crowns, trees, Citadel and Harbor intact;
+   * hides only street decor, barges, harbor props and Act-II glow rings.
+   */
+  setStageVisibility(hideDecor: boolean, uStage: number): void;
+  /** Switches Policies brass district shade between Light and Dark survey plate palettes (§4.4). */
+  setPlateTheme?(theme: "light" | "dark"): void;
+  /** Pure structural signature for a day frame so scrub preview can skip `rebuild()` when structure is unchanged (§6.2). */
+  getStructureSignature?(graph: CityRoadGraph, frame: ResearchDayFrame): string;
+  setBuildingQuality(quality:BuildingQuality):void;
   setLodAltitude(altitude: number): void;
+  /** Forces full street-level LOD with zero downgrade/silhouette pop (e.g. `cinema_4k` tier). */
+  setLodForceMax?(forceMax: boolean): void;
+  getLodForceMax?(): boolean;
+  /** Optional focus-dimming hook for Custom Filter & Agent Dossier spotlighting. */
+  setFocusSeats?(seats: ReadonlySet<string> | null, dim?: number): void;
   setCameraFocus(focusX: number, focusZ: number): void;
-  prepareParcels(camera: Camera, enabled: boolean, shadow: boolean): void;
+  prepareParcels(camera: Camera, enabled: boolean, shadow: boolean, columns?:ReadonlyMap<string,unknown>): void;
   getLodStats(): ArchitectureLodStats;
+  /** Lazy-boot proof stats: materialized pools vs registered specs + compiled L4–L10 high-tier bundles. */
+  getMaterializedPoolStats?(): { materializedPools: number; registeredSpecs: number; materializedHighTiers: number };
+  /** Dynamically loads the Classic L4–L10 high-tier asset chunk on demand (keeps boot chunk lean). */
+  ensureHighTiersReady?(): Promise<void>;
+  isHighTiersLoading?(): boolean;
+  setOnHighTiersLoaded?(cb: () => void): void;
   setShowAgentPawns(show: boolean): void;
   setTradeProducerGood(good: TradeProducerGood): void;
   setRouteContext(next: {
@@ -2776,6 +2904,9 @@ export interface CityArchitecture {
   }): void;
   getAgentPawnPositions(): Map<string, { x: number; y: number; z: number }>;
   getQuarterBlockPlacements(): ReadonlyArray<{ x: number; z: number; halfW: number; halfD: number; yaw: number }>;
+  scoreSites():Map<string,Site>;
+  drawWithColumns(seats:ReadonlyMap<string,unknown>,draw:()=>void):void;
+  districtPigment(seat:number,view:InfoView):number;
   getBuildingRoadFootprints(): ReadonlyArray<BuildingRoadFootprint>;
   getEconomicBuildingAnchors(): ReadonlyArray<EconomicBuildingAnchor>;
   setSelectedBuilding(building: SelectedBuilding | null): void;
@@ -2877,6 +3008,9 @@ export function createCityArchitecture(
 ): CityArchitecture {
   const group = new Group();
   group.name = "ObservatoryArchitectureR10";
+  // §6.2: Static container sits permanently at world origin; disable per-frame matrix recomputation.
+  group.matrixAutoUpdate = false;
+  group.updateMatrix();
 
   // Resolve Round 9/10/17 material additions cleanly
   const matAny = mats as ObservatoryMaterials & {
@@ -2902,20 +3036,28 @@ export function createCityArchitecture(
   // The layered meadow shader is expensive. Shade only visible ground.
   valleyMesh.renderOrder = 90;
   valleyMesh.receiveShadow = true;
+  valleyMesh.matrixAutoUpdate = false;
+  valleyMesh.updateMatrix();
   group.add(valleyMesh);
 
   const riverGeos = buildRiverAndQuayGeometries();
   const riverBankMesh = new Mesh(riverGeos.banks, riverBankMat);
   riverBankMesh.receiveShadow = true;
+  riverBankMesh.matrixAutoUpdate = false;
+  riverBankMesh.updateMatrix();
   group.add(riverBankMesh);
 
   const riverWaterMesh = new Mesh(riverGeos.water, mats.riverWaterMat);
   riverWaterMesh.receiveShadow = true;
+  riverWaterMesh.matrixAutoUpdate = false;
+  riverWaterMesh.updateMatrix();
   group.add(riverWaterMesh);
 
   const quayWallMesh = new Mesh(riverGeos.quays, quayWallMat);
   quayWallMesh.receiveShadow = true;
   quayWallMesh.castShadow = false;
+  quayWallMesh.matrixAutoUpdate = false;
+  quayWallMesh.updateMatrix();
   quayWallMesh.visible = false; // Hidden until a real run loads -> pristine continuous natural river on broken-run screen!
   group.add(quayWallMesh);
 
@@ -2926,6 +3068,8 @@ export function createCityArchitecture(
   guildPlazaMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   guildPlazaMesh.receiveShadow = true;
   guildPlazaMesh.frustumCulled = false;
+  guildPlazaMesh.count = 0;
+  guildPlazaMesh.visible = false;
   group.add(guildPlazaMesh);
 
   let castlePlazaGeo = buildCastleForumGeometry();
@@ -2943,6 +3087,7 @@ export function createCityArchitecture(
   bridgePierMesh.receiveShadow = true;
   bridgePierMesh.frustumCulled = false;
   bridgePierMesh.count = 0;
+  bridgePierMesh.visible = false;
   group.add(bridgePierMesh);
 
   // Continuous Submerged Timber Wharf Pilings descending from Harbor dock (`y = +0.19`) deep into the riverbed (`y = -1.66` beneath `-0.58` waterline!)
@@ -2953,6 +3098,7 @@ export function createCityArchitecture(
   harborPilingMesh.receiveShadow = true;
   harborPilingMesh.frustumCulled = false;
   harborPilingMesh.count = 0;
+  harborPilingMesh.visible = false;
   group.add(harborPilingMesh);
 
   // Extended Timber Wharf Deck, Mooring Bollards, Timber Cargo Crane & Dockside Amphora/Crate Dressing
@@ -2963,6 +3109,7 @@ export function createCityArchitecture(
   harborDeckMesh.receiveShadow = true;
   harborDeckMesh.frustumCulled = false;
   harborDeckMesh.count = 0;
+  harborDeckMesh.visible = false;
   group.add(harborDeckMesh);
 
   const harborBollardGeo = new CylinderGeometry(0.16, 0.22, 0.62, 8);
@@ -2972,6 +3119,7 @@ export function createCityArchitecture(
   harborBollardMesh.receiveShadow = true;
   harborBollardMesh.frustumCulled = false;
   harborBollardMesh.count = 0;
+  harborBollardMesh.visible = false;
   group.add(harborBollardMesh);
 
   const harborCraneGeo = new BoxGeometry(1, 1, 1);
@@ -2981,6 +3129,7 @@ export function createCityArchitecture(
   harborCraneMesh.receiveShadow = true;
   harborCraneMesh.frustumCulled = false;
   harborCraneMesh.count = 0;
+  harborCraneMesh.visible = false;
   group.add(harborCraneMesh);
 
   const harborAmphoraGeo = new CylinderGeometry(0.14, 0.24, 0.72, 7);
@@ -2990,6 +3139,7 @@ export function createCityArchitecture(
   harborAmphoraMesh.receiveShadow = true;
   harborAmphoraMesh.frustumCulled = false;
   harborAmphoraMesh.count = 0;
+  harborAmphoraMesh.visible = false;
   group.add(harborAmphoraMesh);
 
   // Oriented Rectangular City-Block Heatmap Overlay (Policies & Awake Info-Views across ALL Voronoi blocks!)
@@ -3038,7 +3188,36 @@ export function createCityArchitecture(
   };
   const pools = new Map<string, AssetPool>();
   const clickablePools: AssetPool[] = [];
-  const classicHighTiers = createClassicHighTierRegistry();
+  let activeBuildingQuality: BuildingQuality | undefined;
+  let classicHighTiers: ClassicHighTierRegistry | null = null;
+  let classicHighTierMod: typeof import("./assets/classic-tiers") | null = null;
+  let classicHighTiersPromise: Promise<void> | null = null;
+  let classicHighTiersLoading = false;
+  let onHighTiersLoadedCb: (() => void) | null = null;
+  const ensureClassicHighTiersLoaded = (): Promise<void> => {
+    if (classicHighTiers) return Promise.resolve();
+    if (classicHighTiersPromise) return classicHighTiersPromise;
+    classicHighTiersLoading = true;
+    classicHighTiersPromise = import("./assets/classic-tiers")
+      .then((mod) => {
+        classicHighTierMod = mod;
+        classicHighTiers = mod.createClassicHighTierRegistry();
+        classicHighTiersLoading = false;
+        lastStructureKey = "";
+        if (cachedGraph && cachedFrame) {
+          rebuild(cachedGraph, cachedFrame, activeView, cachedMetric);
+          if (stageHideDecorActive) {
+            setStageVisibility(true, stageLastU);
+          }
+        }
+        onHighTiersLoadedCb?.();
+      })
+      .catch(() => {
+        classicHighTiersLoading = false;
+        classicHighTiersPromise = null;
+      });
+    return classicHighTiersPromise;
+  };
   const buildingMorphGroup = new Group();
   buildingMorphGroup.name = "ClassicBuildingMorphGroup";
   group.add(buildingMorphGroup);
@@ -3088,7 +3267,7 @@ export function createCityArchitecture(
     "urbanMidriseBlockL8",
     "urbanMidriseBlockL10",
   ]);
-  // Purely decorative micro-pools hidden on whiteout InfoViews & Right Split pane to cut ~500k–1.5M non-analytical tris!
+  // Purely decorative micro-pools hidden on survey plate lenses & Right Split pane (trees stay visible per §1.2!)
   const WHITEOUT_HIDDEN_DECOR_POOLS = new Set<string>([
     "decorParkGarden",
     "decorFountainPlaza",
@@ -3096,8 +3275,6 @@ export function createCityArchitecture(
     "decorStatuePlinth",
     "decorStreetLamp",
     "decorMarketStall",
-    "treeCypress",
-    "treeBroadleaf",
     "riverReeds",
     "ruralWheatPatch",
     "ruralOrchardPlot",
@@ -3142,15 +3319,17 @@ export function createCityArchitecture(
             `,
           );
     };
+    mats.registerEnvMaterial?.(mat);
     producerMats[good] = mat;
   }
 
   // Unique per-surface PBR material routing (ZERO bricks on trees, wood, plaster, stone, carts, or roofs!)
-  type PoolSurfaceKind = "universal" | "foliage" | "plaster" | "timber" | "stone" | "brick" | "rock";
+  type PoolSurfaceKind = "universal" | "foliage" | "reeds" | "plaster" | "timber" | "stone" | "brick" | "rock";
   const resolvePoolSurfaceMat = (surface: PoolSurfaceKind, flatten: boolean): Material => {
     const m = mats as ObservatoryMaterials & {
       assetFoliageMat?: Material;
       assetFoliageFlatMat?: Material;
+      assetReedsSwayMat?: Material;
       assetPlasterMat?: Material;
       assetPlasterFlatMat?: Material;
       assetTimberMat?: Material;
@@ -3161,6 +3340,8 @@ export function createCityArchitecture(
       assetBrickFlatMat?: Material;
     };
     switch (surface) {
+      case "reeds":
+        return m.assetReedsSwayMat ?? m.assetFoliageMat ?? mats.assetBodyMat;
       case "foliage":
         return flatten ? (m.assetFoliageFlatMat ?? flatBodyMat) : (m.assetFoliageMat ?? mats.assetBodyMat);
       case "plaster":
@@ -3178,9 +3359,24 @@ export function createCityArchitecture(
     }
   };
 
-  const registerPool = (
+  interface PoolSpec {
+    key: string;
+    getBundle: () => AssetBundle;
+    capacity: number;
+    lodCategory: LodCategory;
+    castShadow: boolean;
+    receiveShadow: boolean;
+    clickable: boolean;
+    surface: PoolSurfaceKind;
+    roofMatOverride?: Material;
+    roofDepthMatOverride?: Material;
+    isHighTier?: boolean;
+  }
+  const poolSpecs = new Map<string, PoolSpec>();
+
+  const registerPoolSpec = (
     key: string,
-    bundle: AssetBundle,
+    getBundle: () => AssetBundle,
     capacity: number,
     lodCategory: LodCategory,
     castShadow = true,
@@ -3189,204 +3385,249 @@ export function createCityArchitecture(
     surface: PoolSurfaceKind = "universal",
     roofMatOverride?: Material,
     roofDepthMatOverride?: Material,
-  ): AssetPool => {
-    const shaderFlattens = surface !== "rock" && FLATTENABLE_POOL_KEYS.has(key) && Boolean(mats.assetBodyFlatMat);
+    isHighTier = false,
+  ): void => {
+    poolSpecs.set(key, {
+      key,
+      getBundle,
+      capacity,
+      lodCategory,
+      castShadow,
+      receiveShadow,
+      clickable,
+      surface,
+      roofMatOverride,
+      roofDepthMatOverride,
+      isHighTier,
+    });
+  };
+
+  const CLASSIC_HIGH_TIER_FALLBACK = (key: string): string => {
+    if (key.startsWith("houseL")) return "houseL4";
+    if (key.startsWith("greatHouseL")) return "greatHouse";
+    if (key.startsWith("guildHallL")) return "guildHallL3";
+    if (key.startsWith("castleL")) return "castleL3";
+    if (key.startsWith("urbanMidriseBlock")) return "urbanQuarterBlock";
+    if (key.startsWith("harborL")) return "harbor";
+    const m = /^([a-zA-Z]+)L\d+$/.exec(key);
+    if (m) return `${m[1]}L3`;
+    return "houseL4";
+  };
+
+  const ensurePool = (key: string): AssetPool | undefined => {
+    const existing = pools.get(key);
+    if (existing) return existing;
+    const spec = poolSpecs.get(key);
+    if (!spec) return undefined;
+    if (spec.isHighTier && !classicHighTiers) {
+      void ensureClassicHighTiersLoaded();
+      const fbKey = CLASSIC_HIGH_TIER_FALLBACK(key);
+      if (fbKey !== key) return ensurePool(fbKey);
+      return undefined;
+    }
+    const bundle = spec.getBundle();
+    const shaderFlattens = spec.surface !== "rock" && FLATTENABLE_POOL_KEYS.has(key) && Boolean(mats.assetBodyFlatMat);
     const gridDim: 1 | 2 | 3 = SPLIT_GRID_3X3_POOLS.has(key) ? 3 : SPLIT_GRID_POOLS.has(key) ? 2 : 1;
-    const effectiveShadow = castShadow && !NO_SHADOW_SMALL_POOLS.has(key);
+    const effectiveShadow = spec.castShadow && !NO_SHADOW_SMALL_POOLS.has(key);
     const prodGood = goodForPoolKey(key);
     const producerMat = prodGood ? producerMats[prodGood] : mats.policyHeatMat;
     const pool = new AssetPool(
       key,
       bundle,
-      resolvePoolSurfaceMat(surface, shaderFlattens),
-      roofMatOverride ?? (shaderFlattens ? flatRoofMat : mats.assetRoofMat),
+      resolvePoolSurfaceMat(spec.surface, shaderFlattens),
+      spec.roofMatOverride ?? (shaderFlattens ? flatRoofMat : mats.assetRoofMat),
       producerMat,
-      capacity,
-      lodCategory,
+      spec.capacity,
+      spec.lodCategory,
       effectiveShadow,
-      receiveShadow,
-      clickable,
+      spec.receiveShadow,
+      spec.clickable,
       shaderFlattens,
       gridDim,
-      roofDepthMatOverride,
+      spec.roofDepthMatOverride,
     );
+    if (activeBuildingQuality) pool.quality = activeBuildingQuality;
     const isMorphableBuildingPool =
-      (lodCategory === "building" || lodCategory === "landmark" || lodCategory === "macro_landmark") &&
+      (spec.lodCategory === "building" || spec.lodCategory === "landmark" || spec.lodCategory === "macro_landmark") &&
       key !== "bridgeArch" &&
       !key.startsWith("decorAqueduct") &&
       !key.startsWith("macroAqueduct");
-    if(lodCategory==="building" && !roofMatOverride)pool.districtMasonry=mats.districtMasonry;
+    if (spec.lodCategory === "building" && !spec.roofMatOverride) pool.districtMasonry = mats.districtMasonry;
     pool.addTo(isMorphableBuildingPool ? buildingMorphGroup : group);
     pools.set(key, pool);
-    if (clickable) clickablePools.push(pool);
+    if (stageHideDecorActive) {
+      applyStageVisibilityToPool(pool, true);
+    }
+    if (spec.clickable) clickablePools.push(pool);
     return pool;
   };
 
   // Residential & Civic — hand-troweled Mediterranean lime stucco (`plaster`), ZERO brick grid seams!
-  registerPool("houseL1", assets.houseL1, MAX_AGENTS * 24, "building", true, true, true, "plaster");
-  registerPool("houseL2", assets.houseL2, MAX_AGENTS * 24, "building", true, true, true, "plaster");
-  registerPool("houseL3", assets.houseL3, MAX_AGENTS * 28, "building", true, true, true, "plaster");
-  registerPool("houseL4", assets.houseL4, MAX_AGENTS * 32, "building", true, true, true, "plaster");
-  registerPool("greatHouse", assets.greatHouse, MAX_AGENTS * 6, "building", true, true, true, "plaster");
-  if (assetsAny.urbanRowHouses) {
-    registerPool("urbanRowHouses", assetsAny.urbanRowHouses, MAX_AGENTS * 32, "building", true, true, true, "plaster");
+  registerPoolSpec("houseL1", () => assets.houseL1, MAX_AGENTS * 24, "building", true, true, true, "plaster");
+  registerPoolSpec("houseL2", () => assets.houseL2, MAX_AGENTS * 24, "building", true, true, true, "plaster");
+  registerPoolSpec("houseL3", () => assets.houseL3, MAX_AGENTS * 28, "building", true, true, true, "plaster");
+  registerPoolSpec("houseL4", () => assets.houseL4, MAX_AGENTS * 32, "building", true, true, true, "plaster");
+  registerPoolSpec("greatHouse", () => assets.greatHouse, MAX_AGENTS * 6, "building", true, true, true, "plaster");
+  if ("urbanRowHouses" in assetsAny) {
+    registerPoolSpec("urbanRowHouses", () => assetsAny.urbanRowHouses!, MAX_AGENTS * 32, "building", true, true, true, "plaster");
   }
-  if (assetsAny.urbanMarketArcade) {
-    registerPool("urbanMarketArcade", assetsAny.urbanMarketArcade, MAX_AGENTS * 28, "building", true, true, true, "plaster");
+  if ("urbanMarketArcade" in assetsAny) {
+    registerPoolSpec("urbanMarketArcade", () => assetsAny.urbanMarketArcade!, MAX_AGENTS * 28, "building", true, true, true, "plaster");
   }
-  if (assetsAny.imperialRowInsula) {
-    registerPool("imperialRowInsula", assetsAny.imperialRowInsula, MAX_AGENTS * 24, "building", true, true, true, "plaster");
+  if ("imperialRowInsula" in assetsAny) {
+    registerPoolSpec("imperialRowInsula", () => assetsAny.imperialRowInsula!, MAX_AGENTS * 24, "building", true, true, true, "plaster");
   }
-  if (assetsAny.urbanQuarterBlock) {
-    registerPool("urbanQuarterBlock", assetsAny.urbanQuarterBlock, MAX_AGENTS * 18, "building", true, true, true, "plaster");
+  if ("urbanQuarterBlock" in assetsAny) {
+    registerPoolSpec("urbanQuarterBlock", () => assetsAny.urbanQuarterBlock!, MAX_AGENTS * 18, "building", true, true, true, "plaster");
   }
-  if (assetsAny.imperialQuarterBlock) {
-    registerPool("imperialQuarterBlock", assetsAny.imperialQuarterBlock, MAX_AGENTS * 14, "building", true, true, true, "plaster");
+  if ("imperialQuarterBlock" in assetsAny) {
+    registerPoolSpec("imperialQuarterBlock", () => assetsAny.imperialQuarterBlock!, MAX_AGENTS * 14, "building", true, true, true, "plaster");
   }
-  registerPool("guildHallL1", assets.guildHallL1, MAX_AGENTS * 3, "landmark", true, true, true, "stone");
-  registerPool("guildHallL2", assets.guildHallL2, MAX_AGENTS * 3, "landmark", true, true, true, "stone");
-  registerPool("guildHallL3", assets.guildHallL3, MAX_AGENTS * 4, "landmark", true, true, true, "stone");
+  registerPoolSpec("guildHallL1", () => assets.guildHallL1, MAX_AGENTS * 3, "landmark", true, true, true, "stone");
+  registerPoolSpec("guildHallL2", () => assets.guildHallL2, MAX_AGENTS * 3, "landmark", true, true, true, "stone");
+  registerPoolSpec("guildHallL3", () => assets.guildHallL3, MAX_AGENTS * 4, "landmark", true, true, true, "stone");
 
   // Tier 3 (×100) Classical Megacomplex Pools
-  registerPool("megaResidential", assetsAny.megaResidential ?? assets.greatHouse, MAX_AGENTS * 6, "landmark", true, true, true, "plaster");
-  registerPool("megaWorkshop", assetsAny.megaWorkshop ?? assets.kilnL3, MAX_AGENTS * 6, "landmark", true, true, true, "brick");
-  registerPool("megaExtractor", assetsAny.megaExtractor ?? assets.farmL3, MAX_AGENTS * 6, "landmark", true, true, true, "universal");
-  registerPool("megaGuild", assetsAny.megaGuild ?? assets.guildHallL3, MAX_AGENTS * 4, "landmark", true, true, true, "stone");
+  registerPoolSpec("megaResidential", () => assetsAny.megaResidential ?? assets.greatHouse, MAX_AGENTS * 6, "landmark", true, true, true, "plaster");
+  registerPoolSpec("megaWorkshop", () => assetsAny.megaWorkshop ?? assets.kilnL3, MAX_AGENTS * 6, "landmark", true, true, true, "brick");
+  registerPoolSpec("megaExtractor", () => assetsAny.megaExtractor ?? assets.farmL3, MAX_AGENTS * 6, "landmark", true, true, true, "universal");
+  registerPoolSpec("megaGuild", () => assetsAny.megaGuild ?? assets.guildHallL3, MAX_AGENTS * 4, "landmark", true, true, true, "stone");
 
   // Tier 4 (×500) & Tier 5 (×1,000+ Sovereign Apex) Sumerpunk Landmarks (carved dressed stone / weathered kiln brick!)
-  registerPool("citadelResidential", assetsAny.citadelResidential ?? assetsAny.megaResidential ?? assets.greatHouse, MAX_AGENTS * 3, "macro_landmark", true, true, true, "plaster");
-  registerPool("citadelWorkshop", assetsAny.citadelWorkshop ?? assetsAny.megaWorkshop ?? assets.kilnL3, MAX_AGENTS * 3, "macro_landmark", true, true, true, "brick");
-  registerPool("citadelExtractor", assetsAny.citadelExtractor ?? assetsAny.megaExtractor ?? assets.farmL3, MAX_AGENTS * 3, "macro_landmark", true, true, true, "universal");
-  registerPool("citadelGuild", assetsAny.citadelGuild ?? assetsAny.megaGuild ?? assets.guildHallL3, MAX_AGENTS * 3, "macro_landmark", true, true, true, "stone");
-  registerPool("apexZiggurat", assetsAny.apexZiggurat ?? assetsAny.megaGuild ?? assets.guildHallL3, MAX_AGENTS * 2, "macro_landmark", true, true, true, "stone");
+  registerPoolSpec("citadelResidential", () => assetsAny.citadelResidential ?? assetsAny.megaResidential ?? assets.greatHouse, MAX_AGENTS * 3, "macro_landmark", true, true, true, "plaster");
+  registerPoolSpec("citadelWorkshop", () => assetsAny.citadelWorkshop ?? assetsAny.megaWorkshop ?? assets.kilnL3, MAX_AGENTS * 3, "macro_landmark", true, true, true, "brick");
+  registerPoolSpec("citadelExtractor", () => assetsAny.citadelExtractor ?? assetsAny.megaExtractor ?? assets.farmL3, MAX_AGENTS * 3, "macro_landmark", true, true, true, "universal");
+  registerPoolSpec("citadelGuild", () => assetsAny.citadelGuild ?? assetsAny.megaGuild ?? assets.guildHallL3, MAX_AGENTS * 3, "macro_landmark", true, true, true, "stone");
+  registerPoolSpec("apexZiggurat", () => assetsAny.apexZiggurat ?? assetsAny.megaGuild ?? assets.guildHallL3, MAX_AGENTS * 2, "macro_landmark", true, true, true, "stone");
 
   // 5 Workshops (L1 / L2 / L3) — brick EXCLUSIVELY on kilns & bakeries, cedar timber on joineries, lime plaster on weaveries & wineries!
   for (const base of ["bakery", "weavery", "kiln", "joinery", "winery"] as const) {
     const surf: PoolSurfaceKind =
       base === "kiln" || base === "bakery" ? "brick" : base === "joinery" ? "timber" : "plaster";
-    registerPool(`${base}L1`, assets[`${base}L1`], MAX_AGENTS * 6, "building", true, true, true, surf);
-    registerPool(`${base}L2`, assets[`${base}L2`], MAX_AGENTS * 6, "building", true, true, true, surf);
-    registerPool(`${base}L3`, assets[`${base}L3`], MAX_AGENTS * 10, "building", true, true, true, surf);
+    registerPoolSpec(`${base}L1`, () => assets[`${base}L1`], MAX_AGENTS * 6, "building", true, true, true, surf);
+    registerPoolSpec(`${base}L2`, () => assets[`${base}L2`], MAX_AGENTS * 6, "building", true, true, true, surf);
+    registerPoolSpec(`${base}L3`, () => assets[`${base}L3`], MAX_AGENTS * 10, "building", true, true, true, surf);
   }
 
   // 4 Extractors (L1 / L2 / L3) — timber on woodlots, weathered clay brick on clay pits, clean universal earth on farms & flax!
   for (const base of ["farm", "flaxField", "clayPit", "woodlot"] as const) {
     const casts = base === "woodlot";
     const surf: PoolSurfaceKind = base === "woodlot" ? "timber" : base === "clayPit" ? "brick" : "universal";
-    registerPool(`${base}L1`, assets[`${base}L1`], MAX_AGENTS * 5, "building", casts, true, true, surf);
-    registerPool(`${base}L2`, assets[`${base}L2`], MAX_AGENTS * 5, "building", casts, true, true, surf);
-    registerPool(`${base}L3`, assets[`${base}L3`], MAX_AGENTS * 8, "building", casts, true, true, surf);
+    registerPoolSpec(`${base}L1`, () => assets[`${base}L1`], MAX_AGENTS * 5, "building", casts, true, true, surf);
+    registerPoolSpec(`${base}L2`, () => assets[`${base}L2`], MAX_AGENTS * 5, "building", casts, true, true, surf);
+    registerPoolSpec(`${base}L3`, () => assets[`${base}L3`], MAX_AGENTS * 8, "building", casts, true, true, surf);
   }
 
   // Settlement Core & Monuments — carved Mesopotamian dressed stone on Castle/monuments/bridges/aqueducts, cedar timber on Harbor!
-  registerPool("castle", assets.castle, 2, "macro_landmark", true, true, true, "stone");
-  registerPool("castleL3", assetsAny.castleL3 ?? assets.castle, 2, "macro_landmark", true, true, true, "stone");
-  registerPool("harbor", assets.harbor, 2, "landmark", true, true, true, "timber");
+  registerPoolSpec("castle", () => assets.castle, 2, "macro_landmark", true, true, true, "stone");
+  registerPoolSpec("castleL3", () => assetsAny.castleL3 ?? assets.castle, 2, "macro_landmark", true, true, true, "stone");
+  registerPoolSpec("harbor", () => assets.harbor, 2, "landmark", true, true, true, "timber");
 
-  // 96 Individually Handcrafted Classic ERiDU L4–L10 High-Tier Asset Pools (100% Original ERiDU DNA + district roof tinting!)
+  // 96 Individually Handcrafted Classic ERiDU L4–L10 High-Tier Asset Pools (100% lazy async chunk — ZERO boot JS!)
   for (const lvl of [5, 6, 7, 8, 9, 10] as const) {
     const k = `houseL${lvl}` as ClassicHighTierKey;
-    registerPool(k, classicHighTiers[k], MAX_AGENTS * 18, "building", true, true, true, "plaster");
+    registerPoolSpec(k, () => classicHighTiers![k], MAX_AGENTS * 18, "building", true, true, true, "plaster", undefined, undefined, true);
   }
   for (const lvl of [4, 5, 6, 7, 8, 9, 10] as const) {
     const ghKey = `greatHouseL${lvl}` as ClassicHighTierKey;
-    registerPool(ghKey, classicHighTiers[ghKey], MAX_AGENTS * 5, "building", true, true, true, "plaster");
+    registerPoolSpec(ghKey, () => classicHighTiers![ghKey], MAX_AGENTS * 5, "building", true, true, true, "plaster", undefined, undefined, true);
     const guildKey = `guildHallL${lvl}` as ClassicHighTierKey;
-    registerPool(guildKey, classicHighTiers[guildKey], MAX_AGENTS * 4, "landmark", true, true, true, "stone");
+    registerPoolSpec(guildKey, () => classicHighTiers![guildKey], MAX_AGENTS * 4, "landmark", true, true, true, "stone", undefined, undefined, true);
     const castleKey = `castleL${lvl}` as ClassicHighTierKey;
-    registerPool(castleKey, classicHighTiers[castleKey], 2, "macro_landmark", true, true, true, "stone");
+    registerPoolSpec(castleKey, () => classicHighTiers![castleKey], 2, "macro_landmark", true, true, true, "stone", undefined, undefined, true);
   }
   for (const blockKey of ["urbanMidriseBlockL6", "urbanMidriseBlockL8", "urbanMidriseBlockL10"] as const) {
-    registerPool(blockKey, classicHighTiers[blockKey], MAX_AGENTS * 16, "building", true, true, true, "plaster");
+    registerPoolSpec(blockKey, () => classicHighTiers![blockKey], MAX_AGENTS * 16, "building", true, true, true, "plaster", undefined, undefined, true);
   }
   for (const base of ["bakery", "weavery", "kiln", "joinery", "winery"] as const) {
     const surf: PoolSurfaceKind =
       base === "kiln" || base === "bakery" ? "brick" : base === "joinery" ? "timber" : "plaster";
     for (const lvl of [4, 5, 6, 7, 8, 9, 10] as const) {
       const k = `${base}L${lvl}` as ClassicHighTierKey;
-      registerPool(k, classicHighTiers[k], MAX_AGENTS * 8, "building", true, true, true, surf);
+      registerPoolSpec(k, () => classicHighTiers![k], MAX_AGENTS * 8, "building", true, true, true, surf, undefined, undefined, true);
     }
   }
   for (const base of ["farm", "flaxField", "clayPit", "woodlot"] as const) {
     const surf: PoolSurfaceKind = base === "woodlot" ? "timber" : base === "clayPit" ? "brick" : "universal";
     for (const lvl of [4, 5, 6, 7, 8, 9, 10] as const) {
       const k = `${base}L${lvl}` as ClassicHighTierKey;
-      registerPool(k, classicHighTiers[k], MAX_AGENTS * 6, "building", true, true, true, surf);
+      registerPoolSpec(k, () => classicHighTiers![k], MAX_AGENTS * 6, "building", true, true, true, surf, undefined, undefined, true);
     }
   }
   for (const harborKey of ["harborL4", "harborL7", "harborL10"] as const) {
-    registerPool(harborKey, classicHighTiers[harborKey], 2, "macro_landmark", true, true, true, "timber");
+    registerPoolSpec(harborKey, () => classicHighTiers![harborKey], 2, "macro_landmark", true, true, true, "timber", undefined, undefined, true);
   }
-  registerPool("monumentMarket", assets.monumentMarket, 4, "landmark", true, true, true, "stone");
-  registerPool("monumentTavern", assets.monumentTavern, 4, "landmark", true, true, true, "plaster");
-  registerPool("monumentTownHall", assets.monumentTownHall, 4, "landmark", true, true, true, "stone");
-  registerPool("monumentChurch", assets.monumentChurch, 4, "landmark", true, true, true, "stone");
-  registerPool("monumentTemple", assets.monumentTemple, 4, "landmark", true, true, true, "stone");
-  registerPool("monumentWatchtower", assets.monumentWatchtower, 4, "landmark", true, true, true, "stone");
-  registerPool("bridgeArch", assets.bridgeArch, 96, "macro_landmark", true, true, false, "stone");
+  registerPoolSpec("monumentMarket", () => assets.monumentMarket, 4, "landmark", true, true, true, "stone");
+  registerPoolSpec("monumentTavern", () => assets.monumentTavern, 4, "landmark", true, true, true, "plaster");
+  registerPoolSpec("monumentTownHall", () => assets.monumentTownHall, 4, "landmark", true, true, true, "stone");
+  registerPoolSpec("monumentChurch", () => assets.monumentChurch, 4, "landmark", true, true, true, "stone");
+  registerPoolSpec("monumentTemple", () => assets.monumentTemple, 4, "landmark", true, true, true, "stone");
+  registerPoolSpec("monumentWatchtower", () => assets.monumentWatchtower, 4, "landmark", true, true, true, "stone");
+  registerPoolSpec("bridgeArch", () => assets.bridgeArch, 96, "macro_landmark", true, true, false, "stone");
 
   // Caesar IV Parks, Plazas, Aqueducts & Waterfront Life (botanical foliage on parks/trees, dressed stone on fountains/aqueducts!)
-  if (assetsAny.decorParkGarden) {
-    registerPool("decorParkGarden", assetsAny.decorParkGarden, MAX_AGENTS * 12, "park", false, true, true, "foliage");
+  if ("decorParkGarden" in assetsAny) {
+    registerPoolSpec("decorParkGarden", () => assetsAny.decorParkGarden!, MAX_AGENTS * 12, "park", false, true, true, "foliage");
   }
-  if (assetsAny.decorFountainPlaza) {
-    registerPool("decorFountainPlaza", assetsAny.decorFountainPlaza, MAX_AGENTS * 6, "park", false, true, true, "stone");
+  if ("decorFountainPlaza" in assetsAny) {
+    registerPoolSpec("decorFountainPlaza", () => assetsAny.decorFountainPlaza!, MAX_AGENTS * 6, "park", false, true, true, "stone");
   }
-  if (assetsAny.decorGazebo) {
-    registerPool("decorGazebo", assetsAny.decorGazebo, MAX_AGENTS * 5, "medium_decor", false, true, true, "stone");
+  if ("decorGazebo" in assetsAny) {
+    registerPoolSpec("decorGazebo", () => assetsAny.decorGazebo!, MAX_AGENTS * 5, "medium_decor", false, true, true, "stone");
   }
-  if (assetsAny.decorStatuePlinth) {
-    registerPool("decorStatuePlinth", assetsAny.decorStatuePlinth, MAX_AGENTS * 6, "micro", false, true, true, "stone");
+  if ("decorStatuePlinth" in assetsAny) {
+    registerPoolSpec("decorStatuePlinth", () => assetsAny.decorStatuePlinth!, MAX_AGENTS * 6, "micro", false, true, true, "stone");
   }
-  if (assetsAny.decorAqueductArch) {
-    registerPool("decorAqueductArch", assetsAny.decorAqueductArch, 180, "macro_landmark", true, true, false, "stone");
+  if ("decorAqueductArch" in assetsAny) {
+    registerPoolSpec("decorAqueductArch", () => assetsAny.decorAqueductArch!, 180, "macro_landmark", true, true, false, "stone");
   }
-  if (assetsAny.decorAqueductCistern) {
-    registerPool("decorAqueductCistern", assetsAny.decorAqueductCistern, 48, "macro_landmark", true, true, false, "stone");
+  if ("decorAqueductCistern" in assetsAny) {
+    registerPoolSpec("decorAqueductCistern", () => assetsAny.decorAqueductCistern!, 48, "macro_landmark", true, true, false, "stone");
   }
   // Round 29 + GTA Vice City Alpha-Card Trees: bark trunks (`timber`) + feathery alpha-cutout canopy cards + dappled shadows!
   const treeCanopyBroadleafMat = mats.treeCanopyBroadleafMat ?? mats.assetFoliageMat ?? mats.assetBodyMat;
   const treeCanopyCypressMat = mats.treeCanopyCypressMat ?? mats.assetFoliageMat ?? mats.assetBodyMat;
   const treeCanopyBroadleafDepthMat = mats.treeCanopyBroadleafDepthMat;
   const treeCanopyCypressDepthMat = mats.treeCanopyCypressDepthMat;
-  registerPool("macroAqueductCypress", assets.treeCypress, 96, "macro_landmark", false, true, false, "timber", treeCanopyCypressMat, treeCanopyCypressDepthMat);
-  registerPool("macroAqueductBroadleaf", assets.treeBroadleaf, 48, "macro_landmark", false, true, false, "timber", treeCanopyBroadleafMat, treeCanopyBroadleafDepthMat);
-  registerPool("macroAqueductRock", assets.rockOutcrop, 64, "macro_landmark", false, true, false, "rock");
-  if (assetsAny.decorStreetLamp) {
-    registerPool("decorStreetLamp", assetsAny.decorStreetLamp, 260, "micro", false, false, false, "stone");
+  registerPoolSpec("macroAqueductCypress", () => assets.treeCypress, 96, "macro_landmark", false, true, false, "timber", treeCanopyCypressMat, treeCanopyCypressDepthMat);
+  registerPoolSpec("macroAqueductBroadleaf", () => assets.treeBroadleaf, 48, "macro_landmark", false, true, false, "timber", treeCanopyBroadleafMat, treeCanopyBroadleafDepthMat);
+  registerPoolSpec("macroAqueductRock", () => assets.rockOutcrop, 64, "macro_landmark", false, true, false, "rock");
+  if ("decorStreetLamp" in assetsAny) {
+    // Match `receiveShadow = true` with all other stone pools so lamps never split a duplicate shader program!
+    registerPoolSpec("decorStreetLamp", () => assetsAny.decorStreetLamp!, 260, "micro", false, true, false, "stone");
   }
-  if (assetsAny.decorMarketStall) {
-    registerPool("decorMarketStall", assetsAny.decorMarketStall, MAX_AGENTS * 6, "micro", false, true, true, "timber");
+  if ("decorMarketStall" in assetsAny) {
+    registerPoolSpec("decorMarketStall", () => assetsAny.decorMarketStall!, MAX_AGENTS * 6, "micro", false, true, true, "timber");
   }
-  if (assetsAny.riverBarge) {
-    registerPool("riverBarge", assetsAny.riverBarge, 16, "medium_decor", true, true, false, "timber");
+  if ("riverBarge" in assetsAny) {
+    registerPoolSpec("riverBarge", () => assetsAny.riverBarge!, 16, "medium_decor", true, true, false, "timber");
   }
 
   // Round 12/18/28 *Caesar III* Real Agent-Owned Countryside Props
-  registerPool("ruralEdgeFarmL1", assets.farmL1, MAX_AGENTS * 3, "world", false, true, true, "universal");
-  registerPool("ruralEdgeFarmL2", assets.farmL2, MAX_AGENTS * 3, "world", false, true, true, "universal");
-  registerPool("ruralEdgeFarmL3", assets.farmL3, MAX_AGENTS * 3, "world", false, true, true, "universal");
-  registerPool("ruralEdgeFlaxL1", assets.flaxFieldL1, MAX_AGENTS * 3, "world", false, true, true, "universal");
-  registerPool("ruralEdgeFlaxL2", assets.flaxFieldL2, MAX_AGENTS * 3, "world", false, true, true, "universal");
-  registerPool("ruralEdgeFlaxL3", assets.flaxFieldL3, MAX_AGENTS * 3, "world", false, true, true, "universal");
-  if (assetsAny.ruralOrchardPlot) {
-    registerPool("ruralOrchardPlot", assetsAny.ruralOrchardPlot, 220, "world", false, true, true, "foliage");
+  registerPoolSpec("ruralEdgeFarmL1", () => assets.farmL1, MAX_AGENTS * 3, "world", false, true, true, "universal");
+  registerPoolSpec("ruralEdgeFarmL2", () => assets.farmL2, MAX_AGENTS * 3, "world", false, true, true, "universal");
+  registerPoolSpec("ruralEdgeFarmL3", () => assets.farmL3, MAX_AGENTS * 3, "world", false, true, true, "universal");
+  registerPoolSpec("ruralEdgeFlaxL1", () => assets.flaxFieldL1, MAX_AGENTS * 3, "world", false, true, true, "universal");
+  registerPoolSpec("ruralEdgeFlaxL2", () => assets.flaxFieldL2, MAX_AGENTS * 3, "world", false, true, true, "universal");
+  registerPoolSpec("ruralEdgeFlaxL3", () => assets.flaxFieldL3, MAX_AGENTS * 3, "world", false, true, true, "universal");
+  if ("ruralOrchardPlot" in assetsAny) {
+    registerPoolSpec("ruralOrchardPlot", () => assetsAny.ruralOrchardPlot!, 220, "world", false, true, true, "foliage");
   }
-  if (assetsAny.ruralWheatPatch) {
-    registerPool("ruralWheatPatch", assetsAny.ruralWheatPatch, 260, "world", false, true, true, "universal");
+  if ("ruralWheatPatch" in assetsAny) {
+    registerPoolSpec("ruralWheatPatch", () => assetsAny.ruralWheatPatch!, 260, "world", false, true, true, "universal");
   }
-  if (assetsAny.riverReeds) {
-    registerPool("riverReeds", assetsAny.riverReeds, 340, "micro", false, true, false, "foliage");
+  if ("riverReeds" in assetsAny) {
+    registerPoolSpec("riverReeds", () => assetsAny.riverReeds!, 960, "micro", false, true, false, "reeds");
   }
 
-  registerPool("agentMeeple", assets.agentMeeple, MAX_AGENTS, "landmark", true, true, true, "universal");
-  registerPool("warehouse", assetsAny.warehouse ?? assets.stockpileYard, MAX_AGENTS, "building", true, true, true, "timber");
-  registerPool("constructionSmall", assetsAny.constructionSmall ?? assets.houseL1, MAX_AGENTS * 4, "building", true, true, true, "timber");
-  registerPool("constructionLarge", assetsAny.constructionLarge ?? assets.guildHallL1, MAX_AGENTS * 2, "building", true, true, true, "timber");
-  registerPool("stockpileYard", assets.stockpileYard, MAX_AGENTS, "micro", false, true, false, "timber");
-  registerPool("treeCypress", assets.treeCypress, MAX_AGENTS * 10 + 920, "world", true, true, false, "timber", treeCanopyCypressMat, treeCanopyCypressDepthMat);
-  registerPool("treeBroadleaf", assets.treeBroadleaf, MAX_AGENTS * 4 + 680, "world", true, true, false, "timber", treeCanopyBroadleafMat, treeCanopyBroadleafDepthMat);
-  registerPool("rockOutcrop", assets.rockOutcrop, 180, "world", false, true, false, "rock");
+  registerPoolSpec("agentMeeple", () => assets.agentMeeple, MAX_AGENTS, "landmark", true, true, true, "universal");
+  registerPoolSpec("warehouse", () => assetsAny.warehouse ?? assets.stockpileYard, MAX_AGENTS, "building", true, true, true, "timber");
+  registerPoolSpec("constructionSmall", () => assetsAny.constructionSmall ?? assets.houseL1, MAX_AGENTS * 4, "building", true, true, true, "timber");
+  registerPoolSpec("constructionLarge", () => assetsAny.constructionLarge ?? assets.guildHallL1, MAX_AGENTS * 2, "building", true, true, true, "timber");
+  registerPoolSpec("stockpileYard", () => assets.stockpileYard, MAX_AGENTS, "micro", false, true, false, "timber");
+  registerPoolSpec("treeCypress", () => assets.treeCypress, MAX_AGENTS * 10 + 1080, "world", true, true, false, "timber", treeCanopyCypressMat, treeCanopyCypressDepthMat);
+  registerPoolSpec("treeBroadleaf", () => assets.treeBroadleaf, MAX_AGENTS * 4 + 980, "world", true, true, false, "timber", treeCanopyBroadleafMat, treeCanopyBroadleafDepthMat);
+  registerPoolSpec("rockOutcrop", () => assets.rockOutcrop, 320, "world", false, true, false, "rock");
 
   // ---------------------------------------------------------------- 3b. Detached Luminous Ground Halo + Subtle District Light Column (`altitude > 48u`)!
   const agentHaloGeo = new RingGeometry(0.92, 1.68, 28);
@@ -3399,6 +3640,7 @@ export function createCityArchitecture(
   agentHaloMesh.receiveShadow = false;
   agentHaloMesh.frustumCulled = false;
   agentHaloMesh.count = 0;
+  agentHaloMesh.visible = false;
   agentHaloMesh.renderOrder = 8;
   group.add(agentHaloMesh);
 
@@ -3432,6 +3674,7 @@ export function createCityArchitecture(
   compoundPlinthMesh.receiveShadow = true;
   compoundPlinthMesh.frustumCulled = false;
   compoundPlinthMesh.count = 0;
+  compoundPlinthMesh.visible = false;
   group.add(compoundPlinthMesh);
 
   // Shared far-zoom visibility with `decorAqueductArch` & `decorAqueductCistern` (stays visible even > 440u!)
@@ -3442,6 +3685,7 @@ export function createCityArchitecture(
   aqueductPlinthMesh.receiveShadow = true;
   aqueductPlinthMesh.frustumCulled = false;
   aqueductPlinthMesh.count = 0;
+  aqueductPlinthMesh.visible = false;
   group.add(aqueductPlinthMesh);
 
   // Sculpted stone reservoir settling-basin water sheets nestled inside each aqueduct Castellum collar (macro-visible!)
@@ -3466,6 +3710,7 @@ export function createCityArchitecture(
   cityBlockPadMesh.receiveShadow = true;
   cityBlockPadMesh.frustumCulled = false;
   cityBlockPadMesh.count = 0;
+  cityBlockPadMesh.visible = false;
   group.add(cityBlockPadMesh);
 
   // ---------------------------------------------------------------- 5. Macro Regional Sculpted Pitched-Roof Town Clusters (ZERO flat colored slabs!)
@@ -3991,6 +4236,7 @@ export function createCityArchitecture(
     const bodyMesh = new InstancedMesh(bundle.body, resolvePoolSurfaceMat(surface, false), MAX_ACT2_ANNEXES);
     bodyMesh.name = `Act2Expansion_${key}_Body`;
     bodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    ensureWhiteInstanceColor(bodyMesh, MAX_ACT2_ANNEXES);
     bodyMesh.castShadow = true;
     bodyMesh.receiveShadow = true;
     bodyMesh.frustumCulled = false;
@@ -4003,6 +4249,7 @@ export function createCityArchitecture(
       roofMesh = new InstancedMesh(bundle.roof, mats.assetRoofMat, MAX_ACT2_ANNEXES);
       roofMesh.name = `Act2Expansion_${key}_Roof`;
       roofMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+      ensureWhiteInstanceColor(roofMesh, MAX_ACT2_ANNEXES);
       roofMesh.castShadow = true;
       roofMesh.receiveShadow = true;
       roofMesh.frustumCulled = false;
@@ -4079,6 +4326,7 @@ export function createCityArchitecture(
   if (act2BargeBodyMesh) {
     act2BargeBodyMesh.name = "SailingRiverCargoBargeMesh";
     act2BargeBodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    ensureWhiteInstanceColor(act2BargeBodyMesh, MAX_SAILING_BARGES);
     act2BargeBodyMesh.castShadow = false;
     act2BargeBodyMesh.receiveShadow = true;
     act2BargeBodyMesh.frustumCulled = false;
@@ -4160,6 +4408,7 @@ export function createCityArchitecture(
     MAX_PASTORAL_CYPRESS,
   );
   pastoralCypressMesh.name = "PastoralCypressGrovesMesh";
+  ensureWhiteInstanceColor(pastoralCypressMesh, MAX_PASTORAL_CYPRESS);
   pastoralCypressMesh.castShadow = false;
   pastoralCypressMesh.receiveShadow = true;
   pastoralCypressMesh.frustumCulled = false;
@@ -4177,6 +4426,7 @@ export function createCityArchitecture(
     MAX_PASTORAL_OLIVE,
   );
   pastoralOliveMesh.name = "PastoralOliveFoothillMesh";
+  ensureWhiteInstanceColor(pastoralOliveMesh, MAX_PASTORAL_OLIVE);
   pastoralOliveMesh.castShadow = false;
   pastoralOliveMesh.receiveShadow = true;
   pastoralOliveMesh.frustumCulled = false;
@@ -4184,57 +4434,125 @@ export function createCityArchitecture(
   pastoralOliveMesh.count = 0;
   group.add(pastoralOliveMesh);
 
+  // The canopy cards begin above the root. Give every orchard its own
+  // bark pass, including the groves above the last terrace.
+  function trunks(canopy:InstancedMesh,body:BufferGeometry){
+    const stems=new InstancedMesh(body,mats.assetTimberMat,canopy.instanceMatrix.count);
+    stems.name=canopy.name+" · bark";
+    // Match `treeCypress`/`treeBroadleaf` pools (`receiveShadow=true` + `USE_INSTANCING_COLOR`) -> 0 extra programs!
+    stems.receiveShadow=true;
+    ensureWhiteInstanceColor(stems, canopy.instanceMatrix.count);
+    stems.visible=false;
+    stems.frustumCulled=false;
+    group.add(stems);
+    return stems;
+  }
+  const cypressTrunks=trunks(pastoralCypressMesh,assets.treeCypress.body);
+  const oliveTrunks=trunks(pastoralOliveMesh,assets.treeBroadleaf.body);
+  function rootTrees(canopy:InstancedMesh,stems:InstancedMesh){
+    const a=canopy.instanceMatrix.array;
+    for(let i=12;i<16*canopy.count;i+=16)a[i+1]=ground(a[i]!,a[i+2]!)-.06;
+    stems.count=canopy.count;
+    stems.instanceMatrix.array.set(a.subarray(0,16*canopy.count));
+    stems.instanceMatrix.needsUpdate=true;
+  }
+
   const buildPastoralFarmsteadGeo = (): BufferGeometry => {
-    // Ultra-lightweight 2-piece Mediterranean stone cottage + pitched terracotta roof (single vertex-colored BufferGeometry, 1 draw call!)
-    const base = new BoxGeometry(2.8, 1.7, 2.2).toNonIndexed();
-    base.translate(0, 0.85, 0);
-    const roof = new CylinderGeometry(0.18, 2.25, 1.25, 4).toNonIndexed();
-    roof.rotateY(Math.PI * 0.25);
-    roof.translate(0, 2.28, 0);
-    const bPos = base.getAttribute("position");
-    const rPos = roof.getAttribute("position");
-    const bNorm = base.getAttribute("normal");
-    const rNorm = roof.getAttribute("normal");
-    const total = bPos.count + rPos.count;
-    const pos = new Float32Array(total * 3);
-    const norm = new Float32Array(total * 3);
-    const col = new Float32Array(total * 3);
-    const uv = new Float32Array(total * 2);
-    for (let i = 0; i < bPos.count; i++) {
-      pos[i * 3] = bPos.getX(i);
-      pos[i * 3 + 1] = bPos.getY(i);
-      pos[i * 3 + 2] = bPos.getZ(i);
-      norm[i * 3] = bNorm.getX(i);
-      norm[i * 3 + 1] = bNorm.getY(i);
-      norm[i * 3 + 2] = bNorm.getZ(i);
-      col[i * 3] = 0.86;
-      col[i * 3 + 1] = 0.81;
-      col[i * 3 + 2] = 0.72;
+    // Refined low-poly Mediterranean limestone farmhouse: weathered plinth, sun-baked warm travertine walls
+    // with shuttered windows & timber door, proud low-pitched burnt-terracotta hip roof & chimney (1 draw call!).
+    const pos: number[] = [];
+    const norm: number[] = [];
+    const col: number[] = [];
+    const uv: number[] = [];
+
+    const pushTri = (
+      ax: number, ay: number, az: number, au: number, av: number,
+      bx: number, by: number, bz: number, bu: number, bv: number,
+      cx: number, cy: number, cz: number, cu: number, cv: number,
+      r: number, g: number, b: number,
+    ) => {
+      const ux = bx - ax, uy = by - ay, uz = bz - az;
+      const vx = cx - ax, vy = cy - ay, vz = cz - az;
+      let nx = uy * vz - uz * vy;
+      let ny = uz * vx - ux * vz;
+      let nz = ux * vy - uy * vx;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      nx /= l; ny /= l; nz /= l;
+      pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+      norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+      uv.push(au, av, bu, bv, cu, cv);
+      col.push(r, g, b, r, g, b, r, g, b);
+    };
+
+    const pushQuad = (
+      ax: number, ay: number, az: number, au: number, av: number,
+      bx: number, by: number, bz: number, bu: number, bv: number,
+      cx: number, cy: number, cz: number, cu: number, cv: number,
+      dx: number, dy: number, dz: number, du: number, dv: number,
+      r: number, g: number, b: number,
+    ) => {
+      pushTri(ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, r, g, b);
+      pushTri(ax, ay, az, au, av, cx, cy, cz, cu, cv, dx, dy, dz, du, dv, r, g, b);
+    };
+
+    const pushBox = (
+      cx: number, y0: number, cz: number, w: number, h: number, d: number,
+      r: number, g: number, b: number,
+    ) => {
+      const x0 = cx - w * 0.5, x1 = cx + w * 0.5;
+      const y1 = y0 + h;
+      const z0 = cz - d * 0.5, z1 = cz + d * 0.5;
+      const uS = w * 0.35, vS = h * 0.35, dS = d * 0.35;
+      pushQuad(x0, y1, z1, 0, 0, x1, y1, z1, uS, 0, x1, y1, z0, uS, dS, x0, y1, z0, 0, dS, r * 1.03, g * 1.03, b * 1.02);
+      pushQuad(x0, y0, z1, 0, 0, x1, y0, z1, uS, 0, x1, y1, z1, uS, vS, x0, y1, z1, 0, vS, r, g, b);
+      pushQuad(x1, y0, z0, 0, 0, x0, y0, z0, uS, 0, x0, y1, z0, uS, vS, x1, y1, z0, 0, vS, r * 0.93, g * 0.93, b * 0.92);
+      pushQuad(x1, y0, z1, 0, 0, x1, y0, z0, dS, 0, x1, y1, z0, dS, vS, x1, y1, z1, 0, vS, r * 0.97, g * 0.96, b * 0.95);
+      pushQuad(x0, y0, z0, 0, 0, x0, y0, z1, dS, 0, x0, y1, z1, dS, vS, x0, y1, z0, 0, vS, r * 0.90, g * 0.90, b * 0.89);
+    };
+
+    // 1. Dressed warm sandstone plinth & sun-baked travertine plaster walls (warm ochre-cream, never stark white)
+    pushBox(0, 0.0, 0, 3.06, 0.26, 2.46, 0.63, 0.56, 0.45);
+    pushBox(0, 0.26, 0, 2.86, 1.56, 2.26, 0.81, 0.72, 0.58);
+    // Warm cedar timber eave fascia cornice
+    pushBox(0, 1.76, 0, 2.98, 0.09, 2.38, 0.46, 0.32, 0.22);
+
+    // 2. Cedar doorway & shuttered Mediterranean windows on both front (+Z) and rear (-Z) facades
+    pushBox(0, 0.26, 1.15, 0.52, 0.94, 0.08, 0.36, 0.23, 0.15);
+    for (const side of [-1, 1] as const) {
+      for (const wx of [-0.84, 0.84]) {
+        pushBox(wx, 1.02, side * 1.15, 0.42, 0.46, 0.07, 0.30, 0.38, 0.36);
+      }
     }
-    for (let i = 0; i < rPos.count; i++) {
-      const idx = bPos.count + i;
-      pos[idx * 3] = rPos.getX(i);
-      pos[idx * 3 + 1] = rPos.getY(i);
-      pos[idx * 3 + 2] = rPos.getZ(i);
-      norm[idx * 3] = rNorm.getX(i);
-      norm[idx * 3 + 1] = rNorm.getY(i);
-      norm[idx * 3 + 2] = rNorm.getZ(i);
-      col[idx * 3] = 0.72;
-      col[idx * 3 + 1] = 0.36;
-      col[idx * 3 + 2] = 0.25;
-    }
-    base.dispose();
-    roof.dispose();
+    // Side gable window + terracotta chimney stack
+    pushBox(1.45, 1.02, 0, 0.07, 0.46, 0.44, 0.30, 0.38, 0.36);
+    pushBox(-0.78, 1.85, -0.45, 0.34, 1.08, 0.34, 0.68, 0.54, 0.42);
+    pushBox(-0.78, 2.93, -0.45, 0.42, 0.08, 0.42, 0.56, 0.30, 0.20);
+
+    // 3. Low-pitched hipped Mediterranean terracotta tile roof with proud eaves (rich burnt terracotta, not pastel pink!)
+    const rx0 = -1.68, rx1 = 1.68;
+    const rz0 = -1.36, rz1 = 1.36;
+    const ry0 = 1.84, ry1 = 2.66;
+    const ridgeX0 = -0.82, ridgeX1 = 0.82;
+    const tr = 0.59, tg = 0.27, tb = 0.17;
+    pushQuad(rx0, ry0, rz1, 0, 0, rx1, ry0, rz1, 1.4, 0, ridgeX1, ry1, 0, 1.1, 0.7, ridgeX0, ry1, 0, 0.3, 0.7, tr, tg, tb);
+    pushQuad(rx1, ry0, rz0, 0, 0, rx0, ry0, rz0, 1.4, 0, ridgeX0, ry1, 0, 1.1, 0.7, ridgeX1, ry1, 0, 0.3, 0.7, tr * 0.90, tg * 0.90, tb * 0.90);
+    pushTri(rx1, ry0, rz1, 0, 0, rx1, ry0, rz0, 1.0, 0, ridgeX1, ry1, 0, 0.5, 0.7, tr * 0.95, tg * 0.95, tb * 0.95);
+    pushTri(rx0, ry0, rz0, 0, 0, rx0, ry0, rz1, 1.0, 0, ridgeX0, ry1, 0, 0.5, 0.7, tr * 0.86, tg * 0.86, tb * 0.86);
+    // Terracotta ridge cap tile beam
+    pushBox(0, ry1 - 0.02, 0, ridgeX1 - ridgeX0 + 0.16, 0.11, 0.16, 0.52, 0.23, 0.14);
+
     const out = new BufferGeometry();
-    out.setAttribute("position", new BufferAttribute(pos, 3));
-    out.setAttribute("normal", new BufferAttribute(norm, 3));
-    out.setAttribute("color", new BufferAttribute(col, 3));
-    out.setAttribute("uv", new BufferAttribute(uv, 2));
+    out.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
+    out.setAttribute("normal", new BufferAttribute(new Float32Array(norm), 3));
+    out.setAttribute("color", new BufferAttribute(new Float32Array(col), 3));
+    out.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+    out.computeBoundingSphere();
     return out;
   };
   const pastoralFarmGeo = buildPastoralFarmsteadGeo();
   const pastoralFarmMesh = new InstancedMesh(pastoralFarmGeo, mats.assetBodyMat, MAX_PASTORAL_FARMS);
   pastoralFarmMesh.name = "PastoralHillsideFarmsteadsMesh";
+  ensureWhiteInstanceColor(pastoralFarmMesh, MAX_PASTORAL_FARMS);
   pastoralFarmMesh.castShadow = false;
   pastoralFarmMesh.receiveShadow = true;
   pastoralFarmMesh.frustumCulled = false;
@@ -4273,7 +4591,41 @@ export function createCityArchitecture(
   const skyscraperGroup = new Group();
   skyscraperGroup.name = "OpenEriduSkyscrapers";
   group.add(skyscraperGroup);
-  const skyscraperPbr = createSkyscraperPbrTextures(8);
+  let skyscraperEngine: {
+    compileBlueprintGeometry: typeof CompileBlueprintGeometryFn;
+    applySkyscraperUVs: typeof ApplySkyscraperUVsFn;
+    pbr: ReturnType<typeof CreateSkyscraperPbrTexturesFn>;
+  } | null = null;
+  let skyscraperEnginePromise: Promise<void> | null = null;
+  const ensureSkyscraperEngine = (): void => {
+    if (skyscraperEngine || skyscraperEnginePromise) return;
+    skyscraperEnginePromise = Promise.all([
+      import("./assets/blueprint-compiler"),
+      import("./assets/skyscraper-textures"),
+    ])
+      .then(([bpMod, texMod]) => {
+        const pbr = texMod.createSkyscraperPbrTextures(8);
+        texMod.applySkyscraperChannelTextures(skyscraperSolidMat, pbr.solid);
+        texMod.applySkyscraperChannelTextures(skyscraperMetallicMat, pbr.metallic);
+        texMod.applySkyscraperChannelTextures(skyscraperGlazedMat, pbr.glazed);
+        texMod.applySkyscraperChannelTextures(skyscraperGlassMat, pbr.glass);
+        texMod.applySkyscraperChannelTextures(citadelBasaltApronMat, pbr.solid);
+        texMod.applySkyscraperChannelTextures(citadelBasaltPodiumMat, pbr.solid);
+        texMod.applySkyscraperChannelTextures(citadelTravertinePodiumMat, pbr.solid);
+        skyscraperEngine = {
+          compileBlueprintGeometry: bpMod.compileBlueprintGeometry,
+          applySkyscraperUVs: texMod.applySkyscraperUVs,
+          pbr,
+        };
+        lastStructureKey = "";
+        if (cachedGraph && cachedFrame) {
+          rebuild(cachedGraph, cachedFrame, activeView, cachedMetric);
+        }
+      })
+      .catch(() => {
+        skyscraperEnginePromise = null;
+      });
+  };
   const skyscraperSolidMat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 1.0,
@@ -4281,7 +4633,8 @@ export function createCityArchitecture(
     ...(mats.envMap ? { envMap: mats.envMap } : {}),
     envMapIntensity: 0.52,
   });
-  applySkyscraperChannelTextures(skyscraperSolidMat, skyscraperPbr.solid);
+  mats.applyStageMaterialHook?.(skyscraperSolidMat, { landmark: true, infoHex: 0xe2e6ea, infoRoughness: 0.92 });
+  mats.registerEnvMaterial?.(skyscraperSolidMat);
   const skyscraperMetallicMat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 1.0,
@@ -4292,7 +4645,8 @@ export function createCityArchitecture(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  applySkyscraperChannelTextures(skyscraperMetallicMat, skyscraperPbr.metallic);
+  mats.applyStageMaterialHook?.(skyscraperMetallicMat, { landmark: true, infoHex: 0xdce1e6, infoRoughness: 0.90 });
+  mats.registerEnvMaterial?.(skyscraperMetallicMat);
   const skyscraperGlazedMat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 1.0,
@@ -4303,7 +4657,8 @@ export function createCityArchitecture(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  applySkyscraperChannelTextures(skyscraperGlazedMat, skyscraperPbr.glazed);
+  mats.applyStageMaterialHook?.(skyscraperGlazedMat, { landmark: true, infoHex: 0xdfe4e9, infoRoughness: 0.90 });
+  mats.registerEnvMaterial?.(skyscraperGlazedMat);
   const skyscraperWhiteoutMat = new MeshStandardMaterial({
     color: 0xe2e6ea,
     roughness: 0.92,
@@ -4330,8 +4685,8 @@ export function createCityArchitecture(
     polygonOffsetFactor: -1.5,
     polygonOffsetUnits: -1.5,
   });
-  applySkyscraperChannelTextures(skyscraperGlassMat, skyscraperPbr.glass);
-  // Sculpted Cyber-Sumer Citadel Plaza & Stepped Stone Plinth kit (carved ashlar PBR textures matching every T4–T6 skyscraper!)
+  mats.registerEnvMaterial?.(skyscraperGlassMat);
+  // Sculpted Cyber-Sumer Citadel Plaza & Stepped Stone Plinth kit (carved ashlar PBR textures loaded lazily with towers!)
   const citadelApronGeo = makeWorldTiledBox(1.0, 0.24, 1.0, 0.20);
   citadelApronGeo.translate(0, 0.12, 0);
   const citadelPlinthGeo = makeWorldTiledBox(1.0, 0.56, 1.0, 0.24);
@@ -4349,8 +4704,9 @@ export function createCityArchitecture(
     ...(mats.envMap ? { envMap: mats.envMap } : {}),
     envMapIntensity: 0.42,
   });
-  applySkyscraperChannelTextures(citadelBasaltApronMat, skyscraperPbr.solid);
   citadelBasaltApronMat.bumpScale = 0.22;
+  mats.applyStageMaterialHook?.(citadelBasaltApronMat, { surfaceKind: "ground", infoHex: 0xe2e6ea, infoRoughness: 0.94 });
+  mats.registerEnvMaterial?.(citadelBasaltApronMat);
   const citadelBasaltPodiumMat = new MeshStandardMaterial({
     color: 0x3b312d,
     roughness: 1.0,
@@ -4358,8 +4714,9 @@ export function createCityArchitecture(
     ...(mats.envMap ? { envMap: mats.envMap } : {}),
     envMapIntensity: 0.48,
   });
-  applySkyscraperChannelTextures(citadelBasaltPodiumMat, skyscraperPbr.solid);
   citadelBasaltPodiumMat.bumpScale = 0.26;
+  mats.applyStageMaterialHook?.(citadelBasaltPodiumMat, { landmark: true, infoHex: 0xdfe4e8, infoRoughness: 0.93 });
+  mats.registerEnvMaterial?.(citadelBasaltPodiumMat);
   const citadelTravertinePodiumMat = new MeshStandardMaterial({
     color: 0xcab698,
     roughness: 1.0,
@@ -4367,12 +4724,78 @@ export function createCityArchitecture(
     ...(mats.envMap ? { envMap: mats.envMap } : {}),
     envMapIntensity: 0.46,
   });
-  applySkyscraperChannelTextures(citadelTravertinePodiumMat, skyscraperPbr.solid);
   citadelTravertinePodiumMat.bumpScale = 0.26;
+  mats.applyStageMaterialHook?.(citadelTravertinePodiumMat, { landmark: true, infoHex: 0xe2e6ea, infoRoughness: 0.93 });
+  mats.registerEnvMaterial?.(citadelTravertinePodiumMat);
   const citadelLampMat = new MeshBasicMaterial({
     color: 0xffc66e,
     toneMapped: false,
   });
+  // 5 shared InstancedMeshes for all skyscraper courtyards (cuts ~650 non-instanced Mesh draws on dense skylines!)
+  const citadelApronInst = new InstancedMesh(citadelApronGeo, citadelBasaltApronMat, 128);
+  citadelApronInst.receiveShadow = true;
+  citadelApronInst.castShadow = false;
+  citadelApronInst.frustumCulled = false;
+  citadelApronInst.count = 0;
+  citadelApronInst.visible = false;
+
+  const citadelPlinthInst = new InstancedMesh(citadelPlinthGeo, citadelBasaltPodiumMat, 128);
+  citadelPlinthInst.receiveShadow = true;
+  citadelPlinthInst.castShadow = true;
+  citadelPlinthInst.frustumCulled = false;
+  citadelPlinthInst.count = 0;
+  citadelPlinthInst.visible = false;
+
+  const citadelCurbInst = new InstancedMesh(citadelCurbGeo, citadelBasaltPodiumMat, 1024);
+  citadelCurbInst.receiveShadow = true;
+  citadelCurbInst.castShadow = false;
+  citadelCurbInst.frustumCulled = false;
+  citadelCurbInst.count = 0;
+  citadelCurbInst.visible = false;
+
+  const citadelBollardInst = new InstancedMesh(citadelBollardGeo, citadelBasaltPodiumMat, 1024);
+  citadelBollardInst.receiveShadow = true;
+  citadelBollardInst.castShadow = false;
+  citadelBollardInst.frustumCulled = false;
+  citadelBollardInst.count = 0;
+  citadelBollardInst.visible = false;
+
+  const citadelLampInst = new InstancedMesh(citadelLampGeo, citadelLampMat, 1024);
+  citadelLampInst.receiveShadow = false;
+  citadelLampInst.castShadow = false;
+  citadelLampInst.frustumCulled = false;
+  citadelLampInst.count = 0;
+  citadelLampInst.visible = false;
+
+  const _ctMat4 = new Matrix4();
+  const _ctPos = new Vector3();
+  const _ctQuat = new Quaternion();
+  const _ctScale = new Vector3();
+  const _ctEuler = new Euler();
+  const setCourtyardInstance = (
+    inst: InstancedMesh,
+    idx: number,
+    baseX: number,
+    baseY: number,
+    baseZ: number,
+    yaw: number,
+    lx: number,
+    ly: number,
+    lz: number,
+    sx: number,
+    sy: number,
+    sz: number,
+  ): void => {
+    if (idx >= inst.instanceMatrix.count) return;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    _ctPos.set(baseX + lx * c + lz * s, baseY + ly, baseZ - lx * s + lz * c);
+    _ctEuler.set(0, yaw, 0);
+    _ctQuat.setFromEuler(_ctEuler);
+    _ctScale.set(sx, sy, sz);
+    _ctMat4.compose(_ctPos, _ctQuat, _ctScale);
+    inst.setMatrixAt(idx, _ctMat4);
+  };
   interface CompiledBlueprintCacheEntry {
     solidGeometry: BufferGeometry;
     metallicGeometry?: BufferGeometry | null;
@@ -4392,9 +4815,9 @@ export function createCityArchitecture(
     glazedMesh: Mesh | null;
     emissiveMesh: Mesh;
     glassMesh: Mesh | null;
-    apronMesh: Mesh;
-    plinthMeshes: Mesh[];
-    lampMeshes: Mesh[];
+    apronMesh?: Mesh;
+    plinthMeshes?: Mesh[];
+    lampMeshes?: Mesh[];
     isBasaltTheme: boolean;
     x: number;
     z: number;
@@ -4418,8 +4841,9 @@ export function createCityArchitecture(
     maxZ: 0,
   };
 
-  // Sumer-Steampunk 10-Level × 4-Style Instanced Architecture System (60 FPS 5-channel PBR, zero Z-fighting!)
-  const styledMeshCache = createStyledMeshCache();
+  // Sumer-Steampunk 10-Level × 4-Style Instanced Architecture System (dead at boot while `useStyledMode = false`)
+  const styledMeshCache = null as unknown as ReturnType<typeof CreateStyledMeshCacheFn>;
+  const getRoleLevelSpec = null as unknown as typeof GetRoleLevelSpecFn;
   const styledCityGroup = new Group();
   styledCityGroup.name = "SumerSteampunkStyledCity";
   group.add(styledCityGroup);
@@ -4455,11 +4879,9 @@ export function createCityArchitecture(
   const resolveSteampunkChannelMat = (
     style: ArchitecturalStyleId,
     channel: "solid" | "metallic" | "glazed" | "emissive" | "glass",
-    isWhiteout: boolean,
+    _isWhiteout: boolean,
   ): Material => {
-    if (isWhiteout && channel !== "emissive" && channel !== "glass") {
-      return skyscraperWhiteoutMat;
-    }
+    // Cold Dawn #3: NEVER swap to skyscraperWhiteoutMat (`Δprograms = 0`) — all channels compile permanent uWhiteout + uStageWhiteout shaders!
     const set = mats.steampunkStyles?.[style];
     if (set) {
       if (channel === "solid") return set.solid;
@@ -4483,9 +4905,8 @@ export function createCityArchitecture(
         entry.mesh.visible = !isWhiteout;
       } else if (entry.channel === "glass") {
         entry.mesh.visible = showGlass;
-      } else {
-        entry.mesh.material = resolveSteampunkChannelMat(entry.style, entry.channel, isWhiteout);
       }
+      // Zero `.material =` swaps (`Δprograms = 0`): solid/metallic/glazed shade via shared uWhiteout & uStageWhiteout uniforms!
     }
   };
 
@@ -4671,7 +5092,8 @@ export function createCityArchitecture(
     let heatCount = 0;
     let macroCount = 0;
     blockHeatMesh.material = mats.policyHeatMat;
-    blockHeatMesh.visible = view === "policies" || view === "awake";
+    // Sprint 3 Wave 2: Kill the old red Policy Density heat-tint carpet in Policy Lens & Agent Stage!
+    blockHeatMesh.visible = view === "awake";
 
     for (let i = 0; i < cachedGraph.cityBlocks.length; i++) {
       const blk = cachedGraph.cityBlocks[i]!;
@@ -4732,6 +5154,7 @@ export function createCityArchitecture(
     }
 
     guildPlazaMesh.count = plazaCount;
+    guildPlazaMesh.visible = plazaCount > 0;
     guildPlazaMesh.instanceMatrix.needsUpdate = true;
     blockHeatMesh.count = heatCount;
     blockHeatMesh.instanceMatrix.needsUpdate = true;
@@ -4779,11 +5202,18 @@ export function createCityArchitecture(
   // keep crisp full street-level architecture, props & trees across vast sweeping vistas. Default `1.0` = legacy.
   let renderDistMult = 1.0;
   let rawLodAltitude = currentAltitude;
-  const detailRadius = () => 92 * renderDistMult;
+  let lodForceMax = false;
+  const detailRadius = () => (lodForceMax ? Infinity : 92 * renderDistMult);
 
   function setLodAltitude(altitude: number) {
     rawLodAltitude = altitude;
-    applyLodVisibility(altitude / renderDistMult);
+    applyLodVisibility(lodForceMax ? 0 : altitude / renderDistMult);
+  }
+
+  function setLodForceMax(forceMax: boolean) {
+    if (lodForceMax === forceMax) return;
+    lodForceMax = forceMax;
+    applyLodVisibility(lodForceMax ? 0 : rawLodAltitude / renderDistMult);
   }
 
   function setRenderDistanceMultiplier(mult: number) {
@@ -4791,7 +5221,7 @@ export function createCityArchitecture(
     if (Math.abs(next - renderDistMult) < 1e-4) return;
     renderDistMult = next;
     // Re-evaluates tiers AND the per-bucket street detail radius in one pass.
-    applyLodVisibility(rawLodAltitude / renderDistMult);
+    applyLodVisibility(lodForceMax ? 0 : rawLodAltitude / renderDistMult);
   }
 
   function getDecorAnchors() {
@@ -4809,12 +5239,11 @@ export function createCityArchitecture(
   }
 
   function applyLodVisibility(altitude: number) {
+    if (lodForceMax) altitude = 0;
+    // Retain individual city lots even at regional altitude. Reserve the
+    // aggregated massing overlay for analytical maps at their furthest zoom.
+    if(activeView==="city")altitude=Math.min(379,altitude);
     currentAltitude = altitude;
-    // Resolution-Not-Presence Cohesive 4-Tier Altitude LOD:
-    //   Tier 0 (< 92u)     : street_full    — Detailed architecture/trees/parks near focus; distant buckets use clean boxy silhouettes.
-    //   Tier 1 (92..165u)  : district_clean — Clean watertight boxy silhouettes across buildings, parks, trees & decor together!
-    //   Tier 2 (165..380u) : wide_landmarks — Keep buildings, parks, trees & countryside PRESENT as ultra-lightweight 10–24-tri boxy silhouettes!
-    //   Tier 3 (>= 380u)   : macro_regional — Macro neighborhood massing + Citadel/Ziggurat/Castle/Aqueduct/Bridge skyline.
     const tier: LodTierName =
       altitude < 92
         ? "street_full"
@@ -4850,7 +5279,7 @@ export function createCityArchitecture(
       } else if (pool.lodCategory === "medium_decor") {
         vis = showMedium;
       } else if (pool.lodCategory === "micro") {
-        vis = pool.key === "riverReeds" ? altitude < 145 : showMicro;
+        vis = pool.key === "riverReeds" ? altitude < 220 : showMicro;
       }
       pool.updateDistanceLod(lastFocusX, lastFocusZ, useDistrictLod, detailRadius());
       pool.setVisible(vis, vis && showAnims);
@@ -4867,10 +5296,10 @@ export function createCityArchitecture(
     agentHaloMesh.visible = !externalAgentCharacters && showAgentPawns && !isMacro && !machineEraVisual.active && agentHaloMesh.count > 0;
     agentBeamMesh.visible = !externalAgentCharacters && showAgentPawns && altitude > 48 && !isMacro && !machineEraVisual.active && agentBeamMesh.count > 0;
     macroMassingMesh.visible = isMacro;
-    compoundPlinthMesh.visible = !isMacro;
-    guildPlazaMesh.visible = !isMacro;
+    compoundPlinthMesh.visible = !isMacro && compoundPlinthMesh.count > 0;
+    guildPlazaMesh.visible = !isMacro && guildPlazaMesh.count > 0;
     // Keep urban lot foundation pads cohesive with boxy silhouette buildings through Region zoom, hiding only at Macro (`>= 380u`)!
-    cityBlockPadMesh.visible = !isMacro;
+    cityBlockPadMesh.visible = !isMacro && cityBlockPadMesh.count > 0;
     const showHarborDetails = !isMacro;
     harborDeckMesh.visible = showHarborDetails && harborDeckMesh.count > 0;
     harborBollardMesh.visible = showHarborDetails && altitude < 185 && harborBollardMesh.count > 0;
@@ -4973,7 +5402,68 @@ export function createCityArchitecture(
     return placedQuarterBlocks;
   }
 
+  // Bind the data mark to the exact authored lot, even when a guild
+  // occupies an overflow parcel away from the nominal district centre.
+  type Target = { bucket:PoolBucket; index:number; rank:number; x:number; z:number; width:number };
+  const sites=new Map<string,Target>();
+  function scoreSites() {
+    sites.clear();
+    for(const pool of pools.values())for(const bucket of pool.buckets){
+      for(let index=0; index<bucket.entryIndices.length;index++){
+        const e=pool.entries[bucket.entryIndices[index]!]!;
+        const castle=e.selectable?.id==="castle-core";
+        if(!castle && (e.seatIndex<0 || e.selectable?.kind!=="role"))continue;
+        const seat=castle?"castle":cachedFrame?.agents[e.seatIndex]?.seat;
+        const n=cachedGraph?.nodes[e.seatIndex+1];
+        if(!seat || !n)continue;
+        const rank=(e.isGuildHall?1e6:0)-Math.hypot(n.x-e.x,n.z-e.z);
+        if((sites.get(seat)?.rank??-Infinity)>=rank)continue;
+        sites.set(seat,{bucket,index,rank,x:e.x,z:e.z,width:castle?12:6.4});
+      }
+    }
+    const result=new Map<string,Site>(sites);
+    cachedFrame?.agents.forEach((a,i)=>{
+      const n=cachedGraph?.nodes[i+1];
+      if(n && !result.has(a.seat))result.set(a.seat,{x:n.x,z:n.z,width:6.4});
+    });
+    return result;
+  }
+
+  // Scores and analytical views use the original unbatched slots. Mask
+  // only during the score pass and restore before picking or the next
+  // left-hand draw. Growth and inspection retain the original transforms.
+  const hiddenSlots:{mesh:InstancedMesh; index:number; matrix:Matrix4}[]=[];
+  const emptySlot=new Matrix4().makeScale(0,0,0);
+  function drawWithColumns(seats:ReadonlyMap<string,unknown>,draw:()=>void){
+    let count=0;
+    try{
+      for(const [seat,{bucket,index}] of sites){
+        if(!seats.has(seat))continue;
+        for(const mesh of [bucket.body,bucket.roof,bucket.anim]){
+          if(!mesh || index>=mesh.count)continue;
+          const slot=hiddenSlots[count++]??={mesh,index,matrix:new Matrix4()};
+          slot.mesh=mesh;slot.index=index;
+          mesh.getMatrixAt(index,slot.matrix);
+          mesh.setMatrixAt(index,emptySlot);
+          mesh.instanceMatrix.needsUpdate=true;
+        }
+      }
+      draw();
+    } finally {
+      for(let i=0;i<count;i++){
+        const {mesh,index,matrix}=hiddenSlots[i]!;
+        mesh.setMatrixAt(index,matrix);
+        mesh.instanceMatrix.needsUpdate=true;
+      }
+    }
+  }
+
+  let cachedRoadFootprints: BuildingRoadFootprint[] = [];
+  let roadFootprintsDirty = true;
+
   function getBuildingRoadFootprints(): ReadonlyArray<BuildingRoadFootprint> {
+    if (!roadFootprintsDirty) return cachedRoadFootprints;
+    roadFootprintsDirty = false;
     const out: BuildingRoadFootprint[] = [];
     for (const pool of pools.values()) {
       if (
@@ -4984,14 +5474,29 @@ export function createCityArchitecture(
       ) {
         continue;
       }
-      if (pool.key.startsWith("decorAqueduct") || pool.key.startsWith("macroAqueduct")) continue;
-      if (pool.lodCategory !== "building" && pool.lodCategory !== "landmark" && pool.lodCategory !== "macro_landmark") {
+      const isCivicDecor =
+        pool.key === "decorFountainPlaza" ||
+        pool.key === "decorParkGarden" ||
+        pool.key === "decorGazebo" ||
+        pool.key === "decorStatuePlinth" ||
+        pool.key === "decorMarketStall";
+      const isRockObstacle = pool.key === "rockOutcrop" || pool.key === "macroAqueductRock";
+      if (!isRockObstacle && (pool.key.startsWith("decorAqueduct") || pool.key.startsWith("macroAqueduct"))) continue;
+      if (
+        !isCivicDecor &&
+        !isRockObstacle &&
+        pool.lodCategory !== "building" &&
+        pool.lodCategory !== "landmark" &&
+        pool.lodCategory !== "macro_landmark"
+      ) {
         continue;
       }
       const hx = pool.meshHalfX;
       const hz = pool.meshHalfZ;
-      const site=pool.bundle.roof && pool.lodCategory==="building" && !/farm|field|tree/i.test(pool.key)
-        ? roofSite(pool.bundle.roof) : null;
+      const site =
+        !isCivicDecor && !isRockObstacle && pool.bundle.roof && pool.lodCategory === "building" && !/farm|field|tree/i.test(pool.key)
+          ? roofSite(pool.bundle.roof)
+          : null;
       for (let i = 0; i < pool.entries.length; i++) {
         const e = pool.entries[i]!;
         const c=Math.cos(e.ry),s=Math.sin(e.ry);
@@ -5015,7 +5520,8 @@ export function createCityArchitecture(
         });
       }
     }
-    return out;
+    cachedRoadFootprints = out;
+    return cachedRoadFootprints;
   }
 
   let cachedEconomicAnchors: EconomicBuildingAnchor[] = [];
@@ -5111,17 +5617,23 @@ export function createCityArchitecture(
   }
 
   function setPastoralVisible(show: boolean) {
-    pastoralCypressMesh.visible = show && pastoralCypressMesh.count > 0;
-    pastoralOliveMesh.visible = show && pastoralOliveMesh.count > 0;
-    pastoralFarmMesh.visible = show && pastoralFarmMesh.count > 0;
+    // §1.2: keep trees visible in survey plate lenses (shaded via uStageTreeCol); hide rural farmhouses/decor.
+    cypressTrunks.visible = cypressTrunks.count > 0;
+    oliveTrunks.visible = oliveTrunks.count > 0;
+    pastoralCypressMesh.visible = pastoralCypressMesh.count > 0;
+    pastoralOliveMesh.visible = pastoralOliveMesh.count > 0;
+    const effShow = show && !stageHideDecorActive;
+    pastoralFarmMesh.visible = effShow && pastoralFarmMesh.count > 0;
   }
 
   const ROUTE_ORIGIN_HEX = 0x1e9c8c; // Mineral Teal — Net Exporter / Start (1:1 with Trade legend)
-  const ROUTE_SIGNAL_ORIGIN_HEX = 0xd8a956; // Burnished Gold — Net Signal Source (1:1 with Signals legend)
   const ROUTE_DEST_HEX = 0xd66238;   // Fired Terracotta — Net Importer / Reader (1:1 with Trade legend)
   const ROUTE_BOTH_HEX = 0x7a7ab8;   // Slate-Lavender — Balanced Hub (1:1 with Trade legend)
   const ROUTE_SELECTED_HEX = 0x0ea5e9; // Sky Cyan — Focused Agent
-  const ROUTE_SELF_HEX = 0x38bdf8;   // Soft Sky — Self-signal / Local active
+  // §4.4 Policies brass tercile district shade (Light & Dark survey plate palettes)
+  const POLICY_SHADE_LIGHT: readonly [number, number, number] = [0xe3c88f, 0xd2a85c, 0xb98636];
+  const POLICY_SHADE_DARK: readonly [number, number, number] = [0x3b3a33, 0x5e4d2a, 0x8f6e2c];
+  let archPlateTheme: "light" | "dark" = "light";
 
   function computeSeatRouteColors(frame: ResearchDayFrame, view: InfoView) {
     const n = frame.agents.length;
@@ -5130,13 +5642,58 @@ export function createCityArchitecture(
     castleRouteHex = 0;
     harborRouteHex = 0;
 
-    if (view !== "trade" && view !== "signals") {
+    // §1.2 & §5: Signals lens has NO district role tint on buildings (bright orange/gold/blue/slate removed).
+    if (view === "policies") {
+      // §4.4: Each seat's buildings take a brass tint by how many of its policies fired today, in terciles across seats.
+      const firedCounts = new Int32Array(n);
+      const positive: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = frame.agents[i]!;
+        let fired = 0;
+        if (a.policies && a.policies.length > 0) {
+          for (let pi = 0; pi < a.policies.length; pi++) {
+            const p = a.policies[pi]!;
+            if ((p.firedToday ?? 0) > 0 || p.outcomeToday === "applied" || p.outcomeToday === "partial") {
+              fired++;
+            }
+          }
+        } else {
+          fired = Math.max(0, Math.round(a.firingsToday ?? 0));
+        }
+        firedCounts[i] = fired;
+        if (fired > 0) positive.push(fired);
+      }
+      if (positive.length > 0) {
+        positive.sort((a, b) => a - b);
+        const palette = archPlateTheme === "dark" ? POLICY_SHADE_DARK : POLICY_SHADE_LIGHT;
+        const minPos = positive[0]!;
+        const maxPos = positive[positive.length - 1]!;
+        for (let i = 0; i < n; i++) {
+          const c = firedCounts[i]!;
+          if (c <= 0) {
+            seatRouteHex[i] = 0;
+          } else if (minPos === maxPos) {
+            seatRouteHex[i] = palette[1];
+          } else {
+            // Strictly monotonic percentile rank so seats with equal counts share the exact same tercile band.
+            let lessCount = 0;
+            for (let j = 0; j < positive.length; j++) {
+              if (positive[j]! < c) lessCount++;
+              else break;
+            }
+            const rank = lessCount / positive.length;
+            seatRouteHex[i] = rank < 1 / 3 ? palette[0] : rank < 2 / 3 ? palette[1] : palette[2];
+          }
+        }
+      }
       routeRevision++;
       return;
     }
 
-    const seatIdxById = new Map<string, number>();
-    for (let i = 0; i < n; i++) seatIdxById.set(frame.agents[i]!.seat, i);
+    if (view !== "trade") {
+      routeRevision++;
+      return;
+    }
 
     const outWeight = new Map<string, number>();
     const inWeight = new Map<string, number>();
@@ -5146,57 +5703,59 @@ export function createCityArchitecture(
       inWeight.set(to, (inWeight.get(to) ?? 0) + w);
     };
     const sel = routeContext.selectedSeat;
-
-    if (view === "trade") {
-      const cf = routeContext.cartFilter;
-      for (const c of frame.carts) {
-        if (routeContext.tradeGood && c.good !== routeContext.tradeGood) continue;
-        if (cf === "policy" && c.by !== "policy") continue;
-        if (cf === "hand" && c.by !== "hand") continue;
-        if (sel && c.fromSeat !== sel && c.toSeat !== sel) continue;
-        // Sol P0-1b: weight Trade strictly by uncapped actual transfer volume so high-volume exporters never misclassify as importers!
-        addEdge(c.fromSeat, c.toSeat, Math.max(0, c.qty));
-      }
-    } else if (view === "signals") {
-      const sf = routeContext.signalFilter;
-      for (const e of frame.signalEdges) {
-        const k = e.kind ?? "signal";
-        if (sf === "direct" && k !== "signal" && k !== "import") continue;
-        if (sf === "market" && k !== "market" && k !== "order" && k !== "trader") continue;
-        if (sel && e.fromSeat !== sel && e.toSeat !== sel) continue;
-        addEdge(e.fromSeat, e.toSeat, Math.max(1, e.count || 1));
-      }
+    const cf = routeContext.cartFilter;
+    for (const c of frame.carts) {
+      if (routeContext.tradeGood && c.good !== routeContext.tradeGood) continue;
+      if (cf === "policy" && c.by !== "policy") continue;
+      if (cf === "hand" && c.by !== "hand") continue;
+      if (sel && c.fromSeat !== sel && c.toSeat !== sel) continue;
+      addEdge(c.fromSeat, c.toSeat, Math.max(0, c.qty));
     }
 
-    const originHex = view === "signals" ? ROUTE_SIGNAL_ORIGIN_HEX : ROUTE_ORIGIN_HEX;
     const roleHex = (id: string): number => {
       if (sel && id === sel) return ROUTE_SELECTED_HEX;
       const o = outWeight.get(id) ?? 0;
       const d = inWeight.get(id) ?? 0;
       if (o <= 0 && d <= 0) return 0;
-      if (o > 0 && d <= 0) return originHex;
+      if (o > 0 && d <= 0) return ROUTE_ORIGIN_HEX;
       if (d > 0 && o <= 0) return ROUTE_DEST_HEX;
-      // When a specific agent is focused, bidirectional partners are strictly Hubs.
       if (sel) return ROUTE_BOTH_HEX;
-      // Global map view: classify dense multi-route cities by clear Net Flow (Origin vs Destination vs Balanced Hub)
-      // so districts don't wash out into uniform violet when almost every agent both sends and receives!
       const outShare = o / (o + d);
-      if (outShare >= 0.56) return originHex;
+      if (outShare >= 0.56) return ROUTE_ORIGIN_HEX;
       if (outShare <= 0.44) return ROUTE_DEST_HEX;
       return ROUTE_BOTH_HEX;
     };
 
     for (let i = 0; i < n; i++) {
       const a = frame.agents[i]!;
-      let hex = roleHex(a.seat);
-      if (hex === 0 && view === "signals" && !sel && a.signals.length > 0) {
-        hex = ROUTE_SELF_HEX;
-      }
-      seatRouteHex[i] = hex;
+      seatRouteHex[i] = roleHex(a.seat);
     }
     castleRouteHex = roleHex("castle");
     harborRouteHex = roleHex("harbor");
     routeRevision++;
+  }
+
+  function setPlateTheme(theme: "light" | "dark"): void {
+    const next: "light" | "dark" = theme === "dark" ? "dark" : "light";
+    if (next === archPlateTheme) return;
+    archPlateTheme = next;
+    if (cachedFrame && activeView === "policies") {
+      computeSeatRouteColors(cachedFrame, activeView);
+      const boost = currentAltitude >= 380 ? 1.65 : 1.0;
+      for (const pool of pools.values()) {
+        pool.commit(
+          activeView,
+          seatPolicyT,
+          seatAwakeKind,
+          boost,
+          tradeProducerGood,
+          seatRouteHex,
+          castleRouteHex,
+          harborRouteHex,
+          routeRevision,
+        );
+      }
+    }
   }
 
   function setRouteContext(next: {
@@ -5242,8 +5801,10 @@ export function createCityArchitecture(
     setAct2ExpansionVisible(showAct2Annexes);
     const boost = currentAltitude >= 380 ? 1.65 : 1.0;
     const useDistrictLod = currentLodTier !== "street_full";
+    const isStageView = view === "agents" || view === "policies";
+    const isLegacyWhiteout = view !== "city" && !isStageView;
     for (const pool of pools.values()) {
-      pool.setWhiteoutHidden(isWhiteout && WHITEOUT_HIDDEN_DECOR_POOLS.has(pool.key));
+      pool.setWhiteoutHidden(isLegacyWhiteout && WHITEOUT_HIDDEN_DECOR_POOLS.has(pool.key));
       pool.commit(
         view,
         seatPolicyT,
@@ -5259,29 +5820,85 @@ export function createCityArchitecture(
     }
     updateSailingRiverBarges(lastAnimClockSec);
     syncAct2SpectacleVisibility();
-    // Sync OpenEridu skyscraper PBR channels + sculpted citadel plazas cleanly with InfoView (5-channel Cyber-Sumer PBR in `city`, muted whiteout in analysis lenses!)
-    const showTowerGlass = !isWhiteout && currentLodTier !== "macro_regional";
+    // Cold Dawn #3: ZERO whiteout material swaps (`Δprograms = 0`)!
+    // Permanent shader paths handle uWhiteout + uStageWhiteout + uStageFlatten; only toggle visibility on lamps/emissives/glass!
+    const hideLightDetails = isLegacyWhiteout || stageHideDecorActive;
+    const showTowerGlass = !hideLightDetails && currentLodTier !== "macro_regional";
+    citadelLampInst.visible = !hideLightDetails && citadelLampInst.count > 0;
     for (let si = 0; si < placedSkyscrapers.length; si++) {
       const sk = placedSkyscrapers[si]!;
-      sk.solidMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperSolidMat;
-      if (sk.metallicMesh) sk.metallicMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperMetallicMat;
-      if (sk.glazedMesh) sk.glazedMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperGlazedMat;
-      sk.emissiveMesh.visible = !isWhiteout;
+      sk.emissiveMesh.visible = !hideLightDetails;
       if (sk.glassMesh) sk.glassMesh.visible = showTowerGlass;
-      sk.apronMesh.material = isWhiteout
-        ? skyscraperWhiteoutMat
-        : sk.isBasaltTheme
-          ? citadelBasaltApronMat
-          : mats.courtyardStoneMat;
-      const podiumMat = isWhiteout
-        ? skyscraperWhiteoutMat
-        : sk.isBasaltTheme
-          ? citadelBasaltPodiumMat
-          : citadelTravertinePodiumMat;
-      for (let pi = 0; pi < sk.plinthMeshes.length; pi++) sk.plinthMeshes[pi]!.material = podiumMat;
-      for (let li = 0; li < sk.lampMeshes.length; li++) sk.lampMeshes[li]!.visible = !isWhiteout;
     }
-    syncStyledCityMaterials(isWhiteout, currentLodTier === "macro_regional");
+    syncStyledCityMaterials(hideLightDetails, currentLodTier === "macro_regional");
+  }
+
+  let stageHideDecorActive = false;
+  let stageLastU = 0;
+  const isStageLandmarkPool = (key: string): boolean =>
+    key.startsWith("castle") || key.startsWith("harbor") || key.startsWith("bridge") || key === "civicMonument";
+  const isStageDecorPool = (key: string): boolean =>
+    WHITEOUT_HIDDEN_DECOR_POOLS.has(key) ||
+    key === "macroAqueductRock" ||
+    key === "decorAqueductArch" ||
+    key === "decorAqueductCistern" ||
+    key === "riverBarge" ||
+    key === "stockpileYard" ||
+    key.startsWith("ruralEdgeFarm") ||
+    key.startsWith("ruralEdgeFlax");
+
+  const applyStageVisibilityToPool = (pool: AssetPool, hideDecor: boolean): void => {
+    if (isStageDecorPool(pool.key)) {
+      pool.setStageVisibility(hideDecor, false);
+    } else if (isStageLandmarkPool(pool.key)) {
+      // Keep Castle, Harbor and bridges intact as clean survey plate landmarks.
+      pool.setStageVisibility(false, false);
+    } else {
+      // §1.2: Roofs and crowns stay visible on the survey plate so building silhouettes survive.
+      pool.setStageVisibility(false, false);
+    }
+  };
+
+  /**
+   * Survey plate visibility gate: hides only street decor, harbor props, barges and Act-II glow rings
+   * while keeping roofs, crowns, trees, Citadel and Harbor intact with zero material swaps (`Δprograms = 0`).
+   */
+  function setStageVisibility(hideDecor: boolean, uStage: number): void {
+    stageHideDecorActive = hideDecor;
+    stageLastU = uStage;
+    const isLegacyWhiteout = activeView !== "city" && activeView !== "agents" && activeView !== "policies";
+    const hideDetails = hideDecor || isLegacyWhiteout;
+    for (const pool of pools.values()) {
+      applyStageVisibilityToPool(pool, hideDecor);
+    }
+    setPastoralVisible(!hideDetails && !isLegacyWhiteout);
+    aqueductPlinthMesh.visible = !hideDecor && aqueductPlinthMesh.count > 0;
+    aqueductBasinWaterMesh.visible = !hideDecor && aqueductBasinWaterMesh.count > 0;
+    harborBollardMesh.visible = !hideDecor && harborBollardMesh.count > 0;
+    harborCraneMesh.visible = !hideDecor && harborCraneMesh.count > 0;
+    harborAmphoraMesh.visible = !hideDecor && harborAmphoraMesh.count > 0;
+    if (act2BargeBodyMesh) act2BargeBodyMesh.visible = !hideDecor && act2BargeBodyMesh.count > 0;
+    bargeWakeMesh.visible = !hideDecor && bargeWakeMesh.count > 0;
+    if (hideDecor) {
+      act2RingOuterMesh.visible = false;
+      act2RingInnerMesh.visible = false;
+      act2MoteMesh.visible = false;
+      machineGlowMesh.visible = false;
+      twilightPoolMesh.visible = false;
+      agentBeamMesh.visible = false;
+      agentHaloMesh.visible = false;
+      blockHeatMesh.visible = false;
+    } else {
+      syncAct2SpectacleVisibility();
+    }
+    citadelLampInst.visible = !hideDetails && citadelLampInst.count > 0;
+    const showTowerGlass = !hideDetails && currentLodTier !== "macro_regional";
+    for (let si = 0; si < placedSkyscrapers.length; si++) {
+      const sk = placedSkyscrapers[si]!;
+      sk.emissiveMesh.visible = !hideDetails;
+      if (sk.glassMesh) sk.glassMesh.visible = showTowerGlass;
+    }
+    syncStyledCityMaterials(hideDetails, currentLodTier === "macro_regional");
   }
 
   /** Pre-build right-half Split Compare overlays (`blockHeatMesh` / `awakeColumnMesh` / route colors) ONCE when Split Compare is toggled or metric changes. */
@@ -5292,40 +5909,21 @@ export function createCityArchitecture(
     updatePlazasAndBlocks(view, policyMetric);
   }
 
-  /** Zero-alloc `<0.15ms` Split Compare half toggle: flips prebuilt heatmap/column visibility, exact per-half roof/body colors, whiteout decor hiding & Trade producer highlight! */
+  /** Zero-alloc `<0.15ms` Split Compare half toggle: flips prebuilt heatmap/column visibility, exact per-half roof/body colors, whiteout decor hiding & Trade producer highlight with ZERO material swaps (`Δprograms = 0`)! */
   function setSplitOverlayHalf(view: InfoView) {
-    blockHeatMesh.visible = view === "policies" || view === "awake";
+    blockHeatMesh.visible = view === "awake";
     awakeColumnMesh.visible = view === "awake";
     const isWhiteout = view !== "city";
-    setPastoralVisible(!isWhiteout);
-    const showAct2Annexes = !isWhiteout && currentLodTier !== "macro_regional" && machineEraVisual.active && lastAct2ActiveCount > 0;
-    setAct2ExpansionVisible(showAct2Annexes);
+    // Cold Dawn #3: ZERO `.material =` swaps during split passes (`Δprograms = 0`)!
     const showTowerGlassSplit = !isWhiteout && currentLodTier !== "macro_regional";
+    citadelLampInst.visible = !isWhiteout && citadelLampInst.count > 0;
     for (let si = 0; si < placedSkyscrapers.length; si++) {
       const sk = placedSkyscrapers[si]!;
-      sk.solidMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperSolidMat;
-      if (sk.metallicMesh) sk.metallicMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperMetallicMat;
-      if (sk.glazedMesh) sk.glazedMesh.material = isWhiteout ? skyscraperWhiteoutMat : skyscraperGlazedMat;
       sk.emissiveMesh.visible = !isWhiteout;
       if (sk.glassMesh) sk.glassMesh.visible = showTowerGlassSplit;
-      sk.apronMesh.material = isWhiteout
-        ? skyscraperWhiteoutMat
-        : sk.isBasaltTheme
-          ? citadelBasaltApronMat
-          : mats.courtyardStoneMat;
-      const podiumMat = isWhiteout
-        ? skyscraperWhiteoutMat
-        : sk.isBasaltTheme
-          ? citadelBasaltPodiumMat
-          : citadelTravertinePodiumMat;
-      for (let pi = 0; pi < sk.plinthMeshes.length; pi++) sk.plinthMeshes[pi]!.material = podiumMat;
-      for (let li = 0; li < sk.lampMeshes.length; li++) sk.lampMeshes[li]!.visible = !isWhiteout;
     }
     syncStyledCityMaterials(isWhiteout, currentLodTier === "macro_regional");
     for (const pool of pools.values()) {
-      if (WHITEOUT_HIDDEN_DECOR_POOLS.has(pool.key)) {
-        pool.setWhiteoutHidden(isWhiteout);
-      }
       pool.applySplitViewColors(
         view,
         seatPolicyT,
@@ -5384,6 +5982,29 @@ export function createCityArchitecture(
   }
 
   let lastStructureKey = "";
+  // Static road constraints are owned by the graph. Retain the last
+  // solution at each parcel, including failed fits. Re-evaluate only
+  // after a change of position, orientation or authored mesh envelope.
+  type Fit = {x:number;z:number;ry:number;sx:number;sz:number;hx:number;hz:number;
+    result:Pick<AssetEntry,"x"|"z"|"sx"|"sz">|null};
+  const fits=new Map<number,Fit>();
+  function survey(graph:CityRoadGraph){
+    const roads:OBB2D[]=[];
+    for(const seg of graph.roadSegments){
+      if(seg.tier==="lane")continue;
+      const a=graph.roadNodes[seg.u]!,b=graph.roadNodes[seg.v]!;
+      roads.push(segmentToOBB(a.x,a.z,b.x,b.z,seg.width+curbWidthForTier(seg.tier)*2+.14,0));
+    }
+    const circles=computePavedJunctionCircles(graph.roadNodes,graph.roadSegments);
+    const lookup=neighborhood(roads.map(ro=>({ro,r:Math.hypot(ro.halfW,ro.halfD)})),c=>({x:c.ro.x,z:c.ro.z,r:c.r}));
+    const junctions=neighborhood(circles,c=>c);
+    const blocks=neighborhood(graph.cityBlocks,b=>({x:b.x,z:b.z,r:Math.hypot(b.width,b.depth)*.5+9}));
+    return {graph,lookup,junctions,blocks};
+  }
+  let surveyCache:ReturnType<typeof survey>|undefined;
+  function ground(x:number,z:number,_radius?:number):number {
+    return valleyGeo.userData.surface(x,z);
+  }
 
   function computeStructureKey(graph: CityRoadGraph, frame: ResearchDayFrame): string {
     // Capture every meaningful visual/architectural tier, construction & farm transition while skipping unchanged day ticks!
@@ -5391,6 +6012,7 @@ export function createCityArchitecture(
       frame.sourceId,
       String(frame.agentCount),
       String(graph.cityBlocks.length),
+      frame.day>=frame.totalDays || machineEraVisual.active ? 'annex' : 'founding',
       String(frame.castle.level),
       String(frame.castle.monumentsBuilt.length),
       String(frame.castle.monumentsInProgress.length),
@@ -5401,13 +6023,17 @@ export function createCityArchitecture(
       const bBucket = Math.floor(Math.log2(Math.max(1, a.totalBuildings)) * 2);
       const gBucket = a.roles["guild hall"].count >= 500 ? 4 : a.roles["guild hall"].count >= 100 ? 3 : a.roles["guild hall"].count >= 10 ? 2 : a.roles["guild hall"].maxLevel;
       const hBucket = a.roles.house.count >= 500 ? 4 : a.roles.house.count >= 100 ? 3 : a.roles.house.count >= 10 ? 2 : a.roles.house.maxLevel;
-      const farmCount = a.roles.farm.count + a.roles["flax field"].count;
+      // These match the visible farm estate decisions below. Extra units past
+      // six clusters change the ledger but cannot add another model.
+      const farm = a.roles.farm, flax = a.roles["flax field"];
+      const farmCount = `${Math.min(16,farm.count+flax.count)}:${flax.count>farm.count}:${Math.min(3,Math.max(farm.maxLevel,flax.maxLevel))}`;
       // Strictly snapshot-derived pending count (100% invariant to `day-XXX.jsonl` event-404!)
       let snapPending = 0;
       for (const r of Object.values(a.roles)) snapPending += r.pending;
       // Note: `a.awake` is intentionally EXCLUDED from structural key — awake/sleep state updates smoothly without tearing down the city!
       parts.push(`${bBucket}:${gBucket}:${hBucket}:${farmCount}:${snapPending > 0 ? 1 : 0}`);
     }
+    parts.push("estates:"+Math.min(36,Math.ceil(frame.agents.reduce((n,a)=>n+a.roles.farm.count+a.roles["flax field"].count,0)/2)));
     if (frame.towers && frame.towers.length > 0) {
       const builtTowers = frame.towers
         .filter((t) => t.builtDay <= frame.day)
@@ -5460,10 +6086,51 @@ export function createCityArchitecture(
     return { x, z: bestZ, bankX, pierX, channelX, side, yaw };
   }
 
+  // Planning writes to isolated lists and matrix pages. Picking, animation
+  // and rendering continue to use the previous committed city until the
+  // scheduler presents the corresponding recorded frame.
+  const live={pools,agentPawnPositions,districtPlazaAnchors,agentHaloSpots,
+    placedQuarterBlocks,steampunkSteamAnchors,cachedAqueductTermini,
+    bridgePierMesh,harborPilingMesh,harborDeckMesh,harborBollardMesh,harborCraneMesh,
+    harborAmphoraMesh,compoundPlinthMesh,aqueductPlinthMesh,aqueductBasinWaterMesh,
+    cityBlockPadMesh,pastoralCypressMesh,pastoralOliveMesh,pastoralFarmMesh};
+  type Plan=Generator<"slice"|"ready",boolean>;
+  let pending:{frame:ResearchDayFrame;key:string;plan:Plan;view:InfoView;metric:PolicyMetric}|undefined;
+
+  function prepareLots(graph:CityRoadGraph,next:ResearchDayFrame,view:InfoView,metric:PolicyMetric){
+    if(cachedGraph!==graph || !cachedFrame || next.sourceId!==lastBuiltSourceId ||
+      next.day<=lastBuiltDay || !continuesJourney(lastBuiltDay,next.day) ||
+      next.isSynthetic || machineEraVisual.active || pending?.frame===next)return;
+    const key=computeStructureKey(graph,next);
+    if(key===lastStructureKey)return;
+    const plan=planLots(graph,next,view,metric,true);
+    const job={frame:next,key,plan,view,metric};
+    pending=job;
+    function advance(){
+      if(pending!==job)return;
+      const until=performance.now()+4;
+      try{
+        do {
+          const step=plan.next();
+          if(step.done || step.value==="ready")return;
+        }while(performance.now()<until);
+        requestAnimationFrame(advance);
+      }catch{
+        // A foreground request can still use the synchronous path and
+        // report a persistent error through the regular load boundary.
+        pending=undefined;
+      }
+    }
+    requestAnimationFrame(advance);
+  }
+
   function rebuild(graph: CityRoadGraph, frame: ResearchDayFrame, view: InfoView, policyMetric: PolicyMetric): boolean {
+    const queued=pending;
+    pending=undefined;
     const structKey = computeStructureKey(graph, frame);
+    if(fits.size>16384)fits.clear();
     const sameGraph = cachedGraph === graph;
-    const isConsecutiveAdvance = lastBuiltSourceId === frame.sourceId && frame.day === lastBuiltDay + 1;
+    const isConsecutiveAdvance = lastBuiltSourceId === frame.sourceId && frame.day > lastBuiltDay && continuesJourney(lastBuiltDay, frame.day);
     // Reset placed-lot memory on run switch, backward scrub, or ANY non-consecutive day jump (`!isConsecutiveAdvance`)!
     // Guarantees cold Day 100, D99->D100 Event-404, and post-Retry Day 100 produce 100.0% IDENTICAL structural instances & Map Key ratio!
     if (!isConsecutiveAdvance) {
@@ -5489,6 +6156,7 @@ export function createCityArchitecture(
     }
     lastStructureKey = structKey;
     economicAnchorsDirty = true;
+    roadFootprintsDirty = true;
     quayWallMesh.visible = true;
     castlePlazaMesh.visible = true;
     horizonHighwaysMesh.visible = true;
@@ -5501,8 +6169,6 @@ export function createCityArchitecture(
       castlePlazaGeo.dispose();
       castlePlazaGeo = nextForumGeo;
     }
-    const nextPlacedLotKeys = new Set<string>();
-    let placedBuildingMeshCount = 0;
 
     // Dynamically update sculpted valley mesh & scenic horizon trade highways whenever city extent changes -> ZERO mountain clipping!
     if (Math.abs(graph.cityExtentRadius - lastValleyExtent) > 10) {
@@ -5517,11 +6183,49 @@ export function createCityArchitecture(
       horizonHighwaysGeo = nextHwyGeo;
     }
 
-    for (const pool of pools.values()) pool.clear();
-    agentPawnPositions.clear();
-    districtPlazaAnchors.clear();
-    agentHaloSpots.length = 0;
-    placedQuarterBlocks.length = 0;
+    const plan=queued && sameGraph && isConsecutiveAdvance && queued.frame===frame &&
+      queued.key===structKey && queued.view===view && queued.metric===policyMetric
+      ? queued.plan : planLots(graph,frame,view,policyMetric,isConsecutiveAdvance);
+    let step=plan.next();
+    while(!step.done)step=plan.next();
+    return step.value;
+  }
+
+  function* planLots(graph:CityRoadGraph,frame:ResearchDayFrame,view:InfoView,policyMetric:PolicyMetric,isConsecutiveAdvance:boolean):Plan {
+    const nextPlacedLotKeys = new Set<string>();
+    let placedBuildingMeshCount = 0;
+    const pools = new Map<string, LotBatch>();
+    const origGetBatch = pools.get.bind(pools);
+    const origHasBatch = pools.has.bind(pools);
+    pools.get = (key: string): LotBatch | undefined => {
+      const existing = origGetBatch(key);
+      if (existing) return existing;
+      const pool = ensurePool(key);
+      if (!pool) return undefined;
+      const batch = new LotBatch(pool);
+      pools.set(key, batch);
+      return batch;
+    };
+    const agentPawnPositions:typeof live.agentPawnPositions=new Map();
+    const districtPlazaAnchors:typeof live.districtPlazaAnchors=new Map();
+    const agentHaloSpots:typeof live.agentHaloSpots=[];
+    const placedQuarterBlocks:typeof live.placedQuarterBlocks=[];
+    const cachedAqueductTermini:typeof live.cachedAqueductTermini=[];
+    const steampunkSteamAnchors:typeof live.steampunkSteamAnchors=[];
+    const pages:TransformPage[]=[];
+    const stage=(mesh:InstancedMesh)=>{
+      const page=new TransformPage(mesh);
+      pages.push(page);
+      return page;
+    };
+    const bridgePierMesh=stage(live.bridgePierMesh),harborPilingMesh=stage(live.harborPilingMesh);
+    const harborDeckMesh=stage(live.harborDeckMesh),harborBollardMesh=stage(live.harborBollardMesh);
+    const harborCraneMesh=stage(live.harborCraneMesh),harborAmphoraMesh=stage(live.harborAmphoraMesh);
+    const compoundPlinthMesh=stage(live.compoundPlinthMesh),cityBlockPadMesh=stage(live.cityBlockPadMesh);
+    const aqueductPlinthMesh=stage(live.aqueductPlinthMesh),aqueductBasinWaterMesh=stage(live.aqueductBasinWaterMesh);
+    const pastoralCypressMesh=stage(live.pastoralCypressMesh),pastoralOliveMesh=stage(live.pastoralOliveMesh);
+    const pastoralFarmMesh=stage(live.pastoralFarmMesh);
+    let windbreaks=0,castleTop=0,harborTop=0;
 
     // 100% Handcrafted Classic ERiDU L1–L10 Architecture Engine (procedural 4-style tower override retired cleanly!).
     const isMaxedStyleCity = Boolean(frame.sourceId.startsWith("synthetic:max-")) || Boolean(frame.architecturalStyle);
@@ -5542,22 +6246,6 @@ export function createCityArchitecture(
         ),
       ),
     );
-    if (
-      (isMaxedStyleCity || levelPreviewOverride !== null) &&
-      lastBuiltSourceId === frame.sourceId &&
-      lastEffectiveCityTier > 0 &&
-      effCityTier > lastEffectiveCityTier
-    ) {
-      triggerStyleMorphFeedback();
-    }
-    lastEffectiveCityTier = effCityTier;
-    // Keep Original ERiDU's warm circular sandstone Castle forecourt plaza visible!
-    castlePlazaMesh.visible = true;
-    styledCityGroup.clear();
-    styledChannelMeshes.length = 0;
-    styledPickBuckets.length = 0;
-    styledEconomicAnchors.length = 0;
-    steampunkSteamAnchors.length = 0;
     const styledIsWhiteout = view !== "city";
     const styledIsMacro = currentLodTier === "macro_regional";
     interface StyledLotPlacement {
@@ -5578,18 +6266,11 @@ export function createCityArchitecture(
     }
     const styledPlacements: StyledLotPlacement[] = [];
 
-    // Precompute exact paved-road OBBs & curved-junction fillet clearance circles ONCE per rebuild!
-    const pavedRoadOBBs: OBB2D[] = [];
-    for (let s = 0; s < graph.roadSegments.length; s++) {
-      const seg = graph.roadSegments[s]!;
-      if (seg.tier === "lane") continue;
-      const nu = graph.roadNodes[seg.u]!;
-      const nv = graph.roadNodes[seg.v]!;
-      const cw = curbWidthForTier(seg.tier);
-      pavedRoadOBBs.push(segmentToOBB(nu.x, nu.z, nv.x, nv.z, seg.width + cw * 2 + 0.14, 0));
+    if(surveyCache?.graph!==graph){
+      surveyCache=survey(graph);
+      fits.clear();
     }
-    const pavedJunctionCircles = computePavedJunctionCircles(graph.roadNodes, graph.roadSegments);
-
+    const {lookup:roadLookup,junctions:junctionLookup,blocks:landmarkBlocks}=surveyCache;
     const fitQuarterBlockInsideBlock = (
       blk: CityRoadGraph["cityBlocks"][number],
       qx: number,
@@ -5639,8 +6320,7 @@ export function createCityArchitecture(
         const testOBB: OBB2D = { x: qx, z: qz, yaw, halfW: halfW + pad, halfD: halfD + pad };
         let roadHit = false;
         const testR = Math.hypot(testOBB.halfW, testOBB.halfD);
-        for (let r = 0; r < pavedRoadOBBs.length; r++) {
-          const ro = pavedRoadOBBs[r]!;
+        for (const {ro} of roadLookup(qx,qz,testR)) {
           const maxR = testR + Math.hypot(ro.halfW, ro.halfD);
           const dx = testOBB.x - ro.x;
           const dz = testOBB.z - ro.z;
@@ -5651,8 +6331,7 @@ export function createCityArchitecture(
           }
         }
         if (!roadHit) {
-          for (let j = 0; j < pavedJunctionCircles.length; j++) {
-            const jc = pavedJunctionCircles[j]!;
+          for (const jc of junctionLookup(qx,qz,testR)) {
             const maxR = testR + jc.r;
             const dx = testOBB.x - jc.x;
             const dz = testOBB.z - jc.z;
@@ -5760,12 +6439,16 @@ export function createCityArchitecture(
     };
 
     // Fast countryside clearance check (keeps ALL copses, wheat patches & orchards strictly clear of roads, blocks, Castle, Aqueducts & river!)
+    const candidateBlocks=neighborhood(graph.cityBlocks,b=>({x:b.x,z:b.z,r:Math.max(b.width,b.depth)/2}));
+    const candidateRoads=neighborhood(graph.roadSegments,s=>{
+      const a=graph.roadNodes[s.u]!,b=graph.roadNodes[s.v]!;
+      return {x:(a.x+b.x)/2,z:(a.z+b.z)/2,r:Math.max(Math.abs(a.x-b.x),Math.abs(a.z-b.z))/2};
+    });
     const isClearCountrysideSpot = (wx: number, wz: number, blockMargin: number, roadMargin: number): boolean => {
       if (isInRiver(wx, wz, blockMargin + 10.5)) return false;
       if (hitsAqueductLine(wx, wz, 3.6 + blockMargin)) return false;
       if (Math.hypot(wx - castleNode.x, wz - castleNode.z) < 34 + blockMargin) return false;
-      for (let b = 0; b < graph.cityBlocks.length; b++) {
-        const blk = graph.cityBlocks[b]!;
+      for (const blk of candidateBlocks(wx,wz,blockMargin)) {
         if (
           Math.abs(wx - blk.x) < blk.width * 0.5 + blockMargin &&
           Math.abs(wz - blk.z) < blk.depth * 0.5 + blockMargin
@@ -5774,8 +6457,7 @@ export function createCityArchitecture(
         }
       }
       const rSq = roadMargin * roadMargin;
-      for (let s = 0; s < graph.roadSegments.length; s++) {
-        const seg = graph.roadSegments[s]!;
+      for (const seg of candidateRoads(wx,wz,roadMargin)) {
         const nu = graph.roadNodes[seg.u]!;
         const nv = graph.roadNodes[seg.v]!;
         const dx = nv.x - nu.x;
@@ -5789,35 +6471,164 @@ export function createCityArchitecture(
       return true;
     };
 
-    // 1a. Natural Riverbank Reeds (`riverReeds`) along outer unpaved riverbanks (`z < -56` & `z > +60`, seated at waterline!)
+    // 1a. Layered Natural Mesopotamian Riparian Ecosystem along both unpaved riverbanks (`z < -56` & `z > +60`):
+    //     Waterline wind-swaying foxtail reed beds + wet riverbank cobble outcrops + low waterside willow/tamarisk shrubs
+    //     + upper gallery trees framing the river bends (always strictly clear of bridges, roads, aqueducts & blocks!).
     const reedsPool = pools.get("riverReeds");
-    if (reedsPool && !isLargeCity) {
+    const bankBroadleafPool = pools.get("treeBroadleaf");
+    const bankCypressPool = pools.get("treeCypress");
+    const bankRockPool = pools.get("rockOutcrop");
+    const isClearRiparianSpot = (wx: number, wz: number, margin: number): boolean => {
+      if (hitsAqueductLine(wx, wz, 3.8 + margin)) return false;
+      for (const br of graph.bridges) {
+        if (Math.abs(wz - br.z) < 7.2 + margin) return false;
+      }
+      for (const blk of candidateBlocks(wx, wz, margin)) {
+        if (
+          Math.abs(wx - blk.x) < blk.width * 0.5 + margin &&
+          Math.abs(wz - blk.z) < blk.depth * 0.5 + margin
+        ) {
+          return false;
+        }
+      }
+      const rSq = (margin + 2.2) ** 2;
+      for (const seg of candidateRoads(wx, wz, margin + 2.2)) {
+        const nu = graph.roadNodes[seg.u]!;
+        const nv = graph.roadNodes[seg.v]!;
+        const dx = nv.x - nu.x;
+        const dz = nv.z - nu.z;
+        const lenSq = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((wx - nu.x) * dx + (wz - nu.z) * dz) / lenSq));
+        const px = nu.x + dx * t;
+        const pz = nu.z + dz * t;
+        if ((wx - px) ** 2 + (wz - pz) ** 2 < rSq) return false;
+      }
+      return true;
+    };
+
+    if (reedsPool) {
       const reedSpans: readonly [number, number][] = [
-        [-255, -57],
-        [61, 255],
+        [-252, -57],
+        [61, 252],
       ];
       let rIdx = 0;
       for (const [rz0, rz1] of reedSpans) {
-        for (let rz = rz0; rz <= rz1; rz += 11.0) {
+        for (let rz = rz0; rz <= rz1; rz += 6.2) {
           for (const side of [-1, 1] as const) {
-            const jitterZ = rz + (hash01(rIdx * 19 + 3) - 0.5) * 4.2;
-            const bankEdge = riverCenterX(jitterZ) + side * (riverHalfWidth(jitterZ) + 0.55 + hash01(rIdx * 23) * 1.45);
-            const rScale = 0.96 + hash01(rIdx * 31) * 0.48;
-            reedsPool.push({
-              x: bankEdge,
-              y: -0.48,
-              z: jitterZ,
-              ry: hash01(rIdx * 41) * Math.PI * 2,
-              sx: rScale,
-              sy: rScale,
-              sz: rScale,
-              seatIndex: -1,
-              roofColorHex: 0xffffff,
-              isFlattenable: false,
-              isGuildHall: false,
-              isAwakeTintTarget: false,
-              phase: rIdx,
-            });
+            // Smooth natural patchiness: lush clustered reed coves alternating with breathing gravel bars
+            const patchDensity = 0.5 + 0.5 * Math.sin(rz * 0.062 + side * 1.65) * Math.cos(rz * 0.027 - side * 0.8);
+            if (patchDensity < 0.24 && hash01(rIdx * 17 + 5) < 0.72) {
+              rIdx++;
+              continue;
+            }
+            const clusterCount = patchDensity > 0.68 ? 3 : patchDensity > 0.42 ? 2 : 1;
+            for (let c = 0; c < clusterCount; c++) {
+              const seedK = rIdx * 37 + c * 13;
+              const jitterZ = rz + (hash01(seedK + 3) - 0.5) * 4.4;
+              if (jitterZ > -56.5 && jitterZ < 60.5) continue;
+              const bankOffset = 0.30 + hash01(seedK + 7) * 1.55 + (c === 2 ? 0.55 : 0);
+              const bankEdge = riverCenterX(jitterZ) + side * (riverHalfWidth(jitterZ) + bankOffset);
+              if (!isClearRiparianSpot(bankEdge, jitterZ, 0.8)) continue;
+              const rScale = 0.92 + hash01(seedK + 11) * 0.56;
+              reedsPool.push({
+                x: bankEdge,
+                y: -0.46 + bankOffset * 0.09,
+                z: jitterZ,
+                ry: hash01(seedK + 19) * Math.PI * 2,
+                sx: rScale,
+                sy: rScale * (0.94 + hash01(seedK + 23) * 0.22),
+                sz: rScale,
+                seatIndex: -1,
+                roofColorHex: 0xffffff,
+                isFlattenable: false,
+                isGuildHall: false,
+                isAwakeTintTarget: false,
+                phase: seedK,
+              });
+            }
+
+            // Zone 2: Wet riverbank stones & low outcrops tucked naturally into reed coves
+            if (bankRockPool && hash01(rIdx * 29 + 4) < 0.34) {
+              const rockZ = rz + (hash01(rIdx * 43 + 1) - 0.5) * 3.8;
+              const rockOff = 0.65 + hash01(rIdx * 47 + 2) * 1.65;
+              const rockX = riverCenterX(rockZ) + side * (riverHalfWidth(rockZ) + rockOff);
+              if (isClearRiparianSpot(rockX, rockZ, 1.0)) {
+                const rs = 0.26 + hash01(rIdx * 53 + 9) * 0.26;
+                bankRockPool.push({
+                  x: rockX,
+                  y: -0.34 + rockOff * 0.12,
+                  z: rockZ,
+                  ry: hash01(rIdx * 59) * Math.PI * 2,
+                  sx: rs * 1.25,
+                  sy: rs * 0.62,
+                  sz: rs * 1.10,
+                  seatIndex: -1,
+                  roofColorHex: 0xffffff,
+                  isFlattenable: false,
+                  isGuildHall: false,
+                  isAwakeTintTarget: false,
+                  phase: rIdx,
+                });
+              }
+            }
+
+            // Zone 3: Low riparian willow / tamarisk shrubs right behind the foxtail reed beds (2.1u..4.6u from water)
+            if (bankBroadleafPool && patchDensity > 0.38 && hash01(rIdx * 61 + 7) < 0.52) {
+              const shrubZ = rz + (hash01(rIdx * 67 + 2) - 0.5) * 4.5;
+              const shrubOff = 2.15 + hash01(rIdx * 71 + 3) * 2.45;
+              const shrubX = riverCenterX(shrubZ) + side * (riverHalfWidth(shrubZ) + shrubOff);
+              if (isClearRiparianSpot(shrubX, shrubZ, 1.6)) {
+                const sw = 0.54 + hash01(rIdx * 73 + 5) * 0.36;
+                const sh = 0.40 + hash01(rIdx * 79 + 8) * 0.28;
+                bankBroadleafPool.push({
+                  x: shrubX,
+                  y: -0.14,
+                  z: shrubZ,
+                  ry: hash01(rIdx * 83) * Math.PI * 2,
+                  sx: sw,
+                  sy: sh,
+                  sz: sw * (0.92 + hash01(rIdx * 89) * 0.18),
+                  seatIndex: -1,
+                  roofColorHex: 0xffffff,
+                  isFlattenable: false,
+                  isGuildHall: false,
+                  isAwakeTintTarget: false,
+                  phase: rIdx,
+                });
+              }
+            }
+
+            // Zone 4: Upper riverbank gallery trees (clustered river willows/broadleafs + occasional cypress accents, 4.6u..9.2u)
+            if (patchDensity > 0.50 && hash01(rIdx * 97 + 11) < 0.38) {
+              const treeZ = rz + (hash01(rIdx * 101 + 3) - 0.5) * 5.0;
+              const treeOff = 4.65 + hash01(rIdx * 103 + 7) * 4.55;
+              const treeX = riverCenterX(treeZ) + side * (riverHalfWidth(treeZ) + treeOff);
+              if (isClearRiparianSpot(treeX, treeZ, 2.4)) {
+                const useCypress = hash01(rIdx * 107 + 13) < 0.28;
+                const tPool = useCypress ? bankCypressPool : bankBroadleafPool;
+                if (tPool) {
+                  const ts = useCypress
+                    ? 0.78 + hash01(rIdx * 109) * 0.38
+                    : 0.84 + hash01(rIdx * 109) * 0.42;
+                  tPool.push({
+                    x: treeX,
+                    y: 0,
+                    z: treeZ,
+                    ry: hash01(rIdx * 113) * Math.PI * 2,
+                    sx: ts,
+                    sy: ts * (0.92 + hash01(rIdx * 127) * 0.20),
+                    sz: ts,
+                    seatIndex: -1,
+                    roofColorHex: 0xffffff,
+                    isFlattenable: false,
+                    isGuildHall: false,
+                    isAwakeTintTarget: false,
+                    phase: rIdx,
+                  });
+                }
+              }
+            }
+
             rIdx++;
           }
         }
@@ -6037,6 +6848,7 @@ export function createCityArchitecture(
       }
     }
 
+    yield "slice";
     // 1b-suburb. Lush Suburban Fringe Cottage & Garden Villa Skirt (feathers the outer city edge organically into farms & meadows!)
     const suburbanSpots: { x: number; z: number; r: number }[] = [];
     if (!isLargeCity && frame.agents.length > 0 && (frame.totalBuildings >= 200 || (isMaxedStyleCity && effCityTier >= 3))) {
@@ -6052,20 +6864,18 @@ export function createCityArchitecture(
         if (isInRiver(cx, cz, 11.5)) return false;
         if (hitsAqueductLine(cx, cz, 8.5)) return false;
         if (!isClearCountrysideSpot(cx, cz, 3.4, 5.8)) return false;
-        if (sampleValleyHeight(cx, cz, flatRadius) > 3.2) return false;
+        if (ground(cx, cz, flatRadius) > 3.2) return false;
         // Strict OBB check against EVERY paved road + junction fillet circle (guarantees 100% Round 38 zero road clipping!)
         const testOBB: OBB2D = { x: cx, z: cz, yaw, halfW: 3.1, halfD: 3.1 };
         const testR = 4.4;
-        for (let r = 0; r < pavedRoadOBBs.length; r++) {
-          const ro = pavedRoadOBBs[r]!;
+        for (const {ro} of roadLookup(cx,cz,7)) {
           const maxR = testR + Math.hypot(ro.halfW, ro.halfD) + 1.65;
           const dx = cx - ro.x;
           const dz = cz - ro.z;
           if (dx * dx + dz * dz > maxR * maxR) continue;
           if (obbsOverlap(testOBB, ro, 1.65)) return false;
         }
-        for (let j = 0; j < pavedJunctionCircles.length; j++) {
-          const jc = pavedJunctionCircles[j]!;
+        for (const jc of junctionLookup(cx,cz,7)) {
           const maxR = testR + jc.r + 1.65;
           const dx = cx - jc.x;
           const dz = cz - jc.z;
@@ -6245,6 +7055,7 @@ export function createCityArchitecture(
       }
     }
 
+    yield "slice";
     // 1c. Sweeping Mediterranean Woodland Belts (lush instanced olive/broadleaf & cypress groves hugging outer town skirt, riverbanks & foothills!)
     const copseCount = isLargeCity ? 18 : 44;
     let treeSerial = 1;
@@ -6258,11 +7069,11 @@ export function createCityArchitecture(
             ? Math.max(96, actualUrbanR * 1.12) + hash01(c * 59) * 44
             : band === 2
               ? Math.max(146, actualUrbanR + 40) + hash01(c * 63) * 68
-              : flatRadius + 8 + hash01(c * 61 + 2) * 124;
+              : flatRadius + 4 + hash01(c * 61 + 2) * 68;
       const cx = Math.cos(a) * dist;
       const cz = Math.sin(a) * dist;
       if (isInRiver(cx, cz, 12.5)) continue;
-      const cty = sampleValleyHeight(cx, cz, flatRadius);
+      const cty = ground(cx, cz, flatRadius);
       // Keep 1c pool copses on lower valley rim so isolated solitary clumps never perch on steep upper bare slopes!
       if (cty > 22) continue;
       if (band < 3 && !isClearCountrysideSpot(cx, cz, 5.2, 6.4)) continue;
@@ -6292,7 +7103,7 @@ export function createCityArchitecture(
         const tz = cz + Math.sin(ta) * tr;
         treeSerial++;
         if (isInRiver(tx, tz, 9.0)) continue;
-        const s = 1.55 + hash01(treeSerial * 61) * 1.45;
+        const s = (1.55 + hash01(treeSerial * 61) * 1.45) * (band===3 ? .78 : 1);
         if (hitsAqueductLine(tx, tz, 3.6 + 1.4 * s)) continue;
         if (band < 3 && !isClearCountrysideSpot(tx, tz, 2.2, 3.8)) continue;
         let treeHitsSuburb = false;
@@ -6304,7 +7115,7 @@ export function createCityArchitecture(
           }
         }
         if (treeHitsSuburb) continue;
-        const ty = sampleValleyHeight(tx, tz, flatRadius);
+        const ty = ground(tx, tz, flatRadius);
         if (ty > 24) continue;
         // Seat trunks firmly into rising valley-rim slopes so zero trees ever float on tilted terrain triangles!
         const groundSink = ty > 0.4 ? 0.42 : 0.12;
@@ -6334,7 +7145,17 @@ export function createCityArchitecture(
         if (isInRiver(rx, rz, 9.0)) continue;
         const rs = 1.1 + hash01(c * 97 + r) * 1.15;
         if (hitsAqueductLine(rx, rz, 3.4 + 1.3 * rs)) continue;
-        const ry = sampleValleyHeight(rx, rz, flatRadius);
+        if (band < 3 && !isClearCountrysideSpot(rx, rz, 3.2, 4.8)) continue;
+        let rockHitsSuburb = false;
+        for (let si = 0; si < suburbanSpots.length; si++) {
+          const sp = suburbanSpots[si]!;
+          if ((rx - sp.x) ** 2 + (rz - sp.z) ** 2 < (sp.r + 3.6 * rs) ** 2) {
+            rockHitsSuburb = true;
+            break;
+          }
+        }
+        if (rockHitsSuburb) continue;
+        const ry = ground(rx, rz, flatRadius);
         if (ry > 44) continue;
         pools.get("rockOutcrop")!.push({
           x: rx,
@@ -6354,24 +7175,30 @@ export function createCityArchitecture(
       }
     }
 
-    // 1d. Round 38 (Sol P2 + Opus P2-2): Sync tight city perimeter (`uCityRadius`) + place PURE Organic 3D Countryside Landmarks with exact `0.0°` inverse shader yaw (`PASTORAL_LANDMARK_YAW = -0.314`)!
-    const terrainCityRadiusUniform = (
-      terrainMat.userData as { uCityRadius?: { value: number } } | undefined
-    )?.uCityRadius;
-    if (terrainCityRadiusUniform) {
-      terrainCityRadiusUniform.value = Math.max(62, Math.min(graph.cityExtentRadius * 0.76, actualUrbanR * 0.94));
-    }
     {
       let cypIdx = 0;
       let oliveIdx = 0;
       let farmIdx = 0;
-      const estateR = Math.max(120, Math.min(flatRadius + 22, graph.cityExtentRadius + 16));
+      // Keep pastoral background hamlets strictly in the distant countryside valley skirt,
+      // never crowded right behind close-up inner-woodland boulders & detailed foliage.
+      const estateR = Math.max(152, Math.min(flatRadius + 36, graph.cityExtentRadius + 32));
+      const placedRockEntries = pools.get("rockOutcrop")?.entries ?? [];
+      const rockHalfX = pools.get("rockOutcrop")?.meshHalfX ?? 2.6;
+      const rockHalfZ = pools.get("rockOutcrop")?.meshHalfZ ?? 2.2;
+      const hitsPlacedRock = (px: number, pz: number, extraMargin: number): boolean => {
+        for (let ri = 0; ri < placedRockEntries.length; ri++) {
+          const rk = placedRockEntries[ri]!;
+          const rkR = Math.hypot(rockHalfX * rk.sx, rockHalfZ * rk.sz) + extraMargin;
+          if ((px - rk.x) ** 2 + (pz - rk.z) ** 2 < rkR * rkR) return true;
+        }
+        return false;
+      };
 
       const isClearLandmarkSpot = (cx: number, cz: number, boundR: number): { ok: boolean; y: number } => {
         if (isInRiver(cx, cz, boundR + 11.0)) return { ok: false, y: 0 };
         if (hitsAqueductLine(cx, cz, boundR + 10.0)) return { ok: false, y: 0 };
-        for (let i = 0; i < graph.cityBlocks.length; i++) {
-          const blk = graph.cityBlocks[i]!;
+        if (hitsPlacedRock(cx, cz, boundR + 0.85)) return { ok: false, y: 0 };
+        for (const blk of landmarkBlocks(cx,cz,boundR)) {
           const blkR = Math.hypot(blk.width, blk.depth) * 0.5 + boundR + 9.0;
           if ((cx - blk.x) ** 2 + (cz - blk.z) ** 2 < blkR * blkR) return { ok: false, y: 0 };
         }
@@ -6380,7 +7207,7 @@ export function createCityArchitecture(
         if (Math.abs(cx) > graph.cityExtentRadius * 0.72 && Math.abs(cz - 16) < boundR + 10.0) {
           return { ok: false, y: 0 };
         }
-        const y = sampleValleyHeight(cx, cz, flatRadius);
+        const y = ground(cx, cz, flatRadius);
         if (y > 9.5) return { ok: false, y };
         for (let i = 0; i < farmCenters.length; i++) {
           const fc = farmCenters[i]!;
@@ -6390,8 +7217,8 @@ export function createCityArchitecture(
       };
 
       // 14 distributed Mediterranean countryside villa hamlets & cypress/olive groves across the painted farmland valley!
-      const riverNorthZ = -Math.max(142, graph.cityExtentRadius + 12);
-      const riverSouthZ = Math.max(142, graph.cityExtentRadius + 12);
+      const riverNorthZ = -Math.max(166, graph.cityExtentRadius + 30);
+      const riverSouthZ = Math.max(166, graph.cityExtentRadius + 30);
       // Exact inverse of `materials.ts` `mat2(cos(a), -sin(a), sin(a), cos(a))`: Three.js Y-rotation by `-0.314` maps local `+X` -> `(cos(0.314), +sin(0.314))` (`0.0°` error!)
       const fieldYaw = PASTORAL_LANDMARK_YAW;
       const estateAnchors: readonly { x: number; z: number; yaw: number }[] = [
@@ -6485,21 +7312,23 @@ export function createCityArchitecture(
       }
 
       // Grounded Mediterranean Foothill Forest Skirts (lush olive-pine & cypress belts hugging rising foothills 360° around the valley rim — ZERO isolated floating hill trees!)
-      const foothillGroves = 52;
+      windbreaks = cypIdx;
+      const foothillGroves = 60;
       for (let fg = 0; fg < foothillGroves && (cypIdx < MAX_PASTORAL_CYPRESS || oliveIdx < MAX_PASTORAL_OLIVE); fg++) {
-        const baseAng = (fg / foothillGroves) * Math.PI * 2 + (hash01(fg * 37 + 11) - 0.5) * 0.09;
+        const angle = fg<52 ? fg/52 : (fg-52+.5)/8;
+        const baseAng = angle * Math.PI * 2 + (hash01(fg * 37 + 11) - 0.5) * 0.09;
         const bandT = (fg % 3) / 2; // staggered 3-tier skirt climbing gently from flatRadius+6 to flatRadius+108
-        const baseDist = flatRadius + 8 + bandT * 82 + hash01(fg * 59 + 3) * 24;
+        const baseDist = flatRadius + 5 + bandT * 52 + hash01(fg * 59 + 3) * 15;
         const gx = Math.cos(baseAng) * baseDist;
         const gz = Math.sin(baseAng) * baseDist;
         const riverGap = Math.abs(gx - riverCenterX(gz));
         if (riverGap < Math.max(54.0, riverHalfWidth(gz) + 46.0)) continue;
         if (hitsAqueductLine(gx, gz, 10.0)) continue;
-        const gy = sampleValleyHeight(gx, gz, flatRadius);
+        const gy = ground(gx, gz, flatRadius);
         if (gy < 0.8 || gy > 34.0) continue;
 
         const treesInGrove = 7 + (fg % 4);
-        const groveSpread = 16.0 + hash01(fg * 71 + 5) * 14.0;
+        const groveSpread = 22.0 + hash01(fg * 71 + 5) * 17.0;
         for (let k = 0; k < treesInGrove; k++) {
           const seed = fg * 97 + k * 19 + 7;
           const ta = hash01(seed) * Math.PI * 2;
@@ -6507,27 +7336,28 @@ export function createCityArchitecture(
           const tx = gx + Math.cos(ta) * tr;
           const tz = gz + Math.sin(ta) * tr;
           if (Math.abs(tx - riverCenterX(tz)) < Math.max(50.0, riverHalfWidth(tz) + 42.0)) continue;
-          const ty = sampleValleyHeight(tx, tz, flatRadius);
+          if (hitsPlacedRock(tx, tz, 0.85)) continue;
+          const ty = ground(tx, tz, flatRadius);
           if (ty < 0.6 || ty > 36.0) continue;
           // Reject sheer cliff scarps so every tree stands cleanly on forested foothill slopes
-          const sxSlope = (sampleValleyHeight(tx + 4, tz, flatRadius) - sampleValleyHeight(tx - 4, tz, flatRadius)) / 8;
-          const szSlope = (sampleValleyHeight(tx, tz + 4, flatRadius) - sampleValleyHeight(tx, tz - 4, flatRadius)) / 8;
+          const sxSlope = (ground(tx + 4, tz, flatRadius) - ground(tx - 4, tz, flatRadius)) / 8;
+          const szSlope = (ground(tx, tz + 4, flatRadius) - ground(tx, tz - 4, flatRadius)) / 8;
           const localSlope = Math.hypot(sxSlope, szSlope);
           if (localSlope > 0.52) continue;
 
-          // Sink trunk solidly into sloped hillside terrain (`-0.55 - localSlope * 1.4`) so ZERO trees ever float!
-          const groundedY = Math.max(0.0, ty - 0.55 - localSlope * 1.4);
+          // Gradually lower the canopy as the soil thins up the ridge.
+          const stature=1-.46*smoothstep(3,19,ty);
           const preferOlive = hash01(seed + 53) > 0.56 && oliveIdx < MAX_PASTORAL_OLIVE;
           if (preferOlive) {
-            const os = 1.95 + hash01(seed + 71) * 1.45;
-            _pos.set(tx, groundedY, tz);
+            const os = (1.9 + hash01(seed + 71) * 1.34)*stature;
+            _pos.set(tx, ty, tz);
             _quat.setFromAxisAngle(_up, hash01(seed + 83) * Math.PI * 2);
             _scale.set(os * 1.12, os * (0.90 + hash01(seed + 97) * 0.25), os * 1.12);
             _mat4.compose(_pos, _quat, _scale);
             pastoralOliveMesh.setMatrixAt(oliveIdx++, _mat4);
           } else if (cypIdx < MAX_PASTORAL_CYPRESS) {
-            const cs = 2.05 + hash01(seed + 71) * 1.35;
-            _pos.set(tx, groundedY, tz);
+            const cs = (1.96 + hash01(seed + 71) * 1.28)*stature;
+            _pos.set(tx, ty, tz);
             _quat.setFromAxisAngle(_up, hash01(seed + 83) * Math.PI * 2);
             _scale.set(cs, cs * (1.12 + hash01(seed + 97) * 0.24), cs);
             _mat4.compose(_pos, _quat, _scale);
@@ -6537,13 +7367,14 @@ export function createCityArchitecture(
       }
 
       pastoralCypressMesh.count = cypIdx;
-      pastoralCypressMesh.instanceMatrix.needsUpdate = true;
+
       pastoralOliveMesh.count = oliveIdx;
-      pastoralOliveMesh.instanceMatrix.needsUpdate = true;
+
       pastoralFarmMesh.count = farmIdx;
-      pastoralFarmMesh.instanceMatrix.needsUpdate = true;
+
     }
 
+    yield "slice";
     // 2. Arched Stone River Bridges (Sumer-Steampunk Styled Bridges when active, legacy Caesar arches otherwise!) + Solid Submerged Limestone Pier Footings
     const bridgePool = pools.get("bridgeArch")!;
     let pierCount = 0;
@@ -6570,7 +7401,7 @@ export function createCityArchitecture(
         bridgePool.push({
           x: b.x, y: 0, z: b.z,
           ry: Math.PI / 2 - b.angle,
-          sx: 1.06, sy: 0.92, sz,
+          sx: BRIDGE_WIDTH_SCALE, sy: 0.92, sz,
           seatIndex: -1, roofColorHex: 0xffffff,
           isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: i,
         });
@@ -6593,7 +7424,7 @@ export function createCityArchitecture(
 
     // Architecturally Grounded Harbor — cleanly aligned FLUSH along an unobstructed straight river quay bank (well clear of all bridges!)
     const berth = computeHarborBerth(graph);
-    cachedHarborBerth = berth;
+
     const hCos = Math.cos(berth.yaw);
     const hSin = Math.sin(berth.yaw);
     // Helper: transform harbor-local (lx: +east/inland, -west/over-water, lz: along-bank) into world (x, z)
@@ -6609,14 +7440,15 @@ export function createCityArchitecture(
       const apronW = Math.max(6.2, hBlvdWestEdge - hQuayWestEdge);
       const apronLocalX = (hQuayWestEdge + hBlvdWestEdge) * 0.5 - berth.x;
       const [apronCx, apronCz] = harborWorld(apronLocalX, 0);
-      // Top flush at y = +0.18, bottom grounded at y = -1.65 (height 1.83 -> center -0.735)
-      _pos.set(apronCx, -0.735, apronCz);
-      _scale.set(apronW, 1.83, 13.6);
+      // Raised dressed-stone Harbor wharf plinth: top cleanly stepped at y = +0.24 (+0.06u above quayTopY = +0.18
+      // with solid vertical stone riser skirts down to y = -1.65 -> height 1.89, center -0.705, ZERO Z-fighting!)
+      _pos.set(apronCx, -0.705, apronCz);
+      _scale.set(apronW, 1.89, 13.6);
       _mat4.compose(_pos, hQuat, _scale);
       bridgePierMesh.setMatrixAt(pierCount++, _mat4);
     }
     bridgePierMesh.count = pierCount;
-    bridgePierMesh.instanceMatrix.needsUpdate = true;
+
 
     // Seat Submerged Timber Wharf Pilings directly beneath Harbor dock & extended mooring pier (`y = +0.19 -> -1.66` deep into riverbed!)
     const hScale = 1.24;
@@ -6632,25 +7464,26 @@ export function createCityArchitecture(
       }
     }
     harborPilingMesh.count = pileIdx;
-    harborPilingMesh.instanceMatrix.needsUpdate = true;
+
 
     // Extended Weathered Timber Wharf Deck projecting flush from the limestone quay out to `berth.pierX` for docking merchant ships
     let deckIdx = 0;
     {
       const [dx, dz] = harborWorld(-3.1, 0.0);
+      // Top at y = 0.31 (+0.07u above the y = 0.24 Harbor stone plinth -> ZERO Z-fighting!)
       _pos.set(dx, 0.20, dz);
       _scale.set(4.8, 1.0, 12.6);
       _mat4.compose(_pos, hQuat, _scale);
       harborDeckMesh.setMatrixAt(deckIdx++, _mat4);
-      // Side boarding catwalk spur
+      // Side boarding catwalk spur cleanly stepped (+0.05u above main deck -> ZERO coplanar overlap!)
       const [sx, sz] = harborWorld(-1.1, 4.9);
-      _pos.set(sx, 0.21, sz);
+      _pos.set(sx, 0.25, sz);
       _scale.set(3.2, 1.0, 3.0);
       _mat4.compose(_pos, hQuat, _scale);
       harborDeckMesh.setMatrixAt(deckIdx++, _mat4);
     }
     harborDeckMesh.count = deckIdx;
-    harborDeckMesh.instanceMatrix.needsUpdate = true;
+
 
     // 8 Mooring Bollards spaced cleanly along the outer river-facing timber pier edge (where trade ships tie up!)
     let bolIdx = 0;
@@ -6663,7 +7496,7 @@ export function createCityArchitecture(
       harborBollardMesh.setMatrixAt(bolIdx++, _mat4);
     }
     harborBollardMesh.count = bolIdx;
-    harborBollardMesh.instanceMatrix.needsUpdate = true;
+
 
     // Dockside Timber Cargo Crane (mast, angled jib boom, diagonal brace, counterweight & timber cargo crates)
     let craneIdx = 0;
@@ -6688,7 +7521,7 @@ export function createCityArchitecture(
     pushCranePart(-2.6, 0.64, -4.6, 0.95, 0.72, 0.85);
     pushCranePart(-1.8, 0.60, -5.2, 0.78, 0.64, 0.78);
     harborCraneMesh.count = craneIdx;
-    harborCraneMesh.instanceMatrix.needsUpdate = true;
+
 
     // Clustered Terracotta Amphorae awaiting export along the wharf
     let ampIdx = 0;
@@ -6706,7 +7539,7 @@ export function createCityArchitecture(
       harborAmphoraMesh.setMatrixAt(ampIdx++, _mat4);
     }
     harborAmphoraMesh.count = ampIdx;
-    harborAmphoraMesh.instanceMatrix.needsUpdate = true;
+
 
     // 3. Central Imperial Civic Forum — 100% Handcrafted Classic ERiDU Sovereign Citadel (L1–L2 Keep -> L3 Colossal Castle -> L4..L10 Sovereign Citadels!)
     const effCastleLvl = Math.max(
@@ -6736,12 +7569,11 @@ export function createCityArchitecture(
             ? 1.38
             : 0.98 + Math.min(3, Math.max(0, effCastleLvl)) * 0.12;
     const castleCenterZ = castleNode.z + 5.0;
-    morphOriginX = castleNode.x;
-    morphOriginZ = castleCenterZ;
+
     {
       const cBounds = activeCastlePool.bundle.bounds;
       const castleCrownY = 0.44 + cBounds.height * castleScale;
-      lastStyledCastleCrownY = castleCrownY;
+      castleTop = castleCrownY;
       const castleStories = Math.min(10, Math.max(2, effCastleLvl));
       const castleRoleTitle =
         effCastleLvl >= 9 ? "Sovereign Imperial Citadel"
@@ -6798,7 +7630,7 @@ export function createCityArchitecture(
       const activeHarborPool = pools.get(harborPoolKey) ?? pools.get("harbor")!;
       const harborScale = harborPoolKey === "harbor" ? 1.24 : 1.12;
       const hBounds = activeHarborPool.bundle.bounds;
-      lastHarborCrownY = Math.max(10.0, 0.18 + hBounds.height * harborScale);
+      harborTop = Math.max(10.0, 0.24 + hBounds.height * harborScale);
       const harborStories = effHarborTier >= 10 ? 4 : effHarborTier >= 7 ? 3 : effHarborTier >= 4 ? 2 : 1;
       const harborTitle =
         effHarborTier >= 10 ? "Grand Pharos Customs Harbor"
@@ -6806,7 +7638,7 @@ export function createCityArchitecture(
             : effHarborTier >= 4 ? "Stone Customs Harbor"
               : "River Harbor";
       activeHarborPool.push({
-        x: berth.x, y: 0.18, z: berth.z, ry: berth.yaw,
+        x: berth.x, y: 0.24, z: berth.z, ry: berth.yaw,
         sx: harborScale, sy: harborScale, sz: harborScale,
         seatIndex: -1, roofColorHex: 0x4f7396,
         isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: 0,
@@ -6830,7 +7662,7 @@ export function createCityArchitecture(
           working: frame.castle.openTraders,
           starved: 0,
           idle: 0,
-          worldPos: [berth.x, 0.18, berth.z],
+          worldPos: [berth.x, 0.24, berth.z],
           footprintRadius: Math.max(7.4, Math.max(hBounds.width, hBounds.depth) * 0.54 * harborScale),
         },
       });
@@ -6955,11 +7787,10 @@ export function createCityArchitecture(
           return false;
         }
         const testOBB: OBB2D = { x: fx, z: fz, yaw: 0, halfW: pad, halfD: pad };
-        for (let r = 0; r < pavedRoadOBBs.length; r++) {
-          if (obbsOverlap(testOBB, pavedRoadOBBs[r]!, 0.45)) return false;
+        for (const {ro} of roadLookup(fx,fz,(pad+.45)*Math.SQRT2)) {
+          if (obbsOverlap(testOBB, ro, 0.45)) return false;
         }
-        for (let j = 0; j < pavedJunctionCircles.length; j++) {
-          const jc = pavedJunctionCircles[j]!;
+        for (const jc of junctionLookup(fx,fz,(pad+.45)*Math.SQRT2)) {
           if (obbIntersectsCircle(testOBB, jc.x, jc.z, jc.r, 0.45)) return false;
         }
         return true;
@@ -7005,6 +7836,7 @@ export function createCityArchitecture(
       }
     }
 
+    yield "slice";
     // 4. Wayside Cypresses + Tier-0 Boulevard Streetlamps + Unbroken Cistern-Capped Stone-and-Brass Aqueduct Viaducts!
     const waysideStep = isLargeCity ? 6 : 3;
     let waysideCount = 0;
@@ -7066,8 +7898,7 @@ export function createCityArchitecture(
     if (aqueductPool && (frame.totalBuildings >= 500 || (isMaxedStyleCity && effCityTier >= 5)) && !isLargeCity) {
       // Helper: ensure neither aqueduct pier (`ax ± 3.6`) drops onto a paved road!
       const pierHitsRoad = (px: number, pz: number): boolean => {
-        for (let s = 0; s < graph.roadSegments.length; s++) {
-          const seg = graph.roadSegments[s]!;
+        for (const seg of candidateRoads(px,pz,7)) {
           if (seg.tier === "lane") continue;
           const nu = graph.roadNodes[seg.u]!;
           const nv = graph.roadNodes[seg.v]!;
@@ -7158,6 +7989,7 @@ export function createCityArchitecture(
         }
       }
     };
+    const nearbyFootprints=neighborhood(placedFootprints,p=>p);
     const isSpotClearOfBuildings = (wx: number, wz: number, margin: number): boolean => {
       if (isInRiver(wx, wz, margin + 3.2)) return false;
       if (Math.abs(wx - castleNode.x) < 16.5 && Math.abs(wz - castleNode.z) < 16.5) return false;
@@ -7168,8 +8000,7 @@ export function createCityArchitecture(
           return false;
         }
       }
-      for (let k = 0; k < placedFootprints.length; k++) {
-        const f = placedFootprints[k]!;
+      for (const f of nearbyFootprints(wx,wz,margin)) {
         const minD = f.r + margin;
         if ((wx - f.x) ** 2 + (wz - f.z) ** 2 < minD * minD) return false;
       }
@@ -7253,7 +8084,7 @@ export function createCityArchitecture(
         topApexSeats.add(ranked[r]!.idx);
       }
     }
-    prevApexSeats = new Set(topApexSeats);
+
 
     const parkPool = pools.get("decorParkGarden");
     const fountainPool = pools.get("decorFountainPlaza");
@@ -7273,7 +8104,7 @@ export function createCityArchitecture(
       qIdx: number,
       wantImperial: boolean,
       blk?: { x: number; z: number },
-    ): { pool: AssetPool; name: string; tier: string; lvl: number; rep: number; scale: number } => {
+    ): { pool: LotBatch; name: string; tier: string; lvl: number; rep: number; scale: number } => {
       // Concentric Urban -> Mid-Rise -> Suburban skyline taper on connected city blocks!
       // On 72k mega-runs (`!isMaxedStyleCity && levelPreviewOverride === null`), keep Street triangles under 2.45M by
       // limiting high-poly `urbanMidriseBlock` to the inner downtown core (`tCore <= 0.48`); on `max-eridu` & Level Preview,
@@ -7404,18 +8235,19 @@ export function createCityArchitecture(
             });
           }
         }
-        // 4. Lush dark Mediterranean cypress & umbrella-pine grove embracing the Castellum reservoir (visible at District, Region & Far-Zoom!)
+        // 4. Lush dark Mediterranean cypress & umbrella-pine grove framing the Castellum reservoir
+        // cleanly OUTSIDE the hillside boulder crescent (>= rockRadius + 0.85u clear of every boulder!)
         const groveOffsets: readonly [number, number, number, boolean][] = [
-          [outDir * 8.4, -7.8, 1.85, true],
-          [outDir * 11.4, -5.2, 2.10, true],
-          [outDir * 12.6, -1.8, 1.95, false],
-          [outDir * 12.4, 2.4, 2.15, true],
-          [outDir * 10.8, 6.2, 1.90, true],
-          [outDir * 7.8, 8.4, 1.75, false],
-          [outDir * 3.4, -8.8, 1.65, true],
-          [outDir * 3.2, 8.8, 1.70, true],
-          [outDir * -1.4, -8.2, 1.55, false],
-          [outDir * -1.2, 8.2, 1.60, true],
+          [outDir * 14.8, -12.6, 1.85, true],
+          [outDir * 18.8, -9.2, 2.05, true],
+          [outDir * 21.4, -3.4, 1.95, false],
+          [outDir * 21.2, 3.8, 2.10, true],
+          [outDir * 18.4, 10.2, 1.90, true],
+          [outDir * 13.8, 13.4, 1.75, false],
+          [outDir * 3.0, -13.6, 1.65, true],
+          [outDir * 2.8, 13.6, 1.70, true],
+          [outDir * -2.2, -10.4, 1.55, false],
+          [outDir * -2.0, 10.4, 1.60, true],
         ];
         for (let gi = 0; gi < groveOffsets.length; gi++) {
           const [ox, oz, ts, isCypress] = groveOffsets[gi]!;
@@ -7450,6 +8282,7 @@ export function createCityArchitecture(
       }
     }
 
+    yield "slice";
     // 4c. Quarter-Blocks-FIRST Pass: pack 8-12-house connected Mediterranean courtyard & mid-rise blocks with STRICT 8-point curb & road clearance!
     const allowQuarterPass =
       !isLargeCity &&
@@ -7562,6 +8395,7 @@ export function createCityArchitecture(
 
     for (let i = 0; i < frame.agents.length; i++) {
       const agent = frame.agents[i]!;
+      if(i%4===0)yield "slice";
       const node = graph.nodes[i + 1];
       if (!node) continue;
 
@@ -8286,7 +9120,7 @@ export function createCityArchitecture(
           usedParcelIdx[k] = 1;
 
           const pick = (i * 7 + k * 13) % 10;
-          let dPool: AssetPool | undefined;
+          let dPool: LotBatch | undefined;
           let dName = "Manicured Garden Park";
           let dTier = "Civic Park";
           if (pick <= 3 && parkPool) {
@@ -8346,10 +9180,34 @@ export function createCityArchitecture(
       }
 
       // C. District Plaza Anchor for Programmatic 3D Agent Character + Sleeping Bed (`agent-characters-3d.ts`) & Click Hitbox!
+      // Keep the entire Guildmaster patrol loop & rest pavilion strictly clear of river water AND every bridge/parapet!
+      const isClearOfBridges = (px: number, pz: number, margin: number): boolean => {
+        for (const br of graph.bridges) {
+          const dx = px - br.x;
+          const dz = pz - br.z;
+          const c = Math.cos(br.angle);
+          const s = Math.sin(br.angle);
+          const halfAlong = 7.0 * Math.max(0.95, (br.span + 2.2) / 14.0) + margin;
+          const along = Math.abs(dx * c + dz * s);
+          const sideDist = Math.abs(dz * c - dx * s);
+          if (along <= halfAlong && sideDist <= 4.1 + margin) return false;
+        }
+        return true;
+      };
       const frontZ = node.rotY === 0 ? 5.6 : -5.6;
-      const meeplePt = { x: node.x - 6.2, z: node.z + frontZ };
+      const candidates = [
+        { x: node.x - 6.2, z: node.z + frontZ },
+        { x: node.x + 6.2, z: node.z + frontZ },
+        { x: node.x - 6.2, z: node.z - frontZ },
+        { x: node.x + 6.2, z: node.z - frontZ },
+        { x: node.x, z: node.z + frontZ * 1.45 },
+        { x: node.x, z: node.z - frontZ * 1.45 },
+      ];
+      let meeplePt = candidates.find((pt) => !isInRiver(pt.x, pt.z, 4.0) && isClearOfBridges(pt.x, pt.z, 3.2))
+        ?? candidates.find((pt) => !isInRiver(pt.x, pt.z, 4.0) && isClearOfBridges(pt.x, pt.z, 1.4))
+        ?? candidates[0]!;
       const pawnBaseY = agent.awake ? 1.35 : 0.55;
-      if (!isInRiver(meeplePt.x, meeplePt.z, 4.0)) {
+      if (!isInRiver(meeplePt.x, meeplePt.z, 4.0) && isClearOfBridges(meeplePt.x, meeplePt.z, 1.2)) {
         const pawnScale = agent.awake ? 0.72 : 0.58;
         districtPlazaAnchors.set(agent.seat, {
           x: meeplePt.x,
@@ -8474,6 +9332,7 @@ export function createCityArchitecture(
       Boolean(urbanQuarterPool || imperialQuarterPool || urbanMidriseL6Pool);
 
     for (let bi = 0; bi < blockOrder.length; bi++) {
+      if(bi%36===0)yield "slice";
       const b = blockOrder[bi]!;
       const blk = graph.cityBlocks[b]!;
       if (blk.isCivicPlaza) continue;
@@ -8665,7 +9524,7 @@ export function createCityArchitecture(
         const existingCnt = blockBuildCounts[b] ?? 0;
         const styleCycle = (b * 5 + seatIdx * 3) % 3;
         const blockTCore = computeCoreDistanceT(blk.x, blk.z);
-        const pickRowStyle = (ri: number, si: number): { pool: AssetPool; key: string; w: number; halfD: number; name: string; tier: string; lvl: number; rep: number } => {
+        const pickRowStyle = (ri: number, si: number): { pool: LotBatch; key: string; w: number; halfD: number; name: string; tier: string; lvl: number; rep: number } => {
           // Once high-poly terrace budget is filled on prime downtown/riverfront blocks, use lightweight tapered houses -> 50+ FPS Street!
           if (totalRowTerracesPlaced >= MAX_TOTAL_ROW_TERRACES) {
             const hKey = (b + ri + si) % 2 === 0 ? "houseL4" : "houseL3";
@@ -8769,11 +9628,10 @@ export function createCityArchitecture(
         const spotClearOfRoads = (px: number, pz: number, pad: number): boolean => {
           if (isInRiver(px, pz, pad + 2.0)) return false;
           const tOBB: OBB2D = { x: px, z: pz, yaw: 0, halfW: pad, halfD: pad };
-          for (let r = 0; r < pavedRoadOBBs.length; r++) {
-            if (obbsOverlap(tOBB, pavedRoadOBBs[r]!, 0.35)) return false;
+          for (const {ro} of roadLookup(px,pz,(pad+.35)*Math.SQRT2)) {
+            if (obbsOverlap(tOBB,ro,0.35)) return false;
           }
-          for (let j = 0; j < pavedJunctionCircles.length; j++) {
-            const jc = pavedJunctionCircles[j]!;
+          for (const jc of junctionLookup(px,pz,(pad+.35)*Math.SQRT2)) {
             if (obbIntersectsCircle(tOBB, jc.x, jc.z, jc.r, 0.35)) return false;
           }
           return true;
@@ -8945,7 +9803,7 @@ export function createCityArchitecture(
             continue;
           }
           const pick = Math.floor(hVal * 10);
-          let dPool: AssetPool | undefined;
+          let dPool: LotBatch | undefined;
           let dName = "Manicured Courtyard Park";
           let dTier = "Caesar IV Park";
           if (pick <= 2 && parkPool) {
@@ -9021,6 +9879,7 @@ export function createCityArchitecture(
       });
     }
 
+    yield "slice";
     // 6b. Lively West Royal Bridgehead Imperial Riverfront Promenade (fills prime west waterfront cleanly!)
     if (!isLargeCity && frame.totalBuildings >= 250 && (fountainPool || parkPool)) {
       const bridgeZ = graph.bridges[0]?.z ?? 18.0;
@@ -9243,106 +10102,163 @@ export function createCityArchitecture(
     }
 
     cityBlockPadMesh.count = padCount;
-    cityBlockPadMesh.instanceMatrix.needsUpdate = true;
-
     compoundPlinthMesh.count = plinthCount;
-    compoundPlinthMesh.instanceMatrix.needsUpdate = true;
     aqueductPlinthMesh.count = aqPlinthCount;
-    aqueductPlinthMesh.instanceMatrix.needsUpdate = true;
-    aqueductPlinthMesh.visible = aqPlinthCount > 0;
     aqueductBasinWaterMesh.count = aqBasinCount;
-    aqueductBasinWaterMesh.instanceMatrix.needsUpdate = true;
-    aqueductBasinWaterMesh.visible = aqBasinCount > 0;
-
-    // Commit detached luminous ground halos (`agentHaloMesh`) + subtle District skyline light columns (`agentBeamMesh`)!
-    const hn = Math.min(MAX_AGENTS, agentHaloSpots.length);
-    agentHaloMesh.count = hn;
-    agentBeamMesh.count = hn;
-    for (let hi = 0; hi < hn; hi++) {
-      const h = agentHaloSpots[hi]!;
-      const hs = h.awake ? 1.05 : 0.78;
-      _pos.set(h.x, 0.16, h.z);
-      _quat.identity();
-      _scale.set(hs, 1, hs);
-      _mat4.compose(_pos, _quat, _scale);
-      agentHaloMesh.setMatrixAt(hi, _mat4);
-      _col.setHex(h.colorHex);
-      agentHaloMesh.setColorAt(hi, _col);
-
-      const bh = h.awake ? 1.0 : 0.58;
-      _pos.set(h.x, 0.18, h.z);
-      _scale.set(h.awake ? 1.0 : 0.75, bh, h.awake ? 1.0 : 0.75);
-      _mat4.compose(_pos, _quat, _scale);
-      agentBeamMesh.setMatrixAt(hi, _mat4);
-      agentBeamMesh.setColorAt(hi, _col);
-    }
-    agentHaloMesh.instanceMatrix.needsUpdate = true;
-    if (agentHaloMesh.instanceColor) agentHaloMesh.instanceColor.needsUpdate = true;
-    agentBeamMesh.instanceMatrix.needsUpdate = true;
-    if (agentBeamMesh.instanceColor) agentBeamMesh.instanceColor.needsUpdate = true;
-
-    // Collect Act II Monumental Output Ring Crowns (Castle + top Ziggurats/Citadels/Guild Halls) & Rising Hearth Mote Anchors!
-    act2CrownTargets.length = 0;
-    act2MoteAnchors.length = 0;
-    const castleAnchor = graph.nodes[0];
-    if (castleAnchor) {
-      const castleTopY = lastStyledCastleCrownY;
-      act2CrownTargets.push({
-        x: castleAnchor.x,
-        y: castleTopY,
-        z: castleCenterZ,
-        outerRadius: 9.8,
-        innerRadius: 6.8,
-        phase: 0,
-        isCastle: true,
-      });
-      act2MoteAnchors.push({ x: castleAnchor.x, y: 3.2, z: castleCenterZ, radius: 10.5, phase: 0 });
-    }
-    const landmarkPools = [
-      "apexZiggurat", "citadelGuild", "citadelWorkshop", "megaGuild",
-      "guildHallL10", "guildHallL9", "guildHallL8", "guildHallL7", "guildHallL6", "guildHallL5", "guildHallL4",
-      "guildHallL3", "guildHallL2",
-    ];
-    const crownedSeats = new Set<number>();
-    for (let li = 0; li < landmarkPools.length && act2CrownTargets.length < MAX_ACT2_RINGS; li++) {
-      const lp = pools.get(landmarkPools[li]!);
-      if (!lp) continue;
-      const topH = lp.bundle.bounds.height;
-      const rad = Math.max(lp.bundle.bounds.width, lp.bundle.bounds.depth) * 0.56;
-      for (let ei = 0; ei < lp.entries.length && act2CrownTargets.length < MAX_ACT2_RINGS; ei++) {
-        const e = lp.entries[ei]!;
-        if (e.seatIndex >= 0 && crownedSeats.has(e.seatIndex)) continue;
-        if (e.seatIndex >= 0) crownedSeats.add(e.seatIndex);
-        act2CrownTargets.push({
-          x: e.x,
-          y: e.y + topH * e.sy + 1.8,
-          z: e.z,
-          outerRadius: Math.max(4.6, Math.min(8.2, rad * e.sx * 1.18)),
-          innerRadius: Math.max(3.2, Math.min(5.8, rad * e.sx * 0.84)),
-          phase: act2CrownTargets.length * 0.85,
-          isCastle: false,
+    function publish(){
+      for(const page of pages)page.publish();
+      for(const batch of pools.values())batch.source.adopt(batch.entries,lastAnimClockSec);
+      for(const [key,pool] of live.pools){
+        if(!origHasBatch(key) && pool.entries.length>0)pool.adopt([],lastAnimClockSec);
+      }
+      live.agentPawnPositions.clear();
+      for(const [k,v] of agentPawnPositions)live.agentPawnPositions.set(k,v);
+      live.districtPlazaAnchors.clear();
+      for(const [k,v] of districtPlazaAnchors)live.districtPlazaAnchors.set(k,v);
+      live.agentHaloSpots.splice(0,live.agentHaloSpots.length,...agentHaloSpots);
+      live.placedQuarterBlocks.splice(0,live.placedQuarterBlocks.length,...placedQuarterBlocks);
+      live.cachedAqueductTermini.splice(0,live.cachedAqueductTermini.length,...cachedAqueductTermini);
+      live.steampunkSteamAnchors.splice(0,live.steampunkSteamAnchors.length,...steampunkSteamAnchors);
+      cachedHarborBerth=berth;
+      morphOriginX=castleNode.x;
+      morphOriginZ=castleCenterZ;
+      lastStyledCastleCrownY=castleTop;
+      lastHarborCrownY=harborTop;
+      prevApexSeats=new Set(topApexSeats);
+      if (
+        (isMaxedStyleCity || levelPreviewOverride !== null) &&
+        lastBuiltSourceId === frame.sourceId &&
+        lastEffectiveCityTier > 0 &&
+        effCityTier > lastEffectiveCityTier
+      ) {
+        triggerStyleMorphFeedback();
+      }
+      lastEffectiveCityTier = effCityTier;
+      // Keep Original ERiDU's warm circular sandstone Castle forecourt plaza visible!
+      castlePlazaMesh.visible = true;
+      styledCityGroup.clear();
+      styledChannelMeshes.length = 0;
+      styledPickBuckets.length = 0;
+      styledEconomicAnchors.length = 0;
+      // 1d. Round 38 (Sol P2 + Opus P2-2): Sync tight city perimeter (`uCityRadius`) + place PURE Organic 3D Countryside Landmarks with exact `0.0°` inverse shader yaw (`PASTORAL_LANDMARK_YAW = -0.314`)!
+      const terrainCityRadiusUniform = (
+        terrainMat.userData as { uCityRadius?: { value: number } } | undefined
+      )?.uCityRadius;
+      if (terrainCityRadiusUniform) {
+        terrainCityRadiusUniform.value = Math.max(62, Math.min(graph.cityExtentRadius * 0.76, actualUrbanR * 0.94));
+      }
+      {
+        rootTrees(live.pastoralCypressMesh,cypressTrunks);
+        rootTrees(live.pastoralOliveMesh,oliveTrunks);
+        const shade=terrainMat.userData.woodland as ReturnType<typeof woodlandShade>|undefined;
+        shade?.paint(graph,flatRadius,plant=>{
+          // Slope stands belong to the valley. Exclude the changing farm
+          // windbreaks so the texture stays invariant as the town grows.
+          for(const mesh of [live.pastoralCypressMesh,live.pastoralOliveMesh]){
+            const a=mesh.instanceMatrix.array;
+            const first=mesh===live.pastoralCypressMesh ? windbreaks : 0;
+            for(let i=12+16*first;i<16*mesh.count;i+=16){
+              plant(a[i]!,a[i+2]!,11+a[i-7]!*4);
+            }
+          }
         });
       }
-    }
-    for (let ai = 0; ai < frame.agents.length; ai++) {
-      const n = graph.nodes[ai + 1];
-      if (!n) continue;
-      act2MoteAnchors.push({ x: n.x, y: 2.2, z: n.z, radius: 8.5, phase: (ai + 1) * 1.17 });
-    }
+      live.aqueductPlinthMesh.visible = aqPlinthCount > 0;
+      live.aqueductBasinWaterMesh.visible = aqBasinCount > 0;
+      const hn = Math.min(MAX_AGENTS, agentHaloSpots.length);
+      agentHaloMesh.count = hn;
+      agentBeamMesh.count = hn;
+      for (let hi = 0; hi < hn; hi++) {
+        const h = agentHaloSpots[hi]!;
+        const hs = h.awake ? 1.05 : 0.78;
+        _pos.set(h.x, 0.16, h.z);
+        _quat.identity();
+        _scale.set(hs, 1, hs);
+        _mat4.compose(_pos, _quat, _scale);
+        agentHaloMesh.setMatrixAt(hi, _mat4);
+        _col.setHex(h.colorHex);
+        agentHaloMesh.setColorAt(hi, _col);
 
-    // Populate Act II Autonomous Machine Era flat ground plaza light pools + monumental rings/motes/barges!
-    syncMachineGlowMatrices(graph, frame, machineEraVisual.progress, machineEraVisual.gainRatio, machineEraVisual.scoreMultiplier);
-    updateAct2Spectacle(lastAnimClockSec);
+        const bh = h.awake ? 1.0 : 0.58;
+        _pos.set(h.x, 0.18, h.z);
+        _scale.set(h.awake ? 1.0 : 0.75, bh, h.awake ? 1.0 : 0.75);
+        _mat4.compose(_pos, _quat, _scale);
+        agentBeamMesh.setMatrixAt(hi, _mat4);
+        agentBeamMesh.setColorAt(hi, _col);
+      }
+      agentHaloMesh.instanceMatrix.needsUpdate = true;
+      if (agentHaloMesh.instanceColor) agentHaloMesh.instanceColor.needsUpdate = true;
+      agentBeamMesh.instanceMatrix.needsUpdate = true;
+      if (agentBeamMesh.instanceColor) agentBeamMesh.instanceColor.needsUpdate = true;
+
+      // Collect Act II Monumental Output Ring Crowns (Castle + top Ziggurats/Citadels/Guild Halls) & Rising Hearth Mote Anchors!
+      act2CrownTargets.length = 0;
+      act2MoteAnchors.length = 0;
+      const castleAnchor = graph.nodes[0];
+      if (castleAnchor) {
+        const castleTopY = lastStyledCastleCrownY;
+        act2CrownTargets.push({
+          x: castleAnchor.x,
+          y: castleTopY,
+          z: castleCenterZ,
+          outerRadius: 9.8,
+          innerRadius: 6.8,
+          phase: 0,
+          isCastle: true,
+        });
+        act2MoteAnchors.push({ x: castleAnchor.x, y: 3.2, z: castleCenterZ, radius: 10.5, phase: 0 });
+      }
+      const landmarkPools = [
+        "apexZiggurat", "citadelGuild", "citadelWorkshop", "megaGuild",
+        "guildHallL10", "guildHallL9", "guildHallL8", "guildHallL7", "guildHallL6", "guildHallL5", "guildHallL4",
+        "guildHallL3", "guildHallL2",
+      ];
+      const crownedSeats = new Set<number>();
+      for (let li = 0; li < landmarkPools.length && act2CrownTargets.length < MAX_ACT2_RINGS; li++) {
+        const lp = origGetBatch(landmarkPools[li]!);
+        if (!lp) continue;
+        const topH = lp.bundle.bounds.height;
+        const rad = Math.max(lp.bundle.bounds.width, lp.bundle.bounds.depth) * 0.56;
+        for (let ei = 0; ei < lp.entries.length && act2CrownTargets.length < MAX_ACT2_RINGS; ei++) {
+          const e = lp.entries[ei]!;
+          if (e.seatIndex >= 0 && crownedSeats.has(e.seatIndex)) continue;
+          if (e.seatIndex >= 0) crownedSeats.add(e.seatIndex);
+          act2CrownTargets.push({
+            x: e.x,
+            y: e.y + topH * e.sy + 1.8,
+            z: e.z,
+            outerRadius: Math.max(4.6, Math.min(8.2, rad * e.sx * 1.18)),
+            innerRadius: Math.max(3.2, Math.min(5.8, rad * e.sx * 0.84)),
+            phase: act2CrownTargets.length * 0.85,
+            isCastle: false,
+          });
+        }
+      }
+      for (let ai = 0; ai < frame.agents.length; ai++) {
+        const n = graph.nodes[ai + 1];
+        if (!n) continue;
+        act2MoteAnchors.push({ x: n.x, y: 2.2, z: n.z, radius: 8.5, phase: (ai + 1) * 1.17 });
+      }
+
+      // Populate Act II Autonomous Machine Era flat ground plaza light pools + monumental rings/motes/barges!
+      syncMachineGlowMatrices(graph, frame, machineEraVisual.progress, machineEraVisual.gainRatio, machineEraVisual.scoreMultiplier);
+      updateAct2Spectacle(lastAnimClockSec);
+
+    }
 
     // Round 38 + Phase 1: Universal Exact 3D Mesh-Bounds-vs-Paved-Roads & Curved-Junction Curb Clearance Enforcer!
     // Guarantees EVERY placed building (including Castle & Castle L3 across ALL growth tiers & pools) has ALL 4 rotated
     // actual 3D mesh corners clearing EVERY paved road+curb OBB AND EVERY curved-junction fillet circle by >= 0.28u!
     {
       const ROAD_CLEAR_PAD = 0.28;
-      const roadCircles = pavedRoadOBBs.map((ro) => ({
-        ro,
-        r: Math.hypot(ro.halfW, ro.halfD),
-      }));
+      function syncFootprint(e:AssetEntry,hx:number,hz:number){
+        if(!e.selectable)return;
+        e.selectable.worldPos=[e.x,e.y,e.z];
+        e.selectable.footprintRadius=Math.max(hx*e.sx,hz*e.sz);
+        e.selectable.footprintHalfW=Math.max(.65,hx*e.sx);
+        e.selectable.footprintHalfD=Math.max(.65,hz*e.sz);
+        e.selectable.footprintYaw=e.ry;
+      }
       type RoadHit =
         | { kind: "road"; ro: OBB2D }
         | { kind: "junction"; x: number; z: number };
@@ -9356,16 +10272,14 @@ export function createCityArchitecture(
       ): RoadHit | null => {
         const testOBB: OBB2D = { x, z, yaw, halfW, halfD };
         const testR = Math.hypot(halfW + pad, halfD + pad);
-        for (let r = 0; r < roadCircles.length; r++) {
-          const rc = roadCircles[r]!;
+        for (const rc of roadLookup(x,z,testR)) {
           const maxR = testR + rc.r;
           const dx = x - rc.ro.x;
           const dz = z - rc.ro.z;
           if (dx * dx + dz * dz > maxR * maxR) continue;
           if (obbsOverlap(testOBB, rc.ro, pad)) return { kind: "road", ro: rc.ro };
         }
-        for (let j = 0; j < pavedJunctionCircles.length; j++) {
-          const jc = pavedJunctionCircles[j]!;
+        for (const jc of junctionLookup(x,z,testR)) {
           const maxR = testR + jc.r;
           const dx = x - jc.x;
           const dz = z - jc.z;
@@ -9376,7 +10290,7 @@ export function createCityArchitecture(
         }
         return null;
       };
-      const isRoadCheckedBuildingPool = (pool: AssetPool): boolean => {
+      const isRoadCheckedBuildingPool = (pool: LotBatch): boolean => {
         if (
           pool.key === "agentMeeple" ||
           pool.key === "bridgeArch" ||
@@ -9392,7 +10306,10 @@ export function createCityArchitecture(
         return false;
       };
 
+      let processed=0;
+      yield "slice";
       for (const pool of pools.values()) {
+        if(++processed%32===0)yield "slice";
         if (!isRoadCheckedBuildingPool(pool) || pool.entries.length === 0) continue;
         const hx = pool.meshHalfX;
         const hz = pool.meshHalfZ;
@@ -9401,8 +10318,25 @@ export function createCityArchitecture(
         const writeEntries: AssetEntry[] = [];
         for (let ei = 0; ei < pool.entries.length; ei++) {
           const e = pool.entries[ei]!;
+          const address=e.x*8192+e.z;
+          const previous=fits.get(address);
+          if(previous && previous.x===e.x && previous.z===e.z && previous.ry===e.ry
+            && previous.hx===hx && previous.hz===hz && previous.sx===e.sx && previous.sz===e.sz){
+            if(previous.result){
+              const {x,z,sx,sz}=previous.result;
+              if(x!==e.x || z!==e.z || sx!==e.sx || sz!==e.sz){
+                e.x=x;e.z=z;e.sx=sx;e.sz=sz;
+                syncFootprint(e,hx,hz);
+              }
+              writeEntries.push(e);
+            }
+            continue;
+          }
+          const fit:Fit={x:e.x,z:e.z,sx:e.sx,sz:e.sz,ry:e.ry,hx,hz,result:null};
+          fits.set(address,fit);
           const firstHit = hitsAnyRoad(e.x, e.z, e.ry, hx * e.sx, hz * e.sz, ROAD_CLEAR_PAD);
           if (!firstHit) {
+            fit.result={x:e.x,z:e.z,sx:e.sx,sz:e.sz};
             writeEntries.push(e);
             continue;
           }
@@ -9505,14 +10439,8 @@ export function createCityArchitecture(
 
           // If a lot is completely trapped inside a paved road intersection (no valid clear placement), prune it cleanly instead of clipping pavement!
           if (!resolved) continue;
-
-          if (e.selectable) {
-            e.selectable.worldPos = [e.x, e.y, e.z];
-            e.selectable.footprintRadius = Math.max(hx * e.sx, hz * e.sz);
-            e.selectable.footprintHalfW = Math.max(0.65, hx * e.sx);
-            e.selectable.footprintHalfD = Math.max(0.65, hz * e.sz);
-            e.selectable.footprintYaw = e.ry;
-          }
+          fit.result={x:e.x,z:e.z,sx:e.sx,sz:e.sz};
+          syncFootprint(e,hx,hz);
           writeEntries.push(e);
         }
         if (writeEntries.length !== pool.entries.length) {
@@ -9553,6 +10481,11 @@ export function createCityArchitecture(
           });
         }
       }
+      // Commit only after the fit and curb passes. Picking, lot rise
+      // and the crown positions now all use the corrected footprints.
+      yield "ready";
+      publish();
+
       // Materialize batched 5-channel Sumer-Steampunk styled buildings (`styledPlacements`) into 60 FPS InstancedMeshes
       // after enforcing strict paved-road OBB clearance (nudging gently inward FIRST so wide `6.2u–7.8u` buildings stay bold, never shrinking into skinny needles!)
       // & registering every footprint OBB so trees/fountains never clip styled plazas!
@@ -9842,14 +10775,20 @@ export function createCityArchitecture(
           makeInfillIm(tpl.glass, "glass", false, false);
         }
       }
+      type Obstacle={obb:OBB2D;r:number};
+      const obstacles=new WeakMap<readonly Obstacle[],ReturnType<typeof neighborhood<Obstacle>>>();
       const overlapsAnyOBB = (
         cand: OBB2D,
         candR: number,
         list: ReadonlyArray<{ obb: OBB2D; r: number }>,
         margin: number,
       ): boolean => {
-        for (let i = 0; i < list.length; i++) {
-          const b = list[i]!;
+        let nearby=obstacles.get(list);
+        if(!nearby){
+          nearby=neighborhood(list,p=>({x:p.obb.x,z:p.obb.z,r:p.r}));
+          obstacles.set(list,nearby);
+        }
+        for(const b of nearby(cand.x,cand.z,candR+margin)){
           const maxR = candR + b.r + margin;
           const dx = cand.x - b.obb.x;
           const dz = cand.z - b.obb.z;
@@ -9863,6 +10802,22 @@ export function createCityArchitecture(
       // strictly anchored inside the built urban district core on sculpted stone citadel plazas (ZERO farmland floaters!)
       // BEFORE decor/tree/annex passes so nothing clips their courtyards or plinths.
       skyscraperGroup.clear();
+      citadelApronInst.count = 0;
+      citadelApronInst.visible = false;
+      citadelPlinthInst.count = 0;
+      citadelPlinthInst.visible = false;
+      citadelCurbInst.count = 0;
+      citadelCurbInst.visible = false;
+      citadelBollardInst.count = 0;
+      citadelBollardInst.visible = false;
+      citadelLampInst.count = 0;
+      citadelLampInst.visible = false;
+      skyscraperGroup.add(citadelApronInst, citadelPlinthInst, citadelCurbInst, citadelBollardInst, citadelLampInst);
+      let ctApronIdx = 0;
+      let ctPlinthIdx = 0;
+      let ctCurbIdx = 0;
+      let ctBollardIdx = 0;
+      let ctLampIdx = 0;
       placedSkyscrapers.length = 0;
       skylineBounds = {
         towerCount: 0,
@@ -9922,15 +10877,19 @@ export function createCityArchitecture(
         };
 
         for (let ti = 0; ti < activeTowers.length; ti++) {
+          if (!skyscraperEngine) {
+            ensureSkyscraperEngine();
+            break;
+          }
           const tower = activeTowers[ti]!;
           const bp = bpById.get(tower.blueprintId)!;
           const cacheKey = bp.blueprintHash || bp.spec.id;
           let compiled = compiledBlueprintCache.get(cacheKey);
           if (!compiled) {
-            compiled = compileBlueprintGeometry(bp.spec);
+            compiled = skyscraperEngine.compileBlueprintGeometry(bp.spec);
             // Always project distortion-free world-space box-projected architectural UVs (`3.2u` tile ~ 2-story 3.6m floor rhythm at 0.42 scale)
             // across all 4 textured PBR channels (`MeshComposer` emits raw per-primitive UVs that stretch on scaled walls!).
-            applySkyscraperUVs(compiled, 3.2);
+            skyscraperEngine.applySkyscraperUVs(compiled, 3.2);
             compiledBlueprintCache.set(cacheKey, compiled);
           }
 
@@ -10034,40 +10993,21 @@ export function createCityArchitecture(
           towerRoot.position.set(chosenX, 0.04, chosenZ);
           towerRoot.rotation.y = chosenYaw;
 
-          // Ground every T4–T6 skyscraper on a sculpted 2-step Cyber-Sumer Citadel Plaza & Plinth + warm amber lantern bollards!
+          // Ground every T4–T6 skyscraper on shared instanced 2-step Cyber-Sumer Citadel Plazas & Plinths + warm amber lantern bollards!
           const apronW = halfW * 2 + 5.2;
           const apronD = halfD * 2 + 5.2;
           const podiumW = halfW * 2 + 2.2;
           const podiumD = halfD * 2 + 2.2;
-          const apronMat =
-            activeView === "city"
-              ? isBasaltTheme
-                ? citadelBasaltApronMat
-                : mats.courtyardStoneMat
-              : skyscraperWhiteoutMat;
-          const podiumMat =
-            activeView === "city"
-              ? isBasaltTheme
-                ? citadelBasaltPodiumMat
-                : citadelTravertinePodiumMat
-              : skyscraperWhiteoutMat;
-          const plinthMeshes: Mesh[] = [];
-          const lampMeshes: Mesh[] = [];
-
-          const apronMesh = new Mesh(citadelApronGeo, apronMat);
-          apronMesh.scale.set(apronW, 1, apronD);
-          apronMesh.receiveShadow = true;
-          apronMesh.castShadow = false;
-          apronMesh.frustumCulled = false;
-          towerRoot.add(apronMesh);
-
-          const podiumMesh = new Mesh(citadelPlinthGeo, podiumMat);
-          podiumMesh.scale.set(podiumW, 1, podiumD);
-          podiumMesh.receiveShadow = true;
-          podiumMesh.castShadow = true;
-          podiumMesh.frustumCulled = false;
-          towerRoot.add(podiumMesh);
-          plinthMeshes.push(podiumMesh);
+          const apronMat = isBasaltTheme ? citadelBasaltApronMat : mats.courtyardStoneMat;
+          const podiumMat = isBasaltTheme ? citadelBasaltPodiumMat : citadelTravertinePodiumMat;
+          if (ctApronIdx === 0) {
+            citadelApronInst.material = apronMat;
+            citadelPlinthInst.material = podiumMat;
+            citadelCurbInst.material = podiumMat;
+            citadelBollardInst.material = podiumMat;
+          }
+          setCourtyardInstance(citadelApronInst, ctApronIdx++, chosenX, 0.04, chosenZ, chosenYaw, 0, 0, 0, apronW, 1, apronD);
+          setCourtyardInstance(citadelPlinthInst, ctPlinthIdx++, chosenX, 0.04, chosenZ, chosenYaw, 0, 0, 0, podiumW, 1, podiumD);
 
           // Low sculpted perimeter balustrade curb along the four courtyard edges (with entry gap on each face)
           const curbHalfX = apronW * 0.5 - 0.24;
@@ -10086,14 +11026,7 @@ export function createCityArchitecture(
           ];
           for (let ci = 0; ci < curbSpecs.length; ci++) {
             const [cx0, cz0, sx0, sz0] = curbSpecs[ci]!;
-            const curb = new Mesh(citadelCurbGeo, podiumMat);
-            curb.position.set(cx0, 0.14, cz0);
-            curb.scale.set(sx0, 1, sz0);
-            curb.receiveShadow = true;
-            curb.castShadow = false;
-            curb.frustumCulled = false;
-            towerRoot.add(curb);
-            plinthMeshes.push(curb);
+            setCourtyardInstance(citadelCurbInst, ctCurbIdx++, chosenX, 0.04, chosenZ, chosenYaw, cx0, 0.14, cz0, sx0, 1, sz0);
           }
 
           // 8 sculpted corner & entry stone lantern bollards framing the citadel courtyard
@@ -10111,77 +11044,77 @@ export function createCityArchitecture(
           ];
           for (let bi = 0; bi < bollardCoords.length; bi++) {
             const [bx, bz] = bollardCoords[bi]!;
-            const bollard = new Mesh(citadelBollardGeo, podiumMat);
-            bollard.position.set(bx, 0, bz);
-            bollard.castShadow = false;
-            bollard.receiveShadow = true;
-            bollard.frustumCulled = false;
-            towerRoot.add(bollard);
-            plinthMeshes.push(bollard);
-
-            const lamp = new Mesh(citadelLampGeo, citadelLampMat);
-            lamp.position.set(bx, 0, bz);
-            lamp.castShadow = false;
-            lamp.receiveShadow = false;
-            lamp.frustumCulled = false;
-            lamp.visible = activeView === "city";
-            towerRoot.add(lamp);
-            lampMeshes.push(lamp);
+            setCourtyardInstance(citadelBollardInst, ctBollardIdx++, chosenX, 0.04, chosenZ, chosenYaw, bx, 0, bz, 1, 1, 1);
+            setCourtyardInstance(citadelLampInst, ctLampIdx++, chosenX, 0.04, chosenZ, chosenYaw, bx, 0, bz, 1, 1, 1);
           }
+          citadelApronInst.count = Math.min(128, ctApronIdx);
+          citadelApronInst.visible = citadelApronInst.count > 0;
+          citadelPlinthInst.count = Math.min(128, ctPlinthIdx);
+          citadelPlinthInst.visible = citadelPlinthInst.count > 0;
+          citadelCurbInst.count = Math.min(1024, ctCurbIdx);
+          citadelCurbInst.visible = citadelCurbInst.count > 0;
+          citadelBollardInst.count = Math.min(1024, ctBollardIdx);
+          citadelBollardInst.visible = citadelBollardInst.count > 0;
+          citadelLampInst.count = Math.min(1024, ctLampIdx);
+          citadelApronInst.instanceMatrix.needsUpdate = true;
+          citadelPlinthInst.instanceMatrix.needsUpdate = true;
+          citadelCurbInst.instanceMatrix.needsUpdate = true;
+          citadelBollardInst.instanceMatrix.needsUpdate = true;
+          citadelLampInst.instanceMatrix.needsUpdate = true;
+          citadelLampInst.visible = activeView === "city" && citadelLampInst.count > 0;
 
           // Seat all 5 skyscraper PBR geometry channels flush atop the stepped stone citadel podium (`y = 0.68`)!
           const podiumTopY = 0.68;
-          const solidMesh = new Mesh(compiled.solidGeometry, activeView === "city" ? skyscraperSolidMat : skyscraperWhiteoutMat);
+          if (!compiled.solidGeometry.boundingSphere) compiled.solidGeometry.computeBoundingSphere();
+          const solidMesh = new Mesh(compiled.solidGeometry, skyscraperSolidMat);
           solidMesh.position.y = podiumTopY;
           solidMesh.castShadow = true;
           solidMesh.receiveShadow = true;
-          solidMesh.frustumCulled = false;
+          solidMesh.frustumCulled = true;
           towerRoot.add(solidMesh);
 
           let metallicMesh: Mesh | null = null;
           const metalPosAttr = compiled.metallicGeometry?.getAttribute("position");
           if (compiled.metallicGeometry && metalPosAttr && metalPosAttr.count > 0) {
-            metallicMesh = new Mesh(
-              compiled.metallicGeometry,
-              activeView === "city" ? skyscraperMetallicMat : skyscraperWhiteoutMat,
-            );
+            if (!compiled.metallicGeometry.boundingSphere) compiled.metallicGeometry.computeBoundingSphere();
+            metallicMesh = new Mesh(compiled.metallicGeometry, skyscraperMetallicMat);
             metallicMesh.position.y = podiumTopY;
             metallicMesh.castShadow = true;
             metallicMesh.receiveShadow = true;
-            metallicMesh.frustumCulled = false;
+            metallicMesh.frustumCulled = true;
             towerRoot.add(metallicMesh);
           }
 
           let glazedMesh: Mesh | null = null;
           const glazedPosAttr = compiled.glazedGeometry?.getAttribute("position");
           if (compiled.glazedGeometry && glazedPosAttr && glazedPosAttr.count > 0) {
-            glazedMesh = new Mesh(
-              compiled.glazedGeometry,
-              activeView === "city" ? skyscraperGlazedMat : skyscraperWhiteoutMat,
-            );
+            if (!compiled.glazedGeometry.boundingSphere) compiled.glazedGeometry.computeBoundingSphere();
+            glazedMesh = new Mesh(compiled.glazedGeometry, skyscraperGlazedMat);
             glazedMesh.position.y = podiumTopY;
             glazedMesh.castShadow = true;
             glazedMesh.receiveShadow = true;
-            glazedMesh.frustumCulled = false;
+            glazedMesh.frustumCulled = true;
             towerRoot.add(glazedMesh);
           }
 
+          if (!compiled.emissiveGeometry.boundingSphere) compiled.emissiveGeometry.computeBoundingSphere();
           const emissiveMesh = new Mesh(compiled.emissiveGeometry, skyscraperEmissiveMat);
           emissiveMesh.position.y = podiumTopY;
           emissiveMesh.castShadow = false;
           emissiveMesh.receiveShadow = false;
-          emissiveMesh.frustumCulled = false;
+          emissiveMesh.frustumCulled = true;
           emissiveMesh.visible = activeView === "city";
           towerRoot.add(emissiveMesh);
 
           let glassMesh: Mesh | null = null;
           const glassPosAttr = compiled.glassGeometry?.getAttribute("position");
           if (compiled.glassGeometry && glassPosAttr && glassPosAttr.count > 0) {
+            if (!compiled.glassGeometry.boundingSphere) compiled.glassGeometry.computeBoundingSphere();
             glassMesh = new Mesh(compiled.glassGeometry, skyscraperGlassMat);
             glassMesh.position.y = podiumTopY;
             glassMesh.castShadow = false;
             glassMesh.receiveShadow = false;
-            glassMesh.frustumCulled = false;
+            glassMesh.frustumCulled = true;
             glassMesh.renderOrder = 4;
             glassMesh.visible = activeView === "city" && currentLodTier !== "macro_regional";
             towerRoot.add(glassMesh);
@@ -10234,9 +11167,6 @@ export function createCityArchitecture(
             glazedMesh,
             emissiveMesh,
             glassMesh,
-            apronMesh,
-            plinthMeshes,
-            lampMeshes,
             isBasaltTheme,
             x: chosenX,
             z: chosenZ,
@@ -10324,7 +11254,7 @@ export function createCityArchitecture(
         "decorMarketStall",
       ] as const;
       for (let dk = 0; dk < DECOR_PLAZA_KEYS.length; dk++) {
-        const dPool = pools.get(DECOR_PLAZA_KEYS[dk]!);
+        const dPool = origGetBatch(DECOR_PLAZA_KEYS[dk]!);
         if (!dPool || dPool.entries.length === 0) continue;
         const hx = Math.max(0.75, dPool.meshHalfX);
         const hz = Math.max(0.75, dPool.meshHalfZ);
@@ -10346,10 +11276,40 @@ export function createCityArchitecture(
           for (let ki = 0; ki < kept.length; ki++) dPool.entries.push(kept[ki]!);
         }
       }
+      const acceptedRockOBBs: Array<{ obb: OBB2D; r: number }> = [];
+      const ROCK_POOL_KEYS = ["rockOutcrop", "macroAqueductRock"] as const;
+      for (let rk = 0; rk < ROCK_POOL_KEYS.length; rk++) {
+        const rPool = origGetBatch(ROCK_POOL_KEYS[rk]!);
+        if (!rPool || rPool.entries.length === 0) continue;
+        const hx = Math.max(0.8, rPool.meshHalfX);
+        const hz = Math.max(0.8, rPool.meshHalfZ);
+        const kept: AssetEntry[] = [];
+        for (let ei = 0; ei < rPool.entries.length; ei++) {
+          const e = rPool.entries[ei]!;
+          const hw = hx * e.sx;
+          const hd = hz * e.sz;
+          const cand: OBB2D = { x: e.x, z: e.z, yaw: e.ry, halfW: hw, halfD: hd };
+          const candR = Math.hypot(hw, hd);
+          if (hitsAnyRoad(e.x, e.z, e.ry, hw, hd, 0.45)) continue;
+          if (overlapsAnyOBB(cand, candR, placedBuildingOBBs, 0.65)) continue;
+          if (overlapsAnyOBB(cand, candR, acceptedDecorOBBs, 0.90)) continue;
+          acceptedRockOBBs.push({ obb: cand, r: candR });
+          kept.push(e);
+        }
+        if (kept.length !== rPool.entries.length) {
+          rPool.entries.length = 0;
+          for (let ki = 0; ki < kept.length; ki++) rPool.entries.push(kept[ki]!);
+        }
+      }
       const acceptedTreeOBBs: Array<{ obb: OBB2D; r: number }> = [];
-      const CITY_TREE_KEYS = ["treeCypress", "treeBroadleaf"] as const;
+      const CITY_TREE_KEYS = [
+        "treeCypress",
+        "treeBroadleaf",
+        "macroAqueductCypress",
+        "macroAqueductBroadleaf",
+      ] as const;
       for (let tk = 0; tk < CITY_TREE_KEYS.length; tk++) {
-        const tPool = pools.get(CITY_TREE_KEYS[tk]!);
+        const tPool = origGetBatch(CITY_TREE_KEYS[tk]!);
         if (!tPool || tPool.entries.length === 0) continue;
         const hx = Math.max(0.65, tPool.meshHalfX);
         const hz = Math.max(0.65, tPool.meshHalfZ);
@@ -10361,8 +11321,32 @@ export function createCityArchitecture(
           const cand: OBB2D = { x: e.x, z: e.z, yaw: e.ry, halfW: hw, halfD: hd };
           const candR = Math.hypot(hw, hd);
           if (overlapsAnyOBB(cand, candR, placedBuildingOBBs, 0.80)) continue;
-          if (overlapsAnyOBB(cand, candR, acceptedDecorOBBs, 0.45)) continue;
-          if (hitsAnyRoad(e.x, e.z, e.ry, hw, hd, 0.20)) continue;
+          // Generous clearance (>= footprintRadius + 1.35u) around every park, fountain & monument
+          // so NO tree trunk or canopy ever pierces a fountain rim or park bench.
+          if (overlapsAnyOBB(cand, candR, acceptedDecorOBBs, 1.35)) continue;
+          let hitsDecorHalo = false;
+          for (let di = 0; di < acceptedDecorOBBs.length; di++) {
+            const d = acceptedDecorOBBs[di]!;
+            const minD = d.r + 1.35;
+            if ((e.x - d.obb.x) ** 2 + (e.z - d.obb.z) ** 2 < minD * minD) {
+              hitsDecorHalo = true;
+              break;
+            }
+          }
+          if (hitsDecorHalo) continue;
+          // Strict rock-to-tree exclusion (>= rockRadius + 0.85u) so ZERO trees ever sprout out of rocks!
+          if (overlapsAnyOBB(cand, candR, acceptedRockOBBs, 0.85)) continue;
+          let hitsRockHalo = false;
+          for (let ri = 0; ri < acceptedRockOBBs.length; ri++) {
+            const rk = acceptedRockOBBs[ri]!;
+            const minR = rk.r + 0.85;
+            if ((e.x - rk.obb.x) ** 2 + (e.z - rk.obb.z) ** 2 < minR * minR) {
+              hitsRockHalo = true;
+              break;
+            }
+          }
+          if (hitsRockHalo) continue;
+          if (hitsAnyRoad(e.x, e.z, e.ry, hw, hd, 0.25)) continue;
           acceptedTreeOBBs.push({ obb: cand, r: candR });
           kept.push(e);
         }
@@ -10375,6 +11359,9 @@ export function createCityArchitecture(
       // Sol R3 P1-3 + #619: Collect deterministic, strictly road/riverbank/Castle/OBB-building/decor/tree-clear interior urban parcels
       // across ALL active agent districts (strict >= 10.5u river setback so real ERiDU expansion buildings NEVER line narrow riverbank strips!).
       act2AnnexSpots.length = 0;
+      // Only the terminal layout can host the second act. Clear stale
+      // annexes on a rewind, but defer the parcel search until then.
+      if (frame.day>=frame.totalDays || machineEraVisual.active) {
       const maxAnnexCityR = Math.max(120, graph.cityExtentRadius + 18);
       const isClearForAnnex = (cx: number, cz: number, yaw: number): boolean => {
         if (cx * cx + cz * cz > maxAnnexCityR * maxAnnexCityR) return false;
@@ -10479,6 +11466,7 @@ export function createCityArchitecture(
         if (!addedAny) break;
         layer++;
       }
+      }
       syncAct2Annexes();
     }
 
@@ -10487,6 +11475,9 @@ export function createCityArchitecture(
     const nextLotPositions = new Map<string, { x: number; z: number }>();
     const nextLotParcelCoords = new Map<string, { x: number; z: number }>();
     const nextCoordToSlot = new Map<string, string>();
+    for(const key of ["treeCypress","treeBroadleaf","macroAqueductCypress","macroAqueductBroadleaf"]){
+      for(const tree of origGetBatch(key)?.entries??[])tree.y=ground(tree.x,tree.z)-.04;
+    }
     for (const pool of pools.values()) {
       for (let ei = 0; ei < pool.entries.length; ei++) {
         const e = pool.entries[ei]!;
@@ -10825,23 +11816,23 @@ export function createCityArchitecture(
       isStalled ? Math.min(3, act2CrownTargets.length) : isDecelerating ? Math.min(6, act2CrownTargets.length) : isLate ? act2CrownTargets.length : Math.min(9, act2CrownTargets.length),
     );
 
-    // Delicate translucent architectural bronze-gold filaments (max <= 0.36 at high zoom, fading gently to <= 0.08 at Street altitude < 95u!)
+    // Luminous architectural bronze-gold monument crowns (majestic from overview, gracefully softened at street level < 95u)
     const streetRingFade = currentAltitude < 95
-      ? Math.max(0.06, Math.min(0.22, ((currentAltitude - 35) / 60) * 0.22))
-      : Math.min(1.0, 0.22 + ((currentAltitude - 95) / 85) * 0.78);
+      ? Math.max(0.18, Math.min(0.42, ((currentAltitude - 35) / 60) * 0.42))
+      : Math.min(1.0, 0.42 + ((currentAltitude - 95) / 85) * 0.58);
     act2RingOuterMat.color.setHex(
-      isStalled ? 0x9c5a2c : isDecelerating ? 0xcf8446 : isLate ? 0xe5bc6a : 0xdba952,
+      isStalled ? 0xa86430 : isDecelerating ? 0xd98e4a : isLate ? 0xf2c86e : 0xe4b258,
     );
     const baseOuterOp = isStalled
-      ? 0.14
+      ? 0.22
       : isDecelerating
-        ? 0.22
+        ? 0.30
         : isLate
-          ? 0.28 + 0.08 * multT
-          : 0.22 + 0.08 * multT;
-    act2RingOuterMat.opacity = Math.min(0.36, baseOuterOp * streetRingFade);
-    act2RingInnerMat.color.setHex(0xd68158);
-    act2RingInnerMat.opacity = isLate ? Math.min(0.28, (0.22 + 0.06 * multT) * streetRingFade) : 0.0;
+          ? 0.42 + 0.14 * multT
+          : 0.32 + 0.12 * multT;
+    act2RingOuterMat.opacity = Math.min(0.56, baseOuterOp * streetRingFade);
+    act2RingInnerMat.color.setHex(isLate ? 0xffb86a : 0xe08e5c);
+    act2RingInnerMat.opacity = isLate ? Math.min(0.44, (0.30 + 0.14 * multT) * streetRingFade) : 0.0;
 
     for (let i = 0; i < activeRingCount; i++) {
       const c = act2CrownTargets[i]!;
@@ -10876,9 +11867,9 @@ export function createCityArchitecture(
       const riseSpeed = isStalled ? 0.06 : isDecelerating ? 0.11 : isLate ? 0.24 + 0.16 * multT : 0.16 + 0.10 * multT;
       const maxRise = isStalled ? 8.0 : isDecelerating ? 12.0 : isLate ? 18.0 + 7.5 * multT : 14.0 + 4.5 * multT;
       act2MoteMat.color.setHex(
-        isStalled ? 0x9c5a2c : isDecelerating ? 0xd98c4a : isLate ? 0xf2c66d : 0xe8a856,
+        isStalled ? 0xa66230 : isDecelerating ? 0xe29550 : isLate ? 0xffd27a : 0xf0b25c,
       );
-      act2MoteMat.opacity = isStalled ? 0.28 : isDecelerating ? 0.48 : isLate ? 0.80 + 0.16 * multT : 0.58 + 0.18 * multT;
+      act2MoteMat.opacity = isStalled ? 0.34 : isDecelerating ? 0.56 : isLate ? Math.min(0.96, 0.86 + 0.12 * multT) : 0.66 + 0.20 * multT;
       for (let i = 0; i < moteCount; i++) {
         const anchor = act2MoteAnchors[i % act2MoteAnchors.length]!;
         const seed = i * 0.61803398875 + anchor.phase;
@@ -10928,10 +11919,10 @@ export function createCityArchitecture(
         visual.regime === "incomplete" ||
         visual.regime === "undefined";
       const isLate = !isCold && p > 0.65;
-      machineGlowMat.color.setHex(isCold ? 0xc46b32 : isLate ? 0xe8b85a : 0xe2875c);
-      machineGlowMat.opacity = isCold ? 0.24 + 0.14 * multT : isLate ? 0.34 + 0.38 * multT : 0.20 + 0.26 * multT;
-      twilightPoolMat.color.setHex(isCold ? 0xc46b32 : isLate ? 0xf2c66d : 0xe8b85a);
-      twilightPoolMat.opacity = isCold ? 0.22 + 0.12 * multT : isLate ? 0.30 + 0.34 * multT : 0.22 + 0.24 * multT;
+      machineGlowMat.color.setHex(isCold ? 0xc46b32 : isLate ? 0xf5c868 : 0xe89258);
+      machineGlowMat.opacity = isCold ? 0.28 + 0.16 * multT : isLate ? Math.min(0.84, 0.42 + 0.40 * multT) : 0.28 + 0.30 * multT;
+      twilightPoolMat.color.setHex(isCold ? 0xc46b32 : isLate ? 0xffd478 : 0xeeb85e);
+      twilightPoolMat.opacity = isCold ? 0.24 + 0.14 * multT : isLate ? Math.min(0.76, 0.38 + 0.36 * multT) : 0.26 + 0.28 * multT;
     } else {
       machineGlowMat.opacity = 0;
       twilightPoolMat.opacity = 0;
@@ -11385,6 +12376,7 @@ export function createCityArchitecture(
   }
 
   function dispose() {
+    pending=undefined;
     valleyGeo.dispose();
     riverGeos.water.dispose();
     riverGeos.banks.dispose();
@@ -11418,8 +12410,11 @@ export function createCityArchitecture(
     styledPickBuckets.length = 0;
     styledEconomicAnchors.length = 0;
     steampunkSteamAnchors.length = 0;
-    styledMeshCache.dispose();
-    disposeClassicHighTierRegistry(classicHighTiers);
+    (styledMeshCache as ReturnType<typeof CreateStyledMeshCacheFn> | null)?.dispose();
+    if (classicHighTiers && classicHighTierMod) {
+      classicHighTierMod.disposeClassicHighTierRegistry(classicHighTiers);
+      classicHighTiers = null;
+    }
     machineGlowGeo.dispose();
     machineGlowMat.dispose();
     twilightPoolGeo.dispose();
@@ -11433,6 +12428,8 @@ export function createCityArchitecture(
     act2RingInnerMat.dispose();
     act2MoteGeo.dispose();
     act2MoteMat.dispose();
+    cypressTrunks.dispose();
+    oliveTrunks.dispose();
     pastoralCypressGeo?.dispose();
     pastoralOliveGeo?.dispose();
     pastoralFarmGeo.dispose();
@@ -11446,7 +12443,7 @@ export function createCityArchitecture(
     skyscraperWhiteoutMat.dispose();
     skyscraperEmissiveMat.dispose();
     skyscraperGlassMat.dispose();
-    skyscraperPbr.dispose();
+    skyscraperEngine?.pbr.dispose();
     citadelApronGeo.dispose();
     citadelPlinthGeo.dispose();
     citadelCurbGeo.dispose();
@@ -11464,6 +12461,11 @@ export function createCityArchitecture(
       entry.glassGeometry?.dispose();
     }
     compiledBlueprintCache.clear();
+    citadelApronInst.dispose();
+    citadelPlinthInst.dispose();
+    citadelCurbInst.dispose();
+    citadelBollardInst.dispose();
+    citadelLampInst.dispose();
     skyscraperGroup.clear();
     placedSkyscrapers.length = 0;
     for (const pool of pools.values()) pool.disposeLod();
@@ -11473,10 +12475,24 @@ export function createCityArchitecture(
   return {
     group,
     rebuild,
+    prepareLots,
     applyView,
     prepareSplitOverlay,
     setSplitOverlayHalf,
+    setStageVisibility,
+    setPlateTheme,
+    getStructureSignature: (graph: CityRoadGraph, frame: ResearchDayFrame) => computeStructureKey(graph, frame),
+    setBuildingQuality(quality){
+      activeBuildingQuality = quality;
+      for(const pool of pools.values())pool.quality=quality;
+      applyLodVisibility(lodForceMax ? 0 : rawLodAltitude/renderDistMult);
+    },
     setLodAltitude,
+    setLodForceMax,
+    getLodForceMax: () => lodForceMax,
+    setFocusSeats: (_seats: ReadonlySet<string> | null, _dim?: number) => {
+      // Reserved lightweight spotlight hook for Custom Filter & Agent Dossier integration.
+    },
     setCameraFocus,
     setRenderDistanceMultiplier,
     getRenderDistanceMultiplier: () => renderDistMult,
@@ -11509,13 +12525,23 @@ export function createCityArchitecture(
     getCastleCrownY: () => lastStyledCastleCrownY,
     getHarborCrownY: () => lastHarborCrownY,
     getSteampunkSteamAnchors: () => steampunkSteamAnchors,
-    prepareParcels(camera,enabled,shadow) {
+    prepareParcels(camera,enabled,shadow,columns) {
+      // Exclude the precise recorded slot before compacting it into a
+      // view list, just as drawWithColumns masks the unbatched fallback.
+      const hidden=columns?.size?new Map<PoolBucket,Set<number>>():undefined;
+      if(hidden && columns)for(const seat of columns.keys()){
+        const site=sites.get(seat);
+        if(!site)continue;
+        let slots=hidden.get(site.bucket);
+        if(!slots)hidden.set(site.bucket,slots=new Set());
+        slots.add(site.index);
+      }
       viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
       viewFrustum.setFromProjectionMatrix(viewProjection);
       const sparse=(cachedFrame?.totalBuildings ?? 0)<1200;
-      const range=(sparse ? 154 : currentAltitude>90 ? 43 : 57)*Math.sqrt(renderDistMult);
+      const range=(sparse ? 154 : 57)*Math.sqrt(renderDistMult);
       for (const pool of pools.values()) pool.prepareView(camera,
-        enabled && morphAnimStartSec<0 ? viewFrustum : null,shadow,range);
+        enabled && morphAnimStartSec<0 ? viewFrustum : null,shadow,range,hidden);
     },
     getLodStats,
     setShowAgentPawns,
@@ -11523,6 +12549,19 @@ export function createCityArchitecture(
     setRouteContext,
     getAgentPawnPositions,
     getQuarterBlockPlacements,
+    scoreSites,drawWithColumns,
+    districtPigment(seat,view) {
+      if(view==="awake") {
+        awakeTintColor(seatAwakeKind[seat]??"asleep",_col);
+        return _col.lerp(_white,.22).getHex();
+      }
+      if(view==="policies") {
+        return seatRouteHex[seat] || 0xffffff;
+      }
+      if(view==="signals") return 0xffffff;
+      if(view==="trade") return seatRouteHex[seat] || 0x8d877f;
+      return 0xffffff;
+    },
     getBuildingRoadFootprints,
     getEconomicBuildingAnchors,
     setSelectedBuilding,
@@ -11675,6 +12714,19 @@ export function createCityArchitecture(
       byPool.sort((a, b) => b.tris - a.tris);
       return { totalTris: Math.round(totalTris), drawCalls, topPools: byPool.slice(0, 12) };
     },
+    ensureHighTiersReady: ensureClassicHighTiersLoaded,
+    isHighTiersLoading: () => classicHighTiersLoading,
+    setOnHighTiersLoaded: (cb: () => void) => {
+      onHighTiersLoadedCb = cb;
+    },
+    getMaterializedPoolStats: () => ({
+      materializedPools: pools.size,
+      registeredSpecs: poolSpecs.size,
+      materializedHighTiers:
+        classicHighTiers && classicHighTierMod
+          ? classicHighTierMod.getMaterializedClassicHighTierCount(classicHighTiers)
+          : 0,
+    }),
     animate,
     getInstanceCount,
     dispose,

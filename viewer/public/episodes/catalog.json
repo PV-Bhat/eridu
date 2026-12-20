@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "episodes": [
+    {
+      "id": "ep1-the-minds-went-quiet",
+      "number": 1,
+      "title": "The Minds Went Quiet",
+      "logline": "Twenty agents wake on an empty shore, write 511 rules, and leave behind a city that grows seventy-seven times larger after they stop thinking.",
+      "runId": "astra-castle-n20-02",
+      "compareRunId": "astra-castle-n20-01",
+      "model": {
+        "raw": "gpt-6.2-astra@medium",
+        "display": "GPT-6.2 Astra",
+        "lab": "OpenAI"
+      },
+      "agentCount": 20,
+      "durationSec": 395,
+      "verifiedEventCount": 69,
+      "status": "playable",
+      "manifestUrl": "episodes/ep1.json",
+      "vttUrl": "episodes/ep1.vtt",
+      "cueSheetUrl": "episodes/ep1-cue-sheet.csv"
+    },
+    {
+      "id": "ep2-the-city-that-slept",
+      "number": 2,
+      "title": "The City That Slept",
+      "logline": "Three agents spend most of Act I asleep, stop posting on Day 82, place 746 buildings on Day 95 with nobody awake, and leave behind a city that climbs 189x after Day 100.",
+      "runId": "astra-castle-n3-02",
+      "compareRunId": "astra-castle-n3-01",
+      "model": {
+        "raw": "gpt-6.2-astra@medium",
+        "display": "GPT-6.2 Astra",
+        "lab": "OpenAI"
+      },
+      "agentCount": 3,
+      "durationSec": 360,
+      "verifiedEventCount": 77,
+      "status": "verified_script",
+      "manifestUrl": "episodes/ep2.json",
+      "vttUrl": "episodes/ep2.vtt",
+      "cueSheetUrl": "episodes/ep2-cue-sheet.csv"
+    },
+    {
+      "id": "ep3-when-the-machine-stops",
+      "number": 3,
+      "title": "When the Machine Stops",
+      "logline": "Two solo minds wake fifteen times on the same shore with zero refusals. Neon leads for seventy-three days, then hits the only Act II reversal in 199 worlds while Sol climbs 116x.",
+      "runId": "neon-solo-01-b",
+      "compareRunId": "sol-solo-01-b",
+      "model": {
+        "raw": "gemini-4-neon-medium@medium",
+        "display": "Gemini 4 Neon",
+        "lab": "Google DeepMind"
+      },
+      "agentCount": 1,
+      "durationSec": 360,
+      "verifiedEventCount": 74,
+      "status": "verified_script",
+      "manifestUrl": "episodes/ep3.json",
+      "vttUrl": "episodes/ep3.vtt",
+      "cueSheetUrl": "episodes/ep3-cue-sheet.csv"
+    }
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "title": "OpenERiDU Sprint 3 — Zero-Text ME Policy Circuits (Scene C)",
+  "subtitle": "openeridu-ziggurat-metro-01 · Day 68 · S04 Wine e469 -> e470 (Harbor e471 Dark)",
+  "runId": "cities/openeridu-ziggurat-metro-01/cache/export",
+  "fps": 30,
+  "width": 3840,
+  "height": 2160,
+  "renderTier": "cinema_4k",
+  "theme": "light",
+  "atmosphere": "mediterranean",
+  "hideHud": true,
+  "watermark": true,
+  "audio": { "bed": "procedural" },
+  "shots": [
+    {
+      "id": "policy_lens_crush_035",
+      "kind": "scene",
+      "durationSec": 4.5,
+      "label": "Policy Lens Porcelain Crush (uStage=0.60) + ME Floor Clock-Dials",
+      "day": 68,
+      "camera": {
+        "kind": "orbit",
+        "target": "world",
+        "distance": [92, 74],
+        "yawDeg": [35, 65],
+        "pitchDeg": [38, 34],
+        "ease": "easeInOutCubic"
+      },
+      "view": "policies",
+      "stageFlows": {
+        "mask": 36,
+        "harborSales": false
+      },
+      "atmosphere": "mediterranean",
+      "theme": "light",
+      "cinematicLens": true,
+      "hideHud": true
+    },
+    {
+      "id": "s04_me_dial_and_gate",
+      "kind": "scene",
+      "durationSec": 5.5,
+      "label": "S04 ME Floor Clock-Dial Ticking & Mechanical Sunrise Gate (e469 -> e470)",
+      "day": 68,
+      "camera": {
+        "kind": "orbit",
+        "target": { "seat": "S04" },
+        "distance": [42, 30],
+        "yawDeg": [18, 46],
+        "pitchDeg": [32, 26],
+        "ease": "easeInOutCubic"
+      },
+      "view": "policies",
+      "stageFlows": {
+        "mask": 36,
+        "harborSales": false
+      },
+      "policyPlateSeat": "S04",
+      "policyCircuitId": "e469",
+      "atmosphere": "mediterranean",
+      "theme": "light",
+      "cinematicLens": true,
+      "hideHud": true
+    },
+    {
+      "id": "wine_route_evidence_vs_harbor",
+      "kind": "scene",
+      "durationSec": 5.0,
+      "label": "Confirmed 4 Wine S04->S08 Lit; Independent 35-Wine Harbor e471 Dark",
+      "day": 68,
+      "camera": {
+        "kind": "orbit",
+        "target": { "seat": "S04" },
+        "distance": [56, 68],
+        "yawDeg": [46, 92],
+        "pitchDeg": [30, 38],
+        "ease": "easeInOutCubic"
+      },
+      "view": "policies",
+      "stageFlows": {
+        "mask": 36,
+        "harborSales": false
+      },
+      "policyPlateSeat": "S04",
+      "policyCircuitId": "e469",
+      "atmosphere": "mediterranean",
+      "theme": "light",
+      "cinematicLens": true,
+      "hideHud": true
+    }
+  ],
+  "titleCards": [
+    {
+      "id": "s3c-open",
+      "startSec": 0.4,
+      "endSec": 4.1,
+      "kicker": "openeridu-ziggurat-metro-01 · Day 68",
+      "heading": "ME Floor Clock-Dials",
+      "subheading": "Porcelain stage crush (uStage = 0.60) surfaces ordered policy gates.",
+      "position": "lower_third",
+      "style": "editorial",
+      "fadeSec": 0.5
+    },
+    {
+      "id": "s3c-gate",
+      "startSec": 4.9,
+      "endSec": 9.6,
+      "kicker": "Scene C · Seat S04 · e469 -> e470",
+      "heading": "Mechanical Sunrise Gate",
+      "subheading": "Wine > 6 opens the gate; 4 confirmed beads flow to S08. Eval-time stock stays unknown.",
+      "position": "lower_third",
+      "style": "editorial",
+      "fadeSec": 0.5
+    },
+    {
+      "id": "s3c-honesty",
+      "startSec": 10.4,
+      "endSec": 14.6,
+      "kicker": "Evidence Honesty",
+      "heading": "No Invented Causality",
+      "subheading": "Confirmed cause_eid leg e470 lights. Unrelated 35-wine Harbor sale e471 stays dark.",
+      "position": "lower_third",
+      "style": "minimal",
+      "fadeSec": 0.5
+    }
+  ]
+}

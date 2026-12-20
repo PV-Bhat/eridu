@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import * as THREE from "three";
-import { buildAgentIdentityMap } from "./avatar-mannequin";
+import { buildAgentIdentityMap } from "./agent-palette";
 import {
   ARCH_BUDGETS,
   buildBlueprintPreviewGroup,
@@ -115,7 +115,7 @@ const MATERIALS: readonly { id: CyberSumerMaterialId; label: string }[] = [
   { id: "cedar_lattice", label: "Cedar Lattice" },
 ];
 
-const FALLBACK_ARCHCODE = `# OpenEridu ArchCode Lab — Grand Ziggurat Observatory
+const FALLBACK_ARCHCODE = `# Open Eridu ArchCode Lab — Grand Ziggurat Observatory
 ziggurat_tier(y=0, w=26, d=26, h=24, color="#2c2420", trim="#d4a04a")
 colonnade_ring(y=24, r=11, h=14, count=12, color="#d8c8b0")
 for i in range(4):
@@ -125,7 +125,7 @@ for i in range(4):
     lancet_window_bay(y=y + 2, w=w + 0.3, h=14, color="#f5b855", emissive="#f5b855")
 hanging_garden_terrace(y=74, w=15, d=15, color="#3b7a57")
 water_cascade_basin(y=56, x=9, z=0, h=30, color="#2ea8b8")
-observatory_armillary(y=110, r=5.5, color="#e2b466")
+lantern_finial(y=110, r=5.5, color="#e2b466")
 lantern_crown(y=120, r=3.2, color="#f5b855")
 `;
 
@@ -170,7 +170,7 @@ function kitSnippet(model: string, y: number): string {
     case "geodesic_dome": return `geodesic_dome(y=${yy}, r=6, color="#38bdf8", opacity=0.55)`;
     case "ribbed_spire": return `ribbed_spire(y=${yy}, r=4, h=22, color="#e2b466")`;
     case "obelisk_finial": return `obelisk_finial(y=${yy}, w=3, h=18, color="#d4a04a")`;
-    case "observatory_armillary": return `observatory_armillary(y=${yy}, r=5, color="#e2b466")`;
+    case "lantern_finial": return `lantern_finial(y=${yy}, r=5, color="#e2b466")`;
     case "courtyard_cloister": return `courtyard_cloister(y=${yy}, w=18, d=18, h=8, color="#d8c8b0")`;
     case "helical_stair_ribbon": return `helical_stair_ribbon(y=${yy}, r=7, h=24, turns=2, color="#e2b466")`;
     case "lantern_crown": return `lantern_crown(y=${yy}, r=4, color="#f5b855")`;
@@ -213,7 +213,7 @@ function makeStarterModularRecord(spec: BlueprintSpec, idx: number): BlueprintRe
     totalHeightMeters: totalHeight,
     scoreHeightCapMeters: maxHeightForCityScore(STARTER_MODULAR_PRESETS[idx]?.targetScore ?? 500_000),
     blueprintHash: hash,
-    structuralNotes: ["Starter Modular Sumer-Steampunk combination — click Remix to customize any floor, roof, wing, or palette."],
+    structuralNotes: ["Starter Roman-Eridu combination — click Remix to customize any floor, roof, wing, or palette."],
   };
 }
 
@@ -865,7 +865,7 @@ export function BlueprintStudioModal({
       data-theme={theme}
       role="dialog"
       aria-modal="true"
-      aria-label="OpenEridu Modular 3D Building Studio"
+      aria-label="Open Eridu Modular 3D Building Studio"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -873,30 +873,24 @@ export function BlueprintStudioModal({
       <section ref={modalRef} tabIndex={-1} class="oe-studio-modal">
         <header class="oe-studio-head">
           <div class="oe-studio-brand">
-            <span class="oe-studio-crest">OpenEridu</span>
             <div class="oe-studio-titles">
-              <h2>
-                {isLiveCityBlueprints
-                  ? "Modular 3D Building Studio & City Styles"
-                  : "Starter Modular Blueprints & 3D Stack Builder"}
-              </h2>
+              <h2>Blueprint Studio</h2>
               <p>
                 {isLiveCityBlueprints ? (
                   <>
-                    <b>{frame.blueprints!.length}</b> {frame.blueprints!.length === 1 ? "modular combination" : "modular combinations"} ·{" "}
-                    <b>{standingTowersToday}</b> {standingTowersToday === 1 ? "landmark" : "landmarks"} standing on Day {frame.day} · Current city cap{" "}
+                    <b>{frame.blueprints!.length}</b> {frame.blueprints!.length === 1 ? "combination" : "combinations"} ·{" "}
+                    <b>{standingTowersToday}</b> {standingTowersToday === 1 ? "landmark" : "landmarks"} on Day {frame.day} · Height cap{" "}
                     <b>{fmtHeight(maxHeightForCityScore(frame.score))}</b>
                     {activeStyle && ARCHITECTURAL_STYLE_BY_ID[activeStyle] ? (
-                      <> · City Style: <b>{ARCHITECTURAL_STYLE_BY_ID[activeStyle].shortName}</b></>
+                      <> · {ARCHITECTURAL_STYLE_BY_ID[activeStyle].shortName}</>
                     ) : null}
                   </>
                 ) : (
                   <>
-                    Starter Modular Blueprints · Stack <b>32 Sumer-Steampunk modules</b> across <b>8 palettes</b>
+                    Starter blueprints · <b>32 modules</b> across <b>8 palettes</b>
                     {activeStyle && ARCHITECTURAL_STYLE_BY_ID[activeStyle] ? (
-                      <> · Active City Style: <b>{ARCHITECTURAL_STYLE_BY_ID[activeStyle].name}</b></>
+                      <> · {ARCHITECTURAL_STYLE_BY_ID[activeStyle].name}</>
                     ) : null}
-                    {" "}· Peers adopt styles for <b>-15% resources</b>
                   </>
                 )}
               </p>
@@ -911,7 +905,7 @@ export function BlueprintStudioModal({
               class={`oe-studio-tab${tab === "catalog" ? " is-active" : ""}`}
               onClick={() => setTab("catalog")}
             >
-              {isLiveCityBlueprints ? `City Styles (${catalogRecords.length})` : `Starter Modular Blueprints (${catalogRecords.length})`}
+              Browse ({catalogRecords.length})
             </button>
             <button
               type="button"
@@ -920,7 +914,7 @@ export function BlueprintStudioModal({
               class={`oe-studio-tab${tab === "sandbox" ? " is-active" : ""}`}
               onClick={() => setTab("sandbox")}
             >
-              Modular Stack Builder &amp; Lab
+              Edit
             </button>
           </div>
 
@@ -964,7 +958,7 @@ export function BlueprintStudioModal({
 
                 {!isLiveCityBlueprints && (
                   <div class="oe-cat-notice">
-                    <b>Starter Modular Blueprints.</b> No landmarks certified by Day {frame.day} yet — preview curated Sumer-Steampunk stacks or scrub ahead to watch agents originate and adopt styles!
+                    <b>Starter blueprints</b> · Curated Roman-Eridu archetypes ready to inspect or remix before peer adoptions occur.
                   </div>
                 )}
 
@@ -1097,198 +1091,158 @@ export function BlueprintStudioModal({
                 </div>
               </div>
 
-              {/* Right Column: Origination & Cultural Adoption Dossier */}
-              <aside class="oe-dossier-col" aria-label="Style Origination and Adoption Dossier">
-                <div class="oe-adoption-pill">
-                  Originated by {formatSeatLabel(activeOriginator, activeRecord.authorNickname)} ·{" "}
-                  {activeAdoptionCount > 0
-                    ? `Adopted by ${activeAdoptionCount} ${activeAdoptionCount === 1 ? "agent" : "agents"} (-${activeDiscountPct}% resources)`
-                    : `Adopters save −${activeDiscountPct}% resources · none yet`}
+              {/* Right Column: Pinned header + single scroll region for attribution, hash, metrics, notes & JSON + pinned primary action */}
+              <aside class="oe-dossier-col" aria-label="Blueprint details">
+                <div class="oe-dossier-pinned-head">
+                  <div class="oe-dossier-title-row">
+                    <h3 class="oe-dossier-name" title={activeRecord.spec.name}>{activeRecord.spec.name}</h3>
+                    <span class={`oe-tier-pill${activeRecord.spec.tier >= 6 ? " t6" : ""}`}>T{activeRecord.spec.tier}</span>
+                  </div>
+                  <p class="oe-dossier-sub">
+                    {formatSeatLabel(activeOriginator, activeRecord.authorNickname)} ·{" "}
+                    {activeAdoptionCount > 0
+                      ? `Adopted by ${activeAdoptionCount} ${activeAdoptionCount === 1 ? "agent" : "agents"} (−${activeDiscountPct}% resources)`
+                      : `Peers save −${activeDiscountPct}% resources`}
+                  </p>
                 </div>
 
-                <div>
-                  <div class="oe-sec-label">Originator &amp; Cultural Adoption</div>
-                  <div class="oe-prov-card">
-                    <div class="oe-prov-row">
-                      <span>Originated By</span>
-                      {onJumpSeat && agentBySeat.has(activeOriginator) ? (
-                        <button
-                          type="button"
-                          class="oe-author-btn"
-                          onClick={() => {
-                            onClose();
-                            onJumpSeat(activeOriginator);
-                          }}
-                        >
-                          {formatSeatLabel(activeOriginator, activeRecord.authorNickname)}
-                        </button>
+                <div class="oe-dossier-scroll">
+                  <div>
+                    <div class="oe-sec-label">Attribution &amp; hash</div>
+                    <div class="oe-prov-card">
+                      <div class="oe-prov-row">
+                        <span>Originated by</span>
+                        {onJumpSeat && agentBySeat.has(activeOriginator) ? (
+                          <button
+                            type="button"
+                            class="oe-author-btn"
+                            onClick={() => {
+                              onClose();
+                              onJumpSeat(activeOriginator);
+                            }}
+                          >
+                            {formatSeatLabel(activeOriginator, activeRecord.authorNickname)}
+                          </button>
+                        ) : (
+                          <b>{formatSeatLabel(activeOriginator, activeRecord.authorNickname)}</b>
+                        )}
+                      </div>
+                      <div class="oe-prov-row">
+                        <span>First certified</span>
+                        <b>Day {activeRecord.designedDay}</b>
+                      </div>
+                      <div class="oe-prov-row">
+                        <span>Height / cap</span>
+                        <b>{fmtHeight(activeRecord.totalHeightMeters)} / {fmtHeight(activeScoreCap)}</b>
+                      </div>
+                      <div class="oe-prov-row">
+                        <span>Design compute</span>
+                        <b>{activeRecord.computeSpent === 0 ? "0 (T1–T3 free)" : `${activeRecord.computeSpent} compute`}</b>
+                      </div>
+                      <div class="oe-prov-row">
+                        <span>Adoption benefit</span>
+                        <b>−{activeDiscountPct}% bricks, timber &amp; coin</b>
+                      </div>
+                      <div class="oe-prov-row">
+                        <span>SHA-256</span>
+                        <b class="oe-mono-code">
+                          {activeRecord.blueprintHash.slice(0, 14)}
+                        </b>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="oe-kpi-grid">
+                    <div class="oe-kpi hi">
+                      <small>Craft score</small>
+                      <b>{activeRecord.craftScore} / 100</b>
+                    </div>
+                    <div class="oe-kpi">
+                      <small>Daylight</small>
+                      <b>{activeRecord.daylightScore} / 100</b>
+                    </div>
+                    <div class="oe-kpi hi">
+                      <small>Throughput</small>
+                      <b>×{activeRecord.throughputMultiplier.toFixed(2)}</b>
+                    </div>
+                    <div class="oe-kpi">
+                      <small>Built in city</small>
+                      <b>{activeBuiltCount} {activeBuiltCount === 1 ? "landmark" : "landmarks"}</b>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="oe-sec-label">Adopted by ({activeAdopters.length})</div>
+                    {activeAdopters.length === 0 ? (
+                      <span class="oe-tag-pill">Unique regional style (no peer adoptions yet)</span>
+                    ) : (
+                      <div class="oe-pill-wrap">
+                        {activeAdopters.map((seat) => (
+                          <span key={seat} class="oe-tag-pill">{formatSeatLabel(seat)}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <div class="oe-sec-label">
+                      {activeModular ? "Modular combination" : "Constituent modules"}
+                    </div>
+                    <div class="oe-pill-wrap">
+                      {activeModular ? (
+                        (() => {
+                          const n = normalizeModularStack(activeModular);
+                          return (
+                            <>
+                              <span class="oe-tag-pill">Style: {MODULAR_PALETTES_BY_ID.get(n.style)?.name ?? humanize(n.style)}</span>
+                              <span class="oe-tag-pill">Base: {MODULAR_MODULES_BY_ID.get(n.base)?.name ?? humanize(n.base)}</span>
+                              <span class="oe-tag-pill">Floors: {n.floors.length}</span>
+                              <span class="oe-tag-pill">Roof: {MODULAR_MODULES_BY_ID.get(n.roof)?.name ?? humanize(n.roof)}</span>
+                              <span class="oe-tag-pill">Accent: {MODULAR_MODULES_BY_ID.get(n.accent)?.name ?? humanize(n.accent)}</span>
+                            </>
+                          );
+                        })()
                       ) : (
-                        <b>{formatSeatLabel(activeOriginator, activeRecord.authorNickname)}</b>
+                        (activeRecord.spec.constituentModels ?? []).map((cm) => (
+                          <span key={cm} class="oe-tag-pill">{humanize(cm)}</span>
+                        ))
                       )}
                     </div>
-                    <div class="oe-prov-row">
-                      <span>First Certified</span>
-                      <b>Day {activeRecord.designedDay}</b>
-                    </div>
-                    <div class="oe-prov-row">
-                      <span>Height / Cap at Cert.</span>
-                      <b>{fmtHeight(activeRecord.totalHeightMeters)} / {fmtHeight(activeScoreCap)}</b>
-                    </div>
-                    <div class="oe-prov-row">
-                      <span>Design Compute</span>
-                      <b>{activeRecord.computeSpent === 0 ? "0 (T1–T3 free)" : `${activeRecord.computeSpent} compute`}</b>
-                    </div>
-                    <div class="oe-prov-row">
-                      <span>Peer Adoption Benefit</span>
-                      <b>-{activeDiscountPct}% bricks, timber &amp; coin</b>
-                    </div>
-                    <div class="oe-prov-row">
-                      <span>Canonical SHA-256</span>
-                      <b style="font-family:var(--cs-font-mono,monospace);font-size:10.5px;">
-                        {activeRecord.blueprintHash.slice(0, 14)}
-                      </b>
-                    </div>
                   </div>
-                </div>
 
-                <div class="oe-kpi-grid">
-                  <div class="oe-kpi hi">
-                    <small>Craft Score</small>
-                    <b>{activeRecord.craftScore} / 100</b>
-                  </div>
-                  <div class="oe-kpi">
-                    <small>Daylight</small>
-                    <b>{activeRecord.daylightScore} / 100</b>
-                  </div>
-                  <div class="oe-kpi hi">
-                    <small>Throughput Mult</small>
-                    <b>×{activeRecord.throughputMultiplier.toFixed(2)}</b>
-                  </div>
-                  <div class="oe-kpi">
-                    <small>Built in City</small>
-                    <b>{activeBuiltCount} {activeBuiltCount === 1 ? "landmark" : "landmarks"}</b>
-                  </div>
-                </div>
-
-                <div>
-                  <div class="oe-sec-label">Adopted By ({activeAdopters.length})</div>
-                  {activeAdopters.length === 0 ? (
-                    <span class="oe-tag-pill">Unique regional style (no peer adoptions yet)</span>
-                  ) : (
-                    <div class="oe-pill-wrap">
-                      {activeAdopters.map((seat) => (
-                        <span key={seat} class="oe-tag-pill">{formatSeatLabel(seat)}</span>
-                      ))}
+                  {(activeRecord.spec.architectNote || (activeRecord.structuralNotes && activeRecord.structuralNotes.length > 0)) && (
+                    <div>
+                      <div class="oe-sec-label">Notes</div>
+                      <ul class="oe-notes-list">
+                        {activeRecord.spec.architectNote && <li>{activeRecord.spec.architectNote}</li>}
+                        {(activeRecord.structuralNotes ?? []).map((note, i) => (
+                          <li key={i}>{note}</li>
+                        ))}
+                      </ul>
                     </div>
                   )}
-                </div>
 
-                <div>
-                  <div class="oe-sec-label">
-                    {activeModular ? "5-Key Modular Combination" : "Constituent Modules"}
-                  </div>
-                  <div class="oe-pill-wrap">
-                    {activeModular ? (
-                      (() => {
-                        const n = normalizeModularStack(activeModular);
-                        return (
-                          <>
-                            <span class="oe-tag-pill">Style: {MODULAR_PALETTES_BY_ID.get(n.style)?.name ?? humanize(n.style)}</span>
-                            <span class="oe-tag-pill">Base: {MODULAR_MODULES_BY_ID.get(n.base)?.name ?? humanize(n.base)}</span>
-                            <span class="oe-tag-pill">Floors: {n.floors.length}</span>
-                            <span class="oe-tag-pill">Roof: {MODULAR_MODULES_BY_ID.get(n.roof)?.name ?? humanize(n.roof)}</span>
-                            <span class="oe-tag-pill">Accent: {MODULAR_MODULES_BY_ID.get(n.accent)?.name ?? humanize(n.accent)}</span>
-                          </>
-                        );
-                      })()
-                    ) : (
-                      (activeRecord.spec.constituentModels ?? []).map((cm) => (
-                        <span key={cm} class="oe-tag-pill">{humanize(cm)}</span>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                {(activeRecord.spec.architectNote || (activeRecord.structuralNotes && activeRecord.structuralNotes.length > 0)) && (
                   <div>
-                    <div class="oe-sec-label">Architectural Notes</div>
-                    <ul class="oe-notes-list">
-                      {activeRecord.spec.architectNote && <li>{activeRecord.spec.architectNote}</li>}
-                      {(activeRecord.structuralNotes ?? []).map((note, i) => (
-                        <li key={i}>{note}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                <div>
-                  <div class="oe-btn-row">
-                    {activeRecord.spec.archCode && (
+                    <div class="oe-btn-row">
+                      {activeRecord.spec.archCode && (
+                        <button
+                          type="button"
+                          class={`oe-btn${inspectPanel === "archcode" ? " is-active" : ""}`}
+                          onClick={() => setInspectPanel((p) => (p === "archcode" ? "none" : "archcode"))}
+                        >
+                          {inspectPanel === "archcode" ? "Hide ArchCode" : "View ArchCode"}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        class={`oe-btn${inspectPanel === "archcode" ? " primary" : ""}`}
-                        onClick={() => setInspectPanel((p) => (p === "archcode" ? "none" : "archcode"))}
+                        class={`oe-btn${inspectPanel === "json" ? " is-active" : ""}`}
+                        onClick={() => setInspectPanel((p) => (p === "json" ? "none" : "json"))}
                       >
-                        {inspectPanel === "archcode" ? "Hide ArchCode" : "View ArchCode"}
+                        {inspectPanel === "json" ? "Hide JSON" : "Inspect JSON"}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      class={`oe-btn${inspectPanel === "json" ? " primary" : ""}`}
-                      onClick={() => setInspectPanel((p) => (p === "json" ? "none" : "json"))}
-                    >
-                      {inspectPanel === "json" ? "Hide JSON" : "5-Key JSON"}
-                    </button>
+                    </div>
                   </div>
-                  <div class="oe-btn-row" style="margin-top:6px;">
-                    <button
-                      type="button"
-                      class="oe-btn primary"
-                      onClick={() => {
-                        if (activeModular) {
-                          const n = normalizeModularStack(activeModular);
-                          setModName(`${activeRecord.spec.name} Remix`);
-                          setModStack({
-                            style: n.style,
-                            base: n.base,
-                            floors: [...n.floors],
-                            roof: n.roof,
-                            accent: n.accent,
-                          });
-                          setSandboxMode("modular");
-                        } else if (activeRecord.spec.archCode) {
-                          setSandboxSpec(structuredClone(activeRecord.spec));
-                          setSandboxCode(activeRecord.spec.archCode);
-                          setSandboxMode("archcode");
-                        } else {
-                          setSandboxSpec(structuredClone(activeRecord.spec));
-                          setSandboxMode("visual");
-                        }
-                        setTab("sandbox");
-                      }}
-                    >
-                      Remix Combination →
-                    </button>
-                    <button
-                      type="button"
-                      class="oe-btn"
-                      onClick={() => {
-                        const out = activeModular
-                          ? JSON.stringify(
-                              (() => {
-                                const n = normalizeModularStack(activeModular);
-                                return { style: n.style, base: n.base, floors: n.floors, roof: n.roof, accent: n.accent };
-                              })(),
-                              null,
-                              2,
-                            )
-                          : JSON.stringify(activeRecord.spec, null, 2);
-                        copyText(out, "catalog-copy");
-                      }}
-                    >
-                      {copiedId === "catalog-copy" ? "✓ Copied" : "Copy JSON"}
-                    </button>
-                  </div>
+
                   {inspectPanel === "archcode" && activeRecord.spec.archCode && (
                     <pre class="oe-json-pre">{activeRecord.spec.archCode}</pre>
                   )}
@@ -1306,6 +1260,56 @@ export function BlueprintStudioModal({
                         : JSON.stringify(activeRecord.spec, null, 2)}
                     </pre>
                   )}
+                </div>
+
+                <div class="oe-dossier-pinned-foot">
+                  <button
+                    type="button"
+                    class="oe-btn primary"
+                    onClick={() => {
+                      if (activeModular) {
+                        const n = normalizeModularStack(activeModular);
+                        setModName(`${activeRecord.spec.name} Remix`);
+                        setModStack({
+                          style: n.style,
+                          base: n.base,
+                          floors: [...n.floors],
+                          roof: n.roof,
+                          accent: n.accent,
+                        });
+                        setSandboxMode("modular");
+                      } else if (activeRecord.spec.archCode) {
+                        setSandboxSpec(structuredClone(activeRecord.spec));
+                        setSandboxCode(activeRecord.spec.archCode);
+                        setSandboxMode("archcode");
+                      } else {
+                        setSandboxSpec(structuredClone(activeRecord.spec));
+                        setSandboxMode("visual");
+                      }
+                      setTab("sandbox");
+                    }}
+                  >
+                    Edit &amp; remix
+                  </button>
+                  <button
+                    type="button"
+                    class="oe-btn"
+                    onClick={() => {
+                      const out = activeModular
+                        ? JSON.stringify(
+                            (() => {
+                              const n = normalizeModularStack(activeModular);
+                              return { style: n.style, base: n.base, floors: n.floors, roof: n.roof, accent: n.accent };
+                            })(),
+                            null,
+                            2,
+                          )
+                        : JSON.stringify(activeRecord.spec, null, 2);
+                      copyText(out, "catalog-copy");
+                    }}
+                  >
+                    {copiedId === "catalog-copy" ? "Copied" : "Copy JSON"}
+                  </button>
                 </div>
               </aside>
             </>
@@ -1398,9 +1402,9 @@ export function BlueprintStudioModal({
                       </div>
                     </div>
 
-                    {/* 1. Style Palette (8 Cohesive Sumer-Steampunk Palettes) */}
+                    {/* 1. Style Palette (8 Cohesive Roman-Eridu Palettes) */}
                     <div>
-                      <div class="oe-sec-label">1. Style Palette (8 Sumer-Steampunk Swatches)</div>
+                      <div class="oe-sec-label">1. Style Palette (8 Roman-Eridu Swatches)</div>
                       <div class="oe-palette-grid">
                         {MODULAR_PALETTES.map((p) => {
                           const on = modStack.style === p.id;
@@ -1606,7 +1610,7 @@ export function BlueprintStudioModal({
                   <>
                     <div>
                       <div class="oe-sec-label">ArchCode Lab (For Modders &amp; PR Module Contributors)</div>
-                      <div class="oe-tier-cost-strip" aria-label="Canonical OpenEridu tier compute costs">
+                      <div class="oe-tier-cost-strip" aria-label="Canonical Open Eridu tier compute costs">
                         {([4, 5, 6] as const).map((t) => {
                           const activeTier = sandboxHeight >= 125 ? 6 : sandboxHeight >= 68 ? 5 : 4;
                           return (
@@ -1639,7 +1643,7 @@ export function BlueprintStudioModal({
                         <div>
                           Live ArchCode: <b>{fmtHeight(sandboxHeight)}</b> · <b>{liveArchCompile.primitives.length}</b> primitives ·{" "}
                           <b>{liveArchCompile.constituentModels.length}</b> kit models
-                          {liveArchCompile.capped && <span style="color:#fca5a5;"> · Budget capped safely</span>}
+                          {liveArchCompile.capped && <span class="oe-budget-warning"> · Budget capped safely</span>}
                         </div>
                         <div class="oe-meter-grid">
                           {[
@@ -1967,7 +1971,7 @@ export function BlueprintStudioModal({
                   <div class="oe-stage-title-pill">
                     <h3>{liveSandboxSpec.name || "Untitled Landmark"}</h3>
                     <small>
-                      Tier {liveSandboxSpec.tier} · {sandboxMode === "modular" ? "Modular Sumer-Steampunk Stack" : sandboxMode === "archcode" ? "ArchCode Lab IR" : humanize(liveSandboxSpec.plan)} · {fmtHeight(sandboxHeight)}
+                      Tier {liveSandboxSpec.tier} · {sandboxMode === "modular" ? "Modular Roman-Eridu Stack" : sandboxMode === "archcode" ? "ArchCode Lab IR" : humanize(liveSandboxSpec.plan)} · {fmtHeight(sandboxHeight)}
                     </small>
                   </div>
                   <div class="oe-stage-controls">

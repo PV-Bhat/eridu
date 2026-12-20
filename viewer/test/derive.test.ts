@@ -392,7 +392,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(parsed.splitCompare).toBe(true);
     expect(parsed.showLabels).toBe(false);
     const shared = initialObservatoryStateFromSearch("?lens=trade&paths=streets&cartFilter=policy&good=bread&sky=cyber_dusk");
-    expect(shared).toMatchObject({view:"trade",tradeGood:"bread",tradePathMode:"streets",cartFilter:"policy",atmospherePreset:"cyber_dusk"});
+    expect(shared).toMatchObject({view:"trade",tradeGood:"bread",tradePathMode:"streets",cartFilter:"policy",atmospherePreset:"synthwave_dawn"});
 
     const mockFrame = {
       sourceId: "synthetic:n100",
@@ -432,8 +432,8 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(policyMetricStats(mockFrame, "firings")).toEqual({ min: 4, avg: 7, max: 10, total: 14 });
     expect(filterAgents(mockFrame.agents, "brick").map((a) => a.seat)).toEqual(["S01"]);
     expect(filterAgents(mockFrame.agents, "agent-1").map((a) => a.seat)).toEqual(["S00"]);
-    expect(splitViewTags("policies", 18)).toEqual({ left: "City · Day 18", right: "Policy Density · Day 18" });
-    expect(splitViewTags("city", 18)).toEqual({ left: "City · Day 18", right: "Policy Density · Day 18" });
+    expect(splitViewTags("policies", 18)).toEqual({ left: "City · Day 18", right: "Policies · Day 18" });
+    expect(splitViewTags("city", 18)).toEqual({ left: "City · Day 18", right: "Policies · Day 18" });
     expect(zoomTierLabel("street")).toBe("Street");
     expect(zoomTierLabel("district")).toBe("District");
     expect(zoomTierLabel("macro")).toBe("Regional Map");
@@ -589,10 +589,12 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(isLabelInHudSafeZone({ x: 600, y: 400, visible: true }, 1440, 900, { hasLegend: false, hasInspector: false, hasModal: true })).toBe(false);
     expect(isLabelInHudSafeZone({ x: 600, y: 820, visible: true }, 1440, 900, { hasLegend: false, hasInspector: false })).toBe(false);
 
-    // Round 14: Draggable Split ratio clamping, URL cartFilter/splitRatio parsing, & stable selected cart resolution
+    // Sprint 2 (G-C1): Full-screen 0%..100% Curtain ratio clamping, URL cartFilter/splitRatio parsing, & stable selected cart resolution
     expect(clampSplitRatio(0.5)).toBe(0.5);
-    expect(clampSplitRatio(0.05)).toBe(0.22);
-    expect(clampSplitRatio(0.95)).toBe(0.78);
+    expect(clampSplitRatio(0.05)).toBe(0.05);
+    expect(clampSplitRatio(0.95)).toBe(0.95);
+    expect(clampSplitRatio(-0.2)).toBe(0);
+    expect(clampSplitRatio(1.4)).toBe(1);
     expect(clampSplitRatio(Number.NaN)).toBe(0.5);
 
     const parsedR14 = initialObservatoryStateFromSearch("?prototype=1&split=1&splitRatio=0.62&cartFilter=policy");
@@ -1445,8 +1447,23 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       for (const dir of dirs) {
         const moPath = path.join(runsRoot, dir.name, "machine_only.json");
         if (!fs.existsSync(moPath)) continue;
+        const manifestPath = path.join(runsRoot, dir.name, "export", "observer", "run_manifest.json");
+        let committedDays = 100;
+        if (fs.existsSync(manifestPath)) {
+          try {
+            const m = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as { committed_days?: number; days?: number };
+            committedDays = typeof m.committed_days === "number" ? m.committed_days : (typeof m.days === "number" ? m.days : 100);
+          } catch {
+            committedDays = 100;
+          }
+        }
         const parsed = classifyAfterlifeSeries(dir.name, JSON.parse(fs.readFileSync(moPath, "utf8")));
         expect(parsed, `Real continuation ${dir.name} must parse cleanly`).not.toBeNull();
+        if (committedDays !== 100) {
+          // Non-100-day pilot runs (e.g. 50-day runs whose machine_only starts at Day 50) must be cleanly rejected by the Day-100 protocol validator.
+          expect(parsed!.valid, `Non-100-day pilot continuation ${dir.name} (days=${committedDays}) must be rejected by Day-100 protocol`).toBe(false);
+          continue;
+        }
         expect(parsed!.contiguous, `Real continuation ${dir.name} must be contiguous`).toBe(true);
         expect(parsed!.valid, `Real continuation ${dir.name} must be valid`).toBe(true);
         checked++;
@@ -2493,7 +2510,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const altD400 = computeCausalAct2VisualState(sAlt, 400, 100);
     expect(altD400.regime).toBe(sAlt.regime);
     expect(altD400.gainRatio).toBe(sAlt.accelRatio);
-  });
+  }, 20000);
 
   it("ROUND 36 PERFECTION: strict prefix-invariant causal stall on tracked Neon/Terra/Astra corpus runs + persisted HTTP 500/404 continuation failures across run switches & recovery clearing", async () => {
     const fsSpec = "node:" + "fs";

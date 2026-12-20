@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Episode 1: The Minds Went Quiet — 77x after the minds went quiet on Open Eridu">
+  <defs>
+    <linearGradient id="ep1-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#13192b"/>
+      <stop offset="56%" stop-color="#1c243b"/>
+      <stop offset="86%" stop-color="#3c2a37"/>
+      <stop offset="100%" stop-color="#141827"/>
+    </linearGradient>
+    <radialGradient id="ep1-sun-grad" cx="50%" cy="46%" r="56%">
+      <stop offset="0%" stop-color="#ffd9a3"/>
+      <stop offset="56%" stop-color="#f39a4e"/>
+      <stop offset="100%" stop-color="#e0703a"/>
+    </radialGradient>
+    <radialGradient id="ep1-corona" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f08a45" stop-opacity="0.38"/>
+      <stop offset="62%" stop-color="#f08a45" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#f08a45" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="ep1-stage-clip">
+      <rect x="0" y="74" width="1200" height="482"/>
+    </clipPath>
+  </defs>
+
+  <!-- Cinema Letterbox Ink Frame -->
+  <rect width="1200" height="630" fill="#0a0e18"/>
+
+  <!-- 2.39:1 Dawn Stage -->
+  <g clip-path="url(#ep1-stage-clip)">
+    <rect x="0" y="74" width="1200" height="482" fill="url(#ep1-sky)"/>
+    <circle cx="520" cy="420" r="250" fill="url(#ep1-corona)"/>
+    <g transform="translate(520 420) scale(1.65) translate(-505.14 -207.86)">
+      <g fill="#e87a3d" opacity="0.88">
+  <path fill-rule="evenodd" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z"/>
+  <path fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z"/>
+  <path fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z"/>
+  <path fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z"/>
+  <path fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z"/>
+</g>
+      <circle cx="505.14" cy="207.86" r="39.82" fill="url(#ep1-sun-grad)"/>
+    </g>
+    <g transform="translate(520 446) scale(0.38) translate(-505.14 -240)">
+      <path d="M-1331 240V226L-1240 220L-1140 212L-1020 202L-890 198L-740 192L-580 186L-410 176L-240 168L-100 178L40 198L220 214L380 224L438 240ZM572 240L640 224L820 212L1010 194L1180 170L1360 178L1540 186L1740 196L1940 204L2120 214L2250 222L2355 228V240Z" fill="#121828" opacity="0.82"/>
+      <path d="M-1331 240V232L-1260 228H-1215L-1208 220L-1200 228H-1152L-1140 222H-1108V210H-1100L-1094 94H-1098V88H-1090V78L-1080 72L-1070 78V88H-1062V94H-1066L-1060 210H-1052V224H-1012V208H-982V200H-950V170H-947V198H-916V196H-880V178H-877V204H-848V208H-804V182H-468V216H-370V204H-344V174H-318V148H-292V128H-274V112H-246V128H-228V148H-202V174H-176V204H-150V218H-90V112H-94V108L-70 90L-46 108V112H-50V206H-16V214H20V204H62V210H108V198H154V206H204V200H258V212H310V202H356V210H402V218H436V240ZM-792 240V208A14 14 0 0 1 -764 208V240ZM-752 240V208A14 14 0 0 1 -724 208V240ZM-712 240V208A14 14 0 0 1 -684 208V240ZM-672 240V208A14 14 0 0 1 -644 208V240ZM-632 240V208A14 14 0 0 1 -604 208V240ZM-592 240V208A14 14 0 0 1 -564 208V240ZM-552 240V208A14 14 0 0 1 -524 208V240ZM-512 240V208A14 14 0 0 1 -484 208V240ZM574 240V218H612V208H664V200H716V212H768V198H822V208H874V202H928V210H980V200H1036V212H1092V166H1098V126L1106 116L1114 126V166H1134V108L1142 98L1150 108V152H1152V108A38 38 0 0 1 1188 70L1190 64L1192 70A38 38 0 0 1 1228 108V152H1230V108L1238 98L1246 108V166H1266V126L1274 116L1282 126V166H1290V212H1364V126H1360V122L1380 108L1400 122V126H1396V214H1474L1502 192H1512V178H1532V158H1546V144H1574V158H1594V178H1618V204H1644V216H1676V188H1984V216H2008V208A18 18 0 0 1 2044 208V212H2046V206A20 20 0 0 1 2086 206V212H2088V210A18 18 0 0 1 2124 210V222H2136L2142 168L2148 222H2156L2164 160L2172 222H2180L2186 174L2192 222H2198L2204 184L2210 226L2270 228L2355 234V240ZM1690 240V212A14 14 0 0 1 1718 212V240ZM1732 240V212A14 14 0 0 1 1760 212V240ZM1774 240V212A14 14 0 0 1 1802 212V240ZM1816 240V212A14 14 0 0 1 1844 212V240ZM1858 240V212A14 14 0 0 1 1886 212V240ZM1900 240V212A14 14 0 0 1 1928 212V240ZM1942 240V212A14 14 0 0 1 1970 212V240Z" fill="#0c111d" fill-rule="evenodd"/>
+      <path d="M-70 90L-46 108V112H-50V206H-55V110L-70 95ZM1106 116L1098 126V166H1103V127L1108 120ZM1142 98L1134 108V152H1139V109L1144 102ZM1190 64L1188 70A38 38 0 0 0 1152 108V152H1158V110A34 34 0 0 1 1190 74ZM1238 98L1230 108V152H1235V109L1240 102ZM1274 116L1266 126V166H1271V127L1276 120ZM-274 112H-246V128H-250V116H-274ZM-292 128H-228V148H-232V132H-292ZM-318 148H-202V174H-206V152H-318ZM-344 174H-176V204H-180V178H-344ZM1380 108L1360 122V126H1364V214H1369V124L1380 113ZM-1080 72L-1070 78V88H-1062V94H-1066L-1060 210H-1065L-1071 94V79L-1080 75Z" fill="#ffb46b" opacity="0.65"/>
+    </g>
+    <rect x="0" y="446" width="1200" height="120" fill="#0d1322"/>
+    <line x1="0" y1="446" x2="1200" y2="446" stroke="#f08a45" stroke-width="1.5" opacity="0.72"/>
+  </g>
+
+  <!-- Subtle hairlines separating letterbox bars -->
+  <line x1="0" y1="74" x2="1200" y2="74" stroke="rgba(243,237,230,0.16)" stroke-width="1"/>
+  <line x1="0" y1="556" x2="1200" y2="556" stroke="rgba(243,237,230,0.16)" stroke-width="1"/>
+
+  <!-- Top Letterbox Bar -->
+  
+    <g transform="translate(64 20) scale(0.18605) translate(-420 -120)">
+      <circle cx="505.14" cy="207.86" r="39.82" fill="url(#ep1-sun-grad)"/>
+      <g fill="#e87a3d">
+  <path fill-rule="evenodd" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z"/>
+  <path fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z"/>
+  <path fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z"/>
+  <path fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z"/>
+  <path fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z"/>
+</g>
+      <rect x="476" y="263" width="59" height="12" rx="1" fill="#e0703a"/>
+    </g>
+  
+  <text x="106" y="42" fill="#f3ede6" font-family="'Newsreader', Georgia, 'Palatino Linotype', 'Times New Roman', serif" font-size="22" font-weight="500">Open Eridu</text>
+  <text x="234" y="41" fill="#b9b3c0" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="14">Project ERiDU · Interactive documentary</text>
+  <text x="1136" y="42" text-anchor="end" fill="#ffb46b" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="14">astra-castle-n20-02 · 69/69 archive checks</text>
+
+  <!-- Left Editorial Title Stack -->
+  <rect x="64" y="138" width="114" height="28" rx="3" fill="#f08a45"/>
+  <text x="121" y="157" text-anchor="middle" fill="#1e1914" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="14" font-weight="600">Episode 1</text>
+
+  <text x="64" y="226" fill="#f3ede6" font-family="'Newsreader', Georgia, 'Palatino Linotype', 'Times New Roman', serif" font-size="56" font-weight="500" letter-spacing="-0.01em">The Minds Went Quiet</text>
+  <text x="64" y="266" fill="#ffb46b" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="19.5" font-weight="500">The Minds Went Quiet · 77x after the minds went quiet</text>
+
+  <text x="64" y="314" fill="#f3ede6" opacity="0.88" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="17">Twenty GPT-6.2 Astra agents write 511 rules in 100 days.</text>
+  <text x="64" y="340" fill="#f3ede6" opacity="0.88" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="17">When inference stops, their city compounds for 300 more.</text>
+
+  <!-- Three Verified Evidence Chips (Blueprint §2.3 max 3 hairline chips) -->
+  <g transform="translate(64 374)">
+    <rect x="0" y="0" width="176" height="58" rx="3" fill="rgba(18,24,38,0.88)" stroke="rgba(243,237,230,0.16)" stroke-width="1"/>
+    <text x="14" y="25" fill="#f3ede6" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="17" font-weight="600">98.9%</text>
+    <text x="14" y="45" fill="#b9b3c0" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="12">Placed by rules</text>
+
+    <rect x="188" y="0" width="204" height="58" rx="3" fill="rgba(18,24,38,0.88)" stroke="rgba(243,237,230,0.16)" stroke-width="1"/>
+    <text x="202" y="25" fill="#ffb46b" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="16" font-weight="600">Day 45 · 0 wakes</text>
+    <text x="202" y="45" fill="#b9b3c0" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="12">447 policies · 0 refused</text>
+
+    <rect x="404" y="0" width="178" height="58" rx="3" fill="rgba(18,24,38,0.88)" stroke="#d47652" stroke-width="1"/>
+    <text x="418" y="25" fill="#d47652" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="17" font-weight="600">77.07x</text>
+    <text x="418" y="45" fill="#b9b3c0" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="12">Act II · 851.68M score</text>
+  </g>
+
+  <!-- Right Precision Log-Trajectory Plate (Act I -> Act II + Day 167 Sibling Reversal) -->
+  <g id="ep1-trajectory-plate">
+    <rect x="688" y="114" width="468" height="332" rx="4" fill="rgba(18,24,38,0.92)" stroke="rgba(243,237,230,0.16)" stroke-width="1"/>
+    <text x="708" y="139" fill="#f3ede6" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13" font-weight="500">Score trajectory · log scale (Days 1 to 400)</text>
+
+    <!-- Act II shaded band -->
+    <rect x="814.2" y="148" width="321.8" height="266" fill="#d47652" opacity="0.08"/>
+    <line x1="814.2" y1="148" x2="814.2" y2="414" stroke="#d47652" stroke-width="1.2" stroke-dasharray="4 3"/>
+
+    <!-- Horizontal guide hairlines -->
+    <line x1="708" y1="263.7" x2="1136" y2="263.7" stroke="rgba(243,237,230,0.16)" stroke-width="1"/>
+    <line x1="708" y1="188.6" x2="1136" y2="188.6" stroke="rgba(243,237,230,0.16)" stroke-width="1"/>
+
+    <!-- Sibling run (seed 1) dashed line -->
+    <polyline points="814.2,220.9 886.1,186.5 985.8,172.0 1136.0,161.7" fill="none" stroke="#7ea6cf" stroke-width="2" stroke-dasharray="5 4" opacity="0.88"/>
+    <!-- Episode 1 run (seed 2) Dawn Orange curve -->
+    <polyline points="708.0,411.0 755.2,300.5 760.6,295.0 787.4,266.9 803.5,242.9 814.2,224.5 826.0,213.2 844.2,201.9 873.2,190.6 886.1,186.4 916.1,179.2 984.8,167.9 1096.3,156.6 1136.0,153.6" fill="none" stroke="#f08a45" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Day 167 overtake marker -->
+    <circle cx="886.1" cy="186.4" r="5" fill="#121826" stroke="#7ea6cf" stroke-width="2.2"/>
+    <text x="896.1" y="204.4" fill="#7ea6cf" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="11">D167 overtakes sibling</text>
+
+    <!-- Day 400 terminal marker -->
+    <circle cx="1136.0" cy="153.6" r="5.5" fill="#f08a45"/>
+    <text x="1128" y="143.6" text-anchor="end" fill="#ffb46b" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="12" font-weight="600">851.68M (77x)</text>
+
+    <!-- Axis Labels -->
+    <text x="708" y="434" fill="#b9b3c0" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="11">D1</text>
+    <text x="814.2" y="434" text-anchor="middle" fill="#d47652" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="11">D100 shutoff</text>
+    <text x="1136" y="434" text-anchor="end" fill="#b9b3c0" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="11">D400 (0 calls)</text>
+  </g>
+
+  <!-- Bottom Letterbox HUD Bar -->
+  <text x="64" y="586" fill="#b9b3c0" font-family="'IBM Plex Mono', Consolas, 'SFMono-Regular', Menlo, monospace" font-size="13">GPT-6.2 Astra · 20 agents · 400 days · 7 min</text>
+  <rect x="64.0" y="600" width="71.1" height="5" rx="2" fill="rgba(243,237,230,0.28)"/>
+  <rect x="141.1" y="600" width="90.4" height="5" rx="2" fill="rgba(243,237,230,0.28)"/>
+  <rect x="237.6" y="600" width="71.1" height="5" rx="2" fill="rgba(243,237,230,0.28)"/>
+  <rect x="314.7" y="600" width="96.9" height="5" rx="2" fill="rgba(243,237,230,0.28)"/>
+  <rect x="417.6" y="600" width="77.6" height="5" rx="2" fill="rgba(243,237,230,0.28)"/>
+  <rect x="501.1" y="600" width="96.9" height="5" rx="2" fill="#f08a45"/>
+  <text x="1136" y="596" text-anchor="end" fill="#f3ede6" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="14" font-weight="500">Step inside any moment · openeridu.org</text>
+</svg>

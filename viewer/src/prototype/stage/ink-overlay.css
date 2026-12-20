@@ -1,0 +1,363 @@
+/* OpenERiDU — Screen-Space Ink Overlay & Optically Centred Single-SVG Medallions (Sprint 5 §3.4, §5) */
+
+.eridu-ink-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+  display: none;
+}
+
+.eridu-medallion-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+  --eridu-plate-ground: #ddd2bd;
+  --eridu-plate-ink: #1b2133;
+  --eridu-plate-coral: #a84a36;
+  --eridu-plate-fired: #356a3a;
+}
+
+.eridu-medallion-layer[data-plate-theme="dark"] {
+  --eridu-plate-ground: #1b2335;
+  --eridu-plate-ink: #f3ede6;
+  --eridu-plate-coral: #f2a679;
+  --eridu-plate-fired: #8fc98a;
+}
+
+.eridu-medallion-layer.is-city-closing {
+  pointer-events: none !important;
+}
+
+.eridu-medallion-layer.is-city-closing .eridu-seat-medallion,
+.eridu-medallion-layer.is-city-closing .eridu-landmark-pin {
+  pointer-events: none !important;
+}
+
+/* 32×32 hit button (48×48 on coarse pointers), single-SVG centred on device pixel boundary */
+.eridu-seat-medallion {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  margin: -16px 0 0 -16px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  outline: none;
+  color: var(--card, #fbf7f2);
+  --disc-fill: var(--seat-color, #3b82f6);
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (pointer: coarse) {
+  .eridu-seat-medallion {
+    width: 48px;
+    height: 48px;
+    margin: -24px 0 0 -24px;
+  }
+}
+
+.eridu-seat-medallion.is-dimmed {
+  opacity: 0.35;
+}
+
+.eridu-seat-medallion.is-asleep {
+  color: var(--seat-color, #3b82f6);
+  --disc-fill: var(--card, #fbf7f2);
+}
+
+.eridu-seat-medallion-svg {
+  width: 32px;
+  height: 32px;
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.eridu-seat-medallion-svg .m-ground {
+  fill: var(--eridu-plate-ground);
+  stroke: none;
+}
+
+.eridu-seat-medallion-svg .m-disc {
+  fill: var(--seat-color, #3b82f6);
+  stroke: var(--eridu-plate-ink);
+  stroke-width: 1.5;
+}
+
+.eridu-seat-medallion.is-asleep .eridu-seat-medallion-svg .m-disc {
+  fill: var(--card, #fbf7f2);
+  stroke: var(--seat-color, #3b82f6);
+}
+
+/* Policies lens fired/total ring: green (--eridu-plate-fired), never coral (§3.4) */
+.eridu-seat-medallion-svg .m-policy-track {
+  fill: none;
+  stroke: var(--border, rgba(27, 33, 51, 0.22));
+  stroke-width: 2;
+  display: none;
+}
+
+.eridu-seat-medallion-svg .m-policy-fill {
+  fill: none;
+  stroke: var(--eridu-plate-fired);
+  stroke-width: 2;
+  stroke-linecap: butt;
+  display: none;
+}
+
+.eridu-seat-medallion.has-policy-ring .eridu-seat-medallion-svg .m-policy-track,
+.eridu-seat-medallion.has-policy-ring .eridu-seat-medallion-svg .m-policy-fill {
+  display: inline;
+}
+
+/* Selection ring: coral (--c-select / --eridu-plate-coral), static 2px ring outside medallion */
+.eridu-seat-medallion-svg .m-select {
+  fill: none;
+  stroke: var(--c-select, var(--eridu-plate-coral));
+  stroke-width: 2;
+  display: none;
+}
+
+.eridu-seat-medallion.is-selected .eridu-seat-medallion-svg .m-select,
+.eridu-seat-medallion:focus-visible .eridu-seat-medallion-svg .m-select {
+  display: inline;
+}
+
+/* Badges: at most 2, mirrored BELOW the disc at (±11.5, +11.5), 12px tall, 1.5px plate halo (§5.2) */
+.eridu-medallion-badge {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  box-sizing: border-box;
+  height: 12px;
+  line-height: 1;
+  box-shadow: 0 0 0 1.5px var(--eridu-plate-ground);
+  transform: translate(-50%, -50%);
+}
+
+/* Bottom-left (-11.5, +11.5): Agents broadcast megaphone badge */
+.eridu-medallion-badge--broadcast {
+  left: calc(50% - 11.5px);
+  top: calc(50% + 11.5px);
+  padding: 0 3px;
+  gap: 2px;
+  border-radius: 2px;
+  background: var(--card, #fbf7f2);
+  border: 1px solid var(--eridu-plate-ink);
+  color: var(--eridu-plate-ink);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.eridu-medallion-badge--broadcast svg {
+  width: 8px;
+  height: 8px;
+  display: block;
+}
+
+/* Bottom-right (+11.5, +11.5): Agents queued inbox hollow square */
+.eridu-medallion-badge--queued {
+  left: calc(50% + 11.5px);
+  top: calc(50% + 11.5px);
+  min-width: 12px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: var(--card, #fbf7f2);
+  border: 1.5px solid var(--eridu-plate-ink);
+  color: var(--eridu-plate-ink);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+/* Bottom-right (+11.5, +11.5): Signals self-signal loop (hovered/selected only §4.4) */
+.eridu-medallion-badge--self {
+  left: calc(50% + 11.5px);
+  top: calc(50% + 11.5px);
+  width: 12px;
+  border-radius: 50%;
+  background: var(--card, #fbf7f2);
+  border: 1.5px solid var(--eridu-plate-ink);
+  color: var(--eridu-plate-ink);
+}
+
+.eridu-medallion-badge--self svg {
+  width: 8px;
+  height: 8px;
+  display: block;
+}
+
+/* 20px square landmark pins (Citadel, Harbor, Market, Board) */
+.eridu-landmark-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+  user-select: none;
+  z-index: 6;
+}
+
+.eridu-landmark-pin.is-flipped {
+  flex-direction: row-reverse;
+}
+
+.eridu-landmark-pin-box {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--card, #fbf7f2);
+  border: 1.5px solid var(--eridu-plate-ink);
+  box-shadow: 0 0 0 2px var(--eridu-plate-ground);
+  color: var(--eridu-plate-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.eridu-landmark-pin-box svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.eridu-landmark-pin-count {
+  position: absolute;
+  top: -6px;
+  right: -7px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: var(--eridu-plate-ink);
+  color: var(--card, #fbf7f2);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eridu-landmark-pin-label {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 2px;
+  background: var(--card, #fbf7f2);
+  border: 1px solid var(--border, rgba(27, 33, 51, 0.18));
+  color: var(--foreground, #1b2133);
+  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* Seat tags: 26px tall, sans 12/500 on --card with 1px --border, clamped inside safe rectangle */
+.eridu-seat-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 3px;
+  background: var(--card, #fbf7f2);
+  border: 1px solid var(--border, rgba(27, 33, 51, 0.2));
+  color: var(--foreground, #1b2133);
+  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 24px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 6;
+  box-sizing: border-box;
+  box-shadow: 0 1px 3px rgba(18, 24, 38, 0.1);
+}
+
+.eridu-seat-tag--summary {
+  border-color: var(--c-select, var(--eridu-plate-coral));
+}
+
+/* ?qa=emblems 8× optical centering diagnostic sheet (§5.3) */
+.eridu-emblems-qa-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: var(--eridu-plate-ground, #ddd2bd);
+  color: #1b2133;
+  overflow: auto;
+  padding: 20px;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.eridu-emblems-qa-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.eridu-emblems-qa-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.45);
+  border: 1px solid rgba(27, 33, 51, 0.16);
+  border-radius: 4px;
+}
+
+.eridu-emblems-qa-stage {
+  position: relative;
+  width: 144px;
+  height: 144px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eridu-emblems-qa-stage::before,
+.eridu-emblems-qa-stage::after {
+  content: "";
+  position: absolute;
+  background: rgba(166, 49, 40, 0.45);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.eridu-emblems-qa-stage::before {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+}
+
+.eridu-emblems-qa-stage::after {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+}

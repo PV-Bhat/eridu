@@ -1,0 +1,67 @@
+.eridu-expanding-dock {
+  position: fixed;
+  left: 12px;
+  top: 56px;
+  z-index: 39;
+  font: 500 13px/1.2 var(--font-sans);
+  color: var(--ink);
+  pointer-events: auto;
+}
+.eridu-expanding-dock button {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 44px; min-width: 44px; padding: 0 10px; background: transparent;
+  border: 0; border-radius: 3px; cursor: pointer; color: inherit; font: inherit;
+}
+.eridu-expanding-dock button:hover {
+  color: var(--lapis); background: var(--accent);
+}
+.eridu-expanding-dock button[aria-pressed=true] {
+  color: var(--lapis);
+  background: transparent;
+  outline: 1.5px solid var(--lapis);
+  outline-offset: -1.5px;
+}
+.eed-triggers {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.eridu-expanding-dock .eed-trigger, .eridu-board {
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: 4px;
+}
+.eridu-expanding-dock .eed-curtain-trigger {
+  color: var(--ink);
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+.eridu-expanding-dock .eed-curtain-trigger[aria-pressed=true] {
+  color: var(--lapis);
+  background: transparent;
+  border-color: var(--lapis);
+  outline: 1.5px solid var(--lapis);
+  outline-offset: -1.5px;
+}
+.eed-trigger svg, .eed-grid svg { width: 20px; height: 20px; }
+.eed-curtain-trigger svg { width: 18px; height: 18px; flex: none; }
+.eridu-board {
+  position: absolute; top: 0; left: 0; width: min(340px, calc(100vw - 24px));
+  max-height: calc(100dvh - 72px); overflow: auto; padding: 0 12px 12px; overscroll-behavior: contain;
+}
+.eed-header { display: flex; align-items: center; justify-content: space-between; }
+.eed-header strong { font: 500 21px var(--font-serif); }
+.eed-grid, .eed-views { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2px 6px; }
+.eed-grid button, .eed-views button { border-top: 1px solid var(--hairline); justify-content: flex-start; }
+.eed-grid kbd { font: 11px var(--font-mono); margin-left: auto; color: var(--muted-foreground); }
+.eridu-board h3 { margin: 14px 0 8px; font: 500 18px var(--font-serif); color: var(--ink); }
+@media (max-width: 899px) {
+  .eed-curtain-label { display: none; }
+  .eridu-expanding-dock .eed-curtain-trigger { padding: 0; width: 44px; }
+  .eridu-expanding-dock .eridu-board {
+    position: fixed; inset: auto 0 var(--room-foot); width: 100%;
+    max-height: calc(100dvh - 44px - var(--room-foot)); padding: 4px 16px 12px;
+    border-radius: 6px 6px 0 0; box-sizing: border-box;
+  }
+  .eed-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .eed-grid button { flex-direction: column; font-size: 12px; gap: 4px; min-height: 60px; padding: 0; }
+  .eed-grid kbd { display: none; }
+  .eed-views button { padding: 0 5px; }
+}

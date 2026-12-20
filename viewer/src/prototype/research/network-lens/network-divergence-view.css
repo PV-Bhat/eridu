@@ -1,0 +1,797 @@
+/* ============================================================================
+ * Project ERiDU — 4-Layer Network Centrality Divergence Inspector
+ * (`research/network-lens/network-divergence-view.css`, v12.3.0)
+ *
+ * Dawn-themed Archival Parchment & Nocturnal Folio surface (`ui/tokens.css`):
+ *   - 1px hairlines, radius <= 6px, Newsreader titles, Inter controls, IBM Plex Mono numerals
+ *   - Dawn Orange `#f08a45`, Lapis `#24476e`, Kiln Vermilion `#994226`
+ *   - Sentence case throughout, zero coral, zero pills, zero neon glows
+ * ============================================================================ */
+
+.nd-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background-color: var(--surface);
+  background-image: var(--atlas-grain);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg, 6px);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* ───────────────────── Header ───────────────────── */
+
+.nd-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 13px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.nd-head-copy {
+  min-width: 0;
+}
+
+.nd-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  text-transform: none;
+}
+
+.nd-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.38;
+}
+
+.nd-close-btn {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
+}
+
+.nd-close-btn:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+  background: var(--bg);
+}
+
+/* ───────────────────── Breakthrough KPI Strip ───────────────────── */
+
+.nd-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--bg);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.nd-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 16px;
+  min-width: 0;
+}
+
+.nd-kpi + .nd-kpi {
+  border-left: 1px solid var(--hairline);
+}
+
+.nd-kpi-val {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.nd-kpi-val--dawn {
+  color: var(--dawn-ink);
+}
+
+.nd-kpi-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--foreground-secondary);
+}
+
+.nd-kpi-sub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+/* ───────────────────── Showcase Switcher & Controls ───────────────────── */
+
+.nd-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+.nd-showcase-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nd-tab {
+  appearance: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 5px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg);
+  color: var(--foreground-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas);
+}
+
+.nd-tab:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.nd-tab.is-active {
+  background: var(--surface);
+  border-color: var(--lapis);
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--dawn-orange);
+}
+
+.nd-tab-run {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.nd-tab-meta {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.nd-controls-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nd-toggle-seats,
+.nd-open-3d-btn {
+  appearance: none;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-transform: none;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas);
+}
+
+.nd-open-3d-btn {
+  color: var(--lapis);
+  border-color: color-mix(in srgb, var(--lapis) 40%, var(--hairline));
+}
+
+.nd-toggle-seats:hover,
+.nd-open-3d-btn:hover {
+  border-color: var(--lapis);
+  color: var(--lapis);
+}
+
+/* ───────────────────── Showcase Narrative Banner ───────────────────── */
+
+.nd-case-banner {
+  padding: 11px 18px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+.nd-case-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.nd-case-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16.5px;
+  font-weight: 500;
+  color: var(--ink);
+  text-transform: none;
+}
+
+.nd-case-stats {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.nd-case-summary {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--foreground-secondary);
+  line-height: 1.42;
+}
+
+/* ───────────────────── Focused Profile & Cross-Layer Slope Ribbon ───────────────────── */
+
+.nd-ribbon-block {
+  padding: 10px 18px 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nd-focus-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 7px 10px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+}
+
+.nd-focus-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.nd-focus-seat {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.nd-wake-stamp {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 2px;
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+
+.nd-wake-stamp.is-asleep {
+  border-color: var(--vermilion);
+  background: color-mix(in srgb, var(--vermilion) 11%, var(--surface));
+  color: var(--vermilion);
+  font-weight: 600;
+}
+
+.nd-unpin-btn {
+  appearance: none;
+  padding: 2px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--lapis);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.nd-focus-ranks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.nd-focus-rank {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground-secondary);
+}
+
+.nd-focus-rank-lbl {
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+
+.nd-focus-rank.is-top .nd-focus-rank-val {
+  color: var(--dawn-ink);
+  font-weight: 600;
+}
+
+.nd-ribbon-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 140px;
+}
+
+.nd-ribbon-rule {
+  stroke: var(--hairline);
+  stroke-width: 1;
+}
+
+.nd-ribbon-col-axis {
+  stroke: var(--hairline);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.nd-ribbon-axis {
+  fill: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nd-ribbon-col-label {
+  fill: var(--foreground-secondary);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.nd-ribbon-series {
+  cursor: pointer;
+}
+
+/* ───────────────────── 4 Ranked Hub Columns ───────────────────── */
+
+.nd-columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--hairline);
+}
+
+.nd-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nd-col + .nd-col {
+  border-left: 1px solid var(--hairline);
+}
+
+.nd-col-head {
+  padding: 10px 11px 8px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.nd-col-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.nd-col-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  text-transform: none;
+}
+
+.nd-col-lens-btn {
+  appearance: none;
+  padding: 1px 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--lapis);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.nd-col-lens-btn:hover {
+  border-color: var(--lapis);
+}
+
+.nd-col-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 1.28;
+  color: var(--muted-foreground);
+}
+
+.nd-col-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.nd-col-item {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.nd-col-item:first-child {
+  border-top: 0;
+}
+
+.nd-seat-row {
+  appearance: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 31px;
+  padding: 4px 10px;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: opacity 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
+}
+
+.nd-seat-row.is-hub {
+  border-left-color: var(--dawn-orange);
+}
+
+.nd-seat-row:hover,
+.nd-seat-row.is-highlighted {
+  background: color-mix(in srgb, var(--dawn-orange) 13%, var(--surface));
+  border-left-color: var(--dawn-orange);
+  opacity: 1;
+}
+
+.nd-seat-row.is-dimmed {
+  opacity: 0.4;
+}
+
+.nd-seat-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--lapis) 7%, transparent);
+  pointer-events: none;
+}
+
+.nd-seat-row.is-hub .nd-seat-bar {
+  background: color-mix(in srgb, var(--dawn-orange) 10%, transparent);
+}
+
+.nd-seat-rank {
+  position: relative;
+  width: 22px;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.nd-seat-row.is-hub .nd-seat-rank {
+  color: var(--dawn-ink);
+  font-weight: 600;
+}
+
+.nd-house-dot {
+  position: relative;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.nd-seat-name {
+  position: relative;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.nd-asleep-tag {
+  position: relative;
+  flex: none;
+  padding: 0 4px;
+  height: 15px;
+  line-height: 14px;
+  border: 1px solid var(--vermilion);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--vermilion);
+  background: var(--surface);
+}
+
+.nd-seat-val {
+  position: relative;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground-secondary);
+  white-space: nowrap;
+}
+
+/* ───────────────────── 4x4 Spearman Correlation Matrix ───────────────────── */
+
+.nd-matrix-section {
+  padding: 14px 18px 16px;
+  background: var(--surface);
+}
+
+.nd-matrix-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.nd-matrix-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink);
+  text-transform: none;
+}
+
+.nd-matrix-note {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+.nd-matrix-toggle {
+  display: inline-flex;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.nd-toggle-btn {
+  appearance: none;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.nd-toggle-btn + .nd-toggle-btn {
+  border-left: 1px solid var(--hairline);
+}
+
+.nd-toggle-btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.nd-matrix-wrap {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md, 4px);
+  overflow-x: auto;
+}
+
+.nd-matrix-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.nd-matrix-table thead th {
+  padding: 7px 10px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--hairline);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  text-align: left;
+  text-transform: none;
+}
+
+.nd-matrix-table thead th.is-right {
+  text-align: right;
+}
+
+.nd-matrix-table tbody th {
+  padding: 8px 10px;
+  background: var(--bg);
+  border-top: 1px solid var(--hairline);
+  font-weight: 500;
+  color: var(--foreground-secondary);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.nd-matrix-table tbody tr:first-child th,
+.nd-matrix-table tbody tr:first-child td {
+  border-top: 0;
+}
+
+.nd-mat-cell {
+  padding: 8px 10px;
+  border-top: 1px solid var(--hairline);
+  border-left: 1px solid var(--hairline);
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nd-mat-val {
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.nd-mat-sub {
+  display: block;
+  font-size: 9.5px;
+  color: var(--muted-foreground);
+}
+
+.nd-mat-cell--diag {
+  background: var(--bg);
+  color: var(--muted-foreground);
+}
+
+.nd-mat-cell--neutral {
+  background: var(--surface);
+  color: var(--foreground-secondary);
+}
+
+.nd-mat-cell--pos-mild {
+  background: color-mix(in srgb, var(--lapis) 10%, var(--surface));
+  color: var(--lapis);
+}
+
+.nd-mat-cell--pos-strong {
+  background: color-mix(in srgb, var(--lapis) 20%, var(--surface));
+  color: var(--lapis);
+  font-weight: 600;
+}
+
+.nd-mat-cell--neg-mild {
+  background: color-mix(in srgb, var(--vermilion) 10%, var(--surface));
+  color: var(--vermilion);
+}
+
+.nd-mat-cell--neg-strong {
+  background: color-mix(in srgb, var(--vermilion) 20%, var(--surface));
+  color: var(--vermilion);
+  font-weight: 600;
+}
+
+/* ───────────────────── Responsive Breakpoints ───────────────────── */
+
+@media (max-width: 959px) {
+  .nd-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nd-col:nth-child(3) {
+    border-left: 0;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .nd-col:nth-child(4) {
+    border-top: 1px solid var(--hairline);
+  }
+}
+
+@media (max-width: 679px) {
+  .nd-kpis {
+    grid-template-columns: 1fr;
+  }
+
+  .nd-kpi + .nd-kpi {
+    border-left: 0;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .nd-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .nd-col + .nd-col {
+    border-left: 0;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .nd-close-btn,
+  .nd-toggle-seats,
+  .nd-open-3d-btn,
+  .nd-toggle-btn {
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nd-close-btn,
+  .nd-tab,
+  .nd-toggle-seats,
+  .nd-open-3d-btn,
+  .nd-seat-row {
+    transition: none;
+  }
+}

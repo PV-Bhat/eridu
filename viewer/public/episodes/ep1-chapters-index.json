@@ -1,0 +1,419 @@
+{
+  "version": 1,
+  "episodeId": "ep1-the-minds-went-quiet",
+  "runId": "astra-castle-n20-02",
+  "compareRunId": "astra-castle-n20-01",
+  "generatedAt": "2026-12-19T20:11:36.094Z",
+  "strategy": "progressive-keyframe-faststart",
+  "fastStartPack": {
+    "file": "ep1-faststart.epack",
+    "url": "/episodes/ep1-faststart.epack",
+    "sha256": "823b2302cc8c4a5f3147fd96a7ee57ed7d9dfb90ba85e2978aeee5e3ff6abffa",
+    "keyDays": [
+      1,
+      2,
+      24,
+      28,
+      33,
+      34,
+      36,
+      41,
+      43,
+      45,
+      50,
+      70,
+      75,
+      85,
+      90,
+      96,
+      99,
+      100
+    ],
+    "frameCount": 18,
+    "messageCount": 235,
+    "rawBytes": 23905482,
+    "rawMB": 23.9055,
+    "gzip7Bytes": 2335902,
+    "gzip7MB": 2.3359,
+    "gzip9Bytes": 2305426,
+    "gzip9MB": 2.3054,
+    "brotli9Bytes": 614401,
+    "brotli9MB": 0.6144,
+    "estTransferSec": {
+      "10Mbps": 1.844,
+      "25Mbps": 0.738,
+      "50Mbps": 0.369
+    }
+  },
+  "fullPackComparison": {
+    "frameCount": 100,
+    "messageCount": 235,
+    "rawBytes": 124755397,
+    "rawMB": 124.7554,
+    "gzip7Bytes": 12195984,
+    "gzip7MB": 12.196,
+    "gzip9Bytes": 12039206,
+    "gzip9MB": 12.0392,
+    "brotli9Bytes": 2058627,
+    "brotli9MB": 2.0586,
+    "estTransferSec": {
+      "10Mbps": 9.631,
+      "25Mbps": 3.853,
+      "50Mbps": 1.926
+    },
+    "fastStartSavingsPctGzip9": 80.85,
+    "sizeRatioFastStartOverFull": 0.1915
+  },
+  "rawObserverArchive": {
+    "totalSnapshotsBytes": 350059608,
+    "totalSnapshotsMB": 350.0596,
+    "totalEventsBytes": 820490066,
+    "totalEventsMB": 820.4901,
+    "totalRawBytes": 1170549674,
+    "totalRawMB": 1170.5497,
+    "day100SnapshotBytes": 15513297,
+    "day100SnapshotMB": 15.5133,
+    "keyDaysRawSnapshotsMB": 83.0839,
+    "keyDaysRawEventsMB": 203.5442,
+    "machineOnlyBytes": 5380,
+    "compareMachineOnlyBytes": 5401,
+    "compressionRatioVsRawObserver": 507.7
+  },
+  "chapters": [
+    {
+      "id": "ch1-first-light",
+      "index": 1,
+      "title": "First light",
+      "act": 1,
+      "dayRange": [
+        1,
+        33
+      ],
+      "keyDays": [
+        1,
+        2,
+        24,
+        28,
+        33
+      ],
+      "keyFrameCount": 5,
+      "fullRangeFrameCount": 33,
+      "keySlice": {
+        "rawBytes": 2931834,
+        "gzip9Bytes": 311804,
+        "gzip9KB": 311.8,
+        "brotli9Bytes": 117391,
+        "brotli9KB": 117.39
+      },
+      "fullRangeSlice": {
+        "rawBytes": 19989067,
+        "gzip9Bytes": 2037671,
+        "gzip9KB": 2037.67,
+        "brotli9Bytes": 381243,
+        "brotli9KB": 381.24
+      }
+    },
+    {
+      "id": "ch2-the-last-29-timber",
+      "index": 2,
+      "title": "The last 29 timber",
+      "act": 1,
+      "dayRange": [
+        33,
+        43
+      ],
+      "keyDays": [
+        33,
+        34,
+        36,
+        41,
+        43
+      ],
+      "keyFrameCount": 5,
+      "fullRangeFrameCount": 11,
+      "keySlice": {
+        "rawBytes": 5658697,
+        "gzip9Bytes": 626476,
+        "gzip9KB": 626.48,
+        "brotli9Bytes": 174085,
+        "brotli9KB": 174.09
+      },
+      "fullRangeSlice": {
+        "rawBytes": 12547308,
+        "gzip9Bytes": 1387176,
+        "gzip9KB": 1387.18,
+        "brotli9Bytes": 256125,
+        "brotli9KB": 256.13
+      }
+    },
+    {
+      "id": "ch3-the-day-nobody-woke",
+      "index": 3,
+      "title": "The day nobody woke",
+      "act": 1,
+      "dayRange": [
+        44,
+        46
+      ],
+      "keyDays": [
+        45
+      ],
+      "keyFrameCount": 1,
+      "fullRangeFrameCount": 3,
+      "keySlice": {
+        "rawBytes": 1172337,
+        "gzip9Bytes": 134839,
+        "gzip9KB": 134.84,
+        "brotli9Bytes": 81986,
+        "brotli9KB": 81.99
+      },
+      "fullRangeSlice": {
+        "rawBytes": 3377120,
+        "gzip9Bytes": 382538,
+        "gzip9KB": 382.54,
+        "brotli9Bytes": 110140,
+        "brotli9KB": 110.14
+      }
+    },
+    {
+      "id": "ch4-the-rules-start-building",
+      "index": 4,
+      "title": "The rules start building",
+      "act": 1,
+      "dayRange": [
+        50,
+        96
+      ],
+      "keyDays": [
+        50,
+        70,
+        75,
+        85,
+        90,
+        96
+      ],
+      "keyFrameCount": 6,
+      "fullRangeFrameCount": 47,
+      "keySlice": {
+        "rawBytes": 11644458,
+        "gzip9Bytes": 1018235,
+        "gzip9KB": 1018.24,
+        "brotli9Bytes": 345180,
+        "brotli9KB": 345.18
+      },
+      "fullRangeSlice": {
+        "rawBytes": 76568138,
+        "gzip9Bytes": 7190667,
+        "gzip9KB": 7190.67,
+        "brotli9Bytes": 1298778,
+        "brotli9KB": 1298.78
+      }
+    },
+    {
+      "id": "ch5-the-last-day",
+      "index": 5,
+      "title": "The last day",
+      "act": 1,
+      "dayRange": [
+        97,
+        100
+      ],
+      "keyDays": [
+        99,
+        100
+      ],
+      "keyFrameCount": 2,
+      "fullRangeFrameCount": 4,
+      "keySlice": {
+        "rawBytes": 3678346,
+        "gzip9Bytes": 347480,
+        "gzip9KB": 347.48,
+        "brotli9Bytes": 137286,
+        "brotli9KB": 137.29
+      },
+      "fullRangeSlice": {
+        "rawBytes": 10118305,
+        "gzip9Bytes": 801610,
+        "gzip9KB": 801.61,
+        "brotli9Bytes": 232723,
+        "brotli9KB": 232.72
+      }
+    },
+    {
+      "id": "ch6-three-hundred-days",
+      "index": 6,
+      "title": "Three hundred days of consequence",
+      "act": 2,
+      "dayRange": [
+        100,
+        400
+      ],
+      "keyDays": [
+        100
+      ],
+      "keyFrameCount": 1,
+      "fullRangeFrameCount": 1,
+      "keySlice": {
+        "rawBytes": 1262785,
+        "gzip9Bytes": 154390,
+        "gzip9KB": 154.39,
+        "brotli9Bytes": 95575,
+        "brotli9KB": 95.58
+      },
+      "fullRangeSlice": {
+        "rawBytes": 1257980,
+        "gzip9Bytes": 152100,
+        "gzip9KB": 152.1,
+        "brotli9Bytes": 93228,
+        "brotli9KB": 93.23
+      }
+    }
+  ],
+  "keyDayBreakdown": [
+    {
+      "day": 1,
+      "score": 120,
+      "buildings": 134,
+      "rawFrameBytes": 62953,
+      "gzip9FrameBytes": 3980,
+      "gzip9FrameKB": 3.98
+    },
+    {
+      "day": 2,
+      "score": 189,
+      "buildings": 157,
+      "rawFrameBytes": 111887,
+      "gzip9FrameBytes": 10536,
+      "gzip9FrameKB": 10.54
+    },
+    {
+      "day": 24,
+      "score": 20016,
+      "buildings": 185,
+      "rawFrameBytes": 744401,
+      "gzip9FrameBytes": 78326,
+      "gzip9FrameKB": 78.33
+    },
+    {
+      "day": 28,
+      "score": 28977,
+      "buildings": 212,
+      "rawFrameBytes": 868870,
+      "gzip9FrameBytes": 94041,
+      "gzip9FrameKB": 94.04
+    },
+    {
+      "day": 33,
+      "score": 43115,
+      "buildings": 274,
+      "rawFrameBytes": 1067876,
+      "gzip9FrameBytes": 116491,
+      "gzip9FrameKB": 116.49
+    },
+    {
+      "day": 34,
+      "score": 46547,
+      "buildings": 290,
+      "rawFrameBytes": 1109572,
+      "gzip9FrameBytes": 121016,
+      "gzip9FrameKB": 121.02
+    },
+    {
+      "day": 36,
+      "score": 54594,
+      "buildings": 318,
+      "rawFrameBytes": 1151403,
+      "gzip9FrameBytes": 125715,
+      "gzip9FrameKB": 125.72
+    },
+    {
+      "day": 41,
+      "score": 79512,
+      "buildings": 386,
+      "rawFrameBytes": 1127451,
+      "gzip9FrameBytes": 126080,
+      "gzip9FrameKB": 126.08
+    },
+    {
+      "day": 43,
+      "score": 91052,
+      "buildings": 410,
+      "rawFrameBytes": 1126540,
+      "gzip9FrameBytes": 126836,
+      "gzip9FrameKB": 126.84
+    },
+    {
+      "day": 45,
+      "score": 104571,
+      "buildings": 467,
+      "rawFrameBytes": 1096497,
+      "gzip9FrameBytes": 123357,
+      "gzip9FrameKB": 123.36
+    },
+    {
+      "day": 50,
+      "score": 146989,
+      "buildings": 610,
+      "rawFrameBytes": 1112461,
+      "gzip9FrameBytes": 124831,
+      "gzip9FrameKB": 124.83
+    },
+    {
+      "day": 70,
+      "score": 535960,
+      "buildings": 3787,
+      "rawFrameBytes": 1253079,
+      "gzip9FrameBytes": 135491,
+      "gzip9FrameKB": 135.49
+    },
+    {
+      "day": 75,
+      "score": 823401,
+      "buildings": 6386,
+      "rawFrameBytes": 1442303,
+      "gzip9FrameBytes": 147910,
+      "gzip9FrameKB": 147.91
+    },
+    {
+      "day": 85,
+      "score": 2162935,
+      "buildings": 17718,
+      "rawFrameBytes": 1923769,
+      "gzip9FrameBytes": 168267,
+      "gzip9FrameKB": 168.27
+    },
+    {
+      "day": 90,
+      "score": 3581281,
+      "buildings": 31118,
+      "rawFrameBytes": 2594940,
+      "gzip9FrameBytes": 200867,
+      "gzip9FrameKB": 200.87
+    },
+    {
+      "day": 96,
+      "score": 6854058,
+      "buildings": 54314,
+      "rawFrameBytes": 3233326,
+      "gzip9FrameBytes": 229634,
+      "gzip9FrameKB": 229.63
+    },
+    {
+      "day": 99,
+      "score": 9602727,
+      "buildings": 65075,
+      "rawFrameBytes": 2420355,
+      "gzip9FrameBytes": 195894,
+      "gzip9FrameKB": 195.89
+    },
+    {
+      "day": 100,
+      "score": 11050909,
+      "buildings": 65075,
+      "rawFrameBytes": 1166281,
+      "gzip9FrameBytes": 138742,
+      "gzip9FrameKB": 138.74
+    }
+  ],
+  "elapsedMs": 122949
+}

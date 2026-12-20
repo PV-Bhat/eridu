@@ -1,0 +1,788 @@
+/* ============================================================================
+ * Project ERiDU — Studio Room Index Panel (`studio-screen.css`, v12.3.0)
+ *
+ * Follows Sprint 7 Blueprint §0 & §1.5:
+ *   - Compact archival index card floating bottom-left over the live 3D shot
+ *   - Parchment / Nocturnal Folio tokens from `ui/tokens.css`
+ *   - 1px hairlines, radius <= 6px, Newsreader titles, Inter controls, IBM Plex Mono readout
+ *   - Sentence case everywhere, zero coral, zero pills, zero neon glows
+ * ============================================================================ */
+
+.st-panel {
+  position: fixed;
+  z-index: 31;
+  left: clamp(20px, 3.2vw, 56px);
+  bottom: clamp(20px, 4.5vh, 60px);
+  width: min(440px, calc(100vw - 40px));
+  max-height: calc(100dvh - 116px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  background-color: var(--surface);
+  background-image: var(--atlas-grain);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg, 6px);
+  padding: 20px 22px 10px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  transition: width 160ms var(--ease-atlas);
+}
+
+.st-panel *,
+.st-panel *::before,
+.st-panel *::after {
+  box-sizing: border-box;
+}
+
+.st-panel--wide {
+  width: min(820px, calc(100vw - 40px));
+  max-width: calc(100vw - 32px);
+  min-width: 0;
+  padding-bottom: 18px;
+}
+
+.st-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  min-width: 0;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.st-tab {
+  appearance: none;
+  min-height: 36px;
+  padding: 5px 2px 7px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
+}
+
+.st-tab:hover {
+  color: var(--ink);
+}
+
+.st-tab.is-active {
+  color: var(--ink);
+  border-bottom-color: var(--dawn-orange);
+}
+
+.st-subpanel {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 12px;
+}
+
+.st-subpanel .sce-panel,
+.st-subpanel .dcs-panel {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  max-height: calc(100dvh - var(--nav-h, 44px) - 210px);
+  box-shadow: none;
+}
+.st-subpanel .sce-header {
+  padding: 10px 14px 8px;
+}
+.st-subpanel .sce-toolbar {
+  padding: 8px 14px;
+}
+.st-subpanel .sce-body {
+  padding: 8px 14px;
+}
+.st-subpanel .sce-footer {
+  padding: 8px 14px;
+}
+.st-subpanel .sce-preview-frame[data-aspect="1:1"] {
+  width: min(260px, 31dvh, 100%);
+  max-width: min(260px, 31dvh, 100%);
+  max-height: min(260px, 31dvh);
+}
+
+.st-subpanel--audio {
+  padding-bottom: 8px;
+}
+
+.st-inherited-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: 10px;
+  padding: 7px 11px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg);
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.st-inherited-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.st-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.st-inline-audio-dock {
+  position: static !important;
+  width: 100% !important;
+  max-width: none !important;
+  box-shadow: none !important;
+}
+
+/* ───────────────────── Header ───────────────────── */
+
+.st-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-width: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.st-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.st-return-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
+}
+
+.st-return-btn:hover {
+  color: var(--lapis);
+  border-color: var(--lapis);
+  background: color-mix(in srgb, var(--lapis) 6%, var(--bg));
+}
+
+.st-shot-pill {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-shot-pill-item {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-shot-pill-sep {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.st-head-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.st-head-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg);
+  color: var(--lapis);
+}
+
+.st-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  text-transform: none;
+}
+
+.st-subtitle {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.3;
+}
+
+.st-close-btn {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm, 3px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
+}
+
+.st-close-btn:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+  background: var(--bg);
+}
+
+/* ───────────────────── Camera & Atmosphere Readout ───────────────────── */
+
+.st-readout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 12px;
+  margin-bottom: 12px;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md, 4px);
+  overflow: hidden;
+}
+
+.st-readout-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  min-width: 0;
+}
+
+.st-readout-cell:nth-child(2) {
+  border-left: 1px solid var(--hairline);
+}
+
+.st-readout-cell--wide {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--hairline);
+}
+
+.st-readout-key {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  line-height: 1.2;
+  text-transform: none;
+}
+
+.st-readout-val {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.st-readout-val--mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.st-readout-sub {
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.st-readout-sub--mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.st-empty-note {
+  margin: 0;
+  padding: 12px 2px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* ───────────────────── Tool Index Rows ───────────────────── */
+
+.st-tools {
+  display: flex;
+  flex-direction: column;
+}
+
+.st-tool-row {
+  appearance: none;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 52px;
+  padding: 9px 2px;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: color 140ms var(--ease-atlas), background-color 140ms var(--ease-atlas);
+}
+
+.st-tool-row:hover {
+  color: var(--lapis);
+  background: color-mix(in srgb, var(--lapis) 5%, transparent);
+}
+
+.st-tool-icon {
+  flex: none;
+  color: var(--lapis);
+}
+
+.st-tool-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.st-tool-name {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: inherit;
+  text-transform: none;
+}
+
+.st-tool-desc {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+}
+
+.st-tool-arrow {
+  font-size: 17px;
+  line-height: 1;
+  color: var(--lapis);
+  text-align: right;
+  transition: transform 150ms var(--ease-atlas);
+}
+
+.st-tool-row:hover .st-tool-arrow {
+  transform: translateX(2px);
+}
+
+/* ───────────────────── Laptop / 1366×768 Viewports ───────────────────── */
+
+@media (max-width: 1400px) {
+  .st-panel--wide {
+    width: min(760px, calc(100vw - 40px));
+    padding: 16px 18px 14px;
+  }
+}
+
+/* ───────────────────── Narrow Viewports (< 900px) ───────────────────── */
+
+@media (max-width: 899px) {
+  .st-panel {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: var(--room-foot, calc(56px + env(safe-area-inset-bottom)));
+    width: min(100%, 440px);
+    max-width: 100%;
+    max-height: 62dvh;
+    padding: 14px 16px 8px;
+    border-radius: var(--radius-lg, 6px) var(--radius-lg, 6px) 0 0;
+  }
+
+  .st-panel--wide {
+    width: min(100%, calc(100vw - 12px));
+    max-width: 100%;
+  }
+
+  .st-title {
+    font-size: 22px;
+  }
+
+  .st-close-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .st-shot-pill {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .st-tool-row {
+    min-height: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-tool-row,
+  .st-tool-arrow,
+  .st-close-btn,
+  .st-return-btn {
+    transition: none;
+  }
+}
+
+/* ───────────────────── Sprint 8 Clean Studio Additions ───────────────────── */
+
+.st-head-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.st-shot-line-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.st-shot-line {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.35;
+}
+
+.st-shot-details summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--lapis);
+  user-select: none;
+}
+
+.st-shot-dl {
+  margin: 6px 0 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 11.5px;
+}
+
+.st-shot-dl > div {
+  display: contents;
+}
+
+.st-shot-dl dt {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.st-shot-dl dd {
+  margin: 0;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.st-camera-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 2px 12px;
+}
+
+.st-camera-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.st-blueprints-tab {
+  padding-bottom: 10px;
+}
+
+.st-bp-launch {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 2px 4px;
+}
+
+.st-bp-launch-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.st-bp-title {
+  margin: 0 0 4px;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.st-bp-primary {
+  align-self: flex-start;
+  min-height: 36px;
+  padding: 0 16px;
+}
+
+.st-ghost-btn {
+  appearance: none;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-atlas), color 140ms var(--ease-atlas), background-color 140ms var(--ease-atlas);
+}
+
+.st-ghost-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.st-fold-bar {
+  position: fixed;
+  z-index: 31;
+  left: clamp(20px, 3.2vw, 56px);
+  bottom: clamp(20px, 4.5vh, 60px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-translucent);
+  box-shadow: var(--shadow-sheet);
+  color: var(--ink);
+}
+
+.st-fold-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.st-fold-btn:hover {
+  background: var(--bg);
+  border-color: var(--hairline);
+}
+
+.st-playback-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  margin-bottom: 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg) 65%, var(--surface));
+}
+
+.st-playback-top,
+.st-playback-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.st-play-btn {
+  appearance: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--dawn-ink);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--dawn-orange) 16%, var(--surface));
+  color: var(--dawn-ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-atlas), color 140ms var(--ease-atlas);
+}
+
+.st-play-btn.is-playing {
+  background: var(--dawn-orange);
+  border-color: var(--dawn-orange);
+  color: var(--surface);
+}
+
+.st-play-btn--compact {
+  height: 26px;
+  padding: 0 10px;
+}
+
+.st-day-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.st-step-btn {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.st-step-btn:hover {
+  border-color: var(--border-strong);
+}
+
+.st-day-readout {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  padding: 0 4px;
+}
+
+.st-speed-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.st-speed-btn {
+  appearance: none;
+  height: 23px;
+  padding: 0 7px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.st-speed-btn:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+}
+
+.st-speed-btn.is-active {
+  background: color-mix(in srgb, var(--dawn-orange) 14%, var(--surface));
+  border-color: var(--dawn-ink);
+  color: var(--dawn-ink);
+}
+
+.st-pan-hint {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: var(--muted-foreground);
+}

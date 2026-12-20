@@ -8,45 +8,18 @@
  * ============================================================================ */
 
 :root,
-[data-theme="light"] {
+[data-theme="light"],
+.obs-shell[data-screen][data-theme="light"] {
   color-scheme: light;
 
-  /* --- shadcn/ui Semantic Color Tokens (Archival Parchment Default) --- */
-  --background: #f5efe3;
-  --foreground: #1e1914;
-  --card: #faf6ee;
-  --card-foreground: #1e1914;
-  --popover: #faf6ee;
-  --popover-foreground: #1e1914;
-  --primary: #24476e;
-  --primary-foreground: #faf6ee;
-  --secondary: #ece4d3;
-  --secondary-foreground: #1e1914;
-  --muted: #ece4d3;
-  --muted-foreground: #6e6253;
-  --accent: #e5dbc7;
-  --accent-foreground: #1e1914;
-  --destructive: #a63128;
-  --destructive-foreground: #faf6ee;
-  --border: #d5cbb8;
-  --border-strong: #b8aa92;
-  --input: #cbbfa9;
-  --ring: #24476e;
-
-  /* --- ERiDU Restrained Cartographic Accents (strictly scoped) --- */
+  --bg: #f5efe3;
   --surface: #faf6ee;
-  --surface-translucent: rgba(246, 240, 229, 0.97);
-  --surface-elevated: rgba(250, 246, 238, 0.97);
-  --surface-recessed: #ece4d3;
-  --foreground-secondary: #53493d;
-  --accent-warm: #994226;
-  --accent-warm-soft: rgba(153, 66, 38, 0.10);
-  --accent-brass: #846123;
-  --accent-brass-soft: rgba(132, 97, 35, 0.11);
-  --primary-soft: rgba(36, 71, 110, 0.10);
-  --destructive-soft: rgba(166, 49, 40, 0.10);
-  --code-bg: #efe8d8;
-  --veil: rgba(242, 235, 222, 0.84);
+  --ink: #1e1914;
+  --hairline: rgba(30, 25, 20, 0.14);
+  --dawn-orange: #f08a45;
+  --dawn-ink: #a34a17;
+  --lapis: #24476e;
+  --vermilion: #994226;
 
   /* --- Archival Cotton Rag Texture (2.5% subtle paper fiber) --- */
   --atlas-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.34  0 0 0 0 0.26  0 0 0 0 0.15  0 0 0 0.032 0'/></filter><rect width='220' height='220' filter='url(%23p)'/></svg>");
@@ -76,57 +49,121 @@
      backdrop readback path when the camera moves behind the marginalia. */
   --backdrop-subtle: none;
 
+  /* --- Tactile Button-Board & Full-Screen Curtain Tokens --- */
+  --radius-board: 6px;
+  --shadow-keycap: 0 2px 0 rgba(26, 20, 14, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --shadow-keycap-pressed: 0 0 0 rgba(26, 20, 14, 0.10), inset 0 1px 2px rgba(26, 20, 14, 0.22);
+  --shadow-board: 0 2px 6px rgba(26, 20, 14, 0.12), 0 14px 32px -12px rgba(26, 20, 14, 0.24);
+
+  /* --- Sprint 5 Semantic Colour Palette (one meaning each, §3.4) --- */
+  --c-signal: #0a5a54;
+  --c-goods: #8a4900;
+  --c-fired: #356a3a;
+
   /* --- Motion --- */
   --ease-atlas: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-[data-theme="dark"] {
+[data-theme="dark"],
+.obs-shell[data-screen][data-theme="dark"] {
   color-scheme: dark;
 
-  /* --- Nocturnal Folio (Lamp-lit dark archival cloth) --- */
-  --background: #171411;
-  --foreground: #efe8da;
-  --card: #1f1b17;
-  --card-foreground: #efe8da;
-  --popover: #221d18;
-  --popover-foreground: #efe8da;
-  --primary: #7ea6cf;
-  --primary-foreground: #12161b;
-  --secondary: #2a241e;
-  --secondary-foreground: #efe8da;
-  --muted: #29231d;
-  --muted-foreground: #9c8f7d;
-  --accent: #322b24;
-  --accent-foreground: #efe8da;
-  --destructive: #d96359;
-  --destructive-foreground: #1a0f0e;
-  --border: #383028;
-  --border-strong: #54483c;
-  --input: #473d33;
-  --ring: #7ea6cf;
-
-  --surface: #1f1b17;
-  --surface-translucent: rgba(27, 23, 19, 0.97);
-  --surface-elevated: rgba(34, 29, 24, 0.97);
-  --surface-recessed: #26201a;
-  --foreground-secondary: #c2b6a4;
-  --accent-warm: #d47652;
-  --accent-warm-soft: rgba(212, 118, 82, 0.14);
-  --accent-brass: #cca054;
-  --accent-brass-soft: rgba(204, 160, 84, 0.14);
-  --primary-soft: rgba(126, 166, 207, 0.14);
-  --destructive-soft: rgba(217, 99, 89, 0.14);
-  --code-bg: #14110e;
-  --veil: rgba(18, 15, 12, 0.80);
+  --bg: #121826;
+  --surface: #182033;
+  --ink: #f3ede6;
+  --hairline: rgba(243, 237, 230, 0.14);
+  --dawn-orange: #f08a45;
+  --dawn-ink: #ffb46b;
+  --lapis: #7ea6cf;
+  --vermilion: #d47652;
 
   --atlas-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 0.94  0 0 0 0 0.84  0 0 0 0.032 0'/></filter><rect width='220' height='220' filter='url(%23p)'/></svg>");
 
   --shadow-sheet: 0 1px 2px rgba(0, 0, 0, 0.34), 0 10px 28px -12px rgba(0, 0, 0, 0.56);
   --shadow-popover: 0 2px 8px rgba(0, 0, 0, 0.42), 0 14px 32px -10px rgba(0, 0, 0, 0.64);
+  --backdrop-subtle: none;
+
+  /* --- Tactile Button-Board & Full-Screen Curtain Tokens (Nocturnal Folio) --- */
+  --shadow-keycap: 0 2px 0 rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 244, 224, 0.08);
+  --shadow-keycap-pressed: 0 0 0 rgba(0, 0, 0, 0.36), inset 0 1px 3px rgba(0, 0, 0, 0.52);
+  --shadow-board: 0 4px 10px rgba(0, 0, 0, 0.44), 0 18px 36px -12px rgba(0, 0, 0, 0.68);
+
+  /* --- Sprint 5 Semantic Colour Palette (Nocturnal Folio, §3.4) --- */
+  --c-signal: #5fd0c2;
+  --c-goods: #f0a646;
+  --c-fired: #8fc98a;
 }
 
+/* --- HUD Layout Zone Tokens (defaults on :root ONLY so child [data-theme] never clobbers live values published by ui/safe-area.ts) --- */
+:root {
+  --nav-h: 44px;
+  --dock-h: 68px;
+  --stage-h: 0px;
+  --west-w: 0px;
+  --east-w: 0px;
+  --west-legend-h: 0px;
+}
+
+:root, [data-theme="light"], [data-theme="dark"] {
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card: var(--surface);
+  --card-foreground: var(--ink);
+  --popover: var(--surface);
+  --popover-foreground: var(--ink);
+  --primary: var(--dawn-orange);
+  --primary-foreground: #1e1914;
+  --primary-text: var(--dawn-ink);
+  --secondary: var(--bg);
+  --secondary-foreground: var(--ink);
+  --muted: var(--bg);
+  --muted-foreground: color-mix(in srgb, var(--ink) 70%, var(--bg));
+  --accent: color-mix(in srgb, var(--lapis) 9%, var(--surface));
+  --accent-foreground: var(--ink);
+  --destructive: var(--vermilion);
+  --destructive-foreground: var(--surface);
+  --border: var(--hairline);
+  --border-strong: color-mix(in srgb, var(--ink) 30%, transparent);
+  --input: var(--border-strong);
+  --ring: var(--lapis);
+  --surface-translucent: color-mix(in srgb, var(--surface) 97%, transparent);
+  --surface-elevated: var(--surface);
+  --surface-recessed: var(--bg);
+  --foreground-secondary: color-mix(in srgb, var(--ink) 82%, var(--surface));
+  --accent-warm: var(--dawn-ink);
+  --accent-warm-text: var(--dawn-ink);
+  --accent-warm-soft: var(--primary-soft);
+  --accent-brass: var(--dawn-ink);
+  --accent-brass-soft: var(--primary-soft);
+  --primary-soft: rgba(240, 138, 69, 0.14);
+  --destructive-soft: color-mix(in srgb, var(--vermilion) 12%, transparent);
+  --code-bg: var(--bg);
+  --veil: color-mix(in srgb, var(--bg) 86%, transparent);
+  --logo-ink: var(--ink);
+  --logo-ink-on-image: #faf6ee;
+  --horizon: var(--bg);
+  --c-select: var(--lapis);
+  --c-select-fill: var(--dawn-orange);
+  --c-talk: var(--lapis);
+  --c-failed: var(--vermilion);
+  --c-rest: var(--muted-foreground);
+  --curtain-line: var(--ink);
+  --curtain-handle-bg: var(--surface);
+  --curtain-handle-border: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Per-lens semantic accent (§3.4: dock notch, active lens key, 2px legend header rule, collapsed legend chip) */
+.obs-shell[data-lens="agents"] { --lens-accent: var(--c-talk); }
+.obs-shell[data-lens="policies"] { --lens-accent: var(--c-fired); }
+.obs-shell[data-lens="signals"] { --lens-accent: var(--c-signal); }
+.obs-shell[data-lens="trade"] { --lens-accent: var(--c-goods); }
+.obs-shell[data-lens="awake"] { --lens-accent: var(--c-rest); }
+.obs-shell[data-lens="score"],
+.obs-shell[data-lens="custom"] { --lens-accent: var(--foreground); }
+
 /* Neutralize legacy viewer/src/style.css:148 bare <section> box inside Archival Atlas views */
-:is(.obs-shell, .rf-funnel, .eridu-frosted-backdrop, .rs-studio-drawer, .oe-studio-modal) section {
+:where(.obs-shell, .rf-funnel, .eridu-frosted-backdrop, .rs-studio-drawer, .oe-studio-modal) section {
   background: transparent;
   border: 0;
   padding: 0;
@@ -251,11 +288,11 @@
 .ui-btn--outline[aria-expanded="true"] {
   background: var(--primary-soft);
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .ui-btn--warm {
   background: var(--accent-warm);
-  color: var(--primary-foreground);
+  color: var(--surface);
   border-color: var(--accent-warm);
 }
 .ui-btn--destructive {
@@ -393,12 +430,12 @@
 .ui-badge--primary {
   background: var(--primary-soft);
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .ui-badge--warm {
   background: var(--accent-warm-soft);
   border-color: var(--accent-warm);
-  color: var(--accent-warm);
+  color: var(--accent-warm-text);
 }
 .ui-badge--destructive {
   background: var(--destructive-soft);
@@ -426,7 +463,7 @@
   color: var(--foreground);
 }
 .ui-collapsible-trigger[aria-expanded="true"] {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 
 /* Popover / Sheet Shared Parchment Surface */

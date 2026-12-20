@@ -1,0 +1,108 @@
+.atmosphere-selector {
+  display: grid;
+  width: fit-content;
+  gap: 7px;
+  color: var(--ink);
+  font: 12px/1.35 var(--font-sans);
+}
+
+.atmosphere-selector__row {
+  display: flex;
+  gap: 5px;
+}
+
+.atmosphere-selector .atmosphere-selector__swatch {
+  position: relative;
+  box-sizing: border-box;
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background-image: linear-gradient(var(--zenith), var(--horizon));
+  cursor: pointer;
+  overflow: visible;
+}
+
+.atmosphere-selector .atmosphere-selector__swatch[data-sky="synthwave_dawn"] {
+  background-image: linear-gradient(var(--zenith) 6%, #55406d 47%, var(--horizon) 88%, #ffb36b);
+}
+
+.atmosphere-selector__swatch[aria-checked="true"] {
+  border-color: var(--dawn-orange, #f08a45);
+  box-shadow: inset 0 0 0 1px var(--dawn-orange, #f08a45);
+}
+
+.atmosphere-selector :focus-visible {
+  outline: 2px solid var(--lapis);
+  outline-offset: 2px;
+}
+
+.atmosphere-selector__sun {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  transform: translate(-50%, 50%);
+}
+
+.atmosphere-selector__label {
+  display: none;
+  position: absolute;
+  z-index: 3;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: var(--surface);
+  color: var(--ink);
+  font: 12px/1.35 var(--font-sans);
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  padding: 3px 6px;
+}
+
+.atmosphere-selector__swatch:first-child .atmosphere-selector__label { left: 0; transform: none; }
+.atmosphere-selector__swatch:last-child .atmosphere-selector__label { left: auto; right: 0; transform: none; }
+.atmosphere-selector__swatch:is(:hover, :focus-visible) .atmosphere-selector__label { display: block; }
+
+.atmosphere-selector__control {
+  display: grid;
+  grid-template-columns: 44px 1fr 36px;
+  gap: 6px;
+  align-items: center;
+}
+
+.atmosphere-selector__control output {
+  text-align: right;
+  font: 11px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.atmosphere-selector__control input {
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  background: linear-gradient(var(--hairline), var(--hairline)) center / 100% 1px no-repeat;
+}
+
+.atmosphere-selector__control input::-webkit-slider-thumb {
+  appearance: none;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--lapis);
+}
+
+.atmosphere-selector__control input::-moz-range-thumb {
+  width: 8px;
+  height: 12px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--lapis);
+}

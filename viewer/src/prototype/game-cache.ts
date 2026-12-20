@@ -9,7 +9,7 @@
 
 import type { ResearchDayFrame } from "./types";
 
-export const GAME_CACHE_SCHEMA_VERSION = 5;
+export const GAME_CACHE_SCHEMA_VERSION = 6;
 const DB_NAME = "eridu-game-cache";
 const STORE_NAME = "day_frames";
 const MAX_STORED_FRAMES = 450;
@@ -117,6 +117,26 @@ export async function writePersistedDayFrame(key: string, frame: ResearchDayFram
     writesSincePrune = 0;
     void prunePersistedFrames(db);
   }
+}
+
+/**
+ * Sprint 6 (F7): Defer IndexedDB frame persistence to browser idle time so structured-clone
+ * serialization never competes with `setFrame`, shader compile, or arrival reveal.
+ */
+export function writePersistedDayFrameIdle(key: string, frame: ResearchDayFrame): void {
+  const run = () => {
+    void writePersistedDayFrame(key, frame);
+  };
+  if (typeof window !== "undefined") {
+    const ric = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+    }).requestIdleCallback;
+    if (typeof ric === "function") {
+      ric(run, { timeout: 2500 });
+      return;
+    }
+  }
+  setTimeout(run, 400);
 }
 
 async function prunePersistedFrames(db: IDBDatabase): Promise<void> {

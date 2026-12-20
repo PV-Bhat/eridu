@@ -1,33 +1,15 @@
-/**
- * Project ERiDU v11 — Collapsible Top Navigation Bar + Listing-Search Funnel Run Selector.
- *
- * Exports:
- *   - `TopNavigationBar`  — floating glass command banner (era title switch, active-run switcher pill,
- *                            hub / spec / economy quick nav, camera zoom pill, Find Agent combobox).
- *   - `RunSelectorFunnel` — marketplace-style searchable / filterable / sortable Lab-Colored Listing Cards
- *                            (keeps every RunArchiveModal data/a11y/validation contract: dialog aria, focus trap,
- *                            Escape, `data-archive-run`, `data-corpus-badge`, honest catalog-error retry banner,
- *                            continuation badges strictly via the injected `resolveArchiveRunDisplay`).
- *
- * Runtime-cycle-safe: only TYPE imports from `./index` (erased at build), so `index.tsx` can import this module freely.
- */
-
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { fmtStat, type ModelLabId } from "./brand";
+import { ScreenSwitcher } from "./platform/screen-switcher";
+import type { Navigate, Screen } from "./platform/screens";
+import { useEffect, useState } from "preact/hooks";
+import type { ModelLabId } from "./brand";
+import { PROJECT_ERIDU_VERSION } from "./brand-intro";
 import {
   CLASSIC_MAXED_CITY_ID,
-  CLASSIC_MAXED_CITY_NAME,
-  type AgentDistrictData,
   type ArchitecturalStyleId,
   type RunOption,
-  type ZoomTier,
 } from "./types";
-import type { EnrichedRunOption, MachineDayDisplay } from "./index";
-import type { HubSection } from "./civilization-hub";
-import type { AgentColorIdentity } from "./avatar-mannequin";
+import type { EnrichedRunOption } from "./index";
 import { isCorpusOnlyRun, resolvePublicUrl } from "./run-adapter";
-import { RIVAL_ALL_LABS_ID } from "./timeline-deck";
-import { Button, Separator, TabsList, TabsTrigger } from "./ui/primitives";
 import "./run-funnel.css";
 
 /* ───────────────────────────── Shared helpers ───────────────────────────── */
@@ -75,7 +57,7 @@ export function funnelSeedKey(run: Pick<RunOption, "seed" | "name">): string | n
 
 export type FunnelScenarioTag = "community" | "castle" | "solo" | "prompt" | "benchmark" | "guild" | "thrift" | "smoke" | string;
 
-/** One primary scenario tag per run (OpenEridu Community > Prompt Experiments > Benchmark > Solo > catalog scenario). */
+/** One primary scenario tag per run (Open Eridu Community > Prompt Experiments > Benchmark > Solo > catalog scenario). */
 export function funnelScenarioTag(run: EnrichedRunOption): FunnelScenarioTag {
   if (run.isCommunityCity || run.id.startsWith("cities/")) return "community";
   const probe = `${run.name} ${run.scenario ?? ""} ${run.displayTitle ?? ""}`.toLowerCase();
@@ -87,8 +69,8 @@ export function funnelScenarioTag(run: EnrichedRunOption): FunnelScenarioTag {
   return sc.replace(/\s+/g, "-");
 }
 
-const TAG_LABELS: Record<string, string> = {
-  community: "OpenEridu Cities",
+export const TAG_LABELS: Record<string, string> = {
+  community: "Open Eridu Cities",
   castle: "Castle",
   solo: "Solo",
   prompt: "Prompt Experiments",
@@ -97,14 +79,14 @@ const TAG_LABELS: Record<string, string> = {
   thrift: "Thrift",
   smoke: "Smoke",
 };
-const TAG_ORDER = ["community", "castle", "solo", "prompt", "guild", "thrift", "benchmark", "smoke"];
+export const TAG_ORDER = ["community", "castle", "solo", "prompt", "guild", "thrift", "benchmark", "smoke"];
 
 export function funnelTagLabel(tag: string): string {
   return TAG_LABELS[tag] ?? tag.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 /** Global log10 bar width [4..100%] across the WHOLE catalog (never rescales when the funnel narrows). */
-function logBarPct(score: number, minScore: number, maxScore: number): number {
+export function logBarPct(score: number, minScore: number, maxScore: number): number {
   if (!Number.isFinite(score) || score <= 0) return 0;
   const lo = Math.log10(Math.max(10, minScore));
   const hi = Math.log10(Math.max(Math.max(10, minScore) * 10, maxScore));
@@ -113,7 +95,7 @@ function logBarPct(score: number, minScore: number, maxScore: number): number {
   return Math.max(4, Math.min(100, t * 100));
 }
 
-function defaultRunLink(runName: string): string {
+export function defaultRunLink(runName: string): string {
   const sp = new URLSearchParams();
   if (runName && runName !== "auto") sp.set("run", runName);
   const qs = sp.toString();
@@ -122,7 +104,7 @@ function defaultRunLink(runName: string): string {
 }
 
 /** Accessible focus trap + Escape + focus return (mirrors index.tsx `useModalFocusTrap`). */
-function useFunnelFocusTrap(containerRef: RefBox<HTMLElement>, active: boolean, onClose?: () => void) {
+export function useFunnelFocusTrap(containerRef: RefBox<HTMLElement>, active: boolean, onClose?: () => void) {
   useEffect(() => {
     if (!active) return;
     const prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -173,7 +155,7 @@ function useFunnelFocusTrap(containerRef: RefBox<HTMLElement>, active: boolean, 
 }
 
 /** Framed official lab logo with graceful initial-letter fallback. */
-function LabLogo({
+export function LabLogo({
   src,
   labId,
   labName,
@@ -209,19 +191,54 @@ function LabLogo({
   );
 }
 
-function FunnelIcon() {
+export function SunMark({
+  width = 16,
+  height = 15,
+  className = "rf-nm-brand-mark",
+}: {
+  width?: number;
+  height?: number;
+  className?: string;
+}) {
   return (
-    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" class="rf-ico">
-      <path d="M2 3h12l-4.6 5.4V13l-2.8 1.2V8.4L2 3z" fill="currentColor" />
+    <svg
+      viewBox="420 120 172 158"
+      width={width}
+      height={height}
+      fill="currentColor"
+      aria-hidden="true"
+      class={className}
+    >
+      <defs><radialGradient id={"platform-sun-" + width}>
+        <stop stop-color="#ffd9a3"/><stop offset="1" stop-color="#e0703a"/>
+      </radialGradient></defs>
+      <circle cx="505.14" cy="207.86" r="39.82" fill={`url(#platform-sun-${width})`} />
+      <path d="M480.5 194L476.5 207H465.1L461 201.6L449 195.7L428.9 188L432 187.3L456 191H465L472 186.6L480.5 192Z" />
+      <path d="M460 156.1L479 171.2L485 173L491 170.7L495.5 181L481 192.5L471.7 186L472.5 179L466 167Z" />
+      <path d="M505 126.4L508.6 155L511.6 166L519.4 171L516 180.5H494.5L491.5 171L498.2 167L502 153L504 132Z" />
+      <path d="M550.6 157L541.8 171L537.2 183L539.1 187L530 192.5L515.5 181L520 171L527 173L536 168Z" />
+      <path d="M581.5 188L553 199.5L545.8 205L544.6 214.5H533.5V202L529.5 193L539 187.6L544 190.8H553L581.5 187.6Z" />
+      <rect x="476" y="263" width="59" height="12" rx="1" />
     </svg>
   );
 }
 
-function SearchIcon() {
+// Preserve the named export consumed by the separately owned Atlas.
+export { SunMark as OpenEriduSunMark };
+
+export function FunnelIcon() {
   return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-      <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.7" />
-      <path d="M10.6 10.6L14 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="rf-ico">
+      <path d="M2 3h12l-4.6 5.4V13l-2.8 1.2V8.4L2 3z" />
+    </svg>
+  );
+}
+
+export function SearchIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="rf-ico">
+      <circle cx="7" cy="7" r="4.6" />
+      <path d="M10.6 10.6L14 14" />
     </svg>
   );
 }
@@ -374,99 +391,26 @@ export function resolveSandboxIdentity(run: EnrichedRunOption | null | undefined
 /* ───────────────────────────── Component 1: TopNavigationBar ───────────────────────────── */
 
 export interface TopNavigationBarProps {
-  onOpenCamera?: () => void;
-  /** Active enriched run (`activeRunEnriched`), or `null` while the catalog / first frame loads. */
+  screen: Screen;
+  navigate: Navigate;
   activeRun: EnrichedRunOption | null;
-  /** Current Act I day (`frame?.day ?? state.day`). */
-  day: number;
-  /** Act I horizon (`frame?.totalDays ?? 100`). */
-  totalDays: number;
-  /** Agents in the settlement (`frame?.agentCount`). */
   agentCount: number;
-  /** Act I live settlement score (`frame?.score`), shown in the era readout during Act I. */
-  act1Score?: number | null;
-  /** `effectiveAfterlifeDay` — `null` => Act I "AGENTS PLAYING", number => Act II "ONLY POLICIES AND SIGNALS REMAIN". */
-  effectiveAfterlifeDay: number | null;
-  /** Act II protocol target (400). */
-  protocolTargetDay?: number;
-  /** `resolveMachineDayDisplay(...)` result — the ONLY source for Act II score text (never catalog scores on error). */
-  machineDisplay?: MachineDayDisplay | null;
-  /** `hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries)` — gates the "0 LLM Calls" claim. Defaults to `machineDisplay.status === "ok"`. */
-  afterlifeTelemetryValid?: boolean;
-  onRetryAfterlife?: () => void;
-
-  /** Run switcher. */
-  onOpenRunSelector: () => void;
-  runSelectorOpen?: boolean;
-  /** Optional load error label (e.g. `Load failed · runId`) replacing the model name in the run pill. */
   runLoadError?: string | null;
-
-  /** Hub quick nav (Citizens => `toggleHubSection("citizens")`, Networks => `toggleHubSection("messages")`). */
-  hubSection?: HubSection | null;
-  onOpenCitizens: () => void;
-  onOpenNetworks: () => void;
-  /** Run Spec popover (hotkey I) & Economy modal (hotkey E). */
-  onOpenRunSpec: () => void;
-  runSpecOpen?: boolean;
-  onOpenEconomy: () => void;
-  economyOpen?: boolean;
-
-  /** Camera zoom pill (`telemetry?.detectedZoom ?? state.zoom`). */
-  zoom: ZoomTier;
-  onZoom: (zoom: ZoomTier) => void;
-
-  /** Find Agent combobox. */
-  agents: readonly AgentDistrictData[];
-  identityMap?: ReadonlyMap<string, AgentColorIdentity>;
-  onFocusAgent: (seat: string) => void;
-  selectedSeat?: string | null;
-  /** Optional controlled query (e.g. `state.searchQuery`); uncontrolled when omitted. */
-  searchQuery?: string;
-  onSearchQueryChange?: (q: string) => void;
-  /** Optional ref so global hotkeys can focus the Find Agent input. */
-  searchInputRef?: RefBox<HTMLInputElement>;
-
-  /** Collapse state (controlled when `collapsed` is passed; otherwise uncontrolled, persisted to localStorage). */
-  collapsed?: boolean;
-  defaultCollapsed?: boolean;
-  onCollapsedChange?: (collapsed: boolean) => void;
-  /** Secondary Quick-Actions sub-row starts collapsed (`false`) by default for minimal landing chrome. */
-  defaultToolsOpen?: boolean;
-
-  /** Dark obsidian Liquid Glass by default; `"light"` = warm travertine/alabaster. Omit to inherit ancestor `[data-theme]`. */
-  theme?: FunnelTheme;
-  /** Renders the `☀ / ☾` theme toggle when provided. */
-  onToggleTheme?: () => void;
-  /** Active visual level preview override (`1..10`) — updates run subtitle & dims score pill honestly. */
-  levelPreviewOverride?: number | null;
-  /** True while the Civilization Hub veil is open (raises glass opacity for legibility over the hub). */
-  hubOpen?: boolean;
-  /** C5-EX-2: Live streaming indicator when watching an in-progress run (auto-detected from `activeRun` if omitted). */
-  isLiveRun?: boolean;
-  liveCommittedDays?: number;
-  liveTargetDays?: number;
-  /** C5-EX-2 / C5-AP-5: Number of active live runs on disk (shows quiet static Live (N) trigger). */
-  activeLiveCount?: number;
-  /** Optional quick trigger to open New Run Studio (`C5-AP-5`). */
-  onOpenNewRun?: () => void;
-  /** North Marginalia Tools menu callbacks (all optional for full backwards compatibility). */
-  onOpenCityCraft?: () => void;
-  cityCraftLevel?: number | null;
-  onOpenStudio?: () => void;
-  studioCount?: number;
-  onOpenShare?: () => void;
-  onEnterPhotoMode?: () => void;
-  onToggleSplitCompare?: () => void;
-  splitCompareActive?: boolean;
-  onTriggerSkyline?: () => void;
-  hasSkyscrapers?: boolean;
-  onToggleLiveDock?: () => void;
-  liveDockOpen?: boolean;
-  class?: string;
+  theme: FunnelTheme;
+  audioEnabled: boolean;
+  onOpenRunSelector: () => void;
+  episode?: { number: number; chapter: number; playing: boolean; shelf: boolean; openShelf: () => void };
+  onOpenShare: () => void;
+  onToggleTheme: () => void;
+  onToggleAudio: () => void;
+  /** Sprint 8 Phase 0 seams for moving Display & Run details into the north bar (Track D). */
+  displayOpen?: boolean;
+  onToggleDisplay?: () => void;
+  onOpenRunSpec?: () => void;
 }
 
 /** Crisp 12px chevron for North Marginalia menus and collapsible bars. */
-function ChevronDownIcon({ open = false }: { open?: boolean }) {
+export function ChevronDownIcon({ open = false }: { open?: boolean }) {
   return (
     <svg
       viewBox="0 0 12 12"
@@ -484,53 +428,20 @@ function ChevronDownIcon({ open = false }: { open?: boolean }) {
 function ThemeIcon({ isDark }: { isDark: boolean }) {
   if (isDark) {
     return (
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-        <circle cx="8" cy="8" r="3.1" fill="none" stroke="currentColor" stroke-width="1.4" />
-        <path
-          d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1"
-          stroke="currentColor"
-          stroke-width="1.35"
-          stroke-linecap="round"
-        />
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="rf-ico">
+        <circle cx="8" cy="8" r="3.1" />
+        <path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" />
       </svg>
     );
   }
   return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-      <path
-        d="M12.7 10.1A5.2 5.2 0 0 1 5.9 3.3a5.4 5.4 0 1 0 6.8 6.8Z"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.4"
-        stroke-linejoin="round"
-      />
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="rf-ico">
+      <path d="M12.7 10.1A5.2 5.2 0 0 1 5.9 3.3a5.4 5.4 0 1 0 6.8 6.8Z" />
     </svg>
   );
 }
 
-/** Act II readout copy strictly derived from `machineDisplay` (status-honest; `—` on error / invalid / missing). */
-function machineReadout(md: MachineDayDisplay | null | undefined): {
-  status: MachineDayDisplay["status"] | "none";
-  score: string;
-  mult: string;
-  gain: string;
-  note: string | null;
-} {
-  if (!md) return { status: "none", score: "—", mult: "—", gain: "—", note: "Loading continuation…" };
-  if (md.status === "ok") {
-    return { status: "ok", score: md.dayScoreText, mult: md.multVsD100Text, gain: md.dailyGainText, note: null };
-  }
-  if (md.status === "loading") return { status: "loading", score: "—", mult: "—", gain: "—", note: "Loading continuation…" };
-  if (md.status === "error") {
-    return { status: "error", score: "—", mult: "—", gain: "—", note: "Continuation unavailable" };
-  }
-  if (md.status === "invalid") {
-    return { status: "invalid", score: "—", mult: "—", gain: "—", note: "Validation failed · score withheld" };
-  }
-  return { status: "missing", score: "—", mult: "—", gain: "—", note: md.errorMessage || "No post-agent continuation recorded" };
-}
-
-function isReferenceSwarmRun(run: EnrichedRunOption | null | undefined): boolean {
+export function isReferenceSwarmRun(run: EnrichedRunOption | null | undefined): boolean {
   if (!run) return false;
   const ext = run as EnrichedRunOption & { runMode?: "reference" | "llm" };
   if (ext.runMode === "reference") return true;
@@ -544,393 +455,96 @@ function isReferenceSwarmRun(run: EnrichedRunOption | null | undefined): boolean
 }
 
 export function TopNavigationBar(props: TopNavigationBarProps) {
-  const {
-    activeRun,
-    day,
-    totalDays,
-    agentCount,
-    act1Score,
-    effectiveAfterlifeDay,
-    protocolTargetDay = 400,
-    machineDisplay,
-    afterlifeTelemetryValid,
-    onRetryAfterlife,
-    onOpenRunSelector,
-    runSelectorOpen = false,
-    runLoadError = null,
-    onOpenRunSpec,
-    runSpecOpen = false,
-    onOpenEconomy,
-    economyOpen = false,
-    theme,
-    onToggleTheme,
-    levelPreviewOverride = null,
-    hubOpen = false,
-    isLiveRun: isLiveRunProp,
-    liveCommittedDays,
-    liveTargetDays,
-    activeLiveCount = 0,
-    onOpenNewRun,
-    onOpenCityCraft,
-    cityCraftLevel = null,
-    onOpenStudio,
-    studioCount = 0,
-    onOpenShare,
-    onEnterPhotoMode,
-    onToggleSplitCompare,
-    splitCompareActive = false,
-    onTriggerSkyline,
-    hasSkyscrapers = true,
-    onToggleLiveDock,
-    liveDockOpen = false,
-  } = props;
-
-  const [toolsOpen, setToolsOpen] = useState<boolean>(props.defaultToolsOpen ?? false);
-  const toolsWrapRef = useRef<HTMLDivElement>(null);
-
+  const { activeRun: run, screen, navigate, theme, audioEnabled } = props;
+  const [idle, setIdle] = useState(false);
   useEffect(() => {
-    if (props.searchQuery && props.searchQuery.trim()) setToolsOpen(true);
-  }, [props.searchQuery]);
-
-  // Dismiss Tools popover on outside click or Escape key.
-  useEffect(() => {
-    if (!toolsOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      const root = toolsWrapRef.current;
-      if (root && !root.contains(e.target as Node)) setToolsOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setToolsOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
+    if (screen !== "watch" || !props.episode?.playing) { setIdle(false); return; }
+    let timer = 0;
+    function wake() {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), 2500);
+    }
+    wake();
+    window.addEventListener("pointermove", wake);
+    window.addEventListener("keydown", wake);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("keydown", wake);
     };
-  }, [toolsOpen]);
-
-  const isAct2 = effectiveAfterlifeDay != null;
-  const era = isAct2 ? "machine" : "swarm";
-  const readout = machineReadout(machineDisplay);
-  const telemetryOk = afterlifeTelemetryValid ?? machineDisplay?.status === "ok";
-  const safeTotal = Math.max(1, totalDays || 100);
-  const shownDay = isAct2 ? effectiveAfterlifeDay! : Math.min(Math.max(0, Math.round(day)), safeTotal);
-
-  const liveMeta = getLiveRunMeta(activeRun);
-  const sandboxId = resolveSandboxIdentity(activeRun);
-  const isBotSandbox = Boolean(sandboxId);
-  const isLiveStreaming = !isAct2 && (isLiveRunProp ?? liveMeta.isLive);
-  const isRefRun = !isBotSandbox && isReferenceSwarmRun(activeRun);
-  const isCommActive = Boolean(activeRun && (activeRun.isCommunityCity || activeRun.id.startsWith("cities/")));
-  const isClassicMaxShowcase = Boolean(
-    activeRun && (activeRun.id === CLASSIC_MAXED_CITY_ID || activeRun.id.startsWith("synthetic:max-")),
-  );
-
-  const eraRegimeCode: "0 LLM" | "BOT" | "SIM" | "LLM" = isAct2
-    ? "0 LLM"
-    : isBotSandbox
-      ? "BOT"
-      : isClassicMaxShowcase || isRefRun
-        ? "SIM"
-        : "LLM";
-
-  const liveCommittedShow = Math.max(1, Math.round(liveCommittedDays ?? liveMeta.committed));
-  const liveTargetShow = Math.max(liveCommittedShow, Math.round(liveTargetDays ?? Math.max(safeTotal, liveMeta.target)));
-
-  const runDisplayName = runLoadError
-    ? runLoadError
-    : isClassicMaxShowcase
-      ? CLASSIC_MAXED_CITY_NAME
-      : sandboxId
-        ? sandboxId.modelName
-        : isCommActive
-          ? (activeRun?.displayTitle || activeRun?.modelName || "Choose a run")
-          : (activeRun?.modelName ?? "Choose a run");
-
-  const runScaleTag = runLoadError
-    ? null
-    : levelPreviewOverride != null
-      ? `L${levelPreviewOverride} Preview`
-      : isClassicMaxShowcase
-        ? `N=${activeRun?.agents ?? agentCount ?? 12}`
-        : activeRun?.agents != null
-          ? `N=${activeRun.agents}`
-          : agentCount > 0
-            ? `N=${agentCount}`
-            : null;
-
-  const runLabColor = isClassicMaxShowcase ? "#846123" : (activeRun?.labColor ?? "#994226");
-
-  const scoreText = isAct2
-    ? readout.score
-    : act1Score != null && Number.isFinite(act1Score)
-      ? fmtStat(act1Score)
-      : "—";
-
-  const scoreMultText = isAct2 && readout.status === "ok" && readout.mult && readout.mult !== "—" ? readout.mult : null;
-
-  const scoreTooltip = isAct2
-    ? readout.status === "ok"
-      ? `Day ${shownDay} / ${protocolTargetDay} · ${telemetryOk ? "0 LLM Calls · Autonomous Machine" : "Machine Continuation"} · Score ${readout.score} (${readout.mult} vs D${safeTotal}) · ${readout.gain}`
-      : `Day ${shownDay} / ${protocolTargetDay} · ${readout.note ?? "Continuation unavailable"}`
-    : `Day ${shownDay} / ${safeTotal} · ${
-        isBotSandbox
-          ? "Deterministic Bot Sandbox (0 LLM calls)"
-          : isRefRun
-            ? "Reference Policy Simulation"
-            : "LLM Swarm Active"
-      } · Score ${scoreText}`;
-
-  const runActionAndClose = (fn?: () => void) => {
-    setToolsOpen(false);
-    fn?.();
-  };
-
-  const isDarkTheme = theme === "dark";
-  const toolsMenuId = "rf-tools-popover";
-  const hasSecondaryActions = Boolean(onEnterPhotoMode || onOpenShare || onOpenRunSpec);
-
-  return (
-    <nav
-      class={`rf-topnav ui-atlas-surface era-${era}${hubOpen ? " is-hub" : ""}${props.class ? ` ${props.class}` : ""}`}
-      aria-label="Observatory navigation"
-      data-era={era}
-      data-theme={theme}
-    >
-      {/* ── LEFT GROUP: Active Run Identity & Single Canonical Score ── */}
-      <div class="rf-nm-left">
-        <button
-          type="button"
-          class={`rf-nm-run${runLoadError ? " has-error" : ""}`}
-          style={`--lab-color:${runLabColor}`}
-          onClick={onOpenRunSelector}
-          aria-haspopup="dialog"
-          aria-expanded={runSelectorOpen}
-          title="Browse simulation runs (R)"
-          data-active-run={activeRun?.name ?? undefined}
-        >
-          {isClassicMaxShowcase ? (
-            <span class="rf-logo rf-logo-xs" style="--lab-color:#846123;color:var(--accent-brass)" aria-hidden="true">
-              <ClassicTempleIcon size={13} />
-            </span>
-          ) : (
-            <LabLogo
-              src={activeRun?.labLogo ?? resolvePublicUrl("/brand/eridu-sunburst-128.png")}
-              labId={activeRun?.labId}
-              labName={activeRun?.labName ?? "ERiDU"}
-              size="xs"
-              decorative
-            />
-          )}
-          <span class="rf-nm-run-name">{runDisplayName}</span>
-          {runScaleTag && <span class="rf-nm-run-scale">{runScaleTag}</span>}
-          <ChevronDownIcon open={runSelectorOpen} />
-        </button>
-
-        <Separator orientation="vertical" className="rf-nm-sep" />
-
-        <div
-          class={`rf-nm-score${levelPreviewOverride != null ? " is-preview-dim" : ""}`}
-          role="status"
-          aria-live="polite"
-          title={scoreTooltip}
-          data-regime-pill={eraRegimeCode}
-          data-machine-status={isAct2 ? readout.status : undefined}
-        >
-          <span class="rf-nm-score-lbl">Score</span>
-          <span class="rf-nm-score-val">{scoreText}</span>
-          {scoreMultText && <span class="rf-nm-score-mult">{scoreMultText}</span>}
-          {isAct2 && readout.note && readout.status !== "ok" && (
-            <span class={`rf-nm-score-note st-${readout.status}`}>
-              {readout.note}
-              {readout.status === "error" && onRetryAfterlife && (
-                <button type="button" class="rf-retry-btn" onClick={onRetryAfterlife}>
-                  Retry
-                </button>
-              )}
-            </span>
-          )}
-          {isLiveStreaming && (
-            <span class="rf-nm-live-tag" data-live-indicator="topnav">
-              <i class="rf-live-mark" aria-hidden="true" />
-              Live D{liveCommittedShow}/{liveTargetShow}
-            </span>
-          )}
-        </div>
-
-        {activeLiveCount > 0 && (
-          <>
-            <Separator orientation="vertical" className="rf-nm-sep" />
-            <Button
-              variant="ghost"
-              size="sm"
-              class={`rf-nm-live-btn${liveDockOpen ? " is-active" : ""}`}
-              aria-pressed={onToggleLiveDock ? liveDockOpen : undefined}
-              title={`${activeLiveCount} live ${activeLiveCount === 1 ? "simulation" : "simulations"} running`}
-              onClick={() => {
-                if (onToggleLiveDock) onToggleLiveDock();
-                else if (onOpenNewRun) onOpenNewRun();
-                else onOpenRunSelector();
-              }}
+  }, [screen, props.episode?.playing]);
+  const model = props.runLoadError || (run?.modelName === "bot@" ? run.name : resolveSandboxIdentity(run)?.modelName) ||
+    (run?.isCommunityCity ? run.displayTitle : run?.modelName) || run?.name || "Branch Atlas";
+  const atlas = () => { if (screen !== "explore") navigate("explore"); props.onOpenRunSelector(); };
+  const sound = audioEnabled ? "Mute sound" : "Enable sound";
+  const switchTheme = theme === "dark" ? "Use light theme" : "Use dark theme";
+  return <>
+    <header class={"rf-topnav platform-bar" + (idle ? " is-idle" : "")} data-theme={theme}>
+      <button class="platform-home" type="button" onClick={() => navigate("home")} aria-label="Open Eridu">
+        <SunMark width={25} height={23}/><span>Open Eridu</span>
+      </button>
+      <ScreenSwitcher screen={screen} navigate={navigate}/>
+      <div class="platform-controls">
+        {screen === "watch" ? <button class="platform-context watch-context" type="button"
+          aria-expanded={props.episode?.shelf} onClick={props.episode?.openShelf} title="Browse episodes">
+          Episode {props.episode?.number ?? 1} · Chapter {props.episode?.chapter ?? 1}<ChevronDownIcon open={props.episode?.shelf}/>
+        </button> : <div class="platform-run-group">
+          <button class="platform-context" type="button" onClick={atlas}
+            onPointerEnter={prefetchRunSelectorModal} onFocus={prefetchRunSelectorModal}
+            aria-label={"Open Branch Atlas · " + model} title={"Open Branch Atlas · " + model}>
+            {run?.labLogo && <LabLogo src={run.labLogo} labName={run.labName} labId={run.labId} size="xs" decorative/>}
+            <span>{model}</span>{props.agentCount > 0 && <small><span class="platform-count">{props.agentCount}</span> {props.agentCount === 1 ? "agent" : "agents"}</small>}<ChevronDownIcon/>
+          </button>
+          {props.onOpenRunSpec && (
+            <button
+              class="platform-run-spec bar-extra"
+              type="button"
+              onClick={props.onOpenRunSpec}
+              aria-label={`Run details · Project ERiDU ${PROJECT_ERIDU_VERSION}`}
+              title={`Run details · Project ERiDU ${PROJECT_ERIDU_VERSION}`}
             >
-              <i class="rf-live-mark" aria-hidden="true" />
-              <span>Live ({activeLiveCount})</span>
-            </Button>
-          </>
-        )}
-      </div>
-
-      <div class="rf-nm-right">
-        <div class="rf-tools-wrap" ref={toolsWrapRef}>
-          <Button
-            variant="outline"
-            size="sm"
-            class={`rf-nm-tools-btn${toolsOpen ? " is-open" : ""}`}
-            aria-expanded={toolsOpen}
-            aria-haspopup="menu"
-            aria-controls={toolsMenuId}
-            onClick={() => setToolsOpen((v) => !v)}
-          >
-            <span>Tools</span>
-            <ChevronDownIcon open={toolsOpen} />
-          </Button>
-
-          {toolsOpen && (
-            <div class="rf-tools-popover" id={toolsMenuId} role="menu" aria-label="Observatory tools">
-              <div class="rf-tools-section">
-                <div class="rf-tools-heading">Observatory Tools</div>
-                {props.onOpenCamera && <button type="button" class="rf-tools-item" role="menuitem"
-                  onClick={() => runActionAndClose(props.onOpenCamera!)}>
-                  <span>Camera &amp; light</span>
-                </button>}
-                {onOpenCityCraft && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class={`rf-tools-item${cityCraftLevel != null ? " is-on" : ""}`}
-                    onClick={() => runActionAndClose(onOpenCityCraft)}
-                  >
-                    <span>
-                      City Craft
-                      {cityCraftLevel != null && <span class="rf-tools-inline-meta"> · L{cityCraftLevel}</span>}
-                    </span>
-                  </button>
-                )}
-                {onOpenStudio && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="rf-tools-item"
-                    onClick={() => runActionAndClose(onOpenStudio)}
-                  >
-                    <span>3D Blueprint Studio</span>
-                    {studioCount > 0 && <span class="rf-tools-meta">{studioCount}</span>}
-                  </button>
-                )}
-                {onTriggerSkyline && hasSkyscrapers && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class="rf-tools-item"
-                    onClick={() => runActionAndClose(onTriggerSkyline)}
-                  >
-                    <span>Skyline Camera</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  class={`rf-tools-item${economyOpen ? " is-on" : ""}`}
-                  onClick={() => runActionAndClose(onOpenEconomy)}
-                >
-                  <span>Economy Ledger</span>
-                  <kbd class="ui-kbd">E</kbd>
-                </button>
-                {onToggleSplitCompare && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    class={`rf-tools-item${splitCompareActive ? " is-on" : ""}`}
-                    onClick={() => runActionAndClose(onToggleSplitCompare)}
-                  >
-                    <span>Split Compare</span>
-                    {splitCompareActive && <span class="rf-tools-meta">On</span>}
-                  </button>
-                )}
-              </div>
-
-              {hasSecondaryActions && (
-                <>
-                  <Separator />
-                  <div class="rf-tools-section">
-                    {onEnterPhotoMode && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        class="rf-tools-item"
-                        onClick={() => runActionAndClose(onEnterPhotoMode)}
-                      >
-                        <span>Photo Mode</span>
-                        <kbd class="ui-kbd">H</kbd>
-                      </button>
-                    )}
-                    {onOpenShare && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        class="rf-tools-item"
-                        onClick={() => runActionAndClose(onOpenShare)}
-                      >
-                        <span>Share &amp; Cite</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      role="menuitem"
-                      class={`rf-tools-item${runSpecOpen ? " is-on" : ""}`}
-                      onClick={() => runActionAndClose(onOpenRunSpec)}
-                    >
-                      <span>Run Spec &amp; Provenance</span>
-                      <kbd class="ui-kbd">I</kbd>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.2"/>
+                <path d="M8 7.3v3.5M8 4.8h.01"/>
+              </svg>
+              <span class="platform-version-tag">{PROJECT_ERIDU_VERSION}</span>
+            </button>
           )}
-        </div>
-
-        {onOpenNewRun && (
-          <Button
-            variant="secondary"
-            size="sm"
-            class="rf-nm-new-btn"
-            onClick={onOpenNewRun}
-            title="Open New Run Studio (Shift+N)"
+        </div>}
+        {props.onToggleDisplay && (
+          <button
+            class={"bar-extra platform-display-btn" + (props.displayOpen ? " is-active" : "")}
+            type="button"
+            aria-expanded={!!props.displayOpen}
+            aria-pressed={!!props.displayOpen}
+            onClick={props.onToggleDisplay}
+            aria-label="Settings"
+            title="All settings (display, controls, audio, interface)"
           >
-            + Run
-          </Button>
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="10" cy="10" r="2.8"/>
+              <path d="M10 2.5v2.1M10 15.4v2.1M4.7 4.7l1.5 1.5M13.8 13.8l1.5 1.5M2.5 10h2.1M15.4 10h2.1M4.7 15.3l1.5-1.5M13.8 6.2l1.5-1.5"/>
+            </svg>
+            <span>Settings</span>
+          </button>
         )}
-
-        {onToggleTheme && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            class="rf-nm-theme-btn"
-            onClick={onToggleTheme}
-            aria-label={isDarkTheme ? "Switch to Archival Parchment light mode" : "Switch to Nocturnal Folio dark mode"}
-            title={isDarkTheme ? "Archival Parchment (Light)" : "Nocturnal Folio (Dark)"}
-          >
-            <ThemeIcon isDark={isDarkTheme} />
-          </Button>
-        )}
+        <button type="button" onClick={props.onOpenShare} aria-label="Share" title="Share">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M10 13V2m-4 4 4-4 4 4M5 9H3v8h14V9h-2"/>
+          </svg><span>Share</span>
+        </button>
+        <button class="bar-extra" type="button" aria-pressed={!!audioEnabled} onClick={props.onToggleAudio} title={sound} aria-label={sound}>
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <path d="M2 7h3l5-4v14l-5-4H2Z"/><path d={audioEnabled ? "M13 7q3 3 0 6M16 4q6 6 0 12" : "M13 8l5 5m0-5-5 5"}/>
+          </svg>
+        </button>
+        <button class="bar-extra" type="button" onClick={props.onToggleTheme} title={switchTheme} aria-label={switchTheme}>
+          <ThemeIcon isDark={theme === "dark"}/>
+        </button>
       </div>
-    </nav>
-  );
+    </header>
+  </>;
 }
 
 /* ───────────────────────────── Component 2: RunSelectorFunnel ───────────────────────────── */
@@ -982,181 +596,46 @@ export interface StrategicGapStory {
  * distinct frontier labs (OpenAI, Google, Anthropic, Thinking Machines) so all 4 labs shine with zero factual
  * solo-vs-cooperative contradictions.
  */
-export function deriveStrategicGapStories(
-  rows: readonly { run: EnrichedRunOption; disp: FunnelRunDisplay; tag: string }[],
-): StrategicGapStory[] {
-  const playable = rows.filter(
-    ({ run }) =>
-      run.kind === "real" &&
-      !run.isSmoke &&
-      !run.isCommunityCity &&
-      !run.id.startsWith("cities/") &&
-      !isCorpusOnlyRun(run),
+
+/**
+ * Cycle sibling playable branches (same scenario & agent count N, different run/model), wrapping cleanly.
+ * Falls back to playable runs with the same agent count N when the scenario group has only one entry.
+ */
+export function findSiblingBranch(
+  runs: readonly EnrichedRunOption[],
+  activeSourceId: string,
+  dir: 1 | -1,
+): EnrichedRunOption | null {
+  const playable = runs.filter(
+    (r) => !isCorpusOnlyRun(r) && !r.isSmoke && r.id !== CLASSIC_MAXED_CITY_ID && !r.id.startsWith("synthetic:max-"),
   );
-  if (!playable.length) return [];
+  if (playable.length < 2) return null;
+  const active = playable.find((r) => r.id === activeSourceId || r.name === activeSourceId) ?? null;
+  if (!active) return null;
 
-  const stories: StrategicGapStory[] = [];
-  const usedIds = new Set<string>();
-  const usedLabs = new Set<string>();
-
-  // 1. Zero-LLM Machine Peak: flagship swarm-scale (N >= 10 preferred) complete non-stalled Act II leader by final Act II score
-  const act2Complete = playable.filter(
-    ({ run, disp }) =>
-      disp.hasContinuation &&
-      disp.isValid &&
-      !disp.loadFailed &&
-      disp.score != null &&
-      disp.score > 0 &&
-      !run.afterlifeStalled &&
-      !run.afterlifeStallVerified &&
-      (disp.lastDay ?? 0) >= 350,
+  const activeTag = funnelScenarioTag(active);
+  const sameScenarioAndN = playable.filter(
+    (r) => funnelScenarioTag(r) === activeTag && (active.agents == null || r.agents === active.agents),
   );
-  const act2Swarm = act2Complete.filter(({ run }) => (run.agents ?? 0) >= 10);
-  const peakPool = (act2Swarm.length ? act2Swarm : act2Complete).sort((a, b) => {
-    const scoreDiff = (b.disp.score ?? 0) - (a.disp.score ?? 0);
-    if (scoreDiff !== 0) return scoreDiff;
-    const ma = (a.disp.score ?? 0) / Math.max(1, a.run.finalScore);
-    const mb = (b.disp.score ?? 0) / Math.max(1, b.run.finalScore);
-    return mb - ma;
-  });
-  const peak = peakPool[0];
-  if (peak && peak.disp.score != null) {
-    const mult = peak.run.finalScore > 0 ? peak.disp.score / peak.run.finalScore : 0;
-    const multTxt = mult >= 100 ? `${Math.round(mult)}×` : `${mult.toFixed(1)}×`;
-    const lastDay = peak.disp.lastDay ?? 400;
-    usedIds.add(peak.run.id);
-    usedLabs.add(peak.run.labId);
-    stories.push({
-      id: "zero-llm-machine",
-      eyebrow: "0-LLM Machine Peak",
-      title: `${peak.run.modelShort}${peak.run.agents ? ` N=${peak.run.agents}` : ""} Peak`,
-      metric: `${fmtStat(peak.disp.score)} · ${multTxt}`,
-      caption: `D100→D${lastDay} with 0 LLM calls · Top 3 Labs`,
-      run: peak.run,
-      day: Math.min(251, lastDay),
-      era: "machine",
-      view: "city",
-      productionOpen: true,
-      rivalId: RIVAL_ALL_LABS_ID,
-      accent: "terra",
-    });
-  }
+  const pool =
+    sameScenarioAndN.length >= 2
+      ? sameScenarioAndN
+      : playable.filter((r) => active.agents != null && r.agents === active.agents);
+  if (pool.length < 2) return null;
 
-  // 2. Supply-Chain Stall: flagship swarm-scale (N >= 10 preferred) verified Act II stall from a distinct lab
-  const stallAll = playable.filter(
-    ({ run, disp }) =>
-      !usedIds.has(run.id) &&
-      disp.hasContinuation &&
-      disp.isValid &&
-      !disp.loadFailed &&
-      run.afterlifeStallVerified === true &&
-      (disp.lastDay ?? 0) > (run.days || 100),
+  const ordered = [...pool].sort(
+    (a, b) =>
+      a.labName.localeCompare(b.labName) ||
+      a.modelName.localeCompare(b.modelName) ||
+      a.name.localeCompare(b.name),
   );
-  const stallSwarm = stallAll.filter(({ run }) => (run.agents ?? 0) >= 10);
-  const stallPool = (stallSwarm.length ? stallSwarm : stallAll).sort((a, b) => {
-    const da = usedLabs.has(a.run.labId) ? 0 : 1;
-    const db = usedLabs.has(b.run.labId) ? 0 : 1;
-    return db - da || (b.run.agents ?? 0) - (a.run.agents ?? 0) || (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0);
-  });
-  const stall = stallPool[0];
-  if (stall) {
-    const lastDay = stall.disp.lastDay ?? 163;
-    usedIds.add(stall.run.id);
-    usedLabs.add(stall.run.labId);
-    stories.push({
-      id: "ceiling-stall",
-      eyebrow: "Supply-Chain Stall",
-      title: `${stall.run.modelShort}${stall.run.agents ? ` N=${stall.run.agents}` : ""} Stall`,
-      metric: `Stalled D${lastDay}`,
-      caption: `Policy graph freezes without LLM rescue`,
-      run: stall.run,
-      day: lastDay,
-      era: "machine",
-      view: "city",
-      productionOpen: true,
-      rivalId: RIVAL_ALL_LABS_ID,
-      accent: "coral",
-    });
-  }
-
-  // 3. Cooperative Prompt Scaling: strictly multi-agent (N >= 3) prompt experiment, preferring an unshown lab (e.g. Anthropic Opus 5.5)
-  const coopPrompts = playable.filter(
-    ({ run, tag }) => !usedIds.has(run.id) && tag === "prompt" && (run.agents ?? 0) >= 3 && (run.finalScore ?? 0) > 0,
-  );
-  const promptPool = coopPrompts.sort((a, b) => {
-    const da = usedLabs.has(a.run.labId) ? 0 : 1;
-    const db = usedLabs.has(b.run.labId) ? 0 : 1;
-    const sa = (a.run.agents ?? 0) >= 10 ? 1 : 0;
-    const sb = (b.run.agents ?? 0) >= 10 ? 1 : 0;
-    return db - da || sb - sa || (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0);
-  });
-  const promptHit = promptPool[0];
-  if (promptHit) {
-    const baseMatch = playable
-      .filter(
-        ({ run, tag }) =>
-          run.id !== promptHit.run.id &&
-          tag !== "prompt" &&
-          run.labId === promptHit.run.labId &&
-          (promptHit.run.agents == null || run.agents === promptHit.run.agents) &&
-          (run.finalScore ?? 0) > 0,
-      )
-      .sort((a, b) => (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0))[0];
-    const lift = baseMatch && baseMatch.run.finalScore > 0 ? promptHit.run.finalScore / baseMatch.run.finalScore : null;
-    const metric =
-      lift != null && lift >= 1.2
-        ? `${lift >= 10 ? lift.toFixed(1) : lift.toFixed(2)}× vs base`
-        : `D100 ${fmtStat(promptHit.run.finalScore)}`;
-    usedIds.add(promptHit.run.id);
-    usedLabs.add(promptHit.run.labId);
-    stories.push({
-      id: "prompt-scaling",
-      eyebrow: "Cooperative Prompt",
-      title: `${promptHit.run.modelShort} N=${promptHit.run.agents} Prompt`,
-      metric,
-      caption: `Swarm trade lift vs same-lab baseline`,
-      run: promptHit.run,
-      day: promptHit.run.days || 100,
-      era: "swarm",
-      view: "trade",
-      splitCompare: true,
-      productionOpen: true,
-      rivalId: baseMatch?.run.id ?? RIVAL_ALL_LABS_ID,
-      accent: "gold",
-    });
-  }
-
-  // 4. Swarm Policy Mesh: strongest remaining N >= 10 run, preferring an unshown 4th frontier lab (e.g. Thinking Machines)
-  const swarmCandidates = playable
-    .filter(({ run }) => !usedIds.has(run.id) && (run.agents ?? 0) >= 10 && (run.finalScore ?? 0) > 0)
-    .sort((a, b) => {
-      const da = usedLabs.has(a.run.labId) ? 0 : 1;
-      const db = usedLabs.has(b.run.labId) ? 0 : 1;
-      return db - da || (b.run.agents ?? 0) - (a.run.agents ?? 0) || (b.run.finalScore ?? 0) - (a.run.finalScore ?? 0);
-    });
-  const swarmHit = swarmCandidates[0];
-  if (swarmHit) {
-    usedIds.add(swarmHit.run.id);
-    usedLabs.add(swarmHit.run.labId);
-    stories.push({
-      id: "solo-vs-swarm",
-      eyebrow: "Swarm Policy Mesh",
-      title: `${swarmHit.run.modelShort} N=${swarmHit.run.agents} Mesh`,
-      metric: `D100 ${fmtStat(swarmHit.run.finalScore)}`,
-      caption: `Split 3D city × live Policy & Signal graph (D55)`,
-      run: swarmHit.run,
-      day: Math.min(55, swarmHit.run.days || 100),
-      era: "swarm",
-      view: "policies",
-      splitCompare: true,
-      productionOpen: false,
-      rivalId: null,
-      accent: "lapis",
-    });
-  }
-
-  return stories;
+  const idx = ordered.findIndex((r) => r.id === active.id);
+  if (idx < 0) return ordered[0] ?? null;
+  const nextIdx = (idx + dir + ordered.length) % ordered.length;
+  const candidate = ordered[nextIdx];
+  return candidate && candidate.id !== active.id ? candidate : null;
 }
+
 
 export interface RunSelectorFunnelProps {
   /** Raw catalog (`runs`). */
@@ -1175,6 +654,8 @@ export interface RunSelectorFunnelProps {
   catalogError?: string | null;
   onRetryCatalog?: () => void;
   onSelectRun: (run: RunOption) => void;
+  /** Optional hover/focus preview hook so the 3D valley can respond while browsing branches. */
+  onPreviewRun?: (runId: string | null) => void;
   /** C7-RF-1: Launch a head-to-head comparison (loads `runA` in 3D + opens ProductionStage with `runB` pinned as rival). */
   onCompareRuns?: (runA: RunOption, runB: RunOption) => void;
   /** C3-EX-3: Launch a curated Strategic Gap Story (switches run, day, era, lens & rival cleanly). */
@@ -1195,7 +676,7 @@ export interface RunSelectorFunnelProps {
   theme?: FunnelTheme;
 }
 
-interface FunnelRow {
+export interface FunnelRow {
   run: EnrichedRunOption;
   tag: string;
   seed: string | null;
@@ -1207,1517 +688,59 @@ interface FunnelRow {
   live: LiveRunMeta;
 }
 
-type Facet = "lab" | "agents" | "seed" | "tag";
+export type Facet = "lab" | "agents" | "seed" | "tag";
 
-/** Strict OpenEridu logarithmic Score -> Max Building Height cap (`10k -> 14m`, `1M -> 54m`, `1B -> 181.5m`, `5B+ -> 260m`). */
-function scoreHeightCapMeters(score: number): number {
-  if (!Number.isFinite(score) || score <= 10_000) return 14.0;
-  const x = Math.log10(Math.max(10_000, score)) - 4.0;
-  return Math.round(Math.min(260.0, 14.0 + 11.0 * x + 4.5 * x * x) * 10) / 10;
-}
+/** Strict Open Eridu logarithmic Score -> Max Building Height cap (`10k -> 14m`, `1M -> 54m`, `1B -> 181.5m`, `5B+ -> 260m`). */
 
-const LAB_PILL_ORDER: readonly { id: ModelLabId; label: string; logo: string; color: string }[] = [
-  { id: "openai", label: "OpenAI", logo: resolvePublicUrl("/brand/models/openai.svg"), color: "#3f9c82" },
-  { id: "anthropic", label: "Anthropic", logo: resolvePublicUrl("/brand/models/claude-color.svg"), color: "#d4764c" },
-  { id: "google", label: "Google", logo: resolvePublicUrl("/brand/models/gemini-color.svg"), color: "#4d8ac4" },
-  { id: "thinkingmachines", label: "Thinking Machines", logo: resolvePublicUrl("/brand/models/thinkingmachines.svg"), color: "#c9baa6" },
-  { id: "synthetic", label: "Synthetic", logo: resolvePublicUrl("/brand/eridu-sunburst-128.png"), color: "#d99b38" },
-];
+let _runSelectorModalPromise: Promise<typeof import("./ui/run-selector-modal")> | null = null;
+let _runSelectorModalMod: typeof import("./ui/run-selector-modal") | null = null;
 
-const FUNNEL_SORTS: readonly { id: FunnelSort; label: string; title: string }[] = [
-  { id: "score", label: "Top Score", title: "Day 100 settlement score (high → low)" },
-  { id: "perAgent", label: "Per-Agent", title: "Day 100 score ÷ agents" },
-  { id: "day400", label: "Day 400 Machine", title: "Validated autonomous continuation score" },
-  { id: "agents", label: "Agent Count", title: "Largest swarms first" },
-  { id: "provider", label: "Provider", title: "Group by AI lab, then model" },
-  { id: "newest", label: "Newest", title: "Most recently recorded first" },
-];
-
-function rowMatches(row: FunnelRow, q: RunFunnelQuery, needle: string, except?: Facet): boolean {
-  const r = row.run;
-  if (q.liveOnly && !row.live.isLive) return false;
-  if (except !== "lab" && q.lab !== "all" && r.labId !== q.lab) return false;
-  if (except !== "agents" && q.agents !== "all" && r.agents !== q.agents) return false;
-  if (except !== "seed" && q.seed !== "all" && row.seed !== q.seed) return false;
-  if (except !== "tag" && q.tag !== "all" && row.tag !== q.tag) return false;
-  if (q.hideSmoke && r.isSmoke && q.lab !== "synthetic" && !needle) return false;
-  if (needle && !row.hay.includes(needle)) return false;
-  return true;
-}
-
-function sortRows(rows: FunnelRow[], q: RunFunnelQuery): FunnelRow[] {
-  const byScore = (a: FunnelRow, b: FunnelRow) =>
-    b.run.finalScore - a.run.finalScore || b.run.mtime - a.run.mtime || a.run.displayTitle.localeCompare(b.run.displayTitle);
-  return rows.sort((a, b) => {
-    switch (q.sort) {
-      case "newest":
-        return b.run.mtime - a.run.mtime || byScore(a, b);
-      case "perAgent":
-        return b.perAgent - a.perAgent || byScore(a, b);
-      case "day400": {
-        const sa = a.machineScore ?? -1;
-        const sb = b.machineScore ?? -1;
-        return sb - sa || byScore(a, b);
-      }
-      case "agents":
-        return (b.run.agents ?? 0) - (a.run.agents ?? 0) || byScore(a, b);
-      case "provider":
-        return (
-          a.run.labName.localeCompare(b.run.labName) ||
-          a.run.modelName.localeCompare(b.run.modelName) ||
-          (b.run.agents ?? 0) - (a.run.agents ?? 0) ||
-          byScore(a, b)
-        );
-      default:
-        if (a.run.kind !== b.run.kind && q.lab === "all") return a.run.kind === "real" ? -1 : 1;
-        return byScore(a, b);
-    }
-  });
-}
-
-function formatHeadToHeadGap(
-  valA: number | null,
-  valB: number | null,
-  labelA: string,
-  labelB: string,
-  suffix: string,
-): string | null {
-  if (valA == null || valB == null || !Number.isFinite(valA) || !Number.isFinite(valB) || valA <= 0 || valB <= 0) {
-    return null;
+/** Prefetch the heavy RunSelectorFunnel archive modal chunk on hover/focus of the Archive trigger. */
+export function prefetchRunSelectorModal(): void {
+  if (_runSelectorModalMod) return;
+  if (!_runSelectorModalPromise) {
+    _runSelectorModalPromise = import("./ui/run-selector-modal").then((m) => {
+      _runSelectorModalMod = m;
+      return m;
+    });
   }
-  const aLeads = valA >= valB;
-  const ratio = aLeads ? valA / valB : valB / valA;
-  if (ratio < 1.03) return `Even ${suffix}`;
-  const leader = aLeads ? labelA : labelB;
-  const mult =
-    ratio >= 1000
-      ? `${(ratio / 1000).toFixed(1)}k×`
-      : ratio >= 10
-        ? `${Math.round(ratio)}×`
-        : `${ratio.toFixed(1)}×`;
-  return `${leader} ${mult} ${suffix}`;
 }
 
-export function RunSelectorFunnel({
-  runs,
-  activeSourceId,
-  enrichRun,
-  resolveDisplay,
-  buildRunLink = defaultRunLink,
-  catalogError = null,
-  onRetryCatalog,
-  onSelectRun,
-  onCompareRuns,
-  onLaunchStory,
-  onSelectClassicMetropolis,
-  onSelectMaxedStyleCity,
-  onOpenNewRun,
-  activeLiveCount,
-  onOpenFindings,
-  onClose,
-  initialQuery,
-  initialView = "list",
-  theme,
-}: RunSelectorFunnelProps) {
-  const [query, setQuery] = useState<RunFunnelQuery>(() => ({ ...DEFAULT_RUN_FUNNEL_QUERY, ...initialQuery }));
-  const [activeTab, setActiveTab] = useState<"all" | "featured" | "live">(() => (initialQuery?.liveOnly ? "live" : "all"));
-  const [view, setView] = useState<FunnelView>(initialView);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [compareIds, setCompareIds] = useState<string[]>([]);
-  const [submitGuideOpen, setSubmitGuideOpen] = useState(false);
-  const [copiedCmd, setCopiedCmd] = useState(false);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const [refineOpen, setRefineOpen] = useState(false);
-  const patch = useCallback((p: Partial<RunFunnelQuery>) => setQuery((cur) => ({ ...cur, ...p })), []);
-
-  useFunnelFocusTrap(dialogRef, true, onClose);
+export function RunSelectorFunnel(props: RunSelectorFunnelProps) {
+  const [mod, setMod] = useState<typeof import("./ui/run-selector-modal") | null>(() => _runSelectorModalMod);
   useEffect(() => {
-    searchRef.current?.focus();
-  }, []);
-
-  // Enrich + resolve ONCE per catalog / resolver change.
-  const rows = useMemo<FunnelRow[]>(
-    () =>
-      runs.map((raw) => {
-        const run = enrichRun(raw);
-        const disp = resolveDisplay(run);
-        const machineScore =
-          disp.hasContinuation && disp.isValid && !disp.loadFailed && disp.score != null ? disp.score : null;
-        const tag = funnelScenarioTag(run);
-        const seed = funnelSeedKey(run);
-        const perAgent = run.finalScore > 0 && run.agents && run.agents > 0 ? run.finalScore / run.agents : 0;
-        const live = getLiveRunMeta(run);
-        const hay = [
-          run.displayTitle,
-          run.displaySubtitle,
-          run.modelName,
-          run.modelShort,
-          run.rawModel,
-          run.labName,
-          run.labShort,
-          run.scenario,
-          funnelTagLabel(tag),
-          run.name,
-          run.id,
-          run.seed ?? "",
-          seed ? `#${seed} seed ${seed}` : "",
-          run.agents != null ? `n${run.agents} n=${run.agents} ${run.agents} agents` : "",
-          disp.badgeLabel,
-          live.isLive ? `live streaming in progress d${live.committed}` : "",
-          run.isCommunityCity ? "openeridu community city skyscraper" : "",
-          run.submissionAuthor ?? "",
-          run.submissionTagline ?? "",
-          run.verifiedStatus ?? "",
-          run.cityThemeName ?? "",
-          run.highestTier != null ? `tier ${run.highestTier} t${run.highestTier}` : "",
-          ...(run.customMods ?? []),
-        ]
-          .join(" ")
-          .toLowerCase();
-        return { run, tag, seed, hay, disp, machineScore, perAgent, live };
-      }),
-    [runs, enrichRun, resolveDisplay],
-  );
-
-  const liveRows = useMemo(
-    () =>
-      rows
-        .filter((row) => row.live.isLive)
-        .sort((a, b) => (b.run.mtime ?? 0) - (a.run.mtime ?? 0) || b.live.committed - a.live.committed),
-    [rows],
-  );
-  const liveTotalCount = activeLiveCount ?? liveRows.length;
-
-  const needle = query.search.trim().toLowerCase();
-
-  const visible = useMemo(
-    () => sortRows(rows.filter((row) => rowMatches(row, query, needle)), query),
-    [rows, query, needle],
-  );
-
-  // C3-EX-3: Curated "Strategic Gap Stories" derived strictly from live validated playable runs.
-  const gapStories = useMemo(() => {
-    const all = deriveStrategicGapStories(rows);
-    if (!needle) return all;
-    return all.filter((s) =>
-      `${s.eyebrow} ${s.title} ${s.metric} ${s.caption} ${s.run.modelName} ${s.run.labName} ${s.run.name}`
-        .toLowerCase()
-        .includes(needle),
-    );
-  }, [rows, needle]);
-
-  const launchStory = useCallback(
-    (story: StrategicGapStory) => {
-      if (onLaunchStory) {
-        onLaunchStory(story);
-        onClose();
-        return;
-      }
-      onSelectRun(story.run);
-      onClose();
-    },
-    [onLaunchStory, onSelectRun, onClose],
-  );
-
-  // Faceted live counts: each facet counts matches against ALL OTHER active filters.
-  const facets = useMemo(() => {
-    const lab = new Map<string, number>();
-    const agents = new Map<number, number>();
-    const seed = new Map<string, number>();
-    const tag = new Map<string, number>();
-    let labAll = 0;
-    let agentsAll = 0;
-    let seedAll = 0;
-    let tagAll = 0;
-    for (const row of rows) {
-      if (rowMatches(row, query, needle, "lab")) {
-        labAll++;
-        lab.set(row.run.labId, (lab.get(row.run.labId) ?? 0) + 1);
-      }
-      if (rowMatches(row, query, needle, "agents")) {
-        agentsAll++;
-        if (row.run.agents != null) agents.set(row.run.agents, (agents.get(row.run.agents) ?? 0) + 1);
-      }
-      if (rowMatches(row, query, needle, "seed")) {
-        seedAll++;
-        if (row.seed) seed.set(row.seed, (seed.get(row.seed) ?? 0) + 1);
-      }
-      if (rowMatches(row, query, needle, "tag")) {
-        tagAll++;
-        tag.set(row.tag, (tag.get(row.tag) ?? 0) + 1);
-      }
-    }
-    return { lab, agents, seed, tag, labAll, agentsAll, seedAll, tagAll };
-  }, [rows, query, needle]);
-
-  // Catalog-wide option universes (stable chip sets; counts go to 0 rather than chips disappearing mid-funnel).
-  const universe = useMemo(() => {
-    const labMeta = new Map<string, { id: ModelLabId; label: string; logo: string; color: string }>();
-    for (const p of LAB_PILL_ORDER) labMeta.set(p.id, { ...p });
-    const extraLabs: ModelLabId[] = [];
-    const presentLabs = new Set<string>();
-    const scales = new Set<number>();
-    const seeds = new Set<string>();
-    const tags = new Set<string>();
-    for (const row of rows) {
-      const r = row.run;
-      // Community OpenEridu cities have their own dedicated "OpenEridu Cities" chip — never emit a duplicate Provider pill!
-      if (!r.isCommunityCity && !r.id.startsWith("cities/")) {
-        presentLabs.add(r.labId);
-        if (!labMeta.has(r.labId)) {
-          labMeta.set(r.labId, { id: r.labId, label: r.labShort || r.labName, logo: r.labLogo, color: r.labColor });
-          extraLabs.push(r.labId);
-        } else {
-          const m = labMeta.get(r.labId)!;
-          if (r.labLogo) m.logo = r.labLogo;
-          if (r.labColor) m.color = r.labColor;
-        }
-      }
-      if (r.agents != null) scales.add(r.agents);
-      if (row.seed) seeds.add(row.seed);
-      tags.add(row.tag);
-    }
-    const labs = [...LAB_PILL_ORDER.map((p) => p.id), ...extraLabs]
-      .filter((id) => presentLabs.has(id))
-      .map((id) => labMeta.get(id)!);
-    const seedList = [...seeds].sort((a, b) => {
-      const na = Number(a);
-      const nb = Number(b);
-      if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
-      return a.localeCompare(b);
+    if (mod) return;
+    let alive = true;
+    prefetchRunSelectorModal();
+    _runSelectorModalPromise?.then((m) => {
+      if (alive) setMod(m);
     });
-    const tagList = [...tags].sort((a, b) => {
-      const ia = TAG_ORDER.indexOf(a);
-      const ib = TAG_ORDER.indexOf(b);
-      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.localeCompare(b);
-    });
-    return { labs, labMeta, scales: [...scales].sort((a, b) => a - b), seeds: seedList, tags: tagList };
-  }, [rows]);
-
-  // Header arithmetic (matches countRuns / computeArchiveCounts semantics).
-  const counts = useMemo(() => {
-    let aiLabRuns = 0;
-    let communityCities = 0;
-    let smoke = 0;
-    let benchmarks = 0;
-    const labs = new Set<string>();
-    for (const { run } of rows) {
-      if (run.isCommunityCity || run.id.startsWith("cities/")) communityCities++;
-      else if (run.kind === "synthetic") benchmarks++;
-      else if (run.isSmoke) smoke++;
-      else {
-        aiLabRuns++;
-        if (run.labId !== "unknown" && run.labId !== "synthetic") labs.add(run.labId);
-      }
-    }
-    return { aiLabRuns, communityCities, labCount: labs.size, smoke, benchmarks, total: rows.length };
-  }, [rows]);
-
-  // ONE global log scale across the entire catalog.
-  const { gMin, gMax } = useMemo(() => {
-    const scores = rows.map((r) => r.run.finalScore).filter((s) => s > 0);
-    return {
-      gMin: scores.length ? Math.min(...scores) : 100,
-      gMax: scores.length ? Math.max(...scores) : 14_000_000,
+    return () => {
+      alive = false;
     };
-  }, [rows]);
+  }, [mod]);
 
-  const select = (run: EnrichedRunOption) => {
-    onSelectRun(run);
-    onClose();
-  };
-
-  const toggleCompare = useCallback((e: Event, runId: string) => {
-    e.stopPropagation();
-    setCompareIds((cur) => {
-      if (cur.includes(runId)) return cur.filter((id) => id !== runId);
-      if (cur.length < 2) return [...cur, runId];
-      return [cur[0]!, runId];
-    });
-  }, []);
-
-  const swapCompare = useCallback(() => {
-    setCompareIds((cur) => (cur.length === 2 ? [cur[1]!, cur[0]!] : cur));
-  }, []);
-
-  const clearCompare = useCallback(() => setCompareIds([]), []);
-
-  const { compareA, compareB } = useMemo(() => {
-    const byId = new Map(rows.map((r) => [r.run.id, r] as const));
-    return {
-      compareA: compareIds[0] ? byId.get(compareIds[0]) ?? null : null,
-      compareB: compareIds[1] ? byId.get(compareIds[1]) ?? null : null,
-    };
-  }, [rows, compareIds]);
-
-  const launchCompare = useCallback(() => {
-    if (!compareA || !compareB) return;
-    if (onCompareRuns) {
-      onCompareRuns(compareA.run, compareB.run);
-      onClose();
-      return;
-    }
-    onSelectRun(compareA.run);
-    onClose();
-  }, [compareA, compareB, onCompareRuns, onSelectRun, onClose]);
-
-  const copyRunLink = async (e: Event, run: EnrichedRunOption) => {
-    e.stopPropagation();
-    const url =
-      run.isCommunityCity && run.communitySlug
-        ? `${location.origin}${location.pathname}?city=${encodeURIComponent(run.communitySlug)}`
-        : buildRunLink(run.name);
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedId(run.id);
-      window.setTimeout(() => setCopiedId((cur) => (cur === run.id ? null : cur)), 1600);
-    } catch {
-      // Only confirm "Copied!" after the clipboard write actually resolves.
-    }
-  };
-
-  const resetFunnel = (showAll = false) =>
-    setQuery((cur) => ({ ...DEFAULT_RUN_FUNNEL_QUERY, sort: cur.sort, hideSmoke: showAll ? false : true }));
-
-  const activeChips: Array<{ key: string; label: string; clear: () => void; color?: string }> = [];
-  if (query.liveOnly) {
-    activeChips.push({ key: "live", label: "Live Now", color: "#e87a4f", clear: () => patch({ liveOnly: false }) });
-  }
-  if (query.lab !== "all") {
-    const m = universe.labMeta.get(query.lab);
-    activeChips.push({ key: "lab", label: m?.label ?? query.lab, color: m?.color, clear: () => patch({ lab: "all" }) });
-  }
-  if (query.agents !== "all") {
-    activeChips.push({ key: "agents", label: `${query.agents} ${query.agents === 1 ? "agent" : "agents"}`, clear: () => patch({ agents: "all" }) });
-  }
-  if (query.seed !== "all") activeChips.push({ key: "seed", label: `Seed #${query.seed}`, clear: () => patch({ seed: "all" }) });
-  if (query.tag !== "all") activeChips.push({ key: "tag", label: funnelTagLabel(query.tag), clear: () => patch({ tag: "all" }) });
-  if (needle) activeChips.push({ key: "search", label: `“${query.search.trim()}”`, clear: () => patch({ search: "" }) });
-  if (!query.hideSmoke && counts.smoke > 0) activeChips.push({ key: "smoke", label: "Smoke tests shown", clear: () => patch({ hideSmoke: true }) });
-
-  const launchClassicMetropolis = useCallback(() => {
-    if (onSelectClassicMetropolis) {
-      onSelectClassicMetropolis();
-      onClose();
-      return;
-    }
-    if (onSelectMaxedStyleCity) {
-      onSelectMaxedStyleCity("aqueduct_conservatory");
-      onClose();
-      return;
-    }
-    const existing = runs.find((r) => r.id === CLASSIC_MAXED_CITY_ID);
-    onSelectRun(
-      existing ?? {
-        id: CLASSIC_MAXED_CITY_ID,
-        name: CLASSIC_MAXED_CITY_ID,
-        kind: "synthetic",
-        agents: 12,
-        days: 100,
-        status: "complete",
-        displayTitle: CLASSIC_MAXED_CITY_NAME,
-        scenario: "Classic ERiDU L1–L10",
-      },
-    );
-    onClose();
-  }, [onSelectClassicMetropolis, onSelectMaxedStyleCity, onSelectRun, onClose, runs]);
-
-  const onDialogKeyDown = (e: KeyboardEvent) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "1") {
-      e.preventDefault();
-      e.stopPropagation();
-      launchClassicMetropolis();
-      return;
-    }
-    const t = e.target as HTMLElement | null;
-    const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
-    if (e.key === "/" && !typing) {
-      e.preventDefault();
-      searchRef.current?.focus();
-      searchRef.current?.select();
-    }
-  };
-
-  return (
-    <div class="rf-backdrop" data-theme={theme} onClick={onClose}>
+  if (!mod) {
+    return (
       <div
-        ref={dialogRef}
-        tabIndex={-1}
-        class="rf-funnel"
-        data-theme={theme}
+        class="rf-backdrop"
+        data-theme={props.theme}
         role="dialog"
         aria-modal="true"
-        aria-label="ERiDU v11 Simulation Archive"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={onDialogKeyDown}
+        aria-label="Loading simulation archive"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) props.onClose();
+        }}
       >
-        {/* ── Header: emblem · title · consistent count · search · actions · close ── */}
-        <header class="rf-head">
-          <div class="rf-head-brand">
-            <img src={resolvePublicUrl("/brand/eridu-logo-sm.png")} alt="Project ERiDU" class="rf-emblem" />
-            <div class="rf-head-titles">
-              <h2>Simulation Runs</h2>
-              <small aria-live="polite">
-                {(() => {
-                  const poolTotal = query.hideSmoke ? Math.max(0, counts.total - counts.smoke) : counts.total;
-                  const narrowed = visible.length !== poolTotal || activeChips.length > 0;
-                  return narrowed ? (
-                    <>
-                      Showing <b>{visible.length}</b> of {poolTotal} runs · <b>{counts.labCount}</b> labs
-                    </>
-                  ) : (
-                    <>
-                      <b>{visible.length}</b> runs · <b>{counts.labCount}</b> labs
-                    </>
-                  );
-                })()}
-              </small>
-            </div>
-          </div>
-          <label class="rf-search">
-            <SearchIcon />
-            <input
-              ref={searchRef}
-              type="search"
-              placeholder="Search runs, models, labs, seeds…"
-              aria-label="Search simulation archive"
-              value={query.search}
-              onInput={(e) => patch({ search: (e.currentTarget as HTMLInputElement).value })}
-            />
-            <kbd aria-hidden="true">/</kbd>
-          </label>
-          <div class="rf-head-actions">
-            {onOpenNewRun && (
-              <button
-                type="button"
-                class="rf-new-run-btn"
-                onClick={() => {
-                  onClose();
-                  onOpenNewRun();
-                }}
-                title="Open New Run Studio to launch a sandbox or generate an experiment brief (Shift+N)"
-              >
-                <span aria-hidden="true">+</span> New Run
-              </button>
-            )}
-            <button
-              type="button"
-              class="rf-findings-btn"
-              onClick={() => {
-                onClose();
-                onOpenFindings();
-              }}
-              title="Open Empirical Findings paper & figures (F)"
-            >
-              Findings (F) →
-            </button>
-            <button type="button" class="rf-close" onClick={onClose} aria-label="Close Simulation Archive">
-              ×
-            </button>
-          </div>
-        </header>
-
-        {/* ── Top-Level shadcn Underline Tabs: All Runs | Featured & Showcase | Live Now ── */}
-        <div class="rf-tabs-bar">
-          <TabsList label="Simulation archive views" className="rf-tabs-list">
-            <TabsTrigger
-              active={activeTab === "all"}
-              count={visible.length}
-              onClick={() => {
-                setActiveTab("all");
-                if (query.liveOnly) patch({ liveOnly: false });
-              }}
-            >
-              All Runs
-            </TabsTrigger>
-            <TabsTrigger
-              active={activeTab === "featured"}
-              count={1 + gapStories.length}
-              onClick={() => setActiveTab("featured")}
-            >
-              Featured &amp; Showcase
-            </TabsTrigger>
-            <TabsTrigger
-              active={activeTab === "live"}
-              count={liveTotalCount}
-              className={liveTotalCount === 0 ? "is-muted-tab" : undefined}
-              onClick={() => setActiveTab("live")}
-            >
-              Live Now
-            </TabsTrigger>
-          </TabsList>
-        </div>
-
-        {/* ── Single Ultra-Compact Unnumbered Toolbar (All Runs tab ONLY) ── */}
-        {activeTab === "all" && (() => {
-          const refineActiveCount =
-            (query.agents !== "all" ? 1 : 0) +
-            (query.seed !== "all" ? 1 : 0) +
-            (query.tag !== "all" && query.tag !== "community" ? 1 : 0) +
-            (!query.hideSmoke && counts.smoke > 0 ? 1 : 0);
-          return (
-            <section class="rf-toolbar-zone" aria-label="Filter and sort simulations">
-              <div class="rf-toolbar-bar">
-                <div class="rf-chip-row rf-lab-row" role="group" aria-label="Filter by AI Lab">
-                  <button
-                    type="button"
-                    class={`rf-lab-pill${query.lab === "all" && query.tag !== "community" ? " is-on" : ""}`}
-                    aria-pressed={query.lab === "all" && query.tag !== "community"}
-                    onClick={() => patch({ lab: "all", liveOnly: false, tag: query.tag === "community" ? "all" : query.tag })}
-                  >
-                    <span>All Labs</span>
-                    <em>{facets.labAll}</em>
-                  </button>
-                  <button
-                    type="button"
-                    class={`rf-lab-pill is-community-pill${query.tag === "community" ? " is-on" : ""}${counts.communityCities === 0 ? " is-empty" : ""}`}
-                    aria-pressed={query.tag === "community"}
-                    onClick={() => patch({ tag: query.tag === "community" ? "all" : "community", lab: "all" })}
-                    title="Filter verified OpenEridu community skyscraper cities"
-                  >
-                    <span>OpenEridu</span>
-                    <em>{facets.tag.get("community") ?? counts.communityCities}</em>
-                  </button>
-                  {universe.labs.map((lab) => {
-                    const cnt = facets.lab.get(lab.id) ?? 0;
-                    const on = query.lab === lab.id;
-                    return (
-                      <button
-                        type="button"
-                        key={lab.id}
-                        class={`rf-lab-pill${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
-                        aria-pressed={on}
-                        onClick={() => patch({ lab: on ? "all" : lab.id, tag: query.tag === "community" ? "all" : query.tag })}
-                      >
-                        <LabLogo src={lab.logo} labId={lab.id} labName={lab.label} size="xs" decorative />
-                        <span>{lab.label}</span>
-                        <em>{cnt}</em>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div class="rf-toolbar-controls">
-                  <button
-                    type="button"
-                    class={`rf-refine-btn${refineOpen || refineActiveCount > 0 ? " is-on" : ""}`}
-                    aria-expanded={refineOpen}
-                    onClick={() => setRefineOpen((v) => !v)}
-                  >
-                    <span>Refine</span>
-                    {refineActiveCount > 0 && <em>{refineActiveCount}</em>}
-                    <ChevronDownIcon open={refineOpen} />
-                  </button>
-
-                  <label class="rf-sort-select-wrap" title="Sort simulations">
-                    <span class="rf-sort-lbl">Sort</span>
-                    <select
-                      class="rf-sort-select"
-                      aria-label="Sort simulations"
-                      value={query.sort}
-                      onChange={(e) => patch({ sort: (e.currentTarget as HTMLSelectElement).value as FunnelSort })}
-                    >
-                      {FUNNEL_SORTS.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <div class="rf-seg rf-view-seg" role="group" aria-label="Result layout">
-                    <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")} title="Listing cards">
-                      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="rf-ico">
-                        <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1" fill="currentColor" />
-                        <rect x="9" y="1.5" width="5.5" height="5.5" rx="1" fill="currentColor" />
-                        <rect x="1.5" y="9" width="5.5" height="5.5" rx="1" fill="currentColor" />
-                        <rect x="9" y="9" width="5.5" height="5.5" rx="1" fill="currentColor" />
-                      </svg>
-                      <span>Cards</span>
-                    </button>
-                    <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")} title="Compact list">
-                      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="rf-ico">
-                        <path d="M2 3.5h12M2 8h12M2 12.5h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-                      </svg>
-                      <span>Compact List</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {refineOpen && (
-                <div class="rf-refine-drawer">
-                  <div class="rf-facet-grid">
-                    <div class="rf-facet">
-                      <span class="rf-facet-lbl">Agents</span>
-                      <div class="rf-chip-row" role="group" aria-label="Filter by agent count">
-                        <button type="button" class={`rf-chip${query.agents === "all" ? " is-on" : ""}`} aria-pressed={query.agents === "all"} onClick={() => patch({ agents: "all" })}>
-                          All N <em>{facets.agentsAll}</em>
-                        </button>
-                        {universe.scales.map((n) => {
-                          const cnt = facets.agents.get(n) ?? 0;
-                          const on = query.agents === n;
-                          return (
-                            <button
-                              type="button"
-                              key={n}
-                              class={`rf-chip${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
-                              aria-pressed={on}
-                              aria-label={`${n} ${n === 1 ? "agent" : "agents"} (${cnt} runs)`}
-                              onClick={() => patch({ agents: on ? "all" : n })}
-                            >
-                              {n} <em>{cnt}</em>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    {universe.seeds.length > 0 && (
-                      <div class="rf-facet">
-                        <span class="rf-facet-lbl">Seed</span>
-                        <div class="rf-chip-row" role="group" aria-label="Filter by seed">
-                          <button type="button" class={`rf-chip${query.seed === "all" ? " is-on" : ""}`} aria-pressed={query.seed === "all"} onClick={() => patch({ seed: "all" })}>
-                            All Seeds <em>{facets.seedAll}</em>
-                          </button>
-                          {universe.seeds.map((s) => {
-                            const cnt = facets.seed.get(s) ?? 0;
-                            const on = query.seed === s;
-                            return (
-                              <button
-                                type="button"
-                                key={s}
-                                class={`rf-chip${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
-                                aria-pressed={on}
-                                onClick={() => patch({ seed: on ? "all" : s })}
-                              >
-                                #{s} <em>{cnt}</em>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                    <div class="rf-facet">
-                      <span class="rf-facet-lbl">Scenario</span>
-                      <div class="rf-chip-row" role="group" aria-label="Filter by scenario">
-                        <button type="button" class={`rf-chip${query.tag === "all" ? " is-on" : ""}`} aria-pressed={query.tag === "all"} onClick={() => patch({ tag: "all" })}>
-                          All <em>{facets.tagAll}</em>
-                        </button>
-                        {universe.tags.map((t) => {
-                          const cnt = facets.tag.get(t) ?? 0;
-                          const on = query.tag === t;
-                          return (
-                            <button
-                              type="button"
-                              key={t}
-                              class={`rf-chip tag-${t}${on ? " is-on" : ""}${cnt === 0 ? " is-empty" : ""}`}
-                              aria-pressed={on}
-                              onClick={() => patch({ tag: on ? "all" : t })}
-                            >
-                              {funnelTagLabel(t)} <em>{cnt}</em>
-                            </button>
-                          );
-                        })}
-                        <label class="rf-smoke-toggle" title={`${counts.smoke} short smoke tests in the catalog`}>
-                          <input
-                            type="checkbox"
-                            checked={query.hideSmoke}
-                            onChange={(e) => patch({ hideSmoke: (e.currentTarget as HTMLInputElement).checked })}
-                          />
-                          <span>Hide Smoke Tests ({counts.smoke})</span>
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {activeChips.length > 0 && (
-                <div class="rf-active-chips" aria-label="Active filters">
-                  <FunnelIcon />
-                  {activeChips.map((c) => (
-                    <button
-                      type="button"
-                      key={c.key}
-                      class="rf-active-chip"
-                      onClick={c.clear}
-                      aria-label={`Remove filter ${c.label}`}
-                    >
-                      {c.label}
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  ))}
-                  <button type="button" class="rf-reset" onClick={() => resetFunnel(false)}>
-                    Reset
-                  </button>
-                </div>
-              )}
-            </section>
-          );
-        })()}
-
-        {/* ── Persistent catalog error banner ── */}
-        {catalogError && (
-          <div class="rf-catalog-error" role="alert">
-            <div>
-              <b>Catalog unavailable</b>
-              <span>{catalogError}</span>
-            </div>
-            {onRetryCatalog && (
-              <button type="button" class="rf-retry-btn is-strong" onClick={onRetryCatalog}>
-                Retry Catalog
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* ── Tab Body: All Runs | Featured & Showcase | Live Now ── */}
-        {activeTab === "featured" ? (
-          <div class="rf-body rf-featured-body">
-            <section class="rf-classic-showcase" aria-label="Classic ERiDU Handcrafted L1–L10 Showcase">
-              <div class={`rf-classic-banner${activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? " is-active" : ""}`}>
-                <span class="rf-classic-ribbon" aria-hidden="true" />
-                <span class="rf-classic-ico" aria-hidden="true">
-                  <ClassicTempleIcon size={20} />
-                </span>
-                <div class="rf-classic-copy">
-                  <div class="rf-classic-top-row">
-                    <span class="rf-maxed-eyebrow">Classic ERiDU Showcase</span>
-                    <span class="rf-classic-pill">Handcrafted L1–L10</span>
-                  </div>
-                  <h3>{CLASSIC_MAXED_CITY_NAME} · Handcrafted L1–L10 Evolution</h3>
-                  <p>
-                    All 12 Classic ERiDU building roles crafted across 10 levels · Sovereign Citadel L1–L10 · 4 Road Levels · L1–L10 Carts &amp; Steam-Trams · Scrub Day 1 → Day 100
-                  </p>
-                </div>
-                <div class="rf-classic-actions">
-                  <span class="rf-maxed-kbd">Alt+1</span>
-                  <button
-                    type="button"
-                    class={`rf-classic-cta${activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? " is-active" : ""}`}
-                    onClick={launchClassicMetropolis}
-                    data-maxed-city={CLASSIC_MAXED_CITY_ID}
-                    aria-current={activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? "true" : undefined}
-                  >
-                    {activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-")
-                      ? "Active ✓"
-                      : "Open L10 Metropolis →"}
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {gapStories.length > 0 && (
-              <section class="rf-stories-strip" aria-label="Curated Strategic Gap Stories">
-                <div class="rf-stories-head">
-                  <span class="rf-stories-eyebrow">Strategic Gap Stories</span>
-                  <small>1-click empirical jump · live recorded runs</small>
-                </div>
-                <div class="rf-stories-grid">
-                  {gapStories.map((story) => (
-                    <button
-                      key={story.id}
-                      type="button"
-                      class={`rf-story-card accent-${story.accent}${activeSourceId === story.run.id ? " is-active" : ""}`}
-                      onClick={() => launchStory(story)}
-                      data-gap-story={story.id}
-                      title={`${story.title} — ${story.caption}`}
-                    >
-                      <div class="rf-story-top">
-                        <span class="rf-story-eyebrow">{story.eyebrow}</span>
-                        <span class="rf-story-metric">{story.metric}</span>
-                      </div>
-                      <strong class="rf-story-title">{story.title}</strong>
-                      <span class="rf-story-foot">
-                        <small>{story.caption}</small>
-                        <em aria-hidden="true">→</em>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        ) : activeTab === "live" ? (
-          <div class="rf-body rf-live-body">
-            {liveRows.length === 0 ? (
-              <div class="rf-empty">
-                <p>No live simulations are streaming on disk right now.</p>
-                {onOpenNewRun && (
-                  <button
-                    type="button"
-                    class="rf-new-run-btn"
-                    onClick={() => {
-                      onClose();
-                      onOpenNewRun();
-                    }}
-                  >
-                    + Start a Live Run
-                  </button>
-                )}
-              </div>
-            ) : (
-              <>
-                <section class="rf-live-strip" aria-label="Live simulations running now">
-                  <span class="rf-live-strip-eyebrow">
-                    <i class="rf-live-mark" aria-hidden="true" />
-                    Live Now ({liveTotalCount})
-                  </span>
-                  <div class="rf-live-strip-items">
-                    {liveRows
-                      .filter((row) => !needle || row.hay.includes(needle))
-                      .slice(0, 3)
-                      .map((row) => {
-                        const sb = resolveSandboxIdentity(row.run);
-                        const shortTitle = sb ? sb.modelShort : row.run.modelShort;
-                        return (
-                          <button
-                            key={row.run.id}
-                            type="button"
-                            class={`rf-live-item${row.run.id === activeSourceId ? " is-active" : ""}`}
-                            onClick={() => select(row.run)}
-                            data-watch-live={row.run.name}
-                            title={`Watch ${sb ? sb.modelName : row.run.modelName} (${row.run.name}) streaming live at Day ${row.live.committed}/${row.live.target}`}
-                          >
-                            <span class="rf-live-item-main">
-                              <b>{shortTitle}</b>
-                              <small>
-                                {row.run.agents != null ? `N=${row.run.agents} · ` : ""}D{row.live.committed}/{row.live.target}
-                              </small>
-                            </span>
-                            <span class="rf-live-item-cta">
-                              {row.run.id === activeSourceId ? "Live ✓" : "Watch →"}
-                            </span>
-                          </button>
-                        );
-                      })}
-                  </div>
-                </section>
-                <div class="rf-grid">
-                  {liveRows
-                    .filter((row) => !needle || row.hay.includes(needle))
-                    .map((row) => {
-                      const slotIdx = compareIds.indexOf(row.run.id);
-                      const compareSlot: "A" | "B" | null = slotIdx === 0 ? "A" : slotIdx === 1 ? "B" : null;
-                      return (
-                        <RunListingCard
-                          key={row.run.id}
-                          row={row}
-                          isActive={row.run.id === activeSourceId}
-                          compareSlot={compareSlot}
-                          barPct={logBarPct(row.run.finalScore, gMin, gMax)}
-                          copied={copiedId === row.run.id}
-                          onSelect={select}
-                          onToggleCompare={toggleCompare}
-                          onCopy={copyRunLink}
-                        />
-                      );
-                    })}
-                </div>
-              </>
-            )}
-          </div>
-        ) : (
-        <div class={`rf-body view-${view}`}>
-          {visible.length === 0 ? (
-            <div class="rf-empty">
-              <FunnelIcon />
-              <p>No simulations match the active funnel.</p>
-              <button type="button" class="rf-reset" onClick={() => resetFunnel(true)}>
-                Reset filters
-              </button>
-            </div>
-          ) : view === "cards" ? (
-            <div class="rf-grid">
-              {visible.map((row) => {
-                const slotIdx = compareIds.indexOf(row.run.id);
-                const compareSlot: "A" | "B" | null = slotIdx === 0 ? "A" : slotIdx === 1 ? "B" : null;
-                return (
-                  <RunListingCard
-                    key={row.run.id}
-                    row={row}
-                    isActive={row.run.id === activeSourceId}
-                    compareSlot={compareSlot}
-                    barPct={logBarPct(row.run.finalScore, gMin, gMax)}
-                    copied={copiedId === row.run.id}
-                    onSelect={select}
-                    onToggleCompare={toggleCompare}
-                    onCopy={copyRunLink}
-                  />
-                );
-              })}
-            </div>
-          ) : (
-            <table class="rf-table">
-              <thead>
-                <tr>
-                  <th>Model &amp; Run</th>
-                  <th class="num">N</th>
-                  <th>Seed</th>
-                  <th>
-                    Day 100 Score <small>(global log<sub>10</sub> scale)</small>
-                  </th>
-                  <th class="num">Per-Agent</th>
-                  <th>Day 400 &amp; Regime</th>
-                  <th class="act">Share</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((row) => {
-                  const r = row.run;
-                  const isActive = r.id === activeSourceId;
-                  const barPct = logBarPct(r.finalScore, gMin, gMax);
-                  return (
-                    <tr
-                      key={r.id}
-                      data-archive-run={r.name}
-                      class={`rf-row${isActive ? " is-active" : ""}${r.isSmoke ? " is-smoke" : ""}`}
-                      style={`--lab-color:${r.labColor}`}
-                      onClick={() => select(r)}
-                    >
-                      <td class="col-model">
-                        <div class="rf-row-model">
-                          <LabLogo src={r.labLogo} labId={r.labId} labName={resolveSandboxIdentity(r)?.labName ?? r.labName} size="sm" />
-                          <div class="rf-row-text">
-                            <div class="rf-row-top">
-                              <button
-                                type="button"
-                                class="rf-row-btn"
-                                aria-label={`Load ${resolveSandboxIdentity(r)?.modelName ?? r.modelName} (${r.name})`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  select(r);
-                                }}
-                              >
-                                {resolveSandboxIdentity(r)?.modelName ?? r.modelName}
-                              </button>
-                              <RunBadges row={row} isActive={isActive} />
-                            </div>
-                            <code class="rf-run-id">{r.name}</code>
-                          </div>
-                        </div>
-                      </td>
-                      <td class="num">{r.agents ?? "—"}</td>
-                      <td>{row.seed ? `#${row.seed}` : "—"}</td>
-                      <td>
-                        <div class="rf-row-score">
-                          <b>{r.finalScore > 0 ? fmtStat(r.finalScore) : "—"}</b>
-                          <span class="rf-logbar" aria-hidden="true">
-                            {barPct > 0 && <i style={`width:${barPct.toFixed(1)}%`} />}
-                          </span>
-                        </div>
-                      </td>
-                      <td class="num">{row.perAgent > 0 ? fmtStat(row.perAgent) : "—"}</td>
-                      <td>
-                        <div class="rf-row-reg">
-                          {row.disp.scoreText ? <b class="rf-d400">{row.disp.scoreText}</b> : null}
-                          <span class={`obs-regime-badge rf-regime ${row.disp.badgeCls}`}>{row.disp.badgeLabel}</span>
-                        </div>
-                      </td>
-                      <td class="act">
-                        <div class="rf-row-acts">
-                          {(() => {
-                            const slotIdx = compareIds.indexOf(r.id);
-                            const slot: "A" | "B" | null = slotIdx === 0 ? "A" : slotIdx === 1 ? "B" : null;
-                            return (
-                              <button
-                                type="button"
-                                class={`rf-compare-btn${slot ? ` is-picked slot-${slot.toLowerCase()}` : ""}`}
-                                aria-pressed={slot !== null}
-                                onClick={(e) => toggleCompare(e, r.id)}
-                                onKeyDown={(e) => e.stopPropagation()}
-                                title={slot ? `Remove from Compare slot ${slot}` : "Select for head-to-head Compare A vs B"}
-                              >
-                                {slot ? `✓ ${slot}` : "+ vs"}
-                              </button>
-                            );
-                          })()}
-                          <button
-                            type="button"
-                            class={`rf-copy-btn${copiedId === r.id ? " is-copied" : ""}`}
-                            onClick={(e) => {
-                              void copyRunLink(e, r);
-                            }}
-                            onKeyDown={(e) => e.stopPropagation()}
-                            title="Copy shareable run link"
-                          >
-                            {copiedId === r.id ? "Copied!" : "Copy"}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-        )}
-
-        {/* ── C7-RF-1: Sticky Head-to-Head Compare A vs B Tray ── */}
-        {compareA && (() => {
-          const nameA = resolveSandboxIdentity(compareA.run)?.modelShort ?? compareA.run.modelShort;
-          const nameB = compareB ? (resolveSandboxIdentity(compareB.run)?.modelShort ?? compareB.run.modelShort) : "";
-          const d100Gap = compareB
-            ? formatHeadToHeadGap(compareA.run.finalScore, compareB.run.finalScore, nameA, nameB, "D100")
-            : null;
-          const d400Gap = compareB
-            ? formatHeadToHeadGap(compareA.machineScore, compareB.machineScore, nameA, nameB, "D400")
-            : null;
-          return (
-            <section class="rf-compare-tray" aria-label="Head-to-head run comparison">
-              <div class="rf-compare-slots">
-                <span class="rf-compare-eyebrow">Compare</span>
-                <span class="rf-compare-chip slot-a" style={`--lab-color:${compareA.run.labColor}`}>
-                  <i class="rf-compare-slot-tag" aria-hidden="true">A</i>
-                  <i class="rf-lab-dot" aria-hidden="true" />
-                  <b>{nameA}</b>
-                  <small>
-                    {compareA.run.agents != null ? `N=${compareA.run.agents} · ` : ""}
-                    {compareA.run.finalScore > 0 ? fmtStat(compareA.run.finalScore) : "—"}
-                  </small>
-                  <button
-                    type="button"
-                    class="rf-compare-rm"
-                    onClick={(e) => toggleCompare(e, compareA.run.id)}
-                    aria-label={`Remove ${nameA} from Compare`}
-                  >
-                    ×
-                  </button>
-                </span>
-                {compareB ? (
-                  <button
-                    type="button"
-                    class="rf-compare-swap"
-                    onClick={swapCompare}
-                    title="Swap primary 3D city (A) and rival overlay (B)"
-                    aria-label="Swap Compare A and B"
-                  >
-                    ⇄
-                  </button>
-                ) : (
-                  <span class="rf-compare-vs" aria-hidden="true">vs</span>
-                )}
-                {compareB ? (
-                  <span class="rf-compare-chip slot-b" style={`--lab-color:${compareB.run.labColor}`}>
-                    <i class="rf-compare-slot-tag" aria-hidden="true">B</i>
-                    <i class="rf-lab-dot" aria-hidden="true" />
-                    <b>{nameB}</b>
-                    <small>
-                      {compareB.run.agents != null ? `N=${compareB.run.agents} · ` : ""}
-                      {compareB.run.finalScore > 0 ? fmtStat(compareB.run.finalScore) : "—"}
-                    </small>
-                    <button
-                      type="button"
-                      class="rf-compare-rm"
-                      onClick={(e) => toggleCompare(e, compareB.run.id)}
-                      aria-label={`Remove ${nameB} from Compare`}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ) : (
-                  <span class="rf-compare-placeholder">Pick a 2nd run (+ vs) to compare…</span>
-                )}
-                {(d100Gap || d400Gap) && (
-                  <span class="rf-compare-gaps">
-                    {d100Gap && <span class="rf-compare-gap-pill">{d100Gap}</span>}
-                    {d400Gap && <span class="rf-compare-gap-pill is-d400">{d400Gap}</span>}
-                  </span>
-                )}
-              </div>
-              <div class="rf-compare-actions">
-                <button type="button" class="rf-compare-clear" onClick={clearCompare}>
-                  Clear
-                </button>
-                <button
-                  type="button"
-                  class="rf-compare-launch"
-                  disabled={!compareB}
-                  data-compare-launch="true"
-                  onClick={launchCompare}
-                >
-                  Launch A vs B in 3D + Production →
-                </button>
-              </div>
-            </section>
-          );
-        })()}
-
-        {/* ── OpenEridu Coupled-App Quick-Guide Bar (C6-EX-2) ── */}
-        <div class={`rf-submit-bar${submitGuideOpen ? " is-open" : ""}`}>
-          <div class="rf-submit-summary">
-            <span class="rf-submit-kicker">OpenEridu</span>
-            <span class="rf-submit-copy">
-              Launch an instant bot sandbox or frontier-model swarm, author Classic ERiDU landmarks or policies, and publish a verified permalink via GitHub PR.
-            </span>
-            <button
-              type="button"
-              class={`rf-submit-toggle${submitGuideOpen ? " is-on" : ""}`}
-              aria-expanded={submitGuideOpen}
-              onClick={() => setSubmitGuideOpen((v) => !v)}
-            >
-              <span>Submit Your City (PR)</span>
-              <ChevronDownIcon open={submitGuideOpen} />
-            </button>
-          </div>
-          {submitGuideOpen && (
-            <div class="rf-submit-guide">
-              <ol class="rf-submit-steps">
-                <li>
-                  <b>1. Generate</b>
-                  <code>python -m openeridu.cli run --slug my-city --days 160 --agents 12 --mode reference</code>
-                </li>
-                <li>
-                  <b>2. Verify</b>
-                  <code>python tools/verify_submission.py submissions/my-city</code>
-                </li>
-                <li>
-                  <b>3. Commit &amp; Open PR</b>
-                  <code>git checkout -b city/my-city &amp;&amp; git add submissions/my-city &amp;&amp; git commit -m "Add my-city" &amp;&amp; gh pr create</code>
-                </li>
-              </ol>
-              <div class="rf-submit-actions">
-                <button
-                  type="button"
-                  class={`rf-copy-btn${copiedCmd ? " is-copied" : ""}`}
-                  onClick={async () => {
-                    const cmd = [
-                      "python -m openeridu.cli run --slug my-city --days 160 --agents 12 --mode reference",
-                      "python tools/verify_submission.py submissions/my-city",
-                      'git checkout -b city/my-city && git add submissions/my-city && git commit -m "Add my-city" && gh pr create',
-                    ].join(" && ");
-                    try {
-                      await navigator.clipboard.writeText(cmd);
-                      setCopiedCmd(true);
-                      window.setTimeout(() => setCopiedCmd(false), 1600);
-                    } catch {
-                      /* clipboard unavailable */
-                    }
-                  }}
-                >
-                  {copiedCmd ? "Commands Copied!" : "Copy CLI Commands"}
-                </button>
-              </div>
-            </div>
-          )}
+        <div
+          class="rf-funnel"
+          style="display:grid;place-items:center;min-height:220px;padding:24px;background:var(--surface-elevated);border:1px solid var(--border-strong);border-radius:6px;color:var(--foreground);"
+        >
+          <span style="font:500 13px/1.3 var(--font-sans);">Loading simulation archive…</span>
         </div>
       </div>
-    </div>
-  );
-}
-
-function formatModSpecsSummary(
-  customMods?: readonly string[],
-  modSpecs?: Record<string, { growthFactor?: number; towerValueFactor?: number; act2UpkeepFactor?: number; summary?: string }>,
-): string {
-  if (modSpecs && Object.keys(modSpecs).length > 0) {
-    return Object.entries(modSpecs)
-      .map(([id, spec]) => {
-        if (spec?.summary) return `${id}: ${spec.summary}`;
-        const parts: string[] = [];
-        if (typeof spec?.growthFactor === "number" && spec.growthFactor !== 1) parts.push(`growth ×${spec.growthFactor.toFixed(2)}`);
-        if (typeof spec?.towerValueFactor === "number" && spec.towerValueFactor !== 1) parts.push(`landmark ×${spec.towerValueFactor.toFixed(2)}`);
-        if (typeof spec?.act2UpkeepFactor === "number" && spec.act2UpkeepFactor !== 1) parts.push(`Act II upkeep ×${spec.act2UpkeepFactor.toFixed(2)}`);
-        return parts.length > 0 ? `${id} (${parts.join(", ")})` : id;
-      })
-      .join(" · ");
+    );
   }
-  return customMods?.length ? customMods.join(", ") : "";
-}
-
-function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
-  const r = row.run;
-  const rExt = r as EnrichedRunOption & {
-    modSpecs?: Record<string, { growthFactor?: number; towerValueFactor?: number; act2UpkeepFactor?: number; summary?: string }>;
-  };
-  const isComm = Boolean(r.isCommunityCity || r.id.startsWith("cities/"));
-  const showTag = !isComm && row.tag !== "castle" && row.tag !== "smoke";
-  const modDetail = formatModSpecsSummary(r.customMods, rExt.modSpecs);
-  return (
-    <span class="rf-badges">
-      {row.live.isLive && (
-        <span
-          class="rf-badge is-live"
-          data-live-badge="true"
-          title={`Streaming live on disk · Day ${row.live.committed} of ${row.live.target} committed`}
-        >
-          <i class="rf-live-mark" aria-hidden="true" />
-          LIVE · D{row.live.committed}/{row.live.target}
-        </span>
-      )}
-      {isActive && <span class="rf-badge is-active">ACTIVE</span>}
-      {isComm && (
-        r.verifiedStatus === "self_reported" ? (
-          <span
-            class="rf-badge is-self-reported"
-            data-verified-badge="self_reported"
-            title="Integrity & ArchCode recompiled; live LLM run not replayed"
-          >
-            ◇ Self-Reported (LLM)
-          </span>
-        ) : r.verifiedStatus === "verified_custom_mod" ? (
-          <span
-            class="rf-badge is-mod"
-            data-verified-badge="custom_mod"
-            title={modDetail ? `Replayed with declared custom mods & rules hash — ${modDetail}` : "Replayed with declared mods & rules hash"}
-          >
-            ✓ Verified Custom Mod
-          </span>
-        ) : (
-          <span
-            class="rf-badge is-verified"
-            data-verified-badge="vanilla"
-            title="Full deterministic replay verified against vanilla OpenEridu physics, compute conservation & SHA-256 checksums"
-          >
-            ✓ Verified Vanilla
-          </span>
-        )
-      )}
-      {isCorpusOnlyRun(r) && (
-        <span
-          class="rf-badge is-corpus"
-          data-corpus-badge="true"
-          title="Benchmark metrics hydrated from tracked docs/eridu-v11-corpus.json (download local runs/ for 3D replay)"
-        >
-          Corpus
-        </span>
-      )}
-      {r.isSmoke && <span class="rf-badge is-smoke">Smoke</span>}
-      {showTag && <span class={`rf-badge is-tag tag-${row.tag}`}>{funnelTagLabel(row.tag)}</span>}
-    </span>
-  );
-}
-
-function RunListingCard({
-  row,
-  isActive,
-  compareSlot,
-  barPct,
-  copied,
-  onSelect,
-  onToggleCompare,
-  onCopy,
-}: {
-  row: FunnelRow;
-  isActive: boolean;
-  compareSlot: "A" | "B" | null;
-  barPct: number;
-  copied: boolean;
-  onSelect: (run: EnrichedRunOption) => void;
-  onToggleCompare: (e: Event, runId: string) => void;
-  onCopy: (e: Event, run: EnrichedRunOption) => Promise<void>;
-}) {
-  const r = row.run;
-  const d = row.disp;
-  const isRefRun = isReferenceSwarmRun(r);
-  const extRun = r as EnrichedRunOption & { totalTowers?: number; adoptionRate?: number };
-  const totalTowers = extRun.totalTowers;
-  const adoptionPct =
-    typeof extRun.adoptionRate === "number" && Number.isFinite(extRun.adoptionRate)
-      ? Math.round(extRun.adoptionRate * 100)
-      : totalTowers != null && r.uniqueBlueprints != null && totalTowers > 0 && totalTowers >= r.uniqueBlueprints
-        ? Math.round(((totalTowers - r.uniqueBlueprints) / totalTowers) * 100)
-        : null;
-  const mult =
-    row.machineScore != null && !d.catalogMismatch && r.finalScore > 0 ? row.machineScore / r.finalScore : null;
-  const machineDay = d.hasContinuation && !d.loadFailed && d.lastDay != null ? d.lastDay : d.targetDay;
-  const machineNote = d.loadFailed
-    ? d.unavailableKind === "missing"
-      ? "Continuation missing (HTTP 404)"
-      : "Continuation unavailable (load failed)"
-    : !d.hasContinuation
-      ? "No machine continuation recorded"
-      : !d.isValid
-        ? "Continuation invalid · score withheld"
-        : d.catalogMismatch
-          ? "Catalog mismatch · validated value shown"
-          : isRefRun
-            ? "Reference Policy Engine · 0 LLM calls"
-            : "0 LLM calls · compiled policies only";
-
-  const isComm = Boolean(r.isCommunityCity || r.id.startsWith("cities/"));
-  const sandboxId = resolveSandboxIdentity(r);
-  const cardModelTitle = sandboxId ? sandboxId.modelName : isComm ? r.displayTitle || r.modelName : r.modelName;
-  const cardLabEyebrow = sandboxId
-    ? sandboxId.labName
-    : isComm
-      ? `${r.submissionAuthor ?? "Community"} · ${isRefRun ? "Reference" : "LLM"}`
-      : r.labName;
-  const scoreDay = r.days && r.days > 0 ? r.days : 100;
-
-  return (
-    <article
-      data-archive-run={r.name}
-      data-community-city={isComm ? (r.communitySlug ?? r.name) : undefined}
-      data-live-run={row.live.isLive ? "true" : undefined}
-      class={`rf-card${isActive ? " is-active" : ""}${compareSlot ? ` is-compare-picked slot-${compareSlot.toLowerCase()}` : ""}${row.live.isLive ? " is-live" : ""}${r.isSmoke ? " is-smoke" : ""}${isComm ? " is-community" : ""}`}
-      style={`--lab-color:${r.labColor}`}
-      aria-label={`${cardModelTitle} · ${r.name}`}
-      aria-current={isActive ? "true" : undefined}
-      onClick={() => onSelect(r)}
-    >
-      <span class="rf-card-ribbon" aria-hidden="true" />
-      <header class="rf-card-head">
-        <LabLogo src={r.labLogo} labId={r.labId} labName={cardLabEyebrow} size="lg" />
-        <div class="rf-card-titles">
-          <span class="rf-card-eyebrow">{cardLabEyebrow}</span>
-          <h3 class="rf-card-model">
-            <button
-              type="button"
-              class="rf-card-model-btn"
-              aria-label={`Load ${cardModelTitle} (${r.name})`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelect(r);
-              }}
-            >
-              {cardModelTitle}
-            </button>
-          </h3>
-          {isComm && r.submissionTagline && <small class="rf-card-tagline">{r.submissionTagline}</small>}
-        </div>
-        <RunBadges row={row} isActive={isActive} />
-      </header>
-
-      <div class="rf-spec-row">
-        <span class="rf-spec">
-          <b>{r.agents ?? "?"}</b> {r.agents === 1 ? "Agent" : "Agents"}
-        </span>
-        {isComm && r.highestTier != null && (
-          <span class="rf-spec is-tier" title="Highest architectural skyscraper tier constructed">
-            Tier <b>{r.highestTier}</b>
-          </span>
-        )}
-        {isComm && r.uniqueBlueprints != null && (
-          <span class="rf-spec is-skyscrapers" title="Unique building style combinations originated by agents">
-            <b>{r.uniqueBlueprints}</b> {r.uniqueBlueprints === 1 ? "Style" : "Styles"}
-          </span>
-        )}
-        {isComm && totalTowers != null && (
-          <span class="rf-spec is-skyscrapers" title="Total modular landmarks constructed across the skyline">
-            <b>{totalTowers}</b> {totalTowers === 1 ? "Landmark" : "Landmarks"}
-          </span>
-        )}
-        {isComm && adoptionPct != null && adoptionPct > 0 && (
-          <span
-            class="rf-spec is-tier"
-            title="Share of modular buildings adopting a peer's existing style combination (-15% resource discount)"
-          >
-            <b>{adoptionPct}%</b> Adopted
-          </span>
-        )}
-        {isComm && r.finalScore > 0 && (
-          <span
-            class="rf-spec is-tier"
-            title={`Strict score-gated building height ceiling at ${fmtStat(r.finalScore)} city score (10k→14m · 1M→54m · 1B→182m · 5B+→260m)`}
-          >
-            Cap <b>{scoreHeightCapMeters(r.finalScore).toFixed(0)}m</b>
-          </span>
-        )}
-        {isComm && r.cityThemeName && (
-          <span class="rf-spec is-theme" title="Validated declarative city palette">
-            {r.cityThemeName}
-          </span>
-        )}
-        {isComm && r.verifiedStatus === "verified_custom_mod" && (() => {
-          const rExt = r as EnrichedRunOption & {
-            modSpecs?: Record<string, { growthFactor?: number; towerValueFactor?: number; act2UpkeepFactor?: number; summary?: string }>;
-          };
-          const detail = formatModSpecsSummary(r.customMods, rExt.modSpecs);
-          if (!detail) return null;
-          return (
-            <span class="rf-spec" title={detail}>
-              Mods: <b>{r.customMods?.length ?? Object.keys(rExt.modSpecs ?? {}).length}</b>
-            </span>
-          );
-        })()}
-        {!isComm && (row.seed ? (
-          <span class="rf-spec">
-            Seed <b>#{row.seed}</b>
-          </span>
-        ) : r.kind === "synthetic" ? (
-          <span class="rf-spec">Scale Benchmark</span>
-        ) : null)}
-        <code class="rf-run-id" title={r.id}>
-          {r.name}
-        </code>
-      </div>
-
-      {row.live.isLive && (
-        <div class="rf-card-live-meter" aria-label={`Live progress: Day ${row.live.committed} of ${row.live.target}`}>
-          <div class="rf-card-live-meta">
-            <span>Streaming live · Day {row.live.committed} / {row.live.target}</span>
-            <b>{Math.round(row.live.pct)}%</b>
-          </div>
-          <span class="rf-card-live-track" aria-hidden="true">
-            <i style={`width:${row.live.pct.toFixed(1)}%`} />
-          </span>
-        </div>
-      )}
-
-      <div class="rf-score-panel">
-        <div class="rf-score-main">
-          <small>Day {scoreDay} Score</small>
-          <b>{r.finalScore > 0 ? fmtStat(r.finalScore) : "—"}</b>
-        </div>
-        <div class="rf-score-per">
-          <small>Per Agent</small>
-          <b>{row.perAgent > 0 ? fmtStat(row.perAgent) : "—"}</b>
-        </div>
-        <span class="rf-logbar is-hero" title="Global log10 scale across the whole archive" aria-hidden="true">
-          {barPct > 0 && <i style={`width:${barPct.toFixed(1)}%`} />}
-        </span>
-      </div>
-
-      <div class={`rf-machine-strip${d.loadFailed || (d.hasContinuation && !d.isValid) ? " is-warn" : ""}${!d.hasContinuation ? " is-none" : ""}`}>
-        <div class="rf-machine-main">
-          <small>Day {machineDay} Machine</small>
-          <b class="rf-d400">{d.scoreText || "—"}</b>
-          {mult != null && <em class="rf-mult">{mult >= 10 ? Math.round(mult) : mult.toFixed(1)}×</em>}
-        </div>
-        <span class={`obs-regime-badge rf-regime ${d.badgeCls}`}>{d.badgeLabel}</span>
-        <small class="rf-machine-note">{machineNote}</small>
-      </div>
-
-      <footer class="rf-card-foot">
-        <div class="rf-card-foot-left">
-          <button
-            type="button"
-            class={`rf-compare-btn${compareSlot ? ` is-picked slot-${compareSlot.toLowerCase()}` : ""}`}
-            aria-pressed={compareSlot !== null}
-            onClick={(e) => onToggleCompare(e, r.id)}
-            onKeyDown={(e) => e.stopPropagation()}
-            data-compare-toggle={r.name}
-            title={compareSlot ? `Remove from Compare slot ${compareSlot}` : "Select for head-to-head Compare A vs B"}
-          >
-            {compareSlot ? `✓ ${compareSlot}` : "+ vs"}
-          </button>
-          <button
-            type="button"
-            class={`rf-copy-btn${copied ? " is-copied" : ""}`}
-            onClick={(e) => {
-              void onCopy(e, r);
-            }}
-            onKeyDown={(e) => e.stopPropagation()}
-            title="Copy shareable run link"
-          >
-            {copied ? "Copied!" : "Copy Link"}
-          </button>
-        </div>
-        <button
-          type="button"
-          class="rf-cta"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect(r);
-          }}
-          aria-label={`Inspect city for ${r.modelName} (${r.name})`}
-        >
-          {isActive ? "Return to City →" : "Inspect City →"}
-        </button>
-      </footer>
-    </article>
-  );
+  const Impl = mod.RunSelectorFunnelImpl;
+  return <Impl {...props} />;
 }

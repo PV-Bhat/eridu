@@ -1,5 +1,5 @@
 import type { ObserverEvent } from "../events.gen";
-import { invalidateRunCache, naturalCompare, openCachedRun, type Run } from "../load";
+import { invalidateRunCache, naturalCompare, openCachedRun, Run, setPackedRunLoader } from "../load";
 import { agentName } from "../names";
 import { exprText, policyWords, stepText, valueText } from "../program-words";
 import type { DaySummary, MachinePolicy, MachineSignal, Manifest, Snapshot } from "../types";
@@ -18,8 +18,9 @@ import {
   recordColdCompute,
   recordMemoryCacheHit,
   recordServerCacheHit,
-  writePersistedDayFrame,
+  writePersistedDayFrameIdle,
 } from "./game-cache";
+import { markBootPhase, recordWorkerFallbackUsed } from "./perf/boot-critical";
 import { hexSpiral } from "./grid";
 import { MUTED_ROOF_PALETTE } from "./materials";
 import {
@@ -28,6 +29,9 @@ import {
   BUILDING_ROLES,
   CLASSIC_MAXED_CITY_ID,
   CLASSIC_MAXED_CITY_NAME,
+  CURRENT_FRAME_SCHEMA_VERSION,
+  IMPERIAL_MONUMENTS_SHOWCASE_ID,
+  IMPERIAL_MONUMENTS_SHOWCASE_NAME,
   MAX_BUILDING_LEVEL,
   MAX_CART_LEVEL,
   type AfterlifeLoadResult,
@@ -50,6 +54,7 @@ import {
   type OpenEriduTheme,
   type PolicyActionItem,
   type PolicyBroadcast,
+  type PolicyExecutionEvidence,
   type PolicyRecord,
   type PolicySignalInput,
   type ResearchDayFrame,
@@ -61,28 +66,20 @@ import {
   type SignalRecord,
   type TimelineMilestone,
 } from "./types";
+import {
+  compilePolicyCircuit,
+  normalizePolicyId,
+  parseBuildingRole,
+} from "./policy/policy-compiler";
+import {
+  attachEvidenceToCircuit,
+  buildDayPolicyEvidenceIndex,
+  countQueuedInboxBySeat,
+} from "./policy/policy-evidence";
+import { workerChannel } from "./worker-channel";
 
-/**
- * Resolve any public/static asset or API path cleanly against Vite's `import.meta.env.BASE_URL`
- * (works identically on root domains `'/'`, relative `'./'`, and GitHub Pages subpaths `'/Eridu-e11/'`).
- */
-export function resolvePublicUrl(rawPath: string, baseOverride?: string): string {
-  const trimmed = rawPath.trim();
-  if (!trimmed) return "";
-  if (/^(?:https?:|data:|blob:)/i.test(trimmed)) return trimmed;
-  const rawBase =
-    baseOverride !== undefined
-      ? baseOverride
-      : ((typeof import.meta !== "undefined" &&
-          (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
-        "/");
-  const normBase = rawBase === "" ? "/" : rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
-  const cleanRel = trimmed.replace(/^\/+/, "");
-  if (normBase !== "/" && normBase !== "./" && trimmed.startsWith(normBase)) {
-    return trimmed;
-  }
-  return `${normBase}${cleanRel}`;
-}
+import {resolvePublicUrl} from "../public-url";
+export {resolvePublicUrl};
 
 /** Typed error thrown when loading a real recorded run fails (NEVER silently swapped with synthetic data!). */
 export class RunLoadError extends Error {
@@ -99,6 +96,7 @@ export class RunLoadError extends Error {
 
 interface RawRunEntry {
   packed_continuation?: boolean;
+  pack?: string;
   base: string;
   name: string;
   live?: boolean;
@@ -117,6 +115,7 @@ interface RawRunEntry {
   pin_id?: string;
   rules_sha256?: string;
   fingerprint?: string;
+  prompt_framing?: "standard" | "contrib";
   switches?: Record<string, boolean | number | string>;
   afterlife_last_day?: number | null;
   afterlife_target_day?: number;
@@ -268,89 +267,138 @@ function collectStepsCircuit(
   selfSeat: string,
   seats: readonly string[],
   readersBySignal: ReadonlyMap<string, string[]>,
-  executedToday: boolean,
+  branch: "do" | "else",
+  evidenceList: readonly PolicyExecutionEvidence[],
   broadcasts: PolicyBroadcast[],
   actions: PolicyActionItem[],
 ) {
   if (!Array.isArray(steps)) return;
-  for (const step of steps) {
-    if (!Array.isArray(step) || typeof step[0] !== "string") continue;
-    const [verb, ...a] = step as [string, ...unknown[]];
-    // Recurse into control-flow / binding wrappers so nested give/deliver/set_signal actions show up in 3D circuits!
-    if (verb === "for" || verb === "foreach" || verb === "let" || verb === "when" || verb === "if" || verb === "block") {
-      // Skip condition/binding expressions; inspect body step arrays cleanly
-      for (const child of a) {
-        if (Array.isArray(child)) {
-          if (typeof child[0] === "string") {
-            collectStepsCircuit([child], selfSeat, seats, readersBySignal, executedToday, broadcasts, actions);
-          } else {
-            collectStepsCircuit(child, selfSeat, seats, readersBySignal, executedToday, broadcasts, actions);
+  const branchEvidences = evidenceList.filter((e) => e.branch === branch && e.outcome !== "refused");
+  let stepCursor = 0;
+  const walk = (nodes: readonly unknown[]) => {
+    for (const step of nodes) {
+      if (!Array.isArray(step) || typeof step[0] !== "string") continue;
+      const [verb, ...a] = step as [string, ...unknown[]];
+      // Recurse into control-flow / binding wrappers so nested give/deliver/set_signal actions show up in 3D circuits!
+      if (verb === "for" || verb === "foreach" || verb === "let" || verb === "when" || verb === "if" || verb === "block") {
+        // Skip condition/binding expressions; inspect body step arrays cleanly
+        for (const child of a) {
+          if (Array.isArray(child)) {
+            if (typeof child[0] === "string") {
+              walk([child]);
+            } else {
+              walk(child);
+            }
           }
         }
+        continue;
       }
-      continue;
-    }
-    if (!REAL_ACTION_VERBS.has(verb)) continue;
-    if (verb === "set_signal" || verb === "add_signal" || verb === "pulse" || verb === "clear_signal") {
-      const name = typeof a[0] === "string" ? a[0] : exprText(a[0]);
-      const targets = [...(readersBySignal.get(`${selfSeat}|${name}`) ?? [])];
-      broadcasts.push({
-        kind: verb === "pulse" ? "pulse" : "signal",
-        name,
-        targetSeats: targets,
-        summary: stepText(step),
+      if (!REAL_ACTION_VERBS.has(verb)) continue;
+      const myStepIndex = stepCursor++;
+      const confirmedByEvidence = branchEvidences.some((ev) => {
+        if (ev.effects.length > 0) {
+          // Match confirmed effect kind to verb (strictly evidence-gated!)
+          return ev.effects.some((eff) => {
+            if (verb === "give") return eff.kind === "give";
+            if (verb === "take") return eff.kind === "take";
+            if (verb === "fill") return eff.kind === "fill";
+            if (verb === "deliver") return eff.kind === "deliver";
+            if (verb === "sell") return eff.kind === "sell";
+            if (verb === "build") return eff.kind === "build";
+            if (verb === "upgrade") return eff.kind === "upgrade";
+            if (verb === "demolish") return eff.kind === "demolish";
+            if (verb === "list") return eff.kind === "list";
+            if (verb === "wake") return eff.kind === "wake";
+            if (verb === "sleep") return eff.kind === "sleep";
+            if (verb === "post") return eff.kind === "post";
+            if (verb === "tell" || verb === "send") return eff.kind === "tell";
+            if (verb === "broadcast" || verb === "group_message") return eff.kind === "broadcast";
+            return false;
+          });
+        }
+        if (typeof ev.completedSteps === "number") {
+          return myStepIndex < ev.completedSteps;
+        }
+        return false;
       });
-    } else if (verb === "raise_flag" || verb === "flag" || verb === "clear_flag") {
-      const name = typeof a[0] === "string" ? a[0] : exprText(a[0]);
-      broadcasts.push({
-        kind: "flag",
-        name,
-        targetSeats: [...(readersBySignal.get(`${selfSeat}|${name}`) ?? [])],
-        summary: stepText(step),
-      });
-    } else if (verb === "tell" || verb === "send" || verb === "broadcast" || verb === "group_message") {
-      const target = verb === "broadcast" ? seats.filter((s) => s !== selfSeat).slice(0, 6) : (() => {
-        const ref = normalizeSeatRef(a[0], seats, selfSeat);
-        return ref ? [ref] : [];
-      })();
-      broadcasts.push({
-        kind: verb === "broadcast" ? "broadcast" : "tell",
-        name: verb,
-        targetSeats: target,
-        summary: stepText(step),
-      });
-    } else {
-      const item: PolicyActionItem = {
-        verb,
-        summary: stepText(step),
-        executedToday,
-      };
-      if (verb === "give" || verb === "take" || verb === "compute") {
-        const ref = normalizeSeatRef(a[0], seats, selfSeat);
-        if (ref) item.targetSeat = ref;
-        if (typeof a[1] === "string") item.good = a[1];
-        if (typeof a[2] === "number") item.qty = a[2];
-      } else if (verb === "deliver") {
-        item.targetSeat = "castle";
-        if (typeof a[1] === "string") item.good = a[1];
-        if (typeof a[2] === "number") item.qty = a[2];
-      } else if (verb === "sell") {
-        item.targetSeat = "harbor";
-        if (typeof a[1] === "string") item.good = a[1];
-        if (typeof a[2] === "number") item.qty = a[2];
-      } else if (verb === "fill") {
-        item.targetSeat = "castle";
-        if (typeof a[0] === "string") item.good = a[0];
-        if (typeof a[1] === "number") item.qty = a[1];
-      } else if (verb === "build" || verb === "upgrade" || verb === "demolish") {
-        item.targetSeat = selfSeat;
-        if (typeof a[0] === "string" && isBuildingRole(a[0])) item.targetRole = a[0];
-      } else if (verb === "wake" || verb === "sleep") {
-        item.targetSeat = selfSeat;
+
+      if (verb === "set_signal" || verb === "add_signal" || verb === "pulse" || verb === "clear_signal") {
+        const name = typeof a[0] === "string" ? a[0] : exprText(a[0]);
+        const targets = [...(readersBySignal.get(`${selfSeat}|${name}`) ?? [])].filter((s) => s !== selfSeat);
+        broadcasts.push({
+          kind: verb === "pulse" ? "pulse" : "signal",
+          name,
+          targetSeats: targets,
+          summary: stepText(step),
+        });
+      } else if (verb === "raise_flag" || verb === "flag" || verb === "clear_flag") {
+        const name = typeof a[0] === "string" ? a[0] : exprText(a[0]);
+        broadcasts.push({
+          kind: "flag",
+          name,
+          targetSeats: [...(readersBySignal.get(`${selfSeat}|${name}`) ?? [])].filter((s) => s !== selfSeat),
+          summary: stepText(step),
+        });
+      } else if (verb === "tell" || verb === "send" || verb === "broadcast" || verb === "group_message") {
+        // Sprint 3 binding R2 ruling: remove the 6-recipient broadcast cap!
+        const target =
+          verb === "broadcast"
+            ? seats.filter((s) => s !== selfSeat)
+            : verb === "group_message" && Array.isArray(a[0])
+              ? a[0]
+                  .map((r) => normalizeSeatRef(r, seats, selfSeat))
+                  .filter((r): r is string => Boolean(r && r !== selfSeat))
+              : (() => {
+                  const ref = normalizeSeatRef(a[0], seats, selfSeat);
+                  return ref && ref !== selfSeat ? [ref] : [];
+                })();
+        broadcasts.push({
+          kind: verb === "broadcast" || verb === "group_message" ? "broadcast" : "tell",
+          name: verb,
+          targetSeats: target,
+          summary: stepText(step),
+        });
+      } else {
+        const item: PolicyActionItem = {
+          verb,
+          summary: stepText(step),
+          executedToday: confirmedByEvidence,
+          branch,
+        };
+        if (verb === "give" || verb === "take" || verb === "compute") {
+          const ref = normalizeSeatRef(a[0], seats, selfSeat);
+          if (ref) item.targetSeat = ref;
+          if (typeof a[1] === "string") item.good = a[1];
+          if (typeof a[2] === "number") item.qty = a[2];
+        } else if (verb === "deliver") {
+          item.targetSeat = "castle";
+          if (typeof a[1] === "string") item.good = a[1];
+          if (typeof a[2] === "number") item.qty = a[2];
+        } else if (verb === "sell") {
+          item.targetSeat = "harbor";
+          if (typeof a[1] === "string") item.good = a[1];
+          if (typeof a[2] === "number") item.qty = a[2];
+        } else if (verb === "fill") {
+          // Sprint 3 binding R2 ruling: `fill` resolves an arrived peer request (NEVER Castle!).
+          const fillEff = branchEvidences
+            .flatMap((ev) => ev.effects)
+            .find((eff) => eff.kind === "fill" && eff.toSeat);
+          if (fillEff?.toSeat && fillEff.toSeat !== selfSeat) item.targetSeat = fillEff.toSeat;
+          if (typeof a[0] === "string") item.good = a[0];
+          if (typeof a[1] === "number") item.qty = a[1];
+        } else if (verb === "build" || verb === "upgrade" || verb === "demolish") {
+          item.targetSeat = selfSeat;
+          const role = parseBuildingRole(a[0]);
+          if (role) item.targetRole = role;
+          else if (typeof a[0] === "string" && isBuildingRole(a[0])) item.targetRole = a[0];
+        } else if (verb === "wake" || verb === "sleep") {
+          item.targetSeat = selfSeat;
+        }
+        actions.push(item);
       }
-      actions.push(item);
     }
-  }
+  };
+  walk(steps);
 }
 
 /**
@@ -507,7 +555,7 @@ function makeSyntheticRunOption(id: string, name: string, agents: number): RunOp
     modelName: brand.modelName,
     labId: brand.labId,
     labName: brand.labName,
-    labLogo: brand.logoUrl,
+    labLogo: resolvePublicUrl(brand.logoUrl),
     labColor: brand.accentHex,
     displayTitle: fmt.title,
     scenario: fmt.scenario,
@@ -543,31 +591,366 @@ function makeClassicMaxedRunOption(): RunOption {
     modelId: "classic-eridu-metropolis",
     modelName: CLASSIC_MAXED_CITY_NAME,
     labId: "synthetic",
-    labName: "Classic Eridu · L10 Max",
+    labName: `Classic Eridu · L${MAX_BUILDING_LEVEL} Max`,
     labLogo: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
     labColor: "#d4a44e",
     displayTitle: CLASSIC_MAXED_CITY_NAME,
-    scenario: "12 districts · L10 Max",
+    scenario: `12 districts · L${MAX_BUILDING_LEVEL} Max`,
     finalScore: 324_000,
     isSmoke: false,
     highestTier: MAX_BUILDING_LEVEL,
   };
 }
 
+export function isImperialMonumentsShowcaseId(sourceId?: string | null): boolean {
+  if (!sourceId) return false;
+  const clean = sourceId.trim().toLowerCase();
+  return clean === IMPERIAL_MONUMENTS_SHOWCASE_ID || clean === "imperial-monuments-showcase";
+}
+
+function makeImperialMonumentsShowcaseRunOption(): RunOption {
+  return {
+    id: IMPERIAL_MONUMENTS_SHOWCASE_ID,
+    name: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    kind: "synthetic",
+    agents: 12,
+    days: 100,
+    status: "complete",
+    modelId: "imperial-monuments-showcase",
+    modelName: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    labId: "synthetic",
+    labName: "Imperial Showcase · All 8 Wonders",
+    labLogo: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
+    labColor: "#d9a94e",
+    displayTitle: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    scenario: "12B Score · All 8 Monuments · Stage 6 Port",
+    finalScore: 12_000_000_000,
+    isSmoke: false,
+    highestTier: MAX_BUILDING_LEVEL,
+  };
+}
+
 export const SYNTHETIC_RUNS: readonly RunOption[] = [
+  makeImperialMonumentsShowcaseRunOption(),
+  makeClassicMaxedRunOption(),
   makeSyntheticRunOption("synthetic:n100", "Synthetic N=100 Scale Benchmark", 100),
   makeSyntheticRunOption("synthetic:n37", "Synthetic N=37 Regional Benchmark", 37),
-  makeClassicMaxedRunOption(),
 ];
 
 let cachedRunsPromise: Promise<RunOption[]> | null = null;
 
+export type CorpusRunOption = RunOption & { corpusOnly?: boolean };
+
+export interface PackedRunBundleV1 {
+  v: 1;
+  manifest: Manifest;
+  summary: DaySummary[];
+  messages?: AgentChatMessage[];
+  frames: ResearchDayFrame[];
+}
+
+export interface RunLoadProgressEvent {
+  phase: "download" | "decompress" | "hydrate";
+  loadedBytes: number;
+  totalBytes: number | null;
+  fraction: number;
+}
+
+export type RunLoadProgressCallback = (event: RunLoadProgressEvent) => void;
+
+const packedRunUrlBySource = new Map<string, string>();
+const packedBundleCache = new Map<string, Promise<PackedRunBundleV1>>();
+const packedProgressListeners = new Map<string, Set<RunLoadProgressCallback>>();
+
+function emitPackedProgress(sourceId: string, event: RunLoadProgressEvent): void {
+  const listeners = packedProgressListeners.get(sourceId);
+  if (!listeners || listeners.size === 0) return;
+  for (const fn of listeners) {
+    try {
+      fn(event);
+    } catch {
+      // Never let a UI progress callback break run loading
+    }
+  }
+}
+
+export function registerPackedRunUrl(sourceId: string, packUrl: string): void {
+  if (sourceId && packUrl) packedRunUrlBySource.set(sourceId, packUrl);
+}
+
+export function hasPackedRun(sourceId: string): boolean {
+  return packedRunUrlBySource.has(sourceId);
+}
+
+async function decodeGzipOrJson<T>(buf: ArrayBuffer | Uint8Array): Promise<T> {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+  if (isGzip && typeof DecompressionStream !== "undefined") {
+    const viewCopy = new Uint8Array(bytes.byteLength);
+    viewCopy.set(bytes);
+    const stream = new Blob([viewCopy]).stream().pipeThrough(new DecompressionStream("gzip"));
+    const text = await new Response(stream).text();
+    return JSON.parse(text) as T;
+  }
+  const text = new TextDecoder().decode(bytes);
+  return JSON.parse(text) as T;
+}
+
+async function readResponseWithProgress(
+  res: Response,
+  sourceId: string,
+): Promise<Uint8Array> {
+  const rawLen = res.headers?.get?.("content-length");
+  const parsedLen = rawLen ? Number.parseInt(rawLen, 10) : NaN;
+  const totalBytes = Number.isFinite(parsedLen) && parsedLen > 0 ? parsedLen : null;
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    emitPackedProgress(sourceId, {
+      phase: "download",
+      loadedBytes: bytes.byteLength,
+      totalBytes: totalBytes ?? bytes.byteLength,
+      fraction: 1,
+    });
+    return bytes;
+  }
+  const chunks: Uint8Array[] = [];
+  let loadedBytes = 0;
+  let lastEmitAt = 0;
+  emitPackedProgress(sourceId, { phase: "download", loadedBytes: 0, totalBytes, fraction: 0 });
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value && value.byteLength > 0) {
+      chunks.push(value);
+      loadedBytes += value.byteLength;
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      if (now - lastEmitAt >= 40) {
+        lastEmitAt = now;
+        const fraction = totalBytes
+          ? Math.min(1, loadedBytes / totalBytes)
+          : Math.min(0.95, 1 - Math.exp(-loadedBytes / 2_000_000));
+        emitPackedProgress(sourceId, { phase: "download", loadedBytes, totalBytes, fraction });
+      }
+    }
+  }
+  const combined = new Uint8Array(loadedBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  emitPackedProgress(sourceId, {
+    phase: "download",
+    loadedBytes,
+    totalBytes: totalBytes ?? loadedBytes,
+    fraction: 1,
+  });
+  return combined;
+}
+
+function loadPackedRunBundle(
+  sourceId: string,
+  onProgress?: RunLoadProgressCallback,
+): Promise<PackedRunBundleV1> {
+  if (onProgress) {
+    let set = packedProgressListeners.get(sourceId);
+    if (!set) {
+      set = new Set();
+      packedProgressListeners.set(sourceId, set);
+    }
+    set.add(onProgress);
+  }
+  const cleanupListener = () => {
+    if (!onProgress) return;
+    const set = packedProgressListeners.get(sourceId);
+    if (!set) return;
+    set.delete(onProgress);
+    if (set.size === 0) packedProgressListeners.delete(sourceId);
+  };
+  const existing = packedBundleCache.get(sourceId);
+  if (existing) {
+    return existing.finally(cleanupListener);
+  }
+  const packUrl = packedRunUrlBySource.get(sourceId);
+  if (!packUrl) {
+    cleanupListener();
+    return Promise.reject(new RunLoadError(sourceId, 0, `No pack registered for ${sourceId}`));
+  }
+  const p = (async () => {
+    // Sprint 6 (F7): Fetch, decompress, and JSON.parse packed `.epack` bundles off the main thread when Worker is available.
+    const channel = getDefaultDayWorkerChannel();
+    if (channel && typeof document !== "undefined") {
+      const publicBase = new URL(resolvePublicUrl("/"), document.baseURI).href;
+      const workerOut = await channel.submit(
+        { kind: "decodePacked", source: sourceId, packUrl, publicBase },
+        (ev) => emitPackedProgress(sourceId, ev),
+      );
+      if (workerOut && "kind" in workerOut && workerOut.kind === "packed" && workerOut.bundle) {
+        return workerOut.bundle;
+      }
+    }
+    const res = await fetch(resolvePublicUrl(packUrl), { cache: "force-cache" });
+    if (!res.ok) throw new RunLoadError(sourceId, 0, `HTTP ${res.status} loading packed run ${packUrl}`);
+    const bytes = await readResponseWithProgress(res, sourceId);
+    emitPackedProgress(sourceId, {
+      phase: "decompress",
+      loadedBytes: bytes.byteLength,
+      totalBytes: bytes.byteLength,
+      fraction: 1,
+    });
+    const bundle = await decodeGzipOrJson<PackedRunBundleV1>(bytes);
+    if (!bundle || !Array.isArray(bundle.frames) || bundle.frames.length === 0) {
+      throw new RunLoadError(sourceId, 0, `Malformed packed run bundle ${packUrl}`);
+    }
+    return bundle;
+  })();
+  p.catch(() => {
+    if (packedBundleCache.get(sourceId) === p) packedBundleCache.delete(sourceId);
+  });
+  packedBundleCache.set(sourceId, p);
+  return p.finally(cleanupListener);
+}
+
+function synthesizeSnapshotFromFrame(frame: ResearchDayFrame): Snapshot {
+  const seats: Record<string, unknown> = {};
+  for (const a of frame.agents) {
+    seats[a.seat] = {
+      coin: a.coin,
+      debt: a.ledger?.debt ?? 0,
+      wealth: a.wealth,
+      workers: a.workers,
+      stock: a.stock,
+      ledger: a.ledger ?? { coin: a.coin, debt: 0, stock: 0, escrow: 0, buildings: 0 },
+      post: a.boardPost ? { text: a.boardPost.text, version: a.boardPost.version, readers: a.boardPost.readers } : null,
+      auto: {
+        awake: a.awake,
+        effort: a.effort,
+        balance: a.computeBalance,
+        sleep: a.sleepUntil != null ? { until: a.sleepUntil } : null,
+        machine: {
+          nodes_used: a.loopPassesToday + a.policyCount * 4,
+          policies: Object.fromEntries(a.policies.map((p) => [p.id, { name: p.name, version: p.version }])),
+          policy_order: a.policies.map((p) => p.id),
+          history: Object.fromEntries(
+            a.policies
+              .filter((p) => p.firedToday > 0 || p.refusedToday > 0)
+              .map((p) => [
+                p.id,
+                [{ day: frame.day, outcome: p.outcomeToday, reason: p.reasonToday }],
+              ]),
+          ),
+        },
+      },
+    };
+  }
+  return {
+    day: frame.day,
+    score: frame.score,
+    wealth: frame.ledgerTotals?.totalWealth ?? frame.score,
+    compute_surplus: frame.ledgerTotals?.computeSurplus ?? 0,
+    buildings: {},
+    seats,
+    orders: {},
+    traders: {},
+    messages: {},
+    castle: { level: frame.castle.level, book_value: 0 },
+    monuments: {
+      built: frame.castle.monumentsBuilt.map((kind) => ({ kind })),
+      projects: Object.fromEntries(frame.castle.monumentsInProgress.map((k) => [k, {}])),
+    },
+  } as unknown as Snapshot;
+}
+
+function synthesizeEventsFromFrame(frame: ResearchDayFrame): ObserverEvent[] {
+  const out: ObserverEvent[] = [];
+  let seq = 1;
+  for (const a of frame.agents) {
+    if (a.awake) {
+      out.push({
+        day: frame.day,
+        eid: `p-${frame.day}-${seq++}`,
+        phase: "wakes",
+        type: "wake_opened",
+        seat: a.seat,
+        data: { cause: a.wakeCause ?? "scheduled turn", effort: a.effort },
+      } as unknown as ObserverEvent);
+    }
+    for (const p of a.policies) {
+      if (p.firedToday > 0 || p.refusedToday > 0) {
+        out.push({
+          day: frame.day,
+          eid: `p-${frame.day}-${seq++}`,
+          phase: "policies",
+          type: "policy_fired",
+          seat: a.seat,
+          data: {
+            policy: p.id,
+            name: p.name,
+            outcome: p.outcomeToday,
+            reason: p.reasonToday,
+            passes: Math.max(1, p.loopPassesToday + 1),
+          },
+        } as unknown as ObserverEvent);
+      }
+    }
+    for (const act of a.recentActions ?? []) {
+      if (act.source === "hand" || act.kind === "refused") {
+        out.push({
+          day: frame.day,
+          eid: `p-${frame.day}-${seq++}`,
+          phase: act.source === "auto" ? "policies" : "actions",
+          type: act.kind === "refused" ? "action_refused" : "action_applied",
+          seat: a.seat,
+          data: {
+            verb: act.kind,
+            detail: act.detail,
+            reason: act.reason,
+            policy: act.source === "auto" ? act.sourceLabel : undefined,
+          },
+        } as unknown as ObserverEvent);
+      }
+    }
+  }
+  return out;
+}
+
+// Wire packed `.epack` runs directly into `openCachedRun()` so Economy, Timeline & WakeTrace work with ZERO 404s!
+setPackedRunLoader(async (base: string) => {
+  if (!hasPackedRun(base) && cachedRunsPromise) {
+    await cachedRunsPromise.catch(() => [] as RunOption[]);
+  }
+  const resolved = hasPackedRun(base)
+    ? base
+    : (packedRunUrlBySource.has(`runs/${base}/export`) ? `runs/${base}/export` : base);
+  if (!hasPackedRun(resolved)) return null;
+  const bundle = await loadPackedRunBundle(resolved);
+  const run = new Run(async () => null);
+  run.manifest = bundle.manifest;
+  run.summary = Array.isArray(bundle.summary) ? bundle.summary : [];
+  run.delivery = {} as Run["delivery"];
+  run.compute = {} as Run["compute"];
+  const frameByDay = new Map<number, ResearchDayFrame>();
+  for (const f of bundle.frames) frameByDay.set(f.day, f);
+  run.snapshot = (day: number) => {
+    const f = frameByDay.get(day) ?? bundle.frames[Math.max(0, Math.min(bundle.frames.length - 1, day - 1))];
+    if (!f) return Promise.reject(new Error(`Missing packed day ${day}`));
+    return Promise.resolve(synthesizeSnapshotFromFrame(f));
+  };
+  run.dayEvents = (day: number) => {
+    const f = frameByDay.get(day);
+    return Promise.resolve(f ? synthesizeEventsFromFrame(f) : []);
+  };
+  return run;
+});
+
 /** Clear cached run index (used on explicit Retry or in tests). */
 export function resetRunListCache(): void {
   cachedRunsPromise = null;
+  packedRunUrlBySource.clear();
+  packedBundleCache.clear();
 }
-
-export type CorpusRunOption = RunOption & { corpusOnly?: boolean };
 
 /** True iff this run entry was hydrated from the tracked corpus JSON (no local 3D `runs/<id>/` folder present). */
 export function isCorpusOnlyRun(run?: RunOption | null): boolean {
@@ -650,11 +1033,11 @@ export function hydrateCommunityCities(
       rawModel: c.model ?? "openeridu-swarm",
       modelName: c.title || brand.modelName,
       labId: brand.labId,
-      labName: c.author ? `OpenEridu · ${c.author}` : "OpenEridu",
+      labName: c.author ? `Open Eridu · ${c.author}` : "Open Eridu",
       labLogo: resolvePublicUrl(c.model ? brand.logoUrl : "/brand/eridu-sunburst-128.png"),
       labColor: c.cityTheme?.accentHex ?? (c.verifiedStatus === "verified_custom_mod" ? "#c85a32" : c.verifiedStatus === "self_reported" ? "#d97706" : "#e2b466"),
       displayTitle: c.title || slug,
-      scenario: "OpenEridu",
+      scenario: "Open Eridu",
       seed: c.seed ?? undefined,
       finalScore: score,
       isSmoke: false,
@@ -735,6 +1118,13 @@ export function hydrateCorpusRuns(corpus: { runs?: readonly CorpusRunRecord[] })
       days,
     });
     const score = typeof r.score === "number" && Number.isFinite(r.score) ? Math.round(r.score) : undefined;
+    const extRec = r as CorpusRunRecord & { prompt_framing?: "standard" | "contrib"; run_date?: string };
+    const promptFraming: "standard" | "contrib" =
+      extRec.prompt_framing === "contrib" ||
+      (typeof r.rules_sha256 === "string" && r.rules_sha256.startsWith("840d438b")) ||
+      /(?:^|-)contrib(?:$|-)/i.test(r.name)
+        ? "contrib"
+        : "standard";
     let afterlifeFields: Partial<RunOption> = {
       afterlifeLastDay: null,
       afterlifeAccel: null,
@@ -769,6 +1159,16 @@ export function hydrateCorpusRuns(corpus: { runs?: readonly CorpusRunRecord[] })
         };
       }
     }
+    const cleanCorpusName = r.name.trim();
+    if (!catalogAfterlifeMetaByName.has(cleanCorpusName)) {
+      const hasCont = afterlifeFields.afterlifeLastDay != null && afterlifeFields.afterlifeRegime !== "none";
+      catalogAfterlifeMetaByName.set(cleanCorpusName, {
+        packed_continuation: hasCont,
+        afterlifeLastDay: afterlifeFields.afterlifeLastDay ?? null,
+        afterlifeRegime: afterlifeFields.afterlifeRegime ?? "none",
+        hasAfterlife: hasCont,
+      });
+    }
     out.push({
       id: `runs/${r.name}/export`,
       name: r.name,
@@ -781,17 +1181,19 @@ export function hydrateCorpusRuns(corpus: { runs?: readonly CorpusRunRecord[] })
       modelName: brand.modelName,
       labId: brand.labId,
       labName: brand.labName,
-      labLogo: brand.logoUrl,
+      labLogo: resolvePublicUrl(brand.logoUrl),
       labColor: brand.accentHex,
       displayTitle: fmt.title,
       scenario: fmt.scenario,
       seed: r.seed ?? undefined,
       finalScore: score,
       isSmoke: fmt.isSmoke,
+      runDate: extRec.run_date,
       rulesSha: r.rules_sha256 ?? undefined,
       fingerprint: r.fingerprint ?? undefined,
       pinStatus: r.pin_status ?? undefined,
       pinId: r.pin_id ?? undefined,
+      promptFraming,
       ...afterlifeFields,
       corpusOnly: true,
     });
@@ -807,11 +1209,29 @@ export function hydrateCorpusRuns(corpus: { runs?: readonly CorpusRunRecord[] })
   return out;
 }
 
+async function fetchCorpusDocQuietly(): Promise<{ runs?: readonly CorpusRunRecord[] } | null> {
+  for (const corpusPath of ["/corpus/eridu-all-runs-corpus.json", "/corpus/eridu-v11-corpus.json"]) {
+    try {
+      const corpusRes = await fetch(resolvePublicUrl(corpusPath), { cache: "default" });
+      if (!corpusRes.ok) continue;
+      const corpusDoc = (await corpusRes.json()) as { runs?: readonly CorpusRunRecord[] };
+      if (corpusDoc && Array.isArray(corpusDoc.runs) && corpusDoc.runs.length > 0) {
+        return corpusDoc;
+      }
+    } catch {
+      // Try fallback corpus path cleanly
+    }
+  }
+  return null;
+}
+
 async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[]> {
   if (typeof fetch !== "function") {
     throw new RunLoadError("runs.json", 0, "Fetch API is unavailable; cannot load /runs.json");
   }
   const communityPromise = fetchCommunityRegistryQuietly();
+  // Fetch the tracked corpus in parallel with /runs.json on cold boot to avoid an extra serial round trip.
+  const corpusPromise = !liveRefresh ? fetchCorpusDocQuietly() : Promise.resolve(null);
   let res: Response;
   try {
     const endpoint = liveRefresh ? `/runs.json?live=1&_t=${Date.now()}` : "/runs.json";
@@ -847,10 +1267,27 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
     if (!r?.base || !r?.name) continue;
     const isLiveInProgress = Boolean(r.live) && (r.status === "in progress" || r.live === true);
     const hasRecordedAfterlife = Boolean(r.afterlife_regime && r.afterlife_regime !== "none");
-    if (r.packed_continuation === false || (isLiveInProgress && !hasRecordedAfterlife)) {
-      liveRunsWithoutAfterlife.add(r.name.trim());
+    const resolvedLastDay = r.afterlife_valid === false ? null : (r.afterlife_last_day ?? null);
+    const resolvedRegime: AfterlifeRegime = r.afterlife_valid === false ? "incomplete" : (r.afterlife_regime ?? "none");
+    const cleanName = r.name.trim();
+    catalogAfterlifeMetaByName.set(cleanName, {
+      packed_continuation: r.packed_continuation,
+      afterlifeLastDay: resolvedLastDay,
+      afterlifeRegime: resolvedRegime,
+      hasAfterlife:
+        r.packed_continuation !== false &&
+        resolvedLastDay != null &&
+        resolvedRegime !== "none",
+    });
+    if (
+      r.packed_continuation === false ||
+      resolvedLastDay == null ||
+      resolvedRegime === "none" ||
+      (isLiveInProgress && !hasRecordedAfterlife)
+    ) {
+      liveRunsWithoutAfterlife.add(cleanName);
     } else {
-      liveRunsWithoutAfterlife.delete(r.name.trim());
+      liveRunsWithoutAfterlife.delete(cleanName);
     }
     const days = Math.max(1, r.committed_days ?? r.days ?? 1);
     const nMatch = /-n(\d+)/i.exec(r.name);
@@ -864,6 +1301,15 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
       kind: "real",
       days,
     });
+    const promptFraming: "standard" | "contrib" =
+      r.prompt_framing === "contrib" ||
+      (typeof r.rules_sha256 === "string" && r.rules_sha256.startsWith("840d438b")) ||
+      /(?:^|-)contrib(?:$|-)/i.test(r.name)
+        ? "contrib"
+        : "standard";
+    if (typeof r.pack === "string" && r.pack.trim()) {
+      registerPackedRunUrl(r.base, r.pack.trim());
+    }
     real.push({
       id: r.base,
       name: r.name,
@@ -889,6 +1335,8 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
       fingerprint: r.fingerprint,
       pinStatus: r.pin_status,
       pinId: r.pin_id,
+      promptFraming,
+      packUrl: typeof r.pack === "string" && r.pack.trim() ? r.pack.trim() : undefined,
       afterlifeLastDay: r.afterlife_valid === false ? null : (r.afterlife_last_day ?? null),
       afterlifeTargetDay: r.afterlife_target_day,
       afterlifeD100: r.afterlife_valid === false ? undefined : (r.afterlife_d100 ?? undefined),
@@ -921,23 +1369,25 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
     return (b.mtime ?? 0) - (a.mtime ?? 0) || naturalCompare(a.name, b.name);
   });
   const seenIds = new Set(real.map((r) => r.id));
+  const seenNames = new Set(real.map((r) => r.name));
   const uniqueCommunity = community.filter((c) => !seenIds.has(c.id));
-  if (real.length === 0) {
-    // Fresh git clone / static host (no local `runs/` folder): hydrate OpenEridu community cities + tracked corpus!
-    try {
-      const corpusRes = await fetch(resolvePublicUrl("/corpus/eridu-v11-corpus.json"), { cache: "no-store" });
-      if (corpusRes.ok) {
-        const corpusDoc = (await corpusRes.json()) as { runs?: readonly CorpusRunRecord[] };
-        const corpusRuns = hydrateCorpusRuns(corpusDoc);
-        if (corpusRuns.length > 0) {
-          return [...uniqueCommunity, ...corpusRuns, ...SYNTHETIC_RUNS];
-        }
+  // Always hydrate & merge tracked research corpus (preferring expanded 199-run corpus, falling back to pinned 98-run v11 corpus).
+  // Also pre-seeds all verified Act II continuation series into memory cache -> zero `/afterlife/*.json` 404s on static hosting!
+  let missingCorpus: RunOption[] = [];
+  const shouldFetchCorpus = !liveRefresh && (real.length === 0 || real.some((r) => Boolean(r.packUrl)) || real.length < 150);
+  if (shouldFetchCorpus) {
+    const corpusDoc = await corpusPromise;
+    if (corpusDoc) {
+      const hydrated = hydrateCorpusRuns(corpusDoc);
+      if (hydrated.length > 0) {
+        missingCorpus = hydrated.filter((c) => !seenNames.has(c.name) && !seenIds.has(c.id));
       }
-    } catch {
-      // If corpus endpoint is absent in a synthetic unit test, fall back cleanly to community + Stress Benchmarks.
     }
   }
-  return [...real, ...uniqueCommunity, ...SYNTHETIC_RUNS];
+  if (real.length === 0 && missingCorpus.length > 0) {
+    return [...uniqueCommunity, ...missingCorpus, ...SYNTHETIC_RUNS];
+  }
+  return [...real, ...uniqueCommunity, ...missingCorpus, ...SYNTHETIC_RUNS];
 }
 
 /** List all real runs from `/runs.json` plus built-in N=100 & N=37 stress benchmarks. On a fresh clone (`200 []`), hydrates Findings & Archive from `/corpus/eridu-v11-corpus.json`. */
@@ -1015,6 +1465,34 @@ export function buildFrameFromRealDay(
   const carts: CartTrip[] = [];
   const cartByKey = new Map<string, CartTrip>();
   const postPublishedSeats = new Set<string>();
+  const refusalShortageBySeat = new Map<string, Set<string>>();
+  const CANONICAL_GOODS = new Set(["grain", "bread", "flax", "cloth", "timber", "furniture", "clay", "bricks", "wine", "coin"]);
+  const NON_SHORTAGE_REFUSAL_RE = /needs no more|already (?:complete|full|built|exists|open)|quota|cap\b|maximum|limit reached/i;
+  const SHORTAGE_HINT_RE = /insufficient|short|lack|need|missing|not enough|zero|empty|cannot afford|no\s+(?:grain|bread|flax|cloth|timber|furniture|clay|bricks|wine|coin)\b|stock/i;
+  const GOOD_WORD_RE = /\b(grain|bread|flax|cloth|timber|furniture|clay|bricks|wine|coin)\b/gi;
+  const recordRefusalShortage = (seatId: string, dObj: Record<string, unknown>) => {
+    if (!seatId) return;
+    const reason = typeof dObj.reason === "string" ? dObj.reason : "";
+    if (reason && NON_SHORTAGE_REFUSAL_RE.test(reason)) return;
+    const addGood = (g: string) => {
+      const norm = g.toLowerCase();
+      if (!CANONICAL_GOODS.has(norm)) return;
+      let set = refusalShortageBySeat.get(seatId);
+      if (!set) { set = new Set(); refusalShortageBySeat.set(seatId, set); }
+      set.add(norm);
+    };
+    const explicitGood = typeof dObj.good === "string" ? dObj.good : typeof dObj.item === "string" ? dObj.item : "";
+    if (explicitGood && (!reason || SHORTAGE_HINT_RE.test(reason))) {
+      addGood(explicitGood);
+    }
+    if (reason && SHORTAGE_HINT_RE.test(reason)) {
+      let m: RegExpExecArray | null;
+      GOOD_WORD_RE.lastIndex = 0;
+      while ((m = GOOD_WORD_RE.exec(reason)) !== null) {
+        if (m[1]) addGood(m[1]);
+      }
+    }
+  };
 
   const pushSeatAction = (seat: string, item: AgentActionLogItem) => {
     if (!seat) return;
@@ -1065,29 +1543,25 @@ export function buildFrameFromRealDay(
     };
   };
 
+  // Sprint 3: Build authoritative per-day policy evidence index (`cause_eid` + `fill_msg_id` + normalized policy IDs)
+  const buildingRoleById = new Map<string, string>();
+  for (const b of Object.values(snapshot.buildings ?? {})) {
+    if (b && typeof b.id === "string" && typeof b.type === "string") {
+      buildingRoleById.set(b.id, b.type);
+    }
+  }
+  const policyEvidenceIndex = buildDayPolicyEvidenceIndex(events, seats, day, buildingRoleById);
+  const queuedInboxBySeat = countQueuedInboxBySeat(snapshot, seats, day);
+
   // Order-independent index of policy_fired / policy_evaluated events by eid so transfer resource_flow
   // legs resolve exact multi-policy provenance via cause_eid regardless of event ordering.
   const policyEventByEid = new Map<string, { seat: string; policyId: string; policyName: string }>();
-  for (let ei = 0; ei < events.length; ei++) {
-    const ev = events[ei]!;
-    if (ev.type !== "policy_fired" && ev.type !== "policy_evaluated") continue;
-    const eid = typeof ev.eid === "string" && ev.eid ? ev.eid : "";
-    if (!eid) continue;
-    const d = ev.data as unknown as Record<string, unknown>;
-    const seat = ev.seat ?? (typeof d.seat === "string" ? d.seat : "");
-    const policyId =
-      typeof d.policy === "string" && d.policy
-        ? d.policy
-        : typeof d.policy_id === "string" && d.policy_id
-          ? d.policy_id
-          : typeof d.id === "string" && d.id
-            ? d.id
-            : "";
-    if (!policyId) continue;
-    const policyName = typeof d.name === "string" && d.name ? d.name : policyId;
-    if (ev.type === "policy_fired" || !policyEventByEid.has(eid)) {
-      policyEventByEid.set(eid, { seat, policyId, policyName });
-    }
+  for (const [eid, rec] of policyEvidenceIndex.firingByEid) {
+    policyEventByEid.set(eid, {
+      seat: rec.seat,
+      policyId: rec.policyId,
+      policyName: rec.policyName,
+    });
   }
 
   for (let ei = 0; ei < events.length; ei++) {
@@ -1160,12 +1634,13 @@ export function buildFrameFromRealDay(
       const causeEid = typeof ev.cause_eid === "string" && ev.cause_eid ? ev.cause_eid : undefined;
       const eventId = typeof ev.eid === "string" && ev.eid ? ev.eid : undefined;
       const causedPolicy = causeEid ? policyEventByEid.get(causeEid) : undefined;
-      const explicitPolicyId =
+      const explicitPolicyIdRaw =
         typeof d.policy === "string" && d.policy
           ? d.policy
           : typeof d.policy_id === "string" && d.policy_id
             ? d.policy_id
             : undefined;
+      const explicitPolicyId = explicitPolicyIdRaw ? normalizePolicyId(explicitPolicyIdRaw) : undefined;
       const resolvedPolicyId = causedPolicy?.policyId ?? explicitPolicyId;
       const resolvedPolicyName =
         causedPolicy?.policyName ??
@@ -1241,6 +1716,7 @@ export function buildFrameFromRealDay(
 
       const trip: CartTrip = {
         id: `d${day}-cart-${carts.length + 1}`,
+        day,
         fromSeat,
         toSeat,
         toKind,
@@ -1259,7 +1735,8 @@ export function buildFrameFromRealDay(
 
     const seat = ev.seat ?? (typeof d.seat === "string" ? d.seat : "");
     if (evType === "policy_fired" || evType === "policy_evaluated") {
-      const pid = typeof d.policy === "string" ? d.policy : typeof d.policy_id === "string" ? d.policy_id : typeof d.id === "string" ? d.id : "";
+      const rawPid = typeof d.policy === "string" ? d.policy : typeof d.policy_id === "string" ? d.policy_id : typeof d.id === "string" ? d.id : "";
+      const pid = normalizePolicyId(rawPid);
       if (seat && pid) {
         const key = `${seat}|${pid}`;
         const cur = policyFiredByKey.get(key) ?? { count: 0, loops: 0, outcome: "idle" as const };
@@ -1287,6 +1764,7 @@ export function buildFrameFromRealDay(
         if (ev.type === "policy_fired") {
           const pName = typeof d.name === "string" && d.name ? d.name : pid;
           const isRef = outcomeRaw === "refused";
+          if (isRef) recordRefusalShortage(seat, d);
           pushSeatAction(seat, {
             day,
             source: "auto",
@@ -1371,6 +1849,7 @@ export function buildFrameFromRealDay(
       const verb = typeof d.verb === "string" ? d.verb : typeof d.kind === "string" ? d.kind : typeof d.action === "string" ? d.action : "";
       const detail = formatActionDetail(verb, d);
       const isRef = ev.type === "action_refused";
+      if (isRef) recordRefusalShortage(seat, d);
       const isAuto = ev.phase === "policies" || Boolean(d.policy);
       const kind = classifyActionLogKind(detail, isRef, verb);
       pushSeatAction(seat, {
@@ -1618,12 +2097,13 @@ export function buildFrameFromRealDay(
 
     for (let oi = 0; oi < orderedIds.length; oi++) {
       const pid = orderedIds[oi]!;
+      const normPid = normalizePolicyId(pid);
       const p: MachinePolicy | undefined = mach?.policies?.[pid];
       if (!p) continue;
       if (p.import) libraryImports++;
 
-      const histToday = (mach?.history?.[pid] ?? []).filter((h) => h.day === day);
-      const evStats = policyFiredByKey.get(`${seat}|${pid}`);
+      const histToday = (mach?.history?.[pid] ?? mach?.history?.[normPid] ?? []).filter((h) => h.day === day);
+      const evStats = policyFiredByKey.get(`${seat}|${normPid}`) ?? policyFiredByKey.get(`${seat}|${pid}`);
       const fired = evStats?.count ?? histToday.filter((h) => h.outcome !== "refused").length;
       const refused = evStats?.outcome === "refused"
         ? Math.max(1, evStats.count)
@@ -1644,6 +2124,17 @@ export function buildFrameFromRealDay(
       seatRefusals += refused;
       seatLoops += loops;
 
+      // Sprint 3: Compile raw `when/do/else` S-expr arrays directly into zero-text PolicyCircuit + join verified evidence!
+      const rawCircuit = compilePolicyCircuit({
+        ownerSeat: seat,
+        policyId: normPid,
+        orderIndex: oi,
+        policy: p,
+        seats,
+        paused: pausedSet.has(pid) || pausedSet.has(normPid),
+      });
+      const circuit = attachEvidenceToCircuit(rawCircuit, policyEvidenceIndex, mach, pid, day, seats);
+
       const words = policyWords(p);
       const inwardSignals: PolicySignalInput[] = [];
       const seenIn = new Set<string>();
@@ -1654,7 +2145,10 @@ export function buildFrameFromRealDay(
       collectSignalInputs(p.when, seat, seats, inwardSignals, seenIn, lookupVal);
       collectSignalInputs(p.do, seat, seats, inwardSignals, seenIn, lookupVal);
       collectSignalInputs(p.else, seat, seats, inwardSignals, seenIn, lookupVal);
-      const loggedReads = eventReadsByPolicy.get(`${seat}|${pid}`) ?? eventReadsByPolicy.get(`${seat}|${p.name ?? ""}`);
+      const loggedReads =
+        eventReadsByPolicy.get(`${seat}|${normPid}`) ??
+        eventReadsByPolicy.get(`${seat}|${pid}`) ??
+        eventReadsByPolicy.get(`${seat}|${p.name ?? ""}`);
       if (loggedReads) {
         for (const lr of loggedReads) {
           if (!inwardSignals.some((s) => s.ownerSeat === lr.ownerSeat && s.signalName === lr.signalName)) {
@@ -1671,13 +2165,13 @@ export function buildFrameFromRealDay(
 
       const outwardBroadcasts: PolicyBroadcast[] = [];
       const actions: PolicyActionItem[] = [];
-      collectStepsCircuit(p.do, seat, seats, readersListMap, fired > 0, outwardBroadcasts, actions);
-      collectStepsCircuit(p.else, seat, seats, readersListMap, false, outwardBroadcasts, actions);
+      collectStepsCircuit(p.do, seat, seats, readersListMap, "do", circuit.evidence, outwardBroadcasts, actions);
+      collectStepsCircuit(p.else, seat, seats, readersListMap, "else", circuit.evidence, outwardBroadcasts, actions);
 
       policies.push({
-        id: pid,
+        id: normPid,
         seat,
-        name: p.name || pid,
+        name: p.name || normPid,
         version: p.version ?? 1,
         orderIndex: oi,
         whenText: words.when,
@@ -1685,7 +2179,7 @@ export function buildFrameFromRealDay(
         elseText: words.else,
         importRef: p.import,
         importBroken: p.import_broken,
-        paused: pausedSet.has(pid),
+        paused: pausedSet.has(pid) || pausedSet.has(normPid),
         firedToday: fired,
         refusedToday: refused,
         loopPassesToday: loops,
@@ -1694,6 +2188,7 @@ export function buildFrameFromRealDay(
         inwardSignals,
         outwardBroadcasts,
         actions,
+        circuit,
       });
     }
 
@@ -1715,20 +2210,52 @@ export function buildFrameFromRealDay(
     let postReaders: string[] = [];
     if (rawPost?.readers) {
       if (Array.isArray(rawPost.readers)) {
-        postReaders = rawPost.readers.map((r) => String(r));
+        postReaders = rawPost.readers
+          .map((r) => String(r))
+          .filter((r) => r !== seat && !/^\d+$/.test(r));
       } else if (typeof rawPost.readers === "object") {
-        // `readers` in snapshot is Record<versionStr, seat[]> or Record<seat, ...>
+        // `readers` in snapshot is Record<versionStr, seat[]> (includes the author).
+        // When keyed by numeric version strings, strictly read ONLY the current version's readers
+        // (returning [] if absent) so older version readers or numeric version keys NEVER leak into "Seen by".
         const rSet = new Set<string>();
-        for (const [k, val] of Object.entries(rawPost.readers)) {
-          if (Array.isArray(val)) {
-            for (const x of val) rSet.add(String(x));
-          } else {
-            rSet.add(k);
+        const readersObj = rawPost.readers as Record<string, unknown>;
+        const readerKeys = Object.keys(readersObj);
+        const curVerKey = rawPost.version != null ? String(rawPost.version) : null;
+        const looksVersionKeyed =
+          readerKeys.length > 0 &&
+          (readerKeys.every((k) => /^\d+$/.test(k)) ||
+            (curVerKey !== null && /^\d+$/.test(curVerKey) && Object.values(readersObj).some(Array.isArray)));
+        if (looksVersionKeyed) {
+          const curVerVal = curVerKey ? readersObj[curVerKey] : undefined;
+          if (Array.isArray(curVerVal)) {
+            for (const x of curVerVal) {
+              const s = String(x);
+              if (s !== seat && !/^\d+$/.test(s)) rSet.add(s);
+            }
+          }
+        } else {
+          for (const [k, val] of Object.entries(readersObj)) {
+            if (Array.isArray(val)) {
+              for (const x of val) {
+                const s = String(x);
+                if (s !== seat && !/^\d+$/.test(s)) rSet.add(s);
+              }
+            } else if (val && k !== seat && !/^\d+$/.test(k)) {
+              rSet.add(k);
+            }
           }
         }
         postReaders = [...rSet];
       }
     }
+    const rawPostExt = rawPost as
+      | (typeof rawPost & { day?: unknown; published_day?: unknown; updated_day?: unknown })
+      | undefined;
+    const rawPubDayCandidate = rawPostExt?.published_day ?? rawPostExt?.updated_day ?? rawPostExt?.day;
+    const resolvedPostDay =
+      typeof rawPubDayCandidate === "number" && Number.isFinite(rawPubDayCandidate) && rawPubDayCandidate > 0
+        ? Math.min(day, Math.round(rawPubDayCandidate))
+        : day;
     const boardPost: AgentBoardPost | null = postText
       ? {
           seat,
@@ -1737,7 +2264,7 @@ export function buildFrameFromRealDay(
           text: postText,
           readers: postReaders,
           updatedToday: postUpdatedToday,
-          day,
+          day: resolvedPostDay,
         }
       : null;
 
@@ -1752,6 +2279,35 @@ export function buildFrameFromRealDay(
 
     const identity = deriveIdentity(roles, policies.length);
 
+    // Sprint 7 (v12.1.0): Populate truthful `listedGoods` from `snapshot.seats[seat].listings`
+    // and `shortageGoods` from active zero-stock processor consumers + shortage refusals.
+    let listedGoods: Partial<Record<string, number>> | undefined;
+    if (snap?.listings && typeof snap.listings === "object") {
+      const listed: Partial<Record<string, number>> = {};
+      for (const [good, entry] of Object.entries(snap.listings)) {
+        if (entry && typeof entry.remaining === "number" && entry.remaining > 0) {
+          listed[good] = Math.round(entry.remaining);
+        }
+      }
+      listedGoods = listed;
+    }
+
+    const stockMap = snap?.stock ?? {};
+    const shortageSet = new Set<string>(refusalShortageBySeat.get(seat) ?? []);
+    const CONSUMER_INPUT_PAIRS: ReadonlyArray<readonly [BuildingRole, string]> = [
+      ["bakery", "grain"],
+      ["weavery", "flax"],
+      ["joinery", "timber"],
+      ["kiln", "clay"],
+    ];
+    for (const [role, inputGood] of CONSUMER_INPUT_PAIRS) {
+      const agg = roles[role];
+      if (agg && agg.count > 0 && (agg.working > 0 || agg.starved > 0) && (stockMap[inputGood] ?? 0) <= 0) {
+        shortageSet.add(inputGood);
+      }
+    }
+    const shortageGoods = shortageSet.size > 0 ? [...shortageSet] : undefined;
+
     return {
       seat,
       displayName: agentName(seat),
@@ -1762,7 +2318,7 @@ export function buildFrameFromRealDay(
       coin: Math.round(snap?.coin ?? 0),
       wealth: Math.round(snap?.wealth ?? 0),
       workers: snap?.workers ?? 0,
-      stock: { ...(snap?.stock ?? {}) },
+      stock: { ...stockMap },
       awake,
       wakeCause: wakeCauseBySeat.get(seat),
       sleepUntil: auto?.sleep?.until ?? null,
@@ -1788,6 +2344,10 @@ export function buildFrameFromRealDay(
       archetype: identity.archetype,
       rankTitle: identity.rankTitle,
       ledger,
+      policyFiredTodayCount: policyEvidenceIndex.firedCountBySeat.get(seat) ?? 0,
+      queuedInboxCount: queuedInboxBySeat.get(seat) ?? 0,
+      ...(listedGoods !== undefined ? { listedGoods } : {}),
+      ...(shortageGoods !== undefined ? { shortageGoods } : {}),
     };
   });
 
@@ -2046,6 +2606,7 @@ export function buildFrameFromRealDay(
   }
 
   return {
+    frameSchemaVersion: CURRENT_FRAME_SCHEMA_VERSION,
     sourceId,
     runName,
     isSynthetic: false,
@@ -2191,6 +2752,9 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
     const upstreamSeat = seats[upstreamIdx]!;
     const upstreamProf = SYNTH_PROFILES[upstreamIdx % SYNTH_PROFILES.length]!;
 
+    const hasPeer = partnerSeat !== seat;
+    const hasUpstream = upstreamSeat !== seat;
+
     const sigOn = maturity > 0.2;
     const signals: SignalRecord[] = [
       {
@@ -2202,7 +2766,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
         on: sigOn,
         rose: clampedDay % 4 === i % 4,
         broken: false,
-        readers: [partnerSeat],
+        readers: hasPeer ? [partnerSeat] : [],
       },
       {
         id: `s-${seat}-2`,
@@ -2213,7 +2777,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
         on: i % 5 !== 0,
         rose: false,
         broken: false,
-        readers: [upstreamSeat],
+        readers: hasUpstream ? [upstreamSeat] : [],
       },
     ];
 
@@ -2241,12 +2805,16 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
 
       const inwardSignals: PolicySignalInput[] = isTrade
         ? [
-            {
-              ownerSeat: upstreamSeat,
-              signalName: upstreamProf.signalName,
-              mode: "sig",
-              valueText: "on",
-            },
+            ...(hasUpstream
+              ? [
+                  {
+                    ownerSeat: upstreamSeat,
+                    signalName: upstreamProf.signalName,
+                    mode: "sig" as const,
+                    valueText: "on",
+                  },
+                ]
+              : []),
             {
               ownerSeat: seat,
               signalName: prof.signalName,
@@ -2254,25 +2822,27 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
               valueText: sigOn ? "on" : "off",
             },
           ]
-        : isClear
+        : isClear && hasPeer
           ? [{ ownerSeat: partnerSeat, signalName: `need_${prof.finishedGood}`, mode: "sig", valueText: "on" }]
           : [{ ownerSeat: seat, signalName: prof.signalName, mode: "prev", valueText: "on" }];
 
       const outwardBroadcasts: PolicyBroadcast[] = isTrade
-        ? [
-            {
-              kind: "signal",
-              name: prof.signalName,
-              targetSeats: [partnerSeat],
-              summary: `set ${prof.signalName} to stock(${prof.finishedGood}) > 12`,
-            },
-          ]
+        ? hasPeer
+          ? [
+              {
+                kind: "signal",
+                name: prof.signalName,
+                targetSeats: [partnerSeat],
+                summary: `set ${prof.signalName} to stock(${prof.finishedGood}) > 12`,
+              },
+            ]
+          : []
         : isClear
           ? [
               {
                 kind: "pulse",
                 name: "cleared_batch",
-                targetSeats: [partnerSeat, upstreamSeat],
+                targetSeats: [partnerSeat, upstreamSeat].filter((s) => s !== seat),
                 summary: "pulse cleared_batch",
               },
             ]
@@ -2281,14 +2851,18 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
       const qty = Math.round(12 + maturity * 45);
       const actions: PolicyActionItem[] = isTrade
         ? [
-            {
-              verb: "give",
-              targetSeat: partnerSeat,
-              good: prof.finishedGood,
-              qty,
-              summary: `give ${agentName(partnerSeat)} ${qty} ${prof.finishedGood}`,
-              executedToday: fired > 0,
-            },
+            ...(hasPeer
+              ? [
+                  {
+                    verb: "give",
+                    targetSeat: partnerSeat,
+                    good: prof.finishedGood,
+                    qty,
+                    summary: `give ${agentName(partnerSeat)} ${qty} ${prof.finishedGood}`,
+                    executedToday: fired > 0,
+                  },
+                ]
+              : []),
             {
               verb: "sell",
               targetSeat: "harbor",
@@ -2486,6 +3060,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
       const qty = Math.round(12 + maturity * 45);
       carts.push({
         id: `d${clampedDay}-cart-${seat}-trade`,
+        day: clampedDay,
         fromSeat: seat,
         toSeat: partnerSeat,
         toKind: "agent",
@@ -2500,6 +3075,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
       if (i % 3 === 0) {
         carts.push({
           id: `d${clampedDay}-cart-${seat}-castle`,
+          day: clampedDay,
           fromSeat: seat,
           toSeat: i % 6 === 0 ? "harbor" : "castle",
           toKind: i % 6 === 0 ? "harbor" : "castle",
@@ -2609,10 +3185,10 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
 }
 
 /**
- * Deterministic generator for the flagship Handcrafted Classic ERiDU L1–L10 Showcase City (`synthetic:max-eridu` — Eridu Grand Metropolis):
- *   - Days 96..100: 100% maxed-out Classic ERiDU L10 metropolis (~380 total buildings across 12 thriving awake districts
- *     covering all 12 handcrafted roles at L10, Sovereign Citadel L10, L10 carts & steam-trams, all 6 civic monuments built).
- *   - Days 1..95: Smoothly evolves L1 -> L10 (`eraLevel = Math.min(10, 1 + Math.floor(((day - 1) / 94) * 9))`),
+ * Deterministic generator for the flagship Handcrafted Classic ERiDU L1–L${MAX_BUILDING_LEVEL} Showcase City (`synthetic:max-eridu` — Eridu Grand Metropolis):
+ *   - Days 96..100: 100% maxed-out Classic ERiDU apex metropolis (~380 total buildings across 12 thriving awake districts
+ *     covering all 12 handcrafted roles at L${MAX_BUILDING_LEVEL}, Sovereign Citadel, L10 carts & steam-trams, all 6 civic monuments built).
+ *   - Days 1..95: Smoothly evolves L1 -> L${MAX_BUILDING_LEVEL},
  *     scaling building levels, counts, castle level, cart level, and 4-level road surfacing so scrubbing Day 1 -> Day 100
  *     plays the entire handcrafted Classic ERiDU civilization evolution!
  */
@@ -2621,8 +3197,11 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
   const totalDays = 100;
   const clampedDay = requestedDay <= 0 ? totalDays : Math.max(1, Math.min(totalDays, Math.round(requestedDay)));
   const dayT = (clampedDay - 1) / Math.max(1, totalDays - 1);
-  // Real Day 1 -> Day 100 leveling evolution: Days 96..100 are 100% maxed out at L10; Days 1..95 evolve smoothly L1 -> L10!
-  const eraLevel = clampedDay >= 96 ? MAX_BUILDING_LEVEL : Math.min(MAX_BUILDING_LEVEL, 1 + Math.floor(((clampedDay - 1) / 94) * 9));
+  // Real Day 1 -> Day 100 leveling evolution: Days 96..100 are 100% maxed out at MAX_BUILDING_LEVEL; Days 1..95 evolve smoothly L1 -> MAX_BUILDING_LEVEL!
+  const eraLevel =
+    clampedDay >= 96
+      ? MAX_BUILDING_LEVEL
+      : Math.min(MAX_BUILDING_LEVEL, 1 + Math.floor(((clampedDay - 1) / 94) * (MAX_BUILDING_LEVEL - 1)));
   const eraGrowth = (eraLevel - 1) / Math.max(1, MAX_BUILDING_LEVEL - 1);
 
   const agents: AgentDistrictData[] = [];
@@ -2735,7 +3314,7 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
         on: true,
         rose: false,
         broken: false,
-        readers: [partnerSeat, upstreamSeat],
+        readers: [partnerSeat, upstreamSeat].filter((s) => s !== seat),
       },
     ];
 
@@ -2754,32 +3333,50 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
         refusedToday: 0,
         loopPassesToday: 1,
         outcomeToday: "applied",
-        inwardSignals: [
-          {
-            ownerSeat: upstreamSeat,
-            signalName: upstreamProf.signalName,
-            mode: "sig",
-            valueText: "true",
-          },
-        ],
-        outwardBroadcasts: [
-          {
-            kind: "signal",
-            name: prof.signalName,
-            targetSeats: [partnerSeat],
-            summary: `Broadcast ${prof.signalName} to ${agentName(partnerSeat)}`,
-          },
-        ],
-        actions: [
-          {
-            verb: "give",
-            targetSeat: partnerSeat,
-            good: prof.finishedGood,
-            qty: 30 + (i % 15),
-            summary: `give ${agentName(partnerSeat)} ${30 + (i % 15)} ${prof.finishedGood}`,
-            executedToday: true,
-          },
-        ],
+        inwardSignals:
+          upstreamSeat !== seat
+            ? [
+                {
+                  ownerSeat: upstreamSeat,
+                  signalName: upstreamProf.signalName,
+                  mode: "sig",
+                  valueText: "true",
+                },
+              ]
+            : [],
+        outwardBroadcasts:
+          partnerSeat !== seat
+            ? [
+                {
+                  kind: "signal",
+                  name: prof.signalName,
+                  targetSeats: [partnerSeat],
+                  summary: `Broadcast ${prof.signalName} to ${agentName(partnerSeat)}`,
+                },
+              ]
+            : [],
+        actions:
+          partnerSeat !== seat
+            ? [
+                {
+                  verb: "give",
+                  targetSeat: partnerSeat,
+                  good: prof.finishedGood,
+                  qty: 30 + (i % 15),
+                  summary: `give ${agentName(partnerSeat)} ${30 + (i % 15)} ${prof.finishedGood}`,
+                  executedToday: true,
+                },
+              ]
+            : [
+                {
+                  verb: "sell",
+                  targetSeat: "harbor",
+                  good: prof.finishedGood,
+                  qty: 30 + (i % 15),
+                  summary: `sell ${30 + (i % 15)} ${prof.finishedGood} to harbor`,
+                  executedToday: true,
+                },
+              ],
       },
       {
         id: `${seat}:p2`,
@@ -2904,6 +3501,7 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
     const qty1 = Math.round((10 + eraGrowth * 22) + (i % 14));
     carts.push({
       id: `max-eridu-d${clampedDay}-${seat}-peer`,
+      day: clampedDay,
       fromSeat: seat,
       toSeat: partnerSeat,
       toKind: "agent",
@@ -2919,6 +3517,7 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
     const qty2 = Math.round((8 + eraGrowth * 16) + (i % 10));
     carts.push({
       id: `max-eridu-d${clampedDay}-${seat}-${toHarbor ? "harbor" : "castle"}`,
+      day: clampedDay,
       fromSeat: seat,
       toSeat: toHarbor ? "harbor" : "castle",
       toKind: toHarbor ? "harbor" : "castle",
@@ -2989,7 +3588,7 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
     modelId: "classic-eridu-metropolis",
     modelName: CLASSIC_MAXED_CITY_NAME,
     labId: "synthetic",
-    labName: eraLevel >= MAX_BUILDING_LEVEL ? "Classic Eridu · L10 Max" : `Classic Eridu · L${eraLevel}`,
+    labName: eraLevel >= MAX_BUILDING_LEVEL ? `Classic Eridu · L${MAX_BUILDING_LEVEL} Max` : `Classic Eridu · L${eraLevel}`,
     labLogo: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
     labColor: "#d4a44e",
     displayTitle: CLASSIC_MAXED_CITY_NAME,
@@ -3005,7 +3604,76 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
     milestones: [
       { day: 1, kind: "castle", title: "Eridu Citadel Founded", detail: "Founding homesteads, granaries & sunlit country lanes" },
       { day: 50, kind: "policy", title: "Civic Mid-Rise Era", detail: "Terraced Mediterranean blocks, travertine avenues & boiler carts" },
-      { day: 100, kind: "wealth", title: "Eridu Grand Metropolis", detail: "Handcrafted L10 residences, guild basilicas, Sovereign Citadel & brass tramways" },
+      { day: 100, kind: "wealth", title: "Eridu Grand Metropolis", detail: `Handcrafted L${MAX_BUILDING_LEVEL} residences, guild basilicas, Sovereign Citadel & brass tramways` },
+    ],
+  };
+}
+
+/**
+ * Dedicated All-Monuments Imperial Showcase (`synthetic:imperial-monuments-showcase`):
+ *   - Score = 12,000,000,000 (12B) unlocking ALL 8 Order-of-Magnitude Roman Monuments simultaneously
+ *     (Triumphal Arch, Marble Temple, Roman Theatre, Imperial Baths, Colosseum, Palatine Forum, Grand Port, Hippodrome).
+ *   - `isSynthetic: false` with 36 daily harbor convoys so Stage 6 Imperial Emporium Harbor Basin,
+ *     all 6 Monument Specialist Walkers, and Hippodrome Racing Chariots run live on Day 100!
+ */
+export function generateImperialMonumentsShowcaseFrame(requestedDay = 100): ResearchDayFrame {
+  const clampedDay = requestedDay <= 0 ? 100 : Math.max(1, Math.min(100, Math.round(requestedDay)));
+  const base = generateClassicMaxCityFrame(100);
+  const score = 12_000_000_000;
+  const commodities = ["grain", "bread", "bricks", "timber", "cloth", "wine"] as const;
+  const extraHarborCarts: CartTrip[] = [];
+  for (let i = 0; i < base.agents.length; i++) {
+    const seat = base.agents[i]!.seat;
+    for (let k = 0; k < 3; k++) {
+      const good = commodities[(i + k) % commodities.length]!;
+      extraHarborCarts.push({
+        id: `imperial-showcase-d${clampedDay}-${seat}-port-${k}`,
+        day: clampedDay,
+        fromSeat: seat,
+        toSeat: "harbor",
+        toKind: "harbor",
+        good,
+        qty: 42 + ((i * 7 + k * 11) % 24),
+        by: "policy",
+        policyId: `${seat}:port-${k}`,
+        policyName: `imperial_port_export_${good}`,
+        cartLevel: MAX_CART_LEVEL,
+        label: `${agentName(seat)} → Grand Port: ${good} (Imperial Fleet)`,
+      });
+    }
+  }
+  return {
+    ...base,
+    sourceId: IMPERIAL_MONUMENTS_SHOWCASE_ID,
+    runName: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    displayTitle: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    modelId: "imperial-monuments-showcase",
+    modelName: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    labName: "Imperial Showcase · All 8 Wonders",
+    scenario: "12B Score · All 8 Monuments · Stage 6 Port",
+    isSynthetic: false,
+    day: clampedDay,
+    score,
+    castle: {
+      ...base.castle,
+      level: MAX_BUILDING_LEVEL,
+      monumentsBuilt: ["market", "tavern", "town hall", "church", "temple", "watchtower"],
+      monumentsInProgress: [],
+    },
+    carts: [...base.carts, ...extraHarborCarts],
+    ledgerTotals: base.ledgerTotals
+      ? {
+          ...base.ledgerTotals,
+          publicWorks: Math.max(base.ledgerTotals.publicWorks, score * 0.62),
+          totalWealth: score + (base.startWealth ?? 0),
+        }
+      : undefined,
+    defaultRoadAppearance: "travertine_avenue",
+    cityTierLevel: MAX_BUILDING_LEVEL,
+    highestArchitecturalTier: MAX_BUILDING_LEVEL,
+    milestones: [
+      { day: 1, kind: "castle", title: "Imperial Capital Showcase", detail: "All 8 Order-of-Magnitude Monuments & Stage 6 Harbor Basin active" },
+      { day: 100, kind: "wealth", title: "12B Imperial Apex", detail: "Triumphal Arch, Marble Temple, Theatre, Imperial Baths, Colosseum, Palatine Forum, Grand Port & Hippodrome" },
     ],
   };
 }
@@ -3126,11 +3794,13 @@ export function isResearchDayCached(sourceId: string, day: number): boolean {
   return dayFrameCache.has(`${sourceId}|${Math.round(day)}`);
 }
 
-async function loadDayEventsFast(
+export async function loadDayEventsFast(
   resolvedId: string,
   run: Run,
   day: number,
   signal?: AbortSignal,
+  cacheResult=true,
+  publicBase?:string,
 ): Promise<DayEventsFetchResult> {
   if (signal?.aborted) throw makeAbortError();
   const key = `${resolvedId}|${day}`;
@@ -3143,7 +3813,7 @@ async function loadDayEventsFast(
       // L1 Server Disk Cache fast path: fetches pre-filtered ~80 KB JSON instead of streaming 54 MB raw JSONL!
       // Falls back transparently to `/data/.../day-XXX.jsonl` on 404/non-2xx so fault-injection tests keep 100% parity.
       try {
-        const cacheUrl = resolvePublicUrl(`/cache/events/${resolvedId}/day-${String(day).padStart(3, "0")}.json`);
+        const cacheUrl = resolvePublicUrl(`/cache/events/${resolvedId}/day-${String(day).padStart(3, "0")}.json`,publicBase);
         const cRes = await fetch(cacheUrl, signal ? { cache: "no-store", signal } : { cache: "no-store" });
         if (signal?.aborted) throw makeAbortError();
         if (cRes.ok) {
@@ -3160,7 +3830,7 @@ async function loadDayEventsFast(
         // Fall back seamlessly to raw `/data/` endpoint below
       }
       try {
-        const url = resolvePublicUrl(`/data/${resolvedId}/observer/events/day-${String(day).padStart(3, "0")}.jsonl`);
+        const url = resolvePublicUrl(`/data/${resolvedId}/observer/events/day-${String(day).padStart(3, "0")}.jsonl`,publicBase);
         const res = await fetch(url, signal ? { cache: "no-store", signal } : { cache: "no-store" });
         if (signal?.aborted) throw makeAbortError();
         if (res.ok) {
@@ -3240,6 +3910,7 @@ async function loadDayEventsFast(
   }).catch(() => {
     if (fastEventsCache.get(key) === p) fastEventsCache.delete(key);
   });
+  if(!cacheResult)return p;
   if (!signal) {
     fastEventsCache.set(key, p);
   } else {
@@ -3268,8 +3939,17 @@ const afterlifeRawCache = new Map<string, Promise<RawAfterlifeFetchResult>>();
 // while direct `loadRunAfterlifeResult()` / Retry calls still evict `afterlifeRawCache` and re-fetch cleanly!
 const afterlifeLastErrorByRun = new Map<string, AfterlifeLoadResult>();
 const afterlifeOkByRun = new Map<string, AfterlifeLoadResult>();
-// Active in-progress live runs with no recorded afterlife yet (skip `/afterlife/<run>.json` to guarantee 0 HTTP 404s!)
+// Active in-progress live runs or catalog runs with no recorded afterlife yet (skip `/afterlife/<run>.json` to guarantee 0 HTTP 404s!)
 const liveRunsWithoutAfterlife = new Set<string>();
+const catalogAfterlifeMetaByName = new Map<
+  string,
+  {
+    packed_continuation?: boolean;
+    afterlifeLastDay?: number | null;
+    afterlifeRegime?: AfterlifeRegime;
+    hasAfterlife?: boolean;
+  }
+>();
 
 /** Clear cached continuation (`machine_only.json`) results (used by explicit Retry & fault-injection tests). */
 export function clearAfterlifeCache(runName?: string): void {
@@ -3278,6 +3958,7 @@ export function clearAfterlifeCache(runName?: string): void {
     afterlifeLastErrorByRun.clear();
     afterlifeOkByRun.clear();
     liveRunsWithoutAfterlife.clear();
+    catalogAfterlifeMetaByName.clear();
     return;
   }
   const clean = runName.trim();
@@ -3285,6 +3966,7 @@ export function clearAfterlifeCache(runName?: string): void {
   afterlifeLastErrorByRun.delete(clean);
   afterlifeOkByRun.delete(clean);
   liveRunsWithoutAfterlife.delete(clean);
+  catalogAfterlifeMetaByName.delete(clean);
 }
 
 /**
@@ -3347,9 +4029,24 @@ export function loadRunAfterlifeResult(
       if (
         regMeta &&
         (regMeta.hasAfterlife === false ||
+          regMeta.afterlifeRegime === "none" ||
           (regMeta.afterlifeLastDay == null &&
             regMeta.afterlifeTargetDay == null &&
             !String(regMeta.verifiedStatus ?? "").startsWith("verified_")))
+      ) {
+        return { status: "missing" };
+      }
+    } else {
+      if (!catalogAfterlifeMetaByName.has(clean) && cachedRunsPromise) {
+        await cachedRunsPromise.catch(() => []);
+      }
+      const catMeta = catalogAfterlifeMetaByName.get(clean);
+      if (
+        catMeta &&
+        (catMeta.packed_continuation === false ||
+          catMeta.afterlifeLastDay == null ||
+          catMeta.afterlifeRegime === "none" ||
+          catMeta.hasAfterlife === false)
       ) {
         return { status: "missing" };
       }
@@ -3572,7 +4269,7 @@ async function openCommunityBundle(slug: string, signal?: AbortSignal): Promise<
           title: regMeta.title,
           tagline: regMeta.tagline,
           author: regMeta.author,
-          engineVersion: regMeta.engineVersion ?? "OpenEridu v1",
+          engineVersion: regMeta.engineVersion ?? "Open Eridu v1",
           verifiedStatus: regMeta.verifiedStatus,
           customMods: regMeta.customMods,
           bundleSha256: regMeta.bundleSha256,
@@ -3680,7 +4377,89 @@ async function loadCommunityDayInternal(
     throw new RunLoadError(resolvedId, requestedDay, `Invalid community city slug: ${resolvedId}`);
   }
   communitySlugSet.add(slug);
-  const bundle = await openCommunityBundle(slug, signal);
+
+  const reqDayInt = requestedDay > 0 ? Math.max(1, Math.round(requestedDay)) : 0;
+  if (reqDayInt > 0) {
+    const quickCached = dayFrameCache.get(`${resolvedId}|${reqDayInt}`);
+    if (quickCached) {
+      recordMemoryCacheHit();
+      if (autoPrefetchNeighbors && !signal?.aborted && reqDayInt < quickCached.totalDays) {
+        setTimeout(() => prefetchResearchDay(resolvedId, reqDayInt + 1), 0);
+      }
+      return quickCached;
+    }
+    const quickInFlight = inFlightDayLoads.get(`${resolvedId}|${reqDayInt}`);
+    if (quickInFlight) {
+      const frame = signal
+        ? await new Promise<ResearchDayFrame>((resolve, reject) => {
+            if (signal.aborted) {
+              reject(makeAbortError());
+              return;
+            }
+            const onAbort = () => reject(makeAbortError());
+            signal.addEventListener("abort", onAbort, { once: true });
+            quickInFlight.then(
+              (val) => {
+                signal.removeEventListener("abort", onAbort);
+                resolve(val);
+              },
+              (err) => {
+                signal.removeEventListener("abort", onAbort);
+                reject(err);
+              },
+            );
+          })
+        : await quickInFlight;
+      if (signal?.aborted) throw makeAbortError();
+      return frame;
+    }
+  }
+
+  const base = resolvePublicUrl(`/cities/${encodeURIComponent(slug)}/cache/export/observer`);
+  const fetchCommunityDayEvents = async (
+    targetDay: number,
+  ): Promise<{ events: ObserverEvent[]; unavailable: boolean; error: string | null }> => {
+    const pad = String(targetDay).padStart(3, "0");
+    try {
+      const r = await fetch(`${base}/events/day-${pad}.jsonl`, { cache: "no-store", signal });
+      if (r.status === 404) return { events: [], unavailable: false, error: null };
+      if (!r.ok) return { events: [], unavailable: true, error: `HTTP ${r.status} loading events` };
+      const txt = await r.text();
+      const parsed: ObserverEvent[] = [];
+      for (const line of txt.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          parsed.push(JSON.parse(trimmed) as ObserverEvent);
+        } catch {
+          /* skip malformed line */
+        }
+      }
+      return { events: parsed, unavailable: false, error: null };
+    } catch (err) {
+      if (signal?.aborted || isAbortError(err)) throw err;
+      return { events: [], unavailable: true, error: err instanceof Error ? err.message : String(err) };
+    }
+  };
+
+  // Cold Dawn #11b: When a positive day is requested (e.g. `?run=openeridu-ziggurat-metro-01&day=68`),
+  // kick off manifest/bundle + snapshot + events + afterlife IN PARALLEL in ONE HTTP round-trip!
+  const bundlePromise = openCommunityBundle(slug, signal);
+  const afterlifePromise = loadRunAfterlifeResult(`cities/${slug}`);
+  const speculativeSnapPromise =
+    reqDayInt > 0
+      ? fetchJsonOptional<Snapshot>(
+          `${base}/snapshots/day-${String(reqDayInt).padStart(3, "0")}.json`,
+          signal,
+        )
+      : null;
+  const speculativeEvPromise = reqDayInt > 0 ? fetchCommunityDayEvents(reqDayInt) : null;
+  // Prevent unhandled AbortError rejections if `bundlePromise` aborts or cache hits before awaiting speculative fetches
+  void afterlifePromise.catch(() => {});
+  void speculativeSnapPromise?.catch(() => {});
+  void speculativeEvPromise?.catch(() => {});
+
+  const bundle = await bundlePromise;
   if (signal?.aborted) throw makeAbortError();
   const maxDay = Math.max(1, bundle.manifest.committed_days || bundle.manifest.days || 1);
   const day = requestedDay <= 0 ? maxDay : Math.max(1, Math.min(maxDay, Math.round(requestedDay)));
@@ -3700,9 +4479,29 @@ async function loadCommunityDayInternal(
     return cached;
   }
 
-  const existing = !signal ? inFlightDayLoads.get(cacheKey) : undefined;
+  const existing = inFlightDayLoads.get(cacheKey);
   if (existing) {
-    const frame = await existing;
+    const frame = signal
+      ? await new Promise<ResearchDayFrame>((resolve, reject) => {
+          if (signal.aborted) {
+            reject(makeAbortError());
+            return;
+          }
+          const onAbort = () => reject(makeAbortError());
+          signal.addEventListener("abort", onAbort, { once: true });
+          existing.then(
+            (val) => {
+              signal.removeEventListener("abort", onAbort);
+              resolve(val);
+            },
+            (err) => {
+              signal.removeEventListener("abort", onAbort);
+              reject(err);
+            },
+          );
+        })
+      : await existing;
+    if (signal?.aborted) throw makeAbortError();
     scheduleNextDay();
     return frame;
   }
@@ -3721,34 +4520,15 @@ async function loadCommunityDayInternal(
       return persistedFrame;
     }
 
-    const base = resolvePublicUrl(`/cities/${encodeURIComponent(slug)}/cache/export/observer`);
     const dayPad = String(day).padStart(3, "0");
-    // Sol Network Audit: fetch canonical `snapshots/day-NNN.json` directly (zero speculative `days/` 404 probes!).
+    // Reuse speculative parallel fetches when `day === reqDayInt` (zero duplicate HTTP calls!)
+    const useSpeculative = day === reqDayInt && speculativeSnapPromise !== null && speculativeEvPromise !== null;
     const [snapshot, evRes, afterlifeRes] = await Promise.all([
-      fetchJsonOptional<Snapshot>(`${base}/snapshots/day-${dayPad}.json`, signal),
-      (async (): Promise<{ events: ObserverEvent[]; unavailable: boolean; error: string | null }> => {
-        try {
-          const r = await fetch(`${base}/events/day-${dayPad}.jsonl`, { cache: "no-store", signal });
-          if (r.status === 404) return { events: [], unavailable: false, error: null };
-          if (!r.ok) return { events: [], unavailable: true, error: `HTTP ${r.status} loading events` };
-          const txt = await r.text();
-          const parsed: ObserverEvent[] = [];
-          for (const line of txt.split(/\r?\n/)) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            try {
-              parsed.push(JSON.parse(trimmed) as ObserverEvent);
-            } catch {
-              /* skip malformed line */
-            }
-          }
-          return { events: parsed, unavailable: false, error: null };
-        } catch (err) {
-          if (signal?.aborted || isAbortError(err)) throw err;
-          return { events: [], unavailable: true, error: err instanceof Error ? err.message : String(err) };
-        }
-      })(),
-      loadRunAfterlifeResult(`cities/${slug}`),
+      useSpeculative
+        ? speculativeSnapPromise!
+        : fetchJsonOptional<Snapshot>(`${base}/snapshots/day-${dayPad}.json`, signal),
+      useSpeculative ? speculativeEvPromise! : fetchCommunityDayEvents(day),
+      afterlifePromise,
     ]);
     if (signal?.aborted) throw makeAbortError();
     if (!snapshot) {
@@ -3791,11 +4571,11 @@ async function loadCommunityDayInternal(
     }
     if (bundle.submission?.title) frame.displayTitle = bundle.submission.title;
     if (bundle.submission?.engineVersion) frame.eriduVersion = bundle.submission.engineVersion;
-    if (bundle.submission?.author) frame.labName = `OpenEridu · ${bundle.submission.author}`;
+    if (bundle.submission?.author) frame.labName = `Open Eridu · ${bundle.submission.author}`;
 
     if (!evRes.unavailable) {
       dayFrameCache.set(cacheKey, frame);
-      void writePersistedDayFrame(persistedKey, frame);
+      writePersistedDayFrameIdle(persistedKey, frame);
     }
     return frame;
   })();
@@ -3818,13 +4598,89 @@ export function loadRunAfterlife(
   return loadRunAfterlifeResult(runName, opts).then((r) => r.series);
 }
 
+export interface DayRequest {
+  kind?: "day";
+  source: string;
+  name: string;
+  day: number;
+  key: string;
+  publicBase: string;
+  manifest?: Manifest;
+  summary?: DaySummary[];
+  afterlife: AfterlifeLoadResult;
+  /** Cold Dawn #2: when true, worker returns `{ frame, snapshotScore }` for authoritative final-day continuation validation. */
+  wrapResult?: boolean;
+  /** When true, caller handles `writePersistedDayFrame` after continuation validation so persisted frames are always validated. */
+  deferPersist?: boolean;
+  /** Sprint 6 (F7): when true, worker streams snapshot byte progress events back to the main thread. */
+  reportProgress?: boolean;
+}
+export interface PackedDecodeRequest {
+  kind: "decodePacked";
+  source: string;
+  packUrl: string;
+  publicBase: string;
+}
+export type DayWorkerRequest = DayRequest | PackedDecodeRequest;
+export interface DayWorkerResult {
+  frame: ResearchDayFrame;
+  snapshotScore: number | null;
+}
+export interface PackedWorkerResult {
+  kind: "packed";
+  bundle: PackedRunBundleV1;
+}
+export type DayWorkerResponse = ResearchDayFrame | DayWorkerResult | PackedWorkerResult;
+export type DayReader = (request: DayRequest) => Promise<ResearchDayFrame | DayWorkerResult | null>;
+type InternalDayReader = (
+  request: DayRequest,
+  onProgress?: RunLoadProgressCallback,
+) => Promise<ResearchDayFrame | DayWorkerResult | null>;
+
+let defaultDayWorkerChannel: ReturnType<
+  typeof workerChannel<DayWorkerRequest, DayWorkerResponse, RunLoadProgressEvent>
+> | null = null;
+function getDefaultDayWorkerChannel() {
+  if (typeof Worker === "undefined" || typeof document === "undefined") return undefined;
+  if (!defaultDayWorkerChannel) {
+    defaultDayWorkerChannel = workerChannel<DayWorkerRequest, DayWorkerResponse, RunLoadProgressEvent>(
+      () => new Worker(new URL("./day.worker.ts", import.meta.url), { type: "module" }),
+    );
+  }
+  return defaultDayWorkerChannel;
+}
+function getDefaultDayReader(): InternalDayReader | undefined {
+  const ch = getDefaultDayWorkerChannel();
+  if (!ch) return undefined;
+  return (req, onProgress) =>
+    ch.submit(req, onProgress) as Promise<ResearchDayFrame | DayWorkerResult | null>;
+}
+
+export function warmPlaybackDay(source: string, day: number, read: DayReader) {
+  return loadResearchDayInternal(source, day, false, undefined, read);
+}
+
 const inFlightDayLoads = new Map<string, Promise<ResearchDayFrame>>();
+const looseProgressListeners = new Map<string, Set<RunLoadProgressCallback>>();
+
+function emitLooseProgress(cacheKey: string, event: RunLoadProgressEvent): void {
+  const listeners = looseProgressListeners.get(cacheKey);
+  if (!listeners || listeners.size === 0) return;
+  for (const fn of listeners) {
+    try {
+      fn(event);
+    } catch {
+      // Never let UI progress listener break day loading
+    }
+  }
+}
 
 /** Background-prefetch adjacent research days (`day + 1`) sharing in-flight promises -> `<80ms` day steps! */
 export function prefetchResearchDay(sourceId: string, requestedDay: number): void {
   if (
     sourceId === "synthetic:n100" ||
     sourceId === "synthetic:n37" ||
+    isImperialMonumentsShowcaseId(sourceId) ||
     parseMaxedStyleCityId(sourceId) !== null ||
     requestedDay <= 0
   ) {
@@ -3838,6 +4694,7 @@ export async function awaitPrefetchDay(sourceId: string, requestedDay: number): 
   if (
     sourceId === "synthetic:n100" ||
     sourceId === "synthetic:n37" ||
+    isImperialMonumentsShowcaseId(sourceId) ||
     parseMaxedStyleCityId(sourceId) !== null ||
     requestedDay <= 0
   ) {
@@ -3846,13 +4703,67 @@ export async function awaitPrefetchDay(sourceId: string, requestedDay: number): 
   await loadResearchDayInternal(sourceId, requestedDay, false).catch(() => {});
 }
 
+/**
+ * Cold Dawn #11b: Idempotent shell-eval day prewarmer.
+ * Call synchronously at module load (before React mounts) to start fetching `runs.json` /
+ * community manifest + initial day snapshot & events IN PARALLEL with `import("./scene")`,
+ * closing the `archDone -> setFrameStart` idle gap! Deduplicated cleanly via `inFlightDayLoads`.
+ */
+let prewarmStarted = false;
+export function prewarmInitialRunFromSearch(search?: string): void {
+  if (prewarmStarted || typeof window === "undefined") return;
+  prewarmStarted = true;
+  try {
+    const rawSearch = search ?? window.location.search ?? "";
+    const params = new URLSearchParams(rawSearch);
+    const runParam = (params.get("run") || params.get("city") || "").trim();
+    const dayRaw = Number(params.get("day") ?? 0);
+    const requestedDay = Number.isFinite(dayRaw) && dayRaw > 0 ? Math.round(dayRaw) : 0;
+
+    // Kick off run catalog discovery immediately in parallel
+    const runsPromise = listAvailableRuns().catch(() => [] as RunOption[]);
+
+    if (runParam && runParam !== "auto" && !runParam.startsWith("synthetic:")) {
+      if (runParam.startsWith("cities/") || /^openeridu-[a-z0-9-]+$/i.test(runParam)) {
+        const sourceId = runParam.startsWith("cities/") ? runParam : `cities/${runParam}`;
+        void loadResearchDayInternal(sourceId, requestedDay, false).catch(() => {});
+        return;
+      }
+      if (runParam.startsWith("runs/")) {
+        void loadResearchDayInternal(runParam, requestedDay, false).catch(() => {});
+        return;
+      }
+    }
+
+    // For `?run=auto` or named runs, start decoding immediately once `listAvailableRuns()` resolves
+    void runsPromise
+      .then((runs) => {
+        if (!runs.length) return;
+        const init = resolveInitialSource(runs, runParam || "auto");
+        const targetDay = requestedDay > 0 ? requestedDay : init.defaultDay;
+        if (
+          init.sourceId &&
+          !init.sourceId.startsWith("synthetic:") &&
+          parseMaxedStyleCityId(init.sourceId) === null
+        ) {
+          void loadResearchDayInternal(init.sourceId, targetDay, false).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  } catch {
+    // Non-fatal prewarm
+  }
+}
+
 /** Load one day of either a real exported run or a synthetic N=37/N=100/Maxed-Style benchmark. */
 export async function loadResearchDay(
   sourceId: string,
   requestedDay: number,
   signal?: AbortSignal,
+  prefetchAdjacent = true,
+  onProgress?: RunLoadProgressCallback,
 ): Promise<ResearchDayFrame> {
-  return loadResearchDayInternal(sourceId, requestedDay, true, signal);
+  return loadResearchDayInternal(sourceId, requestedDay, prefetchAdjacent, signal, undefined, onProgress);
 }
 
 async function loadResearchDayInternal(
@@ -3860,10 +4771,13 @@ async function loadResearchDayInternal(
   requestedDay: number,
   autoPrefetchNeighbors: boolean,
   signal?: AbortSignal,
+  read?:DayReader,
+  onProgress?: RunLoadProgressCallback,
 ): Promise<ResearchDayFrame> {
   if (signal?.aborted) throw makeAbortError();
   if (sourceId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (sourceId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
+  if (isImperialMonumentsShowcaseId(sourceId)) return generateImperialMonumentsShowcaseFrame(requestedDay);
   if (isClassicMaxedCityId(sourceId)) return generateClassicMaxCityFrame(requestedDay);
 
   let runs: RunOption[] = [];
@@ -3873,13 +4787,71 @@ async function loadResearchDayInternal(
     resolvedId = resolveAutoRunId(runs);
   } else if (cachedRunsPromise) {
     runs = await cachedRunsPromise.catch(() => [] as RunOption[]);
+    const matched = runs.find(
+      (r) => r.id === resolvedId || r.name === resolvedId || r.communitySlug === resolvedId || r.id === `cities/${resolvedId}`,
+    );
+    if (matched && !isCorpusOnlyRun(matched)) {
+      resolvedId = matched.id;
+    }
   }
   if (signal?.aborted) throw makeAbortError();
   if (resolvedId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (resolvedId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
+  if (isImperialMonumentsShowcaseId(resolvedId)) return generateImperialMonumentsShowcaseFrame(requestedDay);
   if (isClassicMaxedCityId(resolvedId)) return generateClassicMaxCityFrame(requestedDay);
   if (isCommunitySourceId(resolvedId)) {
     return loadCommunityDayInternal(resolvedId, requestedDay, autoPrefetchNeighbors, signal);
+  }
+
+  // Fast static `.epack` path: single gzipped fetch hydrates all 100 exact ResearchDayFrames in RAM (0ms scrubbing!)
+  if (hasPackedRun(resolvedId)) {
+    const bundle = await loadPackedRunBundle(resolvedId, onProgress);
+    if (signal?.aborted) throw makeAbortError();
+    const maxDay = Math.max(1, bundle.manifest.committed_days || bundle.manifest.days || bundle.frames.length);
+    const day = requestedDay <= 0 ? Math.min(20, maxDay) : Math.max(1, Math.min(maxDay, Math.round(requestedDay)));
+    const cacheKey = `${resolvedId}|${day}`;
+    const cached = dayFrameCache.get(cacheKey);
+    if (cached) {
+      recordMemoryCacheHit();
+      return cached;
+    }
+    onProgress?.({ phase: "hydrate", loadedBytes: 0, totalBytes: null, fraction: 1 });
+    const meta = runs.find((r) => r.id === resolvedId);
+    const runName = meta?.name ?? bundle.manifest.run_id ?? resolvedId;
+    const expectedD100 =
+      meta?.finalScore && meta.finalScore > 0
+        ? meta.finalScore
+        : bundle.frames.at(-1)?.score;
+    const afterlifeRes = await loadRunAfterlifeResult(runName, {
+      expectedD100Score: expectedD100,
+      expectedTargetDay: 400,
+    });
+    const allMsgs = Array.isArray(bundle.messages) ? bundle.messages.slice().sort((a, b) => a.day - b.day) : [];
+    const sortedFrames = bundle.frames.slice().sort((a, b) => a.day - b.day);
+    let msgCursor = 0;
+    let targetFrame: ResearchDayFrame | null = null;
+    for (let fi = 0; fi < sortedFrames.length; fi++) {
+      const rawFrame = sortedFrames[fi]!;
+      while (msgCursor < allMsgs.length && allMsgs[msgCursor]!.day <= rawFrame.day) {
+        msgCursor++;
+      }
+      const dayMsgs = msgCursor === 0 ? [] : allMsgs.slice(0, msgCursor);
+      const hydrated: ResearchDayFrame = {
+        ...rawFrame,
+        labLogo: rawFrame.labLogo ? resolvePublicUrl(rawFrame.labLogo) : rawFrame.labLogo,
+        messages: dayMsgs,
+        eventsUnavailable: false,
+        eventsLoadError: null,
+        afterlifeResult: afterlifeRes,
+        ...(afterlifeRes.series ? { afterlife: afterlifeRes.series } : {}),
+      };
+      dayFrameCache.set(`${resolvedId}|${hydrated.day}`, hydrated);
+      if (hydrated.day === day) targetFrame = hydrated;
+    }
+    markBootPhase("dayFrameResolved");
+    if (targetFrame) return targetFrame;
+    const fallback = bundle.frames[Math.max(0, Math.min(bundle.frames.length - 1, day - 1))]!;
+    return dayFrameCache.get(`${resolvedId}|${fallback.day}`) ?? fallback;
   }
 
   try {
@@ -3910,33 +4882,53 @@ async function loadResearchDayInternal(
       return cached;
     }
 
+    const cleanupLooseListener = () => {
+      if (!onProgress) return;
+      const set = looseProgressListeners.get(cacheKey);
+      if (!set) return;
+      set.delete(onProgress);
+      if (set.size === 0) looseProgressListeners.delete(cacheKey);
+    };
+    if (onProgress) {
+      let set = looseProgressListeners.get(cacheKey);
+      if (!set) {
+        set = new Set();
+        looseProgressListeners.set(cacheKey, set);
+      }
+      set.add(onProgress);
+    }
+
     // Always share an in-flight background prefetch (even when caller passes an AbortSignal),
     // racing only the caller's wait against `signal` so playback never duplicate-fetches `day + 1`.
     const existing = inFlightDayLoads.get(cacheKey);
     if (existing) {
-      const frame = signal
-        ? await new Promise<ResearchDayFrame>((resolve, reject) => {
-            if (signal.aborted) {
-              reject(makeAbortError());
-              return;
-            }
-            const onAbort = () => reject(makeAbortError());
-            signal.addEventListener("abort", onAbort, { once: true });
-            existing.then(
-              (val) => {
-                signal.removeEventListener("abort", onAbort);
-                resolve(val);
-              },
-              (err) => {
-                signal.removeEventListener("abort", onAbort);
-                reject(err);
-              },
-            );
-          })
-        : await existing;
-      if (signal?.aborted) throw makeAbortError();
-      scheduleNextDay();
-      return frame;
+      try {
+        const frame = signal
+          ? await new Promise<ResearchDayFrame>((resolve, reject) => {
+              if (signal.aborted) {
+                reject(makeAbortError());
+                return;
+              }
+              const onAbort = () => reject(makeAbortError());
+              signal.addEventListener("abort", onAbort, { once: true });
+              existing.then(
+                (val) => {
+                  signal.removeEventListener("abort", onAbort);
+                  resolve(val);
+                },
+                (err) => {
+                  signal.removeEventListener("abort", onAbort);
+                  reject(err);
+                },
+              );
+            })
+          : await existing;
+        if (signal?.aborted) throw makeAbortError();
+        scheduleNextDay();
+        return frame;
+      } finally {
+        cleanupLooseListener();
+      }
     }
 
     const loadPromise = (async () => {
@@ -3969,6 +4961,8 @@ async function loadResearchDayInternal(
           }
         }
         dayFrameCache.set(cacheKey, persistedFrame);
+        emitLooseProgress(cacheKey, { phase: "hydrate", loadedBytes: 0, totalBytes: null, fraction: 1 });
+        markBootPhase("dayFrameResolved");
         return persistedFrame;
       }
       const summaryRows = Array.isArray(run.summary) ? run.summary : [];
@@ -3985,16 +4979,85 @@ async function loadResearchDayInternal(
       const skipLiveAfterlife =
         isLiveSource &&
         (!meta?.afterlifeRegime || meta.afterlifeRegime === "none");
-      const [snapshot, evResult, rawAfterlifeRes] = await Promise.all([
-        run.snapshot(day),
-        loadDayEventsFast(resolvedId, run, day, signal),
-        skipLiveAfterlife
-          ? Promise.resolve<AfterlifeLoadResult>({ status: "missing", series: null })
-          : priorAfterlifeErr
-            ? Promise.resolve(priorAfterlifeErr)
-            : loadRunAfterlifeResult(runName, { expectedD100Score: expectedD100FromMeta, expectedTargetDay }),
+      const continuation=skipLiveAfterlife
+        ? Promise.resolve<AfterlifeLoadResult>({status:"missing",series:null})
+        : priorAfterlifeErr?Promise.resolve(priorAfterlifeErr)
+        : loadRunAfterlifeResult(runName,{expectedD100Score:expectedD100FromMeta,expectedTargetDay});
+      void continuation.catch(() => {});
+      // Cold Dawn #2: Route BOTH intermediate AND final-day (`day === maxDay`) decodes through `day.worker.ts`
+      // in parallel with continuation loading, returning authoritative `snapshotScore` for baseline validation!
+      const effectiveReader: InternalDayReader | undefined = read ?? getDefaultDayReader();
+      if (effectiveReader && !isLiveSource && typeof document !== "undefined") {
+        // Relative exports resolve against the viewer document. A worker
+        // runs under assets/ and would otherwise read a different archive.
+        const publicBase = new URL(resolvePublicUrl("/"), document.baseURI).href;
+        const isFinalDay = day === maxDay;
+        const useWrapped = !read; // built-in reader always requests `{ frame, snapshotScore }`
+        const workerReq: DayRequest = {
+          kind: "day",
+          source: resolvedId,
+          name: runName,
+          day,
+          key: persistedKey,
+          publicBase,
+          manifest: run.manifest,
+          summary: run.summary,
+          afterlife: { status: "missing", series: null },
+          ...(useWrapped ? { wrapResult: true } : {}),
+          deferPersist: true,
+          reportProgress: true,
+        };
+        const [rawWorkerOut, rawAfterlifeRes] = await Promise.all([
+          effectiveReader(workerReq, (ev) => emitLooseProgress(cacheKey, ev)),
+          continuation,
+        ]);
+        if (signal?.aborted) throw makeAbortError();
+        if (rawWorkerOut) {
+          const unwrappedFrame: ResearchDayFrame =
+            "frame" in rawWorkerOut ? rawWorkerOut.frame : rawWorkerOut;
+          const workerSnapshotScore: number | null =
+            "frame" in rawWorkerOut
+              ? rawWorkerOut.snapshotScore
+              : typeof unwrappedFrame.score === "number" && Number.isFinite(unwrappedFrame.score)
+                ? Math.round(unwrappedFrame.score)
+                : null;
+          if (
+            unwrappedFrame &&
+            unwrappedFrame.sourceId === resolvedId &&
+            unwrappedFrame.day === day &&
+            !unwrappedFrame.eventsUnavailable
+          ) {
+            const expectedD100 =
+              isFinalDay && workerSnapshotScore !== null && workerSnapshotScore > 0
+                ? workerSnapshotScore
+                : expectedD100FromMeta;
+            const afterlifeRes: AfterlifeLoadResult =
+              rawAfterlifeRes.status === "ok" && rawAfterlifeRes.series
+                ? {
+                    status: "ok",
+                    series: applyExpectedD100Baseline(
+                      rawAfterlifeRes.series,
+                      expectedD100,
+                      expectedTargetDay,
+                    ),
+                  }
+                : rawAfterlifeRes;
+            unwrappedFrame.afterlifeResult = afterlifeRes;
+            unwrappedFrame.afterlife = afterlifeRes.series ?? undefined;
+            dayFrameCache.set(cacheKey, unwrappedFrame);
+            writePersistedDayFrameIdle(persistedKey, unwrappedFrame);
+            markBootPhase("dayFrameResolved");
+            return unwrappedFrame;
+          }
+        }
+        // Sprint 6 (F0): Attribute silent worker fallback explicitly in boot telemetry.
+        recordWorkerFallbackUsed(true);
+      }
+      const [snapshot,evResult,rawAfterlifeRes]=await Promise.all([
+        run.snapshot(day),loadDayEventsFast(resolvedId,run,day,signal),continuation,
       ]);
       if (signal?.aborted) throw makeAbortError();
+      emitLooseProgress(cacheKey, { phase: "hydrate", loadedBytes: 0, totalBytes: null, fraction: 1 });
       const expectedD100 =
         day === maxDay && typeof snapshot.score === "number" && Number.isFinite(snapshot.score) && snapshot.score > 0
           ? Math.round(snapshot.score)
@@ -4023,8 +5086,9 @@ async function loadResearchDayInternal(
       // while NEVER caching frames with unavailable day events so Retry immediately re-fetches!
       if (!evResult.eventsUnavailable) {
         dayFrameCache.set(cacheKey, frame);
-        void writePersistedDayFrame(persistedKey, frame);
+        writePersistedDayFrameIdle(persistedKey, frame);
       }
+      markBootPhase("dayFrameResolved");
       return frame;
     })();
 
@@ -4034,6 +5098,7 @@ async function loadResearchDayInternal(
       scheduleNextDay();
       return frame;
     } finally {
+      cleanupLooseListener();
       if (!signal && inFlightDayLoads.get(cacheKey) === loadPromise) inFlightDayLoads.delete(cacheKey);
     }
   } catch (err) {
@@ -4051,6 +5116,12 @@ export function resolveInitialSource(
 ): { sourceId: string; defaultDay: number; corpusOnlyRunName?: string } {
   const req = requested.trim();
   if (req && req !== "auto") {
+    if (isImperialMonumentsShowcaseId(req)) {
+      return {
+        sourceId: IMPERIAL_MONUMENTS_SHOWCASE_ID,
+        defaultDay: 100,
+      };
+    }
     if (isClassicMaxedCityId(req)) {
       return {
         sourceId: CLASSIC_MAXED_CITY_ID,
@@ -4068,7 +5139,7 @@ export function resolveInitialSource(
           corpusOnlyRunName: exact.name,
         };
       }
-      const isMaxStyle = parseMaxedStyleCityId(exact.id) !== null;
+      const isMaxStyle = parseMaxedStyleCityId(exact.id) !== null || isImperialMonumentsShowcaseId(exact.id);
       return {
         sourceId: exact.id,
         defaultDay: isMaxStyle ? 100 : exact.kind === "synthetic" ? 18 : Math.max(1, exact.days),
@@ -4171,6 +5242,7 @@ export async function refreshLiveRunState(sourceId: string): Promise<LiveRunRefr
     }
     if (cleanName) {
       liveRunsWithoutAfterlife.delete(cleanName);
+      catalogAfterlifeMetaByName.delete(cleanName);
       afterlifeRawCache.delete(cleanName);
       afterlifeLastErrorByRun.delete(cleanName);
     }
@@ -4340,6 +5412,7 @@ export async function startAfterlifeJob(runId: string, to = 400): Promise<Runner
     throw new Error(data.error || `Failed to start Act II continuation (HTTP ${res.status})`);
   }
   liveRunsWithoutAfterlife.delete(clean);
+  catalogAfterlifeMetaByName.delete(clean);
   afterlifeRawCache.delete(clean);
   afterlifeLastErrorByRun.delete(clean);
   return data.job;

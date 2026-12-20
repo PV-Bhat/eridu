@@ -1,50 +1,152 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta
-      name="description"
-      content="Project ERiDU v11 — Interactive 3D Multi-Agent Civilization Observatory. Watch AI agents build, trade, legislate, and evolve a handcrafted sunlit Mediterranean-Mesopotamian metropolis across 10 architectural levels."
-    />
-    <meta name="theme-color" content="#f5efe3" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
-    />
-    <meta property="og:site_name" content="Project ERiDU" />
-    <meta property="og:type" content="website" />
-    <meta property="og:url" content="%VITE_SITE_URL%/" />
-    <meta property="og:title" content="Project ERiDU v11 — Multi-Agent Civilization Observatory" />
-    <meta
-      property="og:description"
-      content="Explore living AI-built cities in interactive 3D: handcrafted L1–L10 Mediterranean-Mesopotamian architecture, real-time trade & signal overlays, and day-by-day civilization evolution."
-    />
-    <meta property="og:image" content="%VITE_SITE_URL%/brand/eridu-og-preview.jpg" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta
-      property="og:image:alt"
-      content="Project ERiDU handcrafted Classic Mediterranean-Mesopotamian multi-agent city along a sunlit river"
-    />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Project ERiDU v11 — Multi-Agent Civilization Observatory" />
-    <meta
-      name="twitter:description"
-      content="Interactive 3D Multi-Agent Civilization Observatory featuring handcrafted L1–L10 architecture, trade & signal lenses, and day-by-day city evolution."
-    />
-    <meta name="twitter:image" content="%VITE_SITE_URL%/brand/eridu-og-preview.jpg" />
-    <meta
-      name="twitter:image:alt"
-      content="Project ERiDU handcrafted Classic Mediterranean-Mesopotamian multi-agent city along a sunlit river"
-    />
-    <link rel="icon" type="image/png" href="/brand/eridu-sunburst-64.png" />
-    <title>Project ERiDU v11 — Multi-Agent Civilization Observatory</title>
-  </head>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Project ERiDU v12 on Open Eridu — Interactive 3D Multi-Agent Civilization Observatory. Watch AI agents build, trade, legislate, and evolve a handcrafted sunlit Mediterranean-Mesopotamian metropolis across 12 architectural tiers." />
+<meta name="theme-color" content="#f5efe3" />
+<meta property="og:site_name" content="Open Eridu" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="%VITE_SITE_URL%/" />
+<meta property="og:title" content="Project ERiDU v12 — Open Eridu" />
+<meta property="og:description" content="Explore living AI-built cities in interactive 3D: handcrafted Mediterranean-Mesopotamian architecture, real-time trade & signal overlays, and day-by-day civilization evolution." />
+<meta property="og:image" content="%VITE_SITE_URL%/brand/eridu-og-preview.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Project ERiDU v12 city on Open Eridu" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Project ERiDU v12 — Open Eridu" />
+<meta name="twitter:description" content="Interactive 3D Multi-Agent Civilization Observatory featuring handcrafted architecture, trade & signal lenses, and day-by-day city evolution." />
+<meta name="twitter:image" content="%VITE_SITE_URL%/brand/eridu-og-preview.jpg" />
+<meta name="twitter:image:alt" content="Project ERiDU v12 city on Open Eridu" />
+<link rel="icon" type="image/svg+xml" href="./brand/open-eridu-sun-mark.svg" />
+<title>Project ERiDU v12 — Open Eridu</title>
+<script>try{var t=localStorage.getItem("eridu.atlas.theme");var d=t==="dark"?"dark":"light";document.documentElement.setAttribute("data-theme",d);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d==="dark"?"#121826":"#f5efe3")}catch(e){document.documentElement.setAttribute("data-theme","light")}</script>
+<style id="arrival-critical">
+:root,[data-theme="light"]{color-scheme:light;--bg:#f5efe3;--surface:#faf6ee;--ink:#1e1914;--dawn-orange:#f08a45;--dawn-ink:#a34a17;--lapis:#24476e;--hairline:rgba(30,25,20,0.14);--border:var(--hairline);--primary:var(--dawn-orange);--primary-foreground:#1e1914;--veil:color-mix(in srgb,var(--bg) 86%,transparent);--muted-foreground:color-mix(in srgb,var(--ink) 70%,var(--bg));--logo-ink:var(--ink)}
+[data-theme="dark"]{color-scheme:dark;--bg:#121826;--surface:#182033;--ink:#f3ede6;--dawn-orange:#f08a45;--dawn-ink:#ffb46b;--lapis:#7ea6cf;--hairline:rgba(243,237,230,0.14);--border:var(--hairline);--primary:var(--dawn-orange);--primary-foreground:#1e1914;--veil:color-mix(in srgb,var(--bg) 86%,transparent);--muted-foreground:color-mix(in srgb,var(--ink) 70%,var(--bg));--logo-ink:var(--ink)}
+html,body{background:var(--bg);color:var(--ink);margin:0}
+#arrival{position:fixed;inset:0;z-index:100;color:#f3ede6;overflow:hidden;font:400 13px/1.4 Inter,system-ui,-apple-system,sans-serif;text-align:center;isolation:isolate;--logo-w:clamp(280px,38vw,720px);--u:calc(var(--logo-w) / 1024);--edge:clamp(16px,2.6vw,36px);--wm:calc(476 * var(--u));--horizon-y:56vh;--skyline-w:calc(3.6 * var(--logo-w));--skyline-h:calc(240 * var(--u));--sun-disc-fill:url(#sun-disc-grad-orange);--sun-ray-fill:var(--dawn-orange);--sun-corona-color:rgba(240,138,69,0.34);--horizon-lit-color:var(--dawn-orange);--horizon-base-color:rgba(240,138,69,0.22);--arrival-lockup-ink:#f6f1e9;--arrival-status-ink:rgba(248,244,236,0.94);--arrival-scale-ink:rgba(243,237,230,0.78);--arrival-pct-ink:#ffbe73;--skyline-far-fill:#131b2e;--skyline-near-fill:#0b101c;--skyline-rim-stroke:#ffe4b5;--bird-fill:#080c16;--flag-fill:#5c2529;--smoke-color:#ebd7be}
+@media (max-width:947px){#arrival{--sun-disc-fill:var(--dawn-orange)}}
+#arrival[hidden]{display:none!important;visibility:hidden!important}
+#arrival[data-leaving]{opacity:0;pointer-events:none;transition:opacity .22s ease-out}
+.arrival-sky-night{position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(to bottom,#090e1a 0%,#0f1627 34%,#172136 var(--horizon-y),#0c1220 var(--horizon-y),#070b14 100%);opacity:var(--veil-opacity,1);will-change:opacity}
+.arrival-parchment-wrap{position:absolute;inset:0;z-index:1;pointer-events:none;opacity:var(--veil-opacity,1);will-change:opacity}
+[data-theme="dark"] .arrival-parchment-wrap{opacity:0!important;visibility:hidden}
+#arrival:not([data-stage="4"]) .arrival-parchment-sky{opacity:0!important}
+.arrival-parchment-sky{position:absolute;left:50%;top:var(--horizon-y);width:240vmax;height:240vmax;margin-left:-120vmax;margin-top:-120vmax;border-radius:50%;pointer-events:none;transform:scale(0.06);opacity:var(--parchment-opacity,0);will-change:transform,opacity}
+.arrival-dawn-band{position:absolute;left:0;right:0;bottom:calc(100% - var(--horizon-y));height:50vh;z-index:2;pointer-events:none;transform-origin:50% 100%;transform:scaleY(var(--dawn-scale-y,0.54));opacity:calc(var(--dawn-opacity,0.03) * var(--veil-opacity,1));will-change:transform,opacity}
+.arrival-sun-clip{position:absolute;left:50%;transform:translateX(-50%);width:var(--logo-w);height:calc(285 * var(--u));top:calc(var(--horizon-y) - 285 * var(--u));overflow:hidden;z-index:3;pointer-events:none}
+.arrival-sun-corona{position:absolute;left:calc(505.14 * var(--u));top:calc(229.86 * var(--u));width:calc(240 * var(--u));height:calc(240 * var(--u));margin-left:calc(-120 * var(--u));margin-top:calc(-120 * var(--u));border-radius:50%;background:radial-gradient(circle,var(--sun-corona-color) 0%,rgba(240,138,69,0) 68%);transform:translate3d(0,calc(var(--sun-y-u,88.56) * var(--u)),0);opacity:calc((0.32 + 0.56 * var(--dawn-opacity,0.03)) * var(--sun-opacity,1));will-change:transform,opacity}
+.arrival-sun-svg{position:relative;width:100%;height:100%;transform:translate3d(0,calc(var(--sun-y-u,88.56) * var(--u)),0);opacity:var(--sun-opacity,1);will-change:transform,opacity}
+.arrival-sun-disc,.arrival-sun-layer,.arrival-skyline-svg,.arrival-skyline-layer{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible}
+#sun-disc{fill:var(--sun-disc-fill);stroke:none}.sun-ray-path{fill:var(--sun-ray-fill);stroke:none}
+.sun-ray{transform-origin:49.3301% 80.6526%;transform:scale(0);will-change:transform}
+.arrival-skyline-wrap{position:absolute;left:50%;transform:translateX(-50%);width:var(--skyline-w);height:var(--skyline-h);top:calc(var(--horizon-y) - 240 * var(--u));z-index:3;pointer-events:none;opacity:var(--veil-opacity,1);will-change:opacity}
+#skyline-far{fill:var(--skyline-far-fill)}#skyline-near{fill:var(--skyline-near-fill)}
+.skyline-lit{opacity:0;will-change:opacity}#skyline-lantern{opacity:0.42;will-change:opacity}
+.arrival-flag,.arrival-bird,.arrival-water-reflect{position:absolute;opacity:0;pointer-events:none}
+.arrival-living-layer{position:absolute;left:50%;transform:translateX(-50%);width:var(--skyline-w);height:calc(var(--skyline-h) * 2.5);bottom:calc(100% - var(--horizon-y));z-index:3;pointer-events:none;opacity:0.44;will-change:opacity}
+.arrival-water{position:absolute;left:0;right:0;top:var(--horizon-y);bottom:0;z-index:2;pointer-events:none;overflow:hidden;opacity:var(--veil-opacity,1);will-change:opacity}
+.arrival-horizon-wrap{position:absolute;left:0;right:0;top:var(--horizon-y);height:1px;z-index:4;pointer-events:none;opacity:var(--horizon-opacity,1);will-change:opacity}
+.arrival-horizon-rail{position:absolute;top:0;height:1px;background:var(--horizon-base-color)}
+.arrival-horizon-rail--l,.arrival-horizon-line--l{left:var(--edge);right:calc(50% + var(--wm))}.arrival-horizon-rail--r,.arrival-horizon-line--r{left:calc(50% + var(--wm));right:var(--edge)}
+.arrival-horizon-line{position:absolute;top:-0.5px;height:2px;background:var(--horizon-lit-color);transform:scaleX(var(--arrival-progress,0.05));will-change:transform}
+.arrival-horizon-line--l{transform-origin:100% 50%}.arrival-horizon-line--r{transform-origin:0 50%}
+.arrival-stage{position:absolute;left:50%;transform:translateX(-50%);width:var(--logo-w);height:calc(496 * var(--u));top:calc(var(--horizon-y) - 285 * var(--u));z-index:5;pointer-events:none}
+.arrival-logo-svg{display:block;width:100%;height:100%;overflow:visible}
+#lockup-root{opacity:var(--glyph-opacity,1)}#project,#eridu-wordmark{fill:var(--arrival-lockup-ink)}
+@keyframes eridu-wordmark-in{0%{opacity:0}100%{opacity:1}}
+#lockup-wordmark{opacity:0;animation:eridu-wordmark-in 300ms ease-out 250ms both}#arrival[data-preview="1"] #lockup-wordmark{animation:none;opacity:1}
+.reading{position:absolute;left:50%;bottom:clamp(28px,6.8vh,66px);transform:translateX(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:7px;max-width:min(92vw,700px);color:var(--arrival-status-ink);opacity:var(--glyph-opacity,1);will-change:opacity}
+.arrival-pct{color:var(--arrival-pct-ink)}.arrival-scale{color:var(--arrival-scale-ink)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="arrival" role="status" aria-live="polite" data-state="loading" data-stage="1">
+<div class="arrival-sky-night" aria-hidden="true"></div>
+<div class="arrival-parchment-wrap" aria-hidden="true"><div class="arrival-parchment-sky"></div></div>
+<div class="arrival-dawn-band" aria-hidden="true"></div>
+<div class="arrival-sun-clip" aria-hidden="true">
+<div class="arrival-sun-corona"></div>
+<div class="arrival-sun-svg">
+<svg class="arrival-sun-layer sun-ray sun-ray-1" viewBox="0 -22 1024 285"><path id="ray-1" class="sun-ray-path" fill-rule="evenodd" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z"/></svg>
+<svg class="arrival-sun-layer sun-ray sun-ray-2" viewBox="0 -22 1024 285"><path id="ray-2" class="sun-ray-path" fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z"/></svg>
+<svg class="arrival-sun-layer sun-ray sun-ray-3" viewBox="0 -22 1024 285"><path id="ray-3" class="sun-ray-path" fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z"/></svg>
+<svg class="arrival-sun-layer sun-ray sun-ray-4" viewBox="0 -22 1024 285"><path id="ray-4" class="sun-ray-path" fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z"/></svg>
+<svg class="arrival-sun-layer sun-ray sun-ray-5" viewBox="0 -22 1024 285"><path id="ray-5" class="sun-ray-path" fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z"/></svg>
+<svg class="arrival-sun-disc" viewBox="0 -22 1024 285"><defs><radialGradient id="sun-disc-grad-orange" cx="50%" cy="46%" r="56%"><stop offset="0%" stop-color="#ffd599"/><stop offset="52%" stop-color="#f08a45"/><stop offset="100%" stop-color="#d66028"/></radialGradient></defs><circle id="sun-disc" cx="505.14" cy="207.86" r="39.82"/></svg>
+</div>
+</div>
+<div class="arrival-skyline-wrap" aria-hidden="true">
+<svg class="arrival-skyline-svg" viewBox="-1331 0 3686 240">
+<defs>
+<path id="bg" d="M-15 3Q-8-7 0-1 8-7 15 3 7-2.5 0 2.5-7-2.5-15 3Z"/>
+<linearGradient id="bl" x1="100%" y1="0%" x2="0%" y2="0%"><stop offset="0%" stop-color="#ffe4b5" stop-opacity=".82"/><stop offset="22%" stop-color="#f4994d" stop-opacity=".46"/><stop offset="58%" stop-color="#c45c26" stop-opacity=".14"/><stop offset="100%" stop-color="#c45c26" stop-opacity="0"/></linearGradient>
+<linearGradient id="br" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#ffe4b5" stop-opacity=".82"/><stop offset="22%" stop-color="#f4994d" stop-opacity=".46"/><stop offset="58%" stop-color="#c45c26" stop-opacity=".14"/><stop offset="100%" stop-color="#c45c26" stop-opacity="0"/></linearGradient>
+<linearGradient id="bt" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#ffe9c2" stop-opacity=".68"/><stop offset="28%" stop-color="#f08a45" stop-opacity=".28"/><stop offset="68%" stop-color="#b85422" stop-opacity=".06"/><stop offset="100%" stop-color="#b85422" stop-opacity="0"/></linearGradient>
+<radialGradient id="bd" cx="26%" cy="28%" r="76%"><stop offset="0%" stop-color="#ffebc4" stop-opacity=".88"/><stop offset="34%" stop-color="#f29448" stop-opacity=".44"/><stop offset="70%" stop-color="#b85224" stop-opacity=".12"/><stop offset="100%" stop-color="#b85224" stop-opacity="0"/></radialGradient>
+<clipPath id="sc" clipPathUnits="userSpaceOnUse"><use href="#skyline-near"/></clipPath>
+</defs>
+<path id="skyline-far" opacity=".38" d="M-1331 240v-20q220-16 440-10t430-14q190-12 370 4l130 40zm2315 0 120-26q180-18 370-12t410 18l471 20z"/>
+<path id="skyline-near" fill-rule="evenodd" clip-rule="evenodd" d="M-980 240v-74h432v74zM-984 166h440v-5h-440zM-964 240v-40a12 12 0 0124 0v40zm38 0v-40a12 12 0 0124 0v40zm38 0v-40a12 12 0 0124 0v40zm38 0v-40a12 12 0 0124 0v40zm38 0v-40a12 12 0 0124 0v40zm38 0v-40a12 12 0 0124 0v40zm38 0v-40a12 12 0 0124 0v40zm38 0v-40a12 12 0 0124 0v40zm38 0v-40a12 12 0 0124 0v40zm38 0v-40a12 12 0 0124 0v40zm38 0v-40a12 12 0 0124 0v40zM-807 184v-8a7 7 0 0114 0v8zm38 0v-8a7 7 0 0114 0v8zm38 0v-8a7 7 0 0114 0v8zm38 0v-8a7 7 0 0114 0v8zm38 0v-8a7 7 0 0114 0v8zm38 0v-8a7 7 0 0114 0v8zm38 0v-8a7 7 0 0114 0v8zM-544 240l5-56 5 56zM-530 240v-104h8v-20h140v12h76v10h8v102zM-524 205h220v-3h-220zm0-31h220v-3h-220zm0-30h220v-3h-220zM-514 236v-18a8 8 0 0116 0v18zm30 0v-18a8 8 0 0116 0v18zm30 0v-18a8 8 0 0116 0v18zm30 0v-18a8 8 0 0116 0v18zm30 0v-18a8 8 0 0116 0v18zm30 0v-18a8 8 0 0116 0v18zm30 0v-18a8 8 0 0116 0v18zM-514 201v-17a8 8 0 0116 0v17zm30 0v-17a8 8 0 0116 0v17zm30 0v-17a8 8 0 0116 0v17zm30 0v-17a8 8 0 0116 0v17zm30 0v-17a8 8 0 0116 0v17zm30 0v-17a8 8 0 0116 0v17zm30 0v-17a8 8 0 0116 0v17zM-514 170v-16a8 8 0 0116 0v16zm30 0v-16a8 8 0 0116 0v16zm30 0v-16a8 8 0 0116 0v16zm30 0v-16a8 8 0 0116 0v16zm30 0v-16a8 8 0 0116 0v16zm30 0v-16a8 8 0 0116 0v16zm30 0v-16a8 8 0 0116 0v16zM-508 134v-8h10v8zm30 0v-8h10v8zm30 0v-8h10v8zm30 0v-8h10v8zM-294 240v-58l28-14 28 14v-26h8v26l26-14 28 14v18l24-12 24 12v40zM-280 240v-16a6 6 0 0112 0v16zm22 0v-16a6 6 0 0112 0v16zm54 0v-16a7 7 0 0114 0v16zm28 0v-16a7 7 0 0114 0v16zM-134 240v-62h-18q18-18 40 0h-17v62zM-112 240l5-66 5 66zm14 0 5-52 5 52zM-84 240v-122h-5v-4l40-22 40 22v4h-5v122zM-70 142v-20a7 7 0 0114 0v20zm26 0v-20a7 7 0 0114 0v20zM-61 240v-22a12 12 0 0124 0v22zM-50 92V72h2v20zM998 240v-34h28v-12h4v-30l22-11 22 11v-22h-5v-5l67-29 67 29v5h-5v22l22-11 22 11v30h4v12h28v34zM1038 194v-22h10v22zm18 0v-22h10v22zm148 0v-22h10v22zm18 0v-22h10v22zM1080 194v-46h14v46zm22 0v-46h14v46zm23 0v-46h22v46zm31 0v-46h14v46zm22 0v-46h14v46zM1044 240v-18a8 8 0 0116 0v18zm38 0v-18a8 8 0 0116 0v18zm44 0v-20a10 10 0 0120 0v20zm44 0v-18a8 8 0 0116 0v18zm38 0v-18a8 8 0 0116 0v18zM1084 122V94h-4v-5h112v5h-4v28l-52-10zM1098 117v-14a7 7 0 0114 0v14zm31 0v-14a7 7 0 0114 0v14zm31 0v-14a7 7 0 0114 0v14zM1084 89c0-30 22-42 52-42s52 12 52 42zM1126 48v-10h-3v-3l13-6 13 6v3h-3v10zM1132 47v-5a4 4 0 018 0v5zM1135 31V18h2v13zm-5-8h12v2h-12zM1000 206l6-76 6 76zm16 0 6-60 6 60zm228 0 6-60 6 60zm16 0 6-76 6 76zM1044 148v-26h2v26zM1292 240v-30h5v-34h-5v-6l62-26 62 26v6h-5v34h5v30zM1306 210v-32h12v32zm20 0v-32h12v32zm20 0v-32h20v32zm28 0v-32h12v32zm20 0v-32h12v32zM1420 240v-54l24-12 24 12v54zM1448 182v-26h7v26zM1476 240v-64l42-16 42 16v-64h-5v-4l28-22 28 22v4h-5v128zM1486 194v-12a6 6 0 0112 0v12zm20 0v-12a6 6 0 0112 0v12zm20 0v-12a6 6 0 0112 0v12zm20 0v-12a6 6 0 0112 0v12zM1486 240v-18a7 7 0 0114 0v18zm26 0v-18a7 7 0 0114 0v18zm26 0v-18a7 7 0 0114 0v18zM1569 136v-18a6 6 0 0112 0v18zm18 0v-18a6 6 0 0112 0v18zM1582 86V66h2v20zM1608 240v-44l23-10 23 10v44zM1614 240v-18a7 7 0 0114 0v18zm20 0v-18a7 7 0 0114 0v18zM1654 240v-14h28v14zM1664 228v-74h2v74zm-16-52 34-14v3l-34 14zM1682 240l8-76h-4v-5h56v5h-4l8 76zM1696 159v-41h-4v-5h44v5h-4v41zM1700 113V92h-3v-4l17-15 17 15v4h-3v21zM1706 113V99a8 8 0 0116 0v14zM1712 144v-14h4v14zm0 52v-14h4v14zM1713 73v-9h2v9zM1746 240v-16h314v16zM1764 240v-12a8 8 0 0116 0v12zm32 0v-12a8 8 0 0116 0v12zm32 0v-12a8 8 0 0116 0v12z"/>
+</svg>
+<svg id="skyline-lit-1" class="arrival-skyline-layer skyline-lit" viewBox="-1331 0 3686 240"><g clip-path="url(#sc)"><rect x="-86" y="72" width="77" height="168" fill="url(#bl)"/><rect x="-92" y="90" width="84" height="54" fill="url(#bt)"/><rect x="-114" y="170" width="28" height="70" fill="url(#bl)" opacity=".62"/><rect x="998" y="128" width="32" height="112" fill="url(#br)" opacity=".65"/><rect x="1030" y="122" width="128" height="118" fill="url(#br)"/><polygon points="1030,164 1052,153 1074,164 1074,137 1136,108 1198,137 1198,164 1220,153 1242,164 1242,192 1030,192" fill="url(#bt)"/><ellipse cx="1114" cy="72" rx="70" ry="58" fill="url(#bd)"/></g><path class="sl-rib" d="M1108 88c0-22 12-38 28-40m0 40V48m28 40c0-22-12-38-28-40m0-17V18m-6 6h12"/><path class="sl-rim" d="M-49 92l40 22v4h-5v122M1084 89c0-30 22-42 52-42M1069 137l67-29M1123 35l13-6M1030 164l22-11"/></svg>
+<svg id="skyline-lit-2" class="arrival-skyline-layer skyline-lit" viewBox="-1331 0 3686 240"><g clip-path="url(#sc)"><rect x="-466" y="116" width="168" height="124" fill="url(#bl)"/><rect x="-530" y="114" width="232" height="56" fill="url(#bt)"/><rect x="-266" y="156" width="132" height="84" fill="url(#bl)"/><rect x="-294" y="156" width="180" height="44" fill="url(#bt)"/><rect x="1292" y="144" width="96" height="96" fill="url(#br)"/><rect x="1290" y="144" width="128" height="48" fill="url(#bt)"/><rect x="1420" y="156" width="46" height="84" fill="url(#br)"/><rect x="1420" y="172" width="48" height="36" fill="url(#bt)"/></g><path class="sl-rim" d="M-382 128h76v10h8v102M-266 168l28 14M-204 168l28 14M1292 170l62-26M1420 186l24-12"/></svg>
+<svg id="skyline-lit-3" class="arrival-skyline-layer skyline-lit" viewBox="-1331 0 3686 240"><g clip-path="url(#sc)"><rect x="-760" y="161" width="216" height="79" fill="url(#bl)"/><rect x="-820" y="161" width="276" height="44" fill="url(#bt)"/><rect x="1476" y="160" width="76" height="80" fill="url(#br)"/><rect x="1555" y="84" width="54" height="156" fill="url(#br)"/><rect x="1476" y="84" width="134" height="62" fill="url(#bt)"/><rect x="1608" y="186" width="42" height="54" fill="url(#br)"/></g><path class="sl-rim" d="M-820 161h276M1476 176l42-16M1555 108l28-22M1560 112v128M1608 196l23-10"/></svg>
+<svg id="skyline-lit-4" class="arrival-skyline-layer skyline-lit" viewBox="-1331 0 3686 240"><g clip-path="url(#sc)"><rect x="-984" y="161" width="164" height="46" fill="url(#bt)"/><rect x="-920" y="161" width="100" height="79" fill="url(#bl)"/><rect x="1682" y="72" width="58" height="168" fill="url(#br)"/><rect x="1682" y="72" width="66" height="98" fill="url(#bt)"/><rect x="1744" y="224" width="180" height="16" fill="url(#bt)"/></g><path class="sl-rim" d="M-984 161h164M1697 88l17-15M1692 113h44M1686 159h56M1746 224h140"/></svg>
+<svg id="skyline-lantern" class="arrival-skyline-layer" viewBox="-1331 0 3686 240"><defs><radialGradient id="lg" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fff8dc" stop-opacity=".98"/><stop offset="30%" stop-color="#ffd084" stop-opacity=".62"/><stop offset="68%" stop-color="#f08a45" stop-opacity=".22"/><stop offset="100%" stop-color="#f08a45" stop-opacity="0"/></radialGradient></defs><g class="arrival-beacon-pulse"><ellipse cx="1714" cy="103" rx="68" ry="8.5" fill="url(#lg)" opacity=".58"/><circle cx="1714" cy="103" r="32" fill="url(#lg)"/><circle cx="1714" cy="103" r="5" fill="#fff9e2"/></g></svg>
+<div class="arrival-flags">
+<svg class="arrival-flag f1" viewBox="0 0 24 10"><path d="M0 1.5Q8 0 16 2.5L23 1.5 19 5 23 8.5 16 7.5Q8 9.5 0 8Z"/></svg>
+<svg class="arrival-flag f2" viewBox="0 0 24 10"><path d="M0 1.5Q8 .5 15 2.5L22 2 18 5 22 8 15 7.5Q8 9 0 8Z"/></svg>
+<svg class="arrival-flag f3" viewBox="0 0 22 9"><path d="M0 1.5Q8 .5 14 2L21 4.5 14 7Q8 8.5 0 7.5Z"/></svg>
+</div>
+</div>
+<div class="arrival-living-layer" aria-hidden="true">
+<div class="arrival-smoke-stack s1"><span class="arrival-smoke-puff pa"></span><span class="arrival-smoke-puff pb"></span><span class="arrival-smoke-puff pc"></span><span class="arrival-smoke-puff pd"></span></div>
+<div class="arrival-smoke-stack s2"><span class="arrival-smoke-puff pa"></span><span class="arrival-smoke-puff pb"></span><span class="arrival-smoke-puff pc"></span><span class="arrival-smoke-puff pd"></span></div>
+<div class="arrival-birds"><svg class="arrival-bird b1" viewBox="-16 -8 32 16"><use href="#bg" class="bw"/></svg><svg class="arrival-bird b2" viewBox="-16 -8 32 16"><use href="#bg" class="bw"/></svg><svg class="arrival-bird b3" viewBox="-16 -8 32 16"><use href="#bg" class="bw"/></svg><svg class="arrival-bird b4" viewBox="-16 -8 32 16"><use href="#bg" class="bw"/></svg><svg class="arrival-bird b5" viewBox="-16 -8 32 16"><use href="#bg" class="bw"/></svg><svg class="arrival-bird b6" viewBox="-16 -8 32 16"><use href="#bg" class="bw"/></svg><svg class="arrival-bird b7" viewBox="-16 -8 32 16"><use href="#bg" class="bw"/></svg></div>
+</div>
+<div class="arrival-water" aria-hidden="true">
+<div class="arrival-water-reflect"><svg class="arrival-reflect-svg" viewBox="-1331 0 3686 240"><use href="#skyline-near"/></svg></div>
+<div class="arrival-water-glint"><div class="arrival-shimmer sc1"><span class="sh-bar sh1"></span><span class="sh-bar sh2"></span><span class="sh-bar sh3"></span><span class="sh-bar sh4"></span></div><div class="arrival-shimmer sc2"><span class="sh-bar sp1"></span><span class="sh-bar sp2"></span><span class="sh-bar sp3"></span><span class="sh-bar sp4"></span></div></div>
+</div>
+<div class="arrival-horizon-wrap" role="progressbar" aria-label="Project ERiDU loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="5">
+<div class="arrival-horizon-rail arrival-horizon-rail--l"></div>
+<div class="arrival-horizon-rail arrival-horizon-rail--r"></div>
+<div class="arrival-horizon-line arrival-horizon-line--l"></div>
+<div class="arrival-horizon-line arrival-horizon-line--r"></div>
+</div>
+<div class="arrival-stage" aria-hidden="true">
+<svg class="arrival-logo-svg" viewBox="0 -22 1024 496" role="img" aria-label="Project ERiDU">
+<g id="lockup-root"><g id="lockup-wordmark">
+<g id="project" fill-rule="evenodd" opacity="0.78" transform="translate(224.3 9.3) scale(0.84)">
+<path id="project-p" d="M51 14H64.4V26.1A46 44.5 0 1 1 64.4 88.9V129H51ZM64.4 57.5A32.6 31.1 0 1 0 129.6 57.5A32.6 31.1 0 1 0 64.4 57.5Z"/>
+<path id="project-r" d="M158 14H171.4V23.7A40 40 0 0 1 198 13.6H206V27H198A26.6 26.6 0 0 0 171.4 53.6V102H158Z"/>
+<path id="project-o" d="M263 13A47 44.5 0 1 1 263 102A47 44.5 0 1 1 263 13ZM263 26.4A33.6 31.1 0 1 0 263 88.6A33.6 31.1 0 1 0 263 26.4Z"/>
+<path id="project-j" d="M334.3 -14.3A7.8 7.8 0 1 1 334.3 1.3A7.8 7.8 0 1 1 334.3 -14.3ZM327.6 14H341V102A27 27 0 0 1 314 129H308V115.6H314A13.6 13.6 0 0 0 327.6 102Z"/>
+<path id="project-e" d="M448.8 61.2H370.6A32.6 31.1 0 0 0 428.4 77H444.4A46 44.5 0 1 1 448.8 61.2ZM371.8 48.6H434.2A32.6 31.1 0 0 0 371.8 48.6Z"/>
+<path id="project-c" d="M550.3 36H533.6A32.6 31.1 0 1 0 533.6 79H550.3A46 44.5 0 1 1 550.3 36Z"/>
+<path id="project-t" d="M576 -10H589.4V14H610V27H589.4V75A13.6 13.6 0 0 0 603 88.6H614V102H603A27 27 0 0 1 576 75V27H562V14H576Z"/>
+</g>
+<g id="eridu-wordmark" fill-rule="evenodd">
+<path id="E" d="M51 209.2H240V253.2L105 253.4L103 254L102.9 280L104 281.2H230L230.8 283V323L230 323.7L104 323.8L103 325L102.9 351L103.3 352L105 352.4L242 352.6V405.2L50.5 405L50.3 210Z"/>
+<path id="R" d="M255 209.5L256 209.1H381L391 210L401 211.8L412 215.8L421 220.7L429.9 228L435.4 234L439.4 240L444.1 250L446 256L447.9 266L448.2 275L448 287L447 293.2L445 301L442.3 308L436.1 318L426 328.2L420 332.4L409 337.5L408 339L458.3 405H395L351 343.2L305 342.9L304 343.4L303.7 345L303.5 405L255 405.1ZM303.7 255V294L303.8 295L305 295.5L383 295.4L389 293.3L393.6 290L397.4 285L399.4 280L399.5 271L397.3 265L392 258.8L386 255.6L380 254.5H305Z"/>
+<path id="i-stem" d="M476 263.3L533 263.1L534.4 264L534 405.2L475.7 405Z"/>
+<path id="D" d="M564 209.2L669 209.1L687 210.9L696 212.8L712 218.5L727 227L737 235L748.2 248L753.3 256L756.2 262L761.7 278L764.6 296L764.5 316L762.6 329L760.6 337L758 345L754.1 354L748.2 364L741.4 373L732 382.4L724 388.5L717 392.7L702 399.4L692 402.5L683 404.4L674 405.4L564 405.3L563.6 404V210ZM612 256V352L612.5 353L671 353.2L680 351.2L687 348.4L695 343.5L700.1 339L706.5 331L711.5 320L713.5 312V297L711.5 288L708.5 281L705.7 276L699 268L694 264.1L686 259.7L677 256.5L672 255.6L613 255.4Z"/>
+<path id="U" d="M773 209.3L825 209.2L825.4 313L826.5 320L828.3 326L834.4 337L842 344.6L846 347.5L853 351L859 353.2L864 354.2L873 354.8L882 354.2L887 353L892 351.4L900 347.3L907 341.8L912.2 336L915.4 331L918.3 324L920.2 315V210L921 209.1L973 209.4L973.3 326L972.3 335L969.5 348L964.5 361L958.5 372L951.5 381L946 386.4L938 392.6L928 398.4L919 402.4L910 405.4L897 408.2L889 409.2L875 409.7L856 409.1L844 407.3L832 404.2L822 400.5L814 396.3L803 389.2L798.6 385L788.9 374L781.8 362L776.1 346L773.4 331L772.5 314V210Z"/>
+</g>
+</g></g>
+</svg>
+</div>
+<div class="reading">
+<div class="arrival-readout"><span class="arrival-pct">5%</span><span class="arrival-sep" aria-hidden="true">·</span><span class="arrival-status">Surveying the valley</span></div>
+<div class="arrival-activity" aria-hidden="true"><span class="arrival-activity-sheen"></span></div>
+<span class="arrival-scale">Project ERiDU · v12</span>
+<div class="arrival-gate" hidden><button type="button" class="ui-btn ui-btn--default arrival-enter-btn">Enter the city</button></div>
+</div>
+</div>
+<script type="module" src="/src/boot.ts"></script>
+</body>
 </html>

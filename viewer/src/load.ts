@@ -1,6 +1,7 @@
 // Load one exported run. Day files load on demand, with a cache (docs/viewer-design.md, section D.6).
 // `fetchText` is injected so tests can read fixtures without a server.
 
+import { resolvePublicUrl } from "./public-url";
 import { validate } from "./contract";
 import type { ObserverEvent } from "./events.gen";
 import type { ComputeSummary, DaySummary, DeliveryAudit, Manifest, Snapshot } from "./types";
@@ -64,10 +65,17 @@ export class Run {
   }
 
   async open(): Promise<this> {
-    this.manifest = await this.json<Manifest>("observer/run_manifest.json");
-    this.summary = (await this.json<{ days: DaySummary[] }>("observer/aggregates/daily_summary.json")).days;
-    this.delivery = await this.json<DeliveryAudit>("observer/aggregates/delivery_audit.json");
-    this.compute = await this.json<ComputeSummary>("observer/aggregates/compute_summary.json");
+    // Sprint 6 (F7): Fetch all 4 run metadata/aggregate files in parallel instead of 4 sequential round-trips.
+    const [manifest, summaryDoc, delivery, compute] = await Promise.all([
+      this.json<Manifest>("observer/run_manifest.json"),
+      this.json<{ days: DaySummary[] }>("observer/aggregates/daily_summary.json"),
+      this.json<DeliveryAudit>("observer/aggregates/delivery_audit.json"),
+      this.json<ComputeSummary>("observer/aggregates/compute_summary.json"),
+    ]);
+    this.manifest = manifest;
+    this.summary = summaryDoc.days;
+    this.delivery = delivery;
+    this.compute = compute;
     return this;
   }
 
@@ -203,6 +211,14 @@ export class Run {
 // Shared cache of opened runs by base path so Split Viewer and tab switches never refetch 101 snapshots redundantly.
 const runCache = new Map<string, Promise<Run>>();
 
+export type PackedRunLoader = (base: string) => Promise<Run | null>;
+let packedRunLoader: PackedRunLoader | null = null;
+
+/** Register an optional static `.epack` run loader checked before `/data/<base>/...` fetches. */
+export function setPackedRunLoader(loader: PackedRunLoader | null) {
+  packedRunLoader = loader;
+}
+
 /** Register an already-opened Run under its base path so Split Viewer reuses its snapshot/summary caches. */
 export function registerRun(base: string, run: Run) {
   if (!base) return;
@@ -222,7 +238,8 @@ export function openCachedRun(base: string, makeFetch?: (base: string) => FetchT
             const url = isLiveBase
               ? `/data/${base}/${path}?_t=${Date.now()}`
               : `/data/${base}/${path}`;
-            const res = await fetch(url, { cache: "no-store" });
+            // Sprint 6 (F7): Completed run snapshots/aggregates are immutable — allow HTTP caching for fast warm reloads!
+            const res = await fetch(resolvePublicUrl(url), { cache: isLiveBase ? "no-store" : "default" });
             if (res.ok) return await res.text();
             if (attempt < delays.length && (res.status === 404 || res.status === 503)) {
               await new Promise((r) => setTimeout(r, delays[attempt]));
@@ -232,7 +249,13 @@ export function openCachedRun(base: string, makeFetch?: (base: string) => FetchT
           }
           return null;
         };
-    p = new Run(fetcher).open();
+    p = (async () => {
+      if (!makeFetch && packedRunLoader) {
+        const packed = await packedRunLoader(base);
+        if (packed) return packed;
+      }
+      return new Run(fetcher).open();
+    })();
     p.catch(() => runCache.delete(base));
     runCache.set(base, p);
   }

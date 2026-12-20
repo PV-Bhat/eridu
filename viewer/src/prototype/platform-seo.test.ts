@@ -1,0 +1,626 @@
+/// <reference types="vite/client" />
+import { describe, expect, it } from "vitest";
+import corpusJson from "../../public/corpus/eridu-all-runs-corpus.json";
+import ep1Json from "../../public/episodes/ep1.json";
+import ogHomeSvg from "../../public/brand/og/og-home.svg?raw";
+import ogEp1Svg from "../../public/brand/og/og-ep1.svg?raw";
+import ogResearchSvg from "../../public/brand/og/og-research.svg?raw";
+import ogExploreSvg from "../../public/brand/og/og-explore.svg?raw";
+import { computeCorpusFacts, formatAct2TradeNotice, type CorpusDocumentLike } from "./corpus-facts";
+import {
+  ARCHIVAL_PARCHMENT_HEX,
+  DAWN_ORANGE_HEX,
+  DAWN_THEME_COLOR,
+  DEFAULT_SITE_URL,
+  EPISODE_SEO_CATALOG,
+  EXPERIENCE_NAME,
+  OG_IMAGE_HEIGHT,
+  OG_IMAGE_WIDTH,
+  PLATFORM_NAME,
+  applyPlatformSeoToDocument,
+  formatIsoDuration,
+  isAbsoluteHttpUrl,
+  normalizeSiteUrl,
+  renderHeadTagsHtml,
+  resolveAbsoluteUrl,
+  resolveOgCardUrl,
+  resolvePlatformSeo,
+  resolvePlatformSeoFromSearch,
+  serializeJsonLd,
+  type EpisodeSeoEntry,
+  type OgCardKey,
+  type PlatformSeoMetadata,
+} from "./platform-seo";
+
+function collectJsonLdUrls(node: unknown, out: string[] = []): string[] {
+  if (!node || typeof node !== "object") return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectJsonLdUrls(item, out);
+    return out;
+  }
+  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+    if (
+      key === "url" ||
+      key === "embedUrl" ||
+      key === "contentUrl" ||
+      key === "image" ||
+      key === "thumbnailUrl"
+    ) {
+      if (typeof value === "string") {
+        out.push(value);
+      } else if (Array.isArray(value)) {
+        for (const item of value) {
+          if (typeof item === "string") out.push(item);
+        }
+      } else {
+        collectJsonLdUrls(value, out);
+      }
+    } else {
+      collectJsonLdUrls(value, out);
+    }
+  }
+  return out;
+}
+
+function assertAllMetadataUrlsAbsolute(meta: PlatformSeoMetadata, expectedBase: string): void {
+  const candidates = [
+    meta.canonicalUrl,
+    meta.openGraph.url,
+    meta.openGraph.image,
+    meta.twitter.image,
+    ...collectJsonLdUrls(meta.jsonLd),
+  ];
+
+  for (const tag of meta.metaTags) {
+    if (tag.tag === "link" && tag.attrs.rel === "canonical") {
+      candidates.push(tag.attrs.href ?? "");
+    }
+    if (
+      tag.tag === "meta" &&
+      (tag.attrs.property === "og:url" ||
+        tag.attrs.property === "og:image" ||
+        tag.attrs.name === "twitter:image")
+    ) {
+      candidates.push(tag.attrs.content ?? "");
+    }
+  }
+
+  expect(candidates.length).toBeGreaterThan(0);
+  for (const url of candidates) {
+    expect(isAbsoluteHttpUrl(url), `expected absolute HTTP(S) URL, got: ${url}`).toBe(true);
+    expect(url.startsWith(`${expectedBase}/`), `expected URL under ${expectedBase}/, got: ${url}`).toBe(true);
+    expect(url).not.toContain("%VITE_SITE_URL%");
+    expect(url.toLowerCase()).not.toContain("javascript:");
+    expect(url).not.toMatch(/^\.?\/brand\//);
+  }
+}
+
+function assertBrandAndDawnCompliance(meta: PlatformSeoMetadata): void {
+  expect(meta.themeColor).toBe(DAWN_THEME_COLOR);
+  const textFields: string[] = [
+    meta.title,
+    meta.description,
+    meta.openGraph.siteName,
+    meta.openGraph.title,
+    meta.openGraph.description,
+    meta.openGraph.imageAlt,
+    meta.twitter.title,
+    meta.twitter.description,
+    meta.twitter.imageAlt,
+    JSON.stringify(meta.jsonLd),
+  ];
+  for (const tag of meta.metaTags) {
+    if (tag.attrs.content) textFields.push(tag.attrs.content);
+  }
+  const combined = textFields.join("\n");
+  expect(combined).not.toMatch(/OpenERiDU/);
+  expect(combined).not.toMatch(/OpenEridu/);
+  expect(combined).not.toMatch(/dusk/i);
+}
+
+interface MockElement {
+  tagName: string;
+  id: string;
+  type: string;
+  textContent: string | null;
+  attrs: Record<string, string>;
+  setAttribute(name: string, value: string): void;
+  getAttribute(name: string): string | null;
+}
+
+function createMockDocument() {
+  const children: MockElement[] = [];
+
+  const createElement = (tagName: string): MockElement => {
+    const el: MockElement = {
+      tagName: tagName.toLowerCase(),
+      id: "",
+      type: "",
+      textContent: null,
+      attrs: {},
+      setAttribute(name: string, value: string) {
+        this.attrs[name] = value;
+        if (name === "id") this.id = value;
+        if (name === "type") this.type = value;
+      },
+      getAttribute(name: string) {
+        return this.attrs[name] ?? null;
+      },
+    };
+    return el;
+  };
+
+  const querySelector = (selector: string): MockElement | null => {
+    if (selector === 'link[rel="canonical"]') {
+      return children.find((el) => el.tagName === "link" && el.attrs.rel === "canonical") ?? null;
+    }
+    const metaMatch = /^meta\[(name|property)="([^"]+)"\]$/.exec(selector);
+    if (metaMatch) {
+      const attr = metaMatch[1]!;
+      const value = metaMatch[2]!;
+      return children.find((el) => el.tagName === "meta" && el.attrs[attr] === value) ?? null;
+    }
+    if (selector === 'script#eridu-jsonld[type="application/ld+json"]') {
+      return (
+        children.find(
+          (el) => el.tagName === "script" && el.id === "eridu-jsonld" && el.type === "application/ld+json",
+        ) ?? null
+      );
+    }
+    return null;
+  };
+
+  const doc = {
+    title: "",
+    head: {
+      children,
+      querySelector,
+      appendChild(el: MockElement) {
+        children.push(el);
+        return el;
+      },
+    },
+    createElement,
+  };
+
+  return doc;
+}
+
+describe("platform-seo absolute URL resolution", () => {
+  it("normalizes valid origins, trailing slashes, bare hosts, and subpath deployments while rejecting unsafe values", () => {
+    expect(normalizeSiteUrl("https://openeridu.org")).toBe("https://openeridu.org");
+    expect(normalizeSiteUrl("https://openeridu.org/")).toBe("https://openeridu.org");
+    expect(normalizeSiteUrl("https://openeridu.org///")).toBe("https://openeridu.org");
+    expect(normalizeSiteUrl("https://openeridu.com/")).toBe("https://openeridu.com");
+    expect(normalizeSiteUrl("openeridu.com")).toBe("https://openeridu.com");
+    expect(normalizeSiteUrl("https://example.com/openeridu/")).toBe("https://example.com/openeridu");
+    expect(normalizeSiteUrl("http://localhost:5173/")).toBe("http://localhost:5173");
+
+    // Relative paths, Vite placeholders, unsafe schemes, and empty inputs fall back safely
+    expect(normalizeSiteUrl("/brand/og/og-home.png")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("./brand/og/og-home.png")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("//evil.example")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("?screen=watch")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("#anchor")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("%VITE_SITE_URL%")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("https://%VITE_SITE_URL%/app")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("javascript:alert(1)")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("data:text/html,hi")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("   ")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl(null)).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl(undefined)).toBe(DEFAULT_SITE_URL);
+  });
+
+  it("checks isAbsoluteHttpUrl strictly", () => {
+    expect(isAbsoluteHttpUrl("https://openeridu.org/brand/og/og-home.png")).toBe(true);
+    expect(isAbsoluteHttpUrl("http://localhost:4173/")).toBe(true);
+    expect(isAbsoluteHttpUrl("/brand/og/og-home.png")).toBe(false);
+    expect(isAbsoluteHttpUrl("./brand/og/og-home.png")).toBe(false);
+    expect(isAbsoluteHttpUrl("//openeridu.org/brand/og/og-home.png")).toBe(false);
+    expect(isAbsoluteHttpUrl("%VITE_SITE_URL%/brand/og/og-home.png")).toBe(false);
+    expect(isAbsoluteHttpUrl("javascript:void(0)")).toBe(false);
+    expect(isAbsoluteHttpUrl("")).toBe(false);
+  });
+
+  it("resolves relative and ./ asset paths cleanly across root, alternate, and subpath origins", () => {
+    expect(resolveAbsoluteUrl("https://openeridu.org/", "/brand/og/og-home.png")).toBe(
+      "https://openeridu.org/brand/og/og-home.png",
+    );
+    expect(resolveAbsoluteUrl("https://openeridu.org/", "./brand/og/og-home.png")).toBe(
+      "https://openeridu.org/brand/og/og-home.png",
+    );
+    expect(resolveAbsoluteUrl("https://openeridu.com", "/brand/og/og-ep1.png")).toBe(
+      "https://openeridu.com/brand/og/og-ep1.png",
+    );
+    expect(resolveAbsoluteUrl("https://example.com/openeridu/", "./brand/og/og-research.svg")).toBe(
+      "https://example.com/openeridu/brand/og/og-research.svg",
+    );
+    expect(resolveAbsoluteUrl("%VITE_SITE_URL%", "./brand/og/og-explore.png")).toBe(
+      `${DEFAULT_SITE_URL}/brand/og/og-explore.png`,
+    );
+    expect(resolveAbsoluteUrl("javascript:alert(1)", "/")).toBe(`${DEFAULT_SITE_URL}/`);
+
+    const cards: readonly OgCardKey[] = ["home", "ep1", "research", "explore"];
+    for (const card of cards) {
+      expect(resolveOgCardUrl("https://openeridu.org/", card)).toBe(
+        `https://openeridu.org/brand/og/og-${card}.png`,
+      );
+      expect(resolveOgCardUrl("https://example.com/openeridu", card, "svg")).toBe(
+        `https://example.com/openeridu/brand/og/og-${card}.svg`,
+      );
+    }
+  });
+
+  it("never leaks relative paths, placeholders, or javascript: into any resolved URL field", () => {
+    const badSites: Array<string | null | undefined> = [
+      "/relative",
+      "./relative",
+      "%VITE_SITE_URL%",
+      "javascript:alert(1)",
+      "",
+      null,
+      undefined,
+    ];
+    for (const bad of badSites) {
+      const meta = resolvePlatformSeo({ screen: "research" }, { siteUrl: bad });
+      assertAllMetadataUrlsAbsolute(meta, DEFAULT_SITE_URL);
+    }
+
+    const goodBases = [
+      { input: "https://openeridu.org", expected: "https://openeridu.org" },
+      { input: "https://openeridu.com/", expected: "https://openeridu.com" },
+      { input: "https://example.com/openeridu/", expected: "https://example.com/openeridu" },
+    ];
+    for (const { input, expected } of goodBases) {
+      const routes = [
+        "/",
+        "?screen=home",
+        "?screen=watch&ep=1&ch=3&t=41",
+        "?screen=explore&run=astra-castle-n20-02&day=167&lens=trade",
+        "?screen=research&figure=4",
+        "?screen=studio&tool=director",
+      ];
+      for (const route of routes) {
+        const meta = resolvePlatformSeoFromSearch(route, { siteUrl: input });
+        assertAllMetadataUrlsAbsolute(meta, expected);
+      }
+    }
+  });
+});
+
+describe("platform-seo all 5 Open Eridu routes", () => {
+  it("home (/ and ?screen=home) includes exact corpus counts, brand names, Dawn theme, and valid @graph JSON-LD", () => {
+    const corpusFacts = computeCorpusFacts(corpusJson as unknown as CorpusDocumentLike);
+    const bare = resolvePlatformSeoFromSearch("/", { siteUrl: "https://openeridu.org" });
+    const explicit = resolvePlatformSeoFromSearch("?screen=home", { siteUrl: "https://openeridu.org" });
+
+    for (const meta of [bare, explicit]) {
+      expect(meta.route).toBe("home");
+      expect(meta.canonicalUrl).toBe("https://openeridu.org/");
+      expect(meta.title).toContain(EXPERIENCE_NAME);
+      expect(meta.title).toContain(PLATFORM_NAME);
+      expect(meta.description).toContain(`${corpusFacts.totalCompleteRuns}`);
+      expect(meta.description).toContain(`${corpusFacts.labCount} labs`);
+      expect(meta.description).toContain(`${corpusFacts.modelCount} frontier models`);
+      expect(meta.themeColor).toBe("#121826");
+      expect(meta.ogCard).toBe("home");
+      expect(meta.openGraph.type).toBe("website");
+      expect(meta.openGraph.imageWidth).toBe(OG_IMAGE_WIDTH);
+      expect(meta.openGraph.imageHeight).toBe(OG_IMAGE_HEIGHT);
+      expect(meta.openGraph.image).toBe("https://openeridu.org/brand/og/og-home.png");
+
+      const graph = meta.jsonLd["@graph"] as Array<Record<string, unknown>>;
+      expect(Array.isArray(graph)).toBe(true);
+      const types = graph.map((item) => item["@type"]);
+      expect(types).toContain("Organization");
+      expect(types).toContain("WebSite");
+      expect(types).toContain("SoftwareApplication");
+
+      assertAllMetadataUrlsAbsolute(meta, "https://openeridu.org");
+      assertBrandAndDawnCompliance(meta);
+    }
+  });
+
+  it("watch resolves Episode 1 (plus chapter 3 @ t=41), Episode 2, Episode 3, and custom catalog overrides with VideoObject/Episode JSON-LD", () => {
+    expect(formatIsoDuration(420)).toBe("PT7M");
+    expect(formatIsoDuration(390)).toBe("PT6M30S");
+    expect(formatIsoDuration(3661)).toBe("PT1H1M1S");
+    expect(formatIsoDuration(0)).toBe("PT0S");
+
+    // Verify catalog metadata for Episode 1 stays aligned with public/episodes/ep1.json
+    expect(EPISODE_SEO_CATALOG[1]?.id).toBe(ep1Json.id);
+    expect(EPISODE_SEO_CATALOG[1]?.title).toBe(ep1Json.title);
+    expect(EPISODE_SEO_CATALOG[1]?.runId).toBe(ep1Json.runId);
+    expect(EPISODE_SEO_CATALOG[1]?.durationSec).toBe(ep1Json.durationSec);
+    const ep1Ch3 = ep1Json.chapters.find((c) => c.index === 3);
+    expect(ep1Ch3?.title).toBe("The day nobody woke");
+
+    const ep1 = resolvePlatformSeoFromSearch("?screen=watch&ep=1", { siteUrl: "https://openeridu.org" });
+    expect(ep1.route).toBe("watch");
+    expect(ep1.openGraph.type).toBe("video.episode");
+    expect(ep1.title).toContain("The Minds Went Quiet");
+    expect(ep1.jsonLd["@type"]).toEqual(["VideoObject", "Episode"]);
+    expect(ep1.jsonLd.duration).toBe("PT6M35S");
+    expect(ep1.jsonLd.episodeNumber).toBe(1);
+    assertAllMetadataUrlsAbsolute(ep1, "https://openeridu.org");
+    assertBrandAndDawnCompliance(ep1);
+
+    const ch3 = resolvePlatformSeoFromSearch("?screen=watch&ep=1&ch=3&t=41", { siteUrl: "https://openeridu.org" });
+    expect(ch3.route).toBe("watch");
+    expect(ch3.title).toContain("The day nobody woke");
+    expect(ch3.description).toContain("The day nobody woke");
+    expect(ch3.canonicalUrl).toBe("https://openeridu.org/?screen=watch&ep=1&ch=3&t=41");
+    expect(ch3.jsonLd.duration).toBe("PT6M35S");
+    assertAllMetadataUrlsAbsolute(ch3, "https://openeridu.org");
+    assertBrandAndDawnCompliance(ch3);
+
+    const ep2 = resolvePlatformSeoFromSearch("?screen=watch&ep=2", { siteUrl: "https://openeridu.org" });
+    expect(ep2.title).toContain("The City That Slept");
+    expect(ep2.jsonLd.episodeNumber).toBe(2);
+    expect(ep2.jsonLd.duration).toBe("PT6M");
+    assertBrandAndDawnCompliance(ep2);
+
+    const ep3 = resolvePlatformSeoFromSearch("?screen=watch&ep=3", { siteUrl: "https://openeridu.org" });
+    expect(ep3.title).toContain("When the Machine Stops");
+    expect(ep3.ogCard).toBe("research");
+    expect(ep3.jsonLd.episodeNumber).toBe(3);
+    assertBrandAndDawnCompliance(ep3);
+
+    const customEp: EpisodeSeoEntry = {
+      number: 4,
+      id: "ep4-custom-horizon",
+      title: "Custom Horizon",
+      subtitle: "Verified custom episode override",
+      logline: "Custom test episode verifying catalog override support.",
+      runId: "astra-castle-n20-02",
+      modelDisplay: "GPT-6.2 Astra",
+      lab: "OpenAI",
+      agentCount: 20,
+      totalDays: 400,
+      durationSec: 510,
+      ogCard: "explore",
+      ogImageAlt: "Episode 4 Custom Horizon preview on Open Eridu",
+      status: "planned",
+    };
+    const ep4 = resolvePlatformSeo(
+      { screen: "watch", ep: 4 },
+      { siteUrl: "https://example.com/openeridu", episodes: { 4: customEp } },
+    );
+    expect(ep4.title).toContain("Episode 4: Custom Horizon");
+    expect(ep4.jsonLd.duration).toBe("PT8M30S");
+    expect(ep4.openGraph.image).toBe("https://example.com/openeridu/brand/og/og-explore.png");
+    assertAllMetadataUrlsAbsolute(ep4, "https://example.com/openeridu");
+    assertBrandAndDawnCompliance(ep4);
+  });
+
+  it("explore handles bare, legacy ?run= deep link, Act II Day 100 honesty notice, and runMeta enrichment", () => {
+    const bare = resolvePlatformSeoFromSearch("?screen=explore", { siteUrl: "https://openeridu.org" });
+    expect(bare.route).toBe("explore");
+    expect(bare.ogCard).toBe("explore");
+    expect(bare.title).toContain("199 AI Civilizations");
+    expect(bare.description).toContain("199");
+    expect(bare.description).toContain("9 frontier models");
+    expect(bare.description).toContain("4 labs");
+    expect(bare.jsonLd.mainEntity).toBeUndefined();
+    assertAllMetadataUrlsAbsolute(bare, "https://openeridu.org");
+    assertBrandAndDawnCompliance(bare);
+
+    // Legacy ?run= without screen=
+    const legacy = resolvePlatformSeoFromSearch("?run=astra-castle-n20-02&day=45&lens=trade", {
+      siteUrl: "https://openeridu.org",
+    });
+    expect(legacy.route).toBe("explore");
+    expect(legacy.title).toContain("astra-castle-n20-02");
+    expect(legacy.title).toContain("Day 45");
+    expect(legacy.title).toContain("Trade lens");
+    expect(legacy.description).not.toContain(formatAct2TradeNotice());
+    expect((legacy.jsonLd.mainEntity as Record<string, unknown>)["@type"]).toBe("Dataset");
+    assertAllMetadataUrlsAbsolute(legacy, "https://openeridu.org");
+    assertBrandAndDawnCompliance(legacy);
+
+    // Act II (day=167) with runMeta enrichment
+    const act2 = resolvePlatformSeoFromSearch("?run=astra-castle-n20-02&day=167&lens=trade", {
+      siteUrl: "https://openeridu.org",
+      runMeta: {
+        modelDisplay: "GPT-6.2 Astra",
+        agentCount: 20,
+        day100Score: 11_050_000,
+        act2Multiple: 77.07,
+      },
+    });
+    expect(act2.route).toBe("explore");
+    expect(act2.title).toContain("astra-castle-n20-02 (GPT-6.2 Astra, N=20)");
+    expect(act2.title).toContain("Day 167 (Act II)");
+    expect(act2.description).toContain("GPT-6.2 Astra");
+    expect(act2.description).toContain("20 agents");
+    expect(act2.description).toContain("11.05M");
+    expect(act2.description).toContain("77.1x Act II");
+    expect(act2.description).toContain(formatAct2TradeNotice());
+    assertAllMetadataUrlsAbsolute(act2, "https://openeridu.org");
+    assertBrandAndDawnCompliance(act2);
+  });
+
+  it("research covers bare corpus Dataset JSON-LD, specific figure, and model filter", () => {
+    const bare = resolvePlatformSeoFromSearch("?screen=research", { siteUrl: "https://openeridu.org" });
+    expect(bare.route).toBe("research");
+    expect(bare.ogCard).toBe("research");
+    expect(bare.openGraph.type).toBe("article");
+    expect(bare.description).toContain("199");
+    expect(bare.description).toContain("179");
+    expect(bare.description).toContain("4 labs");
+    expect(bare.description).toContain("9 frontier models");
+    expect(bare.description).toContain("7 interactive empirical figures");
+    expect(bare.description).toContain("189.33x");
+    expect(bare.jsonLd["@type"]).toBe("Dataset");
+    const dist = bare.jsonLd.distribution as Array<Record<string, unknown>>;
+    expect(dist[0]?.contentUrl).toBe("https://openeridu.org/corpus/eridu-all-runs-corpus.json");
+    assertAllMetadataUrlsAbsolute(bare, "https://openeridu.org");
+    assertBrandAndDawnCompliance(bare);
+
+    const fig4 = resolvePlatformSeoFromSearch("?screen=research&figure=4", { siteUrl: "https://openeridu.org" });
+    expect(fig4.title).toContain("Figure 04");
+    expect(fig4.title).toContain("What survives after intelligence disappears?");
+    expect(fig4.canonicalUrl).toBe("https://openeridu.org/?screen=research&figure=4");
+    assertBrandAndDawnCompliance(fig4);
+
+    const model = resolvePlatformSeoFromSearch("?screen=research&model=GPT-6.2+Astra", {
+      siteUrl: "https://openeridu.org",
+    });
+    expect(model.title).toContain("GPT-6.2 Astra Model Card");
+    expect(model.canonicalUrl).toContain("model=GPT-6.2+Astra");
+    assertBrandAndDawnCompliance(model);
+
+    // Unsafe model filter string is rejected
+    const unsafeModel = resolvePlatformSeoFromSearch('?screen=research&model=%3Cscript%3Ealert(1)%3C/script%3E', {
+      siteUrl: "https://openeridu.org",
+    });
+    expect(unsafeModel.title).not.toContain("<script>");
+    expect(unsafeModel.canonicalUrl).not.toContain("model=");
+  });
+
+  it("studio covers bare and tool-specific routes", () => {
+    const bare = resolvePlatformSeoFromSearch("?screen=studio", { siteUrl: "https://openeridu.org" });
+    expect(bare.route).toBe("studio");
+    expect(bare.title).toContain("Studio");
+    expect(bare.jsonLd["@type"]).toBe("WebApplication");
+    expect(Array.isArray(bare.jsonLd.featureList)).toBe(true);
+    assertAllMetadataUrlsAbsolute(bare, "https://openeridu.org");
+    assertBrandAndDawnCompliance(bare);
+
+    const director = resolvePlatformSeoFromSearch("?screen=studio&tool=director", {
+      siteUrl: "https://openeridu.org",
+    });
+    expect(director.title).toContain("Director — Studio");
+    expect(director.canonicalUrl).toBe("https://openeridu.org/?screen=studio&tool=director");
+    expect(director.description).toContain("Dawn lighting");
+    assertAllMetadataUrlsAbsolute(director, "https://openeridu.org");
+    assertBrandAndDawnCompliance(director);
+  });
+});
+
+describe("platform-seo HTML rendering, XSS escaping, and document application", () => {
+  it("escapes </script>, HTML attribute chars, and line separators in renderHeadTagsHtml and serializeJsonLd", () => {
+    const crafted = 'bad"</script><script>alert(1)</script>\u2028\u2029&x=1';
+    const meta = resolvePlatformSeo(
+      { screen: "explore", run: crafted, day: 12 },
+      { siteUrl: "https://openeridu.org" },
+    );
+    const html = renderHeadTagsHtml(meta);
+
+    // Inline JSON-LD script must not contain a raw </script> breakout
+    expect(html).not.toContain("</script><script>");
+    const scriptStart = html.indexOf('<script id="eridu-jsonld" type="application/ld+json">');
+    expect(scriptStart).toBeGreaterThan(-1);
+    const scriptBodyStart = html.indexOf(">", scriptStart) + 1;
+    const scriptBodyEnd = html.lastIndexOf("</script>");
+    const jsonText = html.slice(scriptBodyStart, scriptBodyEnd);
+    expect(jsonText).toContain("\\u003c/script\\u003e");
+    expect(jsonText).toContain("\\u0026");
+    expect(jsonText).toContain("\\u2028");
+    expect(jsonText).toContain("\\u2029");
+    expect(JSON.parse(jsonText)).toEqual(meta.jsonLd);
+
+    // HTML title & attribute escaping
+    expect(html).toContain("&lt;/script&gt;");
+    expect(html).toContain("&quot;");
+    expect(html).toContain("&amp;");
+
+    // Direct serializeJsonLd check
+    const rawSerialized = serializeJsonLd({ danger: "</script>&<>\u2028\u2029" });
+    expect(rawSerialized).toBe('{"danger":"\\u003c/script\\u003e\\u0026\\u003c\\u003e\\u2028\\u2029"}');
+  });
+
+  it("applyPlatformSeoToDocument gracefully no-ops without DOM and updates/upserts cleanly on a mock Document", () => {
+    const homeMeta = resolvePlatformSeo({ screen: "home" }, { siteUrl: "https://openeridu.org" });
+    const researchMeta = resolvePlatformSeo({ screen: "research" }, { siteUrl: "https://openeridu.org" });
+
+    // SSR / missing document / missing head no-ops
+    expect(applyPlatformSeoToDocument(homeMeta, null)).toBe(false);
+    expect(applyPlatformSeoToDocument(homeMeta, {} as unknown as Document)).toBe(false);
+
+    // Mock document initial insert
+    const mockDoc = createMockDocument();
+    expect(applyPlatformSeoToDocument(homeMeta, mockDoc as unknown as Document)).toBe(true);
+    expect(mockDoc.title).toBe(homeMeta.title);
+    expect(mockDoc.head.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(homeMeta.canonicalUrl);
+    expect(mockDoc.head.querySelector('meta[property="og:image"]')?.getAttribute("content")).toBe(
+      homeMeta.openGraph.image,
+    );
+    const scriptEl = mockDoc.head.querySelector('script#eridu-jsonld[type="application/ld+json"]');
+    expect(scriptEl?.textContent).toBe(serializeJsonLd(homeMeta.jsonLd));
+    const initialCount = mockDoc.head.children.length;
+
+    // Second apply updates in-place without duplicating tags
+    expect(applyPlatformSeoToDocument(researchMeta, mockDoc as unknown as Document)).toBe(true);
+    expect(mockDoc.head.children.length).toBe(initialCount);
+    expect(mockDoc.title).toBe(researchMeta.title);
+    expect(mockDoc.head.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
+      researchMeta.canonicalUrl,
+    );
+    expect(mockDoc.head.querySelector('meta[property="og:image"]')?.getAttribute("content")).toBe(
+      researchMeta.openGraph.image,
+    );
+    expect(scriptEl?.textContent).toBe(serializeJsonLd(researchMeta.jsonLd));
+  });
+});
+
+describe("OG SVG brand assets validation", () => {
+  const assets: Array<{ name: string; svg: string }> = [
+    { name: "og-home.svg", svg: ogHomeSvg },
+    { name: "og-ep1.svg", svg: ogEp1Svg },
+    { name: "og-research.svg", svg: ogResearchSvg },
+    { name: "og-explore.svg", svg: ogExploreSvg },
+  ];
+
+  it("all 4 OG SVGs exist, are well-formed 1200x630 XML, have zero external fetches, use Dawn palette, and follow brand/Dawn rules", () => {
+    for (const { name, svg } of assets) {
+      expect(svg.length, `${name} should be non-empty`).toBeGreaterThan(200);
+      expect(svg.trimStart().startsWith("<?xml"), `${name} should start with <?xml`).toBe(true);
+      expect(svg, `${name} should contain <svg`).toContain("<svg");
+      expect(svg.trimEnd().endsWith("</svg>"), `${name} should end with </svg>`).toBe(true);
+      expect(svg, `${name} should have exact 1200x630 dimensions`).toContain(
+        'width="1200" height="630" viewBox="0 0 1200 630"',
+      );
+
+      // Well-formedness check for key structural elements
+      const openGroups = (svg.match(/<g[\s>]/g) ?? []).length;
+      const closeGroups = (svg.match(/<\/g>/g) ?? []).length;
+      expect(openGroups, `${name} balanced <g> tags`).toBe(closeGroups);
+      expect((svg.match(/<defs[\s>]/g) ?? []).length).toBe((svg.match(/<\/defs>/g) ?? []).length);
+
+      // No external font/stylesheet/image fetches
+      expect(svg, `${name} must not contain <link>`).not.toMatch(/<link\b/i);
+      expect(svg, `${name} must not contain @import`).not.toMatch(/@import/i);
+      expect(svg, `${name} must not contain external href`).not.toMatch(/(?:xlink:)?href=["']https?:\/\//i);
+      expect(svg, `${name} must not contain external url(...)`).not.toMatch(/url\(\s*['"]?https?:\/\//i);
+
+      // Dawn Orange + Nocturnal Folio or Archival Parchment
+      expect(svg.toLowerCase(), `${name} must include Dawn Orange`).toContain(DAWN_ORANGE_HEX);
+      const hasSurface =
+        svg.toLowerCase().includes(DAWN_THEME_COLOR) ||
+        svg.toLowerCase().includes(ARCHIVAL_PARCHMENT_HEX);
+      expect(hasSurface, `${name} must include Nocturnal Folio or Archival Parchment`).toBe(true);
+
+      // Brand & Dawn Override (#423) compliance
+      expect(svg, `${name} must not contain OpenERiDU`).not.toMatch(/OpenERiDU/);
+      expect(svg, `${name} must not contain OpenEridu`).not.toMatch(/OpenEridu/);
+      expect(svg, `${name} must not contain dusk`).not.toMatch(/dusk/i);
+    }
+  });
+
+  it("OG SVG corpus stats and Episode 1 copy match grounded source facts", () => {
+    for (const { name, svg } of [
+      { name: "og-home.svg", svg: ogHomeSvg },
+      { name: "og-research.svg", svg: ogResearchSvg },
+      { name: "og-explore.svg", svg: ogExploreSvg },
+    ]) {
+      expect(svg, `${name} should contain 199`).toContain("199");
+      expect(svg, `${name} should contain 4 labs`).toMatch(/4\s*labs/i);
+      expect(svg, `${name} should contain 9 models`).toMatch(/9\s*models/i);
+    }
+
+    expect(ogEp1Svg).toContain("The Minds Went Quiet");
+    expect(ogEp1Svg).toContain("77x after the minds went quiet");
+  });
+});

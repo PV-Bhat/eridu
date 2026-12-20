@@ -1,0 +1,421 @@
+/* ============================================================================
+ * Project ERiDU — Watch Room Episode Shelf (Sprint 7 v12.3.0)
+ *
+ * Archival Parchment / Nocturnal Folio unified palette (`ui/tokens.css`).
+ * - 1px hairlines, radius <= 6px, zero 999px pills, zero coral, zero neon glow
+ * - Strictly ONE Dawn Orange (#f08a45) fill CTA: featured Episode 1 "Watch episode"
+ * - Newsreader titles, Inter controls, IBM Plex Mono tabular numerals
+ * ============================================================================ */
+
+.ep-shelf {
+  position: fixed;
+  z-index: 33;
+  left: clamp(16px, 3vw, 48px);
+  bottom: clamp(16px, 4vh, 48px);
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100dvh - 104px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: var(--surface) var(--atlas-grain);
+  color: var(--ink);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg, 6px);
+  box-shadow: var(--shadow-sheet);
+  font-family: var(--font-sans);
+}
+
+.ep-shelf-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 22px 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.ep-shelf-heading-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ep-shelf-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.ep-shelf-subtitle {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+
+.ep-shelf-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.ep-shelf-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.ep-shelf-close {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius-sm, 3px);
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-atlas), border-color 140ms var(--ease-atlas), color 140ms var(--ease-atlas);
+}
+
+.ep-shelf-close:hover {
+  background: var(--muted);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+/* ───────────────────── Episode List ───────────────────── */
+
+.ep-shelf-list {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 16px;
+  gap: 10px;
+}
+
+.ep-shelf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: var(--radius-md, 4px);
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--bg) 52%, var(--surface));
+  color: var(--ink);
+  transition: border-color 140ms var(--ease-atlas), background-color 140ms var(--ease-atlas);
+}
+
+.ep-shelf-card.is-featured {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--dawn-orange) 44%, var(--hairline));
+}
+
+.ep-shelf-card[data-selected="true"],
+.ep-shelf-card:focus-visible {
+  outline: 2px solid var(--lapis);
+  outline-offset: -1px;
+}
+
+.ep-shelf-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ep-shelf-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ep-shelf-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.ep-shelf-card.is-featured .ep-shelf-num {
+  color: var(--dawn-ink);
+}
+
+.ep-shelf-status {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs, 2px);
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ep-shelf-status--playable {
+  border-color: color-mix(in srgb, var(--dawn-orange) 45%, var(--hairline));
+  color: var(--dawn-ink);
+}
+
+.ep-shelf-lab-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs, 2px);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.ep-shelf-lab-name {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+.ep-shelf-card-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.ep-shelf-card.is-featured .ep-shelf-card-title {
+  font-size: 24px;
+}
+
+.ep-shelf-logline {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--foreground-secondary);
+  max-width: 62ch;
+}
+
+/* ───────────────────── Facts Row (Tabular Mono) ───────────────────── */
+
+.ep-shelf-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.ep-shelf-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ep-shelf-fact-sep {
+  opacity: 0.45;
+}
+
+/* ───────────────────── Actions & Creator Downloads ───────────────────── */
+
+.ep-shelf-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--hairline);
+}
+
+.ep-shelf-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ep-shelf-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: var(--radius-md, 4px);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-atlas), border-color 140ms var(--ease-atlas), color 140ms var(--ease-atlas);
+}
+
+.ep-shelf-btn:hover {
+  background: var(--muted);
+  border-color: var(--border-strong);
+}
+
+.ep-shelf-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* The ONE Dawn Orange solid fill CTA on the entire Episode Shelf (featured Episode 1) */
+.ep-shelf-btn--featured {
+  background: var(--dawn-orange);
+  border-color: var(--dawn-orange);
+  color: #1e1914;
+  font-weight: 600;
+}
+
+.ep-shelf-btn--featured:hover {
+  background: color-mix(in srgb, var(--dawn-orange) 88%, white);
+  border-color: var(--dawn-orange);
+}
+
+.ep-shelf-btn--secondary {
+  background: transparent;
+  border-color: var(--hairline);
+  color: var(--ink);
+}
+
+.ep-shelf-btn--secondary:hover {
+  border-color: var(--lapis);
+  color: var(--lapis);
+  background: var(--accent);
+}
+
+.ep-shelf-downloads {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ep-shelf-dl-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs, 2px);
+  border: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 140ms var(--ease-atlas), color 140ms var(--ease-atlas), background-color 140ms var(--ease-atlas);
+}
+
+.ep-shelf-dl-link:hover {
+  border-color: var(--lapis);
+  color: var(--lapis);
+  background: var(--accent);
+}
+
+.ep-shelf-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 18px;
+  border-top: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--bg) 60%, var(--surface));
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.ep-shelf-kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ───────────────────── Narrow / Mobile (< 900px) ───────────────────── */
+
+@media (max-width: 899px) {
+  .ep-shelf {
+    left: 0;
+    right: 0;
+    bottom: calc(56px + env(safe-area-inset-bottom));
+    width: 100%;
+    max-height: calc(100dvh - 108px - env(safe-area-inset-bottom));
+    border-radius: var(--radius-lg, 6px) var(--radius-lg, 6px) 0 0;
+    border-left: 0;
+    border-right: 0;
+  }
+
+  .ep-shelf-header {
+    padding: 14px 16px 12px;
+  }
+
+  .ep-shelf-list {
+    padding: 10px 12px 12px;
+  }
+
+  .ep-shelf-card {
+    padding: 14px;
+  }
+
+  .ep-shelf-btn {
+    min-height: 44px;
+  }
+
+  .ep-shelf-dl-link {
+    min-height: 36px;
+  }
+
+  .ep-shelf-footer {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ep-shelf-card,
+  .ep-shelf-btn,
+  .ep-shelf-dl-link,
+  .ep-shelf-close {
+    transition: none;
+  }
+}

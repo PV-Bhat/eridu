@@ -1,0 +1,120 @@
+/* ============================================================================
+ * OpenERiDU Sprint 3 — Inspector Policy Circuit Tablet (`policy/tablet.css`)
+ *
+ * Zero blur, <= 8px board container radius, crisp Twilight/Dawn surfaces.
+ * Default state contains ZERO visible DOM text nodes; ONLY explicit click on
+ * the collapsed `</>` icon reveals raw source (`whenText / doText / elseText`).
+ * ============================================================================ */
+
+.me-tablet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 92vw);
+  max-height: 78vh;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-board, 8px);
+  border: 1px solid var(--border-strong, #c9b9a8);
+  background: var(--surface, #fbf7f2);
+  color: var(--foreground, #1b2133);
+  box-shadow: var(--shadow-popover, 0 2px 8px rgba(26, 20, 14, 0.14), 0 14px 32px -10px rgba(26, 20, 14, 0.28));
+}
+
+.me-tablet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border, #e3d6c8);
+  margin-bottom: 8px;
+}
+
+.me-tablet-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.me-tablet-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.me-tablet-icon-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--radius-sm, 3px);
+  border: 1px solid var(--border, #e3d6c8);
+  background: var(--surface-recessed, #efe6dc);
+  color: var(--foreground-secondary, #43495c);
+  cursor: pointer;
+}
+
+.me-tablet-icon-btn:hover {
+  border-color: var(--border-strong, #c9b9a8);
+  color: var(--foreground, #1b2133);
+}
+
+.me-tablet-icon-btn[aria-expanded="true"] {
+  background: var(--primary-soft, rgba(232, 132, 107, 0.14));
+  border-color: var(--primary, #f08a45);
+  color: var(--primary-text, #a84a36);
+}
+
+.me-tablet-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.me-sunset-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md, 4px);
+  border: 1px dashed var(--border-strong, #c9b9a8);
+  background: var(--surface-recessed, #efe6dc);
+}
+
+.me-sunset-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.me-tablet-source {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: var(--radius-md, 4px);
+  border: 1px solid var(--border-strong, #c9b9a8);
+  background: var(--code-bg, #efe6dc);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--foreground, #1b2133);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.me-tablet-source-row {
+  margin-bottom: 6px;
+}
+
+.me-tablet-source-row:last-child {
+  margin-bottom: 0;
+}
+
+.me-tablet-source-key {
+  font-weight: 600;
+  color: var(--primary-text, #a84a36);
+  margin-right: 6px;
+}

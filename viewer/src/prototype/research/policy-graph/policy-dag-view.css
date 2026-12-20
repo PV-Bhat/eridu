@@ -1,0 +1,756 @@
+/* ============================================================================
+ * Project ERiDU — Policy Feedback Loop DAG (`policy-dag-view.css`, v12.3.0)
+ *
+ * Dawn-themed Archival Parchment (#f5efe3 / #faf6ee) & Nocturnal Folio
+ * (#121826 / #182033) interactive SVG feedback graph:
+ *   - 1px hairlines, radius <= 6px, zero pills, zero neon glows, zero pulses
+ *   - Newsreader titles, Inter controls, IBM Plex Mono tabular numerals
+ *   - Dawn Orange (#f08a45) closed loops, Lapis (#24476e) structure,
+ *     Kiln Vermilion (#994226) strictly for Act II warnings & keep=0 leaks
+ * ============================================================================ */
+
+.pdag-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background-color: var(--surface, #faf6ee);
+  background-image: var(--atlas-grain);
+  color: var(--ink, #1e1914);
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  border-radius: var(--radius-lg, 6px);
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.pdag-panel[data-theme="dark"] {
+  --bg: #121826;
+  --surface: #182033;
+  --ink: #f3ede6;
+  --hairline: rgba(243, 237, 230, 0.14);
+  --dawn-orange: #f08a45;
+  --dawn-ink: #ffb46b;
+  --lapis: #7ea6cf;
+  --vermilion: #d47652;
+  --muted-foreground: rgba(243, 237, 230, 0.7);
+  --border-strong: rgba(243, 237, 230, 0.3);
+}
+
+.pdag-mono {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ───────────────────── Header & Verdict Stamp ───────────────────── */
+
+.pdag-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 13px;
+  border-bottom: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+}
+
+.pdag-head-copy {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.pdag-title {
+  margin: 0;
+  font-family: var(--font-serif, "Newsreader", Georgia, serif);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--ink, #1e1914);
+  text-transform: none;
+}
+
+.pdag-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.7));
+  line-height: 1.38;
+}
+
+.pdag-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.pdag-verdict-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-xs, 2px);
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.pdag-verdict-badge.is-closed {
+  background: rgba(240, 138, 69, 0.12);
+  border-color: var(--dawn-orange, #f08a45);
+  color: var(--dawn-ink, #b4541c);
+}
+
+.pdag-verdict-badge.is-brittle {
+  background: color-mix(in srgb, var(--vermilion, #994226) 11%, transparent);
+  border-color: var(--vermilion, #994226);
+  color: var(--vermilion, #994226);
+}
+
+.pdag-verdict-glyph {
+  flex: none;
+}
+
+.pdag-close-btn {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  border-radius: var(--radius-sm, 3px);
+  background: transparent;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.7));
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pdag-close-btn:hover {
+  color: var(--ink, #1e1914);
+  border-color: var(--border-strong, rgba(30, 25, 20, 0.3));
+  background: var(--bg, #f5efe3);
+}
+
+/* ───────────────────── Showcase & Custom Tabs ───────────────────── */
+
+.pdag-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 18px;
+  background: var(--bg, #f5efe3);
+  border-bottom: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+}
+
+.pdag-tab {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  border-radius: var(--radius-sm, 3px);
+  background: var(--surface, #faf6ee);
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.72));
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.pdag-tab:hover {
+  border-color: var(--border-strong, rgba(30, 25, 20, 0.3));
+  color: var(--ink, #1e1914);
+}
+
+.pdag-tab.is-active {
+  border-color: var(--lapis, #24476e);
+  color: var(--ink, #1e1914);
+  box-shadow: inset 0 -2px 0 var(--dawn-orange, #f08a45);
+}
+
+.pdag-tab-id {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11.5px;
+}
+
+.pdag-tab-stat {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.65));
+}
+
+/* ───────────────────── Tabular Metrics Strip ───────────────────── */
+
+.pdag-metrics-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 10px 18px;
+  background: var(--surface, #faf6ee);
+  border-bottom: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+}
+
+.pdag-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pdag-metric-label {
+  font-size: 10.5px;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.65));
+  text-transform: none;
+}
+
+.pdag-metric-val {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink, #1e1914);
+}
+
+.pdag-metric-val.is-dawn {
+  color: var(--dawn-ink, #b4541c);
+}
+
+.pdag-metric-val.is-vermilion {
+  color: var(--vermilion, #994226);
+}
+
+.pdag-door-btn {
+  appearance: none;
+  margin-left: auto;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--lapis, #24476e);
+  border-radius: var(--radius-xs, 2px);
+  background: color-mix(in srgb, var(--lapis, #24476e) 8%, var(--surface, #faf6ee));
+  color: var(--lapis, #24476e);
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pdag-door-btn:hover {
+  background: color-mix(in srgb, var(--lapis, #24476e) 15%, var(--surface, #faf6ee));
+}
+
+/* ───────────────────── Custom Policy JSON Editor ───────────────────── */
+
+.pdag-custom-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 18px;
+  background: var(--bg, #f5efe3);
+  border-bottom: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+}
+
+.pdag-custom-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pdag-custom-label {
+  font-size: 11.5px;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.72));
+}
+
+.pdag-custom-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pdag-mini-btn {
+  appearance: none;
+  min-height: 25px;
+  padding: 0 8px;
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  border-radius: var(--radius-xs, 2px);
+  background: var(--surface, #faf6ee);
+  color: var(--ink, #1e1914);
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pdag-mini-btn:hover {
+  border-color: var(--lapis, #24476e);
+  color: var(--lapis, #24476e);
+}
+
+.pdag-custom-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong, rgba(30, 25, 20, 0.28));
+  border-radius: var(--radius-sm, 3px);
+  background: var(--surface, #faf6ee);
+  color: var(--ink, #1e1914);
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.pdag-custom-error {
+  margin: 0;
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--vermilion, #994226);
+}
+
+/* ───────────────────── Loop Selector & Legend Strip ───────────────────── */
+
+.pdag-loop-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 9px 18px;
+  background: var(--bg, #f5efe3);
+  border-bottom: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+}
+
+.pdag-loop-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pdag-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  border-radius: var(--radius-xs, 2px);
+  background: var(--surface, #faf6ee);
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.72));
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pdag-chip:hover {
+  border-color: var(--border-strong, rgba(30, 25, 20, 0.3));
+  color: var(--ink, #1e1914);
+}
+
+.pdag-chip.is-active {
+  border-color: var(--lapis, #24476e);
+  color: var(--ink, #1e1914);
+  background: color-mix(in srgb, var(--lapis, #24476e) 9%, var(--surface, #faf6ee));
+}
+
+.pdag-chip.is-dawn-chip.is-active {
+  border-color: var(--dawn-orange, #f08a45);
+  background: rgba(240, 138, 69, 0.13);
+  color: var(--dawn-ink, #b4541c);
+}
+
+.pdag-chip.is-vermilion-chip.is-active {
+  border-color: var(--vermilion, #994226);
+  background: color-mix(in srgb, var(--vermilion, #994226) 11%, var(--surface, #faf6ee));
+  color: var(--vermilion, #994226);
+}
+
+.pdag-chip-mark {
+  display: inline-block;
+  width: 8px;
+  height: 3px;
+  border-radius: 1px;
+}
+
+.pdag-chip-mark.is-dawn {
+  background: var(--dawn-orange, #f08a45);
+}
+
+.pdag-chip-mark.is-vermilion {
+  background: var(--vermilion, #994226);
+}
+
+.pdag-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.68));
+}
+
+.pdag-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pdag-legend-line {
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+}
+
+.pdag-legend-line.is-dawn {
+  background: var(--dawn-orange, #f08a45);
+}
+
+.pdag-legend-line.is-lapis {
+  background: var(--lapis, #24476e);
+}
+
+.pdag-legend-line.is-vermilion {
+  background: var(--vermilion, #994226);
+}
+
+/* ───────────────────── Interactive SVG Graph Canvas ───────────────────── */
+
+.pdag-canvas-wrap {
+  width: 100%;
+  overflow-x: auto;
+  background: var(--bg, #f5efe3);
+  border-bottom: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+}
+
+.pdag-svg {
+  display: block;
+  width: 100%;
+  min-width: 720px;
+  height: auto;
+  user-select: none;
+}
+
+.pdag-col-title {
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--muted-foreground, rgba(30, 25, 20, 0.7));
+}
+
+.pdag-col-rule {
+  stroke: var(--hairline, rgba(30, 25, 20, 0.14));
+  stroke-width: 1;
+}
+
+.pdag-marker-dawn {
+  fill: var(--dawn-orange, #f08a45);
+}
+
+.pdag-marker-lapis {
+  fill: var(--lapis, #24476e);
+}
+
+.pdag-marker-vermilion {
+  fill: var(--vermilion, #994226);
+}
+
+.pdag-marker-muted {
+  fill: var(--muted-foreground, rgba(30, 25, 20, 0.52));
+}
+
+.pdag-edge {
+  fill: none;
+  stroke-width: 1.25;
+  opacity: 0.42;
+  transition: opacity 140ms ease, stroke-width 140ms ease;
+}
+
+.pdag-edge--dawn {
+  stroke: var(--dawn-orange, #f08a45);
+  opacity: 0.62;
+}
+
+.pdag-edge--lapis {
+  stroke: var(--lapis, #24476e);
+  opacity: 0.5;
+}
+
+.pdag-edge--vermilion {
+  stroke: var(--vermilion, #994226);
+  opacity: 0.85;
+  stroke-dasharray: 5 3;
+}
+
+.pdag-edge--muted {
+  stroke: var(--muted-foreground, rgba(30, 25, 20, 0.45));
+}
+
+.pdag-edge.is-highlighted {
+  stroke-width: 2.3;
+  opacity: 1;
+}
+
+.pdag-edge.is-dimmed {
+  opacity: 0.12;
+}
+
+/* SVG Node Plates */
+
+.pdag-node {
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+
+.pdag-node.is-dimmed {
+  opacity: 0.24;
+}
+
+.pdag-node-rect {
+  fill: var(--surface, #faf6ee);
+  stroke: var(--hairline, rgba(30, 25, 20, 0.2));
+  stroke-width: 1;
+}
+
+.pdag-node:hover .pdag-node-rect,
+.pdag-node.is-highlighted .pdag-node-rect {
+  stroke: var(--lapis, #24476e);
+  stroke-width: 1.5;
+}
+
+.pdag-node.is-dawn.is-highlighted .pdag-node-rect {
+  stroke: var(--dawn-orange, #f08a45);
+  stroke-width: 1.6;
+}
+
+.pdag-node.is-vermilion .pdag-node-rect {
+  stroke: var(--vermilion, #994226);
+}
+
+.pdag-node.is-pinned .pdag-node-rect {
+  stroke-width: 2;
+}
+
+.pdag-node-bar {
+  fill: var(--lapis, #24476e);
+}
+
+.pdag-node.is-dawn .pdag-node-bar {
+  fill: var(--dawn-orange, #f08a45);
+}
+
+.pdag-node.is-vermilion .pdag-node-bar {
+  fill: var(--vermilion, #994226);
+}
+
+.pdag-node.is-unbuilt .pdag-node-bar,
+.pdag-node.is-dormant .pdag-node-bar {
+  fill: var(--muted-foreground, rgba(30, 25, 20, 0.35));
+}
+
+.pdag-node.is-resource .pdag-node-bar {
+  fill: color-mix(in srgb, var(--lapis, #24476e) 65%, var(--dawn-orange, #f08a45));
+}
+
+.pdag-node-label {
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-size: 11.5px;
+  font-weight: 500;
+  fill: var(--ink, #1e1914);
+}
+
+.pdag-node--policy .pdag-node-label {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 10.5px;
+}
+
+.pdag-node-sub {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  fill: var(--muted-foreground, rgba(30, 25, 20, 0.65));
+}
+
+.pdag-node.is-vermilion .pdag-node-sub {
+  fill: var(--vermilion, #994226);
+}
+
+/* ───────────────────── Footer Readout & Diagnostics ───────────────────── */
+
+.pdag-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  background: var(--surface, #faf6ee);
+}
+
+.pdag-readout {
+  padding: 13px 18px 15px;
+  border-right: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+}
+
+.pdag-readout-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pdag-readout-title {
+  font-family: var(--font-serif, "Newsreader", Georgia, serif);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink, #1e1914);
+}
+
+.pdag-readout-tag {
+  font-size: 10.5px;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.68));
+}
+
+.pdag-readout-tag.is-dawn {
+  color: var(--dawn-ink, #b4541c);
+}
+
+.pdag-readout-tag.is-vermilion {
+  color: var(--vermilion, #994226);
+}
+
+.pdag-readout-body {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--ink, #1e1914);
+  line-height: 1.45;
+}
+
+.pdag-edge-trace {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 10.5px;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.68));
+}
+
+.pdag-diagnostics {
+  padding: 13px 18px 15px;
+}
+
+.pdag-diag-heading {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.7));
+  margin-bottom: 7px;
+}
+
+.pdag-diag-clean {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dawn-ink, #b4541c);
+}
+
+.pdag-diag-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pdag-diag-item {
+  margin: 0;
+  padding: 0;
+}
+
+.pdag-diag-btn {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  border-left: 3px solid var(--lapis, #24476e);
+  border-radius: var(--radius-xs, 2px);
+  background: var(--bg, #f5efe3);
+  color: var(--ink, #1e1914);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pdag-diag-btn.is-warning {
+  border-left-color: var(--vermilion, #994226);
+}
+
+.pdag-diag-btn:hover,
+.pdag-diag-btn.is-active {
+  border-color: var(--lapis, #24476e);
+}
+
+.pdag-diag-btn.is-warning:hover,
+.pdag-diag-btn.is-warning.is-active {
+  border-color: var(--vermilion, #994226);
+}
+
+.pdag-diag-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink, #1e1914);
+}
+
+.pdag-diag-btn.is-warning .pdag-diag-title {
+  color: var(--vermilion, #994226);
+}
+
+.pdag-diag-detail {
+  font-size: 11px;
+  color: var(--muted-foreground, rgba(30, 25, 20, 0.72));
+  line-height: 1.38;
+}
+
+/* ───────────────────── Responsive & Reduced Motion ───────────────────── */
+
+@media (max-width: 899px) {
+  .pdag-head,
+  .pdag-tabs,
+  .pdag-metrics-bar,
+  .pdag-loop-strip,
+  .pdag-custom-box,
+  .pdag-readout,
+  .pdag-diagnostics {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .pdag-footer {
+    grid-template-columns: 1fr;
+  }
+
+  .pdag-readout {
+    border-right: 0;
+    border-bottom: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdag-tab,
+  .pdag-edge,
+  .pdag-node {
+    transition: none;
+  }
+}

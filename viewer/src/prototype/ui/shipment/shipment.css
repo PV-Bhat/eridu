@@ -1,0 +1,593 @@
+/* ============================================================================
+ * Open Eridu — Shipment & Ambient Entity Inspector (`ui/shipment/shipment.css`)
+ * Sprint 8 Track B (§III-C, Law 1–6): 0 hex, 0 rgba(), 0 uppercase, radius <= 6px
+ * ============================================================================ */
+
+.shp-route {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.shp-party {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.shp-party-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shp-place-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xs);
+  background: var(--bg);
+  color: var(--muted-foreground);
+}
+
+.shp-arrow {
+  flex: 1 1 28px;
+  display: flex;
+  align-items: center;
+  min-width: 24px;
+  color: var(--muted-foreground);
+}
+
+.shp-arrow::before {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-strong);
+}
+
+.shp-arrow::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-top: 1px solid var(--border-strong);
+  border-right: 1px solid var(--border-strong);
+  transform: rotate(45deg);
+  margin-left: -4px;
+}
+
+/* ── Hero 3D resource prop (96px) / walker portrait ──────────────────────── */
+
+.shp-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 14px 0 12px;
+}
+
+.shp-hero-media {
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.shp-hero-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.shp-hero-stat {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.shp-hero-sub {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* ── Dispatch provenance line ────────────────────────────────────────────── */
+
+.shp-dispatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.shp-policy-link {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--lapis);
+  border-radius: 0;
+  background: transparent;
+  color: var(--lapis);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.shp-policy-link:hover {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+/* ── Contextual actions (1 filled primary + secondary hairline/links) ────── */
+
+.shp-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.shp-primary-btn {
+  width: 100%;
+  min-height: 36px;
+  justify-content: center;
+}
+
+.shp-secondary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 12px;
+}
+
+.shp-link-btn {
+  appearance: none;
+  padding: 2px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--lapis);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.shp-link-btn:hover {
+  border-bottom-color: var(--lapis);
+}
+
+.shp-link-btn:focus-visible,
+.shp-policy-link:focus-visible,
+.shp-disclosure > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* ── Collapsible disclosures (Transfers & Vehicle) ───────────────────────── */
+
+.shp-disclosures {
+  display: flex;
+  flex-direction: column;
+}
+
+.shp-disclosure {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.shp-disclosure > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  user-select: none;
+}
+
+.shp-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.shp-disclosure > summary::before {
+  content: "\25B8";
+  display: inline-block;
+  width: 10px;
+  color: var(--muted-foreground);
+  transition: transform 120ms var(--ease-atlas);
+}
+
+.shp-disclosure[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.shp-disclosure-body {
+  padding: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shp-leg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shp-leg-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.shp-leg-qty {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.shp-leg-route {
+  color: var(--muted-foreground);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shp-vehicle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.shp-vehicle-thumb {
+  flex: none;
+  width: 68px;
+  height: 68px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.shp-vehicle-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.shp-vehicle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.shp-vehicle-label {
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.shp-vehicle-note {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* ── Bottom editorial commentary (clean prose, NO quotation marks!) ──────── */
+
+.shp-note {
+  margin: 12px 0 0;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.48;
+}
+
+.shp-gov-inline {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: -2px;
+  padding: 0 2px 1px;
+  margin: 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: color 130ms var(--ease-atlas), border-color 130ms var(--ease-atlas);
+}
+
+.shp-gov-inline:hover {
+  color: var(--lapis);
+  border-bottom-color: var(--lapis);
+}
+
+.shp-gov-inline:focus-visible,
+.shp-another-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* ── Centered click-outside NPC conversation dialog (Caesar V archival) ──── */
+
+@keyframes shpNpcEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.shp-npc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+
+.shp-npc-dialog {
+  width: min(512px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 22px 18px;
+  background-color: var(--surface);
+  background-image: var(--atlas-grain);
+  border: 1px solid var(--border-strong);
+  border-top: 2px solid var(--dawn-orange);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  color: var(--ink);
+  animation: shpNpcEnter 180ms var(--ease-atlas);
+}
+
+.shp-npc-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.shp-npc-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.shp-npc-name {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+.shp-npc-subtitle {
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.shp-npc-close {
+  appearance: none;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.shp-npc-close:hover {
+  background: var(--bg);
+  border-color: var(--hairline);
+  color: var(--ink);
+}
+
+.shp-npc-close:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.shp-npc-body {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.shp-npc-portrait {
+  flex: none;
+  width: 116px;
+  height: 128px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--dawn-orange) 9%, var(--bg)),
+    var(--bg)
+  );
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.shp-npc-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+.shp-place-glyph--lg {
+  width: 44px;
+  height: 44px;
+  font-family: var(--font-serif);
+  font-size: 20px;
+}
+
+.shp-npc-dialogue {
+  margin: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.54;
+}
+
+.shp-npc-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.shp-npc-footer-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.shp-link-btn--gov {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.shp-another-btn {
+  appearance: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-atlas), color 140ms var(--ease-atlas), background-color 140ms var(--ease-atlas);
+}
+
+.shp-another-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shp-npc-dialog {
+    animation: none;
+  }
+}
+
+.shp-npc-locate-btn {
+  min-height: 32px;
+  padding-inline: 14px;
+}
+
+@media (max-width: 520px) {
+  .shp-npc-body {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .shp-npc-footer {
+    justify-content: center;
+  }
+}

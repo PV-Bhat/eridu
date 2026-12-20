@@ -11,4 +11,9 @@ research-runs/
 viewer/fixtures/scale-run/
 *.egg-info/
 *_REVIEW_LOG.txt
+.worktrees/
+old-worktree-files/
+viewer/renders/
+viewer/output/
+viewer/public/packs/
 

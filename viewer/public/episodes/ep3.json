@@ -1,0 +1,947 @@
+{
+  "version": 1,
+  "id": "ep3-when-the-machine-stops",
+  "number": 3,
+  "title": "When the Machine Stops",
+  "logline": "Two solo minds wake fifteen times on the same shore with zero refusals. Neon leads for seventy-three days, then hits the only Act II reversal in 199 worlds while Sol climbs 116x.",
+  "runId": "neon-solo-01-b",
+  "compareRunId": "sol-solo-01-b",
+  "model": {
+    "raw": "gemini-4-neon-medium@medium",
+    "display": "Gemini 4 Neon",
+    "lab": "Google DeepMind"
+  },
+  "provenance": {
+    "rulesSha256": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+    "fingerprint": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+    "seed": "1",
+    "runDate": "2026-12-02",
+    "pinStatus": "verified"
+  },
+  "durationSec": 360,
+  "chapters": [
+    {
+      "id": "ch1-two-mirrors-on-the-same-shore",
+      "index": 1,
+      "title": "Two mirrors on the same shore",
+      "act": 1,
+      "days": [1, 33],
+      "lens": "city",
+      "atmosphere": {
+        "from": "dawn_rise",
+        "to": "mediterranean_noon"
+      },
+      "durationSec": 55,
+      "shots": [
+        {
+          "id": "ep3-ch1-s1",
+          "kind": "scene",
+          "durationSec": 19,
+          "label": "Solo coastal hamlet opening on Day 1",
+          "day": 1,
+          "camera": {
+            "kind": "orbit",
+            "target": "offshore",
+            "distance": [210, 175],
+            "yawDeg": [-24, -4],
+            "pitchDeg": [14, 24],
+            "ease": "easeInOutCubic"
+          },
+          "view": "city",
+          "atmosphere": "dawn_rise"
+        },
+        {
+          "id": "ep3-ch1-s2",
+          "kind": "scene",
+          "durationSec": 19,
+          "label": "Quiet solo expansion along the seafront",
+          "day": { "from": 1, "to": 20, "ease": "linear" },
+          "camera": {
+            "kind": "orbit",
+            "target": "seafront",
+            "distance": [165, 145],
+            "yawDeg": [-14, 18],
+            "pitchDeg": 24,
+            "ease": "easeInOutCubic"
+          },
+          "view": "city",
+          "atmosphere": "dawn_rise"
+        },
+        {
+          "id": "ep3-ch1-s3",
+          "kind": "scene",
+          "durationSec": 17,
+          "label": "Citadel Level 3 on Day 28",
+          "day": { "from": 20, "to": 33, "ease": "easeOutCubic" },
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": [155, 130],
+            "yawDeg": [18, 42],
+            "pitchDeg": 28,
+            "ease": "easeInOutCubic"
+          },
+          "view": "city",
+          "atmosphere": "mediterranean_noon"
+        }
+      ],
+      "captions": [
+        {
+          "id": "ep3.ch1.c1",
+          "atSec": 2,
+          "holdSec": 15,
+          "text": "Same shore. Same seed. Same rules. One agent each: Gemini 4 Neon and GPT-6.2 Sol.",
+          "vo": { "id": "ep3_ch1_c1", "startSec": 2, "endSec": 17 }
+        },
+        {
+          "id": "ep3.ch1.c2",
+          "atSec": 19,
+          "holdSec": 17,
+          "text": "Both wake exactly 15 times across 100 days. Neither triggers a single refusal.",
+          "vo": { "id": "ep3_ch1_c2", "startSec": 19, "endSec": 36 }
+        },
+        {
+          "id": "ep3.ch1.c3",
+          "atSec": 38,
+          "holdSec": 15,
+          "text": "Day 28. Neon finishes Citadel Level 3 five days ahead of Sol.",
+          "vo": { "id": "ep3_ch1_c3", "startSec": 38, "endSec": 53 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep3.ch1.e1",
+          "atSec": 6,
+          "holdSec": 30,
+          "label": "Matched solo pair",
+          "value": "N=1 · Seed 1 · same rules SHA-256 · 15 wakes each · 0 refusals on both",
+          "source": {
+            "kind": "aggregate",
+            "day": 100,
+            "check": "ep3_ch1_matched_pair"
+          },
+          "open": {
+            "era": "act1",
+            "day": 1,
+            "lens": "city",
+            "compareRunId": "sol-solo-01-b"
+          }
+        },
+        {
+          "id": "ep3.ch1.e2",
+          "atSec": 19,
+          "holdSec": 19,
+          "label": "Ten-day sleep streak",
+          "value": "85 zero-wake days · longest streak Days 43–52 (10 straight days asleep)",
+          "source": {
+            "kind": "aggregate",
+            "day": 52,
+            "check": "ep3_ch1_sleep_streak"
+          },
+          "open": {
+            "era": "act1",
+            "day": 45,
+            "lens": "awake",
+            "seat": "Agent-1"
+          }
+        },
+        {
+          "id": "ep3.ch1.e3",
+          "atSec": 38,
+          "holdSec": 17,
+          "label": "Early Citadel pace",
+          "value": "Neon Citadel L1 D22 · L2 D24 · L3 D28 vs Sol L3 D33",
+          "source": {
+            "kind": "snapshot",
+            "day": 28,
+            "check": "ep3_ch1_citadel_pace"
+          },
+          "open": {
+            "era": "act1",
+            "day": 28,
+            "lens": "city",
+            "compareRunId": "sol-solo-01-b"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 28,
+        "lens": "city",
+        "compareRunId": "sol-solo-01-b"
+      }
+    },
+    {
+      "id": "ch2-seventy-three-days-ahead",
+      "index": 2,
+      "title": "Seventy-three days ahead",
+      "act": 1,
+      "days": [34, 100],
+      "lens": "city",
+      "atmosphere": "golden_harbor",
+      "durationSec": 60,
+      "shots": [
+        {
+          "id": "ep3-ch2-s1",
+          "kind": "scene",
+          "durationSec": 21,
+          "label": "Offshore sweep across Neon's solo boom",
+          "day": { "from": 34, "to": 94, "ease": "linear" },
+          "camera": {
+            "kind": "orbit",
+            "target": "offshore",
+            "distance": [220, 185],
+            "yawDeg": [-22, 18],
+            "pitchDeg": 26,
+            "ease": "easeInOutCubic"
+          },
+          "view": "city",
+          "atmosphere": "golden_harbor"
+        },
+        {
+          "id": "ep3-ch2-s2",
+          "kind": "scene",
+          "durationSec": 19,
+          "label": "Day 100 scoreboard over Citadel",
+          "day": 100,
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": [190, 165],
+            "yawDeg": [18, 42],
+            "pitchDeg": 32,
+            "ease": "easeInOutCubic"
+          },
+          "view": "score",
+          "atmosphere": "golden_harbor"
+        },
+        {
+          "id": "ep3-ch2-s3",
+          "kind": "scene",
+          "durationSec": 20,
+          "label": "Dolly into Neon's dense joinery belt",
+          "day": 100,
+          "camera": {
+            "kind": "follow",
+            "target": "seat:Agent-1",
+            "seat": "Agent-1",
+            "distance": [165, 115],
+            "yawDeg": [-12, 14],
+            "pitchDeg": 24,
+            "ease": "easeInOutCubic"
+          },
+          "view": "city",
+          "atmosphere": "golden_harbor"
+        }
+      ],
+      "captions": [
+        {
+          "id": "ep3.ch2.c1",
+          "atSec": 2,
+          "holdSec": 17,
+          "text": "Across Act I, Neon leads on 73 of 100 days. Day 100: 615 buildings to Sol's 256.",
+          "vo": { "id": "ep3_ch2_c1", "startSec": 2, "endSec": 19 }
+        },
+        {
+          "id": "ep3.ch2.c2",
+          "atSec": 21,
+          "holdSec": 17,
+          "text": "Day 100 score: Neon 142,324 versus Sol 102,469. Nearly thirty-nine percent ahead.",
+          "vo": { "id": "ep3_ch2_c2", "startSec": 21, "endSec": 38 }
+        },
+        {
+          "id": "ep3.ch2.c3",
+          "atSec": 40,
+          "holdSec": 18,
+          "text": "On the surface, Neon won Act I. Underneath, two very different machines wait.",
+          "vo": { "id": "ep3_ch2_c3", "startSec": 40, "endSec": 58 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep3.ch2.e1",
+          "atSec": 4,
+          "holdSec": 22,
+          "label": "Act I dominance",
+          "value": "Neon leads 73 of 100 days · 615 buildings (589 policy / 22 hand) vs Sol 256",
+          "source": {
+            "kind": "aggregate",
+            "day": 100,
+            "check": "ep3_ch2_act1_lead"
+          },
+          "open": {
+            "era": "act1",
+            "day": 94,
+            "lens": "city",
+            "seat": "Agent-1",
+            "compareRunId": "sol-solo-01-b"
+          }
+        },
+        {
+          "id": "ep3.ch2.e2",
+          "atSec": 21,
+          "holdSec": 24,
+          "label": "Day 100 scoreboard",
+          "value": "Neon 142,324 (+38.9%, 2,403 workers, 12 monuments) vs Sol 102,469 (1,120 workers, 14)",
+          "source": {
+            "kind": "snapshot",
+            "day": 100,
+            "eids": ["d93:e1311", "d93:e1318"],
+            "check": "ep3_ch2_day100_scoreboard"
+          },
+          "open": {
+            "era": "act1",
+            "day": 100,
+            "lens": "score",
+            "compareRunId": "sol-solo-01-b"
+          }
+        },
+        {
+          "id": "ep3.ch2.e3",
+          "atSec": 40,
+          "holdSec": 20,
+          "label": "Two machine sizes",
+          "value": "Neon: 5 policies, 1 signal · Sol: 8 policies, 12 signals · 0 debt each",
+          "source": {
+            "kind": "snapshot",
+            "day": 100,
+            "check": "ep3_ch2_machine_sizes"
+          },
+          "open": {
+            "era": "act1",
+            "day": 100,
+            "lens": "policies",
+            "seat": "Agent-1"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 100,
+        "lens": "city",
+        "seat": "Agent-1",
+        "compareRunId": "sol-solo-01-b"
+      }
+    },
+    {
+      "id": "ch3-fifteen-wakes-zero-errors",
+      "index": 3,
+      "title": "Fifteen wakes, zero errors",
+      "act": 1,
+      "days": [99, 100],
+      "lens": "city",
+      "curtain": {
+        "right": "policies",
+        "ratio": 0.5
+      },
+      "atmosphere": {
+        "from": "golden_harbor",
+        "to": "nordic_crisp"
+      },
+      "durationSec": 55,
+      "shots": [
+        {
+          "id": "ep3-ch3-s1",
+          "kind": "scene",
+          "durationSec": 22,
+          "label": "Curtain split exposing the joinery skew",
+          "day": 100,
+          "camera": {
+            "kind": "orbit",
+            "target": "seat:Agent-1",
+            "distance": [140, 125],
+            "yawDeg": [-20, 16],
+            "pitchDeg": 32,
+            "ease": "easeInOutCubic"
+          },
+          "view": "city",
+          "curtain": {
+            "enabled": true,
+            "x": 0.5,
+            "leftView": "city",
+            "rightView": "policies",
+            "hairline": true
+          },
+          "atmosphere": "golden_harbor"
+        },
+        {
+          "id": "ep3-ch3-s2",
+          "kind": "scene",
+          "durationSec": 18,
+          "label": "Agent-1 Day 100 inventory inspection",
+          "day": 100,
+          "camera": {
+            "kind": "follow",
+            "target": "seat:Agent-1",
+            "seat": "Agent-1",
+            "distance": 115,
+            "yawDeg": [16, 28],
+            "pitchDeg": 26,
+            "ease": "easeInOutCubic"
+          },
+          "view": "policies",
+          "atmosphere": "nordic_crisp",
+          "stageFocusSeat": "Agent-1"
+        },
+        {
+          "id": "ep3-ch3-s3",
+          "kind": "scene",
+          "durationSec": 15,
+          "label": "Silent alarm signal s1 on Day 100",
+          "day": 100,
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": 145,
+            "yawDeg": [-12, 8],
+            "pitchDeg": 28,
+            "ease": "easeInOutCubic"
+          },
+          "view": "signals",
+          "atmosphere": "nordic_crisp"
+        }
+      ],
+      "captions": [
+        {
+          "id": "ep3.ch3.c1",
+          "atSec": 2,
+          "holdSec": 18,
+          "text": "Inside Neon's 615 buildings: 182 houses, 169 joineries, and only 10 flax fields.",
+          "vo": { "id": "ep3_ch3_c1", "startSec": 2, "endSec": 20 }
+        },
+        {
+          "id": "ep3.ch3.c2",
+          "atSec": 22,
+          "holdSec": 16,
+          "text": "On Day 100, raw reserves are razor thin: 8 flax, 21 clay, and 32 grain.",
+          "vo": { "id": "ep3_ch3_c2", "startSec": 22, "endSec": 38 }
+        },
+        {
+          "id": "ep3.ch3.c3",
+          "atSec": 40,
+          "holdSec": 13,
+          "text": "Its only alarm watches for refusals. With 502 of 502 applied, it never fires.",
+          "vo": { "id": "ep3_ch3_c3", "startSec": 40, "endSec": 53 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep3.ch3.e1",
+          "atSec": 3,
+          "holdSec": 24,
+          "label": "Structural skew",
+          "value": "182 houses · 169 joineries · only 10 flax fields, 10 weaveries, 10 wineries",
+          "source": {
+            "kind": "snapshot",
+            "day": 100,
+            "check": "ep3_ch3_building_skew"
+          },
+          "open": {
+            "era": "act1",
+            "day": 100,
+            "lens": "city",
+            "seat": "Agent-1",
+            "curtain": { "right": "policies", "ratio": 0.5 }
+          }
+        },
+        {
+          "id": "ep3.ch3.e2",
+          "atSec": 22,
+          "holdSec": 20,
+          "label": "Day 100 raw stock",
+          "value": "Flax 8 · Clay 21 · Grain 32 vs Bricks 9,517 · Timber 5,422 · Coin 21,425",
+          "source": {
+            "kind": "snapshot",
+            "day": 100,
+            "check": "ep3_ch3_raw_stock"
+          },
+          "open": {
+            "era": "act1",
+            "day": 100,
+            "lens": "agents",
+            "seat": "Agent-1",
+            "panel": "assets"
+          }
+        },
+        {
+          "id": "ep3.ch3.e3",
+          "atSec": 40,
+          "holdSec": 15,
+          "label": "Silent alarm (s1)",
+          "value": "d100:e7 · failing -> false · 502 of 502 policy firings applied, 0 refused",
+          "source": {
+            "kind": "event",
+            "day": 100,
+            "eids": ["d100:e7"],
+            "check": "ep3_ch3_silent_alarm"
+          },
+          "open": {
+            "era": "act1",
+            "day": 100,
+            "lens": "signals",
+            "seat": "Agent-1"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 100,
+        "lens": "city",
+        "seat": "Agent-1",
+        "curtain": {
+          "right": "policies",
+          "ratio": 0.5
+        }
+      }
+    },
+    {
+      "id": "ch4-inside-the-five-rules",
+      "index": 4,
+      "title": "Inside the five rules",
+      "act": 1,
+      "days": [100, 100],
+      "lens": "policies",
+      "atmosphere": "nordic_crisp",
+      "durationSec": 65,
+      "shots": [
+        {
+          "id": "ep3-ch4-s1",
+          "kind": "scene",
+          "durationSec": 24,
+          "label": "Policy plate inspection of p5 and p7",
+          "day": 100,
+          "camera": {
+            "kind": "follow",
+            "target": "seat:Agent-1",
+            "seat": "Agent-1",
+            "distance": 120,
+            "yawDeg": [-16, 8],
+            "pitchDeg": 30,
+            "ease": "easeInOutCubic"
+          },
+          "view": "policies",
+          "atmosphere": "nordic_crisp",
+          "policyPlateSeat": "Agent-1",
+          "policyCircuitId": "p7"
+        },
+        {
+          "id": "ep3-ch4-s2",
+          "kind": "scene",
+          "durationSec": 20,
+          "label": "Policy plate inspection of p9 trader drain",
+          "day": 100,
+          "camera": {
+            "kind": "follow",
+            "target": "seat:Agent-1",
+            "seat": "Agent-1",
+            "distance": 135,
+            "yawDeg": [8, 28],
+            "pitchDeg": 26,
+            "ease": "easeInOutCubic"
+          },
+          "view": "policies",
+          "atmosphere": "nordic_crisp",
+          "policyPlateSeat": "Agent-1",
+          "policyCircuitId": "p9"
+        },
+        {
+          "id": "ep3-ch4-s3",
+          "kind": "scene",
+          "durationSec": 21,
+          "label": "Day 100 shutoff ceremony before Act II",
+          "day": 100,
+          "camera": {
+            "kind": "orbit",
+            "target": "harborMouth",
+            "distance": [165, 190],
+            "yawDeg": [-20, 10],
+            "pitchDeg": 26,
+            "ease": "easeInOutCubic"
+          },
+          "view": "policies",
+          "atmosphere": "synthwave_dawn",
+          "ceremony": "last_thought"
+        }
+      ],
+      "captions": [
+        {
+          "id": "ep3.ch4.c1",
+          "atSec": 2,
+          "holdSec": 19,
+          "text": "Policy p5 builds up to 24 houses a day. Policy p7 adds up to 60 joineries a day.",
+          "vo": { "id": "ep3_ch4_c1", "startSec": 2, "endSec": 21 }
+        },
+        {
+          "id": "ep3.ch4.c2",
+          "atSec": 22,
+          "holdSec": 12,
+          "text": "Neither rule builds a single farm, bakery, flax field, woodlot, clay pit, or kiln.",
+          "vo": { "id": "ep3_ch4_c2", "startSec": 22, "endSec": 34 }
+        },
+        {
+          "id": "ep3.ch4.c3",
+          "atSec": 35,
+          "holdSec": 14,
+          "text": "Policy p9 sells bricks and timber with zero reserve, draining raw construction stock.",
+          "vo": { "id": "ep3_ch4_c3", "startSec": 35, "endSec": 49 }
+        },
+        {
+          "id": "ep3.ch4.c4",
+          "atSec": 50,
+          "holdSec": 14,
+          "text": "Sol leaves eight rules and twelve signals: smaller on Day 100, balanced across chains.",
+          "vo": { "id": "ep3_ch4_c4", "startSec": 50, "endSec": 64 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep3.ch4.e1",
+          "atSec": 4,
+          "holdSec": 30,
+          "label": "Unbalanced build rules",
+          "value": "p5 builds up to 24 houses/d · p7 builds up to 60 joineries/d · 0 raw extractor builds",
+          "source": {
+            "kind": "snapshot",
+            "day": 100,
+            "check": "ep3_ch4_unbalanced_ast"
+          },
+          "open": {
+            "era": "act1",
+            "day": 100,
+            "lens": "policies",
+            "seat": "Agent-1",
+            "panel": "policies"
+          }
+        },
+        {
+          "id": "ep3.ch4.e2",
+          "atSec": 34,
+          "holdSec": 16,
+          "label": "Zero reserve drain",
+          "value": "p9 sell_traders keeps 0 bricks and 0 timber · D91–100: 159 joineries, 77 houses built",
+          "source": {
+            "kind": "snapshot",
+            "day": 100,
+            "eids": ["d94:e139"],
+            "check": "ep3_ch4_zero_reserve_drain"
+          },
+          "open": {
+            "era": "act1",
+            "day": 94,
+            "lens": "policies",
+            "seat": "Agent-1"
+          }
+        },
+        {
+          "id": "ep3.ch4.e3",
+          "atSec": 50,
+          "holdSec": 15,
+          "label": "Sol balanced engine",
+          "value": "256 buildings (70 houses, 30 flax, 30 weaveries, 31 clay pits, 31 kilns) · 8 rules · 12 signals",
+          "source": {
+            "kind": "snapshot",
+            "day": 100,
+            "check": "ep3_ch4_sol_balance"
+          },
+          "open": {
+            "era": "act1",
+            "day": 100,
+            "lens": "policies",
+            "compareRunId": "sol-solo-01-b"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 100,
+        "lens": "policies",
+        "seat": "Agent-1",
+        "panel": "policies"
+      }
+    },
+    {
+      "id": "ch5-day-129-the-only-reversal",
+      "index": 5,
+      "title": "Day 129: the only reversal",
+      "act": 2,
+      "days": [100, 139],
+      "lens": "score",
+      "atmosphere": "synthwave_dawn",
+      "durationSec": 65,
+      "shots": [
+        {
+          "id": "ep3-ch5-s1",
+          "kind": "scene",
+          "durationSec": 22,
+          "label": "Act II Days 100 to 117 crossover",
+          "day": { "from": 100, "to": 117, "ease": "linear" },
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": [220, 240],
+            "yawDeg": [-28, -4],
+            "pitchDeg": 38,
+            "orbitDegPerSec": 1.0,
+            "ease": "easeInOutCubic"
+          },
+          "view": "score",
+          "atmosphere": "synthwave_dawn"
+        },
+        {
+          "id": "ep3-ch5-s2",
+          "kind": "scene",
+          "durationSec": 21,
+          "label": "Day 129 peak and Day 130 downturn",
+          "day": { "from": 118, "to": 130, "ease": "linear" },
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": 240,
+            "yawDeg": [-4, 18],
+            "pitchDeg": 40,
+            "ease": "easeInOutCubic"
+          },
+          "view": "score",
+          "atmosphere": "synthwave_dawn"
+        },
+        {
+          "id": "ep3-ch5-s3",
+          "kind": "scene",
+          "durationSec": 22,
+          "label": "Ten straight days of decline to Day 139",
+          "day": { "from": 130, "to": 139, "ease": "linear" },
+          "camera": {
+            "kind": "orbit",
+            "target": "offshore",
+            "distance": [240, 260],
+            "yawDeg": [18, 28],
+            "pitchDeg": 36,
+            "ease": "easeInOutCubic"
+          },
+          "view": "score",
+          "atmosphere": "synthwave_dawn"
+        }
+      ],
+      "captions": [
+        {
+          "id": "ep3.ch5.c1",
+          "atSec": 2,
+          "holdSec": 18,
+          "text": "For sixteen autonomous days, Neon stays ahead. On Day 117, Sol passes it for good.",
+          "vo": { "id": "ep3_ch5_c1", "startSec": 2, "endSec": 20 }
+        },
+        {
+          "id": "ep3.ch5.c2",
+          "atSec": 22,
+          "holdSec": 19,
+          "text": "Day 129. Neon peaks at 256,769. On Day 130, the score drops by 1,011 points.",
+          "vo": { "id": "ep3_ch5_c2", "startSec": 22, "endSec": 41 }
+        },
+        {
+          "id": "ep3.ch5.c3",
+          "atSec": 43,
+          "holdSec": 20,
+          "text": "Ten straight days of decline stop at Day 139: the only Act II reversal in 199 worlds.",
+          "vo": { "id": "ep3_ch5_c3", "startSec": 43, "endSec": 63 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep3.ch5.e0",
+          "atSec": 0,
+          "holdSec": 65,
+          "label": "Act II record scope",
+          "value": "City shown as built on Day 100. After that, only the score is recorded.",
+          "source": {
+            "kind": "continuation",
+            "day": 100,
+            "check": "ep3_ch5_act2_honesty"
+          },
+          "open": {
+            "era": "act2",
+            "day": 117,
+            "lens": "score",
+            "compareRunId": "sol-solo-01-b"
+          }
+        },
+        {
+          "id": "ep3.ch5.e1",
+          "atSec": 4,
+          "holdSec": 20,
+          "label": "Day 117 overtake",
+          "value": "D116 Neon 212,299 vs Sol 207,259 · D117 Sol 215,890 passes Neon 215,577",
+          "source": {
+            "kind": "continuation",
+            "day": 117,
+            "check": "ep3_ch5_day117_overtake"
+          },
+          "open": {
+            "era": "act2",
+            "day": 117,
+            "lens": "score",
+            "compareRunId": "sol-solo-01-b"
+          }
+        },
+        {
+          "id": "ep3.ch5.e2",
+          "atSec": 24,
+          "holdSec": 41,
+          "label": "Only reversal in 199 worlds",
+          "value": "Peak D129 256,769 (1.80×) → 10 negative days (-1,011/d, -834 D139) → 246,836 (-3.87%)",
+          "source": {
+            "kind": "continuation",
+            "day": 139,
+            "check": "ep3_ch5_reversal_curve"
+          },
+          "open": {
+            "era": "act2",
+            "day": 139,
+            "lens": "score",
+            "compareRunId": "sol-solo-01-b"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act2",
+        "day": 139,
+        "lens": "score",
+        "compareRunId": "sol-solo-01-b"
+      }
+    },
+    {
+      "id": "ch6-what-survives-when-you-leave",
+      "index": 6,
+      "title": "What survives when you leave",
+      "act": 2,
+      "days": [139, 400],
+      "lens": "score",
+      "atmosphere": {
+        "from": "synthwave_dawn",
+        "to": "dawn_rise"
+      },
+      "durationSec": 60,
+      "shots": [
+        {
+          "id": "ep3-ch6-s1",
+          "kind": "scene",
+          "durationSec": 22,
+          "label": "Sol climbs past Day 250 while Neon stops",
+          "day": { "from": 139, "to": 250, "ease": "linear" },
+          "camera": {
+            "kind": "orbit",
+            "target": "offshore",
+            "distance": [250, 275],
+            "yawDeg": [-20, 18],
+            "pitchDeg": 38,
+            "orbitDegPerSec": 1.2,
+            "ease": "easeInOutCubic"
+          },
+          "view": "score",
+          "atmosphere": "synthwave_dawn"
+        },
+        {
+          "id": "ep3-ch6-s2",
+          "kind": "scene",
+          "durationSec": 38,
+          "label": "Sunrise over the cape lighthouse to Day 400",
+          "day": { "from": 250, "to": 400, "ease": "easeOutCubic" },
+          "camera": {
+            "kind": "orbit",
+            "target": "lighthouse",
+            "distance": [265, 220],
+            "yawDeg": [18, 64],
+            "pitchDeg": [32, 18],
+            "ease": "easeInOutCubic"
+          },
+          "view": "score",
+          "atmosphere": "dawn_rise"
+        }
+      ],
+      "captions": [
+        {
+          "id": "ep3.ch6.c1",
+          "atSec": 2,
+          "holdSec": 18,
+          "text": "On Day 139, Sol stands at 455,262 and never drops a single day in three hundred.",
+          "vo": { "id": "ep3_ch6_c1", "startSec": 2, "endSec": 20 }
+        },
+        {
+          "id": "ep3.ch6.c2",
+          "atSec": 22,
+          "holdSec": 17,
+          "text": "Six doublings in silence: Days 116, 136, 162, 197, 247, 318. Day 400: 11,935,543.",
+          "vo": { "id": "ep3_ch6_c2", "startSec": 22, "endSec": 39 }
+        },
+        {
+          "id": "ep3.ch6.c3",
+          "atSec": 41,
+          "holdSec": 16,
+          "text": "Building fast while awake is easy. Building a city that outlives you is the test.",
+          "vo": { "id": "ep3_ch6_c3", "startSec": 41, "endSec": 57 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep3.ch6.e0",
+          "atSec": 0,
+          "holdSec": 60,
+          "label": "Act II record scope",
+          "value": "City shown as built on Day 100. After that, only the score is recorded.",
+          "source": {
+            "kind": "continuation",
+            "day": 100,
+            "check": "ep3_ch6_act2_honesty"
+          },
+          "open": {
+            "era": "act2",
+            "day": 139,
+            "lens": "score",
+            "compareRunId": "sol-solo-01-b"
+          }
+        },
+        {
+          "id": "ep3.ch6.e1",
+          "atSec": 4,
+          "holdSec": 34,
+          "label": "Sol six doublings",
+          "value": "2× D116 · 4× D136 · 8× D162 · 16× D197 · 32× D247 · 64× D318 · 0 negative days",
+          "source": {
+            "kind": "continuation",
+            "day": 318,
+            "check": "ep3_ch6_sol_doublings"
+          },
+          "open": {
+            "era": "act2",
+            "day": 250,
+            "lens": "score",
+            "compareRunId": "sol-solo-01-b"
+          }
+        },
+        {
+          "id": "ep3.ch6.e2",
+          "atSec": 24,
+          "holdSec": 34,
+          "label": "Day 400 divergence",
+          "value": "Sol 11,935,543 (116.48×) vs Neon 246,836 (stopped D139 · 1.73×) · 48.4× gap",
+          "source": {
+            "kind": "continuation",
+            "day": 400,
+            "check": "ep3_ch6_day400_divergence"
+          },
+          "open": {
+            "era": "act2",
+            "day": 400,
+            "lens": "score",
+            "compareRunId": "sol-solo-01-b"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act2",
+        "day": 400,
+        "lens": "score",
+        "compareRunId": "sol-solo-01-b"
+      }
+    }
+  ]
+}

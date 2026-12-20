@@ -9,8 +9,8 @@
  *     smelter/forge tier, peristyle treasury hall, corbeled chancery hall)
  *   - 6 Setback Transitions (stepped ziggurat collar, belvedere colonnade, palm oasis terrace,
  *     aqueduct cascade ledge, tiled cloister collar, bronze sky-gallery collar)
- *   - 6 Architectural Crowns (terracotta hipped lantern, 8-ribbed lapis dome, gilded armillary
- *     observatory, bronze stepped spire, twin-axis badgir wind-catchers, hanging oasis sanctuary)
+ *   - 6 Architectural Crowns (terracotta hipped lantern, 8-ribbed lapis dome, tholos
+ *     lantern, bronze stepped spire, twin-axis badgir wind-catchers, hanging oasis sanctuary)
  *   - 4 Side Wing Accents (none, corner watch turrets, flying stone buttresses, brazier pylons)
  *
  * Every module is 100% socket-snapped and structurally grounded (zero floating boxes), split
@@ -155,6 +155,11 @@ function sha256HexSync(input: string): string {
 
 // ---------------------------------------------------------------- Canonical Normalization, Metrics, Validation & Hash
 
+// Keep persisted IDs intact for cross-runtime serialization and resolve only at lookup.
+function resolveCrown(id: string) {
+  return MODULAR_MODULES_BY_ID.get(id === "gilded_armillary_observatory" ? "tholos_lantern" : id);
+}
+
 function round1(v: number): number {
   return Math.round(v * 10) / 10;
 }
@@ -199,7 +204,7 @@ export function canonicalModularSpecHash(stack: Partial<ModularStackSpec>): stri
 export function computeModularStackMetrics(stack: Partial<ModularStackSpec>): ModularStackMetrics {
   const norm = normalizeModularStack(stack);
   const baseDef = MODULAR_MODULES_BY_ID.get(norm.base) ?? MODULAR_MODULES_BY_ID.get("grand_stair_plinth")!;
-  const roofDef = MODULAR_MODULES_BY_ID.get(norm.roof) ?? MODULAR_MODULES_BY_ID.get("terracotta_hipped_lantern")!;
+  const roofDef = resolveCrown(norm.roof) ?? MODULAR_MODULES_BY_ID.get("terracotta_hipped_lantern")!;
   const accentDef = MODULAR_MODULES_BY_ID.get(norm.accent) ?? MODULAR_MODULES_BY_ID.get("none")!;
 
   let floorHeightSum = 0;
@@ -292,7 +297,7 @@ export function validateModularStack(
     }
   }
 
-  const roofDef = MODULAR_MODULES_BY_ID.get(norm.roof);
+  const roofDef = resolveCrown(norm.roof);
   if (!roofDef || roofDef.slot !== "crown") {
     errors.push(`Invalid roof crown module '${norm.roof}'.`);
   }
@@ -638,19 +643,19 @@ function addRecessedArchedWindow(
     cz - lx * sinR + lz * cosR,
   ];
 
-  // Outer carved stone sill [-0.070..+0.210], side jambs [-0.050..+0.140], hood1 [-0.090..+0.170], hood2 [-0.030..+0.200]
+  // The sill, jambs and stepped hood project beyond the glazing.
   const jambW = Math.max(0.07, winW * 0.16);
-  const [sx, sy, sz] = place(0, -0.07, 0.070);
+  const [sx, sy, sz] = place(0, -0.07, 0.13);
   box(b.solid, winW + jambW * 2.1, 0.085, 0.28, pal.stoneLight, sx, sy, sz, ry);
 
   for (const side of [-1, 1]) {
-    const [jx, jy, jz] = place(side * (winW * 0.5 + jambW * 0.45), -0.005, 0.045);
+    const [jx, jy, jz] = place(side * (winW * 0.5 + jambW * 0.45), -0.005, 0.11);
     box(b.solid, jambW, winH * 0.84, 0.19, pal.stoneLight, jx, jy, jz, ry);
   }
   // Pointed/stepped Sumerian arch hood crown over window
-  const [hx1, hy1, hz1] = place(0, winH * 0.80, 0.040);
-  box(b.solid, winW + jambW * 1.9, winH * 0.135, 0.26, pal.stoneLight, hx1, hy1, hz1, ry);
-  const [hx2, hy2, hz2] = place(0, winH * 0.915, 0.085);
+  const [hx1, hy1, hz1] = place(0, winH * 0.80, 0.10);
+  box(b.solid, winW + jambW * 1.9, winH * 0.135, 0.32, pal.stoneLight, hx1, hy1, hz1, ry);
+  const [hx2, hy2, hz2] = place(0, winH * 0.915, 0.20);
   box(b.solid, winW * 0.76, winH * 0.12, 0.23, pal.stone, hx2, hy2, hz2, ry);
 
   // Deep dark shadow recess backing [-0.015..+0.045] (proud +0.045 outside wall face)
@@ -659,23 +664,22 @@ function addRecessedArchedWindow(
 
   // Glowing warm sash or mullioned glass pane set strictly proud of recess backing
   if (mode === "glass") {
-    // Inner warm glow [+0.057..+0.081], outer DoubleSide glass [+0.094..+0.116] (zero coplanar faces!)
-    const [ex, ey, ez] = place(0, 0.10, 0.069);
+    // Recess, warm inner light and outer glass end at +.045, +.10 and +.155.
+    const [ex, ey, ez] = place(0, 0.10, 0.088);
     box(b.emissive, winW * 0.64, winH * 0.58, 0.024, pal.emissive, ex, ey, ez, ry, { bottom: 0.94, top: 1.06, jitter: 0.02 });
-    const [gx, gy, gz] = place(0, 0.05, 0.105);
+    const [gx, gy, gz] = place(0, 0.05, 0.144);
     box(b.glass, winW * 0.82, winH * 0.74, 0.022, pal.glass, gx, gy, gz, ry);
   } else {
-    // Glowing pane [+0.032..+0.082] (back embedded inside recess, front +0.037 proud!)
-    const [gx, gy, gz] = place(0, 0.05, 0.057);
-    const col = mode === "ember" ? 0xff7632 : pal.emissive;
+    const [gx, gy, gz] = place(0, 0.05, 0.075);
+    const col = mode === "ember" ? 0xf08a45 : pal.emissive;
     box(b.emissive, winW * 0.78, winH * 0.73, 0.050, col, gx, gy, gz, ry, { bottom: 0.92, top: 1.08, jitter: 0.02 });
   }
 
-  // Central bronze mullion [+0.128..+0.168] + horizontal transom [+0.138..+0.156] (staggered so crossing never Z-fights!)
-  const [mx, my, mz] = place(0, 0.032, 0.148);
+  // Layer the bronze transom in front of the mullion at the crossing.
+  const [mx, my, mz] = place(0, 0.032, 0.19);
   box(b.metallic, Math.max(0.04, winW * 0.08), winH * 0.77, 0.040, pal.metal, mx, my, mz, ry);
-  const [tx, ty, tz] = place(0, winH * 0.47, 0.147);
-  box(b.metallic, winW * 0.86, Math.max(0.04, winH * 0.055), 0.018, pal.metal, tx, ty, tz, ry);
+  const [tx, ty, tz] = place(0, winH * 0.47, 0.25);
+  box(b.metallic, winW * 0.86, Math.max(0.04, winH * 0.055), 0.09, pal.metal, tx, ty, tz, ry);
 }
 
 /** Add a row of `count` recessed arched windows evenly spaced across all 4 walls of a square chamber. */
@@ -744,16 +748,47 @@ function addCarvedCornice(
   box(b.solid, w + 0.25, 0.125, w + 0.25, pal.stoneLight, 0, yTop - 0.255, 0);
   box(b.solid, w + 0.38, 0.100, w + 0.38, pal.stone, 0, yTop - 0.145, 0);
   // Subtle bronze fillet crowning the cornice edge cleanly below yTop (upper floor base embeds inside it!)
-  box(b.metallic, w + 0.44, 0.052, w + 0.44, pal.metal, 0, yTop - 0.060, 0);
+  box(b.metallic, w + 0.42, 0.068, w + 0.42, pal.metal, 0, yTop - 0.085, 0);
 }
 
-/** Sculpted Mediterranean Cypress tree (grounded at `y` inside a planter or courtyard). */
+/** Refined multi-tier sculpted Mediterranean Cypress tree (grounded at `y` inside a planter or courtyard, zero crude cones!). */
 function addCypressTree(b: PBRBuckets, pal: ResolvedPaletteHex, x: number, y: number, z: number, scale = 1.0): void {
   const s = scale;
-  b.solid.cyl(0.06 * s, 0.09 * s, 0.36 * s, 6, pal.timber, x, y, z);
-  b.solid.cone(0.30 * s, 0.88 * s, 6, pal.foliageDark, x, y + 0.26 * s, z);
-  b.solid.cone(0.24 * s, 0.78 * s, 6, pal.foliage, x, y + 0.64 * s, z, 0.5);
-  b.solid.cone(0.15 * s, 0.58 * s, 6, pal.foliageLight, x, y + 1.02 * s, z, 1.0);
+  b.solid.cyl(0.06 * s, 0.09 * s, 0.38 * s, 5, pal.timber, x, y, z);
+  const addTier = (r: number, h: number, hex: number, ox: number, ty: number, oz: number, seed: number, topRatio: number) => {
+    const segs = 5;
+    const verts: number[] = [];
+    const push = (a: [number, number, number], c: [number, number, number], d: [number, number, number]) => {
+      verts.push(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    };
+    const mid: [number, number, number][] = [];
+    const top: [number, number, number][] = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2 + seed * 0.7;
+      const j1 = 0.88 + 0.18 * Math.abs(Math.sin(i * 2.3 + seed * 1.9));
+      const j2 = 0.90 + 0.15 * Math.abs(Math.cos(i * 1.7 + seed * 2.4));
+      mid.push([Math.cos(a) * r * j1, h * 0.32, Math.sin(a) * r * j1]);
+      top.push([Math.cos(a) * r * topRatio * j2, h * 0.76, Math.sin(a) * r * topRatio * j2]);
+    }
+    const bot: [number, number, number] = [0, 0, 0];
+    const apex: [number, number, number] = [0, h, 0];
+    for (let i = 0; i < segs; i++) {
+      const n = (i + 1) % segs;
+      push(bot, mid[i]!, mid[n]!);
+      push(mid[i]!, top[i]!, top[n]!);
+      push(mid[i]!, top[n]!, mid[n]!);
+      push(top[i]!, apex, top[n]!);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(verts), 3));
+    b.solid.addGeometry(g, hex, { x: x + ox, y: ty, z: z + oz }, { bottom: 0.84, top: 1.12, jitter: 0.03 });
+    g.dispose();
+  };
+  const seed = x * 1.9 + z * 2.7;
+  addTier(0.28 * s, 0.64 * s, pal.foliageDark, 0, y + 0.24 * s, 0, seed, 0.72);
+  addTier(0.24 * s, 0.64 * s, pal.foliage, 0.015 * s, y + 0.56 * s, -0.012 * s, seed + 1.2, 0.66);
+  addTier(0.18 * s, 0.56 * s, pal.foliageLight, -0.01 * s, y + 0.88 * s, 0.01 * s, seed + 2.4, 0.56);
+  addTier(0.12 * s, 0.44 * s, pal.foliageLight, 0, y + 1.18 * s, 0, seed + 3.6, 0.44);
 }
 
 /** Sculpted Mesopotamian Date Palm (curved segmented trunk + 6 graceful frond blades). */
@@ -1582,16 +1617,16 @@ function buildCrownModule(
         g.dispose();
       }
 
-      // Gilded bronze lantern finial & luminous apex orb right at y0 + h
+      // A low bronze calotte seats the lantern on the eight converging ribs.
       const tipBaseY = domeY + domeH - 0.06;
-      b.metallic.cyl(0.14, 0.26, finialH * 0.42, 8, pal.metal, 0, tipBaseY, 0);
+      b.metallic.dome(0.34, 8, pal.metal, 0, tipBaseY, 0, finialH * 0.68);
+      b.metallic.cyl(0.11, 0.19, finialH * 0.29, 8, pal.metal, 0, tipBaseY + finialH * 0.16, 0);
       b.metallic.cone(0.12, finialH * 0.58, 6, pal.metal, 0, tipBaseY + finialH * 0.405, 0);
       addOcta(b.emissive, Math.min(0.18, finialH * 0.24), pal.emissive, 0, y0 + h - Math.min(0.18, finialH * 0.24), 0, 0.9, 1.3, 0.9);
       break;
     }
 
-    case "gilded_armillary_observatory": {
-      // Open 8-column Sumerian rotunda cradling 3 interlocked burnished-bronze celestial armillary rings + amber oculus!
+    case "tholos_lantern": {
       const rotH = h * 0.38;
       const rotR = r * 0.80;
       b.solid.cyl(rotR * 1.04, rotR * 1.10, 0.24, 8, pal.stone, 0, y0 + 0.10, 0);
@@ -1599,20 +1634,19 @@ function buildCrownModule(
         const a = (k / 8) * Math.PI * 2;
         addFlutedColumn(b, pal, Math.cos(a) * rotR, y0 + 0.34, Math.sin(a) * rotR, 0.11, rotH - 0.22);
       }
-      // Bronze entablature ring + inner glowing observatory pedestal
-      addTorus(b.metallic, rotR * 1.02, 0.14, pal.metal, 0, y0 + 0.16 + rotH, 0, Math.PI * 0.5, 0, 0, 16);
-      b.glazed.cyl(rotR * 0.44, rotR * 0.56, rotH * 0.72, 8, pal.glazed, 0, y0 + 0.31, 0);
-
-      // Interlocked celestial armillary sphere centered cleanly inside the remaining height
-      const armR = Math.min(rotR * 0.92, (h - rotH) * 0.44);
-      const cy = y0 + rotH + armR * 1.06;
-      addTorus(b.metallic, armR, Math.max(0.065, armR * 0.085), pal.metal, 0, cy, 0, 0.42, 0.25, 0, 18);
-      addTorus(b.metallic, armR * 0.82, Math.max(0.055, armR * 0.075), pal.metal, 0, cy, 0, -0.68, 1.15, 0.2, 16);
-      addTorus(b.metallic, armR * 0.64, Math.max(0.05, armR * 0.068), pal.metal, 0, cy, 0, Math.PI * 0.5, 0, 0, 14);
-      // Radiant golden astral oculus core + top meridian needle reaching y0 + h
-      addOcta(b.emissive, armR * 0.32, pal.emissive, 0, cy, 0, 1, 1.25, 1, 0, { bottom: 0.95, top: 1.08, jitter: 0.02 });
-      const topRem = Math.max(0.15, y0 + h - (cy + armR * 0.82));
-      b.metallic.cyl(0.03, 0.08, topRem, 6, pal.metal, 0, cy + armR * 0.82, 0);
+      const spring = y0 + rotH + 0.32;
+      const rise = h * 0.41;
+      b.solid.cyl(rotR * 1.14, rotR * 1.1, 0.24, 8, pal.stone, 0, spring - 0.24);
+      b.metallic.cyl(rotR * 1.16, rotR * 1.16, 0.08, 8, pal.metal, 0, spring - 0.06);
+      b.glazed.cyl(rotR * 0.3, rotR * 0.4, rotH * 0.22, 8, pal.glazed, 0, y0 + 0.33);
+      b.emissive.cyl(rotR * 0.22, rotR * 0.22, rotH * 0.75, 8, pal.emissive, 0, y0 + 0.33 + rotH * 0.22);
+      b.solid.dome(rotR * 1.12, 8, 0xb9573a, 0, spring, 0, rise / (rotR * 1.12));
+      for (let k = 0; k < 4; k++) {
+        const rib = new THREE.TorusGeometry(rotR * 1.12, 0.065, 4, 8, Math.PI);
+        b.metallic.addGeometry(rib, pal.metal, { y: spring, ry: k * Math.PI / 4, sy: rise / (rotR * 1.12) });
+        rib.dispose();
+      }
+      b.metallic.cone(0.27, y0 + h - spring - rise + 0.09, 8, pal.metal, 0, spring + rise - 0.09);
       break;
     }
 
@@ -1911,7 +1945,7 @@ export function compileModularBuilding(stack: Partial<ModularStackSpec>): Compil
   const baseDef: ModularModuleDef =
     MODULAR_MODULES_BY_ID.get(norm.base) ?? MODULAR_MODULES_BY_ID.get("grand_stair_plinth")!;
   const roofDef: ModularModuleDef =
-    MODULAR_MODULES_BY_ID.get(norm.roof) ?? MODULAR_MODULES_BY_ID.get("terracotta_hipped_lantern")!;
+    resolveCrown(norm.roof) ?? MODULAR_MODULES_BY_ID.get("terracotta_hipped_lantern")!;
   const accentDef: ModularModuleDef =
     MODULAR_MODULES_BY_ID.get(norm.accent) ?? MODULAR_MODULES_BY_ID.get("none")!;
 

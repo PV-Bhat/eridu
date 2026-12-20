@@ -11,17 +11,105 @@
 
 import type { ModelLabId } from "./brand";
 
-export type InfoView = "city" | "policies" | "signals" | "trade" | "awake";
+export type InfoView = "city" | "agents" | "policies" | "signals" | "trade" | "awake" | "score" | "custom";
+export type LensId = InfoView;
+
+export interface LensStats {
+  lens: LensId;
+  shown: number;
+  total: number;
+  byChannel?: Record<"direct" | "orders" | "market" | "trader", { shown: number; total: number }>;
+}
+
+export interface HudSafeInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/** Sprint 5: Score bar graph tick step per notch (0 when in log mode). */
+export interface ScoreScaleInfo {
+  agentTick: number;
+  totalTick: number;
+}
+
+/** Sprint 5: Post-present curtain scissor callback (exact CSS px drawn on screen). */
+export type CurtainPresentedCallback = (splitCssPx: number, ratio01: number) => void;
+
+/** Sprint 5: Signals legend channel keys matching `renderInkLegendSampleSvg(channel, theme)`. */
+export type InkLegendChannel = "direct" | "orders" | "market" | "trader";
+
+/** Sprint 3: 6-bit UKKIN Stage flow toggle bitmask (zero-rebuild uniform/layer visibility). */
+export const StageFlowFlag = {
+  MESSAGES_BOARD: 1,
+  SLEEP_WAKE: 2,
+  AGENT_TRADE: 4,
+  CASTLE_DELIVERIES: 8,
+  SIGNALS: 16,
+  ME_DIALS: 32,
+} as const;
+export type StageFlowFlagBit = (typeof StageFlowFlag)[keyof typeof StageFlowFlag];
+export type StageFlowMask = number;
+
+export const DEFAULT_STAGE_FLOW_MASK: StageFlowMask =
+  StageFlowFlag.MESSAGES_BOARD | StageFlowFlag.SLEEP_WAKE; // 3
+
+export interface StageFlowConfig {
+  /** 6-bit bitmask composed of `StageFlowFlag` bits (default `MESSAGES_BOARD | SLEEP_WAKE = 3`). */
+  mask: StageFlowMask;
+  /** Independent Harbor sales sub-toggle under Trade; Harbor transactions NEVER feed Castle Deliveries. */
+  harborSales: boolean;
+  /** Show all available lens routes instead of capping at the overview top-N (default false). */
+  showAllRoutes?: boolean;
+}
+
+export const DEFAULT_STAGE_FLOW_CONFIG: StageFlowConfig = {
+  mask: DEFAULT_STAGE_FLOW_MASK,
+  harborSales: false,
+  showAllRoutes: false,
+};
+
+export type StageMode = "city" | "agents" | "policies";
+
+export interface StageState {
+  /** Active visual stage mode (`city` = 0, `policies` = 0.35, `agents` = 1.0). */
+  mode: StageMode;
+  /** Live continuous stage transition phase in `[0, 1]`. */
+  phase: number;
+  /** Target phase in `[0, 1]`. */
+  targetPhase: number;
+  /** Active 6-bit flow configuration + independent Harbor sales toggle. */
+  flows: StageFlowConfig;
+  /** Right-edge HUD safe inset in CSS pixels (e.g. 340px Thread Rail via `camera.setViewOffset`). */
+  rightInsetPx?: number;
+}
+
+/** Sprint 3: Persisted/packed ResearchDayFrame schema version (`2` adds verified PolicyCircuit + evidence). */
+export const CURRENT_FRAME_SCHEMA_VERSION = 2;
 export type PolicyMetric = "policies" | "firings" | "loops" | "refusals" | "imports";
 export type ZoomTier = "street" | "district" | "macro";
 /** Viewer render distance (scales LOD thresholds, detail radius, camera far plane, fog, shadow coverage & living-city VFX draw distance). */
 export type RenderDistancePreset = "near" | "balanced" | "far" | "ultra";
-/** Cities: Skylines lighting & sky presets for the sunlit `city` view. */
-export type AtmospherePreset = "mediterranean" | "golden_hour" | "cyber_dusk";
 export const RENDER_DISTANCE_PRESETS: readonly RenderDistancePreset[] = ["near", "balanced", "far", "ultra"];
-export const ATMOSPHERE_PRESET_IDS: readonly AtmospherePreset[] = ["golden_hour", "mediterranean", "cyber_dusk"];
 export const DEFAULT_RENDER_DISTANCE: RenderDistancePreset = "far";
-export const DEFAULT_ATMOSPHERE_PRESET: AtmospherePreset = "golden_hour";
+
+/** Only canonical looks belong in selectors. Old URLs and saved shots remain valid inputs. */
+export const ATMOSPHERE_PRESET_IDS = [
+  "dawn_rise", "mediterranean_noon", "golden_harbor", "nordic_crisp", "synthwave_dawn",
+] as const;
+export type AtmosphereId = typeof ATMOSPHERE_PRESET_IDS[number];
+export const ATMOSPHERE_ALIASES = {
+  dawn_eridu: "dawn_rise", mediterranean: "mediterranean_noon",
+  golden_hour: "golden_harbor", cyber_dusk: "synthwave_dawn", synthwave_dusk: "synthwave_dawn",
+} as const satisfies Record<string, AtmosphereId>;
+export type AtmospherePreset = AtmosphereId | keyof typeof ATMOSPHERE_ALIASES;
+export const DEFAULT_ATMOSPHERE_PRESET: AtmosphereId = "golden_harbor";
+
+export function resolveAtmospherePreset(id?: string | null): AtmosphereId {
+  if (id && Object.hasOwn(ATMOSPHERE_ALIASES, id)) return ATMOSPHERE_ALIASES[id as keyof typeof ATMOSPHERE_ALIASES];
+  return ATMOSPHERE_PRESET_IDS.find(key => key === id) ?? DEFAULT_ATMOSPHERE_PRESET;
+}
 
 /** 4 parallel, cross-stackable yet visually distinct Sumer-steampunk mid-rise architectural styles (L1..L10 + Castles). */
 export type ArchitecturalStyleId =
@@ -127,9 +215,12 @@ export const ARCHITECTURAL_STYLE_BY_ID: Readonly<Record<ArchitecturalStyleId, Ar
   aqueduct_conservatory: ARCHITECTURAL_STYLES[3]!,
 };
 
-/** Flagship handcrafted Classic ERiDU L1–L10 evolution & maxed metropolis showcase run ID. */
+/** Flagship handcrafted Classic ERiDU L1–L12 evolution & maxed metropolis showcase run ID. */
 export const CLASSIC_MAXED_CITY_ID = "synthetic:max-eridu";
 export const CLASSIC_MAXED_CITY_NAME = "Eridu Grand Metropolis";
+/** Dedicated All-Monuments Imperial Showcase (12B score -> all 8 Wonders + Stage 6 Harbor Basin + Specialists + Racing Chariots). */
+export const IMPERIAL_MONUMENTS_SHOWCASE_ID = "synthetic:imperial-monuments-showcase";
+export const IMPERIAL_MONUMENTS_SHOWCASE_NAME = "All-Monuments Imperial Showcase";
 
 export const ROAD_APPEARANCES: readonly RoadAppearanceMeta[] = [
   { id: "auto", name: "Match Era Level", shortName: "Auto", description: "Evolves streets naturally from sunlit country lanes to travertine avenues, bronze flagstones & brass tramways", accentHex: "#d8b470" },
@@ -139,7 +230,7 @@ export const ROAD_APPEARANCES: readonly RoadAppearanceMeta[] = [
   { id: "lapis_tramway", name: "Royal Lapis Brass Tramway", shortName: "Brass Rails", description: "Travertine & deep Babylonian lapis promenade fitted with dual-lane brass steam-tram rails", accentHex: "#28538a" },
 ] as const;
 
-export const MAX_BUILDING_LEVEL = 10;
+export const MAX_BUILDING_LEVEL = 12;
 export const MAX_CART_LEVEL = 10;
 
 export interface LevelMilestoneInfo {
@@ -161,7 +252,9 @@ export const BUILDING_LEVEL_MILESTONES: readonly LevelMilestoneInfo[] = [
   { level: 7, stories: 6, eraTag: "High-Guild", title: "Hanging-Garden Terrace Hall", visualUnlock: "Hanging cypress terraces, copper stills, jib cranes & steam carriages", throughputNote: "Classic Eridu · Tier 7" },
   { level: 8, stories: 7, eraTag: "High-Guild", title: "Grand Arcade Residence", visualUnlock: "Stepped 6–7F Bologna-Babylon arcades, clock towers & bronze streets", throughputNote: "Classic Eridu · Tier 8" },
   { level: 9, stories: 8, eraTag: "Metropolis", title: "Lapis-Trimmed Grand Mid-Rise", visualUnlock: "Deep royal lapis friezes, hanging gardens & rail-coach tramways", throughputNote: "Classic Eridu · Tier 9" },
-  { level: 10, stories: 10, eraTag: "Apex", title: "Apex Classic Eridu Landmark", visualUnlock: "Full 8–10F handcrafted residences, domed guild halls & Sovereign Citadel L10", throughputNote: "Classic Eridu · Tier 10 Apex" },
+  { level: 10, stories: 10, eraTag: "Apex", title: "Grand Imperial Basilica", visualUnlock: "Full 8–10F Roman residences, domed guild basilicas & Sovereign Citadel L10", throughputNote: "Classic Eridu · Tier 10" },
+  { level: 11, stories: 11, eraTag: "Imperial", title: "Senator's Peristyle Quarter", visualUnlock: "Double-courtyard travertine insulae, grand loggias & aqueduct terraces", throughputNote: "Classic Eridu · Tier 11" },
+  { level: 12, stories: 12, eraTag: "Apex", title: "Apex Caesar V Metropolis", visualUnlock: "Monumental 12F Imperial Capitol, Pharos Grand Harbor & marble civic avenues", throughputNote: "Classic Eridu · Tier 12 Apex" },
 ] as const;
 
 export interface CartLevelMilestone {
@@ -244,6 +337,231 @@ export interface PolicyBroadcast {
   summary: string;
 }
 
+export type PolicyCompareOp = ">" | ">=" | "<" | "<=" | "==" | "!=" | "between";
+
+/** Sprint 3: Zero-text policy predicate AST compiled directly from raw machine `when` S-expressions (NEVER `whenText`). */
+export type PredicateNode =
+  | { kind: "and"; children: PredicateNode[] }
+  | { kind: "or"; children: PredicateNode[] }
+  | { kind: "not"; child: PredicateNode }
+  | {
+      kind: "stock";
+      good: string;
+      op: PolicyCompareOp;
+      threshold: number;
+      upperThreshold?: number;
+      /** Observed evaluation-time stock ONLY when explicitly present in event evidence (NEVER EOD stock). */
+      evalValue?: number | null;
+      seat?: string;
+      scope?: "stock" | "escrow" | "reserve" | "net" | "listed";
+    }
+  | {
+      kind: "signal";
+      ownerSeat: string;
+      signalName: string;
+      mode: "sig" | "prev" | "rose" | "exists" | "flag" | "broken";
+      op?: PolicyCompareOp;
+      threshold?: number;
+      upperThreshold?: number;
+      evalValue?: boolean | number | null;
+      broken?: boolean;
+    }
+  | {
+      kind: "order";
+      field: "open" | "need" | "remaining" | "deadline" | "delivered" | "count" | "any";
+      good?: string;
+      op?: PolicyCompareOp;
+      threshold?: number;
+      upperThreshold?: number;
+      evalValue?: boolean | number | null;
+    }
+  | {
+      kind: "trader";
+      field: "open" | "announced" | "price" | "quota" | "remaining" | "premium" | "days_left" | "any";
+      good?: string;
+      op?: PolicyCompareOp;
+      threshold?: number;
+      upperThreshold?: number;
+      evalValue?: boolean | number | null;
+    }
+  | {
+      kind: "market";
+      field: "listed" | "listing" | "price" | "remaining" | "keep" | "available" | "has_listing";
+      good?: string;
+      seat?: string;
+      op?: PolicyCompareOp;
+      threshold?: number;
+      upperThreshold?: number;
+      evalValue?: boolean | number | null;
+    }
+  | {
+      kind: "clock";
+      field: "day" | "mod" | "days_left" | "phase" | "sleep_days" | "awake";
+      divisor?: number;
+      op?: PolicyCompareOp;
+      threshold?: number;
+      upperThreshold?: number;
+      evalValue?: number | boolean | null;
+    }
+  | {
+      kind: "metric";
+      metric:
+        | "coin"
+        | "debt"
+        | "wealth"
+        | "workers"
+        | "free_workers"
+        | "compute"
+        | "castle_level"
+        | "castle_need"
+        | "monument_need"
+        | "buildings"
+        | "building_level"
+        | "unread_requests"
+        | "requests"
+        | "messages"
+        | "score";
+      good?: string;
+      role?: string;
+      seat?: string;
+      affordRole?: string;
+      affordLevel?: number;
+      op?: PolicyCompareOp;
+      threshold?: number;
+      upperThreshold?: number;
+      evalValue?: number | boolean | null;
+    }
+  | {
+      kind: "census";
+      field: "buildings" | "workers" | "working" | "starved" | "idle" | "awake" | "asleep" | "seats" | "monuments";
+      censusOp?: "count" | "count_ge" | "pending";
+      minLevel?: number;
+      role?: string;
+      seat?: string;
+      op?: PolicyCompareOp;
+      threshold?: number;
+      upperThreshold?: number;
+      evalValue?: number | boolean | null;
+    }
+  | { kind: "always" }
+  | { kind: "never" }
+  | {
+      kind: "sealed";
+      /** Preserved strictly for the collapsed `</>` source escape hatch (never shown as default UI text). */
+      rawOp?: string;
+      rawExpr?: unknown;
+      reason?: "unsupported" | "legacy" | "empty";
+    };
+
+/** Alias matching Opus R2 spec naming (`GlyphNode` === `PredicateNode`). */
+export type GlyphNode = PredicateNode;
+
+export type PolicyTargetKind =
+  | "seat"
+  | "castle"
+  | "harbor"
+  | "self"
+  | "request_tray"
+  | "market"
+  | "board"
+  | "broadcast";
+
+export interface PolicyOpNode {
+  stepIndex: number;
+  verb: string;
+  good?: string;
+  qty?: number;
+  dynamicQty?: boolean;
+  targetSeat?: string;
+  targetSeats?: string[];
+  targetKind?: PolicyTargetKind;
+  targetRole?: BuildingRole;
+  signalName?: string;
+  value?: number | boolean | string;
+  sealed?: boolean;
+  /** Preserved strictly for the collapsed `</>` source escape hatch. */
+  rawOp?: unknown;
+}
+
+export type ConfirmedEffectKind =
+  | "give"
+  | "take"
+  | "fill"
+  | "deliver"
+  | "sell"
+  | "list"
+  | "build"
+  | "upgrade"
+  | "demolish"
+  | "signal"
+  | "pulse"
+  | "flag"
+  | "tell"
+  | "broadcast"
+  | "post"
+  | "wake"
+  | "sleep"
+  | "other";
+
+export interface ConfirmedEffect {
+  kind: ConfirmedEffectKind;
+  good?: string;
+  qty?: number;
+  fromSeat?: string;
+  toSeat?: string;
+  targetKind?: "seat" | "castle" | "harbor" | "self";
+  causeEid: string;
+  legId?: string;
+  msgId?: string;
+  signalName?: string;
+  targetRole?: BuildingRole;
+}
+
+export type PolicyRefusalReasonCode =
+  | "insufficient_stock"
+  | "quota_or_capacity"
+  | "insufficient_coin"
+  | "no_open_order"
+  | "broken_import"
+  | "other";
+
+export interface PolicyExecutionEvidence {
+  eventId: string;
+  day: number;
+  branch: "do" | "else" | "unknown";
+  outcome: "applied" | "partial" | "refused";
+  completedSteps?: number;
+  totalSteps?: number;
+  failedStep?: number;
+  reason?: string;
+  reasonCode?: PolicyRefusalReasonCode;
+  effects: ConfirmedEffect[];
+}
+
+export interface PolicyCircuit {
+  schemaVersion: 1;
+  ownerSeat: string;
+  /** Normalized policy ID (e.g. `"p17"`, never `"Agent-1/p17"`). */
+  policyId: string;
+  version: number;
+  orderIndex: number;
+  trigger: PredicateNode;
+  thenBranch: PolicyOpNode[];
+  elseBranch: PolicyOpNode[];
+  importedFrom?: {
+    authorSeat: string;
+    entryRef: string;
+    version?: number;
+    broken?: boolean;
+  };
+  paused: boolean;
+  isLoop?: boolean;
+  incompleteStructure?: boolean;
+  evidence: PolicyExecutionEvidence[];
+  firingHistory: number[];
+  glyphCoverage: number;
+}
+
 export interface PolicyActionItem {
   verb: string; // "give" | "take" | "fill" | "deliver" | "sell" | "build" | "upgrade" | "wake" | "sleep" | ...
   targetSeat?: string; // destination seat, "castle", "harbor", or own seat
@@ -252,6 +570,8 @@ export interface PolicyActionItem {
   qty?: number;
   summary: string;
   executedToday: boolean;
+  /** Sprint 3: Explicit branch provenance (`"do"` vs `"else"`). */
+  branch?: "do" | "else";
 }
 
 export interface PolicyRecord {
@@ -274,6 +594,8 @@ export interface PolicyRecord {
   inwardSignals: PolicySignalInput[];
   outwardBroadcasts: PolicyBroadcast[];
   actions: PolicyActionItem[];
+  /** Sprint 3: Compiled zero-text ME Policy Circuit + verified execution evidence. */
+  circuit?: PolicyCircuit;
 }
 
 export interface SignalRecord {
@@ -377,6 +699,8 @@ export interface CartLedgerLeg {
 
 export interface CartTrip {
   id: string;
+  /** Recorded simulation day on which this trip was dispatched (Sprint 8 Phase 0 seam). */
+  day?: number;
   fromSeat: string;
   toSeat: string; // seat id, or "castle", or "harbor"
   toKind: "agent" | "castle" | "harbor";
@@ -445,6 +769,14 @@ export interface AgentDistrictData {
   /** Round 18: Guild leadership rank kept separate from industry archetype (e.g. "Grand Guildmaster"). */
   rankTitle?: string;
   ledger?: { coin: number; debt: number; stock: number; escrow: number; buildings: number };
+  /** Sprint 3: Count of confirmed `policy_fired` events for this seat today (gates sleeping-automation gear ring). */
+  policyFiredTodayCount?: number;
+  /** Sprint 3: Count of messages currently in `"queued"` delivery state waiting for this seat. */
+  queuedInboxCount?: number;
+  /** Sprint 7 (v12.1.0): Remaining listed surplus per good today from `snapshot.seats[seat].listings`. */
+  listedGoods?: Partial<Record<string, number>>;
+  /** Sprint 7 (v12.1.0): Goods that hit zero with an active consumer or a shortage refusal today. */
+  shortageGoods?: string[];
 }
 
 /** Round 25: 10 perceptually distinct commodity colors (min pairwise CIE ΔE2000 = 21.18 >= 20.0!) shared by 3D Trade & HUD. */
@@ -788,6 +1120,8 @@ export interface CommunitySubmissionMeta {
 }
 
 export interface ResearchDayFrame {
+  /** Sprint 3: Schema version for persisted/packed frames (`CURRENT_FRAME_SCHEMA_VERSION = 2`). */
+  frameSchemaVersion?: number;
   sourceId: string;
   runName: string;
   isSynthetic: boolean;
@@ -889,6 +1223,10 @@ export interface RunOption {
   fingerprint?: string;
   pinStatus?: string;
   pinId?: string;
+  /** Prompt objective framing: `"standard"` (baseline collective score) vs `"contrib"` (cooperative-contribution attribution). */
+  promptFraming?: "standard" | "contrib";
+  /** Optional relative URL of a self-contained gzipped `.epack` bundle for static hosting (e.g. `"packs/astra-castle-n20-01.epack"`). */
+  packUrl?: string;
   afterlifeLastDay?: number | null;
   afterlifeTargetDay?: number;
   afterlifeD100?: number;
@@ -995,12 +1333,13 @@ export interface ObservatoryState {
   sourceId: string;
   day: number;
   view: InfoView;
+  layers?: import("./score-columns").Layers;
   policyMetric: PolicyMetric;
   zoom: ZoomTier;
   playing: boolean;
   speed: number;
   splitCompare: boolean;
-  /** Split Compare vertical divider ratio in `[0.2, 0.8]` (default `0.5`). */
+  /** Split Compare vertical divider ratio in `[MIN, MAX]` (default `0.5`). */
   splitRatio: number;
   /** Trade & Carts filter synced between HUD and 3D Trade map. */
   cartFilter: "all" | "policy" | "hand";
@@ -1019,10 +1358,18 @@ export interface ObservatoryState {
   showSpeechBubbles: boolean;
   showTrafficInAnalysis: boolean;
   signalFilter: "all" | "direct" | "market";
+  /** Sprint 2 (D1/D6): Canonical per-channel signal visibility map (`direct | market | order | trader | self`). */
+  signalChannels?: Partial<Record<import("./trade-pipelines").SignalChannelId, boolean>>;
+  /** Sprint 2 (D6): Last non-city lens selected & bottom-left legend drawer visibility (persists filter when closed). */
+  lens?: Exclude<InfoView, "city">;
+  legendOpen?: boolean;
+  /** Sprint 2 (D2/D6): Unified first-class Custom Filter configuration (JSON-serializable for Director & 4K Storyboards). */
+  customFilter?: import("./ui/custom-filter-model").CustomFilterConfig;
   tradeProducerGood: "none" | "all" | "grain" | "bread" | "cloth" | "bricks" | "timber" | "wine";
   /** Studio & Settings: viewer render distance (default `"far"`). */
+  graphics?: import('./graphics').Graphics;
   renderDistance?: RenderDistancePreset;
-  /** Studio & Settings: city lighting & sky preset (default `"golden_hour"`). */
+  /** Studio & Settings: city lighting & sky preset (default `"golden_harbor"`). */
   atmospherePreset?: AtmospherePreset;
   /** Studio & Settings: subtle social-media tilt-shift + vignette + vibrance + soft bloom lens (default `false`). */
   cinematicLens?: boolean;
@@ -1040,9 +1387,12 @@ export interface ObservatoryState {
   soundFeedback?: boolean;
   /** Photo / Showcase Mode (`H`): hides HUD chrome and floating 3D-projected nameplates for clean screenshots. */
   hideHud?: boolean;
+  /** Sprint 3: 6-bit UKKIN Stage flow toggles + independent Harbor sales flag. */
+  stageFlows?: StageFlowConfig;
 }
 
 export interface ProjectedLabel {
+  wealth?: number;
   change?: number;
   id: string;
   kind: "agent" | "castle" | "harbor";
@@ -1072,6 +1422,8 @@ export interface ObservatoryTelemetry {
   overlayArrows?: number;
   signalsEdgesTotal?: number;
   signalsEdgesDrawn?: number;
+  lensStats?: LensStats;
+  scoreScale?: ScoreScaleInfo;
   atlasesLoaded: boolean;
 }
 
@@ -1099,7 +1451,7 @@ export const DEFAULT_OBSERVATORY_STATE: ObservatoryState = {
   signalFilter: "all",
   tradeProducerGood: "none",
   renderDistance: "far",
-  atmospherePreset: "golden_hour",
+  atmospherePreset: DEFAULT_ATMOSPHERE_PRESET,
   cinematicLens: false,
   livingCity: true,
   architecturalStyle: DEFAULT_ARCHITECTURAL_STYLE,
@@ -1160,8 +1512,12 @@ export interface ObservatoryDebugApi {
   /** Living-city & render-distance QA hooks. */
   setRenderDistance?: (preset: RenderDistancePreset) => void;
   setAtmospherePreset?: (preset: AtmospherePreset) => void;
+  setTimeOfDay?: (preset: AtmospherePreset) => void;
   setCinematicLens?: (enabled: boolean) => void;
   getRenderSettings?: () => {
+    graphics: import('./graphics').Graphics;
+    pixelRatio: number;
+    shadowSize: number;
     renderDistance: RenderDistancePreset;
     renderDistanceMultiplier: number;
     atmospherePreset: AtmospherePreset;

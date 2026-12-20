@@ -22,11 +22,20 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fmtStat, formatRunDisplay, resolveModelBrand } from "./brand";
 import { COMMODITY_HEX, type AgentDistrictData, type CartTrip, type PolicyRecord, type ResearchDayFrame } from "./types";
 import {
-  MannequinAvatarSvg,
+  SIGNAL_BROKEN_COLOR_CSS,
+  SIGNAL_BROKEN_DASHARRAY,
+  SIGNAL_CHANNEL_SPEC_BY_ID,
+  SIGNAL_IMPORT_COLOR_CSS,
+  resolveSignalChannelCss,
+  resolveSignalChannelId,
+} from "./trade-pipelines";
+import {
   agentSeatNumber,
   buildAgentIdentityMap,
   type AgentColorIdentity,
-} from "./avatar-mannequin";
+} from "./agent-palette";
+import { GovernorSeal } from "./ui/kit";
+import { getHouseEmblem, renderHouseEmblemGroup } from "./stage/house-emblems";
 
 export type NetworkMode = "messages" | "policies" | "trade";
 export type NetworkLayout = "circle" | "columns" | "rows";
@@ -60,6 +69,7 @@ interface GraphEdge {
   /** Human volume callout, e.g. "142 grain", "18 msgs", "24 firings". */
   volumeLabel: string;
   dashed?: boolean;
+  dashPattern?: string;
   kind?: string;
 }
 
@@ -96,11 +106,13 @@ const ROLE_COLORS = {
 } as const;
 
 const POLICY_KIND_COLORS: Record<string, string> = {
-  import: CS.jade,
+  import: SIGNAL_IMPORT_COLOR_CSS,
   action: CS.terracotta,
-  order: CS.gold,
-  market: CS.violet,
-  signal: CS.lapis,
+  order: SIGNAL_CHANNEL_SPEC_BY_ID.order.colorCss,
+  market: SIGNAL_CHANNEL_SPEC_BY_ID.market.colorCss,
+  trader: SIGNAL_CHANNEL_SPEC_BY_ID.trader.colorCss,
+  signal: SIGNAL_CHANNEL_SPEC_BY_ID.direct.colorCss,
+  self: SIGNAL_CHANNEL_SPEC_BY_ID.self.colorCss,
 };
 
 /* Volume → stroke mapping */
@@ -762,13 +774,13 @@ export function NetworkCanvas({
   const agentBySeat = useMemo(() => new Map(frame.agents.map((a) => [a.seat, a] as const)), [frame.agents]);
 
   const nameOf = (seat: string): string => {
-    if (seat === "castle") return "Castle";
+    if (seat === "castle") return "Citadel";
     if (seat === "harbor") return "Harbor";
     return identities.get(seat)?.nickname ?? seat;
   };
 
   const canonicalOf = (seat: string): string => {
-    if (seat === "castle") return "Castle";
+    if (seat === "castle") return "Citadel";
     if (seat === "harbor") return "Harbor";
     const a = agentBySeat.get(seat);
     return a?.displayName ?? `Agent-${agentSeatNumber(seat, 0)}`;
@@ -890,7 +902,15 @@ export function NetworkCanvas({
       for (const [k, v] of pairMap.entries()) {
         markEndpoints(v.from, v.to);
         const primaryKind = [...v.kinds][0] ?? "signal";
-        const col = v.broken ? CS.danger : (POLICY_KIND_COLORS[primaryKind] ?? CS.lapis);
+        const col =
+          primaryKind === "action"
+            ? (v.broken ? SIGNAL_BROKEN_COLOR_CSS : (POLICY_KIND_COLORS.action ?? CS.terracotta))
+            : resolveSignalChannelCss(primaryKind, v.broken);
+        const dashPattern = v.broken
+          ? SIGNAL_BROKEN_DASHARRAY
+          : primaryKind === "action"
+            ? (v.active ? undefined : "6 4")
+            : SIGNAL_CHANNEL_SPEC_BY_ID[resolveSignalChannelId(primaryKind)].strokeDasharray;
         outEdges.push({
           id: `pol:${k}`,
           from: v.from,
@@ -901,6 +921,7 @@ export function NetworkCanvas({
           detail: v.labels.join(" · ") || `${v.links} active link(s)`,
           volumeLabel: v.firings > 0 ? plural(v.firings, "firing") : plural(v.links, "link"),
           dashed: !v.active,
+          dashPattern,
           kind: primaryKind,
         });
       }
@@ -987,7 +1008,7 @@ export function NetworkCanvas({
       };
     });
     if (includeCastle) {
-      rawList.push({ id: "castle", label: "Castle", sublabel: `L${frame.castle.level}`, kind: "castle", roleBadge: roleByNode.get("castle") ?? "none", degree: deg.get("castle") ?? 0 });
+      rawList.push({ id: "castle", label: "Citadel", sublabel: `L${frame.castle.level}`, kind: "castle", roleBadge: roleByNode.get("castle") ?? "none", degree: deg.get("castle") ?? 0 });
     }
     if (includeHarbor) {
       rawList.push({ id: "harbor", label: "Harbor", sublabel: "Port", kind: "harbor", roleBadge: roleByNode.get("harbor") ?? "none", degree: deg.get("harbor") ?? 0 });
@@ -1265,7 +1286,7 @@ export function NetworkCanvas({
                 title={`${canonicalOf(a.seat)} (${aid?.nickname ?? a.displayName}) · canonical log ID`}
                 onClick={() => onSelectSeat(a.seat)}
               >
-                <MannequinAvatarSvg seat={a.seat} index={a.index} specialization={a.specialization} awake={a.awake} variant="avatar" size={28} />
+                <GovernorSeal seat={a.seat} index={a.index} size={24} houseHex={aid?.baseHex} />
                 <span>{aid?.nickname ?? a.displayName}</span>
                 <small>{a.policyCount}</small>
               </button>
@@ -1276,14 +1297,7 @@ export function NetworkCanvas({
         <div class="eridu-single-pol-grid">
           <aside class="eridu-single-pol-summary">
             <div class="eridu-single-pol-avatar" style={`--agent-accent:${id?.baseHex ?? CS.gold}`}>
-              <MannequinAvatarSvg
-                seat={focusedAgent.seat}
-                index={focusedAgent.index}
-                specialization={focusedAgent.specialization}
-                awake={focusedAgent.awake}
-                variant="card"
-                size={104}
-              />
+              <GovernorSeal seat={focusedAgent.seat} index={focusedAgent.index} size={64} houseHex={id?.baseHex} />
             </div>
             <h3 title={`${canonicalOf(focusedAgent.seat)} (${id?.nickname ?? focusedAgent.displayName}) · canonical log ID`}>
               {id?.nickname ?? focusedAgent.displayName}
@@ -1759,7 +1773,13 @@ export function NetworkCanvas({
                     fill="none"
                     stroke={stroke}
                     stroke-linecap="round"
-                    stroke-dasharray={e.dashed ? `${(3 + w * 1.2).toFixed(1)} ${(3 + w * 0.9).toFixed(1)}` : undefined}
+                    stroke-dasharray={
+                      e.dashPattern
+                        ? e.dashPattern
+                        : e.dashed
+                          ? `${(3 + w * 1.2).toFixed(1)} ${(3 + w * 0.9).toFixed(1)}`
+                          : undefined
+                    }
                     style={`stroke-width:${drawW.toFixed(2)}px;stroke-opacity:${strokeOpacity.toFixed(3)}`}
                   />
                   <path class="e-tip" d={geom.tip} fill={tipFill} style={`fill-opacity:${Math.min(1, strokeOpacity + 0.08).toFixed(3)}`} />
@@ -1883,16 +1903,15 @@ export function NetworkCanvas({
                   )}
                   <circle class="nn-core" r={nodeR + 1.5} />
                   {n.kind === "agent" && n.agent ? (
-                    <g transform={`translate(${-nodeR}, ${-nodeR})`}>
-                      <MannequinAvatarSvg
-                        seat={n.agent.seat}
-                        index={n.agent.index}
-                        specialization={n.agent.specialization}
-                        awake={n.agent.awake}
-                        variant="avatar"
-                        size={nodeR * 2}
-                      />
-                    </g>
+                    <g
+                      transform={`translate(${-nodeR}, ${-nodeR}) scale(${(nodeR * 2) / 24})`}
+                      style={{ color: identities.get(n.agent.seat)?.baseHex ?? CS.gold }}
+                      dangerouslySetInnerHTML={{
+                        __html: renderHouseEmblemGroup(
+                          getHouseEmblem(n.agent.seat, n.agent.index),
+                        ),
+                      }}
+                    />
                   ) : (
                     <g>
                       <circle r={nodeR} fill={n.kind === "castle" ? "url(#eridu-net-clay)" : "url(#eridu-net-lapis)"} />
@@ -1966,11 +1985,57 @@ export function NetworkCanvas({
             )}
             {mode === "policies" && (
               <>
-                <span class="eridu-leg-item"><i style={`background:${CS.lapis};color:${CS.lapis}`} />Signal</span>
-                <span class="eridu-leg-item"><i style={`background:${CS.jade};color:${CS.jade}`} />Import</span>
+                <span class="eridu-leg-item" title={SIGNAL_CHANNEL_SPEC_BY_ID.direct.swatchLabel}>
+                  <svg width="28" height="12" aria-hidden="true">
+                    <line x1="1" y1="6" x2="20" y2="6" stroke={SIGNAL_CHANNEL_SPEC_BY_ID.direct.colorCss} stroke-width="2" />
+                    <path d="M19 3l5 3-5 3z" fill={SIGNAL_CHANNEL_SPEC_BY_ID.direct.colorCss} />
+                  </svg>
+                  Direct
+                </span>
+                <span class="eridu-leg-item" title={`import · ${SIGNAL_CHANNEL_SPEC_BY_ID.direct.swatchLabel}`}>
+                  <svg width="28" height="12" aria-hidden="true">
+                    <line x1="1" y1="6" x2="20" y2="6" stroke={SIGNAL_IMPORT_COLOR_CSS} stroke-width="2" />
+                    <path d="M19 3l5 3-5 3z" fill={SIGNAL_IMPORT_COLOR_CSS} />
+                  </svg>
+                  Import
+                </span>
+                <span class="eridu-leg-item" title={SIGNAL_CHANNEL_SPEC_BY_ID.order.swatchLabel}>
+                  <svg width="28" height="12" aria-hidden="true">
+                    <line x1="1" y1="4.2" x2="19" y2="4.2" stroke={SIGNAL_CHANNEL_SPEC_BY_ID.order.colorCss} stroke-width="1.4" stroke-dasharray={SIGNAL_CHANNEL_SPEC_BY_ID.order.strokeDasharray} />
+                    <line x1="1" y1="7.8" x2="19" y2="7.8" stroke={SIGNAL_CHANNEL_SPEC_BY_ID.order.colorCss} stroke-width="1.4" stroke-dasharray={SIGNAL_CHANNEL_SPEC_BY_ID.order.strokeDasharray} />
+                    <circle cx="22.5" cy="6" r="3" fill="none" stroke={SIGNAL_CHANNEL_SPEC_BY_ID.order.colorCss} stroke-width="1.4" />
+                  </svg>
+                  Order
+                </span>
+                <span class="eridu-leg-item" title={SIGNAL_CHANNEL_SPEC_BY_ID.market.swatchLabel}>
+                  <svg width="28" height="12" aria-hidden="true">
+                    <line x1="1" y1="6" x2="19" y2="6" stroke={SIGNAL_CHANNEL_SPEC_BY_ID.market.colorCss} stroke-width="2" stroke-linecap="round" stroke-dasharray={SIGNAL_CHANNEL_SPEC_BY_ID.market.strokeDasharray} />
+                    <rect x="20" y="3.5" width="5" height="5" fill={SIGNAL_CHANNEL_SPEC_BY_ID.market.colorCss} />
+                  </svg>
+                  Market
+                </span>
+                <span class="eridu-leg-item" title={SIGNAL_CHANNEL_SPEC_BY_ID.trader.swatchLabel}>
+                  <svg width="28" height="12" aria-hidden="true">
+                    <line x1="1" y1="6" x2="17" y2="6" stroke={SIGNAL_CHANNEL_SPEC_BY_ID.trader.colorCss} stroke-width="2" stroke-dasharray={SIGNAL_CHANNEL_SPEC_BY_ID.trader.strokeDasharray} />
+                    <path d="M18 3.2L21.5 6 18 8.8M22 3.2L25.5 6 22 8.8" fill="none" stroke={SIGNAL_CHANNEL_SPEC_BY_ID.trader.colorCss} stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                  Trader
+                </span>
+                <span class="eridu-leg-item" title={SIGNAL_CHANNEL_SPEC_BY_ID.self.swatchLabel}>
+                  <svg width="16" height="12" aria-hidden="true">
+                    <line x1="8" y1="4.5" x2="8" y2="11" stroke={SIGNAL_CHANNEL_SPEC_BY_ID.self.colorCss} stroke-width="2" />
+                    <path d="M8 1l3 3-3 3-3-3z" fill={SIGNAL_CHANNEL_SPEC_BY_ID.self.colorCss} />
+                  </svg>
+                  HQ Self
+                </span>
                 <span class="eridu-leg-item"><i style={`background:${CS.terracotta};color:${CS.terracotta}`} />Action</span>
-                <span class="eridu-leg-item"><i style={`background:${CS.danger};color:${CS.danger}`} />Broken</span>
-                <span class="eridu-leg-item"><i class="is-line" style={`background:repeating-linear-gradient(90deg, ${CS.slate} 0 4px, transparent 4px 7px)`} />Configured, idle</span>
+                <span class="eridu-leg-item" title="broken zig-zag">
+                  <svg width="28" height="12" aria-hidden="true">
+                    <path d="M1 8L5.5 3.5 10 8 14.5 3.5 19 8" fill="none" stroke={SIGNAL_BROKEN_COLOR_CSS} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                    <path d="M21.5 3.5l4.5 5M26 3.5l-4.5 5" fill="none" stroke={SIGNAL_BROKEN_COLOR_CSS} stroke-width="1.6" stroke-linecap="round" />
+                  </svg>
+                  Broken
+                </span>
               </>
             )}
             {tradeEndpoints && (

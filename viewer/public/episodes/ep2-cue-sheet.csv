@@ -1,0 +1,22 @@
+chapter,caption_id,start_sec,end_sec,duration_sec,text,char_count,line_wrap_ok
+1,ep2.ch1.c1,2.000,14.000,12.000,"Day 1. Three minds wake on a quiet harbor, with a hundred days ahead of them.",77,true
+1,ep2.ch1.c2,15.000,27.000,12.000,Brick supplier. Take listed bricks for expansion.,49,true
+1,ep2.ch1.c3,28.000,41.000,13.000,My policy delivers order cloth and lists the remainder above my household needs.,80,true
+1,ep2.ch1.c4,43.000,54.000,11.000,Day 34. The Citadel reaches Level 3. The harbor already has a rhythm.,69,true
+2,ep2.ch2.c1,57.000,73.000,16.000,Five public works in twenty-one days. All three agents give to every one.,73,true
+2,ep2.ch2.c2,75.000,87.000,12.000,All civic monuments are complete.,33,true
+2,ep2.ch2.c3,89.000,108.000,19.000,"Day 53. They pass their Seed 1 sibling, waking less than half as often.",71,true
+3,ep2.ch3.c1,112.000,128.000,16.000,Days 66 to 82. Great houses rise on autopilot while the three barely speak.,75,true
+3,ep2.ch3.c2,130.000,145.000,15.000,I opened the third great house on day 78. It still needs a second contributor.,78,true
+3,ep2.ch3.c3,147.000,157.000,10.000,"I contributed bread, furniture and bricks to the fourth great house on day 82.",78,true
+3,ep2.ch3.c4,158.000,164.000,6.000,That is their last board post. Eighteen days of silence follow.,63,true
+4,ep2.ch4.c1,167.000,184.000,17.000,Days 92 to 95. Four straight days with all three asleep. Zero model calls.,74,true
+4,ep2.ch4.c2,186.000,202.000,16.000,"On Day 92 alone, sleeping rules finish a fifth great house and raise 449 buildings.",83,true
+4,ep2.ch4.c3,204.000,216.000,12.000,Day 95. Still nobody wakes. Seventy-one policies fire with zero refusals.,73,true
+4,ep2.ch4.c4,217.000,229.000,12.000,"In one unattended day, rules place 746 buildings and lift the score 11.5 percent.",81,true
+5,ep2.ch5.c1,232.000,250.000,18.000,"Of 7,389 buildings placed in Act I, 7,330 came from a policy. Only 59 by hand.",78,true
+5,ep2.ch5.c2,252.000,270.000,18.000,"Day 98 sleeps again and adds 94,352. Day 100 closes their eighteenth monument.",78,true
+5,ep2.ch5.c3,272.000,289.000,17.000,"Score: 1,183,411. Buildings: 7,401. Policies: 78. Then the minds go quiet.",74,true
+6,ep2.ch6.c1,292.000,309.000,17.000,Zero model calls for 300 days. Day 109: doubled. Day 133: 8x. Day 177: 32x.,75,true
+6,ep2.ch6.c2,311.000,328.000,17.000,Day 229: 64x. Day 326: 128x. Every century of silence runs faster than the last.,80,true
+6,ep2.ch6.c3,330.000,356.000,26.000,"Day 400. 224,058,891. 189 times Day 100: the peak autonomous surge in 199 worlds.",81,true

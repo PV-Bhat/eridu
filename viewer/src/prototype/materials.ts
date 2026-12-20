@@ -1,3 +1,6 @@
+import {woodlandShade} from "./woodland";
+import { coastGrowth, getActiveWorldPlan, type WorldPlan } from "./world-plan";
+import { syncPorterSunDir } from "./street-life";
 import {
   ACESFilmicToneMapping,
   BackSide,
@@ -6,7 +9,8 @@ import {
   Color,
   DirectionalLight,
   DoubleSide,
-  EquirectangularReflectionMapping,
+  ImageBitmapLoader,
+  Quaternion,
   DepthTexture, DataTexture, RedFormat, LinearFilter,
   FogExp2,
   HalfFloatType, RGBFormat, UnsignedInt101111Type,
@@ -18,15 +22,17 @@ import {
   MeshDepthMaterial,
   MeshStandardMaterial,
   NoColorSpace,
+  OrthographicCamera,
+  PlaneGeometry,
   PMREMGenerator,
   RepeatWrapping,
   RGBADepthPacking,
   SRGBColorSpace,
   Scene,
+  ShaderChunk,
   ShaderMaterial,
   SphereGeometry,
   Texture,
-  TextureLoader,
   Vector2,
   Vector3,
   WebGLRenderTarget,
@@ -38,19 +44,90 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { pixelRatio as displayRatio, standard, type Graphics } from "./graphics";
 import { GOOD_COLOR } from "../icons";
 import { COMMODITY_COLORS } from "./brand";
-import { atmosphereLut, createCinematicLensShaderConfig, createFilmicLutShaderConfig, resolveSkyboxUrl } from "./living-city";
+import {
+  atmosphereLut, atmospherePalette, CLOUD_FIELD_URL, createCinematicLensShaderConfig,
+  createFilmicLutShaderConfig, resolveAtmospherePreset, type AtmosphereId, type AtmospherePreset,
+} from "./living-city";
+import { createDawnLutDataTexture, type DawnLutId } from "./lut/dawn-luts";
+import {
+  ROMAN_TEXTURE_URLS,
+  createPlaceholderPbrArrayPair,
+  hydratePbrArrayPair,
+  upgradeTexture,
+} from "./materials/texture-library";
+import {
+  STAGE_CAP_LANDMARK,
+  STAGE_CAP_ORDINARY,
+  STAGE_FLATTEN_BEGINNORMAL_GLSL,
+  STAGE_FLATTEN_BEGINVERTEX_GLSL,
+  STAGE_FLATTEN_VERT_UNIFORMS_GLSL,
+  STAGE_LAYER_RANK,
+  STAGE_PLATE_PALETTES,
+  STAGE_PORCELAIN_PALETTE,
+  STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL,
+  applyStagePlateTheme,
+  buildStagePorcelainFragGlsl,
+  createStageFlattenUniforms,
+  stageLayerLiftOffset,
+  type StageFlattenUniforms,
+  type StageLayerRankName,
+  type StagePlateTheme,
+  type StageSurfaceKind,
+} from "./stage/stage-flatten";
 import {
   createPolishedBrassRailMaps,
-  createRoadAppearanceTextureSets,
-  createSteampunkStyleMaterials,
+  createSingleRoadAppearanceTextureSet,
+  createSingleSteampunkStyleMaterial,
   type ConcreteRoadAppearanceId,
+  type RoadAppearanceTextureSet,
   type SteampunkStyleMaterialSet,
 } from "./assets/steampunk-textures";
-import type { ArchitecturalStyleId, AtmospherePreset, InfoView, RoadAppearanceId } from "./types";
+import { getArrivalEvents, onArrivalComplete } from "../arrival";
+import { installProgramAudit } from "./perf/program-audit";
+import type { ArchitecturalStyleId, InfoView, RoadAppearanceId } from "./types";
 
 export type { ConcreteRoadAppearanceId, SteampunkStyleMaterialSet } from "./assets/steampunk-textures";
+
+// Sprint 5 (§1.3 item 4): Painterly distance fog falloff — cap keeps ridge shapes, luma term protects sunlit walls and lifts darks first.
+ShaderChunk.fog_fragment = `
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+  #else
+    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+  fogFactor = min(fogFactor, 0.86);
+  float eriduFogLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  fogFactor *= mix(1.0, 0.74, smoothstep(0.30, 1.10, eriduFogLuma));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+#endif
+`;
+
+function glslSmoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Sprint 5 (§1.3 item 1): Pure linear-RGB computation of what the procedural sky dome displays at the horizon
+ * away from the sun (`horizonGlow`). Used as the single source of truth for `fog.color`, `skyMat.uniforms.uAirColor`,
+ * terrain `uHorizonHazeCol`, `renderer.setClearColor`, and `.obs-shell` `--stage-bg`.
+ */
+export function computeSkyHorizonLinear(
+  zenith: Color,
+  horizon: Color,
+  sun: Color,
+  skyCityMode: number,
+  out = new Color(),
+): Color {
+  const mode = Math.max(0, Math.min(1, Number.isFinite(skyCityMode) ? skyCityMode : 1));
+  // Match the swatch's horizon, with only a small sun-coloured aerial veil.
+  out.copy(horizon).lerp(sun, 0.035 * mode);
+  return out;
+}
 
 export interface ObservatoryMaterials {
   // Natural valley, ground, strata & water
@@ -71,6 +148,7 @@ export interface ObservatoryMaterials {
   /** Vertex-colored AssetPool-ready surface materials (preserve MeshComposer vertex colors + Trade flattening). */
   assetFoliageMat: MeshStandardMaterial;
   assetFoliageFlatMat: MeshStandardMaterial;
+  assetReedsSwayMat: MeshStandardMaterial;
   assetPlasterMat: MeshStandardMaterial;
   assetPlasterFlatMat: MeshStandardMaterial;
   assetTimberMat: MeshStandardMaterial;
@@ -135,26 +213,78 @@ export interface ObservatoryMaterials {
     uTradeFlatten: { value: number };
     uDisableShadows: { value: number };
   };
+  /** Sprint 3 shared UKKIN Stage Ripple-Crush & Cool Porcelain whiteout uniforms (independent of uTradeFlatten). */
+  stageUniforms: StageFlattenUniforms;
+  /** Cold Dawn #4 telemetry: synchronous daylight PMREM bake duration in ms. */
+  pmremBakeMs: number;
+  /**
+   * Injects always-compiled whiteout + Stage Ripple-Crush uniforms into an external MeshStandardMaterial
+   * (e.g. skyscraper & citadel plaza materials in architecture.ts) so InfoView/Stage toggles NEVER swap materials (`Δprograms = 0`).
+   */
+  applyStageMaterialHook: (
+    mat: MeshStandardMaterial,
+    opts?: {
+      landmark?: boolean;
+      groundY?: number;
+      surfaceKind?: StageSurfaceKind;
+      infoHex?: number;
+      infoRoughness?: number;
+      isEmissive?: boolean;
+    },
+  ) => void;
   envMap: Texture;
   readonly atlasesLoaded: boolean;
   atlasesReady: Promise<boolean>;
   applyInfoViewMaterials: (view: InfoView) => void;
   setSplitViewUniforms: (whiteout: number, flatten: number, disableShadows?: number) => void;
+  /** Gates shadows strictly via `uDisableShadows` without touching `sunLight.castShadow` or `renderer.shadowMap.enabled`. */
+  setUserShadowsDisabled?: (disabled: boolean) => void;
+  /** Switches all survey plate uniforms between Warm Limestone (light) and Navy Slate (dark). */
+  setPlateTheme?: (theme: StagePlateTheme) => void;
   updateMaterials: (elapsedSec: number) => void;
   /** Living-city drifting cloud-shadow strength (`0` = off; clamped to `[0, 0.6]`). */
   setCloudShadows?: (strength: number) => void;
   getCloudShadowStrength?: () => number;
-  /** Updates PBR IBL environment reflections across all scene materials (e.g. from loaded CC0 cloud skyboxes). */
+  /** Updates PBR reflections across the scene after the procedural sky bake. */
   setEnvironmentMap?: (envTex: Texture) => void;
+  /** Sprint 6 (F4): Registers external PBR materials (e.g. architecture/motion) so skybox env swaps update them with zero shader split. */
+  registerEnvMaterial?: (mat: MeshStandardMaterial) => void;
   /** Syncs atmosphere-reactive materials (especially GTA river water reflections & sun-glint path) to active preset. */
   setAtmosphere?: (preset: AtmospherePreset) => void;
+  /** Locks water sun-glints and specular highlights directly to the live scene sun direction vector. */
+  setSunDirection?: (dir: Vector3) => void;
+  setCoastalWater: (coast: CoastalWater | null) => void;
+  /** Smoothly shifts terrain & water shader uniforms into the Act II Machine Era (copper warmth, dusk/lantern sheen). */
+  setMachineEraAtmosphere?: (active: boolean, progress: number) => void;
   /** Live-switches all road, curb, junction & courtyard textures across the 4 Sumer-Steampunk road appearances with zero GPU leaks. */
   setRoadAppearance: (appearance: Exclude<RoadAppearanceId, "auto">) => void;
   getRoadAppearance?: () => Exclude<RoadAppearanceId, "auto">;
+  /** Progressively upgrades fast-boot 128² procedural PBR textures to 256² during browser idle slices (1 texture/slice, >8ms remaining). */
+  scheduleIdleTextureUpgrade?: (delayMs?: number) => void;
+  /** Sprint 6 R2 (P3): Pre-uploads Frame-1 atlases & shared shader textures to GPU during the compile hold so firstDraw never stalls on texture uploads. */
+  initBootTextures?: (targetRenderer?: WebGLRenderer) => void;
+  /** Telemetry for post-first-frame idle procedural PBR texture upgrade (Opus #251). */
+  getTextureUpgradeStats?: () => {
+    currentTexResolution: number;
+    upgradeStartMs: number | null;
+    upgradeDoneMs: number | null;
+    upgradeDurationMs: number | null;
+    longestTaskMs: number;
+    tasksCompleted: number;
+    totalTasks: number;
+  };
+  /** Sets active procedural PBR texture resolution tier (`interactive` 256/512, `studio` 512, `cinema_4k` 1024). */
+  setTextureTier?: (tier: "interactive" | "studio" | "cinema_4k") => void;
   dispose: () => void;
 }
 
 export interface LightingAndPost {
+  setGraphics: (settings:Graphics)=>void;
+  /** Switches engine quality tier (`interactive` / `studio` / `cinema_4k`). Returns true if canvas backing size changed. */
+  setRenderTierConfig?: (tier: "interactive" | "studio" | "cinema_4k") => boolean;
+  getRenderTierConfig?: () => "interactive" | "studio" | "cinema_4k";
+  /** True when active skybox has finished loading (or skybox is inactive). */
+  isSkyboxReady?: () => boolean;
   skyDome: Mesh;
   sunLight: DirectionalLight;
   fillLight: DirectionalLight;
@@ -162,6 +292,12 @@ export interface LightingAndPost {
   composer: EffectComposer;
   bloomPass: UnrealBloomPass;
   setInfoViewLighting: (view: InfoView) => void;
+  /** Smoothly blends sky dome, fog, shadow strength & bloom into the active Warm Limestone / Navy Slate survey plate. */
+  setStageLighting: (stageWhiteout: number, stagePhase: number, bypassPost?: boolean) => void;
+  /** Switches survey plate lighting between Light (Warm Limestone) and Dark (Navy Slate). */
+  setPlateTheme?: (theme: StagePlateTheme) => void;
+  /** Cold Dawn #4: smoothly fades baked directional shadows in (`0 -> 1`) after idle+1 shadow bake completes. */
+  setShadowFade: (fade01: number) => void;
   setShadowExtent: (halfSize: number) => void;
   setBloomStrength: (strength: number) => void;
   /** Social-media cinematic lens: tilt-shift focus band + vignette + vibrance + soft bloom floor. */
@@ -171,11 +307,18 @@ export interface LightingAndPost {
   setShadowCoverage: (scale: number) => void;
   /** Analytic 3D-style Filmic Color-Grading LUT pass (active in `city` view; strictly bypassed in whiteout lenses). */
   setAtmosphereLut: (preset: AtmospherePreset, enabled: boolean, strength?: number) => void;
+  setLutStrip: (texture: Texture | null, mix?: number) => void;
+  setDawnLutPreset: (id: DawnLutId | null) => void;
+  setFirstLight: (amount: number) => void;
+  setArrivalSun: (offset: Vector3, discScale: number) => void;
+  setCloudCoverage: (coverage?: number) => void;
+  setHaze: (haze?: number) => void;
   isLutEnabled: () => boolean;
-  /** Loads & binds local CC0 2K equirectangular cloud skybox + bakes PMREM IBL environment reflections. */
-  setSkyboxPreset: (preset: AtmospherePreset, active: boolean, onEnvReady?: (envTex: Texture) => void) => void;
+  /** Select the procedural sky and schedule its 256px reflection bake. */
+  setSkyboxPreset: (preset: AtmospherePreset, active: boolean, onEnvReady?: (envTex: Texture) => void, durationMs?: number) => void;
+  isAtmosphereTransitioning: () => boolean;
   setSkyboxActive: (active: boolean) => void;
-  /** Slow photographic cloud drift rotation (`elapsedSec`). */
+  /** Shared simulation clock, frozen with the city. */
   updateSkyDrift: (elapsedSec: number) => void;
   getLoadedSkyboxes: () => AtmospherePreset[];
   skyUniforms: {
@@ -184,46 +327,79 @@ export interface LightingAndPost {
     uGroundColor: { value: Color };
     uSunColor: { value: Color };
     uSunDir: { value: Vector3 };
+    uTime: { value: number };
+    uCloudField: { value: Texture };
+    uCloudBase: { value: number };
+    uCloudWind: { value: Vector2 };
+    uCloudCoverage: { value: number };
+    uCloudSharp: { value: number };
+    uCloudSteps: { value: number };
+    uCirrus: { value: number };
+    uHaze: { value: number };
   };
   /** Flushes any deferred composer/bloom resize immediately (used before Split Compare reads `composer.readBuffer`). */
   ensureComposerSize: () => void;
-  resize: (width: number, height: number) => void;
+  /** Pre-allocates the analytical MSAA `diagram` render target during arrival splash so first lens switch has 0 target-alloc hitch (G-P8). */
+  prewarmDiagramTarget?: () => void;
+  /** Sprint 6 R2 (P3): Compiles active Frame-1 composer post-pass materials (LUT/bloom/output) against their exact matching render targets during the compile hold. */
+  precompilePostPasses?: (targetRenderer?: WebGLRenderer, targetCamera?: Camera) => Promise<void>;
+  /** P0-4: Idempotently pre-compiles sky-bake & PMREM programs behind the post-reveal idle budget so first preset switch has deltaPrograms === 0. */
+  prewarmSkyBake?: () => void;
+  /** Sprint 5 (§1.3 item 1): Computes linear sky horizon colour from live sky uniforms. */
+  skyHorizonLinear?: (out?: Color) => Color;
+  /** Sprint 5 (§1.3 + W4): Binds terrain horizon haze uniform and `.obs-shell` element for single-source atmosphere sync. */
+  bindAtmosphereTargets?: (horizonHazeUniform: { value: Color } | null, shellEl: HTMLElement | null) => void;
+  /** Sprint 5 (§1.3 + W4): Copies live sky horizon (or plate bg) into fog, sky uAirColor, terrain haze, clearColor, and `--stage-bg`. */
+  syncHorizonFogColor?: (overrideColor?: Color) => void;
+  /** Sprint 5 (P3): Caps LUT raymarch taps while camera moves and restores 160ms after settle (uniforms only). */
+  setInteractionQuality?: (moving: boolean, onRestore?: () => void) => void;
+  /** Sprint 5 (Curtain Step B): Renders current scene with active path into offscreen sRGB wipe cache target. */
+  renderToCurtainTarget?: (slot: "city" | "lens") => void;
+  /** Sprint 5 (Curtain Step B): Draws single full-screen wipe quad from cached City and Lens targets. */
+  compositeCurtain?: (splitUv01: number) => void;
+  /** Resizes renderer & composer; skips WebGL buffer clears when `(width, height, pr)` are unchanged. Returns true if canvas backing size changed. */
+  resize: (width: number, height: number) => boolean;
   render: () => void;
   dispose: () => void;
 }
 
-/** Sun-baked, weathered Sumerian/Mediterranean architectural roof palette (deep kiln clay, burnt umber & aged slate). */
+/** Sun-baked, restrained Mediterranean/Mesopotamian architectural roof palette (kiln terracotta, weathered clay, pale sandstone-ochre & dusty umber — zero candy rainbow saturation). */
 export const MUTED_ROOF_PALETTE: readonly number[] = [
-  0x963f2c, // Sun-Baked Terracotta
-  0x425d78, // Weathered Slate Blue
-  0x546e48, // Mediterranean Sage
-  0xa3722e, // Smoked Ochre
-  0x8d4c52, // Aged Clay Rose
-  0x694d67, // Deep Plum Tile
-  0x3d6868, // Oxidized Teal Slate
-  0x824227, // Burnt Umber Sienna
-  0x5c6344, // Weathered Olive
-  0x4d5469, // Basalt Storm Slate
-  0x945b36, // Kiln Sandstone Clay
-  0x703834, // Dark Charred Brick
+  0x9a543c, // Sun-Baked Terracotta
+  0x7c6a58, // Weathered Sandstone Umber
+  0x7d7a5e, // Dusty Olive Clay
+  0xa47b4a, // Smoked Ochre Tile
+  0x8f5f52, // Aged Clay Rose
+  0x74635a, // Warm Limestone Slate
+  0x6b6f63, // Aged Ash Olive
+  0x874e34, // Burnt Umber Sienna
+  0x726d54, // Weathered Dry Sage
+  0x615d5a, // Basalt Ash Slate
+  0x9b6b46, // Kiln Sandstone Clay
+  0x6e4739, // Dark Kiln Brick
 ];
+
+const _ph0 = new Color(0xd8cfc4);
+const _ph1 = new Color(0xd9a75c);
+const _ph2 = new Color(0xc85a32);
+const _ph3 = new Color(0x9b2c1a);
 
 /** Single-meaning Carved-Clay Policy Density ramp: warm ash stone -> low ochre -> mid kiln terracotta -> deep ember-crimson. */
 export function policyHeatColor(t: number, target = new Color()): Color {
   const c = Math.max(0, Math.min(1, t));
   if (c < 0.05) {
-    return target.setHex(0xd8cfc4);
+    return target.copy(_ph0);
   }
   if (c < 0.38) {
     const k = (c - 0.05) / 0.33;
-    return target.setHex(0xd8cfc4).lerp(new Color(0xd9a75c), k);
+    return target.copy(_ph0).lerp(_ph1, k);
   }
   if (c < 0.72) {
     const k = (c - 0.38) / 0.34;
-    return target.setHex(0xd9a75c).lerp(new Color(0xc85a32), k);
+    return target.copy(_ph1).lerp(_ph2, k);
   }
   const k = (c - 0.72) / 0.28;
-  return target.setHex(0xc85a32).lerp(new Color(0x9b2c1a), k);
+  return target.copy(_ph2).lerp(_ph3, k);
 }
 
 /** Clean Awake / Sleep / Signal-or-Error Wake semantic tint for info-views & solid metric pillars. */
@@ -348,8 +524,10 @@ function deriveNormalAndRoughness(
   return { normal, roughness };
 }
 
+let _proceduralTexSize = 128;
+
 function makeMeadowTextures(anisotropy: number): { albedo: CanvasTexture; normal: CanvasTexture } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -415,7 +593,7 @@ function makeMediterraneanRoofTextures(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -494,7 +672,7 @@ function makeArchitecturalMicroTextures(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -548,7 +726,7 @@ function makeWeatheredBrickPbr(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -659,7 +837,7 @@ function makeDressedStonePbr(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -764,7 +942,7 @@ function makeTroweledPlasterPbr(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -839,7 +1017,7 @@ function makeCedarTimberPbr(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -932,7 +1110,7 @@ function makeCaesarRoadTextures(
   kind: "highway" | "local" | "junction" | "courtyard",
   anisotropy: number,
 ): { albedo: CanvasTexture; normal: CanvasTexture; roughness: CanvasTexture } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -1048,7 +1226,7 @@ function makeParkGrassTextures(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -1078,18 +1256,18 @@ function makeParkGrassTextures(anisotropy: number): {
       height[y * size + x] = h;
 
       // Desaturated sunlit Mesopotamian olive-meadow park turf (harmonizes with warm sandstone & brass avenues!)
-      let r = 98 + glade * 30 + (tuft - 0.5) * 20 + dryClover * 24 + bladeA * 18;
-      let g = 110 + glade * 26 + (tuft - 0.5) * 18 + dryClover * 12 + bladeB * 15;
-      let b = 64 + glade * 15 + (tuft - 0.5) * 12 - dryClover * 3;
+      let r = 104 + glade * 34 + (tuft - 0.5) * 24 + dryClover * 30 + bladeA * 20;
+      let g = 109 + glade * 26 + (tuft - 0.5) * 19 + dryClover * 14 + bladeB * 15;
+      let b = 62 + glade * 14 + (tuft - 0.5) * 12 - dryClover * 5;
       if (earthShow > 0) {
-        r = r * (1 - earthShow * 0.42) + 132 * (earthShow * 0.42);
-        g = g * (1 - earthShow * 0.46) + 108 * (earthShow * 0.46);
-        b = b * (1 - earthShow * 0.40) + 76 * (earthShow * 0.40);
+        r = r * (1 - earthShow * 0.48) + 144 * (earthShow * 0.48);
+        g = g * (1 - earthShow * 0.50) + 118 * (earthShow * 0.50);
+        b = b * (1 - earthShow * 0.44) + 82 * (earthShow * 0.44);
       }
       if (flowerSpeck > 0) {
-        r = Math.min(238, r + 52);
-        g = Math.min(230, g + 44);
-        b = Math.min(170, b + 16);
+        r = Math.min(242, r + 58);
+        g = Math.min(232, g + 46);
+        b = Math.min(176, b + 18);
       }
       aImg.data[idx] = Math.round(Math.max(42, Math.min(235, r)));
       aImg.data[idx + 1] = Math.round(Math.max(58, Math.min(230, g)));
@@ -1116,7 +1294,7 @@ function makeRiverBankTextures(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -1191,7 +1369,7 @@ function makeQuayWallTextures(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -1263,11 +1441,83 @@ function makeQuayWallTextures(anisotropy: number): {
   return { albedo, normal, roughness };
 }
 
+/** Fast tileable 2D lattice hash in [0, 1] with exact integer period `p` (zero trig). */
+function periodicHash2D(ix: number, iy: number, p: number, seed: number): number {
+  const x = ((ix % p) + p) % p;
+  const y = ((iy % p) + p) % p;
+  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+/** Seamless tileable bilinear value noise over unit UV `[0, 1)^2` with integer frequency `period`. */
+function periodicValueNoise2D(u: number, v: number, period: number, seed: number): number {
+  const fx = u * period;
+  const fy = v * period;
+  const ix = Math.floor(fx);
+  const iy = Math.floor(fy);
+  const tx = fx - ix;
+  const ty = fy - iy;
+  const sx = tx * tx * (3 - 2 * tx);
+  const sy = ty * ty * (3 - 2 * ty);
+  const n00 = periodicHash2D(ix, iy, period, seed);
+  const n10 = periodicHash2D(ix + 1, iy, period, seed);
+  const n01 = periodicHash2D(ix, iy + 1, period, seed);
+  const n11 = periodicHash2D(ix + 1, iy + 1, period, seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+/** Seamless 4-octave value-noise fbm in `[0, 1]` (ZERO sinusoid terms). */
+function periodicFbm4(u: number, v: number, basePeriod: number, seed: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let period = basePeriod;
+  for (let oct = 0; oct < 4; oct++) {
+    sum += amp * periodicValueNoise2D(u, v, period, seed + oct * 31);
+    norm += amp;
+    amp *= 0.5;
+    period *= 2;
+  }
+  return sum / norm;
+}
+
+/** Seamless tileable Voronoi edge crack metric (`F2 - F1`) over integer cell grid `cells`. */
+function periodicVoronoiEdge2D(u: number, v: number, cells: number, seed: number): number {
+  const gx = u * cells;
+  const gy = v * cells;
+  const cx = Math.floor(gx);
+  const cy = Math.floor(gy);
+  let f1 = 99;
+  let f2 = 99;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      const jx = periodicHash2D(nx, ny, cells, seed) * 0.78 + 0.11;
+      const jy = periodicHash2D(nx, ny, cells, seed + 17) * 0.78 + 0.11;
+      const px = nx + jx - gx;
+      const py = ny + jy - gy;
+      const dist = Math.sqrt(px * px + py * py);
+      if (dist < f1) {
+        f2 = f1;
+        f1 = dist;
+      } else if (dist < f2) {
+        f2 = dist;
+      }
+    }
+  }
+  return Math.max(0, f2 - f1);
+}
+
 function makeStrataMicroTextures(anisotropy: number): {
   albedo: CanvasTexture;
   normal: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -1276,37 +1526,33 @@ function makeStrataMicroTextures(anisotropy: number): {
   const aImg = aCtx.createImageData(size, size);
 
   for (let y = 0; y < size; y++) {
+    const v01 = y / size;
     for (let x = 0; x < size; x++) {
-      const u = (x / size) * Math.PI * 2;
-      const v = (y / size) * Math.PI * 2;
-      const macro =
-        Math.sin(u * 2 + v * 1 + 0.4 * Math.cos(v * 2)) * 0.24 +
-        Math.cos(u * 3 - v * 2 + 0.35 * Math.sin(u * 3)) * 0.18 +
-        Math.sin(u * 6 + v * 5) * 0.11;
-      const bladeWisp =
-        Math.sin(u * 29 + v * 13 + Math.sin(v * 9) * 1.4) * 0.10 +
-        Math.cos(u * 17 - v * 33 + Math.cos(u * 11) * 1.2) * 0.08;
-      const grain = ((((x * 31 + y * 83) ^ (x * y * 11)) & 63) / 63 - 0.5) * 0.22;
+      const u01 = x / size;
+      // P0-5: 4-octave seamless value-noise fbm (ZERO sinusoid terms — kills corrugated ribbing).
+      const macroFbm = periodicFbm4(u01, v01, 4, 101) - 0.5;
+      const microTuft = periodicFbm4(u01, v01, 16, 211) - 0.5;
+      const grain = ((((x * 31 + y * 83) ^ (x * y * 11)) & 63) / 63 - 0.5) * 0.16;
       const speckSeed = ((x * 53 + y * 97) ^ (x * 13 - y * 29)) & 255;
       const isWarmSpeck = speckSeed === 7 || speckSeed === 113 || speckSeed === 191;
       const isEarthSpeck = speckSeed === 41 || speckSeed === 197 || speckSeed === 83;
-      const h = Math.max(0, Math.min(1, 0.52 + macro * 0.30 + bladeWisp + grain));
+      const h = Math.max(0, Math.min(1, 0.52 + macroFbm * 0.48 + microTuft * 0.24 + grain));
       height[y * size + x] = h;
 
       // Rich painterly Mediterranean grass-blade & dry-clover warm-earth variation (ZERO flat olive plastic!)
-      const warmGlade = Math.max(0, Math.min(1, 0.5 + macro * 1.2));
-      const baseMul = 0.76 + 0.24 * h;
-      let r = baseMul * (234 + warmGlade * 24 + bladeWisp * 30);
-      let g = baseMul * (234 + warmGlade * 10 + bladeWisp * 22);
-      let b = baseMul * (198 + (1 - warmGlade) * 16 - bladeWisp * 10);
+      const warmGlade = Math.max(0, Math.min(1, 0.5 + macroFbm * 1.4));
+      const baseMul = 0.80 + 0.20 * h;
+      let r = baseMul * (234 + warmGlade * 22 + microTuft * 24);
+      let g = baseMul * (234 + warmGlade * 10 + microTuft * 18);
+      let b = baseMul * (198 + (1 - warmGlade) * 14 - microTuft * 10);
       if (isWarmSpeck) {
-        r = Math.min(254, r + 28);
-        g = Math.min(248, g + 20);
-        b = Math.max(145, b - 20);
+        r = Math.min(254, r + 24);
+        g = Math.min(248, g + 18);
+        b = Math.max(145, b - 18);
       } else if (isEarthSpeck) {
         r = Math.max(148, r - 10);
-        g = Math.max(138, g - 24);
-        b = Math.max(112, b - 32);
+        g = Math.max(138, g - 20);
+        b = Math.max(112, b - 28);
       }
       const idx = (y * size + x) * 4;
       aImg.data[idx] = Math.round(Math.max(0, Math.min(255, r)));
@@ -1326,7 +1572,7 @@ function makeStrataMicroTextures(anisotropy: number): {
   albedo.minFilter = LinearMipmapLinearFilter;
   albedo.needsUpdate = true;
 
-  const { normal, roughness } = deriveNormalAndRoughness(height, size, 1.65, 0.86, 0.98, [1, 1], anisotropy);
+  const { normal, roughness } = deriveNormalAndRoughness(height, size, 1.15, 0.86, 0.98, [1, 1], anisotropy);
   roughness.dispose();
   return { albedo, normal };
 }
@@ -1338,7 +1584,7 @@ function makeFoliageClusterTextures(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -1435,7 +1681,7 @@ function makeRockStrataTextures(anisotropy: number): {
   normal: CanvasTexture;
   roughness: CanvasTexture;
 } {
-  const size = 512;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   const aCanvas = document.createElement("canvas");
   aCanvas.width = size;
@@ -1444,25 +1690,26 @@ function makeRockStrataTextures(anisotropy: number): {
   const aImg = aCtx.createImageData(size, size);
 
   for (let y = 0; y < size; y++) {
-    const v = (y / size) * Math.PI * 2;
+    const v01 = y / size;
     for (let x = 0; x < size; x++) {
-      const u = (x / size) * Math.PI * 2;
-      const bed =
-        Math.sin(v * 6 + 0.8 * Math.sin(u * 2)) * 0.34 +
-        Math.cos(v * 13 - u * 3 + 0.5 * Math.cos(u * 4)) * 0.22;
-      const fracture = Math.abs(Math.sin(u * 5 + v * 2 + 0.6 * Math.sin(v * 3)));
-      const crack = fracture < 0.14 ? (0.14 - fracture) / 0.14 : 0;
-      const grit = ((((x * 29 + y * 73) ^ (x * y * 17)) & 63) / 63 - 0.5) * 0.18;
-      const h = Math.max(0, Math.min(1, 0.58 + bed * 0.36 - crack * 0.42 + grit));
+      const u01 = x / size;
+      // P0-5: Voronoi-crack + 4-octave periodic fbm (ZERO horizontal banding sinusoids).
+      const warpU = (periodicValueNoise2D(u01, v01, 4, 307) - 0.5) * 0.06;
+      const warpV = (periodicValueNoise2D(u01, v01, 4, 353) - 0.5) * 0.06;
+      const edgeDist = periodicVoronoiEdge2D(u01 + warpU, v01 + warpV, 6, 409);
+      const crack = edgeDist < 0.085 ? (0.085 - edgeDist) / 0.085 : 0;
+      const fbm = periodicFbm4(u01, v01, 5, 503);
+      const grit = ((((x * 29 + y * 73) ^ (x * y * 17)) & 63) / 63 - 0.5) * 0.14;
+      const h = Math.max(0, Math.min(1, 0.52 + (fbm - 0.5) * 0.58 - crack * 0.38 + grit));
       height[y * size + x] = h;
 
-      // Layered travertine/limestone/shale rock tones
-      const warmBand = Math.max(0, Math.min(1, 0.5 + bed * 0.9));
-      const shade = (0.72 + 0.28 * h) * (1 - crack * 0.32);
+      // Warm coastal limestone tones (#B9AE98 family) with natural Voronoi crevice shading
+      const warmPatch = Math.max(0, Math.min(1, fbm));
+      const shade = (0.76 + 0.24 * h) * (1 - crack * 0.28);
       const idx = (y * size + x) * 4;
-      aImg.data[idx] = Math.round(Math.max(58, Math.min(240, (132 + warmBand * 46) * shade)));
-      aImg.data[idx + 1] = Math.round(Math.max(58, Math.min(234, (128 + warmBand * 38) * shade)));
-      aImg.data[idx + 2] = Math.round(Math.max(56, Math.min(220, (121 + warmBand * 24) * shade)));
+      aImg.data[idx] = Math.round(Math.max(72, Math.min(238, (164 + warmPatch * 32) * shade)));
+      aImg.data[idx + 1] = Math.round(Math.max(68, Math.min(232, (156 + warmPatch * 28) * shade)));
+      aImg.data[idx + 2] = Math.round(Math.max(60, Math.min(216, (138 + warmPatch * 22) * shade)));
       aImg.data[idx + 3] = 255;
     }
   }
@@ -1485,7 +1732,7 @@ function makeTiledTexture(
   repeat: [number, number],
   anisotropy = 1,
 ): CanvasTexture {
-  const size = 256;
+  const size = _proceduralTexSize;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
@@ -1508,7 +1755,7 @@ function makeNormalFromPaint(
   repeat: [number, number],
   anisotropy = 1,
 ): CanvasTexture {
-  const size = 256;
+  const size = _proceduralTexSize;
   const height = new Float32Array(size * size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -1569,12 +1816,14 @@ function makeWaterRippleNormalTexture(anisotropy = 1): CanvasTexture {
   );
 }
 
-function buildDaylightPmremEnv(renderer: WebGLRenderer): Texture {
+function buildDaylightPmremEnv(renderer: WebGLRenderer): { texture: Texture; bakeMs: number } {
+  const t0 = typeof performance !== "undefined" ? performance.now() : 0;
   const pmrem = new PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
-
+  // Cold Dawn #4 PMREM Audit: `fromScene` uses cubemap generation, NOT equirectangular shader;
+  // skipping the unused `compileEquirectangularShader()` eliminates a synchronous WebGL program compile at boot,
+  // and an analytic 12×8 sphere produces identical per-fragment sky gradients with 4× fewer vertices.
   const envScene = new Scene();
-  const skyGeo = new SphereGeometry(40, 24, 16);
+  const skyGeo = new SphereGeometry(40, 12, 8);
   const skyMat = new ShaderMaterial({
     side: BackSide,
     uniforms: {},
@@ -1609,7 +1858,21 @@ function buildDaylightPmremEnv(renderer: WebGLRenderer): Texture {
   skyGeo.dispose();
   skyMat.dispose();
   pmrem.dispose();
-  return target.texture;
+  const bakeMs = typeof performance !== "undefined" ? Math.round((performance.now() - t0) * 100) / 100 : 0;
+  return { texture: target.texture, bakeMs };
+}
+
+function activeCoastalWater() {
+  const plan = getActiveWorldPlan();
+  return plan.kind === "coastal" ? plan : null;
+}
+
+export interface CoastalWater {
+  R: number;
+  seafrontZ: number;
+  eastCoastX: number;
+  /** World XZ, one point at each breakwater tip. */
+  moleTips?: readonly [readonly [number, number], readonly [number, number]];
 }
 
 /**
@@ -1622,64 +1885,125 @@ export function sampleRiverWave(
   z: number,
   time: number,
   edgeFactor = 1.0,
+  coast: CoastalWater | null = activeCoastalWater(),
 ): { y: number; dx: number; dz: number } {
   const ampScale = 0.24 + 0.76 * Math.max(0, Math.min(1, edgeFactor));
   const p1 = (x * 0.24 + z * 0.97) * 0.21 - time * 1.55;
   const p2 = (x * -0.68 + z * 0.73) * 0.34 - time * 1.95;
   const p3 = (x * 0.79 + z * 0.61) * 0.51 - time * 2.35;
 
-  const a1 = 0.072 * ampScale;
-  const a2 = 0.042 * ampScale;
-  const a3 = 0.022 * ampScale;
-
-  const y = a1 * Math.sin(p1) + a2 * Math.sin(p2) + a3 * Math.sin(p3);
+  const a1 = 0.068 * ampScale;
+  const a2 = 0.036 * ampScale;
+  const a3 = 0.018 * ampScale;
+  const offshore = coast ? glslSmoothstep(0.26, 0.46, Math.max(x - coast.eastCoastX, z - coast.seafrontZ) / coast.R) : 0;
+  const phase = (0.32 * x + 0.95 * z) * 0.09 - 0.72 * time;
+  const swell = 0.16 * offshore;
+  const y = a1 * Math.sin(p1) + a2 * Math.sin(p2) + a3 * Math.sin(p3) + swell * Math.sin(phase);
   const c1 = a1 * 0.21 * Math.cos(p1);
   const c2 = a2 * 0.34 * Math.cos(p2);
   const c3 = a3 * 0.51 * Math.cos(p3);
-  const dx = c1 * 0.24 + c2 * -0.68 + c3 * 0.79;
-  const dz = c1 * 0.97 + c2 * 0.73 + c3 * 0.61;
+  const slope = 0.09 * swell * Math.cos(phase);
+  const dx = c1 * 0.24 + c2 * -0.68 + c3 * 0.79 + slope * 0.32;
+  const dz = c1 * 0.97 + c2 * 0.73 + c3 * 0.61 + slope * 0.95;
   return { y, dx, dz };
 }
 
-// Bake a tile of the three drifting octaves once. At the city scale the
-// 512 texels span 1.88 km. Adjacent lattice rows wrap at each frequency,
-// so neither the wind nor a long playback can expose a seam.
-function makeCloudCover() {
-  const size = 512;
-  const pixels = new Uint8Array(size * size);
-  const smooth = (t: number) => t*t*(3-2*t);
-  const octave = (period: number, x: number, y: number) => {
-    const random = new Float32Array(period*period);
-    for(let i=0;i<random.length;i++) {
-      const n = Math.sin((i%period+x)*127.1+(Math.floor(i/period)+y)*311.7)*43758.5453;
-      random[i] = n-Math.floor(n);
-    }
-    return (u: number,v: number) => {
-      const x=u*period, y=v*period, i=Math.floor(x), j=Math.floor(y);
-      const a=smooth(x-i), b=smooth(y-j);
-      const row=(k: number) => random[k*period+i]!*(1-a)+random[k*period+(i+1)%period]!*a;
-      return row(j)*(1-b)+row((j+1)%period)*b;
-    };
-  };
-  const low=octave(16,0,0), middle=octave(34,17,5), high=octave(75,-3,9);
-  for(let i=0;i<pixels.length;i++) {
-    const u=((i%size)+.5)/size, v=(Math.floor(i/size)+.5)/size;
-    const density=.62*low(u,v)+.28*middle(u,v)+.10*high(u,v);
-    pixels[i]=Math.round(255*smooth(Math.max(0,Math.min(1,(density-.5)/.24))));
-  }
-  const cover=new DataTexture(pixels,size,size,RedFormat);
-  cover.minFilter=cover.magFilter=LinearFilter;
-  cover.wrapS=cover.wrapT=RepeatWrapping;
-  cover.needsUpdate=true;
-  return cover;
+/** Signed XZ displacement added to a receiver position, in world units. */
+export function computeCloudShadowOffset(sunDir: { x: number; y: number; z: number }, baseHeight = 900) {
+  const scale = -baseHeight / Math.max(0.12, sunDir.y);
+  return { x: sunDir.x * scale, z: sunDir.z * scale };
 }
+
+function createCloudField() {
+  // Alpha encodes height. Decode without premultiplication or colour conversion.
+  const texture = new Texture();
+  texture.colorSpace = NoColorSpace;
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.flipY = false;
+  const ready = new ImageBitmapLoader()
+    .setOptions({ premultiplyAlpha: "none", colorSpaceConversion: "none" })
+    .loadAsync(CLOUD_FIELD_URL)
+    .then(image => {
+      texture.image = image;
+      texture.needsUpdate = true;
+      return true;
+    }).catch(error => {
+      console.warn("Could not load cloud-field.png", error);
+      return false;
+    });
+  const initial = atmospherePalette();
+  const uniforms = {
+    uCloudField: { value: texture },
+    uCloudTime: { value: 0 },
+    uCloudScale: { value: 1 / 4096 },
+    uCloudWind: { value: new Vector2(6.4, 2.4) },
+    uCloudBase: { value: 900 },
+    uCloudSharp: { value: 1.35 },
+    uCloudCoverage: { value: initial.cloudCoverage },
+    uCloudEnabled: { value: 1 },
+    uCirrus: { value: initial.cirrus },
+    uCloudSteps: { value: 3 },
+    uSunDir: { value: new Vector3(...initial.sunOffset).normalize() },
+  };
+  return { uniforms, ready, users: 0, updateWater: (_progress: number) => {} };
+}
+
+// One texture and clock per renderer, shared even when materials boot before lighting.
+const fields = new WeakMap<WebGLRenderer, ReturnType<typeof createCloudField>>();
+function acquireField(renderer: WebGLRenderer) {
+  const field = fields.get(renderer) ?? createCloudField();
+  fields.set(renderer, field);
+  field.users++;
+  return field;
+}
+
+function releaseField(renderer: WebGLRenderer) {
+  const field = fields.get(renderer);
+  if (!field || --field.users > 0) return;
+  fields.delete(renderer);
+  const texture = field.uniforms.uCloudField.value;
+  texture.dispose();
+  void field.ready.then(() => (texture.image as ImageBitmap | null)?.close());
+}
+
+const CLOUD_FIELD_GLSL = `
+  uniform sampler2D uCloudField;
+  uniform vec3 uSunDir;
+  uniform vec2 uCloudWind;
+  uniform float uCloudTime, uCloudScale, uCloudBase, uCloudSharp, uCloudCoverage, uCloudEnabled;
+  vec4 cloudSample(vec2 xz) {
+    return texture2D(uCloudField, (xz + uCloudWind * uCloudTime) * uCloudScale);
+  }
+  float cloudCoverAt(vec4 cell) {
+    float edge = (cell.r - (1.0 - uCloudCoverage)) / max(0.001, uCloudCoverage);
+    return clamp((edge - 0.26 * (cell.g - 0.4)) * uCloudSharp, 0.0, 1.0)
+         * smoothstep(0.0, 0.04, uCloudCoverage) * uCloudEnabled;
+  }
+`;
+
+const CLOUD_SHADE_GLSL = CLOUD_FIELD_GLSL + `
+  uniform float uCloudStrength;
+  float eriduCloudShade(vec3 viewPos) {
+    if (uCloudStrength <= 0.001 || uCloudEnabled < 0.5) return 1.0;
+    vec3 worldPos = (vec4(viewPos, 0.0) * viewMatrix).xyz + cameraPosition;
+    vec2 shadowXZ = worldPos.xz - (uSunDir.xz / max(0.12, uSunDir.y)) * uCloudBase;
+    return 1.0 - smoothstep(0.0, 0.65, cloudCoverAt(cloudSample(shadowXZ))) * uCloudStrength;
+  }
+  // Uniform CDF of the sine-based room field. Keep the same threshold at both LODs.
+  float eriduRoomLight(float room, float fraction) {
+    float threshold = 0.5 + 0.5 * cos(3.14159265 * fraction);
+    return smoothstep(threshold - 0.015, threshold + 0.015, room) * smoothstep(0.0, 0.05, fraction);
+  }
+`;
 
 export function createObservatoryMaterials(
   renderer: WebGLRenderer,
   onAtlasesLoaded?: () => void,
 ): ObservatoryMaterials {
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
-  const envMap = buildDaylightPmremEnv(renderer);
+  const { texture: envMap, bakeMs: pmremBakeMs } = buildDaylightPmremEnv(renderer);
 
   const flatNormalTex = makeSolidTexture([128, 128, 255, 255], false);
   const whiteLinearTex = makeSolidTexture([255, 255, 255, 255], false);
@@ -1794,10 +2118,55 @@ export function createObservatoryMaterials(
   }, [2, 2], maxAniso);
 
   // Zero-recompile shared shader uniforms (uTime for water, uWhiteout for InfoViews, uTradeFlatten & uDisableShadows for Split Compare)
-  const timeUniform = { value: 0.0 };
+  const field = acquireField(renderer);
+  const clouds = field.uniforms;
+  const timeUniform = clouds.uCloudTime;
   const whiteoutUniform = { value: 0.0 };
   const tradeFlattenUniform = { value: 0.0 };
   const disableShadowsUniform = { value: 0.0 };
+  let userShadowsDisabled = false;
+  let viewShadowsDisabled = false;
+  const syncDisableShadows = (): void => {
+    disableShadowsUniform.value = userShadowsDisabled || viewShadowsDisabled ? 1.0 : 0.0;
+  };
+  // Shared Warm Limestone / Navy Slate Survey Plate uniforms (independent of uTradeFlatten)
+  const stageUniforms = createStageFlattenUniforms("light");
+  let activePlateTheme: StagePlateTheme = "light";
+  const markStageCovered = (mat: MeshStandardMaterial | MeshLambertMaterial, kind: string): void => {
+    mat.userData.__eriduStageCovered = true;
+    mat.userData.__eriduStageKind = kind;
+  };
+  const bindStageUniforms = (
+    shader: { uniforms: Record<string, { value: unknown }> },
+    capScale: number = STAGE_CAP_ORDINARY,
+    groundY = 0.0,
+    layerRank: StageLayerRankName = "relief",
+  ): void => {
+    shader.uniforms.uStage = stageUniforms.uStage;
+    shader.uniforms.uStageFlatten = stageUniforms.uStageFlatten;
+    shader.uniforms.uStageWhiteout = stageUniforms.uStageWhiteout;
+    shader.uniforms.uStageFocusXZ = stageUniforms.uStageFocusXZ;
+    shader.uniforms.uStageRippleRadius = stageUniforms.uStageRippleRadius;
+    shader.uniforms.uStageRippleLag = stageUniforms.uStageRippleLag;
+    shader.uniforms.uStageCapH = stageUniforms.uStageCapH;
+    shader.uniforms.uStageLocalCapScale = { value: capScale };
+    shader.uniforms.uStageGroundY = { value: groundY };
+    shader.uniforms.uStageLayerLift = { value: stageLayerLiftOffset(layerRank) };
+    shader.uniforms.uStageDisableShadows = stageUniforms.uStageDisableShadows;
+    shader.uniforms.uShadowFade = stageUniforms.uShadowFade;
+    shader.uniforms.uStageReliefTopCol = stageUniforms.uStageReliefTopCol;
+    shader.uniforms.uStageParcelEdgeCol = stageUniforms.uStageParcelEdgeCol;
+    shader.uniforms.uStageGroundCol = stageUniforms.uStageGroundCol;
+    shader.uniforms.uStageWaterCol = stageUniforms.uStageWaterCol;
+    shader.uniforms.uStageParcelCol = stageUniforms.uStageParcelCol;
+    shader.uniforms.uStageRoadCol = stageUniforms.uStageRoadCol;
+    shader.uniforms.uStageRoofBaseCol = stageUniforms.uStageRoofBaseCol;
+    shader.uniforms.uStageRoofHueKeep = stageUniforms.uStageRoofHueKeep;
+    shader.uniforms.uStageBridgeCol = stageUniforms.uStageBridgeCol;
+    shader.uniforms.uStageTreeCol = stageUniforms.uStageTreeCol;
+    shader.uniforms.uStageTreeMix = stageUniforms.uStageTreeMix;
+    shader.uniforms.uStageBgCol = stageUniforms.uStageBgCol;
+  };
   // A single linear sample of the lattice reconstructs the original
   // smoothstep interpolation of four corner hashes. The field repeats
   // after 512 cells and is shared by the meadows, rock and wave octaves.
@@ -1813,43 +2182,19 @@ export function createObservatoryMaterials(
   lattice.minFilter=lattice.magFilter=LinearFilter;
   lattice.wrapS=lattice.wrapT=RepeatWrapping;
   lattice.needsUpdate=true;
-  // Cloud shadows modulate direct sun as the sky drifts over town.
-  const cloudCover = makeCloudCover();
-  const cloudTimeUniform = { value: 0.0 };
-  const cloudStrengthUniform = { value: 0.0 };
-  const cloudScaleUniform = { value: 0.0085 };
-  const cloudWindUniform = { value: new Vector2(0.03, 0.012) };
-  const CLOUD_SHADE_GLSL = `
-#ifndef ERIDU_CLOUD_SHADE
-#define ERIDU_CLOUD_SHADE
-uniform float uCloudTime;
-uniform float uCloudStrength;
-uniform float uCloudScale;
-uniform vec2 uCloudWind;
-uniform sampler2D uCloudCover;
-float eriduCloudShade(vec3 viewPos) {
-  if (uCloudStrength <= 0.001) return 1.0;
-  // View -> world: p_w = R^T * p_v + cameraPosition (row-vector multiply == transpose).
-  vec3 worldPos = (vec4(viewPos, 0.0) * viewMatrix).xyz + cameraPosition;
-  vec2 p = worldPos.xz * uCloudScale + uCloudWind * uCloudTime;
-  float cover = texture2D(uCloudCover, p/16.0).r;
-  return 1.0 - cover * uCloudStrength;
-}
-#endif
-`;
+  const cloudStrengthUniform = { value: 0 };
+  const windowFraction = { value: atmospherePalette().windowsLit };
 
-  // In-shader shadow suppression so Trade & Split Compare skip shadow sampling with zero sunLight.castShadow churn
+  // In-shader shadow suppression so Trade, Stage (>=0.6), Split Compare & Cold Dawn deferred shadows skip sampling with zero sunLight.castShadow churn
   const injectDisableShadows = (
     shader: { uniforms: Record<string, { value: unknown }> },
     fragmentShader: string,
   ): string => {
     shader.uniforms.uDisableShadows = disableShadowsUniform;
-    shader.uniforms.uCloudCover = { value: cloudCover };
-    shader.uniforms.uCloudTime = cloudTimeUniform;
-    shader.uniforms.uCloudStrength = cloudStrengthUniform;
-    shader.uniforms.uCloudScale = cloudScaleUniform;
-    shader.uniforms.uCloudWind = cloudWindUniform;
-    const withClouds = fragmentShader.includes("eriduCloudShade(-vViewPosition)")
+    shader.uniforms.uStageDisableShadows = stageUniforms.uStageDisableShadows;
+    shader.uniforms.uShadowFade = stageUniforms.uShadowFade;
+    Object.assign(shader.uniforms, clouds, { uCloudStrength: cloudStrengthUniform });
+    const withClouds = fragmentShader.includes("float _eriduCloud = eriduCloudShade(-vViewPosition)")
       ? fragmentShader
       : fragmentShader.replace(
           "#include <lights_fragment_end>",
@@ -1859,13 +2204,17 @@ float eriduCloudShade(vec3 viewPos) {
           reflectedLight.directSpecular *= _eriduCloud;
           `,
         );
+    const hasStageShadowDecls = withClouds.includes("uniform float uStageDisableShadows;");
+    const shadowDecls = hasStageShadowDecls
+      ? "uniform float uDisableShadows;\n"
+      : "uniform float uDisableShadows;\nuniform float uStageDisableShadows;\nuniform float uShadowFade;\n";
     return (
-      "uniform float uDisableShadows;\n" +
+      shadowDecls +
       CLOUD_SHADE_GLSL +
       withClouds.replace(
         "#include <lights_fragment_begin>",
         `
-        bool _eriduReceiveShadow = receiveShadow && (uDisableShadows < 0.5);
+        bool _eriduReceiveShadow = receiveShadow && (uDisableShadows < 0.5) && (uStageDisableShadows < 0.5) && (uShadowFade > 0.01);
         #define receiveShadow _eriduReceiveShadow
         #include <lights_fragment_begin>
         #undef receiveShadow
@@ -1893,7 +2242,7 @@ float eriduCloudShade(vec3 viewPos) {
               diffuseColor.rgb *= 1.-.17*ground-.21*edge-.25*sill*openX;
               diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.023,.026,.032),.96*reveal);
               float room = .5+.5*sin(dot(vEriduWorldPos,vec3(.36,.6,.4))+floor(pane.x)*2.12+floor(pane.y)*3.91);
-              float lamp = min(1.,uLanterns*2.7)*smoothstep(.53,.86,room);
+              float lamp = eriduRoomLight(room, uLanterns);
               vec3 glass = mix(vec3(.018,.049,.075),vec3(1.7,.76,.19),lamp);
               totalEmissiveRadiance += glass*reveal*mix(rail,.79,smoothstep(.04,.18,aa.x))*recess;
   `;
@@ -1905,24 +2254,70 @@ float eriduCloudShade(vec3 viewPos) {
     wall: new MeshLambertMaterial({vertexColors:true, color:new Color(1.09,1.065,1.03)}),
     roof: new MeshLambertMaterial({vertexColors:true, color:new Color(1.19,1.14,1.09),map:roofShingle.albedo}),
   };
+  markStageCovered(districtMasonry.roof, "roof");
+  districtMasonry.roof.customProgramCacheKey = () => "eridu_district_roof_stage_v3";
   districtMasonry.roof.onBeforeCompile=shader=>{
-    shader.fragmentShader=injectDisableShadows(shader,shader.fragmentShader);
+    bindStageUniforms(shader, STAGE_CAP_ORDINARY, 0.0, "relief");
+    shader.uniforms.uWhiteout = whiteoutUniform;
+    shader.vertexShader =
+      `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}varying vec3 vEriduWorldNormal;\n` +
+      shader.vertexShader
+        .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\n${STAGE_FLATTEN_BEGINNORMAL_GLSL}`)
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>\n${STAGE_FLATTEN_BEGINVERTEX_GLSL}\nvec3 _dmRN = objectNormal;\n#ifdef USE_INSTANCING\n_dmRN = mat3(instanceMatrix) * _dmRN;\n#endif\nvEriduWorldNormal = normalize(mat3(modelMatrix) * _dmRN);\n`,
+        );
+    shader.fragmentShader=injectDisableShadows(
+      shader,
+      `${STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL}uniform float uWhiteout;\nvarying vec3 vEriduWorldNormal;\n` +
+      shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>\nfloat _dmRoofPlateW = max(uWhiteout, uStageWhiteout);\nif (_dmRoofPlateW < 0.99) {\n  // Caesar V Secret #3: eave darkening, sunlit ridge warmth & analytic barrel-rib micro-contrast\n  float _dmSlope = clamp(vEriduWorldNormal.y, 0.0, 1.0);\n  float _dmRib = 0.955 + 0.045 * sin((vEriduWorldNormal.x * 24.0 + vEriduWorldNormal.z * 24.0) * 1.4);\n  vec3 _dmRoofShade = diffuseColor.rgb * mix(0.86, 1.08, smoothstep(0.20, 0.88, _dmSlope)) * _dmRib;\n  diffuseColor.rgb = mix(diffuseColor.rgb, _dmRoofShade, 1.0 - _dmRoofPlateW);\n}\nif (_dmRoofPlateW > 0.004) {\n  vec3 _dmRoofTarget = mix(uStageRoofBaseCol, diffuseColor.rgb, uStageRoofHueKeep);\n  diffuseColor.rgb = mix(diffuseColor.rgb, _dmRoofTarget, _dmRoofPlateW);\n}\n`,
+      ),
+    );
   };
+  markStageCovered(districtMasonry.wall, "building");
+  districtMasonry.wall.customProgramCacheKey = () => "eridu_district_wall_stage_v2";
   districtMasonry.wall.onBeforeCompile=shader=>{
-    shader.uniforms.uLanterns=eraNightUniform;
-    const varying="varying vec2 vBays; varying vec3 vEriduWorldPos;\n";
-    shader.vertexShader=varying+shader.vertexShader.replace("#include <begin_vertex>",`
-      #include <begin_vertex>
-      vBays=uv-vec2(64.,0.);
-      vEriduWorldPos=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
-    `);
-    shader.fragmentShader=injectDisableShadows(shader,varying+"uniform float uLanterns;\n"+
-      shader.fragmentShader.replace("#include <emissivemap_fragment>",`
-        #include <emissivemap_fragment>
-        vec2 pane=vBays;
-        vec2 footprint=fwidth(pane);
-        if (pane.x>=31.99) { ${arcade} }
-      `));
+    bindStageUniforms(shader, STAGE_CAP_ORDINARY, 0.0, "relief");
+    shader.uniforms.uLanterns = windowFraction;
+    const varying="varying vec2 vBays; varying vec3 vEriduWorldPos; varying vec3 vEriduWorldNormal;\n";
+    shader.vertexShader =
+      STAGE_FLATTEN_VERT_UNIFORMS_GLSL +
+      varying +
+      shader.vertexShader
+        .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\n${STAGE_FLATTEN_BEGINNORMAL_GLSL}`)
+        .replace("#include <begin_vertex>",`
+          #include <begin_vertex>
+          ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
+          vBays=uv-vec2(64.,0.);
+          vec3 _dmWN = objectNormal;
+          #ifdef USE_INSTANCING
+            vEriduWorldPos=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+            _dmWN = mat3(instanceMatrix) * _dmWN;
+          #else
+            vEriduWorldPos=(modelMatrix*vec4(transformed,1.)).xyz;
+          #endif
+          vEriduWorldNormal = normalize(mat3(modelMatrix) * _dmWN);
+        `);
+    shader.fragmentShader=injectDisableShadows(shader, STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL + varying + "uniform float uLanterns;\n" +
+      shader.fragmentShader
+        .replace("#include <color_fragment>", `#include <color_fragment>\nif (uStageWhiteout < 0.99) {\n  // Caesar V Secret #3: damp plinth grounding AO + under-eave cornice shadow\n  float _dmPlinthAo = mix(0.68, 1.0, smoothstep(0.0, 1.1, max(0.0, vEriduWorldPos.y)));\n  float _dmEaveAo = 1.0 - 0.12 * smoothstep(0.82, 0.98, fract(vEriduWorldPos.y * 0.36));\n  diffuseColor.rgb *= mix(1.0, _dmPlinthAo * _dmEaveAo, 1.0 - uStageWhiteout);\n}\n${buildStagePorcelainFragGlsl("building")}`)
+        .replace("#include <emissivemap_fragment>",`
+          #include <emissivemap_fragment>
+          if (uStageWhiteout < 0.01) {
+            vec2 pane=vBays;
+            vec2 footprint=fwidth(pane);
+            if (pane.x>=31.99) { ${arcade} }
+            else if(pane.x>=0. && pane.x<=1.) {
+              // The same room field as the street shader, integrated over
+              // an unresolved pane instead of resolving individual mullions.
+              float room=.5+.5*sin(dot(vEriduWorldPos,vec3(.74,1.52,.65)));
+              float lamp=eriduRoomLight(room, uLanterns);
+              totalEmissiveRadiance+=mix(vec3(.029,.05,.067),vec3(1.23,.56,.154),lamp);
+            }
+          }
+        `));
   };
 
   const applyShadowSuppressShader = (mat: MeshStandardMaterial): void => {
@@ -1935,7 +2330,15 @@ float eriduCloudShade(vec3 viewPos) {
   const flatAlabasterCol = new Color(0xd6d0c4);
   const landmarkAlabasterCol = new Color(0xd6d1c9);
 
-  type AssetSurfaceTag = "body" | "roof" | "brick" | "stone" | "plaster" | "timber" | "foliage";
+  type AssetSurfaceTag = "body" | "roof" | "brick" | "stone" | "plaster" | "timber" | "foliage" | "reeds";
+
+  // WebGL2 22-layer Roman-Eridu PBR DataArrayTexture (placeholder at boot -> 0 cold shader delta!)
+  const { albedoArray: pbrAlbedoArray, normalArray: pbrNormalArray } = createPlaceholderPbrArrayPair();
+  let pbrArrayHydrating = false;
+  let pbrArrayHydrated = false;
+  const pbrAlbedoArrayUniform = { value: pbrAlbedoArray };
+  const pbrNormalArrayUniform = { value: pbrNormalArray };
+  const pbrArrayReadyUniform = { value: 0.0 };
 
   const applyWhiteoutShader = (
     mat: MeshStandardMaterial,
@@ -1944,28 +2347,87 @@ float eriduCloudShade(vec3 viewPos) {
     surfaceTag: AssetSurfaceTag = "body",
   ): void => {
     mat.roughnessMap = null;
-    const key = flattenable
-      ? `eridu_whiteout_flat_v9_model_${surfaceTag}_${infoRoughness}`
-      : `eridu_whiteout_v9_model_${surfaceTag}_${infoRoughness}`;
+    markStageCovered(mat, flattenable ? "building" : "landmark");
+    // Sprint 6 R2 Program Diet: `uIsBrickPool`, `uIsTimberPool`, `uIsStonePool`, `uIsFoliagePool`, `uIsReedPool`,
+    // `uAllowTradeFlatten`, `uTopLift`, `uAllowMetalHighlight`, and `uInfoRough` are uniforms — collapsing all 7
+    // asset whiteout keys down to 2 (`roof` vs unified `masonry`) with bit-for-bit identical shading!
     const isRoof = surfaceTag === "roof";
+    const key = isRoof ? "eridu_whiteout_v14_stage_roof" : "eridu_whiteout_v14_stage_masonry";
+    const stageCapScale = flattenable ? STAGE_CAP_ORDINARY : STAGE_CAP_LANDMARK;
     const isBrickPool = surfaceTag === "brick";
     const isTimberPool = surfaceTag === "timber";
-    const isFoliagePool = surfaceTag === "foliage";
+    const isStonePool = surfaceTag === "stone";
+    const isReedPool = surfaceTag === "reeds";
+    const isFoliagePool = surfaceTag === "foliage" || isReedPool;
     const allowMetalHighlight = surfaceTag === "stone" || surfaceTag === "plaster" || surfaceTag === "brick";
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = timeUniform;
       shader.uniforms.uWhiteout = whiteoutUniform;
-      shader.uniforms.uLanterns = eraNightUniform;
+      shader.uniforms.uLanterns = windowFraction;
       shader.uniforms.uTradeFlatten = tradeFlattenUniform;
+      shader.uniforms.uAllowTradeFlatten = { value: flattenable ? 1.0 : 0.0 };
+      shader.uniforms.uTopLift = { value: flattenable ? 1.0 : 0.98 };
+      shader.uniforms.uAllowMetalHighlight = { value: allowMetalHighlight ? 1.0 : 0.0 };
+      shader.uniforms.uIsBrickPool = { value: isBrickPool ? 1.0 : 0.0 };
+      shader.uniforms.uIsTimberPool = { value: isTimberPool ? 1.0 : 0.0 };
+      shader.uniforms.uIsStonePool = { value: isStonePool ? 1.0 : 0.0 };
+      shader.uniforms.uIsFoliagePool = { value: isFoliagePool ? 1.0 : 0.0 };
+      shader.uniforms.uIsReedPool = { value: isReedPool ? 1.0 : 0.0 };
       shader.uniforms.uInfoRough = { value: infoRoughness };
       shader.uniforms.uFlatAlabasterCol = { value: flatAlabasterCol };
       shader.uniforms.uLandmarkAlabasterCol = { value: landmarkAlabasterCol };
+      shader.uniforms.uPbrAlbedoArray = pbrAlbedoArrayUniform;
+      shader.uniforms.uPbrNormalArray = pbrNormalArrayUniform;
+      shader.uniforms.uPbrArrayReady = pbrArrayReadyUniform;
+      shader.uniforms.uSunDir = clouds.uSunDir;
+      bindStageUniforms(shader, stageCapScale, 0.0);
 
       let vShader =
-        `uniform float uWhiteout;\nuniform float uTradeFlatten;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\n` +
-        shader.vertexShader;
+        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}${isRoof ? "" : "uniform float uTime;\nuniform float uIsReedPool;\nuniform float uIsBrickPool;\nuniform float uIsTimberPool;\nuniform float uIsFoliagePool;\n"}attribute float aTexLayer;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uAllowTradeFlatten;\nuniform float uAllowMetalHighlight;\nvarying float vTexLayer;\nvarying float vIsRoofVert;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\nvarying vec2 vRawUv;\n` +
+        shader.vertexShader.replace(
+          "#include <beginnormal_vertex>",
+          `#include <beginnormal_vertex>\n${STAGE_FLATTEN_BEGINNORMAL_GLSL}`,
+        );
+      const reedWindSway = isRoof
+        ? ""
+        : `
+          if (uIsReedPool > 0.5) {
+            // World-coherent traveling river breeze on foxtail stalks & plumes (pebbles/roots at y <= 0.16 stay pinned)
+            float _reedH = smoothstep(0.16, 1.26, position.y);
+            float _reedFlex = _reedH * _reedH;
+            if (_reedFlex > 0.0005) {
+              vec3 _reedOrigin = vec3(0.0);
+              #ifdef USE_INSTANCING
+                _reedOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+              #else
+                _reedOrigin = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+              #endif
+              float _gPhase = _reedOrigin.x * 0.12 + _reedOrigin.z * 0.095 - uTime * 1.48;
+              float _gWave = sin(_gPhase) + 0.45 * sin(_gPhase * 1.93 + 1.4);
+              float _flut = sin(uTime * 3.35 + _reedOrigin.x * 0.72 + _reedOrigin.z * 0.64 + position.x * 4.2 + position.z * 3.6);
+              vec3 _windW = vec3(
+                (_gWave * 0.175 + _flut * 0.036) * _reedFlex,
+                0.0,
+                (_gWave * 0.105 + _flut * 0.028) * _reedFlex
+              );
+              #ifdef USE_INSTANCING
+                vec3 _axX = normalize((modelMatrix * vec4(instanceMatrix[0].xyz, 0.0)).xyz);
+                vec3 _axZ = normalize((modelMatrix * vec4(instanceMatrix[2].xyz, 0.0)).xyz);
+                float _lx = dot(_windW, _axX);
+                float _lz = dot(_windW, _axZ);
+              #else
+                float _lx = _windW.x;
+                float _lz = _windW.z;
+              #endif
+              transformed.x += _lx;
+              transformed.z += _lz;
+              transformed.y -= (_lx * _lx + _lz * _lz) * 0.42;
+            }
+          }
+        `;
       const worldPosCapture = `
+          ${reedWindSway}
           vec4 _eriduWpLocal = vec4(transformed, 1.0);
           vec3 _eriduWN = objectNormal;
           #ifdef USE_INSTANCING
@@ -1975,34 +2437,33 @@ float eriduCloudShade(vec3 viewPos) {
           vEriduWorldPos = (modelMatrix * _eriduWpLocal).xyz;
           vEriduWorldNormal = normalize(mat3(modelMatrix) * _eriduWN);
       `;
-      if (flattenable) {
-        vShader = vShader.replace(
-          "#include <begin_vertex>",
-          `
-          #include <begin_vertex>
+      vShader = vShader.replace(
+        "#include <begin_vertex>",
+        `
+        #include <begin_vertex>
+        // Decode aTexLayer + 32 roof-tint flag (supports future merged body+roof 1-draw assets while keeping 0..22 unchanged!)
+        vRawUv = uv;
+        float _isRoofEnc = step(31.5, aTexLayer);
+        vTexLayer = aTexLayer - _isRoofEnc * 32.0;
+        vIsRoofVert = _isRoofEnc;
+        if (uAllowTradeFlatten > 0.5) {
           #ifdef USE_INSTANCING_COLOR
             float instTintV = clamp(length(instanceColor.rgb - vec3(1.0)) * 2.8, 0.0, 1.0);
           #else
             float instTintV = 0.0;
           #endif
           transformed.y *= mix(1.0, 0.14, uTradeFlatten * (1.0 - instTintV * 0.86));
-          ${worldPosCapture}
-          `,
-        );
-      } else {
-        vShader = vShader.replace(
-          "#include <begin_vertex>",
-          `
-          #include <begin_vertex>
-          ${worldPosCapture}
-          `,
-        );
-      }
+        }
+        ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
+        ${worldPosCapture}
+        `,
+      );
       shader.vertexShader = "varying vec3 vCivicLocal; varying vec2 vGlassUV;\n" + vShader.replace(
         "#include <color_vertex>",
         `
         vCivicLocal=position;
         vGlassUV = uv - vec2(64.0,0.0);
+        float _effVertW = max(uWhiteout, uStageWhiteout);
         #if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
           vRawVertCol = color.rgb;
         #else
@@ -2013,15 +2474,17 @@ float eriduCloudShade(vec3 viewPos) {
         #endif
         #ifdef USE_COLOR_ALPHA
           float aoLumA = dot(color.rgb, vec3(0.299, 0.587, 0.114)) * 0.24 + 0.76;
-          vColor *= vec4(mix(color.rgb, vec3(0.918, 0.925, 0.933) * aoLumA, uWhiteout), color.a);
+          vColor *= vec4(mix(color.rgb, vec3(0.918, 0.925, 0.933) * aoLumA, _effVertW), color.a);
         #elif defined( USE_COLOR )
           float aoLum = dot(color.rgb, vec3(0.299, 0.587, 0.114)) * 0.24 + 0.76;
-          vColor.rgb *= mix(color.rgb, vec3(0.918, 0.925, 0.933) * aoLum, uWhiteout);
+          vColor.rgb *= mix(color.rgb, vec3(0.918, 0.925, 0.933) * aoLum, _effVertW);
         #endif
         #ifdef USE_INSTANCING_COLOR
+          vRawInstCol = instanceColor.rgb;
           vColor.rgb *= instanceColor.rgb;
           vInstanceTint = clamp(length(instanceColor.rgb - vec3(1.0)) * 2.8, 0.0, 1.0);
         #else
+          vRawInstCol = vec3(1.0);
           vInstanceTint = 0.0;
         #endif
         #ifdef USE_BATCHING_COLOR
@@ -2032,14 +2495,6 @@ float eriduCloudShade(vec3 viewPos) {
 
       // Classify the original face pigment before the district tint.
       // Eliminates bricks/stone mortar stamped onto fountain water, clay-pit mud, wooden beams, hedges, and bronze finials!
-      const suppressMapExpr = isRoof
-        ? "0.0"
-        : isTimberPool
-          ? "max(max(_mWater, _mMetal), max(_mFoliage, _mDarkRecess))"
-          : isFoliagePool
-            ? "max(max(_mWater, _mMetal), max(_mTimber, _mDarkRecess))"
-            : "max(max(_mWater, _mMetal), max(_mFoliage, max(_mTimber, max(_mEarthFlat, _mDarkRecess))))";
-
       const surfaceClassifyGlsl = isRoof
         ? `
           float _mWater = 0.0;
@@ -2068,16 +2523,14 @@ float eriduCloudShade(vec3 viewPos) {
             * (1.0 - _mWater);
 
           // 3. Burnished brass / bronze / gold finials (architectural pools only — never wheat/thatch!)
-          float _mMetal = ${
-            allowMetalHighlight
-              ? `smoothstep(0.60, 0.72, _vc.r)
-            * smoothstep(0.44, 0.56, _vc.g)
-            * smoothstep(0.28, 0.40, _vc.r - _vc.b)
-            * smoothstep(0.18, 0.28, _vc.g - _vc.b)
-            * (1.0 - smoothstep(0.20, 0.30, _vc.r - _vc.g))
-            * (1.0 - _mWater) * (1.0 - _mFoliage)`
-              : "0.0"
-          };
+          float _mMetal = uAllowMetalHighlight > 0.5
+            ? smoothstep(0.60, 0.72, _vc.r)
+              * smoothstep(0.44, 0.56, _vc.g)
+              * smoothstep(0.28, 0.40, _vc.r - _vc.b)
+              * smoothstep(0.18, 0.28, _vc.g - _vc.b)
+              * (1.0 - smoothstep(0.20, 0.30, _vc.r - _vc.g))
+              * (1.0 - _mWater) * (1.0 - _mFoliage)
+            : 0.0;
 
           // 4. Timber / cedar wood beams, crane posts, tree trunks & shutters (warm brown, excludes brick-red)
           float _mTimber = smoothstep(0.08, 0.16, _vc.r - _vc.b)
@@ -2092,18 +2545,21 @@ float eriduCloudShade(vec3 viewPos) {
           float _isEarthHue = smoothstep(0.08, 0.18, _vc.r - _vc.b)
             * (1.0 - smoothstep(1.85, 2.45, _rgRatio))
             * (1.0 - smoothstep(0.62, 0.74, _vcLum));
-          float _mEarthFlat = ${
-            isBrickPool
-              ? `max(_upFace, _isEarthHue * smoothstep(0.28, 0.56, _nyAbs)) * (1.0 - _mWater) * (1.0 - _mFoliage)`
-              : `_upFace * _isEarthHue * (1.0 - _mWater) * (1.0 - _mFoliage)`
-          };
+          float _mEarthFlat = mix(
+            _upFace * _isEarthHue,
+            max(_upFace, _isEarthHue * smoothstep(0.28, 0.56, _nyAbs)),
+            uIsBrickPool
+          ) * (1.0 - _mWater) * (1.0 - _mFoliage);
           // Prevent flat ground soil from stealing timber grain mask
           _mTimber *= (1.0 - _mEarthFlat * 0.75);
 
           // 6. Dark window / doorway recesses & forged iron
           float _mDarkRecess = (1.0 - smoothstep(0.15, 0.24, _vcLum)) * (1.0 - _mWater);
 
-          float _mSuppressMap = ${suppressMapExpr};
+          float _supFoliage = _mFoliage * (1.0 - uIsFoliagePool);
+          float _supTimber = _mTimber * (1.0 - uIsTimberPool);
+          float _supEarth = _mEarthFlat * (1.0 - max(uIsTimberPool, uIsFoliagePool));
+          float _mSuppressMap = max(max(_mWater, _mMetal), max(_mDarkRecess, max(_supFoliage, max(_supTimber, _supEarth))));
         `;
 
       // Surface class depends only on the authored vertex color and normal.
@@ -2140,8 +2596,8 @@ float eriduCloudShade(vec3 viewPos) {
         : `
           if (uWhiteout < 0.99) {
             float _wCity = 1.0 - uWhiteout;
-            // Subtle architectural grounding gradient: gentle damp splash near y = 0..0.7 + warm sunlit upper masonry
-            float _gAo = mix(.66, 1.0, smoothstep(0.0, 1.02, max(0.0, vEriduWorldPos.y)));
+            // Subtle Caesar IV architectural grounding gradient: damp contact grime at plinth base (y = 0..0.95) + sunlit upper masonry (skipped on merged roof vertices)
+            float _gAo = mix(mix(0.62, 1.0, smoothstep(0.0, 0.95, max(0.0, vEriduWorldPos.y))), 1.0, vIsRoofVert);
             vec3 _sunLift = mix(vec3(1.0), vec3(1.032, 1.020, 0.992), smoothstep(2.0, 7.5, max(0.0, vEriduWorldPos.y)));
             // Multi-scale world-space plaster/masonry patina variation
             float _pMacro = sin(vEriduWorldPos.x * 0.11 + cos(vEriduWorldPos.z * 0.09) * 1.4) * cos(vEriduWorldPos.z * 0.12 - vEriduWorldPos.y * 0.35);
@@ -2168,51 +2624,116 @@ float eriduCloudShade(vec3 viewPos) {
           }
         `;
 
-      // C2-AT-1: Sculptural Tufte / Cities: Skylines II architectural scale-model shading in semantic lenses (`uWhiteout > 0.005`):
-      // preserves directional sun-vs-shadow face depth, subtle roof-crest separation, wall-base crevice AO & window cavity relief
-      // while keeping Exporter/Importer/Hub/Inactive semantic hues 100% legible & distinct (0 extra draw calls, 0 city-view impact!).
-      const scaleModelWhiteoutGlsl = `
-          if (uWhiteout > 0.005) {
-            vec3 _wmN = normalize(vEriduWorldNormal + vec3(0.0, 0.0001, 0.0));
-            float _wmSunDot = dot(_wmN, normalize(vec3(0.62, 0.58, 0.52)));
-            float _wmFaceShade = mix(0.76, 1.09, smoothstep(-0.65, 0.75, _wmSunDot));
-            float _wmUpMask = smoothstep(0.60, 0.82, _wmN.y);
-            float _wmRoofLift = ${isRoof ? "1.11" : "1.0 + _wmUpMask * 0.08"};
-            float _wmBaseAo = mix(0.74, 1.0, smoothstep(0.0, 1.25, max(0.0, vEriduWorldPos.y)));
-            float _wmHeightLift = mix(0.95, 1.08, smoothstep(1.5, 12.0, max(0.0, vEriduWorldPos.y)));
-            float _wmRecessAo = mix(1.0, 0.78, _mDarkRecess * (1.0 - _wmUpMask * 0.85));
-            float _wmScaleShade = _wmFaceShade * _wmRoofLift * _wmBaseAo * _wmHeightLift * _wmRecessAo;
-            vec3 _wmMod = diffuseColor.rgb * _wmScaleShade;
-            _wmMod += vec3(0.032, 0.036, 0.042) * _wmUpMask * (${isRoof ? "0.78" : "0.42"});
-            diffuseColor.rgb = mix(diffuseColor.rgb, _wmMod, uWhiteout);
-          }
-      `;
-
-      const postColorMix = flattenable
+      // Unified Warm Limestone / Navy Slate Survey Plate shader mix (Blueprint §1.2 & §4.4):
+      // Both `uWhiteout` and `uStageWhiteout` output identical plate colours (22% light / 15% dark roof hue kept,
+      // <= 60% Policies brass district shade mixed into plate colour, Trade semantic tint preserved when `uTradeFlatten > 0.5`).
+      const plateMixGlsl = isRoof
         ? `
-          #include <color_fragment>
-          ${worldWeatheringGlsl}
-          diffuseColor.rgb = mix(diffuseColor.rgb, uFlatAlabasterCol, uWhiteout * (1.0 - vInstanceTint));
-          ${scaleModelWhiteoutGlsl}
+          float _effPlateW = max(uWhiteout, uStageWhiteout);
+          if (_effPlateW > 0.004) {
+            vec3 _roofHue = vRawVertCol * vRawInstCol;
+            vec3 _roofPlate = mix(uStageRoofBaseCol, _roofHue, uStageRoofHueKeep);
+            if (vInstanceTint > 0.05) {
+              _roofPlate = mix(_roofPlate, vRawInstCol, vInstanceTint * 0.82);
+            }
+            diffuseColor.rgb = mix(diffuseColor.rgb, _roofPlate, _effPlateW);
+          }
         `
         : `
+          float _effPlateW = max(uWhiteout, uStageWhiteout);
+          if (_effPlateW > 0.004) {
+            if (vIsRoofVert > 0.5) {
+              vec3 _mRoofHue = vRawVertCol * vRawInstCol;
+              vec3 _mRoofPlate = mix(uStageRoofBaseCol, _mRoofHue, uStageRoofHueKeep);
+              if (vInstanceTint > 0.05) {
+                _mRoofPlate = mix(_mRoofPlate, vRawInstCol, vInstanceTint * 0.82);
+              }
+              diffuseColor.rgb = mix(diffuseColor.rgb, _mRoofPlate, _effPlateW);
+            } else if (uIsFoliagePool > 0.5) {
+              diffuseColor.rgb = mix(diffuseColor.rgb, uStageTreeCol, _effPlateW * uStageTreeMix);
+            } else {
+              vec3 _stWn = normalize(vEriduWorldNormal + vec3(0.0, 0.0001, 0.0));
+              float _stUp = clamp(_stWn.y, 0.0, 1.0);
+              vec3 _stBaseCol = mix(uStageParcelEdgeCol, uStageReliefTopCol * uTopLift, smoothstep(0.18, 0.72, _stUp));
+              float _stStepShade = mix(0.95, 1.0, clamp(vStageHeight01 * 0.7 + _stUp * 0.3, 0.0, 1.0));
+              vec3 _plateCol = _stBaseCol * _stStepShade;
+              if (vInstanceTint > 0.005) {
+                float _tintMix = uTradeFlatten > 0.5 ? (vInstanceTint * 0.82) : (vInstanceTint * 0.78);
+                _plateCol = mix(_plateCol, vRawInstCol * mix(0.88, 1.04, _stUp), _tintMix);
+              }
+              diffuseColor.rgb = mix(diffuseColor.rgb, _plateCol, _effPlateW);
+            }
+          }
+        `;
+
+      const postColorMix = `
           #include <color_fragment>
-          ${worldWeatheringGlsl}
-          diffuseColor.rgb = mix(diffuseColor.rgb, uLandmarkAlabasterCol, uWhiteout * 0.82 * (1.0 - vInstanceTint));
-          ${scaleModelWhiteoutGlsl}
+          if (_useGlassTex > 0.5) {
+            diffuseColor.rgb = mix(_glassAlbCol, vec3(0.955), _effFragW);
+          } else {
+            ${worldWeatheringGlsl}
+          }
+          ${plateMixGlsl}
         `;
 
       const fShader = surfaceVaryings +
-        `uniform float uTime;\nuniform float uWhiteout;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\n` +
+        STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL +
+        `${isRoof ? "" : "uniform float uIsTimberPool;\nuniform float uIsStonePool;\nuniform float uIsFoliagePool;\n"}#if __VERSION__ >= 300\nuniform highp sampler2DArray uPbrAlbedoArray;\nuniform highp sampler2DArray uPbrNormalArray;\n#endif\nuniform float uPbrArrayReady;\nuniform float uTime;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uTopLift;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vTexLayer;\nvarying float vIsRoofVert;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\nvarying vec2 vRawUv;\n` +
         shader.fragmentShader
           .replace(
             "#include <map_fragment>",
             `
             ${readSurface}
+            float _effFragW = max(uWhiteout, uStageWhiteout);
+            float _isGlassPane = step(63.5, vRawUv.x) * (1.0 - step(65.5, vRawUv.x));
+            float _useGlassTex = 0.0;
+            vec3 _glassAlbCol = vec3(0.0);
+            float _hasArrLayer = step(0.5, uPbrArrayReady) * step(0.5, vTexLayer) * (1.0 - step(0.5, _mWater));
+            float _pbrLayer = clamp(floor(vTexLayer - 0.5), 0.0, 26.0);
             #ifdef USE_MAP
               vec4 sampledDiffuseColor = texture2D( map, vMapUv );
-              float _neutralizeAmt = max(uWhiteout, _mSuppressMap * (1.0 - uWhiteout));
-              sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.955), _neutralizeAmt);
+              #if __VERSION__ >= 300
+                if (_isGlassPane > 0.5 && uPbrArrayReady > 0.5) {
+                  // Architectural window glass (layer 26, slice 25) — NEVER fall through to brick/stone!
+                  _useGlassTex = 1.0;
+                  _glassAlbCol = texture(uPbrAlbedoArray, vec3(fract(vRawUv), 25.0)).rgb;
+                  sampledDiffuseColor = vec4(1.0);
+                } else if (_hasArrLayer > 0.5) {
+                  // Sample DataArrayTexture with raw unrepeated UVs (never pre-multiplied legacy vMapUv!)
+                  vec4 _arrAlb = texture(uPbrAlbedoArray, vec3(vRawUv, _pbrLayer));
+                  float _isFoliageArr = step(17.5, _pbrLayer) * (1.0 - step(18.5, _pbrLayer));
+                  float _vcMax = max(vRawVertCol.r, max(vRawVertCol.g, vRawVertCol.b));
+                  float _vcMin = min(vRawVertCol.r, min(vRawVertCol.g, vRawVertCol.b));
+                  float _vcNearWhite = 1.0 - smoothstep(0.08, 0.28, _vcMax - _vcMin);
+                  float _arrLum = max(0.04, dot(_arrAlb.rgb, vec3(0.299, 0.587, 0.114)));
+                  vec3 _arrChroma = clamp(_arrAlb.rgb / max(_arrLum, 0.28), 0.68, 1.32);
+                  float _archVal = clamp(0.62 + _arrLum * 0.48, 0.56, 1.08);
+                  vec3 _arrTinted = _arrChroma * _archVal;
+                  // Keep dark weathered bricks & rich wood deep (no 1.18x washout!)
+                  vec3 _arrFull = clamp(_arrAlb.rgb * 1.03, 0.0, 1.0);
+                  // World-space anti-tiling organic patina, soot & rainwater drip weathering
+                  float _mwA = sin(vEriduWorldPos.x * 0.42 + vEriduWorldPos.z * 0.29) * cos(vEriduWorldPos.z * 0.37 - vEriduWorldPos.x * 0.21);
+                  float _mwB = sin(vEriduWorldPos.x * 1.13 - vEriduWorldPos.z * 0.89 + vEriduWorldPos.y * 0.65);
+                  float _macroWeather = clamp(0.95 + 0.095 * _mwA + 0.055 * _mwB, 0.80, 1.08);
+                  float _dripWave = smoothstep(0.55, 0.98, 0.5 + 0.5 * sin(vEriduWorldPos.x * 2.9 + vEriduWorldPos.z * 3.1));
+                  float _dripMask = (1.0 - vIsRoofVert) * (1.0 - abs(vEriduWorldNormal.y)) * smoothstep(0.8, 3.2, max(0.0, vEriduWorldPos.y));
+                  float _drip = 1.0 - 0.075 * _dripWave * _dripMask;
+                  float _plinthDamp = mix(0.84, 1.0, smoothstep(0.0, 1.05, max(0.0, vEriduWorldPos.y)));
+                  float _roofWarm = vIsRoofVert > 0.5 ? mix(0.94, 1.06, smoothstep(1.5, 6.5, max(0.0, vEriduWorldPos.y))) : 1.0;
+                  vec3 _archFinal = mix(_arrTinted, _arrFull, _vcNearWhite * 0.72) * _macroWeather * _drip * _plinthDamp * _roofWarm;
+                  // Unlock high-contrast Caesar IV / Cities: Skylines layered leaf depth (0.52..1.18) on all greenery & pots!
+                  float _leafVal = clamp(0.52 + _arrLum * 0.68, 0.52, 1.18);
+                  vec3 _leafFinal = _arrChroma * _leafVal * clamp(0.92 + 0.08 * _mwA, 0.84, 1.08);
+                  vec3 _arrFinal = mix(_archFinal, _leafFinal, _isFoliageArr);
+                  sampledDiffuseColor = vec4(mix(_arrFinal, vec3(0.955), _effFragW), 1.0);
+                } else {
+                  float _neutralizeAmt = max(_effFragW, _mSuppressMap * (1.0 - _effFragW));
+                  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.955), _neutralizeAmt);
+                }
+              #else
+                float _neutralizeAmt = max(_effFragW, _mSuppressMap * (1.0 - _effFragW));
+                sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.955), _neutralizeAmt);
+              #endif
               diffuseColor *= sampledDiffuseColor;
             #endif
             `,
@@ -2221,17 +2742,27 @@ float eriduCloudShade(vec3 viewPos) {
           .replace(
             "#include <roughnessmap_fragment>",
             `
-            vec4 eriduRelief = texture2D(normalMap, vNormalMapUv);
-            float roughnessFactor = roughness * eriduRelief.a;
+            #if __VERSION__ >= 300
+              // Per-layer PBR roughness is packed directly into uPbrNormalArray.a at hydrate time!
+              vec4 eriduRelief = _useGlassTex > 0.5
+                ? texture(uPbrNormalArray, vec3(fract(vRawUv), 25.0))
+                : _hasArrLayer > 0.5
+                  ? texture(uPbrNormalArray, vec3(vRawUv, _pbrLayer))
+                  : texture2D(normalMap, vNormalMapUv);
+            #else
+              vec4 eriduRelief = texture2D(normalMap, vNormalMapUv);
+            #endif
+            float roughnessFactor = _useGlassTex > 0.5 ? 0.22 : (_hasArrLayer > 0.5 ? eriduRelief.a : (roughness * eriduRelief.a));
             float _rPatina = 0.94 + 0.12 * (0.5 + 0.5 * sin(vEriduWorldPos.x * 0.31 - vEriduWorldPos.z * 0.27 + vEriduWorldPos.y * 0.5));
             float _rDamp = mix(0.05, 0.0, smoothstep(0.0, 0.9, max(0.0, vEriduWorldPos.y)));
-            float _baseR = clamp(roughnessFactor * _rPatina + _rDamp, ${isRoof ? "0.53" : "0.48"}, 0.98);
-            _baseR = mix(_baseR, 0.82, _mTimber);
-            _baseR = mix(_baseR, 0.90, _mEarthFlat);
-            _baseR = mix(_baseR, 0.86, _mFoliage);
-            _baseR = mix(_baseR, 0.28, _mMetal);
-            _baseR = mix(_baseR, 0.10, _mWater);
-            roughnessFactor = mix(_baseR, uInfoRough, uWhiteout);
+            float _minR = _useGlassTex > 0.5 ? 0.18 : (_hasArrLayer > 0.5 ? 0.30 : ${isRoof ? "0.53" : "0.48"});
+            float _baseR = _useGlassTex > 0.5 ? 0.22 : clamp(roughnessFactor * _rPatina + _rDamp, _minR, 0.98);
+            _baseR = mix(_baseR, 0.82, _mTimber * (1.0 - _useGlassTex));
+            _baseR = mix(_baseR, 0.90, _mEarthFlat * (1.0 - _useGlassTex));
+            _baseR = mix(_baseR, 0.86, _mFoliage * (1.0 - _useGlassTex));
+            _baseR = mix(_baseR, 0.28, _mMetal * (1.0 - _useGlassTex));
+            _baseR = mix(_baseR, 0.10, _mWater * (1.0 - _useGlassTex));
+            roughnessFactor = mix(_baseR, uInfoRough, max(uWhiteout, uStageWhiteout));
             `,
           )
           .replace(
@@ -2240,7 +2771,7 @@ float eriduCloudShade(vec3 viewPos) {
             #include <metalnessmap_fragment>
             metalnessFactor = mix(metalnessFactor, 0.72, _mMetal);
             metalnessFactor = mix(metalnessFactor, 0.10, _mWater);
-            metalnessFactor *= (1.0 - uWhiteout);
+            metalnessFactor *= (1.0 - max(uWhiteout, uStageWhiteout));
             `,
           )
           .replace(
@@ -2260,14 +2791,18 @@ float eriduCloudShade(vec3 viewPos) {
               #if defined( USE_PACKED_NORMALMAP )
                 mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
               #endif
-              float _normKeep = (1.0 - _mSuppressMap * 0.96) * (1.0 - uWhiteout * 0.68);
-              mapN.xy *= normalScale * _normKeep;
+              float _normKeep = (_hasArrLayer > 0.5 || _useGlassTex > 0.5)
+                ? (1.0 - max(uWhiteout, uStageWhiteout) * 0.72)
+                : (1.0 - _mSuppressMap * 0.96) * (1.0 - max(uWhiteout, uStageWhiteout) * 0.72);
+              float _arrNormBoost = step(17.5, _pbrLayer) * (1.0 - step(18.5, _pbrLayer)) > 0.5 ? 1.55 : 1.25;
+              mapN.xy *= normalScale * _normKeep * ((_hasArrLayer > 0.5 || _useGlassTex > 0.5) ? _arrNormBoost : 1.0);
               normal = normalize( tbn * mapN );
             #elif defined( USE_BUMPMAP )
               normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );
             #endif
-            if (uWhiteout < 0.99) {
-              float _nCity = 1.0 - uWhiteout;
+            float _effNormW = max(uWhiteout, uStageWhiteout);
+            if (_effNormW < 0.99) {
+              float _nCity = 1.0 - _effNormW;
               // Live animated water ripples on fountain basins & clay-pit puddles
               if (_mWater > 0.02) {
                 float _wp1 = dot(vEriduWorldPos.xz, vec2(4.8, 3.1)) - uTime * 2.9;
@@ -2293,54 +2828,69 @@ float eriduCloudShade(vec3 viewPos) {
             "#include <emissivemap_fragment>",
             `
             #include <emissivemap_fragment>
-            ${allowMetalHighlight || surfaceTag === "body" || isTimberPool ? `
+            float _effEmissW = max(uWhiteout, uStageWhiteout);
+            ${!isRoof ? `
             // Classic window UVs carry their own coordinates. Resolve the
             // sash and transom only when the view can distinguish them.
             vec2 pane = vGlassUV;
             vec2 footprint = fwidth(pane);
-            if (uWhiteout < .01 && pane.x >= 31.99) {
-              ${arcade}            } else if (uWhiteout < 0.01 && pane.x >= 0.0 && pane.x <= 1.0 && abs(vEriduWorldNormal.y) < 0.16) {
-              vec2 dist = abs(pane-vec2(0.5,0.65));
-              vec2 frame = smoothstep(vec2(0.008),vec2(0.038)+footprint*0.34,dist);
-              vec2 border = min(pane,1.0-pane);
-              float detail = 1.0-smoothstep(0.075,0.27,max(footprint.x,footprint.y));
-              float clear = mix(0.88,frame.x*frame.y*smoothstep(0.012,0.058,min(border.x,border.y)),detail);
-              vec3 viewDir = normalize(cameraPosition-vEriduWorldPos);
-              float rim = pow(max(0.0,1.0-abs(dot(normalize(vEriduWorldNormal),viewDir))),3.0);
-              float dusk = clamp(uLanterns*2.7,0.0,1.0);
-              float sky = 0.19+0.46*rim+0.42*pane.y;
-              // Smooth room gradients avoid slicing a pane at a grid boundary.
-              float room = 0.5+0.5*sin(dot(vEriduWorldPos,vec3(0.74,1.52,0.65)));
-              vec3 glass = mix(vec3(0.012,0.028,0.044),vec3(0.107,0.192,0.235),sky);
-              glass *= (1.0-dusk*0.9)*(0.35+0.55*room);
-              float lamp = dusk*${isTimberPool ? "(0.52+0.48*room)" : "smoothstep(0.45,0.91,room)"};
-              vec3 lit = mix(vec3(1.0,0.54,0.19),vec3(1.0,0.34,0.055),room);
-              totalEmissiveRadiance += (glass + lit*lamp*(1.75-0.65*pane.y))*clear;
-            } else if (${isTimberPool?"false":"true"} && uLanterns > 0.001 && uWhiteout < 0.01 && _mDarkRecess > 0.2
-                && abs(vEriduWorldNormal.y) < 0.16 && vEriduWorldPos.y > 1.15) {
-              vec3 bay = floor(vEriduWorldPos * vec3(0.32, 0.30, 0.32) + 0.5);
-              float seed = fract(sin(dot(bay,vec3(12.81,31.72,7.53))) * 4245.18);
-              float glow = smoothstep(0.35,0.87,seed) * _mDarkRecess * min(1.0, uLanterns * 2.45);
-              totalEmissiveRadiance += vec3(1.65,0.67,0.15) * glow;
+            if (uIsFoliagePool < 0.5) {
+              if (_effEmissW < .01 && pane.x >= 31.99) {
+                ${arcade}              } else if (_effEmissW < 0.01 && pane.x >= 0.0 && pane.x <= 1.0 && abs(vEriduWorldNormal.y) < 0.16) {
+                vec2 dist = abs(pane-vec2(0.5,0.65));
+                vec2 frame = smoothstep(vec2(0.008),vec2(0.038)+footprint*0.34,dist);
+                vec2 border = min(pane,1.0-pane);
+                float detail = 1.0-smoothstep(0.075,0.27,max(footprint.x,footprint.y));
+                float clear = mix(0.88,frame.x*frame.y*smoothstep(0.012,0.058,min(border.x,border.y)),detail);
+                vec3 viewDir = normalize(cameraPosition-vEriduWorldPos);
+                float rim = pow(max(0.0,1.0-abs(dot(normalize(vEriduWorldNormal),viewDir))),3.0);
+                float dusk = clamp((uLanterns - 0.16) * 2.4, 0.0, 1.0);
+                float sky = 0.16 + 0.36 * rim + 0.30 * pane.y;
+                // Reconstruct exact 3D window-pane center via UV Jacobian so every pixel of a pane shares one room hash (ZERO mid-pane splits!)
+                vec2 _px = dFdx(pane);
+                vec2 _py = dFdy(pane);
+                float _det = _px.x * _py.y - _px.y * _py.x;
+                vec3 _winCenter = vEriduWorldPos;
+                if (abs(_det) > 1e-7) {
+                  vec2 _dUv = vec2(0.5) - pane;
+                  float _sx = clamp((_dUv.x * _py.y - _dUv.y * _py.x) / _det, -256.0, 256.0);
+                  float _sy = clamp((_px.x * _dUv.y - _px.y * _dUv.x) / _det, -256.0, 256.0);
+                  _winCenter += dFdx(vEriduWorldPos) * _sx + dFdy(vEriduWorldPos) * _sy;
+                }
+                vec3 _winCell = floor(_winCenter * 1.15 + 0.5);
+                float room = fract(sin(dot(_winCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+                vec3 glass = mix(vec3(0.010, 0.020, 0.032), vec3(0.068, 0.118, 0.152), sky);
+                glass *= (1.0 - dusk * 0.85) * (0.50 + 0.38 * room);
+                float paneMask = smoothstep(0.48, 0.54, room);
+                float lamp = eriduRoomLight(room, uLanterns) * dusk * paneMask;
+                // Warm hearth amber #FFB45E (linear ~1.0, 0.456, 0.112)
+                vec3 lit = mix(vec3(1.0, 0.456, 0.112), vec3(0.95, 0.34, 0.065), room * 0.45);
+                totalEmissiveRadiance += (glass + lit * lamp * (1.55 - 0.45 * pane.y)) * clear;
+              }
+              // Phase 0: dark-vertex-colour night glow removed so shadowed stone/wood recesses never glow orange!
+              // Track 2 (#938): removed unmotivated synthetic amber wall-floodlight cones on stone pools
+              // so night lighting comes naturally from warm amber windows + physical flaming bronze tripod braziers.
+            } else if (_effEmissW < 0.01) {
+              // Stylized AAA foliage subsurface sky-bounce & backlit crown rim (zero black silhouettes at dawn/night!)
+              vec3 _folN = normalize(vEriduWorldNormal + vec3(0.0, 0.0001, 0.0));
+              vec3 _folV = normalize(cameraPosition - vEriduWorldPos);
+              float _folUp = smoothstep(-0.35, 0.85, _folN.y);
+              float _folRim = pow(1.0 - max(dot(_folN, _folV), 0.0), 2.3);
+              float _folH = smoothstep(0.35, 3.8, vEriduWorldPos.y);
+              float _duskWarm = clamp(uLanterns * 1.4, 0.0, 1.0);
+              vec3 _folBounceDay = mix(vec3(0.11, 0.16, 0.11), vec3(0.24, 0.30, 0.18), _folUp * 0.72 + _folH * 0.28);
+              vec3 _folBounceDusk = mix(vec3(0.14, 0.22, 0.17), vec3(0.26, 0.32, 0.20), _folUp * 0.68 + _folH * 0.32);
+              vec3 _folRimTint = mix(vec3(0.18, 0.26, 0.10), vec3(0.38, 0.24, 0.11), _duskWarm);
+              totalEmissiveRadiance += diffuseColor.rgb * (mix(_folBounceDay, _folBounceDusk, _duskWarm) + _folRimTint * _folRim * (0.35 + 0.45 * _folH));
             }` : ""}
-            ${surfaceTag==="stone" ? `
-            // Grazing pools of amber light climb the keep and gate piers.
-            if (uWhiteout<.01 && uLanterns>.001) {
-              vec2 wall=abs(vCivicLocal.xz);
-              float u=min(wall.x,wall.y),v=max(wall.x,wall.y);
-              float h=max(.0,vCivicLocal.y);
-              float cone=1.-smoothstep(.0,.9+h*.16,min(abs(u-2.2),abs(u-6.65)));
-              float reach=smoothstep(4.5,6.8,v)*(1.-smoothstep(1.,10.,h))*(1.-smoothstep(9.,11.,v));
-              totalEmissiveRadiance+=vec3(.95,.39,.093)*reach*(.11+.69*cone)*min(uLanterns*2.7,1.);
-            }` : ""}
-            if (_mWater > 0.02 && uWhiteout < 0.99) {
+            if (_mWater > 0.02 && _effEmissW < 0.99) {
               vec3 _fwV = normalize(vViewPosition);
               vec3 _fwN = normalize(normal);
               float _fwFresnel = pow(1.0 - max(dot(_fwN, _fwV), 0.0), 3.4);
-              vec3 _fwSunV = normalize((viewMatrix * vec4(normalize(vec3(228.0, 122.0, 148.0)), 0.0)).xyz);
+              vec3 _fwSunV = normalize((viewMatrix * vec4(normalize(uSunDir), 0.0)).xyz);
               vec3 _fwH = normalize(_fwV + _fwSunV);
               float _fwGlint = pow(max(dot(_fwN, _fwH), 0.0), 96.0);
-              totalEmissiveRadiance += vec3(0.88, 0.95, 0.98) * (_fwFresnel * 0.24 + _fwGlint * 0.45) * _mWater * (1.0 - uWhiteout);
+              totalEmissiveRadiance += vec3(0.88, 0.95, 0.98) * (_fwFresnel * 0.24 + _fwGlint * 0.45) * _mWater * (1.0 - _effEmissW);
             }
             `,
           );
@@ -2348,58 +2898,122 @@ float eriduCloudShade(vec3 viewPos) {
     };
   };
 
+  // Sprint 6 R2 Program Diet: Shared uniform descriptor & GLSL snippet unifying all StageSurfaceKind
+  // variants into 1 program for `applyStandardWhiteoutShader` and 1 program for `applySteampunkWhiteoutShader`!
+  const STAGE_PLATE_MIX_ONE = { value: 1.0 };
+  const resolveStagePlateParams = (stageSurface: StageSurfaceKind) => {
+    const shouldCrush = stageSurface === "building" || stageSurface === "landmark" || stageSurface === "roof";
+    const plateMode = stageSurface === "roof" ? 1.0 : stageSurface === "building" || stageSurface === "landmark" ? 2.0 : 0.0;
+    const flatPlateCol =
+      stageSurface === "water"
+        ? stageUniforms.uStageWaterCol
+        : stageSurface === "parcel"
+          ? stageUniforms.uStageParcelCol
+          : stageSurface === "road"
+            ? stageUniforms.uStageRoadCol
+            : stageSurface === "bridge"
+              ? stageUniforms.uStageBridgeCol
+              : stageSurface === "tree"
+                ? stageUniforms.uStageTreeCol
+                : stageUniforms.uStageGroundCol;
+    const flatPlateMix = stageSurface === "tree" ? stageUniforms.uStageTreeMix : STAGE_PLATE_MIX_ONE;
+    const topLift = stageSurface === "landmark" ? 0.98 : 1.0;
+    return { shouldCrush, plateMode, flatPlateCol, flatPlateMix, topLift };
+  };
+  const STAGE_BEGINNORMAL_GATED_GLSL = STAGE_FLATTEN_BEGINNORMAL_GLSL.replace(
+    "if (uStageFlatten > 0.0005)",
+    "if (uStageShouldCrush > 0.5 && uStageFlatten > 0.0005)",
+  );
+  const UNIFIED_STAGE_PLATE_FRAG_GLSL = (effVar: string) => `
+    if (${effVar} > 0.004) {
+      if (uStagePlateMode < 0.5) {
+        diffuseColor.rgb = mix(diffuseColor.rgb, uStageFlatPlateCol, ${effVar} * uStageFlatPlateMix);
+      } else if (uStagePlateMode < 1.5) {
+        vec3 _stRoofTarget = mix(uStageRoofBaseCol, diffuseColor.rgb, uStageRoofHueKeep);
+        diffuseColor.rgb = mix(diffuseColor.rgb, _stRoofTarget, ${effVar});
+      } else {
+        vec3 _stWn = normalize(vEriduWorldNormal);
+        float _stUp = clamp(_stWn.y, 0.0, 1.0);
+        vec3 _stBaseCol = mix(uStageParcelEdgeCol, uStageReliefTopCol * uStageTopLift, smoothstep(0.18, 0.72, _stUp));
+        float _stStepShade = mix(0.95, 1.0, clamp(vStageHeight01 * 0.7 + _stUp * 0.3, 0.0, 1.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, _stBaseCol * _stStepShade, ${effVar});
+      }
+    }
+  `;
+
   const applyStandardWhiteoutShader = (
     mat: MeshStandardMaterial,
     infoHex: number,
     infoRoughness = 0.94,
+    stageSurface: StageSurfaceKind = "building",
+    layerRank: StageLayerRankName = stageSurface === "ground" || stageSurface === "parcel" ? "pads" : "relief",
   ): void => {
-    const key = `eridu_std_whiteout_v3_${infoHex.toString(16)}_${infoRoughness}`;
+    markStageCovered(mat, stageSurface);
+    // Sprint 6 R2 Program Diet: all `StageSurfaceKind` variants share ONE compiled program via uniforms!
+    const key = "eridu_std_whiteout_v8_stage";
     const infoCol = new Color(infoHex);
+    const { shouldCrush, plateMode, flatPlateCol, flatPlateMix, topLift } = resolveStagePlateParams(stageSurface);
+    const capScale = stageSurface === "landmark" ? STAGE_CAP_LANDMARK : STAGE_CAP_ORDINARY;
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWhiteout = whiteoutUniform;
       shader.uniforms.uInfoCol = { value: infoCol };
       shader.uniforms.uInfoRough = { value: infoRoughness };
-      shader.vertexShader =
-        `varying vec3 vEriduWorldPos;\n` +
+      shader.uniforms.uStageShouldCrush = { value: shouldCrush ? 1.0 : 0.0 };
+      shader.uniforms.uStagePlateMode = { value: plateMode };
+      shader.uniforms.uStageFlatPlateCol = flatPlateCol;
+      shader.uniforms.uStageFlatPlateMix = flatPlateMix;
+      shader.uniforms.uStageTopLift = { value: topLift };
+      bindStageUniforms(shader, capScale, 0.0, layerRank);
+      const vStd =
+        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}uniform float uStageShouldCrush;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\n` +
         shader.vertexShader.replace(
-          "#include <begin_vertex>",
-          `
-          #include <begin_vertex>
-          vec4 _eriduStdWp = vec4(transformed, 1.0);
-          #ifdef USE_INSTANCING
-            _eriduStdWp = instanceMatrix * _eriduStdWp;
-          #endif
-          vEriduWorldPos = (modelMatrix * _eriduStdWp).xyz;
-          `,
+          "#include <beginnormal_vertex>",
+          `#include <beginnormal_vertex>\n${STAGE_BEGINNORMAL_GATED_GLSL}`,
         );
+      shader.vertexShader = vStd.replace(
+        "#include <begin_vertex>",
+        `
+        #include <begin_vertex>
+        ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
+        vec4 _eriduStdWp = vec4(transformed, 1.0);
+        vec3 _eriduStdWn = objectNormal;
+        #ifdef USE_INSTANCING
+          _eriduStdWp = instanceMatrix * _eriduStdWp;
+          _eriduStdWn = mat3(instanceMatrix) * _eriduStdWn;
+        #endif
+        vEriduWorldPos = (modelMatrix * _eriduStdWp).xyz;
+        vEriduWorldNormal = normalize(mat3(modelMatrix) * _eriduStdWn);
+        `,
+      );
       const fShader =
-        `uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\nvarying vec3 vEriduWorldPos;\n` +
+        `${STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL}uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\nuniform float uStagePlateMode;\nuniform vec3 uStageFlatPlateCol;\nuniform float uStageFlatPlateMix;\nuniform float uStageTopLift;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\n` +
         shader.fragmentShader
           .replace(
             "#include <color_fragment>",
             `
             #include <color_fragment>
-            if (uWhiteout < 0.99) {
+            float _effStdW = max(uWhiteout, uStageWhiteout);
+            if (_effStdW < 0.99) {
               float _sAo = mix(0.80, 1.0, smoothstep(0.0, 1.65, max(0.0, vEriduWorldPos.y)));
               float _sPat = 1.0 + 0.055 * sin(vEriduWorldPos.x * 0.14 + cos(vEriduWorldPos.z * 0.12) * 1.3);
-              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * _sAo * _sPat, 1.0 - uWhiteout);
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * _sAo * _sPat, 1.0 - _effStdW);
             }
-            diffuseColor.rgb = mix(diffuseColor.rgb, uInfoCol, uWhiteout);
+            ${UNIFIED_STAGE_PLATE_FRAG_GLSL("_effStdW")}
             `,
           )
           .replace(
             "#include <roughnessmap_fragment>",
             `
             #include <roughnessmap_fragment>
-            roughnessFactor = mix(roughnessFactor, uInfoRough, uWhiteout);
+            roughnessFactor = mix(roughnessFactor, uInfoRough, max(uWhiteout, uStageWhiteout));
             `,
           )
           .replace(
             "#include <metalnessmap_fragment>",
             `
             #include <metalnessmap_fragment>
-            metalnessFactor *= (1.0 - uWhiteout);
+            metalnessFactor *= (1.0 - max(uWhiteout, uStageWhiteout));
             `,
           );
       shader.fragmentShader = injectDisableShadows(shader, fShader);
@@ -2421,46 +3035,46 @@ float eriduCloudShade(vec3 viewPos) {
   });
   applyWhiteoutShader(assetBodyMat, false, 0.94, "body");
 
-  // Fine Roman/Mesopotamian overlapping barrel terracotta roof tiles (2.2× UV density, natural matte clay — NOT glossy plastic!)
+  // Fine Roman/Mesopotamian overlapping barrel terracotta roof tiles (crisp close-up relief, natural matte clay)
   const assetRoofMat = new MeshStandardMaterial({
     map: roofShingle.albedo,
     normalMap: roofShingle.normal,
-    normalScale: new Vector2(0.84, 0.84),
+    normalScale: new Vector2(1.04, 1.04),
     roughnessMap: roofShingle.roughness,
     color: new Color(0xffffff),
     vertexColors: true,
-    roughness: 0.80,
+    roughness: 0.78,
     metalness: 0.02,
     envMap,
-    envMapIntensity: 0.34,
+    envMapIntensity: 0.36,
   });
   applyWhiteoutShader(assetRoofMat, false, 0.94, "roof");
 
   const assetBodyFlatMat = new MeshStandardMaterial({
     map: archMicro.albedo,
     normalMap: archMicro.normal,
-    normalScale: new Vector2(0.46, 0.46),
+    normalScale: new Vector2(0.54, 0.54),
     roughnessMap: archMicro.roughness,
     color: new Color(0xffffff),
     vertexColors: true,
-    roughness: 0.86,
+    roughness: 0.85,
     metalness: 0.03,
     envMap,
-    envMapIntensity: 0.42,
+    envMapIntensity: 0.44,
   });
   applyWhiteoutShader(assetBodyFlatMat, true, 0.94, "body");
 
   const assetRoofFlatMat = new MeshStandardMaterial({
     map: roofShingle.albedo,
     normalMap: roofShingle.normal,
-    normalScale: new Vector2(0.84, 0.84),
+    normalScale: new Vector2(1.04, 1.04),
     roughnessMap: roofShingle.roughness,
     color: new Color(0xffffff),
     vertexColors: true,
-    roughness: 0.80,
+    roughness: 0.78,
     metalness: 0.02,
     envMap,
-    envMapIntensity: 0.34,
+    envMapIntensity: 0.36,
   });
   applyWhiteoutShader(assetRoofFlatMat, true, 0.94, "roof");
 
@@ -2492,21 +3106,25 @@ float eriduCloudShade(vec3 viewPos) {
     return [mFull, mFlat];
   };
 
-  const [assetFoliageMat, assetFoliageFlatMat] = makeAssetSurfacePair(foliagePbr, 1.05, 0.86, 0.01, 0.40, "foliage");
-  const [assetPlasterMat, assetPlasterFlatMat] = makeAssetSurfacePair(troweledPlasterPbr, 0.72, 0.88, 0.02, 0.44, "plaster");
-  const [assetTimberMat, assetTimberFlatMat] = makeAssetSurfacePair(cedarTimberPbr, 0.95, 0.84, 0.02, 0.42, "timber");
-  const [assetStoneMat, assetStoneFlatMat] = makeAssetSurfacePair(dressedStonePbr, 0.92, 0.84, 0.03, 0.48, "stone");
-  const [assetBrickMat, assetBrickFlatMat] = makeAssetSurfacePair(weatheredBrickPbr, 1.12, 0.90, 0.03, 0.42, "brick");
+  const [assetFoliageMat, assetFoliageFlatMat] = makeAssetSurfacePair(foliagePbr, 0.82, 0.84, 0.01, 0.44, "foliage");
+  const [assetReedsSwayMat, assetReedsSwayFlatMat] = makeAssetSurfacePair(foliagePbr, 0.88, 0.84, 0.01, 0.44, "reeds");
+  assetReedsSwayFlatMat.dispose();
+  const [assetPlasterMat, assetPlasterFlatMat] = makeAssetSurfacePair(troweledPlasterPbr, 0.88, 0.85, 0.02, 0.46, "plaster");
+  const [assetTimberMat, assetTimberFlatMat] = makeAssetSurfacePair(cedarTimberPbr, 1.02, 0.82, 0.02, 0.44, "timber");
+  const [assetStoneMat, assetStoneFlatMat] = makeAssetSurfacePair(dressedStonePbr, 1.14, 0.80, 0.03, 0.52, "stone");
+  const [assetBrickMat, assetBrickFlatMat] = makeAssetSurfacePair(weatheredBrickPbr, 1.32, 0.86, 0.03, 0.44, "brick");
 
   // GTA Vice City 512×512 Procedural RGBA Alpha-Cutout Leaf-Cluster Canopy Textures (solid core + feathery serrated leaf perimeter + RGB bleed for zero mip fringes!)
   const makeAlphaLeafCardTexture = (kind: "broadleaf" | "cypress"): CanvasTexture => {
-    const size = 512;
+    const size = 256;
     const canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext("2d");
     if (ctx) {
       ctx.clearRect(0, 0, size, size);
+      ctx.save();
+      ctx.scale(size / 512, size / 512);
       let s = kind === "broadleaf" ? 13371 : 91827;
       const rand = () => {
         s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
@@ -2618,6 +3236,7 @@ float eriduCloudShade(vec3 viewPos) {
       }
 
       // RGB alpha-bleed protection: fill transparent pixels (`alpha === 0`) with dark leaf green so mipmaps NEVER fringe white/black!
+      ctx.restore();
       const img = ctx.getImageData(0, 0, size, size);
       const d = img.data;
       const bgR = kind === "broadleaf" ? 56 : 44;
@@ -2652,6 +3271,7 @@ float eriduCloudShade(vec3 viewPos) {
     kind: "broadleaf" | "cypress",
   ): void => {
     const amp = kind === "broadleaf" ? 0.085 : 0.065;
+    const windAmpUniform = { value: amp };
     const windSnippet = `
       vec4 _treeInstWp = vec4(0.0, 0.0, 0.0, 1.0);
       #ifdef USE_INSTANCING
@@ -2660,22 +3280,29 @@ float eriduCloudShade(vec3 viewPos) {
       vec3 _treeWorldOrigin = (modelMatrix * _treeInstWp).xyz;
       float _windWeight = smoothstep(0.55, 3.6, transformed.y);
       float _windPhase = uTime * 1.65 + _treeWorldOrigin.x * 0.17 + _treeWorldOrigin.z * 0.13 + transformed.y * 0.45;
-      transformed.x += sin(_windPhase) * ${amp.toFixed(4)} * _windWeight;
-      transformed.z += cos(_windPhase * 0.82 + 1.1) * ${(amp * 0.78).toFixed(4)} * _windWeight;
+      transformed.x += sin(_windPhase) * uCanopyWindAmp * _windWeight;
+      transformed.z += cos(_windPhase * 0.82 + 1.1) * (uCanopyWindAmp * 0.78) * _windWeight;
     `;
 
-    mat.customProgramCacheKey = () => `eridu_vice_city_tree_canopy_v1_${kind}`;
+    // Sprint 6 (F6): Canopy wind amplitude is a uniform so broadleaf & cypress share one program key!
+    mat.customProgramCacheKey = () => "eridu_vice_city_tree_canopy_v3";
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = timeUniform;
+      shader.uniforms.uCanopyWindAmp = windAmpUniform;
       shader.uniforms.uWhiteout = whiteoutUniform;
-      shader.uniforms.uFlatAlabasterCol = { value: flatAlabasterCol };
+      shader.uniforms.uStageWhiteout = stageUniforms.uStageWhiteout;
+      shader.uniforms.uStageTreeCol = stageUniforms.uStageTreeCol;
+      shader.uniforms.uStageTreeMix = stageUniforms.uStageTreeMix;
+      shader.uniforms.uSunDir = clouds.uSunDir;
+      shader.uniforms.uSunColor = { value: new Color(0xffdfa2) };
       shader.vertexShader =
-        `uniform float uTime;\nvarying vec3 vEriduWorldPos;\n` +
+        `uniform float uTime;\nuniform float uCanopyWindAmp;\nvarying vec3 vEriduWorldPos;\nvarying float vLocalY;\n` +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
           `
           #include <begin_vertex>
           ${windSnippet}
+          vLocalY = transformed.y;
           vec4 _eriduTreeWp = vec4(transformed, 1.0);
           #ifdef USE_INSTANCING
             _eriduTreeWp = instanceMatrix * _eriduTreeWp;
@@ -2684,23 +3311,44 @@ float eriduCloudShade(vec3 viewPos) {
           `,
         );
       const fShader =
-        `uniform float uWhiteout;\nuniform vec3 uFlatAlabasterCol;\nvarying vec3 vEriduWorldPos;\n` +
-        shader.fragmentShader.replace(
-          "#include <color_fragment>",
-          `
-          #include <color_fragment>
-          diffuseColor.rgb = mix(diffuseColor.rgb, uFlatAlabasterCol, uWhiteout);
-          `,
-        );
+        `uniform float uWhiteout;\nuniform float uStageWhiteout;\nuniform vec3 uStageTreeCol;\nuniform float uStageTreeMix;\nuniform vec3 uSunColor;\nvarying vec3 vEriduWorldPos;\nvarying float vLocalY;\n` +
+        shader.fragmentShader
+          .replace(
+            "#include <color_fragment>",
+            `
+            #include <color_fragment>
+            float _effTreeW = max(uWhiteout, uStageWhiteout);
+            if (_effTreeW > 0.004) {
+              diffuseColor.rgb = mix(diffuseColor.rgb, uStageTreeCol, _effTreeW * uStageTreeMix);
+            } else {
+              // Caesar V Secret #10: vertical crown height AO
+              diffuseColor.rgb *= mix(0.72, 1.10, smoothstep(0.5, 4.0, vLocalY));
+            }
+            `,
+          )
+          .replace(
+            "#include <emissivemap_fragment>",
+            `
+            #include <emissivemap_fragment>
+            float _effTreeEmissW = max(uWhiteout, uStageWhiteout);
+            if (_effTreeEmissW < 0.99) {
+              // Caesar V Secret #10: directional sun-backlit wrap subsurface translucency + soft crown sky lift
+              vec3 _tvDir = normalize(cameraPosition - vEriduWorldPos);
+              float _wrapSss = pow(clamp(dot(_tvDir, -normalize(uSunDir)), 0.0, 1.0), 3.0) * 0.28;
+              totalEmissiveRadiance += diffuseColor.rgb * (0.10 + _wrapSss * uSunColor) * (1.0 - _effTreeEmissW);
+            }
+            `,
+          );
       shader.fragmentShader = injectDisableShadows(shader, fShader);
     };
 
     // Matching wind-synced dappled shadow depth material!
-    depthMat.customProgramCacheKey = () => `eridu_vice_city_tree_depth_v1_${kind}`;
+    depthMat.customProgramCacheKey = () => "eridu_vice_city_tree_depth_v2";
     depthMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = timeUniform;
+      shader.uniforms.uCanopyWindAmp = windAmpUniform;
       shader.vertexShader =
-        `uniform float uTime;\n` +
+        `uniform float uTime;\nuniform float uCanopyWindAmp;\n` +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
           `
@@ -2750,6 +3398,88 @@ float eriduCloudShade(vec3 viewPos) {
   applyTreeCanopyShader(treeCanopyCypressMat, treeCanopyCypressDepthMat, "cypress");
 
   // Materials (vertexColors=false by default so InstancedMesh.setColorAt works seamlessly without requiring vertex colors!)
+  const applyOrganicGroundShader = (
+    mat: MeshStandardMaterial,
+    worldScale: number,
+    _infoHex: number,
+    infoRoughness = 0.95,
+    ochreMix = 0.24,
+    surfaceKind: "ground" | "parcel" = "ground",
+  ): void => {
+    markStageCovered(mat, surfaceKind === "parcel" ? "parcel" : "terrain");
+    // Program Diet: `uWorldScale`, `uStageGroundCol`, `uOchreMix` are uniforms -> 1 shared organic ground program!
+    const key = `eridu_organic_ground_v5_stage`;
+    const plateUniform = surfaceKind === "parcel" ? stageUniforms.uStageParcelCol : stageUniforms.uStageGroundCol;
+    mat.customProgramCacheKey = () => key;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWhiteout = whiteoutUniform;
+      shader.uniforms.uLattice = { value: lattice };
+      shader.uniforms.uWorldScale = { value: worldScale };
+      shader.uniforms.uInfoRough = { value: infoRoughness };
+      shader.uniforms.uOchreMix = { value: ochreMix };
+      shader.uniforms.uStageWhiteout = stageUniforms.uStageWhiteout;
+      shader.uniforms.uStageGroundCol = plateUniform;
+      shader.vertexShader =
+        "uniform float uWorldScale;\nvarying vec3 vOrgPos;\n" +
+        shader.vertexShader.replace(
+          "#include <uv_vertex>",
+          `
+          #include <uv_vertex>
+          vec4 wOrgLocal = vec4(position, 1.0);
+          #ifdef USE_INSTANCING
+            wOrgLocal = instanceMatrix * wOrgLocal;
+          #endif
+          vOrgPos = (modelMatrix * wOrgLocal).xyz;
+          vec2 wOrgUv = vOrgPos.xz * uWorldScale;
+          #ifdef USE_MAP
+            vMapUv = wOrgUv;
+          #endif
+          #ifdef USE_NORMALMAP
+            vNormalMapUv = wOrgUv;
+          #endif
+          #ifdef USE_ROUGHNESSMAP
+            vRoughnessMapUv = wOrgUv;
+          #endif
+          `,
+        );
+      shader.fragmentShader =
+        "uniform float uWhiteout;\nuniform float uStageWhiteout;\nuniform vec3 uStageGroundCol;\nuniform sampler2D uLattice;\nuniform float uInfoRough;\nuniform float uOchreMix;\nvarying vec3 vOrgPos;\nfloat orgNoise(vec2 p){vec2 f=fract(p);vec2 uv=floor(p)+f*f*(3.-2.*f)+256.5;return texture2D(uLattice,uv/512.).r;}\n" +
+        shader.fragmentShader
+          .replace(
+            "#include <color_fragment>",
+            `
+            #include <color_fragment>
+            vec2 gp = vOrgPos.xz;
+            float nMacro = orgNoise(gp * 0.022 + vec2(3.1, -7.4));
+            float nMed = orgNoise(gp * 0.085 + vec2(-5.2, 4.9));
+            float nFine = orgNoise(gp * 0.28 + vec2(nMed * 1.4, -nMacro * 1.2));
+            float dry = smoothstep(0.32, 0.78, nMacro * 0.58 + nMed * 0.42);
+            float tuft = (nFine - 0.5) * 0.14;
+            vec3 oliveMeadow = vec3(0.84, 0.88, 0.72);
+            vec3 dryStraw = vec3(1.16, 1.04, 0.76);
+            vec3 sunlitEarth = vec3(1.06, 0.90, 0.68);
+            float earthPatch = smoothstep(0.56, 0.84, orgNoise(gp * 0.042 + vec2(-9.3, 6.1)) * 0.65 + nMed * 0.35);
+            vec3 orgTint = mix(oliveMeadow, dryStraw, dry);
+            orgTint = mix(orgTint, sunlitEarth, earthPatch * 0.42);
+            orgTint = mix(vec3(1.0), orgTint, uOchreMix) + vec3(tuft * 0.85, tuft * 0.78, tuft * 0.55);
+            float _effOrgW = max(uWhiteout, uStageWhiteout);
+            diffuseColor.rgb = mix(diffuseColor.rgb * orgTint, uStageGroundCol, _effOrgW);
+            `,
+          )
+          .replace(
+            "#include <roughnessmap_fragment>",
+            `
+            #include <roughnessmap_fragment>
+            float _rBreak = (orgNoise(vOrgPos.xz * 0.085 + vec2(-5.2, 4.9)) - 0.5) * 0.14
+                          + (orgNoise(vOrgPos.xz * 0.28 + vec2(3.7, -2.1)) - 0.5) * 0.08;
+            float _rVar = clamp(roughnessFactor + _rBreak, 0.78, 0.98);
+            roughnessFactor = mix(_rVar, uInfoRough, max(uWhiteout, uStageWhiteout));
+            `,
+          );
+      shader.fragmentShader = injectDisableShadows(shader, shader.fragmentShader);
+    };
+  };
+
   const valleyTerrainMat = new MeshStandardMaterial({
     map: meadow.albedo,
     normalMap: meadow.normal,
@@ -2760,14 +3490,14 @@ float eriduCloudShade(vec3 viewPos) {
     envMap,
     envMapIntensity: 0.42,
   });
-  applyStandardWhiteoutShader(valleyTerrainMat, 0xd7dce0, 0.96);
+  applyOrganicGroundShader(valleyTerrainMat, 0.055, 0xd7dce0, 0.96, 0.45);
 
   // Vertex-colored painterly Caesar III/IV meadow, countryside glades & limestone mountain ridges:
   // Multi-octave domain-warped stochastic sampling + warm atmospheric horizon haze (ZERO diagonal tiling, ZERO contour banding!).
   const meadowTerrainMat = new MeshStandardMaterial({
     map: strataMicro.albedo,
     normalMap: strataMicro.normal,
-    normalScale: new Vector2(0.85, 0.85),
+    normalScale: new Vector2(0.18, 0.18),
     roughnessMap: whiteLinearTex,
     color: new Color(0xffffff),
     vertexColors: true,
@@ -2785,22 +3515,33 @@ float eriduCloudShade(vec3 viewPos) {
   const eraCopperUniform = { value: 0.0 };
   const eraOvercastUniform = { value: 0.0 };
   meadowTerrainMat.userData.uHorizonHazeCol = horizonHazeUniform;
+  const shade=woodlandShade();
+  meadowTerrainMat.userData.woodland=shade;
   meadowTerrainMat.userData.uCityRadius = cityRadiusUniform;
   meadowTerrainMat.userData.uEraWarmth = eraWarmthUniform;
   meadowTerrainMat.userData.uEraNight = eraNightUniform;
   meadowTerrainMat.userData.uEraCopper = eraCopperUniform;
   meadowTerrainMat.userData.uEraOvercast = eraOvercastUniform;
-  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v13_zagros_geology";
+  markStageCovered(meadowTerrainMat, "terrain");
+  meadowTerrainMat.customProgramCacheKey = () => "eridu_valley_terrain_v16_stage_plate";
   meadowTerrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uLattice={value:lattice};
     shader.uniforms.uWhiteout = whiteoutUniform;
-    shader.uniforms.uInfoTerCol = { value: terrainInfoCol };
+    shader.uniforms.uStageWhiteout = stageUniforms.uStageWhiteout;
+    shader.uniforms.uStageGroundCol = stageUniforms.uStageGroundCol;
+    shader.uniforms.uInfoTerCol = stageUniforms.uStageGroundCol;
     shader.uniforms.uHorizonHazeCol = horizonHazeUniform;
     shader.uniforms.uCityRadius = cityRadiusUniform;
+    shader.uniforms.uGroveShade={value:shade.texture};
+    shader.uniforms.uGroveSpan=shade.span;
     shader.uniforms.uEraWarmth = eraWarmthUniform;
     shader.uniforms.uEraNight = eraNightUniform;
     shader.uniforms.uEraCopper = eraCopperUniform;
     shader.uniforms.uEraOvercast = eraOvercastUniform;
+    shader.uniforms.uSunDir = clouds.uSunDir;
+    shader.uniforms.uCoastalMode = coastUniforms.uCoastalMode;
+    shader.uniforms.uCoastSeafrontZ = coastUniforms.uCoastSeafrontZ;
+    shader.uniforms.uCoastEastX = coastUniforms.uCoastEastX;
     shader.vertexShader =
       "uniform float uWhiteout;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\nvarying float vCamDist;\n" +
       shader.vertexShader
@@ -2841,10 +3582,15 @@ float eriduCloudShade(vec3 viewPos) {
 uniform vec3 uInfoTerCol;
 uniform vec3 uHorizonHazeCol;
 uniform float uCityRadius;
+uniform sampler2D uGroveShade;
+uniform float uGroveSpan;
 uniform float uEraWarmth;
 uniform float uEraNight;
 uniform float uEraCopper;
 uniform float uEraOvercast;
+uniform float uCoastalMode;
+uniform float uCoastSeafrontZ;
+uniform float uCoastEastX;
 varying vec3 vTerrainWorldPos;
 varying vec3 vTerrainWorldNormal;
 varying float vCamDist;
@@ -2961,7 +3707,7 @@ float eriduRidge2(vec2 p) {
             vec3 mtnN = normalize(vTerrainWorldNormal + vec3(0.0, 0.0001, 0.0));
             float mtnFlat = clamp(mtnN.y, 0.0, 1.0);
             float mtnSlope = 1.0 - mtnFlat;
-            float mtnSunAspect = dot(mtnN, normalize(vec3(0.62, 0.45, 0.52)));
+            float mtnSunAspect = dot(mtnN, normalize(uSunDir));
             float rockMacro = eriduFbm2(tp * 0.0082 + vec2(vTerrainWorldPos.y * 0.012, -vTerrainWorldPos.y * 0.010));
             float rockRidge = eriduRidge2(tp * 0.0135 + vec2(rockMacro * 1.6, -fbmMed * 1.4));
 
@@ -3015,7 +3761,7 @@ float eriduRidge2(vec2 p) {
           // Multi-octave organic boundary warp (±36u — ZERO elliptical lawn moat!) reusing shared noise!
           float edgeOrganicWarp = (fbmCross - 0.5) * 52.0 + (fbmMed - 0.5) * 20.0;
           float organicDist = radialDist + edgeOrganicWarp;
-          float agroRadial = smoothstep(uCityRadius - 24.0, uCityRadius + 6.0, organicDist) * (1.0 - smoothstep(430.0, 640.0, radialDist));
+          float agroRadial = smoothstep(uCityRadius - 24.0, uCityRadius + 6.0, organicDist) * (1.0 - smoothstep(1.2 * uCityRadius, 1.8 * uCityRadius, radialDist));
           float agroElev = 1.0 - smoothstep(3.5, 13.5, max(0.0, vTerrainWorldPos.y));
           float estateCluster = smoothstep(0.14, 0.46, fbmBroad);
           float agroMask = agroRadial * agroElev * (0.74 + 0.26 * estateCluster) * (1.0 - uWhiteout);
@@ -3106,11 +3852,22 @@ float eriduRidge2(vec2 p) {
           float midRidges = smoothstep(380.0, 920.0, radialDist);
           float farRidges = smoothstep(760.0, 1550.0, radialDist);
           float lowHorizonMask = 1.0 - smoothstep(28.0, 165.0, vTerrainWorldPos.y);
-          vec3 azureAerial = mix(vec3(0.34, 0.44, 0.58), uHorizonHazeCol, 0.42 + 0.42 * lowHorizonMask);
-          vec3 nightAwareAerial = mix(azureAerial, uHorizonHazeCol, clamp(uEraNight + uEraOvercast * 0.7 + uEraWarmth * 0.45, 0.0, 1.0));
-          float hazeT = (midRidges * (0.16 + 0.22 * lowHorizonMask) + farRidges * 0.30) * (1.0 - uWhiteout);
-          litBase = mix(litBase, nightAwareAerial, clamp(hazeT, 0.0, 0.62));
-          diffuseColor.rgb = mix(litBase, uInfoTerCol, uWhiteout * 0.42);
+          vec3 aerial = uHorizonHazeCol * mix(vec3(0.90, 0.96, 1.05), vec3(1.0), lowHorizonMask);
+          float _hazeInvW = 1.0 - max(uWhiteout, uStageWhiteout);
+          float _litLuma = dot(litBase, vec3(0.2126, 0.7152, 0.0722));
+          litBase = mix(litBase, vec3(_litLuma), farRidges * 0.06 * _hazeInvW);
+          float hazeT = (midRidges * 0.18 + farRidges * 0.58) * _hazeInvW;
+          litBase = mix(litBase, aerial, clamp(hazeT, 0.0, 0.62));
+          // Secret #5b: Glossy dark wet-sand swash strip (y in [-0.6, +0.42], roughness ~0.24) gated strictly to the shoreline.
+          float wetShoreDist = max(tp.y - uCoastSeafrontZ, tp.x - uCoastEastX);
+          float wetShoreMask = smoothstep(-3.8, -0.6, wetShoreDist) * (1.0 - smoothstep(1.8, 5.2, wetShoreDist));
+          float wetSandBand = uCoastalMode * wetShoreMask * (1.0 - smoothstep(-0.08, 0.42, vTerrainWorldPos.y)) * smoothstep(-0.75, -0.42, vTerrainWorldPos.y) * _hazeInvW;
+          float swashNoise = eriduFbm2(tp * 0.14 + vec2(3.1, -5.7));
+          float wetSandMask = wetSandBand * smoothstep(0.18, 0.82, 0.65 + (swashNoise - 0.5) * 0.85);
+          vec3 wetSandCol = vec3(0.19, 0.15, 0.105);
+          litBase = mix(litBase, wetSandCol, wetSandMask * 0.78);
+          float _effTerPlateW = max(uWhiteout, uStageWhiteout);
+          diffuseColor.rgb = mix(litBase, uStageGroundCol, _effTerPlateW);
           `,
         )
         .replace(
@@ -3129,7 +3886,8 @@ float eriduRidge2(vec2 p) {
             float macroNormFade = smoothstep(145.0, 290.0, vCamDist);
             float mtnKeep = smoothstep(10.0, 42.0, max(0.0, vTerrainWorldPos.y));
             float distNormalKeep = mix(1.0 - macroNormFade * 0.82, 1.0 - macroNormFade * 0.35, mtnKeep);
-            if (distNormalKeep > 0.14 && uWhiteout < 0.98) {
+            float _effTerW = max(uWhiteout, uStageWhiteout);
+            if (distNormalKeep > 0.14 && _effTerW < 0.98) {
               vec3 mapNA = texture2D( normalMap, uvA ).xyz * 2.0 - 1.0;
               vec3 mapNB = texture2D( normalMap, uvB ).xyz * 2.0 - 1.0;
               vec2 mapNB_rot = mat2(0.0698, -0.9976, 0.9976, 0.0698) * mapNB.xy;
@@ -3137,14 +3895,14 @@ float eriduRidge2(vec2 p) {
               #if defined( USE_PACKED_NORMALMAP )
                 mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
               #endif
-              mapN.xy *= normalScale * distNormalKeep * (1.0 - uWhiteout * 0.85);
+              mapN.xy *= normalScale * distNormalKeep * (1.0 - _effTerW * 0.85);
               normal = normalize( tbn * mapN );
             }
           #elif defined( USE_BUMPMAP )
             normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );
           #endif
           // Multi-scale craggy geological limestone/basalt facet & strata normal relief on mountain slopes & ridges (y > 1.5)
-          float mtnNormMask = smoothstep(1.5, 18.0, vTerrainWorldPos.y) * (1.0 - uWhiteout);
+          float mtnNormMask = smoothstep(1.5, 18.0, vTerrainWorldPos.y) * (1.0 - max(uWhiteout, uStageWhiteout));
           if (mtnNormMask > 0.01) {
             vec3 mN = normalize(vTerrainWorldNormal + vec3(0.0, 0.0001, 0.0));
             float mSlope = 1.0 - clamp(mN.y, 0.0, 1.0);
@@ -3173,16 +3931,34 @@ float eriduRidge2(vec2 p) {
           "#include <roughnessmap_fragment>",
           `
           #include <roughnessmap_fragment>
-          roughnessFactor = mix(roughnessFactor, 0.96, uWhiteout);
+          roughnessFactor = mix(roughnessFactor, 0.24, wetSandMask * 0.90);
+          roughnessFactor = mix(roughnessFactor, 0.96, max(uWhiteout, uStageWhiteout));
           `,
         );
-    shader.fragmentShader = injectDisableShadows(shader, fTerShader);
+    // Give the low, wooded side of each ridge a recognisable value
+    // through the distance haze. Retain the local light and rock colour.
+    shader.fragmentShader = injectDisableShadows(shader, "uniform float uStageWhiteout;\nuniform vec3 uStageGroundCol;\n" + fTerShader).replace(
+      "#include <fog_fragment>",`
+      #include <fog_fragment>
+      vec2 groveUv=vTerrainWorldPos.xz/uGroveSpan+.5;
+      float shade=texture2D(uGroveShade,groveUv).r;
+      float bench=smoothstep(.15,4.,vTerrainWorldPos.y)*(1.-smoothstep(15.,43.,vTerrainWorldPos.y));
+      float shadeAmount=(.46*shade+.17*bench)*(1.-.6*uWhiteout)*(1.-uStageWhiteout);
+      gl_FragColor.rgb*=1.-shadeAmount*vec3(1.,.80,1.08);
+      // #643: Fade outer terrain slab boundary seamlessly into atmospheric horizon haze (zero hard edge).
+      float _edgeRadial = length(vTerrainWorldPos.xz);
+      float _edgeFade = smoothstep(1180.0, 1660.0, _edgeRadial) * (1.0 - max(uWhiteout, uStageWhiteout));
+      vec3 _edgeCol = uHorizonHazeCol;
+      #ifdef USE_FOG
+        _edgeCol = mix(uHorizonHazeCol, fogColor, 0.55);
+      #endif
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, _edgeCol, _edgeFade);`);
   };
 
   const hexGroundMat = new MeshStandardMaterial({
     map: meadow.albedo,
     normalMap: meadow.normal,
-    normalScale: new Vector2(0.6, 0.6),
+    normalScale: new Vector2(0.65, 0.65),
     roughnessMap: whiteLinearTex,
     color: new Color(0xd6dfc6),
     roughness: 0.93,
@@ -3190,7 +3966,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.42,
   });
-  applyStandardWhiteoutShader(hexGroundMat, 0xe1e5e8, 0.95);
+  applyOrganicGroundShader(hexGroundMat, 0.095, 0xe4dac8, 0.95, 0.55, "parcel");
 
   const townEarthMat = new MeshStandardMaterial({
     map: archMicro.albedo,
@@ -3206,7 +3982,7 @@ float eriduRidge2(vec2 p) {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  applyStandardWhiteoutShader(townEarthMat, 0xe1e5e8, 0.95);
+  applyStandardWhiteoutShader(townEarthMat, 0xe4dac8, 0.95, "parcel");
 
   const riverBankMat = new MeshStandardMaterial({
     map: riverBankPbr.albedo,
@@ -3220,7 +3996,7 @@ float eriduRidge2(vec2 p) {
     polygonOffset: false,
     depthWrite: true,
   });
-  applyStandardWhiteoutShader(riverBankMat, 0xd3d8dc, 0.95);
+  applyStandardWhiteoutShader(riverBankMat, 0xd3d8dc, 0.95, "ground");
 
   // C3-AT-1: Warm Sun-Baked Honey-Travertine Quays & Bridge Piers with World-Space Waterline Moisture/Moss Patina
   // & Sunlit Dressed Coping-Stone Esplanade Borders (0 extra draw calls or textures; crisp whiteout bypass!).
@@ -3237,29 +4013,35 @@ float eriduRidge2(vec2 p) {
     depthWrite: true,
   });
   const quayInfoCol = new Color(0xdfe4e8);
-  quayWallMat.customProgramCacheKey = () => "eridu_quay_travertine_v1";
+  markStageCovered(quayWallMat, "landmark");
+  quayWallMat.customProgramCacheKey = () => "eridu_quay_travertine_v3_stage";
   quayWallMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWhiteout = whiteoutUniform;
     shader.uniforms.uQuayInfoCol = { value: quayInfoCol };
+    bindStageUniforms(shader, STAGE_CAP_LANDMARK, 0.0, "relief");
     shader.vertexShader =
-      `varying vec3 vQuayWorldPos;\nvarying vec3 vQuayWorldNormal;\nvarying vec2 vQuayUv;\n` +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `
-        #include <begin_vertex>
-        vec4 _qWp = vec4(transformed, 1.0);
-        vec3 _qWn = objectNormal;
-        #ifdef USE_INSTANCING
-          _qWp = instanceMatrix * _qWp;
-          _qWn = mat3(instanceMatrix) * _qWn;
-        #endif
-        vQuayWorldPos = (modelMatrix * _qWp).xyz;
-        vQuayWorldNormal = normalize(mat3(modelMatrix) * _qWn);
-        vQuayUv = uv;
-        `,
-      );
+      `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}varying vec3 vQuayWorldPos;\nvarying vec3 vQuayWorldNormal;\nvarying vec3 vEriduWorldNormal;\nvarying vec2 vQuayUv;\n` +
+      shader.vertexShader
+        .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\n${STAGE_FLATTEN_BEGINNORMAL_GLSL}`)
+        .replace(
+          "#include <begin_vertex>",
+          `
+          #include <begin_vertex>
+          ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
+          vec4 _qWp = vec4(transformed, 1.0);
+          vec3 _qWn = objectNormal;
+          #ifdef USE_INSTANCING
+            _qWp = instanceMatrix * _qWp;
+            _qWn = mat3(instanceMatrix) * _qWn;
+          #endif
+          vQuayWorldPos = (modelMatrix * _qWp).xyz;
+          vQuayWorldNormal = normalize(mat3(modelMatrix) * _qWn);
+          vEriduWorldNormal = vQuayWorldNormal;
+          vQuayUv = uv;
+          `,
+        );
     const fQuayShader =
-      `uniform float uWhiteout;\nuniform vec3 uQuayInfoCol;\nvarying vec3 vQuayWorldPos;\nvarying vec3 vQuayWorldNormal;\nvarying vec2 vQuayUv;\n` +
+      `${STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL}uniform float uWhiteout;\nuniform vec3 uQuayInfoCol;\nvarying vec3 vQuayWorldPos;\nvarying vec3 vQuayWorldNormal;\nvarying vec3 vEriduWorldNormal;\nvarying vec2 vQuayUv;\n` +
       shader.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -3267,8 +4049,9 @@ float eriduRidge2(vec2 p) {
           #include <color_fragment>
           vec3 _qN = normalize(vQuayWorldNormal + vec3(0.0, 0.0001, 0.0));
           float _qUpMask = smoothstep(0.55, 0.82, _qN.y);
-          if (uWhiteout < 0.99) {
-            float _qCity = 1.0 - uWhiteout;
+          float _effQuayW = max(uWhiteout, uStageWhiteout);
+          if (_effQuayW < 0.99) {
+            float _qCity = 1.0 - _effQuayW;
             // Dual-scale world-space honey-travertine warmth variation (eliminates flat grey concrete strips!)
             float _qPatMacro = sin(vQuayWorldPos.z * 0.085 + cos(vQuayWorldPos.x * 0.11) * 1.4) * 0.055;
             float _qPatMicro = cos(vQuayWorldPos.z * 0.34 - vQuayWorldPos.x * 0.29 + vQuayWorldPos.y * 1.6) * 0.032;
@@ -3297,9 +4080,9 @@ float eriduRidge2(vec2 p) {
 
             diffuseColor.rgb = mix(diffuseColor.rgb, _qCol, _qCity);
           }
-          if (uWhiteout > 0.005) {
-            vec3 _qWhiteCol = uQuayInfoCol * mix(0.86, 1.03, _qUpMask);
-            diffuseColor.rgb = mix(diffuseColor.rgb, _qWhiteCol, uWhiteout);
+          if (_effQuayW > 0.004) {
+            vec3 _qPlateCol = uStageBridgeCol * mix(0.88, 1.0, _qUpMask);
+            diffuseColor.rgb = mix(diffuseColor.rgb, _qPlateCol, _effQuayW);
           }
           `,
         )
@@ -3312,14 +4095,14 @@ float eriduRidge2(vec2 p) {
           float _qWaveR = sin(vQuayWorldPos.z * 0.42 + cos(vQuayWorldPos.x * 0.35) * 1.2) * 0.085;
           float _qWetR = (1.0 - smoothstep(-0.42, -0.02, vQuayWorldPos.y + _qWaveR)) * (1.0 - _qUpR);
           float _qBaseR = mix(roughnessFactor, 0.28, _qWetR * 0.80);
-          roughnessFactor = mix(_qBaseR, 0.94, uWhiteout);
+          roughnessFactor = mix(_qBaseR, 0.94, max(uWhiteout, uStageWhiteout));
           `,
         )
         .replace(
           "#include <metalnessmap_fragment>",
           `
           #include <metalnessmap_fragment>
-          metalnessFactor *= (1.0 - uWhiteout);
+          metalnessFactor *= (1.0 - max(uWhiteout, uStageWhiteout));
           `,
         );
     shader.fragmentShader = injectDisableShadows(shader, fQuayShader);
@@ -3338,68 +4121,108 @@ float eriduRidge2(vec2 p) {
     polygonOffset: false,
     depthWrite: true,
   });
-  riverWaterMat.customProgramCacheKey = () => "eridu_river_water_v10_turquoise_craft";
-  const waterShallowCol = new Color(0x36968e);
-  const waterMidCol = new Color(0x217577);
-  const waterDeepCol = new Color(0x135567);
-  const waterQuayShadowCol = new Color(0x0d2b38);
+  markStageCovered(riverWaterMat, "water");
+  riverWaterMat.customProgramCacheKey = () => "eridu_river_water_v13_stage_porcelain";
+  const waterShallowCol = new Color(0x4a877e);
+  const waterMidCol = new Color(0x165169);
+  const waterDeepCol = new Color(0x0b2d42);
+  const waterQuayShadowCol = new Color(0x091f2a);
   const waterSkyZenithCol = new Color(0x4b86c6);
   const waterSkyHorizonCol = new Color(0xf8ca94);
   const waterCloudCol = new Color(0xfff3df);
   const waterSunCol = new Color(0xffe0a8);
-  const waterSunDir = new Vector3(228, 122, 148).normalize();
-  const waterSunGlintStrength = { value: 1.05 };
+  const waterSunDir = clouds.uSunDir.value;
+  const waterSunGlintStrength = { value: 0.96 };
   const waterFoamCol = new Color(0xf2efe4);
   const waterInfoCol = new Color(0xc3d4e3);
 
-  const applyWaterAtmosphere = (preset: AtmospherePreset): void => {
-    if (preset === "mediterranean") {
-      waterShallowCol.setHex(0x3da8a6);
-      waterMidCol.setHex(0x1c738a);
-      waterDeepCol.setHex(0x0f4762);
-      waterQuayShadowCol.setHex(0x0f3447);
-      waterSkyZenithCol.setHex(0x387cd4);
-      waterSkyHorizonCol.setHex(0xd6ecfa);
-      waterCloudCol.setHex(0xf8fbff);
-      waterSunCol.setHex(0xfff7e6);
-      waterSunDir.set(160, 255, 118).normalize();
-      waterSunGlintStrength.value = 0.98;
-      waterFoamCol.setHex(0xf4fafc);
-      riverWaterMat.envMapIntensity = 0.41;
-    } else if (preset === "cyber_dusk") {
-      waterShallowCol.setHex(0x225d6e);
-      waterMidCol.setHex(0x133954);
-      waterDeepCol.setHex(0x092036);
-      waterQuayShadowCol.setHex(0x081828);
-      waterSkyZenithCol.setHex(0x1b2c56);
-      waterSkyHorizonCol.setHex(0xeb8d4d);
-      waterCloudCol.setHex(0xffb87e);
-      waterSunCol.setHex(0xffa152);
-      waterSunDir.set(238, 74, 122).normalize();
-      waterSunGlintStrength.value = 1.28;
-      waterFoamCol.setHex(0xd6c4b8);
-      riverWaterMat.envMapIntensity = 0.56;
-    } else {
-      // golden_hour (default)
-      waterShallowCol.setHex(0x36968e);
-      waterMidCol.setHex(0x217577);
-      waterDeepCol.setHex(0x135567);
-      waterQuayShadowCol.setHex(0x0d2b38);
-      waterSkyZenithCol.setHex(0x4b86c6);
-      waterSkyHorizonCol.setHex(0xf8ca94);
-      waterCloudCol.setHex(0xfff3df);
-      waterSunCol.setHex(0xffe0a8);
-      waterSunDir.set(228, 122, 148).normalize();
-      waterSunGlintStrength.value = 1.05;
-      waterFoamCol.setHex(0xf2efe4);
-      riverWaterMat.envMapIntensity = 0.38;
+  const coastUniforms = {
+    uCoastSeafrontZ: { value: 0 }, uCoastEastX: { value: 0 },
+    uCityRadius: cityRadiusUniform, uCoastalMode: { value: 0 },
+    uMoleWest: { value: new Vector2(1e6, 1e6) }, uMoleEast: { value: new Vector2(1e6, 1e6) },
+  };
+  Object.assign(riverWaterMat.userData, coastUniforms);
+  const setCoastalWater = (coast: CoastalWater | null) => {
+    coastUniforms.uCoastalMode.value = coast ? 1 : 0;
+    if (!coast) {
+      cityRadiusUniform.value = getActiveWorldPlan().R;
+      return;
     }
+    coastUniforms.uCoastSeafrontZ.value = coast.seafrontZ;
+    coastUniforms.uCoastEastX.value = coast.eastCoastX;
+    cityRadiusUniform.value = Math.max(1, coast.R);
+    coastUniforms.uMoleWest.value.fromArray(coast.moleTips?.[0] ?? [1e6, 1e6]);
+    coastUniforms.uMoleEast.value.fromArray(coast.moleTips?.[1] ?? [1e6, 1e6]);
+  };
+  // Geometry is immutable for a run. Re-evaluate only on a plan or dressing
+  // change so paused, rewound and exported frames share the same breakwater tips.
+  let lastPlan: WorldPlan | undefined;
+  let lastGrowth = -1;
+  const syncWaterPlan = () => {
+    const plan = getActiveWorldPlan();
+    const growth = coastGrowth(plan);
+    if (plan === lastPlan && growth === lastGrowth) return;
+    lastPlan = plan;
+    lastGrowth = growth;
+    setCoastalWater(plan.kind === "coastal" ? plan : null);
+    if (plan.kind === "coastal" && growth >= 0.12) {
+      const [west, east] = plan.moles;
+      coastUniforms.uMoleWest.value.set(west.x, west.z + west.length * growth);
+      coastUniforms.uMoleEast.value.set(east.x, east.z + east.length * growth);
+    }
+  };
+  syncWaterPlan();
+  meadowTerrainMat.onBeforeRender = syncWaterPlan;
+  riverWaterMat.onBeforeRender = syncWaterPlan;
+
+  const coastGlsl = `
+    uniform float uCoastSeafrontZ, uCoastEastX, uCityRadius, uCoastalMode;
+    uniform vec2 uMoleWest, uMoleEast;
+    float shoreDistance(vec2 p) { return max(p.y - uCoastSeafrontZ, p.x - uCoastEastX); }
+  `;
+
+  let waterLook: AtmosphereId | undefined;
+  let shadowTarget = 0;
+  let waterProgress = 1;
+  let machineNight = 0;
+  const applyWaterAtmosphere = (preset: AtmospherePreset): void => {
+    const id = resolveAtmospherePreset(preset);
+    if (id === waterLook) return;
+    const pal = atmospherePalette(id);
+    const looks = {
+      // Shallow, channel, deep, quay, clouds, foam, glint, reflection intensity
+      dawn_rise: [0x345268, 0x223850, 0x172038, 0x11172a, 0xf2b38a, 0xe6d6cf, 1.08, 0.52],
+      mediterranean_noon: [0x4d9286, 0x165874, 0x0a3049, 0x0a2130, 0xfbfdff, 0xedf3f4, 0.92, 0.44],
+      golden_harbor: [0x4a877e, 0x165169, 0x0b2d42, 0x091f2a, 0xfff3de, 0xece6d8, 1.12, 0.42],
+      nordic_crisp: [0x518c8a, 0x23546b, 0x102e45, 0x0a2130, 0xf4f8ff, 0xedf3f4, 0.88, 0.40],
+      synthwave_dawn: [0x2b5a56, 0x113148, 0x07182a, 0x05101c, 0xffc088, 0xd8c8bd, 1.32, 0.56],
+    } as const;
+    const [shallow, mid, deep, quay, cloud, foam, glint, env] = looks[id];
+    const colors = [waterShallowCol, waterMidCol, waterDeepCol, waterQuayShadowCol, waterCloudCol,
+      waterFoamCol, waterSkyZenithCol, waterSkyHorizonCol, waterSunCol];
+    const from = colors.map(color => color.clone());
+    const to = [shallow, mid, deep, quay, cloud, foam, pal.zenith, pal.horizon, pal.sunColor].map(hex => new Color(hex));
+    const oldGlint = waterSunGlintStrength.value, oldEnv = riverWaterMat.envMapIntensity;
+    const oldWindows = windowFraction.value, oldShadow = cloudStrengthUniform.value;
+    field.updateWater = t => {
+      waterProgress = t;
+      colors.forEach((color, i) => color.lerpColors(from[i]!, to[i]!, t));
+      waterSunGlintStrength.value = oldGlint + (glint - oldGlint) * t;
+      riverWaterMat.envMapIntensity = oldEnv + (env - oldEnv) * t;
+      windowFraction.value = Math.max(machineNight, oldWindows + (pal.windowsLit - oldWindows) * t);
+      cloudStrengthUniform.value = shadowTarget > 0 ? oldShadow + (shadowTarget - oldShadow) * t : 0;
+    };
+    field.updateWater(waterLook ? 0 : 1);
+    waterLook = id;
   };
 
   riverWaterMat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, coastUniforms);
     shader.uniforms.uLattice={value:lattice};
     shader.uniforms.uTime = timeUniform;
     shader.uniforms.uWhiteout = whiteoutUniform;
+    shader.uniforms.uStageWhiteout = stageUniforms.uStageWhiteout;
+    shader.uniforms.uStageWaterCol = stageUniforms.uStageWaterCol;
     shader.uniforms.uShallowCol = { value: waterShallowCol };
     shader.uniforms.uMidCol = { value: waterMidCol };
     shader.uniforms.uDeepCol = { value: waterDeepCol };
@@ -3408,15 +4231,17 @@ float eriduRidge2(vec2 p) {
     shader.uniforms.uSkyHorizonCol = { value: waterSkyHorizonCol };
     shader.uniforms.uCloudCol = { value: waterCloudCol };
     shader.uniforms.uSunCol = { value: waterSunCol };
-    shader.uniforms.uSunDir = { value: waterSunDir };
     shader.uniforms.uSunGlintStrength = waterSunGlintStrength;
     shader.uniforms.uFoamCol = { value: waterFoamCol };
     shader.uniforms.uInfoWaterCol = { value: waterInfoCol };
+    shader.uniforms.uEraCopper = eraCopperUniform;
+    shader.uniforms.uEraNight = eraNightUniform;
 
-    shader.vertexShader =
+    shader.vertexShader = coastGlsl +
       `
       uniform float uTime;
       uniform float uWhiteout;
+      uniform float uStageWhiteout;
       varying vec2 vRiverUv;
       varying vec3 vRiverWorldPos;
       varying float vWaveCrest;
@@ -3430,7 +4255,7 @@ float eriduRidge2(vec2 p) {
           vec3 wBasePos = (modelMatrix * vec4(position, 1.0)).xyz;
           float vEdge = smoothstep(0.0, 0.16, min(uv.x, 1.0 - uv.x));
           float vDistDamp = 1.0 - smoothstep(260.0, 740.0, length(cameraPosition - wBasePos));
-          float vAmpScale = (0.24 + 0.76 * vEdge) * vDistDamp * (1.0 - uWhiteout);
+          float vAmpScale = (0.24 + 0.76 * vEdge) * vDistDamp * (1.0 - max(uWhiteout, uStageWhiteout));
 
           float wp1 = dot(wBasePos.xz, vec2(0.24, 0.97)) * 0.21 - uTime * 1.55;
           float wp2 = dot(wBasePos.xz, vec2(-0.68, 0.73)) * 0.34 - uTime * 1.95;
@@ -3446,6 +4271,12 @@ float eriduRidge2(vec2 p) {
           float wc3 = wa3 * 0.51 * cos(wp3);
           float wDx = wc1 * 0.24 + wc2 * -0.68 + wc3 * 0.79;
           float wDz = wc1 * 0.97 + wc2 * 0.73 + wc3 * 0.61;
+          float offshore = uCoastalMode * smoothstep(0.26, 0.46, shoreDistance(wBasePos.xz) / max(1.0, uCityRadius));
+          float swell = 0.16 * offshore * (1.0 - max(uWhiteout, uStageWhiteout));
+          float phase = dot(wBasePos.xz, vec2(0.32, 0.95)) * 0.09 - 0.72 * uTime;
+          wDispY += swell * sin(phase);
+          wDx += 0.32 * 0.09 * swell * cos(phase);
+          wDz += 0.95 * 0.09 * swell * cos(phase);
           // Gentle vertex swell normal (prevents repetitive diagonal plane-wave corduroy stripes; fine current normals live in fragment!)
           objectNormal = normalize(vec3(-wDx * 0.55, 1.0, -wDz * 0.55));
           vWaveCrest = clamp(wDispY / max(0.001, 0.122), -1.0, 1.0);
@@ -3466,6 +4297,8 @@ float eriduRidge2(vec2 p) {
       `
       uniform float uTime;
       uniform float uWhiteout;
+      uniform float uStageWhiteout;
+      uniform vec3 uStageWaterCol;
       uniform vec3 uShallowCol;
       uniform vec3 uMidCol;
       uniform vec3 uDeepCol;
@@ -3474,10 +4307,11 @@ float eriduRidge2(vec2 p) {
       uniform vec3 uSkyHorizonCol;
       uniform vec3 uCloudCol;
       uniform vec3 uSunCol;
-      uniform vec3 uSunDir;
       uniform float uSunGlintStrength;
       uniform vec3 uFoamCol;
       uniform vec3 uInfoWaterCol;
+      uniform float uEraCopper;
+      uniform float uEraNight;
       varying vec2 vRiverUv;
       varying vec3 vRiverWorldPos;
       varying float vWaveCrest;
@@ -3519,18 +4353,20 @@ float eriduRidge2(vec2 p) {
             float rBankWarp = (rwFbm(vRiverWorldPos.xz * 0.085 + vec2(0.0, -uTime * 0.18)) - 0.5) * 0.048;
             float rLapWave = (rwNoise(vec2(vRiverWorldPos.z * 0.24 - uTime * 0.55, vRiverWorldPos.x * 0.18)) - 0.5) * 0.022 * rDetailFade;
 
-            // Sunlit Mediterranean jade-turquoise shallow bank absorption -> rich royal lapis-teal mid-channel -> deep indigo center
-            float rDepthT = clamp((rEdgeDist + rBankWarp + rLapWave) / 0.25, 0.0, 1.0);
-            rCol = mix(uShallowCol, uMidCol, smoothstep(0.0, 0.46, rDepthT));
-            rCol = mix(rCol, uDeepCol, smoothstep(0.36, 1.0, rDepthT));
+            // Sunlit Mediterranean shallow turquoise Beer-Lambert absorption -> lapis-teal mid-channel -> deep indigo center
+            float rDepthT = clamp((rEdgeDist + rBankWarp + rLapWave) / 0.27, 0.0, 1.0);
+            vec3 rBeerTrans = exp(-rDepthT * vec3(4.2, 1.55, 1.05));
+            vec3 rShallowClear = uShallowCol * vec3(0.92, 1.15, 1.14);
+            rCol = mix(uDeepCol, mix(uMidCol, rShallowClear, smoothstep(0.18, 0.92, rBeerTrans.g)), clamp(rBeerTrans.b * 1.12, 0.0, 1.0));
+            rCol = mix(rCol, uDeepCol, smoothstep(0.62, 1.0, rDepthT));
 
             // Subtle wet-masonry contact shadow hugging the immediate stone quay waterline
-            float rQuayShadow = 1.0 - smoothstep(0.0, 0.026, rEdgeDist);
-            rCol = mix(rCol, uQuayShadowCol, rQuayShadow * 0.46);
+            float rQuayShadow = 1.0 - smoothstep(0.0, 0.024, rEdgeDist);
+            rCol = mix(rCol, uQuayShadowCol, rQuayShadow * 0.42);
 
-            // Warm sunlit emerald-turquoise shallow-shelf scattering just outside the quay contact shadow
-            float rShallowGlow = smoothstep(0.012, 0.052, rEdgeDist) * (1.0 - smoothstep(0.065, 0.22, rEdgeDist));
-            rCol += vec3(0.022, 0.052, 0.046) * rShallowGlow * (0.65 + 0.35 * rDetailFade);
+            // Clean sunlit emerald-turquoise shallow-shelf scattering just outside the quay contact shadow
+            float rShallowGlow = smoothstep(0.008, 0.048, rEdgeDist) * (1.0 - smoothstep(0.075, 0.24, rEdgeDist));
+            rCol += vec3(0.018, 0.068, 0.064) * rShallowGlow * (0.72 + 0.28 * rDetailFade);
           }
           rCol += vec3(0.014, 0.036, 0.034) * max(0.0, vWaveCrest) * rDetailFade;
           rCol *= 1.0 - 0.06 * max(0.0, -vWaveCrest) * rDetailFade;
@@ -3561,7 +4397,27 @@ float eriduRidge2(vec2 p) {
             rCol = mix(rCol, uFoamCol, rFoamAmount);
           }
 
-          diffuseColor.rgb = mix(rCol, uInfoWaterCol, uWhiteout);
+          if (uCoastalMode > 0.5) {
+            vec2 p = vRiverWorldPos.xz;
+            float shore = shoreDistance(p);
+            float depth = smoothstep(-28.0, 0.55 * uCityRadius, shore);
+            // #643: Wide smoothstep transition around harbor mouth / seawall Z so canal glides into sea with zero seam.
+            float sea = smoothstep(-34.0, 28.0, shore);
+            vec3 shallowSea = mix(uShallowCol, uShallowCol * vec3(0.84, 1.24, 1.32), smoothstep(-16.0, 18.0, shore));
+            vec3 tint = mix(shallowSea, uDeepCol, depth);
+            rCol = mix(rCol, tint, sea);
+            float beach = smoothstep(0.90, 0.94, abs(p.x) / uCityRadius);
+            float tip = min(distance(p, uMoleWest), distance(p, uMoleEast));
+            float froth = rwNoise(p * 0.54 + uTime * vec2(0.14, -0.32));
+            float foam = max(1.0 - smoothstep(2.6, 5.2, tip),
+              beach * (1.0 - smoothstep(0.1, 3.0, abs(shore - 1.4 * froth))));
+            rCol = mix(rCol, uFoamCol, foam * (0.12 + 0.48 * froth));
+          }
+          // B5: Pull water albedo saturation -12% for warm Mediterranean land/sky color harmony.
+          float rColLuma = dot(rCol, vec3(0.2126, 0.7152, 0.0722));
+          rCol = mix(vec3(rColLuma), rCol, 0.88);
+          float _effRiverW = max(uWhiteout, uStageWhiteout);
+          diffuseColor.rgb = mix(rCol, uStageWaterCol, _effRiverW);
           `,
         )
         .replace(
@@ -3569,13 +4425,14 @@ float eriduRidge2(vec2 p) {
           `
           #include <roughnessmap_fragment>
           float rFoamRoughMask = 1.0 - smoothstep(0.0, 0.052, max(0.0, 0.5 - abs(vRiverUv.x - 0.5)));
-          roughnessFactor = mix(mix(roughnessFactor, 0.54, rFoamRoughMask * 0.55), 0.94, uWhiteout);
+          roughnessFactor = mix(mix(roughnessFactor, 0.54, rFoamRoughMask * 0.55), 0.94, max(uWhiteout, uStageWhiteout));
           `,
         )
         .replace(
           "#include <normal_fragment_maps>",
           `
-          #include <normal_fragment_maps>
+          // Open water has constant transverse UVs. Sample the ripple map
+          // in world space below instead of building a degenerate tangent basis.
           float nCamDist = length(cameraPosition - vRiverWorldPos);
           float nDetailFade = 1.0 - smoothstep(170.0, 620.0, nCamDist);
           float wt = uTime;
@@ -3605,13 +4462,44 @@ float eriduRidge2(vec2 p) {
             vec2 mRotA = mat2(0.8746, 0.4848, -0.4848, 0.8746) * mA;
             vec2 mRotB = mat2(0.6018, -0.7986, 0.7986, 0.6018) * mB;
             rSlope += (mRotA * 0.030 + mRotB * 0.022);
+            // B5: Second scrolling normal octave at 4x frequency, faded smoothly out beyond 60m (kills near-field smear).
+            float nNearFade = 1.0 - smoothstep(24.0, 60.0, nCamDist);
+            if (nNearFade > 0.01) {
+              vec2 microUvC = (mat2(0.4540, -0.8910, 0.8910, 0.4540) * (vRiverWorldPos.xz + nWarpB * 0.6)) * 0.76 + vec2(wt * 0.088, -wt * 0.145);
+              vec2 mC = texture2D(normalMap, microUvC).xy * 2.0 - 1.0;
+              vec2 mRotC = mat2(0.4540, 0.8910, -0.8910, 0.4540) * mC;
+              rSlope += mRotC * (0.028 * nNearFade);
+            }
           #endif
 
-          // Short cross-current capillary waves break the wide bands of sky
-          // reflected at street height. Fade below the projected pixel size.
-          vec2 riffle = vRiverWorldPos.xz * vec2(0.82, 3.8) - vec2(wt * 0.32, wt * 1.46);
-          rSlope += vec2(rwNoise(riffle), rwNoise(riffle + 13.0)) * 0.16 - 0.08;
-          rSlope *= (0.18 + 0.82 * nDetailFade) * (1.0 - uWhiteout);
+          // Filter each band in its own projected footprint. Independent,
+          // oblique wave packets avoid both stretched cells and coherent stripes.
+          vec3 rWorldV = normalize(cameraPosition - vRiverWorldPos);
+          float seaMask = uCoastalMode * smoothstep(0.0, 6.0, shoreDistance(vRiverWorldPos.xz));
+          float grazing = seaMask * (1.0 - smoothstep(0.42, 0.74, abs(rWorldV.y)));
+          // Multi-directional irrationally rotated capillary ripples (eliminates horizontal 4.6:1 white banding in basin & channel)
+          vec2 riffleA = mat2(0.8746, -0.4848, 0.4848, 0.8746) * (vRiverWorldPos.xz + nWarpA * 0.72) * 0.68 - vec2(wt * 0.26, wt * 0.54);
+          vec2 riffleB = mat2(0.7986, 0.6018, -0.6018, 0.7986) * (vRiverWorldPos.xz - nWarpB * 0.64) * 1.18 - vec2(-wt * 0.34, wt * 0.42);
+          vec2 channelA = mat2(0.8746, 0.4848, -0.4848, 0.8746) * (vec2(rwNoise(riffleA), rwNoise(riffleA + 13.7)) - 0.5);
+          vec2 channelB = mat2(0.7986, -0.6018, 0.6018, 0.7986) * (vec2(rwNoise(riffleB), rwNoise(riffleB + 29.3)) - 0.5);
+          vec2 channel = (channelA * 0.62 + channelB * 0.38) * 0.095;
+          vec2 wave = vRiverWorldPos.xz + 0.62 * nWarpA + 0.34 * nWarpB;
+          vec2 swell = mat2(0.94, -0.34, 0.34, 0.94) * wave * vec2(0.58, 0.42) - wt * vec2(0.32, 0.14);
+          vec2 chopUV = mat2(0.8290, 0.5592, -0.5592, 0.8290) * wave * vec2(1.42, 1.08) - wt * vec2(0.68, 0.28);
+          vec2 fine = mat2(0.6820, -0.7314, 0.7314, 0.6820) * wave * vec2(2.85, 2.15) - wt * vec2(0.92, -0.36);
+          vec3 footprint = vec3(length(fwidth(swell)), length(fwidth(chopUV)), length(fwidth(fine)));
+          vec3 resolved = 1.0 - smoothstep(vec3(0.32), vec3(1.45), footprint);
+          vec2 bend = vec2(rwNoise(swell), rwNoise(swell + 17.4)) - 0.5;
+          vec2 chop = vec2(rwNoise(chopUV + bend), rwNoise(chopUV - bend + 37.2)) - 0.5;
+          vec2 grain = vec2(rwNoise(fine + 1.1 * chop), rwNoise(fine - 0.9 * chop + 11.6)) - 0.5;
+          vec2 capillary = 0.072 * resolved.x * bend + 0.088 * resolved.y * chop + 0.074 * resolved.z * grain;
+          float unresolved = grazing * (1.0 - dot(resolved, vec3(0.48, 0.33, 0.19)));
+          rSlope += mix(channel, capillary, mix(0.56, 1.0, grazing));
+          // Transfer subpixel slope variance into the material's specular lobe.
+          roughnessFactor = min(1.0, roughnessFactor + 0.10 * unresolved);
+          // Calm shimmer near quay walls/piers, crisper current ripples through open mid-channel
+          float rBankCalm = 0.48 + 0.52 * smoothstep(0.0, 0.14, max(0.0, 0.5 - abs(vRiverUv.x - 0.5)));
+          rSlope *= (0.18 + 0.82 * nDetailFade) * rBankCalm * (1.0 - max(uWhiteout, uStageWhiteout));
           normal = normalize(normal + (viewMatrix * vec4(rSlope.x, 0.0, rSlope.y, 0.0)).xyz);
           `,
         )
@@ -3621,45 +4509,85 @@ float eriduRidge2(vec2 p) {
           #include <emissivemap_fragment>
           vec3 rV = normalize(vViewPosition);
           vec3 rN = normalize(normal);
-          float rCityMask = 1.0 - uWhiteout;
+          float rCityMask = 1.0 - max(uWhiteout, uStageWhiteout);
 
           // Physical Schlick Fresnel skybox & golden-hour horizon reflection at grazing angles vs turquoise depth looking down
-          float rNdotV = max(dot(rN, rV), 0.0);
+          float rNdotV = clamp(dot(rN, rV), 0.0, 1.0);
+          float horizon = seaMask * (1.0 - smoothstep(0.015, 0.12, abs(rWorldV.y)));
+          rNdotV = mix(rNdotV, abs(rWorldV.y), horizon);
           float rFresnel = 0.035 + 0.965 * pow(1.0 - rNdotV, 3.6);
-          vec3 rWorldV = normalize(cameraPosition - vRiverWorldPos);
           vec3 rWorldN = normalize((vec4(rN, 0.0) * viewMatrix).xyz);
           vec3 rReflDir = reflect(-rWorldV, rWorldN);
-          float rSkyElev = clamp(rReflDir.y, 0.0, 1.0);
-          vec3 rSkyRefl = mix(uSkyHorizonCol, uSkyZenithCol, pow(rSkyElev, 0.54));
-
-          // Soft sunlit drifting sky cloud bands mirrored gently across the current
-          vec2 rCloudUv = rReflDir.xz / (rSkyElev + 0.24) * 1.25 + vec2(uTime * 0.010, uTime * 0.004);
-          float rCloudWisp = smoothstep(0.32, 0.84, rwFbm(rCloudUv * 1.45));
-          rSkyRefl = mix(rSkyRefl, uCloudCol, rCloudWisp * 0.26 * (1.0 - rSkyElev * 0.52));
+          float rSkyElev = mix(clamp(rReflDir.y, 0.0, 1.0), abs(rWorldV.y), horizon);
+          vec2 reflectedXZ = vRiverWorldPos.xz + rReflDir.xz * (uCloudBase - vRiverWorldPos.y) / max(rSkyElev, 0.05);
+          float rCloudWisp = cloudCoverAt(cloudSample(reflectedXZ)) * smoothstep(0.04, 0.18, rSkyElev);
 
           // Suppress mirror sheen inside lacy quay-edge lap-foam
           float rFoamSuppress = 1.0 - (1.0 - smoothstep(0.0, 0.045, max(0.0, 0.5 - abs(vRiverUv.x - 0.5)))) * 0.58;
-          diffuseColor.rgb = mix(diffuseColor.rgb, rSkyRefl * vec3(0.58,0.84,0.98), rFresnel * 0.38 * rFoamSuppress * rCityMask);
+          // Preserve true warm golden-hour & dusk sky-reflection hue (no cyan red-channel crush!) + Act II copper/ember horizon bounce
+          vec3 rEraHorizon = mix(uSkyHorizonCol, vec3(0.95, 0.58, 0.28), clamp(uEraCopper * 0.45 + uEraNight * 0.22, 0.0, 0.60));
+          vec3 rSkyReflWarm = mix(rEraHorizon, uSkyZenithCol, pow(rSkyElev, 0.52));
+          rSkyReflWarm = mix(rSkyReflWarm, uCloudCol, rCloudWisp * 0.30 * (1.0 - rSkyElev * 0.48));
+          // B5: Gentle peach Fresnel sky-reflection tint sampling horizon color at grazing angles.
+          vec3 rFresnelTint = mix(rEraHorizon, rSkyReflWarm * vec3(0.96, 0.97, 1.00), smoothstep(0.05, 0.45, rNdotV));
+          diffuseColor.rgb = mix(diffuseColor.rgb, rFresnelTint, rFresnel * 0.54 * rFoamSuppress * rCityMask);
 
-          // Warm golden-hour grazing Fresnel sheen + organic wave-crest specular sun sparkle
-          float sFade = 1.0 - smoothstep(180.0, 620.0, length(cameraPosition - vRiverWorldPos));
+          // Warm golden-hour grazing Fresnel sheen + dual-octave wave-crest diamond sparkle surviving hero overview distances
+          float sDist = length(cameraPosition - vRiverWorldPos);
+          float sFade = 1.0 - smoothstep(320.0, 980.0, sDist);
           vec3 sunWorldDir = normalize(uSunDir);
           vec3 sunViewDir = normalize((viewMatrix * vec4(sunWorldDir, 0.0)).xyz);
           vec3 halfDir = normalize(rV + sunViewDir);
-          float NdotH = max(dot(rN, halfDir), 0.0);
+          float NdotH = clamp(dot(rN, halfDir), 0.0, 1.0);
 
-          float specSheen = pow(NdotH, 48.0) * 0.22;
-          float specCore = pow(NdotH, 220.0) * 0.76;
-          float glintN = rwNoise(vRiverWorldPos.xz * vec2(1.45, 0.72) + vec2(uTime * 0.65, -uTime * 1.15));
-          float diamondGlint = pow(NdotH, 110.0) * smoothstep(0.54, 0.92, glintN) * 0.62;
-          float horizonSunGlow = pow(max(dot(rReflDir, sunWorldDir), 0.0), 18.0) * rFresnel * 0.34;
-          vec3 grazingSkySheen = rSkyRefl * rFresnel * 0.14 * (1.0 - rSkyElev * 0.45);
+          float specSheen = pow(NdotH, 28.0) * 0.20;
+          float specCore = pow(NdotH, mix(140.0, 64.0, unresolved)) * (0.48 - 0.22 * unresolved);
+          vec2 glintUv1 = mat2(0.8746, -0.4848, 0.4848, 0.8746) * vRiverWorldPos.xz * vec2(1.08, 0.92) + vec2(uTime * 0.48, -uTime * 0.72);
+          vec2 glintUv2 = mat2(0.5592, 0.8290, -0.8290, 0.5592) * vRiverWorldPos.xz * vec2(0.95, 1.12) + vec2(-uTime * 0.36, -uTime * 0.62) + vec2(5.1, 9.3);
+          float glintN1 = rwNoise(glintUv1);
+          float glintN2 = rwNoise(glintUv2);
+          float localGlint = smoothstep(0.52, 0.90, glintN1 * 0.56 + glintN2 * 0.44);
+          float crest = dot(capillary, vec2(6.2, 4.4)) + 0.45 * gX2;
+          // The filtered slope already contains derivatives. Reuse its footprint
+          // here so the glint filter never takes an undefined second derivative.
+          float width = 0.22 * dot(min(footprint, vec3(1.0)), resolved);
+          float fleck = smoothstep(0.08 - width, 0.70 + width, crest);
+          float diamondGlint = pow(NdotH, 84.0) * mix(localGlint, fleck, grazing) * 0.42;
+          float horizonSunGlow = pow(max(dot(rReflDir, sunWorldDir), 0.0), 14.0) * rFresnel * 0.34;
+          // Anisotropic glitter path runs from the distant horizon down to the quay.
+          vec2 sunAxis = sunWorldDir.xz / max(length(sunWorldDir.xz), 0.001);
+          float alignment = clamp(dot(-rWorldV.xz, sunAxis) / max(length(rWorldV.xz), 0.001), 0.0, 1.0);
+          float path = pow(alignment, 145.0) * exp(-3.2 * abs(rWorldV.y - sunWorldDir.y));
+          float sparkle = smoothstep(0.51, 0.83, glintN1 * 0.55 + glintN2 * 0.45);
+          sparkle = mix(sparkle, mix(fleck, 0.20, unresolved), grazing);
+          float glitter = path * mix(0.24, 0.08 + 2.8 * sparkle, sFade) * (1.0 - smoothstep(0.35, 0.9, sunWorldDir.y));
+          vec3 rSunTint = mix(uSunCol, vec3(1.0, 0.72, 0.40), clamp(uEraCopper * 0.38, 0.0, 0.45));
+          vec3 grazingSkySheen = rSkyReflWarm * rFresnel * 0.18 * (1.0 - rSkyElev * 0.42);
 
           totalEmissiveRadiance +=
-            (uSunCol * ((specSheen + specCore + diamondGlint) * sFade + horizonSunGlow) * uSunGlintStrength + grazingSkySheen) * rFoamSuppress * rCityMask;
+            (rSunTint * ((specSheen + specCore + diamondGlint) * sFade + horizonSunGlow + glitter) * uSunGlintStrength * eriduCloudShade(-vViewPosition) + grazingSkySheen) * rFoamSuppress * rCityMask;
+          `,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+          // A sea pixel spans many metres at the skyline. Fade the entire
+          // lighting result into the same air colour as the dome, keeping
+          // the broad solar reflection through the haze.
+          // B5: Also blend far sea edge into fog colour over the last 8% of distance to erase double horizon line.
+          float seaFarDist = max(920.0, uCityRadius * 7.5);
+          float seaEdgeBlend = smoothstep(seaFarDist * 0.92, seaFarDist, rCamDist) * uCoastalMode;
+          float seaHaze = max(horizon * smoothstep(120.0, 460.0, rCamDist), seaEdgeBlend) * rCityMask;
+          vec3 seaAir = mix(rEraHorizon, uSunCol, 0.035);
+          #ifdef USE_FOG
+            seaAir = mix(seaAir, fogColor, seaEdgeBlend * 0.65);
+          #endif
+          seaAir += rSunTint * (horizonSunGlow + 0.90 * path) * uSunGlintStrength;
+          outgoingLight = mix(outgoingLight, seaAir, seaHaze);
+          #include <opaque_fragment>
           `,
         );
-    shader.fragmentShader = injectDisableShadows(shader, fWaterShader);
+    shader.fragmentShader = injectDisableShadows(shader, coastGlsl + fWaterShader);
   };
 
   // Hand-troweled aged Mediterranean lime stucco (bright sun-bleached plaster — crisp contrast against timber & brick!)
@@ -3687,7 +4615,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.48,
   });
-  applyStandardWhiteoutShader(roofTintMat, 0xe3e7ea, 0.94);
+  applyStandardWhiteoutShader(roofTintMat, 0xe0cfba, 0.94, "roof");
 
   // Authentic directional cedar plank wood-grain normal & roughness (rich warm darkened timber workshops!)
   const timberMat = new MeshStandardMaterial({
@@ -3754,7 +4682,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.4,
   });
-  applyStandardWhiteoutShader(cropWheatMat, 0xdce0e3, 0.95);
+  applyStandardWhiteoutShader(cropWheatMat, 0xdce0e3, 0.95, "ground");
 
   const cropFlaxMat = new MeshStandardMaterial({
     map: flaxTex,
@@ -3766,7 +4694,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.4,
   });
-  applyStandardWhiteoutShader(cropFlaxMat, 0xdce0e3, 0.95);
+  applyStandardWhiteoutShader(cropFlaxMat, 0xdce0e3, 0.95, "ground");
 
   const clayPitMat = new MeshStandardMaterial({
     map: clayPitTex,
@@ -3778,7 +4706,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.35,
   });
-  applyStandardWhiteoutShader(clayPitMat, 0xd7dce0, 0.96);
+  applyStandardWhiteoutShader(clayPitMat, 0xd7dce0, 0.96, "ground");
 
   const foliageMat = new MeshStandardMaterial({
     map: foliagePbr.albedo,
@@ -3791,7 +4719,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.40,
   });
-  applyStandardWhiteoutShader(foliageMat, 0xd5dade, 0.94);
+  applyStandardWhiteoutShader(foliageMat, 0xbcc0a4, 0.94, "tree");
 
   const rockMat = new MeshStandardMaterial({
     map: rockStrataPbr.albedo,
@@ -3863,48 +4791,65 @@ float eriduRidge2(vec2 p) {
     infoHex: number,
     infoRoughness = 0.95,
     sunSheenStrength = 0.14,
+    layerRank: StageLayerRankName = "roads",
   ): void => {
-    const key = `eridu_world_road_v4_${worldScale}_${infoHex.toString(16)}_${sunSheenStrength}`;
-    const infoRoadCol = new Color(infoHex);
-    mat.customProgramCacheKey = () => key;
+    markStageCovered(mat, layerRank === "roads" ? "road" : "pad");
+    const isPadSurface = layerRank === "pads" || layerRank === "plinths";
+    // Sprint 6 R2 Program Diet: `uWorldScale`, `uStageRoadCol`, `uSunSheen`, `uStageLayerLift` are all uniforms -> 1 shared program!
+    mat.customProgramCacheKey = () => "eridu_world_road_v8_stage";
+    const layerLiftVal = stageLayerLiftOffset(layerRank);
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWhiteout = whiteoutUniform;
+      shader.uniforms.uStageWhiteout = stageUniforms.uStageWhiteout;
+      shader.uniforms.uStageRoadCol = isPadSurface ? stageUniforms.uStageParcelCol : stageUniforms.uStageRoadCol;
+      shader.uniforms.uStageLayerLift = { value: layerLiftVal };
       shader.uniforms.uWorldScale = { value: worldScale };
-      shader.uniforms.uInfoRoadCol = { value: infoRoadCol };
       shader.uniforms.uInfoRough = { value: infoRoughness };
       shader.uniforms.uSunSheen = { value: sunSheenStrength };
+      shader.uniforms.uSunDir = clouds.uSunDir;
       shader.vertexShader =
-        "uniform float uWorldScale;\nvarying vec3 vWorldRoadPos;\n" +
-        shader.vertexShader.replace(
-          "#include <uv_vertex>",
-          `
-          #include <uv_vertex>
-          vec4 wRoadLocal = vec4(position, 1.0);
-          #ifdef USE_INSTANCING
-            wRoadLocal = instanceMatrix * wRoadLocal;
-          #endif
-          vWorldRoadPos = (modelMatrix * wRoadLocal).xyz;
-          vec2 wRoadUv = vWorldRoadPos.xz * uWorldScale;
-          #ifdef USE_MAP
-            vMapUv = wRoadUv;
-          #endif
-          #ifdef USE_NORMALMAP
-            vNormalMapUv = wRoadUv;
-          #endif
-          #ifdef USE_ROUGHNESSMAP
-            vRoughnessMapUv = wRoadUv;
-          #endif
-          `,
-        );
+        "uniform float uWorldScale;\nuniform float uStageWhiteout;\nuniform float uStageLayerLift;\nvarying vec3 vWorldRoadPos;\n" +
+        shader.vertexShader
+          .replace(
+            "#include <begin_vertex>",
+            `
+            #include <begin_vertex>
+            if (uStageWhiteout > 0.0005 && uStageLayerLift > 0.0) {
+              transformed.y += uStageLayerLift * uStageWhiteout;
+            }
+            `,
+          )
+          .replace(
+            "#include <uv_vertex>",
+            `
+            #include <uv_vertex>
+            vec4 wRoadLocal = vec4(position, 1.0);
+            #ifdef USE_INSTANCING
+              wRoadLocal = instanceMatrix * wRoadLocal;
+            #endif
+            vWorldRoadPos = (modelMatrix * wRoadLocal).xyz;
+            vec2 wRoadUv = vWorldRoadPos.xz * uWorldScale;
+            #ifdef USE_MAP
+              vMapUv = wRoadUv;
+            #endif
+            #ifdef USE_NORMALMAP
+              vNormalMapUv = wRoadUv;
+            #endif
+            #ifdef USE_ROUGHNESSMAP
+              vRoughnessMapUv = wRoadUv;
+            #endif
+            `,
+          );
       const fWorldRoadShader =
-        "uniform float uWhiteout;\nuniform vec3 uInfoRoadCol;\nuniform float uInfoRough;\nuniform float uSunSheen;\nvarying vec3 vWorldRoadPos;\n" +
+        "uniform float uWhiteout;\nuniform float uStageWhiteout;\nuniform vec3 uStageRoadCol;\nuniform float uInfoRough;\nuniform float uSunSheen;\nvarying vec3 vWorldRoadPos;\n" +
         shader.fragmentShader
           .replace(
             "#include <color_fragment>",
             `
             #include <color_fragment>
             float roadMacro = 0.96 + 0.04 * sin(vWorldRoadPos.x * 0.085 + cos(vWorldRoadPos.z * 0.075));
-            diffuseColor.rgb = mix(diffuseColor.rgb * roadMacro, uInfoRoadCol, uWhiteout);
+            float _effRdW = max(uWhiteout, uStageWhiteout);
+            diffuseColor.rgb = mix(diffuseColor.rgb * roadMacro, uStageRoadCol, _effRdW);
             `,
           )
           .replace(
@@ -3913,14 +4858,14 @@ float eriduRidge2(vec2 p) {
             #include <roughnessmap_fragment>
             // Subtle worn limestone micro-polish variation so sunlit stones catch light cleanly while mortar stays matte
             float stoneSheenVar = 0.92 + 0.08 * sin(vWorldRoadPos.x * 0.37 - vWorldRoadPos.z * 0.29);
-            roughnessFactor = mix(clamp(roughnessFactor * stoneSheenVar, 0.34, 0.92), uInfoRough, uWhiteout);
+            roughnessFactor = mix(clamp(roughnessFactor * stoneSheenVar, 0.34, 0.92), uInfoRough, max(uWhiteout, uStageWhiteout));
             `,
           )
           .replace(
             "#include <metalnessmap_fragment>",
             `
             #include <metalnessmap_fragment>
-            metalnessFactor *= (1.0 - uWhiteout);
+            metalnessFactor *= (1.0 - max(uWhiteout, uStageWhiteout));
             `,
           )
           .replace(
@@ -3930,7 +4875,7 @@ float eriduRidge2(vec2 p) {
             if (uSunSheen > 0.001 && uWhiteout < 0.99) {
               vec3 rdV = normalize(vViewPosition);
               vec3 rdN = normalize(normal);
-              vec3 rdSun = normalize((viewMatrix * vec4(normalize(vec3(110.0, 145.0, 85.0)), 0.0)).xyz);
+              vec3 rdSun = normalize((viewMatrix * vec4(normalize(uSunDir), 0.0)).xyz);
               vec3 rdH = normalize(rdV + rdSun);
               float stoneMask = smoothstep(0.68, 0.38, roughnessFactor);
               float rdSpec = pow(max(dot(rdN, rdH), 0.0), 26.0) * (0.35 + 0.65 * stoneMask);
@@ -3953,22 +4898,38 @@ float eriduRidge2(vec2 p) {
   const impBronzeTrimUniform = { value: 1.0 };
 
   const applyImperialHighwayShader = (mat: MeshStandardMaterial, worldScale: number): void => {
-    const key = `eridu_imperial_highway_v7_${worldScale}`;
+    markStageCovered(mat, "road");
+    // Program Diet: `uWorldScale` is a uniform -> 1 shared highway program!
+    const key = `eridu_imperial_highway_v11_stage`;
+    const roadLift = stageLayerLiftOffset("roads");
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWhiteout = whiteoutUniform;
+      shader.uniforms.uStageWhiteout = stageUniforms.uStageWhiteout;
+      shader.uniforms.uStageRoadCol = stageUniforms.uStageRoadCol;
+      shader.uniforms.uStageLayerLift = { value: roadLift };
       shader.uniforms.uWorldScale = { value: worldScale };
       shader.uniforms.uBasaltCol = { value: impBasaltCol };
       shader.uniforms.uBronzeCol = { value: impBronzeCol };
       shader.uniforms.uDividerCol = { value: impDividerCol };
       shader.uniforms.uKerbCol = { value: impKerbCol };
-      shader.uniforms.uInfoRoadCol = { value: impInfoCol };
       shader.uniforms.uTramTrack = impTramTrackUniform;
       shader.uniforms.uBronzeTrim = impBronzeTrimUniform;
+      shader.uniforms.uSunDir = clouds.uSunDir;
       shader.vertexShader =
-        "uniform float uWorldScale;\nvarying vec3 vWorldRoadPos;\nvarying vec2 vRoadLocalUv;\n" +
-        shader.vertexShader.replace(
-          "#include <uv_vertex>",
+        "uniform float uWorldScale;\nuniform float uStageWhiteout;\nuniform float uStageLayerLift;\nvarying vec3 vWorldRoadPos;\nvarying vec2 vRoadLocalUv;\n" +
+        shader.vertexShader
+          .replace(
+            "#include <begin_vertex>",
+            `
+            #include <begin_vertex>
+            if (uStageWhiteout > 0.0005 && uStageLayerLift > 0.0) {
+              transformed.y += uStageLayerLift * uStageWhiteout;
+            }
+            `,
+          )
+          .replace(
+            "#include <uv_vertex>",
           `
           #include <uv_vertex>
           vec4 wImpLocal = vec4(position, 1.0);
@@ -3992,11 +4953,12 @@ float eriduRidge2(vec2 p) {
       const fImpShader =
         `
         uniform float uWhiteout;
+        uniform float uStageWhiteout;
+        uniform vec3 uStageRoadCol;
         uniform vec3 uBasaltCol;
         uniform vec3 uBronzeCol;
         uniform vec3 uDividerCol;
         uniform vec3 uKerbCol;
-        uniform vec3 uInfoRoadCol;
         uniform float uTramTrack;
         uniform float uBronzeTrim;
         varying vec3 vWorldRoadPos;
@@ -4019,37 +4981,39 @@ float eriduRidge2(vec2 p) {
             float verge = 1.0-smoothstep(0.045,0.21,edge);
             diffuseColor.rgb *= 1.0 - (0.13 * (wear.x + wear.y) + 0.24 * verge) * impCity;
 
-            // Soft-feathered runner strips + burnished bronze trim + optional cobalt-lapis tramway median & brass rails
+            // #643: Restrained Roman travertine/basalt flagstones with subtle recessed lapis curb inlay & weathered bronze trim (never loud blue-and-gold!)
             float stoneJoint = 0.90 + 0.10 * smoothstep(0.0, 0.14, abs(fract(vRoadLocalUv.x * 3.5) - 0.5));
-            float basaltMask = smoothstep(0.084, 0.104, edge) * (1.0 - smoothstep(0.118, 0.140, edge));
-            float bronzeMask = smoothstep(0.062, 0.072, edge) * (1.0 - smoothstep(0.084, 0.094, edge));
-            float kerbMask = 1.0 - smoothstep(0.052, 0.062, edge);
-            float centerJoint = 0.86 + 0.14 * smoothstep(0.0, 0.16, abs(fract(vRoadLocalUv.x * 2.4) - 0.5));
-            float centerWidth = mix(0.028, 0.095, uTramTrack);
-            float centerMask = (1.0 - smoothstep(centerWidth * 0.65, centerWidth, abs(rv - 0.5))) * mix(0.40, 0.94, uTramTrack);
+            float basaltMask = smoothstep(0.088, 0.106, edge) * (1.0 - smoothstep(0.122, 0.142, edge));
+            float lapisInlayMask = smoothstep(0.068, 0.074, edge) * (1.0 - smoothstep(0.084, 0.090, edge)) * max(uTramTrack, 0.35 * uBronzeTrim);
+            float kerbMask = 1.0 - smoothstep(0.052, 0.064, edge);
+            float centerJoint = 0.88 + 0.12 * smoothstep(0.0, 0.16, abs(fract(vRoadLocalUv.x * 2.4) - 0.5));
+            float centerWidth = mix(0.020, 0.036, uTramTrack);
+            float centerMask = (1.0 - smoothstep(centerWidth * 0.65, centerWidth, abs(rv - 0.5))) * mix(0.28, 0.46, uTramTrack);
 
-            // Parallel gleaming brass steam-tram rails & stone sleepers when uTramTrack > 0.5 (lapis_tramway)
+            // Subtle inset weathered-bronze tram rails (no garish bright gold stripes)
             float railDistL = abs(rv - 0.31);
             float railDistR = abs(rv - 0.69);
-            float railAA = min(0.05,0.45*fwidth(rv));
-            float railMask = (1.0 - smoothstep(0.009-railAA, 0.017+railAA, min(railDistL, railDistR))) * uTramTrack;
-            float railGroove = (1.0 - smoothstep(0.016, 0.026, min(railDistL, railDistR))) * (1.0 - railMask) * uTramTrack;
+            float railAA = min(0.05, 0.45 * fwidth(rv));
+            float railMask = (1.0 - smoothstep(0.006 - railAA, 0.012 + railAA, min(railDistL, railDistR))) * uTramTrack;
+            float railGroove = (1.0 - smoothstep(0.011, 0.020, min(railDistL, railDistR))) * (1.0 - railMask) * uTramTrack;
             float sleeperMask = step(0.45, fract(vRoadLocalUv.x * 4.5)) * smoothstep(0.23, 0.27, rv) * (1.0 - smoothstep(0.73, 0.77, rv)) * uTramTrack;
 
-            vec3 basaltCol = uBasaltCol * stoneJoint;
-            vec3 bronzeCol = uBronzeCol * (0.94 + 0.06 * sin(vRoadLocalUv.x * 28.0));
-            vec3 dividerCol = uDividerCol * centerJoint;
-            vec3 kerbCol = uKerbCol * stoneJoint;
+            vec3 basaltCol = mix(vec3(0.32, 0.30, 0.27), uBasaltCol, 0.55) * stoneJoint;
+            vec3 lapisInlayCol = vec3(0.18, 0.28, 0.48) * stoneJoint;
+            vec3 mutedBronzeCol = mix(vec3(0.44, 0.37, 0.27), uBronzeCol, 0.32);
+            vec3 dividerCol = mix(basaltCol, uDividerCol, 0.35) * centerJoint;
+            vec3 kerbCol = mix(vec3(0.78, 0.73, 0.63), uKerbCol, 0.55) * stoneJoint;
 
             vec3 highwayCol = diffuseColor.rgb;
-            highwayCol = mix(highwayCol, highwayCol * 0.86, sleeperMask * 0.45);
-            highwayCol = mix(highwayCol, dividerCol, centerMask * max(uBronzeTrim, 0.25));
-            highwayCol = mix(highwayCol, basaltCol, basaltMask * 0.78 * uBronzeTrim);
-            highwayCol = mix(highwayCol, bronzeCol, bronzeMask * 0.92 * uBronzeTrim);
-            highwayCol = mix(highwayCol, kerbCol, kerbMask * mix(0.68, 0.26, uBronzeTrim));
-            highwayCol = mix(highwayCol, vec3(0.11, 0.095, 0.08), railGroove * 0.78);
-            highwayCol = mix(highwayCol, bronzeCol, railMask * 0.66);
-            diffuseColor.rgb = mix(highwayCol, uInfoRoadCol, uWhiteout);
+            highwayCol = mix(highwayCol, highwayCol * 0.90, sleeperMask * 0.32);
+            highwayCol = mix(highwayCol, dividerCol, centerMask * max(uBronzeTrim, 0.22));
+            highwayCol = mix(highwayCol, basaltCol, basaltMask * 0.65 * uBronzeTrim);
+            highwayCol = mix(highwayCol, lapisInlayCol, lapisInlayMask * 0.52);
+            highwayCol = mix(highwayCol, kerbCol, kerbMask * mix(0.68, 0.38, uBronzeTrim));
+            highwayCol = mix(highwayCol, vec3(0.14, 0.13, 0.11), railGroove * 0.62);
+            highwayCol = mix(highwayCol, mutedBronzeCol, railMask * 0.58);
+            float _effImpW = max(uWhiteout, uStageWhiteout);
+            diffuseColor.rgb = mix(highwayCol, uStageRoadCol, _effImpW);
             `,
           )
           .replace(
@@ -4058,13 +5022,12 @@ float eriduRidge2(vec2 p) {
             #include <roughnessmap_fragment>
             float rRv = clamp(vRoadLocalUv.y, 0.0, 1.0);
             float rEdge = min(rRv, 1.0 - rRv);
-            float rBronze = smoothstep(0.062, 0.072, rEdge) * (1.0 - smoothstep(0.084, 0.094, rEdge)) * uBronzeTrim * (1.0 - uWhiteout);
-            float rRail = (1.0 - smoothstep(0.009, 0.017, min(abs(rRv - 0.31), abs(rRv - 0.69)))) * uTramTrack * (1.0 - uWhiteout);
-            float rLapisCenter = (1.0 - smoothstep(0.062, 0.095, abs(rRv - 0.5))) * uTramTrack * (1.0 - uWhiteout);
-            roughnessFactor = mix(roughnessFactor, 0.30, rBronze);
-            roughnessFactor = mix(roughnessFactor, 0.20, rLapisCenter * 0.80);
-            roughnessFactor = mix(roughnessFactor, 0.14, rRail);
-            roughnessFactor = mix(roughnessFactor, 0.94, uWhiteout);
+            float rCityEff = 1.0 - max(uWhiteout, uStageWhiteout);
+            float rLapisInlay = smoothstep(0.068, 0.074, rEdge) * (1.0 - smoothstep(0.084, 0.090, rEdge)) * max(uTramTrack, 0.35 * uBronzeTrim) * rCityEff;
+            float rRail = (1.0 - smoothstep(0.006, 0.012, min(abs(rRv - 0.31), abs(rRv - 0.69)))) * uTramTrack * rCityEff;
+            roughnessFactor = mix(roughnessFactor, 0.44, rLapisInlay * 0.65);
+            roughnessFactor = mix(roughnessFactor, 0.34, rRail);
+            roughnessFactor = mix(roughnessFactor, 0.94, max(uWhiteout, uStageWhiteout));
             `,
           )
           .replace(
@@ -4072,11 +5035,8 @@ float eriduRidge2(vec2 p) {
             `
             #include <metalnessmap_fragment>
             float mRv = clamp(vRoadLocalUv.y, 0.0, 1.0);
-            float mEdge = min(mRv, 1.0 - mRv);
-            float mBronze = smoothstep(0.062, 0.072, mEdge) * (1.0 - smoothstep(0.084, 0.094, mEdge)) * uBronzeTrim * (1.0 - uWhiteout);
-            float mRail = (1.0 - smoothstep(0.009, 0.017, min(abs(mRv - 0.31), abs(mRv - 0.69)))) * uTramTrack * (1.0 - uWhiteout);
-            metalnessFactor = mix(metalnessFactor, 0.72, mBronze);
-            metalnessFactor = mix(metalnessFactor, 0.90, mRail);
+            float mRail = (1.0 - smoothstep(0.006, 0.012, min(abs(mRv - 0.31), abs(mRv - 0.69)))) * uTramTrack * (1.0 - uWhiteout);
+            metalnessFactor = mix(metalnessFactor, 0.36, mRail);
             metalnessFactor *= (1.0 - uWhiteout);
             `,
           )
@@ -4087,7 +5047,7 @@ float eriduRidge2(vec2 p) {
             if (uWhiteout < 0.99) {
               vec3 ihV = normalize(vViewPosition);
               vec3 ihN = normalize(normal);
-              vec3 ihSun = normalize((viewMatrix * vec4(normalize(vec3(110.0, 145.0, 85.0)), 0.0)).xyz);
+              vec3 ihSun = normalize((viewMatrix * vec4(normalize(uSunDir), 0.0)).xyz);
               vec3 ihH = normalize(ihV + ihSun);
               float ihStone = smoothstep(0.68, 0.36, roughnessFactor);
               float ihSpec = pow(max(dot(ihN, ihH), 0.0), 28.0) * (0.40 + 0.60 * ihStone);
@@ -4156,8 +5116,8 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.68,
     polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
   applyWorldRoadUvShader(roadJunctionMat, 0.125, 0xd9dfe4, 0.95, 0.15);
 
@@ -4171,8 +5131,11 @@ float eriduRidge2(vec2 p) {
     metalness: 0.03,
     envMap,
     envMapIntensity: 0.52,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
-  applyStandardWhiteoutShader(roadCurbMat, 0xdfe4e9, 0.94);
+  applyStandardWhiteoutShader(roadCurbMat, 0xc6b79c, 0.94, "road", "roads");
 
   const roadPlinthMat = new MeshStandardMaterial({
     map: courtyardPbr.albedo,
@@ -4185,7 +5148,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.54,
   });
-  applyWorldRoadUvShader(roadPlinthMat, 0.14, 0xe1e5e8, 0.95, 0.09);
+  applyWorldRoadUvShader(roadPlinthMat, 0.14, 0xe1e5e8, 0.95, 0.09, "plinths");
 
   // Polished gleaming brushed-brass 3D tramway rails & avenue brass fittings (`lapis_tramway` / `travertine_avenue`)
   const brassRailPbr = createPolishedBrassRailMaps(maxAniso);
@@ -4206,80 +5169,213 @@ float eriduRidge2(vec2 p) {
     polygonOffsetUnits: -1,
   });
 
-  // 4 Sumer-Steampunk Style Material Sets + 4 Pre-Baked Road Appearance PBR Sets
-  const steampunkStyles = createSteampunkStyleMaterials(envMap, maxAniso);
+  // 4 Sumer-Steampunk Style Material Sets (lazy-caching Proxy: 0ms cold-boot cost when styled mode is inactive!)
+  let currentEnvMap: Texture | null = envMap;
+  const STEAMPUNK_STYLE_KEYS: readonly ArchitecturalStyleId[] = [
+    "bastion_fort",
+    "rotunda_arcade",
+    "samarra_spiral",
+    "aqueduct_conservatory",
+  ];
+  const materializedSteampunkStyles = new Map<ArchitecturalStyleId, SteampunkStyleMaterialSet>();
+
   const applySteampunkWhiteoutShader = (
     mat: MeshStandardMaterial,
     infoHex: number,
     infoRoughness = 0.94,
-    isEmissive = false,
+    _isEmissive = false,
+    stageSurface: StageSurfaceKind = "building",
+    groundY = 0.0,
   ): void => {
-    const key = `eridu_sp_whiteout_v1_${infoHex.toString(16)}_${infoRoughness}_${isEmissive ? 1 : 0}`;
+    markStageCovered(mat, stageSurface);
+    const { shouldCrush, plateMode, flatPlateCol, flatPlateMix, topLift } = resolveStagePlateParams(stageSurface);
+    const capScale = stageSurface === "landmark" ? STAGE_CAP_LANDMARK : STAGE_CAP_ORDINARY;
+    const layerRank: StageLayerRankName = stageSurface === "ground" || stageSurface === "parcel" ? "plinths" : "relief";
+    // Sprint 6 R2 Program Diet: ALL steampunk/skyscraper/citadel materials share ONE program via uniforms!
+    const key = "eridu_sp_whiteout_v6_stage";
     const infoCol = new Color(infoHex);
     mat.customProgramCacheKey = () => key;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWhiteout = whiteoutUniform;
       shader.uniforms.uInfoCol = { value: infoCol };
       shader.uniforms.uInfoRough = { value: infoRoughness };
-      let fShader =
-        `uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\n` +
+      shader.uniforms.uStageShouldCrush = { value: shouldCrush ? 1.0 : 0.0 };
+      shader.uniforms.uStagePlateMode = { value: plateMode };
+      shader.uniforms.uStageFlatPlateCol = flatPlateCol;
+      shader.uniforms.uStageFlatPlateMix = flatPlateMix;
+      shader.uniforms.uStageTopLift = { value: topLift };
+      bindStageUniforms(shader, capScale, groundY, layerRank);
+      const vShader =
+        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}uniform float uStageShouldCrush;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vEriduPatinaPos;\n` +
+        shader.vertexShader.replace(
+          "#include <beginnormal_vertex>",
+          `#include <beginnormal_vertex>\n${STAGE_BEGINNORMAL_GATED_GLSL}`,
+        );
+      shader.vertexShader = vShader.replace(
+        "#include <begin_vertex>",
+        `
+        #include <begin_vertex>
+        ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
+        vec4 _spWp = vec4(transformed, 1.0);
+        vec3 _spWn = objectNormal;
+        #ifdef USE_INSTANCING
+          _spWp = instanceMatrix * _spWp;
+          _spWn = mat3(instanceMatrix) * _spWn;
+        #endif
+        vEriduPatinaPos = (modelMatrix * _spWp).xyz;
+        vEriduWorldNormal = normalize(mat3(modelMatrix) * _spWn);
+        `,
+      );
+      const fShader =
+        `${STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL}uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\nuniform float uStagePlateMode;\nuniform vec3 uStageFlatPlateCol;\nuniform float uStageFlatPlateMix;\nuniform float uStageTopLift;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vEriduPatinaPos;\n` +
         shader.fragmentShader
           .replace(
             "#include <color_fragment>",
             `
             #include <color_fragment>
-            diffuseColor.rgb = mix(diffuseColor.rgb, uInfoCol, uWhiteout * 0.86);
+            float _effSpW = max(uWhiteout, uStageWhiteout);
+            // #643: Subtle weathered stone patina & plinth base grounding so ashlar masonry never reads sterile/plastic.
+            float _spPatina = fract(sin(dot(floor(vEriduPatinaPos.xz * 0.45 + vEriduPatinaPos.y * 0.25), vec2(127.1, 311.7))) * 43758.5453);
+            float _spBaseWeath = 1.0 - smoothstep(0.0, 2.8, max(0.0, vEriduPatinaPos.y));
+            vec3 _spTint = mix(vec3(0.95, 0.94, 0.91), vec3(1.03, 1.01, 0.97), _spPatina) * (1.0 - _spBaseWeath * 0.08);
+            diffuseColor.rgb = mix(diffuseColor.rgb * _spTint, diffuseColor.rgb, _effSpW);
+            ${UNIFIED_STAGE_PLATE_FRAG_GLSL("_effSpW")}
             `,
           )
           .replace(
             "#include <roughnessmap_fragment>",
             `
             #include <roughnessmap_fragment>
-            roughnessFactor = mix(roughnessFactor, uInfoRough, uWhiteout);
+            float _spRoughVar = clamp(roughnessFactor + (fract(sin(dot(floor(vEriduPatinaPos.xz * 0.55), vec2(269.5, 183.3))) * 43758.5453) - 0.5) * 0.09, 0.12, 0.98);
+            roughnessFactor = mix(_spRoughVar, uInfoRough, max(uWhiteout, uStageWhiteout));
             `,
           )
           .replace(
             "#include <metalnessmap_fragment>",
             `
             #include <metalnessmap_fragment>
-            metalnessFactor *= (1.0 - uWhiteout);
+            metalnessFactor *= (1.0 - max(uWhiteout, uStageWhiteout));
+            `,
+          )
+          .replace(
+            "#include <emissivemap_fragment>",
+            `
+            #include <emissivemap_fragment>
+            totalEmissiveRadiance *= (1.0 - max(uWhiteout, uStageWhiteout));
             `,
           );
-      if (isEmissive) {
-        fShader = fShader.replace(
-          "#include <emissivemap_fragment>",
-          `
-          #include <emissivemap_fragment>
-          totalEmissiveRadiance *= (1.0 - uWhiteout);
-          `,
-        );
-      }
       shader.fragmentShader = injectDisableShadows(shader, fShader);
     };
   };
-  applySteampunkWhiteoutShader(roadRailMat, 0xd4dae0, 0.92, true);
-  for (const styleSet of Object.values(steampunkStyles)) {
+  applySteampunkWhiteoutShader(roadRailMat, 0xd4dae0, 0.92, true, "ground");
+
+  const applyStageMaterialHook: ObservatoryMaterials["applyStageMaterialHook"] = (mat, opts) => {
+    const surfaceKind = opts?.surfaceKind ?? (opts?.landmark ? "landmark" : "building");
+    applySteampunkWhiteoutShader(
+      mat,
+      opts?.infoHex ?? 0xe2e6ea,
+      opts?.infoRoughness ?? 0.92,
+      Boolean(opts?.isEmissive),
+      surfaceKind,
+      opts?.groundY ?? 0.0,
+    );
+  };
+
+  // B3: Track textures upgraded in place to Nano Banana WebP maps so procedural idle swaps never overwrite them.
+  const romanUpgradedTextures = new WeakSet<Texture>();
+  let romanUpgradeActive = false;
+
+  const upgradeSingleRomanTexture = (tex: Texture | null | undefined, url: string): Promise<boolean> => {
+    if (!tex || !url) return Promise.resolve(false);
+    return upgradeTexture(tex, url, {
+      maxAniso,
+      renderer,
+      isDisposed: () => materialsDisposed,
+    }).then((ok) => {
+      if (ok) romanUpgradedTextures.add(tex);
+      return ok;
+    });
+  };
+
+  const upgradeStyleGlazedToRomanLapis = (styleSet: SteampunkStyleMaterialSet): void => {
+    if (styleSet.glazed.map) {
+      void upgradeSingleRomanTexture(styleSet.glazed.map, ROMAN_TEXTURE_URLS.eridu_lapis_frieze.albedo);
+    }
+    if (styleSet.glazed.normalMap) {
+      void upgradeSingleRomanTexture(styleSet.glazed.normalMap, ROMAN_TEXTURE_URLS.eridu_lapis_frieze.normal);
+    }
+  };
+
+  const getOrCreateSteampunkStyle = (style: ArchitecturalStyleId): SteampunkStyleMaterialSet => {
+    const cached = materializedSteampunkStyles.get(style);
+    if (cached) return cached;
+    const styleSet = createSingleSteampunkStyleMaterial(style, currentEnvMap, maxAniso);
     applySteampunkWhiteoutShader(styleSet.solid, 0xd8d3ca, 0.94, false);
     applySteampunkWhiteoutShader(styleSet.metallic, 0xd2d6dc, 0.92, false);
     applySteampunkWhiteoutShader(styleSet.glazed, 0xd4d9df, 0.92, false);
     applySteampunkWhiteoutShader(styleSet.emissive, 0xe4e7eb, 0.94, true);
     applySteampunkWhiteoutShader(styleSet.glass, 0xd9dfe5, 0.90, false);
-  }
+    if (romanUpgradeActive) {
+      upgradeStyleGlazedToRomanLapis(styleSet);
+    }
+    materializedSteampunkStyles.set(style, styleSet);
+    return styleSet;
+  };
 
-  const roadAppearanceSets = createRoadAppearanceTextureSets(maxAniso);
+  const steampunkStyles = new Proxy({} as Record<ArchitecturalStyleId, SteampunkStyleMaterialSet>, {
+    get(_t, prop) {
+      if (typeof prop === "string" && (STEAMPUNK_STYLE_KEYS as readonly string[]).includes(prop)) {
+        return getOrCreateSteampunkStyle(prop as ArchitecturalStyleId);
+      }
+      return undefined;
+    },
+    has(_t, prop) {
+      return typeof prop === "string" && (STEAMPUNK_STYLE_KEYS as readonly string[]).includes(prop);
+    },
+    ownKeys() {
+      return [...STEAMPUNK_STYLE_KEYS];
+    },
+    getOwnPropertyDescriptor(_t, prop) {
+      if (typeof prop === "string" && (STEAMPUNK_STYLE_KEYS as readonly string[]).includes(prop)) {
+        return {
+          enumerable: true,
+          configurable: true,
+          get: () => getOrCreateSteampunkStyle(prop as ArchitecturalStyleId),
+        };
+      }
+      return undefined;
+    },
+  });
+
+  // Lazy-on-demand Road Appearance PBR Sets: compile ONLY `travertine_avenue` at boot, others on first selection!
+  const roadAppearanceCache = new Map<ConcreteRoadAppearanceId, RoadAppearanceTextureSet>();
+  const getOrCreateRoadAppearance = (appearance: ConcreteRoadAppearanceId): RoadAppearanceTextureSet => {
+    const cached = roadAppearanceCache.get(appearance);
+    if (cached) return cached;
+    const created = createSingleRoadAppearanceTextureSet(appearance, maxAniso);
+    roadAppearanceCache.set(appearance, created);
+    return created;
+  };
   let activeRoadAppearance: ConcreteRoadAppearanceId = "travertine_avenue";
+  getOrCreateRoadAppearance("travertine_avenue");
 
+  let roadReady=false;
   const setRoadAppearance = (appearance: ConcreteRoadAppearanceId): void => {
-    const next = roadAppearanceSets[appearance] ?? roadAppearanceSets.travertine_avenue;
+    if(roadReady && appearance===activeRoadAppearance)return;
+    roadReady=true;
+    const next = getOrCreateRoadAppearance(appearance);
     activeRoadAppearance = next.id;
 
+    // #643: Keep late-game `lapis_tramway` roads grounded on weathered Roman travertine/basalt flagstones
+    // with restrained recessed lapis curb inlay & muted bronze instead of garish bright blue-and-gold textures.
+    const flagstoneBase = next.id === "lapis_tramway" ? getOrCreateRoadAppearance("travertine_avenue") : next;
     const applyRoadPbr = (mat: MeshStandardMaterial, roughDelta = 0, metalDelta = 0) => {
-      mat.map = next.road.albedo;
-      mat.normalMap = next.road.normal;
-      mat.roughnessMap = next.road.roughness;
-      mat.normalScale.set(next.roadNormalScale, next.roadNormalScale);
-      mat.roughness = Math.max(0.45, Math.min(0.96, next.roadRoughness + roughDelta));
-      mat.metalness = Math.max(0.0, Math.min(0.45, next.roadMetalness + metalDelta));
+      mat.map = flagstoneBase.road.albedo;
+      mat.normalMap = flagstoneBase.road.normal;
+      mat.roughnessMap = flagstoneBase.road.roughness;
+      mat.normalScale.set(flagstoneBase.roadNormalScale, flagstoneBase.roadNormalScale);
+      mat.roughness = Math.max(0.54, Math.min(0.96, flagstoneBase.roadRoughness + roughDelta));
+      mat.metalness = Math.max(0.0, Math.min(0.18, flagstoneBase.roadMetalness + metalDelta));
       mat.needsUpdate = true;
     };
 
@@ -4289,10 +5385,19 @@ float eriduRidge2(vec2 p) {
     applyRoadPbr(roadJunctionMat, 0.0, 0.0);
 
     const applyCurbPbr = (mat: MeshStandardMaterial) => {
-      mat.map = next.curb.albedo;
-      mat.normalMap = next.curb.normal;
-      mat.roughnessMap = next.curb.roughness;
-      mat.color.setHex(next.curbColorHex);
+      // Understated sunlit Roman travertine sidewalk flagstones for Classic `travertine_avenue` (#957):
+      // eliminates loud red railway-sleeper stripes on raised sidewalks!
+      if (next.id === "travertine_avenue") {
+        mat.map = courtyardPbr.albedo;
+        mat.normalMap = courtyardPbr.normal;
+        mat.roughnessMap = courtyardPbr.roughness;
+        mat.color.setHex(0xe8dcc4);
+      } else {
+        mat.map = next.curb.albedo;
+        mat.normalMap = next.curb.normal;
+        mat.roughnessMap = next.curb.roughness;
+        mat.color.setHex(next.curbColorHex);
+      }
       mat.needsUpdate = true;
     };
     applyCurbPbr(roadCurbMat);
@@ -4309,10 +5414,10 @@ float eriduRidge2(vec2 p) {
     courtyardStoneMat.color.setHex(courtyardTintByRoad[next.id]);
     courtyardStoneMat.needsUpdate = true;
 
-    impBasaltCol.setHex(next.highwayTrim.basaltHex);
-    impBronzeCol.setHex(next.highwayTrim.bronzeHex);
-    impDividerCol.setHex(next.highwayTrim.dividerHex);
-    impKerbCol.setHex(next.highwayTrim.kerbHex);
+    impBasaltCol.setHex(next.id === "lapis_tramway" ? 0x4b4640 : next.highwayTrim.basaltHex);
+    impBronzeCol.setHex(next.id === "lapis_tramway" ? 0x7c6848 : next.highwayTrim.bronzeHex);
+    impDividerCol.setHex(next.id === "lapis_tramway" ? 0x5d574f : next.highwayTrim.dividerHex);
+    impKerbCol.setHex(next.id === "lapis_tramway" ? 0xd8ccb4 : next.highwayTrim.kerbHex);
     impTramTrackUniform.value = next.highwayTrim.railTrackStrength;
     impBronzeTrimUniform.value = next.id === "earth_cobble" ? 0.0 : 1.0;
   };
@@ -4330,12 +5435,12 @@ float eriduRidge2(vec2 p) {
     polygonOffset: false,
     depthWrite: true,
   });
-  applyWorldRoadUvShader(courtyardStoneMat, 0.14, 0xe1e5e8, 0.95, 0.10);
+  applyWorldRoadUvShader(courtyardStoneMat, 0.14, 0xe1e5e8, 0.95, 0.10, "pads");
 
   const parkGrassMat = new MeshStandardMaterial({
     map: parkGrassPbr.albedo,
     normalMap: parkGrassPbr.normal,
-    normalScale: new Vector2(0.75, 0.75),
+    normalScale: new Vector2(0.82, 0.82),
     roughnessMap: parkGrassPbr.roughness,
     color: new Color(0xffffff),
     roughness: 0.92,
@@ -4343,7 +5448,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.38,
   });
-  applyWorldRoadUvShader(parkGrassMat, 0.16, 0xd8dde1, 0.95, 0.0);
+  applyOrganicGroundShader(parkGrassMat, 0.16, 0xd8dde1, 0.95, 0.58);
 
   const roadDirtMat = new MeshStandardMaterial({
     map: roadDirtTex,
@@ -4354,7 +5459,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.35,
   });
-  applyStandardWhiteoutShader(roadDirtMat, 0xcbd1d7, 0.96);
+  applyStandardWhiteoutShader(roadDirtMat, 0xc6b79c, 0.96, "road", "roads");
   const dirtShader=roadDirtMat.onBeforeCompile;
   roadDirtMat.customProgramCacheKey=()=>"eridu-cart-ruts-v1";
   roadDirtMat.onBeforeCompile=(shader,renderer)=>{
@@ -4380,7 +5485,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.42,
   });
-  applyStandardWhiteoutShader(roadCobbleMat, 0xcfd5db, 0.95);
+  applyStandardWhiteoutShader(roadCobbleMat, 0xc6b79c, 0.95, "road", "roads");
 
   const roadPavedMat = new MeshStandardMaterial({
     map: roadPavedTex,
@@ -4391,7 +5496,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.48,
   });
-  applyStandardWhiteoutShader(roadPavedMat, 0xd3d9df, 0.94);
+  applyStandardWhiteoutShader(roadPavedMat, 0xc6b79c, 0.94, "road", "roads");
 
   const flattenedPadMat = new MeshStandardMaterial({
     map: paperWhiteTex,
@@ -4401,7 +5506,7 @@ float eriduRidge2(vec2 p) {
     envMap,
     envMapIntensity: 0.25,
   });
-  applyShadowSuppressShader(flattenedPadMat);
+  applyStandardWhiteoutShader(flattenedPadMat, 0xe4e8ec, 0.95, "ground", "pads");
 
   const policyHeatMat = new MeshStandardMaterial({
     map: paperWhiteTex,
@@ -4529,23 +5634,36 @@ float eriduRidge2(vec2 p) {
   ];
 
   // Zero-allocation <0.01ms InfoView / Split Compare uniform toggles (zero texture/map swaps or sunLight.castShadow churn)
+  // All non-City lenses tween cleanly over 420ms via `stageUniforms.uStageWhiteout`; `uWhiteout` stays 0 (except Split Compare right pass).
   const applyInfoViewMaterials = (view: InfoView): void => {
-    const isCity = view === "city";
     const isTrade = view === "trade";
-    whiteoutUniform.value = isCity ? 0.0 : 1.0;
+    whiteoutUniform.value = 0.0;
     tradeFlattenUniform.value = isTrade ? 1.0 : 0.0;
-    disableShadowsUniform.value = isTrade ? 1.0 : 0.0;
-    flattenedPadMat.color.setHex(isTrade ? 0xd4ccbe : 0xe4e8ec);
+    viewShadowsDisabled = false;
+    syncDisableShadows();
+    flattenedPadMat.color.setHex(STAGE_PLATE_PALETTES[activePlateTheme].parcel);
   };
 
   const setSplitViewUniforms = (
     whiteout: number,
     flatten: number,
-    disableShadows = flatten,
+    disableShadows = 0,
   ): void => {
     whiteoutUniform.value = whiteout;
     tradeFlattenUniform.value = flatten;
-    disableShadowsUniform.value = disableShadows;
+    viewShadowsDisabled = disableShadows > 0.5;
+    syncDisableShadows();
+  };
+
+  const setUserShadowsDisabled = (disabled: boolean): void => {
+    userShadowsDisabled = Boolean(disabled);
+    syncDisableShadows();
+  };
+
+  const setPlateTheme = (theme: StagePlateTheme): void => {
+    activePlateTheme = theme === "dark" ? "dark" : "light";
+    applyStagePlateTheme(stageUniforms, activePlateTheme);
+    flattenedPadMat.color.setHex(STAGE_PLATE_PALETTES[activePlateTheme].parcel);
   };
 
   // All dedicated procedural PBR maps are crisp on frame 0 (never overwrite troweled plaster with brick atlas!)
@@ -4557,7 +5675,6 @@ float eriduRidge2(vec2 p) {
 
   const updateMaterials = (elapsedSec: number): void => {
     timeUniform.value = elapsedSec;
-    cloudTimeUniform.value = elapsedSec;
     waterRippleNormal.offset.set(elapsedSec * 0.014, elapsedSec * 0.008);
   };
 
@@ -4568,6 +5685,7 @@ float eriduRidge2(vec2 p) {
     assetRoofFlatMat,
     assetFoliageMat,
     assetFoliageFlatMat,
+    assetReedsSwayMat,
     assetPlasterMat,
     assetPlasterFlatMat,
     assetTimberMat,
@@ -4613,15 +5731,31 @@ float eriduRidge2(vec2 p) {
     flattenedPadMat,
     policyHeatMat,
     awakeColumnMat,
-    ...steampunkStyles.bastion_fort.all,
-    ...steampunkStyles.rotunda_arcade.all,
-    ...steampunkStyles.samarra_spiral.all,
-    ...steampunkStyles.aqueduct_conservatory.all,
   ];
 
+  const envMaterialSet = new Set<MeshStandardMaterial>(envMaterials);
+
+  const registerEnvMaterial = (mat: MeshStandardMaterial): void => {
+    if (!mat) return;
+    if (!envMaterialSet.has(mat)) {
+      envMaterialSet.add(mat);
+      envMaterials.push(mat);
+    }
+    if (mat.envMap !== currentEnvMap) {
+      mat.envMap = currentEnvMap;
+    }
+  };
+
   const setEnvironmentMap = (nextEnv: Texture): void => {
+    if (!nextEnv || nextEnv === currentEnvMap) return;
+    currentEnvMap = nextEnv;
     for (let i = 0; i < envMaterials.length; i++) {
       envMaterials[i]!.envMap = nextEnv;
+    }
+    for (const styleSet of materializedSteampunkStyles.values()) {
+      for (let i = 0; i < styleSet.all.length; i++) {
+        styleSet.all[i]!.envMap = nextEnv;
+      }
     }
   };
 
@@ -4629,9 +5763,504 @@ float eriduRidge2(vec2 p) {
     applyWaterAtmosphere(preset);
   };
 
+  const setSunDirection = (dir: Vector3): void => {
+    if (dir && Number.isFinite(dir.x) && Number.isFinite(dir.y) && Number.isFinite(dir.z) && dir.lengthSq() > 1e-6) {
+      waterSunDir.copy(dir).normalize();
+    }
+  };
+
+  const setMachineEraAtmosphere = (active: boolean, progress: number): void => {
+    const p = active ? Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0)) : 0;
+    eraCopperUniform.value = p;
+    eraWarmthUniform.value = p * 0.45;
+    eraNightUniform.value = p * 0.25;
+    machineNight = p * 0.75;
+    if (waterProgress === 1) windowFraction.value = Math.max(machineNight, atmospherePalette(waterLook).windowsLit);
+  };
+
+  let materialsDisposed = false;
+  let bootTexturesInitialized = false;
+  let idleUpgradeScheduled = false;
+  let idleUpgradeTimer: ReturnType<typeof setTimeout> | null = null;
+  let idleUpgradeArrivalUnsub: (() => void) | null = null;
+  let currentTexResolution = _proceduralTexSize;
+  let upgradeStartMs: number | null = null;
+  let upgradeDoneMs: number | null = null;
+  let upgradeLongestTaskMs = 0;
+  let upgradeTasksCompleted = 0;
+  let upgradeTotalTasks = 21;
+
+  // Sprint 6 R2 (P3): Pre-upload Frame-1 atlases & shared shader textures during the compile hold
+  // so GPU texture uploads & mipmap generation never stall `firstDraw`!
+  const initBootTextures = (targetRenderer: WebGLRenderer = renderer): void => {
+    if (bootTexturesInitialized || materialsDisposed) return;
+    const initTex = (targetRenderer as unknown as { initTexture?: (t: Texture) => void }).initTexture;
+    if (typeof initTex !== "function") {
+      bootTexturesInitialized = true;
+      return;
+    }
+    bootTexturesInitialized = true;
+    const bootTextures: Texture[] = [
+      flatNormalTex,
+      whiteLinearTex,
+      paperWhiteTex,
+      lattice,
+      ...(clouds.uCloudField.value.image ? [clouds.uCloudField.value] : []),
+      shade.texture,
+      envMap,
+      waterRippleNormal,
+      meadow.albedo,
+      meadow.normal,
+      strataMicro.albedo,
+      strataMicro.normal,
+      riverBankPbr.albedo,
+      riverBankPbr.normal,
+      riverBankPbr.roughness,
+      quayWallPbr.albedo,
+      quayWallPbr.normal,
+      quayWallPbr.roughness,
+      archMicro.albedo,
+      archMicro.normal,
+      archMicro.roughness,
+      roofShingle.albedo,
+      roofShingle.normal,
+      roofShingle.roughness,
+      troweledPlasterPbr.albedo,
+      troweledPlasterPbr.neutralAlbedo,
+      troweledPlasterPbr.normal,
+      troweledPlasterPbr.roughness,
+      cedarTimberPbr.albedo,
+      cedarTimberPbr.neutralAlbedo,
+      cedarTimberPbr.normal,
+      cedarTimberPbr.roughness,
+      dressedStonePbr.albedo,
+      dressedStonePbr.neutralAlbedo,
+      dressedStonePbr.normal,
+      dressedStonePbr.roughness,
+      weatheredBrickPbr.albedo,
+      weatheredBrickPbr.neutralAlbedo,
+      weatheredBrickPbr.normal,
+      weatheredBrickPbr.roughness,
+      foliagePbr.albedo,
+      foliagePbr.neutralAlbedo,
+      foliagePbr.normal,
+      foliagePbr.roughness,
+      rockStrataPbr.albedo,
+      rockStrataPbr.normal,
+      rockStrataPbr.roughness,
+      canopyBroadleafTex,
+      canopyCypressTex,
+      courtyardPbr.albedo,
+      courtyardPbr.normal,
+      courtyardPbr.roughness,
+      parkGrassPbr.albedo,
+      parkGrassPbr.normal,
+      parkGrassPbr.roughness,
+      roadDirtTex,
+    ];
+    const activeRoad = roadAppearanceCache.get(activeRoadAppearance);
+    if (activeRoad) {
+      bootTextures.push(
+        activeRoad.road.albedo,
+        activeRoad.road.normal,
+        activeRoad.road.roughness,
+        activeRoad.curb.albedo,
+        activeRoad.curb.normal,
+        activeRoad.curb.roughness,
+      );
+    }
+    const seen = new Set<Texture>();
+    for (let i = 0; i < bootTextures.length; i++) {
+      const tex = bootTextures[i];
+      if (!tex || seen.has(tex)) continue;
+      seen.add(tex);
+      try {
+        initTex.call(targetRenderer, tex);
+      } catch {
+        // Safe fallback on headless mock renderers
+      }
+    }
+  };
+
+  const swapTexImage = (dst: Texture, src: Texture, uploadRenderer?: WebGLRenderer): void => {
+    if (romanUpgradedTextures.has(dst)) {
+      try {
+        src.dispose();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+    dst.dispose();
+    dst.image = src.image;
+    dst.needsUpdate = true;
+    src.dispose();
+    if (uploadRenderer) {
+      const initTex = (uploadRenderer as unknown as { initTexture?: (t: Texture) => void }).initTexture;
+      if (typeof initTex === "function") {
+        try {
+          initTex.call(uploadRenderer, dst);
+        } catch {
+          // Safe fallback on headless mock renderers
+        }
+      }
+    }
+  };
+
+  interface TextureSwapPair {
+    dst: Texture;
+    src: Texture;
+  }
+
+  const makeUpgradeFamilyGenerators = (targetSize: number): Array<() => TextureSwapPair[]> => [
+    () => {
+      const prev = _proceduralTexSize;
+      _proceduralTexSize = targetSize;
+      try {
+        const next = makeMeadowTextures(maxAniso);
+        return [
+          { dst: meadow.albedo, src: next.albedo },
+          { dst: meadow.normal, src: next.normal },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
+    },
+    () => {
+      const prev = _proceduralTexSize;
+      _proceduralTexSize = targetSize;
+      try {
+        const next = makeTroweledPlasterPbr(maxAniso);
+        return [
+          { dst: troweledPlasterPbr.albedo, src: next.albedo },
+          { dst: troweledPlasterPbr.neutralAlbedo, src: next.neutralAlbedo },
+          { dst: troweledPlasterPbr.normal, src: next.normal },
+          { dst: troweledPlasterPbr.roughness, src: next.roughness },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
+    },
+    () => {
+      const prev = _proceduralTexSize;
+      _proceduralTexSize = targetSize;
+      try {
+        const next = makeCedarTimberPbr(maxAniso);
+        return [
+          { dst: cedarTimberPbr.albedo, src: next.albedo },
+          { dst: cedarTimberPbr.neutralAlbedo, src: next.neutralAlbedo },
+          { dst: cedarTimberPbr.normal, src: next.normal },
+          { dst: cedarTimberPbr.roughness, src: next.roughness },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
+    },
+    () => {
+      const prev = _proceduralTexSize;
+      _proceduralTexSize = targetSize;
+      try {
+        const next = makeDressedStonePbr(maxAniso);
+        return [
+          { dst: dressedStonePbr.albedo, src: next.albedo },
+          { dst: dressedStonePbr.neutralAlbedo, src: next.neutralAlbedo },
+          { dst: dressedStonePbr.normal, src: next.normal },
+          { dst: dressedStonePbr.roughness, src: next.roughness },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
+    },
+    () => {
+      const prev = _proceduralTexSize;
+      _proceduralTexSize = targetSize;
+      try {
+        const next = makeWeatheredBrickPbr(maxAniso);
+        return [
+          { dst: weatheredBrickPbr.albedo, src: next.albedo },
+          { dst: weatheredBrickPbr.neutralAlbedo, src: next.neutralAlbedo },
+          { dst: weatheredBrickPbr.normal, src: next.normal },
+          { dst: weatheredBrickPbr.roughness, src: next.roughness },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
+    },
+    () => {
+      const prev = _proceduralTexSize;
+      _proceduralTexSize = targetSize;
+      try {
+        const next = makeMediterraneanRoofTextures(maxAniso);
+        return [
+          { dst: roofShingle.albedo, src: next.albedo },
+          { dst: roofShingle.normal, src: next.normal },
+          { dst: roofShingle.roughness, src: next.roughness },
+        ];
+      } finally {
+        _proceduralTexSize = prev;
+      }
+    },
+  ];
+
+  // Sprint 6 R2 (P6): Defer idle texture upgrades until >= 1.2s after `onArrivalComplete` (with safe fallback)
+  // and split upgrades to strictly ONE texture swap+upload per deadline-checked idle slice (`timeRemaining() > 8ms`)!
+  const scheduleIdleTextureUpgrade = (delayMs = 1200): void => {
+    const interactiveTarget = 256;
+    if (idleUpgradeScheduled || materialsDisposed || currentTexResolution >= interactiveTarget) return;
+    if (typeof document === "undefined") return;
+    idleUpgradeScheduled = true;
+
+    const minDelay = Math.max(0, Number.isFinite(delayMs) ? delayMs : 1200);
+    const generators = makeUpgradeFamilyGenerators(interactiveTarget);
+    const pendingSwaps: TextureSwapPair[] = [];
+    let genIdx = 0;
+
+    // B3: Queue ALL 10 seamless Nano Banana 512x512 WebP albedo+normal pairs for zero-permutation in-place upgrade.
+    // Note: Do NOT overwrite alpha-cutout card masks (`canopyBroadleafTex`/`canopyCypressTex`); WebPs are opaque (`alpha=false`).
+    const romanQueue: Array<[Texture | null | undefined, string]> = [
+      // 1. Meadow terrain
+      [meadow.albedo, ROMAN_TEXTURE_URLS.terrain_meadow.albedo],
+      [meadow.normal, ROMAN_TEXTURE_URLS.terrain_meadow.normal],
+      [strataMicro.albedo, ROMAN_TEXTURE_URLS.terrain_meadow.albedo],
+      [strataMicro.normal, ROMAN_TEXTURE_URLS.terrain_meadow.normal],
+      // 2. Farmland loam
+      [clayPitTex, ROMAN_TEXTURE_URLS.farmland_loam.albedo],
+      [cropFurrowNormal, ROMAN_TEXTURE_URLS.farmland_loam.normal],
+      // 3. Coastal limestone rock
+      [rockStrataPbr.albedo, ROMAN_TEXTURE_URLS.coastal_rock.albedo],
+      [rockStrataPbr.normal, ROMAN_TEXTURE_URLS.coastal_rock.normal],
+      [riverBankPbr.albedo, ROMAN_TEXTURE_URLS.coastal_rock.albedo],
+      [riverBankPbr.normal, ROMAN_TEXTURE_URLS.coastal_rock.normal],
+      // 4. Travertine ashlar (civic masonry, arches, quays)
+      [dressedStonePbr.albedo, ROMAN_TEXTURE_URLS.travertine_ashlar.albedo],
+      [dressedStonePbr.normal, ROMAN_TEXTURE_URLS.travertine_ashlar.normal],
+      [archMicro.albedo, ROMAN_TEXTURE_URLS.travertine_ashlar.albedo],
+      [archMicro.normal, ROMAN_TEXTURE_URLS.travertine_ashlar.normal],
+      [quayWallPbr.albedo, ROMAN_TEXTURE_URLS.travertine_ashlar.albedo],
+      [quayWallPbr.normal, ROMAN_TEXTURE_URLS.travertine_ashlar.normal],
+      // 5. Stucco plaster (houses & domestic walls)
+      [troweledPlasterPbr.albedo, ROMAN_TEXTURE_URLS.stucco_plaster.albedo],
+      [troweledPlasterPbr.normal, ROMAN_TEXTURE_URLS.stucco_plaster.normal],
+      // 6. Terracotta tegula/imbrex tiles (roofs)
+      [roofShingle.albedo, ROMAN_TEXTURE_URLS.terracotta_tiles.albedo],
+      [roofShingle.normal, ROMAN_TEXTURE_URLS.terracotta_tiles.normal],
+      // 7. Roman flagstone (courtyards + active travertine_avenue road set)
+      [courtyardPbr.albedo, ROMAN_TEXTURE_URLS.roman_flagstone.albedo],
+      [courtyardPbr.normal, ROMAN_TEXTURE_URLS.roman_flagstone.normal],
+      // 8. Mediterranean foliage (volumetric crowns & shrubs)
+      [foliagePbr.albedo, ROMAN_TEXTURE_URLS.mediterranean_foliage.albedo],
+      [foliagePbr.normal, ROMAN_TEXTURE_URLS.mediterranean_foliage.normal],
+      // 9. Roman cedar timber
+      [cedarTimberPbr.albedo, ROMAN_TEXTURE_URLS.roman_timber.albedo],
+      [cedarTimberPbr.normal, ROMAN_TEXTURE_URLS.roman_timber.normal],
+    ];
+    const baseRoad = roadAppearanceCache.get("travertine_avenue");
+    if (baseRoad) {
+      romanQueue.push(
+        [baseRoad.road.albedo, ROMAN_TEXTURE_URLS.roman_flagstone.albedo],
+        [baseRoad.road.normal, ROMAN_TEXTURE_URLS.roman_flagstone.normal],
+      );
+    }
+    // 10. Eridu lapis glaze frieze (already-materialized steampunk glazed slots; lazy ones upgrade in getOrCreateSteampunkStyle)
+    for (const styleSet of materializedSteampunkStyles.values()) {
+      romanQueue.push(
+        [styleSet.glazed.map, ROMAN_TEXTURE_URLS.eridu_lapis_frieze.albedo],
+        [styleSet.glazed.normalMap, ROMAN_TEXTURE_URLS.eridu_lapis_frieze.normal],
+      );
+    }
+    let romanIdx = 0;
+
+    // 6 family CPU builds + 21 single-texture swaps (2+4+4+4+4+3) + Nano Banana WebP upgrades
+    upgradeTotalTasks = generators.length + 21 + romanQueue.length;
+
+    type IdleDeadlineLike = { timeRemaining: () => number; didTimeout?: boolean };
+    type RicFn = (cb: (deadline: IdleDeadlineLike) => void, opts?: { timeout: number }) => number;
+
+    const scheduleIdleSlice = (fn: () => void): void => {
+      if (materialsDisposed) return;
+      const ric = (globalThis as { requestIdleCallback?: RicFn }).requestIdleCallback;
+      if (typeof ric === "function") {
+        ric(
+          (deadline) => {
+            if (materialsDisposed) return;
+            if (deadline && !deadline.didTimeout && deadline.timeRemaining() <= 8) {
+              scheduleIdleSlice(fn);
+              return;
+            }
+            fn();
+          },
+          { timeout: 1400 },
+        );
+      } else {
+        idleUpgradeTimer = setTimeout(() => {
+          idleUpgradeTimer = null;
+          if (!materialsDisposed) fn();
+        }, 48);
+      }
+    };
+
+    const runNextSlice = (): void => {
+      if (materialsDisposed || currentTexResolution >= interactiveTarget) {
+        while (pendingSwaps.length > 0) {
+          pendingSwaps.pop()?.src.dispose();
+        }
+        if (upgradeDoneMs === null) upgradeDoneMs = Math.round(performance.now() * 10) / 10;
+        return;
+      }
+      if (upgradeStartMs === null) {
+        upgradeStartMs = Math.round(performance.now() * 10) / 10;
+      }
+      const t0 = performance.now();
+      if (pendingSwaps.length > 0) {
+        // Strictly ONE texture swap + GPU pre-upload per idle slice!
+        const pair = pendingSwaps.shift()!;
+        try {
+          swapTexImage(pair.dst, pair.src, renderer);
+        } catch {
+          try {
+            pair.src.dispose();
+          } catch {
+            // Ignore
+          }
+        }
+        upgradeTasksCompleted++;
+      } else if (romanIdx < romanQueue.length) {
+        romanUpgradeActive = true;
+        const [tex, url] = romanQueue[romanIdx++]!;
+        void upgradeSingleRomanTexture(tex, url);
+        upgradeTasksCompleted++;
+      } else if (genIdx < generators.length) {
+        const gen = generators[genIdx++]!;
+        try {
+          const pairs = gen();
+          for (let i = 0; i < pairs.length; i++) {
+            pendingSwaps.push(pairs[i]!);
+          }
+        } catch {
+          // Headless fallback safe
+        }
+        upgradeTasksCompleted++;
+      }
+      const taskMs = Math.round((performance.now() - t0) * 10) / 10;
+      if (taskMs > upgradeLongestTaskMs) upgradeLongestTaskMs = taskMs;
+
+      if (pendingSwaps.length > 0 || romanIdx < romanQueue.length || genIdx < generators.length) {
+        scheduleIdleSlice(runNextSlice);
+      } else {
+        currentTexResolution = interactiveTarget;
+        upgradeDoneMs = Math.round(performance.now() * 10) / 10;
+        if (!pbrArrayHydrating && !pbrArrayHydrated && !materialsDisposed) {
+          pbrArrayHydrating = true;
+          (globalThis as Record<string, unknown>).__ERIDU_PBR_READY__ = false;
+          const arraySize = _proceduralTexSize <= 256 ? 256 : 512;
+          void hydratePbrArrayPair(pbrAlbedoArray, pbrNormalArray, {
+            size: arraySize,
+            maxAniso,
+            isDisposed: () => materialsDisposed,
+            renderer,
+          }).then((ok) => {
+            if (!ok || materialsDisposed) return;
+            pbrArrayHydrated = true;
+            pbrArrayReadyUniform.value = 1.0;
+            (globalThis as Record<string, unknown>).__ERIDU_PBR_READY__ = true;
+          });
+        }
+      }
+    };
+
+    let started = false;
+    const startAfterDelay = (waitMs: number): void => {
+      if (started || materialsDisposed) return;
+      started = true;
+      if (idleUpgradeArrivalUnsub) {
+        idleUpgradeArrivalUnsub();
+        idleUpgradeArrivalUnsub = null;
+      }
+      if (idleUpgradeTimer !== null) {
+        clearTimeout(idleUpgradeTimer);
+        idleUpgradeTimer = null;
+      }
+      if (waitMs <= 0) {
+        scheduleIdleSlice(runNextSlice);
+      } else {
+        idleUpgradeTimer = setTimeout(() => {
+          idleUpgradeTimer = null;
+          if (!materialsDisposed) scheduleIdleSlice(runNextSlice);
+        }, waitMs);
+      }
+    };
+
+    let events: ReturnType<typeof getArrivalEvents> = [];
+    try {
+      events = getArrivalEvents();
+    } catch {
+      events = [];
+    }
+    const began = events.some((e) => e.kind === "begin");
+    const finished = events.find((e) => e.kind === "finish");
+    if (began && !finished) {
+      idleUpgradeArrivalUnsub = onArrivalComplete(() => {
+        startAfterDelay(minDelay);
+      });
+      // Safe fallback in case arrival dismissed silently or in headless harness
+      idleUpgradeTimer = setTimeout(() => {
+        idleUpgradeTimer = null;
+        startAfterDelay(minDelay);
+      }, 3500);
+    } else if (finished) {
+      const elapsedSinceReveal = Math.max(0, performance.now() - finished.tsMs);
+      startAfterDelay(Math.max(0, minDelay - elapsedSinceReveal));
+    } else {
+      startAfterDelay(minDelay);
+    }
+  };
+
+  const getTextureUpgradeStats = () => ({
+    currentTexResolution,
+    upgradeStartMs,
+    upgradeDoneMs,
+    upgradeDurationMs:
+      upgradeStartMs !== null && upgradeDoneMs !== null
+        ? Math.round((upgradeDoneMs - upgradeStartMs) * 10) / 10
+        : null,
+    longestTaskMs: upgradeLongestTaskMs,
+    tasksCompleted: upgradeTasksCompleted,
+    totalTasks: upgradeTotalTasks,
+  });
+
+  const setTextureTier = (tier: "interactive" | "studio" | "cinema_4k"): void => {
+    if (materialsDisposed || typeof document === "undefined") return;
+    const targetSize = tier === "cinema_4k" ? 1024 : tier === "studio" ? 512 : currentTexResolution;
+    if (targetSize <= currentTexResolution) return;
+    const generators = makeUpgradeFamilyGenerators(targetSize);
+    for (let i = 0; i < generators.length; i++) {
+      try {
+        const pairs = generators[i]!();
+        for (let j = 0; j < pairs.length; j++) {
+          const p = pairs[j]!;
+          swapTexImage(p.dst, p.src);
+        }
+      } catch {
+        /* headless fallback safe */
+      }
+    }
+    currentTexResolution = targetSize;
+  };
+
   const dispose = (): void => {
+    materialsDisposed = true;
+    if (idleUpgradeTimer !== null) {
+      clearTimeout(idleUpgradeTimer);
+      idleUpgradeTimer = null;
+    }
+    if (idleUpgradeArrivalUnsub) {
+      idleUpgradeArrivalUnsub();
+      idleUpgradeArrivalUnsub = null;
+    }
     for (const tex of trackedTextures) tex.dispose();
-    cloudCover.dispose();
+    pbrAlbedoArray.dispose();
+    pbrNormalArray.dispose();
+    releaseField(renderer);
     lattice.dispose();
     districtMasonry.wall.dispose();
     districtMasonry.roof.dispose();
@@ -4641,6 +6270,7 @@ float eriduRidge2(vec2 p) {
     assetRoofFlatMat.dispose();
     assetFoliageMat.dispose();
     assetFoliageFlatMat.dispose();
+    assetReedsSwayMat.dispose();
     assetPlasterMat.dispose();
     assetPlasterFlatMat.dispose();
     assetTimberMat.dispose();
@@ -4650,6 +6280,7 @@ float eriduRidge2(vec2 p) {
     assetBrickMat.dispose();
     assetBrickFlatMat.dispose();
     valleyTerrainMat.dispose();
+    shade.texture.dispose();
     meadowTerrainMat.dispose();
     hexGroundMat.dispose();
     townEarthMat.dispose();
@@ -4681,8 +6312,10 @@ float eriduRidge2(vec2 p) {
     roadPlinthMat.dispose();
     roadRailMat.dispose();
     brassRailPbr.dispose();
-    for (const styleSet of Object.values(steampunkStyles)) styleSet.dispose();
-    for (const roadSet of Object.values(roadAppearanceSets)) roadSet.dispose();
+    for (const styleSet of materializedSteampunkStyles.values()) styleSet.dispose();
+    materializedSteampunkStyles.clear();
+    for (const roadSet of roadAppearanceCache.values()) roadSet.dispose();
+    roadAppearanceCache.clear();
     courtyardStoneMat.dispose();
     parkGrassMat.dispose();
     roadDirtMat.dispose();
@@ -4708,6 +6341,7 @@ float eriduRidge2(vec2 p) {
     assetRoofFlatMat,
     assetFoliageMat,
     assetFoliageFlatMat,
+    assetReedsSwayMat,
     assetPlasterMat,
     assetPlasterFlatMat,
     assetTimberMat,
@@ -4769,6 +6403,9 @@ float eriduRidge2(vec2 p) {
       uTradeFlatten: tradeFlattenUniform,
       uDisableShadows: disableShadowsUniform,
     },
+    stageUniforms,
+    pmremBakeMs,
+    applyStageMaterialHook,
     envMap,
     get atlasesLoaded() {
       return loadedFlag;
@@ -4776,15 +6413,26 @@ float eriduRidge2(vec2 p) {
     atlasesReady,
     applyInfoViewMaterials,
     setSplitViewUniforms,
+    setUserShadowsDisabled,
+    setPlateTheme,
     updateMaterials,
     setCloudShadows: (strength: number) => {
-      cloudStrengthUniform.value = Math.max(0, Math.min(0.6, Number.isFinite(strength) ? strength : 0));
+      shadowTarget = Math.max(0, Math.min(0.6, Number.isFinite(strength) ? strength : 0));
+      if (waterProgress === 1 || !shadowTarget) cloudStrengthUniform.value = shadowTarget;
     },
     getCloudShadowStrength: () => cloudStrengthUniform.value,
     setEnvironmentMap,
+    registerEnvMaterial,
     setAtmosphere,
+    setSunDirection,
+    setCoastalWater,
+    setMachineEraAtmosphere,
     setRoadAppearance,
     getRoadAppearance: () => activeRoadAppearance,
+    scheduleIdleTextureUpgrade,
+    initBootTextures,
+    getTextureUpgradeStats,
+    setTextureTier,
     dispose,
   };
 }
@@ -4828,179 +6476,145 @@ export function createLightingAndPost(
   renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = true;
 
-  const skyGeo = new SphereGeometry(3200, 48, 28);
-  const skyFallbackTex = makeSolidTexture([128, 160, 200, 255], true);
+  const field = acquireField(renderer);
+  const clouds = field.uniforms;
+  const initial = atmospherePalette();
+  const skyGeo = new SphereGeometry(1, 32, 20);
   const skyMat = new ShaderMaterial({
-    side: BackSide,
-    depthWrite: false,
-    fog: false,
-    toneMapped: true,
+    side: BackSide, depthWrite: false, fog: false, toneMapped: true,
     uniforms: {
-      uZenithColor: { value: new Color(0x2862b0) },
-      uHorizonColor: { value: new Color(0xf6cfa0) },
-      uGroundColor: { value: new Color(0xd4c1a4) },
-      uSunColor: { value: new Color(0xffe7b8) },
-      uSunDir: { value: new Vector3(0.55, 0.72, 0.42).normalize() },
-      uSkyMap: { value: skyFallbackTex as Texture },
-      uSkyMapMix: { value: 0.0 },
-      uSkyRotation: { value: 0.0 },
-      uSkyTint: { value: new Color(1.06, 0.99, 0.90) },
-      uSkyExposure: { value: 1.02 },
-      uSkyCityMode: { value: 1.0 },
+      ...clouds,
+      uTime: clouds.uCloudTime,
+      uZenithColor: { value: new Color(initial.zenith) },
+      uHorizonColor: { value: new Color(initial.horizon) },
+      uGroundColor: { value: new Color(initial.skyGround) },
+      uSunColor: { value: new Color(initial.sunColor) },
+      uDiscTop: { value: new Color(initial.discTop) },
+      uDiscScale: { value: 1 },
+      uDiscBottom: { value: new Color(initial.discBottom) },
+      uSkyCityMode: { value: 1 },
+      uAirColor: { value: new Color(initial.horizon) },
+      uHaze: { value: 0.5 },
     },
     vertexShader: `
       varying vec3 vWorldDir;
       void main() {
-        vWorldDir = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        // Ignore dome translation, including vertical camera motion. Pin depth at the far plane.
+        vWorldDir = position;
+        vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+        gl_Position = clip.xyww;
       }
     `,
-    fragmentShader: `
-      uniform vec3 uZenithColor;
-      uniform vec3 uHorizonColor;
-      uniform vec3 uGroundColor;
-      uniform vec3 uSunColor;
-      uniform vec3 uSunDir;
-      uniform sampler2D uSkyMap;
-      uniform float uSkyMapMix;
-      uniform float uSkyRotation;
-      uniform vec3 uSkyTint;
-      uniform float uSkyExposure;
-      uniform float uSkyCityMode;
+    fragmentShader: CLOUD_FIELD_GLSL.replaceAll("uCloudTime", "uTime") + `
+      uniform vec3 uZenithColor, uHorizonColor, uGroundColor, uSunColor, uAirColor;
+      uniform vec3 uDiscTop, uDiscBottom;
+      uniform float uDiscScale;
+      uniform float uSkyCityMode, uCirrus, uHaze;
+      uniform int uCloudSteps;
       varying vec3 vWorldDir;
 
-      const float PI = 3.14159265359;
+      // The field's red channel places the same cloud banks as the ground shadows.
+      // Layer rotated copies of its puff and erosion channels within each bank.
+      float cloudMass(vec2 uv, float h) {
+        vec4 cell = texture2D(uCloudField, uv);
+        mat2 turn = mat2(0.8, -0.6, 0.6, 0.8);
+        vec2 q = turn * uv * 2.37 + vec2(0.07, 0.11) * h;
+        vec4 detail = texture2D(uCloudField, q);
+        vec4 tuft = texture2D(uCloudField, turn * q * 2.61 + 0.12 * h);
+        float bank = texture2D(uCloudField, turn * uv * 0.44 + vec2(0.16, 0.08)).r;
+        float shape = 0.72 * cell.r + 0.42 * bank + 0.27 * (detail.r - 0.5) + 0.12 * (tuft.r - 0.5)
+                      + 0.12 * (cell.g - 0.5) + 0.08 * (detail.g - 0.5) - 0.10;
+        // A broad condensation zone and a rounded, thinning crown. Avoid discrete
+        // changes in thickness at boundaries between the texture's Worley cells.
+        float cap = mix(0.42, 0.95, smoothstep(0.42, 0.96, shape));
+        float profile = (h - 0.39 * cap) / (0.50 * cap);
+        float density = smoothstep(0.0, 0.57, (shape - (0.97 - uCloudCoverage)) * uCloudSharp + 0.20);
+        return density * exp(-profile * profile);
+      }
 
-      float skyHash(vec2 p) {
-        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-        p3 += dot(p3, p3.yzx + 33.33);
-        return fract((p3.x + p3.y) * p3.z);
-      }
-      float skyNoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(skyHash(i), skyHash(i + vec2(1.0, 0.0)), u.x),
-          mix(skyHash(i + vec2(0.0, 1.0)), skyHash(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
-      }
-      float skyFbm(vec2 p) {
-        float v = 0.52 * skyNoise(p);
-        p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.08 + vec2(11.3, -7.9);
-        v += 0.28 * skyNoise(p);
-        p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.11 + vec2(-6.4, 14.2);
-        v += 0.14 * skyNoise(p);
-        p = mat2(0.80, -0.60, 0.60, 0.80) * p * 2.05 + vec2(5.1, 8.7);
-        v += 0.06 * skyNoise(p);
-        return v;
+      vec3 cloudDeck(vec3 sky, vec3 ray, float mu, float visibility) {
+        // B5: Clamp cloud projection divisor to max(ray.y, 0.10) and fade zenith alpha to eliminate radial streaks.
+        float safeRayY = max(ray.y, 0.10);
+        float entry = (uCloudBase - cameraPosition.y) / safeRayY;
+        float haze = smoothstep(1400.0, 11000.0 - 3800.0 * uHaze, entry);
+        vec2 base = (cameraPosition.xz + ray.xz * entry + uCloudWind * uTime) * uCloudScale;
+        // Limit the slant footprint of the sparse march near the horizon.
+        float slab = 220.0 / max(ray.y, 0.34);
+        float ds = slab / float(uCloudSteps);
+        vec3 inscatter = vec3(0.0);
+        float transmission = 1.0;
+        float forward = pow(mu, 7.0);
+        float lowSun = 1.0 - smoothstep(0.08, 0.62, uSunDir.y);
+        vec3 ambient = mix(vec3(0.30, 0.34, 0.42), vec3(0.145, 0.135, 0.205), lowSun)
+                     + 0.32 * uZenithColor;
+        vec3 sunlight = mix(uSunColor, uDiscTop, 0.30);
+        for (int i = 0; i < 6; ++i) {
+          if (i >= uCloudSteps) break;
+          float h = (float(i) + 0.5) / float(uCloudSteps);
+          vec2 uv = base + ray.xz * (slab * h * uCloudScale);
+          float mass = cloudMass(uv, h);
+          // Probe toward the sun even at interactive quality. Only exposed
+          // slopes receive warm forward scatter, never a contour around the deck.
+          float shade = cloudMass(uv + uSunDir.xz * (86.0 * uCloudScale), h + uSunDir.y * (86.0 / 220.0));
+          float direct = exp(-3.6 * shade - 1.45 * mass);
+          float facing = smoothstep(0.0, 0.65, mass - shade);
+          float light = (0.24 + 0.95 * h) * direct + 0.36 * facing;
+          vec3 source = ambient + sunlight * (light + forward * (0.68 * direct + 0.76 * facing));
+          float opacity = 1.0 - exp(-0.0085 * mass * ds);
+          inscatter += transmission * opacity * source;
+          transmission *= 1.0 - opacity;
+        }
+        float zenithCloudFade = 1.0 - smoothstep(0.85, 0.99, ray.y);
+        float weight = visibility * smoothstep(0.0, 0.10, uCloudCoverage) * (1.0 - haze) * zenithCloudFade;
+        vec3 bank = mix(inscatter, uAirColor * (1.0 - transmission), haze * 0.60);
+        return mix(sky, sky * transmission + bank, weight);
       }
 
       void main() {
         vec3 dir = normalize(vWorldDir);
         float y = dir.y;
-        float yPos = clamp(y, 0.0, 1.0);
-        vec3 sunDirN = normalize(uSunDir);
-        float sunDot = max(dot(dir, sunDirN), 0.0);
+        float cosine = clamp(dot(dir, uSunDir), -1.0, 1.0);
+        float mu = max(0.0, cosine);
+        float elevation = degrees(asin(clamp(uSunDir.y, -1.0, 1.0)));
+        float radius = uDiscScale * radians(1.25 + 0.35 * (1.0 - smoothstep(0.0, 9.0, elevation))
+                                     - 0.35 * smoothstep(20.0, 40.0, elevation));
+        float r = length(dir - uSunDir) / (2.0 * sin(radius * 0.5));
+        float aa = clamp(fwidth(r) * 0.5, 0.001, 0.25);
+        vec3 sky = mix(uAirColor, uGroundColor, pow(clamp(-y * 2.4, 0.0, 1.0), 0.62));
+        if (y > 0.0) {
+          sky = mix(uHorizonColor, uZenithColor, pow(y, 0.52));
+          sky = mix(uAirColor, sky, smoothstep(0.0, 0.035 + 0.045 * uHaze, y));
+          vec2 horizontal = dir.xz / max(0.001, length(dir.xz));
+          float az = max(0.0, dot(horizontal, uSunDir.xz / max(0.001, length(uSunDir.xz))));
+          float belt = pow(az, 6.0) * exp(-y * y * 42.0) * (1.0 - smoothstep(0.0, 46.0, elevation));
+          const float g = 0.76;
+          float mie = (1.0 - g*g) / (12.56637 * pow(1.0 + g*g - 2.0*g*cosine, 1.5));
+          sky += uSkyCityMode * uSunColor * (0.60 * mie + 0.58 * belt) * smoothstep(0.0, 0.018, y);
+          float limb = sqrt(max(0.0, 1.0 - r*r));
+          float v = clamp(0.5 + 0.5 * (y - uSunDir.y) / (radius * max(0.1, length(uSunDir.xz))), 0.0, 1.0);
+          vec3 disc = mix(uDiscBottom, uDiscTop, v);
+          float innerCorona = exp(-max(0.0, r - 0.85) * 1.45) * 2.15;
+          float outerCorona = exp(-r * 0.58) * 0.52;
+          sky += disc * (innerCorona + outerCorona) * smoothstep(0.0, 0.025, y) * uSkyCityMode;
+          sky += disc * (20.0 + 18.0 * limb) * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, r)) * uSkyCityMode;
 
-        // Detect bright daytime vs twilight/night sky cleanly in linear RGB (blue linear zenith luma is ~0.08..0.18)
-        float zenithLuma = dot(uZenithColor, vec3(0.2126, 0.7152, 0.0722));
-        float dayMask = smoothstep(0.018, 0.105, zenithLuma) * uSkyCityMode;
-
-        // 1. Calibrated linear-RGB Mediterranean Rayleigh sky (rich cerulean zenith -> sunlit azure -> warm apricot horizon!)
-        vec3 horizonGlow = mix(
-          mix(uHorizonColor, uSunColor, 0.20 * uSkyCityMode),
-          vec3(0.68, 0.46, 0.27),
-          0.52 * dayMask
-        );
-        vec3 midSky = mix(
-          mix(horizonGlow, uZenithColor, 0.70),
-          vec3(0.085, 0.245, 0.56),
-          0.68 * dayMask
-        );
-        vec3 zenithRich = mix(
-          uZenithColor,
-          vec3(0.032, 0.125, 0.42),
-          0.74 * dayMask
-        );
-
-        vec3 rayleighSky = y >= 0.0
-          ? mix(mix(horizonGlow, midSky, pow(yPos, 0.34)), zenithRich, smoothstep(0.08, 0.46, yPos))
-          : mix(horizonGlow, uGroundColor, pow(clamp(-y * 2.2, 0.0, 1.0), 0.62));
-
-        // 2. Crisp Mie forward-scattering solar aureole & warm solar horizon bloom
-        float mieBroad = pow(sunDot, 5.5) * (0.14 + 0.15 * (1.0 - yPos)) * uSkyCityMode;
-        float mieTight = pow(sunDot, 40.0) * 0.26 * uSkyCityMode;
-        float sunDisc = pow(sunDot, 460.0) * 1.15 * uSkyCityMode;
-        rayleighSky += uSunColor * (mieBroad + mieTight + sunDisc);
-
-        // Tight warm-gold atmospheric belt right along the lower valley rim (keeps upper sky deep azure!)
-        float horizonMist = exp(-pow((y - 0.008) / 0.036, 2.0)) * (0.24 + 0.10 * mieBroad);
-        rayleighSky = mix(rayleighSky, mix(horizonGlow, uSunColor, 0.22 * uSkyCityMode), horizonMist * uSkyCityMode);
-
-        vec3 sky = rayleighSky;
-
-        // 3. Harmonize optional CC0 photographic skybox cloud highlights & shadows over the rich Rayleigh dome
-        if (uSkyMapMix > 0.001 && uSkyCityMode > 0.5) {
-          float cs = cos(uSkyRotation);
-          float sn = sin(uSkyRotation);
-          vec3 rdir = vec3(dir.x * cs - dir.z * sn, dir.y, dir.x * sn + dir.z * cs);
-          float u = fract(atan(rdir.z, rdir.x) / (2.0 * PI) + 0.5);
-          float v = clamp(asin(clamp(rdir.y, -1.0, 1.0)) / PI + 0.5, 0.002, 0.998);
-          vec3 photo = texture2D(uSkyMap, vec2(u, v)).rgb * uSkyTint * uSkyExposure;
-          float photoLuma = dot(photo, vec3(0.2126, 0.7152, 0.0722));
-          // High-contrast cloud extraction so real photographic cloud formations stand out crisply over cerulean sky
-          float photoCloud = smoothstep(0.32, 0.74, photoLuma) * smoothstep(0.022, 0.12, y) * (1.0 - smoothstep(0.70, 0.96, y));
-          float photoShade = smoothstep(0.30, 0.78, photoLuma);
-          vec3 photoBelly = mix(midSky * 0.62, vec3(0.20, 0.27, 0.40), 0.58);
-          vec3 photoCrown = mix(vec3(0.92, 0.84, 0.72), uSunColor * 1.05, 0.32 + 0.36 * pow(sunDot, 2.4));
-          vec3 photoCloudLit = mix(photoBelly, photoCrown, clamp(photoShade * 0.82 + 0.18 * pow(sunDot, 2.0), 0.0, 1.0));
-          sky = mix(sky, photoCloudLit, photoCloud * 0.54 * uSkyMapMix);
+          float visibility = uSkyCityMode * uCloudEnabled * (1.0 - smoothstep(650.0, 850.0, cameraPosition.y));
+          if (visibility > 0.0 && y > 0.015) {
+            vec2 along = normalize(uCloudWind + vec2(0.0001, 0.0));
+            vec2 high = cameraPosition.xz + dir.xz * ((2400.0 - cameraPosition.y) / max(y, 0.10))
+                      + uCloudWind * (0.35 * uTime);
+            vec2 uv = vec2(dot(high, along) * 0.62, dot(high, vec2(-along.y, along.x))) * uCloudScale;
+            // Soften the longitudinal streaks with a second, sheared octave.
+            vec4 veil = texture2D(uCloudField, uv);
+            float fibre = texture2D(uCloudField, uv * vec2(1.7, 1.3) + 0.035 * veil.rg).b;
+            float wisp = smoothstep(0.23, 0.91, mix(veil.b, fibre, 0.36));
+            float zenithCirrusFade = 1.0 - smoothstep(0.85, 0.99, y);
+            sky = mix(sky, uSunColor + 0.35 * uZenithColor,
+                      visibility * uCirrus * 0.48 * wisp * smoothstep(0.06, 0.32, y) * zenithCirrusFade);
+            if (uCloudCoverage > 0.0 && (uCloudBase - cameraPosition.y) < y * 12500.0)
+              sky = cloudDeck(sky, dir, mu, visibility);
+          }
         }
-
-        // 4. Layered backlit volumetric cirrus & sculpted golden-rimmed Mediterranean cumulus clouds (city mode only!)
-        if (y > 0.008 && uSkyCityMode > 0.5) {
-          float domeScale = 1.0 / (y + 0.135);
-          vec2 windDrift = vec2(uSkyRotation * 2.4, uSkyRotation * 0.85);
-          vec2 cBase = dir.xz * domeScale * 0.42 + windDrift;
-
-          // Layer A: High-altitude wind-swept sunlit cirrus streaks
-          vec2 cirrusUv = vec2(cBase.x * 1.50 + cBase.y * 0.42, cBase.y * 0.58 - cBase.x * 0.22) * 1.25;
-          float cWarp = skyNoise(cirrusUv * 0.65) * 1.25;
-          float cirrusN = skyFbm(cirrusUv + vec2(cWarp, -cWarp * 0.5));
-          float cirrusMask = smoothstep(0.51, 0.75, cirrusN) * smoothstep(0.035, 0.14, y) * (1.0 - smoothstep(0.66, 0.94, y));
-          vec3 cirrusBase = mix(uHorizonColor * 0.92, vec3(0.92, 0.87, 0.78), 0.28 + 0.72 * dayMask);
-          vec3 cirrusCol = mix(cirrusBase, uSunColor * 1.06, 0.24 + 0.44 * pow(sunDot, 3.0));
-          sky = mix(sky, cirrusCol, cirrusMask * (0.24 + 0.30 * dayMask));
-
-          // Layer B: Sculpted sunlit cumulus banks with deep cool azure-slate undersides & warm golden crowns
-          vec2 cumUv = cBase * 0.84 + vec2(4.7, -2.3);
-          float cumWarp = skyNoise(cumUv * 0.85 + vec2(-2.1, 3.4));
-          float cumD = skyFbm(cumUv + vec2(cumWarp * 0.52, -cumWarp * 0.40));
-          float cumMask = smoothstep(0.45, 0.68, cumD) * smoothstep(0.025, 0.10, y) * (1.0 - smoothstep(0.42, 0.80, y));
-
-          vec2 sunStep = normalize(sunDirN.xz + vec2(0.001, 0.001)) * 0.22;
-          float cumSunD = skyFbm(cumUv + sunStep + vec2(cumWarp * 0.52, -cumWarp * 0.40));
-          float litSide = clamp(0.46 + (cumD - cumSunD) * 3.4 + pow(sunDot, 2.6) * 0.34, 0.0, 1.0);
-          float silverRim = smoothstep(0.44, 0.58, cumD) * (1.0 - smoothstep(0.60, 0.74, cumD)) * pow(sunDot, 4.0);
-
-          vec3 cumBelly = mix(vec3(0.16, 0.23, 0.36), horizonGlow * 0.52, 0.24) * (0.35 + 0.65 * dayMask);
-          vec3 cumCrownBase = mix(horizonGlow * 1.04, vec3(0.96, 0.88, 0.74), 0.25 + 0.75 * dayMask);
-          vec3 cumCrown = mix(cumCrownBase, uSunColor * 1.08, 0.28 + 0.28 * (1.0 - yPos));
-          vec3 cumCol = mix(cumBelly, cumCrown, litSide) + uSunColor * silverRim * (0.28 + 0.32 * dayMask);
-          sky = mix(sky, cumCol, cumMask * (0.52 + 0.38 * dayMask));
-
-          // Subtle low horizon mist kiss keeping mountain silhouettes crisp against the glowing rim
-          float lowHorizonKiss = exp(-pow((y - 0.004) / 0.024, 2.0)) * 0.15;
-          sky = mix(sky, mix(horizonGlow, uSunColor, 0.16), lowHorizonKiss);
-        }
-
-        // Below-horizon fill seamlessly matches valley ground mist
-        if (y < 0.0) {
-          sky = mix(horizonGlow, uGroundColor, pow(clamp(-y * 2.4, 0.0, 1.0), 0.62));
-        }
-
         gl_FragColor = vec4(sky, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -5020,7 +6634,7 @@ export function createLightingAndPost(
   const maxDpr = lowTierGpu ? 1.0 : 1.5;
 
   const sunLight = new DirectionalLight(0xfff1d6, 3.15);
-  sunLight.position.set(110, 145, 85);
+  sunLight.position.set(...initial.sunOffset);
   sunLight.castShadow = true;
   const shadowRes = lowTierGpu ? 1024 : 2048;
   sunLight.shadow.mapSize.set(shadowRes, shadowRes);
@@ -5040,7 +6654,8 @@ export function createLightingAndPost(
   fillLight.position.set(-90, 65, -75);
   scene.add(fillLight);
 
-  const hemiLight = new HemisphereLight(0x9bc4f0, 0x6b7c4a, 0.56);
+  // B5: Cool slate-blue hemisphere ground bounce (#6F7896) so golden-hour shade reads subtly cool against warm dawn sun.
+  const hemiLight = new HemisphereLight(0x9bc4f0, 0x6f7896, 0.25);
   scene.add(hemiLight);
 
   const fog = new FogExp2(0xd8e5ef, 0.00032);
@@ -5101,6 +6716,13 @@ export function createLightingAndPost(
     const world = camera.matrixWorld.elements;
     lutPass.uniforms.uViewUp!.value.set(world[1],world[5],world[9]);
     lutPass.uniforms.uRayScale!.value.set(1/projection[0]!,1/projection[5]!);
+    // The opening match cut shifts the frustum to align with the loader sun.
+    // Include that shift when identifying grazing water in the depth buffer.
+    const coast = activeCoastalWater();
+    lutPass.uniforms.uSeaView!.value.set(
+      world[1]! * projection[8]! / projection[0]! + world[5]! * projection[9]! / projection[5]!,
+      coast ? camera.position.y - coast.seaLevel : 0,
+    );
   };
   lutPass.enabled = false;
   composer.addPass(lutPass);
@@ -5131,11 +6753,18 @@ export function createLightingAndPost(
 
   // Use one aperture and one set of split-aware taps in both modes.
   const lensPass = new ShaderPass(createCinematicLensShaderConfig(w*pixelRatio,h*pixelRatio));
+  lensPass.material.onBeforeRender = () => {
+    lensPass.uniforms.uCityDepth!.value = composer.readBuffer.depthTexture;
+    const projection = camera.projectionMatrix.elements;
+    lensPass.uniforms.uProjection!.value.set(projection[10], projection[14]);
+    lensPass.uniforms.uFocusDist!.value = Math.max(20, camera.position.length() * 0.65);
+  };
   lensPass.enabled = false;
   composer.addPass(lensPass);
   outputPass.enabled = false;
   composer.addPass(outputPass);
 
+  let graphics=standard;
   let requestedBloom = 0;
   let shadowCoverage = 1;
   let lastShadowHalfSize = d;
@@ -5154,35 +6783,233 @@ export function createLightingAndPost(
   };
   syncPostPassRouting();
 
-  const setInfoViewLighting = (view: InfoView): void => {
-    if (view === "city") {
-      skyMat.uniforms.uZenithColor!.value.setHex(0x2862b0);
-      skyMat.uniforms.uHorizonColor!.value.setHex(0xf6cfa0);
-      skyMat.uniforms.uGroundColor!.value.setHex(0xd4c1a4);
-      skyMat.uniforms.uSkyCityMode!.value = 1.0;
-      fog.color.setHex(0xedd9be);
-      fog.density = 0.00024;
-      sunLight.intensity = 3.15;
-      fillLight.intensity = 0.42;
-      hemiLight.color.setHex(0x9bc4f0);
-      hemiLight.groundColor.setHex(0x6b7c4a);
-      hemiLight.intensity = 0.56;
-      renderer.toneMappingExposure = 1.02;
-    } else {
-      // Quiet studio paper-white architectural illumination (Cities: Skylines Info-Views)
-      skyMat.uniforms.uZenithColor!.value.setHex(0xb8c8da);
-      skyMat.uniforms.uHorizonColor!.value.setHex(0xe5eaef);
-      skyMat.uniforms.uGroundColor!.value.setHex(0xd6dce2);
-      skyMat.uniforms.uSkyCityMode!.value = 0.0;
-      fog.color.setHex(0xe2e7ec);
-      fog.density = 0.00022;
-      sunLight.intensity = 2.65;
-      fillLight.intensity = 0.52;
-      hemiLight.color.setHex(0xdce6f2);
-      hemiLight.groundColor.setHex(0xb0b8c0);
-      hemiLight.intensity = 0.72;
-      renderer.toneMappingExposure = 1.0;
+  let plateTheme: StagePlateTheme = "light";
+  const plateBgColor = new Color(STAGE_PLATE_PALETTES.light.bg);
+  const plateFogColor = new Color(STAGE_PLATE_PALETTES.light.bg);
+  const plateSunColorLight = new Color(0xfff7eb);
+  const plateSunColorDark = new Color(0xcdd8ec);
+  const plateHemiSkyLight = new Color(0xf2ede3);
+  const plateHemiGroundLight = new Color(0xcfc3ae);
+  const plateHemiSkyDark = new Color(0x6b7fa6);
+  const plateHemiGroundDark = new Color(0x25304a);
+  const goldenSunColor = new Color(0xfff1d6);
+  const savedCityZenith = new Color(0x3f6aa8);
+  const savedCityHorizon = new Color(0xf8c98e);
+  const savedCityGround = new Color(0xd8c3a5);
+  const savedCityFog = new Color(0xebd4b6);
+  const savedCitySunColor = new Color(0xffdfa2);
+  const savedCityHemiSky = new Color(0x8fb4f0);
+  const savedCityHemiGround = new Color(0x6f82a8);
+  let savedCitySunIntensity = 3.45;
+  let savedCityFillIntensity = 0.68;
+  let savedCityHemiIntensity = 0.74;
+  let savedCityExposure = 1.05;
+  let stageBypassPostActive = false;
+  let desiredShadowFade = 1.0;
+  let plateShadowScale = 1.0;
+  let plateBloomScale = 1.0;
+  let lastStageWhiteout = 0.0;
+  let lastStagePhase = 0.0;
+  let baseLutStrength = 1.0;
+  let baseLutEnabled = true;
+
+  const syncShadowIntensity = (): void => {
+    const eff =
+      graphics.shadows === "off"
+        ? 0
+        : Math.max(0, Math.min(1, desiredShadowFade * plateShadowScale));
+    const shadowWithIntensity = sunLight.shadow as unknown as { intensity?: number };
+    if (typeof shadowWithIntensity.intensity === "number") {
+      shadowWithIntensity.intensity = eff;
     }
+  };
+
+  // Sprint 5 (§1.3 item 1 + W4): Single atmosphere colour source syncing fog, sky uAirColor, terrain haze, clear colour, and `--stage-bg`.
+  const skyHorizonScratch = new Color();
+  let boundHorizonHazeUniform: { value: Color } | null = null;
+  let boundShellEl: HTMLElement | null = null;
+  let lastStageBgHex = "";
+
+  const skyHorizonLinear = (out = new Color()): Color =>
+    computeSkyHorizonLinear(
+      skyMat.uniforms.uZenithColor!.value as Color,
+      skyMat.uniforms.uHorizonColor!.value as Color,
+      skyMat.uniforms.uSunColor!.value as Color,
+      Number(skyMat.uniforms.uSkyCityMode!.value ?? 1),
+      out,
+    );
+
+  const syncHorizonFogColor = (overrideColor?: Color): void => {
+    const col = overrideColor ? skyHorizonScratch.copy(overrideColor) : skyHorizonLinear(skyHorizonScratch);
+    fog.color.copy(col);
+    (skyMat.uniforms.uAirColor!.value as Color).copy(col);
+    if (boundHorizonHazeUniform) {
+      boundHorizonHazeUniform.value.copy(col);
+    }
+    renderer.setClearColor(fog.color, 1);
+    if (boundShellEl) {
+      const hex = `#${fog.color.getHexString()}`;
+      if (hex !== lastStageBgHex) {
+        lastStageBgHex = hex;
+        boundShellEl.style.setProperty("--stage-bg", hex);
+      }
+    }
+  };
+
+  const bindAtmosphereTargets = (horizonHazeUniform: { value: Color } | null, shellEl: HTMLElement | null): void => {
+    boundHorizonHazeUniform = horizonHazeUniform;
+    boundShellEl = shellEl;
+    lastStageBgHex = "";
+    syncHorizonFogColor(lastStageWhiteout >= 0.995 ? plateFogColor : undefined);
+  };
+
+  const setPlateTheme = (theme: StagePlateTheme): void => {
+    plateTheme = theme === "dark" ? "dark" : "light";
+    const pal = STAGE_PLATE_PALETTES[plateTheme];
+    plateBgColor.setHex(pal.bg);
+    plateFogColor.setHex(pal.bg);
+    if (lastStageWhiteout > 0.002 || lastStagePhase > 0.002) {
+      setStageLighting(lastStageWhiteout, lastStagePhase, lastStageWhiteout >= 0.995);
+    }
+  };
+
+  const setInfoViewLighting = (_view: InfoView): void => {
+    const palette = atmospherePalette(selected);
+    // Always preserve City base lighting; all non-City lenses ease smoothly into the Warm Limestone / Navy Slate plate via `setStageLighting` over 420ms.
+    stageBypassPostActive = false;
+    skyDome.visible = true;
+    scene.background = null;
+    skyMat.uniforms.uZenithColor!.value.setHex(palette.zenith);
+    skyMat.uniforms.uHorizonColor!.value.setHex(palette.horizon);
+    skyMat.uniforms.uGroundColor!.value.setHex(palette.skyGround);
+    skyMat.uniforms.uSunColor!.value.setHex(palette.sunColor);
+    skyMat.uniforms.uSkyCityMode!.value = 1.0;
+    syncHorizonFogColor();
+    fog.density = palette.fogDensity;
+    sunLight.color.setHex(palette.sunColor);
+    sunLight.intensity = palette.sunIntensity;
+    fillLight.color.setHex(palette.fillColor);
+    fillLight.intensity = palette.fillIntensity;
+    hemiLight.color.setHex(palette.hemiSky);
+    hemiLight.groundColor.setHex(palette.hemiGround);
+    hemiLight.intensity = palette.hemiIntensity;
+    renderer.toneMappingExposure = palette.exposure;
+    savedCityZenith.copy(skyMat.uniforms.uZenithColor!.value as Color);
+    savedCityHorizon.copy(skyMat.uniforms.uHorizonColor!.value as Color);
+    savedCityGround.copy(skyMat.uniforms.uGroundColor!.value as Color);
+    savedCityFog.copy(fog.color);
+    savedCitySunColor.copy(sunLight.color);
+    savedCityHemiSky.copy(hemiLight.color);
+    savedCityHemiGround.copy(hemiLight.groundColor);
+    savedCitySunIntensity = sunLight.intensity;
+    savedCityFillIntensity = fillLight.intensity;
+    savedCityHemiIntensity = hemiLight.intensity;
+    savedCityExposure = renderer.toneMappingExposure;
+  };
+
+  const setStageLighting = (stageWhiteout: number, stagePhase: number, bypassPost = stageWhiteout >= 0.995): void => {
+    const w01 = Math.max(0, Math.min(1, stageWhiteout));
+    const p01 = Math.max(0, Math.min(1, stagePhase));
+    const wasInStage = lastStageWhiteout > 0.002 || lastStagePhase > 0.002;
+    // Capture the live lighting at the start of leaving City.
+    // so transitions from any atmosphere/theme into Light or Dark plate are 100% smooth and monotonic!
+    if (lastStageWhiteout <= 0.002 && w01 > 0.002) {
+      savedCityZenith.copy(skyMat.uniforms.uZenithColor!.value as Color);
+      savedCityHorizon.copy(skyMat.uniforms.uHorizonColor!.value as Color);
+      savedCityGround.copy(skyMat.uniforms.uGroundColor!.value as Color);
+      savedCityFog.copy(fog.color);
+      savedCitySunColor.copy(sunLight.color);
+      savedCityHemiSky.copy(hemiLight.color);
+      savedCityHemiGround.copy(hemiLight.groundColor);
+      savedCitySunIntensity = sunLight.intensity;
+      savedCityFillIntensity = fillLight.intensity;
+      savedCityHemiIntensity = hemiLight.intensity;
+      savedCityExposure = renderer.toneMappingExposure;
+    }
+    lastStageWhiteout = w01;
+    lastStagePhase = p01;
+    // Ease bloom to 0 and sun shadows to 45% strength across the 420ms plate transition (Blueprint §1.2)
+    plateBloomScale = 1.0 - w01;
+    plateShadowScale = 1.0 - 0.55 * w01;
+    syncShadowIntensity();
+    const uLutStrength = lutPass.uniforms.uStrength;
+    if (uLutStrength) {
+      uLutStrength.value = baseLutEnabled ? Math.max(0, Math.min(1, baseLutStrength * (1.0 - w01))) : 0;
+    }
+    // Sprint 5 (W6): Smoothly fade contact shading, reflections, micro-contrast, and day-bloom before diagram handoff.
+    const uPostFade = lutPass.uniforms.uPostFade;
+    if (uPostFade) {
+      uPostFade.value = 1.0 - glslSmoothstep(0.90, 0.995, w01);
+    }
+    setBloomStrength(requestedBloom);
+
+    stageBypassPostActive = bypassPost && w01 >= 0.995;
+    if (w01 <= 0.002 && p01 <= 0.002) {
+      skyDome.visible = true;
+      scene.background = null;
+      if (wasInStage) {
+        (skyMat.uniforms.uZenithColor!.value as Color).copy(savedCityZenith);
+        (skyMat.uniforms.uHorizonColor!.value as Color).copy(savedCityHorizon);
+        (skyMat.uniforms.uGroundColor!.value as Color).copy(savedCityGround);
+        skyMat.uniforms.uSkyCityMode!.value = 1.0;
+        sunLight.color.copy(savedCitySunColor);
+        sunLight.intensity = savedCitySunIntensity;
+        fillLight.intensity = savedCityFillIntensity;
+        hemiLight.color.copy(savedCityHemiSky);
+        hemiLight.groundColor.copy(savedCityHemiGround);
+        hemiLight.intensity = savedCityHemiIntensity;
+        renderer.toneMappingExposure = savedCityExposure;
+        fog.density = atmospherePalette(selected).fogDensity;
+        syncHorizonFogColor();
+      } else {
+        sunLight.color.copy(savedCitySunColor);
+      }
+      return;
+    }
+
+    const isDark = plateTheme === "dark";
+    const pal = STAGE_PLATE_PALETTES[plateTheme];
+    plateBgColor.setHex(pal.bg);
+    plateFogColor.setHex(pal.bg);
+    const targetSunCol = isDark ? plateSunColorDark : plateSunColorLight;
+    const targetHemiSky = isDark ? plateHemiSkyDark : plateHemiSkyLight;
+    const targetHemiGround = isDark ? plateHemiGroundDark : plateHemiGroundLight;
+    const targetSunInt = isDark ? 1.85 : 2.05;
+    const targetFillInt = isDark ? 0.42 : 0.45;
+    const targetHemiInt = isDark ? 0.85 : 0.78;
+    const targetExposure = 0.96;
+
+    sunLight.color.copy(savedCitySunColor).lerp(targetSunCol, w01);
+    sunLight.intensity = savedCitySunIntensity + (targetSunInt - savedCitySunIntensity) * w01;
+    fillLight.intensity = savedCityFillIntensity + (targetFillInt - savedCityFillIntensity) * w01;
+    hemiLight.color.copy(savedCityHemiSky).lerp(targetHemiSky, w01);
+    hemiLight.groundColor.copy(savedCityHemiGround).lerp(targetHemiGround, w01);
+    hemiLight.intensity = savedCityHemiIntensity + (targetHemiInt - savedCityHemiIntensity) * w01;
+    renderer.toneMappingExposure = savedCityExposure + (targetExposure - savedCityExposure) * w01;
+    fog.density = 0.00027 + (0.00015 - 0.00027) * w01;
+
+    if (w01 >= 0.995) {
+      skyDome.visible = false;
+      scene.background = plateBgColor;
+      (skyMat.uniforms.uZenithColor!.value as Color).copy(plateBgColor);
+      (skyMat.uniforms.uHorizonColor!.value as Color).copy(plateBgColor);
+      (skyMat.uniforms.uGroundColor!.value as Color).copy(plateBgColor);
+      skyMat.uniforms.uSkyCityMode!.value = 0.0;
+      syncHorizonFogColor(plateFogColor);
+    } else {
+      skyDome.visible = true;
+      scene.background = null;
+      (skyMat.uniforms.uZenithColor!.value as Color).copy(savedCityZenith).lerp(plateBgColor, w01);
+      (skyMat.uniforms.uHorizonColor!.value as Color).copy(savedCityHorizon).lerp(plateBgColor, w01);
+      (skyMat.uniforms.uGroundColor!.value as Color).copy(savedCityGround).lerp(plateBgColor, w01);
+      skyMat.uniforms.uSkyCityMode!.value = 1.0 - w01;
+      syncHorizonFogColor();
+    }
+  };
+
+  const setShadowFade = (fade01: number): void => {
+    desiredShadowFade = Math.max(0, Math.min(1, Number.isFinite(fade01) ? fade01 : 1));
+    syncShadowIntensity();
   };
 
   const setShadowExtent = (halfSize: number): void => {
@@ -5198,8 +7025,10 @@ export function createLightingAndPost(
 
   const setBloomStrength = (strength: number): void => {
     requestedBloom = strength;
-    const s = Math.max(0, Math.min(0.25, Math.max(strength, lensPass.enabled ? lensBloomFloor : 0)));
-    const daylight=lutActive && !lensPass.enabled && s<=.022;
+    const scaled = strength * plateBloomScale;
+    const floor = lensPass.enabled ? lensBloomFloor * plateBloomScale : 0;
+    const s = graphics.bloom==="off"?0:Math.max(0, Math.min(0.25, Math.max(scaled, floor)));
+    const daylight=graphics.bloom!=="full" && lutActive && !lensPass.enabled && s<=.022;
     lutPass.uniforms.uDayBloom!.value=daylight ? s : 0;
     bloomPass.strength = s;
     bloomPass.enabled = !daylight && s > 0.005;
@@ -5213,119 +7042,343 @@ export function createLightingAndPost(
   };
 
   const setShadowCoverage = (scale: number): void => {
-    const next = Math.max(0.6, Math.min(1.8, Number.isFinite(scale) ? scale : 1));
+    const next = Math.max(0.6, Math.min(2.6, Number.isFinite(scale) ? scale : 1));
     if (Math.abs(next - shadowCoverage) < 1e-4) return;
     shadowCoverage = next;
     setShadowExtent(lastShadowHalfSize);
   };
 
-  // Analytic 3D-style Filmic Color-Grading LUT control (bypassed in whiteout analysis views!)
-  const setAtmosphereLut = (preset: AtmospherePreset, enabled: boolean, strength = 1.0): void => {
-    const cfg = atmosphereLut(preset);
-    const u = lutPass.uniforms;
-    (u.uShadowTint!.value as Color).setRGB(cfg.shadowTint[0], cfg.shadowTint[1], cfg.shadowTint[2]);
-    (u.uMidtoneTint!.value as Color).setRGB(cfg.midtoneTint[0], cfg.midtoneTint[1], cfg.midtoneTint[2]);
-    (u.uHighlightTint!.value as Color).setRGB(cfg.highlightTint[0], cfg.highlightTint[1], cfg.highlightTint[2]);
-    u.uContrast!.value = cfg.contrast;
-    u.uSaturation!.value = cfg.saturation;
-    u.uTerracottaRichness!.value = cfg.terracottaRichness;
-    u.uMicroContrast!.value = cfg.microContrast;
-    u.uAirColor!.value.setHex(preset === "cyber_dusk" ? 0x4f597f : preset === "golden_hour" ? 0xc0d6ed : 0xb6d5e0);
-    u.uStrength!.value = enabled ? Math.max(0, Math.min(1, strength)) : 0;
+  const identity = lutCfg.uniforms.uLutA.value;
+  const grade = lutPass.uniforms;
+  grade.uLutA!.value = grade.uLutB!.value = identity;
+  const clamp01 = (x: number) => Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0;
+  let desiredSkyPreset: AtmosphereId = "golden_harbor";
+  let skyboxActive = true;
+  let disposedFlag = false;
+  let skyIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  let skyPmrem: PMREMGenerator | null = null;
+  let skyBakeMat: ShaderMaterial | null = null;
+  let skyBakeEnvScene: Scene | null = null;
+  let skyBakePrewarmed = false;
+  let onEnvironment: ((texture: Texture) => void) | undefined;
+  const skyEnvTargets = new Map<AtmosphereId, WebGLRenderTarget>();
+  const skyLoading = new Set<AtmosphereId>();
+  const programAudit = installProgramAudit(renderer);
+  let frame0Audited = false;
+  let selected: AtmosphereId | undefined;
+  let cloudOverride: number | undefined;
+  let hazeOverride: number | undefined;
+  const liveSun = clouds.uSunDir.value.clone();
+  const liveColors = [
+    skyMat.uniforms.uZenithColor!.value, skyMat.uniforms.uHorizonColor!.value,
+    skyMat.uniforms.uGroundColor!.value, skyMat.uniforms.uSunColor!.value,
+    sunLight.color, fillLight.color, hemiLight.color, hemiLight.groundColor,
+    skyMat.uniforms.uDiscTop!.value, skyMat.uniforms.uDiscBottom!.value,
+    grade.uShadowTint!.value, grade.uHighlightTint!.value,
+  ] as Color[];
+  // Keep the last presented values independent of scene.ts's target writes. A second
+  // selection during a fade starts from the actual intermediate colour and sun ray.
+  const presented = liveColors.map(c => c.clone());
+  const levels = {
+    sun: initial.sunIntensity, fill: initial.fillIntensity, hemi: initial.hemiIntensity,
+    exposure: initial.exposure, fog: initial.fogDensity, softness: 1,
+  };
+  let transition: ((now: number) => boolean) | undefined;
+  let lutTransition: ((now: number) => boolean) | undefined;
+
+  const selectLook = (preset: AtmospherePreset, durationMs?: number) => {
+    const id = resolveAtmospherePreset(preset);
+    if (selected === id && !(transition && durationMs === 0)) return;
+    const pal = atmospherePalette(id), cfg = atmosphereLut(id);
+    const start = performance.now();
+    const animate = durationMs !== 0 && selected !== undefined && frame0Audited &&
+      !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    selected = id;
+    const from = presented.map(c => c.clone());
+    const to = [pal.zenith, pal.horizon, pal.skyGround, pal.sunColor, pal.sunColor, pal.fillColor,
+      pal.hemiSky, pal.hemiGround, pal.discTop, pal.discBottom, cfg.shadowTint, cfg.highlightTint]
+      .map(hex => new Color(hex));
+    const previous = { ...levels };
+    const source = liveSun.clone(), target = new Vector3(...pal.sunOffset).normalize();
+    const arc = new Quaternion().setFromUnitVectors(source, target);
+    const rotation = new Quaternion();
+    const scalars = [
+      [grade.uContrast!, cfg.contrast], [grade.uContrastPivot!, cfg.contrastPivot],
+      [grade.uVibrance!, cfg.vibrance], [grade.uSaturation!, cfg.saturation],
+      [grade.uTerracottaRichness!, cfg.terracottaRichness], [grade.uMicroContrast!, cfg.microContrast],
+      [clouds.uCloudCoverage, pal.cloudCoverage], [clouds.uCirrus, pal.cirrus],
+      [skyMat.uniforms.uDiscScale!, 1],
+      [skyMat.uniforms.uHaze!, pal.fogDensity / 0.0006],
+    ] as const;
+    const values = scalars.map(([u]) => Number(u.value));
+    const step = (now: number) => {
+      const t = animate ? glslSmoothstep(0, durationMs ?? 600, now - start) : 1;
+      const sunT = animate ? glslSmoothstep(0, durationMs ?? 1200, now - start) : 1;
+      const blend = (a: number, b: number) => a + (b - a) * t;
+      const city = skyboxActive && lastStageWhiteout < 0.002;
+      scalars.forEach(([u, value], i) => { u.value = blend(values[i]!, value); });
+      if (cloudOverride !== undefined) clouds.uCloudCoverage.value = cloudOverride;
+      if (hazeOverride !== undefined) skyMat.uniforms.uHaze!.value = hazeOverride;
+      field.updateWater(t);
+      presented.forEach((c, i) => {
+        c.lerpColors(from[i]!, to[i]!, t);
+        if (city || i >= 8) liveColors[i]!.copy(c);
+      });
+      levels.sun = blend(previous.sun, pal.sunIntensity);
+      levels.fill = blend(previous.fill, pal.fillIntensity);
+      levels.hemi = blend(previous.hemi, pal.hemiIntensity);
+      levels.exposure = blend(previous.exposure, pal.exposure);
+      levels.fog = blend(previous.fog, pal.fogDensity);
+      levels.softness = blend(previous.softness, id === "nordic_crisp" ? 0.55 : 1);
+      liveSun.copy(source).applyQuaternion(rotation.identity().slerp(arc, sunT)).normalize();
+      if (city) {
+        fog.density = levels.fog;
+        sunLight.intensity = levels.sun;
+        fillLight.intensity = levels.fill;
+        hemiLight.intensity = levels.hemi;
+        renderer.toneMappingExposure = levels.exposure;
+        sunLight.shadow.radius = levels.softness;
+        clouds.uSunDir.value.copy(liveSun);
+        syncPorterSunDir(liveSun);
+        const distance = sunLight.position.distanceTo(sunLight.target.position);
+        sunLight.position.copy(sunLight.target.position).addScaledVector(liveSun, distance);
+        syncHorizonFogColor();
+        savedCityZenith.copy(skyMat.uniforms.uZenithColor!.value as Color);
+        savedCityHorizon.copy(skyMat.uniforms.uHorizonColor!.value as Color);
+        savedCityGround.copy(skyMat.uniforms.uGroundColor!.value as Color);
+        savedCityFog.copy(fog.color);
+        savedCitySunColor.copy(sunLight.color);
+        savedCityHemiSky.copy(hemiLight.color);
+        savedCityHemiGround.copy(hemiLight.groundColor);
+        savedCitySunIntensity = sunLight.intensity;
+        savedCityFillIntensity = fillLight.intensity;
+        savedCityHemiIntensity = hemiLight.intensity;
+        savedCityExposure = renderer.toneMappingExposure;
+      }
+      return sunT < 1;
+    };
+    transition = step(start) ? step : undefined;
+  };
+
+  const setAtmosphereLut = (preset: AtmospherePreset, enabled: boolean, strength = 1): void => {
+    selectLook(preset);
+    baseLutEnabled = enabled;
+    baseLutStrength = clamp01(strength);
+    grade.uStrength!.value = enabled ? baseLutStrength * (1 - lastStageWhiteout) : 0;
     lutActive = enabled && strength > 0.005;
     setBloomStrength(requestedBloom);
   };
 
-  // Local CC0 2K equirectangular photographic cloud skyboxes + PMREM IBL reflection cache
-  const skyLoader = new TextureLoader();
-  const skyMaxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
-  let skyPmrem: PMREMGenerator | null = null;
-  const skyTexCache = new Map<AtmospherePreset, Texture>();
-  const skyEnvTargets = new Map<AtmospherePreset, WebGLRenderTarget>();
-  const skyLoading = new Set<AtmospherePreset>();
-  let desiredSkyPreset: AtmospherePreset = "golden_hour";
-  let skyboxActive = true;
-  let disposedFlag = false;
+  // Strips are borrowed. Keep the two sampler bindings stable throughout each fade.
+  const setLutStrip = (texture: Texture | null, mix = texture ? 1 : 0) => {
+    invalidate();
+    const start = performance.now();
+    const fromMix = Number(grade.uLutMix!.value);
+    const toMix = texture ? clamp01(mix) : 0;
+    const useB = Number(grade.uLutBlend!.value) < 0.5;
+    const destination = useB ? grade.uLutB! : grade.uLutA!;
+    destination.value = texture ?? identity;
+    const blend = Number(grade.uLutBlend!.value);
+    lutTransition = now => {
+      const t = glslSmoothstep(0, 600, now - start);
+      grade.uLutBlend!.value = blend + ((useB ? 1 : 0) - blend) * t;
+      grade.uLutMix!.value = fromMix + (toMix - fromMix) * t;
+      return t < 1;
+    };
+  };
 
-  const applyLoadedSky = (preset: AtmospherePreset, onEnvReady?: (envTex: Texture) => void): void => {
-    const tex = skyTexCache.get(preset);
-    if (!tex) {
-      skyMat.uniforms.uSkyMapMix!.value = 0.0;
-      return;
+  // Only lazily created strips belong to this renderer. External setLutStrip textures are borrowed.
+  const dawnLuts = new Map<DawnLutId, Texture>();
+  const setDawnLutPreset = (id: DawnLutId | null) => {
+    if (disposedFlag) return;
+    if (!id || id === "identity_32") return setLutStrip(null);
+    let strip = dawnLuts.get(id);
+    if (!strip) {
+      strip = createDawnLutDataTexture(id);
+      dawnLuts.set(id, strip);
     }
-    const cfg = atmosphereLut(preset);
-    skyMat.uniforms.uSkyMap!.value = tex;
-    (skyMat.uniforms.uSkyTint!.value as Color).setRGB(cfg.skyTint[0], cfg.skyTint[1], cfg.skyTint[2]);
-    skyMat.uniforms.uSkyExposure!.value = cfg.skyExposure;
-    skyMat.uniforms.uSkyMapMix!.value = skyboxActive ? 1.0 : 0.0;
-    const envTarget = skyEnvTargets.get(preset);
-    if (envTarget && skyboxActive) {
-      scene.environment = envTarget.texture;
-      onEnvReady?.(envTarget.texture);
+    setLutStrip(strip);
+  };
+
+  const bindEnvironment = () => {
+    const target = skyEnvTargets.get(desiredSkyPreset);
+    if (skyboxActive && target && !transition && scene.environment !== target.texture) {
+      scene.environment = target.texture;
+      onEnvironment?.(target.texture);
     }
   };
 
-  const setSkyboxPreset = (
-    preset: AtmospherePreset,
-    active: boolean,
-    onEnvReady?: (envTex: Texture) => void,
-  ): void => {
-    desiredSkyPreset = preset;
-    skyboxActive = active;
-    if (skyTexCache.has(preset)) {
-      applyLoadedSky(preset, onEnvReady);
-      return;
+  // The host's environment callback invalidates its paused frame on demand. Resending
+  // the current texture is cheap because setEnvironmentMap guards identical bindings (and falsy textures).
+  const invalidate = () => {
+    onEnvironment?.(scene.environment as Texture);
+  };
+  const prepareAtmosphere = () => {
+    const now = performance.now();
+    if (lutTransition && !lutTransition(now)) lutTransition = undefined;
+    if (transition) {
+      if (!transition(now)) {
+        transition = undefined;
+        bindEnvironment();
+        if (graphics.shadows !== "off" && skyboxActive) renderer.shadowMap.needsUpdate = true;
+      } else if (skyboxActive) {
+        renderer.shadowMap.needsUpdate = false;
+      }
     }
-    skyMat.uniforms.uSkyMapMix!.value = 0.0;
-    if (skyLoading.has(preset)) return;
-    const url = resolveSkyboxUrl(preset);
-    if (!url) return;
-    skyLoading.add(preset);
-    skyLoader.load(
-      url,
-      (tex) => {
-        skyLoading.delete(preset);
-        if (disposedFlag) {
-          tex.dispose();
-          return;
-        }
-        tex.colorSpace = SRGBColorSpace;
-        tex.mapping = EquirectangularReflectionMapping;
-        tex.wrapS = RepeatWrapping;
-        tex.wrapT = ClampToEdgeWrapping;
-        tex.anisotropy = skyMaxAniso;
-        tex.minFilter = LinearMipmapLinearFilter;
-        tex.generateMipmaps = true;
-        tex.needsUpdate = true;
-        skyTexCache.set(preset, tex);
-        try {
-          if (!skyPmrem) {
-            skyPmrem = new PMREMGenerator(renderer);
-            skyPmrem.compileEquirectangularShader();
+    // The host extends the light arm up to 2.8x over tall skylines. Keep the
+    // receiving ground inside the depth range even at 4.5 degrees elevation.
+    if (renderer.shadowMap.needsUpdate && skyboxActive) {
+      const shadowCamera = sunLight.shadow.camera;
+      const far = sunLight.position.distanceTo(sunLight.target.position) + 1.5 * shadowCamera.right;
+      if (far > shadowCamera.far) {
+        shadowCamera.far = far;
+        shadowCamera.updateProjectionMatrix();
+      }
+    }
+    if (transition || lutTransition) invalidate();
+    // scene.ts owns view-distance and quality scaling. Apply the tween only for
+    // this draw so its next syncFogDistance never compounds our multiplier.
+    const density = fog.density;
+    if (skyboxActive && lastStageWhiteout < 0.002 && (transition || hazeOverride !== undefined)) {
+      fog.density *= (hazeOverride === undefined ? levels.fog : hazeOverride * 0.0006)
+        / atmospherePalette(selected).fogDensity;
+    }
+    return density;
+  };
+
+  type SkyIdleDeadline = { timeRemaining: () => number; didTimeout?: boolean };
+  type SkyRicFn = (cb: (deadline: SkyIdleDeadline) => void, opts?: { timeout: number }) => number;
+
+  const runSkyIdleSlot = (minRemainingMs: number, fn: () => void): void => {
+    if (disposedFlag) return;
+    const ric = (globalThis as { requestIdleCallback?: SkyRicFn }).requestIdleCallback;
+    if (typeof ric === "function") {
+      ric(
+        (deadline) => {
+          if (disposedFlag) return;
+          if (deadline && !deadline.didTimeout && deadline.timeRemaining() <= minRemainingMs) {
+            runSkyIdleSlot(minRemainingMs, fn);
+            return;
           }
-          const envRt = skyPmrem.fromEquirectangular(tex);
-          skyEnvTargets.set(preset, envRt);
-        } catch {
-          // Graceful fallback to procedural PMREM envMap if headless WebGL skips PMREM
-        }
-        if (desiredSkyPreset === preset) {
-          applyLoadedSky(preset, onEnvReady);
-        }
-      },
-      undefined,
-      () => {
-        skyLoading.delete(preset);
-      },
-    );
+          fn();
+        },
+        { timeout: 1500 },
+      );
+    } else {
+      skyIdleTimer = setTimeout(() => {
+        skyIdleTimer = null;
+        if (!disposedFlag) fn();
+      }, 32);
+    }
   };
 
-  const setSkyboxActive = (active: boolean): void => {
+  // P0-4: Hoist ONE persistent `skyPmrem`, `skyBakeMat`, and `skyBakeEnvScene` so preset switches
+  // update uniforms in place (zero per-bake `new ShaderMaterial(...)` and zero cold shader delta).
+  const ensureSkyBakeResources = (): void => {
+    if (!skyBakeMat || !skyBakeEnvScene) {
+      skyBakeMat = new ShaderMaterial({
+        side: BackSide, depthWrite: false, fog: false, toneMapped: true,
+        vertexShader: skyMat.vertexShader, fragmentShader: skyMat.fragmentShader,
+        uniforms: {
+          ...skyMat.uniforms,
+          uZenithColor: { value: new Color() }, uHorizonColor: { value: new Color() },
+          uGroundColor: { value: new Color() }, uSunColor: { value: new Color() },
+          uAirColor: { value: new Color() },
+          uDiscTop: { value: new Color() }, uDiscBottom: { value: new Color() },
+          uDiscScale: { value: 1 },
+          uSunDir: { value: new Vector3(0, 1, 0) }, uSkyCityMode: { value: 1 },
+          uCloudEnabled: { value: 0 }, uTime: { value: 0 }, uCloudSteps: { value: clouds.uCloudSteps.value },
+          uCloudCoverage: { value: 0 }, uCirrus: { value: 0 },
+          uHaze: { value: 0.5 },
+        },
+      });
+      skyBakeEnvScene = new Scene();
+      const mesh = new Mesh(skyGeo, skyBakeMat);
+      mesh.frustumCulled = false;
+      skyBakeEnvScene.add(mesh);
+    }
+    skyPmrem ??= new PMREMGenerator(renderer);
+  };
+
+  const populateSkyBakeUniforms = (id: AtmosphereId, cloudsLoaded: boolean): void => {
+    if (!skyBakeMat) return;
+    const pal = atmospherePalette(id);
+    const u = skyBakeMat.uniforms;
+    const zenith = u.uZenithColor!.value as Color;
+    const horizon = u.uHorizonColor!.value as Color;
+    const sun = u.uSunColor!.value as Color;
+    zenith.setHex(pal.zenith);
+    horizon.setHex(pal.horizon);
+    (u.uGroundColor!.value as Color).setHex(pal.skyGround);
+    sun.setHex(pal.sunColor);
+    computeSkyHorizonLinear(zenith, horizon, sun, 1, u.uAirColor!.value as Color);
+    (u.uDiscTop!.value as Color).setHex(pal.discTop);
+    (u.uDiscBottom!.value as Color).setHex(pal.discBottom);
+    u.uDiscScale!.value = 1;
+    (u.uSunDir!.value as Vector3).set(...pal.sunOffset).normalize();
+    u.uSkyCityMode!.value = 1;
+    u.uCloudEnabled!.value = cloudsLoaded ? 1 : 0;
+    u.uTime!.value = 0;
+    u.uCloudSteps!.value = clouds.uCloudSteps.value;
+    u.uCloudCoverage!.value = pal.cloudCoverage;
+    u.uCirrus!.value = pal.cirrus;
+    u.uHaze!.value = pal.fogDensity / 0.0006;
+  };
+
+  /** P0-4: Idempotent throwaway 16px bake invoked post-reveal to pre-compile sky-bake & PMREM programs. */
+  const prewarmSkyBake = (): void => {
+    if (disposedFlag || skyBakePrewarmed) return;
+    skyBakePrewarmed = true;
+    try {
+      ensureSkyBakeResources();
+      populateSkyBakeUniforms(desiredSkyPreset, false);
+      const throwaway = skyPmrem!.fromScene(skyBakeEnvScene!, 0, 0.1, 100, { size: 16 });
+      throwaway.dispose();
+    } catch (error) {
+      console.warn("Procedural sky-bake prewarm failed", error);
+    }
+  };
+
+  // Bake the very same shader in an isolated scene. Fixed inputs avoid accidentally
+  // caching an in-flight transition, a survey plate or the macro camera's faded deck.
+  const queueSkyBake = (id: AtmosphereId) => {
+    // The daylight environment already covers boot. Baking a second cubemap
+    // during the compile hold loads convolution programs before the first draw.
+    if (!frame0Audited || skyEnvTargets.has(id) || skyLoading.has(id)) return;
+    skyLoading.add(id);
+    void field.ready.then(loaded => runSkyIdleSlot(12, () => {
+      skyLoading.delete(id);
+      if (disposedFlag || id !== desiredSkyPreset || !skyboxActive) return;
+      try {
+        ensureSkyBakeResources();
+        populateSkyBakeUniforms(id, Boolean(loaded));
+        skyEnvTargets.set(id, skyPmrem!.fromScene(skyBakeEnvScene!, 0, 0.1, 100, { size: 256 }));
+        bindEnvironment();
+      } catch (error) {
+        console.warn("Procedural environment bake failed", id, error);
+      }
+    }));
+  };
+
+  const setSkyboxPreset: LightingAndPost["setSkyboxPreset"] = (preset, active, onEnvReady, durationMs) => {
+    desiredSkyPreset = resolveAtmospherePreset(preset);
     skyboxActive = active;
-    skyMat.uniforms.uSkyMapMix!.value = active && skyTexCache.has(desiredSkyPreset) ? 1.0 : 0.0;
+    onEnvironment = onEnvReady;
+    selectLook(preset, durationMs);
+    if (active) {
+      bindEnvironment();
+      queueSkyBake(desiredSkyPreset);
+    }
   };
-
-  const updateSkyDrift = (elapsedSec: number): void => {
-    skyMat.uniforms.uSkyRotation!.value = elapsedSec * 0.0042;
+  const setSkyboxActive = (active: boolean) => {
+    skyboxActive = active;
+    if (active) {
+      bindEnvironment();
+      queueSkyBake(desiredSkyPreset);
+    }
+  };
+  const updateSkyDrift = (elapsedSec: number) => {
+    clouds.uCloudTime.value = elapsedSec;
   };
 
   const applyComposerSizeIfDirty = (): void => {
@@ -5343,10 +7396,32 @@ export function createLightingAndPost(
     (lensPass.uniforms.uResolution!.value as Vector2).set(fullW, fullH);
   };
 
-  const resize = (width: number, height: number): void => {
+  let activeRenderTier: "interactive" | "studio" | "cinema_4k" = "interactive";
+  let activeSamples = 0;
+  let lastCanvasW = Math.max(1, Math.floor(w));
+  let lastCanvasH = Math.max(1, Math.floor(h));
+  let lastCanvasPr = pixelRatio;
+
+  const resolveTierMaxDpr = (): number => {
+    const rawDpr = window.devicePixelRatio || 1;
+    if (activeRenderTier === "cinema_4k") return rawDpr;
+    if (activeRenderTier === "studio") return Math.min(rawDpr, 1.5);
+    return Math.min(rawDpr, maxDpr);
+  };
+
+  const resize = (width: number, height: number): boolean => {
     const safeW = Math.max(1, Math.floor(width));
     const safeH = Math.max(1, Math.floor(height));
-    const pr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const pr =
+      activeRenderTier === "cinema_4k"
+        ? Math.min(window.devicePixelRatio || 1, renderer.capabilities.maxTextureSize / Math.max(safeW, safeH))
+        : displayRatio(graphics.resolution, resolveTierMaxDpr(), safeW, safeH, renderer.capabilities.maxTextureSize);
+    if (safeW === lastCanvasW && safeH === lastCanvasH && Math.abs(pr - lastCanvasPr) < 1e-4) {
+      return false;
+    }
+    lastCanvasW = safeW;
+    lastCanvasH = safeH;
+    lastCanvasPr = pr;
     renderer.setPixelRatio(pr);
     renderer.setSize(safeW, safeH, false);
     pendingComposerW = safeW;
@@ -5356,41 +7431,399 @@ export function createLightingAndPost(
     if (bloomPass.enabled || lutActive || lensPass.enabled) {
       applyComposerSizeIfDirty();
     }
+    return true;
+  };
+
+  let diagramResolveCompiled = false;
+  let lastDiagramW = 0;
+  let lastDiagramH = 0;
+  let lastDiagramSamples = -1;
+  const prewarmDiagramTarget = (): void => {
+    const dw = Math.max(1, Math.floor(pendingComposerW * pendingComposerPr));
+    const dh = Math.max(1, Math.floor(pendingComposerH * pendingComposerPr));
+    const targetSamples = activeRenderTier === "interactive" ? 0 : Math.min(activeSamples || 4, renderer.capabilities.maxSamples);
+    if (
+      diagram &&
+      diagramResolveCompiled &&
+      lastDiagramW === dw &&
+      lastDiagramH === dh &&
+      lastDiagramSamples === targetSamples
+    ) {
+      return;
+    }
+    if (diagram && diagram.samples !== targetSamples) {
+      diagram.dispose();
+      diagram = undefined;
+    }
+    diagram ??= new WebGLRenderTarget(dw, dh, {
+      ...(renderTarget.texture.format === RGBFormat
+        ? { format: RGBFormat, type: UnsignedInt101111Type }
+        : { type: HalfFloatType }),
+      samples: targetSamples,
+    });
+    if (lastDiagramW !== dw || lastDiagramH !== dh) {
+      diagram.setSize(dw, dh);
+    }
+    lastDiagramW = dw;
+    lastDiagramH = dh;
+    lastDiagramSamples = targetSamples;
+    if (!diagramResolveCompiled) {
+      diagramResolveCompiled = true;
+      // OutputPass lazily populates its SRGB_TRANSFER + toneMapping defines inside `render()` on first call!
+      // Render 1x1 into a tiny offscreen scratch target so its EXACT program compiles during prewarm (raw Δprograms = 0 during morph!).
+      let scratchRt: WebGLRenderTarget | null = null;
+      const prevRt = renderer.getRenderTarget();
+      const prevRenderToScreen = resolveDiagram.renderToScreen;
+      try {
+        scratchRt = new WebGLRenderTarget(1, 1);
+        resolveDiagram.renderToScreen = false;
+        resolveDiagram.render(renderer, scratchRt, diagram, 0, false);
+      } catch {
+        // Safe fallback on headless mock renderers
+      } finally {
+        resolveDiagram.renderToScreen = prevRenderToScreen;
+        renderer.setRenderTarget(prevRt);
+        scratchRt?.dispose();
+      }
+    }
+  };
+
+  // Sprint 5 (Curtain Step B): Two offscreen sRGB wipe-cache targets + single full-screen composite quad.
+  let curtainCityTarget: WebGLRenderTarget | null = null;
+  let curtainLensTarget: WebGLRenderTarget | null = null;
+  let curtainTargetW = 0;
+  let curtainTargetH = 0;
+  const curtainQuadScene = new Scene();
+  const curtainQuadCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const curtainQuadGeo = new PlaneGeometry(2, 2);
+  const curtainQuadMat = new ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    fog: false,
+    uniforms: {
+      tCity: { value: null as Texture | null },
+      tLens: { value: null as Texture | null },
+      uSplitX: { value: 0.5 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D tCity;
+      uniform sampler2D tLens;
+      uniform float uSplitX;
+      varying vec2 vUv;
+      void main() {
+        gl_FragColor = vUv.x < uSplitX ? texture2D(tCity, vUv) : texture2D(tLens, vUv);
+      }
+    `,
+  });
+  const curtainQuadMesh = new Mesh(curtainQuadGeo, curtainQuadMat);
+  curtainQuadMesh.frustumCulled = false;
+  curtainQuadScene.add(curtainQuadMesh);
+
+  const ensureCurtainTargets = (): { city: WebGLRenderTarget; lens: WebGLRenderTarget } => {
+    const dw = Math.max(1, Math.floor(pendingComposerW * pendingComposerPr));
+    const dh = Math.max(1, Math.floor(pendingComposerH * pendingComposerPr));
+    if (!curtainCityTarget || !curtainLensTarget) {
+      const opts = {
+        minFilter: LinearFilter,
+        magFilter: LinearFilter,
+        depthBuffer: false,
+        stencilBuffer: false,
+      };
+      curtainCityTarget = new WebGLRenderTarget(dw, dh, opts);
+      curtainLensTarget = new WebGLRenderTarget(dw, dh, opts);
+      curtainTargetW = dw;
+      curtainTargetH = dh;
+    } else if (curtainTargetW !== dw || curtainTargetH !== dh) {
+      curtainCityTarget.setSize(dw, dh);
+      curtainLensTarget.setSize(dw, dh);
+      curtainTargetW = dw;
+      curtainTargetH = dh;
+    }
+    return { city: curtainCityTarget, lens: curtainLensTarget };
+  };
+
+  const renderToCurtainTarget = (slot: "city" | "lens"): void => {
+    const density = slot === "city" ? prepareAtmosphere() : fog.density;
+    try {
+      drawCurtainTarget(slot);
+    } finally {
+      fog.density = density;
+    }
+  };
+
+  const drawCurtainTarget = (slot: "city" | "lens"): void => {
+    const targets = ensureCurtainTargets();
+    const dest = slot === "city" ? targets.city : targets.lens;
+    const lutStrength = Number(lutPass.uniforms.uStrength?.value ?? 0);
+    const needsComposer = !stageBypassPostActive && (bloomPass.enabled || lensPass.enabled || (lutActive && lutStrength > 0.005));
+    prewarmDiagramTarget();
+    const prevRenderToScreen = resolveDiagram.renderToScreen;
+    if (needsComposer) {
+      applyComposerSizeIfDirty();
+      const prevComposerRTS = composer.renderToScreen;
+      const prevLutOutEnabled = lutOutputPass ? lutOutputPass.enabled : false;
+      const prevLutEnabled = lutPass.enabled;
+      const prevOutputEnabled = outputPass.enabled;
+      const prevLutSplit = lutPass.uniforms.uSplitX?.value;
+      const prevLensSplit = lensPass.uniforms.uSplitX?.value;
+      try {
+        if (lutPass.uniforms.uSplitX) lutPass.uniforms.uSplitX.value = 1.0;
+        if (lensPass.uniforms.uSplitX) lensPass.uniforms.uSplitX.value = 1.0;
+        if (lutOutputPass) lutOutputPass.enabled = false;
+        lutPass.enabled = lutActive && lutStrength > 0.005;
+        outputPass.enabled = false;
+        composer.renderToScreen = false;
+        composer.render();
+        resolveDiagram.renderToScreen = false;
+        resolveDiagram.render(renderer, dest, composer.readBuffer, 0, false);
+      } finally {
+        if (lutPass.uniforms.uSplitX && prevLutSplit !== undefined) lutPass.uniforms.uSplitX.value = prevLutSplit;
+        if (lensPass.uniforms.uSplitX && prevLensSplit !== undefined) lensPass.uniforms.uSplitX.value = prevLensSplit;
+        composer.renderToScreen = prevComposerRTS;
+        if (lutOutputPass) lutOutputPass.enabled = prevLutOutEnabled;
+        lutPass.enabled = prevLutEnabled;
+        outputPass.enabled = prevOutputEnabled;
+        resolveDiagram.renderToScreen = prevRenderToScreen;
+        renderer.setRenderTarget(null);
+      }
+    } else {
+      try {
+        renderer.setRenderTarget(diagram!);
+        renderer.render(scene, camera);
+        resolveDiagram.renderToScreen = false;
+        resolveDiagram.render(renderer, dest, diagram!, 0, false);
+      } finally {
+        resolveDiagram.renderToScreen = prevRenderToScreen;
+        renderer.setRenderTarget(null);
+      }
+    }
+  };
+
+  const compositeCurtain = (splitUv01: number): void => {
+    const targets = ensureCurtainTargets();
+    curtainQuadMat.uniforms.tCity!.value = targets.city.texture;
+    curtainQuadMat.uniforms.tLens!.value = targets.lens.texture;
+    curtainQuadMat.uniforms.uSplitX!.value = Math.max(0, Math.min(1, splitUv01));
+    renderer.setRenderTarget(null);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, pendingComposerW, pendingComposerH);
+    renderer.render(curtainQuadScene, curtainQuadCam);
+  };
+
+  // Sprint 6 R2 (P3): Precompile active Frame-1 composer post-pass materials (LUT, bloom/composite,
+  // and output pass) against their exact matching render targets during the compile hold so ZERO
+  // post-pass shaders or sky textures stall inside `firstDraw`!
+  const precompilePostPasses = async (
+    targetRenderer: WebGLRenderer = renderer,
+    targetCamera: Camera = camera,
+  ): Promise<void> => {
+    if (disposedFlag) return;
+    applyComposerSizeIfDirty();
+    syncPostPassRouting();
+
+    const r = targetRenderer as unknown as {
+      initTexture?: (t: Texture) => void;
+      compileAsync?: (o: Mesh, c: Camera) => Promise<unknown>;
+      compile?: (o: Mesh, c: Camera) => void;
+      getRenderTarget: () => WebGLRenderTarget | null;
+      setRenderTarget: (rt: WebGLRenderTarget | null) => void;
+    };
+
+    if (typeof r.initTexture === "function") {
+      r.initTexture(identity);
+      if (clouds.uCloudField.value.image) r.initTexture(clouds.uCloudField.value);
+    }
+
+    const compileQuad = (
+      mesh: Mesh | undefined,
+      rt: WebGLRenderTarget | null,
+      pending: Promise<unknown>[],
+    ): void => {
+      if (!mesh) return;
+      try {
+        r.setRenderTarget(rt);
+        if (typeof r.compileAsync === "function") {
+          pending.push(Promise.resolve(r.compileAsync(mesh, curtainQuadCam)).catch(() => {}));
+        } else if (typeof r.compile === "function") {
+          r.compile(mesh, curtainQuadCam);
+        }
+      } catch {
+        // Safe fallback on mock renderers
+      }
+    };
+
+    const syncLutUniformsForCompile = (pass: ShaderPass): void => {
+      if (pass.uniforms.tDiffuse) {
+        pass.uniforms.tDiffuse.value = composer.readBuffer.texture;
+      }
+      if (pass.uniforms.uCityDepth) {
+        pass.uniforms.uCityDepth.value = composer.readBuffer.depthTexture;
+      }
+      const projection = targetCamera.projectionMatrix.elements;
+      if (pass.uniforms.uProjection?.value && projection[0] && projection[5]) {
+        (pass.uniforms.uProjection.value as Vector2).set(projection[10]!, projection[14]!);
+        (pass.uniforms.uRayScale!.value as Vector2).set(1 / projection[0]!, 1 / projection[5]!);
+      }
+      if (pass.uniforms.uCameraHeight) {
+        pass.uniforms.uCameraHeight.value = targetCamera.position.y;
+      }
+    };
+
+    const prevRt = r.getRenderTarget();
+    const pending: Promise<unknown>[] = [];
+    try {
+      type PassWithQuad = { fsQuad?: { _mesh?: Mesh }; _fsQuad?: { _mesh?: Mesh } };
+
+      // 1. Active fused LUT + ToneMapping + sRGB Output pass (default Frame-1 path -> renders to screen `null`)
+      if (lutOutputPass?.enabled) {
+        syncLutUniformsForCompile(lutOutputPass);
+        const quadMesh = (lutOutputPass as unknown as PassWithQuad).fsQuad?._mesh;
+        compileQuad(quadMesh, null, pending);
+      }
+
+      // 2. Active unfused LUT pass (renders into HDR `composer.writeBuffer`)
+      if (lutPass.enabled) {
+        syncLutUniformsForCompile(lutPass);
+        const quadMesh = (lutPass as unknown as PassWithQuad).fsQuad?._mesh;
+        compileQuad(quadMesh, composer.writeBuffer, pending);
+      }
+
+      // 3. Active Cinematic Lens pass (only compiled if enabled on Frame 1)
+      if (lensPass.enabled) {
+        if (lensPass.uniforms.tDiffuse) {
+          lensPass.uniforms.tDiffuse.value = composer.readBuffer.texture;
+        }
+        const quadMesh = (lensPass as unknown as PassWithQuad).fsQuad?._mesh;
+        const target = outputPass.enabled ? composer.writeBuffer : null;
+        compileQuad(quadMesh, target, pending);
+      }
+
+      // 4. Active Bloom pass (only compiled if enabled on Frame 1 so unused bloom doesn't add 5+ programs!)
+      if (bloomPass.enabled) {
+        const bp = bloomPass as unknown as {
+          fsQuad?: { _mesh?: Mesh; material?: ShaderMaterial };
+          materialHighPassFilter?: ShaderMaterial;
+          separableBlurMaterials?: ShaderMaterial[];
+          compositeMaterial?: ShaderMaterial;
+          renderTargetBright?: WebGLRenderTarget;
+          renderTargetsHorizontal?: WebGLRenderTarget[];
+        };
+        const fsQuad = bp.fsQuad;
+        const origMat = fsQuad?.material;
+        try {
+          if (fsQuad && bp.materialHighPassFilter && bp.renderTargetBright) {
+            fsQuad.material = bp.materialHighPassFilter;
+            compileQuad(fsQuad._mesh, bp.renderTargetBright, pending);
+          }
+          if (fsQuad && Array.isArray(bp.separableBlurMaterials) && Array.isArray(bp.renderTargetsHorizontal)) {
+            for (let i = 0; i < bp.separableBlurMaterials.length; i++) {
+              const blurMat = bp.separableBlurMaterials[i];
+              const rt = bp.renderTargetsHorizontal[i] ?? bp.renderTargetBright ?? composer.writeBuffer;
+              if (blurMat && rt) {
+                fsQuad.material = blurMat;
+                compileQuad(fsQuad._mesh, rt, pending);
+              }
+            }
+          }
+          if (fsQuad && bp.compositeMaterial) {
+            fsQuad.material = bp.compositeMaterial;
+            compileQuad(fsQuad._mesh, composer.writeBuffer, pending);
+          }
+        } finally {
+          if (fsQuad && origMat) fsQuad.material = origMat;
+        }
+      }
+
+      // 5. Active OutputPass (only when unfused fallback or lens/bloom is active on Frame 1)
+      if (outputPass.enabled) {
+        let scratchRt: WebGLRenderTarget | null = null;
+        const prevRTS = outputPass.renderToScreen;
+        try {
+          scratchRt = new WebGLRenderTarget(1, 1);
+          outputPass.renderToScreen = false;
+          outputPass.render(targetRenderer, scratchRt, composer.readBuffer, 0, false);
+        } catch {
+          // Safe fallback on headless mock renderers
+        } finally {
+          outputPass.renderToScreen = prevRTS;
+          scratchRt?.dispose();
+        }
+      }
+    } finally {
+      r.setRenderTarget(prevRt);
+    }
+
+    if (pending.length > 0) {
+      await Promise.all(pending);
+    }
   };
 
   const render = (): void => {
+    const density = prepareAtmosphere();
+    try {
+      drawFrame();
+    } finally {
+      fog.density = density;
+    }
+  };
+  const drawFrame = (): void => {
     const lutStrength = Number(lutPass.uniforms.uStrength?.value ?? 0);
-    const needsComposer = bloomPass.enabled || lensPass.enabled || (lutActive && lutStrength > 0.005);
+    const needsComposer = !stageBypassPostActive && (bloomPass.enabled || lensPass.enabled || (lutActive && lutStrength > 0.005));
     if (needsComposer) {
       applyComposerSizeIfDirty();
       composer.render();
     } else {
-      const w=Math.max(1,Math.floor(pendingComposerW*pendingComposerPr));
-      const h=Math.max(1,Math.floor(pendingComposerH*pendingComposerPr));
-      diagram ??= new WebGLRenderTarget(w,h,{
-        ...(renderTarget.texture.format===RGBFormat
-          ? { format:RGBFormat,type:UnsignedInt101111Type } : { type:HalfFloatType }),
-        samples:Math.min(4,renderer.capabilities.maxSamples),
-      });
-      diagram.setSize(w,h);
-      renderer.setRenderTarget(diagram);
-      renderer.render(scene,camera);
+      prewarmDiagramTarget();
+      renderer.setRenderTarget(diagram!);
+      renderer.render(scene, camera);
       renderer.setRenderTarget(null);
-      resolveDiagram.render(renderer,diagram,diagram,0,false);
+      resolveDiagram.render(renderer, diagram!, diagram!, 0, false);
+    }
+    if (!frame0Audited) {
+      frame0Audited = true;
+      if (programAudit.enabled) {
+        programAudit.markFrame0();
+      }
+      if (skyboxActive) queueSkyBake(desiredSkyPreset);
     }
   };
 
+  let interactionMoving = false;
+  let interactionRestoreTimer: ReturnType<typeof setTimeout> | null = null;
+
   const dispose = (): void => {
     disposedFlag = true;
+    programAudit.dispose();
+    if (skyIdleTimer !== null) {
+      clearTimeout(skyIdleTimer);
+      skyIdleTimer = null;
+    }
+    if (interactionRestoreTimer !== null) {
+      clearTimeout(interactionRestoreTimer);
+      interactionRestoreTimer = null;
+    }
     scene.remove(skyDome);
     skyGeo.dispose();
     skyMat.dispose();
-    skyFallbackTex.dispose();
-    for (const t of skyTexCache.values()) t.dispose();
-    skyTexCache.clear();
+    releaseField(renderer);
+    identity.dispose();
+    for (const texture of dawnLuts.values()) texture.dispose();
+    dawnLuts.clear();
     for (const rt of skyEnvTargets.values()) rt.dispose();
     skyEnvTargets.clear();
+    skyBakeMat?.dispose();
+    skyBakeMat = null;
+    skyBakeEnvScene = null;
     skyPmrem?.dispose();
+    skyPmrem = null;
     renderTarget.dispose();
     lutPass.dispose();
     lutOutputPass?.dispose();
@@ -5398,12 +7831,167 @@ export function createLightingAndPost(
     outputPass.dispose();
     diagram?.dispose();
     resolveDiagram.dispose();
+    curtainCityTarget?.dispose();
+    curtainLensTarget?.dispose();
+    curtainQuadGeo.dispose();
+    curtainQuadMat.dispose();
     composer.dispose();
+  };
+
+  const applyLutQuality = (): void => {
+    clouds.uCloudSteps.value = lowTierGpu || activeRenderTier === "interactive" || interactionMoving ? 3 : 6;
+    clouds.uCloudEnabled.value = graphics.clouds ? 1 : 0;
+    const u = lutPass.uniforms;
+    const rawRefl = ({ off: 0, low: 6, high: 12, ultra: 24 })[graphics.reflections];
+    const rawContact = ({ off: 0, low: 2, high: 4, ultra: 8 })[graphics.contact];
+    // On integrated GPUs in interactive tier, bound per-pixel SSR/contact raymarch taps so 1440x900 stays locked at 60 FPS;
+    // studio and cinema_4k keep full configured raymarch quality.
+    // Sprint 5 (P3): While camera moves, cap reflections <= 6 and contact pairs <= 2 (uniforms only).
+    const capInteractive = lowTierGpu && activeRenderTier === "interactive";
+    const baseRefl = capInteractive ? Math.min(rawRefl, 4) : rawRefl;
+    const baseContact = capInteractive ? Math.min(rawContact, 2) : rawContact;
+    u.uReflectionSteps!.value = interactionMoving ? Math.min(baseRefl, 6) : baseRefl;
+    u.uContactPairs!.value = interactionMoving ? Math.min(baseContact, 2) : baseContact;
+  };
+
+  const setInteractionQuality = (moving: boolean, onRestore?: () => void): void => {
+    if (moving) {
+      if (interactionRestoreTimer !== null) {
+        clearTimeout(interactionRestoreTimer);
+        interactionRestoreTimer = null;
+      }
+      if (!interactionMoving) {
+        interactionMoving = true;
+        applyLutQuality();
+      }
+      return;
+    }
+    if (interactionMoving && interactionRestoreTimer === null) {
+      interactionRestoreTimer = setTimeout(() => {
+        interactionRestoreTimer = null;
+        if (disposedFlag) return;
+        interactionMoving = false;
+        applyLutQuality();
+        onRestore?.();
+      }, 160);
+    }
+  };
+
+  const setRenderTierConfig = (tier: "interactive" | "studio" | "cinema_4k"): boolean => {
+    activeRenderTier = tier;
+    const maxTex = renderer.capabilities.maxTextureSize || 4096;
+    const maxSamples = renderer.capabilities.maxSamples || 0;
+    const dpr = window.devicePixelRatio || 1;
+    let nextShadowSize = lowTierGpu ? 1024 : 1536;
+    let nextPr = Math.min(dpr, maxDpr);
+    let nextSamples = 0;
+    let nextCoverage = 1.0;
+
+    if (tier === "studio") {
+      nextShadowSize = Math.min(2048, maxTex);
+      nextPr = Math.min(dpr, 1.5);
+      nextSamples = Math.min(2, maxSamples);
+      nextCoverage = 1.25;
+    } else if (tier === "cinema_4k") {
+      nextShadowSize = Math.min(4096, maxTex);
+      nextPr = dpr;
+      nextSamples = Math.min(4, maxSamples);
+      nextCoverage = 2.45;
+      lutActive = true;
+    }
+
+    // Shadow gate (§6.2): NEVER mutate `sunLight.castShadow` or `renderer.shadowMap.enabled` after boot!
+    // Respect `graphics.shadows === "off"` cleanly without forcing shadows back on.
+    const shadowsOff = graphics.shadows === "off";
+    const shadow = sunLight.shadow;
+    if (!shadowsOff) {
+      const targetSize = graphics.shadows === "auto" ? nextShadowSize : Math.min(maxTex, Number(graphics.shadows));
+      if (shadow.mapSize.width !== targetSize || shadow.mapSize.height !== targetSize) {
+        shadow.map?.dispose();
+        shadow.map = null;
+        shadow.mapSize.set(targetSize, targetSize);
+      }
+      renderer.shadowMap.needsUpdate = true;
+    } else {
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = false;
+    }
+    syncShadowIntensity();
+
+    setShadowCoverage(nextCoverage);
+
+    const safeW = Math.max(1, Math.floor(pendingComposerW));
+    const safeH = Math.max(1, Math.floor(pendingComposerH));
+    const finalPr =
+      tier === "cinema_4k"
+        ? Math.min(nextPr, maxTex / Math.max(safeW, safeH))
+        : displayRatio(graphics.resolution, nextPr, safeW, safeH, maxTex);
+    const didCanvasResize =
+      safeW !== lastCanvasW || safeH !== lastCanvasH || Math.abs(finalPr - lastCanvasPr) >= 1e-4;
+    if (didCanvasResize) {
+      lastCanvasW = safeW;
+      lastCanvasH = safeH;
+      lastCanvasPr = finalPr;
+      renderer.setPixelRatio(finalPr);
+      renderer.setSize(safeW, safeH, false);
+    }
+    pendingComposerPr = finalPr;
+
+    if (nextSamples !== activeSamples) {
+      activeSamples = nextSamples;
+      const rw = Math.max(1, Math.floor(safeW * finalPr));
+      const rh = Math.max(1, Math.floor(safeH * finalPr));
+      const nextTarget = new WebGLRenderTarget(rw, rh, {
+        ...(renderer.extensions.has("EXT_color_buffer_float")
+          ? { format: RGBFormat, type: UnsignedInt101111Type }
+          : { type: HalfFloatType }),
+        samples: nextSamples,
+        depthTexture: new DepthTexture(rw, rh),
+        stencilBuffer: false,
+      });
+      composer.renderTarget1.dispose();
+      composer.renderTarget2.dispose();
+      composer.reset(nextTarget);
+      renderTarget.dispose();
+    }
+
+    composerSizeDirty = true;
+    applyComposerSizeIfDirty();
+    applyLutQuality();
+    syncPostPassRouting();
+    return didCanvasResize;
   };
 
   setInfoViewLighting("city");
 
   return {
+    setRenderTierConfig,
+    getRenderTierConfig: () => activeRenderTier,
+    isSkyboxReady: () => !skyboxActive || !skyLoading.has(desiredSkyPreset),
+    setGraphics(settings){
+      graphics=settings;
+      applyLutQuality();
+      // Shadow gate (§6.2): NEVER change `sunLight.castShadow` or `renderer.shadowMap.enabled` after boot
+      // (both are shader program keys in WebGLPrograms.js:358,372 and cause multi-second stalls!).
+      const shadow = sunLight.shadow;
+      if (graphics.shadows === "off") {
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = false;
+      } else {
+        const size = Math.min(
+          renderer.capabilities.maxTextureSize,
+          graphics.shadows === "auto" ? shadowRes : Number(graphics.shadows),
+        );
+        if (shadow.mapSize.width !== size || shadow.mapSize.height !== size) {
+          shadow.map?.dispose();
+          shadow.map = null;
+          shadow.mapSize.set(size, size);
+        }
+        renderer.shadowMap.needsUpdate = true;
+      }
+      syncShadowIntensity();
+      setBloomStrength(requestedBloom);
+    },
     skyDome,
     sunLight,
     fillLight,
@@ -5411,19 +7999,55 @@ export function createLightingAndPost(
     composer,
     bloomPass,
     setInfoViewLighting,
+    setStageLighting,
+    setPlateTheme,
+    setShadowFade,
     setShadowExtent,
     setBloomStrength,
     setCinematicLens,
     isCinematicLensEnabled: () => lensPass.enabled,
     setShadowCoverage,
     setAtmosphereLut,
+    setLutStrip,
+    setDawnLutPreset,
+    setArrivalSun(offset, discScale) {
+      // The next preset must slerp from the actual rising sun, including on resize.
+      liveSun.copy(offset).normalize();
+      clouds.uSunDir.value.copy(liveSun);
+      syncPorterSunDir(liveSun);
+      skyMat.uniforms.uDiscScale!.value = discScale;
+    },
+    setFirstLight(amount) {
+      grade.uFirstLight!.value = clamp01(amount);
+      invalidate();
+    },
+    setCloudCoverage(coverage) {
+      cloudOverride = coverage === undefined ? undefined : clamp01(coverage);
+      clouds.uCloudCoverage.value = cloudOverride ?? atmospherePalette(selected).cloudCoverage;
+      invalidate();
+    },
+    setHaze(haze) {
+      hazeOverride = haze === undefined ? undefined : clamp01(haze);
+      skyMat.uniforms.uHaze!.value = hazeOverride ?? atmospherePalette(selected).fogDensity / 0.0006;
+      invalidate();
+    },
     isLutEnabled: () => lutActive,
     setSkyboxPreset,
+    isAtmosphereTransitioning: () => Boolean(transition || lutTransition),
     setSkyboxActive,
     updateSkyDrift,
-    getLoadedSkyboxes: () => Array.from(skyTexCache.keys()),
+    getLoadedSkyboxes: () => Array.from(skyEnvTargets.keys()),
     skyUniforms: skyMat.uniforms as unknown as LightingAndPost["skyUniforms"],
     ensureComposerSize: applyComposerSizeIfDirty,
+    prewarmDiagramTarget,
+    precompilePostPasses,
+    prewarmSkyBake,
+    skyHorizonLinear,
+    bindAtmosphereTargets,
+    syncHorizonFogColor,
+    setInteractionQuality,
+    renderToCurtainTarget,
+    compositeCurtain,
     resize,
     render,
     dispose,

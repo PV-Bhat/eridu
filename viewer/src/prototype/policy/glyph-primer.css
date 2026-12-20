@@ -1,0 +1,112 @@
+/* ============================================================================
+ * OpenERiDU Sprint 3 — 4-Second Zero-Text Glyph Primer (`policy/glyph-primer.css`)
+ *
+ * Pure CSS 4s looping visual story — zero blur, zero `animate-pulse`, zero text.
+ * Fits cleanly in the bottom-left Policy Legend slot.
+ * ============================================================================ */
+
+.me-glyph-primer {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-board, 8px);
+  border: 1px solid var(--border, #e3d6c8);
+  background: var(--surface, #fbf7f2);
+  color: var(--foreground, #1b2133);
+  box-shadow: var(--shadow-sheet, 0 1px 2px rgba(26, 20, 14, 0.08));
+}
+
+.me-primer-svg {
+  display: block;
+  width: 248px;
+  max-width: 100%;
+  height: auto;
+}
+
+/* 4-second deterministic micro-story keyframes */
+@keyframes me-primer-pin-pass {
+  0%, 10% { transform: translateY(8px); opacity: 0.9; }
+  28%, 85% { transform: translateY(-9px); opacity: 1; }
+  96%, 100% { transform: translateY(8px); opacity: 0.85; }
+}
+
+@keyframes me-primer-gate-open {
+  0%, 24% { transform: scaleY(0.86); opacity: 0.72; }
+  36%, 80% { transform: scaleY(1); opacity: 1; }
+  96%, 100% { transform: scaleY(0.86); opacity: 0.72; }
+}
+
+@keyframes me-primer-bead-flow {
+  0%, 36% { transform: translateX(0px); opacity: 0; }
+  46% { transform: translateX(8px); opacity: 1; }
+  76% { transform: translateX(52px); opacity: 1; }
+  88%, 100% { transform: translateX(62px); opacity: 0; }
+}
+
+@keyframes me-primer-house-receive {
+  0%, 66% { opacity: 0.55; }
+  74%, 88% { opacity: 1; }
+  100% { opacity: 0.55; }
+}
+
+@keyframes me-primer-pin-fail {
+  0%, 10% { transform: translateY(6px); }
+  28%, 78% { transform: translateY(10px); }
+  96%, 100% { transform: translateY(6px); }
+}
+
+@keyframes me-primer-shutter-jam {
+  0%, 22% { opacity: 0.5; transform: translateX(0px); }
+  32% { opacity: 1; transform: translateX(-1.5px); }
+  38% { opacity: 1; transform: translateX(1.5px); }
+  44%, 82% { opacity: 1; transform: translateX(0px); }
+  96%, 100% { opacity: 0.5; transform: translateX(0px); }
+}
+
+.me-primer-pin-pass {
+  animation: me-primer-pin-pass 4s var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)) infinite;
+}
+
+.me-primer-gate-open {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: me-primer-gate-open 4s var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)) infinite;
+}
+
+.me-primer-bead-1 {
+  animation: me-primer-bead-flow 4s linear infinite;
+}
+
+.me-primer-bead-2 {
+  animation: me-primer-bead-flow 4s linear 0.14s infinite;
+}
+
+.me-primer-bead-3 {
+  animation: me-primer-bead-flow 4s linear 0.28s infinite;
+}
+
+.me-primer-house-receive {
+  animation: me-primer-house-receive 4s ease infinite;
+}
+
+.me-primer-pin-fail {
+  animation: me-primer-pin-fail 4s var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)) infinite;
+}
+
+.me-primer-shutter-jam {
+  animation: me-primer-shutter-jam 4s ease infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .me-primer-pin-pass,
+  .me-primer-gate-open,
+  .me-primer-bead-1,
+  .me-primer-bead-2,
+  .me-primer-bead-3,
+  .me-primer-house-receive,
+  .me-primer-pin-fail,
+  .me-primer-shutter-jam {
+    animation: none;
+  }
+}

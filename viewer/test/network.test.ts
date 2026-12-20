@@ -190,8 +190,8 @@ describe("Sol R3 P1-1 trade ledger provenance & corridor units", () => {
     return { day, seats: seatRecs, buildings: {}, orders: {}, messages: {}, wealth: 600 * seats.length, score: 1000 };
   };
 
-  it("bumps GAME_CACHE_SCHEMA_VERSION to 5 for multi-policy cart provenance", () => {
-    expect(GAME_CACHE_SCHEMA_VERSION).toBe(5);
+  it("bumps GAME_CACHE_SCHEMA_VERSION to 6 for Sprint 7 frame schema", () => {
+    expect(GAME_CACHE_SCHEMA_VERSION).toBe(6);
   });
 
   it("renders directed reference-city trades and sales without inventing a return leg", () => {
@@ -290,22 +290,22 @@ describe("Sol R3 P1-1 trade ledger provenance & corridor units", () => {
     expect(timberRoute.by).toBe("policy");
     expect(timberRoute.eventCount).toBe(2);
     expect(timberRoute.policySeat).toBe("Agent-3");
-    expect(timberRoute.policyId).toBe("Agent-3/p47");
+    expect(timberRoute.policyId).toBe("p47");
     expect(timberRoute.policyName).toBe("construction_supplies");
     expect(timberRoute.policyRefs).toEqual([
-      { seat: "Agent-3", policyId: "Agent-3/p47", policyName: "construction_supplies", qty: 1891, eventId: "d100:e641" },
-      { seat: "Agent-3", policyId: "Agent-3/p68", policyName: "supply_processors", qty: 268, eventId: "d100:e668" },
+      { seat: "Agent-3", policyId: "p47", policyName: "construction_supplies", qty: 1891, eventId: "d100:e641" },
+      { seat: "Agent-3", policyId: "p68", policyName: "supply_processors", qty: 268, eventId: "d100:e668" },
     ]);
     expect(timberRoute.legs).toEqual([
-      { qty: 1891, cause: "take", eventId: "d100:e817", causeEid: "d100:e641", policySeat: "Agent-3", policyId: "Agent-3/p47", policyName: "construction_supplies" },
-      { qty: 268, cause: "take", eventId: "d100:e837", causeEid: "d100:e668", policySeat: "Agent-3", policyId: "Agent-3/p68", policyName: "supply_processors" },
+      { qty: 1891, cause: "take", eventId: "d100:e817", causeEid: "d100:e641", policySeat: "Agent-3", policyId: "p47", policyName: "construction_supplies" },
+      { qty: 268, cause: "take", eventId: "d100:e837", causeEid: "d100:e668", policySeat: "Agent-3", policyId: "p68", policyName: "supply_processors" },
     ]);
 
     const breadRoute = frame.carts.find((c) => c.good === "bread")!;
     expect(breadRoute.qty).toBe(50);
     expect(breadRoute.eventCount).toBe(2);
     expect(breadRoute.policyRefs).toHaveLength(1);
-    expect(breadRoute.policyRefs![0]).toMatchObject({ seat: "Agent-17", policyId: "Agent-17/p12", qty: 50 });
+    expect(breadRoute.policyRefs![0]).toMatchObject({ seat: "Agent-17", policyId: "p12", qty: 50 });
 
     const manualRoute = frame.carts.find((c) => c.good === "clay")!;
     expect(manualRoute.by).toBe("hand");

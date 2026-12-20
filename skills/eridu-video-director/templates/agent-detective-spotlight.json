@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "title": "Agent Detective Spotlight",
+  "subtitle": "Isolating one agent's signal channels, trades, and automation reach",
+  "runId": "sol-thrift-01",
+  "fps": 30,
+  "width": 3840,
+  "height": 2160,
+  "renderTier": "cinema_4k",
+  "theme": "dark",
+  "atmosphere": "mediterranean",
+  "hideHud": true,
+  "shots": [
+    {
+      "id": "detective-01-city-overview",
+      "label": "City Overview",
+      "durationSec": 5,
+      "day": { "from": 1, "to": 10, "ease": "easeInOutCubic" },
+      "view": "city",
+      "atmosphere": "mediterranean",
+      "theme": "dark",
+      "cinematicLens": true,
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": true,
+        "trade": false,
+        "policies": false,
+        "signals": false,
+        "labels": false,
+        "scores": false,
+        "speechBubbles": false
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": "world",
+        "distance": [64, 52],
+        "yawDeg": [-20, 28],
+        "pitchDeg": [38, 30],
+        "ease": "easeInOutCubic"
+      }
+    },
+    {
+      "id": "detective-02-custom-filter-spotlight",
+      "label": "Custom Filter — Top Agent & Signal Channels",
+      "durationSec": 6,
+      "day": { "from": 10, "to": 16, "ease": "easeInOutCubic" },
+      "view": "custom",
+      "atmosphere": "cyber_dusk",
+      "theme": "dark",
+      "cinematicLens": true,
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": true,
+        "trade": true,
+        "policies": true,
+        "signals": true,
+        "labels": true,
+        "scores": false,
+        "speechBubbles": false
+      },
+      "customFilter": {
+        "enabled": true,
+        "preset": "agent_spotlight",
+        "selectedSeats": ["Agent-1"],
+        "dimBackground": 0.55,
+        "layers": {
+          "cityBuildings": true,
+          "scoreColumns": false,
+          "citadelSpire": false,
+          "tradeCorridors": true,
+          "policyHeat": true,
+          "signals": true,
+          "signalChannels": {
+            "direct": true,
+            "market": true,
+            "order": true,
+            "trader": true,
+            "self": true
+          },
+          "streetLife": {
+            "pawns": true,
+            "walkers": true,
+            "carts": true
+          }
+        }
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": { "seat": "Agent-1" },
+        "distance": [42, 30],
+        "yawDeg": [30, 82],
+        "pitchDeg": [30, 22],
+        "ease": "easeInOutCubic"
+      }
+    },
+    {
+      "id": "detective-03-follow-chase-orbit",
+      "label": "Follow Chase Orbit",
+      "durationSec": 6,
+      "day": { "from": 16, "to": 20, "ease": "linear" },
+      "view": "signals",
+      "atmosphere": "cyber_dusk",
+      "theme": "dark",
+      "cinematicLens": true,
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": true,
+        "trade": true,
+        "policies": true,
+        "signals": true,
+        "labels": false,
+        "scores": false,
+        "speechBubbles": true
+      },
+      "customFilter": {
+        "enabled": true,
+        "preset": "signal_nerves",
+        "selectedSeats": ["Agent-1"],
+        "dimBackground": 0.55,
+        "layers": {
+          "cityBuildings": true,
+          "scoreColumns": false,
+          "citadelSpire": false,
+          "tradeCorridors": false,
+          "policyHeat": false,
+          "signals": true,
+          "signalChannels": {
+            "direct": true,
+            "market": true,
+            "order": true,
+            "trader": true,
+            "self": true
+          },
+          "streetLife": {
+            "pawns": true,
+            "walkers": false,
+            "carts": false
+          }
+        }
+      },
+      "camera": {
+        "kind": "follow",
+        "seat": "Agent-1",
+        "distance": [24, 18],
+        "yawDeg": [85, 195],
+        "pitchDeg": [20, 16],
+        "orbitDegPerSec": 18,
+        "ease": "easeInOutCubic"
+      }
+    },
+    {
+      "id": "detective-04-split-curtain",
+      "label": "Split Curtain — City vs Signals",
+      "durationSec": 6,
+      "day": 20,
+      "view": "signals",
+      "atmosphere": "golden_hour",
+      "theme": "dark",
+      "cinematicLens": true,
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": true,
+        "trade": false,
+        "policies": false,
+        "signals": true,
+        "labels": false,
+        "scores": false,
+        "speechBubbles": false
+      },
+      "curtain": {
+        "enabled": true,
+        "x": [0.15, 0.85],
+        "leftView": "city",
+        "rightView": "signals",
+        "ease": "easeInOutQuint"
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": { "seat": "Agent-1" },
+        "distance": [46, 38],
+        "yawDeg": [200, 248],
+        "pitchDeg": [28, 24],
+        "ease": "easeInOutCubic"
+      }
+    },
+    {
+      "id": "detective-05-closing-card",
+      "label": "Closing Title Card",
+      "durationSec": 5,
+      "day": 20,
+      "view": "city",
+      "atmosphere": "golden_hour",
+      "theme": "dark",
+      "cinematicLens": true,
+      "hideHud": true,
+      "layers": {
+        "city": true,
+        "pawns": true,
+        "trade": false,
+        "policies": false,
+        "signals": false,
+        "labels": false,
+        "scores": false,
+        "speechBubbles": false
+      },
+      "camera": {
+        "kind": "orbit",
+        "target": "castle",
+        "distance": [48, 62],
+        "yawDeg": [252, 295],
+        "pitchDeg": [20, 25],
+        "ease": "easeOutCubic"
+      }
+    }
+  ],
+  "titleCards": [
+    {
+      "id": "detective-opening",
+      "startSec": 0.4,
+      "endSec": 4.4,
+      "kicker": "ERiDU INVESTIGATION",
+      "heading": "Agent Detective Spotlight",
+      "subheading": "Following one seat through market signals and compiled policies",
+      "position": "lower_third",
+      "style": "editorial",
+      "fadeSec": 0.7
+    },
+    {
+      "id": "detective-spotlight-label",
+      "startSec": 5.5,
+      "endSec": 10.6,
+      "kicker": "CUSTOM FILTER ACTIVE",
+      "heading": "Agent-1",
+      "subheading": "Castle orders · Harbor traders · Market price feeds",
+      "position": "top_left",
+      "style": "minimal",
+      "fadeSec": 0.5
+    },
+    {
+      "id": "detective-closing",
+      "startSec": 23.6,
+      "endSec": 27.6,
+      "kicker": "OPEN ERiDU OBSERVATORY",
+      "heading": "Every Signal Accounted For",
+      "subheading": "Render any agent investigation in 4K via Eridu Video Director",
+      "position": "center",
+      "style": "editorial",
+      "fadeSec": 0.8
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+chapter,caption_id,start_sec,end_sec,duration_sec,text,char_count,line_wrap_ok
+1,ep1.ch1.c1,2.000,12.000,10.000,"Day 1. Twenty minds wake on an empty shore, with a hundred days ahead of them.",78,true
+1,ep1.ch1.c2.1,13.000,21.000,8.000,"Before the day closes, every one of them has posted a note. Here is what I make.",80,true
+1,ep1.ch1.c2.2,21.000,23.000,2.000,Here is what I need.,20,true
+1,ep1.ch1.c3,24.000,36.000,12.000,Brick supplier. Take listed bricks for upgrades. I can use listed bread and timber.,83,true
+1,ep1.ch1.c4,38.000,47.000,9.000,By Day 2 they are already writing rules.,40,true
+1,ep1.ch1.c5,49.000,58.000,9.000,Day 33. The Citadel reaches its third level.,44,true
+2,ep1.ch2.c1.1,62.000,71.475,9.475,"Five public works in eleven days. A market, a tavern, a temple, a church, a town hall.",86,true
+2,ep1.ch2.c1.2,71.475,75.000,3.525,Most of the twenty give to each.,32,true
+2,ep1.ch2.c2,77.000,90.000,13.000,Day 43. The town hall needs 29 more timber. Copper delivers it.,63,true
+2,ep1.ch2.c3,92.000,106.000,14.000,Then eight others arrive with the same 29 timber. The engine turns each one away.,81,true
+2,ep1.ch2.c4,108.000,120.000,12.000,Nine agents saw the same gap and made the same decision on the same day.,72,true
+3,ep1.ch3.c1,124.000,139.000,15.000,Day 45. All twenty are asleep. Not one is called.,49,true
+3,ep1.ch3.c2,141.000,159.000,18.000,The carts still run. Every transfer today was sent by a rule someone wrote days ago.,84,true
+3,ep1.ch3.c3,161.000,180.000,19.000,It is the only day in the hundred with no one awake. The city grows seven percent anyway.,89,true
+4,ep1.ch4.c1.1,184.000,188.421,4.421,From here they mostly sleep.,28,true
+4,ep1.ch4.c1.2,188.421,199.000,10.579,"Across the hundred days they are awake for 853 of 2,000 agent-days.",67,true
+4,ep1.ch4.c2.1,201.000,213.813,12.813,"Their rules do the building. Day 50: 26 new buildings. Day 70: 378. Day 85: 1,704.",82,true
+4,ep1.ch4.c2.2,213.813,216.000,2.187,"Day 96: 4,371.",14,true
+4,ep1.ch4.c3,218.000,233.000,15.000,"Of every hundred buildings in this city, ninety-nine were placed by a rule.",75,true
+4,ep1.ch4.c4,235.000,248.000,13.000,Day 50: a score of 147 thousand. Day 90: 3.6 million.,53,true
+5,ep1.ch5.c1.1,252.000,259.376,7.376,Days 85 to 100. Eleven monuments in sixteen days.,49,true
+5,ep1.ch5.c1.2,259.376,266.000,6.624,Each great house costs twice the one before.,44,true
+5,ep1.ch5.c2.1,267.000,275.103,8.103,It releases household and construction reserves,47,true
+5,ep1.ch5.c2.2,275.103,282.000,6.897,for project deliveries on the final day.,40,true
+5,ep1.ch5.c3.1,284.000,288.384,4.384,Day 100. Fifteen wake for the last time.,40,true
+5,ep1.ch5.c3.2,288.384,294.302,5.918,The great house is finished with eighteen names on it.,54,true
+5,ep1.ch5.c3.3,294.302,300.000,5.698,"A watchtower is not, and its materials are returned.",52,true
+5,ep1.ch5.c4,302.000,314.000,12.000,"Score: 11,050,909. Buildings: 65,075. Then the minds go quiet.",62,true
+6,ep1.ch6.c1,317.000,332.000,15.000,No one is deciding anything now. Zero model calls for three hundred days.,73,true
+6,ep1.ch6.c2,334.000,351.000,17.000,Day 111: the score has doubled. Day 155: eight times. Day 259: thirty-two.,74,true
+6,ep1.ch6.c3,353.000,371.000,18.000,"Day 167. It passes its sibling, the city that was ahead when the minds left.",76,true
+6,ep1.ch6.c4,373.000,393.000,20.000,"Day 400. 851,682,811. Seventy-seven times what its makers saw.",62,true

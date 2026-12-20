@@ -1,0 +1,728 @@
+{
+  "version": 1,
+  "id": "ep1-the-minds-went-quiet",
+  "number": 1,
+  "title": "The Minds Went Quiet",
+  "logline": "Twenty agents wake on an empty shore, write 511 rules, and leave behind a city that grows seventy-seven times larger after they stop thinking.",
+  "runId": "astra-castle-n20-02",
+  "compareRunId": "astra-castle-n20-01",
+  "model": {
+    "raw": "gpt-6.2-astra@medium",
+    "display": "GPT-6.2 Astra",
+    "lab": "OpenAI"
+  },
+  "provenance": {
+    "rulesSha256": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+    "fingerprint": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+    "seed": "2",
+    "runDate": "2026-12-10",
+    "pinStatus": "unverified"
+  },
+  "durationSec": 395,
+  "chapters": [
+    {
+      "id": "ch1-first-light",
+      "index": 1,
+      "title": "First light",
+      "act": 1,
+      "days": [1, 33],
+      "lens": "city",
+      "atmosphere": {
+        "from": "dawn_rise",
+        "to": "mediterranean_noon"
+      },
+      "durationSec": 60,
+      "shots": [
+        {"id": "sun-over-the-water", "kind": "scene", "durationSec": 13, "day": 1, "view": "city", "atmosphere": "dawn_rise",
+          "camera": {"kind": "orbit", "target": "harborMouth", "distance": [87,106], "yawDeg": [-96,-84], "pitchDeg": [4,8], "fovDeg": [42,46], "ease": "easeInOutCubic"}},
+        {"id": "empty-shore", "kind": "scene", "durationSec": 11, "day": 1, "view": "city", "atmosphere": "dawn_rise",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": [195,266], "yawDeg": [-26,-10], "pitchDeg": [12,37], "fovDeg": 47, "ease": "easeInOutCubic"}},
+        {"id": "brick-supplier", "kind": "scene", "durationSec": 12, "day": 1, "view": "city", "atmosphere": "dawn_rise",
+          "camera": {"kind": "orbit", "target": "seat:Agent-1", "distance": [86,54], "yawDeg": [-28,-11], "pitchDeg": [32,19], "fovDeg": 44, "ease": "easeInOutCubic"}},
+        {"id": "first-rules", "kind": "scene", "durationSec": 6, "day": 2, "view": "city", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": [102,184], "yawDeg": [-32,-22], "pitchDeg": [20,33], "fovDeg": 45, "ease": "easeInOutCubic"}},
+        {"id": "citadel-one", "kind": "scene", "durationSec": 3, "day": 24, "view": "city", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": [184,158], "yawDeg": [-22,-19], "pitchDeg": [33,31], "fovDeg": 45, "ease": "linear"}},
+        {"id": "citadel-two", "kind": "scene", "durationSec": 3, "day": 28, "view": "city", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": [158,132], "yawDeg": [-19,-16], "pitchDeg": [31,29], "fovDeg": 45, "ease": "linear"}},
+        {"id": "citadel-three", "kind": "scene", "durationSec": 12, "day": 33, "view": "city", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": [132,98], "yawDeg": [-16,4], "pitchDeg": [29,24], "fovDeg": 45, "ease": "easeInOutCubic"}}
+      ],
+      "captions": [
+        {
+          "id": "ep1.ch1.c1",
+          "atSec": 2,
+          "holdSec": 10,
+          "text": "Day 1. Twenty minds wake on an empty shore, with a hundred days ahead of them.",
+          "vo": { "id": "ep1_ch1_c1", "startSec": 2, "endSec": 12 }
+        },
+        {
+          "id": "ep1.ch1.c2",
+          "atSec": 13,
+          "holdSec": 10,
+          "text": "Before the day closes, every one of them has posted a note. Here is what I make. Here is what I need.",
+          "vo": { "id": "ep1_ch1_c2", "startSec": 13, "endSec": 23 }
+        },
+        {
+          "id": "ep1.ch1.c3",
+          "atSec": 24,
+          "holdSec": 12,
+          "text": "Brick supplier. Take listed bricks for upgrades. I can use listed bread and timber.",
+          "quote": {
+            "seat": "Agent-1",
+            "day": 1,
+            "kind": "board_post"
+          },
+          "vo": { "id": "ep1_ch1_c3", "startSec": 24, "endSec": 36 }
+        },
+        {
+          "id": "ep1.ch1.c4",
+          "atSec": 38,
+          "holdSec": 9,
+          "text": "By Day 2 they are already writing rules.",
+          "vo": { "id": "ep1_ch1_c4", "startSec": 38, "endSec": 47 }
+        },
+        {
+          "id": "ep1.ch1.c5",
+          "atSec": 49,
+          "holdSec": 9,
+          "text": "Day 33. The Citadel reaches its third level.",
+          "vo": { "id": "ep1_ch1_c5", "startSec": 49, "endSec": 58 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep1.ch1.e1",
+          "atSec": 6,
+          "holdSec": 18,
+          "label": "Day 1 opening",
+          "value": "20 of 20 awake · 20 notes · 54 buildings placed · score 120",
+          "source": {
+            "kind": "snapshot",
+            "day": 1,
+            "check": "ch1_day1_opening"
+          },
+          "open": {
+            "era": "act1",
+            "day": 1,
+            "lens": "agents",
+            "panel": "board"
+          }
+        },
+        {
+          "id": "ep1.ch1.e2",
+          "atSec": 36,
+          "holdSec": 12,
+          "label": "Day 2 automation",
+          "value": "37 policies and 11 signals",
+          "source": {
+            "kind": "snapshot",
+            "day": 2,
+            "check": "ch1_day2_automation"
+          },
+          "open": {
+            "era": "act1",
+            "day": 2,
+            "lens": "policies"
+          }
+        },
+        {
+          "id": "ep1.ch1.e3",
+          "atSec": 48,
+          "holdSec": 12,
+          "label": "Citadel milestones",
+          "value": "Level 1 on Day 24 · Level 2 on Day 28 · Level 3 on Day 33",
+          "source": {
+            "kind": "snapshot",
+            "day": 33,
+            "check": "ch1_citadel_levels"
+          },
+          "open": {
+            "era": "act1",
+            "day": 33,
+            "lens": "city"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 1,
+        "lens": "agents",
+        "panel": "board"
+      }
+    },
+    {
+      "id": "ch2-the-last-29-timber",
+      "index": 2,
+      "title": "The last 29 timber",
+      "act": 1,
+      "days": [33, 43],
+      "lens": "agents",
+      "atmosphere": "mediterranean_noon",
+      "durationSec": 62,
+      "shots": [
+        {"id": "works-market", "kind": "scene", "durationSec": 4, "day": 33, "view": "agents", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "monument:market", "distance": [93,72], "yawDeg": [-30,-18], "pitchDeg": 24, "fovDeg": 41, "ease": "linear"}},
+        {"id": "works-tavern", "kind": "scene", "durationSec": 4, "day": 34, "view": "agents", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "monument:tavern", "distance": [93,72], "yawDeg": [-18,-6], "pitchDeg": 24, "fovDeg": 41, "ease": "linear"}},
+        {"id": "works-temple", "kind": "scene", "durationSec": 4, "day": 36, "view": "agents", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "monument:temple", "distance": [93,72], "yawDeg": [-6,6], "pitchDeg": 24, "fovDeg": 41, "ease": "linear"}},
+        {"id": "works-church", "kind": "scene", "durationSec": 4, "day": 41, "view": "agents", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "monument:church", "distance": [93,72], "yawDeg": [6,18], "pitchDeg": 24, "fovDeg": 41, "ease": "linear"}},
+        {"id": "last-delivery", "kind": "scene", "durationSec": 13, "day": 43, "view": "agents", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "monument:town_hall", "distance": [91,39], "yawDeg": [14,2], "pitchDeg": [30,14], "fovDeg": [46,38], "ease": "easeInOutCubic"}},
+        {"id": "town-hall-closeup", "kind": "scene", "durationSec": 8, "day": 43, "view": "agents", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "monument:town_hall", "distance": [39,26], "yawDeg": [2,-10], "pitchDeg": [14,10], "fovDeg": [38,34], "ease": "easeInOutCubic"}},
+        {"id": "duplicate-arrivals", "kind": "scene", "durationSec": 13, "day": 43, "view": "agents", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "monument:town_hall", "distance": [26,137], "yawDeg": [-10,-22], "pitchDeg": [10,40], "fovDeg": [34,48], "ease": "easeInOutCubic"}},
+        {"id": "timber-district", "kind": "scene", "durationSec": 12, "day": 43, "view": "agents", "atmosphere": "mediterranean_noon",
+          "camera": {"kind": "orbit", "target": "seat:Agent-14", "distance": [105,64], "yawDeg": [-20,8], "pitchDeg": [30,23], "fovDeg": 43, "ease": "easeInOutCubic"}, "stageFocusSeat": "Agent-14"}
+      ],
+      "captions": [
+        {
+          "id": "ep1.ch2.c1",
+          "atSec": 2,
+          "holdSec": 13,
+          "text": "Five public works in eleven days. A market, a tavern, a temple, a church, a town hall. Most of the twenty give to each.",
+          "vo": { "id": "ep1_ch2_c1", "startSec": 2, "endSec": 15 }
+        },
+        {
+          "id": "ep1.ch2.c2",
+          "atSec": 17,
+          "holdSec": 13,
+          "text": "Day 43. The town hall needs 29 more timber. {Agent-14} delivers it.",
+          "vo": { "id": "ep1_ch2_c2", "startSec": 17, "endSec": 30 }
+        },
+        {
+          "id": "ep1.ch2.c3",
+          "atSec": 32,
+          "holdSec": 14,
+          "text": "Then eight others arrive with the same 29 timber. The engine turns each one away.",
+          "vo": { "id": "ep1_ch2_c3", "startSec": 32, "endSec": 46 }
+        },
+        {
+          "id": "ep1.ch2.c4",
+          "atSec": 48,
+          "holdSec": 12,
+          "text": "Nine agents saw the same gap and made the same decision on the same day.",
+          "vo": { "id": "ep1_ch2_c4", "startSec": 48, "endSec": 60 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep1.ch2.e1",
+          "atSec": 4,
+          "holdSec": 13,
+          "label": "Five civic monuments",
+          "value": "Completed Days 33, 34, 36, 41, 43 · 14–18 contributors each",
+          "source": {
+            "kind": "snapshot",
+            "day": 43,
+            "check": "ch2_five_monuments"
+          },
+          "open": {
+            "era": "act1",
+            "day": 43,
+            "lens": "city"
+          }
+        },
+        {
+          "id": "ep1.ch2.e2",
+          "atSec": 17,
+          "holdSec": 16,
+          "label": "Final delivery",
+          "value": "d43:e93 · Agent-14 delivers 29 timber to town hall",
+          "source": {
+            "kind": "event",
+            "day": 43,
+            "eids": ["d43:e93"],
+            "check": "ch2_delivery_d43_e93"
+          },
+          "open": {
+            "era": "act1",
+            "day": 43,
+            "lens": "agents",
+            "seat": "Agent-14",
+            "panel": "activity"
+          }
+        },
+        {
+          "id": "ep1.ch2.e3",
+          "atSec": 32,
+          "holdSec": 28,
+          "label": "Eight duplicate arrivals refused",
+          "value": "8 refusals (Agents 13, 17, 19, 3, 4, 11, 7, 20) · town hall project needs no more timber",
+          "source": {
+            "kind": "event",
+            "day": 43,
+            "eids": [
+              "d43:e125",
+              "d43:e140",
+              "d43:e156",
+              "d43:e169",
+              "d43:e178",
+              "d43:e191",
+              "d43:e206",
+              "d43:e240"
+            ],
+            "check": "ch2_refusals_d43"
+          },
+          "open": {
+            "era": "act1",
+            "day": 43,
+            "lens": "agents",
+            "seat": "Agent-14",
+            "panel": "activity"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 43,
+        "lens": "agents",
+        "seat": "Agent-14",
+        "panel": "activity"
+      }
+    },
+    {
+      "id": "ch3-the-day-nobody-woke",
+      "index": 3,
+      "title": "The day nobody woke",
+      "act": 1,
+      "days": [44, 46],
+      "lens": "trade",
+      "atmosphere": {
+        "from": "synthwave_dawn",
+        "to": "dawn_rise"
+      },
+      "durationSec": 60,
+      "shots": [
+        {"id": "quayside", "kind": "scene", "durationSec": 2, "day": 44, "view": "trade", "atmosphere": "synthwave_dawn",
+          "camera": {"kind": "orbit", "target": "seafront", "distance": 36, "yawDeg": [-81,-79], "pitchDeg": 5, "fovDeg": 49, "ease": "linear"}},
+        {"id": "sleeping-port", "kind": "scene", "durationSec": 17, "day": 45, "view": "trade", "atmosphere": "synthwave_dawn",
+          "camera": {"kind": "orbit", "target": "seafront", "distance": [36,25], "yawDeg": [-79,-60], "pitchDeg": [5,7], "fovDeg": 49, "ease": "easeInOutCubic"}},
+        {"id": "policy-carts", "kind": "scene", "durationSec": 20, "day": 45, "view": "trade", "atmosphere": "dawn_rise",
+          "camera": {"kind": "orbit", "target": "harborMouth", "distance": [31,63], "yawDeg": [77,39], "pitchDeg": [5,12], "fovDeg": 48, "ease": "easeInOutCubic"}, "layers": {"trade": true, "pawns": true}},
+        {"id": "all-corridors", "kind": "scene", "durationSec": 18, "day": 45, "view": "trade", "atmosphere": "dawn_rise",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": [108,395], "yawDeg": [24,3], "pitchDeg": [16,57], "fovDeg": 46, "ease": "easeInOutCubic"}},
+        {"id": "next-watch", "kind": "scene", "durationSec": 3, "day": 46, "view": "trade", "atmosphere": "dawn_rise",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 395, "yawDeg": [3,0], "pitchDeg": 57, "fovDeg": 46, "ease": "easeInOutCubic"}}
+      ],
+      "captions": [
+        {
+          "id": "ep1.ch3.c1",
+          "atSec": 2,
+          "holdSec": 15,
+          "text": "Day 45. All twenty are asleep. Not one is called.",
+          "vo": { "id": "ep1_ch3_c1", "startSec": 2, "endSec": 17 }
+        },
+        {
+          "id": "ep1.ch3.c2",
+          "atSec": 19,
+          "holdSec": 18,
+          "text": "The carts still run. Every transfer today was sent by a rule someone wrote days ago.",
+          "vo": { "id": "ep1_ch3_c2", "startSec": 19, "endSec": 37 }
+        },
+        {
+          "id": "ep1.ch3.c3",
+          "atSec": 39,
+          "holdSec": 19,
+          "text": "It is the only day in the hundred with no one awake. The city grows seven percent anyway.",
+          "vo": { "id": "ep1_ch3_c3", "startSec": 39, "endSec": 58 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep1.ch3.e1",
+          "atSec": 4,
+          "holdSec": 24,
+          "label": "Zero model calls",
+          "value": "0 wakes · 447 policies fired · 447 applied · 0 refused",
+          "source": {
+            "kind": "event",
+            "day": 45,
+            "check": "ch3_day45_policies"
+          },
+          "open": {
+            "era": "act1",
+            "day": 45,
+            "lens": "trade",
+            "filter": "policy"
+          }
+        },
+        {
+          "id": "ep1.ch3.e2",
+          "atSec": 24,
+          "holdSec": 34,
+          "label": "Automated trade and growth",
+          "value": "82 takes · 4 gives · 14 trader sales (0 by hand) · 23 buildings · score 97,509 → 104,571",
+          "source": {
+            "kind": "event",
+            "day": 45,
+            "check": "ch3_day45_transfers_and_score"
+          },
+          "open": {
+            "era": "act1",
+            "day": 45,
+            "lens": "trade",
+            "filter": "policy"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 45,
+        "lens": "trade",
+        "filter": "policy"
+      }
+    },
+    {
+      "id": "ch4-the-rules-start-building",
+      "index": 4,
+      "title": "The rules start building",
+      "act": 1,
+      "days": [50, 96],
+      "lens": "policies",
+      "atmosphere": "golden_harbor",
+      "durationSec": 68,
+      "shots": [
+        {"id": "offshore", "kind": "scene", "durationSec": 20, "day": 50, "view": "policies", "atmosphere": "golden_harbor",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 425, "yawDeg": [-55,-55], "pitchDeg": 24, "fovDeg": 44, "ease": "easeInOutCubic"}},
+        {"id": "port-expands", "kind": "scene", "durationSec": 4, "day": 70, "view": "policies", "atmosphere": "golden_harbor",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 425, "yawDeg": [-55,-55], "pitchDeg": 24, "fovDeg": 44, "ease": "easeInOutCubic"}},
+        {"id": "port-compounds", "kind": "scene", "durationSec": 4, "day": 75, "view": "policies", "atmosphere": "golden_harbor",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 425, "yawDeg": [-55,-55], "pitchDeg": 24, "fovDeg": 44, "ease": "easeInOutCubic"}},
+        {"id": "port-builds", "kind": "scene", "durationSec": 6, "day": 85, "view": "policies", "atmosphere": "golden_harbor",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 425, "yawDeg": [-55,-55], "pitchDeg": 24, "fovDeg": 44, "ease": "easeInOutCubic"}},
+        {"id": "policy-plate", "kind": "scene", "durationSec": 14, "day": 85, "view": "policies", "atmosphere": "golden_harbor",
+          "camera": {"kind": "orbit", "target": "seat:Agent-17", "distance": [85,58], "yawDeg": [-9,9], "pitchDeg": [39,28], "fovDeg": 42, "ease": "easeInOutCubic"}, "policyPlateSeat": "Agent-17"},
+        {"id": "million", "kind": "scene", "durationSec": 11, "day": 90, "view": "policies", "atmosphere": "golden_harbor",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 425, "yawDeg": [-55,-55], "pitchDeg": 24, "fovDeg": 44, "ease": "easeInOutCubic"}},
+        {"id": "last-expansion", "kind": "scene", "durationSec": 9, "day": 96, "view": "policies", "atmosphere": "golden_harbor",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 425, "yawDeg": [-55,-55], "pitchDeg": 24, "fovDeg": 44, "ease": "easeInOutCubic"}}
+      ],
+      "captions": [
+        {
+          "id": "ep1.ch4.c1",
+          "atSec": 2,
+          "holdSec": 15,
+          "text": "From here they mostly sleep. Across the hundred days they are awake for 853 of 2,000 agent-days.",
+          "vo": { "id": "ep1_ch4_c1", "startSec": 2, "endSec": 17 }
+        },
+        {
+          "id": "ep1.ch4.c2",
+          "atSec": 19,
+          "holdSec": 15,
+          "text": "Their rules do the building. Day 50: 26 new buildings. Day 70: 378. Day 85: 1,704. Day 96: 4,371.",
+          "vo": { "id": "ep1_ch4_c2", "startSec": 19, "endSec": 34 }
+        },
+        {
+          "id": "ep1.ch4.c3",
+          "atSec": 36,
+          "holdSec": 15,
+          "text": "Of every hundred buildings in this city, ninety-nine were placed by a rule.",
+          "vo": { "id": "ep1_ch4_c3", "startSec": 36, "endSec": 51 }
+        },
+        {
+          "id": "ep1.ch4.c4",
+          "atSec": 53,
+          "holdSec": 13,
+          "text": "Day 50: a score of 147 thousand. Day 90: 3.6 million.",
+          "vo": { "id": "ep1_ch4_c4", "startSec": 53, "endSec": 66 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep1.ch4.e1",
+          "atSec": 4,
+          "holdSec": 18,
+          "label": "Agent-days awake",
+          "value": "853 of 2,000 agent-days awake across Days 1–100",
+          "source": {
+            "kind": "aggregate",
+            "day": 100,
+            "check": "ch4_awake_agent_days"
+          },
+          "open": {
+            "era": "act1",
+            "day": 85,
+            "lens": "awake"
+          }
+        },
+        {
+          "id": "ep1.ch4.e2",
+          "atSec": 19,
+          "holdSec": 30,
+          "label": "Policy-driven construction",
+          "value": "64,259 of 64,995 placements by policy (98.9%) · D90–100: 36,965 policy vs 3 by hand · 36,105 firings",
+          "source": {
+            "kind": "event",
+            "day": 96,
+            "check": "ch4_policy_placements"
+          },
+          "open": {
+            "era": "act1",
+            "day": 85,
+            "lens": "policies",
+            "seat": "Agent-17"
+          }
+        },
+        {
+          "id": "ep1.ch4.e3",
+          "atSec": 50,
+          "holdSec": 17,
+          "label": "Compounding trajectory",
+          "value": "Score 146,989 (D50) · 823,401 (D75) · 3,581,281 (D90) · Agent-17 Day 100 wealth 798,676",
+          "source": {
+            "kind": "aggregate",
+            "day": 90,
+            "check": "ch4_scores_and_richest"
+          },
+          "open": {
+            "era": "act1",
+            "day": 85,
+            "lens": "policies",
+            "seat": "Agent-17"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 85,
+        "lens": "policies",
+        "seat": "Agent-17"
+      }
+    },
+    {
+      "id": "ch5-the-last-day",
+      "index": 5,
+      "title": "The last day",
+      "act": 1,
+      "days": [97, 100],
+      "lens": "city",
+      "curtain": {
+        "right": "awake",
+        "ratio": 0.5
+      },
+      "atmosphere": {
+        "from": "golden_harbor",
+        "to": "synthwave_dawn"
+      },
+      "durationSec": 65,
+      "shots": [
+        {"id": "great-houses", "kind": "scene", "durationSec": 17, "day": {"from": 97, "to": 99}, "view": "city", "atmosphere": "golden_harbor",
+          "camera": {"kind": "orbit", "target": "monument:great_house", "distance": 88, "yawDeg": [-47,-5], "pitchDeg": 19, "fovDeg": 44, "ease": "easeInOutCubic"}, "curtain": {"enabled": true, "x": 0.5, "leftView": "city", "rightView": "awake", "hairline": true}},
+        {"id": "reserve-order", "kind": "scene", "durationSec": 17, "day": 99, "view": "city", "atmosphere": "golden_harbor",
+          "camera": {"kind": "orbit", "target": "seat:Agent-2", "distance": [87,54], "yawDeg": [-5,14], "pitchDeg": [22,16], "fovDeg": 44, "ease": "easeInOutCubic"}, "curtain": {"enabled": true, "x": 0.5, "leftView": "city", "rightView": "awake", "hairline": true}},
+        {"id": "refund", "kind": "scene", "durationSec": 18, "day": 100, "view": "city", "atmosphere": "synthwave_dawn",
+          "camera": {"kind": "orbit", "target": "monument:great_house", "distance": [58,142], "yawDeg": [14,33], "pitchDeg": [16,29], "fovDeg": 44, "ease": "easeInOutCubic"}, "curtain": {"enabled": true, "x": 0.5, "leftView": "city", "rightView": "awake", "hairline": true}},
+        {"id": "last-thought", "kind": "scene", "durationSec": 13, "day": 100, "view": "city", "atmosphere": "synthwave_dawn",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 122, "yawDeg": 8, "pitchDeg": 20, "fovDeg": 40, "ease": "easeInOutCubic"}, "curtain": {"enabled": true, "x": 0.5, "leftView": "city", "rightView": "awake", "hairline": true}, "ceremony": "last_thought"}
+      ],
+      "captions": [
+        {
+          "id": "ep1.ch5.c1",
+          "atSec": 2,
+          "holdSec": 14,
+          "text": "Days 85 to 100. Eleven monuments in sixteen days. Each great house costs twice the one before.",
+          "vo": { "id": "ep1_ch5_c1", "startSec": 2, "endSec": 16 }
+        },
+        {
+          "id": "ep1.ch5.c2",
+          "atSec": 17,
+          "holdSec": 15,
+          "text": "It releases household and construction reserves for project deliveries on the final day.",
+          "quote": {
+            "seat": "Agent-2",
+            "day": 99,
+            "kind": "board_post"
+          },
+          "vo": { "id": "ep1_ch5_c2", "startSec": 17, "endSec": 32 }
+        },
+        {
+          "id": "ep1.ch5.c3",
+          "atSec": 34,
+          "holdSec": 16,
+          "text": "Day 100. Fifteen wake for the last time. The great house is finished with eighteen names on it. A watchtower is not, and its materials are returned.",
+          "vo": { "id": "ep1_ch5_c3", "startSec": 34, "endSec": 50 }
+        },
+        {
+          "id": "ep1.ch5.c4",
+          "atSec": 52,
+          "holdSec": 12,
+          "text": "Score: 11,050,909. Buildings: 65,075. Then the minds go quiet.",
+          "vo": { "id": "ep1_ch5_c4", "startSec": 52, "endSec": 64 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep1.ch5.e1",
+          "atSec": 4,
+          "holdSec": 26,
+          "label": "Great house escalation",
+          "value": "11 monuments (D85–100) · Great house book values 6,216 → 12,432 → 24,864 → 49,728 → 99,456 → 198,912",
+          "source": {
+            "kind": "snapshot",
+            "day": 100,
+            "check": "ch5_great_houses"
+          },
+          "open": {
+            "era": "act1",
+            "day": 100,
+            "lens": "city",
+            "curtain": { "right": "awake", "ratio": 0.5 }
+          }
+        },
+        {
+          "id": "ep1.ch5.e2",
+          "atSec": 34,
+          "holdSec": 30,
+          "label": "Final-day ledger",
+          "value": "15 awake · d100:e105391 great house (18 contributors, Agent-2) · d100:e105416 watchtower refunded · 511 policies · 190 signals · score 11,050,909 · 65,075 buildings",
+          "source": {
+            "kind": "event",
+            "day": 100,
+            "eids": ["d100:e105391", "d100:e105416"],
+            "check": "ch5_day100_final"
+          },
+          "open": {
+            "era": "act1",
+            "day": 100,
+            "lens": "city",
+            "curtain": { "right": "awake", "ratio": 0.5 }
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 100,
+        "lens": "city",
+        "curtain": {
+          "right": "awake",
+          "ratio": 0.5
+        }
+      }
+    },
+    {
+      "id": "ch6-three-hundred-days-of-consequence",
+      "index": 6,
+      "title": "Three hundred days of consequence",
+      "act": 2,
+      "days": [100, 400],
+      "lens": "score",
+      "atmosphere": {
+        "from": "synthwave_dawn",
+        "to": "dawn_rise"
+      },
+      "durationSec": 80,
+      "shots": [
+        {"id": "silence", "kind": "scene", "durationSec": 19, "day": {"from": 100, "to": 111, "ease": "linear"}, "view": "score", "atmosphere": "synthwave_dawn",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 355, "yawDeg": [-8,-19], "pitchDeg": 41, "fovDeg": 43, "ease": "linear"}, "layers": {"city": true, "scores": true}},
+        {"id": "eightfold", "kind": "scene", "durationSec": 10, "day": {"from": 111, "to": 155, "ease": "linear"}, "view": "score", "atmosphere": "synthwave_dawn",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 355, "yawDeg": [-19,-25], "pitchDeg": 41, "fovDeg": 43, "ease": "linear"}, "layers": {"city": true, "scores": true}},
+        {"id": "overtake", "kind": "scene", "durationSec": 9, "day": {"from": 155, "to": 167, "ease": "linear"}, "view": "score", "atmosphere": "synthwave_dawn",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 355, "yawDeg": [-25,-30], "pitchDeg": 41, "fovDeg": 43, "ease": "linear"}, "layers": {"city": true, "scores": true}},
+        {"id": "sibling", "kind": "scene", "durationSec": 8, "day": {"from": 167, "to": 167, "ease": "linear"}, "view": "score", "atmosphere": "synthwave_dawn",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 355, "yawDeg": [-30,-35], "pitchDeg": 41, "fovDeg": 43, "ease": "linear"}, "layers": {"city": true, "scores": true}},
+        {"id": "thirty-twofold", "kind": "scene", "durationSec": 7, "day": {"from": 167, "to": 259, "ease": "linear"}, "view": "score", "atmosphere": "dawn_rise",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 355, "yawDeg": [-35,-39], "pitchDeg": 41, "fovDeg": 43, "ease": "linear"}, "layers": {"city": true, "scores": true}},
+        {"id": "seventy-sevenfold", "kind": "scene", "durationSec": 7, "day": {"from": 259, "to": 400, "ease": "linear"}, "view": "score", "atmosphere": "dawn_rise",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": 355, "yawDeg": [-39,-43], "pitchDeg": 41, "fovDeg": 43, "ease": "linear"}, "layers": {"city": true, "scores": true}},
+        {"id": "east-at-first-light", "kind": "scene", "durationSec": 20, "day": 400, "view": "city", "atmosphere": "dawn_rise",
+          "camera": {"kind": "orbit", "target": "citadel", "distance": [355,244], "yawDeg": [-43,-96], "pitchDeg": [41,5], "fovDeg": [43,46], "ease": "easeInOutCubic"}}
+      ],
+      "captions": [
+        {
+          "id": "ep1.ch6.c1",
+          "atSec": 2,
+          "holdSec": 15,
+          "text": "No one is deciding anything now. Zero model calls for three hundred days.",
+          "vo": { "id": "ep1_ch6_c1", "startSec": 2, "endSec": 17 }
+        },
+        {
+          "id": "ep1.ch6.c2",
+          "atSec": 19,
+          "holdSec": 17,
+          "text": "Day 111: the score has doubled. Day 155: eight times. Day 259: thirty-two.",
+          "vo": { "id": "ep1_ch6_c2", "startSec": 19, "endSec": 36 }
+        },
+        {
+          "id": "ep1.ch6.c3",
+          "atSec": 38,
+          "holdSec": 18,
+          "text": "Day 167. It passes its sibling, the city that was ahead when the minds left.",
+          "vo": { "id": "ep1_ch6_c3", "startSec": 38, "endSec": 56 }
+        },
+        {
+          "id": "ep1.ch6.c4",
+          "atSec": 58,
+          "holdSec": 20,
+          "text": "Day 400. 851,682,811. Seventy-seven times what its makers saw.",
+          "vo": { "id": "ep1_ch6_c4", "startSec": 58, "endSec": 78 }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ep1.ch6.e0",
+          "atSec": 0,
+          "holdSec": 80,
+          "label": "Act II record scope",
+          "value": "City shown as built on Day 100. After that, only the score is recorded.",
+          "source": {
+            "kind": "continuation",
+            "day": 100,
+            "check": "ch6_act2_honesty"
+          },
+          "open": {
+            "era": "act2",
+            "day": 167,
+            "lens": "score",
+            "compareRunId": "astra-castle-n20-01"
+          }
+        },
+        {
+          "id": "ep1.ch6.e1",
+          "atSec": 18,
+          "holdSec": 24,
+          "label": "Six score doublings",
+          "value": "Doublings on Days 111, 128, 155, 195, 259 and 363 · Day 400: 851,682,811 (77.07×)",
+          "source": {
+            "kind": "continuation",
+            "day": 400,
+            "check": "ch6_doublings_and_d400"
+          },
+          "open": {
+            "era": "act2",
+            "day": 259,
+            "lens": "score",
+            "compareRunId": "astra-castle-n20-01"
+          }
+        },
+        {
+          "id": "ep1.ch6.e2",
+          "atSec": 38,
+          "holdSec": 40,
+          "label": "Sibling reversal (seed 1 vs seed 2)",
+          "value": "D100 13,780,860 vs 11,050,909 · D167 113,687,042 vs 113,970,777 · D400 519,490,949 vs 851,682,811",
+          "source": {
+            "kind": "continuation",
+            "day": 167,
+            "check": "ch6_sibling_reversal"
+          },
+          "open": {
+            "era": "act2",
+            "day": 167,
+            "lens": "score",
+            "compareRunId": "astra-castle-n20-01"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act2",
+        "day": 167,
+        "lens": "score",
+        "compareRunId": "astra-castle-n20-01"
+      }
+    }
+  ]
+}

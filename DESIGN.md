@@ -1,186 +1,88 @@
 ---
-name: ERiDU Archival Atlas Design System
-version: 1.0
-shadcn_style_reference: lyra + sera (crisp architectural 2–4px geometry + editorial serif/sans hierarchy)
-default_theme: parchment (light)
-alternate_theme: nocturnal-folio (dark)
-colors:
-  parchment:
-    background: "#f5efe3"        # Warm archival cotton vellum
-    surface: "#faf6ee"           # Raised map sheet / folio surface
-    surface_muted: "#ece4d3"     # Recessed band / table header / hover wash
-    foreground: "#1e1914"        # Iron-gall primary ink (≥ 13:1 on background)
-    foreground_secondary: "#574d41" # Sepia-slate secondary ink (≥ 6.8:1)
-    muted_foreground: "#786c5c"  # Cartographic annotation ink (≥ 4.6:1)
-    border: "#d5cbb8"            # Primary hairline engraving rule
-    border_strong: "#b8aa92"     # Active frame / divider emphasis
-    primary: "#24476e"           # Royal Lapis Indigo — single primary interactive accent
-    primary_foreground: "#faf6ee"
-    accent_warm: "#994226"       # Kiln Vermilion — Act II / critical editorial accent
-    accent_brass: "#846123"      # Tarnished Brass — quiet focal metric / rank highlight
-    destructive: "#a63128"       # Archival Carmine — refusals & errors only
-    ring: "#24476e"
-  nocturnal:
-    background: "#171411"        # Lamp-lit dark folio cloth
-    surface: "#1f1b17"           # Raised slate-umber sheet
-    surface_muted: "#29231d"     # Recessed band / hover wash
-    foreground: "#efe8da"        # Warm vellum ink (≥ 13:1)
-    foreground_secondary: "#bfb3a0" # Muted parchment ink (≥ 8.2:1)
-    muted_foreground: "#938674"  # Cartographic annotation ink (≥ 4.8:1)
-    border: "#362e26"            # Crisp hairline rule
-    border_strong: "#52463a"
-    primary: "#7ea6cf"           # Moonlight Lapis
-    primary_foreground: "#13171c"
-    accent_warm: "#d47652"       # Warm Terracotta — Act II accent
-    accent_brass: "#cca054"      # Muted Brass
-    destructive: "#d96359"
-    ring: "#7ea6cf"
-typography:
-  serif: '"Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif'
-  sans: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-  mono: '"IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace'
-  scale:
-    folio_title: { size: "18px", weight: 500, line_height: 1.2, family: "serif", tracking: "-0.01em" }
-    section_head: { size: "13px", weight: 600, line_height: 1.3, family: "sans", tracking: "0.005em" }
-    body: { size: "12.5px", weight: 400, line_height: 1.45, family: "sans" }
-    label: { size: "10.5px", weight: 500, line_height: 1.2, family: "sans", tracking: "0.06em", transform: "uppercase" }
-    metric_hero: { size: "17px", weight: 600, line_height: 1.15, family: "mono", numeric: "tabular-nums" }
-    metric_sm: { size: "12px", weight: 500, line_height: 1.2, family: "mono", numeric: "tabular-nums" }
-radius:
-  none: "0px"      # Hairline tabs, table rows, section dividers
-  xs: "2px"        # Badges, map plates, micro-controls, avatars
-  sm: "3px"        # Primary shadcn controls: buttons, inputs, toggle groups, triggers
-  md: "4px"        # Sheets, popovers, dropdowns, floating HUD rails & decks
-  lg: "6px"        # Full-screen modals / dialogs only (hard ceiling: NEVER > 6px, NEVER 999px pills!)
-spacing:
-  base: "4px"
-  control_height_sm: "28px"
-  control_height_md: "32px"
-  panel_padding: "16px"
-  section_gap: "12px"
-elevation:
-  flat: "none"
-  sheet: "0 1px 2px rgba(26, 20, 14, 0.08), 0 8px 24px -12px rgba(26, 20, 14, 0.16)"
-  popover: "0 2px 6px rgba(26, 20, 14, 0.10), 0 12px 28px -10px rgba(26, 20, 14, 0.22)"
+name: Project ERiDU Archival Atlas
+version: 2.0
+default_theme: parchment
+alternate_theme: nocturnal-folio
 ---
 
-# Project ERiDU — Archival Atlas Design System (`DESIGN.md`)
+# Open Eridu design guide
 
-> *"Good design is as little design as possible."* — Dieter Rams  
-> *"Simplicity isn't merely the absence of clutter; it's about bringing order to complexity."* — Jony Ive
+Open Eridu is the platform. Project ERiDU is the experience. The city stays in view as people move between rooms. Keep a single canvas mounted, let the daylight and house colours carry the scene, and give the controls the quiet precision of a printed atlas.
 
-## 1. Visual Thesis: Navigating an Ultra-Advanced Parchment Atlas
+## One palette
 
-ERiDU is not a generic SaaS dashboard, nor a neon-rimmed AI demo, nor a cluttered game HUD. It is an **ultra-advanced cartographic instrument**: warm archival cotton parchment overlaid with razor-sharp hairline geometry, classical editorial typography, and precision `shadcn/ui`-inspired interactive controls framing a sunlit 3D Mediterranean-Mesopotamian metropolis.
+The runtime source is `viewer/src/prototype/ui/tokens.css`. Every sheet and popover inherits the active theme.
 
-The 3D city is the hero. At least **88% of the viewport** remains clear, unobstructed map at rest. Every piece of interface chrome must behave like fine printed marginalia on an engraved atlas plate — understated, tactile, predictable in position, and completely silent until needed.
+| Token | Archival Parchment | Nocturnal Folio | Use |
+| --- | --- | --- | --- |
+| `--bg` | #f5efe3 | #121826 | Page |
+| `--surface` | #faf6ee | #182033 | Paper, controls and folios |
+| `--ink` | #1e1914 | #f3ede6 | Text and line art |
+| `--hairline` | rgba(30, 25, 20, 0.14) | rgba(243, 237, 230, 0.14) | 1px rules |
+| `--dawn-orange` | #f08a45 | #f08a45 | Sun, progress, active underline and one primary fill |
+| `--dawn-ink` | #a34a17 | #ffb46b | Warm emphasis on a contrasting surface (5.17:1 on `--bg` in light) |
+| `--lapis` | #24476e | #7ea6cf | Links, focus, selection, listings and data |
+| `--vermilion` | #994226 | #d47652 | Kiln Vermilion for Act II and recorded shortages |
 
----
+Use dark ink (`--primary-foreground`) on the Dawn Orange action (`--primary`) in both themes, and `var(--surface)` on `--accent-warm` (`.ui-btn--warm`, 5.49:1 in light). Reserve the #ffd9a3 to #e0703a gradient for the sun mark. Use lapis or ink for small text where warm ink falls below 4.5 to 1. House pigments follow each agent from the map to its crest. Pair colour with a label or a distinct glyph.
 
-## 2. Core Design Philosophy (Six Laws)
+### Layout zone tokens
 
-### Law I — Deference & Aggressive Subtraction (Apple HIG × Dieter Rams)
-- Before adding or keeping any text, icon, border, or pill, ask: **"What breaks for the human if we delete this?"**
-- If an element merely echoes status already visible elsewhere, **delete it**.
-- Default surfaces carry only the **essential orienting facts** (Which run? What day? What total score?). Everything analytical lives cleanly one click deeper.
+`viewer/src/prototype/ui/safe-area.ts` publishes the five HUD zone metrics (`--nav-h`, `--dock-h`, `--stage-h`, `--west-w`, `--east-w`; default `--nav-h: 44px`). HUD stylesheets read these tokens exclusively rather than hardcoding pixel offsets so zones yield in layout and never overlap.
 
-### Law II — Classic Architectural Craft (Zero AI-Slop Clichés)
-Explicitly **banned** across the entire application:
-- **NO blinking, pulsing, or breathing dots** (`animate-pulse`, pulsing green `LIVE` orbs, glowing era beacons). Status is communicated with crisp static typography, hairline rules, or clean geometric marks (`■`, `◆`, `—`).
-- **NO bubbly rounded pills or squircle bloat** (`border-radius: 999px`, `16px–26px` capsules). Corners stay architectural: **`2px`–`4px`** across HUD bars, buttons, tabs, badges, and sheets (`6px` hard ceiling on top-level dialogs).
-- **NO frosted neon glass or ambient glow halos** (`blur(28px) saturate(165%)`, glowing gold box-shadows, radial neon gradients). Parchment surfaces are crisp, high-opacity matte vellum (`rgba(245, 239, 227, 0.94)`) with hairline borders (`1px solid var(--border)`).
-- **NO box-inside-box nesting ("Card Soup").** A drawer or sheet is ONE surface plane. Separate its sections with **`1px` `<Separator />` hairlines** and generous vertical rhythm, never bordered cards nested inside bordered cards.
-- **NO rainbow progress bars or multi-color badge confetti.** Use iron-gall neutral ink for 95% of the UI, reserving **Lapis Indigo (`--primary`)** for interactive focus, **Kiln Vermilion (`--accent-warm`)** for Act II / era shift, and **Carmine (`--destructive`)** strictly for refusals and errors.
+## Type and geometry
 
-### Law III — Predictable Fixed Spatial Grammar (Four Cartographic Zones)
-Humans must always know *exactly* where to look without scanning the screen. Every control belongs to **exactly one** of four fixed marginalia zones:
+Use Newsreader for titles and captions, Inter for controls and prose, and IBM Plex Mono with tabular figures for quantities, ranks and dates. Use sentence case. Keep proper names and the locked wordmark intact. Set room labels at 13px, medium weight, and the platform name at 17px. Keep buttons at least 44px tall on touch screens.
 
-| Zone | Screen Edge | Exclusive Responsibility | Strictly Forbidden Here |
-| :--- | :--- | :--- | :--- |
-| **1. North Marginalia** | Top edge (single quiet `44px` strip) | **Identity & Primary Value:** Active run selector (`Model · N=20`), single canonical Score (`15.0M · 1.1×`), and 3 quiet right actions (`Tools ▾` popover, `+ Run`, `Theme`). | Secondary floating pill bars beneath it, duplicate Day/Gain/0-LLM readouts, truncated era sentences, duplicate nav icons. |
-| **2. West Index Rail** | Left edge (`44px` vertical strip) | **Predictable Navigation:** 5 quiet icon destinations with crisp tooltips — `Lenses (1–5)`, `Citizens (G)`, `Economy (E)`, `Run Lab (Shift+N)`, `Display`. | Badges stacked on every icon, floating labels, oversized rounded squircle tiles. |
-| **3. South Chronometer** | Bottom edge (clean drafting strip) | **Time & Era Control:** Play/Pause, `Day X / Y`, Speed `ToggleGroup` (`1× 2× 4× 8×`), `Act I / Act II` switch, `Production ▾` pop-out trigger, and clean scrubber rail. | Duplicate Score / Gain / ×D100 / 0-LLM KPI badges, floating mid-bottom captions, double-printed `Non-Spatial E2` disclaimers. |
-| **4. East Folio Sheet** | Right edge (`368px` contextual sheet; `388px` form sheet for New Run Studio) | **Probed Depth:** Opens ONLY when an Agent, Building, or Run Studio is selected. Single hairline-divided vellum folio. | Permanently open clutter, stacked KPI boxes pushing content below the fold. |
+Use 1px rules, square table rows, 2–4px control corners and a maximum 6px radius. Separate sections with space and rules. Avoid pills, nested boxes, glowing controls, stacked shadows, pulsing indicators and ornamental gradients. Provide a visible keyboard focus ring and honour reduced motion.
 
-### Law IV — Single Source of Truth (Zero Data Duplication)
-Every piece of telemetry has **one and only one** visible home at rest:
-- **Run Name & Model** → North Marginalia (left)
-- **City Score (& Act II multiplier)** → North Marginalia (left, right beside Run Name)
-- **Current Day & Era (`Act I` / `Act II`)** → South Chronometer (bottom)
-- **Live Running Experiments Count** → Quiet inline status text inside North Marginalia (opens Mission Control drawer on click; NO persistent floating pill in the bottom-right corner!)
-- **Non-Spatial Engine Note (`E2`)** → Subtle `i` info popover on the Act/Era label (not stamped twice on screen)
-- **Agent Awake/Asleep & Day Breakdown** → Once in the Agent Folio subtitle and once as a single-line Trace summary (never duplicated as pills + boxes + filter chips)
+## One city, five rooms
 
-### Law V — Progressive Disclosure (Full Research Depth, Zero Default Noise)
-Not a single capability is removed. Depth is cleanly layered behind shadcn-style triggers:
-- **Level 0 (Default Atlas):** Map + 3 quiet marginalia edges (`North`, `West`, `South`).
-- **Level 1 (Contextual Probe):** Click a citizen, building, `Production ▾`, `Tools ▾`, or `Browse Runs` → clean hairline Sheet/Popover reveals structured high-signal data immediately above the fold.
-- **Level 2 (Forensic Expansion):** Inside the East Folio or Production Stage, expand `More metrics ▾`, `Compute ledger ▾`, `Anomaly jumps ▾`, or click any policy `TraceLine` to inspect full E-10 source code & signal reads.
+Home leaves at least 60% of the desktop city visible. Its bottom-left sheet is at most 440px wide. The 220px lockup leads to the featured episode and two 44px doors: **Watch Episode 1** (the one filled primary) and **Explore a city** (outline, same width). Research and Studio live in the north bar. Dragging or scrolling the map dismisses the sheet in 240ms without resetting the camera.
 
-### Law VI — `shadcn/ui` Interactive Primitive Discipline
-All interactive controls follow official `shadcn/ui` composition & token rules (adapted natively for ERiDU's Preact 11 runtime in `viewer/src/prototype/ui/`):
-- **Semantic CSS variables** (`--background`, `--foreground`, `--card`, `--popover`, `--primary`, `--secondary`, `--muted`, `--muted-foreground`, `--accent`, `--border`, `--input`, `--ring`, `--radius`) mapped identically across Light (Parchment default) and Dark (Nocturnal Folio).
-- **Consistent control heights:** `28px` (`sm` HUD chrome) and `32px` (`default` sheet/form controls) — buttons, selects, inputs, and toggle groups always align to the pixel.
-- **Canonical primitives:** `Button` (`default | secondary | outline | ghost | destructive`), `ToggleGroup` (speeds, Act switch, filters), `Tabs` (underline hairline tabs, never bordered pill rows), `Separator` (`1px` hairline rule), `Collapsible` (progressive disclosure), `Popover` (`Tools`, `Display`, `Info`), `Sheet` (East Folio), `Trace` / `TraceLine` (chronological agent wake steps), `Empty`.
-- **Uniform 4px/8px spacing** via `gap` (never ad-hoc margin hacks).
-- **Accessible keyboard focus:** crisp `2px solid var(--ring)` with `2px` offset (`:focus-visible`).
+Watch introduces the featured run. Explore keeps the lens controls west, the selection folio east and playback south. Research opens the findings chapters on the right, with a dimmed city alongside. Studio indexes the existing creator tools over the current shot. Keep recorded events separate from illustrative motion. Label Day 100 records when the timeline enters Act II.
 
----
+At 900px and above, the 44px north bar centres four room links with a 2px orange underline. Below 900px, move them into a persistent 56px bottom bar plus the safe area. Limit Home to 56vh. Lens exposes eight lenses and the deeper views in two taps. Allow full-height sheets to scroll as one page.
 
-## 3. Component Blueprints (Key Redesign Targets)
+## The single card exception
 
-### A. North Marginalia (`TopNavigationBar`)
-- **Height:** `44px`, crisp parchment sheet (`rgba(245, 239, 227, 0.94)`), `1px solid var(--border)`, `4px` radius, `12px` inset from top/right edges (aligned cleanly beside the `44px` West Rail).
-- **Left Group:**
-  1. Run Trigger (`Button` ghost/outline): subtle lab monogram + **`GPT-6.2 Astra`** (Serif/Sans crisp medium) + muted `N=20` + subtle chevron `▾` → opens `RunSelectorFunnel`.
-  2. Hairline vertical `<Separator />`.
-  3. **Canonical Score:** Tabular mono **`15.0M`** (plus quiet muted `1.1×` in Act II; hover tooltip shows exact score & daily delta).
-  4. *(Conditional, only when local live runs > 0)* Hairline separator + quiet text button `Live (3)` (NO green blinking dot!) → toggles `LiveActivityDock`.
-- **Right Group (Max 3 controls):**
-  1. **`Tools ▾`** (`Popover` trigger): houses `City Craft (L1–L10 & Roads)`, `Studio Card`, `Split Compare`, `Photo Mode (H)`, `Share / BibTeX`, and `Legend`. *(Eliminates the entire floating secondary `City Craft | Studio | Photo | Share` bar!)*
-  2. **`New Run`** (`Button` outline/secondary, compact `+ Run` — opens `NewRunStudio`).
-  3. **`Theme`** (`Button` ghost icon — switches Parchment ↔ Nocturnal Folio).
+The Agent Player Card is the only card pattern. It replaces the citizen inspector header. All other collections use lists, tables or sheets. Never add a separate player-card launcher.
 
-### B. East Folio — Agent Inspector (`AgentInspectorDrawer`)
-- **Width:** `368px`, crisp parchment folio (`var(--surface)`), `1px solid var(--border)`, `4px` radius.
-- **Top Utility Bar (32px):** `#4 / 20` muted mono + `◀ ▶` ghost icon buttons on left · `Locate`, `Dossier`, `×` ghost icon buttons on right. Hairline `<Separator />`.
-- **Compact Identity Header (56px):**
-  - `40×40px` crisp framed (`2px` radius) character portrait (NO decorative building artwork thumbnail!).
-  - **Title:** **`Teal`** in Editorial Serif (`18px`, weight `500`) + muted mono `Agent-6`.
-  - **Single Subtitle:** `Master Mason · Awake` (plain sepia text — NO duplicate `Sovereign Guildmaster` pill, NO glowing `AWAKE` badge, NO `Player Card →` pill, NO district `(1,-1)` coordinate noise!).
-- **Single Hairline Keyline Strip (52px — ZERO nested boxes, ZERO rainbow bars):**
-  - 3 equal columns separated by `1px` vertical hairlines:
-    - **`678k`** `Wealth (5.8%)`
-    - **`86%`** `Automated · 25 pol`
-    - **`15.5k`** `Workers`
-  - Subtle inline toggle right underneath: `More metrics ▾` → expands a clean hairline row for `Coin (36.2k)` · `Compute (90)` · `Buildings (4.15k)`.
-- **4 Crisp Underline Tabs (shadcn `TabsList`, `34px` height, `0px` radius bottom rule):**
-  - `Activity` (Trace & Actions) · `Policies (25)` · `Messages (106)` · `Assets` (Buildings, Stock & Signals).
-- **Clean `Activity` / Wake Trace Body (Immediately Above the Fold!):**
-  - **Single calm summary line:** `Day 100 · Medium effort · 3 manual · 8 policies · 4 refusals`
-  - **Compact utility strip:** Quiet inline `ToggleGroup` filter (`All | Manual | Policies | Refusals`) + two subtle disclosure triggers: `Compute 90 cr ▾` and `Jumps ▾` (revealing Refusal / First Sleep / Peak Nodes jumps on click!).
-  - **Immediate `Trace` list:** Clean hairline-separated chronological `TraceLine` rows visible right at the top of the drawer — click any row to expand E-10 trigger/branch source & signal reads inside a clean parchment `CodeBlock`.
+The full 5∶7 card is 344 × 482px in a 368px folio. Show the house crest, name, rank and state, a plan of the district, four comparable measures, the ten goods in production order, signature policies and four actions. Keep Activity, Policies, Messages and Assets immediately below. Rank navigation stops at each end.
 
-### C. South Chronometer (`BottomTimelineDeck`)
-- **Single-Row Control Header (`34px`) + Clean Drafting Scrubber Track:**
-  - Left: `Play / Pause` (`Button` primary/outline, `28px`, `3px` radius) · `◀` **`Day 101`** `/ 400` `▶` · Speed `ToggleGroup` (`1× 2× 4× 8×`) · quiet `Tour ▾` popover.
-  - Right: `Act I | Act II` crisp segmented `ToggleGroup` (or subtle mode switch) + `Production ▾` outline trigger + tiny `i` tooltip icon for the `Non-Spatial E2` archival note.
-  - **Removed from collapsed bar:** Duplicate `SCORE 15.0M`, `GAIN +1.24M/d`, `×D100 1.1×`, `LLM 0`, `End · D400` clutter, and redundant bottom/canvas `Illustrative spatial layout` strips! All deep telemetry lives inside the expandable `Production` stage (1 click!).
+In Citizens, use the same design at 220 × 308px, scaled to two columns on phones. Retain the crest, plan, wealth share and three largest holdings. Lift 2px on hover. Enter over 200ms from 8px below, with no tilt or flip. Show exact quantities on demand and draw inventory ticks only from recorded listing and shortage data.
 
-### D. 3D Map Overlays (Speech Bubbles & District Plates)
-- Styled as crisp **engraved cartographic plates** (`2px` radius, parchment ground `#faf6ee`, `1px solid #b8aa92`, dark iron-gall ink `#1e1914`, zero glow/blur haze).
-- At rest, keep simultaneous speech callouts restrained (max 2–3 calm minimal plates showing Name + concise excerpt; full details on hover/click) so the 3D city architecture dominates.
+## Materials
 
----
+Locked architectural direction: **Eridu meets Imperial Rome, as a classical Mediterranean port.** Stepped civic podium terraces (ziggurat plinths), glazed lapis frieze bands (≤ 5% of any façade), and Dawn sunlight over the sea carry classical Roman forms: fluted travertine columns, triangular pediments with dentil cornices, coffered arches, ribbed Pantheon domes, peristyle Great Houses, macellum porticos, and aqueduct arcades. Buildings carry **no floating or spinning ring ornaments**; grounded mechanisms (pennants, windmills, waterwheels, jib cranes, and fountain jets) remain.
 
-## 4. Do's and Don'ts Checklist (Enforced on Every PR & Review)
+All ten seamless WebP PBR texture sets live under `viewer/public/textures/roman/` (`*_albedo.webp` in sRGB + `*_normal.webp` in linear OpenGL `+Y`):
 
-| Do | Don't |
-| :--- | :--- |
-| Default to warm archival parchment (`#f5efe3` / `#faf6ee`) with iron-gall ink (`#1e1914`). | Default to dark glowing glassmorphism with amber neon halos. |
-| Use architectural `2px–4px` radii (max `6px` on dialogs). | Use `999px` pill buttons, `20px` bubble docks, or Apple squircle blobs. |
-| Indicate live/awake state with quiet typography or a static geometric mark. | Use blinking, pulsing, or throbbing dots anywhere in the UI. |
-| Separate sections with `1px` `<Separator />` hairlines and whitespace. | Nest bordered cards inside bordered cards ("card soup"). |
-| Show every datum (Score, Day, Era, Awake) in **one** fixed zone. | Repeat Score, Gain, Multiplier, or `AWAKE` across 2–3 places simultaneously. |
-| Put primary content (Trace steps, Policies, Messages) immediately above the fold. | Stack 5–10 rows of KPI boxes and filter bars that push real content off-screen. |
-| Tuck secondary tools (`City Craft`, `Studio`, `Photo`, `Share`, `Compute Ledger`, `Jumps`) behind crisp `Popover` / `Collapsible` triggers. | Float secondary toolbars or persistent live-activity pills over the 3D map. |
+| Role | Hex | Texture pair (`viewer/public/textures/roman/`) | Primary use |
+| --- | --- | --- | --- |
+| Travertine ashlar | `#E6D9BF` | `travertine_ashlar_albedo.webp`, `travertine_ashlar_normal.webp` | Civic podiums, fluted columns, ashlar walls, harbor quays |
+| Stucco / limewash | `#EAD2A8` / warm `#E3BE8E` | `stucco_plaster_albedo.webp`, `stucco_plaster_normal.webp` | Houses, insulae, plastered courtyards |
+| Terracotta imbrex/tegula | `#B9573A` → weathered `#A9604A` | `terracotta_tiles_albedo.webp`, `terracotta_tiles_normal.webp` | Pitched roofs (UV `v` runs down-slope so ribs drain correctly) |
+| Via basalt flagstone | `#47423D` (curb `#D8CCB4`) | `roman_flagstone_albedo.webp`, `roman_flagstone_normal.webp` | Roads, avenues, plazas, recessed lapis curb inlays |
+| Meadow terrain | `#9AA36A` / dry `#B7A874` | `terrain_meadow_albedo.webp`, `terrain_meadow_normal.webp` | Terrain base with two-scale rotation blend and distant normal fade |
+| Farmland loam | `#8C6A48` | `farmland_loam_albedo.webp`, `farmland_loam_normal.webp` | Agricultural field parcels and tilled earth |
+| Coastal rock | `#B9AE98` | `coastal_rock_albedo.webp`, `coastal_rock_normal.webp` | Outcrops, breakwater moles, cliffs, foundations |
+| Mediterranean foliage | olive `#7E8B5A`, cypress `#3F5236`, pine `#56683F` | `mediterranean_foliage_albedo.webp`, `mediterranean_foliage_normal.webp` | Volumetric stone pine, cypress, and olive crowns |
+| Roman timber | `#6B4E35` | `roman_timber_albedo.webp`, `roman_timber_normal.webp` | Roof rafters, harbor cranes, docks, timber framing |
+| Eridu lapis frieze | `#24476E` / glaze `#2E4C8A` | `eridu_lapis_frieze_albedo.webp`, `eridu_lapis_frieze_normal.webp` | Signature frieze bands, podium courses, recessed road curbs |
+
+Flat accent tints (no separate texture map):
+
+| Role | Hex | Use |
+| --- | --- | --- |
+| Pompeian red (≤ 3%) | `#9C3A2B` | Door panels, interior frieze accents |
+| Burnished bronze | `#9A7838` | Dome ribs, finials, civic statuary, fittings |
+| Verdigris bronze | `#5D7E6C` | Monumental ribbed domes and weathered roof crests |
+
+### Material rules
+
+- **No extra material slots:** Upgrade existing procedural `CanvasTexture` slots in place via `ImageBitmapLoader` during post-reveal idle (`colorSpace`, `RepeatWrapping`, mipmaps, and anisotropy preserved) so boot shader compilation stays flat.
+- **Scale and normal restraint:** Tile meadow at ~6 m per tile with `normalScale` `0.18–0.25`, fading to `0` beyond 150 m. Orient terracotta roof UVs down-slope along `v`.
+- **Single-CTA discipline:** Keep Dawn Orange (`#f08a45`) reserved for **one** filled primary CTA per screen, progress indicators, and active room underlines. Secondary controls, `D100` era threshold chips, and active toggle states use crisp outlines (`#24476E` Lapis or `--dawn-ink`) with dark ink or high-contrast text.
+- **Goods are painted; controls are line art:** Controls, states, lenses, and screens share a unified `1.5px` stroke grammar (`fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"`). Goods use the painted gouache set (`public/icons/resources/{good}.webp`, rendered by `GoodIcon` at `>= 24px` with the good's name); monochrome line glyphs (`GoodGlyph`) remain strictly for map ink.
+- **Monospace restraint:** Reserve `IBM Plex Mono` strictly for numbers, IDs, coordinates, dates, and counts—keep prose words (`agents`, `of`, labels) in `Inter`.

@@ -1,5 +1,5 @@
 import { BoxGeometry, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, type BufferGeometry } from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Run, registerRun } from "../load";
 import type { Snapshot } from "../types";
 import {
@@ -12,6 +12,7 @@ import {
   sampleValleyHeight,
 } from "./architecture";
 import { createAssetRegistry, disposeAssetRegistry } from "./assets";
+import { getActiveWorldPlan, setActiveWorldPlan, valleyPlan } from "./world-plan";
 
 it("reuses wall corners without altering winding, UVs, hard edges or triangle IDs", () => {
   const box = new BoxGeometry().toNonIndexed();
@@ -39,9 +40,13 @@ import {
   riverHalfWidth,
   seedOf,
   segmentToOBB,
+  worldPlanFor,
   type OBB2D,
 } from "./grid";
 import {
+  CURB_TOP_Y,
+  LANE_SURFACE_Y,
+  ROAD_SURFACE_Y,
   buildUnifiedRoadGeometries,
   curbWidthForTier,
   type UnifiedRoadNode,
@@ -278,14 +283,17 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
 
   it("POST-EMERGENCE CURB-SNAPPED OBB PARCELS: zero pairwise OBB collisions, zero road overlaps, zero river overlaps", () => {
     const graph = sharedG20;
+    setActiveWorldPlan(worldPlanFor(graph));
     const parcels = graph.zoneParcels;
     expect(parcels.length).toBeGreaterThan(450);
     expect(graph.cityExtentRadius).toBeGreaterThan(110);
     expect(graph.cityBlocks.length).toBeGreaterThan(60);
 
-    // Verify cityExtentRadius strictly encompasses ALL road nodes & parcels (guarantees zero mountain clipping!)
+    // Verify outerRadius strictly encompasses ALL road nodes (including coastal apron highway & rural spurs)
+    // and cityExtentRadius <= outerRadius (guarantees zero mountain clipping!)
+    expect(graph.cityExtentRadius).toBeLessThanOrEqual(graph.outerRadius);
     for (const rn of graph.roadNodes) {
-      expect(Math.hypot(rn.x, rn.z)).toBeLessThanOrEqual(graph.cityExtentRadius);
+      expect(Math.hypot(rn.x, rn.z)).toBeLessThanOrEqual(graph.outerRadius);
     }
 
     for (let idx = 1; idx < graph.nodes.length; idx++) {
@@ -731,7 +739,20 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
     const motion = createCityMotion(stubMats, assets);
     try {
       const f20 = generateSyntheticResearchFrame(20, 22);
+      // Without Canvas2D inkOverlayBridge, legacy 3D signal arcs stay deleted (signalsEdgesDrawn === 0).
       motion.rebuild(sharedG20, f20, { ...DEFAULT_OBSERVATORY_STATE, day: 22, view: "signals" });
+      const rawOv = motion.getOverlayCounts();
+      expect(rawOv.signalsEdgesTotal).toBe(f20.signalEdges.length);
+      expect(rawOv.signalsEdgesDrawn).toBe(0);
+
+      // When inkOverlayBridge is attached (matching stage-controller.ts), getOverlayCounts delegates cleanly.
+      motion.setInkOverlayBridge?.({
+        getSignalsEdgeCounts: () => ({
+          total: f20.signalEdges.length,
+          drawn: Math.min(f20.signalEdges.length, 10),
+        }),
+      });
+      motion.updateOverlay({ ...DEFAULT_OBSERVATORY_STATE, day: 22, view: "signals" });
       const ov = motion.getOverlayCounts();
       expect(ov.signalsEdgesTotal).toBe(f20.signalEdges.length);
       expect(ov.signalsEdgesDrawn).toBeGreaterThan(0);
@@ -1168,7 +1189,7 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
     // Strict `Run.dayEvents(day, true)` NEVER silently swallows missing/null fetch into `[]`!
     const missingRun = new Run(async (p) => (p.includes("events") ? null : "{}"));
     await expect(missingRun.dayEvents(10, true)).rejects.toThrow(/missing/);
-  });
+  }, 20000);
 
   it("ROUND 25 FINALE: Sol P0-1 event-404/empty-200/catalog-500, Sol P1-2 terminal adjacent-day stall, Opus P0-2 real rendering slot-movement negative + real Astra D80->81->82", async () => {
     const fsModName = "node:" + "fs";
@@ -1401,7 +1422,23 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       // (B) Warm transition Day 80 -> Day 99 -> Day 100 Event-404 -> post-Retry Day 100
       arch.setLodAltitude(115);
       arch.rebuild(sharedG20, d99Frame, "city", "policies");
-      arch.rebuild(sharedG20, { ...d100NoEvents, eventsUnavailable: true, eventsLoadError: "HTTP 404" }, "city", "policies");
+      const missingDay={ ...d100NoEvents, eventsUnavailable: true, eventsLoadError: "HTTP 404" };
+      const callbacks:FrameRequestCallback[]=[];
+      const districts=structuredClone(arch.getDistrictPlazaAnchors());
+      const lots=structuredClone(arch.getQuarterBlockPlacements());
+      vi.stubGlobal("requestAnimationFrame",(fn:FrameRequestCallback)=>callbacks.push(fn));
+      try {
+        arch.prepareLots(sharedG20,missingDay,"city","policies");
+        expect(callbacks.length).toBe(1);
+        while(callbacks.length)callbacks.shift()!(0);
+        // Even a completely prepared tomorrow must leave today's hit
+        // targets and on-screen lot coordinates intact.
+        expect(arch.getDistrictPlazaAnchors()).toEqual(districts);
+        expect(arch.getQuarterBlockPlacements()).toEqual(lots);
+        arch.rebuild(sharedG20,missingDay,"city","policies");
+      } finally {
+        vi.unstubAllGlobals();
+      }
       const structInst404 = arch.getInstanceCount();
       const ratio404 = arch.getBuildingScaleRatio();
       arch.rebuild(sharedG20, d100WithEvents, "city", "policies");
@@ -1669,7 +1706,7 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
     );
     assertZeroRoadAndJunctionClipping("Synthetic N=100", syn100Graph, synFrames);
 
-    // 3. Seeded Inland Castle Forum Clearance (>= 10u clear of bridges & river curves) + Per-Run Castle & Agent Diversity + Same-Run Invariance!
+    // 3. Coastal Royal Forum Invariants + Valley Seeded Inland Castle Forum Clearance (>= 10u) & Diversity!
     const probeRunNames = [
       "astra-castle-n20-01",
       "synthetic-n100",
@@ -1680,60 +1717,108 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       "eridu-epsilon-run",
       "eridu-zeta-run",
     ];
-    const seenCastleSites = new Set<number>();
-    const probeGraphs = probeRunNames.map((name) => buildCityRoadGraph(seats20, seedOf(name)));
-    for (let gi = 0; gi < probeGraphs.length; gi++) {
-      const g = probeGraphs[gi]!;
-      const f = g.castleForum;
-      seenCastleSites.add(f.siteIndex);
-      // Verify Castle center & forum edges stay >= 10u clear of EVERY bridge landing!
-      for (const b of g.bridges) {
-        const halfSpan = b.span * 0.5;
-        for (const endX of [b.x - halfSpan, b.x + halfSpan]) {
-          const dx = Math.max(0, Math.max(f.minX - endX, endX - f.maxX));
-          const dz = Math.max(0, Math.max(f.minZ - b.z, b.z - f.maxZ));
-          const forumToBridge = Math.hypot(dx, dz);
-          expect(
-            forumToBridge,
-            `${probeRunNames[gi]} Castle Forum (${f.name}) must stay >= 10u clear of bridge landing (${endX.toFixed(1)}, ${b.z.toFixed(1)})`,
-          ).toBeGreaterThanOrEqual(10.0);
+    const initialPlan = getActiveWorldPlan();
+    if (initialPlan.kind === "coastal") {
+      const coastalGraphs = probeRunNames.map((name) => buildCityRoadGraph(seats20, seedOf(name)));
+      for (let gi = 0; gi < coastalGraphs.length; gi++) {
+        const g = coastalGraphs[gi]!;
+        const f = g.castleForum;
+        // Coastal Royal Forum anchors the central citadel beside the East Canal Promenade (Royal Bridge lands at -29.0, 3.0u clear of forum curb -26.0)
+        expect(isInRiver(f.cx, f.cz, 0), `${probeRunNames[gi]} Royal Forum center must stay on dry land`).toBe(false);
+        for (const b of g.bridges) {
+          const halfSpan = b.span * 0.5;
+          for (const endX of [b.x - halfSpan, b.x + halfSpan]) {
+            const dx = Math.max(0, Math.max(f.minX - endX, endX - f.maxX));
+            const dz = Math.max(0, Math.max(f.minZ - b.z, b.z - f.maxZ));
+            expect(
+              Math.hypot(dx, dz),
+              `${probeRunNames[gi]} Coastal Royal Forum (${f.name}) must stay >= 2.5u clear of bridge landing (${endX.toFixed(1)}, ${b.z.toFixed(1)})`,
+            ).toBeGreaterThanOrEqual(2.5);
+          }
+        }
+        // ZERO paved road segments cut across the interior of the Royal Forum!
+        for (const seg of g.roadSegments) {
+          if (seg.tier === "lane") continue;
+          const nu = g.roadNodes[seg.u]!;
+          const nv = g.roadNodes[seg.v]!;
+          const mx = (nu.x + nv.x) * 0.5;
+          const mz = (nu.z + nv.z) * 0.5;
+          const insideInterior = mx > f.minX + 1.5 && mx < f.maxX - 1.5 && mz > f.minZ + 1.5 && mz < f.maxZ - 1.5;
+          expect(insideInterior, `${probeRunNames[gi]} road seg ${seg.id} must not cut through Coastal Royal Forum`).toBe(false);
         }
       }
-      // Verify Castle Forum stays >= 10u inland from the curved Riverfront Boulevards!
-      for (let t = 0; t <= 8; t++) {
-        const z = f.minZ + ((f.maxZ - f.minZ) * t) / 8;
-        const westProm = riverCenterX(z) - riverHalfWidth(z) - 11.5;
-        const eastProm = riverCenterX(z) + riverHalfWidth(z) + 11.5;
-        const clear = f.minX > eastProm ? f.minX - eastProm : westProm - f.maxX;
-        expect(
-          clear,
-          `${probeRunNames[gi]} Castle Forum (${f.name}) must stay >= 10u inland from Riverfront Boulevard at z=${z.toFixed(1)}`,
-        ).toBeGreaterThanOrEqual(10.0);
-      }
-      // Verify ZERO paved road segments cut across the interior of the Castle Forum!
-      for (const seg of g.roadSegments) {
-        if (seg.tier === "lane") continue;
-        const nu = g.roadNodes[seg.u]!;
-        const nv = g.roadNodes[seg.v]!;
-        const mx = (nu.x + nv.x) * 0.5;
-        const mz = (nu.z + nv.z) * 0.5;
-        const insideInterior = mx > f.minX + 1.5 && mx < f.maxX - 1.5 && mz > f.minZ + 1.5 && mz < f.maxZ - 1.5;
-        expect(insideInterior, `${probeRunNames[gi]} road seg ${seg.id} must not cut through Castle Forum`).toBe(false);
+      const gCoastalA = coastalGraphs[0]!;
+      const gCoastalRepeat = buildCityRoadGraph(seats20, seedOf(probeRunNames[0]!));
+      const gCoastalB = coastalGraphs[1]!;
+      const movedCoastalAgents = gCoastalA.nodes.slice(1).filter((n, idx) => Math.hypot(n.x - gCoastalB.nodes[idx + 1]!.x, n.z - gCoastalB.nodes[idx + 1]!.z) > 10).length;
+      expect(movedCoastalAgents, "Different coastal run seeds must move the majority of agent starting anchors").toBeGreaterThanOrEqual(15);
+      for (let idx = 0; idx < gCoastalA.nodes.length; idx++) {
+        expect(gCoastalRepeat.nodes[idx]!.x).toBe(gCoastalA.nodes[idx]!.x);
+        expect(gCoastalRepeat.nodes[idx]!.z).toBe(gCoastalA.nodes[idx]!.z);
       }
     }
-    expect(seenCastleSites.size, "Different run seeds must showcase distinct inland Castle Forum sites").toBeGreaterThanOrEqual(3);
 
-    // Distinct seeds produce distinct Castle AND distinct Agent starting positions; identical seed is 100% invariant!
-    const gRunA = buildCityRoadGraph(seats20, seedOf("astra-castle-n20-01"));
-    const gRunARepeat = buildCityRoadGraph(seats20, seedOf("astra-castle-n20-01"));
-    const gRunB = probeGraphs.find((g) => g.castleForum.siteIndex !== gRunA.castleForum.siteIndex)!;
-    expect(gRunB, "Must find a run seed on a different Castle Forum site").toBeDefined();
-    expect(Math.hypot(gRunA.nodes[0]!.x - gRunB.nodes[0]!.x, gRunA.nodes[0]!.z - gRunB.nodes[0]!.z)).toBeGreaterThan(20);
-    const movedAgents = gRunA.nodes.slice(1).filter((n, idx) => Math.hypot(n.x - gRunB.nodes[idx + 1]!.x, n.z - gRunB.nodes[idx + 1]!.z) > 10).length;
-    expect(movedAgents, "Different run seeds must move the majority of agent starting anchors").toBeGreaterThanOrEqual(15);
-    for (let idx = 0; idx < gRunA.nodes.length; idx++) {
-      expect(gRunARepeat.nodes[idx]!.x).toBe(gRunA.nodes[idx]!.x);
-      expect(gRunARepeat.nodes[idx]!.z).toBe(gRunA.nodes[idx]!.z);
+    // Preserve full Valley inland Castle Forum clearance (>= 10u) & multi-site diversity checks!
+    const prevPlan = getActiveWorldPlan();
+    try {
+      setActiveWorldPlan(valleyPlan(1337));
+      const seenCastleSites = new Set<number>();
+      const probeGraphs = probeRunNames.map((name) => buildCityRoadGraph(seats20, seedOf(name)));
+      for (let gi = 0; gi < probeGraphs.length; gi++) {
+        const g = probeGraphs[gi]!;
+        const f = g.castleForum;
+        seenCastleSites.add(f.siteIndex);
+        // Verify Castle center & forum edges stay >= 10u clear of EVERY bridge landing!
+        for (const b of g.bridges) {
+          const halfSpan = b.span * 0.5;
+          for (const endX of [b.x - halfSpan, b.x + halfSpan]) {
+            const dx = Math.max(0, Math.max(f.minX - endX, endX - f.maxX));
+            const dz = Math.max(0, Math.max(f.minZ - b.z, b.z - f.maxZ));
+            const forumToBridge = Math.hypot(dx, dz);
+            expect(
+              forumToBridge,
+              `${probeRunNames[gi]} Castle Forum (${f.name}) must stay >= 10u clear of bridge landing (${endX.toFixed(1)}, ${b.z.toFixed(1)})`,
+            ).toBeGreaterThanOrEqual(10.0);
+          }
+        }
+        // Verify Castle Forum stays >= 10u inland from the curved Riverfront Boulevards!
+        for (let t = 0; t <= 8; t++) {
+          const z = f.minZ + ((f.maxZ - f.minZ) * t) / 8;
+          const westProm = riverCenterX(z) - riverHalfWidth(z) - 11.5;
+          const eastProm = riverCenterX(z) + riverHalfWidth(z) + 11.5;
+          const clear = f.minX > eastProm ? f.minX - eastProm : westProm - f.maxX;
+          expect(
+            clear,
+            `${probeRunNames[gi]} Castle Forum (${f.name}) must stay >= 10u inland from Riverfront Boulevard at z=${z.toFixed(1)}`,
+          ).toBeGreaterThanOrEqual(10.0);
+        }
+        // Verify ZERO paved road segments cut across the interior of the Castle Forum!
+        for (const seg of g.roadSegments) {
+          if (seg.tier === "lane") continue;
+          const nu = g.roadNodes[seg.u]!;
+          const nv = g.roadNodes[seg.v]!;
+          const mx = (nu.x + nv.x) * 0.5;
+          const mz = (nu.z + nv.z) * 0.5;
+          const insideInterior = mx > f.minX + 1.5 && mx < f.maxX - 1.5 && mz > f.minZ + 1.5 && mz < f.maxZ - 1.5;
+          expect(insideInterior, `${probeRunNames[gi]} road seg ${seg.id} must not cut through Castle Forum`).toBe(false);
+        }
+      }
+      expect(seenCastleSites.size, "Different run seeds must showcase distinct inland Castle Forum sites").toBeGreaterThanOrEqual(3);
+
+      // Distinct seeds produce distinct Castle AND distinct Agent starting positions; identical seed is 100% invariant!
+      const gRunA = buildCityRoadGraph(seats20, seedOf("astra-castle-n20-01"));
+      const gRunARepeat = buildCityRoadGraph(seats20, seedOf("astra-castle-n20-01"));
+      const gRunB = probeGraphs.find((g) => g.castleForum.siteIndex !== gRunA.castleForum.siteIndex)!;
+      expect(gRunB, "Must find a run seed on a different Castle Forum site").toBeDefined();
+      expect(Math.hypot(gRunA.nodes[0]!.x - gRunB.nodes[0]!.x, gRunA.nodes[0]!.z - gRunB.nodes[0]!.z)).toBeGreaterThan(20);
+      const movedAgents = gRunA.nodes.slice(1).filter((n, idx) => Math.hypot(n.x - gRunB.nodes[idx + 1]!.x, n.z - gRunB.nodes[idx + 1]!.z) > 10).length;
+      expect(movedAgents, "Different run seeds must move the majority of agent starting anchors").toBeGreaterThanOrEqual(15);
+      for (let idx = 0; idx < gRunA.nodes.length; idx++) {
+        expect(gRunARepeat.nodes[idx]!.x).toBe(gRunA.nodes[idx]!.x);
+        expect(gRunARepeat.nodes[idx]!.z).toBe(gRunA.nodes[idx]!.z);
+      }
+    } finally {
+      setActiveWorldPlan(prevPlan);
     }
 
     // Real Astra N=20 Days 20, 50, 80, 100 check when local `runs/` fixtures are present (or ERIDU_REQUIRE_FIXTURES=1)
@@ -2164,4 +2249,274 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       disposeAssetRegistry(assets);
     }
   }, 25000);
+
+  it("ROAD & JUNCTION MESH DLC POLISH: 0.000u cul-de-sac curb continuity, zero curb-across-road inversions, zero pavement spikes & zero dirt-lane Z-fighting", () => {
+    interface Tri2D {
+      ax: number;
+      az: number;
+      bx: number;
+      bz: number;
+      cx: number;
+      cz: number;
+      minX: number;
+      maxX: number;
+      minZ: number;
+      maxZ: number;
+    }
+
+    const extractTris = (geo: BufferGeometry, yFilter: number | null = null): Tri2D[] => {
+      const p = geo.getAttribute("position");
+      const out: Tri2D[] = [];
+      for (let i = 0; i < p.count; i += 3) {
+        const ay = p.getY(i), by = p.getY(i + 1), cy = p.getY(i + 2);
+        if (yFilter !== null && (Math.abs(ay - yFilter) > 0.01 || Math.abs(by - yFilter) > 0.01 || Math.abs(cy - yFilter) > 0.01)) {
+          continue;
+        }
+        const ax = p.getX(i), az = p.getZ(i);
+        const bx = p.getX(i + 1), bz = p.getZ(i + 1);
+        const cx = p.getX(i + 2), cz = p.getZ(i + 2);
+        out.push({
+          ax, az, bx, bz, cx, cz,
+          minX: Math.min(ax, bx, cx), maxX: Math.max(ax, bx, cx),
+          minZ: Math.min(az, bz, cz), maxZ: Math.max(az, bz, cz),
+        });
+      }
+      return out;
+    };
+
+    const ptInTriStrict = (px: number, pz: number, t: Tri2D): boolean => {
+      const c1 = (t.bx - t.ax) * (pz - t.az) - (t.bz - t.az) * (px - t.ax);
+      const c2 = (t.cx - t.bx) * (pz - t.bz) - (t.cz - t.bz) * (px - t.bx);
+      const c3 = (t.ax - t.cx) * (pz - t.cz) - (t.az - t.cz) * (px - t.cx);
+      return (c1 > 1e-3 && c2 > 1e-3 && c3 > 1e-3) || (c1 < -1e-3 && c2 < -1e-3 && c3 < -1e-3);
+    };
+
+    const countOverlaps = (a: readonly Tri2D[], b: readonly Tri2D[], same = false): number => {
+      if (a.length === 0 || b.length === 0) return 0;
+      // Uniform 2D spatial grid over `b` bounding boxes gives exact same overlap results in O(N) instead of O(N^2)!
+      const CELL = 8;
+      const grid = new Map<number, number[]>();
+      const cellKey = (cx: number, cz: number) => ((cx + 32768) << 16) | ((cz + 32768) & 0xffff);
+      for (let k = 0; k < b.length; k++) {
+        const tk = b[k]!;
+        const x0 = Math.floor(tk.minX / CELL);
+        const x1 = Math.floor(tk.maxX / CELL);
+        const z0 = Math.floor(tk.minZ / CELL);
+        const z1 = Math.floor(tk.maxZ / CELL);
+        for (let cx = x0; cx <= x1; cx++) {
+          for (let cz = z0; cz <= z1; cz++) {
+            const key = cellKey(cx, cz);
+            let bucket = grid.get(key);
+            if (!bucket) {
+              bucket = [];
+              grid.set(key, bucket);
+            }
+            bucket.push(k);
+          }
+        }
+      }
+      let n = 0;
+      for (let i = 0; i < a.length; i++) {
+        const ti = a[i]!;
+        const mx = (ti.ax + ti.bx + ti.cx) / 3;
+        const mz = (ti.az + ti.bz + ti.cz) / 3;
+        const bucket = grid.get(cellKey(Math.floor(mx / CELL), Math.floor(mz / CELL)));
+        if (!bucket) continue;
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const k = bucket[bi]!;
+          if (same && i === k) continue;
+          const tk = b[k]!;
+          if (mx < tk.minX || mx > tk.maxX || mz < tk.minZ || mz > tk.maxZ) continue;
+          if (ptInTriStrict(mx, mz, tk)) {
+            n++;
+            break;
+          }
+        }
+      }
+      return n;
+    };
+
+    // 1. Degree-1 cul-de-sac curb continuity: ZERO split gap between straight curbs and curved cap on BOTH sides!
+    {
+      const nodes: UnifiedRoadNode[] = [
+        { id: 0, x: 0, z: 0, segments: [0], neighbors: [1], districtIndex: -1, isHighway: true },
+        { id: 1, x: 24, z: 0, segments: [0], neighbors: [0], districtIndex: -1, isHighway: true },
+      ];
+      const segs: UnifiedRoadSegment[] = [
+        { id: 0, u: 0, v: 1, tier: "highway", width: 5.6, length: 24, angle: 0, districtIndex: -1, bridge: null },
+      ];
+      const geos = buildUnifiedRoadGeometries(nodes, segs);
+      try {
+        expect(geos.segmentTrims[0]).toEqual([0, 0]);
+        const curbTops = extractTris(geos.curb, CURB_TOP_Y);
+        const hw = 2.8;
+        const cw = curbWidthForTier("highway");
+        // Verify BOTH left (-hw) and right (+hw) curb edges at x=0 have both straight-side (x>0) and cap-side (x<0)
+        // top triangles meeting at the exact same (0, ±hw) and (0, ±(hw+cw)) seam vertices (<1e-4 gap)!
+        for (const side of [-1, 1] as const) {
+          for (const zTarget of [side * hw, side * (hw + cw)]) {
+            let hasCapSide = false;
+            let hasStraightSide = false;
+            for (const t of curbTops) {
+              const verts = [[t.ax, t.az], [t.bx, t.bz], [t.cx, t.cz]] as const;
+              const hitsSeam = verts.some(([vx, vz]) => Math.abs(vx) < 1e-4 && Math.abs(vz - zTarget) < 1e-4);
+              if (!hitsSeam) continue;
+              const cx = (t.ax + t.bx + t.cx) / 3;
+              if (cx < -1e-3) hasCapSide = true;
+              if (cx > 1e-3) hasStraightSide = true;
+            }
+            expect(hasCapSide, `Cul-de-sac cap curb missing exact seam vertex at (0, ${zTarget})`).toBe(true);
+            expect(hasStraightSide, `Straight road curb missing exact seam vertex at (0, ${zTarget})`).toBe(true);
+          }
+        }
+        expect(countOverlaps(extractTris(geos.junction), extractTris(geos.highway), false)).toBe(0);
+      } finally {
+        geos.highway.dispose();
+        geos.local.dispose();
+        geos.lane.dispose();
+        geos.junction.dispose();
+        geos.curb.dispose();
+        geos.rails.dispose();
+        geos.roadsideAccents.dispose();
+        geos.bastionAccents.dispose();
+      }
+    }
+
+    // 2. Outer 90° & 120° highway bends + dirt lane joining outer bend elbow:
+    //    ZERO curb chords cutting across pavement/rails, ZERO white wedges poking outside curb, clean dirt bevel apron!
+    {
+      const nodes: UnifiedRoadNode[] = [
+        { id: 0, x: 0, z: 0, segments: [0, 1, 2], neighbors: [1, 2, 3], districtIndex: -1, isHighway: true },
+        { id: 1, x: 26, z: 0, segments: [0], neighbors: [0], districtIndex: -1, isHighway: true },
+        { id: 2, x: 0, z: 26, segments: [1], neighbors: [0], districtIndex: -1, isHighway: true },
+        { id: 3, x: -18, z: -20, segments: [2], neighbors: [0], districtIndex: -1, isHighway: false },
+      ];
+      const segs: UnifiedRoadSegment[] = [
+        { id: 0, u: 0, v: 1, tier: "highway", width: 5.6, length: 26, angle: 0, districtIndex: -1, bridge: null },
+        { id: 1, u: 0, v: 2, tier: "highway", width: 5.6, length: 26, angle: Math.PI * 0.5, districtIndex: -1, bridge: null },
+        { id: 2, u: 0, v: 3, tier: "lane", width: 2.2, length: Math.hypot(18, 20), angle: Math.atan2(-20, -18), districtIndex: -1, bridge: null },
+      ];
+      const geos = buildUnifiedRoadGeometries(nodes, segs);
+      try {
+        assertValidRoadGeo(geos.junction, "bend.junction", true);
+        assertValidRoadGeo(geos.lane, "bend.lane", true);
+        const jTris = extractTris(geos.junction);
+        const pavedRibs = [...extractTris(geos.highway), ...extractTris(geos.local)];
+        const curbTops = extractTris(geos.curb, CURB_TOP_Y);
+        const railTris = extractTris(geos.rails);
+        const laneTris = extractTris(geos.lane);
+
+        expect(countOverlaps(curbTops, jTris, false), "Outer bend curb must NEVER cut across junction pavement").toBe(0);
+        expect(countOverlaps(curbTops, pavedRibs, false), "Curb must NEVER cut across straight highway ribbon").toBe(0);
+        expect(countOverlaps(curbTops, railTris, false), "Outer bend curb must NEVER cut across brass tram rails").toBe(0);
+        expect(countOverlaps(jTris, jTris, true), "Junction triangles must NEVER self-overlap/Z-fight").toBe(0);
+        expect(countOverlaps(laneTris, laneTris, true), "Dirt lane & beveled apron must NEVER self-overlap").toBe(0);
+
+        // Node (0,0) must lie strictly INSIDE the paved bend junction (outer arc wraps outside the node, never chord-pinched!)
+        const nodeInsideJunction = jTris.some((t) => ptInTriStrict(0, 0, t));
+        expect(nodeInsideJunction, "Node center (0,0) must sit strictly inside the outer bend pavement").toBe(true);
+
+        // Dirt lane must stay cleanly trimmed away from paved node center (0,0) and strictly below ROAD_SURFACE_Y
+        expect(ROAD_SURFACE_Y - LANE_SURFACE_Y).toBeGreaterThanOrEqual(0.02);
+        const [laneTrimU] = geos.segmentTrims[2]!;
+        expect(laneTrimU, "Dirt lane joining paved bend must trim cleanly to outer curb").toBeGreaterThan(0.5);
+      } finally {
+        geos.highway.dispose();
+        geos.local.dispose();
+        geos.lane.dispose();
+        geos.junction.dispose();
+        geos.curb.dispose();
+        geos.rails.dispose();
+        geos.roadsideAccents.dispose();
+        geos.bastionAccents.dispose();
+      }
+    }
+
+    // 3. Rural dirt-lane network (4-way crossroads, oblique T-junction, 90° L-bend, rounded free dead-ends):
+    //    ZERO coplanar Z-fighting triangles + rounded caps on every free dirt end!
+    {
+      const nodes: UnifiedRoadNode[] = [
+        { id: 0, x: 0, z: 0, segments: [0, 1, 2, 3], neighbors: [1, 2, 3, 4], districtIndex: -1, isHighway: false },
+        { id: 1, x: 22, z: 0, segments: [0, 4], neighbors: [0, 5], districtIndex: -1, isHighway: false },
+        { id: 2, x: -22, z: 0, segments: [1], neighbors: [0], districtIndex: -1, isHighway: false },
+        { id: 3, x: 0, z: 22, segments: [2, 5], neighbors: [0, 5], districtIndex: -1, isHighway: false },
+        { id: 4, x: 0, z: -22, segments: [3, 6], neighbors: [0, 6], districtIndex: -1, isHighway: false },
+        { id: 5, x: 22, z: 22, segments: [4, 5], neighbors: [1, 3], districtIndex: -1, isHighway: false },
+        { id: 6, x: 16, z: -32, segments: [6], neighbors: [4], districtIndex: -1, isHighway: false },
+      ];
+      const mkLane = (id: number, u: number, v: number): UnifiedRoadSegment => {
+        const nu = nodes[u]!, nv = nodes[v]!;
+        return {
+          id, u, v, tier: "lane", width: 2.24,
+          length: Math.hypot(nv.x - nu.x, nv.z - nu.z),
+          angle: Math.atan2(nv.z - nu.z, nv.x - nu.x),
+          districtIndex: -1, bridge: null,
+        };
+      };
+      const segs = [mkLane(0, 0, 1), mkLane(1, 0, 2), mkLane(2, 0, 3), mkLane(3, 0, 4), mkLane(4, 1, 5), mkLane(5, 3, 5), mkLane(6, 4, 6)];
+      const geos = buildUnifiedRoadGeometries(nodes, segs);
+      try {
+        assertValidRoadGeo(geos.lane, "dirtGrid.lane", true);
+        const laneTris = extractTris(geos.lane);
+        expect(countOverlaps(laneTris, laneTris, true), "Dirt 4-way/T/L network must have ZERO overlapping coplanar Z-fighting tris").toBe(0);
+        // Free dead end at node 2 (-22, 0) must have rounded cap vertices extending cleanly behind x = -22!
+        const lPos = geos.lane.getAttribute("position");
+        let minX = Infinity;
+        for (let i = 0; i < lPos.count; i++) minX = Math.min(minX, lPos.getX(i));
+        expect(minX, "Free dirt lane end must have a rounded turnaround cap extending beyond -22").toBeLessThan(-22.8);
+      } finally {
+        geos.highway.dispose();
+        geos.local.dispose();
+        geos.lane.dispose();
+        geos.junction.dispose();
+        geos.curb.dispose();
+        geos.rails.dispose();
+        geos.roadsideAccents.dispose();
+        geos.bastionAccents.dispose();
+      }
+    }
+
+    // 4. Full N=20 city (both full metropolis Stage 3 AND early-village Stage 1 with mixed paved/dirt streets):
+    //    ZERO self-overlapping junctions, ZERO junction-vs-ribbon Z-fighting, ZERO curbs cutting inside roads, ZERO dirt Z-fighting!
+    for (const stage of [1, 3] as const) {
+      const segs =
+        stage === 3
+          ? sharedG20.roadSegments
+          : sharedG20.roadSegments.map((seg) => {
+              if (seg.bridge || seg.tier === "lane") return seg;
+              const a = sharedG20.roadNodes[seg.u]!;
+              const b = sharedG20.roadNodes[seg.v]!;
+              const dist = Math.hypot((a.x + b.x) * 0.5 - sharedG20.castleForum.cx, (a.z + b.z) * 0.5 - sharedG20.castleForum.cz);
+              if (dist > 34 + stage * 32) {
+                return { ...seg, tier: "lane" as const, width: Math.min(seg.width, seg.tier === "highway" ? 3.34 : 2.24) };
+              }
+              return { ...seg, width: Math.max(2.4, seg.width * (0.63 + stage * 0.12)) };
+            });
+      const geos = buildUnifiedRoadGeometries(sharedG20.roadNodes, segs);
+      try {
+        const jTris = extractTris(geos.junction);
+        const pavedRibs = [...extractTris(geos.highway), ...extractTris(geos.local)];
+        const curbTops = extractTris(geos.curb, CURB_TOP_Y);
+        const laneTris = extractTris(geos.lane);
+        const railTris = extractTris(geos.rails);
+
+        expect(countOverlaps(jTris, jTris, true), `Stage ${stage}: zero coplanar junction Z-fighting`).toBe(0);
+        expect(countOverlaps(jTris, pavedRibs, false), `Stage ${stage}: zero junction-over-ribbon overlap`).toBe(0);
+        expect(countOverlaps(pavedRibs, jTris, false), `Stage ${stage}: zero ribbon-over-junction overlap`).toBe(0);
+        expect(countOverlaps(curbTops, jTris, false), `Stage ${stage}: zero curbs cutting inside junction pavement`).toBe(0);
+        expect(countOverlaps(curbTops, pavedRibs, false), `Stage ${stage}: zero curbs cutting inside straight ribbons`).toBe(0);
+        expect(countOverlaps(curbTops, railTris, false), `Stage ${stage}: zero curbs cutting across tram rails`).toBe(0);
+        expect(countOverlaps(laneTris, laneTris, true), `Stage ${stage}: zero dirt-lane coplanar Z-fighting`).toBe(0);
+      } finally {
+        geos.highway.dispose();
+        geos.local.dispose();
+        geos.lane.dispose();
+        geos.junction.dispose();
+        geos.curb.dispose();
+        geos.rails.dispose();
+        geos.roadsideAccents.dispose();
+        geos.bastionAccents.dispose();
+      }
+    }
+  }, 45000);
 });

@@ -30,11 +30,12 @@ import {
   resolveSignalChannelId,
 } from "./trade-pipelines";
 import {
-  MannequinAvatarSvg,
   agentSeatNumber,
   buildAgentIdentityMap,
   type AgentColorIdentity,
-} from "./avatar-mannequin";
+} from "./agent-palette";
+import { GovernorSeal } from "./ui/kit";
+import { getHouseEmblem, renderHouseEmblemGroup } from "./stage/house-emblems";
 
 export type NetworkMode = "messages" | "policies" | "trade";
 export type NetworkLayout = "circle" | "columns" | "rows";
@@ -773,13 +774,13 @@ export function NetworkCanvas({
   const agentBySeat = useMemo(() => new Map(frame.agents.map((a) => [a.seat, a] as const)), [frame.agents]);
 
   const nameOf = (seat: string): string => {
-    if (seat === "castle") return "Castle";
+    if (seat === "castle") return "Citadel";
     if (seat === "harbor") return "Harbor";
     return identities.get(seat)?.nickname ?? seat;
   };
 
   const canonicalOf = (seat: string): string => {
-    if (seat === "castle") return "Castle";
+    if (seat === "castle") return "Citadel";
     if (seat === "harbor") return "Harbor";
     const a = agentBySeat.get(seat);
     return a?.displayName ?? `Agent-${agentSeatNumber(seat, 0)}`;
@@ -1007,7 +1008,7 @@ export function NetworkCanvas({
       };
     });
     if (includeCastle) {
-      rawList.push({ id: "castle", label: "Castle", sublabel: `L${frame.castle.level}`, kind: "castle", roleBadge: roleByNode.get("castle") ?? "none", degree: deg.get("castle") ?? 0 });
+      rawList.push({ id: "castle", label: "Citadel", sublabel: `L${frame.castle.level}`, kind: "castle", roleBadge: roleByNode.get("castle") ?? "none", degree: deg.get("castle") ?? 0 });
     }
     if (includeHarbor) {
       rawList.push({ id: "harbor", label: "Harbor", sublabel: "Port", kind: "harbor", roleBadge: roleByNode.get("harbor") ?? "none", degree: deg.get("harbor") ?? 0 });
@@ -1285,7 +1286,7 @@ export function NetworkCanvas({
                 title={`${canonicalOf(a.seat)} (${aid?.nickname ?? a.displayName}) · canonical log ID`}
                 onClick={() => onSelectSeat(a.seat)}
               >
-                <MannequinAvatarSvg seat={a.seat} index={a.index} specialization={a.specialization} awake={a.awake} variant="avatar" size={28} />
+                <GovernorSeal seat={a.seat} index={a.index} size={24} houseHex={aid?.baseHex} />
                 <span>{aid?.nickname ?? a.displayName}</span>
                 <small>{a.policyCount}</small>
               </button>
@@ -1296,14 +1297,7 @@ export function NetworkCanvas({
         <div class="eridu-single-pol-grid">
           <aside class="eridu-single-pol-summary">
             <div class="eridu-single-pol-avatar" style={`--agent-accent:${id?.baseHex ?? CS.gold}`}>
-              <MannequinAvatarSvg
-                seat={focusedAgent.seat}
-                index={focusedAgent.index}
-                specialization={focusedAgent.specialization}
-                awake={focusedAgent.awake}
-                variant="card"
-                size={104}
-              />
+              <GovernorSeal seat={focusedAgent.seat} index={focusedAgent.index} size={64} houseHex={id?.baseHex} />
             </div>
             <h3 title={`${canonicalOf(focusedAgent.seat)} (${id?.nickname ?? focusedAgent.displayName}) · canonical log ID`}>
               {id?.nickname ?? focusedAgent.displayName}
@@ -1909,16 +1903,15 @@ export function NetworkCanvas({
                   )}
                   <circle class="nn-core" r={nodeR + 1.5} />
                   {n.kind === "agent" && n.agent ? (
-                    <g transform={`translate(${-nodeR}, ${-nodeR})`}>
-                      <MannequinAvatarSvg
-                        seat={n.agent.seat}
-                        index={n.agent.index}
-                        specialization={n.agent.specialization}
-                        awake={n.agent.awake}
-                        variant="avatar"
-                        size={nodeR * 2}
-                      />
-                    </g>
+                    <g
+                      transform={`translate(${-nodeR}, ${-nodeR}) scale(${(nodeR * 2) / 24})`}
+                      style={{ color: identities.get(n.agent.seat)?.baseHex ?? CS.gold }}
+                      dangerouslySetInnerHTML={{
+                        __html: renderHouseEmblemGroup(
+                          getHouseEmblem(n.agent.seat, n.agent.index),
+                        ),
+                      }}
+                    />
                   ) : (
                     <g>
                       <circle r={nodeR} fill={n.kind === "castle" ? "url(#eridu-net-clay)" : "url(#eridu-net-lapis)"} />

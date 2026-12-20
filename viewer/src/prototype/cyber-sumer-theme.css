@@ -1,92 +1,90 @@
 @import "./ui/tokens.css";
 
 /* ============================================================================
- * ERiDU — Archival Atlas Unified Theme Bridge (--cs-* → DESIGN.md tokens)
+ * ERiDU — Archival Atlas Unified Theme Bridge (--cs-* -> ui/tokens.css aliases)
  * ----------------------------------------------------------------------------
- * Default theme: Archival Parchment (light, cotton rag vellum + iron-gall ink).
- * Dark theme ([data-theme="dark"]): Nocturnal Folio (lamp-lit dark cloth).
- * Architectural radii (2px–4px, max 6px), crisp 1px hairlines, ZERO neon glow,
- * ZERO 999px capsule pills, ZERO pulsing dots.
+ * Sprint 8 Phase 0 (Law 1 — One sheet, one night):
+ * Every legacy --cs-* variable aliases directly to DESIGN.md / ui/tokens.css
+ * semantic tokens so Parchment and Nocturnal Folio are the sole ground system.
  * ============================================================================ */
 
 :root,
-[data-theme="light"] {
-  color-scheme: light;
-
+[data-theme="light"],
+[data-theme="dark"] {
   /* --- Typography --- */
   --cs-font: var(--font-sans);
   --cs-font-display: var(--font-serif);
   --cs-font-mono: var(--font-mono);
 
-  /* --- Archival Cartographic Palette --- */
+  /* --- Semantic & Pigment Aliases --- */
   --cs-gold: var(--accent-brass);
-  --cs-gold-bright: #a37b32;
-  --cs-gold-deep: #6b4e1a;
-  --cs-gold-ink: #6e4f19;
+  --cs-gold-bright: var(--dawn-ink);
+  --cs-gold-deep: var(--dawn-ink);
+  --cs-gold-ink: var(--dawn-ink);
   --cs-brass: var(--accent-brass);
-  --cs-copper: #994d2c;
-  --cs-verdigris: #2a6e5b;
-  --cs-terracotta: var(--accent-warm);
-  --cs-terracotta-bright: #b04e2d;
-  --cs-cedar: #6e4828;
-  --cs-cedar-bright: #845934;
-  --cs-lapis: var(--primary);
-  --cs-lapis-bright: #335c8a;
-  --cs-lapis-deep: #1b3757;
-  --cs-jade: #2a6e5b;
-  --cs-mineral-teal: #2a6e5b;
-  --cs-violet: #5e4785;
+  --cs-copper: var(--vermilion);
+  --cs-verdigris: var(--c-signal);
+  --cs-terracotta: var(--vermilion);
+  --cs-terracotta-bright: var(--dawn-orange);
+  --cs-cedar: var(--dawn-ink);
+  --cs-cedar-bright: var(--dawn-orange);
+  --cs-lapis: var(--lapis);
+  --cs-lapis-bright: var(--lapis);
+  --cs-lapis-deep: var(--lapis);
+  --cs-jade: var(--c-fired);
+  --cs-mineral-teal: var(--c-signal);
+  --cs-violet: var(--lapis);
   --cs-danger: var(--destructive);
-  --cs-warn: #8c5a18;
+  --cs-warn: var(--c-goods);
 
-  /* --- Parchment Grounds --- */
-  --cs-bg-0: #efe8d8;
+  /* --- Paper & Sheet Grounds --- */
+  --cs-bg-0: var(--bg);
   --cs-bg-1: var(--background);
   --cs-bg-2: var(--surface);
   --cs-glass: var(--surface-translucent);
   --cs-glass-strong: var(--surface-elevated);
-  --cs-glass-soft: rgba(245, 239, 227, 0.88);
+  --cs-glass-soft: color-mix(in srgb, var(--bg) 90%, transparent);
   --cs-veil: var(--veil);
 
-  --cs-surface-1: rgba(30, 25, 20, 0.03);
-  --cs-surface-2: rgba(30, 25, 20, 0.055);
-  --cs-surface-3: rgba(30, 25, 20, 0.09);
+  --cs-surface-1: color-mix(in srgb, var(--ink) 3%, transparent);
+  --cs-surface-2: color-mix(in srgb, var(--ink) 6%, transparent);
+  --cs-surface-3: color-mix(in srgb, var(--ink) 10%, transparent);
   --cs-surface-hover: var(--muted);
   --cs-inlay: var(--muted);
 
   /* --- Engraved Hairlines --- */
-  --cs-hairline: rgba(46, 36, 24, 0.10);
+  --cs-hairline: var(--hairline);
   --cs-border: var(--border);
   --cs-border-strong: var(--border-strong);
   --cs-border-gold: var(--border-strong);
 
-  /* --- Iron-Gall Ink (≥ 4.6:1 contrast across every tier) --- */
+  /* --- Ink --- */
   --cs-text-1: var(--foreground);
   --cs-text-2: var(--foreground-secondary);
   --cs-text-3: var(--muted-foreground);
-  --cs-text-inv: #faf6ee;
+  --cs-text-inv: var(--surface);
 
-  /* --- Understated Print Elevation (ZERO neon glow halos) --- */
-  --cs-specular: inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  --cs-specular-strong: inset 0 1px 0 rgba(255, 255, 255, 0.72);
-  --cs-inner-floor: inset 0 -1px 0 rgba(46, 36, 24, 0.05);
-  --cs-shadow-1: 0 1px 2px rgba(26, 20, 14, 0.07);
+  /* --- Elevation --- */
+  --cs-specular: none;
+  --cs-specular-strong: none;
+  --cs-inner-floor: none;
+  --cs-shadow-1: var(--shadow-flat);
   --cs-shadow-2: var(--shadow-sheet);
   --cs-shadow-3: var(--shadow-popover);
   --cs-glow-gold: 0 0 0 1px var(--border-strong);
-  --cs-glow-lapis: 0 0 0 1px var(--primary);
+  --cs-glow-lapis: 0 0 0 1px var(--lapis);
   --cs-focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--ring);
 
   --cs-blur: var(--backdrop-subtle);
-  --cs-blur-soft: blur(6px);
+  --cs-blur-soft: var(--backdrop-subtle);
 
-  /* --- Crisp Architectural Radii (lyra × sera — hard cap 6px) --- */
-  --cs-r-xs: 2px;
-  --cs-r-sm: 3px;
-  --cs-r-md: 4px;
-  --cs-r-lg: 4px;
-  --cs-r-xl: 6px;
-  --cs-r-pill: 3px;
+  /* --- Crisp Architectural Radii (max 6px) --- */
+  --cs-r-xs: var(--radius-xs);
+  --cs-r-sm: var(--radius-sm);
+  --cs-r-md: var(--radius-md);
+  --cs-r-lg: var(--radius-md);
+  --cs-r-xl: var(--radius-lg);
+  --cs-r-pill: var(--radius-sm);
 
   /* --- Motion --- */
   --cs-ease: var(--ease-atlas);
@@ -95,7 +93,7 @@
   --cs-dur-2: 180ms;
   --cs-dur-3: 240ms;
 
-  /* --- Subtle Archival Paper Grain --- */
+  /* --- Paper Grain --- */
   --cs-tex-basalt: var(--atlas-grain);
   --cs-tex-cedar: var(--atlas-grain);
   --cs-tex-clay: var(--atlas-grain);
@@ -103,105 +101,27 @@
   --cs-ziggurat: none;
   --cs-wedge: none;
 
-  /* --- Composite Parchment Surfaces --- */
-  --cs-panel-bg: var(--atlas-grain), linear-gradient(180deg, rgba(250, 246, 238, 0.97) 0%, rgba(244, 238, 226, 0.97) 100%);
-  --cs-card-bg: var(--atlas-grain), linear-gradient(180deg, #faf6ee 0%, #f5efe3 100%);
+  /* --- Composite Surfaces (One sheet, one night) --- */
+  --cs-panel-bg: var(--surface-translucent);
+  --cs-card-bg: var(--surface);
   --cs-tile-bg: var(--surface);
-  --cs-cedar-bg: #e7decb;
-  --cs-clay-bg: #efe3d2;
+  --cs-cedar-bg: var(--bg);
+  --cs-clay-bg: var(--bg);
 
   /* --- Component-Specific Semantic Tokens --- */
-  --cs-chat-bg: var(--atlas-grain), #f4ede0;
-  --cs-bubble-in: #faf6ee;
+  --cs-chat-bg: var(--bg);
+  --cs-bubble-in: var(--surface);
   --cs-bubble-in-border: var(--border);
-  --cs-bubble-out: #ece4d3;
+  --cs-bubble-out: var(--bg);
   --cs-bubble-out-border: var(--border-strong);
-  --cs-net-stage-bg: var(--atlas-grain), #f5efe3;
-  --cs-net-plate: #faf6ee;
+  --cs-net-stage-bg: var(--bg);
+  --cs-net-plate: var(--surface);
   --cs-net-plate-stroke: var(--border-strong);
-  --cs-net-node-core: #faf6ee;
+  --cs-net-node-core: var(--surface);
   --cs-net-label: var(--foreground);
   --cs-net-sublabel: var(--muted-foreground);
-  --cs-net-guide: rgba(132, 97, 35, 0.22);
-  --cs-net-badge-bg: #faf6ee;
-}
-
-[data-theme="dark"] {
-  color-scheme: dark;
-
-  --cs-gold: var(--accent-brass);
-  --cs-gold-bright: #deb56a;
-  --cs-gold-deep: #9c7534;
-  --cs-gold-ink: #dab166;
-  --cs-brass: var(--accent-brass);
-  --cs-copper: #c87a52;
-  --cs-verdigris: #5ca690;
-  --cs-terracotta: var(--accent-warm);
-  --cs-terracotta-bright: #e08a68;
-  --cs-cedar: #966a42;
-  --cs-cedar-bright: #b58458;
-  --cs-lapis: var(--primary);
-  --cs-lapis-bright: #9bbde0;
-  --cs-lapis-deep: #4e7399;
-  --cs-jade: #5ca690;
-  --cs-mineral-teal: #5ca690;
-  --cs-violet: #a28cc7;
-  --cs-danger: var(--destructive);
-  --cs-warn: #d4a657;
-
-  --cs-bg-0: #13100d;
-  --cs-bg-1: var(--background);
-  --cs-bg-2: var(--surface);
-  --cs-glass: var(--surface-translucent);
-  --cs-glass-strong: var(--surface-elevated);
-  --cs-glass-soft: rgba(31, 27, 23, 0.88);
-  --cs-veil: var(--veil);
-
-  --cs-surface-1: rgba(239, 232, 218, 0.04);
-  --cs-surface-2: rgba(239, 232, 218, 0.07);
-  --cs-surface-3: rgba(239, 232, 218, 0.11);
-  --cs-surface-hover: var(--muted);
-  --cs-inlay: var(--muted);
-
-  --cs-hairline: rgba(239, 232, 218, 0.09);
-  --cs-border: var(--border);
-  --cs-border-strong: var(--border-strong);
-  --cs-border-gold: var(--border-strong);
-
-  --cs-text-1: var(--foreground);
-  --cs-text-2: var(--foreground-secondary);
-  --cs-text-3: var(--muted-foreground);
-  --cs-text-inv: #171411;
-
-  --cs-specular: inset 0 1px 0 rgba(255, 245, 230, 0.07);
-  --cs-specular-strong: inset 0 1px 0 rgba(255, 245, 230, 0.12);
-  --cs-inner-floor: inset 0 -1px 0 rgba(0, 0, 0, 0.28);
-  --cs-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --cs-shadow-2: var(--shadow-sheet);
-  --cs-shadow-3: var(--shadow-popover);
-  --cs-glow-gold: 0 0 0 1px var(--border-strong);
-  --cs-glow-lapis: 0 0 0 1px var(--primary);
-  --cs-focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--ring);
-
-  --cs-panel-bg: var(--atlas-grain), linear-gradient(180deg, rgba(34, 29, 24, 0.97) 0%, rgba(25, 21, 17, 0.97) 100%);
-  --cs-card-bg: var(--atlas-grain), linear-gradient(180deg, #211d18 0%, #1a1613 100%);
-  --cs-tile-bg: var(--surface);
-  --cs-cedar-bg: #2d241c;
-  --cs-clay-bg: #32241d;
-
-  --cs-chat-bg: var(--atlas-grain), #1a1613;
-  --cs-bubble-in: #241f1a;
-  --cs-bubble-in-border: var(--border);
-  --cs-bubble-out: #2e261f;
-  --cs-bubble-out-border: var(--border-strong);
-  --cs-net-stage-bg: var(--atlas-grain), #171411;
-  --cs-net-plate: #1f1b17;
-  --cs-net-plate-stroke: var(--border-strong);
-  --cs-net-node-core: #1f1b17;
-  --cs-net-label: var(--foreground);
-  --cs-net-sublabel: var(--muted-foreground);
-  --cs-net-guide: rgba(204, 160, 84, 0.22);
-  --cs-net-badge-bg: #1f1b17;
+  --cs-net-guide: var(--hairline);
+  --cs-net-badge-bg: var(--surface);
 }
 
 /* ============================================================================
@@ -209,7 +129,8 @@
  * ============================================================================ */
 
 .cs-glass {
-  background: var(--atlas-grain), var(--surface-translucent);
+  background-color: var(--surface-translucent);
+  background-image: var(--atlas-grain);
   -webkit-backdrop-filter: var(--backdrop-subtle);
   backdrop-filter: var(--backdrop-subtle);
   border: 1px solid var(--border);
@@ -218,7 +139,8 @@
   color: var(--foreground);
 }
 .cs-glass-strong {
-  background: var(--cs-panel-bg);
+  background-color: var(--surface);
+  background-image: var(--atlas-grain);
   -webkit-backdrop-filter: var(--backdrop-subtle);
   backdrop-filter: var(--backdrop-subtle);
   border: 1px solid var(--border);
@@ -238,9 +160,7 @@
   pointer-events: none;
 }
 .cs-eyebrow {
-  font: 500 10.5px/1.2 var(--font-sans);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 500 12px/1.2 var(--font-sans);
   color: var(--muted-foreground);
 }
 .cs-wedge-accent::before,

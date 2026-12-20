@@ -1,4 +1,6 @@
 import type { AssetBundle } from "../types";
+import { WONDER_BUILDERS } from "../kit/wonders";
+export { wonderColosseum, wonderCircusMaximus, wonderImperialBaths, wonderPalatineForum, wonderGrandPortus } from "../kit/wonders";
 import {
   CLASSIC_EXTRACTOR_CASTLE_BUILDERS,
   buildClassicExtractorCastleTiers,
@@ -18,7 +20,8 @@ import {
 export type ClassicHighTierKey =
   | ClassicResidentialCivicKey
   | ClassicWorkshopTierKey
-  | ClassicExtractorCastleKey;
+  | ClassicExtractorCastleKey
+  | keyof typeof WONDER_BUILDERS;
 
 export type ClassicHighTierRegistry = Record<ClassicHighTierKey, AssetBundle>;
 
@@ -37,11 +40,14 @@ export {
   buildClassicExtractorCastleTiers,
 };
 
-const CLASSIC_HIGH_TIER_BUILDERS: Record<ClassicHighTierKey, () => AssetBundle> = {
+export const { castleL11, castleL12 } = CLASSIC_EXTRACTOR_CASTLE_BUILDERS;
+export const { guildHallL11, guildHallL12 } = CLASSIC_RESIDENTIAL_CIVIC_BUILDERS;
+const CLASSIC_HIGH_TIER_BUILDERS = {
   ...CLASSIC_RESIDENTIAL_CIVIC_BUILDERS,
   ...CLASSIC_WORKSHOP_TIER_BUILDERS,
   ...CLASSIC_EXTRACTOR_CASTLE_BUILDERS,
-};
+  ...WONDER_BUILDERS,
+} satisfies Record<ClassicHighTierKey, () => AssetBundle>;
 
 const CLASSIC_HIGH_TIER_KEYS = Object.keys(CLASSIC_HIGH_TIER_BUILDERS) as ClassicHighTierKey[];
 const CLASSIC_CACHE_MAP = new WeakMap<object, Map<string, AssetBundle>>();
@@ -90,14 +96,14 @@ function createLazyClassicRegistry(): ClassicHighTierRegistry {
 }
 
 /**
- * Create a transparent lazy-caching registry for all 96 individually handcrafted Classic ERiDU L4–L10
- * architectural `AssetBundle` tiers. Each bundle is compiled strictly on first property access and cached.
+ * The registry includes every authored Classic tier, including the sovereign port.
+ * Each bundle is compiled strictly on first property access and cached.
  */
 export function createClassicHighTierRegistry(): ClassicHighTierRegistry {
   return createLazyClassicRegistry();
 }
 
-/** Return the number of L4–L10 high-tier bundles actually compiled so far (for lazy-boot proof). */
+/** Return the number of high-tier bundles actually compiled so far (for lazy-boot proof). */
 export function getMaterializedClassicHighTierCount(registry: ClassicHighTierRegistry): number {
   return CLASSIC_CACHE_MAP.get(registry)?.size ?? 0;
 }
@@ -130,3 +136,10 @@ export function disposeClassicHighTierRegistry(registry: ClassicHighTierRegistry
   }
   cache?.clear();
 }
+
+// Storage is independently instanced and does not add tier keys to the lazy registry.
+export {
+  buildCharterBoard, granary, warehouse, stockpileGrainSacks, stockpileBrickPallets, stockpileCedarLumber,
+  stockpileWineAmphorae, stockpileClothBolts, stockpileBreadBaskets,
+  STOCKPILE_BUILDERS, updateStockpileInstances,
+} from "../kit/storage-kit";

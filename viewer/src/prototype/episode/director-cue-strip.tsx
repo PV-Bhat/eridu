@@ -15,6 +15,7 @@
 
 import type { JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { atmospherePalette, resolveAtmospherePreset } from "../living-city";
 import type { StoryboardCameraTarget } from "../storyboard";
 import {
   EPISODE_RENDER_PRESETS,
@@ -71,28 +72,11 @@ export interface DirectorCueStripProps {
   onClose?: () => void;
 }
 
-/** Map any Dawn atmosphere preset id or silent legacy alias to its canonical Dawn display name. */
+/** Map any atmosphere preset id or alias to the exact label shown in `ui/atmosphere-selector.tsx`. */
 export function formatSingleAtmosphereLabel(id: EpisodeAtmosphereId | string): string {
-  const norm = String(id || "").trim().toLowerCase();
-  switch (norm) {
-    case "dawn_rise":
-    case "dawn_eridu":
-      return "Dawn Rise";
-    case "mediterranean_noon":
-    case "mediterranean":
-      return "Mediterranean Noon";
-    case "golden_harbor":
-    case "golden_hour":
-      return "Golden Harbor";
-    case "nordic_crisp":
-      return "Nordic Crisp";
-    case "synthwave_dawn":
-    case "synthwave_dusk":
-    case "cyber_dusk":
-      return "Synthwave Dawn";
-    default:
-      return norm ? norm.replace(/_/g, " ") : "Golden Harbor";
-  }
+  const norm = String(id || "").trim();
+  if (!norm) return atmospherePalette("golden_harbor").label;
+  return atmospherePalette(resolveAtmospherePreset(norm as Parameters<typeof resolveAtmospherePreset>[0])).label;
 }
 
 /** Format a chapter's Dawn atmosphere preset or transition (`from → to`). */
@@ -372,7 +356,15 @@ export function DirectorCueStrip({
         </div>
       )}
 
-      {/* 4K / 1080p Render Command Generator */}
+      {/* 4K / 1080p Render Command Generator (collapsed under Advanced) */}
+      <details class="dcs-advanced" data-testid="dcs-advanced-render">
+        <summary class="dcs-advanced-summary">
+          <span>Advanced · CLI render &amp; parameters</span>
+          <span class="dcs-budget-readout" data-testid="dcs-render-budget">
+            {renderBudget.scopeLabel} · {renderBudget.frameCount.toLocaleString("en-US")} frames ·{" "}
+            {renderBudget.width}×{renderBudget.height} · {formatEpisodeTime(renderBudget.durationSec)}
+          </span>
+        </summary>
       <div class="dcs-render-bar" data-testid="dcs-render-bar">
         <div class="dcs-render-controls">
           <div class="dcs-control-cluster">
@@ -480,11 +472,6 @@ export function DirectorCueStrip({
               </button>
             )}
           </div>
-
-          <span class="dcs-budget-readout" data-testid="dcs-render-budget">
-            {renderBudget.scopeLabel} · {renderBudget.frameCount.toLocaleString("en-US")} frames ·{" "}
-            {renderBudget.width}×{renderBudget.height} · {formatEpisodeTime(renderBudget.durationSec)}
-          </span>
         </div>
 
         <div class="dcs-cmd-row">
@@ -502,6 +489,7 @@ export function DirectorCueStrip({
           </button>
         </div>
       </div>
+      </details>
 
       {/* Chapter Cue Sheet */}
       <div class="dcs-chapters" data-testid="dcs-chapter-list">

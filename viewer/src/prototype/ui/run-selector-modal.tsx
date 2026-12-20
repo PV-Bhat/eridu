@@ -17,6 +17,7 @@ import type { EnrichedRunOption } from "../index";
 import { isCorpusOnlyRun, resolvePublicUrl } from "../run-adapter";
 import { RIVAL_ALL_LABS_ID } from "../timeline-deck";
 import { Button, Separator, TabsList, TabsTrigger } from "./primitives";
+import { plural } from "./kit";
 import { RunCityThumb, type CityThumbMeta } from "./run-city-thumb";
 import {
   ClassicTempleIcon,
@@ -337,14 +338,12 @@ export function RunSelectorFunnelImpl({
 }: RunSelectorFunnelProps) {
   const [query, setQuery] = useState<RunFunnelQuery>(() => ({ ...DEFAULT_RUN_FUNNEL_QUERY, ...initialQuery }));
   const [activeTab, setActiveTab] = useState<"all" | "featured" | "live" | "community" | "compare">(() =>
-    initialQuery?.liveOnly ? "live" : "all",
+    initialQuery?.liveOnly ? "live" : initialQuery?.search?.trim() ? "all" : "featured",
   );
   const [view, setView] = useState<FunnelView>(initialView);
   const [selectedId, setSelectedId] = useState<string | null>(activeSourceId || null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
-  const [submitGuideOpen, setSubmitGuideOpen] = useState(false);
-  const [copiedCmd, setCopiedCmd] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [refineOpen, setRefineOpen] = useState(false);
@@ -428,6 +427,19 @@ export function RunSelectorFunnelImpl({
     () => sortRows(rows.filter((row) => rowMatches(row, query, needle)), query),
     [rows, query, needle],
   );
+
+  const duplicateTitleSet = useMemo(() => {
+    const countsByTitle = new Map<string, number>();
+    for (const row of visible) {
+      const t = deriveEditorialTitle(row);
+      countsByTitle.set(t, (countsByTitle.get(t) ?? 0) + 1);
+    }
+    const dups = new Set<string>();
+    for (const [t, c] of countsByTitle.entries()) {
+      if (c > 1) dups.add(t);
+    }
+    return dups;
+  }, [visible]);
 
   const selectedRow = useMemo(() => {
     if (!visible.length) return null;
@@ -745,7 +757,7 @@ export function RunSelectorFunnelImpl({
             </span>
             <div class="rf-head-titles">
               <h2>Branch Atlas</h2>
-              <small aria-live="polite">
+              <div class="rf-head-sub" aria-live="polite">
                 {(() => {
                   const poolTotal = query.hideSmoke ? Math.max(0, counts.total - counts.smoke) : counts.total;
                   const narrowed = visible.length !== poolTotal || activeChips.length > 0;
@@ -753,31 +765,38 @@ export function RunSelectorFunnelImpl({
                   if (counts.communityCities > 0) extraParts.push(`${counts.communityCities} community`);
                   if (counts.benchmarks > 0) extraParts.push(`${counts.benchmarks} synthetic`);
                   const aiLabDiff = counts.aiLabRuns - CORPUS_FACTS.totalCompleteRuns;
-                  if (aiLabDiff > 0) extraParts.push(`${aiLabDiff} local/post-freeze`);
-                  const hasArchiveSuperset = poolTotal !== CORPUS_FACTS.totalCompleteRuns || extraParts.length > 0;
-                  const archiveBreak = extraParts.length > 0 ? ` (${extraParts.join(" · ")})` : "";
-                  const benchNote = `Frozen benchmark: ${CORPUS_FACTS.totalCompleteRuns} complete (${CORPUS_FACTS.totalStandardRuns} std · ${CORPUS_FACTS.totalContribRuns} co-op · ${CORPUS_FACTS.totalContinuations} cont. · ${CORPUS_FACTS.excludedIncompleteRuns} incomplete excl.)`;
-                  if (narrowed) {
-                    return (
-                      <>
-                        Showing <b>{visible.length}</b> of <b>{poolTotal}</b> browsable worlds{archiveBreak} · {benchNote}
-                      </>
-                    );
-                  }
-                  if (hasArchiveSuperset) {
-                    return (
-                      <>
-                        <b>{poolTotal}</b> browsable worlds{archiveBreak} · {benchNote} · <b>{CORPUS_FACTS.modelCount}</b> models · <b>{CORPUS_FACTS.labCount}</b> labs
-                      </>
-                    );
-                  }
+                  if (aiLabDiff > 0) extraParts.push(`${aiLabDiff} local or post-freeze`);
                   return (
                     <>
-                      <b>{CORPUS_FACTS.totalCompleteRuns}</b> complete worlds ({CORPUS_FACTS.totalStandardRuns} standard · {CORPUS_FACTS.totalContribRuns} cooperative · {CORPUS_FACTS.totalContinuations} continuations) · <b>{CORPUS_FACTS.modelCount}</b> models · <b>{CORPUS_FACTS.labCount}</b> labs
+                      <small>
+                        {narrowed ? (
+                          <>
+                            Showing <b>{visible.length}</b> of <b>{plural(poolTotal, "world")}</b> ·{" "}
+                            <b>{CORPUS_FACTS.totalCompleteRuns}</b> in the benchmark
+                          </>
+                        ) : (
+                          <>
+                            <b>{plural(poolTotal, "world")}</b> · <b>{CORPUS_FACTS.totalCompleteRuns}</b> in the benchmark
+                          </>
+                        )}
+                      </small>
+                      <details class="rf-count-details">
+                        <summary>How these are counted</summary>
+                        <div class="rf-count-pop">
+                          <p>
+                            Frozen benchmark: {CORPUS_FACTS.totalCompleteRuns} complete runs ({CORPUS_FACTS.totalStandardRuns} standard · {CORPUS_FACTS.totalContribRuns} cooperative · {CORPUS_FACTS.totalContinuations} continuations · {CORPUS_FACTS.excludedIncompleteRuns} incomplete excluded) across {CORPUS_FACTS.modelCount} models and {CORPUS_FACTS.labCount} labs.
+                          </p>
+                          {extraParts.length > 0 && (
+                            <p>
+                              Additional archive entries in this view: {extraParts.join(" · ")}.
+                            </p>
+                          )}
+                        </div>
+                      </details>
                     </>
                   );
                 })()}
-              </small>
+              </div>
             </div>
           </div>
           <label class="rf-search">
@@ -793,31 +812,7 @@ export function RunSelectorFunnelImpl({
             <kbd aria-hidden="true">/</kbd>
           </label>
           <div class="rf-head-actions">
-            {onOpenNewRun && (
-              <button
-                type="button"
-                class="rf-new-run-btn"
-                onClick={() => {
-                  onClose();
-                  onOpenNewRun();
-                }}
-                title="Open New Run Studio to launch a sandbox or generate an experiment brief (Shift+N)"
-              >
-                <span aria-hidden="true">+</span> New Run
-              </button>
-            )}
-            <button
-              type="button"
-              class="rf-findings-btn"
-              onClick={() => {
-                onClose();
-                onOpenFindings();
-              }}
-              title="Open Empirical Findings paper & figures (F)"
-            >
-              Findings (F) →
-            </button>
-            <button type="button" class="rf-close" onClick={onClose} aria-label="Close Simulation Archive">
+            <button type="button" class="rf-close" onClick={onClose} aria-label="Close Branch Atlas">
               ×
             </button>
           </div>
@@ -1380,8 +1375,12 @@ export function RunSelectorFunnelImpl({
                         />
                         <div class="rf-atlas-row-main">
                           <div class="rf-atlas-row-top">
-                            <span class="rf-atlas-row-title">{editorial}</span>
-                            {isActive && <span class="rf-atlas-row-tag is-active">Active</span>}
+                            <span class="rf-atlas-row-title">
+                              {duplicateTitleSet.has(editorial) && editorial !== modelLabel
+                                ? `${editorial} · ${modelLabel}`
+                                : editorial}
+                            </span>
+                            {isActive && <span class="rf-atlas-row-tag is-active">You are here</span>}
                             {!isActive && row.live.isLive && <span class="rf-atlas-row-tag is-live">Live</span>}
                             {!isActive && !row.live.isLive && r.afterlifeStallVerified && (
                               <span class="rf-atlas-row-tag is-stalled">Stalled</span>
@@ -1389,7 +1388,8 @@ export function RunSelectorFunnelImpl({
                           </div>
                           <div class="rf-atlas-row-meta">
                             <span>
-                              {modelLabel} · {r.agents ?? "?"} {r.agents === 1 ? "agent" : "agents"}
+                              {modelLabel} · {r.agents != null ? plural(r.agents, "agent") : "—"}
+                              {duplicateTitleSet.has(editorial) && row.seed ? ` · #${row.seed}` : ""}
                             </span>
                             <b>{r.finalScore > 0 ? fmtStat(r.finalScore) : "—"}</b>
                           </div>
@@ -1458,37 +1458,8 @@ export function RunSelectorFunnelImpl({
                         </div>
                         <div class="rf-pano-metric">
                           <small>Population</small>
-                          <b>{r.agents ?? "—"} citizens</b>
+                          <b>{r.agents != null ? plural(r.agents, "agent") : "—"}</b>
                         </div>
-                      </div>
-
-                      <div class="rf-pano-actions">
-                        <button
-                          type="button"
-                          class="rf-pano-enter"
-                          onClick={() => select(r)}
-                          aria-label={`Enter world for ${r.modelName} (${r.name})`}
-                        >
-                          {isActive ? "Currently Exploring" : "Enter World →"}
-                        </button>
-                        <button
-                          type="button"
-                          class={`rf-compare-btn${compareSlot ? ` is-picked slot-${compareSlot.toLowerCase()}` : ""}`}
-                          aria-pressed={compareSlot !== null}
-                          onClick={(e) => toggleCompare(e, r.id)}
-                          data-compare-toggle={r.name}
-                        >
-                          {compareSlot ? `✓ Compare ${compareSlot}` : "+ Compare"}
-                        </button>
-                        <button
-                          type="button"
-                          class={`rf-copy-btn${copiedId === r.id ? " is-copied" : ""}`}
-                          onClick={(e) => {
-                            void copyRunLink(e, r);
-                          }}
-                        >
-                          {copiedId === r.id ? "Copied!" : "Copy Link"}
-                        </button>
                       </div>
 
                       <details class="rf-pano-details">
@@ -1508,6 +1479,35 @@ export function RunSelectorFunnelImpl({
                           </div>
                         </dl>
                       </details>
+
+                      <div class="rf-pano-actions">
+                        <button
+                          type="button"
+                          class="rf-pano-enter"
+                          onClick={() => select(r)}
+                          aria-label={`Enter world for ${r.modelName} (${r.name})`}
+                        >
+                          {isActive ? "You are here" : "Enter world"}
+                        </button>
+                        <button
+                          type="button"
+                          class={`rf-compare-btn${compareSlot ? ` is-picked slot-${compareSlot.toLowerCase()}` : ""}`}
+                          aria-pressed={compareSlot !== null}
+                          onClick={(e) => toggleCompare(e, r.id)}
+                          data-compare-toggle={r.name}
+                        >
+                          {compareSlot ? `✓ Compare ${compareSlot}` : "+ Compare"}
+                        </button>
+                        <button
+                          type="button"
+                          class={`rf-copy-btn${copiedId === r.id ? " is-copied" : ""}`}
+                          onClick={(e) => {
+                            void copyRunLink(e, r);
+                          }}
+                        >
+                          {copiedId === r.id ? "Copied" : "Copy link"}
+                        </button>
+                      </div>
                     </div>
                   );
                 })() : null}
@@ -1607,64 +1607,6 @@ export function RunSelectorFunnelImpl({
           );
         })()}
 
-        {/* ── Open Eridu Coupled-App Quick-Guide Bar (C6-EX-2) ── */}
-        <div class={`rf-submit-bar${submitGuideOpen ? " is-open" : ""}`}>
-          <div class="rf-submit-summary">
-            <span class="rf-submit-kicker">Open Eridu</span>
-            <span class="rf-submit-copy">
-              Launch an instant bot sandbox or frontier-model swarm, author Classic ERiDU landmarks or policies, and publish a verified permalink via GitHub PR.
-            </span>
-            <button
-              type="button"
-              class={`rf-submit-toggle${submitGuideOpen ? " is-on" : ""}`}
-              aria-expanded={submitGuideOpen}
-              onClick={() => setSubmitGuideOpen((v) => !v)}
-            >
-              <span>Submit Your City (PR)</span>
-              <ChevronDownIcon open={submitGuideOpen} />
-            </button>
-          </div>
-          {submitGuideOpen && (
-            <div class="rf-submit-guide">
-              <ol class="rf-submit-steps">
-                <li>
-                  <b>1. Generate</b>
-                  <code>python -m openeridu.cli run --slug my-city --days 160 --agents 12 --mode reference</code>
-                </li>
-                <li>
-                  <b>2. Verify</b>
-                  <code>python tools/verify_submission.py submissions/my-city</code>
-                </li>
-                <li>
-                  <b>3. Commit &amp; Open PR</b>
-                  <code>git checkout -b city/my-city &amp;&amp; git add submissions/my-city &amp;&amp; git commit -m "Add my-city" &amp;&amp; gh pr create</code>
-                </li>
-              </ol>
-              <div class="rf-submit-actions">
-                <button
-                  type="button"
-                  class={`rf-copy-btn${copiedCmd ? " is-copied" : ""}`}
-                  onClick={async () => {
-                    const cmd = [
-                      "python -m openeridu.cli run --slug my-city --days 160 --agents 12 --mode reference",
-                      "python tools/verify_submission.py submissions/my-city",
-                      'git checkout -b city/my-city && git add submissions/my-city && git commit -m "Add my-city" && gh pr create',
-                    ].join(" && ");
-                    try {
-                      await navigator.clipboard.writeText(cmd);
-                      setCopiedCmd(true);
-                      window.setTimeout(() => setCopiedCmd(false), 1600);
-                    } catch {
-                      /* clipboard unavailable */
-                    }
-                  }}
-                >
-                  {copiedCmd ? "Commands Copied!" : "Copy CLI Commands"}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
       </div>
     </div>
   );
@@ -1709,7 +1651,7 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
           LIVE · D{row.live.committed}/{row.live.target}
         </span>
       )}
-      {isActive && <span class="rf-badge is-active">ACTIVE</span>}
+      {isActive && <span class="rf-badge is-active">You are here</span>}
       {isComm && (
         r.verifiedStatus === "self_reported" ? (
           <span
@@ -2012,9 +1954,9 @@ function RunListingCard({
             e.stopPropagation();
             onSelect(r);
           }}
-          aria-label={`Enter valley for ${r.modelName} (${r.name})`}
+          aria-label={`Enter world for ${r.modelName} (${r.name})`}
         >
-          {isActive ? "Active Timeline" : "Enter Valley →"}
+          {isActive ? "You are here" : "Enter world"}
         </button>
       </footer>
     </article>
@@ -2061,10 +2003,10 @@ function deriveOutcomeSentence(row: FunnelRow): string {
       ? row.machineScore / r.finalScore
       : null;
   if (row.live.isLive) {
-    return `Currently unfolding live at Day ${row.live.committed} of ${row.live.target} with ${n || "multiple"} citizens building along the river.`;
+    return `Currently unfolding live at Day ${row.live.committed} of ${row.live.target} with ${n ? plural(n, "agent") : "multiple agents"} building along the river.`;
   }
   if (r.id === CLASSIC_MAXED_CITY_ID || r.id.startsWith("synthetic:max-")) {
-    return "Handcrafted architectural reference displaying all twelve civic building roles across ten levels of evolution.";
+    return "Handcrafted architectural reference displaying all twelve civic building roles across twelve tiers of evolution.";
   }
   if (r.afterlifeStallVerified) {
     const endDay = d.lastDay ?? 163;

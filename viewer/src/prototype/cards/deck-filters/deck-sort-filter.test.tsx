@@ -1116,7 +1116,7 @@ describe("DeckComparisonDrawer component rendering & interactions", () => {
     const goodRows = dom.root.findAll((el) => el.getAttribute("data-dcd-good") !== null);
     expect(goodRows.map((r) => r.getAttribute("data-dcd-good"))).toEqual([...GOOD_ORDER]);
     for (const row of goodRows) {
-      expect(row.find((el) => el.tagName === "SVG")).not.toBeNull();
+      expect(row.find((el) => el.tagName === "IMG" || el.tagName === "SVG")).not.toBeNull();
     }
 
     // Switching baseline to Agent-2 updates baseline badge & delta cells

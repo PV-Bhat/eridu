@@ -187,14 +187,41 @@
 .platform-bar .platform-home { justify-self: start; font: 500 17px var(--font-serif); }
 .platform-home svg { color: var(--dawn-orange); }
 .platform-controls { justify-content: end; }
-.platform-controls > :not(.platform-context), .platform-bar svg { flex: none; }
+.platform-controls > :not(.platform-context):not(.platform-run-group), .platform-bar svg { flex: none; }
+.platform-run-group {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  border-inline: 1px solid var(--hairline);
+}
 .platform-controls .platform-context {
   gap: 7px;
   padding: 0 9px;
   min-width: 0;
   height: 32px;
-  border-inline: 1px solid var(--hairline);
   font-size: 12px;
+}
+.platform-controls .platform-run-spec {
+  gap: 4px;
+  padding: 0 8px;
+  min-width: 34px;
+  height: 32px;
+  border-left: 1px solid var(--hairline);
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.platform-controls .platform-run-spec:hover {
+  color: var(--ink);
+}
+.platform-version-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.platform-display-btn.is-active,
+.platform-display-btn[aria-pressed="true"] {
+  color: var(--lapis);
+  background: var(--accent);
 }
 .platform-context > span:not(.rf-logo) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .platform-context small { white-space: nowrap; color: var(--muted-foreground); font: 11px var(--font-sans); }
@@ -210,7 +237,9 @@
   .platform-bar.is-idle:not(:has(:focus-visible)):not(:hover) { opacity: 0; }
 }
 @media (max-width: 1150px) {
-  .platform-controls button[aria-label="Share"] span { display: none; }
+  .platform-controls button[aria-label="Share"] span,
+  .platform-controls .platform-display-btn span,
+  .platform-controls .platform-version-tag { display: none; }
   .room-switcher button { padding-inline: 10px; }
 }
 @media (max-width: 1010px) and (min-width: 900px) {

@@ -288,32 +288,34 @@ export function dressPlot(m: Masonry, plot: Plot, access: Access | undefined, gr
     const p=local(lot,u,v);
     m.taper(p.x,y+bottom,p.z,r,end,h,color,n);
   };
-  const pad=civic ? 0x9e8969 : kind==="brick" ? 0x945a3a : kind==="grain" ? 0xa37838 :
-    kind==="residence" ? (seed<.45 ? 0x9b8766 : 0x8f795b) : 0x8a694c;
+  const pad=civic ? 0xd9ceb9 : kind==="brick" ? 0xc8b498 : kind==="grain" ? 0xd0be9e :
+    kind==="residence" ? (seed<.45 ? 0xd6cab4 : 0xcebfa6) : 0xccbda4;
   // Bury the skirt below the block paving. Warm weathered travertine aprons lead into
-  // the existing foundation (never stark bright white strips).
+  // the existing foundation (matching Roman flagstone sidewalks & house foundations seamlessly).
   box(0,mid-.04,-y-.04,2*w-.06,y+.06,depth+.08,pad);
   const gateWidth=Math.min(w*.58,civic ? 1.9 : 1.05);
-  box(gate,mid,.02,gateWidth,.045,depth,access?.lane ? 0x967a58 : 0xb29c7b);
+  box(gate,mid,.02,gateWidth,.045,depth,access?.lane ? 0xb89f7c : 0xe0d5c1);
   if(civic && !plot.warehouse) {
     // Broad staggered joints and a central stair below the basilica doors.
     const span=(w-gateWidth*.5)/3;
     for (const dir of [-1,1]) for(let i=0;i<3;i++) {
       const u=dir*(gateWidth*.5+span*(i+.5));
-      box(u,mid,.02,span-.025,.025,depth-.026,i===1 ? 0xb5a07f : 0xa69170);
+      box(u,mid,.02,span-.025,.025,depth-.026,i===1 ? 0xdfd4c0 : 0xd3c6ae);
     }
-    for(let i=0;i<3;i++) box(gate,front+depth*(.12+i*.24),.065,gateWidth+.34-i*.12,.05*(3-i),depth*.242,0xb8a382);
+    for(let i=0;i<3;i++) box(gate,front+depth*(.12+i*.24),.065,gateWidth+.34-i*.12,.05*(3-i),depth*.242,0xe3d9c6);
   }
   if(access) {
+    const ruralPlot=role==="farm" || role==="flax field" || role==="woodlot" || role==="clay pit";
+    const dirtTrack=access.lane && ruralPlot;
     for(let i=1;i<access.points.length;i++) {
       const a=access.points[i-1]!,b=access.points[i]!;
       const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
       if(len<.025)continue;
-      const count=Math.ceil(len/(access.lane ? 1.8 : 1.06));
+      const count=Math.ceil(len/(dirtTrack ? 1.8 : 1.06));
       const height=(p:Position)=>Math.max(civic ? .111 : .083,ground(p.x,p.z)+.025);
       const finish=access.lane ? LANE_SURFACE_Y : CURB_TOP_Y;
       if(i>1)m.taper(a.x,-.04,a.z,access.width*.51,access.width*.51,height(a)+.043,
-        access.lane ? 0x98724c : 0xb39e7a,8);
+        dirtTrack ? 0xc5b08f : 0xdccfba,8);
       const edge=(j:number,side:number):Point=>{
         const t=j/count, width=Math.min(access.width*.5,gateWidth*.43)*(1-.18*t);
         const x=a.x+dx*t+side*width*dz/len,z=a.z+dz*t-side*width*dx/len;
@@ -322,9 +324,9 @@ export function dressPlot(m: Masonry, plot: Plot, access: Access | undefined, gr
       };
       for(let j=0;j<count;j++) {
         const l=edge(j,-1),r=edge(j,1),nl=edge(j+1,-1),nr=edge(j+1,1);
-        m.panel(l,nl,nr,r,access.lane ? (j%2 ? 0x8a6946 : 0x7e5f3e) : (j%2 ? 0x9e8969 : 0xab9470));
+        m.panel(l,nl,nr,r,dirtTrack ? (j%2 ? 0xc5b08f : 0xbca583) : (j%2 ? 0xd9cdb7 : 0xe1d6c2));
         for(const [a,b] of [[l,nl],[nr,r]] as const) {
-          m.panel([a[0],-.04,a[2]],[b[0],-.04,b[2]],b,a,0x9a7957);
+          m.panel([a[0],-.04,a[2]],[b[0],-.04,b[2]],b,a,dirtTrack ? 0xb49d7b : 0xcbc0aa);
         }
       }
     }
@@ -420,18 +422,37 @@ export function dressPlot(m: Masonry, plot: Plot, access: Access | undefined, gr
   } else {
     for(const dir of [-1,1]) {
       const u=dir*w*.79;
-      box(u,z,.02,.43,.27,.46,PORT.stone);
-      box(u,z,.29,.076,2.88,.076,PORT.bronze);
-      box(u-dir*.29,z,3.05,.74,.075,.09,PORT.gilt);
-      box(u-dir*.33,z,1.85,.49,1.2,.045,PORT.lapis);
-      box(u-dir*.33,z,1.85,.51,.115,.055,PORT.gilt);
-      box(u-dir*.33,z,2.18,.073,.64,.057,PORT.gilt);
+      box(u,z,.02,.44,.26,.46,0xdfd5c2);
+      box(u,z,.28,.076,2.86,.076,PORT.bronze);
+      box(u-dir*.29,z,3.04,.74,.075,.09,PORT.gilt);
+      box(u-dir*.33,z,1.84,.49,1.2,.045,PORT.lapis);
+      box(u-dir*.33,z,1.84,.51,.115,.055,PORT.gilt);
+      box(u-dir*.33,z,2.17,.073,.64,.057,PORT.gilt);
     }
-    const u=-w*.42;
-    pot(u,z,.02,.61*unit,.57*unit,.18,PORT.shade,8);
-    pot(u,z,.2,.44*unit,.55*unit,.32,PORT.stone,8);
-    pot(u,z,.52,.45*unit,.45*unit,.01,0x488887,8);
-    pot(u,z,.53,.13,.085,.47,PORT.bronze);
-    pot(u,z,1,.1,.3,.16,PORT.patina,8);
+    if(w>=4.2) {
+      // Grand Guild Halls / Basilicas already feature a built-in portico fountain;
+      // flank their entrance terrace with sculpted travertine laurel urns instead of a duplicate fountain.
+      for(const dir of [-1,1]) {
+        const u=dir*w*.46;
+        pot(u,z,.02,.32*unit,.28*unit,.16,0xd8ccb7,10);
+        pot(u,z,.18,.18*unit,.34*unit,.34*unit,0xe6dcc8,12);
+        pot(u,z,.18+.34*unit,.36*unit,.32*unit,.06,0xeee6d5,12);
+        pot(u,z,.22+.36*unit,.33*unit,.26*unit,.38*unit,0x4c6b3d,10);
+        pot(u,z,.22+.72*unit,.26*unit,.06*unit,.34*unit,0x5e7d47,10);
+      }
+    } else {
+      // Compact civic plaza: sculpted 12-sided Classical Roman Tiered Marble Fountain
+      // with glistening recessed turquoise basin water and flared marble bowl (zero blocky hex cap!).
+      const u=-w*.42;
+      pot(u,z,.02,.62*unit,.58*unit,.14,0xd4c8b2,12);
+      pot(u,z,.16,.48*unit,.56*unit,.28,0xe6dcc8,12);
+      pot(u,z,.44,.60*unit,.59*unit,.065,0xefe7d7,12);
+      pot(u,z,.49,.50*unit,.50*unit,.018,0x2fa8b0,12);
+      pot(u,z,.505,.13*unit,.085*unit,.22,0xe4dac6,12);
+      pot(u,z,.725,.085*unit,.115*unit,.18,0xe4dac6,12);
+      pot(u,z,.905,.10*unit,.30*unit,.125,0xefe7d7,12);
+      pot(u,z,1.028,.25*unit,.25*unit,.016,0x38bcc4,12);
+      pot(u,z,1.04,.055*unit,.016*unit,.18,PORT.gilt,10);
+    }
   }
 }

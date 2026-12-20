@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { GoodIcon } from "../../assets/icons/goods-icons";
+import { GoodGlyph, GoodIcon } from "../../assets/icons/goods-icons";
 import {
   ECONOMY_SHOWCASE_SNAPSHOTS,
   SUPPLY_CHAIN_NODE_MAP,
@@ -372,9 +372,9 @@ function SupplyChainGraphSvg({
                   rx={1.5}
                   class="el-node-rail"
                 />
-                {/* Bespoke <GoodIcon> reused directly from assets/icons/goods-icons.tsx */}
+                {/* Monochrome <GoodGlyph> inside SVG supply graph (Law 5: line ink on maps/graphs) */}
                 <g class="el-node-icon" transform={`translate(${pos.x + 11}, ${pos.y + 16})`}>
-                  <GoodIcon good={item.id} size={22} />
+                  <GoodGlyph good={item.id} size={22} />
                 </g>
 
                 {/* Row 1: Good title + status/runway stamp */}

@@ -83,6 +83,10 @@ export interface SleepEconomyChartProps {
   initialMetric?: SleepEconomyMetric;
   /** Optional theme override; auto-detects `[data-theme="dark"]` when omitted. */
   theme?: "light" | "dark";
+  /** Whether the parent Research panel is currently expanded to full width. */
+  expanded?: boolean;
+  /** Toggle full-width figure expansion in Research. */
+  onToggleExpand?: () => void;
   /** Click-to-open-city callback invoked with any clicked continuation's run ID. */
   onOpenRun: (runId: string) => void;
   className?: string;
@@ -620,6 +624,8 @@ export function SleepEconomyChart({
   wakesByRunId = RECORDED_ACT1_WAKES,
   initialMetric = "act2Score",
   theme,
+  expanded = false,
+  onToggleExpand,
   onOpenRun,
   className,
 }: SleepEconomyChartProps) {
@@ -778,6 +784,17 @@ export function SleepEconomyChart({
               Act II multiplier
             </button>
           </div>
+          {onToggleExpand && (
+            <button
+              type="button"
+              class={"rf-expand-btn" + (expanded ? " is-active" : "")}
+              aria-pressed={expanded}
+              data-testid="figure-expand-btn"
+              onClick={onToggleExpand}
+            >
+              {expanded ? "Restore width" : "Expand figure"}
+            </button>
+          )}
         </div>
       </header>
 

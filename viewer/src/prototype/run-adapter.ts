@@ -30,6 +30,8 @@ import {
   CLASSIC_MAXED_CITY_ID,
   CLASSIC_MAXED_CITY_NAME,
   CURRENT_FRAME_SCHEMA_VERSION,
+  IMPERIAL_MONUMENTS_SHOWCASE_ID,
+  IMPERIAL_MONUMENTS_SHOWCASE_NAME,
   MAX_BUILDING_LEVEL,
   MAX_CART_LEVEL,
   type AfterlifeLoadResult,
@@ -600,10 +602,39 @@ function makeClassicMaxedRunOption(): RunOption {
   };
 }
 
+export function isImperialMonumentsShowcaseId(sourceId?: string | null): boolean {
+  if (!sourceId) return false;
+  const clean = sourceId.trim().toLowerCase();
+  return clean === IMPERIAL_MONUMENTS_SHOWCASE_ID || clean === "imperial-monuments-showcase";
+}
+
+function makeImperialMonumentsShowcaseRunOption(): RunOption {
+  return {
+    id: IMPERIAL_MONUMENTS_SHOWCASE_ID,
+    name: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    kind: "synthetic",
+    agents: 12,
+    days: 100,
+    status: "complete",
+    modelId: "imperial-monuments-showcase",
+    modelName: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    labId: "synthetic",
+    labName: "Imperial Showcase · All 8 Wonders",
+    labLogo: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
+    labColor: "#d9a94e",
+    displayTitle: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    scenario: "12B Score · All 8 Monuments · Stage 6 Port",
+    finalScore: 12_000_000_000,
+    isSmoke: false,
+    highestTier: MAX_BUILDING_LEVEL,
+  };
+}
+
 export const SYNTHETIC_RUNS: readonly RunOption[] = [
+  makeImperialMonumentsShowcaseRunOption(),
+  makeClassicMaxedRunOption(),
   makeSyntheticRunOption("synthetic:n100", "Synthetic N=100 Scale Benchmark", 100),
   makeSyntheticRunOption("synthetic:n37", "Synthetic N=37 Regional Benchmark", 37),
-  makeClassicMaxedRunOption(),
 ];
 
 let cachedRunsPromise: Promise<RunOption[]> | null = null;
@@ -1685,6 +1716,7 @@ export function buildFrameFromRealDay(
 
       const trip: CartTrip = {
         id: `d${day}-cart-${carts.length + 1}`,
+        day,
         fromSeat,
         toSeat,
         toKind,
@@ -3028,6 +3060,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
       const qty = Math.round(12 + maturity * 45);
       carts.push({
         id: `d${clampedDay}-cart-${seat}-trade`,
+        day: clampedDay,
         fromSeat: seat,
         toSeat: partnerSeat,
         toKind: "agent",
@@ -3042,6 +3075,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
       if (i % 3 === 0) {
         carts.push({
           id: `d${clampedDay}-cart-${seat}-castle`,
+          day: clampedDay,
           fromSeat: seat,
           toSeat: i % 6 === 0 ? "harbor" : "castle",
           toKind: i % 6 === 0 ? "harbor" : "castle",
@@ -3467,6 +3501,7 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
     const qty1 = Math.round((10 + eraGrowth * 22) + (i % 14));
     carts.push({
       id: `max-eridu-d${clampedDay}-${seat}-peer`,
+      day: clampedDay,
       fromSeat: seat,
       toSeat: partnerSeat,
       toKind: "agent",
@@ -3482,6 +3517,7 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
     const qty2 = Math.round((8 + eraGrowth * 16) + (i % 10));
     carts.push({
       id: `max-eridu-d${clampedDay}-${seat}-${toHarbor ? "harbor" : "castle"}`,
+      day: clampedDay,
       fromSeat: seat,
       toSeat: toHarbor ? "harbor" : "castle",
       toKind: toHarbor ? "harbor" : "castle",
@@ -3569,6 +3605,75 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
       { day: 1, kind: "castle", title: "Eridu Citadel Founded", detail: "Founding homesteads, granaries & sunlit country lanes" },
       { day: 50, kind: "policy", title: "Civic Mid-Rise Era", detail: "Terraced Mediterranean blocks, travertine avenues & boiler carts" },
       { day: 100, kind: "wealth", title: "Eridu Grand Metropolis", detail: `Handcrafted L${MAX_BUILDING_LEVEL} residences, guild basilicas, Sovereign Citadel & brass tramways` },
+    ],
+  };
+}
+
+/**
+ * Dedicated All-Monuments Imperial Showcase (`synthetic:imperial-monuments-showcase`):
+ *   - Score = 12,000,000,000 (12B) unlocking ALL 8 Order-of-Magnitude Roman Monuments simultaneously
+ *     (Triumphal Arch, Marble Temple, Roman Theatre, Imperial Baths, Colosseum, Palatine Forum, Grand Port, Hippodrome).
+ *   - `isSynthetic: false` with 36 daily harbor convoys so Stage 6 Imperial Emporium Harbor Basin,
+ *     all 6 Monument Specialist Walkers, and Hippodrome Racing Chariots run live on Day 100!
+ */
+export function generateImperialMonumentsShowcaseFrame(requestedDay = 100): ResearchDayFrame {
+  const clampedDay = requestedDay <= 0 ? 100 : Math.max(1, Math.min(100, Math.round(requestedDay)));
+  const base = generateClassicMaxCityFrame(100);
+  const score = 12_000_000_000;
+  const commodities = ["grain", "bread", "bricks", "timber", "cloth", "wine"] as const;
+  const extraHarborCarts: CartTrip[] = [];
+  for (let i = 0; i < base.agents.length; i++) {
+    const seat = base.agents[i]!.seat;
+    for (let k = 0; k < 3; k++) {
+      const good = commodities[(i + k) % commodities.length]!;
+      extraHarborCarts.push({
+        id: `imperial-showcase-d${clampedDay}-${seat}-port-${k}`,
+        day: clampedDay,
+        fromSeat: seat,
+        toSeat: "harbor",
+        toKind: "harbor",
+        good,
+        qty: 42 + ((i * 7 + k * 11) % 24),
+        by: "policy",
+        policyId: `${seat}:port-${k}`,
+        policyName: `imperial_port_export_${good}`,
+        cartLevel: MAX_CART_LEVEL,
+        label: `${agentName(seat)} → Grand Port: ${good} (Imperial Fleet)`,
+      });
+    }
+  }
+  return {
+    ...base,
+    sourceId: IMPERIAL_MONUMENTS_SHOWCASE_ID,
+    runName: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    displayTitle: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    modelId: "imperial-monuments-showcase",
+    modelName: IMPERIAL_MONUMENTS_SHOWCASE_NAME,
+    labName: "Imperial Showcase · All 8 Wonders",
+    scenario: "12B Score · All 8 Monuments · Stage 6 Port",
+    isSynthetic: false,
+    day: clampedDay,
+    score,
+    castle: {
+      ...base.castle,
+      level: MAX_BUILDING_LEVEL,
+      monumentsBuilt: ["market", "tavern", "town hall", "church", "temple", "watchtower"],
+      monumentsInProgress: [],
+    },
+    carts: [...base.carts, ...extraHarborCarts],
+    ledgerTotals: base.ledgerTotals
+      ? {
+          ...base.ledgerTotals,
+          publicWorks: Math.max(base.ledgerTotals.publicWorks, score * 0.62),
+          totalWealth: score + (base.startWealth ?? 0),
+        }
+      : undefined,
+    defaultRoadAppearance: "travertine_avenue",
+    cityTierLevel: MAX_BUILDING_LEVEL,
+    highestArchitecturalTier: MAX_BUILDING_LEVEL,
+    milestones: [
+      { day: 1, kind: "castle", title: "Imperial Capital Showcase", detail: "All 8 Order-of-Magnitude Monuments & Stage 6 Harbor Basin active" },
+      { day: 100, kind: "wealth", title: "12B Imperial Apex", detail: "Triumphal Arch, Marble Temple, Theatre, Imperial Baths, Colosseum, Palatine Forum, Grand Port & Hippodrome" },
     ],
   };
 }
@@ -4575,6 +4680,7 @@ export function prefetchResearchDay(sourceId: string, requestedDay: number): voi
   if (
     sourceId === "synthetic:n100" ||
     sourceId === "synthetic:n37" ||
+    isImperialMonumentsShowcaseId(sourceId) ||
     parseMaxedStyleCityId(sourceId) !== null ||
     requestedDay <= 0
   ) {
@@ -4588,6 +4694,7 @@ export async function awaitPrefetchDay(sourceId: string, requestedDay: number): 
   if (
     sourceId === "synthetic:n100" ||
     sourceId === "synthetic:n37" ||
+    isImperialMonumentsShowcaseId(sourceId) ||
     parseMaxedStyleCityId(sourceId) !== null ||
     requestedDay <= 0
   ) {
@@ -4670,6 +4777,7 @@ async function loadResearchDayInternal(
   if (signal?.aborted) throw makeAbortError();
   if (sourceId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (sourceId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
+  if (isImperialMonumentsShowcaseId(sourceId)) return generateImperialMonumentsShowcaseFrame(requestedDay);
   if (isClassicMaxedCityId(sourceId)) return generateClassicMaxCityFrame(requestedDay);
 
   let runs: RunOption[] = [];
@@ -4689,6 +4797,7 @@ async function loadResearchDayInternal(
   if (signal?.aborted) throw makeAbortError();
   if (resolvedId === "synthetic:n100") return generateSyntheticResearchFrame(100, requestedDay);
   if (resolvedId === "synthetic:n37") return generateSyntheticResearchFrame(37, requestedDay);
+  if (isImperialMonumentsShowcaseId(resolvedId)) return generateImperialMonumentsShowcaseFrame(requestedDay);
   if (isClassicMaxedCityId(resolvedId)) return generateClassicMaxCityFrame(requestedDay);
   if (isCommunitySourceId(resolvedId)) {
     return loadCommunityDayInternal(resolvedId, requestedDay, autoPrefetchNeighbors, signal);
@@ -5007,6 +5116,12 @@ export function resolveInitialSource(
 ): { sourceId: string; defaultDay: number; corpusOnlyRunName?: string } {
   const req = requested.trim();
   if (req && req !== "auto") {
+    if (isImperialMonumentsShowcaseId(req)) {
+      return {
+        sourceId: IMPERIAL_MONUMENTS_SHOWCASE_ID,
+        defaultDay: 100,
+      };
+    }
     if (isClassicMaxedCityId(req)) {
       return {
         sourceId: CLASSIC_MAXED_CITY_ID,
@@ -5024,7 +5139,7 @@ export function resolveInitialSource(
           corpusOnlyRunName: exact.name,
         };
       }
-      const isMaxStyle = parseMaxedStyleCityId(exact.id) !== null;
+      const isMaxStyle = parseMaxedStyleCityId(exact.id) !== null || isImperialMonumentsShowcaseId(exact.id);
       return {
         sourceId: exact.id,
         defaultDay: isMaxStyle ? 100 : exact.kind === "synthetic" ? 18 : Math.max(1, exact.days),

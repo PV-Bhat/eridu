@@ -356,28 +356,33 @@ describe("Sprint 7 Arrival WAAPI Timeline Invariants — Monotonicity, <=1% Labe
     };
 
     const bySel: Record<string, ReturnType<typeof makeEl>> = {
-      ".arrival-veil": makeEl("div", ".arrival-veil"),
+      ".arrival-sky-night": makeEl("div", ".arrival-sky-night"),
+      ".arrival-parchment-wrap": makeEl("div", ".arrival-parchment-wrap"),
+      ".arrival-parchment-sky": makeEl("div", ".arrival-parchment-sky"),
       ".arrival-dawn-band": makeEl("div", ".arrival-dawn-band"),
       ".arrival-sun-clip": makeEl("div", ".arrival-sun-clip"),
       ".arrival-sun-corona": makeEl("div", ".arrival-sun-corona"),
-      ".arrival-sun-svg": makeEl("svg", ".arrival-sun-svg"),
+      ".arrival-sun-svg": makeEl("div", ".arrival-sun-svg"),
       ".arrival-skyline-wrap": makeEl("div", ".arrival-skyline-wrap"),
+      ".arrival-living-layer": makeEl("div", ".arrival-living-layer"),
+      ".arrival-water": makeEl("div", ".arrival-water"),
+      ".arrival-water-glint": makeEl("div", ".arrival-water-glint"),
       ".arrival-horizon-wrap": makeEl("div", ".arrival-horizon-wrap"),
       ".arrival-horizon-line--l": makeEl("div", ".arrival-horizon-line--l"),
       ".arrival-horizon-line--r": makeEl("div", ".arrival-horizon-line--r"),
       ".arrival-stage": makeEl("div", ".arrival-stage"),
       ".reading": makeEl("div", ".reading"),
       ".arrival-status": makeEl("span", ".arrival-status"),
-      ".sun-ray-1": makeEl("g", ".sun-ray-1"),
-      ".sun-ray-2": makeEl("g", ".sun-ray-2"),
-      ".sun-ray-3": makeEl("g", ".sun-ray-3"),
-      ".sun-ray-4": makeEl("g", ".sun-ray-4"),
-      ".sun-ray-5": makeEl("g", ".sun-ray-5"),
-      "#skyline-lit-1": makeEl("path", "#skyline-lit-1"),
-      "#skyline-lit-2": makeEl("path", "#skyline-lit-2"),
-      "#skyline-lit-3": makeEl("path", "#skyline-lit-3"),
-      "#skyline-lit-4": makeEl("path", "#skyline-lit-4"),
-      "#skyline-lantern": makeEl("g", "#skyline-lantern"),
+      ".sun-ray-1": makeEl("svg", ".sun-ray-1"),
+      ".sun-ray-2": makeEl("svg", ".sun-ray-2"),
+      ".sun-ray-3": makeEl("svg", ".sun-ray-3"),
+      ".sun-ray-4": makeEl("svg", ".sun-ray-4"),
+      ".sun-ray-5": makeEl("svg", ".sun-ray-5"),
+      "#skyline-lit-1": makeEl("svg", "#skyline-lit-1"),
+      "#skyline-lit-2": makeEl("svg", "#skyline-lit-2"),
+      "#skyline-lit-3": makeEl("svg", "#skyline-lit-3"),
+      "#skyline-lit-4": makeEl("svg", "#skyline-lit-4"),
+      "#skyline-lantern": makeEl("svg", "#skyline-lantern"),
     };
     const pctLeft = makeEl("span", ".arrival-horizon-pct--left");
     const pctRight = makeEl("span", ".arrival-horizon-pct--right");
@@ -460,8 +465,8 @@ describe("Sprint 7 Arrival WAAPI Timeline Invariants — Monotonicity, <=1% Labe
 
     beginArrival();
 
-    // 1. All 15 moving arrival elements bind to one shared 1000ms transform/opacity WAAPI rig
-    expect(dom.animations.length).toBe(15);
+    // 1. All 18 moving Classical Roman arrival elements bind to one shared 1000ms transform/opacity WAAPI rig
+    expect(dom.animations.length).toBe(18);
     for (const anim of dom.animations) {
       expect(anim.options.duration).toBe(1000);
       expect(anim.options.fill).toBe("both");
@@ -497,13 +502,9 @@ describe("Sprint 7 Arrival WAAPI Timeline Invariants — Monotonicity, <=1% Labe
         expect(master.currentTime).toBeLessThanOrEqual(960.001);
         prevTimeMs = master.currentTime;
 
-        // Labels & aria-valuenow must match drawn timeline currentTime within <= 1%
+        // aria-valuenow must match drawn timeline currentTime within <= 1% (Sprint 8 retired visible % readouts)
         const drawnPct = master.currentTime / 10;
-        const leftPct = Number(dom.pctLeft.textContent.replace("%", ""));
-        const rightPct = Number(dom.pctRight.textContent.replace("%", ""));
         const ariaPct = Number(dom.bySel[".arrival-horizon-wrap"]!.getAttribute("aria-valuenow"));
-        expect(Math.abs(leftPct - drawnPct)).toBeLessThanOrEqual(1.0);
-        expect(Math.abs(rightPct - drawnPct)).toBeLessThanOrEqual(1.0);
         expect(Math.abs(ariaPct - drawnPct)).toBeLessThanOrEqual(1.0);
       }
     }

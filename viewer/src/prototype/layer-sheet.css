@@ -192,6 +192,11 @@
   z-index: 30;
   font-family: var(--font-sans, Inter, system-ui, sans-serif);
 }
+.eridu-south-dock:has(.etd-tour-pop),
+.eridu-south-dock:has(.etd-info-pop),
+.eridu-south-dock:has(.etd-rival-pop) {
+  z-index: 36;
+}
 
 .eridu-south-dock:not(.has-legend-open) {
   gap: 0;

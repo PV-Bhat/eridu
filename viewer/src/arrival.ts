@@ -64,9 +64,11 @@ declare global {
 }
 
 const BOOT_PHASE_STORAGE_KEY = "eridu:boot-phase-ms";
-const GLIDE_CEILINGS = [0.10, 0.24, 0.48, 0.70, 0.92, 1.0] as const;
-const DEFAULT_PHASE_MS = [1200, 1800, 2200, 2200, 2400, 1200] as const;
+const GLIDE_CEILINGS = [0.22, 0.44, 0.64, 0.80, 0.94, 1.0] as const;
+const DEFAULT_PHASE_MS = [1100, 1600, 2000, 2000, 2000, 900] as const;
 const TIMELINE_DURATION_MS = 1000;
+const MAX_LOADING_RATE = 0.16;
+const MAX_RATE_ACCEL_PER_SEC = 1.2;
 
 // Percentage translateY in `.arrival-sun-svg` (height = 285u) and `.arrival-sun-corona` (height = 240u)
 const SUN_START_U = sunTranslateYForExposure(SUN_MIN_EXPOSURE); // 88.55968u
@@ -106,6 +108,8 @@ let statusFadeTimer: ReturnType<typeof setTimeout> | null = null;
 let watchdogTimer: ReturnType<typeof setInterval> | null = null;
 let revealGateRaf = 0;
 let revealGateTimer: ReturnType<typeof setTimeout> | null = null;
+let finishSweepRaf = 0;
+let finishSweepTimer: ReturnType<typeof setTimeout> | null = null;
 let steerRaf = 0;
 let skipCleanup: (() => void) | undefined;
 let gateCleanup: (() => void) | undefined;
@@ -113,8 +117,13 @@ let currentProgress = 0;
 let displayProgress = 0;
 let lastRenderedPct = -1;
 let lastRenderedStatus = "";
+let pendingStatus = "";
 let currentTitle = "Surveying the valley";
 let currentDetail = "";
+let telemetryRun = "";
+let telemetryBytes = "";
+let telemetryCity = "";
+let telemetryShaders = "";
 let isPreviewMode = false;
 let lastTrackAdvanceMs = 0;
 let stallUiShown = false;
@@ -482,28 +491,48 @@ function buildWaapiRig(panel: HTMLElement, initialProgress: number, reduced: boo
     add(coronaEl, coronaFrames);
   }
 
-  // 3. Dawn band (scaleY 0.6 -> 1.0, opacity p^1.4)
+  // 3. Dawn band rising behind the centered Roman horizon:
+  //    Stays deep dark pre-dawn (0.03 -> 0.14) across 0..98% so contrast stays razor-sharp
+  //    while the surrounding Roman silhouettes catch soft edge-bleed dawn gradients.
+  //    ONLY at 98.5..100% (when loading finishes!) does the bright sunrise bloom!
   const dawnEl = panel.querySelector(".arrival-dawn-band");
   if (dawnEl) {
-    const dawnFrames: Keyframe[] = [];
-    for (let i = 0; i <= 10; i++) {
-      const p = i / 10;
-      const scaleY = reduced ? 1 : 0.6 + 0.4 * p;
-      const op = reduced ? 1 : Math.pow(p, 1.4);
-      dawnFrames.push({
-        offset: p,
-        transform: `scaleY(${scaleY.toFixed(4)})`,
-        opacity: Number(op.toFixed(4)),
-      });
-    }
-    add(dawnEl, dawnFrames);
+    add(
+      dawnEl,
+      reduced
+        ? [{ transform: "scaleY(1)", opacity: 1 }, { transform: "scaleY(1)", opacity: 1 }]
+        : [
+            { offset: 0, transform: "scaleY(0.54)", opacity: 0.03 },
+            { offset: 0.45, transform: "scaleY(0.58)", opacity: 0.07 },
+            { offset: 0.85, transform: "scaleY(0.64)", opacity: 0.13 },
+            { offset: 0.985, transform: "scaleY(0.68)", opacity: 0.15 },
+            { offset: 1, transform: "scaleY(1)", opacity: 1 },
+          ],
+    );
   }
 
-  // 4. Both horizon beams (scaleX 0 -> 1)
+  // 4. Outward-expanding bright white-day dome (Light theme; hidden under dark theme wrapper):
+  //    Stays strictly opacity 0 across 0..98.5% so the screen stays dark all the way through
+  //    loading, then radiates outward from the centered rising sun at 100% while fading!
+  const parchmentSkyEl = panel.querySelector(".arrival-parchment-sky");
+  if (parchmentSkyEl) {
+    add(
+      parchmentSkyEl,
+      reduced
+        ? [{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1)", opacity: 1 }]
+        : [
+            { offset: 0, transform: "scale(0.06)", opacity: 0 },
+            { offset: 0.985, transform: "scale(0.08)", opacity: 0 },
+            { offset: 1, transform: "scale(1)", opacity: 1 },
+          ],
+    );
+  }
+
+  // 5. Both horizon beams (scaleX 0 -> 1)
   const hLAnim = add(horizonL, [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }]);
   add(horizonR, [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }]);
 
-  // 5. Five sun rays (progressive emergence: center 0.35..0.60, inner 0.50..0.75, outer 0.65..0.90)
+  // 6. Five sun rays (progressive emergence: center 0.35..0.60, inner 0.50..0.75, outer 0.65..0.90)
   const rayWindows: ReadonlyArray<readonly [string, number, number]> = [
     [".sun-ray-1", 0.65, 0.90],
     [".sun-ray-2", 0.50, 0.75],
@@ -527,7 +556,7 @@ function buildWaapiRig(panel: HTMLElement, initialProgress: number, reduced: boo
     );
   }
 
-  // 6. Four skyline lit tiers sweeping outward
+  // 7. Four Classical Roman skyline lit tiers sweeping outward from the Sovereign Citadel
   for (let i = 0; i < SKYLINE_TIER_THRESHOLDS.length; i++) {
     const tierEl = panel.querySelector(`#skyline-lit-${i + 1}`);
     if (!tierEl) continue;
@@ -546,7 +575,7 @@ function buildWaapiRig(panel: HTMLElement, initialProgress: number, reduced: boo
     );
   }
 
-  // 7. Watchtower lantern (0.92 -> 1.0)
+  // 8. Pharos Lighthouse watch-fire brazier (soft pre-dawn watch glow -> full golden dawn brilliance)
   const lanternEl = panel.querySelector("#skyline-lantern");
   if (lanternEl) {
     add(
@@ -554,8 +583,41 @@ function buildWaapiRig(panel: HTMLElement, initialProgress: number, reduced: boo
       reduced
         ? [{ opacity: 1 }, { opacity: 1 }]
         : [
-            { offset: 0, opacity: 0 },
-            { offset: LIGHTHOUSE_LANTERN_THRESHOLD, opacity: 0 },
+            { offset: 0, opacity: 0.44 },
+            { offset: 0.5, opacity: 0.68 },
+            { offset: LIGHTHOUSE_LANTERN_THRESHOLD, opacity: 0.86 },
+            { offset: 1, opacity: 1 },
+          ],
+    );
+  }
+
+  // 9. Calm harbor water reflection shimmer waking beneath Citadel & Pharos
+  const waterGlintEl = panel.querySelector(".arrival-water-glint");
+  if (waterGlintEl) {
+    add(
+      waterGlintEl,
+      reduced
+        ? [{ opacity: 0.9 }, { opacity: 0.9 }]
+        : [
+            { offset: 0, opacity: 0.16 },
+            { offset: 0.45, opacity: 0.56 },
+            { offset: 0.85, opacity: 0.94 },
+            { offset: 1, opacity: 1 },
+          ],
+    );
+  }
+
+  // 10. Living Roman sky layer (birds lifting off roofs + rising morning kiln/hearth smoke wisps)
+  const livingEl = panel.querySelector(".arrival-living-layer");
+  if (livingEl) {
+    add(
+      livingEl,
+      reduced
+        ? [{ opacity: 0.88 }, { opacity: 0.88 }]
+        : [
+            { offset: 0, opacity: 0.42 },
+            { offset: 0.45, opacity: 0.86 },
+            { offset: 0.85, opacity: 0.98 },
             { offset: 1, opacity: 1 },
           ],
     );
@@ -582,11 +644,34 @@ function cancelRevealAnims(): void {
   revealAnims = [];
 }
 
+function formatScaleTelemetry(detail: string): string {
+  const parts: string[] = [];
+  if (telemetryCity) {
+    parts.push(telemetryCity);
+  } else if (telemetryRun) {
+    parts.push(telemetryBytes ? `${telemetryRun} · ${telemetryBytes}` : telemetryRun);
+  } else if (detail && detail.toLowerCase() !== "open eridu") {
+    parts.push(detail);
+  }
+  if (telemetryShaders) {
+    parts.push(telemetryShaders);
+  }
+  return parts.join(" · ");
+}
+
 function setStatusTextCrossFade(panel: HTMLElement, title: string, detail: string, immediate = false): void {
   const statusEl = panel.querySelector(".arrival-status") as HTMLElement | null;
-  const formatted = formatStatusLine(title, detail);
+  const scaleEl = panel.querySelector(".arrival-scale") as HTMLElement | null;
+  const cleanTitle = (title || "Surveying the valley").trim();
+  const cleanScale = formatScaleTelemetry((detail || "").trim());
+  if (scaleEl) {
+    const nextScale = cleanScale || ((detail || "").trim() || "Project ERiDU · v12");
+    if (scaleEl.textContent !== nextScale) scaleEl.textContent = nextScale;
+  }
+  const formatted = scaleEl ? cleanTitle : formatStatusLine(title, detail);
   if (statusEl) {
-    if (formatted === lastRenderedStatus) return;
+    if (formatted === lastRenderedStatus && !pendingStatus) return;
+    if (formatted === pendingStatus) return;
     if (statusFadeTimer !== null) {
       clearTimeout(statusFadeTimer);
       statusFadeTimer = null;
@@ -594,15 +679,18 @@ function setStatusTextCrossFade(panel: HTMLElement, title: string, detail: strin
     if (immediate || !lastRenderedStatus || isReducedMotion() || typeof statusEl.classList?.add !== "function") {
       statusEl.textContent = formatted;
       lastRenderedStatus = formatted;
+      pendingStatus = "";
       statusEl.classList?.remove?.("is-fading");
       return;
     }
     // 160ms cross-fade (80ms out + 80ms in) without touching root #arrival styles
+    pendingStatus = formatted;
     statusEl.classList.add("is-fading");
     statusFadeTimer = setTimeout(() => {
       statusFadeTimer = null;
       statusEl.textContent = formatted;
       lastRenderedStatus = formatted;
+      pendingStatus = "";
       statusEl.classList.remove("is-fading");
     }, Math.round(STATUS_CROSSFADE_MS / 2));
     return;
@@ -632,14 +720,13 @@ function syncProgressLabels(panel: HTMLElement, progress01: number, writeRootFal
   if (pct === lastRenderedPct && !writeRootFallbackVar) return;
   lastRenderedPct = pct;
 
+  const pctText = `${pct}%`;
+  const arrivalPctEl = panel.querySelector(".arrival-pct");
+  if (arrivalPctEl) arrivalPctEl.textContent = pctText;
   const fillEl = panel.querySelector(".progress-fill") as HTMLElement | null;
   if (fillEl) fillEl.style.width = `${(clamped * 100).toFixed(1)}%`;
   const pctEl = panel.querySelector(".progress .pct");
-  if (pctEl) pctEl.textContent = `${pct}%`;
-  const horizonPcts = typeof panel.querySelectorAll === "function" ? panel.querySelectorAll(".arrival-horizon-pct") : [];
-  for (const el of horizonPcts) {
-    el.textContent = `${pct}%`;
-  }
+  if (pctEl) pctEl.textContent = pctText;
   const barEl = panel.querySelector(".arrival-horizon-wrap") ?? panel.querySelector(".progress");
   if (barEl) barEl.setAttribute("aria-valuenow", String(pct));
 }
@@ -655,7 +742,7 @@ function showStallRetry(panel: HTMLElement): void {
   wrap.className = "arrival-retry-wrap";
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.className = "arrival-retry-btn";
+  btn.className = "ui-btn ui-btn--outline arrival-retry-btn";
   btn.textContent = "Try again";
   btn.onclick = () => {
     if (typeof location !== "undefined" && typeof location.reload === "function") {
@@ -713,6 +800,7 @@ function startSteeringLoop(panel: HTMLElement): void {
   stopSteering();
   if (!waapiRig || isReducedMotion() || typeof requestAnimationFrame !== "function") return;
   const savedPhaseMs = readSavedPhaseTimings();
+  let lastTickMs = nowMs();
 
   const tick = () => {
     if (!active || active !== panel || !waapiRig || isPreviewMode) {
@@ -720,43 +808,62 @@ function startSteeringLoop(panel: HTMLElement): void {
       return;
     }
 
-    const rawTimeMs = typeof waapiRig.master.currentTime === "number" ? waapiRig.master.currentTime : displayProgress * TIMELINE_DURATION_MS;
-    const clampedTimeline = clamp01(rawTimeMs / TIMELINE_DURATION_MS);
-    const maxAllowedWhileLoading = currentProgress >= 0.995 ? 1 : 0.96;
-
-    // Never move backward and never cross 96% before real first frame
-    if (clampedTimeline > maxAllowedWhileLoading) {
-      const capMs = maxAllowedWhileLoading * TIMELINE_DURATION_MS;
-      for (const anim of waapiRig.all) anim.currentTime = capMs;
-      displayProgress = Math.max(displayProgress, maxAllowedWhileLoading);
-    } else {
-      displayProgress = Math.max(displayProgress, clampedTimeline);
-    }
+    const now = nowMs();
+    const dtSec = Math.max(0.004, Math.min(0.12, (now - lastTickMs) / 1000));
+    lastTickMs = now;
 
     const { target: softTarget, phaseIdx } = computeGlideTarget(currentProgress);
+    const maxAllowedWhileLoading = currentProgress >= 0.995 ? 1 : 0.96;
     const chaseTarget = currentProgress >= 0.995
       ? 1
       : Math.min(maxAllowedWhileLoading, Math.max(currentProgress, softTarget));
 
-    let desiredRate = 0;
-    if (displayProgress < currentProgress - 0.001) {
-      // Smoothly catch up to truthful target with 350ms time constant
-      desiredRate = Math.min(2.2, Math.max(0.06, (currentProgress - displayProgress) / CHASE_TIME_CONSTANT_SEC));
-    } else if (displayProgress < chaseTarget - 0.001) {
-      // Gently glide toward next phase's soft ceiling using learned phase timings
-      const phaseSec = Math.max(1.2, (savedPhaseMs[phaseIdx] ?? 2400) / 1000);
-      desiredRate = Math.min(
-        0.35,
-        Math.max(0.018, (chaseTarget - displayProgress) / Math.max(CHASE_TIME_CONSTANT_SEC, phaseSec * 0.65)),
-      );
+    const rawTimeMs = typeof waapiRig.master.currentTime === "number" ? waapiRig.master.currentTime : displayProgress * TIMELINE_DURATION_MS;
+    const clampedTimeline = clamp01(rawTimeMs / TIMELINE_DURATION_MS);
+
+    // Prevent compositor runaway past the active loading phase during long synchronous WebGL/scene stalls
+    const safeCeiling = currentProgress >= 0.995
+      ? 1
+      : Math.min(maxAllowedWhileLoading, Math.max(displayProgress, chaseTarget));
+
+    if (clampedTimeline > safeCeiling + 0.001) {
+      const capMs = safeCeiling * TIMELINE_DURATION_MS;
+      for (const anim of waapiRig.all) anim.currentTime = capMs;
+      displayProgress = Math.max(displayProgress, safeCeiling);
     } else {
-      desiredRate = 0;
+      displayProgress = Math.max(displayProgress, clampedTimeline);
     }
 
-    if (Math.abs(desiredRate - waapiRig.lastRate) > 0.004) {
-      waapiRig.lastRate = desiredRate;
+    let targetRate = 0;
+    if (displayProgress < currentProgress - 0.001) {
+      // Smoothly catch up to truthful milestone without overshooting during main-thread stalls
+      targetRate = Math.min(
+        MAX_LOADING_RATE,
+        Math.max(0.06, (currentProgress - displayProgress) / CHASE_TIME_CONSTANT_SEC),
+      );
+    } else if (displayProgress < chaseTarget - 0.001) {
+      // Gently glide toward the next phase soft ceiling using learned phase timings
+      const phaseSec = Math.max(1.1, (savedPhaseMs[phaseIdx] ?? 1800) / 1000);
+      targetRate = Math.min(
+        0.22,
+        Math.max(0.025, (chaseTarget - displayProgress) / Math.max(CHASE_TIME_CONSTANT_SEC, phaseSec * 0.65)),
+      );
+    } else {
+      targetRate = 0;
+    }
+
+    // Slew-limit playback rate changes so velocity eases smoothly with zero sudden jerks
+    const maxDelta = MAX_RATE_ACCEL_PER_SEC * dtSec;
+    const nextRate = Math.max(
+      0,
+      waapiRig.lastRate + Math.max(-maxDelta, Math.min(maxDelta, targetRate - waapiRig.lastRate)),
+    );
+
+    if (Math.abs(nextRate - waapiRig.lastRate) > 0.003 || (targetRate === 0 && waapiRig.lastRate > 0)) {
+      const appliedRate = targetRate === 0 && nextRate < 0.01 ? 0 : nextRate;
+      waapiRig.lastRate = appliedRate;
       for (const anim of waapiRig.all) {
-        setAnimPlaybackRate(anim, desiredRate);
+        setAnimPlaybackRate(anim, appliedRate);
       }
     }
 
@@ -772,6 +879,14 @@ function startSteeringLoop(panel: HTMLElement): void {
 function cleanupListeners() {
   stopSteering();
   stopWatchdog();
+  if (finishSweepRaf) {
+    cancelAnimationFrame(finishSweepRaf);
+    finishSweepRaf = 0;
+  }
+  if (finishSweepTimer !== null) {
+    clearTimeout(finishSweepTimer);
+    finishSweepTimer = null;
+  }
   if (revealGateRaf) {
     cancelAnimationFrame(revealGateRaf);
     revealGateRaf = 0;
@@ -815,8 +930,13 @@ export function beginArrival() {
   displayProgress = 0.05;
   lastRenderedPct = -1;
   lastRenderedStatus = "";
+  pendingStatus = "";
   currentTitle = "Surveying the valley";
   currentDetail = "";
+  telemetryRun = "";
+  telemetryBytes = "";
+  telemetryCity = "";
+  telemetryShaders = "";
   const now = nowMs();
   lastPhaseIdx = 0;
   lastPhaseEnteredMs = now;
@@ -924,6 +1044,20 @@ export function arrivalTrack(track: ArrivalTrack, local01: number, detail?: stri
   if (track === "shaders" && active && detail !== undefined) {
     active.dataset.shaderProgress = detail;
   }
+  const cleanDetail = (detail ?? "").trim();
+  if (track === "catalog" && clampedLocal >= 1 && cleanDetail) {
+    telemetryRun = cleanDetail;
+  } else if (track === "data" && cleanDetail) {
+    const byteMatch = cleanDetail.match(/(\d+(?:\.\d+)?\s*(?:KB|MB)(?:\s*\/\s*\d+(?:\.\d+)?\s*(?:KB|MB))?)/i);
+    if (byteMatch) telemetryBytes = byteMatch[1]!;
+    const runPart = cleanDetail.split("·")[0]?.trim();
+    if (runPart && !/KB|MB/i.test(runPart)) telemetryRun = runPart;
+  } else if (track === "city" && cleanDetail) {
+    telemetryCity = cleanDetail;
+  } else if (track === "shaders" && cleanDetail) {
+    const ratio = cleanDetail.match(/(\d+\s*\/\s*\d+)/);
+    telemetryShaders = ratio ? `${ratio[1]!.replace(/\s+/g, " ")} shaders` : cleanDetail;
+  }
 
   let nextTitle: string | undefined;
   let nextDetail: string | undefined;
@@ -931,20 +1065,18 @@ export function arrivalTrack(track: ArrivalTrack, local01: number, detail?: stri
     nextTitle = "First light over Eridu";
     nextDetail = "";
   } else if (track === "city" || track === "shaders") {
-    nextTitle = "Raising the city";
-    if (track === "city" && detail !== undefined) {
-      nextDetail = detail;
-    }
+    nextTitle = track === "shaders" && trackValues.city >= 0.99 ? "Compiling shaders" : "Raising the city";
+    if (cleanDetail) nextDetail = cleanDetail;
   } else if (track === "data") {
     nextTitle = "Opening the chronicles";
-    if (detail !== undefined) nextDetail = detail;
+    if (cleanDetail) nextDetail = cleanDetail;
   } else if (track === "catalog") {
-    if (clampedLocal >= 1 && detail) {
+    if (clampedLocal >= 1 && cleanDetail) {
       nextTitle = "Opening the chronicles";
-      nextDetail = detail;
+      nextDetail = cleanDetail;
     } else {
       nextTitle = "Surveying the valley";
-      if (detail !== undefined) nextDetail = detail;
+      if (cleanDetail) nextDetail = cleanDetail;
     }
   } else if (track === "scene") {
     if (currentProgress < 0.24 && !currentTitle) {
@@ -1079,24 +1211,10 @@ export function finishArrival(immediate = false) {
     return;
   }
 
-  currentProgress = 1;
-  displayProgress = 1;
-  if (waapiRig) {
-    for (const anim of waapiRig.all) {
-      anim.pause();
-      anim.currentTime = TIMELINE_DURATION_MS;
-    }
-    waapiRig.lastRate = 0;
-  }
-  setStatusTextCrossFade(panel, "First light over Eridu", "", true);
-  syncProgressLabels(panel, 1, !waapiRig);
-  recordMilestone(1, "First light over Eridu", "");
-  if (timing) panel.dataset.bootTiming = JSON.stringify(timing);
-
   const reduced = isReducedMotion();
   const useTitleGate = new URLSearchParams(location.search).get("title_gate") === "1";
 
-  // Any key, click, or touch skips cleanly with a smooth 220ms fade
+  // Any key, click, or touch skips cleanly with a smooth 220ms fade (even during catch-up sweep)
   const onSkip = () => dismissSmooth();
   window.addEventListener("keydown", onSkip, { once: true });
   panel.addEventListener("pointerdown", onSkip, { once: true });
@@ -1109,8 +1227,25 @@ export function finishArrival(immediate = false) {
   const lockupFadeMs = Math.round((reduced ? REDUCED_REVEAL_SEC : WORDMARK_FADE_SEC) * 1000);
   const veilFadeMs = Math.round((reduced ? REDUCED_REVEAL_SEC : VEIL_REVEAL_SEC) * 1000);
 
+  const settleAt100 = () => {
+    currentProgress = 1;
+    displayProgress = 1;
+    if (waapiRig) {
+      for (const anim of waapiRig.all) {
+        anim.pause();
+        anim.currentTime = TIMELINE_DURATION_MS;
+      }
+      waapiRig.lastRate = 0;
+    }
+    setStatusTextCrossFade(panel, "First light over Eridu", "", true);
+    syncProgressLabels(panel, 1, !waapiRig);
+    recordMilestone(1, "First light over Eridu", "");
+    if (timing) panel.dataset.bootTiming = JSON.stringify(timing);
+  };
+
   const startBeat2CompositorReveal = () => {
     if (dismissed) return;
+    settleAt100();
     if (panel.style) panel.style.pointerEvents = "none";
     emitArrivalReveal();
     if (!reduced) {
@@ -1131,18 +1266,60 @@ export function finishArrival(immediate = false) {
       return anim;
     };
 
-    // Dissolve veil + skyline + dawn band as compositor opacity animations
-    const veilEl = panel.querySelector(".arrival-veil");
+    // Dissolve night sky + outward white-day wave + dawn bloom + Roman skyline + harbor water + living sky
+    const skyNightEl = panel.querySelector(".arrival-sky-night");
+    const parchmentWrapEl = panel.querySelector(".arrival-parchment-wrap");
+    const parchmentSkyEl = panel.querySelector(".arrival-parchment-sky");
     const dawnEl = panel.querySelector(".arrival-dawn-band");
     const skylineEl = panel.querySelector(".arrival-skyline-wrap");
+    const livingEl = panel.querySelector(".arrival-living-layer");
+    const waterEl = panel.querySelector(".arrival-water");
     const sunClipEl = panel.querySelector(".arrival-sun-clip");
     const horizonEl = panel.querySelector(".arrival-horizon-wrap");
     const stageEl = panel.querySelector(".arrival-stage");
     const readingEl = panel.querySelector(".reading");
 
-    const veilAnim = runFade(veilEl, veilFadeMs);
-    runFade(dawnEl, veilFadeMs);
-    runFade(skylineEl, 150, 0);
+    // Outward-moving bright white day: starts right around the centered rising sun and sweeps
+    // radially outward across the Roman skyline AT THE SAME TIME as the arrival veil fades out!
+    if (!reduced && supportsWaapi(parchmentSkyEl)) {
+      const dayWaveAnim = parchmentSkyEl.animate(
+        [
+          { offset: 0, transform: "scale(0.08)", opacity: 0.55 },
+          { offset: 0.25, transform: "scale(0.44)", opacity: 1 },
+          { offset: 1, transform: "scale(1.9)", opacity: 1 },
+        ],
+        {
+          delay: 0,
+          duration: peakHoldMs + veilFadeMs,
+          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+          fill: "forwards",
+        },
+      );
+      revealAnims.push(dayWaveAnim);
+    }
+
+    const skyAnim = runFade(skyNightEl, veilFadeMs);
+    const parchmentAnim = runFade(parchmentWrapEl, veilFadeMs);
+    if (!reduced && supportsWaapi(dawnEl)) {
+      const dawnOutAnim = dawnEl.animate(
+        [
+          { transform: "scale(0.84, 0.72)", opacity: 1 },
+          { transform: "scale(1.52, 1.32)", opacity: 0 },
+        ],
+        {
+          delay: peakHoldMs,
+          duration: veilFadeMs,
+          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+          fill: "forwards",
+        },
+      );
+      revealAnims.push(dawnOutAnim);
+    } else {
+      runFade(dawnEl, veilFadeMs);
+    }
+    runFade(skylineEl, veilFadeMs);
+    runFade(livingEl, veilFadeMs);
+    runFade(waterEl, veilFadeMs);
     runFade(sunClipEl, lockupFadeMs);
     runFade(horizonEl, lockupFadeMs);
     runFade(stageEl, lockupFadeMs);
@@ -1166,8 +1343,9 @@ export function finishArrival(immediate = false) {
       finalizeHide();
     };
 
-    if (veilAnim) {
-      veilAnim.onfinish = onRevealComplete;
+    const revealDriver = skyAnim ?? parchmentAnim;
+    if (revealDriver) {
+      revealDriver.onfinish = onRevealComplete;
       setTimeout(onRevealComplete, peakHoldMs + veilFadeMs + 120);
     } else {
       // Fallback when WAAPI is unavailable (e.g. mock DOM)
@@ -1177,9 +1355,78 @@ export function finishArrival(immediate = false) {
 
   if (reduced) {
     startBeat2CompositorReveal();
-  } else {
-    waitForTwoFastFrames(startBeat2CompositorReveal);
+    return;
   }
+
+  // Smooth final sweep to 100% if real tracks loaded faster than the visual glide so % NEVER jumps
+  // abruptly from low % straight to 100% (stays dark until 100%, then blooms white outward while fading!)
+  const startFrom = clamp01(displayProgress);
+  const needsSmoothSweep = Boolean(
+    waapiRig &&
+      currentProgress > ARRIVAL_TRACK_BASE + 0.02 &&
+      startFrom < 0.96 &&
+      typeof requestAnimationFrame === "function",
+  );
+
+  if (!needsSmoothSweep) {
+    waitForTwoFastFrames(startBeat2CompositorReveal);
+    return;
+  }
+
+  const targetBeforeBloom = 0.98;
+  const remaining = Math.max(0.02, targetBeforeBloom - startFrom);
+  const sweepMs = Math.round(Math.max(320, Math.min(720, remaining * 1100)));
+  const sweepStart = nowMs();
+
+  if (waapiRig) {
+    const rate = remaining / (sweepMs / 1000);
+    for (const anim of waapiRig.all) {
+      anim.currentTime = startFrom * TIMELINE_DURATION_MS;
+      setAnimPlaybackRate(anim, rate);
+      anim.play();
+    }
+    waapiRig.lastRate = rate;
+  }
+
+  let sweepDone = false;
+  const finishSweep = () => {
+    if (sweepDone || dismissed) return;
+    sweepDone = true;
+    if (finishSweepRaf) {
+      cancelAnimationFrame(finishSweepRaf);
+      finishSweepRaf = 0;
+    }
+    if (finishSweepTimer !== null) {
+      clearTimeout(finishSweepTimer);
+      finishSweepTimer = null;
+    }
+    waitForTwoFastFrames(startBeat2CompositorReveal);
+  };
+
+  finishSweepTimer = setTimeout(finishSweep, sweepMs + 140);
+  const stepSweep = () => {
+    if (sweepDone || dismissed) return;
+    const elapsed = nowMs() - sweepStart;
+    const t = clamp01(elapsed / sweepMs);
+    // Cubic ease-out sweep so percentage glides smoothly through every decade to 98% -> 100%
+    const eased = 1 - Math.pow(1 - t, 2.2);
+    const p = Math.min(targetBeforeBloom, startFrom + remaining * eased);
+    displayProgress = Math.max(displayProgress, p);
+    if (waapiRig) {
+      const targetMs = displayProgress * TIMELINE_DURATION_MS;
+      const masterMs = typeof waapiRig.master.currentTime === "number" ? waapiRig.master.currentTime : targetMs;
+      if (Math.abs(masterMs - targetMs) > 25) {
+        for (const anim of waapiRig.all) anim.currentTime = targetMs;
+      }
+    }
+    syncProgressLabels(panel, displayProgress, false);
+    if (t >= 1 || displayProgress >= targetBeforeBloom - 0.002) {
+      finishSweep();
+      return;
+    }
+    finishSweepRaf = requestAnimationFrame(stepSweep);
+  };
+  finishSweepRaf = requestAnimationFrame(stepSweep);
 }
 
 /** Test-only reset hook so unit tests can verify the once-per-load guard cleanly. */
@@ -1209,8 +1456,13 @@ export function _resetArrivalForTests(): void {
   displayProgress = 0;
   lastRenderedPct = -1;
   lastRenderedStatus = "";
+  pendingStatus = "";
   currentTitle = "Surveying the valley";
   currentDetail = "";
+  telemetryRun = "";
+  telemetryBytes = "";
+  telemetryCity = "";
+  telemetryShaders = "";
   lastPhaseIdx = 0;
   lastPhaseEnteredMs = 0;
   lastTrackAdvanceMs = 0;
@@ -1237,6 +1489,11 @@ if (typeof window !== "undefined") {
       if (active) {
         active.dataset.preview = "1";
       }
+      const p = clamp01(fraction);
+      telemetryRun = p >= 0.24 ? "astra-castle-n20-02" : "";
+      telemetryBytes = p >= 0.24 && p < 0.62 ? "640 KB / 1.4 MB · 12 arch tiers" : "";
+      telemetryCity = p >= 0.62 ? "Day 100 · 20 agents · 65,075 buildings" : "";
+      telemetryShaders = p >= 0.995 ? "19 / 19 shaders" : p >= 0.62 ? "16 / 19 shaders" : "";
       arrivalProgress(fraction, title, detail, true);
     },
     dismiss() {

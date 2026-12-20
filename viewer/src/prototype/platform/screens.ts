@@ -8,7 +8,7 @@ import { createEpisodeEngine, parseEpisodeFromToken, type EpisodeCameraPose, typ
 import type { StepInsideTarget } from "../episode/episode-manifest";
 import { computeCameraPoseFromEvaluated, parseSemanticCameraTarget } from "../storyboard";
 import { resolveSoundscapeAtmosphere, soundscape } from "../soundscape";
-import { FEATURE, fetchEpisode, loadPlatformDay } from "./platform-manifest";
+import { FEATURE, fetchEpisode, loadPlatformDay, onPlatformDayProgress } from "./platform-manifest";
 import { applyPlatformSeoToDocument, resolvePlatformSeo, type PlatformSeoRouteInput } from "../platform-seo";
 
 export type Screen = ShareScreenId;
@@ -138,6 +138,9 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
   const watching = screen === "watch";
   const [route] = useState(() => parseShareLinkUrl(location.search));
   const [engine, setEngine] = useState<EpisodeEngine | null>(null);
+  const [fetchingEpisode, setFetchingEpisode] = useState(false);
+  const [dayLoadFraction, setDayLoadFraction] = useState<number | null>(null);
+  const [loadingDayNumber, setLoadingDayNumber] = useState<number>(FEATURE.day);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [shelf, setShelf] = useState(false);
@@ -163,9 +166,17 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
     day >= 44 && day <= 46 ? 45 : day >= 97 && day < 99 ? 99 : day;
 
   useEffect(() => {
+    return onPlatformDayProgress(({ day, fraction }) => {
+      setLoadingDayNumber(day);
+      setDayLoadFraction(fraction);
+    });
+  }, []);
+
+  useEffect(() => {
     if (!wanted || engine) return;
     const request = new AbortController();
     setError("");
+    setFetchingEpisode(true);
     void fetchEpisode(request.signal).then(manifest => {
       if (request.signal.aborted) return;
       const player = createEpisodeEngine(manifest, { reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches });
@@ -179,8 +190,14 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
       if (restore.current?.ep === manifest.number && !watching) setInside(player.stepInside());
       restore.current = null;
       start.current = null;
+      setFetchingEpisode(false);
       setEngine(player);
-    }).catch(reason => { if (!request.signal.aborted) setError(String(reason)); });
+    }).catch(reason => {
+      if (!request.signal.aborted) {
+        setFetchingEpisode(false);
+        setError(String(reason));
+      }
+    });
     return () => request.abort();
   }, [wanted, engine, retry, watching]);
   useEffect(() => () => engine?.dispose(), [engine]);
@@ -311,9 +328,15 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
     };
   }, [active, engine, canvas, shelf, sharing]);
 
+  const loadState: { phase: "fetching" | "loading_day" | "ready"; day: number; fraction: number | null } =
+    !engine || fetchingEpisode
+      ? { phase: "fetching", day: FEATURE.day, fraction: null }
+      : !ready
+        ? { phase: "loading_day", day: loadingDayNumber, fraction: dayLoadFraction }
+        : { phase: "ready", day: loadingDayNumber, fraction: 1 };
   const link = watching ? { ep: FEATURE.episode, ch: moment.ch ?? 1, t: moment.t ?? 0, beat: moment.beat } :
     inside ? { from: inside.fromToken } : {};
-  return { engine, active, retracting, error, retry: () => setRetry(n => n + 1), shelf, setShelf, inside, step, link, displayDay,
+  return { engine, active, retracting, error, loadState, retry: () => setRetry(n => n + 1), shelf, setShelf, inside, step, link, displayDay,
     context: { number: FEATURE.episode, chapter: moment.ch ?? 1, playing, shelf, openShelf: () => setShelf(v => !v) },
     resume: () => { resumePose.current = inside?.pose ?? null; },
     dismiss: () => { setInside(null); engine?.resume({ autoPlay: false }); } };

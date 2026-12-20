@@ -551,16 +551,21 @@ describe("Studio StoryCardsExport deterministic SVG/PNG generator & UI (v12.3.0)
       dom.root as unknown as Element,
     );
 
-    // Active-shot pill shows run, Day/Act II, lens, and agent
+    // Single plain shot line in header (raw run id behind Details)
     const pill = dom.root.querySelector('[data-testid="studio-active-shot-pill"]');
     expect(pill).not.toBeNull();
-    expect(dom.root.querySelector('[data-testid="studio-shot-run"]')?.textContent).toBe("astra-castle-n20-02");
-    expect(dom.root.querySelector('[data-testid="studio-shot-day"]')?.textContent).toBe("Day 142 · Act II");
-    expect(dom.root.querySelector('[data-testid="studio-shot-lens"]')?.textContent).toBe("Policies");
-    expect(dom.root.querySelector('[data-testid="studio-shot-agent"]')?.textContent).toBe("Copper");
+    expect(pill?.textContent).toContain("GPT-6.2 Astra");
+    expect(pill?.textContent).toContain("day 142");
+    expect(pill?.textContent).toContain("Policies lens");
     expect(formatStudioAtmosphere("synthwave_dusk")).toBe("Synthwave Dawn");
+    expect(formatStudioAtmosphere("dawn_rise")).toBe("Dawn rise");
+    expect(formatStudioAtmosphere("golden_harbor")).toBe("Golden harbor");
 
-    // Return to Explore button calls explicit handler (never competes with Dawn Orange CTA)
+    // 5 clean Studio tabs (Shot | Blueprints | Moment cards | Episodes | Audio) and zero duplicate Director tile
+    expect(dom.root.querySelectorAll('[role="tab"]')).toHaveLength(5);
+    expect(dom.root.querySelector('[data-studio-tool="director"]')).toBeNull();
+
+    // Return to Explore button calls explicit handler (single exit)
     const returnBtn = dom.root.querySelector('[data-testid="studio-return-explore"]');
     expect(returnBtn).not.toBeNull();
     expect(returnBtn?.textContent).toContain("Return to Explore");
@@ -578,13 +583,18 @@ describe("Studio StoryCardsExport deterministic SVG/PNG generator & UI (v12.3.0)
     expect(moment?.followSeat).toBe("Agent-14");
     expect(moment?.sky).toBe("synthwave_dawn");
 
-    // Switching to Director cues keeps the active-shot pill and shows inherited context strip
-    dom.root.querySelector('[data-studio-tab="cues"]')?.click();
+    // Live frame embeds <image> in Moment Card SVG when provided
+    const fakeFrame = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const framedSvg = renderStoryCardSvg({ ...moment!, frameImageDataUrl: fakeFrame }, { aspect: "1:1", theme: "parchment" });
+    expect(framedSvg).toContain("<image");
+    expect(framedSvg).toContain('data-live-frame="true"');
+
+    // Switching to Episodes keeps the single shot line in the header
+    dom.root.querySelector('[data-studio-tab="episodes"]')?.click();
     await flushPreact();
     expect(dom.root.querySelector('[data-testid="studio-active-shot-pill"]')).not.toBeNull();
-    expect(dom.root.querySelector('[data-testid="studio-cues-shot-context"]')?.textContent).toContain("Street Promenade");
 
-    // Switching to Dawn audio keeps the active-shot pill
+    // Switching to Audio keeps the single shot line in the header
     dom.root.querySelector('[data-studio-tab="audio"]')?.click();
     await flushPreact();
     expect(dom.root.querySelector('[data-testid="studio-active-shot-pill"]')).not.toBeNull();

@@ -51,6 +51,7 @@ import { sumerianCargoHexFor } from "./assets/leveled-carts";
 import { createWakeFleet } from "./stern-trails";
 import { sampleRiverWave } from "./materials";
 import { COMMODITY_HEX, type MachineEraVisualState, type ResearchDayFrame } from "./types";
+import { WORLD_NAMES } from "./walker-dialogue";
 
 export const DEFAULT_HARBOR_WATER_Y = -0.58;
 
@@ -71,16 +72,87 @@ export interface HarborBerthAnchor {
   yaw: number;
 }
 
+export type ShipClassId = "fishing_boat" | "grain_ship" | "wine_galley" | "imperial_flagship";
+
+export interface ShipClassSpec {
+  id: ShipClassId;
+  label: string;
+  origin: string;
+  defaultGood: string;
+  stripeHex: number;
+  pennantHex: number;
+  hullScaleX: number;
+  hullScaleZ: number;
+  sailScaleY: number;
+  scaleMult: number;
+}
+
+export const SHIP_CLASSES: Record<ShipClassId, ShipClassSpec> = {
+  fishing_boat: {
+    id: "fishing_boat",
+    label: WORLD_NAMES.ships.fishing_boat,
+    origin: "Outer Bay",
+    defaultGood: "fish",
+    stripeHex: 0x7c4a32,
+    pennantHex: 0x8d6c44,
+    hullScaleX: 0.88,
+    hullScaleZ: 0.92,
+    sailScaleY: 0.88,
+    scaleMult: 0.82,
+  },
+  grain_ship: {
+    id: "grain_ship",
+    label: WORLD_NAMES.ships.grain_ship,
+    origin: "River Farms",
+    defaultGood: "grain",
+    stripeHex: 0xa8763c,
+    pennantHex: 0xb8893c,
+    hullScaleX: 1.10,
+    hullScaleZ: 1.04,
+    sailScaleY: 1.02,
+    scaleMult: 1.04,
+  },
+  wine_galley: {
+    id: "wine_galley",
+    label: WORLD_NAMES.ships.wine_galley,
+    origin: "Southern Coast",
+    defaultGood: "wine",
+    stripeHex: 0x8f2d28,
+    pennantHex: 0x9e3428,
+    hullScaleX: 0.94,
+    hullScaleZ: 1.14,
+    sailScaleY: 1.06,
+    scaleMult: 1.06,
+  },
+  imperial_flagship: {
+    id: "imperial_flagship",
+    label: WORLD_NAMES.ships.imperial_flagship,
+    origin: "Imperial Fleet",
+    defaultGood: "gold",
+    stripeHex: 0x9e2a2b,
+    pennantHex: 0xc99a3b,
+    hullScaleX: 1.12,
+    hullScaleZ: 1.18,
+    sailScaleY: 1.16,
+    scaleMult: 1.22,
+  },
+};
+
 export interface VesselObservation {
   id:number;
   x:number;
   z:number;
   state:string;
   tripId:string|null;
+  shipClass?: ShipClassId;
+  label?: string;
+  origin?: string;
+  cargoGood?: string;
 }
 
 export interface HarborShipsSystem {
   pick(ray:Ray):VesselObservation|null;
+  pickShipAt(ray:Ray):VesselObservation|null;
   observe(id:number):VesselObservation|null;
   group: Group;
   setFrame(frame: ResearchDayFrame, berth?: HarborBerthAnchor, bridgeZs?: readonly number[]): void;
@@ -165,6 +237,7 @@ interface MerchantShipActor {
   wakeCursor: number;
   tripId:string|null;
   cargoGood: string;
+  shipClass: ShipClassId;
   /** True when recorded Harbor event flows harbor -> ship (export), false when ship -> harbor (import). */
   traceReverseDir: boolean;
   active: boolean;
@@ -443,7 +516,7 @@ function makeShipWaterShadowTex(): CanvasTexture | null {
  * Keel sits submerged at `y = -0.38` for authentic hull draft, gunwales rise cleanly to `y = +0.56`
  * with sweeping Mesopotamian raised prow & stern shear!
  */
-function buildCurvedMerchantHullGeo(): BufferGeometry {
+export function buildCurvedMerchantHullGeo(): BufferGeometry {
   // Longitudinal stations along Z: [z, halfBeamDeck, halfBeamKeel, keelY, gunwaleY]
   const stations: readonly [number, number, number, number, number][] = [
     [-2.75, 0.14, 0.04, 0.02, 0.92],  // raised sternpost
@@ -523,7 +596,7 @@ function buildCurvedMerchantHullGeo(): BufferGeometry {
 }
 
 /** Billowing curved square canvas sail (`PlaneGeometry` puffed gently forward along `+Z`). */
-function buildBillowingSailGeo(): BufferGeometry {
+export function buildBillowingSailGeo(): BufferGeometry {
   const geo = new PlaneGeometry(2.35, 2.05, 8, 8);
   const pos = geo.getAttribute("position");
   for (let i = 0; i < pos.count; i++) {
@@ -541,7 +614,7 @@ function buildBillowingSailGeo(): BufferGeometry {
 }
 
 /** Twin-sided curved guild band hugging `buildBillowingSailGeo()`'s exact belly contour (zero floating box seam!). */
-function buildContouredSailStripeGeo(): BufferGeometry {
+export function buildContouredSailStripeGeo(): BufferGeometry {
   const segX = 8;
   const segY = 2;
   const w = 2.34;
@@ -1239,6 +1312,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       wakeCursor: 0,
       tripId:null,
       cargoGood: "",
+      shipClass: i % 3 === 0 ? "grain_ship" : i % 3 === 1 ? "wine_galley" : "fishing_boat",
       traceReverseDir: false,
       active: i < targetActiveShips,
     });
@@ -1395,10 +1469,26 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     act1BaseShipCount = Math.max(5, Math.min(MAX_SHIPS, target));
     applyFleetActiveCount();
 
-    // Sync cargo colors & trace visibility immediately across ALL active ships so 0-Harbor days show neutral timber/canvas deck cargo and ZERO glowing arcs!
+    // Sync ship classes (4 Mediterranean classes; Imperial Flagship unlocks at 1M+ score!), cargo colors & trace visibility
+    const unlockFlagship = (frame.score ?? 0) >= 1_000_000;
     for (let i = 0; i < ships.length; i++) {
       const s = ships[i]!;
       if (!s.active) continue;
+      const nextClass: ShipClassId =
+        unlockFlagship && s.id === 0
+          ? "imperial_flagship"
+          : s.id % 3 === 0
+            ? "grain_ship"
+            : s.id % 3 === 1
+              ? "wine_galley"
+              : "fishing_boat";
+      if (s.shipClass !== nextClass) {
+        s.shipClass = nextClass;
+        const spec = SHIP_CLASSES[nextClass];
+        s.stripeMat.color.setHex(spec.stripeHex);
+        s.pennantMat.color.setHex(spec.pennantHex);
+        if (!marinePlan) s.scale = (0.92 + (s.id % 3) * 0.06) * spec.scaleMult;
+      }
       if(marinePlan) {
         sailCoast(s,marinePlan);
       }
@@ -1876,9 +1966,14 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
           }
         }
       }
+      const cls = SHIP_CLASSES[s.shipClass];
       s.root.scale.setScalar(s.scale);
       if(s.foreAndAft.visible)s.foreAndAft.rotation.y=.56*Math.sin(s.yaw+.42);
-      s.hullPivot.scale.x=s.foreAndAft.visible ? .7 : 1;
+      s.hullPivot.scale.set(
+        s.foreAndAft.visible ? 0.72 : cls.hullScaleX,
+        1.0,
+        cls.hullScaleZ,
+      );
       s.hullPivot.rotation.set(pitch, 0, roll);
 
       // Authentic river-barge tabernacle mast lowering & sail furling when passing underneath stone river bridges!
@@ -1891,7 +1986,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       s.mastPivot.rotation.x = -lowered * 1.38;
 
       // Gentle sail billow (furls neatly tight against the yardarm while mast is lowered under a bridge!) & smooth masthead pennant flutter
-      const baseSailH = s.state === "docked_trading" ? 0.62 : 1.0;
+      const baseSailH = (s.state === "docked_trading" ? 0.62 : 1.0) * cls.sailScaleY;
       const sailBillow = (0.72 + speedNorm * 0.42 + Math.sin(elapsedSec * 1.9 + s.phase) * 0.065) * (1 - lowered * 0.82);
       s.sailMesh.scale.set(1.0, lerp(baseSailH, 0.14, lowered), Math.max(0.16, sailBillow));
       s.pennantMesh.rotation.y =
@@ -2035,10 +2130,21 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     waterShadowTex?.dispose();
   }
 
-  function observe(id:number) {
+  function observe(id:number): VesselObservation | null {
     const s=ships[id];
     if(!s?.active || !group.visible || !s.root.visible)return null;
-    return {id,x:s.x,z:s.z,state:s.state.replaceAll("_"," "),tripId:machineEraState.active?null:s.tripId};
+    const spec = SHIP_CLASSES[s.shipClass];
+    return {
+      id,
+      x:s.x,
+      z:s.z,
+      state:s.state.replaceAll("_"," "),
+      tripId:machineEraState.active?null:s.tripId,
+      shipClass: spec.id,
+      label: spec.label,
+      origin: spec.origin,
+      cargoGood: s.cargoGood || spec.defaultGood,
+    };
   }
   // Hull and mast targets track the actual articulated ship, even when
   // the source meshes are on the non-rendering layer for instancing.
@@ -2060,7 +2166,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   }
 
   return {
-    group,pick,observe,
+    group,pick,pickShipAt:pick,observe,
     setFrame,
     setMachineEraVisual,
     setVisible,

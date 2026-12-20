@@ -22,7 +22,7 @@ const tau = Math.PI * 2;
 const stone = 0xe6d9bf, coping = 0xf2e8d4, cedar = 0x824129, bronze = 0x503635, gold = 0x9a7838;
 const travertine = 0xe6d9bf, travertineMid = 0xd8c6a6, travertineDark = 0xbca988;
 const romanBrick = 0xa9604a, terracotta = 0xb9573a, verdigris = 0x5d7e6c, lapisBand = 0x2e4c8a, limestoneRock = 0xb9ae98;
-const silk = [0x9c3a2b,0x446a69,0xb37c3a,0x2e4c8a,0x863e3b];
+const silk = [0x8f3a2e,0x8d6c44,0xa8763c,0x9c4632,0x7c4a32];
 
 type Park=Masonry & {plots?:Planting[]; shrubs?:ShrubPlanting[]};
 function cypress(m:Park,x:number,y:number,z:number,h:number) {
@@ -101,7 +101,7 @@ export function settlementStage(buildings: number) {
 
 type ExclusionZone = { x: number; z: number; r: number };
 
-function cultivate(m: Park,graph:CourtMap,taken:Set<number>,stage:number,exclusions:readonly ExclusionZone[],totalBuildings?:number) {
+function cultivate(m: Park,graph:CourtMap,taken:Set<number>,stage:number,exclusions:readonly ExclusionZone[],totalBuildings?:number,orchardPlots?:Planting[]) {
   const key=(x:number,z:number)=>x*65536+z;
   const plate=graph.plate;
   const plan=plate ? (plate.kind==="coastal" ? coastalPlan(plate.nSeats,38,plate.seed,plate.R) : valleyPlan(plate.seed)) : getActiveWorldPlan();
@@ -116,9 +116,13 @@ function cultivate(m: Park,graph:CourtMap,taken:Set<number>,stage:number,exclusi
   };
   // Carve blocks of arable floodplain from vacant two-unit cells. Preserve
   // the towpath, forum, active production footprints, parks, fountains, rocks and bridge aprons.
+  const basinX=plan.canalX, basinZ=plan.canalRange[0], basinB=2*plan.canalHalfWidth(basinZ);
   const available=(x:number,z:number)=>{
     const u=x*2+1, v=z*2+1;
-    return !taken.has(key(x,z)) && !plan.isWater(u,v,7) &&
+    const inBasinMarket=plan.kind==="coastal" &&
+      u>=basinX-basinB-19 && u<=basinX+basinB+19 &&
+      v>=basinZ-basinB-19 && v<=basinZ+basinB+10;
+    return !inBasinMarket && !taken.has(key(x,z)) && !plan.isWater(u,v,7) &&
       (plan.kind==="valley" || v<plan.seafrontZ-13) &&
       (u<f.minX-2 || u>f.maxX+2 || v<f.minZ-2 || v>f.maxZ+2) &&
       (u/142)**2+(v/132)**2<1 && isClearOfZones(u,v,1.0);
@@ -152,7 +156,8 @@ function cultivate(m: Park,graph:CourtMap,taken:Set<number>,stage:number,exclusi
         const tx=x+u, tz=z+v;
         if(!isClearOfZones(tx,tz,.35))continue;
         m.taper(tx,0,tz,.62,.48,.06,0x6d5a3e,7);
-        olive(m,tx,0,tz,1.9+parcelSeed(u+i,v)*1.3,true);
+        if(orchardPlots) orchardPlots.push({species:"olive",x:tx,y:0,z:tz,height:(1.9+parcelSeed(u+i,v)*1.3)*.91});
+        else olive(m,tx,0,tz,1.9+parcelSeed(u+i,v)*1.3,true);
       }
     } else {
       // Grounded arable tilth bed (height 0.06u) with pitched 3D crop ridges (zero coplanar overlap!).
@@ -222,6 +227,35 @@ function cultivate(m: Park,graph:CourtMap,taken:Set<number>,stage:number,exclusi
   }
 }
 
+/** Minimum horizontal clearance (m) between civic fountains/plazas and riverfront walls, planters, cypresses & amphorae. */
+export const RIVERFRONT_FOUNTAIN_CLEARANCE = 4.8;
+
+/**
+ * Returns true iff `(x, z)` lies within `minClearance` (default `4.8m`) of the riverfront
+ * promenade retaining wall / cypress / amphora spine (`outward = 5.48m`, spanning `4.73..6.23m`),
+ * towpath planters/souks (`0..4.75m`), or coastal seafront quay apron (`z in [seafrontZ - 9..seafrontZ]`).
+ */
+export function isInsideRiverfrontPromenadeBand(
+  x: number,
+  z: number,
+  minClearance = RIVERFRONT_FOUNTAIN_CLEARANCE,
+  plan: WorldPlan = getActiveWorldPlan(),
+): boolean {
+  const clear = Math.max(0, minClearance);
+  const inCanalSpan =
+    plan.kind === "coastal"
+      ? z >= plan.canalRange[0] + 2 * plan.canalHalfWidth(plan.canalRange[0]) - 2.0 && z <= plan.seafrontZ + 4.0
+      : z >= -58 && z <= 62;
+  if (inCanalSpan) {
+    const outward = Math.abs(x - plan.canalCenterX(z)) - plan.canalHalfWidth(z);
+    if (outward < 5.48 + clear) return true;
+  }
+  if (plan.kind === "coastal" && Math.abs(x) <= plan.seafrontHalfWidth + clear) {
+    if (z >= plan.seafrontZ - 9.0 - clear && z <= plan.seafrontZ + clear) return true;
+  }
+  return false;
+}
+
 // All distances to the bank are along X, just as in the curved quay mesh.
 // This also keeps the path for the harbor approach clear on every seed.
 export function quayStations(graph: Pick<CityRoadGraph,"bridges"|"harborPos">, plan=getActiveWorldPlan()) {
@@ -235,7 +269,7 @@ export function quayStations(graph: Pick<CityRoadGraph,"bridges"|"harborPos">, p
       const z = start + i*6.45 + side*0.65;
       if(coastal && plan.seafrontZ-z > 14+(end-start)*coastGrowth(plan)) continue;
       if (graph.bridges.some(b => Math.abs(b.z-z) < 6.4)) continue;
-      if (side > 0 && Math.abs(z-graph.harborPos.z) < 10) continue;
+      if (side > 0 && Math.abs(z-graph.harborPos.z) < 13.5) continue;
       const bank = (v: number) => plan.canalCenterX(v) + side*plan.canalHalfWidth(v);
       stations.push({ i, side, z, x: bank(z), yaw: Math.atan((bank(z+1)-bank(z-1))*0.5) });
     }
@@ -391,23 +425,37 @@ function capeLight(p:WorldPlan, m:Masonry, lights:number[]){
 // Varied Roman-Eridu fish-market stall / quayside arcade with travertine colonnettes,
 // pitched tegula terracotta roof (consistent down-slope quad winding), varied bay counts,
 // varied fabric awnings, and grounded market stock so no two waterfront stalls look identical.
+// Muted sun-faded Caesar V linen awning palette (zero cyan/teal, zero banana-yellow, zero candy-red).
+const BASIN_SILK = [0x8f3a2e, 0xa8763c, 0x7c4a32, 0x9c4632, 0x8d6c44] as const;
+
 function fishArcade(m:Masonry,cloth:Masonry,x:number,z:number,y:number,seed=0){
   const wide = seed > 0.62;
   const bays = wide ? 3 : 2;
-  const baySpan = wide ? 2.12 : 2.86;
+  const baySpan = wide ? 2.28 : 2.95;
   const halfSpan = bays * baySpan * 0.5;
-  const spring=y+2.03, eaves=spring+1.16;
-  const roofTint = seed > 0.5 ? romanBrick : terracotta;
-  const awningTint = silk[Math.floor(seed * silk.length) % silk.length]!;
+  const spring=y+2.28, eaves=spring+1.18;
+  const roofTint = seed > 0.5 ? 0x8c4028 : 0x9f4b2f;
+  const awningTint = BASIN_SILK[Math.floor(seed * BASIN_SILK.length) % BASIN_SILK.length]!;
   const hasFrontAwning = seed > 0.25;
   const awningReach = hasFrontAwning ? 0.62 + (seed % 0.35) * 1.15 : 0;
+  // Dark recessed plinth contact-AO base grounding the entire hall onto the stone apron
+  m.box(x,y-.01,z,halfSpan*2+.92,.14,3.62,0x5c5040);
+  m.box(x,y+.12,z,halfSpan*2+.70,.16,3.40,0x8f7e63);
+  // Solid articulated rear wall (-Z) in warm Roman brick + travertine pilasters + dark blind arches (360° honesty!)
+  m.box(x,y+.28,z-1.26,halfSpan*2+.28,eaves-(y+.28),.44,seed>0.5?0x9f6b4b:0xb09d7e);
+  for(let bi=0;bi<bays;bi++){
+    const cx=x-halfSpan+(bi+0.5)*baySpan;
+    m.box(cx,y+.92,z-1.50,baySpan*0.50,1.38,.08,0x352b24);
+    m.box(cx,y+2.26,z-1.52,baySpan*0.58,.14,.12,0xbca889);
+    m.box(cx,y+.86,z-1.52,baySpan*0.58,.11,.12,0xbca889);
+  }
   for(const side of [-1,1]){
     const front=z+side*1.41;
     for(let bi=0;bi<=bays;bi++){
       const u = -halfSpan + bi * baySpan;
-      m.box(x+u,y,front,.50,.27,.52,travertineDark);
-      m.taper(x+u,y+.27,front,.22,.16,1.56,travertine,6);
-      m.box(x+u,spring-.2,front,.52,.2,.54,coping);
+      m.box(x+u,y+.26,front,.52,.28,.54,0x8e7c60);
+      m.taper(x+u,y+.54,front,.21,.16,1.54,0xbca889,6);
+      m.box(x+u,spring-.2,front,.54,.2,.56,0xc9b697);
     }
     for(let bi=0;bi<bays;bi++){
       const centre = -halfSpan + (bi + 0.5) * baySpan;
@@ -418,36 +466,54 @@ function fishArcade(m:Masonry,cloth:Masonry,x:number,z:number,y:number,seed=0){
       for(let j=0;j<6;j++){
         for(const depth of [-.18,.18]){
           const a=arc(j,depth),b=arc(j+1,depth);
-          m.panel(a,b,[b[0],eaves,b[2]],[a[0],eaves,a[2]],j%2?travertine:0xf2e4c8);
+          m.panel(a,b,[b[0],eaves,b[2]],[a[0],eaves,a[2]],j%2?0xbca889:0xc9b697);
         }
-        m.panel(arc(j,-.18),arc(j,.18),arc(j+1,.18),arc(j+1,-.18),travertineDark);
+        m.panel(arc(j,-.18),arc(j,.18),arc(j+1,.18),arc(j+1,-.18),0x6e604a);
       }
-      m.box(x+centre,eaves-.34,front+side*.26,.29,.36,.22,coping);
+      m.box(x+centre,eaves-.34,front+side*.26,.29,.36,.22,0xc9b697);
     }
     for(let bi=0;bi<=bays;bi++){
       const u = -halfSpan + bi * baySpan;
-      m.box(x+u,spring,front,.44,1.16,.38,travertine);
+      m.box(x+u,spring,front,.44,1.18,.38,0xbca889);
     }
-    m.box(x,eaves,front,halfSpan*2+.76,.18,.60,cedar);
-    const edge=z+side*1.98;
+    // Deep shadow cornice band under overhanging eave
+    m.box(x,eaves-.04,front,halfSpan*2+.76,.14,.62,0x5a3e2c);
+    m.box(x,eaves+.06,front,halfSpan*2+.82,.14,.64,0x8e7c60);
+    const edge=z+side*2.02;
     // Consistent down-slope roof winding (eave -> ridge runs along the second edge pair)
-    m.panel([x-halfSpan-.44,eaves+.18,edge],[x+halfSpan+.44,eaves+.18,edge],
-      [x+halfSpan+.44,eaves+1.06,z],[x-halfSpan-.44,eaves+1.06,z],roofTint);
-    m.box(x,eaves+.04,edge,halfSpan*2+.92,.14,.16,0xce6f4a);
-    m.triangle([x+side*(halfSpan+.12),eaves+.18,z-1.61],[x+side*(halfSpan+.12),eaves+.18,z+1.61],
-      [x+side*(halfSpan+.12),eaves+1.06,z],travertineMid);
-    m.box(x+side*(halfSpan+.08),eaves,z,.25,.24,2.32,cedar);
-    // Optional varied fabric awning projecting over the seaward (+Z) or landward quay
+    m.panel([x-halfSpan-.44,eaves+.20,edge],[x+halfSpan+.44,eaves+.20,edge],
+      [x+halfSpan+.44,eaves+1.16,z],[x-halfSpan-.44,eaves+1.16,z],roofTint);
+    // Raised weathered Roman terracotta barrel-tile ribs down-slope
+    const ribCount = Math.max(6, Math.floor((halfSpan * 2) / 0.65));
+    for(let ri=0;ri<=ribCount;ri++){
+      const rx = x - halfSpan - 0.30 + (ri / ribCount) * (halfSpan * 2 + 0.60);
+      const ribTint = ri % 2 === 0 ? 0xae5637 : 0x7d3722;
+      const rw = 0.095;
+      m.panel([rx-rw,eaves+.23,edge],[rx+rw,eaves+.23,edge],
+        [rx+rw,eaves+1.19,z],[rx-rw,eaves+1.19,z],ribTint);
+    }
+    // Pale travertine gable coping trim on both side gables
+    for(const end of [-1,1]){
+      const gx = x + end * (halfSpan + 0.40);
+      m.panel([gx-0.08,eaves+.22,edge],[gx+0.08,eaves+.22,edge],
+        [gx+0.08,eaves+1.21,z],[gx-0.08,eaves+1.21,z],0xc9b697);
+    }
+    m.box(x,eaves+.06,edge,halfSpan*2+.92,.14,.16,0x7d3722);
+    m.triangle([x+side*(halfSpan+.12),eaves+.20,z-1.61],[x+side*(halfSpan+.12),eaves+.20,z+1.61],
+      [x+side*(halfSpan+.12),eaves+1.16,z],0xb09d7e);
+    m.box(x+side*(halfSpan+.08),eaves,z,.25,.24,2.32,0x5a3e2c);
+    // Sun-faded striped linen awning projecting over the seaward (+Z) quay
     if(side === 1 && hasFrontAwning){
-      const spanA = halfSpan * (0.58 + (seed % 0.4) * 0.42);
+      const spanA = halfSpan * (0.64 + (seed % 0.32) * 0.34);
       const yOut = eaves - 0.34 - awningReach * 0.22;
       cloth.panel([x-spanA,eaves-.02,edge+.04],[x+spanA,eaves-.02,edge+.04],
         [x+spanA,yOut,edge+awningReach],[x-spanA,yOut,edge+awningReach],awningTint);
       cloth.panel([x-spanA,yOut,edge+awningReach],[x+spanA,yOut,edge+awningReach],
-        [x+spanA,yOut-.22,edge+awningReach],[x-spanA,yOut-.22,edge+awningReach],0xf2e4c8);
+        [x+spanA,yOut-.22,edge+awningReach],[x-spanA,yOut-.22,edge+awningReach],0xd8ccb2);
     }
   }
-  m.box(x,eaves+1.01,z,halfSpan*2+.96,.18,.23,0xd97950);
+  // Travertine ridge cap sealing the peak
+  m.box(x,eaves+1.12,z,halfSpan*2+.98,.18,.26,0xc9b697);
   for(let bi=0;bi<bays;bi++){
     const centre = -halfSpan + (bi + 0.5) * baySpan;
     if(seed < 0.18 && bi === bays - 1) continue; // leave one open walk-through bay on some stalls
@@ -472,58 +538,86 @@ function fishArcade(m:Masonry,cloth:Masonry,x:number,z:number,y:number,seed=0){
 }
 
 // Ostia-style Roman-Eridu Horrea harbor warehouse: arched travertine/warm-brick bays,
-// rhythmic pilasters, recessed shadowed archways, subtle lapis frieze course, and pitched
-// tegula terracotta roof (consistent down-slope quad winding).
-function harborHorrea(m:Masonry,x:number,z:number,y:number,seed=0){
-  const bays = seed > 0.45 ? 3 : 2;
-  const bayW = 2.02;
+// rhythmic pilasters, recessed shadowed archways, upper clerestory windows on all 4 walls (360° honesty),
+// and pitched corrugated terracotta roof. Supports exact yaw rotation (`0` faces +Z, `Math.PI/2` faces +X,
+// `-Math.PI/2` faces -X) and explicit bay count so matching twin warehouses align cleanly.
+function harborHorrea(m:Masonry,x:number,z:number,y:number,seed=0,yaw=0,baysOverride?:2|3){
+  const bays = baysOverride ?? 3;
+  const bayW = 2.12;
   const halfW = bays * bayW * 0.5;
-  const depth = 4.25;
+  const depth = 4.75;
   const halfD = depth * 0.5;
-  const wallH = 3.1 + (seed > 0.7 ? 0.55 : 0);
-  const archTop = wallH - 0.85;
-  // Grounded travertine plinth
-  m.box(x,y,z,halfW*2+.54,.36,depth+.54,travertineDark);
-  // Core brick-and-stucco masonry block seated solidly on plinth
-  m.box(x,y+.36,z,halfW*2,wallH-.36,depth,seed > 0.5 ? travertineMid : 0xdecdb2);
-  // Restrained Eridu lapis frieze band + projecting travertine cornice
-  m.box(x,y+wallH-.26,z,halfW*2+.26,.16,depth+.26,lapisBand);
-  m.box(x,y+wallH-.10,z,halfW*2+.46,.22,depth+.46,coping);
-  // Arched recessed facade bays & rhythmic pilasters on both seaward (+Z) and landward (-Z) elevations
+  const wallH = 4.55 + (seed > 0.68 ? 0.35 : 0); // stately 2-story Roman brick & travertine horrea
+  const archTop = 2.58;
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const pt = (u:number,h:number,v:number):Point => [x + u*c + v*s, y + h, z + v*c - u*s];
+  const box = (u:number,h:number,v:number,w:number,hh:number,d:number,tint:number) => {
+    m.box(x + u*c + v*s, y + h, z + v*c - u*s, w, hh, d, tint, yaw);
+  };
+  // Grounded dark-base contact-AO plinth
+  box(0,-.01,0,halfW*2+.76,.16,depth+.76,0x5c5040);
+  box(0,.14,0,halfW*2+.48,.28,depth+.48,0x8e7c60);
+  // Warm weathered Roman brick & travertine core
+  box(0,.42,0,halfW*2,wallH-.42,depth,seed > 0.45 ? 0x9c6747 : 0xb09d7e);
+  // Mid-story stone stringcourse + projecting cornice (pure Caesar V Roman — zero lapis band)
+  box(0,2.60,0,halfW*2+.28,.15,depth+.28,0xbca889);
+  box(0,wallH-.12,0,halfW*2+.50,.22,depth+.50,0xc9b697);
+  // Arched recessed facade bays & pilasters on seaward/landward elevations (+V/-V)
   for(const side of [-1,1]){
-    const face = z + side * (halfD + 0.09);
+    const face = side * (halfD + 0.09);
     for(let bi=0;bi<=bays;bi++){
-      const px = x - halfW + bi * bayW;
-      m.box(px,y+.36,face,.38,wallH-.46,.24,travertine);
+      const px = -halfW + bi * bayW;
+      box(px,.42,face,.40,wallH-.52,.24,0xbca889);
     }
     for(let bi=0;bi<bays;bi++){
-      const cx = x - halfW + (bi + 0.5) * bayW;
+      const cx = -halfW + (bi + 0.5) * bayW;
       const openHalf = bayW * 0.34;
-      // Recessed dark doorway/loading shadow clearing wall cleanly (zero Z-fighting)
-      m.box(cx,y+.36,z+side*(halfD+.05),openHalf*2,archTop-.46,.08,0x3c3029);
-      const springY = y + archTop - 0.52;
+      box(cx,.42,side*(halfD+.05),openHalf*2,archTop-.46,.08,0x352b24);
+      const springY = archTop - 0.52;
       for(let j=0;j<5;j++){
         const a0 = j * Math.PI / 5, a1 = (j + 1) * Math.PI / 5;
-        const p0:Point = [cx - openHalf * Math.cos(a0), springY + 0.48 * Math.sin(a0), face + side * 0.09];
-        const p1:Point = [cx - openHalf * Math.cos(a1), springY + 0.48 * Math.sin(a1), face + side * 0.09];
-        const q0:Point = [cx - (openHalf + 0.17) * Math.cos(a0), springY + 0.65 * Math.sin(a0), face + side * 0.09];
-        const q1:Point = [cx - (openHalf + 0.17) * Math.cos(a1), springY + 0.65 * Math.sin(a1), face + side * 0.09];
-        m.panel(p0,p1,q1,q0,j%2 ? coping : travertine);
+        const p0 = pt(cx - openHalf * Math.cos(a0), springY + 0.48 * Math.sin(a0), face + side * 0.09);
+        const p1 = pt(cx - openHalf * Math.cos(a1), springY + 0.48 * Math.sin(a1), face + side * 0.09);
+        const q0 = pt(cx - (openHalf + 0.17) * Math.cos(a0), springY + 0.65 * Math.sin(a0), face + side * 0.09);
+        const q1 = pt(cx - (openHalf + 0.17) * Math.cos(a1), springY + 0.65 * Math.sin(a1), face + side * 0.09);
+        m.panel(p0,p1,q1,q0,j%2 ? 0xc9b697 : 0xbca889);
       }
-      // Subtle timber loading sill
-      m.box(cx,y+.36,face+side*.08,openHalf*2+.18,.12,.22,travertineDark);
+      // Upper-story recessed clerestory window + travertine lintel/sill (360° honesty)
+      box(cx,3.04,side*(halfD+.06),openHalf*1.45,.90,.08,0x352b24);
+      box(cx,2.97,side*(halfD+.10),openHalf*1.7,.10,.14,0xc9b697);
+      box(cx,3.92,side*(halfD+.10),openHalf*1.7,.10,.14,0xc9b697);
+      box(cx,.42,face+side*.08,openHalf*2+.18,.12,.22,0x8e7c60);
     }
   }
-  // Pitched tegula terracotta roof (eave -> ridge quad winding)
-  const roofEave = y + wallH + 0.12;
-  const ridgeY = roofEave + 1.24;
-  const roofTint = seed > 0.35 ? terracotta : romanBrick;
-  for(const side of [-1,1]){
-    const eZ = z + side * (halfD + 0.52);
-    m.panel([x-halfW-.38,roofEave,eZ],[x+halfW+.38,roofEave,eZ],[x+halfW+.38,ridgeY,z],[x-halfW-.38,ridgeY,z],roofTint);
-    m.triangle([x+side*halfW,roofEave,z-halfD],[x+side*halfW,roofEave,z+halfD],[x+side*halfW,ridgeY,z],travertineMid);
+  // Articulated gable end walls (+U/-U) with pilasters & recessed dark arched windows (360° honesty)
+  for(const end of [-1,1]){
+    const ex = end * (halfW + 0.08);
+    box(ex,.42,-.92,.14,wallH-.52,.36,0xbca889);
+    box(ex,.42,.92,.14,wallH-.52,.36,0xbca889);
+    box(ex,.78,0,.10,1.42,1.18,0x352b24);
+    box(ex,.72,0,.14,.10,1.42,0xc9b697);
+    box(ex,3.02,0,.10,.94,1.18,0x352b24);
+    box(ex,2.95,0,.14,.10,1.42,0xc9b697);
   }
-  m.box(x,ridgeY-.04,z,halfW*2+.82,.16,.24,0xd27a52);
+  // Pitched corrugated Roman terracotta roof + pale travertine gable copings & ridge cap
+  const roofEave = wallH + 0.10;
+  const ridgeY = roofEave + 1.42;
+  const roofTint = seed > 0.35 ? 0x8c4028 : 0x9f4b2f;
+  for(const side of [-1,1]){
+    const eZ = side * (halfD + 0.56);
+    m.panel(pt(-halfW-.42,roofEave,eZ),pt(halfW+.42,roofEave,eZ),pt(halfW+.42,ridgeY,0),pt(-halfW-.42,ridgeY,0),roofTint);
+    const ribCount = Math.max(7, Math.floor((halfW*2)/0.66));
+    for(let ri=0;ri<=ribCount;ri++){
+      const rx = -halfW - 0.28 + (ri / ribCount) * (halfW * 2 + 0.56);
+      m.panel(pt(rx-.09,roofEave+.03,eZ),pt(rx+.09,roofEave+.03,eZ),pt(rx+.09,ridgeY+.03,0),pt(rx-.09,ridgeY+.03,0),ri%2===0?0xae5637:0x7d3722);
+    }
+    // Pale travertine gable coping trim along both roof rakes
+    const gx = side * (halfW + 0.38);
+    m.panel(pt(gx-.09,roofEave+.04,eZ),pt(gx+.09,roofEave+.04,eZ),pt(gx+.09,ridgeY+.05,0),pt(gx-.09,ridgeY+.05,0),0xc9b697);
+    m.panel(pt(gx-.09,roofEave+.04,-eZ),pt(gx+.09,roofEave+.04,-eZ),pt(gx+.09,ridgeY+.05,0),pt(gx-.09,ridgeY+.05,0),0xc9b697);
+    m.triangle(pt(side*halfW,roofEave,-halfD),pt(side*halfW,roofEave,halfD),pt(side*halfW,ridgeY,0),0xb09d7e);
+  }
+  box(0,ridgeY-.04,0,halfW*2+.88,.18,.26,0xc9b697);
 }
 
 // Grounded Mediterranean port clutter (amphorae, timber stacks, barrels, coiled mooring ropes, ballast blocks)
@@ -615,8 +709,8 @@ function harborSteps(m:Masonry,x:number,z:number,width:number,top:number,sea:num
 
 // Varied waterfront derrick cranes: deterministic yaw angle, jib pitch, timber vs bronze hoist,
 // and varied cargo (wooden crate, amphora bundle, strapped bale) so no two quay cranes look copy-pasted.
-function quayCrane(m:Masonry,x:number,y:number,z:number,seed=0){
-  const yaw = (seed - 0.5) * 0.92;
+function quayCrane(m:Masonry,x:number,y:number,z:number,seed=0,baseYaw=0){
+  const yaw = baseYaw + (seed - 0.5) * 0.42;
   const cYaw = Math.cos(yaw), sYaw = Math.sin(yaw);
   const boomLift = (seed > 0.5 ? 0.55 : -0.25) + (parcelSeed(seed * 17, 3.1) - 0.5) * 0.35;
   const bronzeHoist = seed > 0.56;
@@ -823,30 +917,591 @@ function dressCoast(p: WorldPlan, m: Masonry, cloth: Masonry, lights: number[],
       lamp(x,.74,tip,3.7);
     }
   }
+  // Secret #5c: anchor both seawall-to-beach seams organically into weathered coastal limestone boulders (16–18 total)
+  const rockPalette = [limestoneRock, 0x9b907c, 0x8a7f6c, 0xa89d88] as const;
+  for (const side of [-1, 1] as const) {
+    const inner = c + side * h;
+    const outer = side * p.seafrontHalfWidth;
+    const run = 10 + (Math.abs(outer - inner) - 10) * growth;
+    const seamX = inner + side * run;
+    for (let k = 0; k < 9; k++) {
+      const rs = parcelSeed(k * 2.3 + side * 7.1, seamX * 0.13);
+      const rs2 = parcelSeed(seamX * 0.17, k * 4.7 - side * 3.3);
+      const bx = seamX + side * (-1.8 + k * 1.45 + (rs - 0.5) * 1.3);
+      const bz = f + 0.35 + (rs2 - 0.42) * 5.2;
+      const rBot = 1.45 + rs * 1.45;
+      const rTop = rBot * (0.48 + rs2 * 0.28);
+      const bh = 1.4 + rs2 * 1.65;
+      m.taper(bx, -1.65, bz, rBot, rTop, bh, rockPalette[k % rockPalette.length]!, 7);
+    }
+  }
   capeLight(p,m,lights);
   if(growth>.48)saltWorks(p,m);
 }
 
-export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLight[] = [], stage=3, loads=0, berth?:HarborBerthAnchor, hasEastTheatre=false) {
+// Hollow planked Roman fishing & merchant boat with dark recessed bilge cavity, upturned stemposts,
+// cargo, cross-thwarts, and realistic furled canvas (or softly slacked warm cream sail — zero white flag triangles!).
+function mooredBoat(
+  m:Masonry,
+  cloth:Masonry,
+  x:number,
+  z:number,
+  yaw:number,
+  seaY:number,
+  length:number,
+  sailTint:number,
+  seed:number,
+  unfurled=false,
+){
+  const c=Math.cos(yaw),s=Math.sin(yaw);
+  const pt=(u:number,v:number,h:number):Point=>[x+u*c+v*s,seaY+h,z-u*s+v*c];
+  const halfL=length*0.5, beam=Math.max(1.22,length*0.30), halfB=beam*0.5;
+  const hullBot=-0.30, gunwale=0.60, bilgeY=0.08, wallT=0.14;
+  const hullDark=0x382519;
+  const hullMid=seed>0.5?0x70472b:0x7d5031;
+  const hullRim=0x462d1c;
+  const bodyLen=length*0.56;
+  // Recessed dark planked bilge floor cavity (true hollow interior!)
+  m.box(...pt(0,0,hullBot),beam-wallT*2,bilgeY-hullBot,bodyLen,hullDark,yaw);
+  // Port & starboard hollow hull walls rising above the bilge cavity
+  for(const side of [-1,1]){
+    m.box(...pt(side*(halfB-wallT*0.5),0,hullBot),wallT,gunwale-hullBot,bodyLen,hullMid,yaw);
+    // Heavy dark oak rub-rail gunwale cap
+    m.box(...pt(side*halfB,0,gunwale-0.08),wallT+0.07,0.11,bodyLen+0.08,hullRim,yaw);
+  }
+  // Curved tapered hollow bow (+Z) & stern (-Z) ends with upturned Roman stemposts
+  for(const dir of [-1,1]){
+    const midZ=dir*bodyLen*0.5;
+    const tipZ=dir*halfL;
+    const pL0=pt(-halfB,midZ,hullBot), pR0=pt(halfB,midZ,hullBot);
+    const pL1=pt(-halfB,midZ,gunwale), pR1=pt(halfB,midZ,gunwale);
+    const iL1=pt(-(halfB-wallT),midZ,gunwale), iR1=pt(halfB-wallT,midZ,gunwale);
+    const tipB=pt(0,tipZ,hullBot+0.14), tipT=pt(0,tipZ+dir*0.18,gunwale+0.22);
+    // Outer & inner strake walls
+    m.panel(pL0,tipB,tipT,pL1,hullMid);
+    m.panel(tipB,pR0,pR1,tipT,hullMid);
+    m.panel(iL1,tipT,pt(0,tipZ*0.86,bilgeY),pt(-(halfB-wallT),midZ,bilgeY),hullDark);
+    m.panel(tipT,iR1,pt(halfB-wallT,midZ,bilgeY),pt(0,tipZ*0.86,bilgeY),hullDark);
+    // Low raised fore/stern bulkhead cap leaving midship open
+    m.triangle(pL1,tipT,pR1,hullRim);
+    // Carved upturned Roman stempost finial
+    m.box(...pt(0,tipZ+dir*0.14,gunwale),0.14,0.56,0.17,hullRim,yaw);
+  }
+  // Transverse rowing thwarts & keel floor ribs across open bilge
+  for(const tv of [-bodyLen*0.30,0,bodyLen*0.30]){
+    m.box(...pt(0,tv,bilgeY+0.22),beam-wallT*1.6,0.065,0.22,0x8f623e,yaw);
+  }
+  // Cargo tucked cleanly inside the open hull cavity (amphorae, wicker fish-baskets, oak crate)
+  m.taper(...pt(-0.22,-bodyLen*0.15,bilgeY+0.02),0.19,0.14,0.32,0x9e7e4e,6);
+  m.taper(...pt(0.24,bodyLen*0.14,bilgeY+0.02),0.13,0.21,0.36,0x9c4632,6);
+  m.box(...pt(0.18,-bodyLen*0.18,bilgeY+0.02),0.36,0.26,0.36,0x7d5438,yaw+0.25);
+  // Mast, angled lateen yardarm & authentic furled canvas bundle (or slacked weathered cream sail)
+  const mastH=length*0.58;
+  m.taper(...pt(0,length*0.02,bilgeY+0.04),0.085,0.055,mastH,0x5a3b26,6);
+  const yBase=mastH*0.54;
+  const yardA=pt(-0.06,-length*0.28,yBase+0.18);
+  const yardB=pt(0.06,length*0.30,yBase+0.88);
+  const yardC=pt(0.06,length*0.30,yBase+0.99);
+  const yardD=pt(-0.06,-length*0.28,yBase+0.29);
+  m.panel(yardA,yardB,yardC,yardD,hullRim);
+  if(unfurled){
+    // Softly slacked warm cream weathered canvas (NEVER pure #ffffff!)
+    const sStart=cloth.positions.length;
+    cloth.panel(
+      pt(0.05,-length*0.24,yBase+0.22),
+      pt(0.05,length*0.26,yBase+0.84),
+      pt(0.22,length*0.18,yBase+0.18),
+      pt(0.18,-length*0.16,yBase-0.18),
+      0xd8ccb0,
+    );
+    cloth.triangle(pt(0.18,-length*0.16,yBase-0.18),pt(0.22,length*0.18,yBase+0.18),pt(0.26,0.0,yBase-0.22),sailTint);
+    cloth.flutter(sStart,0.12);
+  } else {
+    // Neatly furled weathered canvas roll lashed tightly along the yardarm
+    const steps=5;
+    for(let k=0;k<steps;k++){
+      const t=(k+0.5)/steps;
+      const rx=-0.02+0.04*t;
+      const rz=-length*0.24+(length*0.50)*t;
+      const ry=yBase+0.16+0.68*t;
+      m.taper(...pt(rx,rz,ry-0.08),0.13,0.12,0.18,k%2===0?0xc9baa0:sailTint,6);
+    }
+  }
+}
+
+// Rotated colonnaded Caesar V fish-market hall for West (`facing=+1`, +X) and East (`facing=-1`, -X) quays.
+// Full 360° honesty: solid articulated Roman brick rear wall, dark recessed windows, plinth AO, corrugated terracotta roof & travertine gable copings.
+function sideBasinFishHall(m:Masonry,cloth:Masonry,x:number,z:number,y:number,seed:number,facing:1|-1=1){
+  const bays=seed>0.5?3:2;
+  const baySpan=bays===3?2.55:3.05;
+  const halfSpan=bays*baySpan*0.5;
+  const spring=y+2.24, eaves=spring+1.14;
+  const roofTint=seed>0.45?0x8c4028:0x9f4b2f;
+  const awningTint=BASIN_SILK[Math.floor(seed*BASIN_SILK.length)%BASIN_SILK.length]!;
+  // Dark recessed plinth contact-AO base grounding hall flush onto stone apron
+  m.box(x,y-.01,z,3.82,.14,halfSpan*2+.92,0x5c5040);
+  m.box(x,y+.12,z,3.58,.16,halfSpan*2+.70,0x8f7e63);
+  // Solid articulated rear wall (-facing) in warm Roman brick with recessed dark windows
+  const backX=x-facing*1.32;
+  m.box(backX,y+.28,z,.46,eaves-(y+.28),halfSpan*2+.28,seed>0.48?0x9f6b4b:0xb09d7e);
+  for(let bi=0;bi<bays;bi++){
+    const cz=z-halfSpan+(bi+0.5)*baySpan;
+    m.box(backX-facing*.24,y+.92,cz,.08,1.38,baySpan*.50,0x352b24);
+    m.box(backX-facing*.26,y+2.26,cz,.12,.14,baySpan*.58,0xbca889);
+    m.box(backX-facing*.26,y+.86,cz,.12,.11,baySpan*.58,0xbca889);
+  }
+  for(const side of [-1,1]){
+    const fx=x+side*1.55;
+    for(let bi=0;bi<=bays;bi++){
+      const vz=z-halfSpan+bi*baySpan;
+      m.box(fx,y+.26,vz,.52,.28,.52,0x8e7c60);
+      m.taper(fx,y+.54,vz,.21,.16,1.50,0xbca889,6);
+      m.box(fx,spring-.19,vz,.54,.19,.54,0xc9b697);
+      m.box(fx,spring,vz,.38,1.14,.44,0xbca889);
+    }
+    for(let bi=0;bi<bays;bi++){
+      const cz=z-halfSpan+(bi+0.5)*baySpan;
+      const archHalf=baySpan*0.42;
+      const arc=(j:number,d:number):Point=>[fx+d,spring+.82*Math.sin(j*Math.PI/6),cz-archHalf*Math.cos(j*Math.PI/6)];
+      for(let j=0;j<6;j++){
+        for(const d of [-.17,.17]){
+          const a=arc(j,d),b=arc(j+1,d);
+          m.panel(a,b,[b[0],eaves,b[2]],[a[0],eaves,a[2]],j%2?0xbca889:0xc9b697);
+        }
+        m.panel(arc(j,-.17),arc(j,.17),arc(j+1,.17),arc(j+1,-.17),0x6e604a);
+      }
+      m.box(fx+side*.24,eaves-.32,cz,.22,.34,.28,0xc9b697);
+    }
+    m.box(fx,eaves-.04,z,.60,.14,halfSpan*2+.76,0x5a3e2c);
+    m.box(fx,eaves+.06,z,.62,.14,halfSpan*2+.82,0x8e7c60);
+    const edgeX=x+side*2.16;
+    m.panel([edgeX,eaves+.20,z-halfSpan-.42],[edgeX,eaves+.20,z+halfSpan+.42],
+      [x,eaves+1.16,z+halfSpan+.42],[x,eaves+1.16,z-halfSpan-.42],roofTint);
+    const ribCount=Math.max(6,Math.floor((halfSpan*2)/0.65));
+    for(let ri=0;ri<=ribCount;ri++){
+      const rz=z-halfSpan-0.30+(ri/ribCount)*(halfSpan*2+0.60);
+      m.panel([edgeX,eaves+.23,rz-.095],[edgeX,eaves+.23,rz+.095],
+        [x,eaves+1.19,rz+.095],[x,eaves+1.19,rz-.095],ri%2===0?0xae5637:0x7d3722);
+    }
+    for(const end of [-1,1]){
+      const gz=z+end*(halfSpan+.40);
+      m.panel([edgeX,eaves+.22,gz-.08],[edgeX,eaves+.22,gz+.08],[x,eaves+1.21,gz+.08],[x,eaves+1.21,gz-.08],0xc9b697);
+    }
+    m.box(edgeX,eaves+.06,z,.16,.14,halfSpan*2+.90,0x7d3722);
+    if(side===facing){
+      const reach=1.08+(seed%0.28)*0.78;
+      const yOut=eaves-0.34-reach*0.20;
+      const spanZ=halfSpan*0.86;
+      const sStart=cloth.positions.length;
+      const tipX=edgeX+facing*reach;
+      cloth.panel([edgeX+facing*.04,eaves-.02,z-spanZ],[edgeX+facing*.04,eaves-.02,z+spanZ],
+        [tipX,yOut,z+spanZ],[tipX,yOut,z-spanZ],awningTint);
+      cloth.panel([tipX,yOut,z+spanZ],[tipX,yOut,z-spanZ],
+        [tipX,yOut-.22,z-spanZ],[tipX,yOut-.22,z+spanZ],0xd8ccb2);
+      cloth.flutter(sStart,0.12);
+    }
+  }
+  m.box(x,eaves+1.12,z,.26,.18,halfSpan*2+.98,0xc9b697);
+  for(const end of [-1,1]){
+    const ez=z+end*(halfSpan+.10);
+    m.triangle([x-1.75,eaves+.20,ez],[x+1.75,eaves+.20,ez],[x,eaves+1.16,ez],0xb09d7e);
+  }
+  for(let bi=0;bi<bays;bi++){
+    const cz=z-halfSpan+(bi+0.5)*baySpan;
+    const tblD=baySpan*0.76;
+    m.box(x+facing*.34,y+.26,cz,1.06,.74,tblD,0x5a3e2c);
+    m.box(x+facing*.34,y+1.00,cz,1.22,.13,tblD+.16,0xbca889);
+    for(let k=-1;k<=1;k++){
+      const pz=cz+k*0.48;
+      if((bi+k)%2===0)m.taper(x+facing*.36,y+1.13,pz,.16,.13,.22,0x8f7e63,6);
+      else m.taper(x+facing*.36,y+1.13,pz,.12,.20,.34,0x9c4632,6);
+    }
+  }
+}
+
+// Dress the rectangular Inner Harbor Basin (Round 3): curb-flush weathered travertine aprons
+// (0 grass moat, 0 North Forum void!), twin matching 3-bay Roman horrea flanking an elevated 2-tier
+// octagonal fountain court, basin-facing rotated W/E horrea (2 per flank), >= 4.5m crane/palm clearance,
+// and filled NW/NE/SW/SE harbor shoulders.
+/** Progressive 7-stage Inner Harbor Basin milestone resolver from cumulative harbor trades (#969 #2). */
+export type HarborTradeStage = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export const HARBOR_TRADE_STAGE_THRESHOLDS: readonly number[] = [0, 1, 12, 45, 150, 500, 1500];
+export const HARBOR_TRADE_STAGE_LABELS: readonly string[] = [
+  "Starter Basin",
+  "First Landing",
+  "Local Fish Market",
+  "Regional Quay",
+  "Maritime Plaza",
+  "Bustling Port",
+  "Imperial Emporium",
+];
+export function harborTradeStageFromCount(trades: number): HarborTradeStage {
+  const n = Number.isFinite(trades) ? Math.max(0, trades) : 0;
+  if (n >= 1500) return 6;
+  if (n >= 500) return 5;
+  if (n >= 150) return 4;
+  if (n >= 45) return 3;
+  if (n >= 12) return 2;
+  if (n >= 1) return 1;
+  return 0;
+}
+
+function dressInnerHarborBasin(
+  p:WorldPlan,
+  graph:CityRoadGraph,
+  m:Masonry,
+  cloth:Masonry,
+  lights:number[],
+  lamp:(x:number,y:number,z:number,h:number,skipPool?:boolean,target?:Masonry)=>void,
+  stageBuckets?: Array<{ m: Masonry; cloth: Masonry }>,
+){
+  const bm = (st: HarborTradeStage): Masonry => stageBuckets ? stageBuckets[st]!.m : m;
+  const bc = (st: HarborTradeStage): Masonry => stageBuckets ? stageBuckets[st]!.cloth : cloth;
+  const cx=p.canalX;
+  const cz=p.canalRange[0];
+  const h=p.canalHalfWidth(cz);
+  const B=2*h;
+  const seaY=p.seaLevel;
+  const apronY=0.14;
+  const courtY=0.175; // strictly below CURB_TOP_Y=0.21, above grass & apronY=0.14!
+
+  const distToPavedRoad=(px:number,pz:number):number=>{
+    let best=Infinity;
+    for(const seg of graph.roadSegments){
+      if(seg.tier==="lane")continue;
+      const a=graph.roadNodes[seg.u]!, b=graph.roadNodes[seg.v]!;
+      const dx=b.x-a.x, dz=b.z-a.z;
+      const lenSq=dx*dx+dz*dz || 1;
+      const t=Math.max(0,Math.min(1,((px-a.x)*dx+(pz-a.z)*dz)/lenSq));
+      const nx=a.x+dx*t, nz=a.z+dz*t;
+      const d=Math.hypot(px-nx,pz-nz)-seg.width*0.5;
+      if(d<best)best=d;
+    }
+    return best;
+  };
+  const isClearOfRoads=(px:number,pz:number,pad:number):boolean=>distToPavedRoad(px,pz)>=pad;
+
+  // 1. Subtle warm ashlar travertine aprons with 4x4 curb-hugging sub-tiles tucked cleanly to 0.02m of raised curbs
+  //    (eliminates the ~1.5m dark-green grass moat around N, W, E avenues & breaks up tan checkerboards!)
+  const paveApron=(x0:number,x1:number,z0:number,z1:number,topY=apronY)=>{
+    const tileW=3.2, tileD=3.2;
+    const nx=Math.max(1,Math.ceil((x1-x0)/tileW));
+    const nz=Math.max(1,Math.ceil((z1-z0)/tileD));
+    const dw=(x1-x0)/nx, dd=(z1-z0)/nz;
+    for(let ix=0;ix<nx;ix++)for(let iz=0;iz<nz;iz++){
+      const tx=x0+(ix+0.5)*dw, tz=z0+(iz+0.5)*dd;
+      const dEdge=distToPavedRoad(tx,tz);
+      if(dEdge>=Math.hypot(dw,dd)*0.52+0.12){
+        const s=parcelSeed(tx*1.3,tz*1.7);
+        const tone=s>0.74?0xc0b093:s>0.48?0xb8a688:s>0.24?0xb09e81:0xa69477;
+        m.box(tx,-0.04,tz,dw-0.04,topY+0.04,dd-0.04,tone);
+      } else if(dEdge>=-Math.hypot(dw,dd)*0.52-0.12){
+        const sub=4, sw=dw/sub, sd=dd/sub;
+        for(let sx=0;sx<sub;sx++)for(let sz=0;sz<sub;sz++){
+          const ux=x0+ix*dw+(sx+0.5)*sw, uz=z0+iz*dd+(sz+0.5)*sd;
+          if(distToPavedRoad(ux,uz)<-0.06)continue;
+          const s=parcelSeed(ux*1.7,uz*1.3);
+          const tone=s>0.65?0xbab095:s>0.32?0xb09f82:0xa49275;
+          m.box(ux,-0.04,uz,sw-0.02,topY+0.04,sd-0.02,tone);
+        }
+      }
+    }
+  };
+  paveApron(cx-B-24.0,cx+B+24.0,cz-B-38.0,cz-B-0.2);
+  paveApron(cx-B-24.0,cx-B-0.2,cz-B-0.2,cz+B+15.0);
+  paveApron(cx+B+0.2,cx+B+24.0,cz-B-0.2,cz+B+15.0);
+  paveApron(cx-B-0.2,cx-h-0.2,cz+B+0.2,cz+B+15.0);
+  paveApron(cx+h+0.2,cx+B+0.2,cz+B+0.2,cz+B+15.0);
+
+  // Elevated curb-flush North Market Forum court terrace (y = courtY = 0.175 -> ZERO bare green/brown grass void or north sidewalk seam!)
+  paveApron(cx-B*0.86,cx+B*0.86,cz-B-36.0,cz-B-8.0,courtY);
+  // Subtle darker dressed stone axial walkway & transverse border courses leading straight to the central fountain
+  m.box(cx,-0.04,cz-B-12.5,4.2,courtY+0.06,10.5,0x9b8c72);
+  m.box(cx,-0.04,cz-B-16.8,B*1.28,courtY+0.05,1.1,0x82735c);
+  m.box(cx,-0.04,cz-B-8.6,B*1.64,courtY+0.055,0.75,0x82735c);
+  // Darker dressed stone quay apron runner framing W & E Horrea approaches
+  m.box(cx-B-10.0,-0.04,cz-B*0.08,1.1,apronY+0.055,B*1.12,0x82735c);
+  m.box(cx+B+10.0,-0.04,cz-B*0.08,1.1,apronY+0.055,B*1.12,0x82735c);
+
+  // Damp dark-moss/algae waterline staining band along ALL 3 basin quay walls (N, W, E) + SW/SE wings!
+  const algaeCol=0x2c3a30;
+  m.box(cx,seaY-0.08,cz-B-0.05,B*2,0.44,0.22,algaeCol);
+  m.box(cx-B-0.05,seaY-0.08,cz,0.22,0.44,B*2,algaeCol);
+  m.box(cx+B+0.05,seaY-0.08,cz,0.22,0.44,B*2,algaeCol);
+  m.box(cx-(B+h)*0.5,seaY-0.08,cz+B+0.05,B-h,0.44,0.22,algaeCol);
+  m.box(cx+(B+h)*0.5,seaY-0.08,cz+B+0.05,B-h,0.44,0.22,algaeCol);
+  // Dark weathered stone border coping bands framing the quay edge
+  m.box(cx,apronY,cz-B-0.75,B*2+1.2,0.06,0.55,0x7d6e56);
+  m.box(cx-B-0.75,apronY,cz,0.55,0.06,B*2+1.2,0x7d6e56);
+  m.box(cx+B+0.75,apronY,cz,0.55,0.06,B*2+1.2,0x7d6e56);
+
+  // Dedicated clear quay-edge cargo berths for all 3 treadwheel cranes (>= 4.8m clear of ALL palms, halls & stalls!)
+  const craneBerths:Array<[number,number,number,number]>=[
+    [cx+B*0.10,cz-B-2.15,0.42,0],          // North quay crane: jib sweeps +Z over North pier ships
+    [cx-B-2.15,cz+B*0.08,0.62,Math.PI/2],  // West quay crane: jib sweeps +X over West basin water
+    [cx+B+2.15,cz+B*0.08,0.74,-Math.PI/2], // East quay crane: jib sweeps -X over East basin water
+  ];
+  const isClearOfCranes=(px:number,pz:number,pad=4.8):boolean=>{
+    for(const [kx,kz] of craneBerths){
+      if(Math.hypot(px-kx,pz-kz)<pad)return false;
+    }
+    return true;
+  };
+  for(const [ci, [kx,kz,kSeed,kYaw]] of craneBerths.entries()){
+    // Progressive cranes: Stage 2 (North), Stage 3 (West), Stage 5 (East) (#969 #2)
+    const cm = bm(ci === 0 ? 2 : ci === 1 ? 3 : 5);
+    cm.box(kx,apronY-.02,kz,3.6,.09,3.6,0x7b6c55);
+    quayCrane(cm,kx,apronY+.06,kz,kSeed,kYaw);
+  }
+
+  // 2. Quay-edge grounded stone bollards & warm bronze harbor lanterns (Stage 1: First Landing)
+  const b1 = bm(1);
+  for(let x=cx-B+4;x<=cx+B-4;x+=10.5){
+    const qz=cz-B-1.15;
+    if(!isClearOfCranes(x,qz,3.2))continue;
+    b1.box(x,apronY,qz,.58,.08,.58,0x5c5040);
+    b1.taper(x,apronY+.08,qz,.22,.16,.44,0xa39072,6);
+    if(Math.abs(Math.round((x-(cx-B))/10.5))%2===0 && isClearOfCranes(x+1.8,qz-0.8,3.8)){
+      lamp(x+1.8,apronY,qz-0.8,3.6,true,b1);
+    }
+  }
+  for(let z=cz-B+5;z<=cz+B-5;z+=10.5){
+    for(const side of [-1,1] as const){
+      const qx=cx+side*(B+1.15);
+      if(!isClearOfCranes(qx,z,3.2))continue;
+      b1.box(qx,apronY,z,.58,.08,.58,0x5c5040);
+      b1.taper(qx,apronY+.08,z,.22,.16,.44,0xa39072,6);
+      if(Math.abs(Math.round((z-(cz-B))/10.5))%2===0 && isClearOfCranes(qx+side*0.8,z+1.8,3.8)){
+        lamp(qx+side*0.8,apronY,z+1.8,3.6,true,b1);
+      }
+    }
+  }
+
+  // 3. Coastal Palms (Stage 3: first 4 corners; Stage 5: full palm promenade)
+  const palmSpots:Array<[number,number,number]>=[
+    [cx-B-3.0,cz-B-3.0,5.9],
+    [cx-B*0.86,cz-B-2.7,5.4],
+    [cx+B*0.86,cz-B-2.7,6.0],
+    [cx+B+3.0,cz-B-3.0,6.1],
+    [cx-B-2.8,cz-B*0.78,5.6],
+    [cx-B-2.8,cz+B*0.78,5.8],
+    [cx+B+2.8,cz-B*0.78,5.7],
+    [cx+B+2.8,cz+B*0.78,5.9],
+    [cx-B*0.84,cz+B+3.0,5.6],
+    [cx+B*0.84,cz+B+3.0,5.8],
+  ];
+  for(const [pi, [px,pz,ph]] of palmSpots.entries()){
+    if(!isClearOfRoads(px,pz,1.6) || !isClearOfCranes(px,pz,6.0))continue;
+    const pm = bm(pi < 4 ? 3 : 5);
+    pm.taper(px,apronY,pz,.62,.54,.14,0x5c5040,6);
+    palm(pm,px,apronY+.12,pz,ph);
+  }
+
+  // Muted sun-faded Caesar V striped linen stalls (grounded plinth AO, strict crane/palm clearance!)
+  const addStall=(sx:number,sz:number,alongX:boolean,idx:number,baseY=apronY,st:HarborTradeStage=2)=>{
+    if(!isClearOfRoads(sx,sz,1.8) || !isClearOfCranes(sx,sz,4.8))return;
+    for(const [px,pz] of palmSpots) if(Math.hypot(sx-px,sz-pz)<2.9)return;
+    const sm=bm(st), sc=bc(st);
+    const pPt=(a:number,b:number,hh:number):Point=>alongX?[sx+b,baseY+hh,sz+a]:[sx+a,baseY+hh,sz+b];
+    sm.box(sx,baseY-.01,sz,alongX?2.72:2.04,.10,alongX?2.04:2.72,0x5c5040);
+    for(const u of [-0.88,0.88])for(const v of [-1.22,1.22])sm.box(...pPt(u,v,.08),0.1,2.0,0.1,0x5a3e2c);
+    sm.box(sx,baseY+.08,sz,alongX?2.48:1.80,0.74,alongX?1.80:2.48,0x6e4a31);
+    sm.box(sx,baseY+0.80,sz,alongX?2.58:1.98,0.12,alongX?1.98:2.58,0xbca889);
+    const tint=BASIN_SILK[idx%BASIN_SILK.length]!;
+    for(let j=0;j<7;j++){
+      const a=-1.47+j*0.42, b=a+0.42, col=j%2===0?tint:0xd8ccb2;
+      for(const u of [-1.14,1.14]){
+        sc.panel(pPt(0,a,2.60),pPt(0,b,2.60),pPt(u,b,2.00),pPt(u,a,2.00),col);
+        sc.panel(pPt(u,a,2.01),pPt(u,b,2.01),pPt(u,b,1.82),pPt(u,a,1.82),col);
+      }
+    }
+  };
+
+  // 4. North Quay & Market Forum: Stage 0 gets 1 humble fish shed; Stage 1 gets 1st Horrea;
+  //    Stage 2 gets 2nd fish shed + stalls; Stage 4 gets central fountain plaza & 2nd Horrea!
+  for(const [i,hx] of [cx-B*0.48,cx+B*0.48].entries()){
+    const hz=cz-B-6.8;
+    if(!isClearOfRoads(hx,hz,2.4))continue;
+    const st:HarborTradeStage=i===0?0:2;
+    fishArcade(bm(st),bc(st),hx,hz,apronY,0.38+i*0.36);
+    quayClutter(bm(st),hx+(i===0?-3.8:3.8),apronY,cz-B-2.9,i*0.9,0.4+i*0.18);
+  }
+  [cx-B*0.74,cx-B*0.20,cx+B*0.36,cx+B*0.74].forEach((sx,i)=>addStall(sx,cz-B-3.6,true,i,apronY,2));
+  for(const [i,hx] of [cx-B*0.44,cx+B*0.44].entries()){
+    const hz=cz-B-16.8;
+    if(isClearOfRoads(hx,hz,2.2))harborHorrea(bm(i===0?1:4),hx,hz,courtY,0.62+i*0.12,0,3);
+  }
+  // Stage 4 (Maritime Plaza): elevated 2-tier octagonal marble fountain + boxwood borders!
+  {
+    const fm=bm(4);
+    const fx=cx, fz=cz-B-15.6;
+    fm.taper(fx,courtY,fz,3.45,3.25,.20,0x7d6e56,8);
+    fm.taper(fx,courtY+.20,fz,2.95,2.85,.22,0xbca889,8);
+    fm.taper(fx,courtY+.42,fz,2.45,2.58,.52,0xc9b697,8);
+    fm.taper(fx,courtY+.92,fz,2.15,2.15,.06,0x2f7f88,8);
+    fm.taper(fx,courtY+.95,fz,.48,.34,1.08,0xd4c3a4,8);
+    fm.taper(fx,courtY+1.98,fz,.34,1.18,.26,0xc9b697,8);
+    fm.taper(fx,courtY+2.22,fz,.98,.98,.05,0x3c919a,8);
+    fm.taper(fx,courtY+2.24,fz,.22,.12,.68,0xd4c3a4,8);
+    fm.taper(fx,courtY+2.90,fz,.18,.48,.16,0xc9b697,8);
+    fm.taper(fx,courtY+3.04,fz,.11,.02,.28,0x8cb8bc,8);
+    for(const [ox,oz] of [[-4.8,-3.2],[4.8,-3.2],[-4.8,3.2],[4.8,3.2]] as const){
+      bed(fm,fx+ox,courtY,fz+oz,2.2,1.6,0,0);
+    }
+    quayClutter(fm,fx-3.4,courtY,fz+4.4,0.2,0.42);
+    quayClutter(fm,fx+3.4,courtY,fz+4.4,-0.3,0.75);
+  }
+  for(const [dx,dz] of [[-B*0.76,-B-16.4],[B*0.76,-B-16.4]] as const){
+    const bx=cx+dx, bz=cz+dz;
+    if(!isClearOfRoads(bx,bz,1.8))continue;
+    const fm=bm(4);
+    bed(fm,bx,courtY,bz,4.6,2.8,0,0.48);
+    cypress(fm,bx-1.3,courtY+0.44,bz,4.1);
+    cypress(fm,bx+1.3,courtY+0.44,bz,3.8);
+  }
+
+  // 5. West Quay: Stage 3 first fish hall; Stage 5 second fish hall & stalls; Stage 6 full 3-bay Horrea!
+  for(let i=0;i<2;i++){
+    const hx=cx-B-6.8, hz=[cz-B*0.44,cz+B*0.36][i]!;
+    if(!isClearOfRoads(hx,hz,2.4))continue;
+    const st:HarborTradeStage=i===0?3:5;
+    sideBasinFishHall(bm(st),bc(st),hx,hz,apronY,0.32+i*0.35,1);
+    quayClutter(bm(st),cx-B-3.0,apronY,hz+(i===0?-3.8:3.8),Math.PI*0.5+i*0.7,0.5+i*0.2);
+  }
+  [cz-B*0.64,cz-B*0.22,cz+B*0.56,cz+B*0.86].forEach((sz,i)=>addStall(cx-B-3.6,sz,false,i+1,apronY,5));
+  for(const [i,hz] of [cz-B*0.44,cz+B*0.26].entries()){
+    if(isClearOfRoads(cx-B-14.2,hz,2.0))harborHorrea(bm(6),cx-B-14.2,hz,apronY,0.78+i*0.14,Math.PI/2,3);
+  }
+
+  // 6. East Quay: Stage 3 first fish hall; Stage 5 second fish hall & stalls; Stage 6 full 3-bay Horrea!
+  for(let i=0;i<2;i++){
+    const hx=cx+B+6.8, hz=[cz-B*0.44,cz+B*0.36][i]!;
+    if(!isClearOfRoads(hx,hz,2.4))continue;
+    const st:HarborTradeStage=i===0?3:5;
+    sideBasinFishHall(bm(st),bc(st),hx,hz,apronY,0.52+i*0.28,-1);
+    quayClutter(bm(st),cx+B+3.0,apronY,hz+(i===0?-3.8:3.8),-Math.PI*0.5+i*0.6,0.6+i*0.2);
+  }
+  [cz-B*0.64,cz-B*0.22,cz+B*0.56,cz+B*0.86].forEach((sz,i)=>addStall(cx+B+3.6,sz,false,i+2,apronY,5));
+  for(const [i,hz] of [cz-B*0.44,cz+B*0.26].entries()){
+    if(isClearOfRoads(cx+B+14.2,hz,2.0))harborHorrea(bm(6),cx+B+14.2,hz,apronY,0.52+i*0.21,-Math.PI/2,3);
+  }
+
+  // NW & NE back-corner sheds & cypress beds (Stage 6: Maxed Imperial Emporium)
+  for(const side of [-1,1] as const){
+    const sx=cx+side*(B+12.2), sz=cz-B-13.2;
+    if(isClearOfRoads(sx,sz,2.2)){
+      fishArcade(bm(6),bc(6),sx,sz,apronY,side<0?0.28:0.71);
+      quayClutter(bm(6),sx-side*4.2,apronY,sz+3.0,side*0.5,0.65);
+    }
+    const px=cx+side*(B+11.5), pz=cz-B-5.8;
+    if(isClearOfRoads(px,pz,1.8)){
+      bed(bm(6),px,apronY,pz,3.8,2.2,0,0.42);
+      cypress(bm(6),px-0.9,apronY+0.44,pz,3.6);
+      cypress(bm(6),px+0.9,apronY+0.44,pz,3.9);
+    }
+  }
+
+  // South-West & South-East canal shoulders (Stage 6)
+  for(const side of [-1,1] as const){
+    const rx=cx+side*B*0.74, rz=cz+B+5.8;
+    if(isClearOfRoads(rx,rz,2.0)){
+      seineRack(bm(6),bc(6),rx,rz,apronY);
+      quayClutter(bm(6),cx+side*B*0.58,apronY,cz+B+2.8,side*0.4,side<0?0.72:0.55);
+      addStall(cx+side*B*0.86,cz+B+3.2,true,side<0?0:3,apronY,6);
+    }
+    const shX=cx+side*(B+10.5), shZ=cz+B+5.6;
+    if(isClearOfRoads(shX,shZ,2.0)){
+      harborHorrea(bm(6),shX,shZ,apronY,side<0?0.36:0.74,side<0?Math.PI/2:-Math.PI/2,2);
+      quayClutter(bm(6),shX-side*4.0,apronY,shZ-1.8,side*0.8,0.48);
+    }
+  }
+
+  // 7. Seven Weathered Dark-Oak Timber Finger Piers (1 pier per stage 0..6!)
+  const buildPier=(pm:Masonry,px:number,pz:number,dirX:number,dirZ:number,len:number)=>{
+    const width=2.30;
+    const steps=Math.max(4,Math.ceil(len/0.85));
+    const yaw=Math.atan2(dirX,dirZ);
+    pm.box(px+dirX*0.25,-0.12,pz+dirZ*0.25,width+0.75,0.34,0.75,0x8e7c60,yaw);
+    for(let j=0;j<steps;j++){
+      const dist=(j+0.5)*len/steps;
+      const sx=px+dirX*dist, sz=pz+dirZ*dist;
+      pm.box(sx,-0.04,sz,width,0.22,len/steps-0.06,j%2?0x6e4a31:0x7d5438,yaw);
+      if(j%4===0 || j===steps-1){
+        for(const s of [-1,1]){
+          const lx=sx+dirZ*s*(width*0.44), lz=sz-dirX*s*(width*0.44);
+          pm.taper(lx,-1.45,lz,0.145,0.125,2.04,0x523927,7);
+          pm.taper(lx,seaY-0.12,lz,0.152,0.148,0.44,0x2a362e,7);
+          pm.taper(lx,0.56,lz,0.165,0.165,0.09,0x6e5942,7);
+        }
+        pm.box(sx,seaY+0.26,sz,width*0.86,0.12,0.14,0x473121,yaw);
+      }
+    }
+    const cxP=px+dirX*(len-1.6), czP=pz+dirZ*(len-1.6);
+    pm.taper(cxP+dirZ*0.55,0.18,czP-dirX*0.55,0.20,0.16,0.26,0x9e7e4e,6);
+    const tx=px+dirX*(len-0.55), tz=pz+dirZ*(len-0.55);
+    lamp(tx+dirZ*-0.65,0.18,tz+dirX*0.65,3.05,true,pm);
+    if (pm === bm(0)) lights.push(tx+dirZ*-0.65,3.35,tz+dirX*0.65);
+  };
+  buildPier(bm(0),cx-B*0.46,cz-B+0.15,0,1,10.2);
+  buildPier(bm(1),cx+B*0.30,cz-B+0.15,0,1,10.2);
+  buildPier(bm(2),cx-B+0.15,cz-B*0.26,1,0,9.8);
+  buildPier(bm(3),cx+B-0.15,cz-B*0.26,-1,0,9.8);
+  buildPier(bm(4),cx-B+0.15,cz+B*0.42,1,0,9.8);
+  buildPier(bm(5),cx+B-0.15,cz+B*0.42,-1,0,9.8);
+  buildPier(bm(6),cx-B*0.68,cz+B-0.15,0,-1,8.2);
+
+  // 8. Eight Moored Boats unlocking progressively (Stage 0 starts with lone skiff!)
+  mooredBoat(bm(0),bc(0),cx-B*0.46+2.7,cz-B+6.4,0.04,seaY,7.2,BASIN_SILK[0]!,0.22,false);
+  mooredBoat(bm(1),bc(1),cx-B*0.46-2.7,cz-B+6.8,-0.05,seaY,6.0,BASIN_SILK[1]!,0.64,false);
+  mooredBoat(bm(2),bc(2),cx+B*0.30+2.7,cz-B+6.4,0.03,seaY,7.4,BASIN_SILK[2]!,0.41,true);
+  mooredBoat(bm(3),bc(3),cx-B+6.6,cz-B*0.26+2.6,Math.PI*0.5+0.04,seaY,6.8,BASIN_SILK[3]!,0.77,false);
+  mooredBoat(bm(4),bc(4),cx-B+6.2,cz+B*0.42-2.7,Math.PI*0.5-0.05,seaY,6.8,BASIN_SILK[0]!,0.33,true);
+  mooredBoat(bm(5),bc(5),cx+B-6.6,cz-B*0.26+2.6,-Math.PI*0.5-0.04,seaY,6.8,BASIN_SILK[1]!,0.52,false);
+  mooredBoat(bm(6),bc(6),cx+B-6.2,cz+B*0.42-2.7,-Math.PI*0.5+0.05,seaY,6.4,BASIN_SILK[0]!,0.19,false);
+  mooredBoat(bm(6),bc(6),cx-B*0.68+2.7,cz+B-6.0,Math.PI+0.03,seaY,5.8,BASIN_SILK[4]!,0.85,false);
+}
+
+export function buildPromenade(
+  graph: CityRoadGraph,
+  avenues: readonly AvenueLight[] = [],
+  stage = 3,
+  loads = 0,
+  berth?: HarborBerthAnchor,
+  hasEastTheatre = false,
+  useBasinStages = false,
+  excludeSpots: ReadonlyArray<{ x: number; z: number; r?: number }> = [],
+) {
   const plan=worldPlanFor(graph);
+  const clearOfExcluded = (px: number, pz: number, minPad = RIVERFRONT_FOUNTAIN_CLEARANCE): boolean => {
+    for (let ei = 0; ei < excludeSpots.length; ei++) {
+      const sp = excludeSpots[ei]!;
+      const req = Math.max(minPad, sp.r ?? 0);
+      if ((px - sp.x) ** 2 + (pz - sp.z) ** 2 < req * req) return false;
+    }
+    return true;
+  };
   const basins:Point[]=[];
   const fabric=new Masonry();
   const m = new Masonry();
   const lights: number[] = [];
+  const basinStageBuckets = useBasinStages && plan.kind === "coastal"
+    ? Array.from({ length: 7 }, () => ({ m: new Masonry(), cloth: new Masonry() }))
+    : undefined;
   const pools: number[] = [];
   const poolColors: number[] = [];
-  function lamp(x: number,y: number,z: number, h = 2.92) {
-    m.taper(x,y,z,0.22,0.14,0.45,stone,5);
-    m.taper(x,y+0.38,z,0.09,0.052,h-0.61,bronze,5);
-    m.taper(x,y+h-0.27,z,0.12,0.24,0.11,gold,5);
-    m.taper(x,y+h-0.16,z,0.15,0.19,0.39,0xffdc89,5);
-    m.taper(x,y+h+0.23,z,0.28,0,0.30,bronze,5);
-    lights.push(x,y+h,z);
+  function lamp(x: number,y: number,z: number, h = 2.92, skipPool = false, target: Masonry = m) {
+    target.taper(x,y,z,0.22,0.14,0.45,stone,5);
+    target.taper(x,y+0.38,z,0.09,0.052,h-0.61,bronze,5);
+    target.taper(x,y+h-0.27,z,0.12,0.24,0.11,gold,5);
+    target.taper(x,y+h-0.16,z,0.15,0.19,0.39,0xffdc89,5);
+    target.taper(x,y+h+0.23,z,0.28,0,0.30,bronze,5);
+    if (target === m) lights.push(x,y+h,z);
+    if (skipPool) return;
     for (let i=0;i<12;i++) {
       pools.push(x,y+0.055,z);
-      poolColors.push(1,0.4,0.085);
+      poolColors.push(0.85,0.36,0.08);
       for (const a of [i*tau/12,(i+1)*tau/12]) {
-        pools.push(x+Math.sin(a)*2.65,y+0.055,z+Math.cos(a)*2.65);
+        pools.push(x+Math.sin(a)*2.25,y+0.055,z+Math.cos(a)*2.25);
         poolColors.push(0,0,0);
       }
     }
@@ -875,7 +1530,10 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     }
   }
 
-  if(plan.kind==="coastal") dressCoast(plan,m,fabric,lights,lamp);
+  if(plan.kind==="coastal") {
+    dressCoast(plan,m,fabric,lights,lamp);
+    dressInnerHarborBasin(plan,graph,m,fabric,lights,lamp,basinStageBuckets);
+  }
 
   // The promenade follows the same river function as the dressed stone
   // retaining wall. Keep the center of the towpath continuous, and use ONE
@@ -890,28 +1548,33 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
       z - side * outward * s + along * c,
     ];
     const variation=parcelSeed(i,side);
-    const isCrane = (plan.kind==="valley" || (plan.nSeats>=10 && coastGrowth(plan)>.35)) && stage >= 2 && (i === 6 || i === 12);
+    const nearHarborBerth =
+      (!!berth && side === berth.side && Math.abs(z - berth.z) < 16.5) ||
+      (side > 0 && Math.abs(z - graph.harborPos.z) < 16.5);
+    const isCrane = !nearHarborBerth && (plan.kind==="valley" || (plan.nSeats>=10 && coastGrowth(plan)>.35)) && stage >= 2 && (i === 6 || i === 12);
     const isSouk = !isCrane && i % 3 === 1 && (stage >= 2 || i % 2 === 1);
     if (isCrane) {
       const [cx, , cz] = at(3.65, 0, 0);
-      crane(m, cx, cz, side, angle);
+      if (clearOfExcluded(cx, cz)) crane(m, cx, cz, side, angle);
     } else if (isSouk) {
       const [sx, , sz] = at(3.35, 0, 0);
-      souk(sx, y, sz, angle, silk[(i + (side + 1)) % 5]!);
+      if (clearOfExcluded(sx, sz)) souk(sx, y, sz, angle, silk[(i + (side + 1)) % 5]!);
     } else {
       // Shift planter cleanly onto the -along bay (-2.35..+0.45) leaving a dedicated
       // >= 0.85u stone alcove beside it for the water-facing bench (+1.31..+2.99).
       const bedAlong = -0.95;
       const bedLen = 2.45 + variation * 0.30;
       const [bx, , bz] = at(3.65, bedAlong, 0);
-      const hasCenterTree = variation < 0.7;
-      bed(m, bx, y, bz, 1.28, bedLen, angle, hasCenterTree ? 0.42 : 0);
-      if (variation < 0.4) palm(m, bx, y + 0.44, bz, 4.8 + variation * 3.2);
-      else if (variation < 0.7) olive(m, bx, y + 0.44, bz, 3.1 + variation * 0.8);
-      else {
-        for (const k of [-1, 0, 1]) {
-          const [tx, , tz] = at(3.65, bedAlong + k * 0.76, 0);
-          cypress(m, tx, y + 0.44, tz, 3.4 + variation * 1.4 - k * k * 0.9);
+      if (clearOfExcluded(bx, bz)) {
+        const hasCenterTree = variation < 0.7;
+        bed(m, bx, y, bz, 1.28, bedLen, angle, hasCenterTree ? 0.42 : 0);
+        if (variation < 0.4) palm(m, bx, y + 0.44, bz, 4.8 + variation * 3.2);
+        else if (variation < 0.7) olive(m, bx, y + 0.44, bz, 3.1 + variation * 0.8);
+        else {
+          for (const k of [-1, 0, 1]) {
+            const [tx, , tz] = at(3.65, bedAlong + k * 0.76, 0);
+            cypress(m, tx, y + 0.44, tz, 3.4 + variation * 1.4 - k * k * 0.9);
+          }
         }
       }
     }
@@ -919,17 +1582,21 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
       // Water-facing slatted cedar bench in its own clear stone promenade recess
       // (along = +2.15, span [+1.31..+2.99] -> >= 0.86u clear of planter & >= 2.0u from palm trunk!).
       const benchAlong = 2.15;
-      for (const d of [-1, 1]) {
-        const [u, h, v] = at(3.12, benchAlong + d * 0.64, 0);
-        m.box(u, h, v, 0.46, 0.43, 0.15, bronze, angle);
+      const [bcx, , bcz] = at(3.12, benchAlong, 0);
+      if (clearOfExcluded(bcx, bcz)) {
+        for (const d of [-1, 1]) {
+          const [u, h, v] = at(3.12, benchAlong + d * 0.64, 0);
+          m.box(u, h, v, 0.46, 0.43, 0.15, bronze, angle);
+        }
+        for (const k of [0, 1, 2]) m.box(...at(2.90 + 0.18 * k, benchAlong, 0.43), 0.15, 0.11, 1.68, cedar, angle);
+        for (const k of [0, 1]) m.box(...at(3.38, benchAlong, 0.54 + 0.20 * k), 0.12, 0.18, 1.68, cedar, angle);
       }
-      for (const k of [0, 1, 2]) m.box(...at(2.90 + 0.18 * k, benchAlong, 0.43), 0.15, 0.11, 1.68, cedar, angle);
-      for (const k of [0, 1]) m.box(...at(3.38, benchAlong, 0.54 + 0.20 * k), 0.12, 0.18, 1.68, cedar, angle);
     }
     // Step down the sloping strip between the wharf and bank road.
     for(let k=-2;k<=2;k++){
       const v=z+k*1.14;
       const bx=plan.canalCenterX(v)+side*(plan.canalHalfWidth(v)+5.48);
+      if (!clearOfExcluded(bx, v)) continue;
       m.box(bx,-.15,v,1.5,.44,1.12,k%2?0xb39c7c:0xc2a987,angle);
       m.box(bx+.47*side,.29,v,.51,.21,1.12,0xe0c7a2,angle);
       if(k===-2 && variation>.28)cypress(m,bx,.29,v,3.4+variation*.9);
@@ -1065,7 +1732,8 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
       }
     }
   }
-  portFurniture(m,graph,berth);
+  if (!berth) portFurniture(m,graph,berth);
+  else portFurniture(m,graph);
   return {
     plantings:(m as Park).plots??[],
     shrubs:(m as Park).shrubs??[],
@@ -1075,6 +1743,7 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
     lights,
     pools,
     poolColors,
+    basinStageBuckets,
   };
 }
 
@@ -1181,13 +1850,13 @@ function unpackSurface(arrays:Surface) {
   return g;
 }
 export function makeCourts({map,lots,stage,revision,totalBuildings}:CourtRequest){
-  const works:Park=new Masonry(),plots:Planting[]=[];
-  const court=plantCourtyards(map,lots,stage,works,null,plots,totalBuildings);
-  return {revision,tiles:partition(court,21),court:packSurface(court),works:packSurface(works.geometry()),plots,orchards:works.plots??[]};
+  const works:Park=new Masonry(),plots:Planting[]=[],orchardsOut:Planting[]=[];
+  const court=plantCourtyards(map,lots,stage,works,null,plots,totalBuildings,orchardsOut);
+  return {revision,tiles:partition(court,21),court:packSurface(court),works:packSurface(works.geometry()),plots,orchards:orchardsOut};
 }
 type CourtResult=ReturnType<typeof makeCourts>;
 
-export function plantCourtyards(graph: CourtMap, footprints: readonly BuildingRoadFootprint[],stage=3,_annex=new Masonry(),towers?:Masonry|null,plots:Planting[]=[],totalBuildings?:number) {
+export function plantCourtyards(graph: CourtMap, footprints: readonly BuildingRoadFootprint[],stage=3,_annex=new Masonry(),towers?:Masonry|null,plots:Planting[]=[],totalBuildings?:number,orchardsOut?:Planting[]) {
   const m:Park = new Masonry();
   m.plots=plots;
   const taken = new Set<number>();
@@ -1237,16 +1906,85 @@ export function plantCourtyards(graph: CourtMap, footprints: readonly BuildingRo
   // Keep open floodplain outside recorded districts as cultivated agricultural
   // fields and orchards across every settlement stage (never stamp synthetic
   // box-roof warehouses or stone-bordered tree grids onto unbuilt riverbanks).
-  cultivate(m,graph,taken,stage,exclusions,totalBuildings);
+  cultivate(m,graph,taken,stage,exclusions,totalBuildings,orchardsOut);
   if (stage>=2) roofLife(m,footprints);
+  const plate=graph.plate;
+  const plan=plate ? (plate.kind==="coastal" ? coastalPlan(plate.nSeats,38,plate.seed,plate.R) : valleyPlan(plate.seed)) : getActiveWorldPlan();
+  const basinX=plan.canalX, basinZ=plan.canalRange[0], basinB=2*plan.canalHalfWidth(basinZ);
+  const inBasinPrecinct=(tx:number,tz:number)=>
+    plan.kind==="coastal" &&
+    tx>=basinX-basinB-24 && tx<=basinX+basinB+24 &&
+    tz>=basinZ-basinB-36 && tz<=basinZ+basinB+15;
   let planted=0;
+  let dressedBlocks=0;
   for (const b of graph.cityBlocks) {
     if (b.isCivicPlaza || planted >= 450) continue;
+    // Secret #8: classify each city block from its placed building footprints into residential / villa_guild / industrial
+    let indScore=0, villaScore=0, resScore=0;
+    const bx0=b.x-b.width*0.52, bx1=b.x+b.width*0.52, bz0=b.z-b.depth*0.52, bz1=b.z+b.depth*0.52;
+    for(const fp of footprints){
+      if(fp.x<bx0 || fp.x>bx1 || fp.z<bz0 || fp.z>bz1)continue;
+      if(fp.guild || /(villa|estate|palazzo|temple|forum|mansion|baths|theatre|citadel|houseL([7-9]|1[0-2])|urbanMidriseBlockL(1[0-2]))/i.test(fp.poolKey)){
+        villaScore++;
+      } else if(/(workshop|mill|kiln|foundry|warehouse|stockpile|smithy|forge|bakery|weavery|winery|joinery|claypit|woodlot|flaxfield|tannery|brewery|press|sawmill|granary|mason)/i.test(fp.poolKey)){
+        indScore++;
+      } else if(!/^decor|rockOutcrop/i.test(fp.poolKey)){
+        resScore++;
+      }
+    }
+    const blockRole:"industrial"|"villa_guild"|"residential" =
+      indScore>=villaScore && indScore>=resScore && indScore>0 ? "industrial"
+        : villaScore>resScore && villaScore>0 ? "villa_guild"
+        : "residential";
+    let blockPropPlaced=false;
     for (let j=0;j<6;j++) {
       const x=b.x+(j%3-1)*b.width*0.215, z=b.z+(j<3?1:-1)*b.depth*0.19;
+      if (inBasinPrecinct(x, z)) continue;
       if (taken.has(key(Math.floor(x/2), Math.floor(z/2)))) continue;
       if (!isClearOfExclusions(x, z)) continue;
       const seed=Math.abs(Math.sin(31*x+45*z));
+      if (!blockPropPlaced && dressedBlocks < 110 && stage >= 1 && !plan.isWater(x, z, 3.0) && Math.abs(x - plan.canalCenterX(z)) > plan.canalHalfWidth(z) + 3.0) {
+        blockPropPlaced = true;
+        dressedBlocks++;
+        const yaw = seed > 0.5 ? 0 : Math.PI * 0.5;
+        if (blockRole === "residential") {
+          if (seed < 0.60) {
+            // Low stone octagonal street well with dark water recess & timber crossbar
+            m.taper(x, 0, z, 0.72, 0.68, 0.14, 0x7d6e56, 8);
+            m.taper(x, 0.14, z, 0.58, 0.58, 0.54, 0xc4b192, 8);
+            m.taper(x, 0.66, z, 0.44, 0.44, 0.04, 0x263a3e, 8);
+            for (const s of [-0.52, 0.52]) m.box(x + s, 0.62, z, 0.11, 1.08, 0.11, 0x6b4328);
+            m.box(x, 1.66, z, 1.28, 0.10, 0.13, 0x6b4328);
+            mark(x, z, 1.55, 1.55);
+          } else {
+            // Compact dressed-stone planter bed with clipped Mediterranean boxwood (replaces isolated stray wall slab, #914/#916)
+            m.box(x, 0, z, 1.65, 0.16, 1.15, 0xc9b697, yaw);
+            m.box(x, 0.16, z, 1.77, 0.08, 1.27, 0xd8c7aa, yaw);
+            m.box(x, 0.24, z, 1.38, 0.42, 0.88, seed > 0.80 ? 0x465836 : 0x53663d, yaw);
+            mark(x, z, 1.45, 1.45);
+          }
+        } else if (blockRole === "villa_guild") {
+          // Clipped Mediterranean boxwood hedge seated on a dressed travertine coping curb
+          m.box(x, 0, z, 3.0, 0.18, 0.88, 0xc9b697, yaw);
+          m.box(x, 0.18, z, 3.12, 0.09, 0.98, 0xd8c7aa, yaw);
+          m.box(x, 0.27, z, 2.76, 0.62, 0.66, seed > 0.5 ? 0x465836 : 0x53663d, yaw);
+          mark(x, z, 1.95, 1.95);
+        } else {
+          // Industrial block: cedar timber fence rail + stacked Roman brick/amphora supply yard
+          for (const d of [-1.2, 0, 1.2]) {
+            const fx = yaw === 0 ? x + d : x;
+            const fz = yaw === 0 ? z : z + d;
+            m.box(fx, 0, fz, 0.12, 0.86, 0.12, 0x613c24);
+          }
+          m.box(x, 0.34, z, 2.55, 0.09, 0.09, 0x7b4c2d, yaw);
+          m.box(x, 0.68, z, 2.55, 0.09, 0.09, 0x7b4c2d, yaw);
+          const ox = yaw === 0 ? x : x + 0.68;
+          const oz = yaw === 0 ? z + 0.68 : z;
+          quayClutter(m, ox, 0, oz, yaw + 0.2, seed);
+          mark(x, z, 1.95, 1.95);
+        }
+        continue;
+      }
       if(seed<.44)cypress(m,x,0,z,2.9+seed*2.0);
       else olive(m,x,0,z,2.2+seed*1.4,true);
       mark(x,z,1.98,1.98);
@@ -1358,7 +2096,7 @@ function finishCivicModels(_assets:AssetRegistry){
 export function createRiverfront(water:Material,assets:AssetRegistry,mats:ObservatoryMaterials,
   createWorker?:()=>Worker,repaint:()=>void=()=>{}) {
   finishCivicModels(assets);
-  const grove=createGroves(assets,mats),orchards=createGroves(assets,mats);
+  const grove=createGroves(assets,mats),orchards=createGroves(assets,mats,{allowPalms:false});
   let onShore:Planting[]=[],inCourts:Planting[]=[];
   const porters=createPorters(),pharos=createPharos();
   let portersLodVisible = true;
@@ -1493,7 +2231,27 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       }`,
   }));
   for(const piece of [shore,fabric,pharos.group,pools,lights])piece.traverse(child=>{child.raycast=()=>{};});
-  group.add(guilds,shore,canopy,pools,lights,fabric,porters.group,pharos.group);
+  // Progressive 7-stage Inner Harbor Basin meshes (built once; instant 0.001ms `.visible` toggle in setHarborTradeStage!)
+  let harborTradeStage: HarborTradeStage = 6;
+  const basinStageMasonry: Mesh[] = [];
+  const basinStageFabric: Mesh[] = [];
+  for (let i = 0; i < 7; i++) {
+    const bm = new Mesh(new BufferGeometry(), surface);
+    bm.name = `HarborBasinStage${i}Masonry`;
+    bm.receiveShadow = true;
+    bm.castShadow = false;
+    bm.raycast = () => {};
+    bm.visible = i <= harborTradeStage;
+    const bf = new Mesh(new BufferGeometry(), silkMat);
+    bf.name = `HarborBasinStage${i}Fabric`;
+    bf.receiveShadow = true;
+    bf.castShadow = false;
+    bf.raycast = () => {};
+    bf.visible = i <= harborTradeStage;
+    basinStageMasonry.push(bm);
+    basinStageFabric.push(bf);
+  }
+  group.add(guilds,shore,canopy,pools,lights,fabric,porters.group,pharos.group,...basinStageMasonry,...basinStageFabric);
   let lastStage=-1,lastLoads=-1,lastGrowth=-1,lastHasEastTheatre=false;
   let current: CityRoadGraph | null = null;
   let streets: readonly AvenueLight[] | undefined;
@@ -1601,7 +2359,16 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
         return a.x===b.x && a.z===b.z && a.ux===b.ux && a.uz===b.uz && a.district===b.district;
       }))avenues=streets;
       if (growth!==lastGrowth || graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket || lastHasEastTheatre!==hasEastTheatre) {
-        const data = buildPromenade(graph,avenues,stage,bucket,berth,hasEastTheatre);
+        const data = buildPromenade(graph,avenues,stage,bucket,berth,hasEastTheatre,true);
+        const rawBuckets = (data as typeof data & { basinStageBuckets?: Array<{ m: Masonry; cloth: Masonry }> }).basinStageBuckets;
+        for (let bi = 0; bi < 7; bi++) {
+          basinStageMasonry[bi]!.geometry.dispose();
+          basinStageFabric[bi]!.geometry.dispose();
+          basinStageMasonry[bi]!.geometry = rawBuckets ? rawBuckets[bi]!.m.geometry() : new BufferGeometry();
+          basinStageFabric[bi]!.geometry = rawBuckets ? rawBuckets[bi]!.cloth.geometry() : new BufferGeometry();
+          basinStageMasonry[bi]!.visible = bi <= harborTradeStage;
+          basinStageFabric[bi]!.visible = bi <= harborTradeStage;
+        }
         onShore=data.plantings;
         grove.plantShrubs(data.shrubs);
         if(!footprints)grove.plant(onShore,inCourts);
@@ -1726,18 +2493,29 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       beacons.geometry=new BufferGeometry().setAttribute("position",new Float32BufferAttribute(points,3));
       setWorks();
     },
+    setHarborTradeStage(stage: number) {
+      const clamped = Math.max(0, Math.min(6, Math.floor(stage))) as HarborTradeStage;
+      harborTradeStage = clamped;
+      for (let bi = 0; bi < 7; bi++) {
+        basinStageMasonry[bi]!.visible = bi <= clamped;
+        basinStageFabric[bi]!.visible = bi <= clamped;
+      }
+    },
+    getHarborTradeStage(): HarborTradeStage {
+      return harborTradeStage;
+    },
     setNight(night: number) {
       const t = Math.min(1,night*2.7);
       lamplight.value=t;
       pharos.setNight(t);
       pools.visible = lights.visible = t > 0.01;
-      pools.material.opacity = 0.39*t;
+      pools.material.opacity = 0.16*t;
       lights.material.uniforms.uNight!.value = t;
     },
     dispose() {
       latest=undefined;
       worker?.terminate();
-      for (const o of [guilds,shore,canopy,pools,lights,fabric,annex,standards,beacons,...basins]) o.geometry.dispose();
+      for (const o of [guilds,shore,canopy,pools,lights,fabric,annex,standards,beacons,...basins,...basinStageMasonry,...basinStageFabric]) o.geometry.dispose();
       fountains.dispose();
       grove.dispose();
       orchards.dispose();

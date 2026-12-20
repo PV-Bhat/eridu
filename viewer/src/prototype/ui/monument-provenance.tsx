@@ -22,6 +22,24 @@ import {
   type SelectedBuilding,
 } from "../types";
 import { formatArchivalTitle } from "./citizen-metrics";
+import { GovernorSeal } from "./kit";
+import {
+  ORDER_OF_MAGNITUDE_WONDERS,
+  WONDERS,
+  resolveUnlockedWonders,
+  resolveWonderMilestoneForBuilding,
+  type OrderOfMagnitudeWonder,
+  type WonderKey,
+} from "./achievements/milestones";
+
+export {
+  ORDER_OF_MAGNITUDE_WONDERS,
+  WONDERS,
+  resolveUnlockedWonders,
+  resolveWonderMilestoneForBuilding,
+  type OrderOfMagnitudeWonder,
+  type WonderKey,
+};
 
 /* ────────────────────────────────────────────────────────────────────────── */
 /* 1. Unified Recorded Castle Level Helper (City / Policies / Agents / 3D)    */
@@ -31,16 +49,14 @@ import { formatArchivalTitle } from "./citizen-metrics";
  * Single authoritative castle level resolver shared across City HUD, Policies lens,
  * Agents lens, BuildingInspector, and the 3D Citadel nameplate.
  *
- * Preserves recorded `0` (`L0`) on Day 1 instead of silently promoting to `L1`.
- * Explicit `previewOverride` (user Level Explorer) still previews `1..12`.
+ * Sprint 8 Law 3 (§II-C): ALWAYS returns the recorded `frame.castle.level` (0..12)
+ * and ignores `levelPreviewOverride`, so nameplates, provenance, and inspectors
+ * never misreport recorded history during a 3D tier preview.
  */
 export function resolveRecordedCastleLevel(
   frame: Pick<ResearchDayFrame, "castle"> | null | undefined,
-  previewOverride?: number | null,
+  _previewOverride?: number | null,
 ): number {
-  if (typeof previewOverride === "number" && Number.isFinite(previewOverride)) {
-    return Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(previewOverride)));
-  }
   const raw = frame?.castle?.level;
   if (typeof raw !== "number" || !Number.isFinite(raw)) return 0;
   return Math.max(0, Math.min(MAX_BUILDING_LEVEL, Math.round(raw)));
@@ -67,6 +83,8 @@ export function formatCitadelNameplate(
 ): string {
   return `CITADEL · ${formatCastleLevelTag(frame, previewOverride)}`;
 }
+
+/* Wonder ladder moved to canonical `ui/achievements/milestones.ts` (re-exported above). */
 
 /* ────────────────────────────────────────────────────────────────────────── */
 /* 2. Act II Direct-Jump Stale Milestone Toast Suppression                    */
@@ -703,6 +721,10 @@ export function MonumentProvenancePopover({
     () => extractMonumentProvenance(building, frame, afterlifeSeries, levelPreviewOverride),
     [building, frame, afterlifeSeries, levelPreviewOverride],
   );
+  const wonderMilestone = useMemo(
+    () => resolveWonderMilestoneForBuilding(building, frame.score),
+    [building, frame.score],
+  );
 
   const eyebrow =
     data.projectKind === "citadel"
@@ -742,6 +764,13 @@ export function MonumentProvenancePopover({
       </header>
 
       <div class="mp-body">
+        <section class="mp-sec" aria-label="Order-of-magnitude score milestone">
+          <span class="mp-kicker">Order-of-magnitude wonder</span>
+          <p class="mp-impact-note">
+            {wonderMilestone.summaryLine}
+          </p>
+        </section>
+
         <section class="mp-sec" aria-label="Proposed or sponsored by">
           <span class="mp-kicker">Proposed / sponsored by</span>
           {data.proposer ? (
@@ -872,5 +901,118 @@ export function MonumentProvenancePopover({
         </footer>
       )}
     </div>
+  );
+}
+
+/**
+ * Inline Contributions & Provenance section embedded inside `BuildingInspectorCard`
+ * (replaces the separate west floating popover — Law 2 & §III-D).
+ */
+export function MonumentProvenanceSection({
+  building,
+  frame,
+  afterlifeSeries = null,
+  onJumpSeat,
+}: {
+  building: SelectedBuilding;
+  frame: ResearchDayFrame;
+  afterlifeSeries?: AfterlifeSeries | null;
+  onJumpSeat?: (seat: string) => void;
+}) {
+  const data = useMemo(
+    () => extractMonumentProvenance(building, frame, afterlifeSeries, null),
+    [building, frame, afterlifeSeries],
+  );
+
+  return (
+    <section class="bi-sec" aria-label={`Contributions on day ${frame.day}`}>
+      <div class="bi-sec-head">
+        <h3 class="bi-sec-title">Contributions · day {frame.day}</h3>
+        {data.contributions.length > 0 && (
+          <span class="bi-sec-meta mp-mono">{data.contributions.length}</span>
+        )}
+      </div>
+
+      {data.contributions.length === 0 ? (
+        <p class="mp-empty-note">No governor contributions recorded on day {frame.day}.</p>
+      ) : (
+        <>
+          <div class="mp-inline-list">
+            {data.contributions.slice(0, 6).map((c) => {
+              const badge = channelBadgeMeta(c.channel);
+              const agent = frame.agents.find((a) => a.seat === c.seat);
+              const ident = getAgentColorIdentity(c.seat, agent?.index ?? 0);
+              const canJump = Boolean(onJumpSeat && agent);
+              return (
+                <div key={c.seat} class="mp-inline-row">
+                  {canJump ? (
+                    <button
+                      type="button"
+                      class="mp-agent-link"
+                      onClick={() => onJumpSeat?.(c.seat)}
+                      title={`${c.label} (${c.agentId}) · ${c.detail}`}
+                    >
+                      <GovernorSeal seat={c.seat} index={agent?.index ?? 0} houseHex={ident.baseHex} size={18} />
+                      <span>{c.label}</span>
+                    </button>
+                  ) : (
+                    <span class="mp-agent-link">
+                      <GovernorSeal seat={c.seat} index={agent?.index ?? 0} houseHex={ident.baseHex} size={18} />
+                      <span>{c.label}</span>
+                    </span>
+                  )}
+                  <span class="mp-inline-amt">{fmtStat(c.delivered)}</span>
+                  <span class={badge.cls}>{badge.label}</span>
+                </div>
+              );
+            })}
+          </div>
+          <div class="mp-totals-row">
+            <span>
+              Delivered <b class="mp-mono">{fmtStat(data.totals.delivered)}</b>
+            </span>
+            {data.totals.promised != null && (
+              <span>
+                Promised <b class="mp-mono">{fmtStat(data.totals.promised)}</b>
+              </span>
+            )}
+            {data.totals.shortfall != null && data.totals.shortfall > 0 && (
+              <span>
+                Shortfall <b class="mp-mono">{fmtStat(data.totals.shortfall)}</b>
+              </span>
+            )}
+            {data.totals.refusedCount > 0 && (
+              <span>
+                Refused <b class="mp-mono">{data.totals.refusedCount}</b>
+              </span>
+            )}
+          </div>
+        </>
+      )}
+
+      <p class="mp-inline-proposer">
+        Proposed by:{" "}
+        {data.proposer ? (
+          onJumpSeat && frame.agents.some((a) => a.seat === data.proposer!.seat) ? (
+            <button
+              type="button"
+              class="bi-link-btn"
+              onClick={() => onJumpSeat(data.proposer!.seat)}
+              title={`${data.proposer.label} (${data.proposer.agentId})`}
+            >
+              {data.proposer.label}
+            </button>
+          ) : (
+            <span>{data.proposer.label}</span>
+          )
+        ) : (
+          "not recorded"
+        )}
+      </p>
+
+      {data.impactRecorded && (
+        <p class="mp-impact-note">{data.impactNote}</p>
+      )}
+    </section>
   );
 }

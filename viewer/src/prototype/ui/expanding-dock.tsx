@@ -1,6 +1,8 @@
+import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { InfoView } from "../types";
+import type { FolioPage } from "./kit";
 import "./expanding-dock.css";
 
 export interface ExpandingDockProps {
@@ -16,6 +18,8 @@ export interface ExpandingDockProps {
   onOpenCitizens: () => void;
   onOpenNetworks: () => void;
   onOpenView?: (view: "policies" | "trade" | "board") => void;
+  /** Unified Sprint 8 Folio seam: opens the book of the city on `page` (or last-viewed page). */
+  onOpenFolio?: (page?: FolioPage) => void;
   onEconomy?: () => void;
   onRunSpec?: () => void;
   onToggleFindings: () => void;
@@ -29,6 +33,7 @@ export interface ExpandingDockProps {
   onOpenChange?: (open: boolean) => void;
   theme?: "light" | "dark";
   lensCounts?: Partial<Record<InfoView, number | string>>;
+  extraTrigger?: ComponentChildren;
 }
 
 export const CURTAIN_SPLIT_LABEL = "Curtain";
@@ -274,25 +279,29 @@ function ExpandingDockImpl(props: ExpandingDockProps) {
   }, [setOpen]);
 
   const curtainMeta = getCurtainSplitControlMeta(splitCompare);
-  const views: [string, () => void, boolean?][] = [
-    ["Policy web", () => props.onOpenView?.("policies"), hubSection === "policies"],
-    ["Trade web", () => props.onOpenView?.("trade"), hubSection === "trade"],
-    ["Board", () => props.onOpenView?.("board"), hubSection === "board"],
-    ["Messages", onOpenNetworks, hubSection === "messages"],
-    ["Economy", () => props.onEconomy?.()],
-    ["Findings", onToggleFindings, findingsOpen],
-    ["Citizens", onOpenCitizens, hubSection === "citizens"],
-    ["Display", onToggleDisplay, displayOpen],
-    ["Run details", () => props.onRunSpec?.()],
-  ];
+  const openFolio = () => {
+    if (props.onOpenFolio) props.onOpenFolio();
+    else onOpenCitizens();
+  };
   return <div ref={rootRef} class="eridu-expanding-dock" data-theme={theme}>
     <div class="eed-triggers">
       <button ref={triggerRef} type="button" class="eed-trigger" aria-expanded={isOpen}
         title="Viewing lenses (B)" onClick={handleToggle}><FoldedBoardIcon/>Lens</button>
+      <button type="button" class="eed-trigger"
+        onPointerEnter={() => { props.onPrefetchCitizens?.(); onPrefetchNetworks?.(); onPrefetchFindings?.(); }}
+        title="Open the city folio — Citizens, Board, Messages, Webs, Economy & Achievements"
+        onClick={openFolio}>
+        <svg class="eed-trigger-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3.5 4.5h5a2 2 0 0 1 1.5.7A2 2 0 0 1 11.5 4.5h5v11h-5a2 2 0 0 0-1.5.7 2 2 0 0 0-1.5-.7h-5z" />
+          <path d="M10 5.2v11" />
+        </svg>
+        Folio
+      </button>
       <button type="button" class="eed-trigger eed-curtain-trigger" aria-pressed={curtainMeta.ariaPressed}
         aria-label={curtainMeta.title} title={curtainMeta.title} onClick={onToggleSplitCompare}>
         <LensIcon id="split"/><span class="eed-curtain-label">{curtainMeta.label}</span>
       </button>
+      {props.extraTrigger}
     </div>
     {isOpen && <nav class="eridu-board" aria-label="Viewing lenses">
       <div class="eed-header"><strong>Lens</strong>
@@ -307,12 +316,6 @@ function ExpandingDockImpl(props: ExpandingDockProps) {
         <button type="button" aria-pressed={activeView === "custom"} onClick={() => pickAndFold(onToggleCustomFilter)}>
           <LensIcon id="custom"/>Custom<kbd>8</kbd>
         </button>
-      </div>
-      <h3>More views</h3>
-      <div class="eed-views">
-        {views.map(([label, open, active]) => <button key={label} type="button" aria-pressed={active}
-          onPointerEnter={label === "Findings" ? onPrefetchFindings : label.endsWith("web") ? onPrefetchNetworks : undefined}
-          onClick={() => pickAndFold(open)}>{label}</button>)}
       </div>
     </nav>}
   </div>;

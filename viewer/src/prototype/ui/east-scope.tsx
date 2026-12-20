@@ -127,9 +127,9 @@ export const EastScopeBar = memo(function EastScopeBar({
             class={`es-seg-btn${mode === "all" ? " is-active" : ""}`}
             aria-pressed={mode === "all"}
             onClick={onSelectAllMode}
-            title="Show conversations for all agents"
+            title="Show all messages"
           >
-            <span class="es-seg-label">All agents</span>
+            <span class="es-seg-label">All messages</span>
             {totalMessages != null && <span class="es-seg-count">{totalMessages}</span>}
           </button>
         </div>

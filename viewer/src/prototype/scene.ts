@@ -43,7 +43,11 @@ import { screenFromSearch } from "./platform/screens";
 import { BRAND_LOGO_VIEWBOX, FIRST_LIGHT_WASH_SEC } from "./brand-intro";
 import type { DawnLutId } from "./lut/dawn-luts";
 import { createHarborShipsSystem } from "./harbor-ships";
-import { createRiverfront, settlementStage } from "./riverfront";
+import { playClickSfx, playVoiceClip, resolveClickSfxRole } from "./audio/click-sfx";
+import { createSpatialAmbientScheduler, type SpatialEmitterInput } from "./audio/spatial-ambient";
+import { resolveLivingDialogue, type PickedLivingEntity } from "./walker-dialogue";
+import { WONDERS, type PlacedWonderInfo } from "./ui/achievements/milestones";
+import { createRiverfront, harborTradeStageFromCount, settlementStage } from "./riverfront";
 import { createDistrictStudy, deltaColor, signed, type Measure } from "./district-change";
 import {
   atmospherePalette,
@@ -144,6 +148,10 @@ export type ShowcaseCameraPreset =
   | "overview"
   | "citadel"
   | "harbor"
+  | "industrial"
+  | "monuments"
+  | "follow_caravan"
+  | "countryside"
   | "suburbs"
   | "isometric"
   | "free_orbit";
@@ -267,6 +275,34 @@ export interface ProjectedOverlayArcCallout {
 /** Extra viewport safe insets (px) for open HUD drawers (Inspector, Rail, Legend, Dock). */
 export type HudSafeInsets = Partial<SharedHudSafeInsets>;
 
+export interface LocateSiteQuery {
+  label?: string | null;
+  monumentKey?: string | null;
+  role?: string | null;
+  seat?: string | null;
+  fallbackPos?: readonly [number, number, number] | null;
+  nearPos?: readonly [number, number, number] | null;
+  radius?: number;
+}
+
+export interface LocateSiteResult {
+  pos: [number, number, number];
+  radius: number;
+  label: string;
+  highlighted: boolean;
+}
+
+export interface ChronicleCameraFocus {
+  label?: string | null;
+  role?: string | null;
+  monumentKey?: string | null;
+  seat?: string | null;
+  category?: string | null;
+  worldPos?: readonly [number, number, number] | null;
+  /** Force camera flight even when Auto-camera is Off (e.g., explicit user click on arrow/Locate). */
+  force?: boolean;
+}
+
 export interface MountedObservatoryScene {
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame, opts?: { mode?: "preview" | "commit" }): void;
@@ -276,6 +312,12 @@ export interface MountedObservatoryScene {
   watchJourney(id: string, report: (progress: number | null, queued: boolean) => void): boolean;
   stopJourney(): void;
   focusBuilding(worldPos: readonly [number, number, number], radius?: number): void;
+  locateSite(query: LocateSiteQuery): LocateSiteResult | null;
+  /** Opt-in documentary Auto-camera (defaults off; yields immediately on any manual user camera input). */
+  setAutoCamera(enabled: boolean, opts?: { feedDriven?: boolean }): void;
+  isAutoCameraEnabled(): boolean;
+  /** Smoothly frame a live Chronicle event (when Auto-camera is ON, or when `event.force === true`). */
+  focusChronicleEvent(event: ChronicleCameraFocus): boolean;
   setHideHud(hidden: boolean): void;
   /** C7-SK-1: Dynamic extra HUD drawer insets (px) so open slide-overs/ProductionStage never slice 3D bubbles or nameplates. */
   setHudSafeInsets(insets: HudSafeInsets): void;
@@ -385,6 +427,8 @@ export interface MountedObservatoryScene {
   setPolicyFocus(seat: string | null, policyId?: string | null): void;
   /** Projects an agent seat's live 3D head/disc anchor to viewport CSS pixels for anchored `<CircuitPlate>`. */
   projectSeatToScreen(seat: string): { x: number; y: number; visible: boolean } | null;
+  /** Read-only list of Order-of-Magnitude Wonders currently standing in the 3D city (Sprint 8 Phase 0 seam). */
+  getPlacedWonders(): readonly PlacedWonderInfo[];
   /** Traverses all scene roots and records Stage porcelain coverage audit in `window.__ERIDU_PERF__.stageCoverage`. */
   auditStageCoverage(): StageCoverageAuditReport;
   /** Boot, scrub, and frame-time performance telemetry. */
@@ -399,8 +443,12 @@ export interface ObservatoryCallbacks {
   onLabels?: (labels: ProjectedLabel[]) => void;
   onBubbles?: (bubbles: SpeechBubbleAnchor[]) => void;
   onSelectSeat?: (seat: string | null) => void;
+  onOpenPolicies?: (seat: string) => void;
   onVessel?: (v:import("./harbor-ships").VesselObservation|null)=>void;
+  onSelectLiving?: (entity: PickedLivingEntity | null) => void;
   onSelectCart?: (cartId: string | null) => void;
+  /** Unified Sprint 8 shipment/walker selection seam: fires once with `(tripId, entity)` instead of both `onSelectLiving` & `onSelectCart`. */
+  onSelectShipment?: (tripId: string | null, entity: PickedLivingEntity | null) => void;
   onSelectBuilding?: (building: SelectedBuilding | null) => void;
   onOverlayArcCallout?: (callout: ProjectedOverlayArcCallout | null) => void;
   onStatePatch?: (patch: Partial<ObservatoryState>) => void;
@@ -413,6 +461,10 @@ export interface ObservatoryCallbacks {
   ) => void;
   /** Sprint 5: Invoked right after `presentFrame` with the exact integer CSS px drawn for the Curtain seam. */
   onCurtainPresented?: CurtainPresentedCallback;
+  /** Fired whenever Auto-camera turns on or disengages automatically on user pan/drag/scroll. */
+  onAutoCameraChange?: (enabled: boolean) => void;
+  /** Fired each time Auto-camera finishes a full gentle 360° orbit around the active Chronicle point of interest. */
+  onAutoCameraOrbitComplete?: () => void;
   getRuns?: () => RunOption[];
 }
 
@@ -1008,6 +1060,7 @@ export function mountObservatoryScene(
     motion.setStreetActivity(walkers,layers?.carts??true);
     riverfront.setActivity(walkers,!hideStageWalkers && livingCityOn && graphics.fountains);
     // Sprint 3 R2: Machine-era avatar hiding is conditional on "city" mode (agents stay visible as protagonists in Stage/Policies!).
+    // Set E2 (#929): Classical 1.88m Roman Governors are enabled in City view too (legacy agentMeeple stays "agents"-lens only).
     const hideForMachineEra = machineEraState.active && state.view === "city";
     agentChars.setVisible((layers?.pawns??state.showAgentPawns??true) && !hideForMachineEra && !galleryMode);
   }
@@ -1048,6 +1101,14 @@ export function mountObservatoryScene(
     markFrameDirty();
   }
   const harborShips = createHarborShipsSystem();
+  const spatialAmbient = createSpatialAmbientScheduler();
+  const _ambientEmitters: SpatialEmitterInput[] = [];
+  const _ambientProj = new Vector3();
+  const projectAmbientScreenX = (ax: number, az: number): number => {
+    _ambientProj.set(ax, 1.5, az).project(camera);
+    return Number.isFinite(_ambientProj.x) ? _ambientProj.x : 0;
+  };
+  let lastAmbientScanMs = -Infinity;
   const agentChars = createAgentCharacters3D();
   markBootPhase("actorsDone");
   callbacks.onBootProgress?.(0.45, "Raising the city", "geometry built", "scene", 1.0);
@@ -1512,28 +1573,7 @@ export function mountObservatoryScene(
       stateArr[o0 + 2] = s.lanternSize * (0.86 + 0.24 * easeOut);
       outIdx++;
 
-      // 2. Gentle upward incense/ember motes drifting on a soft breeze (ZERO rings, ZERO neon)
-      for (let m = 0; m < COMPLETION_MOTES_PER_PULSE; m++) {
-        const mf = m / COMPLETION_MOTES_PER_PULSE;
-        const delay = mf * 0.42;
-        const localT = clamp((t - delay) / (1 - delay), 0, 1);
-        if (localT <= 0.002 || localT >= 0.998) continue;
-        const mIn = Math.min(1, localT / 0.16);
-        const mFade = mIn * Math.pow(1 - localT, 1.5);
-        const angle = (mf * Math.PI * 2) + s.seed * 6.2831 + localT * 0.65;
-        const radial = s.radius * (0.28 + 0.68 * ((m * 0.6180339887) % 1)) * (0.85 + 0.35 * localT);
-        const driftX = Math.sin(localT * 4.2 + m * 1.9 + s.seed * 5.0) * 0.55 * localT;
-        const driftZ = Math.cos(localT * 3.7 + m * 2.3 + s.seed * 4.0) * 0.55 * localT;
-        const riseY = Math.pow(localT, 0.86) * s.riseHeight * (0.72 + 0.28 * ((m * 0.381966) % 1));
-        const om = outIdx * 3;
-        originArr[om] = s.x + Math.cos(angle) * radial + driftX;
-        originArr[om + 1] = s.y - 0.6 + riseY;
-        originArr[om + 2] = s.z + Math.sin(angle) * radial + driftZ;
-        stateArr[om] = mFade * 0.88;
-        stateArr[om + 1] = (s.seed + mf) % 1;
-        stateArr[om + 2] = (1.15 + 0.95 * ((m * 0.293) % 1)) * (1 - 0.35 * localT);
-        outIdx++;
-      }
+      // Landmark completion ember motes disabled per user direction (keep only soft grounded lantern glow).
     }
 
     hasActiveCompletionPulse = anyActive;
@@ -2124,6 +2164,27 @@ export function mountObservatoryScene(
   let lastShadowDist = -1;
   let lastShadowAlt = -1;
   let lastLodTier: ZoomTier = "district";
+  let lastLodTierSwitchMs = 0;
+  const lastLodCamPos = new Vector3(1e6, 1e6, 1e6);
+  let lastLodFov = -1;
+  let lastLodMult = -1;
+  function detectZoomTierHysteresis(altitude: number, prev: ZoomTier): ZoomTier {
+    // ±15% deadband prevents street <-> district <-> macro oscillation near 95m / 175m
+    if (prev === "street") {
+      if (altitude >= 201.25) return "macro";
+      if (altitude >= 109.25) return "district";
+      return "street";
+    }
+    if (prev === "district") {
+      if (altitude < 80.75) return "street";
+      if (altitude >= 201.25) return "macro";
+      return "district";
+    }
+    // macro
+    if (altitude < 80.75) return "street";
+    if (altitude < 148.75) return "district";
+    return "macro";
+  }
   let shadowDirty = true;
   let followupSun=false;
   let yaw = 0.56;
@@ -2241,17 +2302,26 @@ export function mountObservatoryScene(
     // Keep photographic cloud skybox centered on camera XZ so horizon haze never drifts when panning across the valley!
     lighting.skyDome.position.set(camera.position.x, 0, camera.position.z);
 
-    // Dynamic altitude-scaled near plane -> 2x tighter depth-buffer precision at street/mid zoom (eliminates distant coplanar Z-fighting)
+    // Dynamic altitude-scaled near plane + smooth telephoto overview FOV (44° street <60m -> 35° overview >175m)
     const desiredNear = Math.max(Math.min(1.4, dist * 0.055), alt * 0.025);
-    if (Math.abs(camera.near - desiredNear) > 0.15) {
+    const fovT = clamp((alt - 60) / (175 - 60), 0, 1);
+    const desiredFov = 44 - (44 - 35) * (fovT * fovT * (3 - 2 * fovT));
+    if (Math.abs(camera.near - desiredNear) > 0.15 || Math.abs(camera.fov - desiredFov) > 0.25) {
       camera.near = desiredNear;
+      if (Math.abs(camera.fov - desiredFov) > 0.25) camera.fov = desiredFov;
       camera.updateProjectionMatrix();
     }
 
     // Sprint 5 (W8): Texel-snapped target, 1.25x quantized shadow extent, and deferred shadow bakes during camera motion
     // (bake immediately only when target exits central 60% of covered box; otherwise bake 120ms after motion settles).
     const prevLodTier = lastLodTier;
-    const tier = detectZoomTier(alt);
+    const rawTier = detectZoomTierHysteresis(alt, prevLodTier);
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const tier =
+      rawTier !== prevLodTier && lastLodTierSwitchMs > 0 && nowMs - lastLodTierSwitchMs < 2000 && clockMode !== "fixed" && renderTier !== "cinema_4k"
+        ? prevLodTier
+        : rawTier;
+    if (tier !== prevLodTier) lastLodTierSwitchMs = nowMs;
     const curShadowExt = Math.max(85, Math.abs(lighting.sunLight.shadow.camera.right - lighting.sunLight.shadow.camera.left) * 0.5);
     const skyline = arch.getSkylineBounds();
     const tallPad = skyline.maxHeight > 18 ? skyline.maxHeight * 1.55 : 0;
@@ -2315,13 +2385,21 @@ export function mountObservatoryScene(
         ? renderDistMult
         : renderDistMult + (1.0 - renderDistMult) * overviewSmooth;
     const detailLodAlt = alt * (renderDistMult / Math.max(0.4, effectiveLodMult));
-    arch.setCameraFocus(target.x, target.z);
-    arch.setLodAltitude(detailLodAlt);
-    motion.setLodAltitude(alt / Math.max(0.4, effectiveLodMult));
-    riverfront.setLodAltitude?.(detailLodAlt / renderDistMult);
+    const camMovedSq = camera.position.distanceToSquared(lastLodCamPos);
+    const fovDelta = Math.abs(camera.fov - lastLodFov);
+    const multDelta = Math.abs(effectiveLodMult - lastLodMult);
+    if (camMovedSq >= 0.25 || fovDelta >= 0.25 || multDelta >= 0.02 || tier !== prevLodTier || clockMode === "fixed" || renderTier === "cinema_4k") {
+      lastLodCamPos.copy(camera.position);
+      lastLodFov = camera.fov;
+      lastLodMult = effectiveLodMult;
+      arch.setCameraFocus(target.x, target.z);
+      arch.setLodAltitude(detailLodAlt);
+      motion.setLodAltitude(alt / Math.max(0.4, effectiveLodMult));
+      riverfront.setLodAltitude?.(detailLodAlt / renderDistMult);
+      harborShips.setLodAltitude(alt, effectiveLodMult);
+      agentChars.setLodAltitude(alt, effectiveLodMult);
+    }
     living.setCameraState(target.x, target.z, alt);
-    harborShips.setLodAltitude(alt, effectiveLodMult);
-    agentChars.setLodAltitude(alt, effectiveLodMult);
     cameraDirty = false;
     overlaysDirty = true;
     // Sprint 5 (P10): Only recompute aqueduct visibility when altitude tier changes (not every camera step).
@@ -2346,6 +2424,13 @@ export function mountObservatoryScene(
   }
   let activeShot: ActiveDirectShot | null = null;
   let shotOrbitRadPerSec = 0;
+  let autoCameraEnabled = false;
+  let autoCameraFeedDriven = false;
+  let autoCameraOrbitAccumRad = 0;
+  let autoCameraNextShotAtMs = 0;
+  let autoCameraStep = 0;
+  let followCaravanActive = false;
+  let followCaravanId: string | null = null;
   const userCameraInputListeners = new Set<() => void>();
 
   function prefersReducedMotion(): boolean {
@@ -2369,7 +2454,45 @@ export function mountObservatoryScene(
     };
   }
 
+  function setAutoCamera(enabled: boolean, opts?: { feedDriven?: boolean }) {
+    const next = Boolean(enabled);
+    const changed = autoCameraEnabled !== next;
+    autoCameraEnabled = next;
+    if (!next) {
+      autoCameraFeedDriven = false;
+      autoCameraOrbitAccumRad = 0;
+      followCaravanActive = false;
+      followCaravanId = null;
+      cancelDirectShot();
+      shotOrbitRadPerSec = 0;
+      autoCameraNextShotAtMs = 0;
+    } else {
+      stopJourney(false);
+      followCaravanActive = false;
+      followCaravanId = null;
+      autoCameraOrbitAccumRad = 0;
+      autoCameraNextShotAtMs = 0;
+      autoCameraFeedDriven = Boolean(opts?.feedDriven);
+      if (!autoCameraFeedDriven) {
+        stepDocumentaryCamera();
+      }
+    }
+    if (changed) {
+      callbacks.onAutoCameraChange?.(autoCameraEnabled);
+    }
+    markFrameDirty();
+  }
+
   function notifyUserCameraInput() {
+    followCaravanActive = false;
+    followCaravanId = null;
+    if (autoCameraEnabled) {
+      autoCameraEnabled = false;
+      autoCameraFeedDriven = false;
+      autoCameraOrbitAccumRad = 0;
+      autoCameraNextShotAtMs = 0;
+      callbacks.onAutoCameraChange?.(false);
+    }
     cancelDirectShot();
     cancelLensPitchTween(true);
     for (const cb of userCameraInputListeners) {
@@ -2787,16 +2910,255 @@ export function mountObservatoryScene(
     };
   }
 
+  function pickBestActiveCaravan(): { id: string; worldX: number; worldZ: number; cartLevel: number } | null {
+    const carts = motion.getActiveCarts();
+    if (!carts || carts.length === 0) return null;
+    let best: { id: string; worldX: number; worldZ: number; cartLevel: number } | null = null;
+    let bestScore = -1;
+    for (let i = 0; i < carts.length; i++) {
+      const c = carts[i]!;
+      if (c.kind !== "cart") continue;
+      const lvl = c.cartLevel ?? 1;
+      const movingBonus = c.waitSec < 0.6 ? 50 : 0;
+      const midProgressBonus = c.t > 0.08 && c.t < 0.88 ? 25 : 0;
+      const score = lvl * 12 + movingBonus + midProgressBonus;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { id: c.id, worldX: c.worldX, worldZ: c.worldZ, cartLevel: lvl };
+      }
+    }
+    return best;
+  }
+
+  function resolveIndustrialQuarterAnchor(variantIdx = 0): [number, number, number] {
+    const roles = new Set(["kiln", "bakery", "winery", "weavery", "joinery", "warehouse", "granary"]);
+    const anchors = arch.getEconomicBuildingAnchors();
+    const candidates: Array<{ x: number; y: number; z: number }> = [];
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i]!;
+      if (a.role && roles.has(a.role)) candidates.push({ x: a.x, y: 0.4, z: a.z });
+    }
+    if (candidates.length === 0) {
+      const clickables = arch.getClickableBuildings();
+      for (let i = 0; i < clickables.length; i++) {
+        const b = clickables[i]!;
+        if (b.role && roles.has(b.role)) {
+          candidates.push({ x: b.worldPos[0], y: b.worldPos[1], z: b.worldPos[2] });
+        }
+      }
+    }
+    if (candidates.length > 0) {
+      const pick = candidates[Math.abs(variantIdx) % candidates.length]!;
+      return [pick.x, Math.max(MIN_TARGET_Y + 1.2, pick.y + 1.5), pick.z];
+    }
+    const cn = graph?.nodes[0] ?? plan.anchors.citadel;
+    return [cn.x + 28, MIN_TARGET_Y + 1.5, cn.z + 18];
+  }
+
+  function resolveHighestWonderAnchor(variantIdx = 0): [number, number, number] {
+    const placed = arch.getPlacedWonders();
+    if (placed.length > 0) {
+      const priority = [
+        "wonderCircusMaximus",
+        "wonderColosseum",
+        "wonderPalatineForum",
+        "wonderImperialBaths",
+        "wonderGrandPortus",
+        "monumentTheatre",
+        "monumentTemple",
+        "bridgeheadArch",
+      ];
+      const ordered = [...placed].sort((a, b) => {
+        const ia = priority.indexOf(a.key);
+        const ib = priority.indexOf(b.key);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+      const pick = ordered[Math.abs(variantIdx) % ordered.length]!;
+      return [pick.worldPos[0], Math.max(MIN_TARGET_Y + 2.5, pick.worldPos[1] + 3.0), pick.worldPos[2]];
+    }
+    const cn = graph?.nodes[0] ?? plan.anchors.citadel;
+    return [cn.x, MIN_TARGET_Y + 3.5, cn.z];
+  }
+
+  function resolveHarborBasinAnchor(): { target: [number, number, number]; dist: number; pitch: number; yaw: number } {
+    if (plan.kind === "coastal") {
+      const bx = plan.canalX;
+      const bz = plan.canalRange[0] - 2.0;
+      return { target: [bx, MIN_TARGET_Y + 1.5, bz], dist: 66, pitch: 0.30, yaw: 0.62 };
+    }
+    const berth = arch.getHarborBerthAnchor();
+    const hx = berth ? berth.x : (graph?.harborPos.x ?? plan.anchors.harborMouth.x);
+    const hz = berth ? berth.z : (graph?.harborPos.z ?? plan.anchors.harborMouth.z);
+    return { target: [hx, MIN_TARGET_Y + 1.5, hz], dist: 56, pitch: 0.32, yaw: 0.68 };
+  }
+
+  function stepDocumentaryCamera() {
+    if (!autoCameraEnabled) return;
+    const step = autoCameraStep++;
+    const chapter = step % 5;
+    const now = performance.now();
+    autoCameraNextShotAtMs = now + 9500;
+    const orbitSign = step % 2 === 0 ? 1 : -1;
+
+    if (chapter === 0) {
+      // Chapter 0: Human-scale street-level angle watching Imperial Caravans & walkers
+      const cart = pickBestActiveCaravan();
+      if (cart) {
+        void directShot({
+          target: [cart.worldX, 1.5, cart.worldZ],
+          distance: 26,
+          yawDeg: ((step * 67) % 360) - 180,
+          pitchDeg: 17,
+          durationMs: 1800,
+          ease: "glide",
+          orbitDegPerSec: 2.2 * orbitSign,
+        });
+        return;
+      }
+      const bz = graph?.bridges[0]?.z ?? 18.0;
+      const px = plan.canalCenterX(bz - 8) - plan.canalHalfWidth(bz - 8) - 5.5;
+      void directShot({
+        target: [px, 1.6, bz - 8],
+        distance: 28,
+        yawDeg: 36,
+        pitchDeg: 16,
+        durationMs: 1800,
+        ease: "glide",
+        orbitDegPerSec: 2.0 * orbitSign,
+      });
+      return;
+    }
+
+    if (chapter === 1) {
+      // Chapter 1: Harbor Basin docks, cranes & moored ships
+      const hb = resolveHarborBasinAnchor();
+      void directShot({
+        target: hb.target,
+        distance: hb.dist,
+        yawDeg: ((hb.yaw * 180) / Math.PI) + (step % 3) * 18 - 18,
+        pitchDeg: (hb.pitch * 180) / Math.PI,
+        durationMs: 2000,
+        ease: "glide",
+        orbitDegPerSec: 2.1 * orbitSign,
+      });
+      return;
+    }
+
+    if (chapter === 2) {
+      // Chapter 2: Bustling Industrial & Workshop blocks
+      const ind = resolveIndustrialQuarterAnchor(step);
+      void directShot({
+        target: ind,
+        distance: 48,
+        yawDeg: 38 + (step % 4) * 32,
+        pitchDeg: 22,
+        durationMs: 1900,
+        ease: "glide",
+        orbitDegPerSec: 2.3 * orbitSign,
+      });
+      return;
+    }
+
+    if (chapter === 3) {
+      // Chapter 3: Unlocked Wonders (Colosseum, Imperial Baths, Hippodrome, Theatre, Temple)
+      const wPos = resolveHighestWonderAnchor(step);
+      void directShot({
+        target: wPos,
+        distance: 60,
+        yawDeg: 34 + (step % 5) * 28,
+        pitchDeg: 21,
+        durationMs: 2000,
+        ease: "glide",
+        orbitDegPerSec: 2.0 * orbitSign,
+      });
+      return;
+    }
+
+    // Chapter 4: Rotate across top governor districts or countryside skyline (never a tight Citadel loop!)
+    const seats = frame?.agents ? [...frame.agents].sort((a, b) => b.wealth - a.wealth) : [];
+    const pickSeat = seats.length > 0 ? seats[Math.floor(step / 5) % Math.min(6, seats.length)] : null;
+    const seatAnchor = pickSeat ? getSeatAnchor(pickSeat.seat) : null;
+    if (seatAnchor) {
+      void directShot({
+        target: seatAnchor.pos,
+        distance: 58,
+        yawDeg: 28 + (step % 6) * 25,
+        pitchDeg: 24,
+        durationMs: 2000,
+        ease: "glide",
+        orbitDegPerSec: 2.0 * orbitSign,
+      });
+      return;
+    }
+    const cn = graph?.nodes[0] ?? plan.anchors.citadel;
+    void directShot({
+      target: [cn.x * 0.25, MIN_TARGET_Y + 2.0, cn.z * 0.25],
+      distance: Math.max(120, (graph?.outerRadius ?? plan.R) * 0.72),
+      yawDeg: 48,
+      pitchDeg: 18,
+      durationMs: 2200,
+      ease: "glide",
+      orbitDegPerSec: 1.6 * orbitSign,
+    });
+  }
+
+  function focusChronicleEvent(event: ChronicleCameraFocus): boolean {
+    if (!autoCameraEnabled && !event.force) return false;
+    followCaravanActive = false;
+    followCaravanId = null;
+    const hit = locateSite({
+      label: event.label ?? null,
+      role: event.role ?? null,
+      monumentKey: event.monumentKey ?? null,
+      seat: event.seat ?? null,
+      fallbackPos: event.worldPos ?? null,
+    });
+    const resolvedPos: [number, number, number] | null = hit
+      ? [hit.pos[0], hit.pos[1], hit.pos[2]]
+      : event.worldPos
+        ? [event.worldPos[0], event.worldPos[1], event.worldPos[2]]
+        : null;
+    if (!hit && resolvedPos) {
+      focusBuilding(resolvedPos, 6.0);
+    }
+    if (autoCameraEnabled && resolvedPos) {
+      autoCameraFeedDriven = true;
+      autoCameraOrbitAccumRad = 0;
+      autoCameraNextShotAtMs = performance.now() + 24_000;
+      const scenicDist = Math.max(28, Math.min(72, (hit?.radius ?? 14) * 3.0));
+      const startYawDeg = ((yaw * 180) / Math.PI) + 22;
+      void directShot({
+        target: [resolvedPos[0], Math.max(MIN_TARGET_Y + 1.2, resolvedPos[1] + 1.8), resolvedPos[2]],
+        distance: scenicDist,
+        yawDeg: startYawDeg,
+        pitchDeg: 22,
+        durationMs: 1650,
+        ease: "glide",
+        // Graceful 360° orbit (~16.4s per full revolution) around the Chronicle point of interest
+        orbitDegPerSec: prefersReducedMotion() ? 0 : 22,
+      });
+    }
+    return Boolean(resolvedPos);
+  }
+
   function applyCameraPreset(
     preset: ShowcaseCameraPreset,
     immediate = false,
   ) {
     stopJourney();
     cancelDirectShot();
+    if (preset !== "follow_caravan") {
+      followCaravanActive = false;
+      followCaravanId = null;
+    }
     if (
       preset === "overview" ||
       preset === "citadel" ||
       preset === "harbor" ||
+      preset === "industrial" ||
+      preset === "monuments" ||
+      preset === "follow_caravan" ||
+      preset === "countryside" ||
       preset === "royal_bridge" || preset === "river_bridge" ||
       preset === "seafront" || preset === "offshore" ||
       preset === "street" ||
@@ -2812,14 +3174,16 @@ export function mountObservatoryScene(
     const outer = graph?.outerRadius ?? R;
     const cn = graph?.nodes[0] ?? anchors.citadel;
     if (preset === "street_promenade") {
-      // Sweeping three-quarter eye-level promenade framing both the fluted Roman Capitolium colonnade and the flagstone avenue
-      desiredTarget.set(cn.x, MIN_TARGET_Y + 5.2, cn.z);
-      desiredDist = 52;
-      desiredPitch = Math.max(MIN_PITCH, 0.135);
-      let promYaw = 0.58;
+      // True human-scale street-level promenade (y ≈ 7.2m) watching sidewalks, walkers & Imperial Caravans!
+      const bz = graph?.bridges[0]?.z ?? 18.0;
+      const promX = plan.canalCenterX(bz - 8) - plan.canalHalfWidth(bz - 8) - 5.5;
+      desiredTarget.set(promX, MIN_TARGET_Y + 1.2, bz - 8);
+      desiredDist = 25;
+      desiredPitch = Math.max(MIN_PITCH, 0.24);
+      let promYaw = 0.54;
       const horiz = Math.cos(desiredPitch) * desiredDist;
       if (plan.isWater(desiredTarget.x + Math.sin(promYaw) * horiz, desiredTarget.z + Math.cos(promYaw) * horiz, 2.5)) {
-        promYaw = plan.isWater(desiredTarget.x + Math.sin(-0.58) * horiz, desiredTarget.z + Math.cos(-0.58) * horiz, 2.5) ? 0.36 : -0.58;
+        promYaw = -0.54;
       }
       desiredYaw = promYaw;
     } else if (preset === "forum_plaza") {
@@ -2840,25 +3204,54 @@ export function mountObservatoryScene(
       const focusNode = state.selectedSeat && graph?.byId.has(state.selectedSeat)
         ? graph.nodes[graph.byId.get(state.selectedSeat)!]!
         : cn;
-      desiredTarget.set(focusNode.x, MIN_TARGET_Y, focusNode.z);
-      // Full-silhouette Street framing: keeps entire Sovereign Citadel dome + sunlit street promenade unobstructed!
-      desiredDist = preset === "street_close" ? 62 : 84;
-      desiredPitch = 0.42;
+      desiredTarget.set(focusNode.x, MIN_TARGET_Y + 1.2, focusNode.z);
+      desiredDist = preset === "street_close" ? 28 : 42;
+      desiredPitch = 0.26;
       desiredYaw = 0.54;
     } else if (preset === "citadel") {
-      // Curated Showcase: Sovereign Citadel Piazza, royal cypresses, market stalls & downtown mid-rise skyline
-      desiredTarget.set(cn.x, MIN_TARGET_Y + 3.5, cn.z);
-      desiredDist = 82;
-      desiredPitch = 0.42;
-      desiredYaw = 0.52;
+      // Sovereign Citadel: hero architectural angle on Pantheon dome & Marble Temple
+      desiredTarget.set(cn.x, MIN_TARGET_Y + 4.2, cn.z);
+      desiredDist = 68;
+      desiredPitch = 0.36;
+      desiredYaw = 0.54;
     } else if (preset === "harbor") {
-      const mouth = anchors.harborMouth;
-      const eye = plan.kind === "coastal" ? plan.moles[1].tip : anchors.royalBridge;
-      const dx = eye.x - mouth.x, dz = eye.z - mouth.z;
-      desiredTarget.set(mouth.x, MIN_TARGET_Y + 1.5, mouth.z);
-      desiredPitch = 0.32;
-      desiredYaw = Math.atan2(dx, dz);
-      desiredDist = Math.hypot(dx, dz) / Math.cos(desiredPitch);
+      // Harbor Basin & Docks: golden low angle over the progressive Inner Basin, cranes & moored ships
+      const hb = resolveHarborBasinAnchor();
+      desiredTarget.set(hb.target[0], hb.target[1], hb.target[2]);
+      desiredDist = hb.dist;
+      desiredPitch = hb.pitch;
+      desiredYaw = hb.yaw;
+    } else if (preset === "industrial") {
+      // Industrial Quarter: close-up over Kilns, Bakeries, Wineries, Granaries & Warehouses
+      const ind = resolveIndustrialQuarterAnchor(0);
+      desiredTarget.set(ind[0], ind[1], ind[2]);
+      desiredDist = 48;
+      desiredPitch = 0.36;
+      desiredYaw = 0.64;
+    } else if (preset === "monuments") {
+      // Colosseum & Monuments: frames the highest unlocked Wonder standing in the city
+      const wPos = resolveHighestWonderAnchor(0);
+      desiredTarget.set(wPos[0], wPos[1], wPos[2]);
+      desiredDist = 62;
+      desiredPitch = 0.34;
+      desiredYaw = 0.60;
+    } else if (preset === "follow_caravan") {
+      // Follow Caravan: live low-altitude tracking shot gliding alongside an active Imperial Caravan
+      const cart = pickBestActiveCaravan();
+      followCaravanActive = true;
+      followCaravanId = cart?.id ?? null;
+      if (cart) {
+        desiredTarget.set(cart.worldX, 1.4, cart.worldZ);
+        desiredDist = 23;
+        desiredPitch = 0.27;
+        desiredYaw = 0.58;
+      } else {
+        const bz = graph?.bridges[0]?.z ?? 18.0;
+        desiredTarget.set(plan.canalCenterX(bz), 1.4, bz);
+        desiredDist = 28;
+        desiredPitch = 0.28;
+        desiredYaw = 0.56;
+      }
     } else if (preset === "seafront") {
       const pose = seafrontPose();
       desiredTarget.copy(pose.target);
@@ -2872,17 +3265,17 @@ export function mountObservatoryScene(
       desiredPitch = 0.18;
       desiredYaw = Math.atan2(dx, dz);
       desiredDist = Math.hypot(dx, dz) / Math.cos(desiredPitch);
-    } else if (preset === "suburbs") {
-      // Curated Showcase: Concentric skyline taper, suburban cottage skirt, golden wheat fields & olive groves
-      const subR = Math.max(54, outer * 0.46);
-      desiredTarget.set(subR * 0.82, MIN_TARGET_Y + 1.0, subR * 0.66);
-      desiredDist = 132;
-      desiredPitch = 0.38;
-      desiredYaw = 0.72;
+    } else if (preset === "countryside" || preset === "suburbs") {
+      // Countryside & Farms: wheat fields, orchards & cypresses looking back across the city skyline
+      const subR = Math.max(58, outer * 0.48);
+      desiredTarget.set(cn.x * 0.35 + subR * 0.42, MIN_TARGET_Y + 1.5, cn.z * 0.35 + subR * 0.36);
+      desiredDist = Math.max(122, outer * 0.72);
+      desiredPitch = 0.25;
+      desiredYaw = 0.78;
     } else if (preset === "overview") {
       desiredTarget.set(anchors.overview.x, MIN_TARGET_Y, anchors.overview.z);
       desiredDist = R * 1.58;
-      desiredPitch = 0.64;
+      desiredPitch = 0.60;
       desiredYaw = 0.36;
     } else if (preset === "skyline") {
       // Unclipped heroic skyline framing centered on exact geometric midpoint of all placed skyscrapers,
@@ -3001,15 +3394,273 @@ export function mountObservatoryScene(
     markFrameDirty();
   }
 
-  function focusBuilding(worldPos: readonly [number, number, number], radius = 5.0) {
+  function highlightNearestClickable(worldPos: readonly [number, number, number], maxRadius = 18): SelectedBuilding | null {
+    const clickables = arch.getClickableBuildings();
+    let best: SelectedBuilding | null = null;
+    let bestD2 = maxRadius * maxRadius;
+    for (let i = 0; i < clickables.length; i++) {
+      const b = clickables[i]!;
+      const dx = b.worldPos[0] - worldPos[0];
+      const dz = b.worldPos[2] - worldPos[2];
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = b;
+      }
+    }
+    if (best) {
+      arch.setSelectedBuilding(best);
+    }
+    return best;
+  }
+
+  function focusBuilding(worldPos: readonly [number, number, number], radius = 5.0, highlight?: SelectedBuilding | null) {
+    stopJourney(false);
     cancelDirectShot();
+    returning = false;
+    momentum.fill(0);
     const r = Math.max(2.2, Number.isFinite(radius) ? radius : 5.0);
     const liftY = Math.max(MIN_TARGET_Y, (worldPos[1] || 0) + Math.min(8.0, r * 0.55));
-    desiredTarget.set(worldPos[0], liftY, worldPos[2]);
-    desiredDist = clamp(Math.max(40, r * 7.2), 40, 108);
-    desiredPitch = clamp(desiredPitch, 0.38, 0.56);
-    clampTarget();
+    const clampedDist = clamp(Math.max(40, r * 5.8), 40, 108);
+    const clampedPitchDeg = (clamp(pitch, 0.38, 0.56) * 180) / Math.PI;
+    if (highlight) {
+      arch.setSelectedBuilding(highlight);
+    } else if (highlight === undefined) {
+      highlightNearestClickable(worldPos, Math.max(14, r * 1.4));
+    }
+    void directShot({
+      target: [worldPos[0], liftY, worldPos[2]],
+      distance: clampedDist,
+      yawDeg: (yaw * 180) / Math.PI,
+      pitchDeg: clampedPitchDeg,
+      durationMs: 750,
+      ease: "glide",
+    });
     markFrameDirty();
+  }
+
+  function locateSite(query: LocateSiteQuery): LocateSiteResult | null {
+    const norm = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const rawLabel = (query.label ?? "").trim();
+    const rawRole = (query.role ?? "").trim();
+    const wantLabel = norm(rawLabel);
+    const wantRole = norm(rawRole);
+    const wantKey = norm(query.monumentKey);
+    const refX = query.nearPos ? query.nearPos[0] : target.x;
+    const refZ = query.nearPos ? query.nearPos[2] : target.z;
+    const clickables = arch.getClickableBuildings();
+    const dist2ToRef = (x: number, z: number) => {
+      const dx = x - refX;
+      const dz = z - refZ;
+      return dx * dx + dz * dz;
+    };
+    const flyAndReturn = (
+      pos: [number, number, number],
+      radius: number,
+      label: string,
+      hit: SelectedBuilding | null,
+    ): LocateSiteResult => {
+      const effectiveRadius = Number.isFinite(query.radius) && query.radius! > 0 ? query.radius! : radius;
+      const resolvedHit = hit ?? highlightNearestClickable(pos, Math.max(14, effectiveRadius * 1.4));
+      focusBuilding(pos, effectiveRadius, resolvedHit);
+      return { pos, radius: effectiveRadius, label, highlighted: Boolean(resolvedHit) };
+    };
+
+    // 1. Order-of-Magnitude Wonders (8 canonical landmarks)
+    const WONDER_ALIASES: Readonly<Record<string, readonly string[]>> = {
+      bridgeheadArch: ["bridgeheadarch", "triumphalarch", "arch", "bridgehead", "gateway"],
+      monumentTemple: ["monumenttemple", "marbletemple", "temple", "peripteros", "sanctuary", "shrine"],
+      monumentTheatre: ["monumenttheatre", "romantheatre", "romantheater", "theatre", "theater", "amphitheatre", "stage"],
+      wonderImperialBaths: ["wonderimperialbaths", "imperialbaths", "baths", "thermae", "bathhouse"],
+      wonderColosseum: ["wondercolosseum", "colosseum", "flavian", "arena", "gladiator"],
+      wonderPalatineForum: ["wonderpalatineforum", "palatineforum", "palatine", "forum", "senate"],
+      wonderGrandPortus: ["wondergrandportus", "grandport", "grandportus", "portus"],
+      wonderCircusMaximus: ["wondercircusmaximus", "hippodrome", "circusmaximus", "circus"],
+    };
+    const placedWonders = arch.getPlacedWonders();
+    for (const w of WONDERS) {
+      const aliases = WONDER_ALIASES[w.key] ?? [norm(w.key), norm(w.name)];
+      const matchesWonder =
+        (wantKey && (wantKey === norm(w.key) || aliases.includes(wantKey))) ||
+        (wantLabel && aliases.some((a) => wantLabel === a || wantLabel.includes(a) || a.includes(wantLabel))) ||
+        (wantRole && aliases.some((a) => wantRole === a || wantRole.includes(a)));
+      if (!matchesWonder) continue;
+      const placed = placedWonders.find((p) => p.key === w.key);
+      if (placed) {
+        const matchBldg = clickables.find(
+          (b) =>
+            norm(b.id).includes(norm(w.key)) ||
+            norm(b.monumentName).includes(norm(w.name)) ||
+            norm(b.displayName).includes(norm(w.name)),
+        ) ?? null;
+        return flyAndReturn(
+          [placed.worldPos[0], placed.worldPos[1], placed.worldPos[2]],
+          Math.max(14, matchBldg?.footprintRadius ?? 18),
+          w.name,
+          matchBldg,
+        );
+      }
+    }
+
+    // 2. Sovereign Citadel / Castle
+    const CITADEL_KEYS = ["citadel", "castle", "sovereigncitadel", "capitol", "palace", "keep"];
+    if (
+      CITADEL_KEYS.some((k) => wantLabel === k || wantLabel.includes(k) || wantRole === k || wantRole.includes(k))
+    ) {
+      const castleBldg = clickables.find((b) => b.kind === "castle") ?? null;
+      const anchor = getCastleAnchor();
+      if (castleBldg) {
+        return flyAndReturn(castleBldg.worldPos, Math.max(14, castleBldg.footprintRadius || 16), "Citadel", castleBldg);
+      }
+      if (anchor) {
+        return flyAndReturn(anchor.pos, 18, "Citadel", null);
+      }
+    }
+
+    // 3. Harbor / River Port / Quays / Pharos
+    const HARBOR_KEYS = ["harbor", "harbour", "port", "quay", "quays", "dock", "docks", "wharf", "pharos", "lighthouse", "riverfront"];
+    if (
+      HARBOR_KEYS.some((k) => wantLabel === k || wantLabel.includes(k) || wantRole === k || wantRole.includes(k))
+    ) {
+      const harborBldg = clickables.find((b) => b.kind === "harbor") ?? null;
+      const hp = getHarborWorldPos();
+      if (harborBldg) {
+        return flyAndReturn(harborBldg.worldPos, Math.max(14, harborBldg.footprintRadius || 16), "Harbor", harborBldg);
+      }
+      if (hp) {
+        return flyAndReturn([hp.x, hp.y, hp.z], 18, "Harbor", null);
+      }
+    }
+
+    // 4. Direct match across all clickable buildings & civic monuments (roles, workshops, houses, watchtowers, etc.)
+    const ROLE_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
+      bakery: ["bakery", "bakehouse", "bread", "oven"],
+      kiln: ["kiln", "brick", "bricks", "brickyard", "pottery"],
+      "clay pit": ["claypit", "clay", "quarry"],
+      joinery: ["joinery", "carpenter", "furniture", "woodworks"],
+      woodlot: ["woodlot", "sawmill", "lumber", "timber", "mill"],
+      farm: ["farm", "wheat", "grain", "field", "fields"],
+      winery: ["winery", "vineyard", "wine"],
+      "flax field": ["flaxfield", "flax", "flaxfarm", "linen"],
+      weavery: ["weavery", "loom", "weaver", "cloth", "textile"],
+      "great house": ["greathouse", "villa", "manor", "estate"],
+      house: ["house", "houses", "insula", "home", "residence", "quarter"],
+      "guild hall": ["guildhall", "guild", "hall", "office"],
+      watchtower: ["watchtower", "tower", "gate", "guard", "citywatch", "wall"],
+    };
+    const wantTerms = new Set<string>();
+    if (wantLabel) wantTerms.add(wantLabel);
+    if (wantRole) wantTerms.add(wantRole);
+    for (const [canonicalRole, syns] of Object.entries(ROLE_SYNONYMS)) {
+      if (syns.some((s) => wantLabel.includes(s) || wantRole.includes(s))) {
+        wantTerms.add(norm(canonicalRole));
+        for (const s of syns) wantTerms.add(s);
+      }
+    }
+
+    if (wantTerms.size > 0 && clickables.length > 0) {
+      let bestBldg: SelectedBuilding | null = null;
+      let bestScore = -Infinity;
+      for (let i = 0; i < clickables.length; i++) {
+        const b = clickables[i]!;
+        const bRole = norm(b.role);
+        const bName = norm(b.displayName);
+        const bMon = norm(b.monumentName);
+        const bId = norm(b.id);
+        let matchWeight = 0;
+        for (const t of wantTerms) {
+          if (!t || t.length < 3) continue;
+          if (bMon && (bMon === t || bMon.includes(t) || t.includes(bMon))) matchWeight = Math.max(matchWeight, 120);
+          else if (bRole && (bRole === t || bRole.includes(t))) matchWeight = Math.max(matchWeight, 100);
+          else if (bName && (bName === t || bName.includes(t))) matchWeight = Math.max(matchWeight, 85);
+          else if (bId && bId.includes(t)) matchWeight = Math.max(matchWeight, 65);
+        }
+        if (matchWeight <= 0) continue;
+        const seatBonus = query.seat && b.seat === query.seat ? 40 : 0;
+        const d = Math.sqrt(dist2ToRef(b.worldPos[0], b.worldPos[2]));
+        const score = matchWeight + seatBonus - d * 0.05;
+        if (score > bestScore) {
+          bestScore = score;
+          bestBldg = b;
+        }
+      }
+      if (bestBldg) {
+        return flyAndReturn(
+          bestBldg.worldPos,
+          Math.max(8, bestBldg.footprintRadius || 10),
+          bestBldg.monumentName || bestBldg.displayName || rawLabel || "Site",
+          bestBldg,
+        );
+      }
+    }
+
+    // 5. Economic building anchors & decor anchors (markets / fountains / monuments)
+    if (wantTerms.size > 0) {
+      const econ = arch.getEconomicBuildingAnchors();
+      let bestEcon: (typeof econ)[number] | null = null;
+      let bestEconScore = -Infinity;
+      for (let i = 0; i < econ.length; i++) {
+        const a = econ[i]!;
+        const aRole = norm(a.role);
+        const aMon = norm(a.monumentName);
+        let matched = false;
+        for (const t of wantTerms) {
+          if (!t || t.length < 3) continue;
+          if ((aMon && (aMon.includes(t) || t.includes(aMon))) || (aRole && (aRole === t || aRole.includes(t)))) {
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) continue;
+        const seatBonus = query.seat && a.seat === query.seat ? 40 : 0;
+        const d = Math.sqrt(dist2ToRef(a.x, a.z));
+        const sc = 80 + seatBonus - d * 0.05;
+        if (sc > bestEconScore) {
+          bestEconScore = sc;
+          bestEcon = a;
+        }
+      }
+      if (bestEcon) {
+        const rad = Math.max(10, Math.hypot(bestEcon.halfW || 4, bestEcon.halfD || 4) * 2.2);
+        return flyAndReturn([bestEcon.x, 2.5, bestEcon.z], rad, bestEcon.monumentName || rawLabel || "Site", null);
+      }
+      if (wantLabel.includes("market") || wantLabel.includes("bazaar") || wantLabel.includes("stall")) {
+        const markets = arch.getDecorAnchors().markets;
+        if (markets.length > 0) {
+          const nearest = [...markets].sort((a, b) => dist2ToRef(a.x, a.z) - dist2ToRef(b.x, b.z))[0]!;
+          return flyAndReturn([nearest.x, nearest.y, nearest.z], 10, "Market", null);
+        }
+      }
+      if (wantLabel.includes("fountain") || wantLabel.includes("plaza") || wantLabel.includes("square")) {
+        const fountains = arch.getDecorAnchors().fountains;
+        if (fountains.length > 0) {
+          const nearest = [...fountains].sort((a, b) => dist2ToRef(a.x, a.z) - dist2ToRef(b.x, b.z))[0]!;
+          return flyAndReturn([nearest.x, nearest.y, nearest.z], 10, "Plaza", null);
+        }
+      }
+    }
+
+    // 6. Governor seat anchor fallback
+    if (query.seat) {
+      const seatAnchor = getSeatAnchor(query.seat);
+      if (seatAnchor) {
+        const guildBldg = clickables.find((b) => b.seat === query.seat && b.role === "guild hall") ??
+          clickables.find((b) => b.seat === query.seat) ?? null;
+        return flyAndReturn(seatAnchor.pos, seatAnchor.radius, rawLabel || query.seat, guildBldg);
+      }
+    }
+
+    // 7. Generic fallback world position or Citadel center
+    if (query.fallbackPos && Number.isFinite(query.fallbackPos[0]) && Number.isFinite(query.fallbackPos[2])) {
+      return flyAndReturn(
+        [query.fallbackPos[0], query.fallbackPos[1] || 1, query.fallbackPos[2]],
+        14,
+        rawLabel || "Site",
+        null,
+      );
+    }
+    const castleFallback = getCastleAnchor();
+    return castleFallback ? flyAndReturn(castleFallback.pos, 18, "Citadel", null) : null;
   }
 
   function setHideHud(hidden: boolean) {
@@ -3043,6 +3694,7 @@ export function mountObservatoryScene(
     if (k === "home") {
       e.preventDefault();
       notifyUserCameraInput();
+    spatialAmbient.notifyUserGesture();
       applyCameraPreset("macro");
       return;
     }
@@ -3052,6 +3704,7 @@ export function mountObservatoryScene(
       k === "arrowup" || k === "arrowdown" || k === "arrowleft" || k === "arrowright"
     ) {
       notifyUserCameraInput();
+    spatialAmbient.notifyUserGesture();
       keys.add(k);
       markFrameDirty();
     }
@@ -3160,6 +3813,7 @@ export function mountObservatoryScene(
     else if (e.button === 2 || e.button === 1) dragMode = "orbit";
     else return;
     notifyUserCameraInput();
+    spatialAmbient.notifyUserGesture();
     downX = lastX = e.clientX;
     downY = lastY = e.clientY;
     movedPx = 0;
@@ -3341,16 +3995,95 @@ export function mountObservatoryScene(
       const boat = state.view==="city" && !state.splitCompare && !frame?.isSynthetic ?
         harborShips.pick(_raycaster.ray) : null;
       callbacks.onVessel?.(boat);
-      if(boat){markFrameDirty();return;}
-      const pickedCart = motion.pickCart(_raycaster.ray);
-      if (pickedCart) {
+      if (boat) {
+        const shipEntity: PickedLivingEntity = {
+          id: `ship-${boat.id}`,
+          kind: "ship",
+          role: boat.label ?? boat.shipClass ?? "Fishing Boat",
+          label: boat.label ?? "Fishing Boat",
+          origin: boat.origin,
+          cargoGood: boat.cargoGood,
+          state: boat.state,
+          tripId: boat.tripId,
+          worldPos: [boat.x, -0.58, boat.z],
+        };
+        const dlg = resolveLivingDialogue(shipEntity, frame);
+        playClickSfx("ship");
+        playVoiceClip(dlg.voiceKey);
+        if (callbacks.onSelectShipment) callbacks.onSelectShipment(boat.tripId ?? null, shipEntity);
+        else callbacks.onSelectLiving?.(shipEntity);
+        markFrameDirty();
+        return;
+      }
+      const pickedWalkerRes = motion.pickWalkerAt?.(_raycaster.ray) ?? null;
+      const pickedWalkerHit = pickedWalkerRes?.hit ?? null;
+      if (pickedWalkerHit) {
+        const trueLabel = pickedWalkerHit.label || pickedWalkerHit.role;
+        const walkerEntity: PickedLivingEntity = {
+          id: pickedWalkerHit.id,
+          kind: "walker",
+          role: trueLabel,
+          label: trueLabel,
+          homeRole: pickedWalkerHit.homeRole,
+          targetRole: pickedWalkerHit.targetRole,
+          cargoGood: pickedWalkerHit.cargoGood ?? undefined,
+          agentSeat: pickedWalkerHit.agentSeat ?? undefined,
+          tripId: null,
+          worldPos: pickedWalkerHit.worldPos,
+        };
+        const dlg = resolveLivingDialogue(walkerEntity, frame);
+        playClickSfx(resolveClickSfxRole(trueLabel));
+        playVoiceClip(dlg.voiceKey);
         callbacks.onSelectBuilding?.(null);
-        callbacks.onSelectCart?.(pickedCart);
+        if (callbacks.onSelectShipment) callbacks.onSelectShipment(null, walkerEntity);
+        else callbacks.onSelectLiving?.(walkerEntity);
+        markFrameDirty();
+        return;
+      }
+      const pickedCartHit = (motion as unknown as { pickCartAt?: (r: typeof _raycaster.ray) => { dist: number; hit: { id: string; label: string; role: string; cargoGood?: string | null; agentSeat?: string | null; targetRole?: string | null } } | null }).pickCartAt?.(_raycaster.ray)?.hit ?? null;
+      const pickedCart = pickedCartHit?.id ?? motion.pickCart(_raycaster.ray);
+      if (pickedCart) {
+        const trip = frame?.carts.find((c) => c.id === pickedCart);
+        const vehicleLabel = pickedCartHit?.label || (trip?.cartLevel ? (trip.cartLevel <= 2 ? "Handcart" : trip.cartLevel <= 4 ? "Ox Cart" : trip.cartLevel <= 6 ? "Wagon" : trip.cartLevel <= 8 ? "Trade Convoy" : "Imperial Caravan") : "Trade Convoy");
+        const isChariot = pickedCartHit?.role === "charioteer";
+        const resolvedTripId = isChariot ? null : pickedCart;
+        const cartEntity: PickedLivingEntity = {
+          id: pickedCart,
+          kind: "cart",
+          role: isChariot ? "Charioteer" : vehicleLabel,
+          label: vehicleLabel,
+          cargoGood: pickedCartHit?.cargoGood ?? trip?.good,
+          agentSeat: pickedCartHit?.agentSeat ?? trip?.fromSeat,
+          targetRole: pickedCartHit?.targetRole ?? trip?.toKind ?? trip?.toSeat,
+          tripId: resolvedTripId,
+        };
+        const dlg = resolveLivingDialogue(cartEntity, frame);
+        playClickSfx("cart");
+        playVoiceClip(dlg.voiceKey);
+        callbacks.onSelectBuilding?.(null);
+        if (callbacks.onSelectShipment) {
+          callbacks.onSelectShipment(resolvedTripId, cartEntity);
+        } else {
+          callbacks.onSelectLiving?.(cartEntity);
+          if (resolvedTripId) callbacks.onSelectCart?.(resolvedTripId);
+        }
         markFrameDirty();
         return;
       }
       const pickedBuilding = arch.pickBuilding(_raycaster.ray);
       if (pickedBuilding) {
+        if (callbacks.onSelectShipment) callbacks.onSelectShipment(null, null);
+        else callbacks.onSelectLiving?.(null);
+        if (pickedBuilding.id.endsWith("-charter-board") && pickedBuilding.seat) {
+          playClickSfx("guild_hall");
+          arch.setSelectedBuilding(null);
+          callbacks.onSelectBuilding?.(null);
+          if (callbacks.onOpenPolicies) callbacks.onOpenPolicies(pickedBuilding.seat);
+          else callbacks.onSelectSeat?.(pickedBuilding.seat);
+          markFrameDirty();
+          return;
+        }
+        playClickSfx(resolveClickSfxRole(pickedBuilding.roleTierTitle || pickedBuilding.displayName || pickedBuilding.kind));
         if (pickedBuilding.id.startsWith("agent-pawn-") && pickedBuilding.seat) {
           arch.setSelectedBuilding(null);
           callbacks.onSelectBuilding?.(null);
@@ -3382,6 +4115,7 @@ export function mountObservatoryScene(
   const onWheel = (e: WheelEvent) => {
     stopJourney();
     notifyUserCameraInput();
+    spatialAmbient.notifyUserGesture();
     e.preventDefault();
     const hasBeforeHit = rayToGround(e.clientX, e.clientY, _wheelHit);
     const factor = Math.exp(clamp(e.deltaY, -180, 180) * 0.0011);
@@ -4929,9 +5663,33 @@ export function mountObservatoryScene(
           journey.report(pct, at.queued);
         }
       }
+    } else if (followCaravanActive && !keys.size && dragMode === "none") {
+      const activeCarts = motion.getActiveCarts();
+      let tracked = followCaravanId
+        ? activeCarts.find((c) => c.id === followCaravanId && c.kind === "cart") ?? null
+        : null;
+      if (!tracked) {
+        const nextBest = pickBestActiveCaravan();
+        if (nextBest) {
+          followCaravanId = nextBest.id;
+          tracked = activeCarts.find((c) => c.id === nextBest.id) ?? null;
+        }
+      }
+      if (tracked) {
+        desiredTarget.set(tracked.worldX, 1.4, tracked.worldZ);
+        desiredDist = 23;
+        desiredPitch = 0.27;
+        if (!prefersReducedMotion()) {
+          desiredYaw += 0.042 * dt;
+        }
+        markFrameDirty();
+      }
+    } else if (autoCameraEnabled && !autoCameraFeedDriven && !activeShot && !keys.size && dragMode === "none" && state.view === "city") {
+      const nowMs = performance.now();
+      if (autoCameraNextShotAtMs === 0 || nowMs >= autoCameraNextShotAtMs) {
+        stepDocumentaryCamera();
+      }
     }
-
-    // Keyboard smooth Cities: Skylines glide (altitude-scaled!)
     if (keys.size > 0) {
       const glideSpeed = Math.max(22, dist * 0.9) * dt;
       const fwdX = -Math.sin(yaw);
@@ -4992,10 +5750,18 @@ export function mountObservatoryScene(
       }
     } else {
       if (shotOrbitRadPerSec !== 0 && dragMode === "none" && keys.size === 0 && !journey) {
-        desiredYaw += shotOrbitRadPerSec * dt;
+        const dYaw = shotOrbitRadPerSec * dt;
+        desiredYaw += dYaw;
         yaw = desiredYaw;
         momentum[3] = 0;
         cameraMoving = true;
+        if (autoCameraEnabled && autoCameraFeedDriven) {
+          autoCameraOrbitAccumRad += Math.abs(dYaw);
+          if (autoCameraOrbitAccumRad >= Math.PI * 2) {
+            autoCameraOrbitAccumRad = 0;
+            callbacks.onAutoCameraOrbitComplete?.();
+          }
+        }
       }
       const targetErrSq = target.distanceToSquared(desiredTarget);
       const yawErr = Math.abs(desiredYaw - yaw);
@@ -5114,6 +5880,69 @@ export function mountObservatoryScene(
         if (livingCityOn && !galleryMode && !frame?.isSynthetic) riverfront.animate(quayTime);
         harborShips.animate(quayTime, actorDt, !worldAnimating && journey?.ship == null, mats.uniforms.uTime.value);
         agentChars.animate(citizenTime, actorDt, !worldAnimating);
+      }
+      if (state.view === "city" && spatialAmbient.hasUserGesture() && !spatialAmbient.isMuted()) {
+        const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+        if (nowMs - lastAmbientScanMs >= 2500) {
+          lastAmbientScanMs = nowMs;
+          _ambientEmitters.length = 0;
+          const bldgs = arch.getClickableBuildings();
+          for (let i = 0; i < bldgs.length; i++) {
+            const b = bldgs[i]!;
+            _ambientEmitters.push({
+              role: b.roleTierTitle || b.displayName || b.kind,
+              x: b.worldPos[0],
+              z: b.worldPos[2],
+              active: true,
+            });
+          }
+          const berth = arch.getHarborBerthAnchor();
+          if (berth) {
+            _ambientEmitters.push({ role: "harbor", x: berth.x, z: berth.z, active: true });
+            _ambientEmitters.push({ role: "fish_market", x: berth.bankX, z: berth.z - 8, active: true });
+          }
+          spatialAmbient.scanEmitters(_ambientEmitters, true, nowMs);
+        }
+        let treeDistanceM: number | undefined;
+        let nearbyBldgs = 0;
+        for (let i = 0; i < _ambientEmitters.length; i++) {
+          const em = _ambientEmitters[i]!;
+          const dx = em.x - target.x;
+          const dz = em.z - target.z;
+          const d = Math.hypot(dx, dz);
+          if (d <= 48) nearbyBldgs++;
+          if (/(farm|orchard|woodlot|lumber|garden|park|grove|flax|baths)/i.test(em.role)) {
+            if (treeDistanceM === undefined || d < treeDistanceM) treeDistanceM = d;
+          }
+        }
+        const [cMinZ, cMaxZ] = plan.canalRange;
+        const clampedCanalZ = Math.max(cMinZ, Math.min(cMaxZ, target.z));
+        const canalDistanceM = Math.hypot(
+          Math.max(0, Math.abs(target.x - plan.canalCenterX(clampedCanalZ)) - plan.canalHalfWidth(clampedCanalZ)),
+          target.z - clampedCanalZ,
+        );
+        const seaDistanceM = plan.kind === "coastal"
+          ? Math.max(0, Math.min(plan.seafrontZ - target.z, plan.eastCoastX - target.x))
+          : undefined;
+        const streetActivity = Math.min(
+          1,
+          nearbyBldgs / 18 * 0.55 +
+            Math.min(1, motion.getActiveCartCount() / 18) * 0.25 +
+            Math.min(1, motion.getActiveWalkersCount() / 60) * 0.20,
+        );
+        spatialAmbient.tick({
+          nowMs,
+          targetX: target.x,
+          targetZ: target.z,
+          camY: camera.position.y,
+          hidden: typeof document !== "undefined" ? document.hidden : false,
+          projectScreenX: projectAmbientScreenX,
+          treeDistanceM,
+          canalDistanceM,
+          seaDistanceM,
+          streetActivity,
+          day: frame?.day ?? 1,
+        });
       }
       motion.animate(dt, (worldAnimating && dt > 0) || journey !== null, journey ? 0.42 : cadence * machineCartSpeedMult);
     }
@@ -6245,6 +7074,22 @@ export function mountObservatoryScene(
         const t = carts[i]!;
         if (t.toKind === "harbor" || t.fromSeat === "harbor") loads++;
       }
+      // Track real cumulative harbor trades per run sourceId so Day 1 starts genuinely humble (Stage 0)
+      // while Day 100 direct jumps reflect mature port volume cleanly (#969 #2).
+      const prevHt = (scene.userData as { _harborTrades?: { sourceId: string; byDay: Map<number, number> } })._harborTrades;
+      const htState = prevHt && prevHt.sourceId === nextFrame.sourceId
+        ? prevHt
+        : { sourceId: nextFrame.sourceId, byDay: new Map<number, number>() };
+      (scene.userData as { _harborTrades?: { sourceId: string; byDay: Map<number, number> } })._harborTrades = htState;
+      htState.byDay.set(nextFrame.day, loads);
+      let cumulativeHarborTrades = 0;
+      for (const [d, cnt] of htState.byDay) {
+        if (d <= nextFrame.day) cumulativeHarborTrades += cnt;
+      }
+      if (nextFrame.day >= 20 && htState.byDay.size < Math.min(5, nextFrame.day)) {
+        cumulativeHarborTrades = Math.max(cumulativeHarborTrades, Math.round(loads * nextFrame.day * 0.45));
+      }
+      riverfront.setHarborTradeStage?.(harborTradeStageFromCount(cumulativeHarborTrades));
       riverfront.rebuild(graph,newLots || stage!==lastStage || frontierBucket!==lastFrontierBucket ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights(),stage,loads,
         arch.getHarborBerthAnchor(),activeLevelOverride ?? nextFrame.cityTierLevel ?? nextFrame.castle.level,
         state.playing && nextFrame.day < nextFrame.totalDays, nextFrame.totalBuildings, arch.getHarborPharosWorldPos(), arch.hasForumTheatre());
@@ -6700,13 +7545,19 @@ export function mountObservatoryScene(
     getRuns: () => callbacks.getRuns?.() ?? [],
     focusSeat: (seat: string) => focusSeat(seat),
     focusBuilding: (worldPos: readonly [number, number, number], radius?: number) => focusBuilding(worldPos, radius),
+    locateSite: (query: LocateSiteQuery) => locateSite(query),
+    setAutoCamera: (enabled: boolean, opts?: { feedDriven?: boolean }) => setAutoCamera(enabled, opts),
+    isAutoCameraEnabled: () => autoCameraEnabled,
+    focusChronicleEvent: (ev: ChronicleCameraFocus) => focusChronicleEvent(ev),
     setHideHud: (hidden: boolean) => setHideHud(hidden),
     setCameraPreset: (preset: ShowcaseCameraPreset) => applyCameraPreset(preset, true),
     getCameraPresets: (): ShowcaseCameraPreset[] => [
-      "overview", "citadel", "harbor", "street", "street_close", "street_promenade", "forum_plaza",
-      "suburbs", "skyline", "royal_bridge", "seafront", "offshore", "isometric", "macro", "district", "hero", "free_orbit",
+      "overview", "harbor", "street_promenade", "citadel", "industrial", "monuments", "follow_caravan", "countryside",
+      "street", "street_close", "forum_plaza", "suburbs", "skyline", "royal_bridge", "seafront", "offshore",
+      "isometric", "macro", "district", "hero", "free_orbit",
     ],
     setCameraPose: (pos: [number, number, number], tgt: [number, number, number], fovDeg?: number) => setCameraPose(pos, tgt, fovDeg),
+    getCameraPose: () => [...camera.position.toArray(), ...target.toArray()],
     setPausedRender,
     captureDataUrl,
     getActiveCarts: () => motion.getActiveCarts(),
@@ -6714,6 +7565,7 @@ export function mountObservatoryScene(
     getCompletedCartTrips: () => motion.getCompletedCartTrips(),
     pickBuildingAt,
     getSampleBuildingScreenPos,
+    getClickableBuildings: () => arch.getClickableBuildings(),
     awaitPrefetch: (day: number) => awaitPrefetchDay(frame?.sourceId ?? state.sourceId, day),
     getLastBuildMs: () => lastBuildMs,
     getRisingLotCount: () => arch.getRisingLotCount(),
@@ -6836,6 +7688,7 @@ export function mountObservatoryScene(
       markFrameDirty();
     },
     projectSeatToScreen,
+    getPlacedWonders: () => arch.getPlacedWonders(),
     auditStageCoverage: runStageCoverageAudit,
     getPerfMetrics,
   };
@@ -6990,6 +7843,7 @@ export function mountObservatoryScene(
     arch.dispose();
     motion.dispose();
     living.dispose();
+    spatialAmbient.dispose();
     riverfront.dispose();
     score.dispose();
     districtStudy.dispose();
@@ -7018,6 +7872,10 @@ export function mountObservatoryScene(
     },
     focusSeat,
     focusBuilding,
+    locateSite,
+    setAutoCamera,
+    isAutoCameraEnabled: () => autoCameraEnabled,
+    focusChronicleEvent,
     setHideHud,
     setHudSafeInsets,
     clearPinnedOverlayArc,
@@ -7088,6 +7946,7 @@ export function mountObservatoryScene(
     setHighlightedPolicyId: protoApi.setHighlightedPolicyId,
     setPolicyFocus: protoApi.setPolicyFocus,
     projectSeatToScreen,
+    getPlacedWonders: () => arch.getPlacedWonders(),
     auditStageCoverage: runStageCoverageAudit,
     getPerfMetrics,
     dispose,

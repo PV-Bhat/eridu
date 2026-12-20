@@ -137,7 +137,7 @@ describe("Unified corpus denominators & Figure 02 epistemic honesty", () => {
 
   it("wires CORPUS_FACTS and scope reconciliation across Research, Findings, and Branch Atlas", () => {
     // ResearchScreen tab label pulls dynamically from CORPUS_FACTS
-    expect(researchScreenRaw).toContain("`${CORPUS_FACTS.totalContinuations} regimes`");
+    expect(researchScreenRaw).toContain("`After the agents leave · ${CORPUS_FACTS.totalContinuations} runs`");
     expect(researchScreenRaw).toContain("CORPUS_FACTS.excludedIncompleteRuns");
     expect(researchScreenRaw).not.toMatch(/label:\s*"179 regimes"/);
 
@@ -150,8 +150,9 @@ describe("Unified corpus denominators & Figure 02 epistemic honesty", () => {
     expect(findingsModalRaw).toContain("CORPUS_FACTS.nonPlottedContinuations");
     expect(findingsModalRaw).toContain("CORPUS_FACTS.excludedIncompleteRuns");
 
-    // Branch Atlas explains browsable archive superset alongside frozen benchmark
-    expect(runSelectorModalRaw).toContain("browsable worlds");
+    // Branch Atlas explains archive superset alongside frozen benchmark behind "How these are counted"
+    expect(runSelectorModalRaw).toContain("How these are counted");
+    expect(runSelectorModalRaw).toContain("in the benchmark");
     expect(runSelectorModalRaw).toContain("Frozen benchmark:");
     expect(runSelectorModalRaw).toContain("CORPUS_FACTS.excludedIncompleteRuns");
   });

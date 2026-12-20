@@ -36,7 +36,7 @@ function showBootRetry(message: string): void {
   if (!reading || reading.querySelector(".arrival-retry-btn")) return;
   const retry = document.createElement("button");
   retry.type = "button";
-  retry.className = "arrival-retry-btn";
+  retry.className = "ui-btn ui-btn--outline arrival-retry-btn";
   retry.textContent = "Try again";
   retry.onclick = () => location.reload();
   reading.appendChild(retry);
@@ -57,7 +57,7 @@ if (Number.isFinite(previewPct) && previewPct >= 0 && previewPct <= 100) {
     previewPct >= 100
       ? ""
       : previewPct >= 62
-        ? "Day 100 · 20 agents · 65,075 buildings"
+        ? "Day 100 · 20 agents"
         : previewPct >= 24
           ? "astra-castle-n20-02"
           : `Project ERiDU · ${PROJECT_ERIDU_VERSION}`;

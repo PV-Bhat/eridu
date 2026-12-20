@@ -63,16 +63,45 @@ async function loadKeyDays() {
   return index.fastStartPack.keyDays as number[];
 }
 
+const platformDayProgressListeners = new Set<(info: { day: number; fraction: number | null }) => void>();
+
+/** Subscribe to real byte-load progress reported by `loadPlatformDay` for the featured episode run. */
+export function onPlatformDayProgress(
+  listener: (info: { day: number; fraction: number | null }) => void,
+): () => void {
+  platformDayProgressListeners.add(listener);
+  return () => {
+    platformDayProgressListeners.delete(listener);
+  };
+}
+
+function emitPlatformDayProgress(day: number, fraction: number | null): void {
+  for (const fn of platformDayProgressListeners) {
+    try {
+      fn({ day, fraction });
+    } catch {
+      /* ignore listener errors */
+    }
+  }
+}
+
 export async function loadPlatformDay(run: RunOption | undefined, ...args: Parameters<typeof loadResearchDay>) {
-  const [source, day, signal, , progress] = args;
+  const [source, day, signal, noCache, progress] = args;
   if (run?.name !== FEATURE.run) return loadResearchDay(...args);
+  emitPlatformDayProgress(day, null);
+  const trackedProgress: typeof progress = (fraction) => {
+    const clean = typeof fraction === "number" && Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : null;
+    emitPlatformDayProgress(day, clean);
+    progress?.(fraction);
+  };
   try {
     const days = await (keyDays ??= loadKeyDays().catch(error => { keyDays = undefined; throw error; }));
     signal?.throwIfAborted();
     if (days.includes(day)) {
       registerPackedRunUrl(fastSource, FEATURE.pack);
-      const frame = await loadResearchDay(fastSource, day, signal, false, progress);
+      const frame = await loadResearchDay(fastSource, day, signal, false, trackedProgress);
       if (frame.runName !== run.name || frame.day !== day) throw new Error("Unexpected episode keyframe.");
+      emitPlatformDayProgress(day, 1);
       return frame.sourceId === source ? frame : { ...frame, sourceId: source };
     }
     if (isCorpusOnlyRun(run)) throw new Error(`Day ${day} is outside the episode pack. Open the full replay to see it.`);
@@ -80,5 +109,7 @@ export async function loadPlatformDay(run: RunOption | undefined, ...args: Param
     if (signal?.aborted || isCorpusOnlyRun(run)) throw error;
     // Local archives and full packs can still play when the fast start is unavailable.
   }
-  return loadResearchDay(...args);
+  const frame = await loadResearchDay(source, day, signal, noCache, trackedProgress);
+  emitPlatformDayProgress(day, 1);
+  return frame;
 }

@@ -1,20 +1,21 @@
 /**
- * Project ERiDU — Studio Room Screen (`studio/studio-screen.tsx`, v12.3.0)
+ * Project ERiDU — Studio Room Screen (`studio/studio-screen.tsx`, Sprint 8 §III-E)
  *
- * Clean archival index panel over the live 3D shot (Blueprint §1.5), giving
- * direct 1-click entry into the five creator tools plus a live camera &
- * atmosphere readout ledger. Zero coral, zero pills, sentence case throughout,
- * Dawn-oriented atmosphere naming (Synthwave Dawn / Dawn Rise / Golden Harbor).
+ * Single header ("Studio") + one plain shot line (raw export path behind Details),
+ * single exit ("Return to Explore"), and 5 clean tabs:
+ *   Shot · Blueprints · Moment cards · Episodes · Audio
  */
 
 import type { JSX } from "preact";
 import { lazy, Suspense } from "preact/compat";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CoastalAmbienceAct } from "../ambient-city-sfx";
 import { ScreenIcon } from "../assets/icons";
 import type { EpisodeChapter, EpisodeManifestV1, StepInsideTarget } from "../episode/episode-manifest";
 import type { StoryCardMomentInput, StoryCardQuote } from "../episode/story-cards-export";
+import { atmospherePalette, resolveAtmospherePreset } from "../living-city";
 import type { SoundscapeMode } from "../soundscape";
+import { CameraMenu, type ShowcaseCameraPreset } from "../ui/camera-menu";
 import "./studio-screen.css";
 
 const DirectorCueStrip = lazy(() =>
@@ -63,7 +64,16 @@ async function loadStudioEpisodes(signal?: AbortSignal): Promise<EpisodeManifest
   return loaded;
 }
 
-export type StudioTabId = "tools" | "cues" | "cards" | "audio";
+export type StudioTabId = "shot" | "blueprints" | "cards" | "episodes" | "audio" | "tools" | "cues";
+type CanonicalStudioTabId = "shot" | "blueprints" | "cards" | "episodes" | "audio";
+
+function normalizeStudioTab(tab?: StudioTabId): CanonicalStudioTabId {
+  if (tab === "blueprints" || tab === "cards" || tab === "audio" || tab === "episodes" || tab === "shot") {
+    return tab;
+  }
+  if (tab === "cues") return "episodes";
+  return "shot";
+}
 
 export interface StudioAudioBindings {
   muted: boolean;
@@ -76,10 +86,21 @@ export interface StudioAudioBindings {
   onAmbienceVolumeChange: (volume: number) => void;
 }
 
+export interface StudioPlaybackBindings {
+  playing: boolean;
+  speed: number;
+  day: number;
+  totalDays: number;
+  onTogglePlay: () => void;
+  onSetSpeed: (speed: number) => void;
+  onStepDay: (delta: number) => void;
+  onReplayFromStart: () => void;
+}
+
 export interface StudioShotReadout {
   /** Active city / run display title (e.g. "astra-castle-n20-02"). */
   cityLabel?: string;
-  /** Canonical run identifier (e.g. "astra-castle-n20-02"). Falls back to `cityLabel`. */
+  /** Canonical run identifier or export path (e.g. "runs/astra-castle-n20-02/export"). */
   runId?: string;
   /** Current day number (e.g. 100). */
   day?: number;
@@ -87,7 +108,7 @@ export interface StudioShotReadout {
   era?: string;
   /** Active atmosphere preset id or label. */
   atmosphere?: string;
-  /** Active camera preset name (e.g. "Offshore", "Seafront", "Street Promenade", "Forum Plaza"). */
+  /** Active camera preset name. */
   cameraPreset?: string;
   /** Live camera azimuth / yaw in degrees. */
   cameraYawDeg?: number;
@@ -99,7 +120,7 @@ export interface StudioShotReadout {
   lens?: string;
   /** Optional alias for active lens name. */
   activeLens?: string;
-  /** Currently selected agent seat or display label (e.g. "Agent-14" or "Cobalt"). */
+  /** Currently selected agent seat or display label. */
   selectedAgent?: string | null;
   /** Currently followed agent seat or display label. */
   followedAgent?: string | null;
@@ -116,31 +137,42 @@ export interface StudioShotReadout {
 export type StudioShotContext = StudioShotReadout;
 
 export interface StudioScreenProps {
-  onOpenDirector: () => void;
+  /** Legacy prop preserved for compatibility with frozen `index.tsx` callers. */
+  onOpenDirector?: () => void;
   onOpenBlueprint: () => void;
   onOpenCityCraft: () => void;
   onOpenPhotoMode: () => void;
   onOpenNewRun: () => void;
-  /** Optional explicit callback to return straight to the Explore room. */
+  /** Explicit callback to return straight to the Explore room. */
   onReturnToExplore?: () => void;
-  /** Optional alias callback matching Explore navigation naming. */
+  /** Alias callback matching Explore navigation naming. */
   onOpenExplore?: () => void;
   onClose?: () => void;
-  /** Live camera and atmosphere state for the shot readout ledger & sub-tab inheritance. */
+  /** Live camera and atmosphere state for the shot readout & sub-tab inheritance. */
   shot?: StudioShotReadout;
-  /** Initial Studio workspace tab (defaults to `"tools"`). */
+  /** Initial Studio workspace tab (defaults to `"shot"`). */
   initialTab?: StudioTabId;
-  /** Episode manifests shown in Director Cue Sheet & Moment Cards (defaults to Ep 1–3). */
+  /** Episode manifests shown in Episodes & Moment cards tabs. */
   episodeManifests?: readonly EpisodeManifestV1[];
-  /** Optional chapter jump callback from the Director Cue Sheet. */
+  /** Chapter jump callback from the Episodes cue sheet. */
   onJumpEpisodeChapter?: (manifest: EpisodeManifestV1, chapterIndex: number, startSec: number) => void;
-  /** Optional evidence deep-link callback from the Director Cue Sheet. */
+  /** Evidence deep-link callback from the Episodes cue sheet. */
   onOpenEvidence?: (target: StepInsideTarget, chapter: EpisodeChapter) => void;
-  /** Optional live Dawn audio bindings for the Dawn Audio tab. */
+  /** Live Dawn audio bindings for the Audio tab. */
   audio?: StudioAudioBindings;
+  /** Live playback & speed controls so Studio runs without pausing the city. */
+  playback?: StudioPlaybackBindings;
+  /** Toggle clean-frame hide-UI mode (also bound to H). */
+  onToggleCleanFrame?: () => void;
+  /** Live 3D WebGL frame capture callback (`scene.captureDataUrl()`) for Moment cards. */
+  onCaptureFrame?: () => string | null;
+  /** Camera preset selector for shared `CameraMenu` inside Shot tab. */
+  onSelectCameraPreset?: (preset: ShowcaseCameraPreset) => void;
+  /** Reset to free orbit for shared `CameraMenu`. */
+  onResetFreeOrbit?: () => void;
 }
 
-type StudioToolId = "director" | "blueprint" | "citycraft" | "photo" | "newrun";
+type StudioToolId = "citycraft" | "photo" | "newrun";
 
 interface StudioToolItem {
   id: StudioToolId;
@@ -148,32 +180,6 @@ interface StudioToolItem {
   description: string;
   onOpen: () => void;
 }
-
-const ATMOSPHERE_LABELS: Readonly<Record<string, string>> = {
-  dawn_rise: "Dawn Rise",
-  dawn_eridu: "Dawn Rise",
-  mediterranean_noon: "Mediterranean Noon",
-  mediterranean: "Mediterranean Noon",
-  golden_harbor: "Golden Harbor",
-  golden_hour: "Golden Harbor",
-  nordic_crisp: "Nordic Crisp",
-  synthwave_dawn: "Synthwave Dawn",
-  synthwave_dusk: "Synthwave Dawn",
-  cyber_dusk: "Synthwave Dawn",
-};
-
-const CAMERA_PRESET_LABELS: Readonly<Record<string, string>> = {
-  offshore: "Offshore",
-  seafront: "Seafront",
-  harbor: "Harbor",
-  street_promenade: "Street Promenade",
-  forum_plaza: "Forum Plaza",
-  royal_bridge: "Royal bridge",
-  river_bridge: "Royal bridge",
-  overview: "Overview",
-  macro: "Macro",
-  free: "Free orbit",
-};
 
 function isAct2Shot(day?: number, era?: string): boolean {
   if (typeof day === "number" && Number.isFinite(day) && day > 100) return true;
@@ -190,17 +196,33 @@ function formatLensLabel(raw?: string): string | null {
 function normalizeSkyId(raw?: string): string | null {
   const trimmed = (raw ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (!trimmed) return null;
-  if (trimmed === "synthwave_dusk" || trimmed === "cyber_dusk") return "synthwave_dawn";
-  if (trimmed === "dawn_eridu") return "dawn_rise";
-  if (trimmed === "golden_hour") return "golden_harbor";
-  if (trimmed === "mediterranean") return "mediterranean_noon";
-  return trimmed;
+  return resolveAtmospherePreset(trimmed as Parameters<typeof resolveAtmospherePreset>[0]);
+}
+
+function cleanPlainWorldName(shot?: StudioShotReadout): string | null {
+  if (!shot) return null;
+  if (shot.modelDisplay?.trim()) return shot.modelDisplay.trim();
+  const raw = (shot.cityLabel || shot.runId || "").trim();
+  if (!raw) return null;
+  const cleaned = raw
+    .replace(/^runs\//i, "")
+    .replace(/\/(export|live)$/i, "")
+    .trim();
+  if (/^astra-castle/i.test(cleaned)) return "GPT-6.2 Astra";
+  return cleaned;
+}
+
+/** Normalize any sky preset id or alias to the exact label shown in `ui/atmosphere-selector.tsx`. */
+export function formatStudioAtmosphere(raw?: string): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return atmospherePalette("golden_harbor").label;
+  return atmospherePalette(resolveAtmospherePreset(trimmed as Parameters<typeof resolveAtmospherePreset>[0])).label;
 }
 
 /** Build a Moment Card input directly from the live Studio shot context. */
 export function buildMomentFromStudioShot(shot?: StudioShotReadout): StoryCardMomentInput | null {
   if (!shot) return null;
-  const runId = (shot.runId || shot.cityLabel || "").trim();
+  const runId = (shot.cityLabel || shot.runId || "").trim();
   const hasDay = typeof shot.day === "number" && Number.isFinite(shot.day);
   if (!runId && !hasDay) return null;
 
@@ -209,18 +231,20 @@ export function buildMomentFromStudioShot(shot?: StudioShotReadout): StoryCardMo
   const lens = (shot.activeLens || shot.lens || "").trim() || undefined;
   const agentSeat = (shot.followedAgent || shot.selectedAgent || "").trim() || null;
   const agentLabel = (shot.selectedAgentLabel || agentSeat || "").trim() || null;
-  const atmLabel = formatStudioAtmosphere(shot.atmosphere);
+  const worldLabel = cleanPlainWorldName(shot);
   const lensTitle = lens ? `${formatLensLabel(lens)} lens` : null;
 
   return {
     title: agentLabel
-      ? `${agentLabel} · Day ${day}`
-      : lensTitle
-        ? `${lensTitle} · Day ${day}`
-        : `Live shot · Day ${day}`,
-    subtitle: [atmLabel, act2 ? "Act II" : "Act I"].join(" · "),
-    runId: runId || "eridu-city",
-    modelDisplay: shot.modelDisplay,
+      ? `${agentLabel} · day ${day}`
+      : worldLabel
+        ? `${worldLabel} · day ${day}`
+        : lensTitle
+          ? `${lensTitle} · day ${day}`
+          : `City moment · day ${day}`,
+    subtitle: act2 ? "Act II · Autonomous era" : "Act I · Live observatory",
+    runId: runId.replace(/^runs\//i, "").replace(/\/(export|live)$/i, "") || "eridu-city",
+    modelDisplay: shot.modelDisplay ?? worldLabel ?? undefined,
     labName: shot.labName,
     day,
     era: act2 ? "act2" : "act1",
@@ -229,32 +253,6 @@ export function buildMomentFromStudioShot(shot?: StudioShotReadout): StoryCardMo
     sky: normalizeSkyId(shot.atmosphere),
     quote: shot.quote ?? null,
   };
-}
-
-/** Normalize any sky preset id or legacy alias to Owner Dawn-oriented display names. */
-export function formatStudioAtmosphere(raw?: string): string {
-  const trimmed = (raw ?? "").trim();
-  if (!trimmed) return "Golden Harbor";
-  const key = trimmed.toLowerCase().replace(/[\s-]+/g, "_");
-  if (ATMOSPHERE_LABELS[key]) return ATMOSPHERE_LABELS[key]!;
-  return trimmed.replace(/\bdusk\b/gi, "Dawn");
-}
-
-function formatCameraPreset(raw?: string): string {
-  const trimmed = (raw ?? "").trim();
-  if (!trimmed) return "Live orbit";
-  const key = trimmed.toLowerCase().replace(/[\s-]+/g, "_");
-  return CAMERA_PRESET_LABELS[key] ?? trimmed;
-}
-
-function formatEraTag(day?: number, era?: string): string | null {
-  const act2 = isAct2Shot(day, era);
-  if (typeof day === "number" && Number.isFinite(day)) {
-    return act2 ? `Day ${Math.round(day)} · Act II` : `Day ${Math.round(day)} · Act I`;
-  }
-  if (act2) return "Act II";
-  if (era && /^(act\s*1|act\s*i|swarm)$/i.test(era.trim())) return "Act I";
-  return null;
 }
 
 function formatPoseReadout(shot?: StudioShotReadout): string | null {
@@ -272,7 +270,7 @@ function formatPoseReadout(shot?: StudioShotReadout): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function StudioToolIcon({ id }: { id: StudioToolId }): JSX.Element {
+function StudioToolIcon({ id }: { id: StudioToolId | "blueprint" }): JSX.Element {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -287,13 +285,6 @@ function StudioToolIcon({ id }: { id: StudioToolId }): JSX.Element {
       aria-hidden="true"
       focusable="false"
     >
-      {id === "director" && (
-        <g>
-          <rect x="3.5" y="6" width="13.5" height="12" rx="1.6" fill="currentColor" fillOpacity={0.1} />
-          <path d="M17 10.2 20.8 8v8L17 13.8" />
-          <path d="M7.5 10.5h4" />
-        </g>
-      )}
       {id === "blueprint" && (
         <g>
           <rect x="4" y="4.5" width="16" height="15" rx="1.5" fill="currentColor" fillOpacity={0.1} />
@@ -326,11 +317,12 @@ function StudioToolIcon({ id }: { id: StudioToolId }): JSX.Element {
   );
 }
 
-const STUDIO_TABS: ReadonlyArray<{ id: StudioTabId; label: string }> = [
-  { id: "tools", label: "Tools" },
-  { id: "cues", label: "Director cues" },
+const STUDIO_TABS: ReadonlyArray<{ id: CanonicalStudioTabId; label: string }> = [
+  { id: "shot", label: "Shot" },
+  { id: "blueprints", label: "Blueprints" },
   { id: "cards", label: "Moment cards" },
-  { id: "audio", label: "Dawn audio" },
+  { id: "episodes", label: "Episodes" },
+  { id: "audio", label: "Audio" },
 ];
 
 export function StudioScreen({
@@ -343,18 +335,27 @@ export function StudioScreen({
   onOpenExplore,
   onClose,
   shot,
-  initialTab = "tools",
+  initialTab = "shot",
   episodeManifests,
   onJumpEpisodeChapter,
   onOpenEvidence,
   audio,
+  playback,
+  onToggleCleanFrame,
+  onCaptureFrame,
+  onSelectCameraPreset,
+  onResetFreeOrbit,
 }: StudioScreenProps) {
-  const [activeTab, setActiveTab] = useState<StudioTabId>(initialTab);
+  const [activeTab, setActiveTab] = useState<CanonicalStudioTabId>(() => normalizeStudioTab(initialTab));
+  const [folded, setFolded] = useState(false);
   const [selectedEpIdx, setSelectedEpIdx] = useState(0);
   const [fetchedManifests, setFetchedManifests] = useState<readonly EpisodeManifestV1[]>(
     () => studioEpisodesCache ?? [],
   );
   const [episodesLoading, setEpisodesLoading] = useState(false);
+  const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
+  const [activeCameraPreset, setActiveCameraPreset] = useState<ShowcaseCameraPreset | null>(null);
+  const cameraMenuWrapRef = useRef<HTMLDivElement>(null);
   const [localMuted, setLocalMuted] = useState(false);
   const [localMusicVol, setLocalMusicVol] = useState(0.55);
   const [localAmbienceVol, setLocalAmbienceVol] = useState(0.45);
@@ -368,7 +369,7 @@ export function StudioScreen({
 
   useEffect(() => {
     if (episodeManifests && episodeManifests.length > 0) return;
-    if (activeTab !== "cues" && activeTab !== "cards") return;
+    if (activeTab !== "episodes" && activeTab !== "cards") return;
     if (fetchedManifests.length > 0) return;
     const ac = new AbortController();
     setEpisodesLoading(true);
@@ -390,66 +391,100 @@ export function StudioScreen({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        if (cameraMenuOpen) {
+          setCameraMenuOpen(false);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [onClose, cameraMenuOpen]);
 
-  const tools: StudioToolItem[] = [
-    {
-      id: "director",
-      title: "Director",
-      description: "Camera tracks, light transitions, and timed storyboard reels",
-      onOpen: onOpenDirector,
-    },
-    {
-      id: "blueprint",
-      title: "Blueprint Studio",
-      description: "Inspect and edit procedural buildings and monument plans",
-      onOpen: onOpenBlueprint,
-    },
-    {
-      id: "citycraft",
-      title: "City Craft",
-      description: "Architectural style, waterfront details, and street life",
-      onOpen: onOpenCityCraft,
-    },
+  const shotTools: StudioToolItem[] = [
     {
       id: "photo",
-      title: "Photo Mode",
+      title: "Photo mode",
       description: "Clear every panel to frame and save the live 3D shot",
       onOpen: onOpenPhotoMode,
     },
     {
+      id: "citycraft",
+      title: "City craft",
+      description: "Architectural style, waterfront details, and city tier preview",
+      onOpen: onOpenCityCraft,
+    },
+    {
       id: "newrun",
-      title: "New Run Studio",
-      description: "Launch a new multi-agent civilization run and world seed",
+      title: "New run & submit city",
+      description: "Launch a multi-agent civilization run or submit a verified city PR",
       onOpen: onOpenNewRun,
     },
   ];
 
   const atmosphereLabel = formatStudioAtmosphere(shot?.atmosphere);
-  const cameraLabel = formatCameraPreset(shot?.cameraPreset);
-  const eraTag = formatEraTag(shot?.day, shot?.era);
   const poseTag = formatPoseReadout(shot);
-  const runLabel = (shot?.runId || shot?.cityLabel || "").trim() || null;
+  const plainWorldName = cleanPlainWorldName(shot);
+  const rawExportPath = (shot?.runId || "").trim() || null;
   const activeLensLabel = formatLensLabel(shot?.activeLens || shot?.lens);
-  const activeAgentSeat = (shot?.followedAgent || shot?.selectedAgent || "").trim() || null;
-  const activeAgentLabel = (shot?.selectedAgentLabel || activeAgentSeat || "").trim() || null;
+  const activeDay = typeof shot?.day === "number" && Number.isFinite(shot.day) ? Math.round(shot.day) : null;
   const isAct2 = isAct2Shot(shot?.day, shot?.era);
   const returnToExploreHandler = onReturnToExplore ?? onOpenExplore ?? onClose;
   const inheritedMoment = useMemo(() => buildMomentFromStudioShot(shot), [shot]);
   const matchedChapterIndex = useMemo(() => {
-    if (!activeManifest || typeof shot?.day !== "number" || !Number.isFinite(shot.day)) return null;
-    const d = shot.day;
-    const found = activeManifest.chapters.find((ch) => d >= ch.days[0] && d <= ch.days[1]);
+    if (!activeManifest || activeDay === null) return null;
+    const found = activeManifest.chapters.find((ch) => activeDay >= ch.days[0] && activeDay <= ch.days[1]);
     return found?.index ?? null;
-  }, [activeManifest, shot?.day]);
-  const hasShotPill = Boolean(runLabel || eraTag || activeLensLabel || activeAgentLabel);
+  }, [activeManifest, activeDay]);
 
-  const isWideTab = activeTab === "cues" || activeTab === "cards";
+  const plainShotLine = [
+    plainWorldName,
+    activeDay !== null ? `day ${activeDay}` : null,
+    activeLensLabel ? `${activeLensLabel} lens` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const isWideTab = activeTab === "episodes" || activeTab === "cards";
+  const speedChoices = [0.5, 1, 2, 4] as const;
+
+  if (folded) {
+    return (
+      <div class="st-fold-bar" role="toolbar" aria-label="Studio controls">
+        <button
+          type="button"
+          class="st-fold-btn"
+          onClick={() => setFolded(false)}
+          aria-expanded="false"
+        >
+          <ScreenIcon screen="studio" size={16} />
+          <span>Studio</span>
+        </button>
+        {playback && (
+          <button
+            type="button"
+            class={"st-play-btn st-play-btn--compact" + (playback.playing ? " is-playing" : "")}
+            onClick={playback.onTogglePlay}
+            aria-label={playback.playing ? "Pause city growth" : "Play city growth"}
+            title={playback.playing ? "Pause (Space)" : "Play (Space)"}
+          >
+            {playback.playing ? "Pause" : "Play"}
+          </button>
+        )}
+        {onToggleCleanFrame && (
+          <button
+            type="button"
+            class="st-ghost-btn"
+            onClick={onToggleCleanFrame}
+            title="Hide all UI (H)"
+          >
+            Hide UI (H)
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <aside class={"st-panel" + (isWideTab ? " st-panel--wide" : "")} aria-label="Studio">
@@ -458,12 +493,60 @@ export function StudioScreen({
           <span class="st-head-icon">
             <ScreenIcon screen="studio" size={20} />
           </span>
-          <div>
+          <div class="st-head-copy">
             <h1 class="st-title">Studio</h1>
-            <p class="st-subtitle">Creator tools over the live shot</p>
+            {plainShotLine && (
+              <div class="st-shot-line-wrap">
+                <p class="st-shot-line" data-testid="studio-active-shot-pill">
+                  {plainShotLine}
+                </p>
+                {(rawExportPath || poseTag || atmosphereLabel) && (
+                  <details class="st-shot-details">
+                    <summary>Details</summary>
+                    <dl class="st-shot-dl">
+                      {rawExportPath && (
+                        <div>
+                          <dt>Source</dt>
+                          <dd class="st-mono">{rawExportPath}</dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt>Atmosphere</dt>
+                        <dd>{atmosphereLabel}</dd>
+                      </div>
+                      {poseTag && (
+                        <div>
+                          <dt>Camera</dt>
+                          <dd class="st-mono">{poseTag}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  </details>
+                )}
+              </div>
+            )}
           </div>
         </div>
         <div class="st-head-actions">
+          {onToggleCleanFrame && (
+            <button
+              type="button"
+              class="st-ghost-btn"
+              title="Hide all UI (press H to toggle)"
+              onClick={onToggleCleanFrame}
+            >
+              Hide UI (H)
+            </button>
+          )}
+          <button
+            type="button"
+            class="st-ghost-btn"
+            title="Minimize Studio bar to pan freely"
+            aria-label="Minimize Studio panel"
+            onClick={() => setFolded(true)}
+          >
+            Fold
+          </button>
           {returnToExploreHandler && (
             <button
               type="button"
@@ -473,61 +556,10 @@ export function StudioScreen({
               onClick={returnToExploreHandler}
             >
               <span aria-hidden="true">←</span>
-              <span>Return to Explore</span>
-            </button>
-          )}
-          {onClose && (
-            <button
-              type="button"
-              class="st-close-btn"
-              onClick={onClose}
-              aria-label="Close Studio"
-              title="Close Studio (Esc)"
-            >
-              ×
+              <span>Explore</span>
             </button>
           )}
         </div>
-
-        {hasShotPill && (
-          <div class="st-shot-pill" data-testid="studio-active-shot-pill" aria-label="Active inherited shot">
-            {runLabel && (
-              <span class="st-shot-pill-item st-mono" data-testid="studio-shot-run">
-                {runLabel}
-              </span>
-            )}
-            {runLabel && (eraTag || activeLensLabel || activeAgentLabel) && (
-              <span class="st-shot-pill-sep" aria-hidden="true">·</span>
-            )}
-            {eraTag && (
-              <span class="st-shot-pill-item st-mono" data-testid="studio-shot-day">
-                {eraTag}
-              </span>
-            )}
-            {eraTag && (activeLensLabel || activeAgentLabel) && (
-              <span class="st-shot-pill-sep" aria-hidden="true">·</span>
-            )}
-            {activeLensLabel && (
-              <span class="st-shot-pill-item" data-testid="studio-shot-lens">
-                {activeLensLabel}
-              </span>
-            )}
-            {activeLensLabel && activeAgentLabel && (
-              <span class="st-shot-pill-sep" aria-hidden="true">·</span>
-            )}
-            {activeAgentLabel && (
-              <span
-                class={
-                  "st-shot-pill-item" +
-                  (/^Agent-\d+$/i.test(activeAgentLabel) ? " st-mono" : "")
-                }
-                data-testid="studio-shot-agent"
-              >
-                {activeAgentLabel}
-              </span>
-            )}
-          </div>
-        )}
       </header>
 
       <nav class="st-tabs" role="tablist" aria-label="Studio workspace">
@@ -546,41 +578,108 @@ export function StudioScreen({
         ))}
       </nav>
 
-      {activeTab === "tools" && (
-        <>
-          <div class="st-readout" aria-label="Current shot telemetry">
-            <div class="st-readout-cell">
-              <span class="st-readout-key">Camera</span>
-              <span class="st-readout-val">{cameraLabel}</span>
-              {poseTag && <span class="st-readout-sub st-readout-sub--mono">{poseTag}</span>}
-            </div>
-            <div class="st-readout-cell">
-              <span class="st-readout-key">Atmosphere</span>
-              <span class="st-readout-val">{atmosphereLabel}</span>
-              {activeLensLabel && <span class="st-readout-sub">{activeLensLabel} lens</span>}
-            </div>
-            {(runLabel || eraTag || activeAgentLabel) && (
-              <div class="st-readout-cell st-readout-cell--wide">
-                <span class="st-readout-key">Live shot</span>
-                <span class="st-readout-val">
-                  {[
-                    runLabel ? <span key="run" class="st-mono">{runLabel}</span> : null,
-                    eraTag ? <span key="era" class="st-mono">{eraTag}</span> : null,
-                    activeAgentLabel ? (
-                      <span key="agent" class={/^Agent-\d+$/i.test(activeAgentLabel) ? "st-mono" : undefined}>
-                        {activeAgentLabel}
-                      </span>
-                    ) : null,
-                  ]
-                    .filter(Boolean)
-                    .flatMap((node, idx) => (idx === 0 ? [node] : [" · ", node]))}
-                </span>
+      {activeTab === "shot" && (
+        <div class="st-subpanel" data-testid="studio-tab-shot">
+          {playback && (
+            <div class="st-playback-bar" data-testid="studio-playback-bar">
+              <div class="st-playback-top">
+                <button
+                  type="button"
+                  class={"st-play-btn" + (playback.playing ? " is-playing" : "")}
+                  onClick={playback.onTogglePlay}
+                  aria-pressed={playback.playing}
+                  title={playback.playing ? "Pause city growth (Space)" : "Play city growth (Space)"}
+                >
+                  {playback.playing ? "Pause" : "Play"}
+                </button>
+                <div class="st-day-step">
+                  <button
+                    type="button"
+                    class="st-step-btn"
+                    aria-label="Previous day"
+                    title="Previous day"
+                    onClick={() => playback.onStepDay(-1)}
+                  >
+                    ‹
+                  </button>
+                  <span class="st-day-readout">Day {playback.day} / {playback.totalDays}</span>
+                  <button
+                    type="button"
+                    class="st-step-btn"
+                    aria-label="Next day"
+                    title="Next day"
+                    onClick={() => playback.onStepDay(1)}
+                  >
+                    ›
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="st-ghost-btn"
+                  title="Watch city grow from Day 1"
+                  onClick={playback.onReplayFromStart}
+                >
+                  Day 1
+                </button>
               </div>
-            )}
+              <div class="st-playback-bottom">
+                <div class="st-speed-group" role="group" aria-label="Growth speed">
+                  {speedChoices.map((sp) => (
+                    <button
+                      key={sp}
+                      type="button"
+                      class={"st-speed-btn" + (Math.abs(playback.speed - sp) < 0.01 ? " is-active" : "")}
+                      aria-pressed={Math.abs(playback.speed - sp) < 0.01}
+                      onClick={() => playback.onSetSpeed(sp)}
+                    >
+                      {sp === 0.5 ? "0.5× slow" : `${sp}×`}
+                    </button>
+                  ))}
+                </div>
+                <span class="st-pan-hint">Left-drag pan · Right-drag orbit · H hide UI</span>
+              </div>
+            </div>
+          )}
+
+          <div class="st-camera-row">
+            <div class="st-camera-copy">
+              <span class="st-tool-name">Camera</span>
+              <span class="st-tool-desc">Modes, signature views, and orbit controls</span>
+            </div>
+            <CameraMenu
+              open={cameraMenuOpen}
+              setOpen={setCameraMenuOpen}
+              wrapRef={cameraMenuWrapRef}
+              tourCount={0}
+              tourIndex={-1}
+              activeCameraPreset={activeCameraPreset}
+              onSelectCameraPreset={
+                onSelectCameraPreset
+                  ? (preset) => {
+                      setActiveCameraPreset(preset);
+                      onSelectCameraPreset(preset);
+                    }
+                  : undefined
+              }
+              cinematicTourActive={false}
+              onToggleCinematicTour={onOpenDirector}
+              followAgentActive={false}
+              followedAgentLabel={shot?.followedAgent ?? null}
+              freeOrbitActive={activeCameraPreset === "free_orbit"}
+              onResetFreeOrbit={
+                onResetFreeOrbit
+                  ? () => {
+                      setActiveCameraPreset("free_orbit");
+                      onResetFreeOrbit();
+                    }
+                  : undefined
+              }
+              storyWalkthroughActive={false}
+            />
           </div>
 
-          <nav class="st-tools" aria-label="Studio tools">
-            {tools.map((tool) => (
+          <nav class="st-tools" aria-label="Shot tools">
+            {shotTools.map((tool) => (
               <button
                 key={tool.id}
                 type="button"
@@ -597,23 +696,49 @@ export function StudioScreen({
               </button>
             ))}
           </nav>
-        </>
+        </div>
       )}
 
-      {activeTab === "cues" && (
-        <div class="st-subpanel" data-testid="studio-tab-cues">
-          {hasShotPill && (
-            <div class="st-inherited-context" data-testid="studio-cues-shot-context">
-              <span class="st-inherited-label">Inherited shot</span>
-              <span>{cameraLabel}</span>
-              {poseTag && <span class="st-mono">{poseTag}</span>}
-              <span>{atmosphereLabel}</span>
-              {activeLensLabel && <span>{activeLensLabel} lens</span>}
-              {activeAgentLabel && <span>{activeAgentLabel}</span>}
+      {activeTab === "blueprints" && (
+        <div class="st-subpanel st-blueprints-tab" data-testid="studio-tab-blueprints">
+          <div class="st-bp-launch">
+            <div class="st-bp-launch-head">
+              <StudioToolIcon id="blueprint" />
+              <div>
+                <h2 class="st-bp-title">Blueprint Studio</h2>
+                <p class="st-tool-desc">
+                  Browse city building combinations on a live turntable or edit modular stacks and ArchCode plans.
+                </p>
+              </div>
             </div>
-          )}
+            <button
+              type="button"
+              class="ui-btn ui-btn--default st-bp-primary"
+              data-studio-tool="blueprint"
+              onClick={onOpenBlueprint}
+            >
+              Open Blueprint Studio
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "cards" && (
+        <div class="st-subpanel" data-testid="studio-tab-cards">
+          <Suspense fallback={<StudioLazyFallback label="moment cards" />}>
+            <StoryCardsExport
+              manifest={activeManifest ?? undefined}
+              shotMoment={inheritedMoment}
+              captureFrame={onCaptureFrame}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {activeTab === "episodes" && (
+        <div class="st-subpanel" data-testid="studio-tab-episodes">
           {activeManifest ? (
-            <Suspense fallback={<StudioLazyFallback label="director cues" />}>
+            <Suspense fallback={<StudioLazyFallback label="episode cues" />}>
               <DirectorCueStrip
                 manifest={activeManifest}
                 manifests={manifests}
@@ -626,7 +751,7 @@ export function StudioScreen({
                   if (onJumpEpisodeChapter) {
                     onJumpEpisodeChapter(activeManifest, chapterIndex, startSec);
                   } else {
-                    onOpenDirector();
+                    onOpenDirector?.();
                   }
                 }}
                 onOpenEvidence={onOpenEvidence}
@@ -638,20 +763,9 @@ export function StudioScreen({
         </div>
       )}
 
-      {activeTab === "cards" && (
-        <div class="st-subpanel" data-testid="studio-tab-cards">
-          <Suspense fallback={<StudioLazyFallback label="moment cards" />}>
-            <StoryCardsExport
-              manifest={activeManifest ?? undefined}
-              shotMoment={inheritedMoment}
-            />
-          </Suspense>
-        </div>
-      )}
-
       {activeTab === "audio" && (
         <div class="st-subpanel st-subpanel--audio" data-testid="studio-tab-audio">
-          <Suspense fallback={<StudioLazyFallback label="Dawn audio" />}>
+          <Suspense fallback={<StudioLazyFallback label="audio controls" />}>
             <DawnAudioDock
               open
               muted={audio ? audio.muted : localMuted}

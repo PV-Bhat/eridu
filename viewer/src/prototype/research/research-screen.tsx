@@ -93,9 +93,9 @@ function detectDarkTheme(propTheme?: "light" | "dark"): boolean {
 const RESEARCH_VIEW_TABS: ReadonlyArray<{ id: ResearchViewTab; label: string }> = [
   { id: "overview", label: "Overview" },
   { id: "figures", label: "Interactive figures" },
-  { id: "regimes", label: `${CORPUS_FACTS.totalContinuations} regimes` },
-  { id: "diff", label: "Trajectory diff" },
-  { id: "networks", label: "4-layer networks" },
+  { id: "regimes", label: `After the agents leave · ${CORPUS_FACTS.totalContinuations} runs` },
+  { id: "diff", label: "Compare two runs" },
+  { id: "networks", label: "How agents connect" },
 ];
 
 export function ResearchScreen({
@@ -115,6 +115,7 @@ export function ResearchScreen({
   const [activeTab, setActiveTab] = useState<ResearchViewTab>(initialTab);
   const [labFilter, setLabFilter] = useState<ModelLabId | "all">("all");
   const [compareOpen, setCompareOpen] = useState(false);
+  const [figureExpanded, setFigureExpanded] = useState(false);
   const [diffPair, setDiffPair] = useState<{ runA: string; runB: string; seq: number }>({
     runA: "astra-castle-n20-02",
     runB: "astra-castle-n20-01",
@@ -129,20 +130,27 @@ export function ResearchScreen({
   }, []);
 
   useEffect(() => {
-    if (!onClose) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        e.preventDefault();
+        if (figureExpanded) {
+          e.preventDefault();
+          setFigureExpanded(false);
+          return;
+        }
         if (compareOpen) {
+          e.preventDefault();
           setCompareOpen(false);
           return;
         }
-        onClose();
+        if (onClose) {
+          e.preventDefault();
+          onClose();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, compareOpen]);
+  }, [onClose, compareOpen, figureExpanded]);
 
   const handleOpenRun = (runId: string) => {
     onOpenRun?.(runId);
@@ -199,7 +207,7 @@ export function ResearchScreen({
   );
 
   return (
-    <aside class="rs-screen" aria-label="Research">
+    <aside class={"rs-screen" + (figureExpanded ? " is-expanded" : "")} aria-label="Research">
       <div class="rs-sheet">
         <header class="rs-header">
           <div class="rs-header-copy">
@@ -223,6 +231,15 @@ export function ResearchScreen({
             </p>
           </div>
           <div class="rs-header-actions">
+            <button
+              type="button"
+              class={"rs-compare-btn" + (figureExpanded ? " is-active" : "")}
+              aria-pressed={figureExpanded}
+              data-testid="research-expand-figure"
+              onClick={() => setFigureExpanded((v) => !v)}
+            >
+              {figureExpanded ? "Restore width" : "Expand figure"}
+            </button>
             <button
               type="button"
               class={"rs-compare-btn" + (compareOpen ? " is-active" : "")}
@@ -390,13 +407,28 @@ export function ResearchScreen({
         {activeTab === "figures" && (
           <div class="rs-module-stack" data-testid="research-tab-figures">
             <Suspense fallback={<ResearchLazyFallback label="scaling curve" />}>
-              <ScalingCurveSvg theme={theme} onOpenRun={handleOpenRun} />
+              <ScalingCurveSvg
+                theme={theme}
+                expanded={figureExpanded}
+                onToggleExpand={() => setFigureExpanded((v) => !v)}
+                onOpenRun={handleOpenRun}
+              />
             </Suspense>
             <Suspense fallback={<ResearchLazyFallback label="regime scatter" />}>
-              <RegimeScatterSvg theme={theme} onOpenRun={handleOpenRun} />
+              <RegimeScatterSvg
+                theme={theme}
+                expanded={figureExpanded}
+                onToggleExpand={() => setFigureExpanded((v) => !v)}
+                onOpenRun={handleOpenRun}
+              />
             </Suspense>
             <Suspense fallback={<ResearchLazyFallback label="sleep economy figure" />}>
-              <SleepEconomyChart theme={theme} onOpenRun={handleOpenRun} />
+              <SleepEconomyChart
+                theme={theme}
+                expanded={figureExpanded}
+                onToggleExpand={() => setFigureExpanded((v) => !v)}
+                onOpenRun={handleOpenRun}
+              />
             </Suspense>
           </div>
         )}

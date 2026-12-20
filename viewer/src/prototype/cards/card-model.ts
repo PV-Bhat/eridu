@@ -6,12 +6,11 @@ import { hasPackedRun, loadResearchDay, loadDayEventsFast } from "../run-adapter
 import { openCachedRun } from "../../load";
 import { normalizePolicyId } from "../policy/policy-compiler";
 import { isCrossAgentPolicy, isDistinctPeerSeat, summarizeAgentPolicyEvidence } from "../policy/policy-evidence";
+import { GOVERNOR_STATE_LABELS, resolveGovernorState } from "../ui/kit/format";
 
-export { isCrossAgentPolicy };
+export { isCrossAgentPolicy, resolveGovernorState };
 
-export const stateNames: Record<AgentCardState, string> = {
-  awake: "Awake", automated: "Automated", asleep: "Asleep", removed: "Rules running",
-};
+export const stateNames: Record<AgentCardState, string> = GOVERNOR_STATE_LABELS;
 
 export function quantity(agent: AgentDistrictData, good: GoodId) {
   return good === "coin" ? agent.coin : agent.stock?.[good] ?? 0;
@@ -92,8 +91,7 @@ export function cardsFor(frame: ResearchDayFrame, act2: boolean) {
   return agents.map((agent, index) => {
     const identity = getAgentColorIdentity(agent.seat, agent.index);
     const automation = computeCanonicalAutomation(agent, frame.day);
-    const state: AgentCardState = act2 ? "removed" : agent.awake ? "awake" :
-      (agent.policyFiredTodayCount ?? agent.firingsToday) > 0 ? "automated" : "asleep";
+    const state: AgentCardState = resolveGovernorState(agent, act2);
     return {
       frame, agent, state, rank: index+1, identity, automation,
       archetype: sentence(agent.specialization || deriveCanonicalCitizenRole(agent)),

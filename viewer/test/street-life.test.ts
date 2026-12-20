@@ -33,18 +33,26 @@ it("poses five pedestrian and rider roles by distance and holds a stable pose wh
   crowd.dispose();
 });
 
-it("reserves pitched roof terraces for urban parcels regardless of pool order",()=>{
+it("keeps pitched roofs free of synthetic clutter and places wind-swaying planters only on explicit flat terraces",()=>{
   const x=Array.from({length:100},(_,i)=>i).find(i=>parcelSeed(i,0)>.75 && parcelSeed(i,0)<.86)!;
-  const block={x,z:0,poolKey:"houseL1",yaw:0,halfW:3,halfD:3,roofSite:{x,y:6,z:0,flat:false}};
+  const pitched={x,z:0,poolKey:"houseL10",yaw:0,halfW:3,halfD:3,roofSite:{x,y:6,z:0,flat:false}};
+  const mPitched=new Masonry();
+  roofLife(mPitched,[pitched]);
+  const pitchedGeo=mPitched.geometry();
+  expect(pitchedGeo.getAttribute("position").count).toBe(0);
+  pitchedGeo.dispose();
+
+  const terrace={x,z:0,poolKey:"houseL10",yaw:0,halfW:3,halfD:3,roofSite:{x,y:6,z:0,flat:true}};
   const m=new Masonry();
-  roofLife(m,[...Array(500).fill(block),{...block,poolKey:"houseL10"}]);
+  roofLife(m,[...Array(100).fill(pitched),terrace]);
   const geometry=m.geometry();
   const positions=geometry.getAttribute("position");
+  expect(positions.count).toBeGreaterThan(0);
   expect(positions.count).toBeLessThan(600);
   expect(geometry.hasAttribute("windWeight")).toBe(true);
   geometry.computeBoundingBox();
-  expect(geometry.boundingBox!.min.y).toBeLessThan(6);
-  expect(geometry.boundingBox!.max.y).toBeGreaterThan(8);
+  expect(geometry.boundingBox!.min.y).toBeGreaterThanOrEqual(5.99);
+  expect(geometry.boundingBox!.max.y).toBeGreaterThan(6.5);
   geometry.dispose();
 });
 

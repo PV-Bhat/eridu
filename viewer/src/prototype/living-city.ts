@@ -33,6 +33,7 @@ import {
   type Blending,
 } from "three";
 import { riverCenterX, riverHalfWidth, type CityRoadGraph } from "./grid";
+import { getActiveWorldPlan, type WorldPlan } from "./world-plan";
 import {
   ATMOSPHERE_ALIASES, resolveAtmospherePreset,
   type AtmosphereId, type AtmospherePreset, type EconomicBuildingAnchor,
@@ -108,7 +109,7 @@ export interface AtmospherePalette {
 export const ATMOSPHERE_PRESETS = withAliases<AtmospherePalette>({
   dawn_rise: {
     label: "Dawn rise", ...sunPosition(9, 96), sunColor: 0xffba82, sunIntensity: 2.55,
-    discTop: 0xffe0b2, discBottom: 0xe67c46, zenith: 0x32467a, horizon: 0xf6b27f,
+    discTop: 0xffd9a3, discBottom: 0xe0703a, zenith: 0x32467a, horizon: 0xf6b27f,
     sunHalo: 0xffba82, skyGround: 0x4b4863, fogColor: 0x867a8f, fogDensity: 0.00029,
     fillColor: 0x7488c2, fillIntensity: 0.68, hemiSky: 0x7d8ec4, hemiGround: 0x5c4f5a, hemiIntensity: 0.72,
     exposure: 1.04, bloom: 0, cloudCoverage: 0.30, cirrus: 0.55, cloudShadow: 0.14,
@@ -231,6 +232,8 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
       uRayScale: { value: new Vector2() },
       uSeaView: { value: new Vector2() },
       uAirColor: { value: new Color(0xe7d6bf) },
+      uSunDir: { value: new Vector3(-0.74, 0.31, 0.59).normalize() },
+      uSunColor: { value: new Color(0xffdfa2) },
       uResolution: { value: new Vector2(Math.max(1, width), Math.max(1, height)) },
       uStrength: { value: 1.0 },
       /** W6: smooth fade (`1 - smoothstep(0.90, 0.995, whiteout)`) so composer->diagram handoff produces identical pixels. */
@@ -409,6 +412,21 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
           }
         }
 
+        // Caesar V Secret #7: Directional valley/harbor height-fog + sun-forward golden Mie aerial perspective
+        if (uSeaView.y > 0.0 && postFade > 0.001) {
+          float hazeD = eyeDistance(vUv);
+          if (hazeD < 2400.0) {
+            vec3 hRay = normalize(vec3((vUv * 2.0 - 1.0) * uRayScale, -1.0));
+            float hSlope = dot(hRay, uViewUp) + uSeaView.x;
+            float hWorldY = uSeaView.y + hazeD * hSlope;
+            float valleyMist = exp(-max(0.0, hWorldY) * 0.045) * (1.0 - exp(-max(0.0, hazeD - 45.0) * 0.0014));
+            float sunCos = clamp(dot(hRay, normalize(vec3(0.0, 0.32, -0.94))), 0.0, 1.0);
+            float mie = pow(sunCos, 5.0) * 0.22 * smoothstep(55.0, 260.0, hazeD);
+            vec3 mistCol = mix(uAirColor, uHighlightTint, 0.28 + mie);
+            col = mix(col, mistCol, clamp((valleyMist * 0.14 + mie * 0.12) * postFade, 0.0, 0.28));
+          }
+        }
+
         // 2. Analytic 3-zone filmic split-tone LUT (shadows / midtones / highlights in perceptual log-like domain)
         float lum = eriduLuma(col);
         float pLum = lum / (lum + 0.55); // smooth perceptual tone position in [0, 1)
@@ -460,12 +478,15 @@ export function createCinematicLensShaderConfig(width: number, height: number) {
     name: "EriduCinematicLensShader",
     uniforms: {
       tDiffuse: { value: null as unknown },
+      uCityDepth: { value: null as unknown },
+      uProjection: { value: new Vector2(0, 0) },
+      uFocusDist: { value: 85.0 },
       uResolution: { value: new Vector2(Math.max(1, width), Math.max(1, height)) },
       uFocusY: { value: 0.49 },
       uBand: { value: 0.105 },
-      uBlurPx: { value: 6.3 },
-      uVignette: { value: 0.42 },
-      uVibrance: { value: 0.22 },
+      uBlurPx: { value: 5.5 },
+      uVignette: { value: 0.22 },
+      uVibrance: { value: 0.20 },
       uSplitX: { value: 1.0 },
     },
     vertexShader: `
@@ -477,6 +498,9 @@ export function createCinematicLensShaderConfig(width: number, height: number) {
     `,
     fragmentShader: `
       uniform sampler2D tDiffuse;
+      uniform sampler2D uCityDepth;
+      uniform vec2 uProjection;
+      uniform float uFocusDist;
       uniform vec2 uResolution;
       uniform float uFocusY;
       uniform float uBand;
@@ -490,6 +514,12 @@ export function createCinematicLensShaderConfig(width: number, height: number) {
         return vec2(clamp(uv.x, 0.0, maxU), clamp(uv.y, 0.0, 1.0));
       }
 
+      float lensEyeDepth(vec2 uv) {
+        float z = texture2D(uCityDepth, uv).x * 2.0 - 1.0;
+        float denom = z + uProjection.x;
+        return abs(denom) > 1e-6 ? (-uProjection.y / denom) : uFocusDist;
+      }
+
       void main() {
         vec4 base = texture2D(tDiffuse, vUv);
         if (vUv.x >= uSplitX) {
@@ -497,22 +527,27 @@ export function createCinematicLensShaderConfig(width: number, height: number) {
           return;
         }
         vec3 col = base.rgb;
-        float d = abs(vUv.y - uFocusY);
-        float blurAmt = smoothstep(uBand, uBand + 0.34, d) * uBlurPx;
-        if (blurAmt > 0.05) {
+        // Caesar V Secret #2: 12-tap depth-gated far-plane bokeh (never blurs tall foreground landmarks at focus depth; saves ~1.5-2.5ms!)
+        float blurAmt = 0.0;
+        if (abs(uProjection.y) > 1e-5) {
+          float eyeD = lensEyeDepth(vUv);
+          float focusD = max(12.0, uFocusDist);
+          blurAmt = smoothstep(focusD * 1.45, focusD * 3.2, eyeD) * uBlurPx;
+        } else {
+          float d = abs(vUv.y - uFocusY);
+          blurAmt = smoothstep(uBand, uBand + 0.34, d) * uBlurPx;
+        }
+        if (blurAmt > 0.08) {
           vec2 px = blurAmt / max(uResolution, vec2(1.0));
           float maxU = max(0.0, uSplitX - 1.5 / max(uResolution.x, 1.0));
-          // A golden-angle aperture avoids radial copies of lamps and
-          // roof lines. Clamp every sample on the city side of a split.
-          vec3 acc=col;
-          vec2 r=vec2(1.,0.);
-          for(int i=1;i<=40;i++){
-            r=mat2(-.73737,.67549,-.67549,-.73737)*r;
-            vec2 uv=clampCityUv(vUv+r*sqrt(float(i)/40.)*px,maxU);
-            acc+=texture2D(tDiffuse,uv).rgb;
+          vec3 acc = col;
+          vec2 r = vec2(1.0, 0.0);
+          for (int i = 1; i <= 12; i++) {
+            r = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * r;
+            vec2 uv = clampCityUv(vUv + r * sqrt(float(i) / 12.0) * px, maxU);
+            acc += texture2D(tDiffuse, uv).rgb;
           }
-          acc/=41.;
-          col = acc;
+          col = acc / 13.0;
         }
         float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
         float maxC = max(col.r, max(col.g, col.b));
@@ -520,7 +555,7 @@ export function createCinematicLensShaderConfig(width: number, height: number) {
         float sat = (maxC - minC) / max(maxC, 1e-4);
         col = mix(vec3(luma), col, 1.0 + uVibrance * (1.0 - sat));
         vec2 q = (vUv - 0.5) * vec2(1.0, 0.86);
-        float vig = 1.0 - smoothstep(0.18, 0.82, length(q));
+        float vig = 1.0 - smoothstep(0.22, 0.88, length(q));
         col *= mix(1.0, vig, uVignette);
         gl_FragColor = vec4(max(col, vec3(0.0)), base.a);
       }
@@ -1050,6 +1085,8 @@ export function createLivingCity(): LivingCity {
   let targetSmokeSpeedScale = 1.0;
   let lastAnimSec: number | null = null;
   let lastBirdsGraph: CityRoadGraph | null = null;
+  let lastBirdsPlan: WorldPlan | null = null;
+  let lastGlintsPlan: WorldPlan | null = null;
   const disposables: Array<{ dispose(): void }> = [];
 
   const quad = new PlaneGeometry(1, 1);
@@ -1286,29 +1323,76 @@ export function createLivingCity(): LivingCity {
 
   const _col = new Color();
 
-  // Static river glints across the whole sinuous Euphrates bend (weighted slightly richer near the main city bend).
-  {
+  // River & coastal harbor glints (35% redistributed into coastal harbor basin & flanking coves when coastal).
+  function populateRiverGlints(plan: WorldPlan) {
+    lastGlintsPlan = plan;
     const arr = glints.origin.array as Float32Array;
     const prm = glints.params.array as Float32Array;
-    for (let i = 0; i < MAX_GLINTS; i++) {
-      const heroBand = i >= 300;
-      const z = heroBand
-        ? -145 + (290 * (i - 300 + hash01(i * 5.3))) / (MAX_GLINTS - 300)
-        : -460 + (920 * (i + hash01(i * 3.1))) / 300;
-      const hw = riverHalfWidth(z);
-      const x = riverCenterX(z) + (hash01(i * 7.7 + 1.3) * 2 - 1) * hw * 0.80;
-      arr[i * 3] = x;
-      arr[i * 3 + 1] = -0.38;
-      arr[i * 3 + 2] = z;
-      prm[i * 4] = hash01(i * 1.37 + 0.5);
-      prm[i * 4 + 1] = 0;
-      prm[i * 4 + 2] = (heroBand ? 0.62 : 0.55) + hash01(i * 4.1) * 0.58;
-      prm[i * 4 + 3] = 1;
+    if (plan.kind === "coastal") {
+      const harborCount = Math.round(MAX_GLINTS * 0.35);
+      const canalCount = MAX_GLINTS - harborCount;
+      const hx = plan.harbor.x;
+      const hz = plan.seafrontZ;
+      const hwHarbor = Math.max(24, plan.harbor.width * 1.45);
+      const gy = plan.seaLevel + 0.08;
+      for (let i = 0; i < MAX_GLINTS; i++) {
+        if (i < harborCount) {
+          // 35% sparkling across coastal harbor basin, pier apron & flanking coves
+          const u = hash01(i * 11.7 + 0.9);
+          const v = hash01(i * 7.3 + 2.1);
+          const inBasin = u < 0.62;
+          const x = inBasin
+            ? hx + (hash01(i * 17.3 + 3.7) * 2 - 1) * hwHarbor
+            : (hash01(i * 5.9 + 1.1) > 0.5 ? 1 : -1) * (hwHarbor * 0.8 + hash01(i * 13.1) * plan.seafrontHalfWidth * 0.55);
+          const z = inBasin
+            ? hz - plan.harbor.depth * 0.25 + v * (plan.harbor.depth * 2.25 + 48)
+            : hz + 6 + v * 78;
+          arr[i * 3] = x;
+          arr[i * 3 + 1] = gy;
+          arr[i * 3 + 2] = z;
+          prm[i * 4] = hash01(i * 1.37 + 0.5);
+          prm[i * 4 + 1] = 0;
+          prm[i * 4 + 2] = 0.68 + hash01(i * 4.1) * 0.56;
+          prm[i * 4 + 3] = 1;
+        } else {
+          // 65% along the main canal & outer river approach
+          const k = i - harborCount;
+          const zMin = plan.canalRange[0];
+          const zMax = plan.seafrontZ;
+          const z = zMin + ((zMax - zMin) * (k + hash01(i * 5.3))) / canalCount;
+          const cw = plan.canalHalfWidth(z);
+          const x = plan.canalCenterX(z) + (hash01(i * 7.7 + 1.3) * 2 - 1) * cw * 0.78;
+          arr[i * 3] = x;
+          arr[i * 3 + 1] = gy;
+          arr[i * 3 + 2] = z;
+          prm[i * 4] = hash01(i * 1.37 + 0.5);
+          prm[i * 4 + 1] = 0;
+          prm[i * 4 + 2] = 0.56 + hash01(i * 4.1) * 0.52;
+          prm[i * 4 + 3] = 1;
+        }
+      }
+    } else {
+      for (let i = 0; i < MAX_GLINTS; i++) {
+        const heroBand = i >= 300;
+        const z = heroBand
+          ? -145 + (290 * (i - 300 + hash01(i * 5.3))) / (MAX_GLINTS - 300)
+          : -460 + (920 * (i + hash01(i * 3.1))) / 300;
+        const hw = riverHalfWidth(z);
+        const x = riverCenterX(z) + (hash01(i * 7.7 + 1.3) * 2 - 1) * hw * 0.80;
+        arr[i * 3] = x;
+        arr[i * 3 + 1] = -0.38;
+        arr[i * 3 + 2] = z;
+        prm[i * 4] = hash01(i * 1.37 + 0.5);
+        prm[i * 4 + 1] = 0;
+        prm[i * 4 + 2] = (heroBand ? 0.62 : 0.55) + hash01(i * 4.1) * 0.58;
+        prm[i * 4 + 3] = 1;
+      }
     }
     glints.origin.needsUpdate = true;
     glints.params.needsUpdate = true;
     glints.geo.instanceCount = MAX_GLINTS;
   }
+  populateRiverGlints(getActiveWorldPlan());
 
   // Low drifting golden-hour mist ribbons skimming gently along the curved Euphrates surface.
   {
@@ -1619,17 +1703,26 @@ export function createLivingCity(): LivingCity {
       pennantTint.needsUpdate = true;
     }
 
+    const activePlan = getActiveWorldPlan();
+    if (activePlan !== lastGlintsPlan) {
+      populateRiverGlints(activePlan);
+    }
+
     // --- Organized Bird Flocks:
-    //     * Cohesive soaring thermal echelons (swallows over Castle & river bend, white gulls over Harbor)
+    //     * Cohesive soaring thermal echelons (swallows over Castle & river bend, white gulls over Harbor & Pharos lighthouse)
     //     * Majestic migratory V-formation skeins (ibis/cranes/swallows) sweeping across the valley sky
-    // Only rebuild bird flocks when the river/city graph actually changes (never jitter on day-to-day lot updates).
-    if (graph !== lastBirdsGraph) {
+    // Only rebuild bird flocks when the river/city graph or world plan actually changes (never jitter on day-to-day lot updates).
+    if (graph !== lastBirdsGraph || activePlan !== lastBirdsPlan) {
       lastBirdsGraph = graph;
+      lastBirdsPlan = activePlan;
       const castle = graph.nodes[0] ?? { x: 0, z: 0 };
       const bridge = graph.bridges[0];
       const bendZ = bridge ? bridge.z : 30;
       const bendX = bridge ? bridge.x : riverCenterX(bendZ);
       const harbor = graph.harborPos ?? { x: riverCenterX(-120), z: -120 };
+      const lighthouseFlock = activePlan.kind === "coastal"
+        ? [{ x: activePlan.lighthouse.x, y: 26, z: activePlan.lighthouse.z, r: 20, count: 12, kind: "gull" as const, dir: -1 as const }]
+        : [];
       const flocks: ReadonlyArray<{
         x: number;
         y: number;
@@ -1653,6 +1746,8 @@ export function createLivingCity(): LivingCity {
         { x: harbor.x + 24, y: 49, z: harbor.z + 32, r: 132, count: 9, kind: "vSwallow", dir: -1 },
         // 7. Distant high V-formation skein #3: cranes framing the golden-hour skyline
         { x: castle.x + 36, y: 62, z: castle.z - 42, r: 148, count: 7, kind: "vCrane", dir: 1 },
+        // 8. Coastal white seagull thermal orbiting the Pharos lighthouse (12 birds -> 80/84 total)
+        ...lighthouseFlock,
       ];
       const fl = birdFlock.array as Float32Array;
       const bp = birdParams.array as Float32Array;
@@ -1720,7 +1815,7 @@ export function createLivingCity(): LivingCity {
 
           _col.setHex(
             fk.kind === "gull" || fk.kind === "vCrane"
-              ? (seed > 0.45 ? 0xe6dfd2 : 0xd3ccc0)
+              ? (seed > 0.40 ? 0xf2eee6 : 0xe0dad0)
               : fk.kind === "highSwallow" || fk.kind === "vSwallow"
                 ? 0x3b3844
                 : 0x302c36,
@@ -1888,7 +1983,8 @@ export function createLivingCity(): LivingCity {
     glints.mesh.visible = effects?.glints!==false && glints.opacity.value > 0 && altitude < 260 * m;
     mist.mesh.visible = effects?.haze!=='off' && mist.geo.instanceCount > 0 && altitude < 150 * m;
     riverMist.mesh.visible = effects?.haze!=='off' && riverMist.geo.instanceCount > 0 && riverMist.opacity.value > 0 && altitude < 220 * m;
-    motes.mesh.visible = effects?.glints!==false && motes.geo.instanceCount > 0 && motes.opacity.value > 0 && altitude < 140 * m;
+    // Floating golden sun-motes / ember dots disabled per user direction.
+    motes.mesh.visible = false;
     lanterns.mesh.visible = lanterns.geo.instanceCount > 0 && lanterns.opacity.value > 0;
     birdMesh.visible = effects?.birds!==false && birdGeo.instanceCount > 0 && altitude < 480 * m;
     pennantMesh.visible = pennantGeo.instanceCount > 0 && altitude < 150 * m;

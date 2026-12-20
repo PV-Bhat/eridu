@@ -33,6 +33,8 @@ export interface StoryCardsExportProps {
   moment?: StoryCardMomentInput;
   /** Optional inherited live Studio shot context (enables "Live shot" vs "Episode" mode). */
   shotMoment?: StoryCardMomentInput | null;
+  /** Optional live 3D WebGL frame capture callback (`scene.captureDataUrl()`). */
+  captureFrame?: () => string | null;
   /** Optional episode manifest (`ep1.json`, `ep2.json`, `ep3.json`) enabling chapter switching. */
   manifest?: EpisodeManifestV1;
   /** Initial 1-based chapter index when inspecting a `manifest` (default `1`). */
@@ -93,6 +95,7 @@ const DEFAULT_FALLBACK_MOMENT: StoryCardMomentInput = {
 export function StoryCardsExport({
   moment: momentProp,
   shotMoment = null,
+  captureFrame,
   manifest,
   initialChapterIndex = 1,
   initialAspect = "16:9",
@@ -112,13 +115,42 @@ export function StoryCardsExport({
   const [sourceMode, setSourceMode] = useState<"shot" | "episode">(() =>
     shotMoment ? "shot" : "episode",
   );
+  const [capturedFrameUrl, setCapturedFrameUrl] = useState<string | null>(() => {
+    const pre = shotMoment?.frameImageDataUrl ?? momentProp?.frameImageDataUrl ?? null;
+    if (pre) return pre;
+    try {
+      return captureFrame?.() ?? null;
+    } catch {
+      return null;
+    }
+  });
   const [exportingPng, setExportingPng] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  const refreshCapturedFrame = useCallback(() => {
+    if (!captureFrame) return;
+    try {
+      const url = captureFrame();
+      if (url) setCapturedFrameUrl(url);
+    } catch {
+      /* ignore WebGL readback failures */
+    }
+  }, [captureFrame]);
+
+  useEffect(() => {
+    if (capturedFrameUrl || !captureFrame) return;
+    refreshCapturedFrame();
+  }, [captureFrame, capturedFrameUrl, refreshCapturedFrame]);
+
   const hasShotSource = Boolean(shotMoment && !momentProp);
   const effectiveSource: "shot" | "episode" =
     hasShotSource && (sourceMode === "shot" || !manifest) ? "shot" : "episode";
+  const effectiveFrameUrl =
+    effectiveSource === "shot"
+      ? capturedFrameUrl ?? shotMoment?.frameImageDataUrl ?? null
+      : momentProp?.frameImageDataUrl ?? null;
+  const hasLiveFrame = Boolean(effectiveFrameUrl);
 
   const prevManifestIdRef = useRef<string | undefined>(manifest?.id);
   useEffect(() => {
@@ -132,10 +164,12 @@ export function StoryCardsExport({
 
   const activeMoment = useMemo<StoryCardMomentInput>(() => {
     if (momentProp) {
-      return baseUrl && !momentProp.baseUrl ? { ...momentProp, baseUrl } : momentProp;
+      const next = baseUrl && !momentProp.baseUrl ? { ...momentProp, baseUrl } : momentProp;
+      return effectiveFrameUrl && !next.frameImageDataUrl ? { ...next, frameImageDataUrl: effectiveFrameUrl } : next;
     }
     if (effectiveSource === "shot" && shotMoment) {
-      return baseUrl && !shotMoment.baseUrl ? { ...shotMoment, baseUrl } : shotMoment;
+      const next = baseUrl && !shotMoment.baseUrl ? { ...shotMoment, baseUrl } : shotMoment;
+      return effectiveFrameUrl ? { ...next, frameImageDataUrl: effectiveFrameUrl } : next;
     }
     if (manifest) {
       return storyCardFromEpisodeChapter(manifest, chapterIndex, {
@@ -146,7 +180,7 @@ export function StoryCardsExport({
       });
     }
     return baseUrl ? { ...DEFAULT_FALLBACK_MOMENT, baseUrl } : DEFAULT_FALLBACK_MOMENT;
-  }, [act2Multiple, baseUrl, chapterIndex, day100Score, day400Score, effectiveSource, manifest, momentProp, shotMoment]);
+  }, [act2Multiple, baseUrl, chapterIndex, day100Score, day400Score, effectiveFrameUrl, effectiveSource, manifest, momentProp, shotMoment]);
 
   const options = useMemo(() => ({ aspect, theme }), [aspect, theme]);
   const dimensions = STORY_CARD_DIMENSIONS[aspect];
@@ -211,7 +245,6 @@ export function StoryCardsExport({
     >
       <header class="sce-header">
         <div class="sce-heading-group">
-          <span class="sce-kicker">Studio · Shareable moment &amp; citation card</span>
           <h2 class="sce-title">{activeMoment.title}</h2>
         </div>
 
@@ -240,11 +273,12 @@ export function StoryCardsExport({
                 data-testid="sce-source-shot"
                 onClick={() => {
                   setSourceMode("shot");
+                  refreshCapturedFrame();
                   setCopiedUrl(false);
                   setStatusMessage(null);
                 }}
               >
-                Live shot
+                {hasLiveFrame ? "Live shot" : "Citation card"}
               </button>
               <button
                 type="button"
@@ -304,9 +338,17 @@ export function StoryCardsExport({
           </div>
         </div>
 
-        <span class="sce-dim-badge" data-testid="sce-dimensions">
-          {dimensions.width}×{dimensions.height} · {activeMoment.runId} · Day {Math.round(activeMoment.day)}
-        </span>
+        <details class="sce-details">
+          <summary class="sce-details-summary">Details</summary>
+          <div class="sce-details-body">
+            <span class="sce-dim-badge" data-testid="sce-dimensions">
+              {dimensions.width}×{dimensions.height} · {activeMoment.runId} · Day {Math.round(activeMoment.day)}
+            </span>
+            <code class="sce-share-url" data-testid="sce-share-url" title={shareUrl}>
+              {shareUrl}
+            </code>
+          </div>
+        </details>
       </div>
 
       {/* Chapter Selector (when backed by an EpisodeManifestV1 in episode mode) */}
@@ -351,13 +393,19 @@ export function StoryCardsExport({
         </div>
       </div>
 
-      {/* Canonical Share URL + Export Buttons */}
+      {/* Sticky Copy & Export Footer */}
       <footer class="sce-footer">
-        <code class="sce-share-url" data-testid="sce-share-url" title={shareUrl}>
-          {shareUrl}
-        </code>
-
         <div class="sce-actions">
+          {captureFrame && effectiveSource === "shot" && (
+            <button
+              type="button"
+              class="sce-btn"
+              data-testid="sce-refresh-frame"
+              onClick={refreshCapturedFrame}
+            >
+              Capture frame
+            </button>
+          )}
           <button
             type="button"
             class="sce-btn"

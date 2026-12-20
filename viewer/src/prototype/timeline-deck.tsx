@@ -23,6 +23,8 @@ import { COMMODITY_HEX, type AfterlifePoint, type AfterlifeSeries, type Research
 import { Button, Separator, ToggleGroup, ToggleGroupItem } from "./ui/primitives";
 import { soundscape, type SoundMilestoneKind } from "./soundscape";
 import "./timeline-deck.css";
+import { CameraMenu, ChevronDownIcon, SHOWCASE_CAMERA_BOOKMARKS, type ShowcaseCameraPreset } from "./ui/camera-menu";
+export { SHOWCASE_CAMERA_BOOKMARKS, type ShowcaseCameraPreset } from "./ui/camera-menu";
 
 /* ────────────────────────────────────────────────────────────────────────── */
 /* Public types                                                              */
@@ -163,22 +165,6 @@ export function formatGapRatio(ratio: number): string {
   return `${ratio.toFixed(2)}×`;
 }
 
-/** Curated Cities: Skylines-style showcase camera bookmarks & Camera Director presets. */
-export type ShowcaseCameraPreset = "overview" | "citadel" | "harbor" | "street" | "suburbs" | "isometric" | "free_orbit";
-
-export const SHOWCASE_CAMERA_BOOKMARKS: readonly {
-  id: ShowcaseCameraPreset;
-  label: string;
-  subtitle: string;
-  keyHint?: string;
-}[] = [
-  { id: "overview", label: "Isometric", subtitle: "Grand Metropolis Valley", keyHint: "I" },
-  { id: "harbor", label: "Harbor View", subtitle: "Riverfront, Bridges & Port", keyHint: "H" },
-  { id: "citadel", label: "Citadel Piazza", subtitle: "Eridu Sovereign Citadel" },
-  { id: "street", label: "Street Life", subtitle: "Sunlit Promenade & Carts" },
-  { id: "suburbs", label: "Suburban Fringe", subtitle: "Skyline Taper & Countryside" },
-];
-
 export interface BottomTimelineDeckProps {
   /** Active run source id (used for Act I cached-day scrub throttling). */
   sourceId: string;
@@ -217,6 +203,9 @@ export interface BottomTimelineDeckProps {
   /** Curated 1-click Cities: Skylines showcase camera presets rendered inside the `Camera ▾` Director menu. */
   onSelectCameraPreset?: (preset: ShowcaseCameraPreset) => void;
   activeCameraPreset?: ShowcaseCameraPreset | null;
+  /** Opt-in documentary Auto-camera state & toggle (defaults off; disengages on manual pan/drag/scroll). */
+  autoCamera?: boolean;
+  onToggleAutoCamera?: (enabled: boolean) => void;
   /** Camera Director modes (Cinematic Tour, Follow Agent, Free Orbit). */
   cinematicTourActive?: boolean;
   onToggleCinematicTour?: () => void;
@@ -352,26 +341,6 @@ export function formatNamedAgentText(
       if (!hit || hit.nickname === hit.seatId) return full;
       return `${hit.nickname} (${hit.seatId})`;
     });
-}
-
-/** Resolve a human-readable followed agent label ensuring house name + canonical seat ID appear together. */
-function formatFollowedLabel(
-  raw: string | null | undefined,
-  agents?: ReadonlyArray<{ seat: string; index: number }>,
-): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (!agents || agents.length === 0) return trimmed;
-  if (/\(Agent-\d+\)/.test(trimmed)) return trimmed;
-  const matched = agents.find((a) => {
-    const nick = getAgentColorIdentity(a.seat, a.index).nickname;
-    return a.seat === trimmed || agentName(a.seat) === trimmed || nick === trimmed;
-  });
-  if (!matched) return trimmed;
-  const nick = getAgentColorIdentity(matched.seat, matched.index).nickname;
-  const sid = agentName(matched.seat);
-  return nick === sid ? nick : `${nick} (${sid})`;
 }
 
 /** Returns `summary` only when it adds distinct information beyond `label` (avoids "Signals Signals ON"). */
@@ -788,21 +757,6 @@ function loadPrefs(): DeckPrefs {
 
 let deckUid = 0;
 
-/** Crisp 12px chevron matching North Marginalia Tools ▾ */
-function ChevronDownIcon({ open = false, className = "" }: { open?: boolean; className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 12 12"
-      width="12"
-      height="12"
-      aria-hidden="true"
-      class={`etd-chevron${open ? " is-open" : ""}${className ? ` ${className}` : ""}`}
-    >
-      <path d="M2.5 4.25L6 7.75L9.5 4.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-    </svg>
-  );
-}
-
 /* ────────────────────────────────────────────────────────────────────────── */
 /* Lane: the HUGE scrub track (shared by Act I & Act II)                     */
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -955,7 +909,7 @@ function DeckLane(props: DeckLaneProps) {
     const labels: Array<{ pct: number; text: string; edge?: "start" | "end" }> = [];
     const startPct = slotCenterPct(startDay, startDay, endDay);
     const endPct = slotCenterPct(endDay, startDay, endDay);
-    labels.push({ pct: startPct, text: `D${startDay}`, edge: "start" });
+    labels.push({ pct: startPct, text: `${startDay}`, edge: "start" });
     if (endDay > startDay) {
       for (let d = Math.ceil(startDay / major) * major; d <= endDay; d += major) {
         if (d === startDay || d === endDay) continue;
@@ -964,7 +918,7 @@ function DeckLane(props: DeckLaneProps) {
         if (Math.abs(pct - startPct) < 4.5 || Math.abs(pct - endPct) < 4.5) continue;
         labels.push({ pct, text: `${d}` });
       }
-      labels.push({ pct: endPct, text: `D${endDay}`, edge: "end" });
+      labels.push({ pct: endPct, text: `${endDay}`, edge: "end" });
     }
     return { minor, majors, labels };
   }, [n, startDay, endDay, startCap, endCap]);
@@ -1408,7 +1362,7 @@ export function buildProductionChartSvg(opts: {
   for (let d = Math.ceil(opts.startDay / major) * major; d <= opts.endDay; d += major) xTickDays.add(d);
   for (const d of xTickDays) {
     const tx = xOfDay(d);
-    const label = d === opts.startDay || d === opts.endDay ? `D${d}` : String(d);
+    const label = String(d);
     parts.push(
       `<text x="${tx.toFixed(1)}" y="${py + ph + 18}" text-anchor="middle" fill="${muted}" font-family="${font}" font-size="11" font-weight="700">${escSvg(label)}</text>`,
     );
@@ -1755,6 +1709,15 @@ function ProductionStage(props: ProductionStageProps) {
     act, effScale, metricName, startDay, totalDays, hasLiveHorizon, liveCommitted, valueOf, yScale, isSigned,
     rivalSeriesList, rivalEndLabels,
   ]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const h = tab === "sectors" ? "302px" : "284px";
+    document.documentElement.style.setProperty("--stage-h", h);
+    return () => {
+      document.documentElement.style.setProperty("--stage-h", "0px");
+    };
+  }, [tab]);
 
   return (
     <section
@@ -2413,6 +2376,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
     canStepBack = true, canStepForward = true, loadFailed = false,
     onTogglePlay, onSetSpeed, onStepBack, onStepForward,
     tourCount = 0, tourIndex = -1, onStepTour, onSelectCameraPreset, activeCameraPreset = null,
+    autoCamera = false, onToggleAutoCamera,
     cinematicTourActive = false, onToggleCinematicTour,
     followAgentActive = false, followedAgentLabel = null, onToggleFollowAgent,
     freeOrbitActive = false, onResetFreeOrbit,
@@ -2853,7 +2817,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             <span class="etd-day">
               <small>Day</small>
               <b>{displayDay ?? "—"}</b>
-              {!loadFailed && <span>/ {denominator}</span>}
+              {!loadFailed && <span>of {denominator}</span>}
             </span>
             <Button
               variant="ghost"
@@ -2870,7 +2834,19 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
 
           {!hideScoreReadout && (
             <div class="etd-score-strip" aria-live="polite">
-              <span class="etd-score-val" data-act2-score="dock">
+              <span
+                class="etd-score-val"
+                data-act2-score="dock"
+                tabIndex={0}
+                title={
+                  inAct2
+                    ? `Score ${md?.dayScoreText ?? "—"} · Act II rules running`
+                    : shownScore != null
+                      ? `Score ${fmtStat(shownScore)} (recorded city wealth minus starting endowment)`
+                      : "Score unavailable"
+                }
+              >
+                <span class="etd-score-lbl">Score </span>
                 {inAct2 ? (md?.dayScoreText ?? "—") : shownScore != null ? fmtStat(shownScore) : "—"}
               </span>
               {inAct2 && md?.status === "ok" && md.multVsD100Text && md.multVsD100Text !== "—" && (
@@ -2884,7 +2860,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                   data-act2-honesty="day100"
                   title={formatAct2TradeNotice()}
                 >
-                  City · Day {safeTotal} layout
+                  Act II · rules running · layout frozen at day {safeTotal}
                 </span>
               )}
             </div>
@@ -2968,9 +2944,6 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                     </>
                   ) : "Act I"}
                 </ToggleGroupItem>
-                <span class="etd-era-gate-mark" aria-hidden="true" title={`Day ${safeTotal} Inference Shutoff threshold`}>
-                  D{safeTotal}
-                </span>
                 {!hasAct2 && !isLiveRun && canTriggerAfterlife && onTriggerAfterlife ? (
                   <ToggleGroupItem
                     pressed={false}
@@ -2995,7 +2968,17 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                     }
                     className="etd-era-act2"
                   >
-                    {inAct2 ? "Code Alone" : "Agents Removed"}
+                    {inAct2 ? (
+                      <>
+                        <span class="etd-act-long">Act II · rules running</span>
+                        <span class="etd-act-short">Act II</span>
+                      </>
+                    ) : (
+                      <>
+                        <span class="etd-act-long">Continue without agents · days {safeTotal + 1}–{act2TargetDay}</span>
+                        <span class="etd-act-short">Act II · days {safeTotal + 1}–{act2TargetDay}</span>
+                      </>
+                    )}
                   </ToggleGroupItem>
                 )}
               </ToggleGroup>
@@ -3036,180 +3019,30 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
         <Separator orientation="vertical" className="etd-group-sep" />
 
         <div class="etd-group etd-group--presentation" role="group" aria-label="Presentation controls">
-          {(onStartStoryWalkthrough || onSelectCameraPreset || onToggleCinematicTour || onToggleFollowAgent || onResetFreeOrbit || (tourCount > 0 && onStepTour)) && (
-            <div class="etd-tour-wrap" ref={tourMenuRef}>
-              <Button
-                variant={tourMenuOpen || storyWalkthroughActive || cinematicTourActive || followAgentActive || tourIndex >= 0 || activeCameraPreset != null ? "outline" : "ghost"}
-                size="sm"
-                className={`etd-tour-trigger${tourMenuOpen || storyWalkthroughActive || cinematicTourActive || followAgentActive || tourIndex >= 0 || activeCameraPreset != null ? " is-active" : ""}`}
-                disabled={transportDisabled && !onSelectCameraPreset && !onStartStoryWalkthrough && !onToggleCinematicTour && !onToggleFollowAgent && !onResetFreeOrbit}
-                aria-haspopup="menu"
-                aria-expanded={tourMenuOpen}
-                onClick={() => setTourMenuOpen((v) => !v)}
-                title="Camera Director — modes (T/F/O), showcase views (I/H), story walkthrough & milestones"
-              >
-                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="etd-cam-ico">
-                  <rect x="2" y="4.2" width="8.6" height="7.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35" />
-                  <path d="M10.6 6.6 L14 4.8 L14 11.2 L10.6 9.4 Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
-                </svg>
-                <span>
-                  {followAgentActive
-                    ? "Following"
-                    : cinematicTourActive
-                      ? "Touring"
-                      : tourIndex >= 0
-                        ? `Tour ${tourIndex + 1}/${tourCount}`
-                        : "Camera"}
-                </span>
-                <ChevronDownIcon open={tourMenuOpen} className="etd-tour-caret" />
-              </Button>
-              {tourMenuOpen && (
-                <div class="etd-tour-pop" role="menu" aria-label="Camera Director">
-                  {(onToggleCinematicTour || onToggleFollowAgent || onResetFreeOrbit) && (
-                    <div class="etd-tour-sec is-modes">
-                      <span class="etd-tour-eyebrow">Camera Director</span>
-                      {onToggleCinematicTour && (
-                        <button
-                          type="button"
-                          role="menuitemcheckbox"
-                          aria-checked={cinematicTourActive}
-                          class={`etd-tour-item${cinematicTourActive ? " is-active" : ""}`}
-                          onClick={() => {
-                            soundscape.playCameraSwoop();
-                            onToggleCinematicTour();
-                            setTourMenuOpen(false);
-                          }}
-                        >
-                          <span class="etd-tour-mark" aria-hidden="true" />
-                          <span class="etd-tour-txt">
-                            <b>Cinematic Tour</b>
-                            <small>{cinematicTourActive ? "Auto-orbit active · click to stop" : "Slow sweeping showcase orbit"}</small>
-                          </span>
-                          <kbd class="etd-kbd">T</kbd>
-                          {cinematicTourActive && <span class="etd-tour-check" aria-hidden="true">✓</span>}
-                        </button>
-                      )}
-                      {onToggleFollowAgent && (
-                        <button
-                          type="button"
-                          role="menuitemcheckbox"
-                          aria-checked={followAgentActive}
-                          class={`etd-tour-item${followAgentActive ? " is-active" : ""}`}
-                          onClick={() => {
-                            soundscape.playCameraSwoop();
-                            onToggleFollowAgent();
-                            setTourMenuOpen(false);
-                          }}
-                        >
-                          <span class="etd-tour-mark" aria-hidden="true" />
-                          <span class="etd-tour-txt">
-                            <b>Follow Agent</b>
-                            <small>{followAgentActive && followedAgentLabel ? `Tracking ${formatFollowedLabel(followedAgentLabel, frame?.agents)}` : "Lock camera onto a citizen POV"}</small>
-                          </span>
-                          <kbd class="etd-kbd">F</kbd>
-                          {followAgentActive && <span class="etd-tour-check" aria-hidden="true">✓</span>}
-                        </button>
-                      )}
-                      {onResetFreeOrbit && (
-                        <button
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={freeOrbitActive}
-                          class={`etd-tour-item${freeOrbitActive ? " is-active" : ""}`}
-                          onClick={() => {
-                            soundscape.playUiTick();
-                            onResetFreeOrbit();
-                            setTourMenuOpen(false);
-                          }}
-                        >
-                          <span class="etd-tour-mark" aria-hidden="true" />
-                          <span class="etd-tour-txt">
-                            <b>Free Orbit</b>
-                            <small>Manual pan, rotate &amp; zoom</small>
-                          </span>
-                          <kbd class="etd-kbd">O</kbd>
-                          {freeOrbitActive && <span class="etd-tour-check" aria-hidden="true">✓</span>}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {onSelectCameraPreset && (
-                    <div class="etd-tour-sec">
-                      <span class="etd-tour-eyebrow">Signature Views</span>
-                      {SHOWCASE_CAMERA_BOOKMARKS.map((bm) => {
-                        const isCur = activeCameraPreset === bm.id || (bm.id === "overview" && activeCameraPreset === "isometric");
-                        return (
-                          <button
-                            key={bm.id}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={isCur}
-                            class={`etd-tour-item${isCur ? " is-active" : ""}`}
-                            onClick={() => {
-                              soundscape.playCameraSwoop();
-                              onSelectCameraPreset(bm.id);
-                              setTourMenuOpen(false);
-                            }}
-                          >
-                            <span class="etd-tour-mark" aria-hidden="true" />
-                            <span class="etd-tour-txt">
-                              <b>{bm.label}</b>
-                              <small>{bm.subtitle}</small>
-                            </span>
-                            {bm.keyHint && <kbd class="etd-kbd">{bm.keyHint}</kbd>}
-                            {isCur && <span class="etd-tour-check" aria-hidden="true">✓</span>}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {onStartStoryWalkthrough && (
-                    <div class="etd-tour-sec is-story">
-                      <span class="etd-tour-eyebrow">Interactive Explainer</span>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        class={`etd-tour-item is-story-btn${storyWalkthroughActive ? " is-active" : ""}`}
-                        onClick={() => {
-                          soundscape.playUiTick();
-                          onStartStoryWalkthrough();
-                          setTourMenuOpen(false);
-                        }}
-                      >
-                        <span class="etd-tour-play" aria-hidden="true">✦</span>
-                        <span class="etd-tour-txt">
-                          <b>Why Policies Compound (4-Beat Story)</b>
-                          <small>Act I Policies → Trade → Running on Code Alone</small>
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                  {tourCount > 0 && onStepTour && (
-                    <div class="etd-tour-sec is-guided">
-                      <span class="etd-tour-eyebrow">Timeline Milestones</span>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        class="etd-tour-item is-step"
-                        disabled={transportDisabled}
-                        onClick={() => {
-                          if (transportDisabled) return;
-                          soundscape.playUiTick();
-                          onStepTour();
-                          setTourMenuOpen(false);
-                        }}
-                      >
-                        <span class="etd-tour-play" aria-hidden="true">▸</span>
-                        <span class="etd-tour-txt">
-                          <b>{tourIndex >= 0 ? `Next Milestone (${tourIndex + 1}/${tourCount})` : "Step Guided Tour"}</b>
-                          <small>Jump across recorded turning points</small>
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+          {(onStartStoryWalkthrough || onSelectCameraPreset || onToggleAutoCamera || onToggleCinematicTour || onToggleFollowAgent || onResetFreeOrbit || (tourCount > 0 && onStepTour)) && (
+            <CameraMenu
+              open={tourMenuOpen}
+              setOpen={setTourMenuOpen}
+              wrapRef={tourMenuRef}
+              transportDisabled={transportDisabled}
+              agents={frame?.agents}
+              tourCount={tourCount}
+              tourIndex={tourIndex}
+              onStepTour={onStepTour}
+              onSelectCameraPreset={onSelectCameraPreset}
+              activeCameraPreset={activeCameraPreset}
+              autoCamera={autoCamera}
+              onToggleAutoCamera={onToggleAutoCamera}
+              cinematicTourActive={cinematicTourActive}
+              onToggleCinematicTour={onToggleCinematicTour}
+              followAgentActive={followAgentActive}
+              followedAgentLabel={followedAgentLabel}
+              onToggleFollowAgent={onToggleFollowAgent}
+              freeOrbitActive={freeOrbitActive}
+              onResetFreeOrbit={onResetFreeOrbit}
+              onStartStoryWalkthrough={onStartStoryWalkthrough}
+              storyWalkthroughActive={storyWalkthroughActive}
+            />
           )}
 
           <Button

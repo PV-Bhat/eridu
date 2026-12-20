@@ -21,8 +21,36 @@ const _e = new Euler();
 const _s = new Vector3();
 const _v = new Vector3();
 const _c = new Color();
+const _edge = new Vector3();
+const _faceNormal = new Vector3();
+const triangleCorners = [0, 1, 2] as const;
+const quadCorners = [0, 1, 2, 0, 2, 3] as const;
 
 export type Point = readonly [number, number, number];
+export type UV = readonly [number, number];
+export interface AuthoredLod {
+  body: BufferGeometry;
+  roof?: BufferGeometry;
+}
+
+export interface AssetAnchors {
+  pharosLantern?: { x: number; y: number; z: number; radius?: number; height?: number };
+}
+
+// Keep the sockets and authored meshes visible through the existing lazy registries.
+declare module "./types" {
+  interface AssetBundle {
+    anchors?: AssetAnchors;
+    lod1?: AuthoredLod;
+    lod2?: AuthoredLod;
+  }
+}
+
+export interface FaceFinish {
+  /** One value per corner, in polygon order (before the quad is triangulated). */
+  uv?: readonly UV[];
+  ao?: readonly number[];
+}
 
 /** Sentinel indicating "use the owning material's default texture" (`aTexLayer = 0.0` on GPU). */
 export const TEX_LAYER_NONE = 0;
@@ -58,6 +86,11 @@ export const TEX_LAYER = {
   MEADOW: 20,
   LOAM: 21,
   COASTAL_ROCK: 22,
+  TRAVERTINE_TRIM: 23,
+  TRAVERTINE_RUSTICATED: 24,
+  MARBLE_POLYCHROME: 25,
+  WINDOW_GLASS: 26,
+  SHUTTER_TIMBER: 27,
 } as const;
 
 export type TexLayerId = (typeof TEX_LAYER)[keyof typeof TEX_LAYER];
@@ -87,7 +120,7 @@ export class MeshComposer {
   private positions: number[] = [];
   private normals: number[] = [];
   private colors: number[] = [];
-  private panes: number[] = [];
+  private uvOverrides: number[] = [];
   private texLayers: number[] = [];
   private activeTexLayer: number = TEX_LAYER_NONE;
 
@@ -129,7 +162,7 @@ export class MeshComposer {
     if (colorHex === PALETTE.windowGlass && src instanceof BoxGeometry) {
       const uv = nonIdx.getAttribute("uv");
       const start = this.positions.length / 3;
-      for (let i=0; i<uv.count; i++) this.panes.push(start+i,64+uv.getX(i),uv.getY(i));
+      for (let i=0; i<uv.count; i++) this.uvOverrides.push(start+i,64+uv.getX(i),uv.getY(i));
     }
 
     _p.set(t.x ?? 0, t.y ?? 0, t.z ?? 0);
@@ -189,21 +222,25 @@ export class MeshComposer {
   }
 
   /** A flat triangle or convex quad. Supply vertices counterclockwise from outside. */
-  face(hex: number, a: Point, b: Point, c: Point, d?: Point, texLayer?: number): this {
-    const n = new Vector3().subVectors(new Vector3(...b), new Vector3(...a))
-      .cross(new Vector3().subVectors(new Vector3(...c), new Vector3(...a))).normalize();
-    if (hex === PALETTE.windowGlass && d) {
+  face(hex: number, a: Point, b: Point, c: Point, d?: Point, texLayer?: number, finish?: FaceFinish): this {
+    const n = _faceNormal.set(b[0]-a[0], b[1]-a[1], b[2]-a[2])
+      .cross(_edge.set(c[0]-a[0], c[1]-a[1], c[2]-a[2])).normalize();
+    if (hex === PALETTE.windowGlass && d && !finish?.uv) {
       // Preserve the shared night-glazing shader's local 0..1 pane coordinates.
       const offset = this.positions.length / 3;
-      this.panes.push(offset,64,0, offset+1,65,0, offset+2,65,1, offset+3,64,0, offset+4,65,1, offset+5,64,1);
+      this.uvOverrides.push(offset,64,0, offset+1,65,0, offset+2,65,1, offset+3,64,0, offset+4,65,1, offset+5,64,1);
     }
     const col = _c.setHex(hex);
-    const light = 0.91 + 0.09 * n.y;
+    const light = finish ? 1 : 0.91 + 0.09 * n.y;
     const layer = texLayer ?? this.activeTexLayer;
-    for (const p of d ? [a, b, c, a, c, d] : [a, b, c]) {
+    for (const i of d ? quadCorners : triangleCorners) {
+      const p = i === 0 ? a : i === 1 ? b : i === 2 ? c : d!;
+      const uv = finish?.uv?.[i];
+      if (uv) this.uvOverrides.push(this.positions.length / 3, uv[0], uv[1]);
+      const k = light * (finish?.ao?.[i] ?? 1);
       this.positions.push(...p);
       this.normals.push(n.x, n.y, n.z);
-      this.colors.push(col.r * light, col.g * light, col.b * light);
+      this.colors.push(col.r * k, col.g * k, col.b * k);
       this.texLayers.push(layer);
     }
     return this;
@@ -429,16 +466,16 @@ export class MeshComposer {
       }
     }
 
-    for (let i=0; i<this.panes.length; i+=3) {
-      const j = this.panes[i]! * 2;
-      uvArr[j] = this.panes[i+1]!;
-      uvArr[j+1] = this.panes[i+2]!;
+    for (let i=0; i<this.uvOverrides.length; i+=3) {
+      const j = this.uvOverrides[i]! * 2;
+      uvArr[j] = this.uvOverrides[i+1]!;
+      uvArr[j+1] = this.uvOverrides[i+2]!;
     }
     const texLayerArr = new Float32Array(vCount);
     for (let i = 0; i < vCount; i++) {
       const raw = this.texLayers[i] ?? TEX_LAYER.NONE;
       // Preserve both base PBR layers (`1..22`) and roof-tint-flagged layers (`32..54` = base + 32).
-      texLayerArr[i] = (raw >= 1 && raw <= 22) || (raw >= 32 && raw <= 54) ? Math.floor(raw) : 0;
+      texLayerArr[i] = (raw >= 1 && raw <= 27) || (raw >= 32 && raw <= 59) ? Math.floor(raw) : 0;
     }
     geo.setAttribute("position", new BufferAttribute(posArr, 3));
     geo.setAttribute("normal", new BufferAttribute(normArr, 3));

@@ -22,7 +22,7 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme]) {
     --bg: #1d1914; --panel: #26211a; --raised: #2e2820; --ink: #efe5d2; --muted: #a8977f; --faint: #6f6252;
     --line: #3d352a; --lapis: #8aa8e6; --terra: #e8845c; --reed: #9cbc6a; --gold: #e0b84c; --warn: #e0a548;
     --fail: #f07068; --unproved: #f07068; color-scheme: dark;

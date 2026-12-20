@@ -97,6 +97,7 @@ import {
   DEFAULT_ATMOSPHERE_PRESET,
   DEFAULT_OBSERVATORY_STATE,
   DEFAULT_ROAD_APPEARANCE,
+  IMPERIAL_MONUMENTS_SHOWCASE_ID,
   MAX_BUILDING_LEVEL,
   MAX_CART_LEVEL,
   ROAD_APPEARANCES,
@@ -159,7 +160,6 @@ if (typeof window !== "undefined") {
   }
 }
 import { buildAgentIdentityMap, getAgentColorIdentity, type AgentColorIdentity } from "./agent-palette";
-import type { MannequinHeadshot as MannequinHeadshotType } from "./avatar-mannequin";
 import type { CivilizationHub as CivilizationHubType, HubSection } from "./civilization-hub";
 import type { BlueprintStudioModal as BlueprintStudioModalType } from "./blueprint-studio";
 import type {
@@ -174,66 +174,22 @@ import type { AgentWakeTracePanel as AgentWakeTracePanelType } from "./wake-trac
 import type { StoryWalkthroughCard as StoryWalkthroughCardType, StoryWalkthroughContext } from "./story-walkthrough";
 import type { StudioCardMeta, StudioCardRivalGap } from "./studio-card";
 import type { FindingsModal as FindingsModalType, FindingsModalHelpers } from "./findings-modal";
+// Sprint 8 Phase 0 — extracted modules (see docs/SPRINT8_FABLE_UI_MASTER_PLAN.md Part IV).
+import { CityCraftPanel } from "./studio/city-craft-panel";
+import { type AfterlifeLoadState, type CharacterCardTab, cleanPolicyActions, commodityColor, deriveArchetypeFromRoles, formatCompact, formatDeliveryLabel, formatRegimeBadge, formatValidationReason, hasValidAfterlifeTelemetry, humanizeIdentifier, humanizePolicyName, type MaybeValidatedSeries, type ObservatoryModalTab, type PieSlice, pluralize, resolveMachineDayDisplay, rollupPieSlices, type SelectedCartStatus, type TimelineDayPoint, ZONE_META, type ZoneSummary } from "./hud-model";
+import { createLazyModal } from "./ui/kit/lazy-modal";
+import { ScoresModal } from "./ui/economy/economy-page";
+import { ShipmentInspectorHost } from "./ui/shipment/shipment-inspector";
+import { BuildingInspectorCard } from "./ui/inspector/building-inspector";
+import { AgentInspectorDrawer, type EastFolioTab } from "./ui/inspector/agent-inspector";
+import { PreviewBanner, type FolioPage } from "./ui/kit";
+import { AchievementsPage } from "./ui/achievements/achievements-page";
+import { resolveRecordedCityTier, resolveUnlockedWonders, resolveWonderReachedDay } from "./ui/achievements/milestones";
+import { AgentsRosterSidebar } from "./ui/agents-roster-sidebar";
+import { ChronicleFeed, cleanGovernorLabel, type ChronicleCategory, type ChronicleEventItem } from "./ui/chronicle-feed";
+import { GOOD_ORDER, type GoodId } from "./assets/icons";
+export { type AfterlifeLoadState, aggregateCityEconomy, buildingMixFromRoles, type CharacterCardTab, type CityEconomySummary, cleanPolicyActions, commodityColor, computeGiniAndTopShare, deriveArchetypeFromRoles, formatCompact, formatDeliveryLabel, formatRegimeBadge, formatValidationReason, type GoodsAmount, hasValidAfterlifeTelemetry, humanizeIdentifier, humanizePolicyName, type LeaderboardSortKey, type MachineDayDisplay, niceDayTicks, type ObservatoryModalTab, type PieSlice, pluralize, policiesRelatedToRole, rankAgentsByMetric, type RankedAgentRow, resolveMachineDayDisplay, rollupPieSlices, type RunHistoryData, type SelectedCartStatus, type StatSeries, type TimelineDayPoint, trajectoryDayFromRatio, trendLogTransform, wealthCompositionOf, type WealthCompositionSlice, type ZoneSummary } from "./hud-model";
 
-/** Zero-dependency Preact lazy component wrapper for dynamic-import code splitting (carves ~500 KB out of main.js). */
-function createLazyModal<P extends object>(
-  loader: () => Promise<(props: P) => ReturnType<typeof CivilizationHubType> | null>,
-  label: string,
-) {
-  type CompFn = (props: P) => ReturnType<typeof CivilizationHubType> | null;
-  let cached: CompFn | null = null;
-  let inflight: Promise<CompFn> | null = null;
-  const preload = (): Promise<CompFn> => {
-    if (cached) return Promise.resolve(cached);
-    if (!inflight) {
-      inflight = loader().then((fn) => {
-        cached = fn;
-        return fn;
-      });
-    }
-    return inflight;
-  };
-  function LazyModalWrapper(props: P) {
-    const [box, setBox] = useState<{ fn: CompFn } | null>(() => (cached ? { fn: cached } : null));
-    const [failed, setFailed] = useState(false);
-    useEffect(() => {
-      if (cached) {
-        setBox({ fn: cached });
-        return;
-      }
-      let alive = true;
-      preload()
-        .then((fn) => {
-          if (alive) setBox({ fn });
-        })
-        .catch(() => {
-          inflight = null;
-          if (alive) setFailed(true);
-        });
-      return () => {
-        alive = false;
-      };
-    }, []);
-    if (box) {
-      const Resolved = box.fn;
-      return <Resolved {...props} />;
-    }
-    if (failed) {
-      return (
-        <div class="obs-lazy-loading" role="status" style="position:fixed;right:20px;bottom:84px;z-index:80;padding:8px 12px;background:var(--surface-elevated);border:1px solid var(--border-strong);border-radius:6px;font:500 12px/1.3 var(--font-sans);color:var(--foreground);">
-          Failed to load {label}
-        </div>
-      );
-    }
-    return (
-      <div class="obs-lazy-loading" role="status" aria-live="polite" style="position:fixed;right:20px;bottom:84px;z-index:80;padding:7px 12px;background:var(--surface-elevated);border:1px solid var(--border-strong);border-radius:6px;font:500 12px/1.3 var(--font-sans);color:var(--muted-foreground);">
-        Loading {label}…
-      </div>
-    );
-  }
-  LazyModalWrapper.preload = preload;
-  return LazyModalWrapper;
-}
 
 const prefetchCitizensHub = () => {
   void Promise.all([import("./civilization-hub"), import("./civilization-hub.css")]);
@@ -300,11 +256,6 @@ const CustomFilterPanel = createLazyModal<Parameters<typeof CustomFilterPanelTyp
   "Custom Filter",
 );
 
-const MannequinHeadshot = createLazyModal<Parameters<typeof MannequinHeadshotType>[0]>(
-  () => import("./avatar-mannequin").then((m) => m.MannequinHeadshot),
-  "Portrait",
-);
-
 const CinemaBrandOverlay = createLazyModal<Parameters<typeof CinemaBrandOverlayType>[0]>(
   () => import("./cinema-brand-overlay").then((m) => m.CinemaBrandOverlay),
   "Brand",
@@ -343,7 +294,8 @@ import {
 import { Button, Separator, TabsList, TabsTrigger } from "./ui/primitives";
 import { deriveCanonicalCitizenRole, formatArchivalTitle } from "./ui/citizen-metrics";
 import { deriveFollowTelemetry, FollowTelemetryCard } from "./ui/follow-telemetry";
-import { formatAgentMentions, formatCastleLevelTag, isCivicProvenanceBuilding, MonumentProvenancePopover, resolveAct2TransitionBeats, resolveRecordedCastleLevel } from "./ui/monument-provenance"; import "./ui/monument-provenance.css";
+import { formatAgentMentions, formatCastleLevelTag, resolveAct2TransitionBeats, resolveRecordedCastleLevel } from "./ui/monument-provenance"; import "./ui/monument-provenance.css";
+import { ProclamationScrolls } from "./ui/proclamation-scrolls"; import type { PickedLivingEntity } from "./walker-dialogue"; import { setClickSfxMuted } from "./audio/click-sfx";
 import { deriveBeats, deriveMachineBeats, extractRunStoryBeats, summarizeSeek, type StoryBeat } from "./story-beats";
 import {
   createDirectorState,
@@ -373,6 +325,7 @@ import type {
   ProjectedOverlayArcCallout,
 } from "./scene";
 import "./prototype.css";
+import "./ui/inspector/inspector-frame.css";
 import type { CityStudy as CityStudyType, JourneyButton as JourneyButtonType } from "./city-study";
 const CityStudy = createLazyModal<Parameters<typeof CityStudyType>[0]>(
   () => Promise.all([import("./city-study"), import("./city-study.css")]).then(([m]) => m.CityStudy),
@@ -477,8 +430,6 @@ const INFO_VIEWS: readonly { id: InfoView; label: string; short: string; key: st
 export type SignalFilterMode = ObservatoryState["signalFilter"];
 export type TradeProducerGood = ObservatoryState["tradeProducerGood"];
 export type SocialFeedFilter = "all" | "posts" | "chat" | "today";
-export type CharacterCardTab = "talk" | "board" | "actions" | "policies" | "signals" | "trace";
-export type ObservatoryModalTab = "overview" | "trends" | "matrix";
 
 const SIGNAL_FILTER_OPTIONS: readonly { id: SignalFilterMode; label: string }[] = [
   { id: "all", label: "All Sensing" },
@@ -606,41 +557,8 @@ export function inferStyleFromSourceId(sourceId: string | null | undefined): Arc
   return m ? (m[1] as ArchitecturalStyleId) : null;
 }
 
-/** High-contrast commodity color hex CSS matched 1:1 with 3D Trade map & producer highlights. */
-export function commodityColor(good: string): string {
-  const key = good.toLowerCase();
-  if (key === "coin") return "#986c16";
-  const hex = COMMODITY_HEX[key];
-  if (hex !== undefined) return `#${hex.toString(16).padStart(6, "0")}`;
-  return GOOD_COLOR[good] ?? "#94a3b8";
-}
 
-/** Humanize a policy identifier (single-word or snake_case/kebab-case) into clean Title Case ("expand" -> "Expand", "castle_furniture" -> "Castle Furniture"). */
-export function humanizePolicyName(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return "";
-  return trimmed
-    .split(/[_\-\s]+/)
-    .filter(Boolean)
-    .map((w) => (/[A-Z]/.test(w.slice(1)) ? w : w[0]!.toUpperCase() + w.slice(1)))
-    .join(" ");
-}
 
-/** Humanize snake_case / Policy identifiers inside action labels & details for clean UI display. */
-export function humanizeIdentifier(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-  return trimmed
-    .replace(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/gi, (tok) =>
-      tok
-        .split("_")
-        .filter(Boolean)
-        .map((w) => w[0]!.toUpperCase() + w.slice(1))
-        .join(" "),
-    )
-    .replace(/^policy:\s*([a-z0-9_-]+)/i, (_, name: string) => `Policy: ${humanizePolicyName(name)}`)
-    .replace(/\bPolicy\s+([a-z][a-z0-9_-]*)\b/g, (_, name: string) => `Policy ${humanizePolicyName(name)}`);
-}
 
 /** Normalize repeated trailing dots/ellipses so truncated text never renders double ellipses ("cover h......"). */
 export function cleanEllipsis(raw: string): string {
@@ -649,37 +567,8 @@ export function cleanEllipsis(raw: string): string {
     .replace(/\s*\.{3}$/g, "…");
 }
 
-/** True 3-decade log10 share-of-peak transform mapping [0.1%, 1%, 10%, 100%] -> [0, 1/3, 2/3, 1]. */
-export function trendLogTransform(val: number, peak: number): number {
-  if (!Number.isFinite(val) || !Number.isFinite(peak) || val <= 0 || peak <= 0) return 0;
-  const ratio = Math.max(1e-3, Math.min(1, val / peak));
-  return Math.max(0, Math.min(1, (Math.log10(ratio) + 3) / 3));
-}
 
-/** Clean English singular/plural formatter ("1 reader" vs "4 readers", "1 build" vs "3 builds"). */
-export function pluralize(count: number, singular: string, plural?: string): string {
-  const abs = Math.abs(count);
-  const unit = abs === 1 ? singular : (plural ?? `${singular}s`);
-  return `${count} ${unit}`;
-}
 
-/** Exact clean X-axis day ticks (e.g. [1, 20, 40, 60, 80, 100] for a 100-day run). */
-export function niceDayTicks(minDay: number, maxDay: number): number[] {
-  const lo = Math.round(minDay);
-  const hi = Math.round(maxDay);
-  if (hi <= lo) return [lo];
-  const span = hi - lo;
-  const step = span >= 70 ? 20 : span >= 30 ? 10 : span >= 15 ? 5 : span >= 6 ? 2 : 1;
-  const ticks: number[] = [lo];
-  const first = Math.ceil((lo + 1) / step) * step;
-  for (let d = first; d < hi; d += step) {
-    if (d - lo >= step * 0.45 && hi - d >= step * 0.45) {
-      ticks.push(d);
-    }
-  }
-  if (ticks[ticks.length - 1] !== hi) ticks.push(hi);
-  return ticks;
-}
 
 const TRADE_PRODUCER_OPTIONS: readonly { id: TradeProducerGood; label: string; color?: string }[] = [
   { id: "none", label: "Off" },
@@ -692,18 +581,6 @@ const TRADE_PRODUCER_OPTIONS: readonly { id: TradeProducerGood; label: string; c
   { id: "wine", label: "Wine", color: commodityColor("wine") },
 ];
 
-const RPG_ACTION_BADGE: Record<AgentActionLogItem["kind"], { label: string; cls: string }> = {
-  built: { label: "+ BUILT", cls: "chg-built" },
-  upgraded: { label: "↑ UPGRADED", cls: "chg-upgraded" },
-  removed: { label: "× REMOVED", cls: "chg-removed" },
-  transfer: { label: "→ SENT / SOLD", cls: "chg-transfer" },
-  "policy-new": { label: "★ NEW POLICY", cls: "chg-pol-new" },
-  "policy-edit": { label: "✎ EDITED", cls: "chg-pol-edit" },
-  "policy-del": { label: "× DEL POLICY", cls: "chg-pol-del" },
-  message: { label: "✉ TALK", cls: "chg-msg" },
-  refused: { label: "! REFUSED", cls: "chg-refused" },
-  other: { label: "• ACTION", cls: "chg-other" },
-};
 
 const POLICY_METRICS: readonly { id: PolicyMetric; label: string; unit: string }[] = [
   { id: "policies", label: "Policies", unit: "policies" },
@@ -730,31 +607,27 @@ const ZOOMS: readonly { id: ZoomTier; label: string; lodLabel: string; key: stri
   { id: "macro", label: "Region", lodLabel: "Regional Map", key: "C" },
 ];
 
-const ZONE_META: readonly { zone: RoleZone; label: string; color: string; maxCap: number }[] = [
-  { zone: "core", label: "Houses", color: "#22c55e", maxCap: 4 },
-  { zone: "workshop", label: "Workshops", color: "#f59e0b", maxCap: 3 },
-  { zone: "extractor", label: "Extractors", color: "#0ea5e9", maxCap: 3 },
-  { zone: "guild", label: "Guild Halls", color: "#a855f7", maxCap: 3 },
-];
 
 const SPEEDS = [1, 2, 4, 8] as const;
 
-/** Proportional Act I day-advancement cadence (deadline-compensated so 1×/2×/4×/8× scale cleanly even on N=20 cities). */
+/** Living-City Act I day-advancement cadence (contemplative 14s/day at 0.5×, unhurried 8s/day at 1×, fast timelapse at 8×). */
 export function act1PlaybackStepSpec(speed: number, totalDays: number): { ms: number; step: number } {
   const s = Number.isFinite(speed) && speed > 0 ? speed : 1;
-  if (s >= 8) return totalDays > 25 ? { ms: 240, step: 2 } : { ms: 130, step: 1 };
-  if (s >= 4) return { ms: 250, step: 1 };
-  if (s >= 2) return { ms: 500, step: 1 };
-  return { ms: 1000, step: 1 };
+  if (s >= 8) return totalDays > 25 ? { ms: 220, step: 2 } : { ms: 160, step: 1 };
+  if (s >= 4) return { ms: 800, step: 1 };
+  if (s >= 2) return { ms: 2500, step: 1 };
+  if (s < 0.75) return { ms: 14000, step: 1 };
+  return { ms: 8000, step: 1 };
 }
 
-/** Proportional Act II (D101→D400) machine-era cadence across 1×/2×/4×/8×. */
+/** Living-City Act II (D101→D400) machine-era cadence across 0.5×/1×/2×/4×/8×. */
 export function act2PlaybackStepSpec(speed: number): { ms: number; step: number } {
   const s = Number.isFinite(speed) && speed > 0 ? speed : 1;
   if (s >= 8) return { ms: 180, step: 4 };
-  if (s >= 4) return { ms: 200, step: 2 };
-  if (s >= 2) return { ms: 225, step: 1 };
-  return { ms: 450, step: 1 };
+  if (s >= 4) return { ms: 350, step: 2 };
+  if (s >= 2) return { ms: 1000, step: 1 };
+  if (s < 0.75) return { ms: 5600, step: 1 };
+  return { ms: 3200, step: 1 };
 }
 
 /** Lightweight structural signature so unchanged 3.5s live catalog polls never trigger state churn or reset timers. */
@@ -880,38 +753,12 @@ export function filterAndSortRuns(runs: readonly RunOption[], query: RunArchiveQ
   });
 }
 
-/** Human-friendly delivery status copy ("shown" -> "Read", "queued" -> "Pending", "proved" -> "Verified"). */
-export function formatDeliveryLabel(rawState?: string, proved = false, broadcast = false): string {
-  if (broadcast) return "Broadcast";
-  if (proved) return "Verified";
-  const st = (rawState ?? "").trim().toLowerCase();
-  if (st === "shown") return "Read";
-  if (st === "queued") return "Pending";
-  if (st === "expired") return "Expired";
-  if (!st || st === "sent") return "Delivered";
-  return st[0]!.toUpperCase() + st.slice(1);
-}
 
 function isMonochromeLabLogo(labId?: string): boolean {
   // thinkingmachines.svg is natively hollow frost-white (#f1f5f9 with subtle inner fill-opacity)
   return labId === "openai" || labId === "xai" || labId === "anthropic";
 }
 
-/** Exact Gini coefficient [0..1] and Top-1 wealth concentration share [0..100%] across settlement agents. */
-export function computeGiniAndTopShare(values: readonly number[]): { gini: number; top1SharePct: number } {
-  const clean = values.map((v) => (Number.isFinite(v) ? Math.max(0, v) : 0)).sort((a, b) => a - b);
-  const n = clean.length;
-  if (n === 0) return { gini: 0, top1SharePct: 0 };
-  const total = clean.reduce((s, v) => s + v, 0);
-  if (total <= 0) return { gini: 0, top1SharePct: 0 };
-  let weighted = 0;
-  for (let i = 0; i < n; i++) {
-    weighted += (2 * (i + 1) - n - 1) * clean[i]!;
-  }
-  const gini = Math.max(0, Math.min(1, weighted / (n * total)));
-  const top1SharePct = (clean[n - 1]! / total) * 100;
-  return { gini, top1SharePct };
-}
 
 /** Global log10 bar width [4..100%] across the entire Simulation Archive (never rescales when filtering!). */
 export function globalLogBarPct(score: number, minScore: number, maxScore: number): number {
@@ -950,20 +797,6 @@ export function effectiveRunAfterlifeRegime(
   return reg;
 }
 
-/** Human-readable autonomous machine regime badge for Days 100->400 continuation (7-regime 30-day window classifier). */
-export function formatRegimeBadge(
-  regime?: AfterlifeRegime,
-  lastDay?: number | null,
-): { label: string; cls: string } {
-  if (regime === "accelerating") return { label: "Accelerating", cls: "reg-compound" };
-  if (regime === "linear") return { label: "Near-Linear", cls: "reg-steady" };
-  if (regime === "decelerating") return { label: "Decelerating", cls: "reg-decay" };
-  if (regime === "reversal") return { label: lastDay && lastDay < 400 ? `Reversal D${lastDay}` : "Reversal", cls: "reg-stalled" };
-  if (regime === "stalled") return { label: lastDay ? `Stalled D${lastDay}` : "Stalled", cls: "reg-stalled" };
-  if (regime === "incomplete") return { label: lastDay ? `Incomplete · Last recorded D${lastDay}` : "Incomplete", cls: "reg-undef" };
-  if (regime === "undefined") return { label: "Undefined", cls: "reg-undef" };
-  return { label: "—", cls: "reg-none" };
-}
 
 /** Unified Figure 2 tooltip + legend status formatter honoring declining vs flat verified early stops (`Reversal D140` vs `Stalled D163`). */
 export function formatFig2SeriesStatus(
@@ -987,147 +820,9 @@ export function formatFig2SeriesStatus(
   return { effRegime, tooltipRegimeLabel, legendLabel, isVerifiedStall, isIncomplete };
 }
 
-export type AfterlifeLoadState =
-  | { status: "idle"; series: null; error?: undefined }
-  | { status: "loading"; series: null; error?: undefined }
-  | AfterlifeLoadResult;
 
-export interface MachineDayDisplay {
-  status: "loading" | "ok" | "missing" | "error" | "invalid";
-  dayScore: number | null;
-  dayScoreText: string;
-  dailyGain: number | null;
-  dailyGainText: string;
-  multVsD100: number | null;
-  multVsD100Text: string;
-  d100BaseScore: number;
-  catalogFinalScore: number | null;
-  errorMessage: string | null;
-  errorReason?: string | null;
-}
 
-/** ONE shared predicate gating numeric Act II telemetry (`0 LLM calls` / `LLM Calls 0`) across Banner, Overview, and Bottom Dock. */
-export function hasValidAfterlifeTelemetry(
-  machineDisplay: Pick<MachineDayDisplay, "status">,
-  validSeries: MaybeValidatedSeries | null | undefined,
-): boolean {
-  return Boolean(validSeries && machineDisplay.status === "ok");
-}
 
-/**
- * ONE authoritative Act II Machine Day score resolver shared across Banner, Bottom Dock, and Economy Modal:
- * - `ok`: exact recorded continuation point score, daily gain & multiplier vs D100 (only when `series.valid !== false`)
- * - `invalid`: invalid D100 baseline / overrun / truncated protocol target -> suppresses score & trajectory cleanly (`—` + `Validation failed`)!
- * - `error`: ALL surfaces show `—` + retryable error (NEVER leaks Catalog Final 519M!)
- * - `missing`: explicit `No post-agent continuation recorded` or unrecorded gap day
- */
-export function resolveMachineDayDisplay(
-  loadState: AfterlifeLoadState,
-  day: number | null,
-  d100Score: number,
-  catalogFinalScore?: number | null,
-): MachineDayDisplay {
-  const safeCatalogFinal = catalogFinalScore && catalogFinalScore > 0 ? catalogFinalScore : null;
-  if (loadState.status === "error") {
-    return {
-      status: "error",
-      dayScore: null,
-      dayScoreText: "—",
-      dailyGain: null,
-      dailyGainText: "—",
-      multVsD100: null,
-      multVsD100Text: "—",
-      d100BaseScore: d100Score,
-      catalogFinalScore: null,
-      errorMessage: loadState.error || "Continuation data unavailable",
-      errorReason: "fetch_error",
-    };
-  }
-  if (loadState.status === "missing") {
-    return {
-      status: "missing",
-      dayScore: null,
-      dayScoreText: "—",
-      dailyGain: null,
-      dailyGainText: "—",
-      multVsD100: null,
-      multVsD100Text: "—",
-      d100BaseScore: d100Score,
-      catalogFinalScore: null,
-      errorMessage: "No post-agent continuation recorded",
-      errorReason: null,
-    };
-  }
-  if (loadState.status === "ok" && loadState.series) {
-    const sExt = loadState.series as MaybeValidatedSeries;
-    if (sExt.valid === false || sExt.contiguous === false) {
-      const reason = sExt.malformedReason ?? (sExt.contiguous === false ? "non_contiguous_days" : "invalid_continuation");
-      return {
-        status: "invalid",
-        dayScore: null,
-        dayScoreText: "—",
-        dailyGain: null,
-        dailyGainText: "—",
-        multVsD100: null,
-        multVsD100Text: "—",
-        d100BaseScore: d100Score,
-        catalogFinalScore: null,
-        errorMessage: `Validation failed (${reason})`,
-        errorReason: reason,
-      };
-    }
-  }
-  if (loadState.status !== "ok" || !loadState.series?.points.length || day == null) {
-    return {
-      status: "loading",
-      dayScore: null,
-      dayScoreText: "—",
-      dailyGain: null,
-      dailyGainText: "—",
-      multVsD100: null,
-      multVsD100Text: "—",
-      d100BaseScore: d100Score,
-      catalogFinalScore: safeCatalogFinal,
-      errorMessage: null,
-      errorReason: null,
-    };
-  }
-  const pts = loadState.series.points;
-  const exactIdx = pts.findIndex((p) => p.day === day);
-  if (exactIdx === -1) {
-    return {
-      status: "missing",
-      dayScore: null,
-      dayScoreText: "—",
-      dailyGain: null,
-      dailyGainText: "—",
-      multVsD100: null,
-      multVsD100Text: "—",
-      d100BaseScore: loadState.series.d100Score || d100Score,
-      catalogFinalScore: null,
-      errorMessage: `Day ${day} not recorded in continuation`,
-    };
-  }
-  const pt = pts[exactIdx]!;
-  const prev = exactIdx > 0 && pts[exactIdx - 1]!.day === day - 1 ? pts[exactIdx - 1]! : null;
-  const dailyGain = prev
-    ? pt.score - prev.score
-    : null;
-  const base = Math.max(1, loadState.series.d100Score || d100Score);
-  const multVsD100 = base > 0 ? pt.score / base : null;
-  return {
-    status: "ok",
-    dayScore: pt.score,
-    dayScoreText: fmtStat(pt.score),
-    dailyGain,
-    dailyGainText: dailyGain != null ? `${dailyGain >= 0 ? "+" : ""}${fmtStat(dailyGain)}/day` : "—",
-    multVsD100,
-    multVsD100Text: multVsD100 != null ? `${multVsD100.toFixed(1)}×` : "—",
-    d100BaseScore: loadState.series.d100Score || d100Score,
-    catalogFinalScore: loadState.series.lastScore,
-    errorMessage: null,
-  };
-}
 
 /** ONE shared authoritative run-counting utility used by Archive, Findings, and lab chips so denominators ALWAYS reconcile 100%! */
 export function countRuns(runs: readonly RunOption[]) {
@@ -1479,26 +1174,6 @@ export function isValidAfterlifeSeries(
   return Boolean(s && s.valid !== false && s.contiguous !== false);
 }
 
-/** Human-readable validation failure label (ZERO raw snake_case codes in Banner, Dock, Overview, or Run Spec!). */
-export function formatValidationReason(reason?: string | null): string {
-  switch (reason) {
-    case "truncated_before_protocol_target":
-      return "Truncated before D400 target";
-    case "d100_baseline_mismatch":
-      return "Day 100 baseline mismatch";
-    case "continued_past_protocol_stop":
-      return "Continued past protocol stop";
-    case "exceeds_target_day":
-      return "Exceeds D400 target";
-    case "non_contiguous_days":
-    case "non_contiguous":
-      return "Non-contiguous day series";
-    case "missing_window_anchors":
-      return "Missing window anchors";
-    default:
-      return "Invalid continuation data";
-  }
-}
 
 /** Resolve unified Archive table & Featured Story Card continuation score/badge strictly honoring live/server validation & load errors. */
 export function resolveArchiveRunDisplay(
@@ -1620,12 +1295,6 @@ export function act2SliderKeyTarget(
   return null;
 }
 
-type MaybeValidatedSeries = Omit<AfterlifeSeries, "d399Score"> & {
-  d399Score?: number | null;
-  contiguous?: boolean;
-  valid?: boolean;
-  malformedReason?: string;
-};
 
 /** RFC 4180 CSV cell escaping (quotes and doubles internal `"` whenever needed; `alwaysQuote` for text columns). */
 export function escapeCsvCell(val: string | number | null | undefined, alwaysQuote = false): string {
@@ -2427,158 +2096,22 @@ export function rulerPortraitForAgent(
   return { src: RULER_PORTRAIT_SRC.artisan, roleLabel: "Master Artisan" };
 }
 
-/** Accessible Modal Focus Trap + Focus Return hook (traps Tab/Shift+Tab, handles Escape, restores opener focus on close). */
-function useModalFocusTrap(
-  containerRef: { current: HTMLElement | null },
-  active: boolean,
-  onClose?: () => void,
-) {
-  useEffect(() => {
-    if (!active) return;
-    const prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const root = containerRef.current;
-    const getFocusable = (): HTMLElement[] => {
-      if (!root) return [];
-      const sel = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-      return Array.from(root.querySelectorAll<HTMLElement>(sel)).filter((el) => el.offsetParent !== null);
-    };
-    // Move focus into dialog cleanly if focus isn't already inside
-    if (root && !root.contains(document.activeElement)) {
-      const first = getFocusable()[0];
-      if (first) first.focus();
-      else root.focus();
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && onClose) {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-        return;
-      }
-      if (e.key !== "Tab" || !root) return;
-      const items = getFocusable();
-      if (items.length === 0) {
-        e.preventDefault();
-        root.focus();
-        return;
-      }
-      const first = items[0]!;
-      const last = items[items.length - 1]!;
-      if (e.shiftKey) {
-        if (document.activeElement === first || !root.contains(document.activeElement)) {
-          e.preventDefault();
-          last.focus();
-        }
-      } else if (document.activeElement === last || !root.contains(document.activeElement)) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown, true);
-      if (prevFocused && prevFocused.isConnected) {
-        prevFocused.focus();
-      }
-    };
-  }, [active, containerRef, onClose]);
-}
 
-export type LeaderboardSortKey = "wealth" | "buildings" | "coin" | "workers" | "policies";
 
-export interface RankedAgentRow {
-  rank: number;
-  agent: AgentDistrictData;
-  value: number;
-  barPct: number;
-  sharePct: number;
-}
 
-export interface GoodsAmount {
-  good: string;
-  qty: number;
-  color: string;
-}
 
-export interface CityEconomySummary {
-  score: number;
-  totalWealth: number;
-  totalCoin: number;
-  totalWorkers: number;
-  totalBuildings: number;
-  castleLevel: number;
-  monumentsBuiltCount: number;
-  policyAutomationPct: number;
-  stockpiles: GoodsAmount[];
-  tradeGoodsToday: GoodsAmount[];
-  totalGoodsMovedToday: number;
-}
 
-export interface TimelineDayPoint {
-  day: number;
-  score: number;
-  wealth: number;
-  buildingsValue: number;
-  workers: number;
-  policies: number;
-  ordersSettled: number;
-  refusals: number;
-  milestone?: boolean;
-}
 
-const ERIDU_GOODS_ORDER = [
-  "bread",
-  "wine",
-  "cloth",
-  "furniture",
-  "bricks",
-  "timber",
-  "grain",
-  "clay",
-  "flax",
-] as const;
 
-export interface PieSlice {
-  label: string;
-  value: number;
-  color: string;
-}
 
-export interface ZoneSummary {
-  zone: RoleZone;
-  label: string;
-  color: string;
-  count: number;
-  avgLevel: number;
-  maxCap: number;
-}
 
-export interface StatSeries {
-  id: string;
-  label: string;
-  color: string;
-  values: number[];
-}
 
-export interface RunHistoryData {
-  days: number[];
-  series: StatSeries[];
-}
 
 export function zoomTierLabel(zoom: ZoomTier): string {
   return ZOOMS.find((z) => z.id === zoom)?.lodLabel ?? "District";
 }
 
-const NON_ACTION_VERBS = new Set(["let", "if", "for", "while", "return", "var", "not", "and", "or", "const", "set_var"]);
 
-/** Filter out AST expression/control-flow operators so only real physical/economic actions appear in Policy Circuit UI. */
-export function cleanPolicyActions(actions: PolicyRecord["actions"]): PolicyRecord["actions"] {
-  return actions.filter((a) => {
-    const v = a.verb.trim().toLowerCase();
-    if (!v || /^[+\-*/%<>=!&|?:()]+$/.test(v) || NON_ACTION_VERBS.has(v)) return false;
-    return true;
-  });
-}
 
 /** Pure helper summarizing a policy's Inward / Outward / Action circuit footprint for 1-second scanning. */
 export function policyCircuitBadges(policy: PolicyRecord): {
@@ -2611,66 +2144,8 @@ export function filterPoliciesByTab(policies: readonly PolicyRecord[], tab: Poli
   });
 }
 
-const ROLE_MATCH_PATTERN: Record<BuildingRole, RegExp> = {
-  house: /(?<![a-z0-9])houses?(?![a-z0-9])/i,
-  "great house": /(?<![a-z0-9])great[\s_-]+houses?(?![a-z0-9])/i,
-  farm: /(?<![a-z0-9])farms?(?![a-z0-9])/i,
-  "flax field": /(?<![a-z0-9])flax[\s_-]+fields?(?![a-z0-9])/i,
-  "clay pit": /(?<![a-z0-9])clay[\s_-]+pits?(?![a-z0-9])/i,
-  woodlot: /(?<![a-z0-9])woodlots?(?![a-z0-9])/i,
-  bakery: /(?<![a-z0-9])baker(?:y|ies)(?![a-z0-9])/i,
-  weavery: /(?<![a-z0-9])weaver(?:y|ies)(?![a-z0-9])/i,
-  kiln: /(?<![a-z0-9])kilns?(?![a-z0-9])/i,
-  joinery: /(?<![a-z0-9])joiner(?:y|ies)(?![a-z0-9])/i,
-  winery: /(?<![a-z0-9])winer(?:y|ies)(?![a-z0-9])/i,
-  "guild hall": /(?<![a-z0-9])guild[\s_-]+halls?(?![a-z0-9])/i,
-};
-const GREAT_HOUSE_MASK = /(?<![a-z0-9])great[\s_-]+houses?(?![a-z0-9])/gi;
 
-/** Return an agent's real policies that reference a specific building role without substring false positives. */
-export function policiesRelatedToRole(agent: Pick<AgentDistrictData, "policies">, role: BuildingRole): PolicyRecord[] {
-  const rx = ROLE_MATCH_PATTERN[role];
-  if (!rx) return [];
-  const matchesText = (raw: string | undefined): boolean => {
-    if (!raw) return false;
-    const text = role === "house" ? raw.replace(GREAT_HOUSE_MASK, " ") : raw;
-    return rx.test(text);
-  };
-  return agent.policies.filter((p) => {
-    const realActions = cleanPolicyActions(p.actions);
-    if (realActions.some((a) => a.targetRole === role)) return true;
-    if (realActions.some((a) => matchesText(a.summary))) return true;
-    return matchesText(p.whenText) || matchesText(p.doText);
-  });
-}
 
-/** Compute 4-zone building counts & weighted average levels (Houses, Workshops, Extractors, Guild Halls). */
-export function buildingMixFromRoles(roles: Partial<Record<BuildingRole, RoleAggregate>>): ZoneSummary[] {
-  const acc: Record<RoleZone, { count: number; levelSum: number }> = {
-    core: { count: 0, levelSum: 0 },
-    workshop: { count: 0, levelSum: 0 },
-    extractor: { count: 0, levelSum: 0 },
-    guild: { count: 0, levelSum: 0 },
-  };
-  for (const role of BUILDING_ROLES) {
-    const agg = roles[role];
-    if (!agg || agg.count <= 0) continue;
-    const z = ROLE_ZONE[role];
-    acc[z].count += agg.count;
-    acc[z].levelSum += agg.count * Math.max(1, agg.maxLevel);
-  }
-  return ZONE_META.map((m) => {
-    const row = acc[m.zone];
-    return {
-      zone: m.zone,
-      label: m.label,
-      color: m.color,
-      count: row.count,
-      avgLevel: row.count > 0 ? row.levelSum / row.count : 0,
-      maxCap: m.maxCap,
-    };
-  });
-}
 
 /** Aggregate 4-zone building mix across an entire settlement of agents. */
 export function settlementBuildingMix(agents: readonly AgentDistrictData[]): ZoneSummary[] {
@@ -2724,13 +2199,6 @@ export function commodityMixOf(carts: readonly CartTrip[], filter: CartFilterMod
   return { filtered, slices, totalQty, policyPct };
 }
 
-/** Roll up trailing pie/legend slices into an "other" bucket so pie and legend always sum 100% to total. */
-export function rollupPieSlices(slices: readonly PieSlice[], maxItems = 6): PieSlice[] {
-  if (slices.length <= maxItems) return [...slices];
-  const top = slices.slice(0, maxItems - 1);
-  const restValue = slices.slice(maxItems - 1).reduce((sum, s) => sum + s.value, 0);
-  return restValue > 0 ? [...top, { label: "other", value: restValue, color: "#64748b" }] : top;
-}
 
 /** Pure HUD safe-zone predicate so floating nameplates never clip off viewport edges or peek behind HUD rails, legends, drawers, or Split seam. */
 export function isLabelInHudSafeZone(
@@ -2764,25 +2232,6 @@ export function isLabelInHudSafeZone(
   return true;
 }
 
-/** Derive an agent's MMORPG Archetype from real adapter metadata or building mix. */
-export function deriveArchetypeFromRoles(agent: Pick<AgentDistrictData, "archetype" | "roles" | "guildHallCount">): string {
-  if (agent.archetype && agent.archetype.trim()) return agent.archetype;
-  const r = agent.roles ?? ({} as Partial<Record<BuildingRole, RoleAggregate>>);
-  const gh = r["guild hall"];
-  if ((gh && gh.maxLevel >= 3) || agent.guildHallCount >= 3) return "Grand Guildmaster";
-  if ((gh && gh.count >= 2) || agent.guildHallCount >= 2) return "Guild Architect";
-  const chains: Array<{ label: string; master: string; count: number; maxLevel: number }> = [
-    { label: "Vintner", master: "Master Vintner", count: r.winery?.count ?? 0, maxLevel: r.winery?.maxLevel ?? 0 },
-    { label: "Grain Steward", master: "Master Baker", count: (r.farm?.count ?? 0) + (r.bakery?.count ?? 0), maxLevel: Math.max(r.farm?.maxLevel ?? 0, r.bakery?.maxLevel ?? 0) },
-    { label: "Clothier", master: "Master Weaver", count: (r["flax field"]?.count ?? 0) + (r.weavery?.count ?? 0), maxLevel: Math.max(r["flax field"]?.maxLevel ?? 0, r.weavery?.maxLevel ?? 0) },
-    { label: "Brickmaker", master: "Master Mason", count: (r["clay pit"]?.count ?? 0) + (r.kiln?.count ?? 0), maxLevel: Math.max(r["clay pit"]?.maxLevel ?? 0, r.kiln?.maxLevel ?? 0) },
-    { label: "Master Joiner", master: "Timber Baron", count: (r.woodlot?.count ?? 0) + (r.joinery?.count ?? 0), maxLevel: Math.max(r.woodlot?.maxLevel ?? 0, r.joinery?.maxLevel ?? 0) },
-  ].filter((c) => c.count > 0).sort((a, b) => b.count - a.count || b.maxLevel - a.maxLevel);
-  if (chains[0]) return chains[0].maxLevel >= 3 ? chains[0].master : chains[0].label;
-  if (gh && gh.count > 0) return "Guild Architect";
-  if ((r.house?.count ?? 0) > 0 || (r["great house"]?.count ?? 0) > 0) return "Homesteader";
-  return "Unsettled Pioneer";
-}
 
 export type HomeBuildingKind = NonNullable<AgentDistrictData["homeBuildingKind"]>;
 
@@ -2979,13 +2428,6 @@ export function signalLayerCounts(frame: Pick<ResearchDayFrame, "signalEdges" | 
   return { totalEdges: frame.signalEdges.length, activeEdges, direct, market, orders, traders, broken, selfBeacons };
 }
 
-export interface WealthCompositionSlice {
-  id: string;
-  label: string;
-  value: number;
-  pct: number;
-  color: string;
-}
 
 /** Resolve the exact focus target ID represented by an overhead Speech Bubble anchor (message ID for chat, `board:<seat>` for Board posts). */
 export function findMessageIdForBubble(
@@ -3006,44 +2448,6 @@ export function findMessageIdForBubble(
   return candidates[0]?.id ?? null;
 }
 
-/** Compute exact real Gross Wealth Composition segments (Buildings, Stockpiles, Castle & Monuments, Net Coin, Escrow) summing 100% to snapshot Gross Wealth (Compute Surplus kept separate). */
-export function wealthCompositionOf(frame: ResearchDayFrame): WealthCompositionSlice[] {
-  let buildings = 0;
-  let stock = 0;
-  let coin = 0;
-  let escrow = 0;
-  let publicWorks = 0;
-  const lt = frame.ledgerTotals as (NonNullable<ResearchDayFrame["ledgerTotals"]> & { totalWealth?: number }) | undefined;
-  if (lt) {
-    buildings = Math.max(0, lt.buildings);
-    stock = Math.max(0, lt.stock);
-    coin = Math.max(0, lt.coin - Math.max(0, lt.debt));
-    escrow = Math.max(0, lt.escrow);
-    publicWorks = Math.max(0, lt.publicWorks ?? 0);
-  } else {
-    for (const a of frame.agents) {
-      if (a.ledger) {
-        buildings += Math.max(0, a.ledger.buildings);
-        stock += Math.max(0, a.ledger.stock);
-        coin += Math.max(0, a.ledger.coin - Math.max(0, a.ledger.debt));
-        escrow += Math.max(0, a.ledger.escrow);
-      } else {
-        coin += Math.max(0, a.coin);
-        buildings += Math.max(0, a.wealth - Math.max(0, a.coin));
-      }
-    }
-  }
-  const raw = [
-    { id: "buildings", label: "Buildings", value: buildings, color: "#38bdf8" },
-    { id: "stock", label: "Stockpiles", value: stock, color: "#f59e0b" },
-    { id: "publicWorks", label: "Castle & Monuments", value: publicWorks, color: "#ec4899" },
-    { id: "coin", label: "Net Coin", value: coin, color: "#22c55e" },
-    { id: "escrow", label: "Escrow", value: escrow, color: "#a855f7" },
-  ].filter((x) => x.value > 0);
-  const componentSum = raw.reduce((s, x) => s + x.value, 0);
-  const denom = Math.max(1, lt?.totalWealth && lt.totalWealth > 0 ? lt.totalWealth : componentSum);
-  return raw.map((x) => ({ ...x, pct: (x.value / denom) * 100 }));
-}
 
 /** Map a normalized timeline scrub ratio [0..1] onto a valid 1-based simulation day [1..totalDays]. */
 export function dayFromScrubRatio(ratio: number, totalDays: number): number {
@@ -3059,7 +2463,6 @@ export function clampSplitRatio(ratio: number): number {
   return Math.max(0, Math.min(1, ratio));
 }
 
-export type SelectedCartStatus = "active" | "in_transit" | "completed";
 
 export interface SelectedCartResolution {
   cart: CartTrip;
@@ -3097,105 +2500,9 @@ export function resolveSelectedCartState(
   return null;
 }
 
-function metricValueOfAgent(agent: AgentDistrictData, key: LeaderboardSortKey): number {
-  if (key === "buildings") return agent.totalBuildings;
-  if (key === "coin") return agent.coin;
-  if (key === "workers") return agent.workers;
-  if (key === "policies") return agent.policyCount;
-  return agent.wealth;
-}
 
-/** Deterministically rank all agents descending by the selected economic metric with relative bar & share percentages. */
-export function rankAgentsByMetric(
-  agents: readonly AgentDistrictData[],
-  sortKey: LeaderboardSortKey,
-): RankedAgentRow[] {
-  const sorted = [...agents].sort((a, b) => {
-    const diff = metricValueOfAgent(b, sortKey) - metricValueOfAgent(a, sortKey);
-    if (diff !== 0) return diff;
-    if (b.wealth !== a.wealth) return b.wealth - a.wealth;
-    return a.index - b.index;
-  });
-  const values = sorted.map((a) => metricValueOfAgent(a, sortKey));
-  const maxPos = Math.max(1, ...values.map((v) => Math.max(0, v)));
-  const sumPos = values.reduce((sum, v) => sum + Math.max(0, v), 0);
-  return sorted.map((agent, i) => {
-    const value = values[i]!;
-    const pos = Math.max(0, value);
-    return {
-      rank: i + 1,
-      agent,
-      value,
-      barPct: Math.min(100, (pos / maxPos) * 100),
-      sharePct: sumPos > 0 ? (pos / sumPos) * 100 : 0,
-    };
-  });
-}
 
-/** Aggregate real Eridu settlement economy totals, 9-good stockpiles, and daily trade volumes from a ResearchDayFrame. */
-export function aggregateCityEconomy(frame: ResearchDayFrame): CityEconomySummary {
-  let totalWealth = 0;
-  let totalCoin = 0;
-  let totalWorkers = 0;
-  const stockAcc = new Map<string, number>();
-  for (const g of ERIDU_GOODS_ORDER) stockAcc.set(g, 0);
 
-  for (const a of frame.agents) {
-    totalWealth += a.wealth;
-    totalCoin += a.coin;
-    totalWorkers += a.workers;
-    for (const [good, rawQty] of Object.entries(a.stock ?? {})) {
-      if (!Number.isFinite(rawQty) || rawQty <= 0) continue;
-      stockAcc.set(good, (stockAcc.get(good) ?? 0) + rawQty);
-    }
-  }
-
-  const orderedGoods = new Set<string>(ERIDU_GOODS_ORDER);
-  const stockpiles: GoodsAmount[] = [
-    ...ERIDU_GOODS_ORDER.map((good) => ({
-      good,
-      qty: stockAcc.get(good) ?? 0,
-      color: commodityColor(good),
-    })),
-    ...[...stockAcc.entries()]
-      .filter(([g, q]) => !orderedGoods.has(g) && q > 0)
-      .map(([good, qty]) => ({ good, qty, color: commodityColor(good) })),
-  ];
-
-  const tradeAcc = new Map<string, number>();
-  let totalGoodsMovedToday = 0;
-  let policyCarts = 0;
-  for (const c of frame.carts) {
-    if (c.by === "policy") policyCarts++;
-    if (Number.isFinite(c.qty) && c.qty > 0) {
-      tradeAcc.set(c.good, (tradeAcc.get(c.good) ?? 0) + c.qty);
-      totalGoodsMovedToday += c.qty;
-    }
-  }
-  const tradeGoodsToday: GoodsAmount[] = [...tradeAcc.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([good, qty]) => ({ good, qty, color: commodityColor(good) }));
-
-  const policyAutomationPct = frame.carts.length > 0 ? Math.round((policyCarts / frame.carts.length) * 100) : 0;
-
-  return {
-    score: frame.score,
-    totalWealth,
-    totalCoin,
-    totalWorkers,
-    totalBuildings: frame.totalBuildings,
-    castleLevel: resolveRecordedCastleLevel(frame),
-    monumentsBuiltCount: frame.castle.monumentsBuilt.length,
-    policyAutomationPct,
-    stockpiles,
-    tradeGoodsToday,
-    totalGoodsMovedToday,
-  };
-}
-
-export function formatCompact(n: number): string {
-  return fmtStat(n);
-}
 
 /** Parse clean URL overrides for deep links & public sharing (`?run=...&era=machine&day=...&lens=...&panel=...&agent=...`). */
 export function isMaxShowcaseParam(raw: string | null | undefined): boolean {
@@ -3208,23 +2515,19 @@ export function initialObservatoryStateFromSearch(search: string): ObservatorySt
   const next: ObservatoryState = { ...DEFAULT_OBSERVATORY_STATE };
   const cityParam = (p.get("city") ?? "").trim();
   const src = p.get("run") ?? p.get("source") ?? p.get("sourceId");
-  const isMaxShowcase = isMaxShowcaseParam(cityParam) || isMaxShowcaseParam(src);
+  const isImperialParam = (raw: string | null | undefined) => { const c = (raw ?? "").trim().toLowerCase(); return c === "imperial-monuments-showcase" || c === IMPERIAL_MONUMENTS_SHOWCASE_ID; };
+  const isMaxShowcase = isMaxShowcaseParam(cityParam) || isMaxShowcaseParam(src) || isImperialParam(cityParam) || isImperialParam(src);
   if (cityParam) {
-    if (isMaxShowcaseParam(cityParam)) {
-      next.sourceId = CLASSIC_MAXED_CITY_ID;
-    } else {
-      next.sourceId = cityParam.startsWith("cities/") ? cityParam : `cities/${cityParam}`;
-    }
+    if (isImperialParam(cityParam)) next.sourceId = IMPERIAL_MONUMENTS_SHOWCASE_ID;
+    else if (isMaxShowcaseParam(cityParam)) next.sourceId = CLASSIC_MAXED_CITY_ID;
+    else next.sourceId = cityParam.startsWith("cities/") ? cityParam : `cities/${cityParam}`;
   } else if (src && src.trim()) {
     const clean = src.trim();
     const synthNum = /^synthetic:(\d+)$/i.exec(clean);
-    if (synthNum) {
-      next.sourceId = `synthetic:n${synthNum[1]}`;
-    } else if (isMaxShowcaseParam(clean)) {
-      next.sourceId = CLASSIC_MAXED_CITY_ID;
-    } else {
-      next.sourceId = clean.includes("/") || clean.startsWith("synthetic:") ? clean : `runs/${clean}/export`;
-    }
+    if (synthNum) next.sourceId = `synthetic:n${synthNum[1]}`;
+    else if (isImperialParam(clean)) next.sourceId = IMPERIAL_MONUMENTS_SHOWCASE_ID;
+    else if (isMaxShowcaseParam(clean)) next.sourceId = CLASSIC_MAXED_CITY_ID;
+    else next.sourceId = clean.includes("/") || clean.startsWith("synthetic:") ? clean : `runs/${clean}/export`;
   }
   const day = p.get("day");
   const rawEraParam = (p.get("era") ?? "").trim().toLowerCase();
@@ -3371,66 +2674,6 @@ export function splitViewTags(view: InfoView, day: number): { left: string; righ
   };
 }
 
-/** Load real multi-day history for the Cities: Skylines Statistics modal (instant via observer/aggregates/daily_summary.json). */
-async function loadObservatoryHistory(sourceId: string, totalDays: number): Promise<RunHistoryData> {
-  if (sourceId.startsWith("synthetic:")) {
-    const count = Math.max(1, totalDays);
-    const step = count > 30 ? Math.ceil(count / 30) : 1;
-    const days: number[] = [];
-    for (let d = 1; d <= count; d += step) days.push(d);
-    if (days[days.length - 1] !== count) days.push(count);
-    const frames = await Promise.all(days.map((d) => loadResearchDay(sourceId, d)));
-    return {
-      days,
-      series: [
-        { id: "score", label: "Score", color: "#a3e635", values: frames.map((f) => f.score) },
-        { id: "buildings", label: "Buildings", color: "#38bdf8", values: frames.map((f) => f.totalBuildings) },
-        { id: "policies", label: "Policies", color: "#c084fc", values: frames.map((f) => f.totalPolicies) },
-        { id: "firings", label: "Daily Firings", color: "#fb923c", values: frames.map((f) => f.totalFiringsToday) },
-        { id: "sleep", label: "Sleeping Agents", color: "#60a5fa", values: frames.map((f) => f.asleepCount) },
-      ],
-    };
-  }
-  let rows: Array<{
-    day: number;
-    score: number;
-    wealth: number;
-    components?: { buildings?: number; stock?: number; coin?: number; debt?: number; escrow?: number };
-    workers?: number;
-    automation?: { policies?: number; signals?: number };
-    orders_settled?: number;
-    refusals?: number;
-    gives?: number;
-    takes?: number;
-  }> = [];
-  if (isCommunitySourceId(sourceId)) {
-    const slug = sourceId.slice("cities/".length).split("/")[0] ?? "";
-    const res = await fetch(resolvePublicUrl(`/cities/${encodeURIComponent(slug)}/cache/export/observer/aggregates/daily_summary.json`), { cache: "no-store" });
-    if (res.ok) {
-      const parsed = (await res.json()) as { days?: typeof rows } | typeof rows;
-      rows = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.days) ? parsed.days : []);
-    }
-    rows = [...rows].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
-  } else {
-    const { openCachedRun } = await import("../load");
-    const run = await openCachedRun(sourceId);
-    rows = [...run.summary].filter((r) => r.day >= 1).sort((a, b) => a.day - b.day);
-  }
-  const days = rows.map((r) => r.day);
-  return {
-    days,
-    series: [
-      { id: "score", label: "Score", color: "#a3e635", values: rows.map((r) => r.score) },
-      { id: "buildings", label: "Buildings Value", color: "#38bdf8", values: rows.map((r) => r.components?.buildings ?? 0) },
-      { id: "stock", label: "Stockpiles Value", color: "#facc15", values: rows.map((r) => r.components?.stock ?? 0) },
-      { id: "policies", label: "Compiled Policies", color: "#c084fc", values: rows.map((r) => r.automation?.policies ?? 0) },
-      { id: "signals", label: "Compiled Signals", color: "#22d3ee", values: rows.map((r) => r.automation?.signals ?? 0) },
-      { id: "transfers", label: "Inter-Agent Trade", color: "#fb923c", values: rows.map((r) => (r.gives ?? 0) + (r.takes ?? 0)) },
-      { id: "workers", label: "Active Workforce", color: "#34d399", values: rows.map((r) => r.workers ?? 0) },
-      { id: "refusals", label: "Refusals", color: "#f87171", values: rows.map((r) => r.refusals ?? 0) },
-    ],
-  };
-}
 
 /** Load lightweight per-day summary points for the full-width sparkline scrubber & Economy Scores header. */
 type RawSummaryTimelineRow = {
@@ -3514,89 +2757,7 @@ async function loadTimelineSummary(sourceId: string, totalDays: number): Promise
   return mapSummaryRowsToTimelinePoints(rows);
 }
 
-/** Pure SVG Pie Chart (Cities: Skylines District / Outside Connections / City Information style). */
-function MiniPieChart({ slices, size = 58 }: { slices: readonly PieSlice[]; size?: number }) {
-  const nonZero = slices.filter((s) => s.value > 0);
-  const total = nonZero.reduce((sum, s) => sum + s.value, 0);
-  const r = size / 2 - 2;
-  const cx = size / 2;
-  const cy = size / 2;
 
-  if (total <= 0) {
-    return (
-      <svg class="obs-pie" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-        <circle cx={cx} cy={cy} r={r} fill="rgba(148, 163, 184, 0.16)" stroke="rgba(148, 163, 184, 0.35)" stroke-width="1" />
-      </svg>
-    );
-  }
-  if (nonZero.length === 1) {
-    return (
-      <svg class="obs-pie" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-        <circle cx={cx} cy={cy} r={r} fill={nonZero[0]!.color} stroke="#0f172a" stroke-width="1">
-          <title>{`${nonZero[0]!.label}: ${nonZero[0]!.value.toLocaleString("en-US")} (100%)`}</title>
-        </circle>
-      </svg>
-    );
-  }
-  let angle = -Math.PI / 2;
-  return (
-    <svg class="obs-pie" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-      {nonZero.map((s) => {
-        const sweep = (s.value / total) * Math.PI * 2;
-        const a0 = angle;
-        const a1 = angle + sweep;
-        angle = a1;
-        const x0 = cx + r * Math.cos(a0);
-        const y0 = cy + r * Math.sin(a0);
-        const x1 = cx + r * Math.cos(a1);
-        const y1 = cy + r * Math.sin(a1);
-        const large = sweep > Math.PI ? 1 : 0;
-        const d = `M ${cx} ${cy} L ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z`;
-        return (
-          <path d={d} fill={s.color} stroke="#0f172a" stroke-width="0.9">
-            <title>{`${s.label}: ${s.value.toLocaleString("en-US")} (${Math.round((s.value / total) * 100)}%)`}</title>
-          </path>
-        );
-      })}
-    </svg>
-  );
-}
-
-/** Cities: Skylines Average Building Level Segmented Bars (L1..L4) + Building-Mix Pie Chart block. */
-function ZoneLevelAndPieBlock({ zones }: { zones: readonly ZoneSummary[] }) {
-  const pieSlices = useMemo(
-    () => zones.map((z) => ({ label: z.label, value: z.count, color: z.color })),
-    [zones],
-  );
-  return (
-    <div class="obs-cs-mix">
-      <div class="obs-lvl-bars">
-        <div class="obs-cs-sub">Average Building Level</div>
-        {zones.map((z) => (
-          <div class="obs-lvl-row" title={`${z.label}: ${z.count.toLocaleString("en-US")} buildings · avg L${z.avgLevel.toFixed(1)}`}>
-            <span class="obs-lvl-dot" style={`background:${z.color}`} />
-            <span class="obs-lvl-name">{z.label}</span>
-            <div class="obs-lvl-segs">
-              {Array.from({ length: z.maxCap }, (_, i) => {
-                const fill = Math.max(0, Math.min(1, z.avgLevel - i));
-                return (
-                  <span class="obs-lvl-seg">
-                    <i style={`width:${Math.round(fill * 100)}%;background:${z.color}`} />
-                  </span>
-                );
-              })}
-            </div>
-            <b class="obs-lvl-num">{z.count > 0 ? `L${z.avgLevel.toFixed(1)}` : "–"}</b>
-          </div>
-        ))}
-      </div>
-      <div class="obs-mix-pie">
-        <div class="obs-cs-sub">Building Mix</div>
-        <MiniPieChart slices={pieSlices} size={62} />
-      </div>
-    </div>
-  );
-}
 
 
 function ViewIcon({ id }: { id: InfoView }) {
@@ -3730,92 +2891,7 @@ function HomeBuildingPortrait({
   );
 }
 
-/** Compact inline SVG trend sparkline for HUD SCORE pill and Visual Economy KPI cards. */
-function MiniSparklineSvg({
-  values,
-  color = "#fbbf24",
-  width = 58,
-  height = 20,
-  currentIdx,
-}: {
-  values: readonly number[];
-  color?: string;
-  width?: number;
-  height?: number;
-  currentIdx?: number;
-}) {
-  if (values.length < 2) return null;
-  const maxV = Math.max(1, ...values);
-  const midV = values[Math.floor(values.length / 2)] ?? 1;
-  const useLog = maxV / Math.max(1, midV) > 20;
-  const px = 2;
-  const py = 2.5;
-  const xOf = (i: number) => px + (i / Math.max(1, values.length - 1)) * (width - px * 2);
-  const yOf = (v: number) => {
-    const safe = Math.max(0, v);
-    const t = useLog ? Math.log10(safe + 1) / Math.max(0.01, Math.log10(maxV + 1)) : safe / maxV;
-    return height - py - t * (height - py * 2);
-  };
-  const line = values.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
-  const area = `${xOf(0).toFixed(1)},${(height - py).toFixed(1)} ${line} ${xOf(values.length - 1).toFixed(1)},${(height - py).toFixed(1)}`;
-  const ci = currentIdx !== undefined ? Math.max(0, Math.min(values.length - 1, currentIdx)) : values.length - 1;
-  return (
-    <svg class="obs-mini-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-      <polygon points={area} fill={color} opacity="0.18" />
-      <polyline fill="none" stroke={color} stroke-width="1.6" stroke-linejoin="round" points={line} />
-      <circle cx={xOf(ci)} cy={yOf(values[ci] ?? 0)} r="2.2" fill={color} />
-    </svg>
-  );
-}
 
-/** Thick SVG Commodity Donut Wheel with center summary readout for the Visual Economy Overview. */
-function DonutChartSvg({
-  slices,
-  centerLabel,
-  centerSub,
-  size = 112,
-}: {
-  slices: readonly PieSlice[];
-  centerLabel: string;
-  centerSub: string;
-  size?: number;
-}) {
-  const nonZero = slices.filter((s) => s.value > 0);
-  const total = nonZero.reduce((sum, s) => sum + s.value, 0);
-  const r = size / 2 - 11;
-  const cx = size / 2;
-  const cy = size / 2;
-  const circ = 2 * Math.PI * r;
-  let offset = 0;
-
-  return (
-    <svg class="obs-donut" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-label={`${centerSub}: ${centerLabel}`}>
-      <circle cx={cx} cy={cy} r={r} fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="13" />
-      {total > 0 && nonZero.map((s) => {
-        const seg = (s.value / total) * circ;
-        const dashOffset = -offset;
-        offset += seg;
-        return (
-          <circle
-            cx={cx}
-            cy={cy}
-            r={r}
-            fill="none"
-            stroke={s.color}
-            stroke-width="13"
-            stroke-dasharray={`${Math.max(1, seg - 0.8).toFixed(2)} ${circ.toFixed(2)}`}
-            stroke-dashoffset={dashOffset.toFixed(2)}
-            transform={`rotate(-90 ${cx} ${cy})`}
-          >
-            <title>{`${s.label}: ${s.value.toLocaleString("en-US")} (${Math.round((s.value / total) * 100)}%)`}</title>
-          </circle>
-        );
-      })}
-      <text x={cx} y={cy - 2} text-anchor="middle" class="obs-donut-val">{centerLabel}</text>
-      <text x={cx} y={cy + 12} text-anchor="middle" class="obs-donut-sub">{centerSub}</text>
-    </svg>
-  );
-}
 
 /** Compact Cities: Skylines Info-View Legend & Metric Card (top-left normally, right-pane docked in Split Compare). */
 function InfoViewLegendCard({
@@ -4498,935 +3574,6 @@ function SettlementInfoPopover({
   );
 }
 
-
-const LEADERBOARD_SORTS: readonly { id: LeaderboardSortKey; label: string }[] = [
-  { id: "wealth", label: "Wealth" },
-  { id: "buildings", label: "Buildings" },
-  { id: "coin", label: "Coin" },
-  { id: "workers", label: "Workers" },
-  { id: "policies", label: "Policies" },
-];
-
-const OBSERVATORY_MODAL_TABS: readonly { id: ObservatoryModalTab; label: string }[] = [
-  { id: "overview", label: "Visual Overview" },
-  { id: "trends", label: "Trajectory (1→400)" },
-  { id: "matrix", label: "Agent Matrix" },
-];
-
-/** Exact unified day coordinate transform for the Trajectory chart across [minDay..maxDay] (Act I 1-100 or Full 1-400). */
-export function trajectoryDayFromRatio(ratio: number, minDay: number, maxDay: number): number {
-  const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
-  return Math.max(minDay, Math.min(maxDay, Math.round(minDay + clamped * Math.max(0, maxDay - minDay))));
-}
-
-/** Unified Visual Economy & Statistics Observatory (3 first-class tabs: Visual Overview | Trajectory 1->400 | Agent Matrix). */
-function ScoresModal({
-  sourceId,
-  frame,
-  timeline,
-  afterlifeDay = null,
-  afterlifeLoad,
-  catalogAdvertisedAfterlife = false,
-  catalogFinalScore = null,
-  onRetryAfterlife,
-  initialTab = "overview",
-  onSelectDay,
-  onSelectAfterlifeDay,
-  onJumpSeat,
-  onClose,
-}: {
-  sourceId: string;
-  frame: ResearchDayFrame;
-  timeline: readonly TimelineDayPoint[];
-  afterlifeDay?: number | null;
-  afterlifeLoad?: AfterlifeLoadState;
-  catalogAdvertisedAfterlife?: boolean;
-  catalogFinalScore?: number | null;
-  onRetryAfterlife?: () => void;
-  initialTab?: ObservatoryModalTab;
-  onSelectDay: (day: number) => void;
-  onSelectAfterlifeDay?: (day: number) => void;
-  onJumpSeat: (seat: string) => void;
-  onClose: () => void;
-}) {
-  const [tab, setTab] = useState<ObservatoryModalTab>(initialTab);
-  const [sortKey, setSortKey] = useState<LeaderboardSortKey>("wealth");
-
-  // Full Trajectory (Days 1->100 + real machine-only 100->400 continuation)
-  const [history, setHistory] = useState<RunHistoryData | null>(null);
-  const [localAfterlifeLoad, setLocalAfterlifeLoad] = useState<AfterlifeLoadState>({ status: "idle", series: null });
-  const [localAfterlifeRetry, setLocalAfterlifeRetry] = useState(0);
-  const [histErr, setHistErr] = useState<string | null>(null);
-  const [enabled, setEnabled] = useState<Set<string>>(() => new Set(["score"]));
-  const [logScale, setLogScale] = useState(true);
-  const [trajDomain, setTrajDomain] = useState<"full" | "act1">("full");
-  const [hoverDay, setHoverDay] = useState<number | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
-
-  useModalFocusTrap(dialogRef, true, onClose);
-
-  useEffect(() => {
-    let alive = true;
-    setHistErr(null);
-    loadObservatoryHistory(sourceId, frame.totalDays).then(
-      (h) => { if (alive) setHistory(h); },
-      (e: unknown) => { if (alive) setHistErr(e instanceof Error ? e.message : String(e)); },
-    );
-    if (!afterlifeLoad) {
-      if (!frame.isSynthetic && frame.runName) {
-        setLocalAfterlifeLoad({ status: "loading", series: null });
-        loadRunAfterlifeResult(frame.runName)
-          .then((res) => { if (alive) setLocalAfterlifeLoad(res); })
-          .catch((err) => { if (alive) setLocalAfterlifeLoad({ status: "error", series: null, error: err instanceof Error ? err.message : String(err) }); });
-      } else {
-        setLocalAfterlifeLoad({ status: "missing", series: null });
-      }
-    }
-    return () => { alive = false; };
-  }, [sourceId, frame.totalDays, frame.isSynthetic, frame.runName, afterlifeLoad, localAfterlifeRetry]);
-
-  const effectiveAfterlifeLoad = afterlifeLoad ?? localAfterlifeLoad;
-  const rawAfterlife = effectiveAfterlifeLoad.status === "ok" ? effectiveAfterlifeLoad.series : null;
-  const afterlifeInvalidReason = rawAfterlife &&
-    ((rawAfterlife as MaybeValidatedSeries).valid === false || (rawAfterlife as MaybeValidatedSeries).contiguous === false)
-    ? ((rawAfterlife as MaybeValidatedSeries).malformedReason ?? "invalid_continuation")
-    : null;
-  const afterlife = afterlifeInvalidReason ? null : rawAfterlife;
-  const handleRetryAfterlife = () => {
-    if (onRetryAfterlife) {
-      onRetryAfterlife();
-    } else if (frame.runName) {
-      clearAfterlifeCache(frame.runName);
-      setLocalAfterlifeRetry((n) => n + 1);
-    }
-  };
-
-  const econ = useMemo(() => aggregateCityEconomy(frame), [frame]);
-  const wealthComp = useMemo(() => wealthCompositionOf(frame), [frame]);
-  const ltExt = frame.ledgerTotals as (NonNullable<ResearchDayFrame["ledgerTotals"]> & { totalWealth?: number }) | undefined;
-  const grossWealthTotal = useMemo(() => {
-    const compSum = wealthComp.reduce((s, x) => s + x.value, 0);
-    return ltExt?.totalWealth && ltExt.totalWealth > 0 ? ltExt.totalWealth : compSum;
-  }, [wealthComp, ltExt?.totalWealth]);
-  const startWealthVal = Math.max(0, Math.round(frame.startWealth ?? Math.max(0, grossWealthTotal - econ.score)));
-  const computeSurplusVal = Math.max(0, ltExt?.computeSurplus ?? 0);
-  const ranked = useMemo(() => rankAgentsByMetric(frame.agents, sortKey), [frame.agents, sortKey]);
-  const concentration = useMemo(
-    () => computeGiniAndTopShare(frame.agents.map((a) => a.wealth)),
-    [frame.agents],
-  );
-  const stockDonutSlices = useMemo(
-    () => rollupPieSlices(
-      [...econ.stockpiles]
-        .filter((g) => g.qty > 0)
-        .sort((a, b) => b.qty - a.qty)
-        .map((g) => ({ label: g.good, value: g.qty, color: g.color })),
-      6,
-    ),
-    [econ.stockpiles],
-  );
-  const totalStockUnits = useMemo(() => econ.stockpiles.reduce((s, g) => s + g.qty, 0), [econ.stockpiles]);
-
-  const curTimelineIdx = useMemo(() => {
-    if (!timeline.length) return 0;
-    let best = 0, bestDiff = Infinity;
-    for (let i = 0; i < timeline.length; i++) {
-      const diff = Math.abs(timeline[i]!.day - frame.day);
-      if (diff < bestDiff) { bestDiff = diff; best = i; }
-    }
-    return best;
-  }, [timeline, frame.day]);
-
-  const scoreSeries = useMemo(() => timeline.map((p) => p.score), [timeline]);
-  const workersSeries = useMemo(() => timeline.map((p) => p.workers), [timeline]);
-  const bldgSeries = useMemo(() => timeline.map((p) => p.buildingsValue), [timeline]);
-  const policySeries = useMemo(() => timeline.map((p) => p.policies), [timeline]);
-  const peakScore = useMemo(() => Math.max(frame.score, ...scoreSeries, 0), [frame.score, scoreSeries]);
-  const peakWorkers = useMemo(() => Math.max(econ.totalWorkers, ...workersSeries, 0), [econ.totalWorkers, workersSeries]);
-  const peakPolicies = useMemo(() => Math.max(frame.totalPolicies, ...policySeries, 0), [frame.totalPolicies, policySeries]);
-
-  const maxAgentWealth = useMemo(() => Math.max(1, ...frame.agents.map((a) => a.wealth)), [frame.agents]);
-  const maxAgentBldgs = useMemo(() => Math.max(1, ...frame.agents.map((a) => a.totalBuildings)), [frame.agents]);
-  const maxAgentWorkers = useMemo(() => Math.max(1, ...frame.agents.map((a) => a.workers)), [frame.agents]);
-  const maxAgentPolicies = useMemo(() => Math.max(1, ...frame.agents.map((a) => a.policyCount)), [frame.agents]);
-
-  // Trends SVG math — ONE unified day domain transform across Act I (1-100) or Full (1-lastDay)
-  const toggleSeries = (id: string) => {
-    setEnabled((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        if (next.size > 1) next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-  const activeSeries = useMemo(
-    () => (history ? history.series.filter((s) => enabled.has(s.id)) : []),
-    [history, enabled],
-  );
-  const TW = 500, TH = 310, TPL = 76, TPR = 40, TPT = 28, TPB = 34;
-  const tPlotW = TW - TPL - TPR;
-  const tPlotH = TH - TPT - TPB;
-  const tDays = history?.days ?? [];
-  const tMinD = tDays[0] ?? 1;
-  const act1MaxD = Math.max(tMinD + 1, tDays[tDays.length - 1] ?? frame.totalDays ?? 100);
-  const afterlifeAvailable = !!afterlife && afterlife.points.length > 1 && afterlife.lastDay > act1MaxD;
-  const showFullAfterlife = afterlifeAvailable && trajDomain === "full";
-  const tMaxD = showFullAfterlife ? afterlife!.lastDay : act1MaxD;
-  const tXOf = (d: number) => TPL + ((Math.max(tMinD, Math.min(tMaxD, d)) - tMinD) / Math.max(1, tMaxD - tMinD)) * tPlotW;
-  const selectedDisplayDay = afterlifeDay != null && afterlifeDay > act1MaxD ? afterlifeDay : frame.day;
-
-  const lookupAct1Idx = useCallback((day: number) => {
-    if (!tDays.length) return -1;
-    let best = 0, bestDiff = Infinity;
-    for (let i = 0; i < tDays.length; i++) {
-      const diff = Math.abs(tDays[i]! - day);
-      if (diff < bestDiff) { bestDiff = diff; best = i; }
-    }
-    return best;
-  }, [tDays]);
-
-  const lookupAfterlifeScore = useCallback((day: number): number | null => {
-    if (!afterlife?.points.length) return null;
-    const exact = afterlife.points.find((p) => p.day === day);
-    return exact ? exact.score : null;
-  }, [afterlife]);
-
-  const tCurIdx = useMemo(() => lookupAct1Idx(frame.day), [lookupAct1Idx, frame.day]);
-  const singleMode = activeSeries.length === 1;
-  const scoreOnlyMode = singleMode && activeSeries[0]!.id === "score";
-
-  const scorePeakAct1 = useMemo(
-    () => Math.max(1, ...(history?.series.find((s) => s.id === "score")?.values ?? [1])),
-    [history],
-  );
-  const scorePeakInView = useMemo(() => {
-    if (!showFullAfterlife || !afterlife) return scorePeakAct1;
-    return Math.max(scorePeakAct1, ...afterlife.points.map((p) => p.score));
-  }, [scorePeakAct1, showFullAfterlife, afterlife]);
-
-  const peakForSeries = useCallback((s: StatSeries) => {
-    if (s.id === "score") return scorePeakInView;
-    return Math.max(1, ...s.values);
-  }, [scorePeakInView]);
-
-  // Absolute currency log10 bounds when ONLY Score is plotted so Act I (1k -> 13.8M) rises vividly!
-  const absScoreLogBounds = useMemo(() => {
-    const scoreVals = (history?.series.find((s) => s.id === "score")?.values ?? []).filter((v) => v > 0);
-    const minS = scoreVals.length ? Math.min(...scoreVals) : 1_000;
-    const minPow = Math.max(2, Math.floor(Math.log10(Math.max(100, minS))));
-    const maxPow = Math.max(minPow + 2, Math.ceil(Math.log10(Math.max(1_000, scorePeakInView))));
-    return { minPow, maxPow };
-  }, [history, scorePeakInView]);
-
-  const singleMax = singleMode ? peakForSeries(activeSeries[0]!) : 100;
-  const tTransform = (v: number, seriesMax: number) => {
-    const safe = Math.max(0, v);
-    if (scoreOnlyMode && logScale) {
-      const { minPow, maxPow } = absScoreLogBounds;
-      const lv = Math.log10(Math.max(Math.pow(10, minPow), safe));
-      return Math.max(0, Math.min(1, (lv - minPow) / Math.max(1, maxPow - minPow)));
-    }
-    const peak = Math.max(1, singleMode ? singleMax : seriesMax);
-    if (logScale) return trendLogTransform(safe, peak);
-    return Math.min(1, safe / peak);
-  };
-  const tYOf = (t: number) => TPT + tPlotH - Math.max(0, Math.min(1, t)) * tPlotH;
-  const tYTicks: Array<{ t: number; label: string }> = scoreOnlyMode && logScale
-    ? Array.from(
-      { length: Math.max(2, absScoreLogBounds.maxPow - absScoreLogBounds.minPow + 1) },
-      (_, i) => {
-        const pw = absScoreLogBounds.minPow + i;
-        const span = Math.max(1, absScoreLogBounds.maxPow - absScoreLogBounds.minPow);
-        return { t: i / span, label: fmtStat(Math.pow(10, pw)) };
-      },
-    )
-    : logScale
-      ? [
-        { t: 0, label: singleMode ? `≤${fmtStat(singleMax * 1e-3)}` : "≤0.1%" },
-        { t: 1 / 3, label: singleMode ? fmtStat(singleMax * 1e-2) : "1%" },
-        { t: 2 / 3, label: singleMode ? fmtStat(singleMax * 1e-1) : "10%" },
-        { t: 1, label: singleMode ? fmtStat(singleMax) : "100%" },
-      ]
-      : [0, 0.25, 0.5, 0.75, 1].map((t) => ({
-        t,
-        label: singleMode ? fmtStat(t * singleMax) : `${Math.round(t * 100)}%`,
-      }));
-  const tXTicks = useMemo(
-    () => (showFullAfterlife
-      ? [1, 100, 200, 300, tMaxD].filter((d, i, arr) => d <= tMaxD && arr.indexOf(d) === i)
-      : niceDayTicks(tMinD, tMaxD)),
-    [showFullAfterlife, tMinD, tMaxD],
-  );
-  const yAxisTitle = scoreOnlyMode && logScale
-    ? "Score (Absolute Log10)"
-    : singleMode
-      ? `${activeSeries[0]!.label}${logScale ? " (Log10)" : ""}`
-      : logScale
-        ? "Share of Peak (Log10)"
-        : "% of Metric Peak";
-
-  const raceRows = ranked;
-  const eventsUnavailable = Boolean(frame.eventsUnavailable);
-  const trajTabLabel = afterlifeAvailable ? `Trajectory (1→${afterlife!.lastDay})` : "Trajectory (1→400)";
-
-  return (
-    <div class="obs-modal-backdrop" onClick={onClose}>
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        class="obs-scores-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Economy and Statistics Observatory"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header class="obs-stats-head">
-          <div class="obs-head-title">
-            <span class="obs-scores-badge">★</span>
-            <div>
-              <h2>ECONOMY &amp; STATISTICS</h2>
-              <small>
-                {frame.runName} ·{" "}
-                {afterlifeDay != null && afterlifeDay > frame.totalDays && !afterlifeAvailable
-                  ? `Day ${selectedDisplayDay} · ${afterlifeInvalidReason ? `Validation failed · ${formatValidationReason(afterlifeInvalidReason)}` : effectiveAfterlifeLoad.status === "error" ? "Continuation unavailable" : effectiveAfterlifeLoad.status === "missing" && catalogAdvertisedAfterlife ? "Missing (404)" : effectiveAfterlifeLoad.status === "loading" ? "Loading continuation…" : "No continuation"}`
-                  : `Day ${selectedDisplayDay}/${afterlifeAvailable ? afterlife!.lastDay : frame.totalDays}`}{" "}
-                · {frame.agentCount} {frame.agentCount === 1 ? "agent" : "agents"}
-              </small>
-            </div>
-          </div>
-          <div class="obs-modal-tabs" role="tablist" aria-label="Economy observatory tabs">
-            {OBSERVATORY_MODAL_TABS.map((t) => (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                onClick={() => setTab(t.id)}
-              >
-                {t.id === "trends" ? trajTabLabel : t.label}
-              </button>
-            ))}
-          </div>
-          <div class="obs-stats-tools">
-            <button type="button" class="obs-x" onClick={onClose} aria-label="Close Economy & Statistics">×</button>
-          </div>
-        </header>
-
-        <div class="obs-scores-body">
-          {/* TAB 1: VISUAL OVERVIEW */}
-          {tab === "overview" && (() => {
-            const inAct2 = afterlifeDay != null && (afterlifeDay > frame.totalDays);
-            const machineDisplay = resolveMachineDayDisplay(effectiveAfterlifeLoad, afterlifeDay, econ.score, catalogFinalScore);
-            const topCargo = econ.tradeGoodsToday.slice(0, 6);
-            const otherCargoQty = econ.tradeGoodsToday.slice(6).reduce((s, g) => s + g.qty, 0);
-            const d100Tag = inAct2 ? <span class="obs-d100-badge">D{frame.totalDays}</span> : null;
-            return (
-              <>
-                {inAct2 && (
-                  <div class="obs-vis-kpis">
-                    <div class="obs-vis-kpi hero" style="grid-column: 1 / -1;">
-                      <div class="vk-top">
-                        <div>
-                          <small>
-                            Machine Score (Day {selectedDisplayDay} · {hasValidAfterlifeTelemetry(machineDisplay, afterlife) ? "0 LLM calls" : "Machine protocol · 0-LLM"})
-                          </small>
-                          <b data-act2-score="overview">{machineDisplay.dayScoreText}</b>
-                        </div>
-                        {machineDisplay.status === "error" || machineDisplay.status === "invalid" || (machineDisplay.status === "missing" && catalogAdvertisedAfterlife) ? (
-                          <div class="obs-inline-err-bar" role="alert">
-                            <span>
-                              {machineDisplay.status === "invalid"
-                                ? `Validation failed · ${formatValidationReason(machineDisplay.errorReason)}`
-                                : machineDisplay.status === "missing"
-                                  ? "Missing (404)"
-                                  : "Continuation unavailable"}
-                            </span>
-                            <button type="button" class="ab-btn primary" onClick={handleRetryAfterlife}>
-                              {machineDisplay.status === "invalid" ? "Reload" : "Retry"}
-                            </button>
-                          </div>
-                        ) : (
-                          <MiniSparklineSvg values={scoreSeries} color="#df6e45" width={96} height={30} currentIdx={curTimelineIdx} />
-                        )}
-                      </div>
-                      <span>
-                        D{frame.totalDays} Base {fmtStat(econ.score)}
-                        {afterlife
-                          ? ` · Final D${afterlife.lastDay} ${fmtStat(afterlife.lastScore)} · Peak ${fmtStat(scorePeakInView)}`
-                          : machineDisplay.status === "missing" && catalogAdvertisedAfterlife
-                            ? " · Continuation artifact missing (HTTP 404)"
-                            : machineDisplay.status !== "error" && machineDisplay.status !== "invalid" && machineDisplay.catalogFinalScore != null
-                              ? ` · Catalog Final ${fmtStat(machineDisplay.catalogFinalScore)}`
-                              : machineDisplay.status === "missing"
-                                ? " · No post-agent continuation recorded"
-                                : ""}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                <div class={inAct2 ? "obs-d100-snap-sec" : undefined}>
-                  {inAct2 && (
-                    <div class="obs-d100-snap-head">
-                      <h3>Day {frame.totalDays} Recorded City Baseline</h3>
-                      <span class="obs-muted">Recorded per-agent structural breakdown at departure · 3D view illustrates autonomous Act II expansion</span>
-                    </div>
-                  )}
-
-                  {/* Hero Visual KPI Cards with Embedded 100-Day SVG Sparklines */}
-                  <div class="obs-vis-kpis">
-                    {!inAct2 && (
-                      <div class="obs-vis-kpi hero">
-                        <div class="vk-top">
-                          <div>
-                            <small>City Score</small>
-                            <b>{fmtStat(econ.score)}</b>
-                          </div>
-                          <MiniSparklineSvg values={scoreSeries} color="#fbbf24" width={74} height={28} currentIdx={curTimelineIdx} />
-                        </div>
-                        <span>Day {frame.day} · Peak {fmtStat(peakScore)}</span>
-                      </div>
-                    )}
-                    <div class="obs-vis-kpi">
-                      <div class="vk-top">
-                        <div>
-                          <small>Active Workforce {d100Tag}</small>
-                          <b>{fmtStat(econ.totalWorkers)}</b>
-                        </div>
-                        <MiniSparklineSvg values={workersSeries} color="#e2b466" width={74} height={28} currentIdx={curTimelineIdx} />
-                      </div>
-                      <span>Peak {fmtStat(peakWorkers)} · {frame.asleepCount}/{frame.agentCount} asleep · {frame.agentCount} {frame.agentCount === 1 ? "agent" : "agents"}</span>
-                    </div>
-                    <div class="obs-vis-kpi" data-citadel-level={econ.castleLevel}>
-                      <div class="vk-top">
-                        <div>
-                          <small>Buildings &amp; Castle {d100Tag}</small>
-                          <b>{fmtStat(econ.totalBuildings)}</b>
-                        </div>
-                        <MiniSparklineSvg values={bldgSeries} color="#38bdf8" width={74} height={28} currentIdx={curTimelineIdx} />
-                      </div>
-                      <span>Castle L{econ.castleLevel} · {pluralize(econ.monumentsBuiltCount, "monument")}</span>
-                    </div>
-                    <div class="obs-vis-kpi">
-                      <div class="vk-top">
-                        <div>
-                          <small>Automation &amp; Policies {d100Tag}</small>
-                          <b>{frame.totalPolicies}</b>
-                        </div>
-                        <MiniSparklineSvg values={policySeries} color="#c084fc" width={74} height={28} currentIdx={curTimelineIdx} />
-                      </div>
-                      <span>
-                        {eventsUnavailable
-                          ? `— policy runs · — auto carts · Peak ${peakPolicies}`
-                          : `${frame.totalFiringsToday} policy runs · ${econ.policyAutomationPct}% auto carts · Peak ${peakPolicies}`}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Wealth Composition Stacked Bar (100% Exact Snapshot Gross Wealth; explicit Gross - Start equation) */}
-                  {wealthComp.length > 0 && (
-                    <div class="obs-wealth-comp">
-                      <div class="obs-sec-head">
-                        <h4>Wealth Composition {d100Tag}</h4>
-                        <div class="obs-comp-meta">
-                          <span>
-                            Day {frame.day} · 100% of <b>{fmtStat(grossWealthTotal)}</b> Gross Wealth
-                          </span>
-                          <span class="obs-comp-pill">
-                            Score = Gross Wealth − Start Wealth ({fmtStat(grossWealthTotal, { exact: true })} − {fmtStat(startWealthVal, { exact: true })} = {fmtStat(econ.score, { exact: true })})
-                          </span>
-                          {computeSurplusVal > 0 && (
-                            <span
-                              class="obs-comp-pill compute"
-                              title="Unspent LLM compute budget credits under the value_first scoring rule. Tracked separately as efficiency telemetry and not added to Gross Wealth or Score."
-                            >
-                              Compute Surplus: {fmtStat(computeSurplusVal, { exact: true })}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div class="obs-comp-bar" aria-label="Wealth composition breakdown">
-                        {wealthComp.filter((seg) => seg.pct >= 0.25).map((seg) => (
-                          <div
-                            class="obs-comp-seg"
-                            style={`width:${seg.pct.toFixed(2)}%;background:${seg.color}`}
-                            title={`${seg.label}: ${fmtStat(seg.value)} (${seg.pct.toFixed(1)}%)`}
-                          />
-                        ))}
-                      </div>
-                      <div class="obs-comp-legend">
-                        {wealthComp.map((seg) => (
-                          <span>
-                            <i style={`background:${seg.color}`} />
-                            {seg.label} <b>{fmtStat(seg.value)}</b>
-                            <em>{seg.pct >= 0.1 ? `${seg.pct.toFixed(1)}%` : "<0.1%"}</em>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Visual Centerpiece: Compact All-Agents Race-Bars w/ Gini + Commodity Donut Wheel & Cargo */}
-                  <div class="obs-vis-split">
-                    <section class="obs-race-panel" aria-label="Visual Agent Leaderboard Race-Bars">
-                      <div class="obs-lb-head">
-                        <div class="obs-lb-title-wrap">
-                          <h3>Agent Leaderboard ({frame.agentCount}) {d100Tag}</h3>
-                          <span class="obs-gini-pill" title="Wealth inequality (Gini) & largest single-agent share on this day">
-                            Gini <b>{concentration.gini.toFixed(2)}</b> · Top-1 <b>{concentration.top1SharePct.toFixed(1)}%</b>
-                          </span>
-                        </div>
-                        <div class="obs-lb-tabs" role="tablist" aria-label="Race-bar sort metric">
-                          {LEADERBOARD_SORTS.map((s) => (
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={sortKey === s.id}
-                              onClick={() => setSortKey(s.id)}
-                            >
-                              {s.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div class="obs-race-list compact-all">
-                        {raceRows.map((row) => {
-                          const a = row.agent;
-                          const colorCss = getAgentColorIdentity(a.seat,a.index).baseHex;
-                          return (
-                            <button
-                              type="button"
-                              class="obs-race-row"
-                              onClick={() => { onClose(); onJumpSeat(a.seat); }}
-                              title={`Go to ${a.displayName} (${deriveArchetypeFromRoles(a)})`}
-                            >
-                              <span class={`obs-rank-num${row.rank <= 3 ? ` r${row.rank}` : ""}`}>#{row.rank}</span>
-                              <i class="obs-swatch" style={`background:${colorCss}`} />
-                              <div class="obs-race-main">
-                                <div class="obs-race-top">
-                                  <b>{a.displayName}</b>
-                                  <small>{deriveArchetypeFromRoles(a)}</small>
-                                  <span class="obs-race-val">{fmtStat(row.value)}</span>
-                                </div>
-                                <div class="obs-race-bar">
-                                  <i style={`width:${Math.max(2, row.barPct).toFixed(1)}%;background:${colorCss}`} />
-                                </div>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </section>
-
-                    <section class="obs-donut-panel" aria-label="Commodity Stockpile Donut Wheel">
-                      <div class="obs-sec-head">
-                        <h4>Commodity Stockpile Wheel {d100Tag}</h4>
-                        <span>{fmtStat(totalStockUnits)} total units</span>
-                      </div>
-                      <div class="obs-donut-wrap">
-                        <DonutChartSvg
-                          slices={stockDonutSlices}
-                          centerLabel={fmtStat(totalStockUnits)}
-                          centerSub="in stock"
-                          size={130}
-                        />
-                        <div class="obs-donut-legend">
-                          {econ.stockpiles.map((g) => (
-                            <span class={`obs-good-chip${g.qty === 0 ? " zero" : ""}`}>
-                              <i style={`background:${g.color}`} />
-                              <span class="g-lbl">{g.good}</span>
-                              <b>{fmtStat(g.qty)}</b>
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                      <div class="obs-donut-trade">
-                        <div class="obs-sec-head">
-                          <h4>{inAct2 ? `Cargo Moved on D${frame.totalDays}` : "Cargo Moved Today"}</h4>
-                          <span>
-                            {eventsUnavailable
-                              ? "— units · — trips"
-                              : `${fmtStat(econ.totalGoodsMovedToday)} units · ${pluralize(frame.carts.length, "trip")}`}
-                          </span>
-                        </div>
-                        <p class="obs-trade-scope-note">All deliveries incl. Castle &amp; harbor traders (Trajectory &ldquo;Inter-Agent Trade&rdquo; counts peer gives/takes only).</p>
-                        <div class="obs-econ-chips">
-                          {eventsUnavailable ? (
-                            <span class="obs-muted">Event data unavailable for Day {frame.day}.</span>
-                          ) : econ.tradeGoodsToday.length === 0 ? (
-                            <span class="obs-muted">No cart shipments on Day {frame.day}.</span>
-                          ) : (
-                            <>
-                              {topCargo.map((g) => (
-                                <span class="obs-good-chip">
-                                  <i style={`background:${g.color}`} />
-                                  <span>{g.good}</span>
-                                  <b>{fmtStat(g.qty)}</b>
-                                </span>
-                              ))}
-                              {otherCargoQty > 0 && (
-                                <span class="obs-good-chip" title="Remaining active goods summing to 100% of total cargo moved">
-                                  <i style="background:#94a3b8" />
-                                  <span>Other</span>
-                                  <b>{fmtStat(otherCargoQty)}</b>
-                                </span>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </section>
-                  </div>
-                </div>
-              </>
-            );
-          })()}
-
-          {/* TAB 2: TRAJECTORY (1->400) — Unified Pointer Domain, Segmented Era & Scale Controls, Reconciled 4-Column Peaks */}
-          {tab === "trends" && (
-            <div class="obs-stats-body embedded">
-              <div class="obs-stats-chart-wrap">
-                <div class="obs-traj-controls">
-                  {afterlifeAvailable ? (
-                    <div class="obs-scale-seg" role="group" aria-label="Trajectory time domain">
-                      <button type="button" aria-pressed={trajDomain === "act1"} onClick={() => setTrajDomain("act1")}>
-                        Act I (1–{act1MaxD})
-                      </button>
-                      <button type="button" aria-pressed={trajDomain === "full"} onClick={() => setTrajDomain("full")}>
-                        Full (1–{afterlife!.lastDay})
-                      </button>
-                    </div>
-                  ) : effectiveAfterlifeLoad.status === "error" || (effectiveAfterlifeLoad.status === "missing" && catalogAdvertisedAfterlife) || afterlifeInvalidReason ? (
-                    <div class="obs-inline-err-bar" role="alert">
-                      <span>
-                        {afterlifeInvalidReason
-                          ? `Validation failed · ${formatValidationReason(afterlifeInvalidReason)}`
-                          : effectiveAfterlifeLoad.status === "missing"
-                            ? "Missing (404)"
-                            : `Continuation unavailable (${effectiveAfterlifeLoad.error || "load failed"})`}
-                      </span>
-                      <button type="button" class="ab-btn primary" onClick={handleRetryAfterlife}>
-                        {afterlifeInvalidReason ? "Reload" : "Retry"}
-                      </button>
-                    </div>
-                  ) : (
-                    <span class="obs-muted">Act I Swarm Era (Days 1–{act1MaxD})</span>
-                  )}
-                  <div class="obs-scale-seg" role="group" aria-label="Trajectory y-axis scale">
-                    <button type="button" aria-pressed={!logScale} onClick={() => setLogScale(false)}>Linear</button>
-                    <button type="button" aria-pressed={logScale} onClick={() => setLogScale(true)}>Log</button>
-                  </div>
-                </div>
-                {histErr ? (
-                  <div class="obs-muted">Could not load trends: {histErr}</div>
-                ) : !history ? (
-                  <div class="obs-muted">Loading run trajectory…</div>
-                ) : (
-                  <>
-                    <svg
-                      class="obs-stats-svg"
-                      viewBox={`0 0 ${TW} ${TH}`}
-                      onMouseMove={(e) => {
-                        if (!tDays.length) return;
-                        const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
-                        const relX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * TW;
-                        const frac = Math.max(0, Math.min(1, (relX - TPL) / tPlotW));
-                        setHoverDay(trajectoryDayFromRatio(frac, tMinD, tMaxD));
-                      }}
-                      onMouseLeave={() => setHoverDay(null)}
-                      onClick={(e) => {
-                        if (!tDays.length) return;
-                        const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
-                        const relX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * TW;
-                        const frac = Math.max(0, Math.min(1, (relX - TPL) / tPlotW));
-                        const clickedDay = trajectoryDayFromRatio(frac, tMinD, tMaxD);
-                        if (clickedDay > act1MaxD && onSelectAfterlifeDay) {
-                          onSelectAfterlifeDay(clickedDay);
-                        } else {
-                          onSelectDay(Math.max(1, Math.min(act1MaxD, clickedDay)));
-                        }
-                      }}
-                    >
-                      <text
-                        x={14}
-                        y={TPT + tPlotH / 2}
-                        text-anchor="middle"
-                        class="st-axis-title"
-                        transform={`rotate(-90 14 ${TPT + tPlotH / 2})`}
-                      >
-                        {yAxisTitle}
-                      </text>
-                      {tYTicks.map((tick) => {
-                        const y = tYOf(tick.t);
-                        return (
-                          <g>
-                            <line x1={TPL} x2={TW - TPR} y1={y} y2={y} stroke="rgba(148,163,184,0.18)" stroke-width="1" />
-                            <text x={TPL - 8} y={y + 3.5} text-anchor="end" class="st-axis">{tick.label}</text>
-                          </g>
-                        );
-                      })}
-                      {tXTicks.map((d) => {
-                        const x = tXOf(d);
-                        return (
-                          <g>
-                            <line x1={x} x2={x} y1={TPT} y2={TPT + tPlotH} stroke="rgba(148,163,184,0.14)" stroke-width="1" />
-                            <text x={x} y={TH - 9} text-anchor="middle" class="st-axis">Day {d}</text>
-                          </g>
-                        );
-                      })}
-                      {selectedDisplayDay >= tMinD && selectedDisplayDay <= tMaxD && (() => {
-                        const cx = tXOf(selectedDisplayDay);
-                        const pillX = Math.max(TPL + 44, Math.min(TW - TPR - 44, cx));
-                        const isAct2 = selectedDisplayDay > act1MaxD;
-                        const cursorY2 = showFullAfterlife && afterlife ? TPT + tPlotH - 32 : TPT + tPlotH;
-                        return (
-                          <g>
-                            <line x1={cx} x2={cx} y1={TPT} y2={cursorY2} stroke={isAct2 ? "rgba(223, 110, 69, 0.88)" : "rgba(226, 180, 102, 0.82)"} stroke-width="1.4" stroke-dasharray="3 3" />
-                            <rect x={pillX - 42} y={2} width={84} height={22} rx={4} fill={isAct2 ? "#4a1f12" : "#2b2016"} stroke={isAct2 ? "#df6e45" : "#e2b466"} stroke-width="1" />
-                            <text x={pillX} y={17} text-anchor="middle" class="st-cur-pill">Day {selectedDisplayDay}</text>
-                          </g>
-                        );
-                      })()}
-                      {showFullAfterlife && afterlife && (() => {
-                        const x100 = tXOf(act1MaxD);
-                        const pillW = Math.min(242, Math.max(180, TW - TPR - x100 - 10));
-                        return (
-                          <g>
-                            <rect x={x100} y={TPT} width={Math.max(0, TW - TPR - x100)} height={tPlotH} fill="rgba(200, 90, 50, 0.08)" />
-                            <line x1={x100} x2={x100} y1={TPT} y2={TPT + tPlotH} stroke="rgba(224, 116, 64, 0.72)" stroke-width="1.3" stroke-dasharray="4 3" />
-                            <rect x={x100 + 6} y={TPT + tPlotH - 21} width={pillW} height={19} rx={4} fill="rgba(12, 18, 28, 0.92)" stroke="rgba(224, 116, 64, 0.52)" stroke-width="1" />
-                            <text x={x100 + 12} y={TPT + tPlotH - 7} class="st-after-lbl">Agents leave (D{act1MaxD}) · 0 LLM calls</text>
-                          </g>
-                        );
-                      })()}
-                      {activeSeries.map((s) => {
-                        const peak = peakForSeries(s);
-                        const pts = tDays.map((d, idx) => `${tXOf(d).toFixed(1)},${tYOf(tTransform(s.values[idx] ?? 0, peak)).toFixed(1)}`).join(" ");
-                        return <polyline fill="none" stroke={s.color} stroke-width="2.2" stroke-linejoin="round" points={pts} />;
-                      })}
-                      {showFullAfterlife && afterlife && enabled.has("score") && (() => {
-                        const step = Math.max(1, Math.floor(afterlife.points.length / 90));
-                        const sampled = afterlife.points.filter((_, idx) => idx % step === 0 || idx === afterlife.points.length - 1);
-                        const pts = sampled
-                          .map((p) => `${tXOf(p.day).toFixed(1)},${tYOf(tTransform(p.score, scorePeakInView)).toFixed(1)}`)
-                          .join(" ");
-                        return (
-                          <polyline
-                            fill="none"
-                            stroke="#a3e635"
-                            stroke-width="2.2"
-                            stroke-dasharray="5 3"
-                            stroke-linejoin="round"
-                            points={pts}
-                          />
-                        );
-                      })()}
-                      {hoverDay !== null && (
-                        <line x1={tXOf(hoverDay)} x2={tXOf(hoverDay)} y1={TPT} y2={showFullAfterlife && afterlife ? TPT + tPlotH - 32 : TPT + tPlotH} stroke="rgba(255,255,255,0.45)" stroke-width="1" />
-                      )}
-                    </svg>
-                    {hoverDay !== null && (
-                      <div class="obs-stats-hover">
-                        <b>Day {hoverDay}{hoverDay > act1MaxD ? " (Machine · 0 LLM calls)" : ""}</b>
-                        {hoverDay > act1MaxD ? (() => {
-                          const hScore = lookupAfterlifeScore(hoverDay);
-                          return <span style="color:#a3e635">Score: <b>{hScore != null ? fmtStat(hScore) : "—"}</b></span>;
-                        })() : (() => {
-                          const hIdx = lookupAct1Idx(hoverDay);
-                          return activeSeries.map((s) => (
-                            <span style={`color:${s.color}`}>{s.label}: <b>{fmtStat(s.values[hIdx] ?? 0)}</b></span>
-                          ));
-                        })()}
-                      </div>
-                    )}
-                    <div class="obs-stats-floor-note">
-                      {scoreOnlyMode && logScale
-                        ? "Absolute log10 score axis across full trajectory."
-                        : logScale
-                          ? "Multi-metric log share-of-peak axis (values ≤0.1% sit on floor)."
-                          : "Linear scale."}
-                      {showFullAfterlife && afterlife
-                        ? (() => {
-                            const reg = afterlife.regime;
-                            const regPhrase =
-                              reg === "linear"
-                                ? (afterlife.accelRatio != null ? `near-linear ${afterlife.accelRatio.toFixed(2)}×` : "near-linear growth regime")
-                                : reg === "accelerating"
-                                  ? (afterlife.accelRatio != null ? `accelerating ${afterlife.accelRatio.toFixed(2)}×` : "accelerating growth regime")
-                                  : reg === "decelerating"
-                                    ? (afterlife.accelRatio != null ? `decelerating ${afterlife.accelRatio.toFixed(2)}×` : "decelerating growth regime")
-                                    : formatRegimeBadge(reg, afterlife.lastDay).label;
-                            return ` Dashed curve: real zero-LLM machine continuation through Day ${afterlife.lastDay} (${fmtStat(afterlife.lastScore)} · ${regPhrase}).`;
-                          })()
-                        : ""}
-                    </div>
-                  </>
-                )}
-              </div>
-              <aside class="obs-stats-checks" aria-label="Chart metrics">
-                <div class="obs-stats-cols cols-4">
-                  <span>Metric</span>
-                  <span>D{act1MaxD}</span>
-                  <span data-col="selected" title={`Selected Day ${selectedDisplayDay}`}>D{selectedDisplayDay}</span>
-                  <span>Final D{afterlifeAvailable ? afterlife!.lastDay : "400"}</span>
-                  <span>Peak</span>
-                </div>
-                {(history?.series ?? []).map((s) => {
-                  const on = enabled.has(s.id);
-                  const isScore = s.id === "score";
-                  const inAct2Selected = selectedDisplayDay > act1MaxD;
-                  const d100Val = s.values[s.values.length - 1] ?? 0;
-                  const trajMachineDisplay = isScore && inAct2Selected
-                    ? resolveMachineDayDisplay(effectiveAfterlifeLoad, selectedDisplayDay, d100Val, catalogFinalScore)
-                    : null;
-                  const selVal: number | null = isScore
-                    ? (inAct2Selected ? (trajMachineDisplay?.dayScore ?? null) : (tCurIdx >= 0 ? (s.values[tCurIdx] ?? 0) : 0))
-                    : (inAct2Selected ? null : (tCurIdx >= 0 ? (s.values[tCurIdx] ?? 0) : 0));
-                  const d400Val = isScore && afterlifeAvailable ? afterlife!.lastScore : null;
-                  const peakVal = peakForSeries(s);
-                  return (
-                    <button
-                      type="button"
-                      class={`obs-stat-chk cols-4${on ? " on" : ""}`}
-                      aria-pressed={on}
-                      data-metric={s.id}
-                      onClick={() => toggleSeries(s.id)}
-                    >
-                      <span class="st-box" style={on ? `background:${s.color};border-color:${s.color}` : undefined}>
-                        {on ? "✓" : ""}
-                      </span>
-                      <span class="st-lbl" style={`color:${s.color}`} title={!isScore && showFullAfterlife ? `${s.label} (Act I only)` : s.label}>
-                        {s.label}
-                        {!isScore && showFullAfterlife && <sup class="obs-act1-sup">†</sup>}
-                      </span>
-                      <span class="st-num">{fmtStat(d100Val)}</span>
-                      <b class="st-num" data-col="selected" data-act2-score={isScore ? "trajectory" : undefined}>
-                        {isScore && inAct2Selected
-                          ? (trajMachineDisplay?.dayScoreText ?? "—")
-                          : (selVal != null ? fmtStat(selVal) : "—")}
-                      </b>
-                      <span class="st-num">{d400Val != null ? fmtStat(d400Val) : "—"}</span>
-                      <b class="st-num">{fmtStat(peakVal)}</b>
-                    </button>
-                  );
-                })}
-                {showFullAfterlife && (
-                  <p class="obs-fig-fn">† Act I only (Days 1–{act1MaxD}); D{selectedDisplayDay} shows <b>—</b> during Act II while D{act1MaxD} preserves departure values.</p>
-                )}
-                <p class="obs-hint">Click anywhere on the chart to jump directly to that Act I or Act II day.</p>
-              </aside>
-            </div>
-          )}
-
-          {/* TAB 3: AGENT MATRIX (Visual Inline-Heatbar Comparison Table) */}
-          {tab === "matrix" && (
-            <section class="obs-lb-section full" aria-label="Agent Matrix">
-              <div class="obs-lb-head">
-                <h3>Agent Economic Matrix ({frame.agentCount})</h3>
-                <div class="obs-lb-tabs" role="tablist" aria-label="Matrix sort metric">
-                  {LEADERBOARD_SORTS.map((s) => (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={sortKey === s.id}
-                      onClick={() => setSortKey(s.id)}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div class="obs-lb-table-wrap tall">
-                <table class="obs-lb-table">
-                  <thead>
-                    <tr>
-                      <th class="col-rank">#</th>
-                      <th class="col-agent">Agent</th>
-                      <th>Archetype</th>
-                      <th class="num">Wealth</th>
-                      <th class="num">Coin</th>
-                      <th class="num">Buildings</th>
-                      <th class="num">Workers</th>
-                      <th class="num">Policies (Fired)</th>
-                      <th>Sleep</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ranked.map((row) => {
-                      const a = row.agent;
-                      const ident = getAgentColorIdentity(a.seat, a.index);
-                      const colorCss = ident.baseHex;
-                      const wPct = Math.round((Math.max(0, a.wealth) / maxAgentWealth) * 100);
-                      const bPct = Math.round((Math.max(0, a.totalBuildings) / maxAgentBldgs) * 100);
-                      const wkPct = Math.round((Math.max(0, a.workers) / maxAgentWorkers) * 100);
-                      const pPct = Math.round((Math.max(0, a.policyCount) / maxAgentPolicies) * 100);
-                      return (
-                        <tr class={row.rank <= 3 ? `top-${row.rank}` : undefined}>
-                          <td class="col-rank">
-                            <span class={`obs-rank-num${row.rank <= 3 ? ` r${row.rank}` : ""}`}>#{row.rank}</span>
-                          </td>
-                          <td class="col-agent">
-                            <button
-                              type="button"
-                              class="obs-lb-agent-btn"
-                              onClick={() => { onClose(); onJumpSeat(a.seat); }}
-                              title={`Fly to ${a.displayName} (${ident.nickname}) — canonical log ID: ${a.displayName}`}
-                            >
-                              <i class="obs-swatch" style={`background:${colorCss}`} />
-                              <span>{ident.nickname}</span>
-                              <small style="opacity:0.65;font-family:var(--cs-font-mono,monospace);margin-left:4px;">{a.displayName}</small>
-                            </button>
-                          </td>
-                          <td class="col-spec">{deriveArchetypeFromRoles(a)}</td>
-                          <td
-                            class={`num heat${sortKey === "wealth" ? " hi" : ""}`}
-                            style={`--heat:${wPct}%;--heat-col:rgba(226,180,102,0.22)`}
-                          >
-                            {formatCompact(a.wealth)}
-                          </td>
-                          <td class={`num${sortKey === "coin" ? " hi" : ""}`}>{formatCompact(a.coin)}</td>
-                          <td
-                            class={`num heat${sortKey === "buildings" ? " hi" : ""}`}
-                            style={`--heat:${bPct}%;--heat-col:rgba(200,90,50,0.22)`}
-                          >
-                            {formatCompact(a.totalBuildings)}
-                          </td>
-                          <td
-                            class={`num heat${sortKey === "workers" ? " hi" : ""}`}
-                            style={`--heat:${wkPct}%;--heat-col:rgba(216,169,86,0.2)`}
-                          >
-                            {a.workers}
-                          </td>
-                          <td
-                            class={`num heat${sortKey === "policies" ? " hi" : ""}`}
-                            style={`--heat:${pPct}%;--heat-col:rgba(168,85,247,0.22)`}
-                          >
-                            {a.policyCount} <small class="obs-lb-sub">({a.firingsToday})</small>
-                          </td>
-                          <td>
-                            <span class={`obs-awake-pill${a.awake ? " awake" : " asleep"}`}>
-                              {a.awake ? "Awake" : "Asleep"}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 
 /** Left-Docked Agents Roster & Live Visibility Controls Drawer. */
@@ -6357,1379 +4504,7 @@ function TimelineScrubTrack({
 }
 
 
-const ROLE_LEVEL_FALLBACK: Readonly<Record<BuildingRole, { maxStories: number; title: string }>> = {
-  "guild hall": { maxStories: 10, title: "Grand Civic Guild Hall" },
-  "great house": { maxStories: 9, title: "Grand Terrace Manor" },
-  house: { maxStories: 9, title: "Courtyard Residence" },
-  kiln: { maxStories: 6, title: "Terracotta Brickworks" },
-  bakery: { maxStories: 6, title: "Grand Hearth Bakery" },
-  weavery: { maxStories: 6, title: "Linen & Dye Weavery" },
-  joinery: { maxStories: 6, title: "Cedar Timber Joinery" },
-  winery: { maxStories: 6, title: "Amphora Terrace Winery" },
-  farm: { maxStories: 4, title: "Irrigated Grain Farmstead" },
-  "flax field": { maxStories: 4, title: "Canal-Fed Flax Estate" },
-  "clay pit": { maxStories: 4, title: "Stepped Clay Quarry" },
-  woodlot: { maxStories: 4, title: "Cedar Grove Woodlot" },
-};
 
-/** Miniature progressive Classic ERiDU building silhouette (L1 hut -> L10 stepped mid-rise) for visual goal-gradient steppers. */
-function LevelSilhouetteGlyph({ level }: { level: number }) {
-  const lvl = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
-  const totalH = Math.round(5 + ((lvl - 1) / 9) * 16); // 5px -> 21px
-  const baseY = 23;
-  const topY = baseY - totalH;
-  const hasSetback = lvl >= 6;
-  const hasCrown = lvl >= 8;
-  const midY = Math.round(baseY - totalH * 0.56);
-  return (
-    <svg viewBox="0 0 18 24" width="16" height="22" aria-hidden="true" class="obs-lvl-sil-svg">
-      {hasSetback ? (
-        <>
-          <rect x="2.5" y={midY} width="13" height={baseY - midY} rx="0.8" fill="currentColor" opacity="0.88" />
-          <rect x="4.5" y={topY + (hasCrown ? 3 : 0)} width="9" height={Math.max(2, midY - topY - (hasCrown ? 3 : 0) + 0.5)} rx="0.7" fill="currentColor" />
-          {hasCrown && <path d={`M6.5 ${topY + 3.2} L9 ${topY} L11.5 ${topY + 3.2} Z`} fill="currentColor" />}
-        </>
-      ) : (
-        <>
-          <rect x={lvl >= 4 ? "3.2" : "4"} y={topY + (lvl >= 4 ? 1.5 : 0)} width={lvl >= 4 ? "11.6" : "10"} height={Math.max(3, totalH - (lvl >= 4 ? 1.5 : 0))} rx="0.8" fill="currentColor" />
-          {lvl >= 4 && <rect x="6" y={topY} width="6" height="2" rx="0.5" fill="currentColor" />}
-        </>
-      )}
-    </svg>
-  );
-}
-
-/** Goal-Gradient & Zeigarnik 10-Step Building Level Progression Bar (L1 -> L10) with Role-Accurate Floors, Era tag & honest unlock reason. */
-function LevelProgressionTrack({
-  level,
-  role,
-  stories,
-  maxStories,
-  roleTierTitle,
-  levelReason,
-  nextMilestone,
-  isPreview = false,
-  heading = "Level Progression",
-  customTitle,
-  compact = false,
-  onPreviewLevel,
-}: {
-  level: number;
-  styleId?: ArchitecturalStyleId;
-  role?: BuildingRole;
-  stories?: number;
-  maxStories?: number;
-  roleTierTitle?: string;
-  levelReason?: string;
-  nextMilestone?: string;
-  isPreview?: boolean;
-  heading?: string;
-  customTitle?: string;
-  compact?: boolean;
-  onPreviewLevel?: (lvl: number) => void;
-}) {
-  const clamped = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
-  const cur = BUILDING_LEVEL_MILESTONES[clamped - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
-  const next = clamped < MAX_BUILDING_LEVEL ? BUILDING_LEVEL_MILESTONES[clamped] ?? null : null;
-  const isApex = clamped >= MAX_BUILDING_LEVEL;
-  const roleFb = role ? ROLE_LEVEL_FALLBACK[role] : undefined;
-  const resolvedMaxStories = maxStories ?? roleFb?.maxStories ?? 10;
-  const resolvedStories =
-    stories != null && Number.isFinite(stories)
-      ? Math.max(1, Math.min(resolvedMaxStories, Math.round(stories)))
-      : roleFb
-        ? Math.max(1, Math.min(resolvedMaxStories, Math.round(1 + ((clamped - 1) / 9) * (resolvedMaxStories - 1))))
-        : Math.min(resolvedMaxStories, cur.stories);
-  const resolvedTitle =
-    customTitle ??
-    (roleTierTitle
-      ? `${roleTierTitle}${isApex ? " (L10 Cap)" : ""}`
-      : roleFb
-        ? `${roleFb.title}${isApex ? " (L10 Cap)" : ""}`
-        : cur.title);
-
-  return (
-    <div class={`obs-lvl-prog${compact ? " is-compact" : ""}${isApex ? " is-apex" : ""}`} style="--style-accent:#d9a24b">
-      <div class="obs-lvl-prog-head">
-        <div class="obs-lvl-prog-left">
-          <span class="obs-lvl-era-pill">
-            <i class="obs-lvl-era-dot" aria-hidden="true" />
-            {cur.eraTag}
-          </span>
-          <b class="obs-lvl-num">L{clamped}</b>
-          <span class="obs-lvl-floors">
-            {resolvedStories} / {resolvedMaxStories} {resolvedMaxStories === 1 ? "floor" : "floors"}
-          </span>
-          {isPreview && <span class="obs-lvl-preview-tag">Preview</span>}
-        </div>
-        <span class="obs-lvl-style-chip" title="Handcrafted Classic ERiDU Mediterranean-Mesopotamian Architecture">
-          <ClassicTempleIcon size={13} className="obs-lvl-style-ico" />
-          <span>Classic Eridu</span>
-        </span>
-      </div>
-
-      <div class="obs-lvl-steps" role="meter" aria-label={`${heading}: Level ${clamped} of ${MAX_BUILDING_LEVEL}`} aria-valuemin={1} aria-valuemax={MAX_BUILDING_LEVEL} aria-valuenow={clamped}>
-        {BUILDING_LEVEL_MILESTONES.map((m) => {
-          const achieved = m.level <= clamped;
-          const isCur = m.level === clamped;
-          const cls = `obs-lvl-seg-btn${achieved ? " is-done" : ""}${isCur ? " is-current" : ""}`;
-          return onPreviewLevel ? (
-            <button
-              key={m.level}
-              type="button"
-              class={cls}
-              onClick={() => onPreviewLevel(m.level)}
-              title={`Preview L${m.level}: ${m.title} — ${m.visualUnlock}`}
-              aria-label={`Preview Level ${m.level}: ${m.title}`}
-            >
-              <span>{m.level}</span>
-            </button>
-          ) : (
-            <span key={m.level} class={cls} title={`L${m.level}: ${m.title}`}>
-              <span>{m.level}</span>
-            </span>
-          );
-        })}
-      </div>
-
-      <div class="obs-lvl-current">
-        <b>{resolvedTitle}</b>
-        <small>{cur.visualUnlock} · <em>{cur.throughputNote}</em></small>
-        {levelReason && <small class="obs-lvl-reason"><b>Why this level:</b> {levelReason}</small>}
-      </div>
-
-      {next ? (
-        <div class="obs-lvl-next">
-          <div class="obs-lvl-next-copy">
-            <span class="obs-lvl-next-kicker">Next Unlock</span>
-            <span>
-              {nextMilestone ? (
-                <><b>L{next.level}</b> — {nextMilestone}</>
-              ) : (
-                <><b>L{next.level} {next.title}</b> — {next.visualUnlock}</>
-              )}
-            </span>
-          </div>
-          {onPreviewLevel && (
-            <button
-              type="button"
-              class="obs-lvl-next-btn"
-              onClick={() => onPreviewLevel(next.level)}
-              title={`Preview city at Level ${next.level}`}
-            >
-              Preview L{next.level}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div class="obs-lvl-apex-banner">
-          <span>★ Apex {resolvedMaxStories}-Floor Classic Eridu Achieved</span>
-          <small>Handcrafted Master Tier · L10 Cap</small>
-        </div>
-      )}
-    </div>
-  );
-}
-
-
-/** Goal-Gradient 10-Step Cart Evolution Bar (L1 Timber Handcart -> L10 Apex Articulated Steam-Tram). */
-function CartEvolutionTrack({
-  cartLevel,
-  isPreview = false,
-  onPreviewLevel,
-}: {
-  cartLevel: number;
-  isPreview?: boolean;
-  onPreviewLevel?: (lvl: number) => void;
-}) {
-  const clamped = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(cartLevel)));
-  const cur = CART_LEVEL_MILESTONES[clamped - 1] ?? CART_LEVEL_MILESTONES[0]!;
-  const next = clamped < MAX_CART_LEVEL ? CART_LEVEL_MILESTONES[clamped] ?? null : null;
-  const isApex = clamped >= MAX_CART_LEVEL;
-
-  return (
-    <div class={`obs-lvl-prog is-cart${isApex ? " is-apex" : ""}`}>
-      <div class="obs-lvl-prog-head">
-        <div class="obs-lvl-prog-left">
-          <span class="obs-lvl-era-pill">
-            <i class="obs-lvl-era-dot" aria-hidden="true" />
-            {cur.propulsion}
-          </span>
-          <b class="obs-lvl-num">L{clamped}</b>
-          <span class="obs-lvl-floors">{cur.speedMult.toFixed(2)}× speed</span>
-          {isPreview && <span class="obs-lvl-preview-tag">Preview</span>}
-        </div>
-        <span class="obs-lvl-style-chip">Cart Tier</span>
-      </div>
-
-      <div class="obs-lvl-steps" role="meter" aria-label={`Cart Evolution: Level ${clamped} of ${MAX_CART_LEVEL}`} aria-valuemin={1} aria-valuemax={MAX_CART_LEVEL} aria-valuenow={clamped}>
-        {CART_LEVEL_MILESTONES.map((m) => {
-          const achieved = m.level <= clamped;
-          const isCur = m.level === clamped;
-          const cls = `obs-lvl-seg-btn${achieved ? " is-done" : ""}${isCur ? " is-current" : ""}`;
-          return onPreviewLevel ? (
-            <button
-              key={m.level}
-              type="button"
-              class={cls}
-              onClick={() => onPreviewLevel(m.level)}
-              title={`Preview L${m.level}: ${m.name} (${m.propulsion}, ${m.speedMult.toFixed(2)}×)`}
-            >
-              <span>{m.level}</span>
-            </button>
-          ) : (
-            <span key={m.level} class={cls} title={`L${m.level}: ${m.name}`}>
-              <span>{m.level}</span>
-            </span>
-          );
-        })}
-      </div>
-
-      <div class="obs-lvl-current">
-        <b>L{cur.level} {cur.name}</b>
-        <small>{cur.visualSignature}</small>
-      </div>
-
-      {next ? (
-        <div class="obs-lvl-next">
-          <div class="obs-lvl-next-copy">
-            <span class="obs-lvl-next-kicker">Next Cart Tier</span>
-            <span>
-              <b>L{next.level} {next.name}</b> · {next.propulsion} · {next.speedMult.toFixed(2)}×
-            </span>
-          </div>
-          {onPreviewLevel && (
-            <button type="button" class="obs-lvl-next-btn" onClick={() => onPreviewLevel(next.level)}>
-              Preview L{next.level}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div class="obs-lvl-apex-banner">
-          <span>★ Apex Articulated Steam-Tram</span>
-          <small>1.65× pneumatic rail-steam</small>
-        </div>
-      )}
-    </div>
-  );
-}
-
-
-/** Single Cart Inspector Card (PT City Oil Truck style) with stable trip status & L1->L10 Cart Evolution bar. */
-function CartInspectorCard({
-  cart,
-  scene,
-  onPrepare,
-  ready,
-  frame,
-  levelPreviewOverride,
-  status = "active",
-  dayCaptured,
-  onJumpSeat,
-  onInspectPolicy,
-  onPreviewLevel,
-  onClose,
-}: {
-  cart: CartTrip;
-  scene: MountedObservatoryScene | null;
-  onPrepare: () => void;
-  ready: boolean;
-  frame?: ResearchDayFrame | null;
-  levelPreviewOverride?: number | null;
-  status?: SelectedCartStatus;
-  dayCaptured?: number;
-  onJumpSeat: (seat: string) => void;
-  onInspectPolicy: (seat: string, policyId: string) => void;
-  onPreviewLevel?: (lvl: number) => void;
-  onClose: () => void;
-}) {
-  const district = (seat:string)=>{
-    const a=frame?.agents.find(item=>item.seat===seat);
-    return a ? getAgentColorIdentity(a.seat,a.index).nickname : agentName(seat);
-  };
-  const destLabel=cart.toKind==="castle"?"Citadel":cart.toKind==="harbor"?"Harbor":district(cart.toSeat);
-  const statusText = status === "in_transit"
-    ? `Transferred today${dayCaptured !== undefined ? ` (Day ${dayCaptured})` : ""}`
-    : status === "completed"
-      ? `Transferred${dayCaptured !== undefined ? ` (Day ${dayCaptured})` : ""}`
-      : null;
-  const senderAgent = frame?.agents.find((a) => a.seat === cart.fromSeat);
-  const senderMaxLvl = senderAgent
-    ? Math.max(1, senderAgent.maxHouseLevel || 1, ...Object.values(senderAgent.roles ?? {}).map((r) => r?.maxLevel ?? 0))
-    : 1;
-  const effectiveCartLevel = Math.max(
-    1,
-    Math.min(MAX_CART_LEVEL, Math.round(levelPreviewOverride ?? cart.cartLevel ?? frame?.cityTierLevel ?? senderMaxLvl)),
-  );
-  return (
-    <aside class="obs-inspector cart-only" aria-label="Cart Trip Inspector">
-      <header class="obs-card-head">
-        <div class="obs-head-title">
-          <h3><button class="shipment-sender" type="button" onClick={()=>onJumpSeat(cart.fromSeat)}
-            title={`Inspect ${district(cart.fromSeat)}`}>{district(cart.fromSeat)}</button> → {destLabel}</h3>
-        </div>
-        <button type="button" class="obs-x" onClick={onClose} aria-label="Clear cart route">×</button>
-      </header>
-      <div class="obs-cart-body">
-        <div class="shipment-lead"><b>{cart.qty.toLocaleString("en-US")} {cart.good}</b><span>{statusText ?? "Day "+frame?.day}</span></div>
-        {status !== "completed" && (
-          <JourneyButton key={cart.id} scene={scene} id={cart.id} ready={ready} onPrepare={onPrepare} />
-        )}
-        {cart.policyRefs && cart.policyRefs.length > 0 ? (
-          <div class="obs-cart-policies">
-            <span class="obs-cart-sub-lbl">
-              {cart.policyRefs.length === 1 ? "Dispatch Policy" : `Contributing Policies (${cart.policyRefs.length})`}
-            </span>
-            <div class="obs-cart-policy-list">
-              {cart.policyRefs.map((ref) => (
-                <button
-                  key={`${ref.seat}:${ref.policyId}`}
-                  type="button"
-                  class="obs-inline-jump obs-cart-pol-btn"
-                  onClick={() => onInspectPolicy(ref.seat, ref.policyId)}
-                  title={`Inspect policy ${ref.policyName} owned by ${agentName(ref.seat)}`}
-                >
-                  {ref.policyName || ref.policyId} · {district(ref.seat)}{cart.policyRefs!.length>1 ? " · "+ref.qty.toLocaleString("en-US")+" "+cart.good : ""}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div class="obs-cart-line">
-            <span>Dispatch</span>
-            {cart.by === "policy" && cart.policyId ? (
-              <button
-                type="button"
-                class="obs-inline-jump"
-                onClick={() => onInspectPolicy(cart.policySeat ?? cart.fromSeat, cart.policyId!)}
-              >
-                Policy: {cart.policyName ?? cart.policyId}
-              </button>
-            ) : (
-              <b>{cart.by === "policy" ? `Policy: ${cart.policyName ?? "automated"}` : "Manual (by hand)"}</b>
-            )}
-          </div>
-        )}
-        <details class="shipment-record">
-          <summary>Route record · {cart.eventCount ?? 1} ledger {(cart.eventCount ?? 1)===1?"leg":"legs"} · L{effectiveCartLevel}</summary>
-          <div class="obs-cart-line"><span>Sender</span><button class="obs-inline-jump" onClick={()=>onJumpSeat(cart.fromSeat)}>{district(cart.fromSeat)} · {cart.fromSeat}</button></div>
-          {cart.toKind==="agent" && <div class="obs-cart-line"><span>Recipient</span><button class="obs-inline-jump" onClick={()=>onJumpSeat(cart.toSeat)}>{destLabel} · {cart.toSeat}</button></div>}
-          <CartEvolutionTrack cartLevel={effectiveCartLevel} isPreview={levelPreviewOverride!=null} onPreviewLevel={onPreviewLevel}/>
-        {cart.legs && cart.legs.length > 1 && (
-          <div class="obs-cart-legs">
-            <span class="obs-cart-sub-lbl">Ledger Breakdown ({cart.legs.length} legs)</span>
-            <ul class="obs-cart-leg-list">
-              {cart.legs.map((leg, idx) => (
-                <li key={leg.eventId ?? `${leg.cause}-${idx}`} class="obs-cart-leg-row">
-                  <b>{leg.qty.toLocaleString("en-US")} {cart.good}</b>
-                  <span class="leg-cause">{leg.cause}</span>
-                  <span class="leg-pol">{leg.policyName ?? "manual"}</span>
-                  {leg.eventId && <code class="leg-eid">{leg.eventId}</code>}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <p class="obs-cart-summary">{cart.label}</p>
-        </details>
-      </div>
-    </aside>
-  );
-}
-
-function buildingSwatchColor(building: SelectedBuilding): string {
-  if (building.kind === "skyscraper") return "#e2b466";
-  if (building.kind === "castle") return "#eab308";
-  if (building.kind === "harbor") return "#38bdf8";
-  if (building.kind === "monument") return "#c084fc";
-  if (building.role) {
-    const z = ROLE_ZONE[building.role];
-    return ZONE_META.find((m) => m.zone === z)?.color ?? "#22c55e";
-  }
-  return "#22c55e";
-}
-
-function groupMonumentNames(names: readonly string[]): Array<{ name: string; count: number }> {
-  const counts = new Map<string, number>();
-  for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
-  return [...counts.entries()].map(([name, count]) => ({ name, count }));
-}
-
-/** Archival Atlas Single-Plane Building Inspector Sheet (shares .ef-folio 368px hairline grammar). */
-function BuildingInspectorCard({
-  building,
-  frame,
-  levelPreviewOverride = null,
-  onPreviewLevel,
-  onFocusBuilding,
-  onJumpSeat,
-  onInspectPolicy,
-  onOpenSettlementInfo,
-  onOpenBlueprintStudio,
-  onClose,
-}: {
-  building: SelectedBuilding;
-  frame: ResearchDayFrame;
-  levelPreviewOverride?: number | null;
-  onPreviewLevel?: (lvl: number) => void;
-  onFocusBuilding?: (building: SelectedBuilding) => void;
-  onJumpSeat: (seat: string, tab?: CharacterCardTab) => void;
-  onInspectPolicy: (seat: string, policyId: string) => void;
-  onOpenSettlementInfo: () => void;
-  onOpenBlueprintStudio?: (blueprintId?: string | null) => void;
-  onClose: () => void;
-}) {
-  const bp = building.blueprint ?? null;
-  const tw = building.tower ?? null;
-  const effectiveOwnerSeat = building.seat ?? tw?.ownerSeat ?? bp?.authorSeat ?? null;
-  const ownerAgent = useMemo(
-    () => (effectiveOwnerSeat ? frame.agents.find((a) => a.seat === effectiveOwnerSeat) ?? null : null),
-    [effectiveOwnerSeat, frame.agents],
-  );
-  const architectSeat = bp?.authorSeat ?? tw?.authorSeat ?? tw?.ownerSeat ?? building.seat ?? null;
-  const architectAgent = useMemo(
-    () => (architectSeat ? frame.agents.find((a) => a.seat === architectSeat) ?? null : null),
-    [architectSeat, frame.agents],
-  );
-  const architectIdent = useMemo(
-    () => (architectSeat ? getAgentColorIdentity(architectSeat, architectAgent?.index ?? 0) : null),
-    [architectSeat, architectAgent?.index],
-  );
-  const liveRoleAgg = building.kind === "role" && building.role && ownerAgent
-    ? ownerAgent.roles?.[building.role] ?? null
-    : null;
-
-  const working = liveRoleAgg?.working ?? building.working;
-  const starved = liveRoleAgg?.starved ?? building.starved;
-  const idle = liveRoleAgg?.idle ?? building.idle;
-  const statusTotal = Math.max(1, working + starved + idle);
-  const totalRoleCount = liveRoleAgg?.count ?? building.totalRoleCount;
-
-  const relatedPolicies = useMemo(() => {
-    if (building.kind !== "role" || !building.role || !ownerAgent) return [];
-    const matched = policiesRelatedToRole(ownerAgent, building.role);
-    return [...matched].sort((a, b) => {
-      const aAct = a.firedToday > 0 && !a.paused ? 1 : 0;
-      const bAct = b.firedToday > 0 && !b.paused ? 1 : 0;
-      if (bAct !== aAct) return bAct - aAct;
-      return a.orderIndex - b.orderIndex;
-    });
-  }, [building.kind, building.role, ownerAgent]);
-
-  const castleBuiltGrouped = useMemo(() => groupMonumentNames(frame.castle.monumentsBuilt), [frame.castle.monumentsBuilt]);
-  const castleInProgGrouped = useMemo(() => groupMonumentNames(frame.castle.monumentsInProgress), [frame.castle.monumentsInProgress]);
-  const totalGoodsMoved = useMemo(() => frame.carts.reduce((sum, c) => sum + c.qty, 0), [frame.carts]);
-  const harborCarts = useMemo(() => frame.carts.filter((c) => c.toKind === "harbor").length, [frame.carts]);
-
-  const liveDistrictRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(liveRoleAgg?.maxLevel ?? building.level ?? 1)));
-  const effectiveRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(building.level > 0 ? building.level : liveDistrictRoleLevel)));
-  const effectiveCastleLevel = resolveRecordedCastleLevel(frame, levelPreviewOverride);
-  const activeLevel = building.kind === "castle" ? effectiveCastleLevel : effectiveRoleLevel;
-  const activeMilestone = BUILDING_LEVEL_MILESTONES[activeLevel - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
-  const nextMilestoneObj = activeLevel < MAX_BUILDING_LEVEL ? BUILDING_LEVEL_MILESTONES[activeLevel] ?? null : null;
-
-  const headerDisplayName =
-    building.kind === "castle"
-      ? "Eridu Citadel"
-      : building.displayName;
-
-  const categoryLabel =
-    building.kind === "castle"
-      ? "Civic Landmark · Classic Eridu"
-      : building.kind === "harbor"
-        ? "Trade Port · Classic Eridu"
-        : building.kind === "monument"
-          ? "Civic Monument · Classic Eridu"
-          : building.kind === "skyscraper"
-            ? `Architectural Tower · Tier ${bp?.spec.tier ?? tw?.tier ?? Math.max(4, building.level)}`
-            : `${formatArchivalTitle(building.role ?? "Building")} · Classic Eridu`;
-
-  const monumentBuilt = building.kind === "monument" && !!building.monumentName
-    ? frame.castle.monumentsBuilt.includes(building.monumentName)
-    : building.kind === "monument" && frame.castle.monumentsBuilt.length > 0;
-  const monumentInProg = building.kind === "monument" && !!building.monumentName
-    ? frame.castle.monumentsInProgress.includes(building.monumentName)
-    : false;
-
-  const subtitleText =
-    building.kind === "castle"
-      ? `Level ${effectiveCastleLevel} of 10 · ${activeMilestone.visualUnlock.replace(/spinning windmills\s*&\s*twin brick kilns/i, "stone mills & brick kilns")}`
-      : building.kind === "role"
-        ? `Level ${effectiveRoleLevel} of 10 · ${building.roleTierTitle || activeMilestone.visualUnlock}`
-        : building.kind === "harbor"
-          ? `Settlement Trade Port · Day ${frame.day}`
-          : building.kind === "monument"
-            ? `${monumentInProg && !monumentBuilt ? "Under construction" : "Completed"} · Castle ${formatCastleLevelTag(frame)}`
-            : `Designed Day ${tw?.builtDay ?? bp?.designedDay ?? frame.day} · Craft ${bp ? Math.round(bp.craftScore) : tw ? Math.round(tw.craftScore) : "—"}/100`;
-
-  const keylineMetrics: Array<{ val: string; lbl: string; title?: string }> =
-    building.kind === "castle"
-      ? [
-          { val: String(frame.castle.monumentsBuilt.length), lbl: "Monuments" },
-          { val: String(frame.castle.openOrders), lbl: "Open Orders" },
-          { val: String(frame.castle.openTraders), lbl: "Open Traders" },
-        ]
-      : building.kind === "role"
-        ? [
-            { val: `×${formatCompact(Math.max(1, building.countRepresented))}`, lbl: "Lot" },
-            { val: formatCompact(totalRoleCount), lbl: "District Total" },
-            {
-              val: working + starved + idle > 0 ? `${Math.round((working / statusTotal) * 100)}%` : "—",
-              lbl: "Utilization",
-              title: `${formatCompact(working)} working of ${formatCompact(working + starved + idle)} total`,
-            },
-          ]
-        : building.kind === "harbor"
-          ? [
-              { val: String(frame.castle.openTraders), lbl: "Open Traders" },
-              { val: String(frame.carts.length), lbl: "Active Carts" },
-              { val: formatCompact(totalGoodsMoved), lbl: "Goods Moved" },
-            ]
-          : building.kind === "monument"
-            ? [
-                { val: formatCastleLevelTag(frame), lbl: "Castle Level" },
-                { val: String(frame.castle.monumentsBuilt.length), lbl: "Monuments" },
-                { val: String(frame.castle.openOrders), lbl: "Open Orders" },
-              ]
-            : [
-                { val: bp ? `${bp.totalHeightMeters.toFixed(1)}m` : "—", lbl: "Height" },
-                { val: `×${(tw?.throughputMultiplier ?? bp?.throughputMultiplier ?? 1).toFixed(2)}`, lbl: "Multiplier" },
-                { val: bp ? `${Math.round(bp.craftScore)}/100` : tw ? `${Math.round(tw.craftScore)}/100` : "—", lbl: "Craft Score" },
-              ];
-
-  return (
-    <aside
-      class="obs-inspector building-only ef-folio"
-      aria-label={`${headerDisplayName} Building Inspector`}
-      data-citadel-level={building.kind === "castle" ? effectiveCastleLevel : undefined}
-    >
-      {/* 1. Top Utility Bar (36px) */}
-      <div class="ef-util-bar">
-        <div class="ef-util-left">
-          <span class="ef-rank">{categoryLabel}</span>
-        </div>
-        <div class="ef-util-right">
-          {onFocusBuilding && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="ef-icon-btn"
-              onClick={() => onFocusBuilding(building)}
-              title="Locate building in 3D"
-              aria-label={`Locate ${headerDisplayName} in 3D`}
-            >
-              <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-                <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.35" />
-                <path d="M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
-              </svg>
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="ef-icon-btn"
-            onClick={onClose}
-            title="Close (Esc)"
-            aria-label="Close building inspector"
-          >
-            ×
-          </Button>
-        </div>
-      </div>
-
-      <Separator />
-
-      {/* 2. Editorial Serif Header (Single level mention, zero redundant pills) */}
-      <header class="ef-bldg-head" data-citadel-level={building.kind === "castle" ? effectiveCastleLevel : undefined}>
-        <h3 class="ui-folio-title" title={headerDisplayName}>{headerDisplayName}</h3>
-        <p class="ef-bldg-sub">{subtitleText}</p>
-      </header>
-
-      <Separator />
-
-      {/* 3. Single 3-Column 1px Hairline Keyline Strip */}
-      <section class="ef-keyline-strip" aria-label="Primary building metrics">
-        <div class="ef-keyline-grid">
-          {keylineMetrics.map((m) => (
-            <div key={m.lbl} class="ef-kv" title={m.title}>
-              <b class="ef-kv-val">{m.val}</b>
-              <span class="ef-kv-lbl">{m.lbl}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* 4. Scrollable Single-Plane Hairline Body */}
-      <div class="ef-bldg-body">
-        {/* Owner Row (Agent Buildings) */}
-        {ownerAgent && (() => {
-          const ownerIdent = getAgentColorIdentity(ownerAgent.seat, ownerAgent.index);
-          const ownerRole = deriveCanonicalCitizenRole(ownerAgent);
-          return (
-            <div class="ef-bldg-sec ef-bldg-owner-row">
-              <div class="ef-bldg-owner-copy">
-                <button type="button" class="obs-inline-jump bldg-owner-btn" onClick={() => onJumpSeat(ownerAgent.seat)}>
-                  <i class="obs-swatch sm" style={`background:${ownerIdent.baseHex}`} />
-                  <span>{ownerIdent.nickname}</span>
-                  <small class="ef-seat-id">{ownerAgent.displayName}</small>
-                </button>
-                <span class="ef-bldg-owner-meta">
-                  {ownerRole} · {ownerAgent.awake ? "Awake" : working > 0 ? "Automated" : "Asleep"}
-                </span>
-              </div>
-              <Button
-                variant="outline"
-                size="xs"
-                onClick={() => onJumpSeat(ownerAgent.seat, "trace")}
-                title={`Open ${ownerAgent.displayName} Wake Trace`}
-              >
-                Wake Trace
-              </Button>
-            </div>
-          );
-        })()}
-
-        {/* Flat Hairline Level Progression (Castle & Role) */}
-        {(building.kind === "castle" || building.kind === "role") && (
-          <section class="ef-bldg-sec ef-prog-sec" aria-label="Level progression">
-            <div class="ef-prog-head">
-              <span class="ef-sec-kicker">
-                Progression{levelPreviewOverride != null ? " · Preview" : ""}
-              </span>
-              {onPreviewLevel ? (
-                <select
-                  class="ef-level-select"
-                  aria-label="Preview building level"
-                  value={String(activeLevel)}
-                  onChange={(ev) => onPreviewLevel(Number((ev.currentTarget as HTMLSelectElement).value))}
-                >
-                  {BUILDING_LEVEL_MILESTONES.map((m) => (
-                    <option key={m.level} value={String(m.level)}>
-                      Level {m.level}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span class="ef-rank">L{activeLevel} / 10</span>
-              )}
-            </div>
-            <p class="ef-bldg-note">{activeMilestone.title}</p>
-
-            {nextMilestoneObj ? (
-              <div class="ef-next-row">
-                <div class="ef-next-copy">
-                  <span class="ef-next-lbl">Next Unlock · L{nextMilestoneObj.level}</span>
-                  <span class="ef-next-desc">
-                    {building.nextMilestone && levelPreviewOverride == null
-                      ? building.nextMilestone
-                      : `${nextMilestoneObj.title} — ${nextMilestoneObj.visualUnlock}`}
-                  </span>
-                </div>
-                {onPreviewLevel && (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => onPreviewLevel(nextMilestoneObj.level)}
-                    title={`Preview city at Level ${nextMilestoneObj.level}`}
-                  >
-                    Preview L{nextMilestoneObj.level}
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <p class="ef-bldg-note">Apex Level 10 achieved · {activeMilestone.throughputNote}</p>
-            )}
-          </section>
-        )}
-
-        {/* Castle Civic Monuments (Clean Single-Line Title-Cased Archival Text — ZERO boxed chips) */}
-        {building.kind === "castle" && (castleBuiltGrouped.length > 0 || castleInProgGrouped.length > 0) && (
-          <div class="ef-bldg-sec ef-monuments-sec" aria-label="Civic monuments">
-            <div class="ef-sec-head">
-              <span class="ef-sec-kicker">Civic Monuments</span>
-            </div>
-            <p class="ef-mon-prose">
-              {[
-                ...castleBuiltGrouped.map((m) =>
-                  `${m.name.toLowerCase() === "church" ? "Basilica" : formatArchivalTitle(m.name)}${m.count > 1 ? ` ×${m.count}` : ""}`,
-                ),
-                ...castleInProgGrouped.map((m) =>
-                  `${m.name.toLowerCase() === "church" ? "Basilica" : formatArchivalTitle(m.name)}${m.count > 1 ? ` ×${m.count}` : ""} (building)`,
-                ),
-              ].join(" · ")}
-            </p>
-          </div>
-        )}
-
-        {/* Role Status Bar & Related Policies */}
-        {building.kind === "role" && (
-          <>
-            <section class="ef-bldg-sec" aria-label="Role utilization">
-              <div class="ef-sec-head">
-                <span class="ef-sec-kicker">Operational Status</span>
-                <span class="ef-rank">{formatArchivalTitle(building.role ?? "Role")}</span>
-              </div>
-              <div class="obs-bldg-bar" aria-hidden="true">
-                {working > 0 && <i class="st-work" style={`width:${(working / statusTotal) * 100}%`} />}
-                {starved > 0 && <i class="st-starve" style={`width:${(starved / statusTotal) * 100}%`} />}
-                {idle > 0 && <i class="st-idle" style={`width:${(idle / statusTotal) * 100}%`} />}
-              </div>
-              <div class="ef-status-legend">
-                <span>Working <b>{formatCompact(working)}</b></span>
-                <span class={starved > 0 ? "is-bad" : ""}>Starved <b>{formatCompact(starved)}</b></span>
-                <span>Idle <b>{formatCompact(idle)}</b></span>
-              </div>
-            </section>
-
-            {ownerAgent && building.role && (
-              <section class="ef-bldg-sec" aria-label="Related policies">
-                <div class="ef-sec-head">
-                  <span class="ef-sec-kicker">Related Policies ({relatedPolicies.length})</span>
-                  {relatedPolicies.length > 4 && (
-                    <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(ownerAgent.seat, "policies")}>
-                      All {ownerAgent.policyCount}
-                    </button>
-                  )}
-                </div>
-                {relatedPolicies.length === 0 ? (
-                  <p class="ef-bldg-note">No district policies explicitly reference {formatArchivalTitle(building.role)}.</p>
-                ) : (
-                  <div class="ef-bldg-pol-list">
-                    {relatedPolicies.slice(0, 4).map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        class="ef-bldg-pol-row"
-                        onClick={() => onInspectPolicy(ownerAgent.seat, p.id)}
-                        title={`Inspect ${p.name} policy`}
-                      >
-                        <div class="ef-bldg-pol-top">
-                          <b>{humanizePolicyName(p.name)}</b>
-                          <span class="ef-rank">
-                            {p.firedToday > 0 ? `${p.firedToday}×` : "idle"}
-                            {p.refusedToday > 0 ? ` · ${p.refusedToday} ref` : ""}
-                          </span>
-                        </div>
-                        <small>{p.doText || p.whenText}</small>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-          </>
-        )}
-
-        {/* Harbor Summary */}
-        {building.kind === "harbor" && (
-          <section class="ef-bldg-sec">
-            <p class="ef-bldg-note">
-              {harborCarts > 0
-                ? `${harborCarts} transfer${harborCarts === 1 ? "" : "s"} bound for Harbor · ${formatCompact(totalGoodsMoved)} units transferred on Day ${frame.day} (non-spatial E2).`
-                : `${frame.carts.length} daily transfer${frame.carts.length === 1 ? "" : "s"} totaling ${formatCompact(totalGoodsMoved)} units on Day ${frame.day} (illustrative layout; non-spatial E2).`}
-            </p>
-          </section>
-        )}
-
-        {/* Monument Summary */}
-        {building.kind === "monument" && (
-          <section class="ef-bldg-sec">
-            <p class="ef-bldg-note">
-              Civic monument on the Castle green — {formatArchivalTitle(building.monumentName || building.displayName)} scales shared settlement milestones alongside Castle {formatCastleLevelTag(frame)}.
-            </p>
-          </section>
-        )}
-
-        {/* Skyscraper Summary */}
-        {building.kind === "skyscraper" && (() => {
-          const bpExt = bp as (typeof bp & {
-            originatorSeatId?: string;
-            adoptedBySeats?: string[];
-            adoptionCount?: number;
-            resourceDiscountPct?: number;
-          }) | null;
-          const originatorSeat = bpExt?.originatorSeatId ?? architectSeat;
-          const originatorAgent = originatorSeat ? frame.agents.find((a) => a.seat === originatorSeat) ?? null : architectAgent;
-          const originatorIdent = originatorSeat ? getAgentColorIdentity(originatorSeat, originatorAgent?.index ?? 0) : architectIdent;
-          const adopters = bpExt?.adoptedBySeats ?? bp?.licensees ?? [];
-          const adoptionCount = bpExt?.adoptionCount ?? adopters.length;
-          const discountPct = bpExt?.resourceDiscountPct ?? 15;
-          return (
-            <section class="ef-bldg-sec">
-              <div class="ef-sec-head">
-                <span class="ef-sec-kicker">Blueprint Provenance</span>
-                {originatorSeat ? (
-                  <button type="button" class="obs-inline-jump" onClick={() => onJumpSeat(originatorSeat)}>
-                    {originatorIdent?.nickname ?? agentName(originatorSeat)}
-                  </button>
-                ) : (
-                  <span class="ef-rank">City Guild</span>
-                )}
-              </div>
-              <p class="ef-bldg-note">
-                {adoptionCount > 0
-                  ? `Adopted by ${adoptionCount} ${adoptionCount === 1 ? "citizen" : "citizens"} (−${discountPct}% resources).`
-                  : `Adopters save −${discountPct}% resources · none yet.`}
-              </p>
-              {bp?.spec.architectNote && <p class="ef-bldg-note">{bp.spec.architectNote}</p>}
-            </section>
-          );
-        })()}
-      </div>
-
-      {/* 5. Single Clean Lapis Primary Footer CTA (ZERO duplicate Close button) */}
-      <footer class="ef-bldg-footer">
-        {building.kind === "skyscraper" && onOpenBlueprintStudio ? (
-          <Button
-            variant="default"
-            size="sm"
-            className="ef-bldg-cta"
-            onClick={() => onOpenBlueprintStudio(bp?.spec.id ?? tw?.blueprintId ?? null)}
-          >
-            Open in 3D Blueprint Studio
-          </Button>
-        ) : ownerAgent ? (
-          <Button
-            variant="default"
-            size="sm"
-            className="ef-bldg-cta"
-            onClick={() => onJumpSeat(ownerAgent.seat)}
-          >
-            Inspect Owner ({ownerAgent.displayName})
-          </Button>
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            className="ef-bldg-cta"
-            onClick={onOpenSettlementInfo}
-          >
-            Open Settlement Ledger
-          </Button>
-        )}
-      </footer>
-    </aside>
-  );
-}
-
-type EastFolioTab = "activity" | "policies" | "messages" | "assets";
-
-function mapLegacyCardTabToFolio(tab: CharacterCardTab): EastFolioTab {
-  if (tab === "policies") return "policies";
-  if (tab === "talk" || tab === "board") return "messages";
-  if (tab === "signals") return "assets";
-  return "activity";
-}
-
-function mapFolioToLegacyCardTab(tab: EastFolioTab): CharacterCardTab {
-  if (tab === "policies") return "policies";
-  if (tab === "messages") return "talk";
-  if (tab === "assets") return "signals";
-  return "trace";
-}
-
-/** Archival Atlas East Folio — Citizen Inspector Sheet (368px, hairline-divided, progressive disclosure). */
-function AgentInspectorDrawer({
-  act2,
-  agent,
-  frame,
-  activeStyle = DEFAULT_ARCHITECTURAL_STYLE,
-  levelPreviewOverride = null,
-  onPreviewLevel,
-  initialTab = "trace",
-  focusMessageId = null,
-  selectedPolicyId,
-  onSelectPolicy,
-  onHoverPolicy,
-  onJumpSeat,
-  onFocus,
-  followCam = false,
-  onToggleFollowCam,
-  onOpenPlayerCard,
-  runBase,
-  privateMode = false,
-  onJumpDay,
-  onActiveTabChange,
-  inAgentsLens = false,
-  totalMessages = null,
-  onSwitchToAllAgents,
-  onCollapse,
-  onClose,
-}: {
-  agent: AgentDistrictData;
-  frame: ResearchDayFrame;
-  activeStyle?: ArchitecturalStyleId;
-  levelPreviewOverride?: number | null;
-  onPreviewLevel?: (lvl: number) => void;
-  initialTab?: CharacterCardTab;
-  focusMessageId?: string | null;
-  selectedPolicyId: string | null;
-  onSelectPolicy: (id: string | null) => void;
-  onHoverPolicy?: (id: string | null) => void;
-  onJumpSeat: (seat: string, tab?: CharacterCardTab, focusMessageId?: string | null) => void;
-  onFocus: () => void;
-  followCam?: boolean;
-  onToggleFollowCam?: () => void;
-  onOpenPlayerCard?: (openChats?: boolean) => void;
-  runBase?: string;
-  privateMode?: boolean;
-  onJumpDay?: (day: number) => void;
-  onActiveTabChange?: (tab: EastFolioTab) => void;
-  inAgentsLens?: boolean;
-  totalMessages?: number | null;
-  onSwitchToAllAgents?: () => void;
-  onCollapse?: () => void;
-  onClose: () => void;
-  act2: boolean;
-}) {
-  const [folioTab, setFolioTab] = useState<EastFolioTab>(() => mapLegacyCardTabToFolio(initialTab));
-  const [rawActionsOpen, setRawActionsOpen] = useState<boolean>(() => initialTab === "actions");
-  const [boardFocusGlow, setBoardFocusGlow] = useState(false);
-  const talkListRef = useRef<HTMLDivElement>(null);
-  const boardPostRef = useRef<HTMLDivElement>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    onActiveTabChange?.(folioTab);
-  }, [folioTab, onActiveTabChange]);
-
-  useEffect(() => {
-    if (selectedPolicyId) setFolioTab("policies");
-  }, [selectedPolicyId]);
-
-  useEffect(() => {
-    setFolioTab(mapLegacyCardTabToFolio(initialTab));
-    if (initialTab === "actions") setRawActionsOpen(true);
-    else if (initialTab === "trace") setRawActionsOpen(false);
-  }, [agent.seat, initialTab, focusMessageId]);
-
-  useEffect(() => {
-    if (!rawActionsOpen || folioTab !== "activity" || initialTab !== "actions") return;
-    cardRef.current?.querySelector(".obs-act-group.completed .obs-act-row")?.scrollIntoView({ block: "nearest" });
-  }, [rawActionsOpen, folioTab, agent.seat, frame.day, initialTab]);
-
-  useEffect(() => {
-    if (folioTab !== "messages" || !focusMessageId || focusMessageId.startsWith("board:")) return;
-    const host = talkListRef.current;
-    if (!host) return;
-    const el = Array.from(host.querySelectorAll<HTMLElement>("[data-msg-id]"))
-      .find((node) => node.dataset.msgId === focusMessageId);
-    if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [folioTab, focusMessageId, agent.seat]);
-
-  useEffect(() => {
-    if (folioTab === "messages" && focusMessageId === `board:${agent.seat}`) {
-      setBoardFocusGlow(true);
-      boardPostRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-      const timer = window.setTimeout(() => setBoardFocusGlow(false), 4000);
-      return () => window.clearTimeout(timer);
-    }
-    setBoardFocusGlow(false);
-    return undefined;
-  }, [folioTab, focusMessageId, agent.seat]);
-
-  const zones = useMemo(() => buildingMixFromRoles(agent.roles ?? {}), [agent.roles]);
-  const nonZeroRoles = useMemo(
-    () => BUILDING_ROLES.map((r) => agent.roles?.[r]).filter((agg): agg is RoleAggregate => !!agg && agg.count > 0),
-    [agent.roles],
-  );
-  const identityMap = useMemo(() => buildAgentIdentityMap(frame.agents), [frame.agents]);
-  const agentIdentity = identityMap.get(agent.seat);
-  const colorCss = agentIdentity?.baseHex ?? `#${agent.colorHex.toString(16).padStart(6, "0")}`;
-  // Agent Talk bubbles (outgoing right-aligned, incoming left-aligned)
-  const agentMessages = useMemo(() => {
-    const all = frame.messages ?? [];
-    return all
-      .filter((m) => m.from === agent.seat || m.to.includes(agent.seat) || m.broadcast)
-      .sort((a, b) => b.day - a.day);
-  }, [frame.messages, agent.seat]);
-
-  const boardPost = useMemo(
-    () => agent.boardPost ?? frame.boardPosts?.find((p) => p.seat === agent.seat) ?? null,
-    [agent.boardPost, frame.boardPosts, agent.seat],
-  );
-  const actions = agent.recentActions ?? [];
-  const refusedActions = useMemo(
-    () => actions.filter((a) => a.kind === "refused" || !!a.reason),
-    [actions],
-  );
-  const completedActions = useMemo(
-    () => actions.filter((a) => a.kind !== "refused" && !a.reason),
-    [actions],
-  );
-  const inventoryGoods = useMemo(
-    () => ERIDU_GOODS_ORDER.map((g) => ({ good: g, qty: agent.stock?.[g] ?? 0, color: commodityColor(g) })),
-    [agent.stock],
-  );
-
-  const seatColorMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const a of frame.agents) map.set(a.seat, getAgentColorIdentity(a.seat,a.index).baseHex);
-    return map;
-  }, [frame.agents]);
-
-  // Agent Messages grouped cleanly by day (Day 9, Day 8, ...)
-  const messagesByDay = useMemo(() => {
-    const groups: Array<{ day: number; items: AgentChatMessage[] }> = [];
-    for (const m of agentMessages.slice(0, 60)) {
-      const last = groups[groups.length - 1];
-      if (last && last.day === m.day) last.items.push(m);
-      else groups.push({ day: m.day, items: [m] });
-    }
-    return groups;
-  }, [agentMessages]);
-
-  return (
-    <div ref={cardRef} tabIndex={-1} class="obs-inspector rpg-card ef-folio" role="region" aria-label={`${agent.displayName} citizen folio`}>
-      {/* 0. Shared East Scope Bar (› collapse always present; × deselect & close) */}
-      <EastScopeBar
-        mode="agent"
-        inAgentsLens={inAgentsLens}
-        agent={{
-          seat: agent.seat,
-          index: agent.index,
-          nickname: agentIdentity?.nickname ?? agent.displayName,
-        }}
-        totalMessages={totalMessages}
-        hasSelection
-        onSelectAgentMode={() => {}}
-        onSelectAllMode={onSwitchToAllAgents}
-        onCollapse={onCollapse ?? onClose}
-        onDeselectClose={onClose}
-      />
-
-      <FocusedPlayerCard frame={frame} agent={agent} act2={act2} following={followCam}
-        onFollow={onToggleFollowCam ?? onFocus}
-        onStep={seat => { cardRef.current?.scrollTo(0, 0); onJumpSeat(seat, mapFolioToLegacyCardTab(folioTab)); }}
-        onTab={tab => {
-          setFolioTab(tab);
-          requestAnimationFrame(() => cardRef.current?.querySelector(".ef-tabs")?.scrollIntoView({ block: "start" }));
-        }}
-        onFolio={() => onOpenPlayerCard?.(false)} />
-
-      {/* 4. Crisp 4-Tab Underline Navigation (shadcn TabsList — ZERO bordered pill boxes) */}
-      <TabsList label="Citizen folio sections" className="ef-tabs">
-        <TabsTrigger active={folioTab === "activity"} onClick={() => setFolioTab("activity")}>
-          Activity
-        </TabsTrigger>
-        <TabsTrigger active={folioTab === "policies"} count={agent.policies.length} onClick={() => setFolioTab("policies")}>
-          Policies
-        </TabsTrigger>
-        <TabsTrigger active={folioTab === "messages"} count={agentMessages.length} onClick={() => setFolioTab("messages")}>
-          Messages
-        </TabsTrigger>
-        <TabsTrigger active={folioTab === "assets"} onClick={() => setFolioTab("assets")}>
-          Assets
-        </TabsTrigger>
-      </TabsList>
-
-      {/* TAB 1: ACTIVITY (UK AISI Wake Trace immediately beneath main TabsList + collapsible Raw Day Actions disclosure below) */}
-      {folioTab === "activity" && (
-        <section class="obs-rpg-body ef-body-activity" aria-label="Citizen activity and wake trace">
-          <AgentWakeTracePanel
-            seat={agent.seat}
-            day={frame.day}
-            agent={agent}
-            frame={frame}
-            runBase={runBase}
-            totalDays={frame.totalDays}
-            privateMode={privateMode}
-            onJumpDay={onJumpDay}
-          />
-          <div class="ef-raw-actions-disclosure">
-            <button
-              type="button"
-              class="ui-collapsible-trigger"
-              aria-expanded={rawActionsOpen}
-              onClick={() => setRawActionsOpen((v) => !v)}
-            >
-              <span>Raw day actions ({actions.length})</span>
-              <span aria-hidden="true">{rawActionsOpen ? "▴" : "▾"}</span>
-            </button>
-            {rawActionsOpen && (
-              <div class="ef-actions-wrap">
-                {(agent.pendingBuildsToday || agent.pendingUpgradesToday) ? (
-                  <div class="obs-construction-banner">
-                    <span>Under construction today:</span>
-                    {!!agent.pendingBuildsToday && <b>+{pluralize(agent.pendingBuildsToday, "build")}</b>}
-                    {!!agent.pendingUpgradesToday && <b>↑{pluralize(agent.pendingUpgradesToday, "upgrade")}</b>}
-                  </div>
-                ) : null}
-                {Boolean(frame.eventsUnavailable) && actions.length === 0 ? (
-                  <p class="obs-muted pad">Event data unavailable for Day {frame.day} — action log suppressed.</p>
-                ) : actions.length === 0 ? (
-                  <p class="obs-muted pad">No recorded action log entries for {agent.displayName} on Day {frame.day}.</p>
-                ) : (
-                  <div class="obs-actions-list">
-                    {refusedActions.length > 0 && (
-                      <div class="obs-act-group refused">
-                        <div class="obs-act-group-head">
-                          <span>Refused ({refusedActions.length})</span>
-                          <small>Blocked by rules or resources</small>
-                        </div>
-                        {refusedActions.slice(0, 20).map((act) => {
-                          const badge = RPG_ACTION_BADGE[act.kind] ?? RPG_ACTION_BADGE.refused;
-                          return (
-                            <div class="obs-act-row chg-refused">
-                              <div class="obs-act-top">
-                                <span class={`obs-act-badge ${badge.cls}`}>{badge.label}</span>
-                                <span class={`obs-act-src ${act.source}`}>
-                                  {act.source === "auto" ? humanizePolicyName(act.sourceLabel || act.source) : humanizeIdentifier(act.sourceLabel || act.source)}
-                                </span>
-                                <span class="obs-feed-day">d{act.day}</span>
-                              </div>
-                              {act.reason && <div class="obs-refusal-lead">{humanizeIdentifier(act.reason)}</div>}
-                              <div class="obs-act-detail muted">{humanizeIdentifier(act.detail)}</div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                    {completedActions.length > 0 && (
-                      <div class="obs-act-group completed">
-                        <div class="obs-act-group-head">
-                          <span>Completed ({completedActions.length})</span>
-                          <small>Policies &amp; manual turns</small>
-                        </div>
-                        {completedActions.slice(0, 45).map((act) => {
-                          const badge = RPG_ACTION_BADGE[act.kind] ?? RPG_ACTION_BADGE.other;
-                          return (
-                            <div class={`obs-act-row ${badge.cls}`}>
-                              <div class="obs-act-top">
-                                <span class={`obs-act-badge ${badge.cls}`}>{badge.label}</span>
-                                <span class={`obs-act-src ${act.source}`}>
-                                  {act.source === "auto" ? humanizePolicyName(act.sourceLabel || act.source) : humanizeIdentifier(act.sourceLabel || act.source)}
-                                </span>
-                                <span class="obs-feed-day">d{act.day}</span>
-                              </div>
-                              <div class="obs-act-detail">{humanizeIdentifier(act.detail)}</div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* TAB 2: MESSAGES (Pinned Public Board Statement + Day-Grouped Messages) */}
-      {folioTab === "messages" && (
-        <section class="obs-rpg-body talk-tab" aria-label="Citizen Messages and Board">
-          {boardPost && boardPost.text.trim() && (
-            <div
-              ref={boardPostRef}
-              data-board-seat={agent.seat}
-              class={`ef-board-pin${boardFocusGlow ? " is-focused-msg" : ""}`}
-            >
-              <div class="ef-board-pin-head">
-                <span class="ef-board-pin-lbl">Board · v{boardPost.version}</span>
-                <span class="ef-board-pin-meta">
-                  Day {boardPost.day} · {pluralize(boardPost.readers.length, "reader")}
-                </span>
-              </div>
-              <p class="ef-board-pin-text">{boardPost.text}</p>
-            </div>
-          )}
-          {Boolean(frame.eventsUnavailable) && agentMessages.length === 0 ? (
-            <p class="obs-muted pad">Event data unavailable for Day {frame.day} — messages suppressed.</p>
-          ) : agentMessages.length === 0 ? (
-            <p class="obs-muted pad">No direct messages or broadcasts involving {agent.displayName} up to Day {frame.day}.</p>
-          ) : (
-            <div class="obs-chat-stream" ref={talkListRef}>
-              {messagesByDay.map((grp) => (
-                <div key={grp.day} class="obs-chat-day-group">
-                  <div class="obs-chat-day-sep"><span>Day {grp.day}</span></div>
-                  {grp.items.map((m) => {
-                    const outgoing = m.from === agent.seat;
-                    const isFocused = !!focusMessageId && m.id === focusMessageId;
-                    const deliveryEntries = Object.entries(m.delivery ?? {});
-                    const proved = deliveryEntries.some(([, st]) => st === "shown");
-                    const statusBadge = formatDeliveryLabel(deliveryEntries[0]?.[1], proved, m.broadcast);
-                    const senderIdent = identityMap.get(m.from);
-                    const senderColor = senderIdent?.baseHex ?? seatColorMap.get(m.from) ?? "#24476e";
-                    const formatActor = (seatId: string, fallbackName?: string) => {
-                      const id = identityMap.get(seatId);
-                      const canon = agentName(seatId);
-                      if (id?.nickname && id.nickname !== canon) return `${id.nickname} (${canon})`;
-                      return fallbackName || canon;
-                    };
-                    const senderLabel = formatActor(m.from);
-                    const selfLabel = formatActor(agent.seat, agent.displayName);
-                    return (
-                      <div
-                        key={m.id}
-                        data-msg-id={m.id}
-                        class={`obs-chat-bubble ${outgoing ? "out" : "in"}${isFocused ? " is-focused-msg" : ""}`}
-                        style={outgoing ? `--bubble-accent:${colorCss}` : undefined}
-                      >
-                        <div class="cb-meta">
-                          {outgoing ? (
-                            <span class="cb-who">
-                              <i class="obs-swatch sm" style={`background:${colorCss}`} />
-                              <b>{selfLabel}</b> →{" "}
-                              {m.broadcast ? (
-                                <b>All</b>
-                              ) : (
-                                m.to.map((s, idx) => {
-                                  const toIdent = identityMap.get(s);
-                                  return (
-                                    <>
-                                      {idx > 0 ? ", " : ""}
-                                      <button type="button" class="obs-inline-jump cb-peer" onClick={() => onJumpSeat(s, "talk")}>
-                                        <i class="obs-swatch sm" style={`background:${toIdent?.baseHex ?? seatColorMap.get(s) ?? "#6e6253"}`} />
-                                        {formatActor(s)}
-                                      </button>
-                                    </>
-                                  );
-                                })
-                              )}
-                            </span>
-                          ) : (
-                            <span class="cb-who">
-                              <button type="button" class="obs-inline-jump cb-peer" onClick={() => onJumpSeat(m.from, "talk")}>
-                                <i class="obs-swatch sm" style={`background:${senderColor}`} />
-                                {senderLabel}
-                              </button>
-                              {m.broadcast ? " → All" : <> → <b>{selfLabel}</b></>}
-                            </span>
-                          )}
-                          <span class="cb-right">
-                            <em class={`cb-proof${proved ? " proved" : m.broadcast ? " bcast" : ""}`}>{statusBadge}</em>
-                          </span>
-                        </div>
-                        <p class="cb-text">{m.text}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* TAB 3: POLICIES — Unified East-sheet policy inspector (§4.1–4.3) */}
-      {folioTab === "policies" && (
-        <PolicyInspectorTab
-          agent={agent}
-          frame={frame}
-          selectedPolicyId={selectedPolicyId}
-          onSelectPolicy={onSelectPolicy}
-          onHoverPolicy={onHoverPolicy}
-          onJumpSeat={(seat) => onJumpSeat(seat, "policies")}
-        />
-      )}
-
-      {/* TAB 4: ASSETS (Buildings, Stockpile, District Tier & Active Signals) */}
-      {folioTab === "assets" && (
-        <div class="obs-rpg-body signals-tab">
-          <section class="obs-sec">
-            <div class="obs-sec-head">
-              <h4>Active Signals ({agent.signals.length})</h4>
-              <span>{agent.signals.filter((s) => s.on).length} on</span>
-            </div>
-            {agent.signals.length === 0 ? (
-              <p class="obs-muted">No compiled signals defined yet.</p>
-            ) : (
-              <div class="obs-sig-list">
-                {agent.signals.map((s) => (
-                  <div class={`obs-sig-item${s.on ? " on" : ""}${s.broken ? " broken" : ""}`}>
-                    <div class="obs-sig-top">
-                      <span class={`sig-kind k-${s.kind}`}>{s.kind}</span>
-                      <b>{s.name}</b>
-                      <span class="sig-val">{s.valueText}</span>
-                      {s.rose && <em class="sig-rose">ROSE</em>}
-                    </div>
-                    {s.readers.length > 0 && (
-                      <div class="obs-reader-chips sm">
-                        <span class="obs-muted">Readers:</span>
-                        {s.readers.map((r) => (
-                          <button type="button" class="obs-reader-chip" onClick={() => onJumpSeat(r, "signals")}>
-                            {agentName(r)}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section class="obs-sec">
-            <LevelProgressionTrack
-              level={Math.max(
-                1,
-                Math.min(
-                  MAX_BUILDING_LEVEL,
-                  Math.round(
-                    levelPreviewOverride ??
-                      Math.max(
-                        agent.maxHouseLevel || 1,
-                        ...nonZeroRoles.map((r) => r.maxLevel || 1),
-                      ),
-                  ),
-                ),
-              )}
-              isPreview={levelPreviewOverride != null}
-              heading={`${agent.displayName} District Tier`}
-              compact
-              onPreviewLevel={onPreviewLevel}
-            />
-          </section>
-
-          <section class="obs-sec">
-            <ZoneLevelAndPieBlock zones={zones} />
-          </section>
-
-          <section class="obs-sec">
-            <div class="obs-sec-head">
-              <h4>Buildings by Role</h4>
-              <span>{nonZeroRoles.length} active roles</span>
-            </div>
-            {nonZeroRoles.length === 0 ? (
-              <p class="obs-muted">No structures built yet.</p>
-            ) : (
-              <div class="obs-role-pills">
-                {nonZeroRoles.map((agg) => (
-                  <span
-                    class={`obs-role-pill${agg.starved > 0 ? " starved" : ""}`}
-                    title={`${agg.role}: ${agg.count} total, max L${agg.maxLevel}, ${agg.working} working, ${agg.starved} starved, ${agg.idle} idle`}
-                  >
-                    <span class="r-name">{agg.role}</span>
-                    <b>×{formatCompact(agg.count)}</b>
-                    <small>L{agg.maxLevel}</small>
-                    {agg.starved > 0 && <em class="r-bad">!{agg.starved}</em>}
-                  </span>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section class="obs-sec">
-            <div class="obs-sec-head">
-              <h4>Inventory Stockpiles</h4>
-              <span>{formatCompact(agent.coin)} coin</span>
-            </div>
-            <div class="obs-econ-chips">
-              {inventoryGoods.map((g) => (
-                <span class={`obs-good-chip${g.qty === 0 ? " zero" : ""}`}>
-                  <i style={`background:${g.color}`} />
-                  <span>{g.good}</span>
-                  <b>{formatCompact(g.qty)}</b>
-                </span>
-              ))}
-            </div>
-          </section>
-        </div>
-      )}
-    </div>
-  );
-}
 
 
 interface ProjectedOverlayStore {
@@ -7776,6 +4551,7 @@ function ProjectedOverlaysHost(props: {
   levelPreviewOverride?: number | null;
   labelLiftPx?: number;
   onJumpToSeat: (seat: string, tab?: CharacterCardTab, focusMsgId?: string | null) => void;
+  onSelectCitadel?: () => void;
   onDismissArcCallout?: () => void;
 }) {
   const {
@@ -7798,8 +4574,10 @@ function ProjectedOverlaysHost(props: {
     levelPreviewOverride = null,
     labelLiftPx = 0,
     onJumpToSeat,
+    onSelectCitadel,
     onDismissArcCallout,
   } = props;
+  void levelPreviewOverride;
   const [, setVersion] = useState(0);
 
   useEffect(() => {
@@ -7943,21 +4721,17 @@ function ProjectedOverlaysHost(props: {
         <div class="obs-labels-layer" aria-label="District Nameplates">
           {visibleLabels.map((l) => {
             const isAgent = l.kind === "agent";
+            const isCastle = l.kind === "castle";
             const isScoreBar = l.wealth != null;
             const ag = isAgent ? agentBySeat.get(l.id) : undefined;
             const ident = isAgent ? identityMap.get(l.id) : undefined;
             const isExpanded = Boolean(l.selected || hoveredLabelId === l.id || focusedLabelId === l.id);
             const seatTag = isAgent && isExpanded ? l.text : null;
-            const labelText =
-              isScoreBar && l.kind === "castle"
-                ? "Total"
-                : l.kind === "castle" && levelPreviewOverride != null
-                  ? (/\bL\d+\b/i.test(l.text) ? l.text.replace(/\bL\d+\b/i, `L${levelPreviewOverride}`) : `${l.text} L${levelPreviewOverride}`)
-                  : l.text;
+            const labelText = isScoreBar && isCastle ? "Total" : l.text;
             const showNameText = !isScoreBar || !isAgent || isExpanded;
             const scoreBadge =
               isScoreBar
-                ? l.kind === "castle"
+                ? isCastle
                   ? fmtStat(l.wealth!)
                   : l.wealth! > 0
                     ? `+${fmtStat(l.wealth!)}`
@@ -7970,19 +4744,23 @@ function ProjectedOverlaysHost(props: {
               : isAgent
                 ? `${l.text} (${ident?.nickname ?? l.text})${ag ? ` · ${deriveCanonicalCitizenRole(ag)}` : ""} · ${l.awake ? "Awake" : "Asleep"}${l.policyCount ? ` · ${l.policyCount} pol` : ""} — click to inspect`
                 : `${labelText}${l.subtext ? ` · ${l.subtext}` : ""}`;
+            const isClickable = isAgent || (isCastle && Boolean(onSelectCitadel));
             return (
               <button
                 key={l.id}
                 type="button"
                 class={`obs-nameplate kind-${l.kind}${isScoreBar ? " is-score-bar" : ""}${l.selected ? " selected" : ""}${isExpanded ? " is-expanded" : ""}${l.awake === false ? " asleep" : ""}`}
-                data-citadel-level={l.kind === "castle" && frame ? resolveRecordedCastleLevel(frame, levelPreviewOverride) : undefined}
+                data-citadel-level={isCastle && frame ? resolveRecordedCastleLevel(frame) : undefined}
                 style={`transform:translate3d(${l.x.toFixed(1)}px,${(l.y - (isAgent && !isScoreBar && labelLiftPx > 0 ? labelLiftPx : 0)).toFixed(1)}px,0) translate(-50%,-100%)`}
-                onClick={() => { if (isAgent) onJumpToSeat(l.id); }}
+                onClick={() => {
+                  if (isAgent) onJumpToSeat(l.id);
+                  else if (isCastle) onSelectCitadel?.();
+                }}
                 onFocus={() => { if (isAgent) setFocusedLabelId(l.id); }}
                 onBlur={() => { if (isAgent) setFocusedLabelId((cur) => (cur === l.id ? null : cur)); }}
                 onMouseEnter={() => { if (isAgent) setHoveredLabelId(l.id); }}
                 onMouseLeave={() => { if (isAgent) setHoveredLabelId((cur) => (cur === l.id ? null : cur)); }}
-                disabled={!isAgent}
+                disabled={!isClickable}
                 title={hoverTitle}
                 aria-label={hoverTitle}
               >
@@ -8131,6 +4909,8 @@ export function PrototypeApp() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [scoresOpen, setScoresOpen] = useState(() => screen === "explore" && initMetaRef.current?.panel === "economy");
+  const [achievementsOpen, setAchievementsOpen] = useState(false);
+  const lastFolioPageRef = useRef<FolioPage>("citizens");
   const [archiveOpen, setArchiveOpen] = useState(() => screen === "explore" && initMetaRef.current?.panel === "archive");
   const [findingsOpen, setFindingsOpen] = useState(() => screen === "explore" && initMetaRef.current?.panel === "findings");
   const [figure, setFigure] = useState<number | null>(null);
@@ -8149,6 +4929,14 @@ export function PrototypeApp() {
   const [hoveredPolicyId, setHoveredPolicyId] = useState<string | null>(null);
   const [railRightInsetPx, setRailRightInsetPx] = useState(0);
   const [seatDirectoryOpen, setSeatDirectoryOpen] = useState(false);
+  const folioPage: FolioPage | null = achievementsOpen
+    ? "achievements"
+    : scoresOpen
+      ? "economy"
+      : seatDirectoryOpen
+        ? "citizens"
+        : (hubSection ?? null);
+  if (folioPage !== null) lastFolioPageRef.current = folioPage;
   const [lensStats, setLensStats] = useState<LensStats | null>(null);
   const [scoreScale, setScoreScale] = useState<ScoreScaleInfo | null>(null);
   const [east, setEast] = useState<EastSheetState>(() =>
@@ -8168,10 +4956,6 @@ export function PrototypeApp() {
   const liveFpsRef = useRef<number>(60);
   const previewRafRef = useRef<number | null>(null);
   const pendingPreviewFrameRef = useRef<ResearchDayFrame | null>(null);
-  const legacyHubEnabled = useMemo(
-    () => typeof location !== "undefined" && new URLSearchParams(location.search).get("legacyHub") === "1",
-    [],
-  );
   const [productionOpen, setProductionOpen] = useState(
     () => Boolean(initMetaRef.current?.productionOpen || initMetaRef.current?.rivalParam),
   );
@@ -8229,6 +5013,13 @@ export function PrototypeApp() {
   const [activeCameraPreset, setActiveCameraPreset] = useState<ShowcaseCameraPreset | null>(null);
   const [studyOpen, setStudyOpen] = useState(false);
   const [vessel, setVessel] = useState<import("./harbor-ships").VesselObservation|null>(null);
+  const [livingEntity, setLivingEntity] = useState<PickedLivingEntity|null>(null);
+  const livingEntityRef = useRef<PickedLivingEntity|null>(null);
+  livingEntityRef.current = livingEntity;
+  useEffect(() => {
+    if (state.selectedSeat || state.selectedBuilding) setLivingEntity(null);
+  }, [state.selectedSeat, state.selectedBuilding]);
+  useEffect(()=>setClickSfxMuted(!state.soundFeedback),[state.soundFeedback]);
   useEffect(()=>{
     if(state.view!=="city" || state.playing || state.splitCompare || state.selectedSeat ||
         state.selectedBuilding || state.selectedCartId) setVessel(null);
@@ -8240,7 +5031,15 @@ export function PrototypeApp() {
 
   // ── Wave 3 Director, Chronicle, Opening Title, Day-100 Ceremony, Highlight Reel, Follow POV & Audio ──
   const [audioEnabled, setAudioEnabled] = useState<boolean>(() => soundscape.isEnabled());
-  const [directorMode, setDirectorMode] = useState<DirectorMode>("director");
+  const [directorMode, setDirectorMode] = useState<DirectorMode>("free");
+  const [autoCamera, setAutoCamera] = useState<boolean>(false);
+  const [activeAutoChronicleId, setActiveAutoChronicleId] = useState<string | null>(null);
+  const visibleChronicleEventsRef = useRef<readonly ChronicleEventItem[]>([]);
+  const autoChronicleIndexRef = useRef<number>(0);
+  const lastTopChronicleIdRef = useRef<string | null>(null);
+  const advanceAutoChronicleRef = useRef<() => void>(() => {});
+  const autoCameraRef = useRef<boolean>(false);
+  autoCameraRef.current = autoCamera;
   const [directorYieldSec, setDirectorYieldSec] = useState(0);
   const [followedSeat, setFollowedSeat] = useState<string | null>(null);
   const [chronicleLog, setChronicleLog] = useState<StoryBeat[]>([]);
@@ -8306,7 +5105,7 @@ export function PrototypeApp() {
 
   const directorStateRef = useRef<DirectorState>(
     createDirectorState({
-      mode: "director",
+      mode: "free",
       speed: state.speed,
       reducedMotion:
         typeof window !== "undefined" &&
@@ -8414,10 +5213,12 @@ export function PrototypeApp() {
       studyOpen ||
       cameraMenu ||
       state.selectedBuilding ||
-      state.selectedCartId),
+      state.selectedCartId ||
+      livingEntity),
   );
   const westLegendOpenNow = Boolean(
     legendFilter.legendOpen &&
+    !(state.view === "agents" && viewport.w >= 900) &&
     hubSection === null &&
     railMenu === "none" &&
     !seatDirectoryOpen &&
@@ -8433,9 +5234,19 @@ export function PrototypeApp() {
     const sync = () => {
       const dockH = dock ? Math.ceil(dock.getBoundingClientRect().height) : 68;
       const topNav = shell.querySelector<HTMLElement>(".rf-topnav");
-      const topNavBottom = topNav
-        ? Math.ceil(topNav.getBoundingClientRect().bottom) + 10
-        : 14;
+      const navH = topNav ? Math.ceil(topNav.getBoundingClientRect().bottom) : 0;
+      const topNavBottom = topNav ? navH + 10 : 14;
+      const stageEl = shell.querySelector<HTMLElement>(".etd-stage");
+      const stageH = stageEl ? Math.ceil(stageEl.getBoundingClientRect().height) : (productionOpen ? 236 : 0);
+      const eastEl = shell.querySelector<HTMLElement>(".ui-inspector-frame, .obs-inspector");
+      const eastRect = eastEl?.getBoundingClientRect();
+      const measuredEastW = eastRect && eastRect.width > 10 && eastRect.height > 10 ? Math.ceil(eastRect.width) : 0;
+      const westLegendEl = shell.querySelector<HTMLElement>(".eridu-south-legend.is-open");
+      const westLegendRect = westLegendEl?.getBoundingClientRect();
+      const westLegendH = westLegendRect && westLegendRect.height > 10 ? Math.ceil(westLegendRect.height) : 0;
+      const chrEl = shell.querySelector<HTMLElement>(".chr-panel");
+      const chrRect = chrEl?.getBoundingClientRect();
+      const chrLeftInset = chrRect && chrRect.width > 10 && chrRect.height > 10 ? Math.ceil(chrRect.right + 8) : 0;
       const published = publishSafeArea(
         shell,
         sceneRef.current as (MountedObservatoryScene & {
@@ -8444,14 +5255,18 @@ export function PrototypeApp() {
         {
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight,
+          navHeightPx: navH > 0 ? navH : 44,
           topNavBottomPx: topNavBottom,
           dockHeightPx: dockH > 0 ? dockH : 68,
+          stageHeightPx: stageH,
           eastSheetOpen: eastSheetOpenNow,
           westLegendOpen: westLegendOpenNow,
-          extraBottomPx: productionOpen ? 296 : window.innerWidth < 900 ? dockH + 68 : 0,
+          measuredEastWidthPx: measuredEastW,
+          westLegendHeightPx: westLegendH,
+          extraBottomPx: productionOpen ? Math.max(296, dockH + stageH + 20) : window.innerWidth < 900 ? dockH + 68 : 0,
           extraRightPx: Math.max(runStudioOpen ? 464 : 0, liveDockOpen || dockExpanded ? 436 : 0,
             eastSheetOpenNow && agentSheetExpanded && window.innerWidth >= 900 ? 392 : 0),
-          extraLeftPx: hubSection !== null ? 440 : 0,
+          extraLeftPx: Math.max(hubSection !== null ? 440 : 0, chrLeftInset),
           cinema: state.cinema,
         },
       );
@@ -8512,6 +5327,7 @@ export function PrototypeApp() {
     setShareOpen(false);
     setCraftOpen(false);
     setHubSection(null);
+    setAchievementsOpen(false);
     setRailMenu("none");
     setDockOpen(false);
     setSeatDirectoryOpen(false);
@@ -8526,6 +5342,7 @@ export function PrototypeApp() {
     setShareOpen(false);
     setCraftOpen(false);
     setHubSection(null);
+    setAchievementsOpen(false);
     setRailMenu("none");
     setDockOpen(false);
     setSeatDirectoryOpen(false);
@@ -8540,6 +5357,7 @@ export function PrototypeApp() {
     setShareOpen(false);
     setCraftOpen(false);
     setHubSection(null);
+    setAchievementsOpen(false);
     setRailMenu("none");
     setDockOpen(false);
     setSeatDirectoryOpen(false);
@@ -8556,6 +5374,7 @@ export function PrototypeApp() {
     setShareOpen(false);
     setCraftOpen(false);
     setHubSection(null);
+    setAchievementsOpen(false);
     setRailMenu("none");
     setDockOpen(false);
     setSeatDirectoryOpen(false);
@@ -8571,6 +5390,7 @@ export function PrototypeApp() {
     setShareOpen(false);
     setCraftOpen(false);
     setHubSection(null);
+    setAchievementsOpen(false);
     setRailMenu("none");
     setDockOpen(false);
     setSeatDirectoryOpen(false);
@@ -8601,7 +5421,38 @@ export function PrototypeApp() {
       return;
     }
     setSeatDirectoryOpen(false);
+    setAchievementsOpen(false);
     setHubSection(cur => cur === section ? null : section);
+  }, []);
+
+  /** Unified 7-page Folio navigation seam (Sprint 8 Phase 0 — consumed by Tracks A, B, and C). */
+  const openFolioPage = useCallback((page: FolioPage | null) => {
+    setRailMenu("none");
+    setFindingsOpen(false);
+    setArchiveOpen(false);
+    setInfoOpen(false);
+    setBlueprintStudioOpen(false);
+    setShareOpen(false);
+    setCraftOpen(false);
+    setLeftDrawer("none");
+    setDockOpen(false);
+    setHubOpenChats(false);
+    if (page === null) {
+      setAchievementsOpen(false);
+      setScoresOpen(false);
+      setSeatDirectoryOpen(false);
+      setHubSection(null);
+      return;
+    }
+    lastFolioPageRef.current = page;
+    setAchievementsOpen(page === "achievements");
+    setScoresOpen(page === "economy");
+    setSeatDirectoryOpen(page === "citizens");
+    setHubSection(
+      page === "board" || page === "messages" || page === "policies" || page === "trade"
+        ? page
+        : null,
+    );
   }, []);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -9202,11 +6053,22 @@ export function PrototypeApp() {
             } else {
               setEast(stateRef.current.view === "agents" ? { mode: "all", collapsed: true } : { mode: null, collapsed: false });
             }
+            setLivingEntity(null);
             patchState({ selectedSeat: seat, selectedCartId: null, selectedBuilding: null });
           },
           onCurtainPresented: ((splitCssPx: number, ratio01: number) => {
             curtainOverlayRef.current?.setLivePx(splitCssPx, ratio01);
           }) as CurtainPresentedCallback,
+          onSelectLiving: (e) => { setLivingEntity(e); },
+          onSelectShipment: (tripId, entity) => {
+            setLivingEntity(entity);
+            if (tripId) {
+              patchState({ selectedCartId: tripId, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null });
+            } else if (entity) {
+              patchState({ selectedCartId: null, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null });
+            }
+          },
+          onOpenPolicies: (seat) => { setScreen(r => r === "home" ? "explore" : r); setCharacterInitialTab("policies"); setStudyOpen(false); setEast(prev => selectAgentEastState(prev)); patchState({ view: "policies", selectedSeat: seat, selectedCartId: null, selectedBuilding: null }); },
           onVessel: v => {
             setVessel(v);
             if (v) {
@@ -9215,7 +6077,7 @@ export function PrototypeApp() {
             }
           },
           onSelectCart: (cartId) => patchState({ selectedCartId: cartId, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null }),
-          onSelectBuilding: (building) => patchState({ selectedBuilding: building, selectedCartId: null, selectedSeat: null, selectedPolicyId: null }),
+          onSelectBuilding: (building) => { setLivingEntity(null); patchState({ selectedBuilding: building, selectedCartId: null, selectedSeat: null, selectedPolicyId: null }); },
           onStatePatch: (patch) => {
             if (curtainDraggingRef.current) return;
             patchState(patch);
@@ -9248,6 +6110,22 @@ export function PrototypeApp() {
               ? Math.max(0, Math.min(1, (fraction - 0.2) / 0.25))
               : Math.max(0, Math.min(1, fraction));
             arrivalTrack("scene", sceneLocal, detail);
+          },
+          onAutoCameraChange: (enabled) => {
+            autoCameraRef.current = enabled;
+            setAutoCamera(enabled);
+            if (!enabled) {
+              setActiveAutoChronicleId(null);
+            }
+            if (!enabled && directorStateRef.current.mode === "director") {
+              const res = stepDirector(directorStateRef.current, { type: "set_mode", mode: "free", followSeat: null }, Date.now());
+              directorStateRef.current = res.state;
+              setDirectorMode("free");
+              setDirectorYieldSec(0);
+            }
+          },
+          onAutoCameraOrbitComplete: () => {
+            advanceAutoChronicleRef.current();
           },
           getRuns: () => runsRef.current,
         };
@@ -9534,7 +6412,7 @@ export function PrototypeApp() {
       : (frame.submission?.slug
         ?? runMatch?.communitySlug
         ?? (state.sourceId.startsWith("cities/") ? state.sourceId.slice("cities/".length).split("/")[0] : null));
-    const runSlug = frame.isSynthetic ? frame.sourceId : frame.runName;
+    const runSlug = state.sourceId === IMPERIAL_MONUMENTS_SHOWCASE_ID ? "imperial-monuments-showcase" : (frame.isSynthetic ? frame.sourceId : frame.runName);
     const seatTag = state.selectedSeat ? agentName(state.selectedSeat) : null;
     const rivalParam =
       productionOpen && selectedRivalId
@@ -10352,15 +7230,26 @@ export function PrototypeApp() {
     if (branchCardTimerRef.current != null) window.clearTimeout(branchCardTimerRef.current);
   }, []);
 
-  // Subscribe to scene.onUserCameraInput (Law 3: 12s Director/Follow yield on any manual camera input)
+  // Subscribe to scene.onUserCameraInput: disengage opt-in Auto-camera immediately on manual pan/drag/scroll (never auto-resume hijack)
   useEffect(() => {
     const sc = sceneRef.current;
     if (!sc || outsideExplore || episode.inside) return;
     const handleInput = () => {
       stopWelcomeTour();
-      const res = stepDirector(directorStateRef.current, { type: "user_input" }, Date.now());
-      directorStateRef.current = res.state;
-      setDirectorYieldSec(res.yieldRemainingSec);
+      if (autoCameraRef.current || directorStateRef.current.mode === "director") {
+        autoCameraRef.current = false;
+        setAutoCamera(false);
+        const res = stepDirector(directorStateRef.current, { type: "set_mode", mode: "free", followSeat: null }, Date.now());
+        directorStateRef.current = res.state;
+        setDirectorMode("free");
+        setDirectorYieldSec(0);
+        return;
+      }
+      if (directorStateRef.current.mode === "follow") {
+        const res = stepDirector(directorStateRef.current, { type: "user_input" }, Date.now());
+        directorStateRef.current = res.state;
+        setDirectorYieldSec(res.yieldRemainingSec);
+      }
     };
     const unsubScene = sc.onUserCameraInput?.(handleInput);
     const canvas = canvasRef.current;
@@ -10374,7 +7263,7 @@ export function PrototypeApp() {
     };
   }, [sceneRequested, stopWelcomeTour, outsideExplore, episode.inside]);
 
-  // Sync Director playing & speed state + 1s heartbeat for yield countdown, 7s chronicle fade, and pending shots
+  // Sync Director playing & speed state + 1s heartbeat (Follow-mode yield countdown only — never hijacks Explore camera!)
   useEffect(() => {
     let cur = directorStateRef.current;
     cur = stepDirector(cur, { type: "set_speed", speed: state.speed }, Date.now()).state;
@@ -10396,25 +7285,16 @@ export function PrototypeApp() {
         const next = prev.filter((x) => x.expiresAt > now);
         return next.length === prev.length ? prev : next;
       });
-      const res = stepDirector(directorStateRef.current, { type: "tick" }, now);
-      directorStateRef.current = res.state;
-      setDirectorYieldSec(res.yieldRemainingSec);
-      if (
-        res.shot &&
-        !lastThoughtActiveRef.current &&
-        !archiveOpen &&
-        !findingsOpen &&
-        !scoresOpen &&
-        hubSection === null &&
-        !outsideExplore
-      ) {
-        executeDirectorShot(res.shot);
+      if (directorStateRef.current.mode === "follow") {
+        const res = stepDirector(directorStateRef.current, { type: "tick" }, now);
+        directorStateRef.current = res.state;
+        setDirectorYieldSec(res.yieldRemainingSec);
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [executeDirectorShot, archiveOpen, findingsOpen, scoresOpen, hubSection, outsideExplore]);
+  }, []);
 
-  // Reset Director beat history strictly on run switch (never derive beats across run changes!)
+  // Reset Director beat history strictly on run switch (never derive beats across run changes; keep Auto-camera off!)
   useEffect(() => {
     prevBeatFrameRef.current = null;
     setPrevFollowFrame(null);
@@ -10426,9 +7306,14 @@ export function PrototypeApp() {
     setChronicleVisible([]);
     setFollowedSeat(null);
     setFollowAgentCam(false);
-    const res = stepDirector(directorStateRef.current, { type: "reset" }, Date.now());
-    directorStateRef.current = res.state;
-    setDirectorMode(res.state.mode);
+    autoCameraRef.current = false;
+    setAutoCamera(false);
+    sceneRef.current?.setAutoCamera?.(false);
+    const now = Date.now();
+    const resetRes = stepDirector(directorStateRef.current, { type: "reset" }, now);
+    const freeRes = stepDirector(resetRes.state, { type: "set_mode", mode: "free", followSeat: null }, now);
+    directorStateRef.current = freeRes.state;
+    setDirectorMode("free");
     setDirectorYieldSec(0);
   }, [state.sourceId]);
 
@@ -10492,7 +7377,7 @@ export function PrototypeApp() {
             sc.flourish(fl, topBeat.focus);
           }
           if (
-            res.shot &&
+            autoCameraRef.current &&
             !lastThoughtActiveRef.current &&
             !archiveOpen &&
             !findingsOpen &&
@@ -10500,7 +7385,21 @@ export function PrototypeApp() {
             hubSection === null &&
             !outsideExplore
           ) {
-            executeDirectorShot(res.shot);
+            sceneRef.current?.focusChronicleEvent?.({
+              label: topBeat.focus.kind === "castle" ? "Citadel" : topBeat.title,
+              seat: topBeat.seat ?? topBeat.focus.seat ?? null,
+              worldPos: topBeat.focus.pos ?? null,
+              category:
+                topBeat.kind === "castle_up" || topBeat.kind === "monument_done" || topBeat.kind === "monument_started"
+                  ? "citadel"
+                  : topBeat.kind === "policy_surge"
+                    ? "policy"
+                    : topBeat.kind === "trade_boom"
+                      ? "trade"
+                      : topBeat.kind === "first_guild" || topBeat.kind === "tower_rises"
+                        ? "building"
+                        : "speech",
+            });
           }
         }
       }
@@ -10543,7 +7442,7 @@ export function PrototypeApp() {
     pushChronicleBeats(res.chronicleBeats, directJump);
     soundscape.playStoryBeat(beats[0]!);
     if (
-      res.shot &&
+      autoCameraRef.current &&
       !lastThoughtActiveRef.current &&
       !archiveOpen &&
       !findingsOpen &&
@@ -10551,7 +7450,13 @@ export function PrototypeApp() {
       hubSection === null &&
       !outsideExplore
     ) {
-      executeDirectorShot(res.shot);
+      const topAct2 = beats[0]!;
+      sceneRef.current?.focusChronicleEvent?.({
+        label: topAct2.focus.kind === "castle" ? "Citadel" : topAct2.title,
+        seat: topAct2.seat ?? topAct2.focus.seat ?? null,
+        worldPos: topAct2.focus.pos ?? null,
+        category: "policy",
+      });
     }
   }, [
     effectiveAfterlifeDay,
@@ -10616,6 +7521,30 @@ export function PrototypeApp() {
     }
   }, [directorMode, followedSeat, frame?.day, frame]);
 
+  const focusChronicleFeedItem = useCallback((ev: ChronicleEventItem | null | undefined, idx?: number) => {
+    if (!ev) return false;
+    if (typeof idx === "number") autoChronicleIndexRef.current = idx;
+    setActiveAutoChronicleId(ev.id);
+    return Boolean(
+      sceneRef.current?.focusChronicleEvent?.({
+        label: ev.siteLabel ?? ev.headline,
+        role: ev.buildingKind ?? null,
+        monumentKey: ev.buildingKind ?? null,
+        seat: ev.seat ?? null,
+        category: ev.category,
+        worldPos: ev.worldPos ?? null,
+      }),
+    );
+  }, []);
+
+  advanceAutoChronicleRef.current = () => {
+    if (!autoCameraRef.current) return;
+    const list = visibleChronicleEventsRef.current;
+    if (list.length === 0) return;
+    const nextIdx = (autoChronicleIndexRef.current + 1) % list.length;
+    focusChronicleFeedItem(list[nextIdx], nextIdx);
+  };
+
   const setModeClean = useCallback((mode: DirectorMode, seat: string | null = null) => {
     const res = stepDirector(directorStateRef.current, { type: "set_mode", mode, followSeat: seat }, Date.now());
     directorStateRef.current = res.state;
@@ -10623,7 +7552,30 @@ export function PrototypeApp() {
     setDirectorYieldSec(0);
     setFollowedSeat(res.state.followSeat);
     setFollowAgentCam(res.state.mode === "follow");
-  }, []);
+    const wantAuto = res.state.mode === "director";
+    autoCameraRef.current = wantAuto;
+    setAutoCamera(wantAuto);
+    const hasFeed = visibleChronicleEventsRef.current.length > 0;
+    sceneRef.current?.setAutoCamera?.(wantAuto, { feedDriven: wantAuto && hasFeed });
+    if (!wantAuto) {
+      setActiveAutoChronicleId(null);
+    } else if (hasFeed) {
+      autoChronicleIndexRef.current = 0;
+      focusChronicleFeedItem(visibleChronicleEventsRef.current[0], 0);
+    }
+  }, [focusChronicleFeedItem]);
+
+  const handleToggleAutoCamera = useCallback((enabled: boolean) => {
+    const next = Boolean(enabled);
+    if (next) {
+      stopWelcomeTour();
+      setActiveCameraPreset(null);
+      setModeClean("director");
+      soundscape.playUiTick();
+    } else {
+      setModeClean("free");
+    }
+  }, [stopWelcomeTour, setModeClean]);
 
   const restoredEntry = useRef(entry.screen === "watch");
   useEffect(() => {
@@ -10640,13 +7592,8 @@ export function PrototypeApp() {
     } else { patchState({ selectedSeat: null }); setModeClean("follow", seat); }
   }, [doorReady, frame, outsideExplore, entry, episode.inside, patchState, setModeClean]);
   const toggleDirectorMode = useCallback(() => {
-    if (directorMode === "director") {
-      setModeClean("free");
-    } else {
-      setModeClean("director");
-      soundscape.playUiTick();
-    }
-  }, [directorMode, setModeClean]);
+    handleToggleAutoCamera(!autoCameraRef.current);
+  }, [handleToggleAutoCamera]);
 
   // Sync Follow-mode focus filter dynamically so ./motion stays out of main.js (Opus R1 B1)
   useEffect(() => {
@@ -10664,7 +7611,7 @@ export function PrototypeApp() {
 
   const followSeatIn3D = useCallback((seat: string) => {
     if (directorMode === "follow" && followedSeat === seat) {
-      setModeClean("director");
+      setModeClean("free");
       return;
     }
     setHubSection(null);
@@ -10676,7 +7623,7 @@ export function PrototypeApp() {
 
   const toggleFollowAgent = useCallback(() => {
     if (directorMode === "follow") {
-      setModeClean("director");
+      setModeClean("free");
       return;
     }
     const f = frameRef.current;
@@ -10686,25 +7633,6 @@ export function PrototypeApp() {
     if (!targetSeat) return;
     followSeatIn3D(targetSeat);
   }, [directorMode, followSeatIn3D, setModeClean]);
-
-  const jumpToChronicleBeat = useCallback((beat: StoryBeat) => {
-    setChronicleLogOpen(false);
-    const total = frameRef.current?.totalDays ?? 100;
-    if (beat.day > total) {
-      setAfterlifeDay(beat.day);
-    } else {
-      setAfterlifeDay(null);
-      patchState({ day: Math.max(1, Math.min(total, beat.day)), playing: false });
-    }
-    if (beat.focus.kind === "seat" && beat.focus.seat) {
-      patchState({ selectedSeat: beat.focus.seat, selectedBuilding: null, selectedCartId: null });
-      sceneRef.current?.focusSeat(beat.focus.seat);
-    } else if (beat.focus.kind === "castle") {
-      sceneRef.current?.setCameraPreset("citadel");
-    } else {
-      sceneRef.current?.setCameraPreset("overview");
-    }
-  }, [patchState]);
 
   useEffect(() => {
     const cancelIfTouring = (e: Event) => {
@@ -10735,7 +7663,7 @@ export function PrototypeApp() {
     if (!quiet) stopWelcomeTour();
     setSkylineActive(false);
     setActiveCameraPreset(preset);
-    if (preset === "free_orbit") {
+    if (autoCameraRef.current || preset === "free_orbit") {
       setModeClean("free");
     }
     const sc = sceneRef.current;
@@ -10920,6 +7848,7 @@ export function PrototypeApp() {
 
   const focusSelectedBuilding = useCallback((b: SelectedBuilding) => {
     stopWelcomeTour();
+    setModeClean("free");
     setSkylineActive(false);
     setActiveCameraPreset(null);
     const sc = sceneRef.current as (MountedObservatoryScene & {
@@ -10939,7 +7868,30 @@ export function PrototypeApp() {
     } else if (b.seat) {
       sceneRef.current?.focusSeat(b.seat);
     }
-  }, [stopWelcomeTour]);
+  }, [stopWelcomeTour, setModeClean]);
+
+  const handleLocateSite = useCallback((query: {
+    label?: string | null;
+    monumentKey?: string | null;
+    role?: string | null;
+    seat?: string | null;
+    fallbackPos?: readonly [number, number, number] | null;
+    nearPos?: readonly [number, number, number] | null;
+    radius?: number;
+  }) => {
+    stopWelcomeTour();
+    setModeClean("free");
+    setSkylineActive(false);
+    setActiveCameraPreset(null);
+    openFolioPage(null);
+    if (!stateRef.current.selectedCartId) setLivingEntity(null);
+    const sc = sceneRef.current;
+    if (sc?.locateSite) {
+      sc.locateSite(query);
+    } else if (query.fallbackPos && sc?.focusBuilding) {
+      sc.focusBuilding(query.fallbackPos, query.radius ?? 18);
+    }
+  }, [stopWelcomeTour, setModeClean, openFolioPage]);
 
   const enterPhotoMode = useCallback(() => {
     setCraftOpen(false);
@@ -10998,18 +7950,10 @@ export function PrototypeApp() {
     sc?.setLevelPreviewOverride?.(clamped);
     if (clamped == null) {
       playSteampunkFeedback(stateRef.current.soundFeedback, "road");
-      showBrassToast("Level Explorer", "Live Run Levels", "Showing actual recorded building & cart tiers");
     } else {
-      const m = BUILDING_LEVEL_MILESTONES[clamped - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
-      const cm = CART_LEVEL_MILESTONES[clamped - 1] ?? CART_LEVEL_MILESTONES[0]!;
       playSteampunkFeedback(stateRef.current.soundFeedback, clamped >= MAX_BUILDING_LEVEL ? "apex" : "level", clamped);
-      showBrassToast(
-        `Level ${clamped} · ${m.eraTag} Era`,
-        m.title,
-        `${m.stories} / 10 floors · ${cm.name} (${cm.speedMult.toFixed(2)}×)`,
-      );
     }
-  }, [patchState, showBrassToast]);
+  }, [patchState]);
 
   const launchClassicMaxedCity = useCallback(() => {
     setCorpusNotice(null);
@@ -11185,7 +8129,7 @@ export function PrototypeApp() {
 
   // Cities: Skylines + Observatory keyboard shortcuts (modal-safe: disables background hotkeys while any dialog is open!)
   useEffect(() => {
-    const anyModalOpen = findingsOpen || archiveOpen || scoresOpen || infoOpen || blueprintStudioOpen || shareOpen;
+    const anyModalOpen = findingsOpen || archiveOpen || scoresOpen || achievementsOpen || infoOpen || blueprintStudioOpen || shareOpen;
     const onKey = (e: KeyboardEvent) => {
       if (lastThoughtActiveRef.current) {
         if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
@@ -11200,6 +8144,7 @@ export function PrototypeApp() {
         if (findingsOpen) { e.preventDefault(); setFindingsOpen(false); return; }
         if (archiveOpen) { e.preventDefault(); setArchiveOpen(false); return; }
         if (scoresOpen) { e.preventDefault(); setScoresOpen(false); return; }
+        if (achievementsOpen) { e.preventDefault(); setAchievementsOpen(false); return; }
         if (infoOpen) { e.preventDefault(); setInfoOpen(false); return; }
         if (helpOpen) { e.preventDefault(); setHelpOpen(false); return; }
         if (blueprintStudioOpen) { e.preventDefault(); setBlueprintStudioOpen(false); return; }
@@ -11217,7 +8162,7 @@ export function PrototypeApp() {
         if (railMenu !== "none") { e.preventDefault(); setRailMenu("none"); return; }
         if (seatDirectoryOpen) { e.preventDefault(); setSeatDirectoryOpen(false); return; }
         if (leftDrawer !== "none") { e.preventDefault(); setLeftDrawer("none"); return; }
-        if (directorMode === "follow") { e.preventDefault(); setModeClean("director"); return; }
+        if (directorMode === "follow") { e.preventDefault(); setModeClean("free"); return; }
         // 3. Highlighted / selected message
         if (selectedMessageId !== null || highlightedMessageId !== null) {
           e.preventDefault();
@@ -11240,12 +8185,14 @@ export function PrototypeApp() {
           stateRef.current.selectedSeat ||
           stateRef.current.selectedCartId ||
           stateRef.current.selectedBuilding ||
+          livingEntityRef.current ||
           vessel ||
           studyOpen ||
           cameraMenu
         ) {
           e.preventDefault();
           setVessel(null);
+          setLivingEntity(null);
           setStudyOpen(false);
           setCameraMenu(false);
           setFocusMessageId(null);
@@ -11276,6 +8223,26 @@ export function PrototypeApp() {
         e.preventDefault(); handleToggleAudio(); return;
       }
       if (e.key === "?" && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target instanceof Element && e.target.closest("input,textarea,select,[contenteditable=true]"))) { e.preventDefault(); setHelpOpen(v => !v); return; }
+      const rawTarget = e.target instanceof Element ? e.target : document.body;
+      const inEditable = Boolean(rawTarget.closest("input, select, textarea, [contenteditable=true]"));
+      // Plain H hides/restores UI chrome in BOTH Explore and Studio (matching "Press H to restore UI").
+      if (!anyModalOpen && !inEditable && screen !== "watch" && screen !== "home" && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "h") {
+        e.preventDefault();
+        setState((prev) => ({ ...prev, cinema: !prev.cinema }));
+        return;
+      }
+      // Tab restores UI cleanly from Clean Frame / Photo Mode in both Explore and Studio.
+      if (e.key === "Tab" && stateRef.current.cinema) {
+        e.preventDefault();
+        setState((prev) => ({ ...prev, cinema: false }));
+        return;
+      }
+      // Space plays/pauses live city growth in Studio as well as Explore.
+      if (!anyModalOpen && !inEditable && screen === "studio" && e.key === " " && !rawTarget.closest("button")) {
+        e.preventDefault();
+        togglePlayback();
+        return;
+      }
       if (anyModalOpen || outsideExplore || seatDirectoryOpen) return;
       if (e.defaultPrevented) return;
       const target = e.target instanceof Element ? e.target : document.body;
@@ -11330,7 +8297,7 @@ export function PrototypeApp() {
         e.preventDefault();
         cycleSiblingBranch(1);
       }
-      else if (k === "d" && !e.repeat) {
+      else if (e.shiftKey && k === "d" && !e.repeat) {
         e.preventDefault();
         toggleDirectorMode();
       }
@@ -11359,7 +8326,7 @@ export function PrototypeApp() {
         e.preventDefault();
         triggerShowcaseCameraPreset("isometric");
       }
-      else if (k === "e" && !e.repeat) {
+      else if (e.shiftKey && k === "e" && !e.repeat) {
         setScoresOpen(true);
         setScoresTab("overview");
         setArchiveOpen(false);
@@ -11371,10 +8338,6 @@ export function PrototypeApp() {
         searchInputRef.current?.focus();
       }
       else if (e.shiftKey && k === "h" && !e.repeat) {
-        e.preventDefault();
-        setState((prev) => ({ ...prev, cinema: !prev.cinema }));
-      }
-      else if (k === "h" && !e.repeat) {
         e.preventDefault();
         setChronicleLogOpen((v) => !v);
       }
@@ -12611,6 +9574,7 @@ export function PrototypeApp() {
   const startStoryWalkthrough = useCallback(() => {
     stopWelcomeTour();
     setHubSection(null);
+    setAchievementsOpen(false);
     setRailMenu("none");
     setShareOpen(false);
     setCraftOpen(false);
@@ -12677,7 +9641,7 @@ export function PrototypeApp() {
   const hudSafeOpts = {
     hasLegend: state.view !== "city" && !state.splitCompare && leftDrawer === "none" && railMenu === "none" && hubSection === null,
     hasInspector: !!(studyOpen || cameraMenu || runStudioOpen || liveDockOpen || dockExpanded || selectedCartResolved || state.selectedBuilding || selectedAgent),
-    hasModal: scoresOpen || archiveOpen || findingsOpen || blueprintStudioOpen || shareOpen || craftOpen || hubSection !== null,
+    hasModal: scoresOpen || archiveOpen || findingsOpen || blueprintStudioOpen || shareOpen || hubSection !== null,
     leftRailWidth: railWidth + 26,
     hasSideDrawer: leftDrawer !== "none" || railMenu !== "none",
     splitDividerX,
@@ -12706,6 +9670,287 @@ export function PrototypeApp() {
       ident ? { nickname: ident.nickname, baseHex: ident.baseHex } : undefined,
     );
   }, [directorMode, followedSeat, frame, prevFollowFrame, frameIdentityMap]);
+
+  const chronicleEvents = useMemo<ChronicleEventItem[]>(() => {
+    if (!frame) return [];
+    const validGoodIds = new Set<string>(GOOD_ORDER);
+    const asGoodId = (raw: string | null | undefined): GoodId | null => {
+      if (!raw) return null;
+      const g = raw.trim().toLowerCase();
+      return validGoodIds.has(g) ? (g as GoodId) : null;
+    };
+    const stripQuotes = (raw: string | null | undefined): string => {
+      if (!raw) return "";
+      return cleanGovernorLabel(raw)
+        .replace(/^[\s"“”'‘’]+|[\s"“”'‘’]+$/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    };
+    const agentBySeat = new Map<string, AgentDistrictData>();
+    for (const a of frame.agents) agentBySeat.set(a.seat, a);
+    const govInfo = (seat: string | null | undefined) => {
+      if (!seat) return { seat: null, agentIndex: null, governorName: null, houseHex: null };
+      const ag = agentBySeat.get(seat);
+      const id = frameIdentityMap.get(seat);
+      return {
+        seat,
+        agentIndex: ag?.index ?? null,
+        governorName: cleanGovernorLabel(id?.nickname ?? ag?.displayName ?? agentName(seat)),
+        houseHex: id?.baseHex ?? null,
+      };
+    };
+
+    const items: ChronicleEventItem[] = [];
+    const seenIds = new Set<string>();
+    const pushItem = (ev: ChronicleEventItem) => {
+      if (!ev.id || seenIds.has(ev.id)) return;
+      seenIds.add(ev.id);
+      items.push(ev);
+    };
+
+    // 1. Live StoryBeat log (accumulated during playback & Act II transitions)
+    for (const beat of chronicleLog) {
+      const seat = beat.seat ?? beat.focus.seat ?? null;
+      const gov = govInfo(seat);
+      const category: ChronicleCategory =
+        beat.kind === "castle_up" || beat.kind === "monument_done" || beat.kind === "monument_started"
+          ? "citadel"
+          : beat.kind === "policy_surge" || beat.kind === "inference_shutoff" || beat.kind === "machine_multiple" || beat.kind === "machine_stall"
+            ? "policy"
+            : beat.kind === "trade_boom"
+              ? "trade"
+              : beat.kind === "first_guild" || beat.kind === "tower_rises"
+                ? "building"
+                : "speech";
+      const buildingKind =
+        beat.kind === "castle_up"
+          ? "citadel"
+          : beat.kind === "first_guild"
+            ? "guildHall"
+            : beat.kind === "tower_rises"
+              ? "greatHouse"
+              : null;
+      const siteLabel =
+        beat.focus.kind === "castle"
+          ? "Citadel"
+          : beat.kind === "first_guild"
+            ? "Guild Hall"
+            : gov.governorName ?? null;
+      const importance =
+        beat.kind === "castle_up" ||
+        beat.kind === "monument_done" ||
+        beat.kind === "inference_shutoff" ||
+        beat.kind === "machine_multiple"
+          ? "important"
+          : "standard";
+      pushItem({
+        id: `beat:${beat.id}`,
+        day: beat.day,
+        category,
+        importance,
+        headline: stripQuotes(beat.title),
+        body: stripQuotes(beat.line),
+        ...gov,
+        buildingKind,
+        buildingLevel: beat.kind === "castle_up" ? resolveRecordedCastleLevel(frame) : null,
+        siteLabel,
+        worldPos: beat.focus.pos ?? null,
+      });
+    }
+
+    // 2. Unlocked Wonders grounded in score timeline (3D monument studio thumbnails)
+    const unlockedWonders = resolveUnlockedWonders(frame.score);
+    for (const w of unlockedWonders.slice(-4).reverse()) {
+      const reachedDay = resolveWonderReachedDay(w.threshold, timeline) ?? frame.day;
+      if (reachedDay > frame.day) continue;
+      pushItem({
+        id: `wonder:${w.key}`,
+        day: reachedDay,
+        category: "citadel",
+        importance: "important",
+        headline: `${w.name} unveiled`,
+        body: `${w.proclamationDetail} (${w.shortThreshold} score milestone)`,
+        buildingKind: w.key,
+        siteLabel: w.name,
+      });
+    }
+
+    // 3. Sovereign Citadel recorded level (actual 3D Citadel thumbnail at exact level)
+    const recordedCastleLvl = resolveRecordedCastleLevel(frame);
+    if (recordedCastleLvl >= 1) {
+      const castleMilestone =
+        [...(frame.milestones ?? [])]
+          .reverse()
+          .find((m) => m.kind === "castle" && m.day <= frame.day) ?? null;
+      pushItem({
+        id: `citadel:L${recordedCastleLvl}`,
+        day: castleMilestone?.day ?? frame.day,
+        category: "citadel",
+        importance: "important",
+        headline: `Sovereign Citadel · Level ${recordedCastleLvl}`,
+        body: `${fmtStat(frame.totalBuildings)} buildings across ${frame.agentCount} governor districts`,
+        buildingKind: "citadel",
+        buildingLevel: recordedCastleLvl,
+        siteLabel: "Citadel",
+      });
+    }
+
+    // 4. Guild Halls & major district workshops (3D building thumbnails + house stripe)
+    const guildLeaders = [...frame.agents]
+      .filter((a) => a.guildHallCount > 0)
+      .sort((a, b) => b.guildHallCount - a.guildHallCount || b.wealth - a.wealth)
+      .slice(0, 3);
+    guildLeaders.forEach((a, gIdx) => {
+      const gov = govInfo(a.seat);
+      pushItem({
+        id: `guild:${a.seat}`,
+        day: frame.day,
+        category: "building",
+        importance: gIdx === 0 && unlockedWonders.length === 0 ? "important" : "standard",
+        headline: `${gov.governorName} raises ${a.guildHallCount === 1 ? "a Guild Hall" : `${a.guildHallCount} Guild Halls`}`,
+        body: `${a.totalBuildings} district buildings · ${a.policyCount} standing policies`,
+        ...gov,
+        buildingKind: "guildHall",
+        siteLabel: `${gov.governorName} Guild Hall`,
+      });
+    });
+
+    // Recent construction/upgrade actions from agent action logs (actual 3D workshop thumbnails)
+    const buildActions: Array<{ day: number; seat: string; detail: string; kind: "built" | "upgraded" }> = [];
+    for (const a of frame.agents) {
+      for (const act of a.recentActions ?? []) {
+        if ((act.kind === "built" || act.kind === "upgraded") && act.day <= frame.day) {
+          buildActions.push({ day: act.day, seat: a.seat, detail: act.detail, kind: act.kind });
+        }
+      }
+    }
+    buildActions.sort((x, y) => y.day - x.day);
+    for (const act of buildActions.slice(0, 3)) {
+      const gov = govInfo(act.seat);
+      const lower = act.detail.toLowerCase();
+      const roleMatch =
+        lower.includes("guild") ? "guildHall"
+        : lower.includes("great house") ? "greatHouse"
+        : lower.includes("bakery") ? "bakery"
+        : lower.includes("kiln") ? "kiln"
+        : lower.includes("winery") ? "winery"
+        : lower.includes("weavery") ? "weavery"
+        : lower.includes("joinery") ? "joinery"
+        : lower.includes("farm") ? "farm"
+        : lower.includes("clay") ? "clay pit"
+        : lower.includes("woodlot") ? "woodlot"
+        : lower.includes("flax") ? "flax field"
+        : "house";
+      pushItem({
+        id: `build:${act.seat}:${act.day}:${roleMatch}`,
+        day: act.day,
+        category: "building",
+        importance: "detail",
+        headline: `${act.kind === "upgraded" ? "Upgraded" : "Built"} ${stripQuotes(act.detail)}`,
+        body: `${gov.governorName} district expansion`,
+        ...gov,
+        buildingKind: roleMatch,
+        siteLabel: roleMatch === "guildHall" ? "Guild Hall" : roleMatch === "greatHouse" ? "Great House" : roleMatch,
+      });
+    }
+
+    // 5. Most active Policies compiled & firing today
+    const activePolicies: Array<{ seat: string; policy: PolicyRecord }> = [];
+    for (const a of frame.agents) {
+      for (const p of a.policies ?? []) {
+        if (!p.paused && (p.firedToday > 0 || p.loopPassesToday > 0)) {
+          activePolicies.push({ seat: a.seat, policy: p });
+        }
+      }
+    }
+    activePolicies.sort(
+      (x, y) =>
+        y.policy.firedToday - x.policy.firedToday ||
+        y.policy.loopPassesToday - x.policy.loopPassesToday,
+    );
+    for (const entryPol of activePolicies.slice(0, 4)) {
+      const gov = govInfo(entryPol.seat);
+      const title = sentenceCasePolicyTitle(humanizePolicyName(entryPol.policy.name || entryPol.policy.id));
+      const summary = describePolicy(
+        entryPol.policy,
+        frame.day,
+        (s: string) => govInfo(s).governorName ?? s,
+      );
+      const plainSummary =
+        summary.when && summary.action
+          ? `When ${summary.when} → ${summary.action}`
+          : summary.action || `${entryPol.policy.firedToday} runs today`;
+      pushItem({
+        id: `policy:${entryPol.seat}:${entryPol.policy.id}`,
+        day: frame.day,
+        category: "policy",
+        importance: "standard",
+        headline: title,
+        body: plainSummary,
+        ...gov,
+        policyId: entryPol.policy.id,
+        siteLabel: `${gov.governorName} policies`,
+      });
+    }
+
+    // 6. Major recorded Trade shipments (painted gouache GoodIcon)
+    const topCarts = [...(frame.carts ?? [])]
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 4);
+    for (const cart of topCarts) {
+      const gov = govInfo(cart.fromSeat);
+      const goodId = asGoodId(cart.good);
+      const destLabel =
+        cart.toKind === "castle"
+          ? "Citadel"
+          : cart.toKind === "harbor"
+            ? "Harbor"
+            : govInfo(cart.toSeat).governorName ?? cart.toSeat;
+      const goodLabel = humanizeIdentifier(cart.good);
+      pushItem({
+        id: `trade:${cart.id}`,
+        day: cart.day ?? frame.day,
+        category: "trade",
+        importance: "detail",
+        headline: `${fmtStat(cart.qty)} ${goodLabel} dispatched to ${destLabel}`,
+        body: `${gov.governorName ?? cart.fromSeat} · ${cart.by === "policy" ? "Automated caravan" : "Direct dispatch"}`,
+        ...gov,
+        good: goodId,
+        siteLabel: destLabel,
+      });
+    }
+
+    // 7. Latest Town Board statements (clean prose, zero surrounding quotes or Agent-N clutter)
+    const boardList = [...(frame.boardPosts ?? [])]
+      .filter((bp) => bp.text && bp.text.trim().length > 0 && bp.day <= frame.day)
+      .sort((a, b) => b.day - a.day || (b.updatedToday ? 1 : 0) - (a.updatedToday ? 1 : 0))
+      .slice(0, 5);
+    for (const post of boardList) {
+      const gov = govInfo(post.seat);
+      const cleanBody = stripQuotes(post.text);
+      if (!cleanBody) continue;
+      pushItem({
+        id: `board:${post.seat}:${post.day}:${post.version}`,
+        day: post.day,
+        category: "speech",
+        importance: "detail",
+        headline: `${gov.governorName} posted to the Town Board`,
+        body: cleanBody,
+        ...gov,
+        siteLabel: gov.governorName ?? post.seat,
+      });
+    }
+
+    const catPriority: Record<ChronicleCategory, number> = {
+      citadel: 5,
+      building: 4,
+      policy: 3,
+      trade: 2,
+      speech: 1,
+    };
+    items.sort((a, b) => b.day - a.day || catPriority[b.category] - catPriority[a.category]);
+    return items.slice(0, 32);
+  }, [frame, chronicleLog, timeline, frameIdentityMap]);
   const searchMatches = useMemo(() => {
     if (!frame) return [];
     const base = filterAgents(frame.agents, state.searchQuery, 8);
@@ -12743,6 +9988,7 @@ export function PrototypeApp() {
     setSeatDirectoryOpen(false);
     setDockOpen(false);
     setHubSection(null);
+    setAchievementsOpen(false);
     setRailMenu("none");
     setArchiveOpen(false);
     setFindingsOpen(false);
@@ -12772,10 +10018,11 @@ export function PrototypeApp() {
       patchState({ view: "city", playing: false, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null,
         selectedCartId: null, splitCompare: false, atmospherePreset: "golden_hour", livingCity: true,
         levelPreviewOverride: null, ...(featuredRun && { sourceId: featuredRun.id, day }) });
-    } else {
+    } else if (next === "research") {
       patchState({ playing: false });
-      if (next === "research") frameResearchCamera(sceneRef.current);
+      frameResearchCamera(sceneRef.current);
     }
+    // Studio preserves live playback and normal speed so users can pan and watch the city develop.
   };
   const showAtlas = () => { navigate("explore"); openArchiveModal(); };
   const openCity = (runId: string) => {
@@ -13014,6 +10261,32 @@ export function PrototypeApp() {
           frame={frame}
           levelPreviewOverride={state.levelPreviewOverride ?? null}
           onJumpToSeat={jumpToSeat}
+          onSelectCitadel={() => {
+            if (!frame) return;
+            setLivingEntity(null);
+            setVessel(null);
+            const lvl = resolveRecordedCastleLevel(frame);
+            const anchor = sceneRef.current?.getCastleAnchor?.();
+            patchState({
+              selectedSeat: null,
+              selectedCartId: null,
+              selectedPolicyId: null,
+              selectedBuilding: {
+                id: "castle-core",
+                kind: "castle",
+                displayName: "Eridu Citadel",
+                level: lvl,
+                countRepresented: 1,
+                totalRoleCount: 1,
+                tierLabel: `L${lvl} · Eridu Citadel`,
+                working: 1,
+                starved: 0,
+                idle: 0,
+                worldPos: anchor ? [anchor.pos[0], anchor.pos[1], anchor.pos[2]] : [0, 0.44, 0],
+                footprintRadius: anchor?.radius ?? 10,
+              },
+            });
+          }}
           onDismissArcCallout={() => sceneRef.current?.clearPinnedOverlayArc()}
         />
       </div>
@@ -13088,7 +10361,24 @@ export function PrototypeApp() {
                 }}
                 audioEnabled={audioEnabled}
                 onToggleAudio={handleToggleAudio}
+                displayOpen={railMenu === "studio"}
+                onToggleDisplay={() => {
+                  setDockOpen(false);
+                  openFolioPage(null);
+                  setCameraMenu(false);
+                  setRailMenu((m) => (m === "studio" ? "none" : "studio"));
+                }}
+                onOpenRunSpec={() => setInfoOpen(true)}
               />
+          )}
+
+          {/* Persistent City Tier Preview Truth Banner (Sprint 8 Law 3 — never rewrites recorded history) */}
+          {!state.cinema && frame && (
+            <PreviewBanner
+              previewTier={state.levelPreviewOverride}
+              recordedTier={resolveRecordedCityTier(frame)}
+              onReturn={() => selectLevelPreview(null)}
+            />
           )}
 
           {/* Explore lenses and views */}
@@ -13099,6 +10389,7 @@ export function PrototypeApp() {
               splitCompare={state.splitCompare}
               hubSection={hubSection}
               onOpenView={section => toggleHubSection(section)}
+              onOpenFolio={(page) => openFolioPage(page ?? lastFolioPageRef.current)}
               onEconomy={() => openEconomyModal(effectiveAfterlifeDay ? "trends" : "overview")}
               onRunSpec={() => setInfoOpen(true)}
               findingsOpen={findingsOpen}
@@ -13117,16 +10408,7 @@ export function PrototypeApp() {
                 }
               }}
               theme={theme}
-              lensCounts={
-                frame && !frame.isSynthetic && effectiveAfterlifeDay == null
-                  ? {
-                      policies: frame.totalPolicies,
-                      signals: frame.signalEdges.length,
-                      trade: frame.carts.length,
-                      awake: frame.asleepCount,
-                    }
-                  : undefined
-              }
+              extraTrigger={!blueprintStudioOpen && !state.cinema ? <ProclamationScrolls frame={frame} onJumpSeat={jumpToSeat} onOpenScores={() => setScoresOpen(true)} onOpenSignals={() => patchState({ view: "signals" })} /> : null}
               onSelectView={(v) => {
                 setHubSection(null);
                 setRailMenu("none");
@@ -13179,12 +10461,30 @@ export function PrototypeApp() {
           )}
 
           {seatDirectoryOpen && frame && !outsideExplore && !lastThoughtState && (
-            <RosterGallery frame={frame} act2={effectiveAfterlifeDay != null} onClose={() => setSeatDirectoryOpen(false)}
+            <RosterGallery frame={frame} act2={effectiveAfterlifeDay != null} onClose={() => openFolioPage(null)}
+              onChangeFolioPage={openFolioPage}
               onSelectSeat={seat => {
-                setSeatDirectoryOpen(false);
+                openFolioPage(null);
                 setEast(pickCitizensAgentEastState());
                 jumpToSeat(seat);
               }}/>
+          )}
+
+          {/* West Governor Roster Rail (Agents lens — Track A fills in ui/agents-roster-sidebar.tsx) */}
+          {state.view === "agents" && !outsideExplore && !lastThoughtState && folioPage === null && (
+            <AgentsRosterSidebar
+              frame={frame}
+              act2={effectiveAfterlifeDay != null}
+              selectedSeat={state.selectedSeat}
+              onSelectSeat={(seat) => {
+                setEast(pickCitizensAgentEastState());
+                jumpToSeat(seat);
+              }}
+              onOpenCitizensGrid={() => openFolioPage("citizens")}
+              stageFlows={state.stageFlows ?? DEFAULT_STAGE_FLOW_CONFIG}
+              onChangeStageFlows={(next) => patchState({ stageFlows: next })}
+              theme={theme}
+            />
           )}
 
           {/* Display Settings Popover (z-index 40 above dock) */}
@@ -13317,7 +10617,6 @@ export function PrototypeApp() {
                 }}
                 onCollapse={collapseRail}
                 onClose={collapseRail}
-                onOpenLegacyHub={legacyHubEnabled ? () => setHubSection("citizens") : undefined}
                 theme={theme}
               />
             );
@@ -13368,7 +10667,7 @@ export function PrototypeApp() {
               );
             })()}
 
-          {/* Right-Anchored Strategy Command Dossier over Live 3D City (Opus R1 §3.1 — ?legacyHub=1 fallback) */}
+          {/* Right-Anchored Strategy Command Dossier over Live 3D City (inspector "Full folio"; Track A folds it into FolioFrame) */}
           {hubSection !== null && frame && (
             <CivilizationHubWithWake
               frame={frame}
@@ -13386,6 +10685,7 @@ export function PrototypeApp() {
                 patchState({ day: d, playing: false });
               }}
               onToggleTheme={toggleTheme}
+              onChangeFolioPage={openFolioPage}
               onCartFilter={(f) => patchState({ cartFilter: f })}
               onChangeSection={(s) => {
                 setHubOpenChats(false);
@@ -13482,147 +10782,21 @@ export function PrototypeApp() {
             </div>
           )}
 
-          {/* Clean, Focused Classic ERiDU City Craft Drawer (opened from North Marginalia Tools ▾) */}
-          {craftOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (() => {
-            const activeRoadId: RoadAppearanceId = state.roadAppearance ?? DEFAULT_ROAD_APPEARANCE;
-            const activeRoadMeta = ROAD_APPEARANCES.find((r) => r.id === activeRoadId) ?? ROAD_APPEARANCES[0]!;
-            const lvlOverride = state.levelPreviewOverride ?? null;
-            const liveCityMaxLvl = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(frame.cityTierLevel ?? Math.max(resolveRecordedCastleLevel(frame), ...frame.agents.map((a) => a.maxHouseLevel || 1)))));
-            const shownLvl = lvlOverride ?? liveCityMaxLvl;
-            const shownMilestone = BUILDING_LEVEL_MILESTONES[shownLvl - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
-            const shownCart = CART_LEVEL_MILESTONES[shownLvl - 1] ?? CART_LEVEL_MILESTONES[0]!;
-            const isMaxCityActive = state.sourceId === CLASSIC_MAXED_CITY_ID || state.sourceId.startsWith("synthetic:max-");
-            return (
-              <div class="obs-craft-popover" role="dialog" aria-label="ERiDU City Craft — Levels, Roads & Carts">
-                <header class="obs-craft-head">
-                  <div>
-                    <span class="obs-share-eyebrow">ERiDU City Craft</span>
-                    <h3>Levels, Roads &amp; Carts</h3>
-                  </div>
-                  <div class="obs-craft-head-actions">
-                    <button
-                      type="button"
-                      class={`obs-craft-audio-pill${state.soundFeedback ? " is-active" : ""}`}
-                      aria-pressed={state.soundFeedback ?? false}
-                      title="Toggle tactile brass & steam micro-audio chimes on level & road changes"
-                      onClick={handleToggleAudio}
-                    >
-                      <span aria-hidden="true">{state.soundFeedback ? "🔊" : "🔇"}</span>
-                      <span>Audio</span>
-                    </button>
-                    <button type="button" class="obs-x" onClick={() => setCraftOpen(false)} aria-label="Close City Craft drawer">×</button>
-                  </div>
-                </header>
-
-                {/* 1. Handcrafted L1 -> L10 Level Progression Explorer */}
-                <section class="obs-craft-sec" aria-label="Handcrafted L1 to L10 Level Progression Explorer">
-                  <div class="obs-craft-sec-head">
-                    <h4>Handcrafted L1–L10 Progression</h4>
-                    <div class="obs-craft-mode-pills">
-                      <button
-                        type="button"
-                        class={`obs-craft-mode-btn${lvlOverride == null ? " is-active" : ""}`}
-                        aria-pressed={lvlOverride == null}
-                        onClick={() => selectLevelPreview(null)}
-                      >
-                        Live (L{liveCityMaxLvl})
-                      </button>
-                      <button
-                        type="button"
-                        class={`obs-craft-mode-btn${lvlOverride === MAX_BUILDING_LEVEL ? " is-active" : ""}`}
-                        onClick={() => selectLevelPreview(MAX_BUILDING_LEVEL)}
-                      >
-                        Apex L10
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="obs-craft-stepper is-silhouettes" role="group" aria-label="Preview city level 1 to 10">
-                    {BUILDING_LEVEL_MILESTONES.map((m) => {
-                      const isCur = shownLvl === m.level;
-                      const isDone = m.level <= shownLvl;
-                      return (
-                        <button
-                          key={m.level}
-                          type="button"
-                          class={`obs-craft-step-sil${isDone ? " is-done" : ""}${isCur ? " is-current" : ""}${lvlOverride === m.level ? " is-pinned" : ""}`}
-                          aria-pressed={lvlOverride === m.level}
-                          onClick={() => selectLevelPreview(m.level)}
-                          title={`L${m.level} ${m.title} · ${m.visualUnlock} · Carts: ${CART_LEVEL_MILESTONES[m.level - 1]?.name ?? ""}`}
-                        >
-                          <LevelSilhouetteGlyph level={m.level} />
-                          <span>{m.level}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <input
-                    type="range"
-                    class="obs-craft-slider"
-                    min={1}
-                    max={MAX_BUILDING_LEVEL}
-                    step={1}
-                    value={shownLvl}
-                    aria-label="Slide city level from 1 to 10"
-                    onInput={(e) => selectLevelPreview(Number((e.currentTarget as HTMLInputElement).value))}
-                  />
-
-                  <div class="obs-craft-milestone-box">
-                    <div class="obs-craft-milestone-top">
-                      <span class="obs-lvl-era-pill">
-                        <i class="obs-lvl-era-dot" aria-hidden="true" />
-                        {shownMilestone.eraTag}
-                      </span>
-                      <b>L{shownLvl} {shownMilestone.title}</b>
-                      <span>Up to {shownMilestone.stories} floors</span>
-                    </div>
-                    <small class="obs-craft-milestone-sub">{shownMilestone.visualUnlock} · {shownMilestone.throughputNote}</small>
-                    <small class="obs-craft-milestone-cart">
-                      Carts: <b>L{shownCart.level} {shownCart.name}</b> ({shownCart.propulsion} · {shownCart.speedMult.toFixed(2)}×)
-                    </small>
-                  </div>
-
-                  <button
-                    type="button"
-                    class={`obs-craft-launch-btn${isMaxCityActive ? " is-active" : ""}`}
-                    onClick={launchClassicMaxedCity}
-                    data-launch-classic-metropolis="1"
-                  >
-                    <ClassicTempleIcon size={15} className="obs-craft-launch-ico" />
-                    <span>{isMaxCityActive ? "Maxed L10 Metropolis Active ✓" : "Launch Maxed L10 Eridu Metropolis ↗"}</span>
-                  </button>
-                </section>
-
-                {/* 2. Road Level Surfacing */}
-                <section class="obs-craft-sec" aria-label="Road Level Surfacing">
-                  <div class="obs-craft-sec-head">
-                    <h4>Road Level Surfacing</h4>
-                    <span>{activeRoadMeta.name}</span>
-                  </div>
-                  <div class="obs-craft-roads" role="group" aria-label="Road level surfacing presets">
-                    {ROAD_APPEARANCES.map((road) => {
-                      const isSel = activeRoadId === road.id;
-                      return (
-                        <button
-                          key={road.id}
-                          type="button"
-                          class={`obs-craft-road-btn${isSel ? " is-active" : ""}`}
-                          aria-pressed={isSel}
-                          onClick={() => selectRoadAppearance(road.id)}
-                          title={road.description}
-                        >
-                          <i class="obs-road-pip" style={`background:${road.accentHex}`} aria-hidden="true" />
-                          <span>{road.shortName}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p class="obs-craft-road-desc">{activeRoadMeta.description}</p>
-                </section>
-              </div>
-            );
-          })()}
+          {/* City Craft drawer (studio/city-craft-panel.tsx, Track C) */}
+          {craftOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (
+            <CityCraftPanel
+              frame={frame}
+              sourceId={state.sourceId}
+              roadAppearance={state.roadAppearance}
+              levelPreviewOverride={state.levelPreviewOverride}
+              soundFeedback={state.soundFeedback}
+              onToggleAudio={handleToggleAudio}
+              onClose={() => setCraftOpen(false)}
+              onSelectLevelPreview={selectLevelPreview}
+              onSelectRoadAppearance={selectRoadAppearance}
+              onLaunchClassicMaxedCity={launchClassicMaxedCity}
+            />
+          )}
 
           {/* Share the current view */}
           {shareOpen && frame && (() => {
@@ -13774,8 +10948,42 @@ export function PrototypeApp() {
               activeTrips={() => window.__ERIDU_PROTO__?.getActiveCarts?.() ?? []}
             />
           )}
-          {/* Right Contextual Inspector (hidden while full-screen frosted Civilization Hub is open!) */}
-          {!outsideExplore && hubSection === null && !blueprintStudioOpen && (vessel && frame ? (
+          {/* Right Contextual Inspector (hidden while full-screen Folio is open!) */}
+          {!outsideExplore && folioPage === null && !blueprintStudioOpen && ((livingEntity || selectedCartResolved) && frame ? (
+            <ShipmentInspectorHost
+              livingEntity={livingEntity}
+              cart={selectedCartResolved?.cart ?? null}
+              status={selectedCartResolved?.status}
+              dayCaptured={selectedCartResolved?.dayCaptured}
+              frame={frame}
+              scene={sceneRef.current}
+              ready={(state.view === "city" || state.view === "trade") && !state.splitCompare && !state.playing}
+              levelPreviewOverride={state.levelPreviewOverride ?? null}
+              onPrepare={() => patchState({ view: state.view === "trade" ? "trade" : "city", playing: false, splitCompare: false })}
+              onJumpSeat={jumpToSeat}
+              onInspectPolicy={inspectPolicy}
+              onLocateSite={handleLocateSite}
+              onLocateWorldPos={(pos, radius = 18) => {
+                stopWelcomeTour();
+                setModeClean("free");
+                setSkylineActive(false);
+                setActiveCameraPreset(null);
+                const fb = (sceneRef.current as { focusBuilding?: (p: [number, number, number], r?: number) => void } | null)?.focusBuilding;
+                fb?.([pos[0], pos[1], pos[2]], radius);
+              }}
+              onSelectTrip={(tripId) => {
+                setVessel(null);
+                patchState({ selectedCartId: tripId });
+              }}
+              onOpenTradeLens={() => patchState({ view: "trade" })}
+              onOpenPoliciesLens={() => patchState({ view: "policies" })}
+              onOpenSignalsLens={() => patchState({ view: "signals" })}
+              onOpenScores={() => openFolioPage("economy")}
+              onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
+              onCloseLiving={() => { setLivingEntity(null); setVessel(null); }}
+              onCloseCart={() => { setLivingEntity(null); patchState({ selectedCartId: null }); }}
+            />
+          ) : vessel && frame ? (
             <aside class="obs-inspector cart-only" aria-label="River vessel">
               <header class="obs-card-head">
                 <h3>Merchant vessel {vessel.id+1}</h3>
@@ -13794,23 +11002,23 @@ export function PrototypeApp() {
                 })()}
               </div>
             </aside>
-          ) : selectedCartResolved ? (
-            <CartInspectorCard
-              cart={selectedCartResolved.cart}
-              scene={sceneRef.current}
-              ready={(state.view==="city" || state.view==="trade") && !state.splitCompare && !state.playing}
-              onPrepare={() => patchState({view:state.view==="trade"?"trade":"city",playing:false,splitCompare:false})}
+          ) : state.selectedBuilding && frame ? (
+            <BuildingInspectorCard
+              building={state.selectedBuilding}
               frame={frame}
+              afterlifeSeries={validAfterlifeSeries}
+              cinema={state.cinema}
               levelPreviewOverride={state.levelPreviewOverride ?? null}
-              status={selectedCartResolved.status}
-              dayCaptured={selectedCartResolved.dayCaptured}
+              onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
+              onFocusBuilding={focusSelectedBuilding}
               onJumpSeat={jumpToSeat}
               onInspectPolicy={inspectPolicy}
-              onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
-              onClose={() => patchState({ selectedCartId: null })}
+              onOpenSettlementInfo={() => setInfoOpen(true)}
+              onOpenBlueprintStudio={openBlueprintStudio}
+              onOpenAchievements={() => openFolioPage("achievements")}
+              onOpenCityCraft={() => { patchState({ selectedBuilding: null }); setCraftOpen(true); }}
+              onClose={() => patchState({ selectedBuilding: null })}
             />
-          ) : state.selectedBuilding && frame ? (
-            <><BuildingInspectorCard building={state.selectedBuilding} frame={frame} levelPreviewOverride={state.levelPreviewOverride ?? null} onPreviewLevel={(lvl) => selectLevelPreview(lvl)} onFocusBuilding={focusSelectedBuilding} onJumpSeat={jumpToSeat} onInspectPolicy={inspectPolicy} onOpenSettlementInfo={() => setInfoOpen(true)} onOpenBlueprintStudio={openBlueprintStudio} onClose={() => patchState({ selectedBuilding: null })} />{isCivicProvenanceBuilding(state.selectedBuilding) && !state.cinema && <MonumentProvenancePopover building={state.selectedBuilding} frame={frame} afterlifeSeries={validAfterlifeSeries} levelPreviewOverride={state.levelPreviewOverride ?? null} onJumpSeat={jumpToSeat} onClose={() => patchState({ selectedBuilding: null })} />}</>
           ) : selectedAgent && frame && !east.collapsed ? (
             <AgentInspectorDrawer act2={effectiveAfterlifeDay != null}
               agent={selectedAgent}
@@ -13909,7 +11117,19 @@ export function PrototypeApp() {
           <KeyboardShortcutsModal open={helpOpen} onClose={() => setHelpOpen(false)} theme={theme}
             activeScope={screen === "watch" ? "watch" : seatDirectoryOpen ? "roster" : screen === "explore" ? "explore" : "global"} />
 
-          <HomeDoor open={screen === "home" && doorReady && !!frame && !archiveOpen} navigate={navigate} atlas={showAtlas}/>
+          <HomeDoor
+            open={screen === "home" && doorReady && !!frame && !archiveOpen}
+            navigate={navigate}
+            atlas={showAtlas}
+            poolTotal={
+              runs.length > 0
+                ? runs.filter((r) => {
+                    const e = enrichRunOption(r);
+                    return e.isCommunityCity || e.id.startsWith("cities/") || e.kind === "synthetic" || !e.isSmoke;
+                  }).length
+                : undefined
+            }
+          />
           {(screen === "watch" || episode.retracting) && !loadError && <WatchRoom room={episode} navigate={navigate} atlas={showAtlas}
             series={validAfterlifeSeries} day={effectiveAfterlifeDay ?? frame?.day ?? 1}
             exploreCity={openCity} muted={!audioEnabled} toggleSound={handleToggleAudio} dark={theme === "dark"}
@@ -13925,15 +11145,31 @@ export function PrototypeApp() {
             onOpenDayLens={(id, d, l, seat) => { openCity(id); setAfterlifeDay(d > 100 ? d : null); patchState({ day: Math.min(100, d), selectedSeat: seat ?? null }); selectLens(l); }}
             onClose={shareOpen ? undefined : () => navigate("explore")}
             onResearchEnter={() => frameResearchCamera(sceneRef.current)}/></Suspense>}
-          {screen === "studio" && <StudioRoom camera={sceneRef.current}
+          {screen === "studio" && !state.cinema && <StudioRoom camera={sceneRef.current}
             shot={{ runId: frame?.sourceId, day: effectiveAfterlifeDay ?? frame?.day, era: effectiveAfterlifeDay == null ? "Act I" : "Act II",
               cityLabel: frame?.runName, atmosphere: state.atmospherePreset, lens: state.view, activeLens: state.view,
               selectedAgent: state.selectedSeat, selectedAgentLabel: state.selectedSeat ? agentName(state.selectedSeat) : null, cameraPreset: state.zoom }}
+            playback={{
+              playing: state.playing,
+              speed: state.speed,
+              day: effectiveAfterlifeDay ?? frame?.day ?? state.day,
+              totalDays: frame?.totalDays ?? FEATURE.day,
+              onTogglePlay: togglePlayback,
+              onSetSpeed: (sp) => patchState({ speed: sp }),
+              onStepDay: (delta) => {
+                const total = Math.max(1, frame?.totalDays ?? state.day);
+                const nextDay = Math.max(1, Math.min(total, state.day + delta));
+                setAfterlifeDay(null);
+                patchState({ day: nextDay, playing: false });
+              },
+              onReplayFromStart: replayFromStart,
+            }}
+            onToggleCleanFrame={() => patchState({ cinema: true })}
             onReturnToExplore={() => navigate("explore")}
             onOpenDirector={studioTool(() => { setModeClean("director"); if (!state.playing) togglePlayback(); })}
             onOpenBlueprint={studioTool(() => openBlueprintStudio(null))}
             onOpenCityCraft={studioTool(() => { patchState({ selectedSeat: null, selectedBuilding: null, selectedCartId: null }); setCraftOpen(true); })}
-            onOpenPhotoMode={studioTool(enterPhotoMode)} onOpenNewRun={studioTool(openNewRunStudio)}
+            onOpenPhotoMode={() => patchState({ cinema: true })} onOpenNewRun={studioTool(openNewRunStudio)}
             onJumpEpisodeChapter={(m, ch) => { navigate("watch"); if (m.number === FEATURE.episode) episode.engine?.seekChapter(ch, 0); }}
             onOpenEvidence={t => { navigate("explore"); setAfterlifeDay(t.era === "act2" ? t.day : null); patchState({ day: Math.min(FEATURE.day, t.day), selectedSeat: t.seat ?? null }); selectLens(t.lens); }}
             onClose={shareOpen ? undefined : () => navigate("explore")}/>}
@@ -13989,60 +11225,86 @@ export function PrototypeApp() {
             </div>
           )}
 
-          {/* Wave 3: Bottom-Left 3-Line Chronicle Feed + Director Yield Indicator (§5) */}
-          {!outsideExplore && !lastThoughtState && !chronicleLogOpen && !westLegendOpenNow && leftDrawer === "none" && railMenu === "none" && !seatDirectoryOpen && hubSection === null && !archiveOpen && !findingsOpen && !scoresOpen && state.view !== "agents" && state.view !== "policies" && (chronicleVisible.length > 0 || directorYieldSec > 0) && (
-            <aside class="eridu-chronicle" aria-label="Live Chronicle">
-              {chronicleVisible.slice(0, 3).map(({ beat }) => (
-                <button
-                  key={beat.id}
-                  type="button"
-                  class={`eridu-chronicle-item k-${beat.kind}`}
-                  onClick={() => jumpToChronicleBeat(beat)}
-                  title={`Jump to Day ${beat.day} · ${beat.evidence}`}
-                >
-                  <em>Day {beat.day}</em>
-                  <b>{beat.title}</b>
-                  <span>{beat.line}</span>
-                </button>
-              ))}
-              {directorYieldSec > 0 && (
-                <div class="eridu-chronicle-yield" role="status">
-                  <span>Director resumes in {directorYieldSec}s</span>
-                  <kbd class="etd-kbd">D</kbd>
-                </div>
+          {/* Sprint 8 Owner Upgrade: Left-Hand Visual Chronicle Feed (replaces old tiny bottom-left notifications) */}
+          {!outsideExplore && !lastThoughtState && folioPage === null && !archiveOpen && !findingsOpen && !scoresOpen && !blueprintStudioOpen && (
+            <ChronicleFeed
+              events={chronicleEvents}
+              currentDay={effectiveAfterlifeDay ?? frame?.day ?? state.day}
+              theme={theme}
+              autoCamera={autoCamera}
+              focusedEventId={autoCamera ? activeAutoChronicleId : null}
+              onVisibleEventsChange={(visible) => {
+                visibleChronicleEventsRef.current = visible;
+                const top = visible[0] ?? null;
+                const prevTopId = lastTopChronicleIdRef.current;
+                lastTopChronicleIdRef.current = top?.id ?? null;
+                if (autoCameraRef.current && top && top.id !== prevTopId) {
+                  autoChronicleIndexRef.current = 0;
+                  focusChronicleFeedItem(top, 0);
+                }
+              }}
+              onToggleAutoCamera={handleToggleAutoCamera}
+              activeCameraPreset={activeCameraPreset}
+              onCycleCameraPreset={() => {
+                const cycle: ShowcaseCameraPreset[] = [
+                  "overview",
+                  "harbor",
+                  "street_promenade",
+                  "citadel",
+                  "industrial",
+                  "monuments",
+                  "follow_caravan",
+                  "countryside",
+                ];
+                const idx = activeCameraPreset ? cycle.indexOf(activeCameraPreset) : -1;
+                const next = cycle[(idx + 1) % cycle.length]!;
+                triggerShowcaseCameraPreset(next);
+              }}
+              onResetOverview={() => triggerShowcaseCameraPreset("overview")}
+              yielded={Boolean(
+                chronicleLogOpen ||
+                (state.view === "agents" && viewport.w >= 900) ||
+                westLegendOpenNow ||
+                leftDrawer !== "none" ||
+                railMenu !== "none" ||
+                seatDirectoryOpen,
               )}
-            </aside>
-          )}
-
-          {/* Wave 3: Full Scrollable Run Chronicle Drawer (H key, §5) */}
-          {chronicleLogOpen && !lastThoughtState && (
-            <div class="eridu-chronicle-log" role="dialog" aria-label="Run Chronicle">
-              <div class="eridu-chronicle-log-head">
-                <span>Chronicle · {chronicleLog.length} recorded moments</span>
-                <button type="button" class="obs-x" onClick={() => setChronicleLogOpen(false)} aria-label="Close chronicle">×</button>
-              </div>
-              <div class="eridu-chronicle-log-list">
-                {chronicleLog.length === 0 ? (
-                  <div class="eridu-chronicle-item" style="cursor:default;">
-                    <b>No recorded moments yet</b>
-                    <span>Press Space to advance days — milestones and leadership shifts appear here.</span>
-                  </div>
-                ) : (
-                  chronicleLog.map((beat) => (
-                    <button
-                      key={beat.id}
-                      type="button"
-                      class={`eridu-chronicle-item k-${beat.kind}`}
-                      onClick={() => jumpToChronicleBeat(beat)}
-                    >
-                      <em>Day {beat.day} · {beat.evidence}</em>
-                      <b>{beat.title}</b>
-                      <span>{beat.line}</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
+              onJumpDay={(day, ev) => {
+                const total = frameRef.current?.totalDays ?? 100;
+                if (day > total) {
+                  setAfterlifeDay(day);
+                  patchState({ playing: false });
+                } else {
+                  setAfterlifeDay(null);
+                  patchState({ day: Math.max(1, Math.min(total, day)), playing: false });
+                }
+                if (autoCameraRef.current) {
+                  const idx = visibleChronicleEventsRef.current.findIndex((item) => item.id === ev.id);
+                  focusChronicleFeedItem(ev, idx >= 0 ? idx : 0);
+                }
+              }}
+              onLocateSite={(ev) => {
+                handleLocateSite({
+                  label: ev.siteLabel ?? ev.headline,
+                  monumentKey: ev.buildingKind ?? null,
+                  role: ev.buildingKind ?? null,
+                  seat: ev.seat ?? null,
+                  fallbackPos: ev.worldPos ?? null,
+                });
+              }}
+              onOpenPolicies={(ev) => {
+                if (ev.seat) {
+                  setEast(pickCitizensAgentEastState());
+                  inspectPolicy(ev.seat, ev.policyId ?? "");
+                } else {
+                  openFolioPage("policies");
+                }
+              }}
+              onSelectGovernor={(seat) => {
+                setEast(pickCitizensAgentEastState());
+                jumpToSeat(seat);
+              }}
+            />
           )}
 
           {/* Wave 3: Follow POV Compact Telemetry Card (<= 280x140px, §4c & #125 — hidden when full inspector drawer is open!) */}
@@ -14051,7 +11313,7 @@ export function PrototypeApp() {
               <FollowTelemetryCard
                 data={followTelemetry}
                 onSelectPolicy={(seat, policyId) => inspectPolicy(seat, policyId)}
-                onClose={() => setModeClean("director")}
+                onClose={() => setModeClean("free")}
               />
             </div>
           )}
@@ -14089,6 +11351,7 @@ export function PrototypeApp() {
             const activeLensLabel = INFO_VIEWS.find((v) => v.id === activeLensId)?.label ?? "Filter";
             const showSouthLegend =
               legendFilter.legendOpen &&
+              !(state.view === "agents" && viewport.w >= 900) &&
               hubSection === null &&
               railMenu === "none" &&
               !seatDirectoryOpen &&
@@ -14180,7 +11443,8 @@ export function PrototypeApp() {
                 <BottomTimelineDeck
                   embeddedInSouthDock
                   activeFilterChip={
-                    filterActiveNow || (!showSouthLegend && legendFilter.activeView !== "city")
+                    !(state.view === "agents" && viewport.w >= 900) &&
+                    (filterActiveNow || (!showSouthLegend && legendFilter.activeView !== "city"))
                       ? {
                           label: activeLensLabel,
                           summary: filterSummary,
@@ -14248,6 +11512,8 @@ export function PrototypeApp() {
                 onStepTour={stepTour}
                 onSelectCameraPreset={triggerShowcaseCameraPreset}
                 activeCameraPreset={activeCameraPreset}
+                autoCamera={autoCamera}
+                onToggleAutoCamera={handleToggleAutoCamera}
                 cinematicTourActive={Boolean(reelCaption)}
                 onToggleCinematicTour={() => {
                   if (reelCaption) stopWelcomeTour();
@@ -14271,8 +11537,15 @@ export function PrototypeApp() {
                     setAfterlifeDay(null);
                     patchState({ day: Math.max(1, Math.min(total, m.day)), playing: false });
                   }
-                  if (m.kind === "castle" || m.kind === "monument") sceneRef.current?.setCameraPreset("citadel");
-                  else sceneRef.current?.setCameraPreset("overview");
+                  if (m.kind === "castle" || m.kind === "monument") {
+                    sceneRef.current?.focusChronicleEvent?.({
+                      label: m.title ?? (m.kind === "castle" ? "Citadel" : "Monuments"),
+                      category: "citadel",
+                      force: true,
+                    });
+                  } else {
+                    sceneRef.current?.setCameraPreset("overview");
+                  }
                 }}
                 studyOpen={studyOpen}
                 onStudy={frame && !frame.isSynthetic && effectiveAfterlifeDay==null ? () => {
@@ -14475,7 +11748,29 @@ export function PrototypeApp() {
               onSelectDay={(d) => { setClampedNotice(null); setAfterlifeDay(null); patchState({ day: d, playing: false }); }}
               onSelectAfterlifeDay={(d) => scrubAfterlifeDay(d)}
               onJumpSeat={(seat) => jumpToSeat(seat)}
-              onClose={() => setScoresOpen(false)}
+              onChangeFolioPage={openFolioPage}
+              act2={effectiveAfterlifeDay != null}
+              onClose={() => openFolioPage(null)}
+            />
+          )}
+
+          {/* Achievements Folio Page (Sprint 8 Track C — Wonders, Harbor, Civic works) */}
+          {achievementsOpen && frame && (
+            <AchievementsPage
+              frame={frame}
+              timeline={timeline}
+              placedWonders={sceneRef.current?.getPlacedWonders?.() ?? []}
+              onChangeFolioPage={openFolioPage}
+              onClose={() => openFolioPage(null)}
+              onLocateWorldPos={(pos, radius = 24) => {
+                stopWelcomeTour();
+                setModeClean("free");
+                setSkylineActive(false);
+                setActiveCameraPreset(null);
+                openFolioPage(null);
+                const fb = (sceneRef.current as { focusBuilding?: (p: [number, number, number], r?: number) => void } | null)?.focusBuilding;
+                fb?.([pos[0], pos[1], pos[2]], radius);
+              }}
             />
           )}
         </div>

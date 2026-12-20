@@ -20,11 +20,15 @@ The runtime source is `viewer/src/prototype/ui/tokens.css`. Every sheet and popo
 | `--ink` | #1e1914 | #f3ede6 | Text and line art |
 | `--hairline` | rgba(30, 25, 20, 0.14) | rgba(243, 237, 230, 0.14) | 1px rules |
 | `--dawn-orange` | #f08a45 | #f08a45 | Sun, progress, active underline and one primary fill |
-| `--dawn-ink` | #b4541c | #ffb46b | Warm emphasis on a contrasting surface |
+| `--dawn-ink` | #a34a17 | #ffb46b | Warm emphasis on a contrasting surface (5.17:1 on `--bg` in light) |
 | `--lapis` | #24476e | #7ea6cf | Links, focus, selection, listings and data |
 | `--vermilion` | #994226 | #d47652 | Kiln Vermilion for Act II and recorded shortages |
 
-Use dark ink on the orange action in both themes. Reserve the #ffd9a3 to #e0703a gradient for the sun mark. Use lapis or ink for small text where warm ink falls below 4.5 to 1. House pigments follow each agent from the map to its crest. Pair colour with a label or a distinct glyph.
+Use dark ink (`--primary-foreground`) on the Dawn Orange action (`--primary`) in both themes, and `var(--surface)` on `--accent-warm` (`.ui-btn--warm`, 5.49:1 in light). Reserve the #ffd9a3 to #e0703a gradient for the sun mark. Use lapis or ink for small text where warm ink falls below 4.5 to 1. House pigments follow each agent from the map to its crest. Pair colour with a label or a distinct glyph.
+
+### Layout zone tokens
+
+`viewer/src/prototype/ui/safe-area.ts` publishes the five HUD zone metrics (`--nav-h`, `--dock-h`, `--stage-h`, `--west-w`, `--east-w`; default `--nav-h: 44px`). HUD stylesheets read these tokens exclusively rather than hardcoding pixel offsets so zones yield in layout and never overlap.
 
 ## Type and geometry
 
@@ -34,7 +38,7 @@ Use 1px rules, square table rows, 2–4px control corners and a maximum 6px radi
 
 ## One city, five rooms
 
-Home leaves at least 60% of the desktop city visible. Its bottom-left sheet is at most 440px wide. The 220px lockup leads to the featured episode and three 44px doors. Dragging or scrolling the map dismisses the sheet in 240ms without resetting the camera.
+Home leaves at least 60% of the desktop city visible. Its bottom-left sheet is at most 440px wide. The 220px lockup leads to the featured episode and two 44px doors: **Watch Episode 1** (the one filled primary) and **Explore a city** (outline, same width). Research and Studio live in the north bar. Dragging or scrolling the map dismisses the sheet in 240ms without resetting the camera.
 
 Watch introduces the featured run. Explore keeps the lens controls west, the selection folio east and playback south. Research opens the findings chapters on the right, with a dimmed city alongside. Studio indexes the existing creator tools over the current shot. Keep recorded events separate from illustrative motion. Label Day 100 records when the timeline enters Act II.
 
@@ -80,5 +84,5 @@ Flat accent tints (no separate texture map):
 - **No extra material slots:** Upgrade existing procedural `CanvasTexture` slots in place via `ImageBitmapLoader` during post-reveal idle (`colorSpace`, `RepeatWrapping`, mipmaps, and anisotropy preserved) so boot shader compilation stays flat.
 - **Scale and normal restraint:** Tile meadow at ~6 m per tile with `normalScale` `0.18–0.25`, fading to `0` beyond 150 m. Orient terracotta roof UVs down-slope along `v`.
 - **Single-CTA discipline:** Keep Dawn Orange (`#f08a45`) reserved for **one** filled primary CTA per screen, progress indicators, and active room underlines. Secondary controls, `D100` era threshold chips, and active toggle states use crisp outlines (`#24476E` Lapis or `--dawn-ink`) with dark ink or high-contrast text.
-- **Unified line icons:** All goods, state, screen, and lens icons share a unified `1.5px` stroke grammar (`fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"`).
+- **Goods are painted; controls are line art:** Controls, states, lenses, and screens share a unified `1.5px` stroke grammar (`fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"`). Goods use the painted gouache set (`public/icons/resources/{good}.webp`, rendered by `GoodIcon` at `>= 24px` with the good's name); monochrome line glyphs (`GoodGlyph`) remain strictly for map ink.
 - **Monospace restraint:** Reserve `IBM Plex Mono` strictly for numbers, IDs, coordinates, dates, and counts—keep prose words (`agents`, `of`, labels) in `Inter`.

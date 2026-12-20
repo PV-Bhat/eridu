@@ -20,6 +20,15 @@
   flex-direction: column;
   box-sizing: border-box;
   pointer-events: auto;
+  transition: width 180ms var(--ease-atlas);
+}
+
+.rs-screen.is-expanded {
+  width: 100%;
+}
+
+.rs-screen.is-expanded .rs-sheet {
+  border-left: 0;
 }
 
 .rs-sheet {

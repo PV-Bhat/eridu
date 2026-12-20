@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  computeAmbientPan,
+  computeDistanceGain,
+  computeZoomGain,
+  createSpatialAmbientScheduler,
+  SPATIAL_AMBIENT_DEFAULTS,
+} from "./audio/spatial-ambient";
+import {
   coastalAmbienceSfx,
   computeCoastalAmbienceMix,
   createCoastalAmbienceSfx,
@@ -382,5 +389,87 @@ describe("Project ERiDU procedural coastal ambience SFX", () => {
     expect(resolveHarmonicPhase("episode", "act1").label).toBe("Act I");
     expect(resolveHarmonicPhase("act2").label).toBe("Quiet Minds");
     expect(resolveHarmonicPhase("episode", "act2").label).toBe("Quiet Minds");
+  });
+});
+
+describe("Caesar III / IV spatial proximity ambient audio scheduler", () => {
+  it("applies smooth distance attenuation (12m full -> 52m cutoff), zoom cutoff (46m -> 66m), and gentle stereo pan", () => {
+    expect(computeDistanceGain(0)).toBe(1);
+    expect(computeDistanceGain(12)).toBe(1);
+    expect(computeDistanceGain(32)).toBeGreaterThan(0.3);
+    expect(computeDistanceGain(32)).toBeLessThan(0.7);
+    expect(computeDistanceGain(52)).toBe(0);
+    expect(computeDistanceGain(90)).toBe(0);
+
+    expect(computeZoomGain(24)).toBe(1);
+    expect(computeZoomGain(46)).toBe(1);
+    expect(computeZoomGain(56)).toBeCloseTo(0.5, 2);
+    expect(computeZoomGain(66)).toBe(0);
+    expect(computeZoomGain(120)).toBe(0);
+
+    expect(computeAmbientPan(-1)).toBeCloseTo(-SPATIAL_AMBIENT_DEFAULTS.maxPan, 4);
+    expect(computeAmbientPan(0)).toBe(0);
+    expect(computeAmbientPan(2)).toBeCloseTo(SPATIAL_AMBIENT_DEFAULTS.maxPan, 4);
+  });
+
+  it("enforces user gesture gate, tab-hidden pause, 55s per-role cooldown, and 5s click-priority ducking", () => {
+    const played: Array<{ role: string; gain: number; pan: number }> = [];
+    let fadeCalls = 0;
+    const scheduler = createSpatialAmbientScheduler({
+      rng: () => 0.0, // always picks minIntervalMs (18000ms) and first eligible role
+      isMutedFn: () => false,
+      registerDuckHook: false,
+      playFn: (role, opts) => played.push({ role, ...opts }),
+      fadeOutFn: () => { fadeCalls++; },
+    });
+
+    scheduler.scanEmitters([
+      { role: "Bakery", x: 10, z: 0, active: true },
+      { role: "Harbor", x: 14, z: 0, active: true },
+      { role: "Farm", x: 180, z: 0, active: true }, // beyond 52m cutoff
+    ], true, 0);
+
+    // Blocked before user gesture.
+    expect(scheduler.tick({ nowMs: 1000, targetX: 0, targetZ: 0, camY: 30 })).toBeNull();
+    expect(played).toHaveLength(0);
+
+    scheduler.notifyUserGesture();
+    // First tick initializes randomized nextPlayMs (7000ms from nowMs=1000 => 8000ms).
+    expect(scheduler.tick({ nowMs: 1000, targetX: 0, targetZ: 0, camY: 30 })).toBeNull();
+    // Hidden tab pauses playback.
+    expect(scheduler.tick({ nowMs: 8500, targetX: 0, targetZ: 0, camY: 30, hidden: true })).toBeNull();
+    // Aerial overview (camY >= 66m) culls individual shop foley cleanly.
+    expect(scheduler.tick({ nowMs: 8500, targetX: 0, targetZ: 0, camY: 85 })).toBeNull();
+    expect(played).toHaveLength(0);
+
+    // Street altitude triggers closest nearby role (bakery) after randomized 7-15s interval.
+    const first = scheduler.tick({
+      nowMs: 16000,
+      targetX: 0,
+      targetZ: 0,
+      camY: 32,
+      projectScreenX: () => -0.5,
+    });
+    expect(first?.role).toBe("bakery");
+    expect(first?.pan).toBeCloseTo(-0.325, 3);
+    expect(played).toHaveLength(1);
+
+    // Direct user click ducks ambient immediately and holds timer for 5s.
+    scheduler.onUserClickPriority(17000);
+    expect(fadeCalls).toBe(1);
+    expect(scheduler.getHoldUntilMs()).toBe(22000);
+    expect(scheduler.tick({ nowMs: 21500, targetX: 0, targetZ: 0, camY: 32 })).toBeNull();
+
+    // Next eligible play skips bakery (still on 55s cooldown + lastPlayedRole guard) and picks harbor!
+    const second = scheduler.tick({ nowMs: 25000, targetX: 0, targetZ: 0, camY: 32 });
+    expect(second?.role).toBe("harbor");
+    // Both bakery & harbor are now on 55s cooldown; farm is beyond 52m cutoff -> returns null.
+    const third = scheduler.tick({ nowMs: 33000, targetX: 0, targetZ: 0, camY: 32 });
+    expect(third).toBeNull();
+
+    // After 55s cooldown expires (72000 - 16000 = 56s), bakery becomes eligible again.
+    const fourth = scheduler.tick({ nowMs: 72000, targetX: 0, targetZ: 0, camY: 32 });
+    expect(fourth?.role).toBe("bakery");
+    scheduler.dispose();
   });
 });

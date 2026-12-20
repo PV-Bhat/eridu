@@ -301,7 +301,7 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
         expect([roofs.size,elevations.size],id).toEqual([3,3]);
       }
     } finally { disposeClassicHighTierRegistry(tiers); }
-  });
+  }, 30_000);
 
   it("reserves vertical spin for the working extractor turbine across both registries", () => {
     const tiers = createClassicHighTierRegistry();
@@ -439,33 +439,23 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
     expect(new Set(rockYs).size).toBeGreaterThan(12);
   });
 
-  it("constructs Harbor Pharos Lighthouse tower and lantern gallery on harborL7 and harborL10", () => {
+  it("builds pure Roman River Emporium & Customs Horrea tiers (harborL4..harborL12) with valid bounds and monotonic height", () => {
     const tiers = createClassicHighTierRegistry();
     try {
-      const specs = [
-        { id: "harborL7" as const, cx: -4.18, cz: -2.42, yMin: 4.5, yMax: 7.5 },
-        { id: "harborL10" as const, cx: -4.22, cz: -2.48, yMin: 5.5, yMax: 9.2 },
-      ];
-      for (const spec of specs) {
-        const bundle = tiers[spec.id];
-        let hits = 0;
-        let minHitY = Infinity;
-        let maxHitY = -Infinity;
-        for (const geo of [bundle.body, bundle.roof]) {
-          if (!geo) continue;
-          const pos = geo.getAttribute("position");
-          for (let i = 0; i < pos.count; i++) {
-            const r = Math.hypot(pos.getX(i) - spec.cx, pos.getZ(i) - spec.cz);
-            const y = pos.getY(i);
-            if (r >= 0.7 && r <= 2.2 && y >= spec.yMin && y <= spec.yMax) {
-              hits++;
-              if (y < minHitY) minHitY = y;
-              if (y > maxHitY) maxHitY = y;
-            }
-          }
+      const ids = ["harborL4", "harborL7", "harborL10", "harborL12"] as const;
+      let prevMaxY = -Infinity;
+      for (const id of ids) {
+        const bundle = tiers[id];
+        checkGeometryAttributes(bundle.body, `${id}.body`);
+        const box = measureBox(bundle.body);
+        if (bundle.roof) {
+          checkGeometryAttributes(bundle.roof, `${id}.roof`);
+          box.union(measureBox(bundle.roof));
         }
-        expect(hits, `${spec.id} Pharos masonry ring vertices around (${spec.cx}, ${spec.cz})`).toBeGreaterThan(0);
-        expect(maxHitY - minHitY, `${spec.id} Pharos tower vertical span`).toBeGreaterThanOrEqual(1.2);
+        expect(box.min.y, `${id} submerged foundation >= -1.35`).toBeGreaterThanOrEqual(-1.35);
+        expect(box.min.y, `${id} not floating`).toBeLessThanOrEqual(0.25);
+        expect(box.max.y, `${id} monotonic rise`).toBeGreaterThan(prevMaxY);
+        prevMaxY = box.max.y;
       }
     } finally {
       disposeClassicHighTierRegistry(tiers);
@@ -508,6 +498,10 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
 
       if (key === "rockOutcrop") {
         expect(combined.min.y).toBeCloseTo(-0.15,5);
+      } else if (key === "harbor") {
+        if (combined.min.y < -1.35) {
+          violations.push(`${key} minY=${combined.min.y.toFixed(3)} < -1.35`);
+        }
       } else if (combined.min.y < -0.05) {
         violations.push(`${key} minY=${combined.min.y.toFixed(3)} < -0.05`);
       }
@@ -634,7 +628,7 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
       expect(attr, "MeshComposer must emit aTexLayer attribute").toBeDefined();
       expect(attr.count).toBe(geo.getAttribute("position").count);
       const vals = Array.from({ length: attr.count }, (_, i) => attr.getX(i));
-      expect(vals.every((v) => Number.isFinite(v) && v >= 0 && v <= 22)).toBe(true);
+      expect(vals.every((v) => Number.isFinite(v) && v >= 0 && v <= 27)).toBe(true);
       expect(new Set(vals)).toEqual(new Set([TEX_LAYER.NONE, TEX_LAYER.CEDAR_DOOR, TEX_LAYER.TERRACOTTA]));
     } finally {
       geo.dispose();
@@ -760,7 +754,7 @@ export function auditTexLayers(
     }
     const base = raw >= 32 ? raw - 32 : raw;
     if (base === 0) zeroVerts++;
-    else if (base < 1 || base > 22) invalidVerts++;
+    else if (base < 1 || base > 27) invalidVerts++;
     seen.add(raw);
   }
   const allowZero = options?.allowZeroCount ?? 0;

@@ -1,6 +1,6 @@
 /**
  * Pure, zero-JSX agent color identity & seat-number helpers shared by 3D scene/columns
- * and UI panels so the 101 KiB SVG mannequin renderer (`avatar-mannequin.tsx`) stays
+ * and UI panels cleanly without pulling in any legacy mannequin renderer.
  * cleanly off the critical boot path with zero palette drift.
  */
 

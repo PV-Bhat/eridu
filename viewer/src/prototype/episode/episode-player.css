@@ -11,14 +11,14 @@
  * ============================================================================ */
 
 .ep-player {
-  --ep-ink-bar: #121826;
-  --ep-ink-bar-elev: #182033;
-  --ep-ink-text: #f3ede6;
-  --ep-ink-muted: rgba(243, 237, 230, 0.68);
-  --ep-ink-hairline: rgba(243, 237, 230, 0.14);
-  --ep-ink-hairline-strong: rgba(243, 237, 230, 0.28);
+  --ep-ink-bar: var(--bg);
+  --ep-ink-bar-elev: var(--surface);
+  --ep-ink-text: var(--ink);
+  --ep-ink-muted: var(--muted-foreground);
+  --ep-ink-hairline: var(--hairline);
+  --ep-ink-hairline-strong: var(--border-strong);
   --ep-top-bar-h: clamp(48px, calc((100dvh - 100vw / 2.39) / 2), 18vh);
-  --ep-bottom-bar-h: clamp(148px, calc((100dvh - 100vw / 2.39) / 2), 24vh);
+  --ep-bottom-bar-h: clamp(132px, calc((100dvh - 100vw / 2.39) / 2), 22vh);
 
   position: fixed;
   inset: 0;
@@ -27,16 +27,6 @@
   font-family: var(--font-sans);
   color: var(--ep-ink-text);
   user-select: none;
-}
-
-[data-theme="light"] .ep-player {
-  /* Archival Ink bars framing the sunlit city on Parchment theme */
-  --ep-ink-bar: #1e1914;
-  --ep-ink-bar-elev: #28211b;
-  --ep-ink-text: #f5efe3;
-  --ep-ink-muted: rgba(245, 239, 227, 0.72);
-  --ep-ink-hairline: rgba(245, 239, 227, 0.16);
-  --ep-ink-hairline-strong: rgba(245, 239, 227, 0.30);
 }
 
 /* ───────────────────── Letterbox Ink Bars (2.39:1) ───────────────────── */
@@ -266,6 +256,9 @@
   align-items: center;
   gap: 4px;
   max-width: min(46ch, 100%);
+  padding: 6px 14px;
+  border-radius: var(--radius-sm, 3px);
+  background: var(--veil);
   animation: ep-caption-fade 240ms ease both;
   transition: opacity 240ms ease;
 }
@@ -346,11 +339,60 @@
 
 /* ───────────────────── Chapter Segments (6 Proportional, 3px Radius) ───────────────────── */
 
+.ep-scrubber-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ep-scrubber-current {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ep-scrubber-title {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ep-ink-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ep-chapter-bar {
   display: flex;
   align-items: stretch;
   gap: 6px;
   width: 100%;
+}
+
+.ep-chapter-bar[data-chapters-open="false"] {
+  gap: 4px;
+}
+
+.ep-chapter-bar[data-chapters-open="false"] .ep-chapter-seg {
+  padding: 4px 0;
+  border-color: transparent;
+  background: transparent;
+  gap: 0;
+}
+
+.ep-chapter-bar[data-chapters-open="false"] .ep-chapter-seg:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
+.ep-chapter-bar[data-chapters-open="false"] .ep-chapter-seg-head {
+  display: none;
+}
+
+.ep-chapter-bar[data-chapters-open="false"] .ep-chapter-track {
+  height: 3px;
 }
 
 .ep-chapter-seg {
@@ -364,7 +406,7 @@
   padding: 5px 8px 6px;
   border-radius: 3px;
   border: 1px solid var(--ep-ink-hairline);
-  background: rgba(243, 237, 230, 0.04);
+  background: var(--ep-ink-bar-elev);
   color: var(--ep-ink-muted);
   text-align: left;
   cursor: pointer;
@@ -374,13 +416,13 @@
 
 .ep-chapter-seg:hover {
   border-color: var(--ep-ink-hairline-strong);
-  background: rgba(243, 237, 230, 0.08);
+  background: var(--accent);
   color: var(--ep-ink-text);
 }
 
 .ep-chapter-seg[aria-current="step"] {
   border-color: color-mix(in srgb, var(--dawn-orange) 52%, var(--ep-ink-hairline));
-  background: rgba(243, 237, 230, 0.07);
+  background: var(--ep-ink-bar-elev);
   color: var(--ep-ink-text);
 }
 
@@ -486,7 +528,7 @@
 
 .ep-ctl-btn:hover {
   border-color: var(--ep-ink-hairline-strong);
-  background: rgba(243, 237, 230, 0.08);
+  background: var(--accent);
 }
 
 .ep-ctl-btn:disabled {
@@ -497,7 +539,7 @@
 
 .ep-ctl-btn[aria-pressed="true"] {
   border-color: var(--ep-ink-hairline-strong);
-  background: rgba(243, 237, 230, 0.14);
+  background: color-mix(in srgb, var(--lapis) 12%, var(--ep-ink-bar-elev));
 }
 
 .ep-ctl-btn--icon {
@@ -631,14 +673,14 @@
 }
 
 .ep-end-btn--primary {
-  background: var(--dawn-orange);
-  border-color: var(--dawn-orange);
-  color: #1e1914;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
   font-weight: 600;
 }
 
 .ep-end-btn--primary:hover {
-  background: color-mix(in srgb, var(--dawn-orange) 88%, white);
+  background: color-mix(in srgb, var(--primary) 88%, var(--surface));
 }
 
 .ep-end-btn--secondary:hover {

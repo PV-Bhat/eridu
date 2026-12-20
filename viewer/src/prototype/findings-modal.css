@@ -1841,12 +1841,9 @@
 .obs-methods-box code {
   font-size: 12px;
 }
-.obs-scores-modal,
 .obs-findings-modal,
-[data-theme="light"] .obs-scores-modal,
 [data-theme="light"] .obs-findings-modal,
-[data-theme="dark"] .obs-scores-modal,
-[data-theme="dark"] .obs-findings-modal{
+[data-theme="dark"] .obs-findings-modal {
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background-color: var(--surface);
@@ -1854,27 +1851,21 @@
   color: var(--foreground);
   box-shadow: var(--shadow-popover);
 }
-.obs-scores-modal h2,
-.obs-scores-modal h3,
 .obs-findings-modal h2,
-.obs-findings-modal h3{
+.obs-findings-modal h3 {
   font-family: var(--font-serif);
   font-weight: 500;
   color: var(--foreground);
 }
-.obs-scores-modal table,
 .obs-findings-modal table {
   border-color: var(--border);
   color: var(--foreground);
 }
-.obs-scores-modal th,
-.obs-scores-modal td,
 .obs-findings-modal th,
 .obs-findings-modal td {
   border-color: var(--border);
   color: var(--foreground);
 }
-.obs-scores-modal th,
 .obs-findings-modal th {
   color: var(--muted-foreground);
   background: var(--surface-recessed);

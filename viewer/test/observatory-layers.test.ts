@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getAgentColorIdentity } from "../src/prototype/avatar-mannequin";
+import { getAgentColorIdentity } from "../src/prototype/agent-palette";
 import {
   AGENT_BASE_HEIGHT,
   agentScoreAdded,

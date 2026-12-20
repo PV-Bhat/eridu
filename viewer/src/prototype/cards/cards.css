@@ -42,13 +42,16 @@
 }
 .player-card, .player-card *, .roster-gallery, .roster-gallery * { box-sizing: border-box; }
 .player-card .num, .roster-gallery .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio.is-expanded {
+  width: min(760px, calc(100vw - 24px));
+}
 .player-card {
   width: min(344px, 100%);
   height: auto;
   min-height: 452px;
   margin: 4px auto;
   display: grid;
-  grid-template-rows: 52px auto 130px 88px 90px 34px 44px;
+  grid-template-rows: minmax(52px, auto) auto 130px auto auto 34px 44px;
   background: var(--surface) var(--atlas-grain);
   color: var(--ink);
   text-align: left;
@@ -90,15 +93,16 @@
 }
 .player-crest {
   display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center;
-  padding-inline: 10px; gap: 8px;
+  padding: 6px 10px; gap: 8px;
 }
 .player-emblem { display: flex; color: var(--house); }
-.player-crest strong, .player-crest div > span:not(.player-state) {
+.player-crest strong, .player-crest div > span:not(.player-state):not(.player-rank-num) {
   display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.player-crest strong { font: 500 22px/1.12 var(--font-serif); }
-.player-crest div > span:not(.player-state) { color: var(--muted-foreground); font-size: 11px; }
-.player-rank { font: 11px var(--font-sans); text-align: right; color: var(--muted-foreground); }
+.player-crest strong { font: 500 18px/1.15 var(--font-serif); }
+.player-crest div > span:not(.player-state):not(.player-rank-num) { color: var(--muted-foreground); font-size: 11px; }
+.player-rank { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font: 11px var(--font-sans); text-align: right; color: var(--muted-foreground); white-space: nowrap; }
+.player-rank-num { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 .player-state {
   margin-top: 3px; display: flex; justify-content: end; gap: 4px; align-items: center;
   font: 500 11px var(--font-sans);
@@ -117,20 +121,65 @@
   font: 10px var(--font-sans); background: var(--surface); color: var(--muted-foreground);
 }
 .player-stats { display: grid; align-items: center; padding: 3px 12px; }
-.player-stats > div { display: grid; grid-template-columns: 14px 110px 1fr 68px; gap: 5px; align-items: center; font-size: 11.5px; }
+.player-stats > div { display: grid; grid-template-columns: 14px 92px minmax(28px, 1fr) auto; gap: 5px; align-items: center; font-size: 11.5px; }
 .player-stats svg { color: var(--muted-foreground); }
 .player-stats span, .player-stats i { display: block; height: 4px; background: var(--hairline); }
 .player-stats i { background: var(--ink); opacity: .6; transition: width 300ms ease; }
 .player-stats i.is-wealth { background: var(--house); opacity: 1; }
 .player-stats b, .player-signatures b { text-align: right; font: 500 11px var(--font-sans); }
 .player-signatures b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.player-stats b { animation: number-rise 300ms var(--ease-atlas); }
+.player-stats b { white-space: nowrap; animation: number-rise 300ms var(--ease-atlas); }
 .player-stats span.num, .player-stats b > span.num { display: inline; height: auto; background: none; }
-.inventory-tray {
-  position: relative; display: grid; grid-template-columns: repeat(5, minmax(0,56px)); justify-content: space-evenly;
-  align-content: center; grid-template-rows: repeat(2,44px); border-block: 1px solid var(--hairline);
+.inventory-tray-wrap {
+  border-block: 1px solid var(--hairline);
 }
-.inventory-tray button, .player-holdings span {
+.inventory-tray.is-labeled {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 10px;
+  gap: 2px;
+  border-block: 0;
+}
+.inv-row-btn {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  text-align: left;
+}
+.inv-name { font: 400 12px/1.2 var(--font-sans); color: var(--ink); }
+.inv-qty { font: 500 12px/1 var(--font-mono); color: var(--ink); text-align: right; }
+.inv-tag { font: 500 11px/1 var(--font-sans); padding: 2px 5px; border-radius: 3px; }
+.inv-tag.is-short { color: var(--vermilion); background: var(--accent); }
+.inv-tag.is-surplus { color: var(--lapis); background: var(--accent); }
+.inv-toggle-all {
+  width: 100%;
+  min-height: 28px;
+  border-top: 1px solid var(--hairline);
+  font: 500 11.5px/1 var(--font-sans);
+  color: var(--lapis);
+}
+.roster-gallery.is-in-folio {
+  position: static;
+  inset: auto;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  border: 0;
+  box-shadow: none;
+  padding: 0 0 24px;
+  background: transparent;
+}
+.roster-shown-count {
+  margin-left: auto;
+  font: 400 12px/1 var(--font-sans);
+  color: var(--muted-foreground);
+}
+.inventory-tray:not(.is-labeled) button, .player-holdings span {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   font: 11px/1 var(--font-mono);
 }
@@ -157,35 +206,35 @@
   overflow: auto; overscroll-behavior: contain; padding: 22px clamp(12px,4vw,70px) 48px;
   font: 13px/1.4 var(--font-sans);
 }
-.roster-gallery > * { width: min(100%, 1196px); margin-inline: auto; }
+.roster-gallery > * { width: min(100%, 1680px); margin-inline: auto; }
 .roster-gallery > header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--hairline); }
 .roster-gallery h1 { margin: 0; font: 500 32px var(--font-serif); }
 .roster-gallery small { font: 11px var(--font-sans); color: var(--muted-foreground); }
 .roster-gallery header button { min-width: 52px; min-height: 44px; padding-inline: 12px; color: var(--lapis); }
-.roster-filter { display: flex; gap: 12px; padding-block: 14px 22px; }
-.roster-filter label { display: grid; gap: 4px; min-width: 0; color: var(--muted-foreground); font-size: 12px; }
+.roster-filter { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding-block: 10px 18px; }
+.roster-filter label { display: grid; gap: 4px; min-width: 140px; color: var(--muted-foreground); font-size: 12px; }
 .roster-filter select {
-  min-width: 0; width: 100%; min-height: 44px; color: var(--ink); background: var(--surface);
+  min-width: 0; width: 100%; min-height: 40px; color: var(--ink); background: var(--surface);
   border: 1px solid var(--hairline); border-radius: 4px; font: 500 13px var(--font-sans); padding-inline: 8px;
 }
-.roster-grid { display: grid; grid-template-columns: repeat(5,minmax(0,220px)); justify-content: space-between; gap: 24px; }
+.roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(252px, 1fr)); justify-content: stretch; gap: 18px; }
 .roster-choice { min-width: 0; transition: transform 160ms ease; }
 .roster-choice:hover { transform: translateY(-2px); }
 .roster-choice:hover .player-card { border-color: var(--house); }
 .player-card.compact {
-  width: 100%; height: auto; aspect-ratio: 5/7; margin: 0; overflow: hidden;
-  grid-template-rows: 21% 47% 12% 20%; container-type: inline-size;
+  width: 100%; height: auto; min-height: 332px; margin: 0; overflow: hidden;
+  grid-template-rows: auto 168px auto auto; container-type: inline-size;
 }
-.compact .player-crest { grid-template-columns: auto minmax(0,1fr); gap: 0 5px; padding: 4px 8px; }
-.compact .player-crest strong { font-size: clamp(14px,8cqw,18px); }
-.compact .player-emblem svg { width: 14cqw; height: 14cqw; }
-.compact .player-crest div > span:not(.player-state) { font-size: 10px; }
-.compact .player-rank { grid-column: 1/-1; display: flex; align-items: center; justify-content: space-between; font-size: 10px; }
-.compact .player-state { margin: 0; font-size: 10px; }
-.compact .player-stats { padding-inline: 7px; }
-.compact .player-stats > div { grid-template-columns: auto 1fr auto; font-size: 10.5px; }
+.compact .player-crest { grid-template-columns: auto minmax(0,1fr); gap: 4px 8px; padding: 8px 10px; }
+.compact .player-crest strong { font-size: clamp(15px,7cqw,19px); }
+.compact .player-emblem svg { width: 32px; height: 32px; }
+.compact .player-crest div > span:not(.player-state) { font-size: 11px; }
+.compact .player-rank { grid-column: 1/-1; display: flex; flex-direction: row; align-items: center; justify-content: space-between; font-size: 11px; padding-top: 2px; }
+.compact .player-state { margin: 0; font-size: 11px; }
+.compact .player-stats { padding: 6px 10px; gap: 4px; }
+.compact .player-stats > div { grid-template-columns: auto 1fr auto; font-size: 11.5px; }
 .compact .player-stats svg { display: none; }
-.player-holdings { border-top: 1px solid var(--hairline); }
+.player-holdings { border-top: 1px solid var(--hairline); padding: 6px 0; }
 @keyframes card-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes number-rise { from { opacity: .65; transform: translateY(3px); } }
 @media (max-width: 1150px) { .roster-grid { grid-template-columns: repeat(4,minmax(0,220px)); } }
@@ -217,7 +266,7 @@
   .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-card {
     min-height: 0;
     margin: 2px auto;
-    grid-template-rows: 44px auto 78px 72px 88px 28px 44px;
+    grid-template-rows: 44px auto 78px 72px auto 28px 44px;
   }
   .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-crest {
     padding-inline: 8px;
@@ -246,7 +295,7 @@
     font-size: 11px;
     line-height: 1.15;
   }
-  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .inventory-tray {
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .inventory-tray:not(.is-labeled) {
     grid-template-rows: repeat(2, 44px);
   }
   .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-actions button,

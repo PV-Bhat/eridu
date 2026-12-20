@@ -170,9 +170,9 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     const expectedVersion = `v${major}`;
     expect(PROJECT_ERIDU_VERSION).toBe(expectedVersion);
 
-    expect(indexHtmlRaw).toContain(`data-version="${expectedVersion}"`);
     expect(indexHtmlRaw).toContain(`<title>Project ERiDU ${expectedVersion} — Open Eridu</title>`);
     expect(indexHtmlRaw).toContain(`content="Project ERiDU ${expectedVersion} city on Open Eridu"`);
+    expect(indexHtmlRaw).not.toContain('id="version-stamp"');
     expect(indexHtmlRaw).not.toMatch(/\bv11\b/);
     expect(indexHtmlRaw).not.toMatch(/open ERiDU|OpenERiDU|OpenEridu/);
     expect(bootTsRaw).not.toMatch(/\bv11\b/);
@@ -192,21 +192,32 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     expect(cinemaBrandOverlayRaw).toContain(`data-full-version="v${pkg.version}"`);
   });
 
-  it("keeps index.html <= 26 KB raw, <= 9 KB gzip, skyline <= 5 KB paths, Dawn Orange canonical, two-flank beam, and Beat 0 version first (Gates B2, B8, B10)", async () => {
+  it("keeps index.html <= 26 KB raw, <= 9 KB gzip, Classical Roman horizon skyline, pre-paint theme tokens, Dawn Orange canonical, and two-flank beam (Sprint 8 Roman Arrival)", async () => {
     const rawBytes = new TextEncoder().encode(indexHtmlRaw).byteLength;
     const gzBytes = await gzipByteLength(indexHtmlRaw);
     expect(rawBytes).toBeLessThanOrEqual(26 * 1024);
     expect(gzBytes).toBeLessThanOrEqual(9 * 1024);
 
-    // Skyline path data <= 5 KB
-    const skyStart = indexHtmlRaw.indexOf('<svg class="arrival-skyline-svg"');
-    const skyEnd = indexHtmlRaw.indexOf("</svg>", skyStart);
-    expect(skyStart).toBeGreaterThan(0);
-    const skyChunk = indexHtmlRaw.slice(skyStart, skyEnd);
-    const pathDataBytes = [...skyChunk.matchAll(/\sd="([^"]+)"/g)]
-      .reduce((acc, m) => acc + new TextEncoder().encode(m[1] ?? "").byteLength, 0);
-    expect(pathDataBytes).toBeGreaterThan(1000);
-    expect(pathDataBytes).toBeLessThanOrEqual(5 * 1024);
+    // Classical Roman "Lighting Up the Dark" horizon skyline + progressive lit tiers + living touches
+    expect(indexHtmlRaw).toContain('class="arrival-sky-night"');
+    expect(indexHtmlRaw).toContain('class="arrival-parchment-sky"');
+    expect(indexHtmlRaw).toContain('class="arrival-dawn-band"');
+    expect(indexHtmlRaw).toContain('class="arrival-skyline-svg"');
+    expect(indexHtmlRaw).toContain('id="skyline-lit-1"');
+    expect(indexHtmlRaw).toContain('id="skyline-lit-4"');
+    expect(indexHtmlRaw).toContain('id="skyline-lantern"');
+    expect(indexHtmlRaw).toContain('class="arrival-birds"');
+    expect(indexHtmlRaw).toContain('class="arrival-flags"');
+    expect(indexHtmlRaw).toContain('class="arrival-smoke-puff');
+    expect(indexHtmlRaw).toContain('class="arrival-water-glint"');
+    expect(indexHtmlRaw).toContain('class="arrival-pct"');
+    expect(indexHtmlRaw).toContain('class="arrival-scale"');
+    expect(indexHtmlRaw).not.toContain('id="version-stamp"');
+    expect(indexHtmlRaw).not.toContain("arrival-horizon-pct");
+
+    // Pre-paint theme script reads eridu.atlas.theme (default light) so Parchment never flashes navy
+    expect(indexHtmlRaw).toContain('localStorage.getItem("eridu.atlas.theme")');
+    expect(indexHtmlRaw).toContain('data-theme');
 
     // No external stylesheet or font <link> in Beat 0 HTML
     expect(indexHtmlRaw).not.toMatch(/<link[^>]+rel=["']stylesheet["']/i);
@@ -224,12 +235,6 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     expect(indexHtmlRaw).toContain("arrival-horizon-line--l");
     expect(indexHtmlRaw).toContain("arrival-horizon-line--r");
     expect(indexHtmlRaw).not.toContain("--horizon-glide");
-    // Visible laptop watchtower lantern & no stray flat-roof dashes beside E/U
-    expect(indexHtmlRaw).toContain('cx="1380" cy="118"');
-    expect(indexHtmlRaw).not.toContain("M20 204H62");
-    expect(indexHtmlRaw).not.toContain("M980 200H1036");
-    // Beat 0 Owner Override: #version-stamp paints FIRST outside delayed #lockup-wordmark
-    expect(indexHtmlRaw.indexOf('id="version-stamp"')).toBeLessThan(indexHtmlRaw.indexOf('id="lockup-wordmark"'));
     // Caption opacity tied directly to --glyph-opacity for synchronized Beat 2 dissolve
     expect(indexHtmlRaw).toContain(".reading{");
     expect(indexHtmlRaw).toContain("opacity:var(--glyph-opacity,1)");

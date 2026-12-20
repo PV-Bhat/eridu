@@ -3,31 +3,33 @@
  * Calm dark slate-charcoal panels, crisp cyan/emerald/amber semantic accents, zero sci-fi gold gimmicks.
  */
 
-.obs-shell {
-  --bg: #110d0b;
-  --panel: #181310;
-  --raised: #211a15;
-  --line: rgba(226, 186, 144, 0.16);
-  --obs-panel: rgba(24, 18, 14, 0.88);
-  --obs-panel-solid: #181310;
-  --obs-panel-soft: rgba(33, 26, 21, 0.9);
-  --obs-border: rgba(226, 186, 144, 0.16);
-  --obs-border-hi: rgba(226, 180, 102, 0.54);
-  --obs-ink: #f4ede1;
-  --obs-muted: #b0a292;
-  --obs-cyan: #e2b466;
-  --obs-cyan-solid: #c85a32;
-  --obs-emerald: #c85a32;
-  --obs-amber: #e2b466;
-  --obs-slate: #7a6d60;
-  --obs-red: #ef4444;
-  --obs-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+.obs-shell,
+.obs-shell[data-theme="light"],
+.obs-shell[data-theme="dark"] {
+  /* Legacy --obs-* palette aliased to ui/tokens.css (Sprint 8 Phase 0 — Law 1). */
+  --panel: var(--surface);
+  --raised: var(--surface-recessed);
+  --line: var(--border);
+  --obs-panel: var(--surface-translucent);
+  --obs-panel-solid: var(--surface);
+  --obs-panel-soft: var(--surface-recessed);
+  --obs-border: var(--border);
+  --obs-border-hi: var(--border-strong);
+  --obs-ink: var(--foreground);
+  --obs-muted: var(--muted-foreground);
+  --obs-cyan: var(--primary);
+  --obs-cyan-solid: var(--primary);
+  --obs-emerald: var(--primary);
+  --obs-amber: var(--accent-brass);
+  --obs-slate: var(--muted-foreground);
+  --obs-red: var(--destructive);
+  --obs-sans: var(--font-sans);
 
   position: fixed;
   inset: 0;
-  background: var(--stage-bg, #b9ad98);
-  color: var(--obs-ink);
-  font-family: var(--obs-sans);
+  background: var(--stage-bg, var(--bg));
+  color: var(--foreground);
+  font-family: var(--font-sans);
   font-size: 12px;
   overflow: hidden;
   user-select: none;
@@ -312,32 +314,6 @@
 .obs-good-chip b { color: var(--foreground); font-variant-numeric: tabular-nums; }
 .obs-hint { margin: 0; font-size: 10.5px; line-height: 1.35; color: var(--obs-muted); }
 
-/* Right Contextual Inspector (Agent / Policy Circuit / Cart) */
-.obs-inspector {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  bottom: 102px;
-  width: 348px;
-  display: flex;
-  flex-direction: column;
-  background: var(--obs-panel);
-  border: 1px solid var(--obs-border);
-  border-radius: 6px;
-  backdrop-filter: var(--backdrop-subtle);
-  box-shadow: -8px 12px 30px rgba(22, 16, 12, 0.42);
-  overflow: hidden;
-}
-.obs-inspector.cart-only {
-  bottom: auto;
-  width: 300px;
-}
-.obs-inspector.building-only {
-  bottom: auto;
-  height: auto;
-  max-height: calc(100vh - var(--topnav-bottom, 68px) - var(--dock-h, 114px) - 26px);
-  overflow-y: auto;
-}
 
 .obs-awake-pill {
   display: inline-flex;
@@ -575,16 +551,6 @@
 .b-loop { background: rgba(14, 116, 144, 0.14); color: #0c4a6e; }
 .b-ref { background: rgba(185, 28, 28, 0.14); color: #991b1b; }
 
-/* Cart Inspector */
-.obs-cart-body {
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.obs-cart-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11.5px; }
-.obs-cart-line span { color: var(--obs-muted); }
-.obs-cart-summary { margin: 4px 0; padding: 7px 9px; background: rgba(24, 18, 14, 0.56); border-radius: 5px; font-size: 12px; line-height: 1.45; color: #dfd3c2; }
 
 .obs-inline-jump {
   border: 0;
@@ -1030,22 +996,6 @@
 }
 .obs-freecam-btn:hover { border-color: var(--obs-cyan); background: rgba(14, 165, 233, 0.22); color: #fff; }
 
-/* Cities: Skylines Floating 3D Building Inspector Card (Round 9) */
-.obs-inspector.building-only {
-  bottom: auto;
-  width: 332px;
-  max-height: calc(100vh - 112px);
-  overflow-y: auto;
-}
-.obs-inspector.building-only .obs-head-title {
-  min-width: 0;
-  flex: 1;
-}
-.obs-inspector.building-only .obs-head-title h3 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .bldg-owner-btn {
   display: inline-flex;
@@ -1205,168 +1155,6 @@
 }
 .obs-dock-score-pill small { font: 700 9px var(--obs-sans); letter-spacing: 0.06em; color: #fcd34d; }
 .obs-dock-score-pill b { font: 800 13px var(--obs-sans); font-variant-numeric: tabular-nums; }
-
-/* ============================================================================
- * Round 10: Dedicated Economic Score & Agent Leaderboard Modal (E)
- * ============================================================================ */
-.obs-scores-modal {
-  width: min(980px, calc(100vw - 40px));
-  max-height: calc(100vh - 64px);
-  display: flex;
-  flex-direction: column;
-  background: #211914;
-  border: 1px solid rgba(226, 186, 144, 0.34);
-  border-radius: 8px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
-  overflow: hidden;
-}
-.obs-scores-badge {
-  width: 26px;
-  height: 26px;
-  border-radius: 5px;
-  display: inline-grid;
-  place-items: center;
-  background: rgba(245, 158, 11, 0.22);
-  border: 1px solid rgba(245, 158, 11, 0.6);
-  color: #fbbf24;
-  font-size: 14px;
-}
-.obs-stats-btn.compact { padding: 4px 10px; font-size: 11px; }
-.obs-scores-body {
-  padding: 12px 14px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-
-/* Sortable Agent Economic Leaderboard */
-.obs-lb-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 0;
-  flex: 1;
-}
-.obs-lb-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-.obs-lb-head h3 {
-  margin: 0;
-  font: 700 11.5px var(--obs-sans);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #cbd5e1;
-}
-.obs-lb-tabs {
-  display: inline-flex;
-  gap: 4px;
-}
-.obs-lb-tabs button {
-  padding: 4px 9px;
-  border: 1px solid var(--obs-border);
-  border-radius: 4px;
-  background: rgba(24, 18, 14, 0.62);
-  color: var(--obs-muted);
-  font: 600 10.5px var(--obs-sans);
-  cursor: pointer;
-}
-.obs-lb-tabs button:hover { color: #fff; border-color: rgba(226, 186, 144, 0.5); }
-.obs-lb-tabs button[aria-selected="true"] {
-  background: rgba(245, 158, 11, 0.24);
-  border-color: var(--obs-amber);
-  color: #fef3c7;
-  font-weight: 700;
-}
-
-.obs-lb-table-wrap {
-  flex: 1;
-  min-height: 170px;
-  max-height: 310px;
-  overflow-y: auto;
-  border: 1px solid var(--obs-border);
-  border-radius: 5px;
-  background: rgba(22, 16, 12, 0.66);
-}
-.obs-lb-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11.5px;
-}
-.obs-lb-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 6px 8px;
-  background: #1c1511;
-  border-bottom: 1px solid var(--obs-border);
-  text-align: left;
-  font: 700 9.5px var(--obs-sans);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--obs-muted);
-  white-space: nowrap;
-}
-.obs-lb-table thead th.num,
-.obs-lb-table tbody td.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.obs-lb-table tbody td {
-  padding: 5px 8px;
-  border-bottom: 1px solid rgba(226, 186, 144, 0.1);
-  color: #dbe4ef;
-  white-space: nowrap;
-}
-.obs-lb-table tbody tr:hover td { background: rgba(56, 189, 248, 0.08); }
-.obs-lb-table tbody td.hi { color: #fef08a; font-weight: 700; }
-.obs-lb-sub { color: var(--obs-muted); font-size: 10px; }
-
-.obs-rank-num {
-  display: inline-block;
-  min-width: 24px;
-  font: 700 10.5px var(--obs-sans);
-  color: var(--obs-muted);
-}
-.obs-rank-num.r1 { color: #fbbf24; }
-.obs-rank-num.r2 { color: #e2e8f0; }
-.obs-rank-num.r3 { color: #fdba74; }
-
-.obs-lb-agent-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  background: none;
-  padding: 0;
-  color: #7dd3fc;
-  font: 700 11.5px var(--obs-sans);
-  cursor: pointer;
-}
-.obs-lb-agent-btn:hover { color: #fff; text-decoration: underline; }
-
-.obs-lb-table td.col-spec {
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--obs-muted);
-  font-size: 11px;
-}
-
-/* City-Wide Goods Stockpile & Daily Trade Strip */
-
-.obs-econ-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.obs-econ-chips .obs-good-chip.zero { opacity: 0.62; }
 
 /* Round 14: End-of-Run Replay Pill & Stable Cart Status Badge */
 
@@ -1710,12 +1498,6 @@
   border-bottom-color: rgba(200, 90, 50, 0.62);
 }
 
-/* MMORPG-Style Agent Character Card (Right Contextual Drawer) */
-.obs-inspector.rpg-card {
-  width: 404px;
-  background: rgba(24, 18, 14, 0.95);
-  border-color: rgba(226, 186, 144, 0.22);
-}
 .obs-meeple-crest {
   position: relative;
   display: inline-grid;
@@ -2194,6 +1976,15 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+/* Ensure light-on-dark readability inside the dark Economy & Statistics modal (#949/#952) */
+.obs-donut-panel .obs-good-chip,
+.obs-donut-panel .obs-good-chip b,
+.obs-donut-trade .obs-good-chip,
+.obs-donut-trade .obs-good-chip b {
+  color: #f5ede0;
+  background: rgba(255, 245, 232, 0.08);
+  border-color: rgba(255, 240, 218, 0.16);
 }
 
 .obs-stats-body.embedded { padding: 0; }
@@ -3279,7 +3070,6 @@
 }
 
 /* Round 24: ResizeObserver Dock Clearance, Cluster Picker, Sibling Policy Buttons, D100 Snapshot & Min 11px Typography */
-.obs-inspector:not(.building-only):not(.cart-only),
 .obs-side-drawer {
   bottom: calc(var(--dock-h, 96px) + 18px) !important;
 }
@@ -3345,41 +3135,6 @@
   padding: 0 8px 7px 32px;
 }
 
-.obs-d100-snap-sec {
-  margin-top: 4px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(22, 16, 12, 0.68);
-  border: 1px solid rgba(245, 158, 11, 0.28);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.obs-d100-snap-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid rgba(226, 186, 144, 0.16);
-}
-.obs-d100-snap-head h3 {
-  margin: 0;
-  font: 800 11.5px var(--obs-sans);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #fde68a;
-}
-.obs-d100-badge {
-  display: inline-block;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(245, 158, 11, 0.18);
-  border: 1px solid rgba(245, 158, 11, 0.42);
-  color: #fde68a;
-  font: 700 11px/1.2 var(--obs-sans);
-  margin-left: 5px;
-}
 .obs-act2-end-btn {
   height: 30px;
   padding: 0 8px;
@@ -3662,78 +3417,6 @@
   border-radius: var(--radius-sm);
   background: rgba(200, 90, 50, 0.14);
   border: 1px solid rgba(226, 186, 144, 0.2);
-}
-.obs-cart-policies,
-.obs-cart-legs {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 7px 8px;
-  border-radius: 7px;
-  background: rgba(26, 20, 15, 0.88);
-  border: 1px solid rgba(226, 186, 144, 0.16);
-}
-.obs-cart-sub-lbl {
-  font: 700 9.5px/1.1 var(--obs-sans);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #e2b466;
-}
-.obs-cart-policy-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.obs-cart-pol-btn {
-  text-align: left;
-  width: 100%;
-  justify-content: flex-start;
-  font-size: 11px;
-  padding: 4px 7px;
-}
-.obs-cart-leg-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 140px;
-  overflow-y: auto;
-}
-.obs-cart-leg-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  padding: 4px 6px;
-  border-radius: 5px;
-  background: rgba(18, 13, 10, 0.72);
-  border: 1px solid rgba(226, 186, 144, 0.12);
-  font: 500 10.5px/1.25 var(--obs-sans);
-  color: #f4ede1;
-}
-.obs-cart-leg-row b {
-  font-variant-numeric: tabular-nums;
-  color: #f2cc85;
-}
-.obs-cart-leg-row .leg-cause {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(200, 90, 50, 0.22);
-  color: #f4e1c4;
-  font-size: 9.5px;
-  font-weight: 600;
-}
-.obs-cart-leg-row .leg-pol {
-  color: #cbbba7;
-  font-size: 10px;
-}
-.obs-cart-leg-row .leg-eid {
-  margin-left: auto;
-  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 9.5px;
-  color: #9c8e7e;
 }
 
 /* ============================================================================
@@ -4714,111 +4397,7 @@
   font-size: 9.5px;
   opacity: 0.8;
 }
-.etd-tour-pop {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 10px);
-  z-index: 42;
-  width: 244px;
-  padding: 7px;
-  border-radius: 14px;
-  background: var(--cs-glass-strong, rgba(24, 18, 14, 0.96));
-  border: 1px solid rgba(223, 173, 86, 0.32);
-  box-shadow: 0 22px 50px -14px rgba(4, 2, 1, 0.88), inset 0 1px 0 rgba(255, 236, 198, 0.18);
-  backdrop-filter: var(--backdrop-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  animation: obs-drawer-spring 180ms cubic-bezier(0.34, 1.36, 0.64, 1);
-}
-.etd-tour-sec {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.etd-tour-sec.is-guided {
-  padding-top: 5px;
-  border-top: 1px solid rgba(226, 186, 144, 0.15);
-}
-.etd-tour-eyebrow {
-  padding: 2px 7px 3px;
-  font: 760 9.5px/1 var(--obs-sans);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #ecc374;
-}
-.etd-tour-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 9px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: #f4ece0;
-  text-align: left;
-  cursor: pointer;
-  transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
-}
-.etd-tour-item:hover {
-  background: rgba(255, 238, 216, 0.08);
-  border-color: rgba(223, 173, 86, 0.24);
-}
-.etd-tour-item.is-active {
-  background: rgba(223, 173, 86, 0.18);
-  border-color: rgba(223, 173, 86, 0.52);
-}
-
-.etd-tour-play {
-  flex: none;
-  width: 14px;
-  text-align: center;
-  font-size: 11px;
-  color: #ecc374;
-}
-.etd-tour-txt {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
-}
-.etd-tour-txt b {
-  font: 700 11.5px/1.15 var(--obs-sans);
-  color: #fff6e8;
-}
-.etd-tour-txt small {
-  font: 500 10px/1.2 var(--obs-sans);
-  color: #b7a897;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.etd-tour-check {
-  flex: none;
-  font: 800 11px/1 var(--obs-sans);
-  color: #f2ca7e;
-}
-[data-theme="light"] .etd-tour-pop {
-  background: rgba(252, 247, 240, 0.97);
-  border-color: rgba(158, 110, 32, 0.3);
-  box-shadow: 0 18px 42px -14px rgba(74, 48, 26, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.96);
-}
-[data-theme="light"] .etd-tour-eyebrow { color: #9c681a; }
-[data-theme="light"] .etd-tour-item { color: #241b14; }
-[data-theme="light"] .etd-tour-item:hover {
-  background: rgba(96, 66, 42, 0.08);
-  border-color: rgba(158, 110, 32, 0.28);
-}
-[data-theme="light"] .etd-tour-item.is-active {
-  background: rgba(169, 119, 35, 0.18);
-  border-color: rgba(169, 119, 35, 0.5);
-}
-[data-theme="light"] .etd-tour-txt b { color: #1e1610; }
-[data-theme="light"] .etd-tour-txt small { color: #5c4b3c; }
-[data-theme="light"] .etd-tour-check,
-[data-theme="light"] .etd-tour-play { color: #8f560e; }
+/* Camera popover (.etd-tour-pop) is styled canonically in timeline-deck.css with viewport clamp & Archival tokens. */
 
 /* ---------- Cycle 1 UI-1: Creator Studio Card Export & Share Summary ---------- */
 .obs-share-studio-box {
@@ -5096,32 +4675,6 @@
  * Zero pulsing dots · Zero 999px pills · Zero card soup · Zero neon glow.
  * ============================================================================ */
 
-/* 1. Shell & Legacy Token Remapping to Archival Atlas Semantic Variables */
-.obs-shell,
-.obs-shell[data-theme="light"],
-.obs-shell[data-theme="dark"] {
-  --bg: var(--background);
-  --panel: var(--surface);
-  --raised: var(--surface-recessed);
-  --line: var(--border);
-  --obs-panel: var(--surface-translucent);
-  --obs-panel-solid: var(--surface);
-  --obs-panel-soft: var(--surface-recessed);
-  --obs-border: var(--border);
-  --obs-border-hi: var(--border-strong);
-  --obs-ink: var(--foreground);
-  --obs-muted: var(--muted-foreground);
-  --obs-cyan: var(--primary);
-  --obs-cyan-solid: var(--primary);
-  --obs-emerald: var(--primary);
-  --obs-amber: var(--accent-brass);
-  --obs-slate: var(--muted-foreground);
-  --obs-red: var(--destructive);
-  --obs-sans: var(--font-sans);
-
-  color: var(--foreground);
-  font-family: var(--font-sans);
-}
 
 /* Split-Compare & West Rail moved to ui/curtain-overlay.css & ui/expanding-dock.css */
 
@@ -5249,47 +4802,6 @@
   height: 14px;
 }
 
-/* 3. East Folio — Radical Archival Citizen Sheet (AgentInspectorDrawer) */
-.obs-inspector.rpg-card.ef-folio,
-[data-theme="light"] .obs-inspector.rpg-card.ef-folio,
-[data-theme="dark"] .obs-inspector.rpg-card.ef-folio {
-  position: fixed;
-  top: calc(var(--topnav-bottom, 58px) + 8px);
-  right: 12px;
-  bottom: calc(var(--dock-h, 68px) + 20px);
-  width: clamp(340px, 24vw, 384px);
-  max-width: calc(100vw - 24px);
-  max-height: none;
-  padding: 0;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background-color: var(--surface-translucent);
-  background-image: var(--atlas-grain);
-  color: var(--foreground);
-  box-shadow: var(--shadow-sheet);
-  backdrop-filter: var(--backdrop-subtle);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  z-index: 30;
-}
-@media (max-width: 899px) {
-  .obs-inspector.rpg-card.ef-folio,
-  [data-theme="light"] .obs-inspector.rpg-card.ef-folio,
-  [data-theme="dark"] .obs-inspector.rpg-card.ef-folio,
-  .obs-inspector.building-only.ef-folio,
-  .obs-inspector.cart-only {
-    top: auto;
-    left: 8px;
-    right: 8px;
-    bottom: calc(var(--dock-h, 72px) + 20px);
-    width: auto;
-    max-width: none;
-    height: min(52dvh, 440px);
-    max-height: min(52dvh, 440px);
-    border-radius: var(--radius-lg, 6px);
-  }
-}
 .ef-folio .ef-util-bar {
   display: flex;
   align-items: center;
@@ -5487,10 +4999,9 @@
   margin-bottom: 4px;
 }
 .ef-folio .ef-board-pin-lbl {
-  font: 600 10px/1.2 var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--primary);
+  font: 600 11px/1.2 var(--font-mono);
+  letter-spacing: 0.01em;
+  color: var(--dawn-ink);
 }
 .ef-folio .ef-board-pin-meta {
   font: 400 10px/1.2 var(--font-mono);
@@ -5704,51 +5215,6 @@
   color: var(--muted-foreground);
 }
 
-/* 4. Building & Cart Inspectors (Archival Parchment Single-Plane Sheet) */
-.obs-inspector.building-only,
-[data-theme="light"] .obs-inspector.building-only,
-[data-theme="dark"] .obs-inspector.building-only {
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background-color: var(--surface-translucent);
-  background-image: var(--atlas-grain);
-  color: var(--foreground);
-  box-shadow: var(--shadow-sheet);
-  backdrop-filter: var(--backdrop-subtle);
-}
-.obs-inspector.building-only .obs-card-head {
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  color: var(--foreground);
-}
-.obs-inspector.building-only .obs-card-head h3 {
-  font-family: var(--font-serif);
-  font-weight: 500;
-  color: var(--foreground);
-}
-
-.obs-inspector.building-only .obs-mini-btn{
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--foreground);
-  box-shadow: none;
-}
-
-.obs-inspector.building-only .obs-mini-btn:hover{
-  background: var(--accent);
-  border-color: var(--border-strong);
-}
-.obs-inspector.building-only .obs-x {
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--muted-foreground);
-}
-.obs-inspector.building-only .obs-x:hover {
-  background: var(--accent);
-  color: var(--foreground);
-}
 .obs-awake-pill {
   border-radius: var(--radius-xs);
   border: 1px solid var(--border);
@@ -6035,8 +5501,8 @@
 }
 .ef-folio .obs-chat-bubble .cb-proof.proved {
   background: var(--primary-soft);
-  border-color: var(--primary);
-  color: var(--primary);
+  border-color: var(--dawn-ink);
+  color: var(--dawn-ink);
 }
 .ef-folio .obs-chat-bubble .cb-proof.bcast {
   background: var(--accent-warm-soft);
@@ -6238,30 +5704,6 @@
   border-top-color: var(--border-strong);
 }
 
-/* 2. Single-Plane Archival BuildingInspectorCard (shares .ef-folio 368px hairline grammar) */
-.obs-inspector.building-only.ef-folio,
-[data-theme="light"] .obs-inspector.building-only.ef-folio,
-[data-theme="dark"] .obs-inspector.building-only.ef-folio {
-  position: fixed;
-  top: 68px;
-  right: 12px;
-  bottom: auto;
-  width: 368px;
-  max-width: calc(100vw - 84px);
-  max-height: calc(100vh - 156px);
-  padding: 0;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background-color: var(--surface-translucent);
-  background-image: var(--atlas-grain);
-  color: var(--foreground);
-  box-shadow: var(--shadow-sheet);
-  backdrop-filter: var(--backdrop-subtle);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  z-index: 32;
-}
 .ef-bldg-head {
   padding: 12px 14px 10px;
   flex: none;

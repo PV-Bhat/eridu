@@ -1,9 +1,10 @@
 /**
  * Project ERiDU — Bespoke Goods Icon Kit (`assets/icons/goods-icons.tsx`)
  *
- * Crisp 24x24, unified 1.5px-stroke monochrome Preact SVGs crafted to match the
- * optical centering, geometric restraint, and line weight of
- * `stage/house-emblems.ts`. Zero fills, zero text, zero initials, zero numerals.
+ * Canonical `GOOD_ORDER` and `GOOD_LABELS` (single source of truth, Law 2 & Gate 7).
+ * - `GoodIcon`: renders the painted transparent gouache WebP (`public/icons/resources/{good}.webp`,
+ *   Amendment 1 — Law 5: goods are painted gouache at >= 24px with the good's name).
+ * - `GoodGlyph`: keeps the 24x24 1.5px-stroke monochrome SVG strictly for map/SVG ink.
  */
 
 import type { JSX } from "preact";
@@ -202,7 +203,14 @@ function renderGoodPaths(good: GoodId): JSX.Element {
   }
 }
 
-export function GoodIcon({ good, size = 24, className }: GoodIconProps): JSX.Element {
+/** Resolve the base-path-safe URL for a painted gouache resource icon (`public/icons/resources/{good}.webp`). */
+export function goodIconUrl(good: GoodId): string {
+  const base = (import.meta.env?.BASE_URL ?? "/").replace(/\/+$/, "");
+  return `${base}/icons/resources/${good}.webp`;
+}
+
+/** Monochrome 1.5px-stroke line glyph — reserved strictly for SVG maps and graph ink. */
+export function GoodGlyph({ good, size = 24, className }: GoodIconProps): JSX.Element {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -220,5 +228,31 @@ export function GoodIcon({ good, size = 24, className }: GoodIconProps): JSX.Ele
     >
       {renderGoodPaths(good)}
     </svg>
+  );
+}
+
+/** Painted gouache resource icon (`public/icons/resources/{good}.webp`, Law 5). */
+export function GoodIcon({ good, size = 24, className }: GoodIconProps): JSX.Element {
+  return (
+    <img
+      src={goodIconUrl(good)}
+      alt=""
+      width={size}
+      height={size}
+      decoding="async"
+      loading="lazy"
+      draggable={false}
+      data-good-icon={good}
+      className={className ? `ui-good-icon ${className}` : "ui-good-icon"}
+      style={{
+        width: `${size}px`,
+        height: `${size}px`,
+        objectFit: "contain",
+        flex: "none",
+        display: "inline-block",
+        verticalAlign: "middle",
+      }}
+      aria-hidden="true"
+    />
   );
 }

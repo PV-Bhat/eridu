@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import indexHtml from "../../../index.html?raw";
-import arrivalCss from "../../arrival.css?raw";
 import arrivalSrc from "../../arrival.ts?raw";
+
+const getBuiltin = (
+  globalThis as unknown as { process: { getBuiltinModule: (id: string) => unknown } }
+).process.getBuiltinModule;
+const nodeFs = getBuiltin("node:fs") as { readFileSync(p: string, enc: "utf8"): string };
+const nodePath = getBuiltin("node:path") as { resolve(...parts: string[]): string; dirname(p: string): string };
+const nodeUrl = getBuiltin("node:url") as { fileURLToPath(u: string): string };
+const arrivalCss = nodeFs.readFileSync(
+  nodePath.resolve(nodePath.dirname(nodeUrl.fileURLToPath(import.meta.url)), "../../arrival.css"),
+  "utf8",
+);
 import {
   _resetArrivalForTests,
   SKIP_FADE_MS,
@@ -27,6 +37,7 @@ const ALL_LOADING_TARGETS = [
   ".arrival-sun-svg",
   ".arrival-sun-corona",
   ".arrival-dawn-band",
+  ".arrival-parchment-sky",
   ".arrival-horizon-line--l",
   ".arrival-horizon-line--r",
   ".sun-ray-1",
@@ -39,14 +50,19 @@ const ALL_LOADING_TARGETS = [
   "#skyline-lit-3",
   "#skyline-lit-4",
   "#skyline-lantern",
+  ".arrival-water-glint",
+  ".arrival-living-layer",
 ] as const;
 
 const HTML_ROOT_TARGETS = [
   ".arrival-sun-svg",
   ".arrival-sun-corona",
   ".arrival-dawn-band",
+  ".arrival-parchment-sky",
   ".arrival-horizon-line--l",
   ".arrival-horizon-line--r",
+  ".arrival-water-glint",
+  ".arrival-living-layer",
 ] as const;
 
 const HOIST_CANDIDATE_TARGETS = [
@@ -63,9 +79,12 @@ const HOIST_CANDIDATE_TARGETS = [
 ] as const;
 
 const BEAT2_DISSOLVE_TARGETS = [
-  ".arrival-veil",
+  ".arrival-sky-night",
+  ".arrival-parchment-wrap",
   ".arrival-dawn-band",
   ".arrival-skyline-wrap",
+  ".arrival-living-layer",
+  ".arrival-water",
   ".arrival-sun-clip",
   ".arrival-horizon-wrap",
   ".arrival-stage",
@@ -216,16 +235,20 @@ function createMockArrivalDom(mode: "current-inline-svg" | "hoisted-html-svg") {
   };
 
   const rayTag = mode === "hoisted-html-svg" ? "svg" : "g";
-  const tierTag = mode === "hoisted-html-svg" ? "svg" : "path";
-  const lanternTag = mode === "hoisted-html-svg" ? "svg" : "g";
+  const litTag = mode === "hoisted-html-svg" ? "svg" : "path";
 
   const bySel: Record<string, ReturnType<typeof makeEl>> = {
-    ".arrival-veil": makeEl("div", ".arrival-veil"),
+    ".arrival-sky-night": makeEl("div", ".arrival-sky-night"),
+    ".arrival-parchment-wrap": makeEl("div", ".arrival-parchment-wrap"),
+    ".arrival-parchment-sky": makeEl("div", ".arrival-parchment-sky"),
     ".arrival-dawn-band": makeEl("div", ".arrival-dawn-band"),
     ".arrival-sun-clip": makeEl("div", ".arrival-sun-clip"),
     ".arrival-sun-corona": makeEl("div", ".arrival-sun-corona"),
-    ".arrival-sun-svg": makeEl("svg", ".arrival-sun-svg"),
+    ".arrival-sun-svg": makeEl("div", ".arrival-sun-svg"),
     ".arrival-skyline-wrap": makeEl("div", ".arrival-skyline-wrap"),
+    ".arrival-living-layer": makeEl("div", ".arrival-living-layer"),
+    ".arrival-water": makeEl("div", ".arrival-water"),
+    ".arrival-water-glint": makeEl("div", ".arrival-water-glint"),
     ".arrival-horizon-wrap": makeEl("div", ".arrival-horizon-wrap"),
     ".arrival-horizon-line--l": makeEl("div", ".arrival-horizon-line--l"),
     ".arrival-horizon-line--r": makeEl("div", ".arrival-horizon-line--r"),
@@ -237,11 +260,11 @@ function createMockArrivalDom(mode: "current-inline-svg" | "hoisted-html-svg") {
     ".sun-ray-3": makeEl(rayTag, ".sun-ray-3"),
     ".sun-ray-4": makeEl(rayTag, ".sun-ray-4"),
     ".sun-ray-5": makeEl(rayTag, ".sun-ray-5"),
-    "#skyline-lit-1": makeEl(tierTag, "#skyline-lit-1"),
-    "#skyline-lit-2": makeEl(tierTag, "#skyline-lit-2"),
-    "#skyline-lit-3": makeEl(tierTag, "#skyline-lit-3"),
-    "#skyline-lit-4": makeEl(tierTag, "#skyline-lit-4"),
-    "#skyline-lantern": makeEl(lanternTag, "#skyline-lantern"),
+    "#skyline-lit-1": makeEl(litTag, "#skyline-lit-1"),
+    "#skyline-lit-2": makeEl(litTag, "#skyline-lit-2"),
+    "#skyline-lit-3": makeEl(litTag, "#skyline-lit-3"),
+    "#skyline-lit-4": makeEl(litTag, "#skyline-lit-4"),
+    "#skyline-lantern": makeEl(rayTag, "#skyline-lantern"),
   };
   const pctLeft = makeEl("span", ".arrival-horizon-pct--left");
   const pctRight = makeEl("span", ".arrival-horizon-pct--right");
@@ -360,7 +383,7 @@ describe("Sprint 7 Arrival Compositor Audit — WAAPI Keyframes & Beat 2 Dissolv
       ]);
     }
 
-    // Four skyline lit tiers & watchtower lantern match brand-intro thresholds
+    // Four Classical Roman skyline lit tiers sweep outward from the Sovereign Citadel
     for (let i = 0; i < SKYLINE_TIER_THRESHOLDS.length; i++) {
       const t0 = SKYLINE_TIER_THRESHOLDS[i]!;
       const t1 = Math.min(1, t0 + SKYLINE_TIER_RAMP);
@@ -371,9 +394,12 @@ describe("Sprint 7 Arrival Compositor Audit — WAAPI Keyframes & Beat 2 Dissolv
         { offset: 1, opacity: 1 },
       ]);
     }
+
+    // Pharos Lighthouse watch-fire brazier glows gently pre-dawn and crests at LIGHTHOUSE_LANTERN_THRESHOLD -> 1.0
     expect(byTarget.get("#skyline-lantern")!.keyframes).toEqual([
-      { offset: 0, opacity: 0 },
-      { offset: LIGHTHOUSE_LANTERN_THRESHOLD, opacity: 0 },
+      { offset: 0, opacity: 0.44 },
+      { offset: 0.5, opacity: 0.68 },
+      { offset: LIGHTHOUSE_LANTERN_THRESHOLD, opacity: 0.86 },
       { offset: 1, opacity: 1 },
     ]);
   });
@@ -410,27 +436,28 @@ describe("Sprint 7 Arrival Compositor Audit — WAAPI Keyframes & Beat 2 Dissolv
       for (const [, cb] of batch) cb(now);
     };
 
+    const N = ALL_LOADING_TARGETS.length;
     beginArrival();
-    expect(dom.animations.length).toBe(15);
+    expect(dom.animations.length).toBe(N);
 
     finishArrival(false);
     // Still gated behind waitForTwoFastFrames -> no Beat 2 dissolve animations yet
-    expect(dom.animations.length).toBe(15);
+    expect(dom.animations.length).toBe(N);
 
     // Frame 1 (initial baseline) + Frame 2 slow (28ms >= 20ms) -> must NOT unlock Beat 2 yet
     stepRaf(16);
-    expect(dom.animations.length).toBe(15);
+    expect(dom.animations.length).toBe(N);
     stepRaf(28);
-    expect(dom.animations.length).toBe(15);
+    expect(dom.animations.length).toBe(N);
 
     // 1 fast frame (16ms) -> still needs 2 consecutive fast frames
     stepRaf(16);
-    expect(dom.animations.length).toBe(15);
+    expect(dom.animations.length).toBe(N);
 
-    // 2nd consecutive fast frame (16ms < 20ms) -> Beat 2 dissolve fires on all 7 layers!
+    // 2nd consecutive fast frame (16ms < 20ms) -> Beat 2 outward white-day wave + dissolve fires!
     stepRaf(16);
-    const beat2Anims = dom.animations.slice(15);
-    expect(beat2Anims.length).toBe(BEAT2_DISSOLVE_TARGETS.length);
+    const beat2Anims = dom.animations.slice(N);
+    expect(beat2Anims.length).toBe(BEAT2_DISSOLVE_TARGETS.length + 1);
     assertTransformOpacityOnly(beat2Anims);
 
     const beat2ByTarget = new Map(beat2Anims.map((a) => [a.target, a]));
@@ -438,19 +465,33 @@ describe("Sprint 7 Arrival Compositor Audit — WAAPI Keyframes & Beat 2 Dissolv
     const expectedVeilMs = Math.round(VEIL_REVEAL_SEC * 1000);
     const expectedLockupMs = Math.round(WORDMARK_FADE_SEC * 1000);
 
-    for (const sel of [".arrival-veil", ".arrival-dawn-band"] as const) {
+    // Outward bright white-day expansion runs simultaneously across peakHold + veilFade
+    const dayWave = beat2ByTarget.get(".arrival-parchment-sky")!;
+    expect(dayWave).toBeDefined();
+    expect(dayWave.options.delay).toBe(0);
+    expect(dayWave.options.duration).toBe(expectedPeakHoldMs + expectedVeilMs);
+
+    const dawnOut = beat2ByTarget.get(".arrival-dawn-band")!;
+    expect(dawnOut.keyframes).toEqual([
+      { transform: "scale(0.84, 0.72)", opacity: 1 },
+      { transform: "scale(1.52, 1.32)", opacity: 0 },
+    ]);
+    expect(dawnOut.options.delay).toBe(expectedPeakHoldMs);
+    expect(dawnOut.options.duration).toBe(expectedVeilMs);
+
+    for (const sel of [
+      ".arrival-sky-night",
+      ".arrival-parchment-wrap",
+      ".arrival-skyline-wrap",
+      ".arrival-living-layer",
+      ".arrival-water",
+    ] as const) {
       const a = beat2ByTarget.get(sel)!;
       expect(a.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
       expect(a.options.delay).toBe(expectedPeakHoldMs);
       expect(a.options.duration).toBe(expectedVeilMs);
       expect(a.options.fill).toBe("forwards");
     }
-    // P0-2: skyline fades out immediately (delay 0, 150ms) before the veil clears to eliminate ghosting
-    const skylineAnim = beat2ByTarget.get(".arrival-skyline-wrap")!;
-    expect(skylineAnim.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
-    expect(skylineAnim.options.delay).toBe(0);
-    expect(skylineAnim.options.duration).toBe(150);
-    expect(skylineAnim.options.fill).toBe("forwards");
     for (const sel of [".arrival-sun-clip", ".arrival-horizon-wrap", ".arrival-stage", ".reading"] as const) {
       const a = beat2ByTarget.get(sel)!;
       expect(a.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
@@ -459,8 +500,8 @@ describe("Sprint 7 Arrival Compositor Audit — WAAPI Keyframes & Beat 2 Dissolv
       expect(a.options.fill).toBe("forwards");
     }
 
-    // Completing veil fade hides arrival cleanly
-    beat2ByTarget.get(".arrival-veil")!.onfinish?.();
+    // Completing night-sky dissolve hides arrival cleanly
+    beat2ByTarget.get(".arrival-sky-night")!.onfinish?.();
     expect(dom.panel.hidden).toBe(true);
   });
 
@@ -479,20 +520,19 @@ describe("Sprint 7 Arrival Compositor Audit — WAAPI Keyframes & Beat 2 Dissolv
       body: { appendChild: (el: Record<string, unknown>) => dom.bodyAppended.push(el) },
     });
 
+    const N = ALL_LOADING_TARGETS.length;
     beginArrival();
-    expect(dom.animations.length).toBe(15);
+    expect(dom.animations.length).toBe(N);
     for (const a of dom.animations) {
       expect(a.playState).toBe("paused");
     }
 
     finishArrival(false);
-    const beat2Anims = dom.animations.slice(15);
+    const beat2Anims = dom.animations.slice(N);
     expect(beat2Anims.length).toBe(BEAT2_DISSOLVE_TARGETS.length);
     for (const a of beat2Anims) {
       expect(a.options.delay).toBe(0);
-      expect(a.options.duration).toBe(
-        a.target === ".arrival-skyline-wrap" ? 150 : Math.round(REDUCED_REVEAL_SEC * 1000),
-      );
+      expect(a.options.duration).toBe(Math.round(REDUCED_REVEAL_SEC * 1000));
     }
     expect(dom.bodyAppended.length).toBe(0);
     expect(SKIP_FADE_MS).toBe(220);
@@ -530,28 +570,33 @@ describe("Sprint 7 Arrival SVG Hoist Contract & Zero-Paint-Stall Hygiene", () =>
       expect(rec.requiresHoistForEdgeCompositor, `${sel} must promote cleanly in Edge compositor`).toBe(false);
     }
 
-    // Validate the Fable §6 hoisted HTML-level <svg> structure directly against auditArrivalMarkupLayers()
+    // Validate the hoisted HTML-level <svg> structure directly against auditArrivalMarkupLayers()
     const hoistedFixtureHtml = `
       <div id="arrival">
-        <div class="arrival-veil"></div>
+        <div class="arrival-sky-night"></div>
+        <div class="arrival-parchment-wrap"><div class="arrival-parchment-sky"></div></div>
         <div class="arrival-dawn-band"></div>
         <div class="arrival-sun-clip">
           <div class="arrival-sun-corona"></div>
-          <svg class="arrival-sun-svg" viewBox="0 -22 1024 285"><circle id="sun-disc" cx="505.14" cy="207.86" r="39.82" /></svg>
-          <svg class="sun-ray sun-ray-1" viewBox="0 -22 1024 285"><path id="ray-1" d="M0 0" /></svg>
-          <svg class="sun-ray sun-ray-2" viewBox="0 -22 1024 285"><path id="ray-2" d="M0 0" /></svg>
-          <svg class="sun-ray sun-ray-3" viewBox="0 -22 1024 285"><path id="ray-3" d="M0 0" /></svg>
-          <svg class="sun-ray sun-ray-4" viewBox="0 -22 1024 285"><path id="ray-4" d="M0 0" /></svg>
-          <svg class="sun-ray sun-ray-5" viewBox="0 -22 1024 285"><path id="ray-5" d="M0 0" /></svg>
+          <div class="arrival-sun-svg">
+            <svg class="sun-ray sun-ray-1" viewBox="0 -22 1024 285"><path id="ray-1" d="M0 0" /></svg>
+            <svg class="sun-ray sun-ray-2" viewBox="0 -22 1024 285"><path id="ray-2" d="M0 0" /></svg>
+            <svg class="sun-ray sun-ray-3" viewBox="0 -22 1024 285"><path id="ray-3" d="M0 0" /></svg>
+            <svg class="sun-ray sun-ray-4" viewBox="0 -22 1024 285"><path id="ray-4" d="M0 0" /></svg>
+            <svg class="sun-ray sun-ray-5" viewBox="0 -22 1024 285"><path id="ray-5" d="M0 0" /></svg>
+            <svg class="arrival-sun-disc" viewBox="0 -22 1024 285"><circle id="sun-disc" cx="505.14" cy="207.86" r="39.82" /></svg>
+          </div>
         </div>
         <div class="arrival-skyline-wrap">
-          <svg class="arrival-skyline-svg" viewBox="-1331 0 3686 240"><path id="skyline-near" d="M0 0" /></svg>
-          <svg id="skyline-lit-1" class="arrival-skyline-svg skyline-lit" viewBox="-1331 0 3686 240"><path d="M0 0" /></svg>
-          <svg id="skyline-lit-2" class="arrival-skyline-svg skyline-lit" viewBox="-1331 0 3686 240"><path d="M0 0" /></svg>
-          <svg id="skyline-lit-3" class="arrival-skyline-svg skyline-lit" viewBox="-1331 0 3686 240"><path d="M0 0" /></svg>
-          <svg id="skyline-lit-4" class="arrival-skyline-svg skyline-lit" viewBox="-1331 0 3686 240"><path d="M0 0" /></svg>
-          <svg id="skyline-lantern" class="arrival-skyline-svg" viewBox="-1331 0 3686 240"><circle cx="1380" cy="118" r="5" /></svg>
+          <svg class="arrival-skyline-svg" viewBox="0 0 1920 240"><path id="skyline-near" d="M0 0" /></svg>
+          <svg id="skyline-lit-1" class="arrival-skyline-layer skyline-lit" viewBox="0 0 1920 240"><path d="M0 0" /></svg>
+          <svg id="skyline-lit-2" class="arrival-skyline-layer skyline-lit" viewBox="0 0 1920 240"><path d="M0 0" /></svg>
+          <svg id="skyline-lit-3" class="arrival-skyline-layer skyline-lit" viewBox="0 0 1920 240"><path d="M0 0" /></svg>
+          <svg id="skyline-lit-4" class="arrival-skyline-layer skyline-lit" viewBox="0 0 1920 240"><path d="M0 0" /></svg>
+          <svg id="skyline-lantern" class="arrival-skyline-layer" viewBox="0 0 1920 240"><circle cx="1674" cy="108" r="4" /></svg>
         </div>
+        <div class="arrival-living-layer"></div>
+        <div class="arrival-water"><div class="arrival-water-glint"></div></div>
         <div class="arrival-horizon-wrap">
           <div class="arrival-horizon-line arrival-horizon-line--l"></div>
           <div class="arrival-horizon-line arrival-horizon-line--r"></div>
@@ -585,7 +630,7 @@ describe("Sprint 7 Arrival SVG Hoist Contract & Zero-Paint-Stall Hygiene", () =>
     });
 
     beginArrival();
-    expect(hoistedDom.animations.length).toBe(15);
+    expect(hoistedDom.animations.length).toBe(ALL_LOADING_TARGETS.length);
     for (const sel of HOIST_CANDIDATE_TARGETS) {
       const rec = hoistedDom.animations.find((a) => a.target === sel);
       expect(rec, `Hoisted ${sel} failed to bind WAAPI timeline`).toBeDefined();
@@ -594,7 +639,7 @@ describe("Sprint 7 Arrival SVG Hoist Contract & Zero-Paint-Stall Hygiene", () =>
     assertTransformOpacityOnly(hoistedDom.animations);
   });
 
-  it("enforces zero mix-blend-mode, zero forced layout reads, zero external font requests, and tabular labels", () => {
+  it("enforces zero mix-blend-mode, zero forced layout reads, zero external font requests, and compositor hints", () => {
     // 1. Zero mix-blend-mode over WebGL canvas in arrival critical styles and arrival.css
     expect(indexHtml.toLowerCase()).not.toContain("mix-blend-mode");
     expect(arrivalCss.toLowerCase()).not.toContain("mix-blend-mode");
@@ -608,12 +653,25 @@ describe("Sprint 7 Arrival SVG Hoist Contract & Zero-Paint-Stall Hygiene", () =>
     expect(indexHtml).not.toContain("fonts.googleapis.com");
     expect(indexHtml).not.toContain("fonts.gstatic.com");
 
-    // 4. Fixed-width tabular numerals on horizon percentage labels (zero text jitter)
-    expect(indexHtml).toContain("font-variant-numeric:tabular-nums");
-    expect(indexHtml).toContain("min-width:4ch");
+    // 4. Classical Roman unified-horizon skyline + living micro-movements + zero % flank clutter
+    expect(arrivalCss.length).toBeGreaterThan(200);
+    expect(indexHtml).toContain('class="arrival-skyline-svg"');
+    expect(indexHtml).toContain('class="arrival-birds"');
+    expect(indexHtml).toContain('class="arrival-flags"');
+    expect(indexHtml).toContain('class="arrival-smoke-puff');
+    expect(indexHtml).toContain('class="arrival-water-glint"');
+    expect(indexHtml).toContain('class="arrival-pct"');
+    expect(indexHtml).toContain('class="arrival-scale"');
+    expect(indexHtml).toContain('top:var(--horizon-y)');
+    expect(indexHtml).not.toContain("arrival-horizon-pct");
+    expect(arrivalCss).toContain("@keyframes eridu-bird-arc-left");
+    expect(arrivalCss).toContain("@keyframes eridu-flag-sway-a");
+    expect(arrivalCss).toContain("@keyframes eridu-beacon-breathe");
+    expect(arrivalCss).toContain("@keyframes eridu-smoke-drift");
+    expect(arrivalCss).toContain("prefers-reduced-motion: reduce");
 
     // 5. Will-change compositor hints on all core arrival layers
-    expect(indexHtml).toContain(".arrival-veil{");
+    expect(indexHtml).toContain(".arrival-sky-night{");
     expect(indexHtml).toContain("will-change:opacity");
     expect(indexHtml).toContain("will-change:transform,opacity");
     expect(indexHtml).toContain("will-change:transform");

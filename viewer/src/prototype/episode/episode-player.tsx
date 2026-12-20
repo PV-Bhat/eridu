@@ -568,6 +568,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
 
   const [internalCaptions, setInternalCaptions] = useState(true);
   const [internalMuted, setInternalMuted] = useState(false);
+  const [chaptersOpen, setChaptersOpen] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [isIdle, setIsIdle] = useState(false);
   const [wideSegments, setWideSegments] = useState<Record<number, boolean>>({});
@@ -666,7 +667,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
   // Arm or clear 2.5s stillness timer whenever playback state changes
   useEffect(() => {
     clearIdleTimer();
-    if (isPlaying && !isEnded && !isSteppedInside && !transcriptOpen) {
+    if (isPlaying && !isEnded && !isSteppedInside && !transcriptOpen && !chaptersOpen) {
       idleTimerRef.current = setTimeout(() => {
         setIsIdle(true);
       }, Math.max(0, idleDelayMs));
@@ -674,7 +675,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
       setIsIdle(false);
     }
     return clearIdleTimer;
-  }, [clearIdleTimer, idleDelayMs, isEnded, isPlaying, isSteppedInside, transcriptOpen]);
+  }, [clearIdleTimer, idleDelayMs, isEnded, isPlaying, isSteppedInside, transcriptOpen, chaptersOpen]);
 
   // Global pointer movement wakes hidden controls
   useEffect(() => {
@@ -729,6 +730,8 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
         e.preventDefault();
         if (transcriptOpen) {
           setTranscriptOpen(false);
+        } else if (chaptersOpen) {
+          setChaptersOpen(false);
         } else {
           onClose();
         }
@@ -763,6 +766,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
     onStepInside,
     onTogglePlay,
     state.chapter.stepInside,
+    chaptersOpen,
     transcriptOpen,
   ]);
 
@@ -923,12 +927,24 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
           )}
         </div>
 
-        {/* 6 Proportional Rectangular Chapter Segments (stay visible on idle) */}
+        {/* Compact active chapter summary at rest; full 6-chapter bar opens on request */}
+        <div class="ep-scrubber-head">
+          <span class="ep-scrubber-current">
+            <span class="ep-chapter-num">Ch {state.chapterIndex}</span>
+            <span class="ep-scrubber-title">{state.chapter.title}</span>
+          </span>
+          <span class="ep-timecode" data-testid="episode-timecode">
+            {formatEpisodeTime(state.timeSec)} / {formatEpisodeTime(state.durationSec)}
+          </span>
+        </div>
+
+        {/* 6 Proportional Rectangular Chapter Segments (slim scrubber at rest; full cards when Chapters open) */}
         <nav
           ref={chapterBarRef}
           class="ep-chapter-bar"
           aria-label="Episode chapters"
           data-testid="episode-chapter-bar"
+          data-chapters-open={chaptersOpen ? "true" : "false"}
         >
           {chapterSpans.map((span) => {
             const idx = span.chapter.index;
@@ -1017,10 +1033,6 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
               <NextChapterGlyph />
               <span>Next chapter</span>
             </button>
-
-            <span class="ep-timecode" data-testid="episode-timecode">
-              {formatEpisodeTime(state.timeSec)} / {formatEpisodeTime(state.durationSec)}
-            </span>
           </div>
 
           <div class="ep-controls-group">
@@ -1061,6 +1073,21 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
             <button
               type="button"
               class="ep-ctl-btn"
+              aria-label={chaptersOpen ? "Hide chapters" : "Show chapters"}
+              aria-pressed={chaptersOpen}
+              title="Chapters"
+              data-testid="ep-btn-chapters"
+              onClick={() => {
+                bumpActivity();
+                setChaptersOpen((v) => !v);
+              }}
+            >
+              <span>Chapters</span>
+            </button>
+
+            <button
+              type="button"
+              class="ep-ctl-btn"
               aria-label={transcriptOpen ? "Hide transcript" : "Open transcript"}
               aria-pressed={transcriptOpen}
               title="Transcript & evidence index"
@@ -1089,12 +1116,13 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
             <button
               type="button"
               class="ep-ctl-btn ep-ctl-btn--icon"
-              aria-label="Close episode"
-              title="Close (Esc)"
+              aria-label="Leave episode"
+              title="Leave (Esc)"
               data-testid="ep-btn-close"
               onClick={onClose}
             >
               <CloseGlyph />
+              <span>Leave</span>
             </button>
           </div>
         </div>

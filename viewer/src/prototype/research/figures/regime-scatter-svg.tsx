@@ -68,6 +68,10 @@ export interface RegimeScatterSvgProps {
   initialRegime?: RegimeFilterKey;
   /** Optional theme override; auto-detects `[data-theme="dark"]` when omitted. */
   theme?: "light" | "dark";
+  /** Whether the parent Research panel is currently expanded to full width. */
+  expanded?: boolean;
+  /** Toggle full-width figure expansion in Research. */
+  onToggleExpand?: () => void;
   /** Click-to-open-city callback invoked with the clicked continuation's run ID. */
   onOpenRun: (runId: string) => void;
   className?: string;
@@ -334,6 +338,8 @@ export function RegimeScatterSvg({
   runs = CORPUS_RUN_SNAPSHOT,
   initialRegime = "all",
   theme,
+  expanded = false,
+  onToggleExpand,
   onOpenRun,
   className,
 }: RegimeScatterSvgProps) {
@@ -414,6 +420,17 @@ export function RegimeScatterSvg({
           <span class="rf-act2-chip">
             Showing <strong>{visibleCount}</strong> of {dataset.counts.total}
           </span>
+          {onToggleExpand && (
+            <button
+              type="button"
+              class={"rf-expand-btn" + (expanded ? " is-active" : "")}
+              aria-pressed={expanded}
+              data-testid="figure-expand-btn"
+              onClick={onToggleExpand}
+            >
+              {expanded ? "Restore width" : "Expand figure"}
+            </button>
+          )}
         </div>
       </header>
 

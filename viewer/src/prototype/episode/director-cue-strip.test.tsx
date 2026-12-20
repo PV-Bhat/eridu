@@ -302,7 +302,7 @@ describe("Studio DirectorCueStrip & 4K Render Command Panel (v12.3.0)", () => {
     expect(dom.root.querySelector('[data-testid="dcs-anchor-1"]')?.textContent).toBe(
       formatCameraAnchorLabel(resolveChapterCameraAnchor(EP1.chapters[0]!)),
     );
-    expect(dom.root.querySelector('[data-testid="dcs-atm-1"]')?.textContent).toBe("Dawn Rise → Mediterranean Noon");
+    expect(dom.root.querySelector('[data-testid="dcs-atm-1"]')?.textContent).toBe("Dawn rise → Mediterranean noon");
     expect(dom.root.querySelector('[data-testid="dcs-captions-1"]')?.textContent).toBe("5 captions · 1 quote");
 
     // Chapter 2: authored/stepInside anchor matches manifest
@@ -317,7 +317,7 @@ describe("Studio DirectorCueStrip & 4K Render Command Panel (v12.3.0)", () => {
     expect(dom.root.querySelector('[data-testid="dcs-anchor-3"]')?.textContent).toBe(
       formatCameraAnchorLabel(resolveChapterCameraAnchor(EP1.chapters[2]!)),
     );
-    expect(dom.root.querySelector('[data-testid="dcs-atm-3"]')?.textContent).toBe("Synthwave Dawn → Dawn Rise");
+    expect(dom.root.querySelector('[data-testid="dcs-atm-3"]')?.textContent).toBe("Synthwave Dawn → Dawn rise");
     expect(dom.root.textContent.toLowerCase()).not.toContain("dusk");
 
     // Chapter 6: Act II · Days 100-400
@@ -398,7 +398,7 @@ describe("Studio DirectorCueStrip & 4K Render Command Panel (v12.3.0)", () => {
     expect(formatDawnAtmosphereLabel("synthwave_dusk")).toBe("Synthwave Dawn");
     expect(formatDawnAtmosphereLabel("cyber_dusk")).toBe("Synthwave Dawn");
     expect(formatDawnAtmosphereLabel({ from: "golden_hour", to: "synthwave_dawn" })).toBe(
-      "Golden Harbor → Synthwave Dawn",
+      "Golden harbor → Synthwave Dawn",
     );
 
     // Authored semantic camera anchor resolution

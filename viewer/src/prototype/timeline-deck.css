@@ -39,7 +39,7 @@
    full production stage and the East folio claim their own available width. */
 @media (min-width: 1240px) {
   .obs-bottom-dock.eridu-timeline-dock:not(.bars-open) {
-    max-width: 1110px;
+    max-width: 1180px;
     margin-inline: auto;
   }
 }
@@ -69,8 +69,8 @@
   box-shadow: var(--shadow-sheet);
 }
 
-.eridu-timeline-dock .pos { color: var(--primary); }
-.eridu-timeline-dock.is-act2 .pos { color: var(--accent-warm); }
+.eridu-timeline-dock .pos { color: var(--dawn-ink); }
+.eridu-timeline-dock.is-act2 .pos { color: var(--dawn-ink); }
 .eridu-timeline-dock .neg { color: var(--destructive); }
 
 /* Visually-hidden canonical anchors for automated audits */
@@ -188,10 +188,8 @@
   white-space: nowrap;
 }
 .etd-day small {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: var(--muted-foreground);
 }
 .etd-day b {
@@ -288,8 +286,8 @@
   color: var(--foreground) !important;
 }
 .etd-audio-btn.is-on {
-  color: var(--primary) !important;
-  border-color: color-mix(in srgb, var(--primary) 45%, var(--border)) !important;
+  color: var(--dawn-ink) !important;
+  border-color: color-mix(in srgb, var(--dawn-ink) 45%, var(--border)) !important;
   background: var(--primary-soft) !important;
 }
 
@@ -340,8 +338,12 @@
 }
 
 .etd-tour-pop {
-  left: 0;
-  width: 276px;
+  right: 0;
+  left: auto;
+  width: min(276px, calc(100vw - 24px));
+  max-height: max(180px, calc(100dvh - var(--nav-h, 44px) - var(--dock-h, 68px) - 36px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -375,10 +377,8 @@
 }
 .etd-tour-eyebrow {
   padding: 2px 7px 3px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: var(--muted-foreground);
 }
 .etd-tour-item {
@@ -401,7 +401,7 @@
 }
 .etd-tour-item.is-active {
   background: var(--primary-soft);
-  color: var(--primary);
+  color: var(--dawn-ink);
 }
 .etd-tour-item:disabled {
   opacity: 0.44;
@@ -446,7 +446,7 @@
   flex: none;
   font-size: 11px;
   font-weight: 600;
-  color: var(--primary);
+  color: var(--dawn-ink);
 }
 
 .etd-info-pop {
@@ -482,7 +482,7 @@
   padding: 2px 0 0;
   border: 0;
   background: transparent;
-  color: var(--primary);
+  color: var(--dawn-ink);
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 600;
@@ -730,7 +730,7 @@
   text-transform: uppercase;
   color: var(--muted-foreground);
 }
-.etd-tip-kind { color: var(--etd-accent) !important; }
+.etd-tip-kind { color: var(--dawn-ink) !important; }
 .etd-tip-kind.d-castle,
 .etd-tip-kind.d-monument { color: var(--accent-brass) !important; }
 .etd-tip-kind.d-trade { color: #2f7d7a !important; }
@@ -856,24 +856,74 @@
 
 /* ── Expandable Pop-Out Production Stage (Archival Parchment Folio) ──────── */
 .etd-stage {
-  --chart-paper: rgba(250, 246, 238, .94);
-}
-[data-theme="dark"] .etd-stage { --chart-paper: rgba(34, 29, 24, .96); }
-.etd-stage {
   position: absolute;
   left: -1px;
   right: -1px;
   bottom: calc(100% + 8px);
   height: 276px;
   z-index: 20;
+  overflow: hidden;
   border-radius: var(--radius-md);
   color: var(--foreground);
-  background-color: var(--chart-paper);
+  background-color: var(--surface-translucent, var(--surface));
   background-image: var(--atlas-grain);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-popover);
   -webkit-backdrop-filter: var(--backdrop-subtle);
   backdrop-filter: var(--backdrop-subtle);
+  transition: left 280ms var(--ease-atlas);
+}
+.obs-shell:has(.ui-agents-roster:not(.is-collapsed)) .etd-stage {
+  left: 276px;
+}
+.obs-shell:has(.chr-shell[data-open="true"]) .etd-stage {
+  left: 392px;
+}
+.obs-shell:has(.chr-shell[data-open="false"]) .etd-stage {
+  left: 52px;
+}
+.obs-shell:has(.ui-agents-roster:not(.is-collapsed)) .etd-stage .etd-plot,
+.obs-shell:has(.ui-agents-roster:not(.is-collapsed)) .etd-stage .etd-readout-bar,
+.obs-shell:has(.ui-agents-roster:not(.is-collapsed)) .etd-stage .etd-stage-blocked,
+.obs-shell:has(.chr-shell[data-open="true"]) .etd-stage .etd-plot,
+.obs-shell:has(.chr-shell[data-open="true"]) .etd-stage .etd-readout-bar,
+.obs-shell:has(.chr-shell[data-open="true"]) .etd-stage .etd-stage-blocked {
+  left: 14px !important;
+  right: 14px !important;
+  width: auto !important;
+}
+.obs-shell:has(.ui-inspector-frame) .etd-stage,
+.obs-shell:has(.obs-inspector) .etd-stage {
+  right: calc(var(--east-w, 368px) + 16px);
+}
+.obs-shell:has(.ui-inspector-frame) .etd-stage .etd-plot,
+.obs-shell:has(.obs-inspector) .etd-stage .etd-plot,
+.obs-shell:has(.ui-inspector-frame) .etd-stage .etd-readout-bar,
+.obs-shell:has(.obs-inspector) .etd-stage .etd-readout-bar,
+.obs-shell:has(.ui-inspector-frame) .etd-stage .etd-stage-blocked,
+.obs-shell:has(.obs-inspector) .etd-stage .etd-stage-blocked {
+  left: 14px !important;
+  right: 14px !important;
+  width: auto !important;
+}
+.obs-shell:has(.ui-inspector-frame) .etd-stage .etd-stage-head,
+.obs-shell:has(.obs-inspector) .etd-stage .etd-stage-head {
+  gap: 8px;
+  padding: 0 10px 0 12px;
+}
+.obs-shell:has(.ui-inspector-frame) .etd-stage .etd-tab,
+.obs-shell:has(.obs-inspector) .etd-stage .etd-tab {
+  padding: 0 7px;
+}
+.obs-shell:has(.ui-inspector-frame) .etd-stage .etd-tab small,
+.obs-shell:has(.obs-inspector) .etd-stage .etd-tab small {
+  display: none;
+}
+@media (max-width: 1460px) {
+  .obs-shell:has(.ui-inspector-frame) .etd-stage .etd-stage-title,
+  .obs-shell:has(.obs-inspector) .etd-stage .etd-stage-title {
+    display: none;
+  }
 }
 .etd-stage:has(.etd-stage-body.is-sectors) {
   height: 294px;
@@ -900,11 +950,10 @@
 }
 .etd-stage-eyebrow {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 500;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--etd-accent);
+  letter-spacing: 0.01em;
+  color: var(--dawn-ink);
   white-space: nowrap;
 }
 .etd-stage-title b {
@@ -1024,9 +1073,9 @@
   color: var(--foreground);
 }
 .etd-svg-export-btn.is-done {
-  border-color: var(--primary);
+  border-color: var(--dawn-ink);
   background: var(--primary-soft);
-  color: var(--primary);
+  color: var(--dawn-ink);
 }
 
 .etd-stage-close {
@@ -1111,10 +1160,8 @@
 }
 .etd-rb-tag {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--muted-foreground);
 }
 .etd-rb-hero,
@@ -1456,10 +1503,8 @@
 }
 .etd-rival-head {
   padding: 3px 7px 5px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: var(--muted-foreground);
   border-bottom: 1px solid var(--border);
   margin-bottom: 2px;
@@ -1481,7 +1526,7 @@
 .etd-rival-item:hover { background: var(--muted); }
 .etd-rival-item.is-active {
   background: var(--primary-soft);
-  color: var(--primary);
+  color: var(--dawn-ink);
 }
 .etd-rival-item.is-multi-opt {
   border-bottom: 1px solid var(--border);
@@ -1515,7 +1560,7 @@
 .etd-rival-check {
   font-size: 11px;
   font-weight: 600;
-  color: var(--primary);
+  color: var(--dawn-ink);
 }
 
 .etd-rb-multilab {
@@ -1563,9 +1608,9 @@
   height: 20px;
   padding: 0 7px;
   border-radius: var(--radius-xs);
-  border: 1px solid var(--primary);
+  border: 1px solid var(--dawn-ink);
   background: var(--primary-soft);
-  color: var(--primary);
+  color: var(--dawn-ink);
   font-family: var(--font-sans);
   font-size: 10.5px;
   font-weight: 600;
@@ -1604,10 +1649,8 @@
   border-left: 1px solid var(--border);
 }
 .etd-why-lbl {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--muted-foreground);
   white-space: nowrap;
   overflow: hidden;
@@ -2644,7 +2687,24 @@
   outline-offset: -2px;
 }
 
+/* Compact Act II label when legend shares the south dock at <= 1460px so Score 11.1M never clips */
+@media (max-width: 1460px) {
+  .eridu-south-dock.has-legend-open .etd-act-long {
+    display: none;
+  }
+  .eridu-south-dock.has-legend-open .etd-act-short {
+    display: inline;
+  }
+  .eridu-south-dock.has-legend-open .etd-topbar {
+    gap: 5px;
+  }
+  .eridu-south-dock.has-legend-open .etd-group--analysis {
+    gap: 4px;
+  }
+}
+
 .etd-score-strip {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: baseline;
   flex-wrap: nowrap;

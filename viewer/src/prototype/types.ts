@@ -215,9 +215,12 @@ export const ARCHITECTURAL_STYLE_BY_ID: Readonly<Record<ArchitecturalStyleId, Ar
   aqueduct_conservatory: ARCHITECTURAL_STYLES[3]!,
 };
 
-/** Flagship handcrafted Classic ERiDU L1–L10 evolution & maxed metropolis showcase run ID. */
+/** Flagship handcrafted Classic ERiDU L1–L12 evolution & maxed metropolis showcase run ID. */
 export const CLASSIC_MAXED_CITY_ID = "synthetic:max-eridu";
 export const CLASSIC_MAXED_CITY_NAME = "Eridu Grand Metropolis";
+/** Dedicated All-Monuments Imperial Showcase (12B score -> all 8 Wonders + Stage 6 Harbor Basin + Specialists + Racing Chariots). */
+export const IMPERIAL_MONUMENTS_SHOWCASE_ID = "synthetic:imperial-monuments-showcase";
+export const IMPERIAL_MONUMENTS_SHOWCASE_NAME = "All-Monuments Imperial Showcase";
 
 export const ROAD_APPEARANCES: readonly RoadAppearanceMeta[] = [
   { id: "auto", name: "Match Era Level", shortName: "Auto", description: "Evolves streets naturally from sunlit country lanes to travertine avenues, bronze flagstones & brass tramways", accentHex: "#d8b470" },
@@ -696,6 +699,8 @@ export interface CartLedgerLeg {
 
 export interface CartTrip {
   id: string;
+  /** Recorded simulation day on which this trip was dispatched (Sprint 8 Phase 0 seam). */
+  day?: number;
   fromSeat: string;
   toSeat: string; // seat id, or "castle", or "harbor"
   toKind: "agent" | "castle" | "harbor";

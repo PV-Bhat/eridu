@@ -123,9 +123,9 @@ export const RAIL_LANE_CENTER = 0.85;
 export const LANE_SURFACE_Y = 0.072;
 export const CURB_TOP_Y = 0.21;
 export const CURB_BOTTOM_Y = -0.02;
-export const HIGHWAY_CURB_WIDTH = 0.56;
-export const AVENUE_CURB_WIDTH = 0.42;
-export const STREET_CURB_WIDTH = 0.36;
+export const HIGHWAY_CURB_WIDTH = 0.86;
+export const AVENUE_CURB_WIDTH = 0.72;
+export const STREET_CURB_WIDTH = 0.60;
 const JUNCTION_UV_SCALE = 0.22;
 const FILLET_STEPS = 8;
 
@@ -213,6 +213,11 @@ function pushCurbStrip(
   inner: readonly { x: number; z: number }[],
   outer: readonly { x: number; z: number }[],
 ) {
+  // Emit ONLY the exact budgeted `inner -> outer` raised stone sidewalk (#957):
+  // straight runs & curved junction corner arcs share exact `(outer[0], outer[n-1])` endpoints
+  // (`0.000000u` seam — zero V-notches, zero pretzel overlaps, zero curbs crossing roads!).
+  const toeW = 0.08;
+  const toeBotY = CURB_BOTTOM_Y;
   let uAccum = 0;
   for (let k = 0; k + 1 < inner.length; k++) {
     const i0 = inner[k]!;
@@ -227,10 +232,10 @@ function pushCurbStrip(
     const u1 = uAccum * 0.25;
 
     buf.upQuad(
-      i0.x, i0.z, u0, 0.1,
-      i1.x, i1.z, u1, 0.1,
-      o1.x, o1.z, u1, 0.9,
-      o0.x, o0.z, u0, 0.9,
+      i0.x, i0.z, u0, 0.08,
+      i1.x, i1.z, u1, 0.08,
+      o1.x, o1.z, u1, 0.92,
+      o0.x, o0.z, u0, 0.92,
       CURB_TOP_Y,
     );
 
@@ -245,6 +250,24 @@ function pushCurbStrip(
     }
     if (outLen >= 1e-4) {
       buf.vertQuad(o0.x, o0.z, o1.x, o1.z, CURB_BOTTOM_Y, CURB_TOP_Y, onx, onz, u0, u1);
+      // Tiny grounded 0.08m toe skirt sealing outer curbstone drop into meadow with zero overhang.
+      const s0x = o0.x + onx * toeW;
+      const s0z = o0.z + onz * toeW;
+      const s1x = o1.x + onx * toeW;
+      const s1z = o1.z + onz * toeW;
+      const topY = 0.04;
+      const nLen = Math.hypot(onx * (topY - toeBotY), toeW) || 1;
+      const snx = (onx * (topY - toeBotY)) / nLen;
+      const sny = toeW / nLen;
+      const snz = (onz * (topY - toeBotY)) / nLen;
+      const crossY = (o1.z - o0.z) * (s1x - o0.x) - (o1.x - o0.x) * (s1z - o0.z);
+      if (crossY >= 0) {
+        buf.tri(o0.x, topY, o0.z, u0, 0.92, o1.x, topY, o1.z, u1, 0.92, s1x, toeBotY, s1z, u1, 1.0, snx, sny, snz);
+        buf.tri(o0.x, topY, o0.z, u0, 0.92, s1x, toeBotY, s1z, u1, 1.0, s0x, toeBotY, s0z, u0, 1.0, snx, sny, snz);
+      } else {
+        buf.tri(o0.x, topY, o0.z, u0, 0.92, s1x, toeBotY, s1z, u1, 1.0, o1.x, topY, o1.z, u1, 0.92, snx, sny, snz);
+        buf.tri(o0.x, topY, o0.z, u0, 0.92, s0x, toeBotY, s0z, u0, 1.0, s1x, toeBotY, s1z, u1, 1.0, snx, sny, snz);
+      }
     }
   }
 }
@@ -1880,12 +1903,14 @@ export function buildUnifiedRoadMeshes(
   junctionMesh.receiveShadow = true;
   junctionMesh.castShadow = false;
   junctionMesh.frustumCulled = false;
+  junctionMesh.renderOrder = 1;
 
   const curbMesh = new Mesh(geometries.curb, mats.roadCurbMat ?? mats.roadJunctionMat ?? mats.roadLocalMat);
   curbMesh.name = "UnifiedLimestoneCurbs";
   curbMesh.receiveShadow = true;
   curbMesh.castShadow = false;
   curbMesh.frustumCulled = false;
+  curbMesh.renderOrder = 2;
 
   const railMesh = new Mesh(geometries.rails, railMat);
   railMesh.name = "UnifiedBrassTramRails";

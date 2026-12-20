@@ -435,11 +435,15 @@ describe("EconomyLedgerView interactive rendering and controls", () => {
     const rows = dom.root.findAll((el) => el.getAttribute("data-ledger-row") !== null);
     expect(rows).toHaveLength(10);
 
-    // Reuses <GoodIcon> (20 embedded SVGs: 10 in supply graph + 10 in table + 1 in focus strip = 21)
+    // Reuses <GoodGlyph> in SVG supply graph (10) + painted <GoodIcon> <img> in table (10) & focus strip (1)
     const iconSvgs = dom.root.findAll(
       (el) => el.tagName === "SVG" && el.getAttribute("viewBox") === "0 0 24 24",
     );
-    expect(iconSvgs.length).toBeGreaterThanOrEqual(20);
+    const paintedIcons = dom.root.findAll(
+      (el) => el.tagName === "IMG" && el.getAttribute("data-good-icon") !== null,
+    );
+    expect(iconSvgs.length).toBeGreaterThanOrEqual(10);
+    expect(paintedIcons.length).toBeGreaterThanOrEqual(11);
 
     // Default showcase is neon-solo-01-b highlighting flax=8, clay=21, grain=32 & grain critical focus
     const focusBar = dom.root.find((el) => el.getAttribute("data-focused-good") !== null)!;

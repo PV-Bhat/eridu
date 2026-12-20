@@ -531,7 +531,7 @@ describe("B6: Majority-archetype suppression & Roster focus", () => {
     expect(headerSmall?.querySelectorAll(".num").map((n) => n.textContent)).toEqual(["20", "20", "100"]);
 
     const firstRank = root.querySelector(".player-rank");
-    expect(firstRank?.querySelectorAll(".num").map((n) => n.textContent)).toEqual(["1", "20"]);
+    expect(firstRank?.querySelector(".player-rank-num")?.textContent).toBe("#1 of 20");
   });
 });
 
@@ -557,7 +557,7 @@ describe("B6: Docked PlayerCard actions, stat bars & CSS tokens", () => {
     });
 
     const actionLabels = root.querySelectorAll(".player-actions button").map((b) => b.textContent);
-    expect(actionLabels).toEqual(["Follow in 3D", "Full folio"]);
+    expect(actionLabels).toEqual(["Follow in 3D", "Expand"]);
 
     const bars = root.querySelectorAll(".player-stats i");
     expect(bars).toHaveLength(4);

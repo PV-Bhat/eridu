@@ -61,9 +61,23 @@ export function portFurniture(m:Masonry,graph:CityRoadGraph,berth?:HarborBerthAn
   }
 }
 
-export function roofLife(_m:Masonry,_blocks:readonly BuildingRoadFootprint[]) {
-  // Retired generic rooftop plop-ons (octagonal cupolas, stick pergolas, and duplicate synthetic chimneys).
-  // Each handcrafted building model owns its own clean architectural roof silhouette.
+export function roofLife(m:Masonry,blocks:readonly BuildingRoadFootprint[]) {
+  // Fable §6.1: Never stamp generic cupolas/pergolas onto pitched (`flat: false`) roofs!
+  // Only populate subtle terracotta planters + cedar trellis on explicitly declared flat rooftop terraces.
+  let placed = 0;
+  for (const b of blocks) {
+    if (placed >= 48) break;
+    const site = b.roofSite;
+    if (!site || !site.flat) continue;
+    const seed = parcelSeed(b.x, b.z);
+    if (seed < 0.72) continue;
+    placed++;
+    const y = site.y;
+    m.box(site.x, y, site.z, 0.72, 0.36, 0.72, clay, b.yaw);
+    const leafStart = m.positions.length;
+    m.taper(site.x, y + 0.36, site.z, 0.44, 0.20, 0.54, 0x5c7f3b, 6);
+    m.flutter(leafStart, 0.35);
+  }
 }
 
 // Analytic ballistic arcs and surface spray. One draw for both water

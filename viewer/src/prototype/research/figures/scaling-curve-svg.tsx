@@ -17,7 +17,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { fmtStat, resolveModelBrand, type ModelLabId, type ModelMarkerShape } from "../../brand";
 import { CORPUS_FACTS } from "../../corpus-facts";
-import { LabIcon, resolveModelChartStyle } from "../../ui/lab-brand";
+import { resolveModelChartStyle } from "../../ui/lab-brand";
 import {
   CORPUS_RUN_SNAPSHOT,
   EVAL_SCALING_NS,
@@ -89,6 +89,10 @@ export interface ScalingCurveSvgProps {
   initialMetric?: ScalingMetricMode;
   /** Optional theme override; auto-detects `[data-theme="dark"]` when omitted. */
   theme?: "light" | "dark";
+  /** Whether the parent Research panel is currently expanded to full width. */
+  expanded?: boolean;
+  /** Toggle full-width figure expansion in Research. */
+  onToggleExpand?: () => void;
   /** Click-to-open-city callback invoked with the representative run ID of any clicked point. */
   onOpenRun: (runId: string) => void;
   className?: string;
@@ -417,6 +421,8 @@ export function ScalingCurveSvg({
   initialFraming = "standard",
   initialMetric = "total",
   theme,
+  expanded = false,
+  onToggleExpand,
   onOpenRun,
   className,
 }: ScalingCurveSvgProps) {
@@ -588,6 +594,18 @@ export function ScalingCurveSvg({
               </button>
             ))}
           </div>
+
+          {onToggleExpand && (
+            <button
+              type="button"
+              class={"rf-expand-btn" + (expanded ? " is-active" : "")}
+              aria-pressed={expanded}
+              data-testid="figure-expand-btn"
+              onClick={onToggleExpand}
+            >
+              {expanded ? "Restore width" : "Expand figure"}
+            </button>
+          )}
         </div>
       </header>
 
@@ -704,17 +722,38 @@ export function ScalingCurveSvg({
             );
           })}
 
-          {/* Direct right-edge model labels (collision-resolved) */}
+          {/* Interactive direct right-edge model labels (hover/focus highlights one model; click pins; replaces duplicate legend) */}
           {endLabels.map((lbl) => {
+            const isPinned = pinnedModel === lbl.modelKey;
+            const isHighlighted = activeModel === lbl.modelKey;
             const isDimmed = activeModel !== null && activeModel !== lbl.modelKey;
+            const togglePin = () => setPinnedModel((cur) => (cur === lbl.modelKey ? null : lbl.modelKey));
             return (
               <text
                 key={`lbl-${lbl.modelKey}`}
                 x={lbl.x}
                 y={lbl.y + 3}
-                class="rf-end-label"
+                role="button"
+                tabIndex={0}
+                aria-pressed={isPinned}
+                aria-label={`${isPinned ? "Unpin" : "Highlight"} ${lbl.modelKey}`}
+                data-testid="scaling-legend-item"
+                data-model={lbl.modelKey}
+                class={"rf-end-label rf-end-label--interactive" + (isHighlighted ? " is-active" : "")}
                 fill={lbl.color}
+                font-weight={isHighlighted ? 700 : 500}
                 opacity={isDimmed ? 0.22 : 1}
+                onMouseEnter={() => setHoveredModel(lbl.modelKey)}
+                onMouseLeave={() => setHoveredModel(null)}
+                onFocus={() => setHoveredModel(lbl.modelKey)}
+                onBlur={() => setHoveredModel((cur) => (cur === lbl.modelKey ? null : cur))}
+                onClick={togglePin}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    togglePin();
+                  }
+                }}
               >
                 {lbl.shortName}
               </text>
@@ -810,32 +849,6 @@ export function ScalingCurveSvg({
             <div class="rf-tooltip-hint">Click node to open city</div>
           </div>
         )}
-      </div>
-
-      {/* Interactive 9-Model Legend */}
-      <div class="rf-legend" role="group" aria-label="Highlight a model curve">
-        {styledSeries.map(({ series, style }) => {
-          const isPinned = pinnedModel === series.modelKey;
-          const isDimmed = activeModel !== null && activeModel !== series.modelKey;
-          return (
-            <button
-              key={series.modelKey}
-              type="button"
-              class={"rf-legend-btn" + (isPinned ? " is-pinned" : "") + (isDimmed ? " is-dim" : "")}
-              aria-pressed={isPinned}
-              data-testid="scaling-legend-item"
-              data-model={series.modelKey}
-              onMouseEnter={() => setHoveredModel(series.modelKey)}
-              onMouseLeave={() => setHoveredModel(null)}
-              onClick={() => setPinnedModel((cur) => (cur === series.modelKey ? null : series.modelKey))}
-            >
-              <span class="rf-legend-swatch" style={{ backgroundColor: style.color }} aria-hidden="true" />
-              <LabIcon labId={series.labId} size={12} isDark={isDark} />
-              <span class="rf-legend-name">{series.shortName}</span>
-              <span class="rf-legend-n">n={series.runCount}</span>
-            </button>
-          );
-        })}
       </div>
 
       <figcaption class="rf-caption">

@@ -2,6 +2,7 @@ import { ScreenSwitcher } from "./platform/screen-switcher";
 import type { Navigate, Screen } from "./platform/screens";
 import { useEffect, useState } from "preact/hooks";
 import type { ModelLabId } from "./brand";
+import { PROJECT_ERIDU_VERSION } from "./brand-intro";
 import {
   CLASSIC_MAXED_CITY_ID,
   type ArchitecturalStyleId,
@@ -402,6 +403,10 @@ export interface TopNavigationBarProps {
   onOpenShare: () => void;
   onToggleTheme: () => void;
   onToggleAudio: () => void;
+  /** Sprint 8 Phase 0 seams for moving Display & Run details into the north bar (Track D). */
+  displayOpen?: boolean;
+  onToggleDisplay?: () => void;
+  onOpenRunSpec?: () => void;
 }
 
 /** Crisp 12px chevron for North Marginalia menus and collapsible bars. */
@@ -484,12 +489,48 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
         {screen === "watch" ? <button class="platform-context watch-context" type="button"
           aria-expanded={props.episode?.shelf} onClick={props.episode?.openShelf} title="Browse episodes">
           Episode {props.episode?.number ?? 1} · Chapter {props.episode?.chapter ?? 1}<ChevronDownIcon open={props.episode?.shelf}/>
-        </button> : <button class="platform-context" type="button" onClick={atlas}
-          onPointerEnter={prefetchRunSelectorModal} onFocus={prefetchRunSelectorModal}
-          aria-label={"Open Branch Atlas · " + model} title={"Open Branch Atlas · " + model}>
-          {run?.labLogo && <LabLogo src={run.labLogo} labName={run.labName} labId={run.labId} size="xs" decorative/>}
-          <span>{model}</span>{props.agentCount > 0 && <small><span class="platform-count">{props.agentCount}</span> {props.agentCount === 1 ? "agent" : "agents"}</small>}<ChevronDownIcon/>
-        </button>}
+        </button> : <div class="platform-run-group">
+          <button class="platform-context" type="button" onClick={atlas}
+            onPointerEnter={prefetchRunSelectorModal} onFocus={prefetchRunSelectorModal}
+            aria-label={"Open Branch Atlas · " + model} title={"Open Branch Atlas · " + model}>
+            {run?.labLogo && <LabLogo src={run.labLogo} labName={run.labName} labId={run.labId} size="xs" decorative/>}
+            <span>{model}</span>{props.agentCount > 0 && <small><span class="platform-count">{props.agentCount}</span> {props.agentCount === 1 ? "agent" : "agents"}</small>}<ChevronDownIcon/>
+          </button>
+          {props.onOpenRunSpec && (
+            <button
+              class="platform-run-spec bar-extra"
+              type="button"
+              onClick={props.onOpenRunSpec}
+              aria-label={`Run details · Project ERiDU ${PROJECT_ERIDU_VERSION}`}
+              title={`Run details · Project ERiDU ${PROJECT_ERIDU_VERSION}`}
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.2"/>
+                <path d="M8 7.3v3.5M8 4.8h.01"/>
+              </svg>
+              <span class="platform-version-tag">{PROJECT_ERIDU_VERSION}</span>
+            </button>
+          )}
+        </div>}
+        {props.onToggleDisplay && (
+          <button
+            class={"bar-extra platform-display-btn" + (props.displayOpen ? " is-active" : "")}
+            type="button"
+            aria-expanded={!!props.displayOpen}
+            aria-pressed={!!props.displayOpen}
+            onClick={props.onToggleDisplay}
+            aria-label="Display settings"
+            title="Display & atmosphere"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
+              <circle cx="5.5" cy="4.5" r="1.4" fill="var(--surface)"/>
+              <circle cx="10.5" cy="8" r="1.4" fill="var(--surface)"/>
+              <circle cx="7" cy="11.5" r="1.4" fill="var(--surface)"/>
+            </svg>
+            <span>Display</span>
+          </button>
+        )}
         <button type="button" onClick={props.onOpenShare} aria-label="Share" title="Share">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
             <path d="M10 13V2m-4 4 4-4 4 4M5 9H3v8h14V9h-2"/>

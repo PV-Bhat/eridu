@@ -430,15 +430,6 @@ export function CityStudy(p:Props) {
     </>;
   }
   return <div class="city-study" ref={panel}>
-    {cameraMenu && <div class="study-panel camera-list" role="dialog" aria-label="Camera and light">
-      <header class="study-heading"><strong>Camera</strong>
-        <button aria-label="Close camera" onClick={()=>setCameraMenu(false)}>×</button></header>
-      <div class="study-tabs">{skies.map(([s,label])=><button aria-pressed={resolveAtmospherePreset(p.atmosphere)===s}
-        onClick={()=>patch({view:"city",atmospherePreset:s})}>{label}</button>)}</div>
-      {angles.map(([id,label,d])=><button type="button" class="study-row" aria-pressed={id===p.preset} onClick={()=>p.camera(id)}>
-        <svg viewBox="0 0 20 20"><path d={d}/></svg>{label}
-      </button>)}
-    </div>}
     {p.open && <aside class="study-panel" aria-label="Study this day">
       <header class="study-heading"><strong>Day {f.day}</strong>
         <button title="Download the observations for this day" onClick={()=>exportStudy(f,anchor)}>Export JSON ↓</button>

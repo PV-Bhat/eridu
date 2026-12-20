@@ -38,7 +38,8 @@ import { distantModel } from "./city-visibility";
 import { FOOTWAY, followFootway } from "./bridge-section";
 import { makeFreight, makeDistantCourier, makeRailMetal, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
 import { defaults } from "./score-columns";
-import { createPorters } from "./street-life";
+import { createMonumentWalkers, createPorters, MONUMENT_WALKERS, WALKER_ROLE_NAMES, type MonumentWalkerRole, type PickedWalkerInfo } from "./street-life";
+import { buildClassicRomanConvoy, buildRomanChariot } from "./assets/kit/convoys";
 import { continuesJourney } from "./playback";
 import { buildLeveledCartSet, type LeveledCartSet } from "./assets/leveled-carts";
 import type { AssetBundle, AssetRegistry } from "./assets/types";
@@ -621,9 +622,9 @@ export function resolveConcreteRoadAppearance(
   }
 
   if (effectiveLevel <= 3) return "earth_cobble";
-  if (effectiveLevel <= 6) return "travertine_avenue";
-  if (effectiveLevel <= 8) return "basalt_bastion";
-  return "lapis_tramway";
+  // Owner lock (#870/#913): keep riveted steel plates ("basalt_bastion") and brass tramway rails ("lapis_tramway")
+  // strictly for explicit manual opt-in; default Classic Roman L4–L12 boulevards stay warm travertine stone!
+  return "travertine_avenue";
 }
 
 function normGeo(src: BufferGeometry): BufferGeometry {
@@ -822,15 +823,15 @@ function makeCartContactShadowTex(): CanvasTexture | null {
   return tex;
 }
 
-/** Tapered courier pennant streaming backward (`-Z`) from a horse-courier's lance tip. */
+/** Compact swallow-tail courier guidon hanging naturally downward-back (`-Z/-Y`). */
 function buildCourierPennantGeo(): BufferGeometry {
   const verts = new Float32Array([
-    0.0, 0.15, 0.0,
-    0.0, -0.15, 0.0,
-    0.0, 0.0, -0.78,
-    0.0, -0.15, 0.0,
-    0.0, 0.15, 0.0,
-    0.0, 0.0, -0.78,
+    0.0, 0.08, 0.0,
+    0.0, -0.10, 0.0,
+    0.0, -0.18, -0.34,
+    0.0, -0.10, 0.0,
+    0.0, 0.08, 0.0,
+    0.0, -0.18, -0.34,
   ]);
   const norms = new Float32Array([
     1, 0, 0, 1, 0, 0, 1, 0, 0,
@@ -1092,6 +1093,37 @@ export interface MotionInkOverlayBridge {
   getSignalsEdgeCounts?: () => { total: number; drawn: number };
 }
 
+export const CONVOY_NAMES = {
+  packMule: "Handcart",
+  oxCart: "Ox Cart",
+  freightWagon: "Wagon",
+  tradeConvoy: "Trade Convoy",
+  imperialCaravan: "Imperial Caravan",
+} as const;
+
+export interface PickedCartInfo {
+  id: string;
+  kind: "cart" | "rider";
+  role: string;
+  label: string;
+  homeRole: string;
+  targetRole: string;
+  cargoGood: string | null;
+  agentSeat: string | null;
+  worldPos: [number, number, number];
+}
+
+function inferTripRoles(good: string | null | undefined, fallbackHome: string, fallbackTarget: string): [string, string] {
+  const g = (good ?? "").toLowerCase();
+  if (g.includes("grain") || g.includes("wheat")) return ["farm", "granary"];
+  if (g.includes("bread")) return ["bakery", "granary"];
+  if (g.includes("brick") || g.includes("clay")) return ["kiln", "warehouse"];
+  if (g.includes("timber") || g.includes("wood")) return ["woodlot", "warehouse"];
+  if (g.includes("cloth") || g.includes("flax")) return ["weavery", "warehouse"];
+  if (g.includes("wine") || g.includes("grape")) return ["winery", "market"];
+  return [fallbackHome, fallbackTarget];
+}
+
 export interface CityMotionAndOverlays {
   prepareRoads(graph:CityRoadGraph,frame:ResearchDayFrame):Promise<void>;
   group: Group;
@@ -1127,6 +1159,8 @@ export interface CityMotionAndOverlays {
   setLevelPreviewOverride(level: number | null): void;
   animate(dtSec: number, playing: boolean, speed: number): void;
   pickCart(ray: Ray): string | null;
+  pickCartAt?(ray: Ray): { dist: number; hit: PickedCartInfo } | null;
+  pickWalkerAt?(ray: Ray): { dist: number; hit: PickedWalkerInfo } | null;
   pickOverlayArc(ray: Ray): OverlayArcPickInfo | null;
   setHoveredOverlayArc(id: string | null): boolean;
   getHoveredOverlayArc(): OverlayArcPickInfo | null;
@@ -1473,12 +1507,31 @@ export function createCityMotion(
     polygonOffsetUnits: -2,
   });
 
-  interface LeveledCartPool {
+  interface RomanConvoyGeo {
+  body: BufferGeometry;
+  metal: BufferGeometry;
+  wheelAxles: Array<{ z: number; halfTrack: number; radius: number; thick: number }>;
+  cargoY: number;
+  cargoZ: number;
+}
+
+function convoyLabelForLevel(level: number): string {
+  if (level <= 2) return CONVOY_NAMES.packMule;
+  if (level <= 4) return CONVOY_NAMES.oxCart;
+  if (level <= 6) return CONVOY_NAMES.freightWagon;
+  if (level <= 8) return CONVOY_NAMES.tradeConvoy;
+  return CONVOY_NAMES.imperialCaravan;
+}
+
+interface LeveledCartPool {
     level: number;
     body: InstancedMesh;
     metal: InstancedMesh;
     mount: Matrix4;
     emissive: InstancedMesh | null;
+    steampunkBody: BufferGeometry;
+    steampunkMetal: BufferGeometry;
+    steampunkMount: Matrix4;
   }
 
   const _white = new Color(0xffffff);
@@ -1494,6 +1547,23 @@ export function createCityMotion(
   const _monumentEmissiveTint = new Color(0xffd888);
 
   const leveledCartPools: LeveledCartPool[] = [];
+  const romanConvoys: RomanConvoyGeo[] = [];
+  for (let lvl = 1; lvl <= MAX_CART_LEVEL; lvl++) romanConvoys.push(buildClassicRomanConvoy(lvl, "rolling"));
+  const isClassicStyle = () => activeRoadAppearance !== "lapis_tramway";
+  // Clean matte vertex-color materials for Classic Roman convoys & mounted couriers (#935 #1):
+  // zero brick/ashlar PBR mortar maps bleeding onto oxen, horses, linen canopies, crates, or cloaks!
+  const classicCartBodyMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.84,
+    metalness: 0.04,
+  });
+  const classicRiderRoofMat = new MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.82,
+    metalness: 0.02,
+  });
   const loads = new Map<Freight,InstancedMesh>();
   const loadMatrix = new Matrix4();
   function loadFor(good:string) {
@@ -1514,7 +1584,9 @@ export function createCityMotion(
   }
   for (let lvl = 1; lvl <= MAX_CART_LEVEL; lvl++) {
     const asset = leveledCartSet.get(lvl);
-    const body = new InstancedMesh(asset.body, mats.assetBodyMat, MAX_CARTS);
+    const rc = romanConvoys[lvl - 1]!;
+    // Boot directly with Classic Roman convoy meshes (zero Steampunk steam-locomotive flash before first setRoadAppearance!).
+    const body = new InstancedMesh(rc.body, classicCartBodyMat, MAX_CARTS);
     body.name = `LeveledCartL${lvl}Body`;
     body.instanceMatrix.setUsage(DynamicDrawUsage);
     body.castShadow = false;
@@ -1526,8 +1598,7 @@ export function createCityMotion(
     if (body.instanceColor) body.instanceColor.needsUpdate = true;
     group.add(body);
 
-    const metal = new InstancedMesh(asset.metal, cartMetalMat, MAX_CARTS);
-    if(lvl===9)distantModel(metal,makeRailMetal());
+    const metal = new InstancedMesh(rc.metal, cartMetalMat, MAX_CARTS);
     metal.name = `LeveledCartL${lvl}Metal`;
     metal.instanceMatrix.setUsage(DynamicDrawUsage);
     metal.castShadow = false;
@@ -1554,7 +1625,18 @@ export function createCityMotion(
       group.add(emissive);
     }
 
-    leveledCartPools.push({ level: lvl, body, metal, mount:cargoMount(asset.cargo), emissive });
+    const stMount = cargoMount(asset.cargo);
+    const initMount = new Matrix4().makeTranslation(0, rc.cargoY, rc.cargoZ);
+    leveledCartPools.push({
+      level: lvl,
+      body,
+      metal,
+      mount: initMount,
+      emissive,
+      steampunkBody: asset.body,
+      steampunkMetal: asset.metal,
+      steampunkMount: stMount,
+    });
   }
 
   // 1-draw-call distance-synced spinning spoked wheels across ALL visible leveled carts!
@@ -1627,7 +1709,7 @@ export function createCityMotion(
   const riderBundle = assetsAny?.walkerHorseRider ?? assets?.agentMeeple;
   let giftRiderPool: { body: InstancedMesh; roof: InstancedMesh | null; isDedicated: boolean } | null = null;
   if (riderBundle) {
-    const rBody = new InstancedMesh(riderBundle.body, mats.assetBodyMat, MAX_GIFT_RIDERS);
+    const rBody = new InstancedMesh(riderBundle.body, classicCartBodyMat, MAX_GIFT_RIDERS);
     if(assetsAny?.walkerHorseRider)distantModel(rBody,makeDistantCourier());
     rBody.name="LeveledCart · courier";
     rBody.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -1642,7 +1724,7 @@ export function createCityMotion(
     group.add(rBody);
     let rRoof: InstancedMesh | null = null;
     if (riderBundle.roof) {
-      rRoof = new InstancedMesh(riderBundle.roof, mats.assetRoofMat, MAX_GIFT_RIDERS);
+      rRoof = new InstancedMesh(riderBundle.roof, classicRiderRoofMat, MAX_GIFT_RIDERS);
       rRoof.name="LeveledCart · pennant";
       rRoof.instanceMatrix.setUsage(DynamicDrawUsage);
       rRoof.castShadow = false;
@@ -1699,6 +1781,258 @@ export function createCityMotion(
   // Match the quay rig while keeping the economic route and door stops.
   const pedestrians = createPorters();
   group.add(pedestrians.group);
+  // Set E R2 (#952): 6 Monument Specialist Walkers orbiting live unlocked Monuments & Wonders
+  const monumentWalkers = createMonumentWalkers();
+  group.add(monumentWalkers.group);
+  const MONUMENT_WALKER_LABELS: Record<MonumentWalkerRole, string> = {
+    priest: "Priest",
+    actor: "Actor",
+    gladiator: "Gladiator",
+    bath_attendant: "Bath Attendant",
+    senator: "Senator",
+    sea_captain: "Sea Captain",
+  };
+  interface MonumentOrbitSite {
+    id: string;
+    role: MonumentWalkerRole;
+    name: string;
+    x: number;
+    z: number;
+    rx: number;
+    rz: number;
+    halfW: number;
+    halfD: number;
+    y: number;
+  }
+  interface MonumentWalkerState {
+    id: string;
+    role: MonumentWalkerRole;
+    label: string;
+    siteName: string;
+    targetName: string;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    speed: number;
+    walkSpeed: number;
+    phase: number;
+    path: Point2D[];
+    pathLen: number;
+    t: number;
+    dir: 1 | -1;
+    pauseTimer: number;
+    stepCount: number;
+  }
+  const monumentSites: MonumentOrbitSite[] = [];
+  const monumentWalkerStates: MonumentWalkerState[] = [];
+  let monumentClockSec = 0;
+
+  function monumentHash(seed: string): number {
+    let h = 2166136261;
+    for (let i = 0; i < seed.length; i++) {
+      h ^= seed.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  /**
+   * Snap a monument/Citadel landmark strictly onto its closest paved road sidewalk and build a
+   * real connected multi-block sidewalk patrol path (ZERO off-road chords, ZERO building clipping!).
+   */
+  function buildMonumentSidewalkPath(
+    ms: MonumentOrbitSite,
+    graph: CityRoadGraph,
+    segments: CityRoadGraph["roadSegments"],
+    seed: number,
+  ): Point2D[] | null {
+    if (segments.length === 0 || walkerAdj.size === 0) return null;
+    let bestSegIdx = -1;
+    let bestDistSq = 64 * 64;
+    let bestPx = ms.x;
+    let bestPz = ms.z;
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i]!;
+      if (seg.tier === "lane" || seg.bridge !== null || seg.length < 3.0) continue;
+      if (!walkerAdj.has(seg.u) || !walkerAdj.has(seg.v)) continue;
+      const nu = graph.roadNodes[seg.u];
+      const nv = graph.roadNodes[seg.v];
+      if (!nu || !nv) continue;
+      const dx = nv.x - nu.x;
+      const dz = nv.z - nu.z;
+      const lenSq = dx * dx + dz * dz;
+      if (lenSq < 1e-4) continue;
+      const t = Math.max(0.08, Math.min(0.92, ((ms.x - nu.x) * dx + (ms.z - nu.z) * dz) / lenSq));
+      const px = nu.x + dx * t;
+      const pz = nu.z + dz * t;
+      const dSq = (ms.x - px) * (ms.x - px) + (ms.z - pz) * (ms.z - pz);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestSegIdx = i;
+        bestPx = px;
+        bestPz = pz;
+      }
+    }
+    if (bestSegIdx < 0) return null;
+    const seg = segments[bestSegIdx]!;
+    const nu = graph.roadNodes[seg.u]!;
+    const nv = graph.roadNodes[seg.v]!;
+    const sdx = nv.x - nu.x;
+    const sdz = nv.z - nu.z;
+    const slen = Math.hypot(sdx, sdz) || 1;
+    const nx = -sdz / slen;
+    const nz = sdx / slen;
+    const sideSign: 1 | -1 = (ms.x - bestPx) * nx + (ms.z - bestPz) * nz >= 0 ? 1 : -1;
+    const curbOff = seg.width * 0.5 + (seg.tier === "highway" ? 0.43 : seg.tier === "avenue" ? 0.36 : 0.30);
+    const curbX = bestPx + nx * curbOff * sideSign;
+    const curbZ = bestPz + nz * curbOff * sideSign;
+
+    const duSq = (curbX - nu.x) * (curbX - nu.x) + (curbZ - nu.z) * (curbZ - nu.z);
+    const dvSq = (curbX - nv.x) * (curbX - nv.x) + (curbZ - nv.z) * (curbZ - nv.z);
+    const startNodeId = (seed & 1) === 0 ? (duSq <= dvSq ? seg.u : seg.v) : (duSq <= dvSq ? seg.v : seg.u);
+    const prevNodeId = startNodeId === seg.u ? seg.v : seg.u;
+    const route = buildSidewalkWalkRoute(graph, startNodeId, prevNodeId, 3, sideSign, seed, { x: curbX, z: curbZ });
+    if (route && route.path.length >= 2 && route.pathLen >= 4.0) {
+      return route.path;
+    }
+    // Clean single-block sidewalk patrol along the monument's closest road segment.
+    const ax = nu.x + (sdx / slen) * Math.min(1.0, slen * 0.12) + nx * curbOff * sideSign;
+    const az = nu.z + (sdz / slen) * Math.min(1.0, slen * 0.12) + nz * curbOff * sideSign;
+    const bx = nv.x - (sdx / slen) * Math.min(1.0, slen * 0.12) + nx * curbOff * sideSign;
+    const bz = nv.z - (sdz / slen) * Math.min(1.0, slen * 0.12) + nz * curbOff * sideSign;
+    return [{ x: ax, z: az }, { x: bx, z: bz }];
+  }
+
+  function rebuildMonumentWalkerStates(
+    graph: CityRoadGraph,
+    segments: CityRoadGraph["roadSegments"],
+  ) {
+    monumentWalkerStates.length = 0;
+    const specCap = Math.min(monumentSites.length, 16);
+    for (let si = 0; si < specCap; si++) {
+      const ms = monumentSites[si]!;
+      const label = MONUMENT_WALKER_LABELS[ms.role];
+      const countHere = 2;
+      for (let k = 0; k < countHere; k++) {
+        const seed = monumentHash(`${ms.id}-${k}`);
+        const path = buildMonumentSidewalkPath(ms, graph, segments, seed);
+        if (!path || path.length < 2) continue;
+        const pathLen = polylineLength(path);
+        if (!Number.isFinite(pathLen) || pathLen < 2.0) continue;
+        const initT = k === 0 ? 0.12 : 0.62;
+        const dir: 1 | -1 = k === 0 ? 1 : -1;
+        const sample = samplePolyline(path, initT);
+        const startPause = k === 0 ? 0 : 1.0 + ((seed >> 4) % 18) * 0.1;
+        monumentWalkerStates.push({
+          id: `monument-walker-${ms.id}-${k}`,
+          role: ms.role,
+          label,
+          siteName: ms.name,
+          targetName: ms.name,
+          x: sample.x,
+          y: ms.y,
+          z: sample.z,
+          yaw: dir > 0 ? sample.yaw : sample.yaw + Math.PI,
+          speed: startPause > 0 ? 0 : 1.0,
+          walkSpeed: 1.12 + ((seed >> 8) % 7) * 0.05,
+          phase: ((seed >> 3) % 100) * 0.1,
+          path,
+          pathLen,
+          t: initT,
+          dir,
+          pauseTimer: startPause,
+          stepCount: k,
+        });
+      }
+    }
+  }
+
+  function stepMonumentWalkers(dt: number) {
+    for (let i = 0; i < monumentWalkerStates.length; i++) {
+      const st = monumentWalkerStates[i]!;
+      if (st.path.length < 2 || st.pathLen <= 0.1) continue;
+      if (st.pauseTimer > 0) {
+        st.pauseTimer = Math.max(0, st.pauseTimer - dt);
+        st.speed = 0;
+        continue;
+      }
+      const stepDist = st.walkSpeed * dt;
+      const dtParam = stepDist / st.pathLen;
+      let nextT = st.t + dtParam * st.dir;
+      if (nextT >= 1.0 || nextT <= 0.0) {
+        nextT = nextT >= 1.0 ? 1.0 : 0.0;
+        st.t = nextT;
+        st.dir = st.dir === 1 ? -1 : 1;
+        st.stepCount++;
+        const h = (st.stepCount * 73 + i * 31) % 22;
+        st.pauseTimer = 1.4 + h * 0.1;
+        const endSample = samplePolyline(st.path, st.t);
+        st.x = endSample.x;
+        st.z = endSample.z;
+        st.speed = 0;
+        continue;
+      }
+      st.t = nextT;
+      const sample = samplePolyline(st.path, st.t);
+      st.x = sample.x;
+      st.z = sample.z;
+      st.yaw = st.dir > 0 ? sample.yaw : sample.yaw + Math.PI;
+      st.phase += stepDist * 1.15;
+      st.speed = 1.0;
+    }
+  }
+
+  function streetWalkerPickMeta(w: ActiveWalker, i: number) {
+    const roleIdx = w.kind === "walkerNoble" ? 2 : w.kind === "walkerScholar" ? 5 :
+      w.kind === "walkerArtisan" ? 1 : i % 3 === 0 ? 3 : 0;
+    const wRole: PickedWalkerInfo["role"] =
+      w.kind === "walkerNoble" ? "rich_politician"
+        : w.kind === "walkerScholar" ? "city_guard"
+          : w.kind === "walkerArtisan" || i % 3 === 0 ? "porter"
+            : "citizen";
+    const wLabel = WALKER_ROLE_NAMES[wRole];
+    const cargoGood = wRole === "porter"
+      ? (w.fromRole === "kiln" || w.fromRole === "clayPit" ? "bricks" : w.fromRole === "farm" ? "grain" : w.fromRole === "bakery" ? "bread" : "goods")
+      : null;
+    return {
+      roleIdx,
+      id: `walker-${i}-${w.fromBuildingId}`,
+      role: wRole,
+      label: wLabel,
+      homeRole: w.fromRole || "house",
+      targetRole: w.toRole || "market",
+      cargoGood,
+      agentSeat: w.seat ?? null,
+    };
+  }
+  // Set E R2 (#952): 2-Wheeled Racing Chariot circling Hippodrome (if unlocked) or Citadel Forum!
+  const MAX_CHARIOTS = 4;
+  const romanChariot = buildRomanChariot();
+  const chariotBodyMesh = new InstancedMesh(romanChariot.body, classicCartBodyMat, MAX_CHARIOTS);
+  chariotBodyMesh.name = "RomanRacingChariotsBody";
+  chariotBodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  chariotBodyMesh.castShadow = false;
+  chariotBodyMesh.receiveShadow = true;
+  chariotBodyMesh.frustumCulled = false;
+  chariotBodyMesh.count = 0;
+  chariotBodyMesh.visible = false;
+  for (let j = 0; j < MAX_CHARIOTS; j++) chariotBodyMesh.setColorAt(j, _white);
+  if (chariotBodyMesh.instanceColor) chariotBodyMesh.instanceColor.needsUpdate = true;
+  group.add(chariotBodyMesh);
+  const chariotMetalMesh = new InstancedMesh(romanChariot.metal, cartMetalMat, MAX_CHARIOTS);
+  chariotMetalMesh.name = "RomanRacingChariotsMetal";
+  chariotMetalMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  chariotMetalMesh.castShadow = false;
+  chariotMetalMesh.receiveShadow = true;
+  chariotMetalMesh.frustumCulled = false;
+  chariotMetalMesh.count = 0;
+  chariotMetalMesh.visible = false;
+  for (let j = 0; j < MAX_CHARIOTS; j++) chariotMetalMesh.setColorAt(j, _white);
+  if (chariotMetalMesh.instanceColor) chariotMetalMesh.instanceColor.needsUpdate = true;
+  group.add(chariotMetalMesh);
+  const chariotStates: Array<{ id: string; x: number; y: number; z: number; yaw: number; siteName: string; visible: boolean }> = [];
+  let chariotTrackSite: { name: string; x: number; z: number; rx: number; rz: number; yaw: number } | null = null;
   let walkersEnabled = true, cartsEnabled = true;
 
   // ---------------------------------------------------------------- 3. Crisp Translucent Vector Overlays (C2-NP-1, 100% Zero Z-Fighting!)
@@ -2131,7 +2465,32 @@ export function createCityMotion(
     return 0.11;
   }
 
+  function syncCartStyleGeometries() {
+    const classic = isClassicStyle();
+    for (let i = 0; i < leveledCartPools.length; i++) {
+      const pool = leveledCartPools[i]!;
+      const rc = romanConvoys[i]!;
+      if (classic) {
+        pool.body.geometry = rc.body;
+        pool.body.material = classicCartBodyMat;
+        pool.metal.geometry = rc.metal;
+        pool.mount.makeTranslation(0, rc.cargoY, rc.cargoZ);
+        if (pool.emissive) pool.emissive.visible = false;
+      } else {
+        pool.body.geometry = pool.steampunkBody;
+        pool.body.material = mats.assetBodyMat;
+        pool.metal.geometry = pool.steampunkMetal;
+        pool.mount.copy(pool.steampunkMount);
+      }
+    }
+    // Natural timber-spoked Roman cart wheels in Classic mode (vs shiny golden brass train flywheels in Steampunk!)
+    wheelSpokeMat.metalness = classic ? 0.08 : 0.42;
+    wheelSpokeMat.roughness = classic ? 0.80 : 0.44;
+    wheelSpokeMat.color.setHex(classic ? 0x9c7248 : 0xffffff);
+  }
+
   function applyRoadAppearanceAndLodVisibility() {
+    syncCartStyleGeometries();
     const useMacroRoads = currentAltitude >= 340;
     const isStagePorcelain = conduitView === "agents" || conduitView === "policies";
     const showRoadDetails = currentAltitude < 165 && !isStagePorcelain;
@@ -2186,6 +2545,7 @@ export function createCityMotion(
         applyRoadAppearanceAndLodVisibility();
       }
     }
+    syncCartStyleGeometries();
     if (!changed) return;
     if (cachedFrame && activeCarts.length > 0) {
       for (let i = 0; i < activeCarts.length; i++) {
@@ -2200,8 +2560,8 @@ export function createCityMotion(
         c.cartLevel = resolved;
         const speedMult = CART_LEVEL_MILESTONES[resolved - 1]?.speedMult ?? 1.0;
         c.worldSpeed = c.baseWorldSpeed * speedMult;
-        // Snap L9/L10 rail-coaches & articulated steam-trams squarely onto the `+0.85u` dual brass tramway track!
-        if (leveledCartSet.get(resolved).isRail && Math.abs(c.laneOffset - RAIL_LANE_CENTER) > 0.01 && cachedGraph) {
+        // Snap L9/L10 rail-coaches & articulated steam-trams squarely onto the `+0.85u` dual brass tramway track (Steampunk only!)
+        if (!isClassicStyle() && leveledCartSet.get(resolved).isRail && Math.abs(c.laneOffset - RAIL_LANE_CENTER) > 0.01 && cachedGraph) {
           const railPath = findSeatRoadPath(cachedGraph, c.trip.fromSeat, c.trip.toSeat, RAIL_LANE_CENTER);
           if (railPath.length >= 2) {
             c.path = railPath;
@@ -2548,7 +2908,7 @@ export function createCityMotion(
         machineEraVisual.active,
         machineEraVisual.scoreMultiplier ?? 1,
       );
-      const isRailLevel = leveledCartSet.get(cartLevel).isRail;
+      const isRailLevel = !isClassicStyle() && leveledCartSet.get(cartLevel).isRail;
       // L9/L10 rail-coaches & steam-trams lock dead-center onto the `+0.85u` 3D brass tramway track;
       // L1–L8 wheeled carts roll smoothly in the right-hand carriageway lane (`0.78..0.88`, ZERO curb overhang!).
       const lane = isRailLevel ? RAIL_LANE_CENTER : 0.78 + (idx % 2) * 0.10;
@@ -2958,7 +3318,7 @@ export function createCityMotion(
 
       const sideDot = (doorX - bestPx) * nx + (doorZ - bestPz) * nz;
       const sideSign: 1 | -1 = sideDot >= 0 ? 1 : -1;
-      const curbOff = seg.width * 0.5 + 0.34;
+      const curbOff = seg.width * 0.5 + (seg.tier === "highway" ? 0.43 : seg.tier === "avenue" ? 0.36 : 0.30);
       const curbX = bestPx + nx * curbOff * sideSign;
       const curbZ = bestPz + nz * curbOff * sideSign;
       const roleLabel =
@@ -3003,15 +3363,15 @@ export function createCityMotion(
     const cached = walkerLegRouteCache.get(legKey);
     if (cached !== undefined) return cached;
 
-    const rawPts: Point2D[] = [{ x: origin.doorX, z: origin.doorZ }];
+    // Spawn strictly on the paved road sidewalk curb closest to the origin building and end on the
+    // paved road sidewalk curb closest to the destination building — ZERO off-road building clipping!
+    const rawPts: Point2D[] = [{ x: origin.curbX, z: origin.curbZ }];
     const pushUnique = (x: number, z: number, minD = 0.3) => {
       const last = rawPts[rawPts.length - 1];
       if (!last || Math.hypot(x - last.x, z - last.z) > minD) {
         rawPts.push({ x, z });
       }
     };
-
-    pushUnique(origin.curbX, origin.curbZ, 0.35);
 
     if (origin.segIdx === dest.segIdx) {
       // Neighbors along the same street block (or directly across the street!)
@@ -3064,7 +3424,7 @@ export function createCityMotion(
           const len = Math.hypot(dx, dz) || 1;
           const nx = -dz / len;
           const nz = dx / len;
-          const off = (edge?.isBridge ? FOOTWAY : (edge?.width ?? 4.0) * 0.5 + 0.34) * sideSign;
+          const off = (edge?.isBridge ? FOOTWAY : (edge?.width ?? 4.0) * 0.5 + 0.36) * sideSign;
           const trimA = i === startIdx ? 0.7 : Math.min(1.05, len * 0.16);
           const trimB = i === endIdx - 1 ? 0.7 : Math.min(1.05, len * 0.16);
           pushUnique(na.x + (dx / len) * trimA + nx * off, na.z + (dz / len) * trimA + nz * off, 0.45);
@@ -3084,7 +3444,6 @@ export function createCityMotion(
       pushUnique(dest.curbX, dest.curbZ, 0.35);
     }
 
-    pushUnique(dest.doorX, dest.doorZ, 0.2);
     if (rawPts.length < 2) {
       if (walkerLegRouteCache.size < 2000) walkerLegRouteCache.set(legKey, null);
       return null;
@@ -3092,9 +3451,9 @@ export function createCityMotion(
 
     const curved = smoothRoadPolyline(rawPts, 0.72, 2);
     if (curved.length < 2) return null;
-    // Guarantee exact doorway start & end so chained multi-stop transitions have 0.00u seam jump!
-    curved[0] = { x: origin.doorX, z: origin.doorZ };
-    curved[curved.length - 1] = { x: dest.doorX, z: dest.doorZ };
+    // Guarantee exact sidewalk-curb start & end so chained multi-stop transitions stay strictly on paved roads!
+    curved[0] = { x: origin.curbX, z: origin.curbZ };
+    curved[curved.length - 1] = { x: dest.curbX, z: dest.curbZ };
 
     const pathLen = polylineLength(curved);
     if (!Number.isFinite(pathLen) || pathLen < 1.2) {
@@ -3158,7 +3517,7 @@ export function createCityMotion(
       const len = Math.hypot(dx, dz) || 1;
       const nx = -dz / len;
       const nz = dx / len;
-      const off = (edgeBridges[i] ? FOOTWAY : edgeWidths[i]! * 0.5 + 0.34) * curSide;
+      const off = (edgeBridges[i] ? FOOTWAY : edgeWidths[i]! * 0.5 + 0.36) * curSide;
       const trimA = i === 0 ? 0.9 : Math.min(1.15, len * 0.16);
       const trimB = i === nodeChain.length - 2 ? 0.9 : Math.min(1.15, len * 0.16);
       const ax = na.x + (dx / len) * trimA + nx * off;
@@ -3670,6 +4029,46 @@ export function createCityMotion(
     }
 
     // 1. Primary Mode: Economically Grounded Door-to-Door Building Walkers!
+    // Collect live unlocked Monuments & Wonders for Monument Specialist Walkers + Racing Chariot (#952)!
+    monumentSites.length = 0;
+    chariotTrackSite = null;
+    if (buildingAnchors) {
+      let hippodromeAnchor: { x: number; z: number; halfW: number; halfD: number; yaw: number } | null = null;
+      for (const a of buildingAnchors) {
+        const pk = a.poolKey as keyof typeof MONUMENT_WALKERS;
+        if (pk in MONUMENT_WALKERS) {
+          const mRole = MONUMENT_WALKERS[pk];
+          const label = a.monumentName || pk;
+          monumentSites.push({
+            id: a.id,
+            role: mRole,
+            name: label,
+            x: a.x,
+            z: a.z,
+            rx: Math.min(18, Math.max(4.6, a.halfW + 2.4)),
+            rz: Math.min(18, Math.max(4.6, a.halfD + 2.4)),
+            halfW: a.halfW,
+            halfD: a.halfD,
+            y: 0.14,
+          });
+        }
+        if (a.poolKey === "wonderCircusMaximus") {
+          hippodromeAnchor = { x: a.x, z: a.z, halfW: a.halfW, halfD: a.halfD, yaw: a.yaw };
+        }
+      }
+      if (hippodromeAnchor) {
+        chariotTrackSite = {
+          name: "Hippodrome",
+          x: hippodromeAnchor.x,
+          z: hippodromeAnchor.z,
+          rx: Math.max(11.0, hippodromeAnchor.halfW * 0.68),
+          rz: Math.max(4.0, hippodromeAnchor.halfD * 0.45),
+          yaw: hippodromeAnchor.yaw,
+        };
+      }
+      // Racing chariots belong strictly inside the Hippodrome arena (NEVER plowing through Citadel annex buildings!).
+    }
+    rebuildMonumentWalkerStates(graph, segments);
     const indexedAnchors =
       buildingAnchors && buildingAnchors.length >= 2
         ? indexEconomicBuildingAnchors(graph, segments, buildingAnchors)
@@ -3920,7 +4319,7 @@ export function createCityMotion(
         if (w.isLoop) {
           w.t = w.t % 1.0;
         } else if (w.stops.length >= 2) {
-          // Arrived at building doorway: pause naturally (1.4–2.6s) facing the entrance, then walk the next economic leg!
+          // Arrived at building doorway: brief natural pause (0.9–1.7s, skip on tiny degenerate segments)
           const arrivedStop = w.stops[(w.stopIndex + 1) % w.stops.length]!;
           w.worldX = arrivedStop.doorX;
           w.worldZ = arrivedStop.doorZ;
@@ -3929,7 +4328,7 @@ export function createCityMotion(
           w.doorFaceYaw = arrivedStop.faceYaw;
           w.lateralBias = 0;
           w.routeSeed = (w.routeSeed * 1664525 + 1013904223) >>> 0;
-          w.pauseTimer = 1.4 + ((w.routeSeed >>> 8) % 13) * 0.1;
+          w.pauseTimer = w.pathLen >= 1.5 ? 0.9 + ((w.routeSeed >>> 8) % 9) * 0.1 : 0;
 
           const nextStopIndex = (w.stopIndex + 1) % w.stops.length;
           const nextOrigin = w.stops[nextStopIndex]!;
@@ -4148,14 +4547,18 @@ export function createCityMotion(
       let bobY = 0;
       let pitchRad = slopePitch;
       let rollRad = 0;
+      const classic = isClassicStyle();
+      const isRailNow = !classic && asset.isRail;
+      const isSteamNow = !classic && asset.isSteam;
+      const activeAxles = classic ? romanConvoys[lvlIdx]!.wheelAxles : asset.wheelAxles;
       if (closeBob) {
-        if (asset.isRail) {
+        if (isRailNow) {
           // Smooth gliding rail-coach / steam-tram suspension (gentle rail-joint rhythmic cadence + sleek subtle inward rail cant!)
           const rp = c.distTraveled * 0.92 + c.runtimeId * 1.3;
           bobY = Math.abs(Math.sin(rp)) * 0.010 * moveWeight;
           pitchRad += Math.sin(rp) * 0.008 * moveWeight;
           rollRad = Math.max(-0.045, Math.min(0.045, -c.turnRate * 0.022 * moveWeight));
-        } else if (asset.isSteam) {
+        } else if (isSteamNow) {
           // Rhythmic steam-piston chug cadence + subtle boiler micro-vibration + outward curve lean
           const sp = simClock * 13.0 * (0.25 + 0.75 * moveWeight) + c.runtimeId * 1.9;
           bobY = Math.abs(Math.sin(sp)) * (0.008 + 0.022 * moveWeight);
@@ -4169,7 +4572,7 @@ export function createCityMotion(
           rollRad = Math.max(-0.085, Math.min(0.085, c.turnRate * 0.052 * moveWeight));
         }
       }
-      const railSeatLift = asset.isRail && activeRoadAppearance === "lapis_tramway" ? 0.018 : 0;
+      const railSeatLift = isRailNow && activeRoadAppearance === "lapis_tramway" ? 0.018 : 0;
       const y = baseY + railSeatLift + bobY;
       c.worldY = y;
 
@@ -4200,7 +4603,12 @@ export function createCityMotion(
 
       pool.body.setMatrixAt(idx, _mat4);
       pool.metal.setMatrixAt(idx, _mat4);
-      if (c.convoyTier === "monument") {
+      if (classic) {
+        // Keep warm sunlit cedar, linen canopy & natural draft-animal colors (no cold blue-steel locomotive tint!).
+        _convoyBodyCol.setHex(c.convoyTier === "monument" ? 0xfff0d4 : 0xffffff);
+        _convoyMetalCol.setHex(c.convoyTier === "routine" ? 0xffffff : 0xffe6b8);
+        _convoyEmissiveCol.copy(_white);
+      } else if (c.convoyTier === "monument") {
         _convoyBodyCol.copy(_monumentBodyTint);
         _convoyMetalCol.copy(_grandMetalTint);
         _convoyEmissiveCol.copy(_monumentEmissiveTint);
@@ -4215,30 +4623,32 @@ export function createCityMotion(
       }
       pool.body.setColorAt(idx, _convoyBodyCol);
       pool.metal.setColorAt(idx, _convoyMetalCol);
-      if (convoySpec.escortLantern && showLanterns && lanternIdx < MAX_CARTS) {
+      if (!classic && convoySpec.escortLantern && showLanterns && lanternIdx < MAX_CARTS) {
         const lamp = convoyLights[lvlIdx] ?? _fallbackLampOffset;
         const pulse = sc * convoySpec.lanternScale * (0.94 + 0.08 * Math.sin(simClock * 2.8 + c.runtimeId * 1.3));
         _pos.copy(lamp).applyMatrix4(_mat4);
         loadMatrix.makeScale(pulse, pulse, pulse).setPosition(_pos);
         convoyLanternMesh.setMatrixAt(lanternIdx++, loadMatrix);
       }
-      const load=loadFor(c.trip.good);
-      load.setMatrixAt(load.count++,loadMatrix.multiplyMatrices(_mat4,pool.mount));
-      if (pool.emissive) {
+      if (!classic) {
+        const load=loadFor(c.trip.good);
+        load.setMatrixAt(load.count++,loadMatrix.multiplyMatrices(_mat4,pool.mount));
+      }
+      if (!classic && pool.emissive) {
         pool.emissive.setMatrixAt(idx, _mat4);
         pool.emissive.setColorAt(idx, _convoyEmissiveCol);
       }
       _levelCounts[lvlIdx] = idx + 1;
 
       // Physically distance-synced spinning spoked wheels across every axle of every visible cart!
-      if (showWheels && asset.wheelAxles.length > 0) {
+      if (showWheels && activeAxles.length > 0) {
         const wheelYaw = c.yaw;
-        for (let ai = 0; ai < asset.wheelAxles.length && wheelIdx + 1 < MAX_WHEEL_SPOKES; ai++) {
-          const ax = asset.wheelAxles[ai]!;
+        for (let ai = 0; ai < activeAxles.length && wheelIdx + 1 < MAX_WHEEL_SPOKES; ai++) {
+          const ax = activeAxles[ai]!;
           const spRad = ax.radius * sc;
           const spinRad = c.distTraveled / spRad;
           _wheelSpinQuat.setFromAxisAngle(_cartXAxis, spinRad);
-          const steer = !asset.isRail && ax.z > 0 ? Math.max(-.25, Math.min(.25, c.turnRate*.22)) : 0;
+          const steer = !isRailNow && ax.z > 0 ? Math.max(-.25, Math.min(.25, c.turnRate*.22)) : 0;
           _wheelQuat.setFromAxisAngle(_up,wheelYaw+steer).multiply(_wheelSpinQuat);
           const spThick = (ax.thick + 0.044) * sc;
           const spCol = _white;
@@ -4258,7 +4668,7 @@ export function createCityMotion(
       }
 
       // Airy radial-feathered warm-ivory steam wisp billboards curling gracefully aft behind L6–L10 stacks (ZERO snowballs!)
-      if(showSteam && !asset.isSteam && moveWeight>.14 && puffIdx<MAX_STEAM_PUFFS){
+      if(!classic && showSteam && !isSteamNow && moveWeight>.14 && puffIdx<MAX_STEAM_PUFFS){
         const age=(simClock*1.52+c.runtimeId*.23)%1;
         const tail=(.8+age*1.35)*sc;
         puffPosArr[puffIdx*3]=c.worldX-Math.sin(c.yaw)*tail;
@@ -4270,7 +4680,7 @@ export function createCityMotion(
         puffParamArr[puffIdx*4+3]=age*3;
         puffIdx++;
       }
-      if (showSteam && asset.isSteam && asset.steamVents.length > 0 && puffIdx < MAX_STEAM_PUFFS) {
+      if (!classic && showSteam && isSteamNow && asset.steamVents.length > 0 && puffIdx < MAX_STEAM_PUFFS) {
         const sinY = Math.sin(c.yaw);
         const cosY = Math.cos(c.yaw);
         const puffsPerVent = asset.steamVents.length > 1 ? 4 : 5;
@@ -4310,9 +4720,10 @@ export function createCityMotion(
       }
     }
 
+    const classicNow = isClassicStyle();
     for(const load of loads.values()){
-      load.visible=load.count>0 && !analysisHideTraffic && currentAltitude<245;
-      load.instanceMatrix.needsUpdate=true;
+      load.visible=!classicNow && load.count>0 && !analysisHideTraffic && currentAltitude<245;
+      if (load.visible) load.instanceMatrix.needsUpdate=true;
     }
     wheelSpokeMesh.visible = showWheels && wheelIdx > 0;
     wheelSpokeMesh.count = wheelIdx;
@@ -4328,7 +4739,7 @@ export function createCityMotion(
       steamPuffParamAttr.needsUpdate = true;
     }
 
-    convoyLanternMesh.visible = showLanterns && lanternIdx > 0;
+    convoyLanternMesh.visible = !classicNow && showLanterns && lanternIdx > 0;
     convoyLanternMesh.count = lanternIdx;
     if (lanternIdx > 0) convoyLanternMesh.instanceMatrix.needsUpdate = true;
 
@@ -4347,8 +4758,8 @@ export function createCityMotion(
       pool.metal.count = cnt;
       pool.metal.visible = showPoolVehicles && cnt > 0;
       if (pool.emissive) {
-        pool.emissive.count = cnt;
-        pool.emissive.visible = showPoolVehicles && cnt > 0;
+        pool.emissive.count = classicNow ? 0 : cnt;
+        pool.emissive.visible = !classicNow && showPoolVehicles && cnt > 0;
       }
       if (cnt > 0 || prevCnt > 0) {
         pool.body.instanceMatrix.needsUpdate = true;
@@ -4465,14 +4876,73 @@ export function createCityMotion(
     pedestrians.begin();
     for (let i=0; i<activeWalkers.length; i++) {
       const w = activeWalkers[i]!;
-      const role = w.kind === "walkerNoble" || w.kind === "walkerScholar" ? 2 :
-        w.kind === "walkerArtisan" ? 1 : i%3===0 ? 3 : 0;
+      const meta = streetWalkerPickMeta(w, i);
       // Use the route odometer, including pauses. The motion system owns
       // the existing contact shadow at the pavement elevation.
-      pedestrians.person(w.worldX,w.worldY-.045,w.worldZ,w.yaw,role,w.phase,
-        w.pauseTimer>0 ? 0 : 1,i,false);
+      pedestrians.person(w.worldX,w.worldY-.045,w.worldZ,w.yaw,meta.roleIdx,w.phase,
+        w.pauseTimer>0 ? 0 : 1,i,false,{
+          id: meta.id,
+          role: meta.role,
+          label: meta.label,
+          homeRole: meta.homeRole,
+          targetRole: meta.targetRole,
+          cargoGood: meta.cargoGood,
+          agentSeat: meta.agentSeat,
+        });
     }
     pedestrians.finish();
+    // Sync Monument Specialist Walkers strolling naturally between nearby buildings & plaza corners.
+    monumentWalkers.begin();
+    for (let i = 0; i < monumentWalkerStates.length; i++) {
+      const st = monumentWalkerStates[i]!;
+      monumentWalkers.person(st.x, st.y, st.z, st.yaw, st.role, st.phase, st.speed, i, true, {
+        id: st.id,
+        role: st.role as PickedWalkerInfo["role"],
+        label: st.label,
+        homeRole: st.siteName,
+        targetRole: st.targetName,
+        cargoGood: null,
+        agentSeat: null,
+      });
+    }
+    monumentWalkers.finish();
+    // Sync 2-wheeled Racing Chariots circling Hippodrome / Citadel Forum (#952).
+    chariotStates.length = 0;
+    let cCnt = 0;
+    if (chariotTrackSite && cartsEnabled && isClassicStyle()) {
+      const ts = chariotTrackSite;
+      const cosT = Math.cos(ts.yaw);
+      const sinT = Math.sin(ts.yaw);
+      const numChariots = ts.name === "Hippodrome" ? 4 : 2;
+      for (let ci = 0; ci < numChariots && cCnt < MAX_CHARIOTS; ci++) {
+        const ang = monumentClockSec * 0.42 + (ci / numChariots) * Math.PI * 2;
+        const lx = Math.cos(ang) * ts.rx;
+        const lz = Math.sin(ang) * ts.rz;
+        const wx = ts.x + lx * cosT + lz * sinT;
+        const wz = ts.z - lx * sinT + lz * cosT;
+        const ldx = -Math.sin(ang) * ts.rx;
+        const ldz = Math.cos(ang) * ts.rz;
+        const wdx = ldx * cosT + ldz * sinT;
+        const wdz = -ldx * sinT + ldz * cosT;
+        const yaw = Math.atan2(wdx, wdz);
+        const wy = 0.14;
+        _pos.set(wx, wy, wz);
+        _quat.setFromAxisAngle(_up, yaw);
+        _scale.set(0.95, 0.95, 0.95);
+        _mat4.compose(_pos, _quat, _scale);
+        chariotBodyMesh.setMatrixAt(cCnt, _mat4);
+        chariotMetalMesh.setMatrixAt(cCnt, _mat4);
+        chariotStates.push({ id: `chariot-${ci}`, x: wx, y: wy, z: wz, yaw, siteName: ts.name, visible: true });
+        cCnt++;
+      }
+      chariotBodyMesh.instanceMatrix.needsUpdate = true;
+      chariotMetalMesh.instanceMatrix.needsUpdate = true;
+    }
+    chariotBodyMesh.count = cCnt;
+    chariotMetalMesh.count = cCnt;
+    const showChariots = cCnt > 0 && cartsEnabled && isClassicStyle() && !analysisHideTraffic;
+    chariotBodyMesh.visible = showChariots;
+    chariotMetalMesh.visible = showChariots;
   }
 
   /**
@@ -4484,6 +4954,8 @@ export function createCityMotion(
    */
   function stepCarts(dtSec: number, speed: number, upload: boolean) {
     const dt = dtSec * Math.max(0.5, speed);
+    monumentClockSec += dt;
+    stepMonumentWalkers(dt);
     const headwaySq = MIN_CART_HEADWAY * MIN_CART_HEADWAY;
 
     // 1. Reusable spatial cell buckets over STABLE arrays (ZERO per-frame GC allocation & ZERO stale indices!)
@@ -6557,13 +7029,14 @@ export function createCityMotion(
     const changed = showVehicles !== lastVisVehicles || showWalkers !== lastVisWalkers;
     lastVisVehicles = showVehicles;
     lastVisWalkers = showWalkers;
+    const classicNow = isClassicStyle();
     for (let i = 0; i < leveledCartPools.length; i++) {
       const pool = leveledCartPools[i]!;
       pool.body.visible = showVehicles && pool.body.count > 0;
       pool.metal.visible = showVehicles && pool.metal.count > 0;
-      if (pool.emissive) pool.emissive.visible = showVehicles && pool.emissive.count > 0;
+      if (pool.emissive) pool.emissive.visible = !classicNow && showVehicles && pool.emissive.count > 0;
     }
-    for (const load of loads.values()) load.visible=showVehicles && load.count>0;
+    for (const load of loads.values()) load.visible = !classicNow && showVehicles && load.count > 0;
     if (!showVehicles) {
       steamPuffMesh.visible = false;
       wheelSpokeMesh.visible = false;
@@ -6574,13 +7047,18 @@ export function createCityMotion(
       if (giftRiderPool.roof) giftRiderPool.roof.visible = showVehicles && giftRiderPool.roof.count > 0;
     }
     pedestrians.group.visible = showWalkers && walkersEnabled;
+    monumentWalkers.group.visible = showWalkers && walkersEnabled && monumentSites.length > 0;
+    chariotBodyMesh.visible = showVehicles && isClassicStyle() && chariotBodyMesh.count > 0;
+    chariotMetalMesh.visible = showVehicles && isClassicStyle() && chariotMetalMesh.count > 0;
     if (changed) {
       syncContactShadows();
+    }
+    if (!showVehicles || classicNow) {
+      convoyLanternMesh.visible = false;
     }
     if (!showVehicles) {
       cartRingDesiredVisible = false;
       cartRingMesh.visible = false;
-      convoyLanternMesh.visible = false;
     } else if (conduitView === "city") {
       // Skip redundant GPU cart matrix re-uploads on every tiny orbit/zoom tick while paused unless visibility or zoom-lift meaningfully changed!
       const zoomLiftNow = cartZoomScaleLift();
@@ -6859,6 +7337,149 @@ export function createCityMotion(
     return bestId;
   }
 
+  function pickCartAt(ray: Ray): { dist: number; hit: PickedCartInfo } | null {
+    if (analysisHideTraffic) return null;
+    let best: PickedCartInfo | null = null;
+    let bestDistSq = 3.2 * 3.2;
+    let bestCamDist = Infinity;
+    const p = _pickCartPt;
+    for (const c of activeCarts) {
+      if (!c.visible) continue;
+      p.set(c.worldX, c.worldY + 0.85, c.worldZ);
+      const dSq = ray.distanceSqToPoint(p);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestCamDist = p.distanceTo(ray.origin);
+        const label = isClassicStyle() ? convoyLabelForLevel(c.cartLevel) : `Trade Cart L${c.cartLevel}`;
+        const [homeRole, targetRole] = inferTripRoles(c.trip.good, "workshop", "warehouse");
+        best = {
+          id: c.trip.id,
+          kind: "cart",
+          role: isClassicStyle() ? "convoy" : "cart",
+          label,
+          homeRole,
+          targetRole,
+          cargoGood: c.trip.good ?? null,
+          agentSeat: c.trip.fromSeat ?? null,
+          worldPos: [c.worldX, c.worldY, c.worldZ],
+        };
+      }
+    }
+    for (const r of activeGiftRiders) {
+      if (!r.visible) continue;
+      p.set(r.worldX, r.worldY + 0.9, r.worldZ);
+      const dSq = ray.distanceSqToPoint(p);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestCamDist = p.distanceTo(ray.origin);
+        const [homeRole, targetRole] = inferTripRoles(r.trip.good, "castle", "market");
+        best = {
+          id: r.trip.id,
+          kind: "rider",
+          role: "rider",
+          label: "Courier",
+          homeRole,
+          targetRole,
+          cargoGood: r.trip.good ?? null,
+          agentSeat: r.trip.fromSeat ?? null,
+          worldPos: [r.worldX, r.worldY, r.worldZ],
+        };
+      }
+    }
+    for (const ch of chariotStates) {
+      if (!ch.visible) continue;
+      p.set(ch.x, ch.y + 0.85, ch.z);
+      const dSq = ray.distanceSqToPoint(p);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestCamDist = p.distanceTo(ray.origin);
+        best = {
+          id: ch.id,
+          kind: "cart",
+          role: "charioteer",
+          label: "Charioteer",
+          homeRole: ch.siteName,
+          targetRole: ch.siteName,
+          cargoGood: null,
+          agentSeat: null,
+          worldPos: [ch.x, ch.y, ch.z],
+        };
+      }
+    }
+    return best ? { dist: bestCamDist, hit: best } : null;
+  }
+
+  function pickWalkerAt(ray: Ray): { dist: number; hit: PickedWalkerInfo } | null {
+    if (analysisHideTraffic || !walkersEnabled) return null;
+    // Generous upright hit capsule (radius 1.65m, height 0..2.45m) prioritizing closest ray-to-centerline hit.
+    const WALKER_PICK_RADIUS = 1.65;
+    const WALKER_PICK_RADIUS_SQ = WALKER_PICK_RADIUS * WALKER_PICK_RADIUS;
+    const WALKER_PICK_HEIGHT = 2.45;
+    const MAX_DIST = 240;
+
+    let best: PickedWalkerInfo | null = null;
+    let bestDSq = WALKER_PICK_RADIUS_SQ;
+    let bestCamDist = MAX_DIST;
+
+    for (let i = 0; i < activeWalkers.length; i++) {
+      const w = activeWalkers[i]!;
+      _pickA.set(w.worldX, w.worldY, w.worldZ);
+      _pickB.set(w.worldX, w.worldY + WALKER_PICK_HEIGHT, w.worldZ);
+      const dSq = ray.distanceSqToSegment(_pickA, _pickB, _pickRayPt, _pickSegPt);
+      if (dSq > WALKER_PICK_RADIUS_SQ) continue;
+      const camDist = _pickRayPt.distanceTo(ray.origin);
+      if (camDist > MAX_DIST) continue;
+      if (dSq < bestDSq - 1e-4 || (Math.abs(dSq - bestDSq) <= 1e-4 && camDist < bestCamDist)) {
+        bestDSq = dSq;
+        bestCamDist = camDist;
+        const meta = streetWalkerPickMeta(w, i);
+        best = {
+          id: meta.id,
+          kind: "walker",
+          role: meta.role,
+          label: meta.label,
+          homeRole: meta.homeRole,
+          targetRole: meta.targetRole,
+          cargoGood: meta.cargoGood,
+          agentSeat: meta.agentSeat,
+          worldPos: [w.worldX, w.worldY, w.worldZ],
+        };
+      }
+    }
+
+    for (let i = 0; i < monumentWalkerStates.length; i++) {
+      const st = monumentWalkerStates[i]!;
+      _pickA.set(st.x, st.y, st.z);
+      _pickB.set(st.x, st.y + WALKER_PICK_HEIGHT, st.z);
+      const dSq = ray.distanceSqToSegment(_pickA, _pickB, _pickRayPt, _pickSegPt);
+      if (dSq > WALKER_PICK_RADIUS_SQ) continue;
+      const camDist = _pickRayPt.distanceTo(ray.origin);
+      if (camDist > MAX_DIST) continue;
+      if (dSq < bestDSq - 1e-4 || (Math.abs(dSq - bestDSq) <= 1e-4 && camDist < bestCamDist)) {
+        bestDSq = dSq;
+        bestCamDist = camDist;
+        best = {
+          id: st.id,
+          kind: "walker",
+          role: st.role,
+          label: st.label,
+          homeRole: st.siteName,
+          targetRole: st.targetName,
+          cargoGood: null,
+          agentSeat: null,
+          worldPos: [st.x, st.y, st.z],
+        };
+      }
+    }
+
+    if (best) return { dist: bestCamDist, hit: best };
+
+    const hA = pedestrians.pickWalkerAt(ray);
+    const hB = monumentWalkers.pickWalkerAt(ray);
+    if (hA && hB) return hA.dist <= hB.dist ? hA : hB;
+    return hA ?? hB;
+  }
+
   function pickOverlayArc(ray: Ray): OverlayArcPickInfo | null {
     const inkHit = inkOverlayBridge?.pickOverlayArc?.(ray) ?? null;
     if (inkHit) return inkHit;
@@ -7117,8 +7738,19 @@ export function createCityMotion(
       macroRoads = null;
     }
     pedestrians.dispose();
+    monumentWalkers.dispose();
+    romanChariot.body.dispose();
+    romanChariot.metal.dispose();
+    chariotBodyMesh.dispose();
+    chariotMetalMesh.dispose();
     leveledCartSet.dispose();
+    for (const rc of romanConvoys) {
+      rc.body.dispose();
+      rc.metal.dispose();
+    }
     cartMetalMat.dispose();
+    classicCartBodyMat.dispose();
+    classicRiderRoofMat.dispose();
     for(const load of loads.values()){load.dispose(); load.geometry.dispose();}
     cartCargoMat.dispose();
     cartEmissiveMat.dispose();
@@ -7205,6 +7837,8 @@ export function createCityMotion(
     setLevelPreviewOverride,
     animate,
     pickCart,
+    pickCartAt,
+    pickWalkerAt,
     pickOverlayArc,
     setHoveredOverlayArc,
     getHoveredOverlayArc,

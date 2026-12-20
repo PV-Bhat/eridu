@@ -5,7 +5,7 @@ import {
   computeWestLegendWidthPx,
   publishSafeArea,
 } from "./safe-area";
-import { sortAndFilterSeats } from "./seat-directory";
+import { sortAndFilterSeats } from "./agents-roster-sidebar";
 import { deliveryStateLabel, normalizeDeliveryState } from "./conversation-rail";
 import type { AgentDistrictData } from "../types";
 

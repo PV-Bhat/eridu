@@ -6,6 +6,8 @@ export {
   GOOD_ORDER,
   GOOD_LABELS,
   GoodIcon,
+  GoodGlyph,
+  goodIconUrl,
   type GoodId,
   type GoodIconProps,
 } from "./goods-icons";

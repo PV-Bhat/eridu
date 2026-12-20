@@ -17,7 +17,7 @@
   --ink: #1e1914;
   --hairline: rgba(30, 25, 20, 0.14);
   --dawn-orange: #f08a45;
-  --dawn-ink: #b4541c;
+  --dawn-ink: #a34a17;
   --lapis: #24476e;
   --vermilion: #994226;
 
@@ -92,6 +92,16 @@
   --c-signal: #5fd0c2;
   --c-goods: #f0a646;
   --c-fired: #8fc98a;
+}
+
+/* --- HUD Layout Zone Tokens (defaults on :root ONLY so child [data-theme] never clobbers live values published by ui/safe-area.ts) --- */
+:root {
+  --nav-h: 44px;
+  --dock-h: 68px;
+  --stage-h: 0px;
+  --west-w: 0px;
+  --east-w: 0px;
+  --west-legend-h: 0px;
 }
 
 :root, [data-theme="light"], [data-theme="dark"] {
@@ -282,7 +292,7 @@
 }
 .ui-btn--warm {
   background: var(--accent-warm);
-  color: var(--primary-foreground);
+  color: var(--surface);
   border-color: var(--accent-warm);
 }
 .ui-btn--destructive {

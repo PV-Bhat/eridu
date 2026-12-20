@@ -1101,7 +1101,8 @@ function solveGraph(seats: readonly string[], seed: number, plan: WorldPlan): Ci
   vEdges.set(`${cBx + 2},${cBz + 1}`, { gx: cBx + 2, gz: cBz + 1, ownerIdx: 0 });
 
   // Helper: map a grid intersection `(gx, gz)` cleanly, rejecting points inside the river channel or too close to Riverbank Boulevards!
-  const minBankClear = 5.5;
+  // Keeps >= 9.5m clearance behind Riverfront Boulevards so blocks connect via crisp T-junctions instead of skinny paperclip loops (#957).
+  const minBankClear = 9.5;
   const gridNodeAt = (gx: number, gz: number, ownerIdx: number): number | null => {
     const x = gridLineX(gx);
     const z = gridLineZ(gz);
@@ -1169,13 +1170,13 @@ function solveGraph(seats: readonly string[], seed: number, plan: WorldPlan): Ci
     const ex0 = eastPromX.get(gz) ?? (riverCenterX(z0) + riverHalfWidth(z0) + bankOffset);
     const wx1 = westPromX.get(gz + 1) ?? (riverCenterX(z1) - riverHalfWidth(z1) - bankOffset);
     const ex1 = eastPromX.get(gz + 1) ?? (riverCenterX(z1) + riverHalfWidth(z1) + bankOffset);
-    const bothWest = rn0.x < wx0 - 4.0 && rn1.x < wx1 - 4.0;
-    const bothEast = rn0.x > ex0 + 4.0 && rn1.x > ex1 + 4.0;
+    const bothWest = rn0.x < wx0 - 9.0 && rn1.x < wx1 - 9.0;
+    const bothEast = rn0.x > ex0 + 9.0 && rn1.x > ex1 + 9.0;
     if (!bothWest && !bothEast) continue;
     // Also check midpoint against curved riverbank
     const midZ = (z0 + z1) * 0.5;
     const midX = (rn0.x + rn1.x) * 0.5;
-    if (Math.abs(midX - riverCenterX(midZ)) < riverHalfWidth(midZ) + bankOffset + 2.5) continue;
+    if (Math.abs(midX - riverCenterX(midZ)) < riverHalfWidth(midZ) + bankOffset + 8.5) continue;
     addUnifiedSeg(n0, n1, "street", 3.4, ownerIdx, null, "workshop");
   }
 

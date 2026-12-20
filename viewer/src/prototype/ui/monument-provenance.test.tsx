@@ -351,16 +351,17 @@ describe("Day 1 Citadel level consistency", () => {
     expect(prov.recordedTierLabel).toBe("Citadel · L0");
   });
 
-  it("matches recorded L1/L3 when upgraded and honors explicit Level Explorer preview override", () => {
+  it("matches recorded L1/L3 when upgraded and ignores Level Explorer preview override (Law 3)", () => {
     const day1 = makeFrame({ day: 1 });
     const day50 = makeFrame({ day: 50, castle: { level: 3, monumentsBuilt: ["watchtower"], monumentsInProgress: [], openOrders: 2, openTraders: 1 } });
 
     expect(resolveRecordedCastleLevel(day50)).toBe(3);
     expect(formatCitadelNameplate(day50)).toBe("CITADEL · L3");
 
-    // Explicit preview override still previews L1..L10
-    expect(resolveRecordedCastleLevel(day1, 6)).toBe(6);
-    expect(formatCitadelNameplate(day1, 6)).toBe("CITADEL · L6");
+    // Sprint 8 Law 3: preview override changes 3D visual tier only; recorded level never shifts
+    expect(resolveRecordedCastleLevel(day1, 6)).toBe(0);
+    expect(formatCitadelNameplate(day1, 6)).toBe("CITADEL · L0");
+    expect(resolveRecordedCastleLevel(day50, 12)).toBe(3);
     expect(resolveRecordedCastleLevel(null)).toBe(0);
   });
 });

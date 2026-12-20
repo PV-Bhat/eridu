@@ -520,7 +520,7 @@ export function buildStonePine(): AssetBundle {
     );
   }
 
-  // 17 flattened overlapping parasol needle clouds: 2 hero domes + 15 perimeter puffs = 640 canopy tris
+  // 16 flattened overlapping parasol needle clouds: 1 hero crown + 15 perimeter/mid puffs = 560 canopy tris (<= 760 total!)
   const lobes: FoliageLobeSpec[] = [
     // Soft underside needle core
     { x: 0.0, y: 4.30, z: 0.0, sx: 1.28, sy: 0.44, sz: 1.22, ry: 0.4, detail: "puff", seed: 211, dimple: 0.075, toneBias: -0.24 },
@@ -533,8 +533,8 @@ export function buildStonePine(): AssetBundle {
     { x: -1.34, y: 4.42, z: -0.68, sx: 0.88, sy: 0.44, sz: 0.84, ry: 3.8, detail: "puff", seed: 241, dimple: 0.095, toneBias: -0.06 },
     { x: -1.42, y: 4.44, z: 0.46, sx: 0.86, sy: 0.45, sz: 0.86, ry: 4.5, detail: "puff", seed: 251, dimple: 0.095, toneBias: -0.02 },
     { x: -0.78, y: 4.40, z: 1.28, sx: 0.88, sy: 0.44, sz: 0.82, ry: 5.2, detail: "puff", seed: 257, dimple: 0.095, toneBias: -0.04 },
-    // Broad flat-domed sunlit parasol crowns (2 hero domes + 1 sculpted puff)
-    { x: 0.56, y: 4.86, z: 0.30, sx: 1.24, sy: 0.52, sz: 1.16, ry: 0.7, detail: "hero", seed: 263, dimple: 0.08, toneBias: 0.14 },
+    // Broad flat-domed sunlit parasol crowns (1 hero dome + 2 sculpted puffs)
+    { x: 0.56, y: 4.86, z: 0.30, sx: 1.24, sy: 0.52, sz: 1.16, ry: 0.7, detail: "puff", seed: 263, dimple: 0.08, toneBias: 0.14 },
     { x: -0.58, y: 4.82, z: -0.28, sx: 1.20, sy: 0.50, sz: 1.14, ry: 2.1, detail: "puff", seed: 269, dimple: 0.08, toneBias: 0.10 },
     { x: 0.04, y: 5.02, z: 0.02, sx: 1.28, sy: 0.48, sz: 1.20, ry: 1.3, detail: "hero", seed: 271, dimple: 0.075, toneBias: 0.22 },
     // Mid-upper sunlit needle tufts completing the velvety umbrella dome
@@ -542,7 +542,6 @@ export function buildStonePine(): AssetBundle {
     { x: -0.92, y: 4.74, z: 0.58, sx: 0.72, sy: 0.40, sz: 0.70, ry: 1.7, detail: "puff", seed: 281, dimple: 0.09, toneBias: 0.12 },
     { x: 0.18, y: 4.78, z: -0.96, sx: 0.74, sy: 0.40, sz: 0.68, ry: 2.8, detail: "puff", seed: 283, dimple: 0.09, toneBias: 0.14 },
     { x: -0.14, y: 4.80, z: 0.94, sx: 0.76, sy: 0.40, sz: 0.70, ry: 3.4, detail: "puff", seed: 293, dimple: 0.09, toneBias: 0.16 },
-    { x: 0.42, y: 5.18, z: 0.22, sx: 0.78, sy: 0.34, sz: 0.72, ry: 0.3, detail: "puff", seed: 307, dimple: 0.08, toneBias: 0.26 },
   ];
 
   const roof = buildSmoothFoliageCanopy(
@@ -569,6 +568,268 @@ export function buildStonePine(): AssetBundle {
 
 /** Alias exported so callers importing `buildTreeStonePine` resolve to the same AAA Stone Pine. */
 export const buildTreeStonePine = buildStonePine;
+
+/**
+ * 3b. Caesar V Gnarled Mediterranean Olive (`treeOlive`, 3.6 × 3.6 × 4.2):
+ *     Twisted low-forking silvery-bark trunk splitting into 5 sculptural curling limbs,
+ *     supporting an airy asymmetrical 12-lobe silvery-sage crown matching `set-E-trees-monuments.jpg`.
+ */
+export function buildTreeOlive(): AssetBundle {
+  const b = new MeshComposer();
+
+  // Gnarled flared root collar & twisting low trunk
+  addBarkLimb(b, 0.22, 0.36, 0.52, 6, 0x82786a, 0, 0.01, 0, 0.06, 0.3, -0.12);
+  addBarkLimb(b, 0.17, 0.24, 0.68, 5, 0x8f8576, 0.06, 0.46, -0.02, -0.12, 0.6, 0.26);
+  addBarkLimb(b, 0.13, 0.18, 0.58, 5, 0x7c7264, -0.08, 1.06, 0.04, 0.10, 1.1, -0.22);
+  // 3 gnarled buttress roots hugging y = 0
+  for (let i = 0; i < 3; i++) {
+    const a = i * (Math.PI * 2) / 3 + 0.5;
+    addBarkLimb(
+      b,
+      0.06,
+      0.13,
+      0.46,
+      4,
+      0x70675b,
+      Math.sin(a) * 0.17,
+      0.045,
+      Math.cos(a) * 0.17,
+      -Math.cos(a) * 0.30,
+      a,
+      Math.sin(a) * 0.30,
+    );
+  }
+  // 5 low-forking sculptural olive boughs
+  const limbs = [
+    { a: 0.15, tilt: 0.86, len: 1.12, y: 1.44 },
+    { a: 1.42, tilt: 0.78, len: 1.06, y: 1.50 },
+    { a: 2.68, tilt: 0.90, len: 1.14, y: 1.40 },
+    { a: 3.92, tilt: 0.74, len: 1.02, y: 1.54 },
+    { a: 5.18, tilt: 0.84, len: 1.08, y: 1.46 },
+  ];
+  for (const br of limbs) {
+    addBarkLimb(
+      b,
+      0.045,
+      0.095,
+      br.len,
+      4,
+      0x887f70,
+      Math.sin(br.a) * 0.05,
+      br.y,
+      Math.cos(br.a) * 0.05,
+      Math.cos(br.a) * br.tilt,
+      0,
+      -Math.sin(br.a) * br.tilt,
+    );
+  }
+
+  // 12 airy silvery-sage foliage lobes (2 hero + 10 puff = 480 canopy tris; ~660 total tris!)
+  const lobes: FoliageLobeSpec[] = [
+    { x: 0.0, y: 2.52, z: 0.0, sx: 0.96, sy: 0.56, sz: 0.88, ry: 0.4, detail: "puff", seed: 701, dimple: 0.11, toneBias: -0.22 },
+    { x: 0.24, y: 2.38, z: 0.96, sx: 0.68, sy: 0.48, sz: 0.64, ry: 0.8, detail: "puff", seed: 709, dimple: 0.12, toneBias: -0.06 },
+    { x: 1.02, y: 2.48, z: 0.16, sx: 0.66, sy: 0.50, sz: 0.68, ry: 1.5, detail: "puff", seed: 719, dimple: 0.12, toneBias: 0.02 },
+    { x: 0.28, y: 2.34, z: -0.94, sx: 0.70, sy: 0.48, sz: 0.66, ry: 2.1, detail: "puff", seed: 727, dimple: 0.12, toneBias: -0.10 },
+    { x: -0.92, y: 2.44, z: -0.44, sx: 0.68, sy: 0.50, sz: 0.66, ry: 2.9, detail: "puff", seed: 733, dimple: 0.12, toneBias: -0.08 },
+    { x: -0.84, y: 2.42, z: 0.62, sx: 0.66, sy: 0.48, sz: 0.64, ry: 3.7, detail: "puff", seed: 739, dimple: 0.12, toneBias: -0.04 },
+    { x: 0.44, y: 3.06, z: 0.26, sx: 0.82, sy: 0.56, sz: 0.78, ry: 0.6, detail: "hero", seed: 743, dimple: 0.10, toneBias: 0.12 },
+    { x: -0.42, y: 3.00, z: -0.22, sx: 0.80, sy: 0.54, sz: 0.76, ry: 1.9, detail: "hero", seed: 751, dimple: 0.10, toneBias: 0.08 },
+    { x: -0.04, y: 3.44, z: 0.08, sx: 0.76, sy: 0.50, sz: 0.72, ry: 2.5, detail: "puff", seed: 757, dimple: 0.11, toneBias: 0.20 },
+    { x: 1.12, y: 2.88, z: -0.36, sx: 0.48, sy: 0.38, sz: 0.46, ry: 1.1, detail: "puff", seed: 761, dimple: 0.12, toneBias: 0.14 },
+    { x: -1.10, y: 2.82, z: 0.18, sx: 0.48, sy: 0.38, sz: 0.46, ry: 2.2, detail: "puff", seed: 769, dimple: 0.12, toneBias: 0.08 },
+    { x: 0.18, y: 2.94, z: 1.04, sx: 0.46, sy: 0.36, sz: 0.44, ry: 3.1, detail: "puff", seed: 773, dimple: 0.12, toneBias: 0.12 },
+  ];
+
+  const roof = buildSmoothFoliageCanopy(
+    lobes,
+    {
+      crownBaseY: 1.95,
+      crownTopY: 4.10,
+      crownRadius: 1.72,
+      coreHex: 0x5c6e56,
+      midHex: 0x7c9273,
+      sunHex: 0x9eb292,
+      tipHex: 0xb7c7ab,
+    },
+    { maxXZ: 1.74, minY: 1.88, maxY: 4.14 },
+    TEX_LAYER.FOLIAGE,
+  );
+
+  return {
+    id: "treeOlive",
+    body: buildTrunkGeometry(b),
+    roof,
+    bounds: { width: 3.6, depth: 3.6, height: 4.2 },
+  };
+}
+
+/**
+ * 3c. Caesar V Mediterranean Coastal Palm (`treeCoastalPalm`, 4.2 × 4.2 × 5.8):
+ *     Gracefully curved ringed sandy-bark trunk + hanging golden date clusters +
+ *     10 arching feathered palm fronds radiating outward with natural droop (`set-E-trees-monuments.jpg`).
+ */
+export function buildTreeCoastalPalm(): AssetBundle {
+  const b = new MeshComposer();
+
+  // Graceful curving 7-segment ringed palm trunk (y = 0 -> ~4.45)
+  const segs = 7;
+  let px = 0;
+  let py = 0;
+  let pz = 0;
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs;
+    const t1 = (i + 1) / segs;
+    const rBot = 0.25 * (1 - t0 * 0.48) + (i === 0 ? 0.06 : 0.018);
+    const rTop = 0.24 * (1 - t1 * 0.48);
+    const segH = 0.68;
+    const tiltZ = -0.095 + t0 * 0.06;
+    const tiltX = 0.045 * Math.sin(t0 * Math.PI);
+    const barkHex = i % 2 === 0 ? 0x967554 : 0x7d5e41;
+    addBarkLimb(b, rTop, rBot, segH + 0.06, 5, barkHex, px, py, pz, tiltX, 0, tiltZ);
+    px += -Math.sin(tiltZ) * segH;
+    pz += Math.sin(tiltX) * segH;
+    py += Math.cos(tiltZ) * segH;
+  }
+
+  // Hanging golden date clusters nestled right beneath the crownshaft
+  b.setTexLayer(TEX_LAYER.NONE);
+  for (let d = 0; d < 3; d++) {
+    const a = d * (Math.PI * 2) / 3 + 0.3;
+    const dx = px + Math.sin(a) * 0.24;
+    const dz = pz + Math.cos(a) * 0.24;
+    b.cyl(0.035, 0.085, 0.48, 4, 0xd8a03f, dx, py - 0.56, dz);
+  }
+  b.setTexLayer(TEX_LAYER.NONE);
+
+  // 10 arching feathered palm fronds (`roof` = smooth double-sided closed-ridge leaf blades)
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const uvs: number[] = [];
+  const texLayers: number[] = [];
+
+  const frondBase = new Color().setHex(0x4a7335);
+  const frondMid = new Color().setHex(0x6b9744);
+  const frondTip = new Color().setHex(0x8bb056);
+  const tmpC = new Color();
+
+  const frondConfigs: Array<{ yaw: number; pitch: number; len: number; width: number; droop: number }> = [
+    // 5 lush lower arching fronds
+    { yaw: 0.00, pitch: 0.28, len: 2.02, width: 0.52, droop: 1.48 },
+    { yaw: 1.26, pitch: 0.32, len: 1.96, width: 0.50, droop: 1.42 },
+    { yaw: 2.52, pitch: 0.24, len: 2.04, width: 0.52, droop: 1.52 },
+    { yaw: 3.78, pitch: 0.30, len: 1.98, width: 0.50, droop: 1.44 },
+    { yaw: 5.04, pitch: 0.26, len: 2.00, width: 0.52, droop: 1.46 },
+    // 5 high sunlit crown fronds interleaved between the lower ring
+    { yaw: 0.63, pitch: 0.72, len: 1.72, width: 0.44, droop: 1.05 },
+    { yaw: 1.89, pitch: 0.76, len: 1.66, width: 0.42, droop: 0.98 },
+    { yaw: 3.15, pitch: 0.68, len: 1.74, width: 0.44, droop: 1.08 },
+    { yaw: 4.41, pitch: 0.74, len: 1.68, width: 0.42, droop: 1.02 },
+    { yaw: 5.67, pitch: 0.70, len: 1.70, width: 0.44, droop: 1.04 },
+  ];
+
+  const pushTri = (
+    a: Vector3,
+    bPt: Vector3,
+    cPt: Vector3,
+    na: Vector3,
+    nb: Vector3,
+    nc: Vector3,
+    ca: Color,
+    cb: Color,
+    cc: Color,
+    ua: [number, number],
+    ub: [number, number],
+    uc: [number, number],
+  ) => {
+    positions.push(a.x, a.y, a.z, bPt.x, bPt.y, bPt.z, cPt.x, cPt.y, cPt.z);
+    normals.push(na.x, na.y, na.z, nb.x, nb.y, nb.z, nc.x, nc.y, nc.z);
+    colors.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cc.r, cc.g, cc.b);
+    uvs.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]);
+    texLayers.push(TEX_LAYER.FOLIAGE, TEX_LAYER.FOLIAGE, TEX_LAYER.FOLIAGE);
+  };
+
+  const fSegs = 4;
+  for (const fc of frondConfigs) {
+    const dirX = Math.sin(fc.yaw);
+    const dirZ = Math.cos(fc.yaw);
+    const sideX = Math.cos(fc.yaw);
+    const sideZ = -Math.sin(fc.yaw);
+
+    const spine: Vector3[] = [];
+    const lefts: Vector3[] = [];
+    const rights: Vector3[] = [];
+    const sNorms: Vector3[] = [];
+    const sCols: Color[] = [];
+
+    for (let s = 0; s <= fSegs; s++) {
+      const t = s / fSegs;
+      const dist = t * fc.len;
+      const arcY = Math.sin(fc.pitch) * dist - fc.droop * t * t * 0.85;
+      const cx = Math.max(-2.06, Math.min(2.06, px + dirX * dist));
+      const cy = Math.max(2.6, Math.min(5.74, py - 0.05 + arcY));
+      const cz = Math.max(-2.06, Math.min(2.06, pz + dirZ * dist));
+      // Feathered taper wider through mid-frond, graceful pointed tip
+      const env = Math.sin(Math.pow(t, 0.72) * Math.PI);
+      const halfW = s === fSegs ? 0.02 : Math.max(0.04, fc.width * env);
+      const dropWing = halfW * 0.42;
+
+      spine.push(new Vector3(cx, cy, cz));
+      lefts.push(new Vector3(cx + sideX * halfW, cy - dropWing, cz + sideZ * halfW));
+      rights.push(new Vector3(cx - sideX * halfW, cy - dropWing, cz - sideZ * halfW));
+
+      // Upward-blended smooth palm normal so undersides stay lush sunlit green
+      const nm = new Vector3(dirX * (0.28 + t * 0.35), 0.92 - t * 0.25, dirZ * (0.28 + t * 0.35)).normalize();
+      sNorms.push(nm);
+
+      const c = tmpC.copy(t < 0.5 ? frondBase : frondMid).lerp(t < 0.5 ? frondMid : frondTip, t < 0.5 ? t * 2 : (t - 0.5) * 2).clone();
+      sCols.push(c);
+    }
+
+    for (let s = 0; s < fSegs; s++) {
+      const t0 = s / fSegs;
+      const t1 = (s + 1) / fSegs;
+      const sp0 = spine[s]!, sp1 = spine[s + 1]!;
+      const l0 = lefts[s]!, l1 = lefts[s + 1]!;
+      const r0 = rights[s]!, r1 = rights[s + 1]!;
+      const n0 = sNorms[s]!, n1 = sNorms[s + 1]!;
+      const c0 = sCols[s]!, c1 = sCols[s + 1]!;
+      // Slight underside offset creates crisp visible V-ridge thickness from below without flat black faces
+      const sp0B = sp0.clone().add(new Vector3(0, -0.025, 0));
+      const sp1B = sp1.clone().add(new Vector3(0, -0.025, 0));
+
+      // Top left & right wings
+      pushTri(sp0, l0, l1, n0, n0, n1, c0, c0, c1, [0.5, t0], [0, t0], [0, t1]);
+      pushTri(sp0, l1, sp1, n0, n1, n1, c0, c1, c1, [0.5, t0], [0, t1], [0.5, t1]);
+      pushTri(sp0, r1, r0, n0, n1, n0, c0, c1, c0, [0.5, t0], [1, t1], [1, t0]);
+      pushTri(sp0, sp1, r1, n0, n1, n1, c0, c1, c1, [0.5, t0], [0.5, t1], [1, t1]);
+
+      // Underside soft-lit ridge (same upward-friendly normal blend keeps undersides bright!)
+      const nb0 = n0.clone().lerp(new Vector3(0, -0.25, 0), 0.18).normalize();
+      const nb1 = n1.clone().lerp(new Vector3(0, -0.25, 0), 0.18).normalize();
+      pushTri(sp0B, l1, l0, nb0, nb1, nb0, c0, c1, c0, [0.5, t0], [0, t1], [0, t0]);
+      pushTri(sp0B, sp1B, l1, nb0, nb1, nb1, c0, c1, c1, [0.5, t0], [0.5, t1], [0, t1]);
+      pushTri(sp0B, r0, r1, nb0, nb0, nb1, c0, c0, c1, [0.5, t0], [1, t0], [1, t1]);
+      pushTri(sp0B, r1, sp1B, nb0, nb1, nb1, c0, c1, c1, [0.5, t0], [1, t1], [0.5, t1]);
+    }
+  }
+
+  const roof = new BufferGeometry();
+  roof.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  roof.setAttribute("normal", new BufferAttribute(new Float32Array(normals), 3));
+  roof.setAttribute("color", new BufferAttribute(new Float32Array(colors), 3));
+  roof.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
+  roof.setAttribute("aTexLayer", new BufferAttribute(new Float32Array(texLayers), 1));
+  roof.computeBoundingBox();
+  roof.computeBoundingSphere();
+
+  return {
+    id: "treeCoastalPalm",
+    body: buildTrunkGeometry(b),
+    roof,
+    bounds: { width: 4.2, depth: 4.2, height: 5.8 },
+  };
+}
 
 /**
  * 4. Weathered Coastal Limestone Outcrop (`rockOutcrop`, 5.2 × 4.4 × 2.8):
@@ -782,9 +1043,10 @@ export function buildDecorParkGarden(): AssetBundle {
     b.box(0.18, 0.46, 0.18, PALETTE.stoneLight, -1.62, 0.14, s * 0.44);
   }
 
-  // 2 carved travertine garden benches flanking the central fountain plaza (N/S axes)
-  for (const sz of [-1, 1]) {
-    b.box(0.64, 0.16, 0.22, travertine, 0, 0.24, sz * 1.14);
+  // 4 carved travertine garden benches flanking all 4 sides of the central fountain plaza (set-E-trees-monuments.jpg!)
+  for (const s of [-1, 1]) {
+    b.box(0.64, 0.16, 0.22, travertine, 0, 0.24, s * 1.14);
+    b.box(0.22, 0.16, 0.64, travertine, s * 1.14, 0.24, 0);
   }
 
   // Central octagonal sculpted tiered marble fountain basin with shimmering turquoise water
@@ -863,7 +1125,7 @@ export function buildDecorParkGarden(): AssetBundle {
       dimple: 0.11,
       toneBias: 0.06,
     });
-    // Graceful tapered flame mini-cypress (apex <= 2.30 < 2.40)
+    // Graceful tapered smooth-shaded flame mini-cypress (apex <= 2.30 < 2.40, zero faceted spikes, #950!)
     foliageLobes.push({
       x: qx * 1.38,
       y: 1.36,
@@ -872,10 +1134,10 @@ export function buildDecorParkGarden(): AssetBundle {
       sy: 0.88,
       sz: 0.28,
       ry: idx * 0.7,
-      detail: "mini",
+      detail: "puff",
       seed: seed++,
-      dimple: 0.08,
-      taper: 0.56,
+      dimple: 0.075,
+      taper: 0.42,
       toneBias: 0.12,
     });
   }

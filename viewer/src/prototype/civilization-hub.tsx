@@ -23,11 +23,11 @@ import { fmtStat } from "./brand";
 import { agentName } from "../names";
 import { resolveTripPolicyOrigin } from "./city-study";
 import {
-  MannequinAvatarSvg,
   agentSeatNumber,
   buildAgentIdentityMap,
   type AgentColorIdentity,
-} from "./avatar-mannequin";
+} from "./agent-palette";
+import { FolioFrame, GovernorSeal, plural, type FolioPage } from "./ui/kit";
 import { NetworkCanvas, type NetworkMode } from "./network-canvas";
 import {
   AgentWakeTracePanel,
@@ -498,6 +498,7 @@ function AdminPlayerCard({
   onCausalFilter3D?: (slice: CausalFilterSlice | null) => void;
   activeCausalSlice?: CausalFilterSlice | null;
   onClose: () => void;
+  onChangeFolioPage?: (page: FolioPage) => void;
 }) {
   const [dossierTab, setDossierTab] = useState<DossierTab>(initialTab);
   const [messagesView, setMessagesView] = useState<"direct" | "board">("direct");
@@ -694,15 +695,8 @@ function AdminPlayerCard({
       <div class="eridu-card-right">
         <header class="eridu-card-header eridu-hero-header">
           <div class="eridu-hero-top">
-            <div class="eridu-hero-portrait" style={`--agent-accent:${identity?.baseHex ?? "#846123"}`}>
-              <MannequinAvatarSvg
-                seat={agent.seat}
-                index={agent.index}
-                specialization={agent.specialization}
-                awake={agent.awake}
-                variant="card"
-                size={88}
-              />
+            <div class="eridu-hero-portrait" style={`--agent-accent:${identity?.baseHex ?? "var(--lapis)"}`}>
+              <GovernorSeal seat={agent.seat} index={agent.index} size={68} houseHex={identity?.baseHex} />
             </div>
 
             <div class="eridu-card-identity">
@@ -1237,14 +1231,7 @@ function AdminPlayerCard({
                   <Separator orientation="vertical" />
                   {activeThread.peerAgent ? (
                     <span class="eridu-headshot">
-                      <MannequinAvatarSvg
-                        seat={activeThread.peerAgent.seat}
-                        index={activeThread.peerAgent.index}
-                        specialization={activeThread.peerAgent.specialization}
-                        awake={activeThread.peerAgent.awake}
-                        variant="avatar"
-                        size={26}
-                      />
+                      <GovernorSeal seat={activeThread.peerAgent.seat} index={activeThread.peerAgent.index} size={24} />
                     </span>
                   ) : null}
                   <div class="eridu-wa-peer-meta">
@@ -1301,14 +1288,7 @@ function AdminPlayerCard({
                                 onClick={() => onSwitchAgent(senderAgent.seat)}
                               >
                                 <span class="eridu-headshot">
-                                  <MannequinAvatarSvg
-                                    seat={senderAgent.seat}
-                                    index={senderAgent.index}
-                                    specialization={senderAgent.specialization}
-                                    awake={senderAgent.awake}
-                                    variant="avatar"
-                                    size={28}
-                                  />
+                                  <GovernorSeal seat={senderAgent.seat} index={senderAgent.index} size={26} />
                                 </span>
                               </button>
                             )}
@@ -1355,14 +1335,7 @@ function AdminPlayerCard({
                       <div class="eridu-contact-pfp">
                         {t.peerAgent ? (
                           <span class="eridu-headshot">
-                            <MannequinAvatarSvg
-                              seat={t.peerAgent.seat}
-                              index={t.peerAgent.index}
-                              specialization={t.peerAgent.specialization}
-                              awake={t.peerAgent.awake}
-                              variant="avatar"
-                              size={34}
-                            />
+                            <GovernorSeal seat={t.peerAgent.seat} index={t.peerAgent.index} size={30} />
                           </span>
                         ) : (
                           <span class="eridu-wa-broadcast-ico">B</span>
@@ -1408,14 +1381,7 @@ function AdminPlayerCard({
                           >
                             {poster && (
                               <span class="eridu-headshot">
-                                <MannequinAvatarSvg
-                                  seat={poster.seat}
-                                  index={poster.index}
-                                  specialization={poster.specialization}
-                                  awake={poster.awake}
-                                  variant="avatar"
-                                  size={28}
-                                />
+                                <GovernorSeal seat={poster.seat} index={poster.index} size={26} />
                               </span>
                             )}
                             <div>
@@ -1550,6 +1516,8 @@ export interface CivilizationHubProps {
   theme?: "dark" | "light";
   /** Optional: when provided, a crisp theme toggle button is rendered in the hub header. */
   onToggleTheme?: () => void;
+  /** Sprint 8 Phase 0 unified 7-page Folio navigation seam (Track A wraps Board/Messages/Policies/Trade in FolioFrame). */
+  onChangeFolioPage?: (page: FolioPage) => void;
 }
 
 export const CivilizationHub = memo(function CivilizationHub({
@@ -1575,7 +1543,9 @@ export const CivilizationHub = memo(function CivilizationHub({
   onJumpDay,
   theme,
   onToggleTheme,
+  onChangeFolioPage,
 }: CivilizationHubProps) {
+  void onToggleTheme;
   const [requestedTab, setRequestedTab] = useState<DossierTab>(initialOpenChats ? "messages" : "overview");
   const [requestedPolicyId, setRequestedPolicyId] = useState<string | null>(null);
   const [searchText, setSearchText] = useState("");
@@ -1816,74 +1786,17 @@ export const CivilizationHub = memo(function CivilizationHub({
   const isDossierDrawer = activeSection === "citizens";
 
   return (
-    <div
-      class={`eridu-frosted-backdrop${isDossierDrawer ? " is-dossier-drawer" : ""}`}
-      data-theme={theme}
-      role="dialog"
-      aria-modal="false"
-      aria-label="ERiDU Agent Civilization Atlas"
+    <FolioFrame
+      activePage={activeSection as FolioPage}
+      onChangePage={(page) => {
+        if (onChangeFolioPage) onChangeFolioPage(page);
+        else if (page !== "economy" && page !== "achievements") onChangeSection(page as HubSection);
+      }}
+      onClose={onClose}
+      counts={{ board: boardPosts.length }}
+      className={`eridu-folio-hub${isDossierDrawer ? " is-dossier-drawer" : ""}`}
     >
       <div class="eridu-hub-container">
-        {/* Compact Single-Row Archival Atlas Header (~48px tall) */}
-        <header class="eridu-pano-banner">
-          <div class="eridu-pano-top">
-            <div class="eridu-pano-brand">
-              <div class="eridu-pano-titles">
-                <h1 class="ui-folio-title">Agent Civilization</h1>
-                <p>
-                  <b>{frame.agentCount}</b> citizens · Day <b>{frame.day}</b>/{frame.totalDays} · <b>{frame.totalPolicies}</b> policies · <b>{fmtStat(frame.score)}</b>
-                </p>
-              </div>
-            </div>
-
-            <TabsList label="Civilization sections" className="eridu-hub-nav">
-              {([
-                ["citizens", "Citizens", null],
-                ["board", "Board", boardPosts.length],
-                ["messages", "Messages", null],
-                ["policies", "Policy Web", null],
-                ["trade", "Trade Web", null],
-              ] as const).map(([id, label, count]) => (
-                <TabsTrigger
-                  key={id}
-                  active={activeSection === id}
-                  count={count}
-                  onClick={() => onChangeSection(id)}
-                >
-                  {label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-
-            <div class="eridu-hub-actions">
-              {onToggleTheme && (
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  className="eridu-theme-btn"
-                  onClick={onToggleTheme}
-                  title={theme === "dark" ? "Switch to Archival Parchment" : "Switch to Nocturnal Folio"}
-                  aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-                >
-                  {theme === "dark" ? (
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-                      <circle cx="8" cy="8" r="3" />
-                      <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
-                    </svg>
-                  ) : (
-                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7Z" />
-                    </svg>
-                  )}
-                </Button>
-              )}
-              <Button variant="outline" size="sm" onClick={onClose} title="Return to 3D Atlas (Esc)">
-                Back to 3D ×
-              </Button>
-            </div>
-          </div>
-        </header>
-
         {/* Main Hub Canvas */}
         <main class="eridu-hub-body">
           {activeSection === "citizens" && (
@@ -2090,10 +2003,10 @@ export const CivilizationHub = memo(function CivilizationHub({
             <div class="eridu-board-page">
               <div class="eridu-board-page-head">
                 <div>
-                  <h2 class="ui-folio-title">Town Notice Board</h2>
+                  <h2 class="ui-folio-title">Town notice board</h2>
                   <p>Public statements published across Eridu up to Day {frame.day}</p>
                 </div>
-                <span class="eridu-net-day-pill">{boardPosts.length} entries</span>
+                <span class="eridu-net-day-pill">{plural(boardPosts.length, "entry", "entries")}</span>
               </div>
               <Separator />
               <div class="eridu-board-feed">
@@ -2117,14 +2030,7 @@ export const CivilizationHub = memo(function CivilizationHub({
                           >
                             {poster && (
                               <span class="eridu-headshot">
-                                <MannequinAvatarSvg
-                                  seat={poster.seat}
-                                  index={poster.index}
-                                  specialization={poster.specialization}
-                                  awake={poster.awake}
-                                  variant="avatar"
-                                  size={34}
-                                />
+                                <GovernorSeal seat={poster.seat} index={poster.index} size={30} />
                               </span>
                             )}
                             <div>
@@ -2213,6 +2119,6 @@ export const CivilizationHub = memo(function CivilizationHub({
           )}
         </main>
       </div>
-    </div>
+    </FolioFrame>
   );
 });

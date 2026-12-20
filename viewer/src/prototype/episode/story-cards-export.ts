@@ -76,6 +76,8 @@ export interface StoryCardMomentInput {
   curtain?: string | null;
   sky?: string | null;
   baseUrl?: string;
+  /** Optional captured live 3D WebGL frame (`data:image/...`) embedded into SVG & PNG exports. */
+  frameImageDataUrl?: string | null;
 }
 
 export interface StoryCardRenderOptions {
@@ -108,7 +110,7 @@ export const STORY_CARD_PALETTES: Readonly<Record<StoryCardTheme, StoryCardPalet
     hairline: "rgba(30, 25, 20, 0.14)",
     hairlineStrong: "rgba(30, 25, 20, 0.28)",
     dawnOrange: "#f08a45",
-    dawnInk: "#b4541c",
+    dawnInk: "#a34a17",
     lapis: "#24476e",
     vermilion: "#994226",
     vermilionSoft: "rgba(153, 66, 38, 0.10)",
@@ -472,6 +474,21 @@ export function renderStoryCardSvg(
     cursorY += isWide ? 14 : 18;
   }
 
+  // Optional captured live 3D WebGL hero frame embedded as <image> (both SVG & PNG export)
+  const hasFrameImage = Boolean(
+    moment.frameImageDataUrl && /^data:image\/(?:png|jpeg|jpg|webp);base64,/i.test(moment.frameImageDataUrl.trim()),
+  );
+  if (hasFrameImage) {
+    const imgH = isWide ? 286 : 360;
+    const clipId = `${idPrefix}-frame-clip`;
+    bodySvg.push(
+      `<defs><clipPath id="${clipId}"><rect x="${padX}" y="${cursorY}" width="${contentW}" height="${imgH}" rx="4" /></clipPath></defs>` +
+        `<image href="${escapeXml(moment.frameImageDataUrl!.trim())}" x="${padX}" y="${cursorY}" width="${contentW}" height="${imgH}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})" data-live-frame="true" />` +
+        `<rect x="${padX}" y="${cursorY}" width="${contentW}" height="${imgH}" rx="4" fill="none" stroke="${pal.hairlineStrong}" stroke-width="1" />`,
+    );
+    cursorY += imgH + (isWide ? 20 : 22);
+  }
+
   // Metric Strip (Day 100 -> 400 multiple, scores, or lens/run metadata)
   const metrics: StoryCardStat[] = [];
   if (typeof moment.act2Multiple === "number" && Number.isFinite(moment.act2Multiple) && moment.act2Multiple > 0) {
@@ -492,7 +509,7 @@ export function renderStoryCardSvg(
     }
   }
 
-  const metricBoxH = isWide ? 82 : 86;
+  const metricBoxH = hasFrameImage ? (isWide ? 68 : 74) : isWide ? 82 : 86;
   const metricGap = 14;
   const metricCount = Math.min(3, metrics.length);
   const metricW = Math.floor((contentW - metricGap * (metricCount - 1)) / metricCount);
@@ -504,55 +521,57 @@ export function renderStoryCardSvg(
     bodySvg.push(
       `<g>` +
         `<rect x="${mx}" y="${cursorY}" width="${metricW}" height="${metricBoxH}" rx="4" fill="${pal.surface}" stroke="${isHighlight ? pal.dawnOrange : pal.hairline}" stroke-width="1" />` +
-        `<text x="${mx + 16}" y="${cursorY + 26}" font-family="${FONT_SANS}" font-size="13" font-weight="500" fill="${pal.muted}">${escapeXml(m.label)}</text>` +
-        `<text x="${mx + 16}" y="${cursorY + 60}" font-family="${FONT_MONO}" font-size="${isWide ? 26 : 23}" font-weight="600" fill="${isHighlight ? pal.dawnInk : pal.ink}">${escapeXml(m.value)}</text>` +
+        `<text x="${mx + 16}" y="${cursorY + (hasFrameImage ? 22 : 26)}" font-family="${FONT_SANS}" font-size="13" font-weight="500" fill="${pal.muted}">${escapeXml(m.label)}</text>` +
+        `<text x="${mx + 16}" y="${cursorY + (hasFrameImage ? 50 : 60)}" font-family="${FONT_MONO}" font-size="${hasFrameImage ? (isWide ? 22 : 20) : isWide ? 26 : 23}" font-weight="600" fill="${isHighlight ? pal.dawnInk : pal.ink}">${escapeXml(m.value)}</text>` +
       `</g>`,
     );
   }
-  cursorY += metricBoxH + (isWide ? 28 : 30);
+  cursorY += metricBoxH + (hasFrameImage ? 16 : isWide ? 28 : 30);
 
   // Verbatim Quote Card (with optional agent house color dot + display name + day)
-  if (moment.quote && moment.quote.text.trim()) {
+  const footerH = 84;
+  const footerY = dim.height - footerH;
+  if (moment.quote && moment.quote.text.trim() && cursorY + 90 < footerY) {
     const qMaxChars = isWide ? 74 : 46;
-    const qLines = wrapSvgText(moment.quote.text, qMaxChars, isWide ? 3 : 4);
-    const qFontSize = isWide ? 26 : 24;
-    const qLineH = isWide ? 36 : 34;
+    const qLines = wrapSvgText(moment.quote.text, qMaxChars, hasFrameImage ? 2 : isWide ? 3 : 4);
+    const qFontSize = hasFrameImage ? 22 : isWide ? 26 : 24;
+    const qLineH = hasFrameImage ? 30 : isWide ? 36 : 34;
     const hasAttribution = Boolean(moment.quote.displayName || moment.quote.seat);
-    const qPadY = 22;
-    const qBoxH = qPadY * 2 + qLines.length * qLineH + (hasAttribution ? 28 : 0);
+    const qPadY = hasFrameImage ? 14 : 22;
+    const qBoxH = qPadY * 2 + qLines.length * qLineH + (hasAttribution ? 26 : 0);
 
-    bodySvg.push(
-      `<rect x="${padX}" y="${cursorY}" width="${contentW}" height="${qBoxH}" rx="4" fill="${pal.surface}" stroke="${pal.hairline}" stroke-width="1" />` +
-        `<rect x="${padX}" y="${cursorY}" width="3" height="${qBoxH}" rx="1.5" fill="${moment.quote.colorHex || pal.dawnOrange}" />`,
-    );
-
-    let qy = cursorY + qPadY + 6;
-    if (hasAttribution) {
-      const dotColor = moment.quote.colorHex || pal.dawnOrange;
-      const authorName = moment.quote.displayName || moment.quote.seat || "";
-      const authorMeta = moment.quote.day ? `${authorName} · Day ${moment.quote.day}` : authorName;
+    if (cursorY + qBoxH <= footerY - 12) {
       bodySvg.push(
-        `<circle cx="${padX + 26}" cy="${qy + 4}" r="5.5" fill="${dotColor}" />` +
-          `<text x="${padX + 40}" y="${qy + 9}" font-family="${FONT_SANS}" font-size="14" font-weight="600" fill="${pal.muted}">${escapeXml(authorMeta)}</text>`,
+        `<rect x="${padX}" y="${cursorY}" width="${contentW}" height="${qBoxH}" rx="4" fill="${pal.surface}" stroke="${pal.hairline}" stroke-width="1" />` +
+          `<rect x="${padX}" y="${cursorY}" width="3" height="${qBoxH}" rx="1.5" fill="${moment.quote.colorHex || pal.dawnOrange}" />`,
       );
-      qy += 30;
-    }
 
-    for (let i = 0; i < qLines.length; i++) {
-      const prefix = i === 0 ? "“" : "";
-      const suffix = i === qLines.length - 1 ? "”" : "";
-      bodySvg.push(
-        `<text x="${padX + 24}" y="${qy + 18}" font-family="${FONT_SERIF}" font-size="${qFontSize}" font-style="italic" fill="${pal.ink}">${escapeXml(`${prefix}${qLines[i]!}${suffix}`)}</text>`,
-      );
-      qy += qLineH;
-    }
+      let qy = cursorY + qPadY + 6;
+      if (hasAttribution) {
+        const dotColor = moment.quote.colorHex || pal.dawnOrange;
+        const authorName = moment.quote.displayName || moment.quote.seat || "";
+        const authorMeta = moment.quote.day ? `${authorName} · Day ${moment.quote.day}` : authorName;
+        bodySvg.push(
+          `<circle cx="${padX + 26}" cy="${qy + 4}" r="5.5" fill="${dotColor}" />` +
+            `<text x="${padX + 40}" y="${qy + 9}" font-family="${FONT_SANS}" font-size="14" font-weight="600" fill="${pal.muted}">${escapeXml(authorMeta)}</text>`,
+        );
+        qy += 28;
+      }
 
-    cursorY += qBoxH + (isWide ? 22 : 24);
+      for (let i = 0; i < qLines.length; i++) {
+        const prefix = i === 0 ? "“" : "";
+        const suffix = i === qLines.length - 1 ? "”" : "";
+        bodySvg.push(
+          `<text x="${padX + 24}" y="${qy + 16}" font-family="${FONT_SERIF}" font-size="${qFontSize}" font-style="italic" fill="${pal.ink}">${escapeXml(`${prefix}${qLines[i]!}${suffix}`)}</text>`,
+        );
+        qy += qLineH;
+      }
+
+      cursorY += qBoxH + (isWide ? 16 : 20);
+    }
   }
 
   // Evidence highlights (if space remains above footer)
-  const footerH = 84;
-  const footerY = dim.height - footerH;
   const remainingH = footerY - cursorY - 16;
 
   if (moment.evidenceHighlights && moment.evidenceHighlights.length > 0 && remainingH >= 48) {

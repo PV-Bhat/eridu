@@ -46,9 +46,14 @@ export const ROMAN_TEXTURE_STEMS = [
   "terrain_meadow",        // 20 -> slice 19
   "farmland_loam",         // 21 -> slice 20
   "coastal_rock",          // 22 -> slice 21
+  "travertine_molding_trim", // 23 -> slice 22 (smooth honed trim, zero brick joints)
+  "travertine_rusticated",   // 24 -> slice 23 (heavy beveled Roman arcade ashlar)
+  "marble_temple_polychrome",// 25 -> slice 24 (Caesar IV polychrome marble paving)
+  "roman_window_glass",      // 26 -> slice 25 (dark glass + slender bronze 2x3 muntins)
+  "roman_louvered_shutter",  // 27 -> slice 26 (framed louvered Mediterranean shutter)
 ] as const;
 
-export const ROMAN_TEX_ARRAY_DEPTH = ROMAN_TEXTURE_STEMS.length; // 22
+export const ROMAN_TEX_ARRAY_DEPTH = ROMAN_TEXTURE_STEMS.length; // 27
 
 /** Calibrated per-layer PBR roughness values (`[0..1]`, packed into `uPbrNormalArray.a` at hydrate time). */
 export const ROMAN_LAYER_ROUGHNESS: readonly number[] = [
@@ -74,6 +79,11 @@ export const ROMAN_LAYER_ROUGHNESS: readonly number[] = [
   0.94, // 20: terrain_meadow
   0.96, // 21: farmland_loam
   0.88, // 22: coastal_rock
+  0.68, // 23: travertine_molding_trim (smooth honed travertine coping/sill)
+  0.84, // 24: travertine_rusticated (beveled ground-floor Roman ashlar)
+  0.58, // 25: marble_temple_polychrome (polished temple plaza marble)
+  0.18, // 26: roman_window_glass (glossy dark architectural window glass)
+  0.78, // 27: roman_louvered_shutter (framed louvered timber shutter)
 ] as const;
 
 export type RomanTextureStem = (typeof ROMAN_TEXTURE_STEMS)[number];
@@ -318,7 +328,6 @@ export async function hydratePbrArrayPair(
     decoded: DecodedTextureImage,
     dst: Uint8Array,
     sliceIndex: number,
-    alphaOverride?: number,
   ): void => {
     const isBitmap = typeof ImageBitmap !== "undefined" && decoded instanceof ImageBitmap;
     ctx.save();
@@ -330,12 +339,46 @@ export async function hydratePbrArrayPair(
     ctx.drawImage(decoded, 0, 0, size, size);
     ctx.restore();
     const imgData = ctx.getImageData(0, 0, size, size).data;
+    dst.set(imgData, sliceIndex * sliceBytes);
+  };
+
+  // Caesar V Secret #1 (0.00 ms/frame!): Synthesize per-texel micro-roughness into normalBuf.a
+  // (matte mortar/valleys 0.96 vs honed crowns 0.56-0.62, rubbed bronze 0.24 vs patinated crevice 0.86)
+  // + subtle 0.82..1.0 crevice-AO into albedoBuf so every surface pops under sunlit grazing rays!
+  const synthesizeSliceCavityAndRoughness = (
+    sliceIndex: number,
+    baseRough: number,
+    hasAlbedo: boolean,
+    hasNormal: boolean,
+  ): void => {
     const base = sliceIndex * sliceBytes;
-    dst.set(imgData, base);
-    if (alphaOverride !== undefined) {
-      const aByte = Math.max(0, Math.min(255, Math.round(alphaOverride * 255)));
-      for (let p = base + 3; p < base + sliceBytes; p += 4) {
-        dst[p] = aByte;
+    const pixelCount = size * size;
+    const isMetalOrGlaze = baseRough <= 0.45;
+    let meanLum = 0.5;
+    if (hasAlbedo) {
+      let sum = 0;
+      for (let p = base; p < base + sliceBytes; p += 16) {
+        sum += 0.299 * albedoBuf[p]! + 0.587 * albedoBuf[p + 1]! + 0.114 * albedoBuf[p + 2]!;
+      }
+      meanLum = Math.max(24, sum / Math.max(1, Math.ceil(pixelCount / 4)));
+    }
+    const crownRough = isMetalOrGlaze ? Math.max(0.24, baseRough - 0.14) : Math.max(0.56, baseRough - 0.22);
+    const valleyRough = isMetalOrGlaze ? 0.86 : 0.96;
+
+    for (let p = base; p < base + sliceBytes; p += 4) {
+      const nz = hasNormal ? (normalBuf[p + 2]! / 255) * 2 - 1 : 1;
+      const lum = hasAlbedo
+        ? 0.299 * albedoBuf[p]! + 0.587 * albedoBuf[p + 1]! + 0.114 * albedoBuf[p + 2]!
+        : meanLum;
+      const lumDip = Math.max(0, (meanLum - lum) / meanLum);
+      const cav = Math.max(0, Math.min(1, (1 - Math.max(0, nz)) * 4.2 + lumDip * 0.72));
+      const rough = crownRough + (valleyRough - crownRough) * cav;
+      normalBuf[p + 3] = Math.max(0, Math.min(255, Math.round(rough * 255)));
+      if (hasAlbedo) {
+        const ao = 1 - 0.18 * Math.min(1, cav * 1.15);
+        albedoBuf[p] = Math.max(0, Math.min(255, Math.round(albedoBuf[p]! * ao)));
+        albedoBuf[p + 1] = Math.max(0, Math.min(255, Math.round(albedoBuf[p + 1]! * ao)));
+        albedoBuf[p + 2] = Math.max(0, Math.min(255, Math.round(albedoBuf[p + 2]! * ao)));
       }
     }
   };
@@ -347,12 +390,17 @@ export async function hydratePbrArrayPair(
     return Promise.all([loadTextureImage(pair.albedo), loadTextureImage(pair.normal)]).then(
       ([aImg, nImg]) => {
         if (opts?.isDisposed?.()) return;
+        const hasA = Boolean(aImg);
+        const hasN = Boolean(nImg);
         if (aImg) {
           rasterizeInto(aImg, albedoBuf, i);
           loadedCount++;
         }
         if (nImg) {
-          rasterizeInto(nImg, normalBuf, i, layerRough);
+          rasterizeInto(nImg, normalBuf, i);
+        }
+        if (hasA || hasN) {
+          synthesizeSliceCavityAndRoughness(i, layerRough, hasA, hasN);
         }
       },
     );

@@ -1,3 +1,5 @@
+import { buildSovereignCitadel } from "./kit/citadel";
+import { monumentTheatre } from "./kit/wonders";
 import {
   BoxGeometry,
   BufferAttribute,
@@ -7,9 +9,17 @@ import {
 import { buildTreeCypress, buildTreeBroadleaf, buildRockOutcrop } from "./mediterranean-trees";
 export { buildTreeCypress, buildTreeBroadleaf, buildRockOutcrop, buildDecorParkGarden } from "./mediterranean-trees";
 export { buildStonePine } from "./mediterranean-trees";
-import { buildProduction, colonnade, inhabitedRange, tiledRange, centeredBox } from "./workshops";
+import { buildFarm, buildFlaxField, buildClayPit, buildWoodlot } from "./kit/extractors-kit";
+export { buildFarm, buildFlaxField, buildClayPit, buildWoodlot };
+export { buildMegaExtractor, buildCitadelExtractor } from "./kit/extractors-kit";
+import {
+  addBillowingSail, addCurvedShipHull, cranePivot, derrick, freight, harborSilhouette, horrea, merchant,
+  southCrane, treadwheelCrane, weatherWaterline, wharf, type HarborBundle, type HarborTier,
+} from "./kit";
+import { smoothSailNormals } from "./kit/wharf";
 import { parcelSeed, type Masonry } from "../masonry";
-import { MeshComposer, PALETTE, PORT, PortBuilding, type Point } from "./builder";
+import { buildSculptedCourierGeometry } from "../street-life";
+import { MeshComposer, PALETTE, PORT, PortBuilding, TEX_LAYER, type Point } from "./builder";
 import type { AssetBundle, AssetRegistry } from "./types";
 
 export type ExtractorAndWorldAssetKey =
@@ -519,7 +529,7 @@ function addSculptedDraftHorse(c: MeshComposer, x: number, y: number, z: number)
       0.038,
       lLen + 0.04,
       6,
-      ACCENT.horseSock,
+      ACCENT.horseCoat,
       x + lx,
       y + (kneeY + 0.06) * 0.5,
       z + (kneeZ + hoofZ) * 0.5,
@@ -747,40 +757,60 @@ function addOrganicLeafCluster(
   seed = 0,
   topRatio = 0.64,
 ): void {
+  // Smooth multi-ring Mediterranean leaf canopy with upward-blended radial normals + TEX_LAYER.FOLIAGE (#950):
+  // eliminates flat-shaded 6-sided hexagonal pyramids & pointy triangle spikes!
+  const nSeg = Math.max(8, segs);
   const verts: number[] = [];
-  const pushTri = (a: [number, number, number], b: [number, number, number], d: [number, number, number]) => {
-    verts.push(a[0], a[1], a[2], b[0], b[1], b[2], d[0], d[1], d[2]);
+  const norms: number[] = [];
+  const uvs: number[] = [];
+  const rings = [
+    { r: 0.72, y: 0.14 },
+    { r: 1.00, y: 0.44 },
+    { r: Math.max(0.68, topRatio + 0.14), y: 0.76 },
+    { r: Math.max(0.32, topRatio * 0.56), y: 0.94 },
+  ];
+  const ptAt = (ringIdx: number, segIdx: number): [number, number, number] => {
+    const rr = rings[ringIdx]!;
+    const a = (segIdx / nSeg) * Math.PI * 2 + seed * 0.7 + ringIdx * 0.18;
+    const ripple = 0.93 + 0.10 * Math.sin(segIdx * 2.1 + seed * 1.9 + ringIdx * 0.9);
+    return [Math.cos(a) * rx * rr.r * ripple, h * rr.y, Math.sin(a) * rz * rr.r * ripple];
   };
-  const ringMid: [number, number, number][] = [];
-  const ringTop: [number, number, number][] = [];
-  for (let i = 0; i < segs; i++) {
-    const a = (i / segs) * Math.PI * 2 + seed * 0.7;
-    const jitter = 0.88 + 0.20 * Math.abs(Math.sin(i * 2.3 + seed * 1.9));
-    const jitterTop = 0.90 + 0.16 * Math.abs(Math.cos(i * 1.7 + seed * 2.4));
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    ringMid.push([ca * rx * jitter, h * 0.30, sa * rz * jitter]);
-    ringTop.push([ca * rx * topRatio * jitterTop, h * 0.74, sa * rz * topRatio * jitterTop]);
-  }
-  const bot: [number, number, number] = [0, 0, 0];
-  const apex: [number, number, number] = [Math.sin(seed) * rx * 0.06, h, Math.cos(seed) * rz * 0.06];
-  for (let i = 0; i < segs; i++) {
-    const n = (i + 1) % segs;
-    const m0 = ringMid[i]!;
-    const m1 = ringMid[n]!;
-    const t0 = ringTop[i]!;
-    const t1 = ringTop[n]!;
-    // Underside skirt (outward normal points down-out)
-    pushTri(bot, m0, m1);
-    // Mid-crown ruffled foliage facet band (outward normal points out-up)
-    pushTri(m0, t0, t1);
-    pushTri(m0, t1, m1);
-    // Sunlit upper dome cap (outward normal points up)
-    pushTri(t0, apex, t1);
+  const normAt = (p: [number, number, number]): [number, number, number] => {
+    const nx = p[0] / Math.max(0.05, rx * rx);
+    const ny = (p[1] - h * 0.34) / Math.max(0.05, h * h * 0.48) + 0.45 / Math.max(0.08, h);
+    const nz = p[2] / Math.max(0.05, rz * rz);
+    const l = Math.hypot(nx, ny, nz) || 1;
+    return [nx / l, ny / l, nz / l];
+  };
+  const pushSmoothTri = (a: [number, number, number], b: [number, number, number], d: [number, number, number]) => {
+    for (const p of [a, b, d]) {
+      verts.push(p[0], p[1], p[2]);
+      const nm = normAt(p);
+      norms.push(nm[0], nm[1], nm[2]);
+      uvs.push(p[0] * 0.55 + 0.5, p[2] * 0.55 + 0.5);
+    }
+  };
+  const bot: [number, number, number] = [0, h * 0.04, 0];
+  const apex: [number, number, number] = [Math.sin(seed) * rx * 0.04, h, Math.cos(seed) * rz * 0.04];
+  for (let i = 0; i < nSeg; i++) {
+    const n = (i + 1) % nSeg;
+    pushSmoothTri(bot, ptAt(0, i), ptAt(0, n));
+    for (let r = 0; r < rings.length - 1; r++) {
+      const a0 = ptAt(r, i);
+      const a1 = ptAt(r, n);
+      const b0 = ptAt(r + 1, i);
+      const b1 = ptAt(r + 1, n);
+      pushSmoothTri(a0, b0, b1);
+      pushSmoothTri(a0, b1, a1);
+    }
+    const top = rings.length - 1;
+    pushSmoothTri(ptAt(top, i), apex, ptAt(top, n));
   }
   const g = new BufferGeometry();
   g.setAttribute("position", new BufferAttribute(new Float32Array(verts), 3));
-  c.addGeometry(g, hex, { x, y, z }, { bottom: 0.86, top: 1.12, jitter: 0.035 });
+  g.setAttribute("normal", new BufferAttribute(new Float32Array(norms), 3));
+  g.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
+  c.addGeometry(g, hex, { x, y, z, texLayer: TEX_LAYER.FOLIAGE }, { bottom: 0.78, top: 1.14, jitter: 0.03 });
   g.dispose();
 }
 
@@ -873,20 +903,20 @@ function addCypressTree(c: MeshComposer, x: number, y: number, z: number, scale 
 // 1. EXTRACTORS (12 Assets)
 // ================================================================================
 
-function buildFarmL1(): AssetBundle { return buildProduction("farmL1", 6.8, 6.8, 2.8); }
-function buildFarmL2(): AssetBundle { return buildProduction("farmL2", 7.2, 7.2, 3.8); }
-function buildFarmL3(): AssetBundle { return buildProduction("farmL3", 7.6, 7.6, 5); }
-function buildFlaxFieldL1(): AssetBundle { return buildProduction("flaxFieldL1", 6.8, 6.8, 2.6); }
-function buildFlaxFieldL2(): AssetBundle { return buildProduction("flaxFieldL2", 7.2, 7.2, 3.6); }
-function buildFlaxFieldL3(): AssetBundle { return buildProduction("flaxFieldL3", 7.6, 7.6, 4.4); }
-function buildClayPitL1(): AssetBundle { return buildProduction("clayPitL1", 6.8, 6.8, 3); }
-function buildClayPitL2(): AssetBundle { return buildProduction("clayPitL2", 7.2, 7.2, 4.4, "bobY"); }
-function buildClayPitL3(): AssetBundle { return buildProduction("clayPitL3", 7.6, 7.6, 5.2, "bobY"); }
-function buildWoodlotL1(): AssetBundle { return buildProduction("woodlotL1", 6.8, 6.8, 4.8); }
-function buildWoodlotL2(): AssetBundle { return buildProduction("woodlotL2", 7.2, 7.2, 5.2); }
-function buildWoodlotL3(): AssetBundle { return buildProduction("woodlotL3", 7.6, 7.6, 5.6, "swayY"); }
-function buildCastle(): AssetBundle { return buildCapitolium("castle", 14, 14, 11.6); }
-function buildHarbor(): AssetBundle { return buildHorrea("harbor", 10, 8, 6); }
+function buildFarmL1(): AssetBundle { return buildFarm(1); }
+function buildFarmL2(): AssetBundle { return buildFarm(2); }
+function buildFarmL3(): AssetBundle { return buildFarm(3); }
+function buildFlaxFieldL1(): AssetBundle { return buildFlaxField(1); }
+function buildFlaxFieldL2(): AssetBundle { return buildFlaxField(2); }
+function buildFlaxFieldL3(): AssetBundle { return buildFlaxField(3); }
+function buildClayPitL1(): AssetBundle { return buildClayPit(1); }
+function buildClayPitL2(): AssetBundle { return buildClayPit(2); }
+function buildClayPitL3(): AssetBundle { return buildClayPit(3); }
+function buildWoodlotL1(): AssetBundle { return buildWoodlot(1); }
+function buildWoodlotL2(): AssetBundle { return buildWoodlot(2); }
+function buildWoodlotL3(): AssetBundle { return buildWoodlot(3); }
+function buildCastle(): AssetBundle { return buildSovereignCitadel(1); }
+function buildHarbor(): AssetBundle { return buildHorrea("harbor", 10, 8, 4.8); }
 function buildMonumentMarket(): AssetBundle { return buildMacellum(); }
 
 function buildMonumentTavern(): AssetBundle {
@@ -1816,137 +1846,7 @@ function buildStockpileYard(): AssetBundle {
   };
 }
 
-/**
- * Roman-Sumerpunk Two-Story Logistics Warehouse / Granary-Depot (`warehouse`, `4.6 × 3.8 × 3.4`, `body + roof`):
- * Unmistakable masonry-and-timber gable freight depot (`minY = 0.000`, `<= 1,550 tris`, ZERO Z-fighting!):
- * - Raised stepped dressed-limestone loading dock apron (`y = 0.00 -> 0.32`) with front freight steps.
- * - Tall two-story dressed-stone & half-timbered gable hall with **large dark-recessed arched double
- *   freight doors (`w=1.40, h=1.45`)** flanked by swung-open iron-strapped oak door leaves!
- * - Overhanging upper **loft loading hatch with projecting oak hoist gantry beam, iron pulley & hanging
- *   crate sling**, steeped faction-tinted gable clay roof (`roof`) & 360° buttressed/shuttered facades!
- * - Busy loading dock piled with wooden freight crates, banded barrels, tied grain sacks & a parked
- *   2-wheeled wooden hand-cart right in the loading bay!
- */
-export function buildWarehouse(): AssetBundle {
-  const b = new MeshComposer();
-  const r = new MeshComposer();
-
-  // 1. Raised Stepped Dressed-Limestone Loading Dock & Freight Apron (`y = 0.00 -> 0.32`, zero coplanar planes!)
-  b.box(4.48, 0.16, 3.66, PALETTE.stoneDark, 0, 0, 0);
-  b.box(4.28, 0.16, 3.46, PALETTE.stoneLight, 0, 0.16, -0.02);
-  // Wide front street loading step on +Z (`z = 1.62..1.86`, below upper dock `y = 0.32`)
-  b.box(1.86, 0.16, 0.24, PALETTE.plasterWarm, 0, 0, 1.74);
-
-  const deckY = 0.32;
-
-  // 2. Two-Story Stone & Half-Timbered Gable Warehouse Hall (`3.84 × 1.98 × 2.34`, centered at `z = -0.44`)
-  const hz = -0.44;
-  // Ground Story: Heavy Dressed Ashlar Limestone (`y = 0.32 -> 1.50`) with corner stone quoins
-  b.box(3.84, 1.18, 2.34, PALETTE.stoneMid, 0, deckY, hz);
-  for (const sx of [-1.86, 1.86]) {
-    for (const sz of [-1.55, 0.67]) {
-      b.box(0.28, 1.20, 0.28, PALETTE.stoneLight, sx, deckY, sz);
-    }
-  }
-  // Sturdy oak girder stringcourse (`y = 1.50 -> 1.62`) + Babylonian glazed-lapis civic band (`y = 1.62 -> 1.78`)
-  b.box(4.02, 0.12, 2.52, PALETTE.timberDark, 0, deckY + 1.18, hz);
-  b.box(3.92, 0.16, 2.42, ACCENT.lapisMid, 0, deckY + 1.30, hz);
-
-  // Upper Loft Story: Warm Cream Plaster & Heavy Dark-Oak Half-Timber Framing (`y = 1.78 -> 2.30`)
-  const loftY = deckY + 1.46; // 1.78
-  b.box(3.80, 0.52, 2.30, PALETTE.plasterCream, 0, loftY, hz);
-  for (const px of [-1.84, -0.78, 0.78, 1.84]) {
-    b.box(0.14, 0.56, 2.40, PALETTE.timberDark, px, loftY - 0.02, hz);
-  }
-  b.box(3.98, 0.10, 2.48, PALETTE.timberDark, 0, loftY + 0.48, hz);
-
-  // Front & Rear Solid Cream-Plaster Triangular Gable Pediment Walls (`y = 2.28 -> 3.24`, ridge along Z!)
-  b.gableRoof(2.30, 0.96, 3.80, PALETTE.plasterCream, 0, loftY + 0.50, hz, Math.PI / 2);
-  b.box(0.14, 0.86, 0.08, PALETTE.timberDark, 0, loftY + 0.54, hz + 1.17); // front gable king-post truss
-  b.box(0.14, 0.86, 0.08, PALETTE.timberDark, 0, loftY + 0.54, hz - 1.17); // rear gable king-post truss
-
-  // 360° Side & Rear Architectural Detail (recessed shuttered loft windows & stone buttresses!)
-  for (const sx of [-1.94, 1.94]) {
-    for (const wz of [-0.96, 0.08]) {
-      b.box(0.10, 0.42, 0.56, PALETTE.windowDark, sx, loftY + 0.06, wz);
-      b.box(0.14, 0.08, 0.66, PALETTE.timberDark, sx, loftY + 0.46, wz);
-    }
-    b.box(0.16, 1.16, 0.34, PALETTE.stoneLight, sx, deckY, hz);
-  }
-  for (const rx of [-1.06, 0.0, 1.06]) {
-    b.box(0.54, 0.42, 0.10, PALETTE.windowDark, rx, loftY + 0.06, hz - 1.18);
-    b.box(0.64, 0.08, 0.14, PALETTE.timberDark, rx, loftY + 0.46, hz - 1.19);
-    b.box(0.24, 1.16, 0.16, PALETTE.stoneLight, rx, deckY, hz - 1.20);
-  }
-
-  // 3. Large Dark-Recessed Arched Double Freight Doors (`w = 1.40, h = 1.45` on +Z facade, z = +0.75!)
-  b.box(1.42, 1.42, 0.16, PALETTE.windowDark, 0, deckY, 0.72); // deep dark warehouse interior bay
-  // Stone portal jamb piers + curved semicircular Roman stone arch crown & brass keystone!
-  for (const sx of [-0.84, 0.84]) {
-    b.box(0.28, 1.12, 0.30, PALETTE.plasterCream, sx, deckY, 0.76);
-  }
-  addRomanArch(b, 1.42, 0.52, 0.68, 0.28, PALETTE.plasterCream, 0, deckY + 1.02, 0.77, 0, 6);
-  b.box(0.20, 0.24, 0.32, ACCENT.brassBright, 0, deckY + 1.52, 0.78);
-  // Heavy iron-strapped oak double freight door leaves swung invitingly open flanking the bay!
-  for (const s of [-1, 1]) {
-    b.box(0.56, 1.14, 0.08, PALETTE.timberMid, s * 0.94, deckY + 0.02, 0.96, s * 0.58);
-    b.box(0.58, 0.08, 0.11, PALETTE.iron, s * 0.94, deckY + 0.30, 0.96, s * 0.58);
-    b.box(0.58, 0.08, 0.11, PALETTE.iron, s * 0.94, deckY + 0.86, 0.96, s * 0.58);
-  }
-
-  // 4. Overhanging Upper Loft Loading Hatch + Projecting Timber Hoist Gantry Beam & Hanging Cargo Sling!
-  b.box(0.92, 0.68, 0.14, PALETTE.windowDark, 0, loftY + 0.08, 0.72); // open dark loft loading hatch
-  b.box(1.06, 0.10, 0.18, PALETTE.timberDark, 0, loftY + 0.76, 0.74); // heavy timber lintel
-  b.box(1.06, 0.10, 0.22, PALETTE.timberMid, 0, loftY + 0.02, 0.76);  // projecting loading sill
-  // Open loft shutters flanking hatch
-  for (const s of [-1, 1]) {
-    b.box(0.32, 0.64, 0.07, PALETTE.timberLight, s * 0.64, loftY + 0.10, 0.78, s * 0.28);
-  }
-  // Projecting Oak Hoist Gantry Beam jutting cleanly from the front gable peak + Iron Pulley + Suspended Crate!
-  b.box(0.16, 0.16, 1.18, PALETTE.timberDark, 0, loftY + 1.04, 1.08); // main cantilevered hoist beam (`z = 0.49..1.67`)
-  addCenteredBox(b, 0.10, 0.56, 0.10, PALETTE.timberMid, 0, loftY + 0.86, 1.06, 0.78, 0, 0); // diagonal support strut
-  addCenteredCyl(b, 0.12, 0.12, 0.08, 7, PALETTE.iron, 0, loftY + 0.96, 1.54, 0, Math.PI / 2, 0); // pulley wheel
-  b.cyl(0.024, 0.024, 0.54, 5, PALETTE.clothCream, 0, loftY + 0.42, 1.54); // taut hoist rope
-  addCrate(b, 0.34, 0, loftY + 0.08, 1.54, 0.18); // hoisted cargo crate suspended cleanly mid-lift!
-
-  // 5. Overhanging Faction-Tinted Pitched Gable Clay Roof (`roof` mesh, true overhanging eaves over cream gable pediment!)
-  addCenteredBox(r, 2.38, 0.11, 2.74, PALETTE.whiteRoofBase, -1.06, loftY + 0.99, hz, 0, 0, 0.448);
-  addCenteredBox(r, 2.38, 0.11, 2.74, PALETTE.whiteRoofBase, 1.06, loftY + 0.99, hz, 0, 0, -0.448);
-  b.box(0.18, 0.12, 2.78, PALETTE.timberDark, 0, loftY + 1.47, hz); // stout oak ridge beam (maxY = 3.37 <= 3.40!)
-
-  // 6. Busy Raised Stone Loading Dock Apron: Crates, Barrels, Grain Sacks & Parked Wooden Hand-Cart!
-  // West Loading Dock (-X): Stacked wooden freight crates & bulging tied grain sacks
-  addCrate(b, 0.48, -1.66, deckY, 1.18, 0.08);
-  addCrate(b, 0.44, -1.14, deckY, 1.24, -0.10);
-  addCrate(b, 0.40, -1.42, deckY + 0.48, 1.20, 0.22);
-  addSack(b, 0.20, 0.46, PALETTE.clothCream, -1.78, deckY, 1.50);
-  addSack(b, 0.19, 0.42, PALETTE.thatch, -1.42, deckY, 1.54);
-
-  // East Loading Dock (+X): Iron-hooped oak wine barrels
-  addBarrel(b, 0.22, 0.54, 1.66, deckY, 1.16, false);
-  addBarrel(b, 0.22, 0.54, 1.22, deckY, 1.12, false);
-  addBarrel(b, 0.20, 0.50, 1.56, deckY, 1.50, true, 0.25);
-
-  // Parked 2-Wheeled Wooden Hand-Cart loaded with sacks & bricks cleanly inside Z <= 1.90!
-  const cx = 0.48;
-  const cz = 1.22;
-  for (const sx of [-0.28, 0.28]) {
-    addCenteredCyl(b, 0.17, 0.17, 0.06, 7, PALETTE.timberDark, cx + sx, deckY + 0.17, cz, 0, 0, Math.PI / 2);
-  }
-  b.box(0.50, 0.18, 0.62, PALETTE.timberMid, cx, deckY + 0.18, cz, -0.10); // cart bed
-  for (const sx of [-0.18, 0.18]) {
-    b.box(0.05, 0.05, 0.36, PALETTE.timberDark, cx + sx, deckY + 0.22, cz + 0.38, -0.10); // push handles (maxZ = 1.78 <= 1.90!)
-  }
-  addSack(b, 0.16, 0.34, PALETTE.strawGold, cx - 0.08, deckY + 0.36, cz - 0.04);
-  b.box(0.24, 0.16, 0.22, PALETTE.terracotta, cx + 0.12, deckY + 0.36, cz + 0.06, -0.10); // stacked clay bricks
-
-  return {
-    id: "warehouse",
-    body: b.build(),
-    roof: r.build(),
-    bounds: { width: 4.6, depth: 3.8, height: 3.4 },
-  };
-}
+export { warehouse as buildWarehouse } from "./kit/storage-kit";
 
 // ================================================================================
 // 4. ROUND 10 — CAESAR IV PARKS, PLAZAS, AQUEDUCTS, STREET DECOR, BARGE & CASTLE L3
@@ -2602,7 +2502,7 @@ export function buildRiverBarge(): AssetBundle {
   };
 }
 
-export function buildCastleL3(): AssetBundle { return buildCapitolium("castleL3", 17.2, 17.2, 25.5); }
+export function buildCastleL3(): AssetBundle { return buildSovereignCitadel(3); }
 // ================================================================================
 
 /**
@@ -2765,7 +2665,7 @@ function addSculptedRidingHorse(c: MeshComposer, x: number, y: number, z: number
       0.036,
       lLen + 0.04,
       6,
-      ACCENT.horseSock,
+      ACCENT.horseCoat,
       x + lx,
       y + (kneeY + hoofY + 0.06) * 0.5,
       z + (kneeZ + hoofZ) * 0.5,
@@ -2783,74 +2683,18 @@ function addSculptedRidingHorse(c: MeshComposer, x: number, y: number, z: number
 }
 
 /**
- * 1. Horseback Gift Courier / Envoy (`walkerHorseRider`, bounds `1.0 × 2.3 × 2.0`, `body + roof`):
- *    Sleek sculpted bay riding courser (NO wagon!) ridden by an upright cloaked Eridu envoy seated
- *    cleanly in a high-cantle leather saddle, holding taut reins + a gleaming gilded gift casket!
- *    `roof` layer = flowing courier cloak, cap & draped saddlecloth (dynamically tinted per sender agent).
+ * 1. Horseback Gift Courier / Envoy (`walkerHorseRider`, bounds `1.0 × 2.3 × 2.3`, `body + roof`):
+ *    Reuses Astra's sculpted Roman bay courser & rider from `street-life.ts` (bronze-rimmed leather cap,
+ *    billowing gold-trimmed cloak, leather dispatch satchel & taut reins), splitting neutral `roof`
+ *    cloak + saddlecloth so sender `instanceColor` tints cleanly per agent house.
  */
 export function buildWalkerHorseRider(): AssetBundle {
-  const b = new MeshComposer();
-  const r = new MeshComposer();
-
-  // Sculpted lively courser horse facing +Z, hooves cleanly grounded at y = 0.000
-  addSculptedRidingHorse(b, 0, 0, 0.04);
-
-  // Draped Agent-Tinted Saddlecloth (`roof`) + Brass Trim Hem (`>= 0.02u` clearance!) + Carved Leather Saddle (`body`)
-  r.box(0.42, 0.24, 0.52, PALETTE.whiteRoofBase, 0, 0.72, -0.01);
-  b.box(0.46, 0.045, 0.56, ACCENT.brassBright, 0, 0.68, -0.01);
-  // Leather saddle seat + raised front pommel & rear cantle cradling the rider cleanly
-  b.box(0.32, 0.08, 0.40, ACCENT.leatherBrown, 0, 0.92, -0.01);
-  b.box(0.30, 0.12, 0.08, ACCENT.leatherBrown, 0, 0.96, -0.18); // rear cantle
-  b.box(0.24, 0.10, 0.08, ACCENT.brassBright, 0, 0.96, 0.16);   // brass pommel
-
-  // Upright Cloaked Eridu Gift Courier seated solidly in saddle (seat y = 0.99, head peak y = 1.90 <= 2.0!)
-  // Straddling booted legs hugging horse flanks + brass stirrups
-  for (const sx of [-1, 1]) {
-    addCenteredBox(b, 0.10, 0.26, 0.12, PALETTE.timberDark, sx * 0.20, 0.88, 0.04, 0.34, 0, 0);
-    addCenteredBox(b, 0.09, 0.28, 0.10, ACCENT.leatherBrown, sx * 0.22, 0.68, 0.05, -0.22, 0, 0);
-    b.box(0.095, 0.07, 0.15, PALETTE.timberDark, sx * 0.22, 0.52, 0.05); // riding boot
-    b.box(0.03, 0.05, 0.09, ACCENT.brassBright, sx * 0.23, 0.50, 0.05);  // stirrup
-  }
-  // Envoy torso (warm cream-ivory tunic + lapis waist sash + proud front chest badge, >= 0.02u clearance!)
-  b.box(0.29, 0.44, 0.20, PALETTE.plasterCream, 0, 1.00, -0.02);
-  b.box(0.34, 0.08, 0.25, ACCENT.lapisDeep, 0, 1.04, -0.02);
-  b.box(0.10, 0.10, 0.04, ACCENT.brassBright, 0, 1.26, 0.10);
-
-  // Sweeping Agent-Tinted Courier Cloak (`roof`) billowing smoothly back over horse croup!
-  r.box(0.38, 0.12, 0.26, PALETTE.whiteRoofBase, 0, 1.36, -0.02); // shoulder mantle (+0.03u proud on all sides)
-  addCenteredBox(r, 0.38, 0.40, 0.055, PALETTE.whiteRoofBase, 0, 1.24, -0.20, 0.44, 0, 0); // upper flowing cape
-  addCenteredBox(r, 0.44, 0.34, 0.05, PALETTE.whiteRoofBase, 0, 1.03, -0.37, 0.68, 0, 0);  // trailing lower hem
-
-  // Sculpted Neck, Warm-Skin Head & Envoy Plumed Cap (`roof` + proud gold band)
-  b.cyl(0.052, 0.062, 0.07, 6, ACCENT.skinWarm, 0, 1.44, 0.00);
-  b.cyl(0.102, 0.096, 0.17, 6, ACCENT.skinWarm, 0, 1.50, 0.01);
-  b.box(0.17, 0.12, 0.13, ACCENT.hairDark, 0, 1.53, -0.03);
-  r.cyl(0.122, 0.132, 0.10, 6, PALETTE.whiteRoofBase, 0, 1.66, 0.00); // courier cap
-  b.cyl(0.148, 0.148, 0.035, 6, ACCENT.brassBright, 0, 1.64, 0.00);  // gold cap band (+0.02u proud!)
-  addCenteredBox(b, 0.042, 0.21, 0.068, ACCENT.brassBright, 0, 1.78, -0.05, -0.42, 0, 0); // envoy feather crest
-
-  // Left Arm reaching forward holding twin taut dark leather reins to the horse's brass bridle bit!
-  addCenteredBox(b, 0.09, 0.30, 0.09, PALETTE.plasterCream, -0.18, 1.26, 0.10, -0.78, 0, 0);
-  b.box(0.08, 0.08, 0.08, ACCENT.skinWarm, -0.15, 1.14, 0.24);
-  // Twin taut leather reins running straight from courier's left hand (-0.15, 1.18, 0.24) to horse bit (±0.075, 1.05, 0.71)!
-  addCenteredBox(b, 0.022, 0.49, 0.022, PALETTE.timberDark, -0.11, 1.115, 0.475, -1.30, 0, 0.16);
-  addCenteredBox(b, 0.022, 0.52, 0.022, PALETTE.timberDark, -0.035, 1.115, 0.475, -1.30, 0, -0.44);
-
-  // Right Arm proudly cradling a Gleaming Gilded Gift Casket & Crimson Ribbon (`+X/+Z`, >= 0.02u ribbon clearance!)
-  addCenteredBox(b, 0.09, 0.28, 0.09, PALETTE.plasterCream, 0.19, 1.27, 0.09, -0.68, 0, 0);
-  b.box(0.08, 0.08, 0.08, ACCENT.skinWarm, 0.21, 1.18, 0.21);
-  // Jeweled Burnished-Gold Gift Coffer + Proud Crimson Ribbons + Rolled Cream Dispatch Scroll!
-  b.box(0.20, 0.15, 0.16, ACCENT.brassBright, 0.22, 1.20, 0.22, -0.14);
-  b.box(0.245, 0.048, 0.205, PALETTE.clothCrimson, 0.22, 1.255, 0.22, -0.14);
-  b.box(0.06, 0.19, 0.21, PALETTE.clothCrimson, 0.22, 1.18, 0.22, -0.14);
-  b.box(0.07, 0.055, 0.06, PALETTE.hearthGlow, 0.22, 1.37, 0.22); // bright golden clasp gem
-  addCenteredCyl(b, 0.032, 0.032, 0.22, 5, PALETTE.clothCream, 0.16, 1.40, 0.18, 0, 0.2, 0.95); // dispatch scroll
-
+  const sculpted = buildSculptedCourierGeometry();
   return {
     id: "walkerHorseRider",
-    body: b.build(),
-    roof: r.build(),
-    bounds: { width: 1.0, depth: 2.3, height: 2.0 },
+    body: sculpted.body,
+    roof: sculpted.roof,
+    bounds: sculpted.bounds,
   };
 }
 
@@ -3044,9 +2888,11 @@ export function buildWalkerNoble(): AssetBundle {
 export function buildRuralOrchardPlot(): AssetBundle {
   const b = new MeshComposer();
 
-  // Rich plowed Mediterranean terracotta-loam earth parcel + sunlit grass shoulder
-  b.box(5.26, 0.08, 5.26, ACCENT.soilWarm, 0, 0, 0);
-  b.box(4.82, 0.05, 4.82, PALETTE.soilDark, 0, 0.06, 0);
+  // Rich textured Mediterranean loam earth parcel + sunlit grass shoulder (TEX_LAYER.MEADOW, #950!)
+  b.setTexLayer(TEX_LAYER.MEADOW);
+  b.box(5.26, 0.08, 5.26, 0x7e6b4f, 0, 0, 0);
+  b.box(4.82, 0.05, 4.82, 0x6e543d, 0, 0.06, 0);
+  b.setTexLayer(TEX_LAYER.TRAVERTINE);
 
   // Low rustic Mediterranean dry-stone perimeter wall with open rustic entry gate on +Z!
   const wH = 0.34;
@@ -3081,6 +2927,7 @@ export function buildRuralOrchardPlot(): AssetBundle {
   }
 
   // 3 Sunlit Grapevine Trellis Rows in the South-East quadrant laden with sculpted foliage & purple grape clusters!
+  b.setTexLayer(TEX_LAYER.NONE);
   for (const vz of [0.22, 1.02, 1.80]) {
     // Low plowed furrow bed
     b.box(2.12, 0.12, 0.42, ACCENT.soilWarm, 1.12, 0.08, vz);
@@ -3091,8 +2938,9 @@ export function buildRuralOrchardPlot(): AssetBundle {
     b.box(1.98, 0.06, 0.06, PALETTE.timberMid, 1.12, 0.86, vz);
     // Sculpted multi-tuft vine foliage + hanging purple grape clusters!
     addSculptedHedgeRow(b, 1.12, 0.56, vz, 1.88, 0.36, 0.56, { maxTufts: 4, bright: vz > 1.0 });
+    // Rounded grape clusters hanging beneath the vine trellis (zero blocky cubes, #950!)
     for (const gx of [0.46, 0.96, 1.46, 1.84]) {
-      b.box(0.14, 0.18, 0.38, PALETTE.grapePurple, gx, 0.58, vz);
+      b.dodeca(0.11, PALETTE.grapePurple, gx, 0.64, vz, 0.95, 1.25, 0.95);
     }
   }
   // Woven wicker grape-harvest basket resting beside the front entry gate
@@ -3388,147 +3236,9 @@ function eagle(b: MeshComposer, x: number, y: number, z: number, size: number) {
   }
 }
 
-/** Truncated meridians leave a real oculus. No pole triangles or buried hemisphere. */
-function pantheon(p: PortBuilding, z: number, y: number, radius: number, rise: number, bronze: boolean) {
-  const b = p.body, shell = bronze ? b : p.roof;
-  const n = bronze ? 32 : 24, rows = 6;
-  const point = (i:number,j:number,offset=0): Point => {
-    const theta=i*2*Math.PI/n, phi=j*Math.acos(0.21)/rows;
-    const r=(radius+offset)*Math.cos(phi);
-    return [r*Math.sin(theta),y+(rise+offset)*Math.sin(phi),z+r*Math.cos(theta)];
-  };
-  for (let i=0;i<n;i++) {
-    for(let j=0;j<rows;j++) {
-      shell.face(bronze ? (i%2 ? 0x608574 : PORT.patina) : PORT.white,
-        point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1));
-      if (i%2===0) {
-        const a=point(i-0.09,j,0.012), c=point(i,j,radius*0.037), e=point(i+0.09,j,0.012);
-        const f=point(i-0.09,j+1,0.012), g=point(i,j+1,radius*0.037), k=point(i+0.09,j+1,0.012);
-        b.face(PORT.bronze,a,c,g,f).face(PORT.gilt,c,e,k,g);
-      }
-    }
-  }
-  const capY = point(0,rows)[1], lamp = radius*0.235;
-  // A true hollow curb joins the exposed opening and the lantern posts.
-  for(let i=0;i<n;i++) {
-    const rim = (k:number,dy:number,r:number):Point => [Math.sin(k*2*Math.PI/n)*r,capY+dy,z+Math.cos(k*2*Math.PI/n)*r];
-    b.face(PORT.bronze,rim(i,-0.09,lamp*1.14),rim(i+1,-0.09,lamp*1.14),rim(i+1,0.14,lamp*1.14),rim(i,0.14,lamp*1.14));
-    b.face(PORT.gilt,rim(i,0.14,lamp*1.14),rim(i+1,0.14,lamp*1.14),rim(i+1,0.14,lamp*0.76),rim(i,0.14,lamp*0.76));
-  }
-  for (let j=0;j<8;j++) {
-    const a=j*Math.PI/4;
-    b.box(lamp*0.145,lamp*1.08,lamp*0.145,PORT.bronze,Math.sin(a)*lamp,capY+0.1,z+Math.cos(a)*lamp,a);
-  }
-  b.cyl(lamp*1.19,lamp*1.19,0.15,8,PORT.gilt,0,capY+lamp*1.08,z);
-  b.cyl(lamp*0.38,lamp*1.22,lamp*0.47,8,PORT.bronze,0,capY+lamp*1.08+0.15,z);
-  return capY+lamp*1.55+0.15;
-}
-
-export function buildCapitolium(id: string, w: number, d: number, h: number): AssetBundle {
-  const p = new PortBuilding(id,w,d,h), b = p.body;
-  const level = Number(id.split("L")[1] ?? 2), early = level<=2;
-  const high = level>=8, dome = high || level===3;
-  const platform = h*(early ? 0.235 : 0.30), step = platform/3;
-  for(let j=0;j<3;j++) {
-    const width=w*(0.99-j*0.077), depth=d*(0.89-j*0.067), y=j*step;
-    const z=-d*0.050, front=z+depth/2;
-    b.box(width,step*0.85,depth, j===0 ? PORT.base : PORT.stone,0,y,z);
-    b.box(width*1.003,step*0.055,depth+0.04,PORT.lapis,0,y+step*0.85,z);
-    b.box(width*1.009,step*0.095,depth+0.1,PORT.cornice,0,y+step*0.905,z);
-    if (!early) for (const s of [-1,1]) {
-      for (let k=0;k<6;k++) {
-        const tz=z+(k-2.5)*depth/6;
-        p.panel(s*(width/2+0.012),y+step*0.16,tz,depth*0.091,step*0.52,0x897460,s*Math.PI/2);
-        b.box(0.16,step*0.85,0.24,PORT.shade,s*width/2,y,tz-depth*0.066);
-      }
-      for (const t of [0.26,0.38]) {
-        p.panel(s*width*t,y+step*0.16,front+0.018,width*0.06,step*0.54,0x897460);
-        b.box(width*0.075,0.12,0.24,PORT.cornice,s*width*t,y+step*0.7,front+0.055);
-      }
-    }
-  }
-  // One flight per setback, clear of the podium risers.
-  for (let j=0;j<3;j++) {
-    const start = j===0 ? d*0.495 : d*(0.395-(j-1)*0.0335);
-    const end = d*(0.395-j*0.0335);
-    const count = early ? 3 : 5;
-    for (let i=0;i<count;i++) {
-      const run=(start-end)/count;
-      b.box(w*(0.355-j*0.024),step*(j+(i+1)/count),run,PORT.shade,0,0,start-(i+0.5)*run);
-    }
-  }
-  const front = d*0.302, rear = -d*0.38, inner = d*0.117;
-  const mainW = w*0.693, top = early ? h*0.705 : h*(high ? 0.627 : 0.644);
-  const height = top-platform, z = (inner+rear)/2;
-  b.box(w*0.498,height,inner-rear,PORT.cream,0,platform,z);
-  p.door(0,platform,inner,w*0.152,height*0.73,true);
-  for(const s of [-1,1]) {
-    b.box(w*0.049,height*0.64,0.13,PORT.red,s*w*0.177,platform+height*0.22,inner+0.07);
-    for(let i=0;i<5;i++) {
-      const tz=rear+(inner-rear)*(i+0.55)/5;
-      p.column(s*w*0.291,platform,tz,height-w*0.052,w*0.017,true);
-      p.panel(s*w*0.25,platform+height*0.19,tz,w*0.057,height*0.57,PALETTE.windowGlass,s*Math.PI/2);
-    }
-  }
-  b.box(mainW*0.96,w*0.052,inner-rear+0.5,PORT.shade,0,top-w*0.052,z);
-  b.box(mainW*0.98,w*0.013,inner-rear+0.52,PORT.lapis,0,top-w*0.039,z);
-  const rise = mainW*(early?0.192:0.201);
-  p.portico(0,platform,front,mainW,height,front-inner+0.15,6,true,rise);
-  b.box(mainW,0.28,inner-rear+0.57,PORT.cornice,0,top,z);
-  // Small bronze tripods and clipped laurels mark the processional ascent.
-  for (const side of [-1,1]) {
-    for(let j=0;j<3;j++) {
-      const bx=side*w*(0.38-j*0.011), bz=d*(0.369-j*0.0335), by=step*(j+1);
-      const size=w*0.022;
-      b.box(size*1.6,size*0.76,size*1.6,PORT.shade,bx,by,bz);
-      b.dodeca(size,0x657847,bx,by+size*1.34,bz,1.03,1.35,1.03);
-    }
-    const bx=side*w*0.194, bz=d*0.295;
-    b.cyl(0.15,0.24,0.83,6,PORT.bronze,bx,platform,bz);
-    b.cyl(0.39,0.16,0.26,8,PORT.gilt,bx,platform+0.83,bz);
-    b.cone(0.2,0.41,6,0xc55d2d,bx,platform+1.09,bz);
-  }
-  const drumR = w*(high?0.299:0.264), drumZ = -d*0.118;
-  const finial = high ? 1.53 : 1.12;
-  if (dome) {
-    const rise = drumR*0.83;
-    const spring = h - finial - 0.19 - drumR*0.235*1.55 - rise*Math.sqrt(1-0.21**2);
-    const drumH = spring-top;
-    b.cyl(drumR,drumR,drumH,10,PORT.stone,0,top,drumZ);
-    for (let i=0;i<10;i++) {
-      const a=(i+0.5)*Math.PI/5, rad=drumR*0.954;
-      p.panel(Math.sin(a)*rad,top+drumH*0.2,drumZ+Math.cos(a)*rad,drumR*0.25,drumH*0.6,PORT.recess,a);
-      b.box(drumR*0.37,0.16,0.29,PORT.cornice,Math.sin(a)*rad,top+drumH*0.8,drumZ+Math.cos(a)*rad,a);
-      b.box(0.25,drumH,0.23,PORT.shade,Math.sin(i*Math.PI/5)*drumR,top,drumZ+Math.cos(i*Math.PI/5)*drumR,i*Math.PI/5);
-    }
-    b.cyl(drumR*1.025,drumR*1.025,0.15,10,PORT.lapis,0,spring-0.37,drumZ);
-    b.cyl(drumR*1.065,drumR*1.04,0.23,10,PORT.bronze,0,spring-0.22,drumZ);
-    const apex = pantheon(p,drumZ,spring,drumR,rise,high);
-    eagle(b,0,apex,drumZ,finial);
-  } else if (early) {
-    p.roof.hipRoof(mainW,rise,inner-rear+0.47,mainW*0.52,0.13,PORT.white,0,top+0.28,z);
-    b.cyl(0.05,0.08,h-top-rise-0.15,6,PORT.bronze,0,top+rise+0.15,z);
-    const flag = new MeshComposer();
-    flag.box(1.46,0.58,0.06,PORT.red,0.73,-0.58);
-    flag.box(0.21,0.58,0.07,PORT.gilt,1.39,-0.58);
-    return p.finish({mode:"swayY",pivot:[0,h-0.04,z],geometry:flag.build()});
-  } else {
-    const atticW = w*0.477, atticH = h-top-3.63;
-    b.box(atticW,atticH,atticW,PORT.cream,0,top,drumZ);
-    for(let side=0;side<4;side++) {
-      const a=side*Math.PI/2, c=Math.cos(a), s=Math.sin(a);
-      for(let i=-2;i<=2;i++) {
-        const off=i*atticW/5.5;
-        p.panel(s*(atticW/2+0.015)+c*off,top+atticH*0.25,drumZ+c*(atticW/2+0.015)-s*off,
-          atticW*0.086,atticH*0.55,PORT.recess,a);
-        p.column(s*atticW*0.54+c*off,top+0.26,drumZ+c*atticW*0.54-s*off,atticH-0.26,0.19,level>=6);
-      }
-    }
-    b.box(atticW*1.16,0.29,atticW*1.16,PORT.cornice,0,top+atticH,drumZ);
-    p.roof.hipRoof(atticW*1.18,2.18,atticW*1.18,1.22,1.22,PORT.white,0,top+atticH+0.29,drumZ);
-    eagle(b,0,h-1.16,drumZ,1.15);
-  }
-  return p.finish();
+/** Retain the public factory for callers with pre-Set C lot dimensions. */
+export function buildCapitolium(id: string, _w: number, _d: number, _h: number): AssetBundle {
+  return buildSovereignCitadel(Number(id.split("L")[1] ?? 1));
 }
 
 function buildPeripteros() {
@@ -3612,150 +3322,42 @@ function buildMacellum() {
   return p.finish();
 }
 
-/** The horrea face an open loading court. The working crane stands clear of both eaves. */
-// The beacon effect in riverfront.place() uses these *unscaled* pier-local
-// coordinates. Nothing opaque crosses the lantern between sill and lintel.
-function pharos(p:PortBuilding,base:number,tier:number) {
-  const b=p.body, imperial=tier===10, lit=tier>=7;
-  const x=imperial?-4.22:-4.18, z=imperial?-2.48:-2.42;
-  const sill=imperial?7.14:lit?5.8:tier===4?4.72:3.85;
-  const lintel=imperial?8.56:lit?7:sill+.974;
-  const radius=imperial?1.31:lit?1.166:tier===4?1.044:.795;
-  const at=(i:number,r:number,y:number):Point=>[x+Math.sin(i*Math.PI/4)*r,y,z+Math.cos(i*Math.PI/4)*r];
-  function drum(y:number,upper:number,lo:number,hi:number,color:number,cap=false) {
-    for(let i=0;i<8;i++) {
-      const a=at(i,hi,upper),c=at(i+1,hi,upper);
-      b.face(color,at(i,lo,y),at(i+1,lo,y),c,a);
-      if(cap)b.face(color,[x,upper,z],a,c);
+/** Local -X is the river. The movable part is authored around its own turntable. */
+export function buildHorrea(id: string, w: number, d: number, h: number): HarborBundle {
+  const tier = Number(id.split("L")[1] ?? 1) as HarborTier;
+  const pivot = cranePivot(tier, d);
+  const compose = (detail: 0 | 1) => {
+    const p = new PortBuilding(id, w, d, h);
+    const { body, roof } = p;
+    wharf(body, w, d, tier, detail);
+    horrea(body, roof, tier, detail);
+    if (!detail) freight(body, tier);
+    if (tier >= 7) {
+      addCurvedShipHull(body, merchant.x, merchant.z, detail, tier === 12 ? undefined : d / 2 - 0.215);
+      addBillowingSail(body, merchant.x, merchant.z, detail);
     }
+    if (tier === 12) treadwheelCrane(body, ...southCrane, 1.52, detail);
+    return p;
+  };
+  // The animated pool stays visible at middle distance. Only the survey proxy bakes in the jib.
+  const arm = new MeshComposer();
+  if (tier === 1) derrick(arm);
+  else treadwheelCrane(arm, 0, 0, 0, 1.56);
+  const hero = compose(0).finish({ mode: "swayY", pivot, geometry: arm.build() });
+  const middle = compose(1);
+  const lod1 = { body: middle.body.build(), roof: middle.roof.build() };
+  const lod2 = harborSilhouette(tier, w, d, pivot);
+  for (const lod of [hero, lod1, lod2]) {
+    weatherWaterline(lod.body);
+    if (tier >= 7) smoothSailNormals(lod.body);
   }
-  const landing=base+(sill-base)*.55;
-  const wide=radius*.958,neck=radius*.72;
-  b.box(wide*2,.227,wide*2,PORT.base,x,base,z);
-  b.box(wide*1.88,landing-base-.19,wide*1.88,PORT.stone,x,base+.19,z);
-  b.box(wide*1.99,.155,wide*1.99,PORT.lapis,x,landing-.18,z);
-  b.box(radius*2,.131,radius*2,PORT.cornice,x,landing-.052,z);
-  drum(landing+.07,sill-.314,wide*.91,neck,0xe6ca96);
-  drum(sill-.315,sill-.21,neck,radius*.98,PORT.shade);
-  drum(sill-.21,sill-.084,radius*.98,radius*.98,PORT.lapis);
-  drum(sill-.084,sill,radius,radius,PORT.cornice,true);
-  for(let side=0;side<4;side++) {
-    const a=side*Math.PI/2,s=Math.sin(a),c=Math.cos(a),r=wide*.94;
-    const px=x+s*r,pz=z+c*r;
-    const height=landing-base;
-    p.panel(px+s*.012,base+.48,pz+c*.012,r*.45,height*.535,PALETTE.windowGlass,a);
-    b.box(r*.648,.11,.158,PORT.shade,px,base+.39,pz,a);
-    if(tier>=4) {
-      p.arch(px,base+.48+height*.535,pz,r*.229,.154,a,5,false);
-      for(const dir of [-1,1]) {
-        b.box(.139,height-.394,.132,PORT.shade,px+c*r*.886*dir,base+.219,pz-s*r*.886*dir,a);
-      }
+  hero.body.addEventListener("dispose", () => {
+    for (const lod of [lod1, lod2]) {
+      lod.body.dispose();
+      lod.roof.dispose();
     }
-  }
-  for(let i=0;i<8;i++) {
-    const a=(i+.5)*Math.PI/4;
-    const [px,,pz]=at(i+.5,wide*.788,0);
-    if(tier>=4||i%2===0) {
-      const hh=(sill-landing)*.391;
-      centeredBox(b,.167,hh,.093,PORT.recess,px,landing+(sill-landing)*.442,pz,-.055,a);
-    }
-    const [cx,,cz]=at(i+.5,lit?(imperial?1.043:.961):radius*.769,0);
-    if(lit)p.column(cx,sill,cz,lintel-sill,imperial?.104:.094,imperial);
-    else if(i%2===0)b.box(.145,lintel-sill,.145,PORT.stone,cx,sill,cz,a);
-  }
-  if(!lit) {
-    b.cyl(.285,.173,.458,6,PORT.bronze,x,sill,z);
-    b.dome(.232,6,PALETTE.hearthGlow,x,sill+.444,z);
-  }
-  drum(lintel,lintel+.137,radius,radius,PORT.cornice,true);
-  drum(lintel+.137,lintel+.21,radius,radius*.948,PORT.bronze,true);
-  const y=lintel+.21,crown=p.h-.434, rise=crown-y;
-  // A segmented copper cap with raised standing seams. Each rib follows
-  // precisely the same profile as the panels below it.
-  for(let i=0;i<8;i++) {
-    const n=lit?5:3;
-    const point=(j:number,k:number,lift=0):Point=>{
-      const a=k/n*1.426;
-      return at(j,Math.cos(a)*radius*.936+lift,y+rise*Math.sin(a)+lift);
-    };
-    for(let j=0;j<n;j++) {
-      b.face(i%2?0x38766e:PORT.patina,point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1));
-      if(lit) for(const side of [-1,1]) {
-        const a=point(i+side*.044,j),c=point(i+side*.044,j+1),k=point(i,j,.041),l=point(i,j+1,.041);
-        if(side>0)b.face(PORT.gilt,k,a,c,l);
-        else b.face(PORT.bronze,a,k,l,c);
-      }
-    }
-  }
-  b.cyl(.112,.209,.154,8,PORT.bronze,x,crown-.042,z);
-  b.cone(.125,.318,8,PORT.gilt,x,crown+.11,z);
-}
-
-export function buildHorrea(id:string,w:number,d:number,h:number):AssetBundle {
-  const p=new PortBuilding(id,w,d,h),b=p.body;
-  const level=Number(id.split("L")[1]??1), early=level===1, grand=level>=7;
-  const base=.422, hall={x:w*.123,z:-d*.144,w:w*.588,d:d*.477};
-  const eaves=early?3.381:level===4?4.561:level===7?4.948:5.687;
-  b.box(w*.99,base-.093,d*.984,0x897259);
-  b.box(w*.994,.093,d*.991,PORT.base,0,base-.093);
-  // Boardwalk on the river side, ashlar quay on the inland side.
-  for(let i=0;i<18;i++) {
-    const z=d*.976*(i/18-.5),end=z+d*.053;
-    b.face(i%3===0?0x935e3b:0xaf8055,[-w*.49,base+.005,z],[-w*.49,base+.005,end],
-      [-w*.188,base+.005,end],[-w*.188,base+.005,z]);
-  }
-  inhabitedRange(p,hall,base,eaves,{floors:early?1:2,bays:grand?4:early?2:3,
-    returns:grand?3:early?1:2,entry:true,rearDoor:grand,color:0xe6b77d,
-    shutters:0x35675e,accent:grand?PORT.lapis:PORT.cedar,compact:!grand,pilasters:grand});
-  tiledRange(p,hall,eaves,eaves+(early?.994:1.273),level===4?2:0,!grand);
-  const porch=early?eaves-.112:(eaves+base)/2;
-  colonnade(p,hall,0,base,porch,hall.w*.824,1.08,early?2:3,true,level===10);
-  if(grand) {
-    colonnade(p,hall,2,base,porch,hall.w*.848,.885,3,true);
-    for(const dir of [-1,1]) {
-      const x=hall.x+dir*hall.w*.341;
-      b.box(.18,.84,.18,PORT.stone,x,porch,hall.z+hall.d/2+.931);
-      b.box(.66,.283,.142,PORT.lapis,x,porch+.52,hall.z+hall.d/2+.931);
-    }
-    b.box(hall.w*.853,.085,.098,PORT.bronze,hall.x,porch+.535,hall.z+hall.d/2+.934);
-    for(let i=0;i<11;i++)b.box(.059,.554,.061,PORT.bronze,hall.x+hall.w*.084*(i-5),porch,hall.z+hall.d/2+.934);
-  }
-  pharos(p,base,level);
-
-  // The crane's pivot sits in the fork of the mast. Keep the whole sweep
-  // clear of the lighthouse and the eaves of the customs loggia.
-  const mx=-w*.322,mz=d*.273, top=h*.624,reach=w*.207;
-  b.box(.29,top-base,.29,PORT.cedar,mx,base,mz);
-  b.box(.662,.324,.662,PORT.shade,mx,base,mz);
-  b.box(.365,.159,.36,PORT.bronze,mx,top-.264,mz);
-  const arm=new MeshComposer(),jib=early?b:arm;
-  const ax=early?mx:0,ay=early?top:0,az=early?mz:0;
-  jib.box(reach+.81,.174,.205,PORT.cedar,ax+reach/2-.229,ay-.097,az);
-  jib.box(.378,.44,.416,PORT.shade,ax-.446,ay-.398,az);
-  addCenteredBox(jib,.13,Math.hypot(reach*.74,1.12),.132,0x8c5938,ax+reach*.37,ay-.614,az,0,0,-Math.atan2(reach*.74,1.12));
-  jib.box(.042,top*.526,.042,PORT.recess,ax+reach,ay-top*.526,az);
-  const hook=early?0:-top*.526;
-  arm.box(.609,.485,.566,0xb47c4d,early?0:reach,hook-.448);
-  for(const s of [-1,1])arm.box(.056,.496,.58,PORT.cedar,(early?0:reach)+s*.175,hook-.448);
-  const crates=early?2:grand?6:4;
-  for(let i=0;i<crates;i++) {
-    const x=w*.223+.577*(i%3),y=base+.539*Math.floor(i/3),z=d*.35;
-    b.box(.54,.536,.517,0xae7643,x,y,z);
-    for(const s of [-1,1])b.box(.05,.539,.541,PORT.cedar,x+s*.192,y,z);
-  }
-  const bx=w*.403,bz=d*.265;
-  b.cyl(.306,.314,.695,6,0x895133,bx,base,bz);
-  for(const y of [.107,.524])b.cyl(.328,.328,.068,6,PALETTE.iron,bx,base+y,bz);
-  for(let i=0;i<(early?1:3);i++) {
-    const x=w*.056+i*.4;
-    b.cyl(.182,.092,.441,5,PORT.tile,x,base,d*.392);
-    b.cyl(.071,.182,.195,5,0xd78b56,x,base+.44,d*.392);
-  }
-  if(!early)for(const z of [-.04,.138,.416]) {
-    b.box(.246,.803,.242,PORT.cedar,-w*.476,0,z*d);
-    b.box(.265,.106,.261,PORT.bronze,-w*.476,.701,z*d);
-  }
-  return p.finish({mode:early?"bobY":"swayY",pivot:early?[mx+reach,top*.474,mz]:[mx,top,mz],geometry:arm.build()});
+  });
+  return { ...hero, lod1, lod2 };
 }
 
 /** A standalone gateway uses the same placement envelope as the old bridgehead plinth. */
@@ -3781,33 +3383,4 @@ export function buildTriumphalArch(): AssetBundle {
 }
 
 /** Eight curved seating rows, three radial stair aisles and a two-storey scaenae frons. */
-export function buildRomanTheatre(): AssetBundle {
-  const p=new PortBuilding("monumentTheatre",8,6.6,4.8), b=p.body;
-  const n=20;
-  const seat = (i:number,r:number,y:number):Point => [r*Math.cos(i*Math.PI/n),y,-0.83+r*Math.sin(i*Math.PI/n)];
-  b.cyl(1.48,1.52,0.18,10,PORT.shade,0,0,-0.71);
-  for(let i=0;i<n;i++) {
-    for(let j=0;j<8;j++) {
-      const r=1.28+j*0.33, y=0.18+j*0.244;
-      const stone=(i===4||i===9||i===15) ? PORT.base : j%2 ? PORT.stone : 0xdbcaaa;
-      b.face(PORT.base,seat(i,r,y),seat(i+1,r,y),seat(i+1,r,y+0.244),seat(i,r,y+0.244));
-      b.face(stone,seat(i,r,y+0.244),seat(i+1,r,y+0.244),seat(i+1,r+0.33,y+0.244),seat(i,r+0.33,y+0.244));
-    }
-    b.face(PORT.shade,seat(i,3.92,0),seat(i,3.92,2.132),seat(i+1,3.92,2.132),seat(i+1,3.92,0));
-    const a=(i+0.5)*Math.PI/n;
-    b.box(0.12,2.12,0.12,PORT.stone,Math.cos(a)*3.91,0,-0.83+Math.sin(a)*3.91,-a);
-  }
-  b.box(7.84,0.39,2.04,PORT.shade,0,0,-1.84);
-  b.box(7.62,3.29,1.34,0xbc7751,0,0.39,-2.33);
-  for(let i=-2;i<=2;i++) {
-    p.door(i*1.42,0.39,-1.66,0.76,1.57,true);
-    p.panel(i*1.42,2.58,-1.65,0.61,0.77,PORT.recess);
-  }
-  for(const y of [0.39,2.19]) {
-    for(let i=0;i<6;i++) p.column((i-2.5)*1.42,y,-1.43,y<1?1.62:1.31,0.103,y<1);
-    b.box(7.74,0.18,1.96,PORT.cornice,0,y<1?2.01:3.5,-2.2);
-  }
-  p.roof.gableRoof(7.93,0.61,2.05,PORT.white,0,3.68,-2.2);
-  p.pediment(0,3.68,-1.03,3.18,1.42,0.86);
-  return p.finish();
-}
+export function buildRomanTheatre(): AssetBundle { return monumentTheatre(); }

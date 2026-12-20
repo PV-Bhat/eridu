@@ -589,11 +589,11 @@ function makeClassicMaxedRunOption(): RunOption {
     modelId: "classic-eridu-metropolis",
     modelName: CLASSIC_MAXED_CITY_NAME,
     labId: "synthetic",
-    labName: "Classic Eridu · L10 Max",
+    labName: `Classic Eridu · L${MAX_BUILDING_LEVEL} Max`,
     labLogo: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
     labColor: "#d4a44e",
     displayTitle: CLASSIC_MAXED_CITY_NAME,
-    scenario: "12 districts · L10 Max",
+    scenario: `12 districts · L${MAX_BUILDING_LEVEL} Max`,
     finalScore: 324_000,
     isSmoke: false,
     highestTier: MAX_BUILDING_LEVEL,
@@ -3151,10 +3151,10 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
 }
 
 /**
- * Deterministic generator for the flagship Handcrafted Classic ERiDU L1–L10 Showcase City (`synthetic:max-eridu` — Eridu Grand Metropolis):
- *   - Days 96..100: 100% maxed-out Classic ERiDU L10 metropolis (~380 total buildings across 12 thriving awake districts
- *     covering all 12 handcrafted roles at L10, Sovereign Citadel L10, L10 carts & steam-trams, all 6 civic monuments built).
- *   - Days 1..95: Smoothly evolves L1 -> L10 (`eraLevel = Math.min(10, 1 + Math.floor(((day - 1) / 94) * 9))`),
+ * Deterministic generator for the flagship Handcrafted Classic ERiDU L1–L${MAX_BUILDING_LEVEL} Showcase City (`synthetic:max-eridu` — Eridu Grand Metropolis):
+ *   - Days 96..100: 100% maxed-out Classic ERiDU apex metropolis (~380 total buildings across 12 thriving awake districts
+ *     covering all 12 handcrafted roles at L${MAX_BUILDING_LEVEL}, Sovereign Citadel, L10 carts & steam-trams, all 6 civic monuments built).
+ *   - Days 1..95: Smoothly evolves L1 -> L${MAX_BUILDING_LEVEL},
  *     scaling building levels, counts, castle level, cart level, and 4-level road surfacing so scrubbing Day 1 -> Day 100
  *     plays the entire handcrafted Classic ERiDU civilization evolution!
  */
@@ -3163,8 +3163,11 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
   const totalDays = 100;
   const clampedDay = requestedDay <= 0 ? totalDays : Math.max(1, Math.min(totalDays, Math.round(requestedDay)));
   const dayT = (clampedDay - 1) / Math.max(1, totalDays - 1);
-  // Real Day 1 -> Day 100 leveling evolution: Days 96..100 are 100% maxed out at L10; Days 1..95 evolve smoothly L1 -> L10!
-  const eraLevel = clampedDay >= 96 ? MAX_BUILDING_LEVEL : Math.min(MAX_BUILDING_LEVEL, 1 + Math.floor(((clampedDay - 1) / 94) * 9));
+  // Real Day 1 -> Day 100 leveling evolution: Days 96..100 are 100% maxed out at MAX_BUILDING_LEVEL; Days 1..95 evolve smoothly L1 -> MAX_BUILDING_LEVEL!
+  const eraLevel =
+    clampedDay >= 96
+      ? MAX_BUILDING_LEVEL
+      : Math.min(MAX_BUILDING_LEVEL, 1 + Math.floor(((clampedDay - 1) / 94) * (MAX_BUILDING_LEVEL - 1)));
   const eraGrowth = (eraLevel - 1) / Math.max(1, MAX_BUILDING_LEVEL - 1);
 
   const agents: AgentDistrictData[] = [];
@@ -3549,7 +3552,7 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
     modelId: "classic-eridu-metropolis",
     modelName: CLASSIC_MAXED_CITY_NAME,
     labId: "synthetic",
-    labName: eraLevel >= MAX_BUILDING_LEVEL ? "Classic Eridu · L10 Max" : `Classic Eridu · L${eraLevel}`,
+    labName: eraLevel >= MAX_BUILDING_LEVEL ? `Classic Eridu · L${MAX_BUILDING_LEVEL} Max` : `Classic Eridu · L${eraLevel}`,
     labLogo: resolvePublicUrl("/brand/eridu-sunburst-128.png"),
     labColor: "#d4a44e",
     displayTitle: CLASSIC_MAXED_CITY_NAME,
@@ -3565,7 +3568,7 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
     milestones: [
       { day: 1, kind: "castle", title: "Eridu Citadel Founded", detail: "Founding homesteads, granaries & sunlit country lanes" },
       { day: 50, kind: "policy", title: "Civic Mid-Rise Era", detail: "Terraced Mediterranean blocks, travertine avenues & boiler carts" },
-      { day: 100, kind: "wealth", title: "Eridu Grand Metropolis", detail: "Handcrafted L10 residences, guild basilicas, Sovereign Citadel & brass tramways" },
+      { day: 100, kind: "wealth", title: "Eridu Grand Metropolis", detail: `Handcrafted L${MAX_BUILDING_LEVEL} residences, guild basilicas, Sovereign Citadel & brass tramways` },
     ],
   };
 }

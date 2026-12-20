@@ -437,7 +437,8 @@ export class MeshComposer {
     const texLayerArr = new Float32Array(vCount);
     for (let i = 0; i < vCount; i++) {
       const raw = this.texLayers[i] ?? TEX_LAYER.NONE;
-      texLayerArr[i] = raw >= 1 && raw <= 22 ? Math.floor(raw) : 0;
+      // Preserve both base PBR layers (`1..22`) and roof-tint-flagged layers (`32..54` = base + 32).
+      texLayerArr[i] = (raw >= 1 && raw <= 22) || (raw >= 32 && raw <= 54) ? Math.floor(raw) : 0;
     }
     geo.setAttribute("position", new BufferAttribute(posArr, 3));
     geo.setAttribute("normal", new BufferAttribute(normArr, 3));

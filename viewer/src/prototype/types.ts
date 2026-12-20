@@ -227,7 +227,7 @@ export const ROAD_APPEARANCES: readonly RoadAppearanceMeta[] = [
   { id: "lapis_tramway", name: "Royal Lapis Brass Tramway", shortName: "Brass Rails", description: "Travertine & deep Babylonian lapis promenade fitted with dual-lane brass steam-tram rails", accentHex: "#28538a" },
 ] as const;
 
-export const MAX_BUILDING_LEVEL = 10;
+export const MAX_BUILDING_LEVEL = 12;
 export const MAX_CART_LEVEL = 10;
 
 export interface LevelMilestoneInfo {
@@ -249,7 +249,9 @@ export const BUILDING_LEVEL_MILESTONES: readonly LevelMilestoneInfo[] = [
   { level: 7, stories: 6, eraTag: "High-Guild", title: "Hanging-Garden Terrace Hall", visualUnlock: "Hanging cypress terraces, copper stills, jib cranes & steam carriages", throughputNote: "Classic Eridu · Tier 7" },
   { level: 8, stories: 7, eraTag: "High-Guild", title: "Grand Arcade Residence", visualUnlock: "Stepped 6–7F Bologna-Babylon arcades, clock towers & bronze streets", throughputNote: "Classic Eridu · Tier 8" },
   { level: 9, stories: 8, eraTag: "Metropolis", title: "Lapis-Trimmed Grand Mid-Rise", visualUnlock: "Deep royal lapis friezes, hanging gardens & rail-coach tramways", throughputNote: "Classic Eridu · Tier 9" },
-  { level: 10, stories: 10, eraTag: "Apex", title: "Apex Classic Eridu Landmark", visualUnlock: "Full 8–10F handcrafted residences, domed guild halls & Sovereign Citadel L10", throughputNote: "Classic Eridu · Tier 10 Apex" },
+  { level: 10, stories: 10, eraTag: "Apex", title: "Grand Imperial Basilica", visualUnlock: "Full 8–10F Roman residences, domed guild basilicas & Sovereign Citadel L10", throughputNote: "Classic Eridu · Tier 10" },
+  { level: 11, stories: 11, eraTag: "Imperial", title: "Senator's Peristyle Quarter", visualUnlock: "Double-courtyard travertine insulae, grand loggias & aqueduct terraces", throughputNote: "Classic Eridu · Tier 11" },
+  { level: 12, stories: 12, eraTag: "Apex", title: "Apex Caesar V Metropolis", visualUnlock: "Monumental 12F Imperial Capitol, Pharos Grand Harbor & marble civic avenues", throughputNote: "Classic Eridu · Tier 12 Apex" },
 ] as const;
 
 export interface CartLevelMilestone {

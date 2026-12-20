@@ -1568,56 +1568,12 @@ export function createLivingCity(): LivingCity {
       motes.params.needsUpdate = true;
     }
 
-    // --- Synthwave Dawn & Day-100 "The Last Thought" mind-light lanterns on real buildings (stride-sampled to the pool capacity)
-    const lanternSeatIds: (string | null)[] = [];
+    // --- Suppress arbitrary wall-hashed floating white lantern billboard orbs off real lamp fixtures (see #758).
     {
-      const arr = lanterns.origin.array as Float32Array;
-      const prm = lanterns.params.array as Float32Array;
-      const perAnchor = 2;
-      const usable = anchors.length;
-      const stride = Math.max(1, Math.ceil((usable * perAnchor) / (MAX_LANTERNS - 24)));
-      let p = 0;
-      for (let i = 0; i < usable && p < MAX_LANTERNS - 24; i += stride) {
-        const a = anchors[i]!;
-        if (a.kind === "role" && (a.role === "farm" || a.role === "flax field" || a.role === "clay pit" || a.role === "woodlot")) {
-          continue;
-        }
-        const c = Math.cos(a.yaw || 0);
-        const s = Math.sin(a.yaw || 0);
-        const hw = a.halfW || 2;
-        const hd = a.halfD || 2;
-        const lvl = Math.max(1, a.level || 1);
-        const isCastle = a.kind === "castle";
-        const count = isCastle ? 14 : perAnchor;
-        for (let j = 0; j < count && p < MAX_LANTERNS; j++, p++) {
-          const sideSel = hash01(i * 3.1 + j * 1.7);
-          let lx: number;
-          let lz: number;
-          if (isCastle) {
-            const ang = (j / count) * Math.PI * 2;
-            lx = Math.cos(ang) * hw * 0.92;
-            lz = Math.sin(ang) * hd * 0.92;
-          } else if (sideSel < 0.6) {
-            lx = (hash01(i * 7.3 + j) * 2 - 1) * hw * 0.62;
-            lz = hd * 1.04;
-          } else {
-            lx = hw * 1.04 * (sideSel < 0.8 ? 1 : -1);
-            lz = (hash01(i * 5.9 + j) * 2 - 1) * hd * 0.55;
-          }
-          arr[p * 3] = a.x + lx * c + lz * s;
-          arr[p * 3 + 1] = isCastle ? 3.5 + (j % 3) * 2.6 : 1.3 + hash01(i * 2.2 + j * 9.1) * (0.9 + lvl * 0.55);
-          arr[p * 3 + 2] = a.z - lx * s + lz * c;
-          prm[p * 4] = hash01(i * 0.917 + j * 4.4);
-          prm[p * 4 + 1] = 0;
-          prm[p * 4 + 2] = isCastle ? 1.25 : 0.62 + hash01(i * 1.1 + j) * 0.36;
-          prm[p * 4 + 3] = 1;
-          lanternSeatIds.push(a.seat);
-        }
-      }
-      lanterns.geo.instanceCount = p;
+      lanterns.geo.instanceCount = 0;
       lanterns.origin.needsUpdate = true;
       lanterns.params.needsUpdate = true;
-      cachedLanternSeatIds = lanternSeatIds;
+      cachedLanternSeatIds = [];
       updateLanternSeatRanks();
     }
 

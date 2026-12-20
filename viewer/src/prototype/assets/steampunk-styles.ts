@@ -965,7 +965,7 @@ const ROLE_MASSING: Readonly<Record<BuildingRole, RoleMassingSpec>> = {
   },
 };
 
-// Strictly monotonic L1..L10 interpolation curve (0.0 -> 1.0) preserving crisp L1..L10 progression for every role
+// Legacy steampunk 10-step curve (0.0 -> 1.0); L11/L12 clamp cleanly at 1.0 until Classic Caesar V L11–L12 land.
 const LEVEL_PROGRESS_CURVE: readonly number[] = [
   0.00, // L1
   0.09, // L2
@@ -977,6 +977,8 @@ const LEVEL_PROGRESS_CURVE: readonly number[] = [
   0.77, // L8
   0.89, // L9
   1.00, // L10
+  1.00, // L11 (legacy clamp)
+  1.00, // L12 (legacy clamp)
 ];
 
 const ROLE_TITLES: Readonly<Record<BuildingRole, string>> = {
@@ -996,8 +998,9 @@ const ROLE_TITLES: Readonly<Record<BuildingRole, string>> = {
 
 function resolveRoleStories(role: BuildingRole, clampedLevel: number): number {
   const spec = ROLE_MASSING[role];
-  const milestoneStories = BUILDING_LEVEL_MILESTONES[clampedLevel - 1]!.stories;
-  const scaledStories = Math.round(1 + ((clampedLevel - 1) / (MAX_BUILDING_LEVEL - 1)) * (spec.l10Stories - 1));
+  const legLevel = Math.min(10, clampedLevel);
+  const milestoneStories = BUILDING_LEVEL_MILESTONES[legLevel - 1]!.stories;
+  const scaledStories = Math.round(1 + ((legLevel - 1) / 9) * (spec.l10Stories - 1));
   return Math.max(1, Math.min(spec.l10Stories, Math.min(milestoneStories, scaledStories)));
 }
 
@@ -2447,7 +2450,7 @@ export function buildStyledCastle(rawLevel: number, style: ArchitecturalStyleId)
   // Grand terrace (~16.0u -> ~19.6u) and strictly monotonic height (~12.4u at L1 -> ~32.8u at L10)
   const terraceW = 16.0 + (level - 1) * 0.40;
   const targetH = 12.4 + (level - 1) * 2.26; // L1=12.4, L5=21.44, L10=32.74 (inside [26, 36]!)
-  const stories = Math.min(10, Math.max(3, Math.round(2.4 + level * 0.76)));
+  const stories = Math.min(10, Math.max(3, Math.round(2.4 + Math.min(10, level) * 0.76)));
 
   const terraceH = 1.35 + (level - 1) * 0.07;
   const plinthH = 0.36;

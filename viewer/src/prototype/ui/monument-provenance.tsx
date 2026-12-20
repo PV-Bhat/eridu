@@ -32,7 +32,7 @@ import { formatArchivalTitle } from "./citizen-metrics";
  * Agents lens, BuildingInspector, and the 3D Citadel nameplate.
  *
  * Preserves recorded `0` (`L0`) on Day 1 instead of silently promoting to `L1`.
- * Explicit `previewOverride` (user Level Explorer) still previews `1..10`.
+ * Explicit `previewOverride` (user Level Explorer) still previews `1..12`.
  */
 export function resolveRecordedCastleLevel(
   frame: Pick<ResearchDayFrame, "castle"> | null | undefined,
@@ -46,7 +46,7 @@ export function resolveRecordedCastleLevel(
   return Math.max(0, Math.min(MAX_BUILDING_LEVEL, Math.round(raw)));
 }
 
-/** Format unified recorded castle tier tag (`"L0"`, `"L1"`, ..., `"L10"`). */
+/** Format unified recorded castle tier tag (`"L0"`, `"L1"`, ..., `"L12"`). */
 export function formatCastleLevelTag(
   frameOrLevel: Pick<ResearchDayFrame, "castle"> | number | null | undefined,
   previewOverride?: number | null,

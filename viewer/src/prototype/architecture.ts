@@ -1,4 +1,5 @@
 import { getAgentColorIdentity } from "./agent-palette";
+import { TEX_LAYER } from "./assets/builder";
 import { buildRomanTheatre, buildTriumphalArch, pastureEdge } from "./assets/extractors";
 import { buildStonePine } from "./assets/mediterranean-trees";
 import { buildResidence, hasResidentialStyles, type ResidenceStyle } from "./assets/workshops";
@@ -3476,9 +3477,9 @@ export function createCityArchitecture(
   const flatRoofMat = mats.assetRoofFlatMat ?? mats.assetRoofMat;
   const FLATTENABLE_POOL_KEYS = new Set<string>([
     "houseL1", "houseL2", "houseL3", "houseL4",
-    "houseL5", "houseL6", "houseL7", "houseL8", "houseL9", "houseL10",
+    "houseL5", "houseL6", "houseL7", "houseL8", "houseL9", "houseL10", "houseL11", "houseL12",
     "greatHouse",
-    "greatHouseL4", "greatHouseL5", "greatHouseL6", "greatHouseL7", "greatHouseL8", "greatHouseL9", "greatHouseL10",
+    "greatHouseL4", "greatHouseL5", "greatHouseL6", "greatHouseL7", "greatHouseL8", "greatHouseL9", "greatHouseL10", "greatHouseL11", "greatHouseL12",
     "urbanRowHouses", "urbanMarketArcade", "imperialRowInsula",
     "urbanQuarterBlock", "imperialQuarterBlock",
     "urbanMidriseBlockL6", "urbanMidriseBlockL8", "urbanMidriseBlockL10",
@@ -3508,6 +3509,8 @@ export function createCityArchitecture(
     "houseL8",
     "houseL9",
     "houseL10",
+    "houseL11",
+    "houseL12",
     "urbanRowHouses",
     "urbanMarketArcade",
     "imperialRowInsula",
@@ -3807,6 +3810,24 @@ export function createCityArchitecture(
   for (const harborKey of ["harborL4", "harborL7", "harborL10"] as const) {
     registerPoolSpec(harborKey, () => classicHighTiers![harborKey], 2, "macro_landmark", true, true, true, "timber", undefined, undefined, true);
   }
+  // Phase 0 L11–L12 fallback pool specs (cleanly alias to L10 until Set A–D ship dedicated L11–L12 bundles)
+  const optTier = (key: string, fallbackKey: ClassicHighTierKey) =>
+    (classicHighTiers as Record<string, AssetBundle>)[key] ?? classicHighTiers![fallbackKey];
+  for (const lvl of [11, 12] as const) {
+    registerPoolSpec(`houseL${lvl}`, () => optTier(`houseL${lvl}`, "houseL10"), MAX_AGENTS * 18, "building", true, true, true, "plaster", undefined, undefined, true);
+    registerPoolSpec(`greatHouseL${lvl}`, () => optTier(`greatHouseL${lvl}`, "greatHouseL10"), MAX_AGENTS * 5, "building", true, true, true, "plaster", undefined, undefined, true);
+    registerPoolSpec(`guildHallL${lvl}`, () => optTier(`guildHallL${lvl}`, "guildHallL10"), MAX_AGENTS * 4, "landmark", true, true, true, "stone", undefined, undefined, true);
+    registerPoolSpec(`castleL${lvl}`, () => optTier(`castleL${lvl}`, "castleL10"), 2, "macro_landmark", true, true, true, "stone", undefined, undefined, true);
+    for (const base of ["bakery", "weavery", "kiln", "joinery", "winery"] as const) {
+      const surf: PoolSurfaceKind = base === "kiln" || base === "bakery" ? "brick" : base === "joinery" ? "timber" : "plaster";
+      registerPoolSpec(`${base}L${lvl}`, () => optTier(`${base}L${lvl}`, `${base}L10` as ClassicHighTierKey), MAX_AGENTS * 8, "building", true, true, true, surf, undefined, undefined, true);
+    }
+    for (const base of ["farm", "flaxField", "clayPit", "woodlot"] as const) {
+      const surf: PoolSurfaceKind = base === "woodlot" ? "timber" : base === "clayPit" ? "brick" : "universal";
+      registerPoolSpec(`${base}L${lvl}`, () => optTier(`${base}L${lvl}`, `${base}L10` as ClassicHighTierKey), MAX_AGENTS * 6, "building", true, true, true, surf, undefined, undefined, true);
+    }
+  }
+  registerPoolSpec("harborL12", () => optTier("harborL12", "harborL10"), 2, "macro_landmark", true, true, true, "timber", undefined, undefined, true);
   // These local props do not occupy saved simulation registry slots.
   const localBundles = new Map<string, AssetBundle>();
   function localAsset(key: string, factory: () => AssetBundle) {
@@ -4017,9 +4038,24 @@ export function createCityArchitecture(
         }
         for(const e of cell.edges)pastureEdge(m,e.x,e.z,e.yaw,ground,e.halfW/3);
         const geo=m.geometry();
-        geo.setAttribute("uv",new BufferAttribute(new Float32Array(geo.attributes.position!.count*2),2));
+        const posAttr=geo.getAttribute("position")!;
+        const normAttr=geo.getAttribute("normal");
+        const uvArr=new Float32Array(posAttr.count*2);
+        const texArr=new Float32Array(posAttr.count);
+        for (let vi=0;vi<posAttr.count;vi++) {
+          const px=posAttr.getX(vi), py=posAttr.getY(vi), pz=posAttr.getZ(vi);
+          const nx=normAttr ? Math.abs(normAttr.getX(vi)) : 0;
+          const ny=normAttr ? Math.abs(normAttr.getY(vi)) : 1;
+          const nz=normAttr ? Math.abs(normAttr.getZ(vi)) : 0;
+          if (ny >= nx && ny >= nz) { uvArr[vi*2]=px*0.25; uvArr[vi*2+1]=pz*0.25; }
+          else if (nx >= nz) { uvArr[vi*2]=pz*0.25; uvArr[vi*2+1]=py*0.25; }
+          else { uvArr[vi*2]=px*0.25; uvArr[vi*2+1]=py*0.25; }
+          texArr[vi]=TEX_LAYER.COURTYARD;
+        }
+        geo.setAttribute("uv",new BufferAttribute(uvArr,2));
+        geo.setAttribute("aTexLayer",new BufferAttribute(texArr,1));
         indexDrawSurface(geo);
-        const mesh=new InstancedMesh(geo,mats.districtMasonry?.wall ?? mats.assetBodyMat,1);
+        const mesh=new InstancedMesh(geo,mats.assetStoneMat ?? mats.assetBodyMat,1);
         mesh.name="Street courts";
         mesh.userData={paths,plots:cell.plots.length,edges:cell.edges.length,signatures};
         mesh.receiveShadow=true;
@@ -5185,7 +5221,7 @@ export function createCityArchitecture(
   const formatNextMilestone = (level: number): string => {
     const clamped = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
     if (clamped >= MAX_BUILDING_LEVEL) {
-      return "Apex L10 Reached — Full Classic Roman-Eridu Imperial silhouette";
+      return "Apex L12 Reached — Full Classic Roman-Eridu Imperial silhouette";
     }
     const next = BUILDING_LEVEL_MILESTONES[clamped];
     return next ? `L${next.level} ${next.title} — ${next.visualUnlock}` : `Level ${clamped + 1}`;
@@ -7950,18 +7986,19 @@ export function createCityArchitecture(
       const peak = Math.max(cap.body.boundingBox?.max.y ?? 0, cap.roof?.boundingBox?.max.y ?? 0);
       const castleCrownY = 0.44 + (peak || cBounds.height) * castleScale;
       castleTop = castleCrownY;
-      const castleStories = Math.min(10, Math.max(2, effCastleLvl));
+      const castleStories = Math.min(MAX_BUILDING_LEVEL, Math.max(2, effCastleLvl));
       const castleRoleTitle =
-        effCastleLvl >= 9 ? "Sovereign Imperial Citadel"
-          : effCastleLvl >= 6 ? "Grand Royal Citadel"
-            : effCastleLvl >= 4 ? "Terraced Royal Citadel"
-              : useCastleL3 ? "Sovereign Castle"
-                : "Civic Citadel Keep";
+        effCastleLvl >= 11 ? "Grand Caesar V Imperial Capitol"
+          : effCastleLvl >= 9 ? "Sovereign Imperial Citadel"
+            : effCastleLvl >= 6 ? "Grand Royal Citadel"
+              : effCastleLvl >= 4 ? "Terraced Royal Citadel"
+                : useCastleL3 ? "Sovereign Castle"
+                  : "Civic Citadel Keep";
       const castleReason =
         levelPreviewOverride !== null
           ? `Previewing Classic Eridu L${effCastleLvl}`
           : isMaxedStyleCity
-            ? `Day ${frame.day} era tier (L${effCastleLvl}/10) · ${castleStories}/10 floors`
+            ? `Day ${frame.day} era tier (L${effCastleLvl}/${MAX_BUILDING_LEVEL}) · ${castleStories}/${MAX_BUILDING_LEVEL} floors`
             : `Sovereign Citadel Level ${effCastleLvl} · ${frame.castle.monumentsBuilt.length} monuments`;
       activeCastlePool.push({
         x: castleNode.x, y: 0.44, z: castleCenterZ, ry: 0.0,
@@ -7975,7 +8012,7 @@ export function createCityArchitecture(
           level: effCastleLvl,
           maxLevel: MAX_BUILDING_LEVEL,
           stories: castleStories,
-          maxStories: 10,
+          maxStories: MAX_BUILDING_LEVEL,
           roleTierTitle: castleRoleTitle,
           levelReason: castleReason,
           nextMilestone: formatNextMilestone(effCastleLvl),
@@ -7996,21 +8033,27 @@ export function createCityArchitecture(
     {
       const effHarborTier = effCityTier;
       const harborPoolKey =
-        effHarborTier >= 10
-          ? "harborL10"
-          : effHarborTier >= 7
-            ? "harborL7"
-            : effHarborTier >= 4
-              ? "harborL4"
-              : "harbor";
+        effHarborTier >= 12
+          ? "harborL12"
+          : effHarborTier >= 10
+            ? "harborL10"
+            : effHarborTier >= 7
+              ? "harborL7"
+              : effHarborTier >= 4
+                ? "harborL4"
+                : "harbor";
       const activeHarborPool = pools.get(harborPoolKey) ?? pools.get("harbor")!;
       const resolvedHarborPoolKey = activeHarborPool.key;
       const harborScale = resolvedHarborPoolKey === "harbor" ? 1.24 : 1.12;
       {
-        const hasPharosTower = resolvedHarborPoolKey === "harborL7" || resolvedHarborPoolKey === "harborL10";
-        const lx = resolvedHarborPoolKey === "harborL10" ? -4.22 : -4.18;
-        const ly = resolvedHarborPoolKey === "harborL10" ? 7.84 : 6.40;
-        const lz = resolvedHarborPoolKey === "harborL10" ? -2.48 : -2.42;
+        const hasPharosTower =
+          resolvedHarborPoolKey === "harborL7" ||
+          resolvedHarborPoolKey === "harborL10" ||
+          resolvedHarborPoolKey === "harborL12";
+        const isGrandPharos = resolvedHarborPoolKey === "harborL10" || resolvedHarborPoolKey === "harborL12";
+        const lx = isGrandPharos ? -4.22 : -4.18;
+        const ly = isGrandPharos ? 7.84 : 6.40;
+        const lz = isGrandPharos ? -2.48 : -2.42;
         const c = Math.cos(berth.yaw);
         const s = Math.sin(berth.yaw);
         harborPharos = {
@@ -8018,8 +8061,8 @@ export function createCityArchitecture(
           x: berth.x + lx * harborScale * c + lz * harborScale * s,
           y: 0.24 + ly * harborScale,
           z: berth.z - lx * harborScale * s + lz * harborScale * c,
-          radius: resolvedHarborPoolKey === "harborL10" ? 0.764 : 0.70,
-          height: resolvedHarborPoolKey === "harborL10" ? 1.34 : 1.13,
+          radius: isGrandPharos ? 0.764 : 0.70,
+          height: isGrandPharos ? 1.34 : 1.13,
           tier: effHarborTier,
           poolKey: resolvedHarborPoolKey,
         };
@@ -9236,10 +9279,10 @@ export function createCityArchitecture(
           (p.width + padAllow) / Math.max(1.0, b.width),
           (p.depth + padAllow) / Math.max(1.0, b.depth),
         );
-        // Cap the 3 Apex Ziggurats strictly `<= 16.5u` peak (`0.86..0.92` scale) so Castle is undisputed skyline sovereign!
+        // Fable Phase 0 placement-scale floor (`>= 0.90` on non-apex buildings so doors never shrink to toy scale!).
         const sc = isApex
-          ? Math.max(0.86, Math.min(0.92, fitSc))
-          : Math.max(isTier4Citadel ? 0.78 : variedLvl >= 4 ? 0.74 : 0.64, fitSc);
+          ? Math.max(0.90, Math.min(0.96, fitSc))
+          : Math.max(0.90, fitSc);
         // Exact podium top math: tier-2 top = `0.64 + 0.44 * 1.38 = 1.2472` -> `liftY = 1.255` (ZERO buried base!)
         const liftY = isApex ? 1.255 : plinthTier === 2 ? 1.255 : plinthTier === 1 ? 0.42 : isGuildHall ? 0.08 : 0.03;
 
@@ -12812,6 +12855,8 @@ export function createCityArchitecture(
       "megaGuild",
       "megaResidential",
       "megaWorkshop",
+      "guildHallL12",
+      "guildHallL11",
       "guildHallL10",
       "guildHallL9",
       "guildHallL8",
@@ -12822,6 +12867,8 @@ export function createCityArchitecture(
       "guildHallL3",
       "guildHallL2",
       "guildHallL1",
+      "castleL12",
+      "castleL11",
       "castleL10",
       "castleL9",
       "castleL8",

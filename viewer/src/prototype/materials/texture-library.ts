@@ -50,6 +50,32 @@ export const ROMAN_TEXTURE_STEMS = [
 
 export const ROMAN_TEX_ARRAY_DEPTH = ROMAN_TEXTURE_STEMS.length; // 22
 
+/** Calibrated per-layer PBR roughness values (`[0..1]`, packed into `uPbrNormalArray.a` at hydrate time). */
+export const ROMAN_LAYER_ROUGHNESS: readonly number[] = [
+  0.80, // 1: travertine_ashlar
+  0.88, // 2: roman_brick
+  0.86, // 3: stucco_plaster
+  0.86, // 4: ochre_stucco
+  0.76, // 5: fluted_travertine
+  0.86, // 6: half_timber_plaster
+  0.74, // 7: cedar_door_timber
+  0.82, // 8: roman_timber
+  0.78, // 9: terracotta_tiles
+  0.78, // 10: terracotta_ochre
+  0.76, // 11: terracotta_crimson
+  0.42, // 12: verdigris_bronze (patinated metal sheen)
+  0.34, // 13: eridu_lapis_frieze (glazed ceramic tile)
+  0.84, // 14: courtyard_paving
+  0.82, // 15: roman_flagstone
+  0.86, // 16: harbor_quay_ashlar
+  0.92, // 17: linen_awning
+  0.92, // 18: pine_cypress_bark
+  0.84, // 19: mediterranean_foliage
+  0.94, // 20: terrain_meadow
+  0.96, // 21: farmland_loam
+  0.88, // 22: coastal_rock
+] as const;
+
 export type RomanTextureStem = (typeof ROMAN_TEXTURE_STEMS)[number];
 export type RomanTextureChannel = "albedo" | "normal";
 
@@ -218,7 +244,7 @@ export function createPlaceholderPbrArrayPair(
     normalBytes[o] = 128;
     normalBytes[o + 1] = 128;
     normalBytes[o + 2] = 255;
-    normalBytes[o + 3] = 255;
+    normalBytes[o + 3] = Math.round((ROMAN_LAYER_ROUGHNESS[i] ?? 0.86) * 255);
   }
 
   const albedoArray = new DataArrayTexture(albedoBytes, 1, 1, depth);
@@ -292,6 +318,7 @@ export async function hydratePbrArrayPair(
     decoded: DecodedTextureImage,
     dst: Uint8Array,
     sliceIndex: number,
+    alphaOverride?: number,
   ): void => {
     const isBitmap = typeof ImageBitmap !== "undefined" && decoded instanceof ImageBitmap;
     ctx.save();
@@ -303,12 +330,20 @@ export async function hydratePbrArrayPair(
     ctx.drawImage(decoded, 0, 0, size, size);
     ctx.restore();
     const imgData = ctx.getImageData(0, 0, size, size).data;
-    dst.set(imgData, sliceIndex * sliceBytes);
+    const base = sliceIndex * sliceBytes;
+    dst.set(imgData, base);
+    if (alphaOverride !== undefined) {
+      const aByte = Math.max(0, Math.min(255, Math.round(alphaOverride * 255)));
+      for (let p = base + 3; p < base + sliceBytes; p += 4) {
+        dst[p] = aByte;
+      }
+    }
   };
 
   let loadedCount = 0;
   const jobs = ROMAN_TEXTURE_STEMS.map((stem, i) => {
     const pair = ROMAN_TEXTURE_URLS[stem];
+    const layerRough = ROMAN_LAYER_ROUGHNESS[i] ?? 0.86;
     return Promise.all([loadTextureImage(pair.albedo), loadTextureImage(pair.normal)]).then(
       ([aImg, nImg]) => {
         if (opts?.isDisposed?.()) return;
@@ -317,7 +352,7 @@ export async function hydratePbrArrayPair(
           loadedCount++;
         }
         if (nImg) {
-          rasterizeInto(nImg, normalBuf, i);
+          rasterizeInto(nImg, normalBuf, i, layerRough);
         }
       },
     );

@@ -288,21 +288,21 @@ export function dressPlot(m: Masonry, plot: Plot, access: Access | undefined, gr
     const p=local(lot,u,v);
     m.taper(p.x,y+bottom,p.z,r,end,h,color,n);
   };
-  const pad=civic ? 0xb29c7b : kind==="brick" ? 0xa8633e : kind==="grain" ? 0xbb873d :
-    kind==="residence" ? (seed<.45 ? 0xb39b74 : 0xa78a68) : 0x9f7756;
-  // Bury the skirt below the block paving. Thin paved aprons lead into
-  // the existing foundation, including stepped compound podiums.
+  const pad=civic ? 0x9e8969 : kind==="brick" ? 0x945a3a : kind==="grain" ? 0xa37838 :
+    kind==="residence" ? (seed<.45 ? 0x9b8766 : 0x8f795b) : 0x8a694c;
+  // Bury the skirt below the block paving. Warm weathered travertine aprons lead into
+  // the existing foundation (never stark bright white strips).
   box(0,mid-.04,-y-.04,2*w-.06,y+.06,depth+.08,pad);
   const gateWidth=Math.min(w*.58,civic ? 1.9 : 1.05);
-  box(gate,mid,.02,gateWidth,.045,depth,access?.lane ? 0xb0916a : 0xceb795);
+  box(gate,mid,.02,gateWidth,.045,depth,access?.lane ? 0x967a58 : 0xb29c7b);
   if(civic && !plot.warehouse) {
     // Broad staggered joints and a central stair below the basilica doors.
     const span=(w-gateWidth*.5)/3;
     for (const dir of [-1,1]) for(let i=0;i<3;i++) {
       const u=dir*(gateWidth*.5+span*(i+.5));
-      box(u,mid,.02,span-.025,.025,depth-.026,i===1 ? 0xd4c19e : 0xcbb594);
+      box(u,mid,.02,span-.025,.025,depth-.026,i===1 ? 0xb5a07f : 0xa69170);
     }
-    for(let i=0;i<3;i++) box(gate,front+depth*(.12+i*.24),.065,gateWidth+.34-i*.12,.05*(3-i),depth*.242,PORT.stone);
+    for(let i=0;i<3;i++) box(gate,front+depth*(.12+i*.24),.065,gateWidth+.34-i*.12,.05*(3-i),depth*.242,0xb8a382);
   }
   if(access) {
     for(let i=1;i<access.points.length;i++) {
@@ -322,7 +322,7 @@ export function dressPlot(m: Masonry, plot: Plot, access: Access | undefined, gr
       };
       for(let j=0;j<count;j++) {
         const l=edge(j,-1),r=edge(j,1),nl=edge(j+1,-1),nr=edge(j+1,1);
-        m.panel(l,nl,nr,r,access.lane ? (j%2 ? 0x9d7951 : 0x957047) : (j%2 ? 0xb39e7a : 0xc4aa81));
+        m.panel(l,nl,nr,r,access.lane ? (j%2 ? 0x8a6946 : 0x7e5f3e) : (j%2 ? 0x9e8969 : 0xab9470));
         for(const [a,b] of [[l,nl],[nr,r]] as const) {
           m.panel([a[0],-.04,a[2]],[b[0],-.04,b[2]],b,a,0x9a7957);
         }

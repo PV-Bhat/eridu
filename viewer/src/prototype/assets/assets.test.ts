@@ -658,3 +658,242 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
     }
   });
 });
+
+/**
+ * Fable Bible §6.2 Automatic Facade, Texture-Layer & Coplanar Z-Fight Audit Helpers.
+ * Ready to enforce per-set as Astra rebuilds Set A..E (without breaking pre-rebuild checks).
+ */
+export interface FacadeAuditResult {
+  frontTris: number;
+  backTris: number;
+  leftTris: number;
+  rightTris: number;
+  rearRatio: number;
+  leftRatio: number;
+  rightRatio: number;
+  maxBareRectW: number;
+  maxBareRectH: number;
+  bareRectViolations: string[];
+  pass: boolean;
+}
+
+export function auditFacadeFaces(geo: BufferGeometry): FacadeAuditResult {
+  const pos = geo.getAttribute("position");
+  const norm = geo.getAttribute("normal");
+  const counts = { front: 0, back: 0, left: 0, right: 0 };
+  const bareRectViolations: string[] = [];
+  let maxBareRectW = 0;
+  let maxBareRectH = 0;
+
+  for (let i = 0; i < pos.count; i += 3) {
+    const nx = (norm.getX(i) + norm.getX(i + 1) + norm.getX(i + 2)) / 3;
+    const ny = (norm.getY(i) + norm.getY(i + 1) + norm.getY(i + 2)) / 3;
+    const nz = (norm.getZ(i) + norm.getZ(i + 1) + norm.getZ(i + 2)) / 3;
+    if (Math.abs(ny) > 0.55) continue;
+
+    const ax = Math.abs(nx);
+    const az = Math.abs(nz);
+    let side: keyof typeof counts | null = null;
+    if (az >= ax && nz > 0.5) side = "front";
+    else if (az >= ax && nz < -0.5) side = "back";
+    else if (ax > az && nx > 0.5) side = "right";
+    else if (ax > az && nx < -0.5) side = "left";
+    if (!side) continue;
+    counts[side]++;
+
+    // Flag any single huge un-subdivided vertical wall triangle spanning > 2.0m wide x 1.6m tall
+    const ys = [pos.getY(i), pos.getY(i + 1), pos.getY(i + 2)];
+    const us =
+      side === "front" || side === "back"
+        ? [pos.getX(i), pos.getX(i + 1), pos.getX(i + 2)]
+        : [pos.getZ(i), pos.getZ(i + 1), pos.getZ(i + 2)];
+    const w = Math.max(...us) - Math.min(...us);
+    const h = Math.max(...ys) - Math.min(...ys);
+    if (w > maxBareRectW) maxBareRectW = w;
+    if (h > maxBareRectH) maxBareRectH = h;
+    if (w > 2.0 && h > 1.6) {
+      bareRectViolations.push(`${side}: ${w.toFixed(2)}x${h.toFixed(2)}m bare face`);
+    }
+  }
+
+  const denom = Math.max(1, counts.front);
+  const rearRatio = counts.back / denom;
+  const leftRatio = counts.left / denom;
+  const rightRatio = counts.right / denom;
+  const pass =
+    counts.front > 0 &&
+    rearRatio >= 0.6 &&
+    leftRatio >= 0.5 &&
+    rightRatio >= 0.5 &&
+    bareRectViolations.length === 0;
+  return {
+    frontTris: counts.front,
+    backTris: counts.back,
+    leftTris: counts.left,
+    rightTris: counts.right,
+    rearRatio,
+    leftRatio,
+    rightRatio,
+    maxBareRectW,
+    maxBareRectH,
+    bareRectViolations,
+    pass,
+  };
+}
+
+export function auditTexLayers(
+  geo: BufferGeometry,
+  options?: { allowZeroCount?: number },
+): { zeroVerts: number; invalidVerts: number; distinctLayers: number[]; pass: boolean } {
+  const attr = geo.getAttribute("aTexLayer");
+  if (!attr) {
+    return { zeroVerts: geo.getAttribute("position").count, invalidVerts: 0, distinctLayers: [], pass: false };
+  }
+  let zeroVerts = 0;
+  let invalidVerts = 0;
+  const seen = new Set<number>();
+  for (let i = 0; i < attr.count; i++) {
+    const raw = attr.getX(i);
+    if (!Number.isFinite(raw) || raw < 0) {
+      invalidVerts++;
+      continue;
+    }
+    const base = raw >= 32 ? raw - 32 : raw;
+    if (base === 0) zeroVerts++;
+    else if (base < 1 || base > 22) invalidVerts++;
+    seen.add(raw);
+  }
+  const allowZero = options?.allowZeroCount ?? 0;
+  return {
+    zeroVerts,
+    invalidVerts,
+    distinctLayers: [...seen].sort((a, b) => a - b),
+    pass: invalidVerts === 0 && zeroVerts <= allowZero,
+  };
+}
+
+export function auditCoplanarFaces(
+  geo: BufferGeometry,
+  minGap = 0.03,
+): { collisions: string[]; pass: boolean } {
+  const pos = geo.getAttribute("position");
+  const norm = geo.getAttribute("normal");
+  interface PlaneTri {
+    axis: 0 | 1 | 2;
+    sign: 1 | -1;
+    coord: number;
+    u0: number;
+    u1: number;
+    v0: number;
+    v1: number;
+    verts: [string, string, string];
+  }
+  const vKey = (idx: number) =>
+    `${Math.round(pos.getX(idx) * 1e4)},${Math.round(pos.getY(idx) * 1e4)},${Math.round(pos.getZ(idx) * 1e4)}`;
+  const tris: PlaneTri[] = [];
+  for (let i = 0; i < pos.count; i += 3) {
+    const nx = (norm.getX(i) + norm.getX(i + 1) + norm.getX(i + 2)) / 3;
+    const ny = (norm.getY(i) + norm.getY(i + 1) + norm.getY(i + 2)) / 3;
+    const nz = (norm.getZ(i) + norm.getZ(i + 1) + norm.getZ(i + 2)) / 3;
+    const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+    let axis: 0 | 1 | 2 | null = null;
+    let sign: 1 | -1 = 1;
+    if (ax > 0.98) { axis = 0; sign = nx > 0 ? 1 : -1; }
+    else if (ay > 0.98) { axis = 1; sign = ny > 0 ? 1 : -1; }
+    else if (az > 0.98) { axis = 2; sign = nz > 0 ? 1 : -1; }
+    if (axis === null) continue;
+    const axId: 0 | 1 | 2 = axis;
+    const getAxis = (idx: number, a: 0 | 1 | 2) => (a === 0 ? pos.getX(idx) : a === 1 ? pos.getY(idx) : pos.getZ(idx));
+    const uAxis = (axId === 0 ? 1 : 0) as 0 | 1 | 2;
+    const vAxis = (axId === 2 ? 1 : 2) as 0 | 1 | 2;
+    const cs = [getAxis(i, axId), getAxis(i + 1, axId), getAxis(i + 2, axId)];
+    if (Math.max(...cs) - Math.min(...cs) > 0.005) continue;
+    const us = [getAxis(i, uAxis), getAxis(i + 1, uAxis), getAxis(i + 2, uAxis)];
+    const vs = [getAxis(i, vAxis), getAxis(i + 1, vAxis), getAxis(i + 2, vAxis)];
+    tris.push({
+      axis: axId,
+      sign,
+      coord: cs[0]!,
+      u0: Math.min(...us),
+      u1: Math.max(...us),
+      v0: Math.min(...vs),
+      v1: Math.max(...vs),
+      verts: [vKey(i), vKey(i + 1), vKey(i + 2)],
+    });
+  }
+  const collisions: string[] = [];
+  for (let i = 0; i < tris.length; i++) {
+    const a = tris[i]!;
+    for (let j = i + 1; j < tris.length; j++) {
+      const b = tris[j]!;
+      if (a.axis !== b.axis || a.sign !== b.sign) continue;
+      const gap = Math.abs(a.coord - b.coord);
+      if (gap >= minGap) continue;
+      const ou = Math.min(a.u1, b.u1) - Math.max(a.u0, b.u0);
+      const ov = Math.min(a.v1, b.v1) - Math.max(a.v0, b.v0);
+      if (ou > 0.05 && ov > 0.05) {
+        // Two triangles forming the same quad face share >= 2 vertices (shared diagonal edge, zero Z-fight)
+        const shared = a.verts.filter((v) => b.verts.includes(v)).length;
+        if (shared >= 2) continue;
+        collisions.push(`axis=${a.axis} gap=${gap.toFixed(4)}m overlap=${ou.toFixed(2)}x${ov.toFixed(2)}m`);
+        if (collisions.length >= 20) return { collisions, pass: false };
+      }
+    }
+  }
+  return { collisions, pass: collisions.length === 0 };
+}
+
+describe("Fable §6.2 Automatic Facade, TexLayer & Coplanar Audit Gates", () => {
+  it("flags bare oversized walls, untagged aTexLayer vertices, and < 0.03m coplanar overlaps", () => {
+    const bare = new MeshComposer()
+      .box(4.0, 3.0, 4.0, PALETTE.plasterCream, 0, 0, 0)
+      .setTexLayer(TEX_LAYER.CEDAR_DOOR)
+      .box(1.0, 1.8, 0.02, PALETTE.timberDark, 0, 0, 2.01) // only 0.02m proud -> coplanar Z-fight!
+      .build();
+    try {
+      const facade = auditFacadeFaces(bare);
+      expect(facade.pass).toBe(false);
+      expect(facade.bareRectViolations.length).toBeGreaterThan(0);
+
+      const layers = auditTexLayers(bare);
+      expect(layers.pass).toBe(false);
+      expect(layers.zeroVerts).toBeGreaterThan(0);
+
+      const coplanar = auditCoplanarFaces(bare, 0.03);
+      expect(coplanar.pass).toBe(false);
+      expect(coplanar.collisions.length).toBeGreaterThan(0);
+    } finally {
+      bare.dispose();
+    }
+  });
+
+  it("passes a clean 360-degree articulated, layer-tagged, roof-flag-aware non-overlapping mass", () => {
+    const mc = new MeshComposer().setTexLayer(TEX_LAYER.CREAM_STUCCO);
+    for (let x = -1; x <= 1; x += 2) {
+      for (let y = 0; y < 2; y++) {
+        mc.box(1.6, 1.3, 1.6, PALETTE.plasterCream, x * 0.8, y * 1.3, -0.8);
+        mc.box(1.6, 1.3, 1.6, PALETTE.plasterCream, x * 0.8, y * 1.3, 0.8);
+      }
+    }
+    mc.setTexLayer(TEX_LAYER.TERRACOTTA + 32).box(1.8, 0.2, 1.8, PALETTE.terracotta, 0, 2.6, 0);
+    mc.setTexLayer(TEX_LAYER.CEDAR_DOOR).box(0.8, 1.1, 0.12, PALETTE.timberDark, 0, 0, 1.66);
+    const clean = mc.build();
+    try {
+      const facade = auditFacadeFaces(clean);
+      expect(facade.rearRatio).toBeGreaterThanOrEqual(0.6);
+      expect(facade.leftRatio).toBeGreaterThanOrEqual(0.5);
+      expect(facade.rightRatio).toBeGreaterThanOrEqual(0.5);
+      expect(facade.bareRectViolations).toEqual([]);
+      expect(facade.pass).toBe(true);
+
+      const layers = auditTexLayers(clean);
+      expect(layers.pass).toBe(true);
+      expect(layers.distinctLayers).toEqual([TEX_LAYER.CREAM_STUCCO, TEX_LAYER.CEDAR_DOOR, TEX_LAYER.TERRACOTTA + 32]);
+
+      const coplanar = auditCoplanarFaces(clean, 0.03);
+      expect(coplanar.pass).toBe(true);
+    } finally {
+      clean.dispose();
+    }
+  });
+});

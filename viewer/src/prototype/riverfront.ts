@@ -1350,94 +1350,9 @@ function createPharos() {
 // registry. Bake their trim once, before the lot pools derive LODs. Keep
 // each geometry's identity, including the Great House used in Act II.
 const finishedBodies=new WeakSet<BufferGeometry>();
-function finishCivicModels(assets:AssetRegistry){
-  function finish(body:BufferGeometry,sculpt:(b:MeshComposer)=>void){
-    if(finishedBodies.has(body))return;
-    const b=new MeshComposer();
-    sculpt(b);
-    const trim=b.build();
-    for(const name of ["position","normal","color","uv"]){
-      const a=body.getAttribute(name) as BufferAttribute | undefined;
-      const t=trim.getAttribute(name) as BufferAttribute | undefined;
-      if(!a || !t)continue;
-      const combined=mergeAttributes([a,t]);
-      body.setAttribute(name,combined);
-    }
-    const bodyTex=body.getAttribute("aTexLayer") as BufferAttribute | undefined;
-    const trimTex=trim.getAttribute("aTexLayer") as BufferAttribute | undefined;
-    if(bodyTex || trimTex){
-      const aTex=bodyTex ?? new BufferAttribute(new Float32Array(body.getAttribute("position").count),1);
-      const tTex=trimTex ?? new BufferAttribute(new Float32Array(trim.getAttribute("position").count),1);
-      body.setAttribute("aTexLayer",mergeAttributes([aTex,tTex]));
-    }
-    trim.dispose();
-    body.computeBoundingBox();
-    body.computeBoundingSphere();
-    finishedBodies.add(body);
-  }
-  // Segmental arches spring from the capitals, leaving the aisle open.
-  function arcade(b:MeshComposer,columns:readonly number[],top:number,z:number,rise:number){
-    for(let i=1;i<columns.length;i++){
-      const left=columns[i-1]!,right=columns[i]!,half=(right-left)/2;
-      const arch=new Shape();
-      arch.moveTo(-half,0);
-      arch.lineTo(-half,-rise);
-      for(let j=0;j<=6;j++){
-        const a=j*Math.PI/6;
-        arch.lineTo(-(half-.1)*Math.cos(a),-rise+(rise-.08)*Math.sin(a));
-      }
-      arch.lineTo(half,-rise);
-      arch.lineTo(half,0);
-      const shell=new ExtrudeGeometry(arch,{depth:.23,bevelEnabled:false});
-      b.addGeometry(shell,stone,{x:(left+right)/2,y:top,z:z-.115});
-      shell.dispose();
-    }
-  }
-
-  // `castle` and `castleL3` use the self-contained Capitolium geometry from `extractors.ts`;
-  // skip the legacy pre-Capitolium corner slabs, floating domes, and coping blocks.
-  finish(assets.greatHouse.body,b=>{
-    arcade(b,[-1.2,-.4,.4,1.2],2.67,.35,.37);
-    for(const x of [-2.38,2.38]){
-      b.box(1.86,.13,4.39,0xb47349,x,2.42,.05);
-      b.box(.84,.12,.28,coping,x,1.46,2.2);
-    }
-    b.dome(.23,8,0x985434,0,5.69,-1.35,.9);
-  });
-  finish(assets.monumentTownHall.body,b=>{
-    arcade(b,[-2.1,-1.26,-.42,.42,1.26,2.1],3.02,2.08,.42);
-    b.box(5.43,.13,5.18,0xae7143,0,3.36,.05);
-    for(const side of [-1,1])for(const z of [-1.45,-.45,.55]){
-      b.box(.29,.12,.75,stone,side*2.43,1.26,z);
-      b.box(.26,.12,.78,0xb27947,side*2.44,2.63,z);
-      b.box(.11,1.25,.066,0xa06739,side*2.45,1.38,z);
-    }
-    b.cyl(1.57,1.49,.12,8,0xa15d34,0,4.86,-.25);
-    b.cyl(.61,.5,.13,8,gold,0,6.16,-.25);
-  });
-  finish(assets.monumentTemple.body,b=>{
-    arcade(b,[-2.05,-.7,.7,2.05],3.08,1.85,.56);
-    b.box(5.12,.14,4.98,0xaf6939,0,3.38,-.15);
-    b.box(.24,.18,4.66,0xbe663b,0,4.49,-.15);
-    for(const z of [-2.38,2.08]){
-      for(const d of [-1,1]){
-        b.cyl(.15,.23,.27,6,0xa66036,d*2.21,3.52,z);
-        b.dome(.18,6,gold,d*2.21,3.79,z,.92);
-      }
-    }
-  });
-  finish(assets.monumentWatchtower.body,b=>{
-    b.box(3.46,.17,3.46,0x55382c,0,4.88,0);
-    b.box(3.66,.14,3.66,0xb46536,0,5.78,0);
-    b.dome(.25,8,0xb37540,0,7.61,0,.91);
-    for(let i=0;i<4;i++){
-      const a=i*Math.PI/2,s=Math.sin(a),c=Math.cos(a);
-      for(const u of [-.72,.72]){
-        b.box(.69,.1,.25,stone,1.65*s+u*c,5.26,1.65*c-u*s,a);
-        b.box(.07,.42,.13,0xa87140,1.68*s+u*c,5.36,1.68*c-u*s,a);
-      }
-    }
-  });
+function finishCivicModels(_assets:AssetRegistry){
+  // Retired stale v11 trim that shoved flat orange shelves through greatHouse, town hall, temple, and watchtower porticos.
+  // Handcrafted Classic Roman-Eridu models carry their own self-contained cornices, arches, and roofs.
 }
 
 export function createRiverfront(water:Material,assets:AssetRegistry,mats:ObservatoryMaterials,

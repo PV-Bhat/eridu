@@ -2382,7 +2382,7 @@ export function createObservatoryMaterials(
       bindStageUniforms(shader, stageCapScale, 0.0);
 
       let vShader =
-        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}${isRoof ? "" : "uniform float uTime;\nuniform float uIsReedPool;\nuniform float uIsBrickPool;\nuniform float uIsTimberPool;\nuniform float uIsFoliagePool;\n"}attribute float aTexLayer;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uAllowTradeFlatten;\nuniform float uAllowMetalHighlight;\nvarying float vTexLayer;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
+        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}${isRoof ? "" : "uniform float uTime;\nuniform float uIsReedPool;\nuniform float uIsBrickPool;\nuniform float uIsTimberPool;\nuniform float uIsFoliagePool;\n"}attribute float aTexLayer;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uAllowTradeFlatten;\nuniform float uAllowMetalHighlight;\nvarying float vTexLayer;\nvarying float vIsRoofVert;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
         shader.vertexShader.replace(
           "#include <beginnormal_vertex>",
           `#include <beginnormal_vertex>\n${STAGE_FLATTEN_BEGINNORMAL_GLSL}`,
@@ -2439,7 +2439,10 @@ export function createObservatoryMaterials(
         "#include <begin_vertex>",
         `
         #include <begin_vertex>
-        vTexLayer = aTexLayer;
+        // Decode aTexLayer + 32 roof-tint flag (supports future merged body+roof 1-draw assets while keeping 0..22 unchanged!)
+        float _isRoofEnc = step(31.5, aTexLayer);
+        vTexLayer = aTexLayer - _isRoofEnc * 32.0;
+        vIsRoofVert = _isRoofEnc;
         if (uAllowTradeFlatten > 0.5) {
           #ifdef USE_INSTANCING_COLOR
             float instTintV = clamp(length(instanceColor.rgb - vec3(1.0)) * 2.8, 0.0, 1.0);
@@ -2590,8 +2593,8 @@ export function createObservatoryMaterials(
         : `
           if (uWhiteout < 0.99) {
             float _wCity = 1.0 - uWhiteout;
-            // Subtle architectural grounding gradient: gentle damp splash near y = 0..0.7 + warm sunlit upper masonry
-            float _gAo = mix(.66, 1.0, smoothstep(0.0, 1.02, max(0.0, vEriduWorldPos.y)));
+            // Subtle Caesar IV architectural grounding gradient: damp contact grime at plinth base (y = 0..0.95) + sunlit upper masonry
+            float _gAo = mix(0.62, 1.0, smoothstep(0.0, 0.95, max(0.0, vEriduWorldPos.y)));
             vec3 _sunLift = mix(vec3(1.0), vec3(1.032, 1.020, 0.992), smoothstep(2.0, 7.5, max(0.0, vEriduWorldPos.y)));
             // Multi-scale world-space plaster/masonry patina variation
             float _pMacro = sin(vEriduWorldPos.x * 0.11 + cos(vEriduWorldPos.z * 0.09) * 1.4) * cos(vEriduWorldPos.z * 0.12 - vEriduWorldPos.y * 0.35);
@@ -2661,7 +2664,7 @@ export function createObservatoryMaterials(
 
       const fShader = surfaceVaryings +
         STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL +
-        `${isRoof ? "" : "uniform float uIsTimberPool;\nuniform float uIsStonePool;\nuniform float uIsFoliagePool;\n"}#if __VERSION__ >= 300\nuniform highp sampler2DArray uPbrAlbedoArray;\nuniform highp sampler2DArray uPbrNormalArray;\n#endif\nuniform float uPbrArrayReady;\nuniform float uTime;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uTopLift;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vTexLayer;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
+        `${isRoof ? "" : "uniform float uIsTimberPool;\nuniform float uIsStonePool;\nuniform float uIsFoliagePool;\n"}#if __VERSION__ >= 300\nuniform highp sampler2DArray uPbrAlbedoArray;\nuniform highp sampler2DArray uPbrNormalArray;\n#endif\nuniform float uPbrArrayReady;\nuniform float uTime;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uTopLift;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vTexLayer;\nvarying float vIsRoofVert;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
         shader.fragmentShader
           .replace(
             "#include <map_fragment>",
@@ -2675,10 +2678,16 @@ export function createObservatoryMaterials(
               #if __VERSION__ >= 300
                 if (_hasArrLayer > 0.5) {
                   vec4 _arrAlb = texture(uPbrAlbedoArray, vec3(vMapUv, _pbrLayer));
+                  float _vcMax = max(vRawVertCol.r, max(vRawVertCol.g, vRawVertCol.b));
+                  float _vcMin = min(vRawVertCol.r, min(vRawVertCol.g, vRawVertCol.b));
+                  float _vcNearWhite = 1.0 - smoothstep(0.08, 0.28, _vcMax - _vcMin);
                   float _arrLum = max(0.08, dot(_arrAlb.rgb, vec3(0.299, 0.587, 0.114)));
                   vec3 _arrChroma = clamp(_arrAlb.rgb / max(_arrLum, 0.30), 0.72, 1.28);
                   float _arrVal = ${isRoof ? "clamp(0.76 + _arrLum * 0.34, 0.72, 1.08)" : "(uIsFoliagePool > 0.5 ? clamp(0.84 + _arrLum * 0.24, 0.80, 1.08) : clamp(0.76 + _arrLum * 0.34, 0.72, 1.08))"};
-                  sampledDiffuseColor = vec4(mix(_arrChroma * _arrVal, vec3(0.955), _effFragW), 1.0);
+                  vec3 _arrTinted = _arrChroma * _arrVal;
+                  // When vertex tint is near-white, preserve full rich Nano Banana PBR chroma instead of desaturating!
+                  vec3 _arrFull = clamp(_arrAlb.rgb * 1.18, 0.0, 1.0);
+                  sampledDiffuseColor = vec4(mix(mix(_arrTinted, _arrFull, _vcNearWhite * 0.65), vec3(0.955), _effFragW), 1.0);
                 } else {
                   float _neutralizeAmt = max(_effFragW, _mSuppressMap * (1.0 - _effFragW));
                   sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.955), _neutralizeAmt);
@@ -2696,13 +2705,14 @@ export function createObservatoryMaterials(
             "#include <roughnessmap_fragment>",
             `
             #if __VERSION__ >= 300
+              // Per-layer PBR roughness is packed directly into uPbrNormalArray.a at hydrate time!
               vec4 eriduRelief = _hasArrLayer > 0.5
-                ? vec4(texture(uPbrNormalArray, vec3(vNormalMapUv, _pbrLayer)).xyz, texture2D(normalMap, vNormalMapUv).a)
+                ? texture(uPbrNormalArray, vec3(vNormalMapUv, _pbrLayer))
                 : texture2D(normalMap, vNormalMapUv);
             #else
               vec4 eriduRelief = texture2D(normalMap, vNormalMapUv);
             #endif
-            float roughnessFactor = roughness * eriduRelief.a;
+            float roughnessFactor = _hasArrLayer > 0.5 ? eriduRelief.a : (roughness * eriduRelief.a);
             float _rPatina = 0.94 + 0.12 * (0.5 + 0.5 * sin(vEriduWorldPos.x * 0.31 - vEriduWorldPos.z * 0.27 + vEriduWorldPos.y * 0.5));
             float _rDamp = mix(0.05, 0.0, smoothstep(0.0, 0.9, max(0.0, vEriduWorldPos.y)));
             float _baseR = clamp(roughnessFactor * _rPatina + _rDamp, ${isRoof ? "0.53" : "0.48"}, 0.98);
@@ -2792,22 +2802,19 @@ export function createObservatoryMaterials(
                 float clear = mix(0.88,frame.x*frame.y*smoothstep(0.012,0.058,min(border.x,border.y)),detail);
                 vec3 viewDir = normalize(cameraPosition-vEriduWorldPos);
                 float rim = pow(max(0.0,1.0-abs(dot(normalize(vEriduWorldNormal),viewDir))),3.0);
-                float dusk = clamp(uLanterns*2.7,0.0,1.0);
-                float sky = 0.19+0.46*rim+0.42*pane.y;
-                // Smooth room gradients avoid slicing a pane at a grid boundary.
-                float room = 0.5+0.5*sin(dot(vEriduWorldPos,vec3(0.74,1.52,0.65)));
-                vec3 glass = mix(vec3(0.012,0.028,0.044),vec3(0.107,0.192,0.235),sky);
-                glass *= (1.0-dusk*0.9)*(0.35+0.55*room);
-                float lamp = eriduRoomLight(room, uLanterns);
-                vec3 lit = mix(vec3(1.0,0.54,0.19),vec3(1.0,0.34,0.055),room);
-                totalEmissiveRadiance += (glass + lit*lamp*(1.75-0.65*pane.y))*clear;
-              } else if (uIsTimberPool < 0.5 && uLanterns > 0.001 && _effEmissW < 0.01 && _mDarkRecess > 0.2
-                  && abs(vEriduWorldNormal.y) < 0.16 && vEriduWorldPos.y > 1.15) {
-                vec3 bay = floor(vEriduWorldPos * vec3(0.32, 0.30, 0.32) + 0.5);
-                float seed = fract(sin(dot(bay,vec3(12.81,31.72,7.53))) * 4245.18);
-                float glow = smoothstep(1.0 - uLanterns, 1.02 - uLanterns, seed) * _mDarkRecess;
-                totalEmissiveRadiance += vec3(1.65,0.67,0.15) * glow;
+                float dusk = clamp((uLanterns - 0.16) * 2.4, 0.0, 1.0);
+                float sky = 0.16 + 0.36 * rim + 0.30 * pane.y;
+                // Smooth room hash: ~35–55% of panes glow warm hearth amber #FFB45E ONLY at dusk/night (zero daylight yellow stickers!)
+                float room = 0.5 + 0.5 * sin(dot(vEriduWorldPos, vec3(0.74, 1.52, 0.65)));
+                vec3 glass = mix(vec3(0.010, 0.020, 0.032), vec3(0.068, 0.118, 0.152), sky);
+                glass *= (1.0 - dusk * 0.85) * (0.45 + 0.45 * room);
+                float paneMask = smoothstep(0.42, 0.56, room);
+                float lamp = eriduRoomLight(room, uLanterns) * dusk * paneMask;
+                // Warm hearth amber #FFB45E (linear ~1.0, 0.456, 0.112)
+                vec3 lit = mix(vec3(1.0, 0.456, 0.112), vec3(0.95, 0.34, 0.065), room * 0.45);
+                totalEmissiveRadiance += (glass + lit * lamp * (1.55 - 0.45 * pane.y)) * clear;
               }
+              // Phase 0: dark-vertex-colour night glow removed so shadowed stone/wood recesses never glow orange!
               // Grazing pools of amber light climb the keep and gate piers (stone pools only).
               if (uIsStonePool > 0.5 && _effEmissW<.01 && uLanterns>.001) {
                 vec2 wall=abs(vCivicLocal.xz);

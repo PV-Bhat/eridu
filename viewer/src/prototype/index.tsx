@@ -24,7 +24,7 @@ import { ExpandingDock } from "./ui/expanding-dock";
 import { publishSafeArea } from "./ui/safe-area";
 import { RosterGallery } from "./cards/roster-gallery";
 import { FocusedPlayerCard } from "./cards/player-card";
-import { HomeDoor, WatchRoom, ResumeEpisode } from "./platform/home-door";
+import { HomeDoor, WatchRoom, ResumeEpisode, type HomeWorldCard } from "./platform/home-door";
 import { StudioRoom } from "./platform/screen-switcher";
 import { lazy, Suspense } from "preact/compat";
 import { FEATURE, heroRun, loadPlatformDay } from "./platform/platform-manifest";
@@ -186,7 +186,7 @@ import { PreviewBanner, type FolioPage } from "./ui/kit";
 import { AchievementsPage } from "./ui/achievements/achievements-page";
 import { resolveRecordedCityTier, resolveUnlockedWonders, resolveWonderReachedDay } from "./ui/achievements/milestones";
 import { AgentsRosterSidebar } from "./ui/agents-roster-sidebar";
-import { ChronicleFeed, cleanGovernorLabel, type ChronicleCategory, type ChronicleEventItem } from "./ui/chronicle-feed";
+import { ChronicleFeed, cleanGovernorLabel, type ChronicleCategory, type ChronicleDetailLevel, type ChronicleEventItem } from "./ui/chronicle-feed";
 import { GOOD_ORDER, type GoodId } from "./assets/icons";
 export { type AfterlifeLoadState, aggregateCityEconomy, buildingMixFromRoles, type CharacterCardTab, type CityEconomySummary, cleanPolicyActions, commodityColor, computeGiniAndTopShare, deriveArchetypeFromRoles, formatCompact, formatDeliveryLabel, formatRegimeBadge, formatValidationReason, type GoodsAmount, hasValidAfterlifeTelemetry, humanizeIdentifier, humanizePolicyName, type LeaderboardSortKey, type MachineDayDisplay, niceDayTicks, type ObservatoryModalTab, type PieSlice, pluralize, policiesRelatedToRole, rankAgentsByMetric, type RankedAgentRow, resolveMachineDayDisplay, rollupPieSlices, type RunHistoryData, type SelectedCartStatus, type StatSeries, type TimelineDayPoint, trajectoryDayFromRatio, trendLogTransform, wealthCompositionOf, type WealthCompositionSlice, type ZoneSummary } from "./hud-model";
 
@@ -352,7 +352,7 @@ const CurtainOverlay = createLazyModal<Parameters<typeof CurtainOverlayType>[0]>
   () => import("./ui/curtain-overlay").then((m) => m.CurtainOverlay),
   "Curtain Split",
 );
-import { restoreDisplay, storeDisplay } from "./graphics";
+import { presets, restoreDisplay, storeDisplay } from "./graphics";
 
 /** Pure deterministic broadcast title card overlay for 4K Storyboard renders (zero CSS transitions; zero blur; opacity driven by f(t)). */
 function CinemaTitleLayer({ cards }: { cards: readonly ActiveTitleCard[] }) {
@@ -4882,8 +4882,23 @@ export function PrototypeApp() {
     const initial = restoreDisplay(initialObservatoryStateFromSearch(location.search), location.search);
     initial.soundFeedback = soundscape.isEnabled();
     if (screen !== "home" && screen !== "watch") return initial;
-    return { ...initial, sourceId: "auto", day: screen === "watch" ? 1 : FEATURE.day, view: screen === "watch" && entry.pose ? initial.view : "city", playing: false,
-      splitCompare: false, selectedSeat: null, atmospherePreset: "golden_hour", livingCity: true };
+    return {
+      ...initial,
+      ...(screen === "home"
+        ? {
+            graphics: { ...presets.balanced.graphics },
+            renderDistance: presets.balanced.renderDistance,
+          }
+        : {}),
+      sourceId: "auto",
+      day: screen === "watch" ? 1 : FEATURE.day,
+      view: screen === "watch" && entry.pose ? initial.view : "city",
+      playing: false,
+      splitCompare: false,
+      selectedSeat: null,
+      atmospherePreset: "golden_hour",
+      livingCity: true,
+    };
   });
   const [hoverScore,setHoverScore]=useState<string|null>(null);
   const [displaySaved,setDisplaySaved]=useState(true);
@@ -4921,7 +4936,10 @@ export function PrototypeApp() {
   const [tourIdx, setTourIdx] = useState(-1);
   const [cinemaToastFaded, setCinemaToastFaded] = useState(false);
   const [scoresTab, setScoresTab] = useState<ObservatoryModalTab>("overview");
-  const [railMenu, setRailMenu] = useState<"none" | "lenses" | "studio">("none");
+  const [railMenu, setRailMenu] = useState<"none" | "lenses" | "display" | "settings">("none");
+  const [chronicleDetail, setChronicleDetail] = useState<ChronicleDetailLevel>("important");
+  const [clickSfxEnabled, setClickSfxEnabled] = useState<boolean>(true);
+  const [musicVolume, setMusicVolume] = useState<number>(() => soundscape.getVolume());
   const [hubSection, setHubSection] = useState<HubSection | null>(null);
   const [hubOpenChats, setHubOpenChats] = useState(false);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
@@ -10361,12 +10379,12 @@ export function PrototypeApp() {
                 }}
                 audioEnabled={audioEnabled}
                 onToggleAudio={handleToggleAudio}
-                displayOpen={railMenu === "studio"}
+                displayOpen={railMenu === "settings"}
                 onToggleDisplay={() => {
                   setDockOpen(false);
                   openFolioPage(null);
                   setCameraMenu(false);
-                  setRailMenu((m) => (m === "studio" ? "none" : "studio"));
+                  setRailMenu((m) => (m === "settings" ? "none" : "settings"));
                 }}
                 onOpenRunSpec={() => setInfoOpen(true)}
               />
@@ -10393,7 +10411,7 @@ export function PrototypeApp() {
               onEconomy={() => openEconomyModal(effectiveAfterlifeDay ? "trends" : "overview")}
               onRunSpec={() => setInfoOpen(true)}
               findingsOpen={findingsOpen}
-              displayOpen={railMenu === "studio"}
+              displayOpen={railMenu === "display"}
               open={dockOpen}
               onOpenChange={(nextOpen) => {
                 setDockOpen(nextOpen);
@@ -10408,7 +10426,33 @@ export function PrototypeApp() {
                 }
               }}
               theme={theme}
-              extraTrigger={!blueprintStudioOpen && !state.cinema ? <ProclamationScrolls frame={frame} onJumpSeat={jumpToSeat} onOpenScores={() => setScoresOpen(true)} onOpenSignals={() => patchState({ view: "signals" })} /> : null}
+              extraTrigger={!blueprintStudioOpen && !state.cinema ? (
+                <>
+                  <ProclamationScrolls frame={frame} onJumpSeat={jumpToSeat} onOpenScores={() => setScoresOpen(true)} onOpenSignals={() => patchState({ view: "signals" })} />
+                  <button
+                    type="button"
+                    class={"eed-trigger" + (railMenu === "display" ? " is-active" : "")}
+                    aria-expanded={railMenu === "display"}
+                    aria-pressed={railMenu === "display"}
+                    title="Display & atmosphere options"
+                    onClick={() => {
+                      setDockOpen(false);
+                      setHubSection(null);
+                      setSeatDirectoryOpen(false);
+                      setCameraMenu(false);
+                      setRailMenu((m) => (m === "display" ? "none" : "display"));
+                    }}
+                  >
+                    <svg class="eed-trigger-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
+                      <circle cx="5.5" cy="4.5" r="1.4" fill="var(--surface)" />
+                      <circle cx="10.5" cy="8" r="1.4" fill="var(--surface)" />
+                      <circle cx="7" cy="11.5" r="1.4" fill="var(--surface)" />
+                    </svg>
+                    <span>Display</span>
+                  </button>
+                </>
+              ) : null}
               onSelectView={(v) => {
                 setHubSection(null);
                 setRailMenu("none");
@@ -10440,8 +10484,8 @@ export function PrototypeApp() {
                 setSeatDirectoryOpen(false);
                 setCameraMenu(false);
                 setRailMenu((m) => {
-                  const next = m === "studio" ? "none" : "studio";
-                  if (next === "studio" && viewport.w < 900) {
+                  const next = m === "display" ? "none" : "display";
+                  if (next === "display" && viewport.w < 900) {
                     setEast((e) => (e.mode ? { ...e, collapsed: true } : e));
                   }
                   return next;
@@ -10487,77 +10531,54 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Display Settings Popover (z-index 40 above dock) */}
-          {railMenu === "studio" && (() => {
+          {/* Display-only popover (left Explore bar next to Scrolls) OR Full Settings panel (top-right Settings) */}
+          {(railMenu === "display" || railMenu === "settings") && (() => {
             const cStats = getGameCacheStats();
             void cacheResetTick;
+            const cacheSummary = `Cached ${cStats.writes} · Hits ${cStats.l3MemoryHits + cStats.l2IndexedDbHits + cStats.l1ServerHits}`;
             return (
               <DisplaySettings
+                mode={railMenu === "settings" ? "settings" : "display"}
                 state={state}
                 patch={patchState}
                 saved={displaySaved}
-                canvas={canvasRef.current} weather={weather} setWeather={setWeather}
+                canvas={canvasRef.current}
+                weather={weather}
+                setWeather={setWeather}
                 getFps={() => liveFpsRef.current}
                 close={() => setRailMenu("none")}
-              >
-                <div class="eridu-pop-list">
-                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); captureStill(); }}>
-                    Capture snapshot
-                  </button>
-                  <button type="button" class="eridu-pop-item" onClick={() => { setRailMenu("none"); navigate("studio"); }}>
-                    Open Studio
-                  </button>
-                </div>
-
-                <div class="eridu-pop-sec-lbl">Interface</div>
-                <div class="eridu-pop-list">
-                  <label class="eridu-toggle-row">
-                    <span>Dark theme</span>
-                    <input type="checkbox" checked={theme === "dark"} onChange={toggleTheme} />
-                  </label>
-                  <label class="eridu-toggle-row">
-                    <span>Audio feedback</span>
-                    <input
-                      type="checkbox"
-                      checked={audioEnabled} onChange={handleToggleAudio}
-                    />
-                  </label>
-                </div>
-
-                <div class="eridu-pop-sec-lbl">Display</div>
-                <div class="eridu-pop-list">
-                  <label class="eridu-toggle-row">
-                    <span>District nameplates</span>
-                    <input type="checkbox" checked={state.showLabels} onChange={(e) => patchState({ showLabels: (e.currentTarget as HTMLInputElement).checked })} />
-                  </label>
-                  <label class="eridu-toggle-row">
-                    <span>Speech bubbles</span>
-                    <input type="checkbox" checked={state.showSpeechBubbles} onChange={(e) => patchState({ showSpeechBubbles: (e.currentTarget as HTMLInputElement).checked })} />
-                  </label>
-                  <label class="eridu-toggle-row">
-                    <span>3D agent figures</span>
-                    <input type="checkbox" checked={state.showAgentPawns} onChange={(e) => patchState({ showAgentPawns: (e.currentTarget as HTMLInputElement).checked })} />
-                  </label>
-                </div>
-
-                <div class="eridu-pop-sec-lbl">Game cache</div>
-                <div class="eridu-toggle-row" style="cursor:default;">
-                  <span>
-                    Cached: <b>{cStats.writes}</b> · Hits: <b>{cStats.l3MemoryHits + cStats.l2IndexedDbHits + cStats.l1ServerHits}</b>
-                    {` (DB ${cStats.l2IndexedDbHits} · Disk ${cStats.l1ServerHits})`}
-                  </span>
-                  <button
-                    type="button"
-                    class="eridu-text-btn"
-                    onClick={() => {
-                      clearResearchDayCache();
-                      setCacheResetTick((t) => t + 1);
-                    }}
-                  >
-                    Clear
-                  </button>
-                </div>
-              </DisplaySettings>
+                extras={railMenu === "settings" ? {
+                  theme,
+                  onToggleTheme: toggleTheme,
+                  audioEnabled,
+                  onToggleAudio: handleToggleAudio,
+                  musicVolume,
+                  onMusicVolumeChange: (v) => {
+                    soundscape.setVolume(v);
+                    setMusicVolume(soundscape.getVolume());
+                  },
+                  clickSfxEnabled,
+                  onToggleClickSfx: () => {
+                    const next = !clickSfxEnabled;
+                    setClickSfxEnabled(next);
+                    setClickSfxMuted(!next);
+                  },
+                  autoCamera,
+                  onToggleAutoCamera: handleToggleAutoCamera,
+                  chronicleDetail,
+                  onChronicleDetailChange: setChronicleDetail,
+                  onResetOverview: () => triggerShowcaseCameraPreset("overview"),
+                  onOpenCleanFrame: () => patchState({ cinema: true }),
+                  onOpenShortcuts: () => setHelpOpen(true),
+                  onCaptureStill: captureStill,
+                  onOpenStudio: () => navigate("studio"),
+                  cacheSummary,
+                  onClearCache: () => {
+                    clearResearchDayCache();
+                    setCacheResetTick((t) => t + 1);
+                  },
+                } : undefined}
+              />
             );
           })()}
 
@@ -11121,6 +11142,65 @@ export function PrototypeApp() {
             open={screen === "home" && doorReady && !!frame && !archiveOpen}
             navigate={navigate}
             atlas={showAtlas}
+            featuredWorlds={(() => {
+              const specs: Array<{ match: RegExp; title: string; detail: string; accentHex: string }> = [
+                { match: /astra-castle-n20-02|astra.*n20/i, title: "GPT-6.2 Astra", detail: "Flagship Roman trade metropolis", accentHex: "#c96a2b" },
+                { match: /fable-castle-n20-01|fable.*n20/i, title: "Claude Fable 5.2", detail: "Autonomous policy network", accentHex: "#9b5a3c" },
+                { match: /neon-castle-n20-01|neon.*n20/i, title: "Gemini 4 Neon", detail: "High-velocity guild commerce", accentHex: "#2e6d9e" },
+                { match: /opus.*n20|sol-castle-n20-01|sol.*n20/i, title: "Claude Opus 5.5", detail: "Civic monument builders", accentHex: "#5d6b8a" },
+              ];
+              const picked: HomeWorldCard[] = [];
+              const used = new Set<string>();
+              for (const sp of specs) {
+                const hit = runs.find((r) => !used.has(r.id) && !isCorpusOnlyRun(r) && sp.match.test(`${r.id} ${r.name} ${r.modelId ?? ""}`));
+                if (!hit) continue;
+                used.add(hit.id);
+                const e = enrichRunOption(hit);
+                const n = e.agents || 20;
+                const scoreTxt = e.finalScore ? ` · ${fmtStat(e.finalScore)} peak` : "";
+                picked.push({
+                  id: hit.id,
+                  title: e.modelName || e.displayTitle || sp.title,
+                  subtitle: `${n} governors${scoreTxt}`,
+                  detail: sp.detail,
+                  accentHex: e.labColor || sp.accentHex,
+                });
+              }
+              for (const r of runs) {
+                if (picked.length >= 4) break;
+                if (used.has(r.id) || isCorpusOnlyRun(r)) continue;
+                const e = enrichRunOption(r);
+                if (e.isSmoke) continue;
+                used.add(r.id);
+                picked.push({
+                  id: r.id,
+                  title: e.modelName || e.displayTitle || r.name,
+                  subtitle: `${e.agents || 20} governors${e.finalScore ? ` · ${fmtStat(e.finalScore)} peak` : ""}`,
+                  detail: "Watch civilization rise from Day 1",
+                  accentHex: e.labColor || "#c96a2b",
+                });
+              }
+              return picked;
+            })()}
+            onDiveWorld={(runId) => {
+              const targetRun = runs.find((r) => r.id === runId || r.name === runId);
+              const resolved = targetRun ? resolveInitialSource(runsRef.current, targetRun.id) : null;
+              navigate("explore");
+              setAfterlifeDay(null);
+              setEndOfRun(false);
+              setFocusMessageId(null);
+              patchState({
+                ...(resolved ? { sourceId: resolved.sourceId } : targetRun ? { sourceId: targetRun.id } : {}),
+                day: 1,
+                playing: true,
+                speed: 1,
+                view: "city",
+                selectedSeat: null,
+                selectedPolicyId: null,
+                selectedBuilding: null,
+                selectedCartId: null,
+              });
+            }}
             poolTotal={
               runs.length > 0
                 ? runs.filter((r) => {
@@ -11232,6 +11312,8 @@ export function PrototypeApp() {
               currentDay={effectiveAfterlifeDay ?? frame?.day ?? state.day}
               theme={theme}
               autoCamera={autoCamera}
+              detailLevel={chronicleDetail}
+              onDetailLevelChange={setChronicleDetail}
               focusedEventId={autoCamera ? activeAutoChronicleId : null}
               onVisibleEventsChange={(visible) => {
                 visibleChronicleEventsRef.current = visible;

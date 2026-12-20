@@ -66,6 +66,9 @@ export interface ChronicleFeedProps {
   defaultMinimized?: boolean;
   /** Initial level-of-detail filter (defaults to `"important"` so Chronicle stays concise). */
   defaultDetailLevel?: ChronicleDetailLevel;
+  /** Optional controlled detail level synced with Full Settings. */
+  detailLevel?: ChronicleDetailLevel;
+  onDetailLevelChange?: (level: ChronicleDetailLevel) => void;
 }
 
 type BuildingPortraitFn = (
@@ -361,10 +364,17 @@ export function ChronicleFeed({
   yielded = false,
   defaultMinimized = false,
   defaultDetailLevel = "important",
+  detailLevel: controlledDetailLevel,
+  onDetailLevelChange,
 }: ChronicleFeedProps) {
   const [minimized, setMinimized] = useState(defaultMinimized);
   const [scrolled, setScrolled] = useState(false);
-  const [detailLevel, setDetailLevel] = useState<ChronicleDetailLevel>(defaultDetailLevel);
+  const [uncontrolledDetailLevel, setUncontrolledDetailLevel] = useState<ChronicleDetailLevel>(defaultDetailLevel);
+  const detailLevel = controlledDetailLevel ?? uncontrolledDetailLevel;
+  const setDetailLevel = (next: ChronicleDetailLevel) => {
+    setUncontrolledDetailLevel(next);
+    onDetailLevelChange?.(next);
+  };
   const [activeFilter, setActiveFilter] = useState<ChronicleFilter>("all");
 
   const filteredEvents = useMemo(

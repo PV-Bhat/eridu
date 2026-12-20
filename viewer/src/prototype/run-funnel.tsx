@@ -519,16 +519,14 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
             aria-expanded={!!props.displayOpen}
             aria-pressed={!!props.displayOpen}
             onClick={props.onToggleDisplay}
-            aria-label="Display settings"
-            title="Display & atmosphere"
+            aria-label="Settings"
+            title="All settings (display, controls, audio, interface)"
           >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
-              <circle cx="5.5" cy="4.5" r="1.4" fill="var(--surface)"/>
-              <circle cx="10.5" cy="8" r="1.4" fill="var(--surface)"/>
-              <circle cx="7" cy="11.5" r="1.4" fill="var(--surface)"/>
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="10" cy="10" r="2.8"/>
+              <path d="M10 2.5v2.1M10 15.4v2.1M4.7 4.7l1.5 1.5M13.8 13.8l1.5 1.5M2.5 10h2.1M15.4 10h2.1M4.7 15.3l1.5-1.5M13.8 6.2l1.5-1.5"/>
             </svg>
-            <span>Display</span>
+            <span>Settings</span>
           </button>
         )}
         <button type="button" onClick={props.onOpenShare} aria-label="Share" title="Share">

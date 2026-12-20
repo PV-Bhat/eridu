@@ -1717,9 +1717,9 @@ export async function writeReplayPack(dir:string, out:string, names:string[]) {
 function readPackageVersion(): string {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(here, "package.json"), "utf8")) as { version?: string };
-    return typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "12.1.0";
+    return typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "12.3.4";
   } catch {
-    return "12.1.0";
+    return "12.3.4";
   }
 }
 
@@ -1853,7 +1853,46 @@ export default defineConfig({
             {
               name: "shared-engine",
               test: /[\\/]src[\\/]prototype[\\/](?:trade-pipelines|score-columns|materials|living-city|run-adapter|assets[\\/]steampunk-textures)\.ts$/,
-              priority: 20,
+              priority: 28,
+            },
+            {
+              // P0-6: Isolate eager Research shell (model cards + screen wrapper) from Home/prototype.
+              // Heavy sub-views (diff/, figures/, network-lens/, regime-explorer, model-eval-drawer)
+              // intentionally stay unmatched so each keeps its own lazy async chunk.
+              // `includeDependenciesRecursively: false` prevents capturing shared helpers that would
+              // force `index.html` to modulepreload `research-screen` on Home boot.
+              name: "research-screen",
+              test: /[\\/]src[\\/]prototype[\\/]research[\\/](?:research-screen|model-card|model-cards-data)\.(?:ts|tsx)$/,
+              priority: 22,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // P0-6: Isolate Studio shell from Home/prototype so Studio is never fetched on Home boot.
+              name: "studio-screen",
+              test: /[\\/]src[\\/]prototype[\\/]studio[\\/]studio-screen\.tsx$/,
+              priority: 22,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // P0-6: Keep heavy optional modules pinned to their own chunks without absorbing shared deps.
+              name: "ink-overlay",
+              test: /[\\/]src[\\/]prototype[\\/]stage[\\/]ink-overlay\.ts$/,
+              priority: 15,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // Keep blueprint compiler + its tight modular catalog/buildings siblings in one
+              // lazy async chunk so Rolldown cannot split them into mutually circular chunks.
+              name: "blueprint-compiler",
+              test: /[\\/]src[\\/]prototype[\\/]assets[\\/](?:blueprint-compiler|modular-catalog|modular-buildings)\.ts$/,
+              priority: 15,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "findings-modal",
+              test: /[\\/]src[\\/]prototype[\\/]findings-modal\.tsx$/,
+              priority: 15,
+              includeDependenciesRecursively: false,
             },
           ],
         },

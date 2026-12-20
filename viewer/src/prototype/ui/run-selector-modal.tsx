@@ -17,6 +17,7 @@ import type { EnrichedRunOption } from "../index";
 import { isCorpusOnlyRun, resolvePublicUrl } from "../run-adapter";
 import { RIVAL_ALL_LABS_ID } from "../timeline-deck";
 import { Button, Separator, TabsList, TabsTrigger } from "./primitives";
+import { RunCityThumb, type CityThumbMeta } from "./run-city-thumb";
 import {
   ClassicTempleIcon,
   ChevronDownIcon,
@@ -748,11 +749,29 @@ export function RunSelectorFunnelImpl({
                 {(() => {
                   const poolTotal = query.hideSmoke ? Math.max(0, counts.total - counts.smoke) : counts.total;
                   const narrowed = visible.length !== poolTotal || activeChips.length > 0;
-                  return narrowed ? (
-                    <>
-                      Showing <b>{visible.length}</b> of {poolTotal} · Corpus: <b>{CORPUS_FACTS.totalCompleteRuns}</b> complete ({CORPUS_FACTS.totalStandardRuns} standard · {CORPUS_FACTS.totalContribRuns} cooperative · {CORPUS_FACTS.totalContinuations} continuations) · <b>{CORPUS_FACTS.modelCount}</b> models · <b>{CORPUS_FACTS.labCount}</b> labs
-                    </>
-                  ) : (
+                  const extraParts: string[] = [];
+                  if (counts.communityCities > 0) extraParts.push(`${counts.communityCities} community`);
+                  if (counts.benchmarks > 0) extraParts.push(`${counts.benchmarks} synthetic`);
+                  const aiLabDiff = counts.aiLabRuns - CORPUS_FACTS.totalCompleteRuns;
+                  if (aiLabDiff > 0) extraParts.push(`${aiLabDiff} local/post-freeze`);
+                  const hasArchiveSuperset = poolTotal !== CORPUS_FACTS.totalCompleteRuns || extraParts.length > 0;
+                  const archiveBreak = extraParts.length > 0 ? ` (${extraParts.join(" · ")})` : "";
+                  const benchNote = `Frozen benchmark: ${CORPUS_FACTS.totalCompleteRuns} complete (${CORPUS_FACTS.totalStandardRuns} std · ${CORPUS_FACTS.totalContribRuns} co-op · ${CORPUS_FACTS.totalContinuations} cont. · ${CORPUS_FACTS.excludedIncompleteRuns} incomplete excl.)`;
+                  if (narrowed) {
+                    return (
+                      <>
+                        Showing <b>{visible.length}</b> of <b>{poolTotal}</b> browsable worlds{archiveBreak} · {benchNote}
+                      </>
+                    );
+                  }
+                  if (hasArchiveSuperset) {
+                    return (
+                      <>
+                        <b>{poolTotal}</b> browsable worlds{archiveBreak} · {benchNote} · <b>{CORPUS_FACTS.modelCount}</b> models · <b>{CORPUS_FACTS.labCount}</b> labs
+                      </>
+                    );
+                  }
+                  return (
                     <>
                       <b>{CORPUS_FACTS.totalCompleteRuns}</b> complete worlds ({CORPUS_FACTS.totalStandardRuns} standard · {CORPUS_FACTS.totalContribRuns} cooperative · {CORPUS_FACTS.totalContinuations} continuations) · <b>{CORPUS_FACTS.modelCount}</b> models · <b>{CORPUS_FACTS.labCount}</b> labs
                     </>
@@ -1252,6 +1271,7 @@ export function RunSelectorFunnelImpl({
                     return (
                       <div key={entry.run.id} class="rf-compare-slot-pane">
                         <span class="rf-showdown-eyebrow">{slotLabel}</span>
+                        <RunCityThumb meta={toCityThumbMeta(entry)} variant="card" />
                         <h3 class="rf-pano-title">{deriveEditorialTitle(entry)}</h3>
                         <p class="rf-pano-outcome">{deriveOutcomeSentence(entry)}</p>
                         <TrajectorySparkline row={entry} />
@@ -1352,6 +1372,12 @@ export function RunSelectorFunnelImpl({
                         }}
                       >
                         <span class="rf-atlas-row-bar" aria-hidden="true" />
+                        <RunCityThumb
+                          meta={toCityThumbMeta(row)}
+                          variant="compact"
+                          showLabels={false}
+                          className="rf-atlas-row-thumb"
+                        />
                         <div class="rf-atlas-row-main">
                           <div class="rf-atlas-row-top">
                             <span class="rf-atlas-row-title">{editorial}</span>
@@ -1726,6 +1752,31 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
   );
 }
 
+function toCityThumbMeta(row: FunnelRow): CityThumbMeta {
+  const r = row.run;
+  const d = row.disp;
+  const isShowcase = r.id === CLASSIC_MAXED_CITY_ID || r.id.startsWith("synthetic:max-");
+  const isComm = Boolean(r.isCommunityCity || r.id.startsWith("cities/"));
+  return {
+    runId: r.name || r.id,
+    agentCount: r.agents ?? null,
+    finalScore: r.finalScore,
+    days: r.days ?? null,
+    promptFraming: row.tag,
+    isShowcase,
+    isCommunity: isComm,
+    isLive: row.live.isLive,
+    afterlife: {
+      hasContinuation: d.hasContinuation,
+      score: row.machineScore,
+      lastDay: d.lastDay,
+      isValid: d.isValid,
+      stalled: Boolean(r.afterlifeStallVerified || r.afterlifeStalled),
+      catalogMismatch: d.catalogMismatch,
+    },
+  };
+}
+
 function RunListingCard({
   row,
   isActive,
@@ -1802,6 +1853,11 @@ function RunListingCard({
       onFocus={() => onPreview?.(r.id)}
     >
       <span class="rf-card-ribbon" aria-hidden="true" />
+      <RunCityThumb
+        meta={toCityThumbMeta(row)}
+        variant="card"
+        className="rf-card-thumb"
+      />
       <header class="rf-card-head">
         <LabLogo src={r.labLogo} labId={r.labId} labName={cardLabEyebrow} size="lg" />
         <div class="rf-card-titles">
@@ -2024,80 +2080,23 @@ function deriveOutcomeSentence(row: FunnelRow): string {
   return `Built a ${scoreTxt} settlement across ${n || "multiple"} agents by Day ${scoreDay}.`;
 }
 
-function hashSeed(str: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
 /**
- * Crisp deterministic archival SVG valley elevation reflecting real scale (agents, score tier, era).
+ * Crisp deterministic archival SVG coastal-city elevation reflecting real scale (agents, score tier, era).
  * Explicitly an architectural silhouette emblem — never a fake 3D screenshot.
  */
-function WorldPanoramaIllustration({ row, barPct }: { row: FunnelRow; barPct: number }) {
+function WorldPanoramaIllustration({ row }: { row: FunnelRow; barPct: number }) {
   const r = row.run;
   const hasMachine = row.machineScore != null && !row.disp.catalogMismatch;
   const stalled = Boolean(r.afterlifeStallVerified);
-  const seed = hashSeed(r.name);
-  const rand = (k: number) => (((seed + k * 2654435761) >>> 0) % 1000) / 1000;
-  const count = Math.max(8, Math.min(26, 6 + (r.agents ?? 6) + Math.round(barPct / 14)));
-  const maxH = 18 + Math.max(0.15, barPct / 100) * 62;
-  const buildings = Array.from({ length: count }, (_, i) => {
-    const t = i / Math.max(1, count - 1);
-    const x = 44 + t * 552;
-    const centerBias = 1 - Math.pow((t - 0.5) * 1.9, 2);
-    const h = Math.max(10, (0.28 + rand(i * 3 + 1) * 0.72) * maxH * (0.45 + 0.55 * Math.max(0, centerBias)));
-    const w = 10 + rand(i * 3 + 2) * 14;
-    const domed = rand(i * 5 + 7) > 0.78;
-    return { x, w, h, domed };
-  });
-
-  const skyTop = stalled ? "#2c3035" : hasMachine ? "#243447" : "#d9e2e8";
-  const skyBottom = stalled ? "#5c4e46" : hasMachine ? "#4e5662" : "#f5e7cb";
-  const ink = stalled ? "#231e1c" : hasMachine ? "#172432" : "#1e3749";
-  const ridgeFar = stalled ? "#48423f" : hasMachine ? "#334355" : "#c7bdaa";
-  const ridgeNear = stalled ? "#37312e" : hasMachine ? "#253445" : "#9ba4a4";
-  const sunColor = stalled ? "#9e5c4a" : hasMachine ? "#d9924c" : "#cf642d";
-  const gradId = `rf-sky-${seed & 0xffff}`;
 
   return (
     <div class="rf-pano-hero" aria-hidden="true">
-      <svg viewBox="0 0 640 160" preserveAspectRatio="xMidYMid slice" class="rf-pano-svg">
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color={skyTop} />
-            <stop offset="100%" stop-color={skyBottom} />
-          </linearGradient>
-        </defs>
-        <rect width="640" height="160" fill={`url(#${gradId})`} />
-        <circle cx="320" cy="112" r={hasMachine ? 38 : 46} fill={sunColor} fill-opacity={hasMachine ? 0.34 : 0.28} />
-        <circle cx="320" cy="112" r={hasMachine ? 22 : 28} fill={sunColor} fill-opacity={hasMachine ? 0.62 : 0.52} />
-        <path d="M0 120 Q120 74 260 102 T520 88 T640 106 L640 160 L0 160 Z" fill={ridgeFar} fill-opacity="0.72" />
-        <path d="M0 124 Q160 88 310 112 T640 98 L640 160 L0 160 Z" fill={ridgeNear} fill-opacity="0.78" />
-        {buildings.map((b, i) => (
-          <g key={i}>
-            <rect x={b.x - b.w / 2} y={124 - b.h} width={b.w} height={b.h} fill={ink} fill-opacity={0.82} />
-            {b.domed && (
-              <path
-                d={`M${b.x - b.w / 2} ${124 - b.h} A${b.w / 2} ${b.w * 0.42} 0 0 1 ${b.x + b.w / 2} ${124 - b.h} Z`}
-                fill={ink}
-                fill-opacity={0.9}
-              />
-            )}
-          </g>
-        ))}
-        {/* Citadel focal spire scaled by real score tier */}
-        <rect x="304" y={124 - Math.min(82, maxH * 1.12)} width="32" height={Math.min(82, maxH * 1.12)} fill={ink} />
-        <rect x="311" y={114 - Math.min(82, maxH * 1.12)} width="18" height="10" fill={sunColor} fill-opacity="0.88" />
-        {/* Euphrates quay + river reflection */}
-        <rect x="0" y="124" width="640" height="36" fill={ink} fill-opacity="0.88" />
-        <rect x="0" y="124" width="640" height="2" fill={sunColor} fill-opacity="0.65" />
-        <line x1="250" y1="136" x2="390" y2="136" stroke={sunColor} stroke-opacity="0.34" stroke-width="1.2" />
-        <line x1="278" y1="145" x2="362" y2="145" stroke={sunColor} stroke-opacity="0.22" stroke-width="1" />
-      </svg>
+      <RunCityThumb
+        meta={toCityThumbMeta(row)}
+        variant="panorama"
+        showLabels={false}
+        className="rf-pano-thumb"
+      />
       <span class="rf-pano-caption">
         {row.live.isLive
           ? `Day ${row.live.committed} of ${row.live.target} · Silhouette`

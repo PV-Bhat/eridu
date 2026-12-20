@@ -426,10 +426,14 @@ export function createStageController(deps: StageControllerDeps): StageControlle
     focusX: number,
     focusZ: number,
   ): void => {
+    // Cap survey whiteout at 0.6 during Watch cinema mode so terracotta roofs survive on policies lens
+    const cinemaActive =
+      typeof document !== "undefined" && document.documentElement?.dataset?.eriduCinema === "1";
+    const effectiveWhiteout = cinemaActive ? Math.min(tracks.whiteout, 0.6) : tracks.whiteout;
     const su = mats.stageUniforms;
     su.uStage.value = tracks.phase;
     su.uStageFlatten.value = tracks.flatten;
-    su.uStageWhiteout.value = tracks.whiteout;
+    su.uStageWhiteout.value = effectiveWhiteout;
     su.uStageFocusXZ.value.set(focusX, focusZ);
     su.uStageRippleLag.value = rippleLag;
     su.uStageDisableShadows.value = tracks.disableShadows ? 1.0 : 0.0;
@@ -441,12 +445,12 @@ export function createStageController(deps: StageControllerDeps): StageControlle
     }
 
     if (
-      Math.abs(tracks.whiteout - lastAppliedStageWhiteout) > 1e-4 ||
+      Math.abs(effectiveWhiteout - lastAppliedStageWhiteout) > 1e-4 ||
       Math.abs(tracks.phase - lastAppliedStagePhase) > 1e-4
     ) {
-      lastAppliedStageWhiteout = tracks.whiteout;
+      lastAppliedStageWhiteout = effectiveWhiteout;
       lastAppliedStagePhase = tracks.phase;
-      lighting.setStageLighting(tracks.whiteout, tracks.phase, false);
+      lighting.setStageLighting(effectiveWhiteout, tracks.phase, false);
     }
   };
 

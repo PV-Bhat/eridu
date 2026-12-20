@@ -14,6 +14,7 @@ import {
   formatEpisodeTime,
   resolveEpisodeAgent,
   selectActiveCaptionCue,
+  selectHeldCaptionCue,
   splitCaptionSubCues,
   tokenizeCaptionText,
   type EpisodePlayerProps,
@@ -367,9 +368,9 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     dom.cleanup();
   });
 
-  it("renders 6 proportional chapter segments (1..6), active chapter title, Dawn Orange progress, and seeks on click", () => {
-    // Chapter 2 spans [60, 135] (75s). At t=75s, chapterLocalSec=15s -> 20% progress.
-    const state = makeSnapshot(75, { status: "paused" });
+  it("renders 6 proportional chapter segments (1..6), active chapter title, Dawn Orange progress, tooltips, and seeks on click", () => {
+    // Chapter 2 spans [60, 122] (62s). At t=75.5s, chapterLocalSec=15.5s -> 25% progress.
+    const state = makeSnapshot(75.5, { status: "paused" });
     const cbs = makeCallbacks();
 
     render(
@@ -386,8 +387,12 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     expect(segs).toHaveLength(6);
 
     const durations = segs.map((s) => Number(s.getAttribute("data-duration-sec")));
-    expect(durations).toEqual([60, 75, 60, 80, 65, 80]);
-    expect(segs.map((s) => s.style.flexGrow)).toEqual([60, 75, 60, 80, 65, 80]);
+    expect(durations).toEqual([60, 62, 60, 68, 65, 80]);
+    expect(segs.map((s) => s.style.flexGrow)).toEqual([60, 62, 60, 68, 65, 80]);
+
+    // Every segment provides a full chapter title tooltip (critical below 160px)
+    expect(segs[0]!.getAttribute("title")).toBe("Chapter 1: First light");
+    expect(segs[3]!.getAttribute("title")).toBe("Chapter 4: The rules start building");
 
     // Active chapter 2 has aria-current="step" and displays its title
     expect(segs[1]!.getAttribute("aria-current")).toBe("step");
@@ -395,9 +400,9 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     const activeTitle = dom.root.querySelector('[data-testid="active-chapter-title"]');
     expect(activeTitle?.textContent).toBe("The last 29 timber");
 
-    // Progress fill: past ch1 = 100%, active ch2 = 20%, future ch3 = 0%
+    // Progress fill: past ch1 = 100%, active ch2 = 25%, future ch3 = 0%
     expect(segs[0]!.querySelector(".ep-chapter-fill")?.style.width).toBe("100.00%");
-    expect(segs[1]!.querySelector(".ep-chapter-fill")?.style.width).toBe("20.00%");
+    expect(segs[1]!.querySelector(".ep-chapter-fill")?.style.width).toBe("25.00%");
     expect(segs[2]!.querySelector(".ep-chapter-fill")?.style.width).toBe("0.00%");
 
     // Clicking chapter segment 4 seeks directly to Chapter 4
@@ -460,9 +465,28 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     expect(selectActiveCaptionCue(ch5c3, 49)?.text).toContain("A watchtower is not");
   });
 
+  it("holds the last caption at 40% opacity between cues instead of collapsing to a blank rail", () => {
+    const ch1Caps = EP1.chapters[0]!.captions;
+    expect(selectHeldCaptionCue(ch1Caps, 1)).toBeNull();
+    expect(selectHeldCaptionCue(ch1Caps, 12.5)?.id).toBe("ep1.ch1.c1");
+
+    const cbs = makeCallbacks();
+    // t=12.5s sits in the gap between ep1.ch1.c1 (ends 12s) and ep1.ch1.c2 (starts 13s)
+    render(
+      <EpisodePlayer manifest={EP1} state={makeSnapshot(12.5)} {...cbs} />,
+      dom.root as unknown as Element,
+    );
+
+    const captionEl = dom.root.querySelector('[data-testid="episode-active-caption"]');
+    expect(captionEl).not.toBeNull();
+    expect(captionEl?.getAttribute("data-caption-held")).toBe("true");
+    expect(captionEl?.className).toContain("is-held");
+    expect(captionEl?.textContent).toContain("Day 1. Twenty minds wake on an empty shore");
+  });
+
   it("caps evidence strip to at most 3 hairline chips and triggers onStepInside(chip.open) on click", () => {
-    // Chapter 3 at t=160s (local 25s): both Day 45 evidence chips active
-    const baseState = makeSnapshot(160);
+    // Chapter 3 at t=147s (local 25s): both Day 45 evidence chips active
+    const baseState = makeSnapshot(147);
     const ev1 = baseState.activeEvidence[0]!;
     // Stress-test cap with 5 items
     const stateWithFive: EpisodeSnapshot = {
@@ -485,6 +509,8 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     const chips = dom.root.querySelectorAll(".ep-evidence-chip");
     expect(chips).toHaveLength(3);
     expect(chips[0]!.textContent).toContain("447 policies fired");
+    expect(chips[0]!.textContent).not.toContain("↗");
+    expect(chips[0]!.getAttribute("title")).toContain("Zero model calls");
 
     chips[0]!.click();
     expect(cbs.onStepInside).toHaveBeenCalledTimes(1);
@@ -498,7 +524,7 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
   });
 
   it("handles all Blueprint §2.3 keyboard shortcuts (Space, Arrows, Enter, Esc, C, M) and ignores editable targets", async () => {
-    const state = makeSnapshot(140, { status: "paused" });
+    const state = makeSnapshot(127, { status: "paused" });
     const cbs = makeCallbacks();
 
     render(
@@ -551,7 +577,7 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
 
   it("auto-hides controls after 2.5s stillness while keeping captions & chapter bar visible, and wakes on pointermove", async () => {
     vi.useFakeTimers();
-    const state = makeSnapshot(140, { status: "playing" });
+    const state = makeSnapshot(127, { status: "playing" });
     const cbs = makeCallbacks();
 
     render(
@@ -584,7 +610,7 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
   });
 
   it("renders the End Card with project ERiDU sun emblem + 2 CTAs and EpisodeResumePill while stepped inside", () => {
-    const endedState = makeSnapshot(420, { status: "ended", done: true });
+    const endedState = makeSnapshot(395, { status: "ended", done: true });
     const cbs = makeCallbacks();
 
     render(

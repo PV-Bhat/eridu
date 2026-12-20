@@ -1,5 +1,5 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, OctahedronGeometry, TorusGeometry } from "three";
-import { MeshComposer, PALETTE } from "./builder";
+import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, OctahedronGeometry } from "three";
+import { MeshComposer, PALETTE, PORT, PortBuilding } from "./builder";
 import type { AnimatedSubPart, AssetBundle, AssetRegistry } from "./types";
 
 export type WorkshopAndCivicAssetKey =
@@ -51,8 +51,8 @@ const ACCENT = {
 /** Sumerpunk / Medieval-Steampunk palette channeled directly from our concept art keyframes. */
 const SUMER = {
   sandstoneGold: 0xcfb482,
-  lapisDeep: 0x1c385e,
-  lapisGlaze: 0x264c7d,
+  lapisDeep: PORT.lapis,
+  lapisGlaze: PORT.lapis,
   lapisObsidian: 0x253245,
   brassBright: 0xdfb458,
   bronzeBurnished: 0x8d6532,
@@ -1318,1661 +1318,29 @@ function finalize(
   };
 }
 
-// ================================================================ 1. HOUSES (5 Caesar III Tiers)
-
-function buildHouseL1(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  // Low dressed stone plinth + front threshold paving
-  body.plinth(3.8, 3.5, 0.28, PALETTE.stoneMid, 0, 0, 0);
-  body.box(1.15, 0.10, 0.45, PALETTE.stoneLight, -0.15, 0, 1.85);
-
-  // Main cozy timber-framed plaster cottage with buttressed limestone quoins
-  const baseY = 0.28;
-  timberFramedBox(body, 2.75, 1.68, 2.35, -0.20, baseY, -0.10, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 0.48,
-    lowerColor: PALETTE.stoneMid,
-    timberColor: PALETTE.timberDark,
-    quoins: true,
-  });
-
-  // Recessed arched timber door + street terracotta hood + 360° shuttered Mediterranean windows
-  archedDoorway(body, -0.35, baseY, 1.075, 0.56, 0.94, "+z");
-  terracottaAwning(body, -0.35, baseY + 1.24, 1.24, 0.92, 0.38, "+z");
-  framedWindow(body, 0.58, baseY + 0.72, 1.075, 0.42, 0.46, "+z", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  framedWindow(body, 1.175, baseY + 0.72, -0.10, 0.44, 0.46, "+x", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  framedWindow(body, -1.575, baseY + 0.72, 0.15, 0.40, 0.44, "-x", { shutters: true });
-  framedWindow(body, -0.20, baseY + 0.72, -1.275, 0.44, 0.46, "-z", { shutters: true });
-
-  // Overhanging gabled agent-colored roof with wooden ridge beam & bargeboards
-  overhangingGableRoof(body, roof, 2.75, baseY + 1.68, 2.35, 1.12, -0.20, -0.10, 0, {
-    wallColor: PALETTE.plasterCream,
-    eaveOver: 0.24,
-    gableOver: 0.20,
-  });
-
-  // Small corbelled side hearth chimney (weathered dark brick)
-  corbelledChimney(body, -1.28, baseY + 1.50, -0.58, 0.34, 1.38, PALETTE.brickDark);
-
-  // Side woodpile & twin terracotta amphorae beside doorway
-  woodpile(body, 1.56, baseY, -0.20, 0);
-  terracottaPot(body, 0.52, baseY, 1.38, 1.05);
-  terracottaPot(body, -1.08, baseY, 1.32, 0.85);
-
-  return finalize("houseL1", body, roof, { width: 4.4, depth: 4.4, height: 3.6 });
-}
-
-function buildHouseL2(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  // Elevated stone foundation plinth + front stone steps
-  body.plinth(4.75, 4.45, 0.34, PALETTE.stoneMid, 0, 0, 0);
-  body.box(1.55, 0.17, 0.38, PALETTE.stoneLight, -0.65, 0, 2.28);
-  body.box(1.35, 0.17, 0.26, PALETTE.stoneLight, -0.65, 0.17, 2.16);
-
-  const baseY = 0.34;
-
-  // Main rear two-story plastered residence wing with buttressed limestone quoins
-  timberFramedBox(body, 3.85, 2.36, 2.15, 0, baseY, -0.82, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 0.92,
-    lowerColor: PALETTE.stoneMid,
-    midBeamY: 1.16,
-    quoins: true,
-  });
-  overhangingGableRoof(body, roof, 3.85, baseY + 2.36, 2.15, 1.18, 0, -0.82, 0, {
-    wallColor: PALETTE.plasterCream,
-    eaveOver: 0.24,
-    gableOver: 0.20,
-  });
-
-  // Projecting right L-wing enclosing a cozy front courtyard
-  timberFramedBox(body, 1.80, 1.64, 1.72, 1.02, baseY, 0.92, {
-    wallColor: PALETTE.plasterWarm,
-    lowerStoneH: 0.52,
-    lowerColor: PALETTE.stoneMid,
-    quoins: true,
-  });
-  overhangingGableRoof(body, roof, 1.72, baseY + 1.64, 1.80, 0.92, 1.02, 0.92, Math.PI * 0.5, {
-    wallColor: PALETTE.plasterWarm,
-    eaveOver: 0.22,
-    gableOver: 0.16,
-  });
-
-  // Sheltered front wooden porch + recessed arched entrance + 360° shuttered windows (zero blank side/rear walls!)
-  archedDoorway(body, -0.68, baseY, 0.255, 0.60, 1.00, "+z");
-  body.box(0.09, 1.24, 0.09, PALETTE.timberDark, -1.32, baseY, 1.05);
-  body.box(0.09, 1.24, 0.09, PALETTE.timberDark, -0.04, baseY, 1.05);
-  body.box(1.42, 0.08, 0.09, PALETTE.timberDark, -0.68, baseY + 1.20, 1.05);
-  centeredBox(roof, 1.54, 0.10, 0.94, PALETTE.whiteRoofBase, -0.68, baseY + 1.38, 0.68, 0.26, 0, 0);
-
-  framedWindow(body, -0.95, baseY + 1.56, 0.255, 0.44, 0.48, "+z", { shutters: true, shutterColor: ACCENT.shutterBlue });
-  framedWindow(body, 0.65, baseY + 1.56, 0.255, 0.44, 0.48, "+z", { shutters: true, shutterColor: ACCENT.shutterBlue });
-  framedWindow(body, 1.02, baseY + 0.78, 1.78, 0.48, 0.50, "+z", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  framedWindow(body, 1.92, baseY + 0.78, 0.92, 0.44, 0.48, "+x", { shutters: true });
-  framedWindow(body, 1.925, baseY + 1.50, -0.92, 0.42, 0.46, "+x", { shutters: true });
-  framedWindow(body, -1.925, baseY + 1.50, -0.82, 0.44, 0.48, "-x", { shutters: true });
-  framedWindow(body, -1.925, baseY + 0.42, -0.58, 0.40, 0.42, "-x");
-  framedWindow(body, -0.95, baseY + 1.56, -1.895, 0.44, 0.48, "-z", { shutters: true });
-  framedWindow(body, 0.95, baseY + 1.56, -1.895, 0.44, 0.48, "-z", { shutters: true });
-  framedWindow(body, 0, baseY + 0.42, -1.895, 0.44, 0.42, "-z");
-
-  // Corbelled dark-brick chimney with smoke cap
-  corbelledChimney(body, -1.42, baseY + 2.15, -1.28, 0.40, 1.50, PALETTE.brickDark);
-
-  // Shaded cedar courtyard pergola, stone bench & amphora
-  cedarPergola(body, -1.86, baseY, 1.10, 0.88, 1.16, 1.22, true);
-  terracottaPot(body, -1.56, baseY, 1.66, 1.10);
-  body.box(0.64, 0.26, 0.28, PALETTE.stoneLight, -1.86, baseY, 0.96);
-
-  return finalize("houseL2", body, roof, { width: 5.2, depth: 5.0, height: 4.4 });
-}
-
-function buildHouseL3(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  // Dressed limestone foundation terrace
-  body.plinth(5.55, 5.25, 0.35, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.35;
-
-  // Main two-story Mediterranean townhouse with ground colonnade loggia & buttressed quoins
-  timberFramedBox(body, 3.65, 3.05, 2.45, -0.68, baseY, -0.92, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 1.24,
-    lowerColor: PALETTE.stoneLight,
-    midBeamY: 1.48,
-    quoins: true,
-  });
-  hippedRoofWithEaves(body, roof, 3.65, baseY + 3.05, 2.45, 1.28, -0.68, -0.92, {
-    ridgeW: 1.75,
-    ridgeD: 0.24,
-    overhang: 0.40,
-  });
-
-  // Recessed front arched loggia/colonnade across ground story
-  body.box(2.55, 1.08, 0.14, PALETTE.windowDark, -0.68, baseY + 0.04, 0.31);
-  for (const cx of [-1.85, -1.07, -0.29, 0.49]) {
-    classicalColumn(body, cx, baseY, 0.48, 0.10, 1.28);
-  }
-  body.box(2.68, 0.14, 0.32, PALETTE.stoneLight, -0.68, baseY + 1.28, 0.46);
-  archedDoorway(body, -0.68, baseY, 0.34, 0.62, 1.04, "+z", { step: false });
-
-  // 360° upper & side shuttered windows + rear garden doorway
-  framedWindow(body, -1.48, baseY + 1.95, 0.305, 0.48, 0.56, "+z", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  framedWindow(body, -0.68, baseY + 1.95, 0.305, 0.48, 0.56, "+z", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  framedWindow(body, 0.12, baseY + 1.95, 0.305, 0.48, 0.56, "+z", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  for (const rwx of [-1.52, -0.68, 0.16]) {
-    framedWindow(body, rwx, baseY + 1.95, -2.145, 0.46, 0.54, "-z", { shutters: true });
-  }
-  archedDoorway(body, -0.68, baseY, -2.145, 0.58, 0.98, "-z", { step: false });
-  framedWindow(body, -2.505, baseY + 1.95, -0.92, 0.46, 0.54, "-x", { shutters: true });
-  framedWindow(body, -2.505, baseY + 0.56, -0.92, 0.44, 0.48, "-x");
-
-  // Side annex wing with buttressed quoins & rear shuttered window
-  timberFramedBox(body, 1.85, 2.22, 2.35, 1.58, baseY, 0.35, {
-    wallColor: PALETTE.plasterWarm,
-    lowerStoneH: 0.85,
-    lowerColor: PALETTE.stoneMid,
-    midBeamY: 1.12,
-    quoins: true,
-  });
-  overhangingGableRoof(body, roof, 2.35, baseY + 2.22, 1.85, 1.02, 1.58, 0.35, Math.PI * 0.5, {
-    wallColor: PALETTE.plasterWarm,
-    eaveOver: 0.22,
-    gableOver: 0.18,
-  });
-  framedWindow(body, 1.58, baseY + 1.32, 1.525, 0.48, 0.52, "+z", { shutters: true, shutterColor: ACCENT.shutterBlue });
-  framedWindow(body, 2.505, baseY + 1.32, 0.35, 0.46, 0.50, "+x", { shutters: true });
-  framedWindow(body, 1.58, baseY + 1.32, -0.825, 0.46, 0.50, "-z", { shutters: true });
-
-  // Colorful striped awning shading the front doorway/loggia
-  stripedAwning(body, roof, -0.68, baseY + 1.48, 0.92, 1.95, 0.88, baseY, "+z");
-
-  // Double corbelled dark-brick chimney stack
-  corbelledChimney(body, -2.02, baseY + 2.80, -1.48, 0.36, 1.58, PALETTE.brickDark);
-  corbelledChimney(body, -1.62, baseY + 2.80, -1.48, 0.32, 1.36, PALETTE.terracotta);
-
-  // Stone garden dwarf wall with Sumerian stepped parapet crest enclosing front-left garden + cypress shrub
-  body.box(2.55, 0.58, 0.22, PALETTE.stoneMid, -1.25, baseY, 2.25);
-  body.box(2.63, 0.08, 0.28, PALETTE.stoneLight, -1.25, baseY + 0.58, 2.25);
-  steppedParapet(body, -1.25, baseY + 0.66, 2.25, 1.10, 0.20, "x", PALETTE.plasterWarm, PALETTE.stoneLight);
-  body.box(0.22, 0.58, 1.95, PALETTE.stoneMid, -2.42, baseY, 1.35);
-  body.box(0.28, 0.08, 2.02, PALETTE.stoneLight, -2.42, baseY + 0.58, 1.35);
-  body.box(0.32, 0.72, 0.32, PALETTE.stoneLight, 0.05, baseY, 2.25);
-  body.box(0.32, 0.72, 0.32, PALETTE.stoneLight, -2.42, baseY, 2.25);
-
-  cypressTree(body, -1.78, baseY, 1.52, 1.75, true);
-  terracottaPot(body, 0.36, baseY, 1.85, 1.15);
-
-  return finalize("houseL3", body, roof, { width: 6.0, depth: 5.8, height: 5.2 });
-}
-
-function buildHouseL4(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  // Grand Roman/Mesopotamian Atrium Villa stone plinth
-  body.plinth(6.45, 6.25, 0.35, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.35;
-
-  // Sunken paved peristyle courtyard pad
-  body.box(3.15, 0.06, 3.05, PALETTE.stoneLight, 0, baseY, 0.75);
-  courtyardFountain(body, 0, baseY + 0.06, 0.65, 1.12);
-
-  // Rear two-story main atrium wing with buttressed limestone quoins
-  timberFramedBox(body, 5.55, 2.85, 1.85, 0, baseY, -1.85, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 1.05,
-    lowerColor: PALETTE.stoneLight,
-    midBeamY: 1.42,
-    cornerPosts: true,
-    quoins: true,
-  });
-  hippedRoofWithEaves(body, roof, 5.55, baseY + 2.85, 1.85, 1.15, 0, -1.85, {
-    ridgeW: 3.45,
-    ridgeD: 0.22,
-    overhang: 0.38,
-  });
-  // Rear atrium doorway + upper balcony windows overlooking fountain + outer rear (-Z) facade windows
-  archedDoorway(body, 0, baseY, -0.925, 0.78, 1.12, "+z", { step: false });
-  for (const wx of [-1.25, 0, 1.25]) {
-    framedWindow(body, wx, baseY + 1.82, -0.925, 0.50, 0.56, "+z", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  }
-  for (const rwx of [-1.75, -0.45, 0.85]) {
-    framedWindow(body, rwx, baseY + 1.82, -2.775, 0.48, 0.54, "-z", { shutters: true });
-  }
-  for (const rwx of [-1.75, -0.45]) {
-    framedWindow(body, rwx, baseY + 0.44, -2.775, 0.44, 0.44, "-z");
-  }
-
-  // Left & Right U-shaped colonnaded wings facing inward toward the courtyard + outer flank shuttered windows
-  for (const sx of [-1, 1]) {
-    const wx = sx * 2.08;
-    timberFramedBox(body, 1.40, 2.15, 2.95, wx, baseY, 0.45, {
-      wallColor: PALETTE.plasterWarm,
-      lowerStoneH: 0.85,
-      lowerColor: PALETTE.stoneLight,
-      quoins: true,
-    });
-    hippedRoofWithEaves(body, roof, 1.40, baseY + 2.15, 2.95, 0.92, wx, 0.45, {
-      ridgeW: 0.20,
-      ridgeD: 1.65,
-      overhang: 0.34,
-    });
-    // Peristyle columns lining the inner courtyard face
-    for (const cz of [-0.45, 0.45, 1.35]) {
-      classicalColumn(body, sx * 1.24, baseY, cz, 0.09, 1.45);
-    }
-    body.box(0.24, 0.14, 2.65, PALETTE.stoneLight, sx * 1.24, baseY + 1.45, 0.45);
-    framedWindow(body, wx, baseY + 1.15, 1.925, 0.46, 0.50, "+z", { shutters: true, shutterColor: ACCENT.shutterBlue });
-    for (const fz of [-0.15, 1.05]) {
-      framedWindow(body, sx * 2.78, baseY + 1.18, fz, 0.46, 0.50, sx > 0 ? "+x" : "-x", { shutters: true });
-    }
-  }
-
-  // Corner watch-turret / belvedere tower at back-right
-  const tx = 2.18;
-  const tz = -1.92;
-  timberFramedBox(body, 1.50, 3.85, 1.50, tx, baseY, tz, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 1.30,
-    lowerColor: PALETTE.stoneMid,
-    midBeamY: 2.65,
-    quoins: true,
-  });
-  framedWindow(body, tx, baseY + 2.98, tz + 0.75, 0.44, 0.52, "+z");
-  framedWindow(body, tx + 0.75, baseY + 2.98, tz, 0.44, 0.52, "+x");
-  framedWindow(body, tx, baseY + 2.98, tz - 0.75, 0.44, 0.52, "-z");
-  framedWindow(body, tx - 0.75, baseY + 2.98, tz, 0.44, 0.52, "-x");
-  hippedRoofWithEaves(body, roof, 1.50, baseY + 3.85, 1.50, 1.05, tx, tz, {
-    ridgeW: 0.16,
-    ridgeD: 0.16,
-    overhang: 0.34,
-  });
-  octa(body, 0.11, PALETTE.brass, tx, baseY + 5.02, tz, 0.85, 1.35, 0.85);
-
-  // Front stone parapet perimeter wall with stepped Sumerian gateway crest & terracotta amphorae
-  for (const sx of [-1, 1]) {
-    body.box(1.95, 0.72, 0.24, PALETTE.stoneMid, sx * 1.65, baseY, 2.70);
-    body.box(2.02, 0.09, 0.30, PALETTE.stoneLight, sx * 1.65, baseY + 0.72, 2.70);
-    body.box(0.34, 0.96, 0.34, PALETTE.stoneLight, sx * 0.68, baseY, 2.70);
-    octa(body, 0.11, PALETTE.terracotta, sx * 0.68, baseY + 1.06, 2.70);
-    terracottaPot(body, sx * 1.02, baseY, 2.90, 0.92);
-  }
-  body.box(1.55, 0.16, 0.36, PALETTE.stoneLight, 0, baseY + 0.92, 2.70);
-  steppedParapet(body, 0, baseY + 1.08, 2.70, 1.48, 0.24, "x", PALETTE.plasterWarm, PALETTE.stoneLight);
-  body.box(1.55, 0.12, 0.42, PALETTE.stoneLight, 0, 0, 3.04);
-
-  // Twin cypress trees framing the peristyle entrance
-  cypressTree(body, -1.02, baseY, 1.98, 1.85, true);
-  cypressTree(body, 1.02, baseY, 1.98, 1.85, true);
-
-  return finalize("houseL4", body, roof, { width: 6.8, depth: 6.6, height: 5.8 });
-}
-
-function buildGreatHouse(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  // Grand two-stepped limestone palace terrace + wide ceremonial front stairs
-  body.box(7.15, 0.22, 7.15, PALETTE.stoneMid, 0, 0, 0);
-  body.box(6.75, 0.20, 6.75, PALETTE.stoneLight, 0, 0.22, 0);
-  body.box(2.40, 0.16, 0.50, PALETTE.stoneLight, 0, 0, 3.42);
-  body.box(2.00, 0.16, 0.34, PALETTE.stoneLight, 0, 0.16, 3.30);
-  // Entrance brass braziers flanking the terrace stairs
-  for (const sx of [-1.35, 1.35]) {
-    body.box(0.32, 0.54, 0.32, PALETTE.stoneLight, sx, 0.22, 3.22);
-    body.cyl(0.18, 0.11, 0.18, 6, PALETTE.brass, sx, 0.76, 3.22);
-  }
-
-  const baseY = 0.42;
-
-  // Central elevated palatial pavilion + upper clerestory hall
-  timberFramedBox(body, 3.35, 2.65, 2.85, 0, baseY, -1.35, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 1.05,
-    lowerColor: PALETTE.stoneLight,
-    timberColor: PALETTE.stoneMid,
-  });
-  // Elevated clerestory pavilion story
-  body.box(2.55, 1.25, 2.15, PALETTE.plasterCream, 0, baseY + 2.65, -1.35);
-  body.box(2.72, 0.14, 2.32, PALETTE.stoneLight, 0, baseY + 3.84, -1.35);
-  for (const wx of [-0.72, 0, 0.72]) {
-    framedWindow(body, wx, baseY + 3.00, -0.275, 0.42, 0.56, "+z");
-  }
-  hippedRoofWithEaves(body, roof, 2.55, baseY + 3.92, 2.15, 1.35, 0, -1.35, {
-    ridgeW: 1.05,
-    ridgeD: 0.40,
-    overhang: 0.44,
-    corniceColor: PALETTE.stoneLight,
-    ridgeColor: PALETTE.terracotta,
-  });
-  // Gilded rooftop palace finial
-  body.cyl(0.04, 0.06, 0.42, 6, PALETTE.brass, 0, baseY + 5.30, -1.35);
-  octa(body, 0.14, PALETTE.brass, 0, baseY + 5.76, -1.35, 0.9, 1.3, 0.9);
-
-  // Ornate terracotta & stone front portico pediment on the main hall
-  for (const cx of [-1.20, -0.40, 0.40, 1.20]) {
-    classicalColumn(body, cx, baseY, 0.35, 0.11, 2.25);
-  }
-  body.box(2.90, 0.22, 0.52, PALETTE.stoneLight, 0, baseY + 2.25, 0.26);
-  gablePediment(body, 0.26, 0.74, 2.86, PALETTE.terracotta, 0, baseY + 2.47, 0.34, Math.PI * 0.5);
-  archedDoorway(body, 0, baseY, 0.075, 0.92, 1.48, "+z", {
-    frameColor: PALETTE.stoneLight,
-    doorColor: ACCENT.bronzeDoor,
-    step: false,
-  });
-
-  // Symmetrical twin flank manor wings with courtyard colonnades
-  for (const sx of [-1, 1]) {
-    const wx = sx * 2.38;
-    timberFramedBox(body, 1.62, 2.25, 4.15, wx, baseY, 0.05, {
-      wallColor: PALETTE.plasterWarm,
-      lowerStoneH: 0.90,
-      lowerColor: PALETTE.stoneLight,
-      timberColor: PALETTE.stoneMid,
-    });
-    hippedRoofWithEaves(body, roof, 1.62, baseY + 2.25, 4.15, 0.98, wx, 0.05, {
-      ridgeW: 0.24,
-      ridgeD: 2.55,
-      overhang: 0.34,
-      corniceColor: PALETTE.stoneLight,
-    });
-    // Inner flank colonnade facing the grand courtyard
-    for (const cz of [-0.45, 0.55, 1.55]) {
-      classicalColumn(body, sx * 1.45, baseY, cz, 0.09, 1.62);
-    }
-    body.box(0.24, 0.16, 2.95, PALETTE.stoneLight, sx * 1.45, baseY + 1.62, 0.55);
-    framedWindow(body, wx, baseY + 1.18, 2.125, 0.54, 0.62, "+z", { shutters: true, shutterColor: ACCENT.shutterBlue });
-  }
-
-  // Grand formal courtyard turquoise fountain + twin cypress trees + low balustrade
-  courtyardFountain(body, 0, baseY, 1.65, 1.38);
-  cypressTree(body, -1.20, baseY, 2.65, 1.95, true);
-  cypressTree(body, 1.20, baseY, 2.65, 1.95, true);
-  for (const sx of [-1, 1]) {
-    body.box(1.50, 0.44, 0.20, PALETTE.stoneLight, sx * 2.25, baseY, 3.05);
-  }
-
-  return finalize("greatHouse", body, roof, { width: 7.4, depth: 7.4, height: 6.6 });
-}
-
-// ================================================================ 2. GUILD HALLS (3 Civic Landmarks)
-
-function buildGuildHallL1(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  // 3-tier stepped limestone podium with grand front staircase
-  body.box(7.55, 0.20, 7.15, PALETTE.stoneDark, 0, 0, 0);
-  body.box(7.15, 0.18, 6.75, PALETTE.stoneMid, 0, 0.20, 0);
-  body.box(6.75, 0.18, 6.35, PALETTE.stoneLight, 0, 0.38, 0);
-  // Ceremonial front steps projecting cleanly within depth=8.0
-  body.box(4.20, 0.16, 0.62, PALETTE.stoneLight, 0, 0, 3.48);
-  body.box(3.85, 0.18, 0.48, PALETTE.stoneLight, 0, 0.16, 3.30);
-  body.box(3.55, 0.18, 0.34, PALETTE.stoneLight, 0, 0.34, 3.12);
-
-  const baseY = 0.56;
-
-  // Main dressed-stone & cream-plaster council hall with buttressed corner quoins
-  timberFramedBox(body, 5.45, 3.05, 4.15, 0, baseY, -0.75, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 1.05,
-    lowerColor: PALETTE.stoneLight,
-    timberColor: PALETTE.stoneMid,
-    postSize: 0.22,
-    quoins: true,
-  });
-  // Side & rear tall clerestory windows + rear limestone pilasters (360° civic facade)
-  for (const sx of [-1, 1]) {
-    for (const wz of [-1.75, -0.75, 0.25]) {
-      framedWindow(body, sx * 2.725, baseY + 1.55, wz, 0.54, 0.92, sx > 0 ? "+x" : "-x", {
-        sillColor: PALETTE.stoneLight,
-      });
-    }
-  }
-  for (const rwx of [-1.45, 0, 1.45]) {
-    framedWindow(body, rwx, baseY + 1.55, -2.825, 0.58, 0.96, "-z", { sillColor: PALETTE.stoneLight });
-  }
-  for (const px of [-2.18, -0.72, 0.72, 2.18]) {
-    body.box(0.24, 2.80, 0.14, PALETTE.stoneLight, px, baseY, -2.84);
-  }
-  // Twin ceremonial terracotta amphorae on stone pedestals flanking front stairs
-  for (const sx of [-2.42, 2.42]) {
-    body.box(0.42, 0.26, 0.42, PALETTE.stoneLight, sx, 0.38, 3.08);
-    terracottaPot(body, sx, 0.64, 3.08, 1.08);
-  }
-
-  // Grand recessed double bronze doors + flanking brass lantern sconces
-  archedDoorway(body, 0, baseY, 1.325, 1.35, 1.95, "+z", {
-    frameColor: PALETTE.stoneLight,
-    doorColor: ACCENT.bronzeDoor,
-    step: false,
-  });
-  body.box(0.06, 1.85, 0.08, PALETTE.brass, 0, baseY + 0.04, 1.36);
-  for (const sx of [-1.08, 1.08]) {
-    body.box(0.14, 0.30, 0.18, PALETTE.brass, sx, baseY + 1.45, 1.42);
-    body.box(0.10, 0.18, 0.14, ACCENT.hearthCore, sx, baseY + 1.52, 1.46);
-  }
-
-  // 6 fluted classical portico columns supporting carved entablature & pediment
-  const colZ = 2.48;
-  for (let i = 0; i < 6; i++) {
-    const cx = -2.45 + (i / 5) * 4.90;
-    classicalColumn(body, cx, baseY, colZ, 0.15, 2.80);
-  }
-  // Carved entablature architrave wrapping main hall + portico
-  body.box(5.78, 0.34, 5.65, PALETTE.stoneLight, 0, baseY + 2.80, -0.02);
-  body.box(5.92, 0.12, 5.82, PALETTE.stoneMid, 0, baseY + 3.14, -0.02);
-
-  // Overhanging gabled agent-colored roof spanning hall + portico (ridge along Z so pediment faces front +Z!)
-  overhangingGableRoof(body, roof, 5.65, baseY + 3.24, 5.55, 1.88, 0, -0.02, Math.PI * 0.5, {
-    wallColor: PALETTE.plasterWarm,
-    trimColor: PALETTE.stoneLight,
-    eaveOver: 0.30,
-    gableOver: 0.24,
-    thickness: 0.15,
-  });
-
-  // Carved brass policy medallion centered on the front triangular pediment
-  centeredCyl(body, 0.44, 0.44, 0.12, 8, PALETTE.brass, 0, baseY + 4.02, 2.82, Math.PI * 0.5, 0, 0);
-  // Brass acroterion crest atop the front ridge + central rooftop pennant mast
-  octa(body, 0.18, PALETTE.brass, 0, baseY + 5.38, 2.95, 0.9, 1.4, 0.9);
-  body.cyl(0.04, 0.055, 0.72, 6, PALETTE.brass, 0, baseY + 5.22, -0.02);
-  octa(body, 0.11, PALETTE.brass, 0, baseY + 5.96, -0.02, 0.9, 1.3, 0.9);
-  const animated = buildRooftopPennant([0, baseY + 5.66, -0.02], 0.92);
-
-  return finalize("guildHallL1", body, roof, { width: 8.0, depth: 8.0, height: 6.7 }, animated);
-}
-
-function buildGuildHallL2(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  // Wide multi-stepped limestone civic platform + grand stairs
-  body.box(8.80, 0.22, 8.20, PALETTE.stoneDark, 0, 0, 0);
-  body.box(8.35, 0.20, 7.75, PALETTE.stoneMid, 0, 0.22, 0);
-  body.box(7.90, 0.20, 7.30, PALETTE.stoneLight, 0, 0.42, 0);
-  body.box(4.60, 0.22, 0.62, PALETTE.stoneLight, 0, 0, 3.92);
-  body.box(4.10, 0.20, 0.42, PALETTE.stoneLight, 0, 0.22, 3.74);
-
-  const baseY = 0.62;
-
-  // Raised central clerestory council hall with buttressed corner quoins
-  timberFramedBox(body, 4.40, 4.15, 4.75, 0, baseY, -0.82, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 1.40,
-    lowerColor: PALETTE.stoneLight,
-    timberColor: PALETTE.stoneMid,
-    postSize: 0.24,
-    quoins: true,
-  });
-  // Upper clerestory windows on central hall (front +Z and rear -Z)
-  for (const wx of [-1.25, 0, 1.25]) {
-    framedWindow(body, wx, baseY + 3.05, 1.555, 0.54, 0.72, "+z", { sillColor: PALETTE.stoneLight });
-    framedWindow(body, wx, baseY + 2.85, -3.195, 0.54, 0.78, "-z", { sillColor: PALETTE.stoneLight });
-  }
-  for (const rwx of [-0.95, 0.95]) {
-    framedWindow(body, rwx, baseY + 1.15, -3.195, 0.56, 0.78, "-z", { sillColor: PALETTE.stoneLight });
-  }
-  // 6 grand portico columns supporting gilded policy-tablet pediment + pitched agent-colored portico roof
-  for (let i = 0; i < 6; i++) {
-    const cx = -2.05 + (i / 5) * 4.10;
-    classicalColumn(body, cx, baseY, 2.52, 0.14, 2.95);
-  }
-  body.box(4.70, 0.34, 1.35, PALETTE.stoneLight, 0, baseY + 2.95, 2.08);
-  overhangingGableRoof(body, roof, 1.48, baseY + 3.29, 4.66, 0.96, 0, 2.04, Math.PI * 0.5, {
-    wallColor: PALETTE.plasterWarm,
-    trimColor: PALETTE.stoneLight,
-    eaveOver: 0.20,
-    gableOver: 0.14,
-    thickness: 0.12,
-  });
-  // Gilded policy-tablet pediment frieze mounted cleanly on the portico pediment
-  body.box(1.55, 0.44, 0.12, PALETTE.brass, 0, baseY + 3.38, 2.74);
-  body.box(1.22, 0.08, 0.15, ACCENT.bronzeDoor, 0, baseY + 3.63, 2.76);
-  body.box(1.22, 0.08, 0.15, ACCENT.bronzeDoor, 0, baseY + 3.47, 2.76);
-
-  // Recessed double bronze doors + sconces
-  archedDoorway(body, 0, baseY, 1.555, 1.38, 2.05, "+z", {
-    frameColor: PALETTE.stoneLight,
-    doorColor: ACCENT.bronzeDoor,
-    step: false,
-  });
-
-  // Grand central pitched roof + brass ridge spire
-  overhangingGableRoof(body, roof, 4.95, baseY + 4.15, 4.55, 1.80, 0, -0.82, Math.PI * 0.5, {
-    wallColor: PALETTE.plasterCream,
-    trimColor: PALETTE.stoneLight,
-    eaveOver: 0.32,
-    gableOver: 0.24,
-    thickness: 0.15,
-  });
-  body.cyl(0.04, 0.06, 0.74, 6, PALETTE.brass, 0, baseY + 5.95, -0.82);
-  octa(body, 0.16, PALETTE.brass, 0, baseY + 6.74, -0.82, 0.9, 1.35, 0.9);
-  const animated = buildRooftopPennant([0, baseY + 6.44, -0.82], 1.02);
-
-  // Two symmetrical flanking colonnade arcade wings with quoins, stepped parapet crests & 360° civic windows
-  for (const sx of [-1, 1]) {
-    const wx = sx * 3.12;
-    timberFramedBox(body, 1.98, 2.68, 4.35, wx, baseY, -0.35, {
-      wallColor: PALETTE.plasterWarm,
-      lowerStoneH: 1.05,
-      lowerColor: PALETTE.stoneLight,
-      timberColor: PALETTE.stoneMid,
-      quoins: true,
-    });
-    // Front arched colonnade arcade on each wing
-    body.box(1.32, 1.35, 0.12, PALETTE.windowDark, wx, baseY + 0.06, 1.83);
-    for (const ax of [-0.62, 0, 0.62]) {
-      classicalColumn(body, wx + ax, baseY, 1.92, 0.09, 1.58);
-    }
-    body.box(1.76, 0.18, 0.36, PALETTE.stoneLight, wx, baseY + 1.58, 1.86);
-    steppedParapet(body, wx, baseY + 1.76, 1.86, 1.38, 0.20, "x", PALETTE.plasterWarm, PALETTE.stoneLight);
-    for (const wz of [-1.25, 0.45]) {
-      framedWindow(body, wx + sx * 0.99, baseY + 1.48, wz, 0.52, 0.70, sx > 0 ? "+x" : "-x", { sillColor: PALETTE.stoneLight });
-    }
-    framedWindow(body, wx, baseY + 1.48, -2.525, 0.54, 0.72, "-z", { sillColor: PALETTE.stoneLight });
-    hippedRoofWithEaves(body, roof, 1.98, baseY + 2.68, 4.35, 1.05, wx, -0.35, {
-      ridgeW: 0.28,
-      ridgeD: 2.65,
-      overhang: 0.32,
-      corniceColor: PALETTE.stoneLight,
-    });
-  }
-
-  // Twin courtyard flagpole banners (`roof` for agent district color!)
-  for (const sx of [-2.85, 2.85]) {
-    body.box(0.38, 0.26, 0.38, PALETTE.stoneLight, sx, baseY, 3.05);
-    body.cyl(0.045, 0.055, 2.65, 6, PALETTE.timberDark, sx, baseY + 0.26, 3.05);
-    body.box(0.62, 0.06, 0.06, PALETTE.brass, sx, baseY + 2.75, 3.05);
-    roof.box(0.50, 1.15, 0.05, PALETTE.whiteRoofBase, sx, baseY + 1.58, 3.09);
-  }
-
-  // Side loading bay with stacked ledger & supply crates
-  woodenCrate(body, 3.68, baseY, 2.45, 0.58, 0.12);
-  woodenCrate(body, 3.62, baseY, 3.10, 0.48, -0.18);
-  woodenCrate(body, 3.68, baseY + 0.58, 2.45, 0.42, 0.35);
-
-  return finalize("guildHallL2", body, roof, { width: 9.2, depth: 8.8, height: 7.6 }, animated);
-}
-
-function buildGuildHallL3(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  // Monumental 3-tiered stepped limestone platform
-  body.box(10.00, 0.26, 9.20, PALETTE.stoneDark, 0, 0, 0);
-  body.box(9.50, 0.24, 8.70, PALETTE.stoneMid, 0, 0.26, 0);
-  body.box(9.00, 0.22, 8.20, PALETTE.stoneLight, 0, 0.50, 0);
-  // Ceremonial grand front staircase
-  body.box(5.40, 0.24, 0.65, PALETTE.stoneLight, 0, 0, 4.46);
-  body.box(4.90, 0.24, 0.48, PALETTE.stoneLight, 0, 0.24, 4.24);
-  body.box(4.40, 0.24, 0.34, PALETTE.stoneLight, 0, 0.48, 4.02);
-
-  const baseY = 0.72;
-
-  // Stone courtyard balustrade with Sumerian stepped parapet crests wrapping front wings
-  for (const sx of [-1, 1]) {
-    body.box(1.90, 0.46, 0.22, PALETTE.stoneLight, sx * 3.45, baseY, 3.88);
-    body.box(1.98, 0.08, 0.28, PALETTE.stoneMid, sx * 3.45, baseY + 0.46, 3.88);
-    steppedParapet(body, sx * 3.45, baseY + 0.54, 3.88, 1.24, 0.18, "x", PALETTE.plasterWarm, PALETTE.stoneLight);
-    body.box(0.36, 0.68, 0.36, PALETTE.stoneLight, sx * 2.45, baseY, 3.88);
-    body.cyl(0.20, 0.12, 0.20, 6, PALETTE.brass, sx * 2.45, baseY + 0.68, 3.88);
-    octa(body, 0.13, PALETTE.hearthGlow, sx * 2.45, baseY + 0.96, 3.88, 0.9, 1.3, 0.9);
-  }
-
-  // Main grand council basilica hall with buttressed quoins & 360° rear civic facade
-  timberFramedBox(body, 5.50, 4.25, 4.85, 0, baseY, -0.95, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 1.50,
-    lowerColor: PALETTE.stoneLight,
-    timberColor: PALETTE.stoneMid,
-    postSize: 0.26,
-    quoins: true,
-  });
-  for (const rwx of [-1.55, 0, 1.55]) {
-    framedWindow(body, rwx, baseY + 2.15, -3.375, 0.64, 1.12, "-z", { sillColor: PALETTE.stoneLight });
-  }
-  for (const px of [-2.35, -0.78, 0.78, 2.35]) {
-    body.box(0.26, 4.05, 0.16, PALETTE.stoneLight, px, baseY, -3.38);
-  }
-  hippedRoofWithEaves(body, roof, 5.50, baseY + 4.25, 4.85, 1.35, 0, -0.95, {
-    ridgeW: 3.15,
-    ridgeD: 2.90,
-    overhang: 0.44,
-    corniceColor: PALETTE.stoneLight,
-    ridgeColor: PALETTE.stoneMid,
-  });
-
-  // Grand 8-column monumental portico facade + carved entablature, pitched portico roof & gilded pediment
-  const colZ = 2.72;
-  for (let i = 0; i < 8; i++) {
-    const cx = -3.85 + (i / 7) * 7.70;
-    classicalColumn(body, cx, baseY, colZ, 0.15, 3.25);
-  }
-  body.box(8.35, 0.38, 1.48, PALETTE.stoneLight, 0, baseY + 3.25, 2.22);
-  overhangingGableRoof(body, roof, 1.56, baseY + 3.63, 5.60, 1.22, 0, 2.18, Math.PI * 0.5, {
-    wallColor: PALETTE.plasterWarm,
-    trimColor: PALETTE.stoneLight,
-    eaveOver: 0.22,
-    gableOver: 0.16,
-    thickness: 0.13,
-  });
-  body.box(2.15, 0.54, 0.12, PALETTE.brass, 0, baseY + 3.74, 2.96);
-  body.box(1.75, 0.08, 0.15, ACCENT.bronzeDoor, 0, baseY + 4.04, 2.98);
-  body.box(1.75, 0.08, 0.15, ACCENT.bronzeDoor, 0, baseY + 3.86, 2.98);
-  // Monumental recessed double bronze doors + brass sconces
-  archedDoorway(body, 0, baseY, 1.475, 1.65, 2.35, "+z", {
-    frameColor: PALETTE.stoneLight,
-    doorColor: ACCENT.bronzeDoor,
-    step: false,
-  });
-  body.box(0.08, 2.25, 0.10, PALETTE.brass, 0, baseY + 0.05, 1.52);
-
-  // Flanking Treasury & Archive wings with buttressed quoins & rear civic windows
-  for (const sx of [-1, 1]) {
-    const wx = sx * 3.68;
-    timberFramedBox(body, 2.15, 3.15, 5.10, wx, baseY, -0.75, {
-      wallColor: PALETTE.plasterWarm,
-      lowerStoneH: 1.25,
-      lowerColor: PALETTE.stoneLight,
-      timberColor: PALETTE.stoneMid,
-      quoins: true,
-    });
-    hippedRoofWithEaves(body, roof, 2.15, baseY + 3.15, 5.10, 1.15, wx, -0.75, {
-      ridgeW: 0.32,
-      ridgeD: 3.15,
-      overhang: 0.34,
-      corniceColor: PALETTE.stoneLight,
-    });
-    for (const wz of [-2.05, -0.75, 0.55]) {
-      framedWindow(body, wx + sx * 1.075, baseY + 1.75, wz, 0.52, 0.84, sx > 0 ? "+x" : "-x", {
-        sillColor: PALETTE.stoneLight,
-      });
-    }
-    framedWindow(body, wx, baseY + 1.75, -3.30, 0.56, 0.88, "-z", { sillColor: PALETTE.stoneLight });
-  }
-
-  // Raised central octagonal/square Council Lantern Tower + cupola roof + rooftop signal/policy mast mount!
-  const towerY = baseY + 4.05;
-  body.box(2.90, 1.72, 2.90, PALETTE.plasterCream, 0, towerY, -0.95);
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      classicalColumn(body, sx * 1.32, towerY, -0.95 + sz * 1.32, 0.11, 1.62);
-    }
-  }
-  for (const f of ["+z", "-z", "+x", "-x"] as const) {
-    const lx = f === "+x" ? 1.45 : f === "-x" ? -1.45 : 0;
-    const lz = f === "+z" ? -0.95 + 1.45 : f === "-z" ? -0.95 - 1.45 : -0.95;
-    framedWindow(body, lx, towerY + 0.48, lz, 0.85, 0.82, f, { sillColor: PALETTE.stoneLight });
-  }
-  body.box(3.16, 0.18, 3.16, PALETTE.stoneLight, 0, towerY + 1.66, -0.95);
-  roof.hipRoof(3.38, 1.15, 3.38, 0.72, 0.72, PALETTE.whiteRoofBase, 0, towerY + 1.82, -0.95);
-
-  // Dedicated rooftop signal/policy mast mount, brass finial & fluttering civic pennant (apex ~9.04 <= 9.2!)
-  const mastBaseY = towerY + 2.95;
-  body.cyl(0.46, 0.52, 0.18, 8, PALETTE.stoneLight, 0, mastBaseY, -0.95);
-  body.cyl(0.32, 0.36, 0.12, 8, PALETTE.brass, 0, mastBaseY + 0.18, -0.95);
-  body.cyl(0.055, 0.08, 0.76, 6, PALETTE.brass, 0, mastBaseY + 0.28, -0.95);
-  octa(body, 0.18, PALETTE.brass, 0, mastBaseY + 1.08, -0.95, 0.9, 1.35, 0.9);
-  const animated = buildRooftopPennant([0, mastBaseY + 0.78, -0.95], 1.15);
-
-  // Flanking heraldic banners & treasury crates
-  for (const sx of [-4.10, 4.10]) {
-    body.cyl(0.05, 0.06, 2.95, 6, PALETTE.timberDark, sx, baseY, 3.35);
-    body.box(0.64, 0.06, 0.06, PALETTE.brass, sx, baseY + 2.82, 3.35);
-    roof.box(0.54, 1.32, 0.05, PALETTE.whiteRoofBase, sx, baseY + 1.48, 3.39);
-  }
-  woodenCrate(body, 3.65, baseY, 2.35, 0.56, 0.15);
-  woodenCrate(body, 4.25, baseY, 2.45, 0.48, -0.22);
-
-  return finalize("guildHallL3", body, roof, { width: 10.4, depth: 9.8, height: 9.2 }, animated);
-}
-
-// ================================================================ 3. BAKERY (Windmill + Lattice Sails + Bakehouse)
-
-function buildBakeryL1(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(4.95, 4.65, 0.28, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.28;
-
-  // Sculpted tapered octagonal stone windmill tower + timber balcony + conical cap
-  const { axleY, axleZ } = buildWindmillTower(body, roof, -0.40, baseY, -0.35, {
-    rBase: 1.22,
-    rMid: 1.00,
-    rTop: 0.78,
-    baseH: 1.55,
-    shaftH: 1.85,
-    capH: 1.25,
-  });
-
-  // Animated 4-blade wooden lattice windmill sails (`spinZ`)
-  // Pivot x = -0.40, bladeLen = 2.02 -> X in [-2.42, +1.62] (inside ±2.70), Y in [2.04, 6.08] (inside 6.8)
-  const animated = buildWindmillSails(2.02, [-0.40, axleY, axleZ]);
-
-  // Small weathered-brick bread-oven lean-to on the east flank with quoins & dark cedar rafters
-  body.box(1.55, 0.36, 1.65, PALETTE.stoneMid, 1.38, baseY, -0.32);
-  body.box(1.62, 0.06, 1.72, PALETTE.stoneLight, 1.38, baseY + 0.34, -0.32);
-  body.box(1.55, 0.92, 1.65, PALETTE.brickDark, 1.38, baseY + 0.36, -0.32);
-  cornerQuoins(body, 1.55, 1.28, 1.65, 1.38, baseY, -0.32, PALETTE.stoneLight, PALETTE.stoneDark);
-  glowingFirebox(body, 1.38, baseY + 0.08, 0.48, 0.62, 0.58);
-  for (const rz of [-0.95, 0.30]) {
-    centeredBox(body, 1.74, 0.07, 0.08, PALETTE.timberDark, 1.45, baseY + 1.34, rz, 0, 0, -0.24);
-  }
-  centeredBox(roof, 1.82, 0.11, 1.92, PALETTE.whiteRoofBase, 1.45, baseY + 1.42, -0.32, 0, 0, -0.24);
-  corbelledChimney(body, 1.82, baseY + 1.20, -0.82, 0.34, 1.45, PALETTE.brickDark);
-
-  // Three plump linen flour sacks & small flour barrel in the front yard
-  flourSack(body, 1.08, baseY, 1.35, 1.15);
-  flourSack(body, 1.54, baseY, 1.52, 1.05);
-  flourSack(body, 1.32, baseY + 0.34, 1.42, 0.96);
-  oakBarrel(body, 2.02, baseY, 1.12, 0.88, false);
-
-  return finalize("bakeryL1", body, roof, { width: 5.4, depth: 5.4, height: 6.8 }, animated);
-}
-
-function buildBakeryL2(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(5.60, 5.30, 0.30, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.30;
-
-  // Taller stone windmill tower
-  const { axleY, axleZ } = buildWindmillTower(body, roof, -0.68, baseY, -0.52, {
-    rBase: 1.28,
-    rMid: 1.04,
-    rTop: 0.80,
-    baseH: 1.80,
-    shaftH: 2.10,
-    capH: 1.35,
-  });
-
-  // Animated lattice windmill sails: x = -0.68 ± 2.18 = [-2.86, +1.50] (inside ±3.00), y in [2.42, 6.78] (inside 7.6)
-  const animated = buildWindmillSails(2.18, [-0.68, axleY, axleZ]);
-
-  // Timber-framed bakehouse wing with buttressed quoins, terracotta awning & warm glowing brick oven arch
-  timberFramedBox(body, 2.25, 1.85, 2.15, 1.32, baseY, 0.32, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 0.62,
-    lowerColor: PALETTE.stoneMid,
-    quoins: true,
-  });
-  overhangingGableRoof(body, roof, 2.25, baseY + 1.85, 2.15, 1.02, 1.32, 0.32, 0, {
-    wallColor: PALETTE.plasterCream,
-    eaveOver: 0.22,
-    gableOver: 0.16,
-  });
-  glowingFirebox(body, 0.88, baseY + 0.08, 1.38, 0.72, 0.68);
-  archedDoorway(body, 1.88, baseY, 1.395, 0.56, 0.94, "+z");
-  terracottaAwning(body, 1.88, baseY + 1.24, 1.56, 0.90, 0.36, "+z");
-  framedWindow(body, 2.445, baseY + 0.94, 0.32, 0.44, 0.46, "+x", { shutters: true });
-  framedWindow(body, 1.12, baseY + 0.94, -0.755, 0.44, 0.46, "-z", { shutters: true });
-  terracottaPot(body, 2.36, baseY, 1.68, 0.95);
-  corbelledChimney(body, 1.98, baseY + 1.75, -0.35, 0.38, 1.65, PALETTE.brickDark);
-
-  // Cylindrical wooden-banded stone grain silo behind the bakehouse
-  const sx = 1.72;
-  const sz = -1.68;
-  body.cyl(0.68, 0.74, 0.45, 8, PALETTE.stoneDark, sx, baseY, sz);
-  body.cyl(0.64, 0.66, 2.15, 8, PALETTE.plasterWarm, sx, baseY + 0.45, sz);
-  body.cyl(0.68, 0.68, 0.09, 8, PALETTE.timberDark, sx, baseY + 1.10, sz);
-  body.cyl(0.68, 0.68, 0.09, 8, PALETTE.timberDark, sx, baseY + 1.88, sz);
-  body.cone(0.80, 0.88, 8, PALETTE.thatch, sx, baseY + 2.58, sz);
-
-  // Flour hand-cart & sacks in the front courtyard
-  wheelbarrow(body, -0.32, baseY, 1.98, ACCENT.flourSack, 0.45);
-  flourSack(body, 0.35, baseY, 2.02, 1.15);
-  flourSack(body, 0.78, baseY, 2.12, 1.05);
-  flourSack(body, 0.55, baseY + 0.34, 2.04, 0.95);
-
-  return finalize("bakeryL2", body, roof, { width: 6.0, depth: 5.8, height: 7.6 }, animated);
-}
-
-function buildBakeryL3(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(6.25, 5.95, 0.34, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.34;
-
-  // Grand Mill tower with brass weathervane finial
-  const { axleY, axleZ } = buildWindmillTower(body, roof, -0.82, baseY, -0.68, {
-    rBase: 1.34,
-    rMid: 1.08,
-    rTop: 0.84,
-    baseH: 2.08,
-    shaftH: 2.42,
-    capH: 1.52,
-    finial: true,
-  });
-
-  // Animated lattice windmill sails: x = -0.82 ± 2.38 = [-3.20, +1.56] (inside ±3.30), y in [2.89, 7.65] (inside 8.4)
-  const animated = buildWindmillSails(2.38, [-0.82, axleY, axleZ]);
-
-  // Twin-oven timber-framed bakehouse compound with buttressed quoins & 360° shuttered windows
-  timberFramedBox(body, 2.55, 2.15, 2.55, 1.35, baseY, 0.30, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 0.74,
-    lowerColor: PALETTE.stoneLight,
-    midBeamY: 1.10,
-    quoins: true,
-  });
-  overhangingGableRoof(body, roof, 2.55, baseY + 2.15, 2.55, 1.18, 1.35, 0.30, 0, {
-    wallColor: PALETTE.plasterCream,
-    eaveOver: 0.24,
-    gableOver: 0.18,
-  });
-  // Twin glowing brick ovens facing front + tall corbelled dark-brick chimney clear of windmill sails
-  glowingFirebox(body, 0.72, baseY + 0.08, 1.55, 0.66, 0.64);
-  glowingFirebox(body, 1.52, baseY + 0.08, 1.55, 0.66, 0.64);
-  corbelledChimney(body, 2.18, baseY + 2.05, -0.52, 0.44, 2.20, PALETTE.brickDark);
-  framedWindow(body, 1.35, baseY + 1.35, 1.575, 0.62, 0.48, "+z", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  framedWindow(body, 2.625, baseY + 1.24, -0.15, 0.46, 0.48, "+x", { shutters: true });
-  framedWindow(body, 2.625, baseY + 1.24, 0.75, 0.46, 0.48, "+x", { shutters: true });
-  framedWindow(body, 1.05, baseY + 1.24, -0.975, 0.48, 0.48, "-z", { shutters: true });
-
-  // Striped bakery storefront awning + wooden bread racks with golden loaves
-  stripedAwning(body, roof, 1.35, baseY + 1.32, 2.02, 2.25, 0.90, baseY, "+z");
-  body.box(1.15, 0.44, 0.36, PALETTE.timberMid, 1.88, baseY, 2.18);
-  for (const lx of [1.55, 1.88, 2.20]) {
-    centeredCyl(body, 0.11, 0.11, 0.24, 6, ACCENT.breadLoaf, lx, baseY + 0.50, 2.18, 0, 0, Math.PI * 0.5);
-  }
-
-  // Tall domed stone grain silo with timber banding
-  const sx = 1.88;
-  const sz = -1.85;
-  body.cyl(0.76, 0.82, 0.55, 8, PALETTE.stoneDark, sx, baseY, sz);
-  body.cyl(0.72, 0.74, 2.55, 8, PALETTE.plasterWarm, sx, baseY + 0.55, sz);
-  body.cyl(0.76, 0.76, 0.10, 8, PALETTE.timberDark, sx, baseY + 1.35, sz);
-  body.cyl(0.76, 0.76, 0.10, 8, PALETTE.timberDark, sx, baseY + 2.25, sz);
-  body.cyl(0.78, 0.74, 0.12, 8, PALETTE.stoneLight, sx, baseY + 3.05, sz);
-  body.dome(0.76, 8, PALETTE.terracotta, sx, baseY + 3.16, sz, 0.92);
-
-  // Flour sack pallet in front-left courtyard
-  body.box(1.15, 0.08, 0.85, PALETTE.timberDark, -0.55, baseY, 2.15);
-  flourSack(body, -0.82, baseY + 0.08, 2.02, 1.12);
-  flourSack(body, -0.32, baseY + 0.08, 2.02, 1.12);
-  flourSack(body, -0.76, baseY + 0.08, 2.34, 1.05);
-  flourSack(body, -0.55, baseY + 0.44, 2.14, 1.00);
-
-  return finalize("bakeryL3", body, roof, { width: 6.6, depth: 6.4, height: 8.4 }, animated);
-}
-
-// ================================================================ 4. WEAVERY (Clerestory Loom Hall + Draped Cloth Racks)
-
-function buildWeaveryL1(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(4.95, 4.65, 0.26, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.26;
-
-  // Timber-framed artisan loom cottage with buttressed quoins, terracotta awning & 360° clerestory windows
-  timberFramedBox(body, 3.45, 1.82, 2.15, -0.45, baseY, -0.68, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 0.50,
-    lowerColor: PALETTE.stoneMid,
-    quoins: true,
-  });
-  archedDoorway(body, -1.25, baseY, 0.395, 0.58, 0.96, "+z");
-  terracottaAwning(body, -1.25, baseY + 1.24, 0.56, 0.96, 0.36, "+z");
-  // High horizontal clerestory loom windows letting daylight onto looms (front, rear & west)
-  for (const wx of [-0.25, 0.55]) {
-    framedWindow(body, wx, baseY + 1.12, 0.395, 0.56, 0.44, "+z");
-  }
-  for (const rwx of [-1.20, 0.30]) {
-    framedWindow(body, rwx, baseY + 1.08, -1.755, 0.52, 0.44, "-z", { shutters: true });
-  }
-  framedWindow(body, -2.175, baseY + 1.00, -0.68, 0.46, 0.46, "-x", { shutters: true });
-  overhangingGableRoof(body, roof, 3.45, baseY + 1.82, 2.15, 1.08, -0.45, -0.68, 0, {
-    wallColor: PALETTE.plasterCream,
-    eaveOver: 0.22,
-    gableOver: 0.18,
-  });
-
-  // Outdoor wooden weaving & cloth-drying rack with teal & cream fabric sheets
-  clothDryingRack(body, -0.15, baseY, 1.48, 2.75, 1.52, 0.08, [PALETTE.clothTeal, PALETTE.clothCream, PALETTE.clothOchre]);
-
-  // Stacked raw wool & flax bales on +X
-  body.box(0.72, 0.42, 0.54, PALETTE.clothCream, 1.75, baseY, -0.65, 0.12);
-  body.box(0.68, 0.40, 0.52, PALETTE.flaxBlue, 1.72, baseY, 0.02, -0.10);
-  body.box(0.64, 0.36, 0.46, PALETTE.clothCream, 1.74, baseY + 0.41, -0.32, 0.08);
-
-  return finalize("weaveryL1", body, roof, { width: 5.4, depth: 5.2, height: 3.8 });
-}
-
-function buildWeaveryL2(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(5.65, 5.35, 0.30, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.30;
-
-  // Full timber-framed Weavery Hall with buttressed quoins & 360° windowed clerestory monitor
-  timberFramedBox(body, 3.85, 2.05, 2.35, -0.58, baseY, -0.78, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 0.64,
-    lowerColor: PALETTE.stoneMid,
-    quoins: true,
-  });
-  archedDoorway(body, -1.55, baseY, 0.395, 0.62, 1.02, "+z");
-  for (const wx of [-0.55, 0.25, 0.92]) {
-    framedWindow(body, wx, baseY + 1.15, 0.395, 0.48, 0.48, "+z");
-  }
-  for (const rwx of [-1.55, -0.58, 0.40]) {
-    framedWindow(body, rwx, baseY + 1.15, -1.955, 0.48, 0.48, "-z", { shutters: true });
-  }
-  framedWindow(body, -2.505, baseY + 1.10, -0.78, 0.48, 0.48, "-x", { shutters: true });
-  overhangingGableRoof(body, roof, 3.85, baseY + 2.05, 2.35, 1.02, -0.58, -0.78, 0, {
-    wallColor: PALETTE.plasterCream,
-    eaveOver: 0.22,
-    gableOver: 0.18,
-  });
-  // Clerestory lantern monitor atop main ridge
-  body.box(2.55, 0.56, 1.10, PALETTE.plasterWarm, -0.58, baseY + 2.86, -0.78);
-  body.box(2.35, 0.28, 1.15, PALETTE.windowDark, -0.58, baseY + 3.00, -0.78);
-  overhangingGableRoof(body, roof, 2.55, baseY + 3.40, 1.10, 0.44, -0.58, -0.78, 0, {
-    wallColor: PALETTE.plasterWarm,
-    eaveOver: 0.16,
-    gableOver: 0.12,
-    thickness: 0.09,
-    bargeboards: false,
-  });
-
-  // Timber dye-vat deck + stone millrace trough & rotating overshot wooden waterwheel (`spinZ`)!
-  body.box(1.44, 0.24, 1.95, PALETTE.timberMid, 2.08, baseY, -0.95);
-  // Recessed stone millrace channel running along X right beneath the spinning waterwheel (`>= 0.09u` water clearance!)
-  body.box(1.48, 0.07, 0.62, PALETTE.stoneDark, 2.12, baseY, 0.36);
-  body.box(1.48, 0.15, 0.09, PALETTE.stoneLight, 2.12, baseY + 0.07, 0.36 - 0.265);
-  body.box(1.48, 0.15, 0.09, PALETTE.stoneLight, 2.12, baseY + 0.07, 0.36 + 0.265);
-  body.box(0.09, 0.15, 0.44, PALETTE.stoneLight, 2.12 - 0.695, baseY + 0.07, 0.36);
-  body.box(0.09, 0.15, 0.44, PALETTE.stoneLight, 2.12 + 0.695, baseY + 0.07, 0.36);
-  body.box(1.28, 0.09, 0.42, PALETTE.waterBlue, 2.12, baseY + 0.08, 0.36);
-  // Timber axle support post & recessed overhead launder water flume feeding the wheel
-  body.box(0.14, 1.15, 0.14, PALETTE.timberDark, 2.12, baseY + 0.16, 0.08);
-  body.box(0.28, 0.06, 1.10, PALETTE.timberMid, 2.12, baseY + 1.66, -0.14);
-  body.box(0.05, 0.12, 1.10, PALETTE.timberDark, 2.12 - 0.115, baseY + 1.72, -0.14);
-  body.box(0.05, 0.12, 1.10, PALETTE.timberDark, 2.12 + 0.115, baseY + 1.72, -0.14);
-  body.box(0.16, 0.07, 1.04, PALETTE.waterBlue, 2.12, baseY + 1.73, -0.14);
-  const animated = buildAnimatedWaterwheel(0.66, [2.12, baseY + 0.92, 0.36]);
-  dyeVat(body, 1.96, baseY + 0.24, -1.48, ACCENT.dyeIndigo);
-  dyeVat(body, 1.96, baseY + 0.24, -0.62, ACCENT.dyeCrimson);
-
-  // Two sunlit outdoor cloth-drying racks hung with vibrant fabrics
-  clothDryingRack(body, 0.45, baseY, 1.32, 2.65, 1.54, 0.0, [PALETTE.clothTeal, PALETTE.clothCrimson, PALETTE.clothCream]);
-  clothDryingRack(body, 0.65, baseY, 2.18, 2.35, 1.44, 0.05, [PALETTE.clothOchre, PALETTE.clothTeal, PALETTE.clothCream]);
-
-  // Bolt crates on front-left yard
-  woodenCrate(body, -2.18, baseY, 1.25, 0.56, 0.10);
-  woodenCrate(body, -2.12, baseY, 1.92, 0.50, -0.14);
-  centeredCyl(body, 0.13, 0.13, 0.54, 6, PALETTE.clothCrimson, -2.15, baseY + 0.68, 1.25, 0, 0.1, Math.PI * 0.5);
-
-  return finalize("weaveryL2", body, roof, { width: 6.0, depth: 5.8, height: 4.4 }, animated);
-}
-
-function buildWeaveryL3(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(6.25, 6.00, 0.34, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.34;
-
-  // Double-gabled clerestory weaving manufactory with buttressed quoins & 360° shuttered rear facade
-  timberFramedBox(body, 4.35, 2.35, 2.35, -0.45, baseY, -1.32, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 0.78,
-    lowerColor: PALETTE.stoneLight,
-    midBeamY: 1.24,
-    quoins: true,
-  });
-  for (const rwx of [-1.55, -0.45, 0.65]) {
-    framedWindow(body, rwx, baseY + 1.32, -2.495, 0.50, 0.52, "-z", { shutters: true });
-  }
-  overhangingGableRoof(body, roof, 4.35, baseY + 2.35, 2.35, 1.10, -0.45, -1.32, 0, {
-    wallColor: PALETTE.plasterCream,
-    eaveOver: 0.24,
-    gableOver: 0.18,
-  });
-  // Clerestory daylight monitor crowning rear hall
-  body.box(2.95, 0.60, 1.15, PALETTE.plasterWarm, -0.45, baseY + 3.22, -1.32);
-  body.box(2.72, 0.30, 1.20, PALETTE.windowDark, -0.45, baseY + 3.38, -1.32);
-  overhangingGableRoof(body, roof, 2.95, baseY + 3.80, 1.15, 0.48, -0.45, -1.32, 0, {
-    wallColor: PALETTE.plasterWarm,
-    eaveOver: 0.16,
-    gableOver: 0.12,
-    thickness: 0.09,
-    bargeboards: false,
-  });
-
-  // Cross-gabled front-left weaving hall wing with buttressed quoins & street terracotta awning
-  timberFramedBox(body, 2.05, 2.08, 2.35, -1.68, baseY, 0.58, {
-    wallColor: PALETTE.plasterWarm,
-    lowerStoneH: 0.72,
-    lowerColor: PALETTE.stoneLight,
-    quoins: true,
-  });
-  overhangingGableRoof(body, roof, 2.35, baseY + 2.08, 2.05, 0.98, -1.68, 0.58, Math.PI * 0.5, {
-    wallColor: PALETTE.plasterWarm,
-    eaveOver: 0.22,
-    gableOver: 0.16,
-  });
-  archedDoorway(body, -1.68, baseY, 1.755, 0.68, 1.08, "+z");
-  terracottaAwning(body, -1.68, baseY + 1.38, 1.92, 1.08, 0.36, "+z");
-  framedWindow(body, -2.705, baseY + 1.18, 0.58, 0.54, 0.54, "-x", { shutters: true });
-
-  // Shaded dye-yard canopy on +X with 3 dye vats + rotating overshot wooden waterwheel (`spinZ`)!
-  body.box(1.38, 0.22, 2.25, PALETTE.timberMid, 2.32, baseY, -1.25);
-  // Recessed stone millrace channel running along X right beneath the spinning waterwheel (`>= 0.09u` water clearance!)
-  body.box(1.50, 0.07, 0.60, PALETTE.stoneDark, 2.40, baseY, 0.22);
-  body.box(1.50, 0.15, 0.09, PALETTE.stoneLight, 2.40, baseY + 0.07, 0.22 - 0.255);
-  body.box(1.50, 0.15, 0.09, PALETTE.stoneLight, 2.40, baseY + 0.07, 0.22 + 0.255);
-  body.box(0.09, 0.15, 0.42, PALETTE.stoneLight, 2.40 - 0.705, baseY + 0.07, 0.22);
-  body.box(0.09, 0.15, 0.42, PALETTE.stoneLight, 2.40 + 0.705, baseY + 0.07, 0.22);
-  body.box(1.30, 0.09, 0.40, PALETTE.waterBlue, 2.40, baseY + 0.08, 0.22);
-  body.box(0.14, 1.18, 0.14, PALETTE.timberDark, 2.40, baseY + 0.16, -0.06);
-  body.box(0.28, 0.06, 0.96, PALETTE.timberMid, 2.40, baseY + 1.72, -0.22);
-  body.box(0.05, 0.12, 0.96, PALETTE.timberDark, 2.40 - 0.115, baseY + 1.78, -0.22);
-  body.box(0.05, 0.12, 0.96, PALETTE.timberDark, 2.40 + 0.115, baseY + 1.78, -0.22);
-  body.box(0.16, 0.07, 0.90, PALETTE.waterBlue, 2.40, baseY + 1.79, -0.22);
-  const animated = buildAnimatedWaterwheel(0.68, [2.40, baseY + 0.94, 0.22]);
-  for (const sz of [-2.28, -0.20]) {
-    body.box(0.09, 1.78, 0.09, PALETTE.timberDark, 2.92, baseY + 0.22, sz);
-  }
-  centeredBox(roof, 1.50, 0.10, 2.38, PALETTE.whiteRoofBase, 2.38, baseY + 2.08, -1.22, 0, 0, -0.22);
-  dyeVat(body, 2.28, baseY + 0.22, -1.96, ACCENT.dyeIndigo);
-  dyeVat(body, 2.28, baseY + 0.22, -1.24, ACCENT.dyeCrimson);
-  dyeVat(body, 2.28, baseY + 0.22, -0.52, ACCENT.dyeOchre);
-
-  // 3 vibrant draped cloth-drying racks across the courtyard
-  clothDryingRack(body, 0.85, baseY, 0.98, 2.35, 1.56, 0, [PALETTE.clothTeal, PALETTE.clothCrimson, PALETTE.clothCream]);
-  clothDryingRack(body, 0.85, baseY, 1.82, 2.35, 1.48, 0, [PALETTE.clothOchre, PALETTE.clothTeal, PALETTE.clothCrimson]);
-  clothDryingRack(body, 2.48, baseY, 1.72, 1.65, 1.42, Math.PI * 0.5, [PALETTE.clothCream, PALETTE.clothTeal]);
-
-  // Wooden loading dock + rolled textile bolt stacks in front-left
-  body.box(1.95, 0.22, 0.92, PALETTE.timberMid, -1.45, baseY, 2.38);
-  const boltCols = [PALETTE.clothTeal, PALETTE.clothCrimson, PALETTE.clothOchre, PALETTE.clothCream];
-  for (let i = 0; i < 4; i++) {
-    const bx = -2.10 + (i % 2) * 0.42;
-    const by = baseY + 0.34 + Math.floor(i / 2) * 0.22;
-    centeredCyl(body, 0.12, 0.12, 0.62, 6, boltCols[i]!, bx, by, 2.38, Math.PI * 0.5, 0, 0);
-  }
-  woodenCrate(body, -0.85, baseY + 0.22, 2.38, 0.48, 0.12);
-
-  return finalize("weaveryL3", body, roof, { width: 6.6, depth: 6.4, height: 5.0 }, animated);
-}
-
-// ================================================================ 5. KILN (Stepped Vaulted Brickworks — ZERO Bloated Tubes!)
-
-function buildKilnL1(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(4.95, 4.65, 0.26, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.26;
-
-  // Low vaulted Roman/Mesopotamian beehive brick kiln (NOT a giant block + fat cylinder!)
-  body.box(2.15, 0.85, 2.05, PALETTE.stoneMid, -0.78, baseY, -0.35);
-  body.box(2.25, 0.08, 2.15, PALETTE.stoneLight, -0.78, baseY + 0.81, -0.35);
-  cornerQuoins(body, 2.15, 0.85, 2.05, -0.78, baseY, -0.35, PALETTE.stoneLight, PALETTE.stoneDark);
-  body.cyl(1.01, 1.06, 0.28, 8, PALETTE.brickDark, -0.78, baseY + 0.85, -0.35, 0, Math.PI / 8);
-  body.cyl(0.96, 1.01, 0.37, 8, PALETTE.brickWarm, -0.78, baseY + 1.13, -0.35, 0, Math.PI / 8);
-  body.cyl(1.02, 1.02, 0.08, 8, PALETTE.iron, -0.78, baseY + 1.32, -0.35, 0, Math.PI / 8);
-  body.dome(0.98, 8, PALETTE.terracotta, -0.78, baseY + 1.48, -0.35, 0.88);
-  // Front arched stoking tunnel + glowing iron firebox grate
-  glowingFirebox(body, -0.78, baseY + 0.06, 0.68, 0.72, 0.68);
-
-  // Slender tapered corbelled dark-brick flue rising cleanly behind the beehive vault (ZERO polygon smoke blobs!)
-  collaredKilnFlue(body, -1.55, baseY, -1.32, 4.25, 0.36, 0.21);
-
-  // Open timber-roofed brick-drying lean-to shelter with slope-matched cedar posts, rafters & knee braces (`roof` takes district tint!)
-  for (const sx of [0.65, 2.02]) {
-    body.box(0.10, 1.74, 0.10, PALETTE.timberDark, sx, baseY, -1.25);
-    body.box(0.10, 1.44, 0.10, PALETTE.timberDark, sx, baseY, 0.15);
-  }
-  body.box(1.48, 0.08, 0.09, PALETTE.timberDark, 1.34, baseY + 1.66, -1.25);
-  body.box(1.48, 0.08, 0.09, PALETTE.timberDark, 1.34, baseY + 1.38, 0.15);
-  for (const rx of [0.65, 1.34, 2.02]) {
-    centeredBox(body, 0.08, 0.08, 1.62, PALETTE.timberDark, rx, baseY + 1.54, -0.55, 0.22, 0, 0);
-  }
-  timberStrut(body, 0.65, baseY + 1.02, 0.15, 1.02, baseY + 1.38, 0.15, 0.06, PALETTE.timberDark);
-  timberStrut(body, 2.02, baseY + 1.02, 0.15, 1.65, baseY + 1.38, 0.15, 0.06, PALETTE.timberDark);
-  centeredBox(roof, 1.72, 0.11, 1.76, PALETTE.whiteRoofBase, 1.34, baseY + 1.62, -0.55, 0.22, 0, 0);
-  brickPallet(body, 1.34, baseY, -0.55, 3, 0.04);
-
-  // Second stepped brick pallet + timber raw ochre clay bin (unobstructed view of glowing firebox!)
-  brickPallet(body, 1.45, baseY, 1.25, 2, -0.18);
-  body.box(1.18, 0.34, 0.96, PALETTE.timberMid, -1.65, baseY, 1.48);
-  octa(body, 0.44, PALETTE.clayOchre, -1.72, baseY + 0.32, 1.48, 1.15, 0.54, 1.05, 0.4);
-  octa(body, 0.34, PALETTE.clayDeep, -1.36, baseY + 0.28, 1.54, 1.05, 0.48, 0.95, 1.1);
-
-  return finalize("kilnL1", body, roof, { width: 5.4, depth: 5.2, height: 5.65 });
-}
-
-function buildKilnL2(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(5.65, 5.30, 0.30, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.30;
-
-  // Twin vaulted brick firing ovens joined on a buttressed & quoined masonry bench
-  body.box(3.75, 1.02, 2.05, PALETTE.stoneMid, -0.35, baseY, -0.92);
-  body.box(3.85, 0.08, 2.15, PALETTE.stoneLight, -0.35, baseY + 0.98, -0.92);
-  body.box(0.24, 1.10, 2.14, PALETTE.stoneLight, -0.35, baseY, -0.92);
-  cornerQuoins(body, 3.75, 1.02, 2.05, -0.35, baseY, -0.92, PALETTE.stoneLight, PALETTE.stoneDark);
-  for (const ox of [-1.28, 0.58]) {
-    body.cyl(0.90, 0.94, 0.26, 8, PALETTE.brickDark, ox, baseY + 1.02, -0.92, 0, Math.PI / 8);
-    body.cyl(0.86, 0.90, 0.36, 8, PALETTE.brickWarm, ox, baseY + 1.28, -0.92, 0, Math.PI / 8);
-    body.cyl(0.90, 0.90, 0.08, 8, PALETTE.iron, ox, baseY + 1.46, -0.92, 0, Math.PI / 8);
-    body.dome(0.88, 8, PALETTE.terracotta, ox, baseY + 1.60, -0.92, 0.86);
-    glowingFirebox(body, ox, baseY + 0.08, 0.12, 0.68, 0.66);
-  }
-  // Slender shared stepped collared dark-brick chimney rising behind the twin domes (ZERO polygon smoke blobs!)
-  collaredKilnFlue(body, -0.35, baseY, -1.98, 4.92, 0.40, 0.23);
-
-  // Open timber brick-drying shed with slope-matched cedar posts, rafters, braces & sloped tiled roof (`roof`)
-  for (const sx of [-2.42, -0.25]) {
-    body.box(0.11, 1.76, 0.11, PALETTE.timberDark, sx, baseY, 0.78);
-    body.box(0.11, 1.48, 0.11, PALETTE.timberDark, sx, baseY, 2.08);
-  }
-  body.box(2.30, 0.09, 0.09, PALETTE.timberDark, -1.34, baseY + 1.68, 0.78);
-  body.box(2.30, 0.09, 0.09, PALETTE.timberDark, -1.34, baseY + 1.41, 2.08);
-  for (const rx of [-2.42, -1.34, -0.25]) {
-    centeredBox(body, 0.08, 0.08, 1.54, PALETTE.timberDark, rx, baseY + 1.58, 1.43, 0.22, 0, 0);
-  }
-  timberStrut(body, -2.42, baseY + 1.04, 2.08, -2.00, baseY + 1.42, 2.08, 0.06, PALETTE.timberDark);
-  timberStrut(body, -0.25, baseY + 1.04, 2.08, -0.67, baseY + 1.42, 2.08, 0.06, PALETTE.timberDark);
-  centeredBox(roof, 2.55, 0.11, 1.72, PALETTE.whiteRoofBase, -1.34, baseY + 1.66, 1.43, 0.22, 0, 0);
-  // Drying brick rack shelves inside the open shed
-  brickPallet(body, -1.85, baseY, 1.43, 3, 0);
-  brickPallet(body, -0.82, baseY, 1.43, 3, 0);
-
-  // Clay mixing trough, wooden wheelbarrow & 2 brick pallets
-  body.box(1.18, 0.42, 0.72, PALETTE.timberMid, 1.92, baseY, -0.55);
-  body.box(1.00, 0.14, 0.54, PALETTE.clayOchre, 1.92, baseY + 0.34, -0.55);
-  wheelbarrow(body, 0.65, baseY, 1.65, PALETTE.clayDeep, 0.55);
-  brickPallet(body, 1.92, baseY, 0.85, 3, 0.06);
-  brickPallet(body, 1.85, baseY, 1.92, 2, -0.10);
-
-  return finalize("kilnL2", body, roof, { width: 6.0, depth: 5.8, height: 6.4 });
-}
-
-function buildKilnL3(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(6.25, 5.95, 0.34, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.34;
-
-  // Triple-arch masonry brickworks kiln furnace with stone buttresses, cornice & 3 weathered brick domes
-  body.box(4.85, 1.24, 2.25, PALETTE.stoneMid, -0.42, baseY, -1.25);
-  body.box(4.98, 0.10, 2.38, PALETTE.stoneLight, -0.42, baseY + 1.20, -1.25);
-  for (const bx of [-2.82, -1.22, 0.38, 1.98]) {
-    body.box(0.24, 1.38, 2.38, PALETTE.stoneLight, bx, baseY, -1.25);
-  }
-  for (const ox of [-2.02, -0.42, 1.18]) {
-    body.cyl(0.80, 0.84, 0.24, 8, PALETTE.brickDark, ox, baseY + 1.24, -1.25, 0, Math.PI / 8);
-    body.cyl(0.76, 0.80, 0.32, 8, PALETTE.brickWarm, ox, baseY + 1.48, -1.25, 0, Math.PI / 8);
-    body.cyl(0.80, 0.80, 0.08, 8, PALETTE.iron, ox, baseY + 1.62, -1.25, 0, Math.PI / 8);
-    body.dome(0.78, 8, PALETTE.terracotta, ox, baseY + 1.76, -1.25, 0.86);
-    glowingFirebox(body, ox, baseY + 0.08, -0.12, 0.66, 0.68);
-  }
-
-  // Twin slender stepped collared dark-brick chimneys (ZERO polygon smoke blobs!)
-  collaredKilnFlue(body, -2.28, baseY, -2.35, 5.70, 0.42, 0.24);
-  collaredKilnFlue(body, 1.42, baseY, -2.35, 4.95, 0.38, 0.22);
-
-  // Long covered timber brick-drying gallery with dark cedar tie-beams, knee braces & pitched tiled roof (`roof`)
-  const gx = -0.95;
-  const gz = 1.62;
-  for (const sx of [-2.65, -0.95, 0.75]) {
-    for (const sz of [0.95, 2.28]) {
-      body.box(0.11, 1.62, 0.11, PALETTE.timberDark, sx, baseY, sz);
-    }
-    body.box(0.09, 0.09, 1.42, PALETTE.timberDark, sx, baseY + 1.54, gz);
-  }
-  body.box(3.55, 0.10, 0.10, PALETTE.timberDark, gx, baseY + 1.56, 0.95);
-  body.box(3.55, 0.10, 0.10, PALETTE.timberDark, gx, baseY + 1.56, 2.28);
-  timberStrut(body, -2.65, baseY + 1.12, 2.28, -2.22, baseY + 1.56, 2.28, 0.06, PALETTE.timberDark);
-  timberStrut(body, 0.75, baseY + 1.12, 2.28, 0.32, baseY + 1.56, 2.28, 0.06, PALETTE.timberDark);
-  overhangingGableRoof(body, roof, 3.55, baseY + 1.62, 1.48, 0.78, gx, gz, 0, {
-    includePediment: false,
-    eaveOver: 0.22,
-    gableOver: 0.18,
-  });
-  // Neatly stacked drying brick pallets underneath the gallery
-  brickPallet(body, -2.02, baseY, gz, 3, 0);
-  brickPallet(body, -0.95, baseY, gz, 3, 0);
-  brickPallet(body, 0.12, baseY, gz, 3, 0);
-
-  // Stacked red brick pallet wall + raw ochre clay bins on +X
-  brickPallet(body, 2.12, baseY, 0.82, 4, 0.05);
-  brickPallet(body, 2.12, baseY, 2.02, 3, -0.06);
-  body.box(0.95, 0.56, 1.15, PALETTE.timberMid, 2.38, baseY, -1.15);
-  octa(body, 0.46, PALETTE.clayOchre, 2.38, baseY + 0.56, -1.15, 1.0, 0.62, 1.25, 0.3);
-
-  return finalize("kilnL3", body, roof, { width: 6.6, depth: 6.4, height: 7.25 });
-}
-
-// ================================================================ 6. JOINERY (Heavy-Timber Hall + Animated Jib Crane)
-
-function buildJoineryL1(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(4.95, 4.65, 0.24, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.24;
-
-  // Open heavy-timber carpentry shed exposing roof trusses & workbench
-  const sx = -0.48;
-  const sz = -0.58;
-  const sw = 3.35;
-  const sd = 2.35;
-  const sh = 1.98;
-  // Half-height wooden back plank wall + stone footings + 6 stout cedar posts with diagonal truss knee braces
-  body.box(sw, 1.25, 0.16, PALETTE.timberLight, sx, baseY, sz - sd * 0.5 + 0.08);
-  body.box(sw + 0.06, 0.10, 0.20, PALETTE.timberDark, sx, baseY + 1.20, sz - sd * 0.5 + 0.08);
-  body.box(0.16, 1.25, sd, PALETTE.timberLight, sx - sw * 0.5 + 0.08, baseY, sz);
-  body.box(0.20, 0.10, sd + 0.06, PALETTE.timberDark, sx - sw * 0.5 + 0.08, baseY + 1.20, sz);
-  for (const px of [sx - sw * 0.47, sx, sx + sw * 0.47]) {
-    for (const pz of [sz - sd * 0.46, sz + sd * 0.46]) {
-      body.box(0.24, 0.18, 0.24, PALETTE.stoneLight, px, baseY, pz);
-      body.box(0.15, sh, 0.15, PALETTE.timberDark, px, baseY, pz);
-    }
-  }
-  // Exposed horizontal tie-beams, top wall-plate rails & dark cedar roof-truss knee braces
-  body.box(sw + 0.10, 0.12, 0.12, PALETTE.timberDark, sx, baseY + sh - 0.10, sz - sd * 0.46);
-  body.box(sw + 0.10, 0.12, 0.12, PALETTE.timberDark, sx, baseY + sh - 0.10, sz + sd * 0.46);
-  for (const px of [sx - sw * 0.47, sx, sx + sw * 0.47]) {
-    body.box(0.11, 0.12, sd, PALETTE.timberMid, px, baseY + sh - 0.12, sz);
-  }
-  const fz = sz + sd * 0.46;
-  timberStrut(body, sx - sw * 0.47, baseY + sh - 0.52, fz, sx - sw * 0.47 + 0.42, baseY + sh - 0.08, fz, 0.07, PALETTE.timberDark);
-  timberStrut(body, sx + sw * 0.47, baseY + sh - 0.52, fz, sx + sw * 0.47 - 0.42, baseY + sh - 0.08, fz, 0.07, PALETTE.timberDark);
-  timberStrut(body, sx + sw * 0.47, baseY + sh - 0.52, sz - sd * 0.46, sx + sw * 0.47, baseY + sh - 0.08, sz - sd * 0.46 + 0.42, 0.07, PALETTE.timberDark);
-  timberStrut(body, sx + sw * 0.47, baseY + sh - 0.52, fz, sx + sw * 0.47, baseY + sh - 0.08, fz - 0.42, 0.07, PALETTE.timberDark);
-  overhangingGableRoof(body, roof, sw, baseY + sh, sd, 1.12, sx, sz, 0, {
-    includePediment: false,
-    eaveOver: 0.24,
-    gableOver: 0.20,
-  });
-
-  // Interior carpenter's workbench + pale wood plank
-  body.box(1.85, 0.62, 0.68, PALETTE.timberMid, sx, baseY, sz - 0.22);
-  body.box(1.35, 0.08, 0.28, ACCENT.timberPale, sx + 0.10, baseY + 0.62, sz - 0.22, 0.12);
-
-  // Outdoor sawhorse holding a long fresh plank
-  body.box(0.10, 0.64, 0.52, PALETTE.timberDark, 1.18, baseY, 0.92);
-  body.box(0.10, 0.64, 0.52, PALETTE.timberDark, 1.88, baseY, 0.92);
-  body.box(1.35, 0.09, 0.26, ACCENT.timberPale, 1.54, baseY + 0.64, 0.92, 0.06);
-
-  // Neat lumber plank stack in front-left yard
-  lumberStack(body, -1.18, baseY, 1.52, 1.65, 3, 0.08);
-
-  return finalize("joineryL1", body, roof, { width: 5.4, depth: 5.2, height: 3.8 });
-}
-
-function buildJoineryL2(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(5.80, 5.50, 0.28, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.28;
-
-  // Heavy-timber carpentry hall on the left with open truss front bay
-  const hx = -1.08;
-  const hz = -0.82;
-  timberFramedBox(body, 3.35, 2.20, 2.65, hx, baseY, hz, {
-    wallColor: PALETTE.plasterWarm,
-    lowerStoneH: 0.56,
-    lowerColor: PALETTE.stoneMid,
-    quoins: true,
-  });
-  // Wide open arched carpentry workshop doorway + 360° shuttered workshop windows
-  archedDoorway(body, -1.35, baseY, hz + 1.325, 0.92, 1.28, "+z", {
-    frameColor: PALETTE.timberDark,
-    doorColor: PALETTE.windowDark,
-  });
-  body.box(0.84, 0.54, 0.38, ACCENT.timberPale, -1.35, baseY, hz + 1.22);
-  framedWindow(body, -0.12, baseY + 0.96, hz + 1.325, 0.56, 0.52, "+z", {
-    shutters: true,
-    shutterColor: ACCENT.shutterGreen,
-  });
-  framedWindow(body, hx - 1.675, baseY + 1.15, hz, 0.52, 0.50, "-x", { shutters: true });
-  framedWindow(body, -1.82, baseY + 1.12, hz - 1.325, 0.50, 0.48, "-z", { shutters: true });
-  framedWindow(body, -0.34, baseY + 1.12, hz - 1.325, 0.50, 0.48, "-z", { shutters: true });
-  overhangingGableRoof(body, roof, 3.35, baseY + 2.20, 2.65, 1.20, hx, hz, 0, {
-    wallColor: PALETTE.plasterWarm,
-    eaveOver: 0.24,
-    gableOver: 0.20,
-  });
-
-  // Stationary stone crane base & stout vertical timber mast on +X
-  const craneX = 1.68;
-  const craneZ = -0.58;
-  const mastTopY = baseY + 3.32;
-  body.plinth(1.12, 1.12, 0.44, PALETTE.stoneDark, craneX, baseY, craneZ);
-  body.box(0.24, 2.90, 0.24, PALETTE.timberDark, craneX, baseY + 0.44, craneZ);
-  // 4 diagonal base braces anchoring mast to stone plinth
-  for (const [bx, bz, rx, rz] of [
-    [0.24, 0, 0, 0.42],
-    [-0.24, 0, 0, -0.42],
-    [0, 0.24, -0.42, 0],
-    [0, -0.24, 0.42, 0],
-  ] as const) {
-    centeredBox(body, 0.10, 0.85, 0.10, PALETTE.timberMid, craneX + bx, baseY + 0.78, craneZ + bz, rx, 0, rz);
-  }
-
-  // Animated jib boom (`swayY`): pivot = [1.68, 3.60, -0.58], reachZ = 1.35, riseY = 1.05
-  // Max top Y = 4.78 <= 5.6; full 360° radius ~1.42 -> X in [0.26, 3.10] (inside ±3.10!), Z in [-2.00, 0.84] (inside ±3.00!)
-  const animated = buildJibCraneBoom(1.35, 1.05, 1.75, [craneX, mastTopY, craneZ]);
-
-  // Compact covered wood-storage rack on front-left corner (keeps front workshop facade clearly visible!)
-  for (const sx of [-2.58, -1.16]) {
-    body.box(0.09, 1.08, 0.09, PALETTE.timberDark, sx, baseY, 1.48);
-    body.box(0.09, 0.94, 0.09, PALETTE.timberDark, sx, baseY, 2.26);
-  }
-  centeredBox(roof, 1.68, 0.09, 1.06, PALETTE.whiteRoofBase, -1.87, baseY + 1.08, 1.87, 0.18, 0, 0);
-  lumberStack(body, -1.87, baseY, 1.87, 1.36, 3, 0);
-
-  // Finished carved wooden table & chairs displayed in front courtyard
-  furnitureDisplay(body, 0.55, baseY, 1.98);
-
-  return finalize("joineryL2", body, roof, { width: 6.2, depth: 6.0, height: 5.6 }, animated);
-}
-
-function buildJoineryL3(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(6.25, 6.00, 0.32, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.32;
-
-  // L-shaped Master Joinery Workshop with buttressed quoins & 360° shuttered rear/side windows
-  timberFramedBox(body, 4.10, 2.48, 2.40, -0.82, baseY, -1.42, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 0.72,
-    lowerColor: PALETTE.stoneLight,
-    midBeamY: 1.32,
-    quoins: true,
-  });
-  overhangingGableRoof(body, roof, 4.10, baseY + 2.48, 2.40, 1.25, -0.82, -1.42, 0, {
-    wallColor: PALETTE.plasterCream,
-    eaveOver: 0.24,
-    gableOver: 0.20,
-  });
-  archedDoorway(body, -0.05, baseY, -0.22, 0.74, 1.18, "+z");
-  framedWindow(body, 0.65, baseY + 1.56, -0.22, 0.52, 0.48, "+z", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  for (const rwx of [-1.95, -0.82, 0.32]) {
-    framedWindow(body, rwx, baseY + 1.48, -2.62, 0.50, 0.48, "-z", { shutters: true });
-  }
-  framedWindow(body, -2.87, baseY + 1.48, -1.42, 0.48, 0.48, "-x", { shutters: true });
-
-  // Striped showroom awning over the main joinery entrance
-  stripedAwning(body, roof, -0.05, baseY + 1.44, 0.26, 1.62, 0.84, baseY, "+z");
-
-  // Front-left open covered timber bay exposing heavy trusses, stone footings & dark cedar knee braces
-  const bx = -1.92;
-  const bz = 1.02;
-  body.box(0.16, 1.35, 2.45, PALETTE.timberLight, bx - 0.92, baseY, bz);
-  for (const px of [bx - 0.92, bx + 0.92]) {
-    for (const pz of [bz - 1.15, bz, bz + 1.15]) {
-      body.box(0.22, 0.16, 0.22, PALETTE.stoneLight, px, baseY, pz);
-      body.box(0.14, 1.98, 0.14, PALETTE.timberDark, px, baseY, pz);
-    }
-  }
-  body.box(0.11, 0.11, 2.42, PALETTE.timberDark, bx + 0.92, baseY + 1.88, bz);
-  body.box(1.94, 0.11, 0.11, PALETTE.timberDark, bx, baseY + 1.88, bz + 1.15);
-  timberStrut(body, bx + 0.92, baseY + 1.44, bz + 1.15, bx + 0.92, baseY + 1.88, bz + 0.72, 0.065, PALETTE.timberDark);
-  timberStrut(body, bx + 0.92, baseY + 1.44, bz - 1.15, bx + 0.92, baseY + 1.88, bz - 0.72, 0.065, PALETTE.timberDark);
-  timberStrut(body, bx + 0.92, baseY + 1.44, bz + 1.15, bx + 0.50, baseY + 1.88, bz + 1.15, 0.065, PALETTE.timberDark);
-  timberStrut(body, bx - 0.92, baseY + 1.44, bz + 1.15, bx - 0.50, baseY + 1.88, bz + 1.15, 0.065, PALETTE.timberDark);
-  overhangingGableRoof(body, roof, 2.45, baseY + 1.98, 2.00, 0.96, bx, bz, Math.PI * 0.5, {
-    includePediment: false,
-    eaveOver: 0.22,
-    gableOver: 0.16,
-  });
-  body.box(0.74, 0.62, 1.75, PALETTE.timberMid, bx - 0.28, baseY, bz);
-  body.box(0.32, 0.08, 1.45, ACCENT.timberPale, bx - 0.26, baseY + 0.62, bz, 0.08);
-
-  // Tall stone-based master jib crane on +X
-  const craneX = 1.78;
-  const craneZ = -0.35;
-  const mastTopY = baseY + 3.92;
-  body.plinth(1.26, 1.26, 0.54, PALETTE.stoneDark, craneX, baseY, craneZ);
-  body.box(0.28, 3.40, 0.28, PALETTE.timberDark, craneX, baseY + 0.54, craneZ);
-  for (const [ox, oz, rx, rz] of [
-    [0.28, 0, 0, 0.42],
-    [-0.28, 0, 0, -0.42],
-    [0, 0.28, -0.42, 0],
-    [0, -0.28, 0.42, 0],
-  ] as const) {
-    centeredBox(body, 0.11, 0.96, 0.11, PALETTE.timberMid, craneX + ox, baseY + 0.96, craneZ + oz, rx, 0, rz);
-  }
-
-  // Animated jib boom (`swayY`): pivot = [1.78, 4.24, -0.35], reachZ = 1.44, riseY = 1.18
-  // Max top Y = 5.56 <= 6.4; X in [1.78 - 1.48, 1.78 + 1.48] = [0.30, 3.26] (inside ±3.30!), Z in [-1.83, 1.13] (inside ±3.20!)
-  const animated = buildJibCraneBoom(1.44, 1.18, 2.05, [craneX, mastTopY, craneZ]);
-
-  // Finished furniture display, crates & full lumber yard stacks
-  furnitureDisplay(body, 0.15, baseY, 1.95);
-  lumberStack(body, 1.85, baseY, 2.15, 1.72, 4, 0.04);
-  woodenCrate(body, 1.65, baseY, 1.25, 0.52, 0.12);
-  woodenCrate(body, 2.22, baseY, 1.28, 0.46, -0.15);
-
-  return finalize("joineryL3", body, roof, { width: 6.6, depth: 6.4, height: 6.4 }, animated);
-}
-
-// ================================================================ 7. WINERY (Stone Press-House + Vine Arbors + Oak Barrels)
-
-function buildWineryL1(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(4.95, 4.65, 0.26, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.26;
-
-  // Warm stone Mediterranean press cottage with buttressed quoins, terracotta awning & 360° shuttered windows
-  timberFramedBox(body, 2.75, 1.82, 2.35, -0.85, baseY, -0.48, {
-    wallColor: PALETTE.plasterWarm,
-    lowerStoneH: 0.96,
-    lowerColor: PALETTE.stoneMid,
-    midBeamY: 0.96,
-    quoins: true,
-  });
-  archedDoorway(body, -0.85, baseY, 0.695, 0.72, 1.04, "+z", {
-    frameColor: PALETTE.stoneLight,
-    doorColor: PALETTE.timberDark,
-  });
-  terracottaAwning(body, -0.85, baseY + 1.32, 0.86, 1.06, 0.36, "+z");
-  terracottaPot(body, -1.58, baseY, 0.96, 1.00);
-  terracottaPot(body, -1.88, baseY, 0.84, 0.85);
-  framedWindow(body, -2.225, baseY + 1.05, -0.48, 0.46, 0.46, "-x", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  framedWindow(body, -0.85, baseY + 1.06, -1.655, 0.46, 0.46, "-z", { shutters: true });
-  overhangingGableRoof(body, roof, 2.75, baseY + 1.82, 2.35, 1.12, -0.85, -0.48, 0, {
-    wallColor: PALETTE.plasterWarm,
-    eaveOver: 0.22,
-    gableOver: 0.18,
-  });
-
-  // Exterior timber grapevine arbor draped in foliage & burgundy grape clusters
-  vineArbor(body, 1.42, baseY, -0.32, 1.68, 2.35, 1.65, 5);
-
-  // 3 banded oak wine barrels + overflowing harvest grape basket in the front courtyard
-  oakBarrel(body, 0.78, baseY, 1.48, 1.10, false);
-  oakBarrel(body, 1.38, baseY, 1.56, 1.10, false);
-  oakBarrel(body, -0.25, baseY, 1.52, 1.12, true, 0.35);
-  body.cyl(0.24, 0.20, 0.28, 6, PALETTE.timberLight, 1.88, baseY, 1.42);
-  octa(body, 0.20, PALETTE.grapePurple, 1.88, baseY + 0.34, 1.42, 1.1, 0.72, 1.1);
-
-  return finalize("wineryL1", body, roof, { width: 5.4, depth: 5.2, height: 3.8 });
-}
-
-function buildWineryL2(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(5.65, 5.35, 0.30, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.30;
-
-  // Main stone press-house + arched cellar vault wing with buttressed quoins & 360° shuttered windows
-  timberFramedBox(body, 3.05, 2.15, 2.45, -0.68, baseY, -0.88, {
-    wallColor: PALETTE.plasterWarm,
-    lowerStoneH: 1.08,
-    lowerColor: PALETTE.stoneMid,
-    midBeamY: 1.08,
-    quoins: true,
-  });
-  archedDoorway(body, -0.68, baseY, 0.345, 0.78, 1.12, "+z", {
-    frameColor: PALETTE.stoneLight,
-    doorColor: PALETTE.timberDark,
-  });
-  framedWindow(body, -0.68, baseY + 1.38, 0.345, 0.48, 0.46, "+z", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  framedWindow(body, -1.35, baseY + 1.28, -2.105, 0.46, 0.46, "-z", { shutters: true });
-  framedWindow(body, -0.02, baseY + 1.28, -2.105, 0.46, 0.46, "-z", { shutters: true });
-  overhangingGableRoof(body, roof, 3.05, baseY + 2.15, 2.45, 1.18, -0.68, -0.88, 0, {
-    wallColor: PALETTE.plasterWarm,
-    eaveOver: 0.24,
-    gableOver: 0.18,
-  });
-  corbelledChimney(body, -1.78, baseY + 1.95, -1.48, 0.36, 1.45, PALETTE.brickDark);
-
-  // Left vaulted stone cellar wing with buttressed quoins & west window
-  timberFramedBox(body, 1.55, 1.48, 2.05, -1.92, baseY, 0.92, {
-    wallColor: PALETTE.stoneLight,
-    lowerStoneH: 0.70,
-    lowerColor: PALETTE.stoneMid,
-    quoins: true,
-  });
-  overhangingGableRoof(body, roof, 2.05, baseY + 1.48, 1.55, 0.82, -1.92, 0.92, Math.PI * 0.5, {
-    wallColor: PALETTE.stoneLight,
-    eaveOver: 0.20,
-    gableOver: 0.14,
-  });
-  archedDoorway(body, -1.92, baseY, 1.945, 0.60, 0.90, "+z");
-  framedWindow(body, -2.695, baseY + 0.82, 0.92, 0.44, 0.42, "-x", { shutters: true });
-  terracottaPot(body, -1.28, baseY, 2.06, 0.95);
-
-  // Open timber screw-press canopy in the center courtyard (clean clearance above press & barrels)
-  wineScrewPress(body, 0.16, baseY, 0.96);
-  centeredBox(roof, 1.44, 0.09, 1.08, PALETTE.whiteRoofBase, 0.16, baseY + 1.56, 0.96, 0.18, 0, 0);
-
-  // 2 lush grapevine arbors lining the eastern vineyard terrace + overflowing grape harvest basket
-  vineArbor(body, 1.82, baseY, -1.05, 1.62, 1.88, 1.72, 5);
-  vineArbor(body, 1.82, baseY, 1.12, 1.62, 1.88, 1.62, 5);
-  body.cyl(0.24, 0.20, 0.28, 6, PALETTE.timberLight, 1.35, baseY, 2.12);
-  octa(body, 0.20, PALETTE.grapePurple, 1.35, baseY + 0.34, 2.12, 1.1, 0.72, 1.1);
-
-  // Stacked oak wine barrel pyramid (3 bottom + 2 mid + 1 top!)
-  const px = -0.22;
-  const pz = 2.08;
-  oakBarrel(body, px - 0.52, baseY, pz, 0.98, true, 0);
-  oakBarrel(body, px, baseY, pz, 0.98, true, 0);
-  oakBarrel(body, px + 0.52, baseY, pz, 0.98, true, 0);
-  oakBarrel(body, px - 0.26, baseY + 0.38, pz, 0.98, true, 0);
-  oakBarrel(body, px + 0.26, baseY + 0.38, pz, 0.98, true, 0);
-  oakBarrel(body, px, baseY + 0.76, pz, 0.98, true, 0);
-
-  return finalize("wineryL2", body, roof, { width: 6.0, depth: 5.8, height: 4.6 });
-}
-
-function buildWineryL3(): AssetBundle {
-  const body = new MeshComposer();
-  const roof = new MeshComposer();
-
-  body.plinth(6.25, 6.00, 0.34, PALETTE.stoneMid, 0, 0, 0);
-  const baseY = 0.34;
-
-  // Grand Estate Stone Press-House with buttressed quoins & 360° shuttered windows
-  timberFramedBox(body, 3.25, 2.38, 2.55, -0.28, baseY, -1.25, {
-    wallColor: PALETTE.plasterCream,
-    lowerStoneH: 1.18,
-    lowerColor: PALETTE.stoneLight,
-    midBeamY: 1.18,
-    quoins: true,
-  });
-  archedDoorway(body, -0.28, baseY, 0.025, 0.84, 1.18, "+z", {
-    frameColor: PALETTE.stoneLight,
-    doorColor: ACCENT.bronzeDoor,
-  });
-  for (const wx of [-1.05, 0.48]) {
-    framedWindow(body, wx, baseY + 1.48, 0.025, 0.46, 0.50, "+z", { shutters: true, shutterColor: ACCENT.shutterGreen });
-  }
-  for (const rwx of [-0.95, 0.42]) {
-    framedWindow(body, rwx, baseY + 1.42, -2.525, 0.46, 0.50, "-z", { shutters: true });
-  }
-  hippedRoofWithEaves(body, roof, 3.25, baseY + 2.38, 2.55, 1.24, -0.28, -1.25, {
-    ridgeW: 1.50,
-    ridgeD: 0.32,
-    overhang: 0.38,
-  });
-
-  // Striped cooperage & tasting awning on front of press-house
-  stripedAwning(body, roof, -0.28, baseY + 1.38, 0.52, 2.15, 0.92, baseY, "+z");
-
-  // Square stone aging cellar tower with buttressed quoins, hipped roof & brass finial (top ~5.72 <= 6.0!)
-  const tx = -2.18;
-  const tz = -1.68;
-  timberFramedBox(body, 1.56, 3.92, 1.56, tx, baseY, tz, {
-    wallColor: PALETTE.stoneLight,
-    lowerStoneH: 1.85,
-    lowerColor: PALETTE.stoneMid,
-    timberColor: PALETTE.timberDark,
-    midBeamY: 2.75,
-    quoins: true,
-  });
-  framedWindow(body, tx, baseY + 3.05, tz + 0.78, 0.46, 0.54, "+z");
-  framedWindow(body, tx - 0.78, baseY + 3.05, tz, 0.46, 0.54, "-x");
-  framedWindow(body, tx, baseY + 3.05, tz - 0.78, 0.46, 0.54, "-z");
-  hippedRoofWithEaves(body, roof, 1.56, baseY + 3.92, 1.56, 1.10, tx, tz, {
-    ridgeW: 0.16,
-    ridgeD: 0.16,
-    overhang: 0.36,
-  });
-  body.cyl(0.035, 0.05, 0.30, 6, PALETTE.brass, tx, baseY + 5.04, tz);
-  octa(body, 0.11, PALETTE.brass, tx, baseY + 5.38, tz, 0.9, 1.3, 0.9);
-
-  // Terraced grapevine pergola along the east & southeast flanks + overflowing harvest grape baskets
-  vineArbor(body, 2.12, baseY, -1.28, 1.65, 2.45, 1.85, 5);
-  vineArbor(body, 2.12, baseY, 1.28, 1.65, 2.25, 1.62, 5);
-  body.cyl(0.24, 0.20, 0.28, 6, PALETTE.timberLight, 1.02, baseY, 2.42);
-  octa(body, 0.20, PALETTE.grapePurple, 1.02, baseY + 0.34, 2.42, 1.1, 0.72, 1.1);
-
-  // Courtyard beam screw-press + stacked wine cask racks
-  wineScrewPress(body, -1.95, baseY, 0.78);
-
-  // Twin timber cask racks loaded with horizontal iron-banded oak wine barrels
-  for (const [rx, rz] of [
-    [-0.18, 1.88],
-    [-1.78, 1.98],
-  ] as const) {
-    body.box(1.38, 0.12, 0.62, PALETTE.timberDark, rx, baseY, rz);
-    oakBarrel(body, rx - 0.38, baseY + 0.10, rz, 0.98, true, 0);
-    oakBarrel(body, rx + 0.12, baseY + 0.10, rz, 0.98, true, 0);
-    oakBarrel(body, rx + 0.58, baseY + 0.10, rz, 0.98, true, 0);
-    oakBarrel(body, rx - 0.13, baseY + 0.48, rz, 0.98, true, 0);
-    oakBarrel(body, rx + 0.35, baseY + 0.48, rz, 0.98, true, 0);
-  }
-
-  // Low stone vineyard courtyard wall with stepped Sumerian parapet & terracotta amphora
-  body.box(2.85, 0.56, 0.22, PALETTE.stoneMid, -1.35, baseY, 2.75);
-  body.box(2.94, 0.08, 0.28, PALETTE.stoneLight, -1.35, baseY + 0.56, 2.75);
-  steppedParapet(body, -1.35, baseY + 0.64, 2.75, 1.26, 0.20, "x", PALETTE.plasterWarm, PALETTE.stoneLight);
-  body.box(0.32, 0.76, 0.32, PALETTE.stoneLight, 0.15, baseY, 2.75);
-  body.box(0.32, 0.76, 0.32, PALETTE.stoneLight, -2.78, baseY, 2.75);
-  terracottaPot(body, 0.46, baseY, 2.66, 0.95);
-
-  return finalize("wineryL3", body, roof, { width: 6.6, depth: 6.4, height: 6.0 });
-}
-
+function buildHouseL1(): AssetBundle { return buildResidence("houseL1", 4.4, 4.4, 3.6); }
+function buildHouseL2(): AssetBundle { return buildResidence("houseL2", 5.2, 5, 4.4); }
+function buildHouseL3(): AssetBundle { return buildResidence("houseL3", 6, 5.8, 5.2); }
+function buildHouseL4(): AssetBundle { return buildResidence("houseL4", 6.8, 6.6, 5.8); }
+function buildGreatHouse(): AssetBundle { return buildResidence("greatHouse", 7.4, 7.4, 6.6); }
+function buildGuildHallL1(): AssetBundle { return buildResidence("guildHallL1", 8, 8, 6.7); }
+function buildGuildHallL2(): AssetBundle { return buildResidence("guildHallL2", 9.2, 8.8, 7.6); }
+function buildGuildHallL3(): AssetBundle { return buildResidence("guildHallL3", 10.4, 9.8, 9.2); }
+function buildBakeryL1(): AssetBundle { return buildProduction("bakeryL1", 5.4, 5.4, 6.8, "spinZ"); }
+function buildBakeryL2(): AssetBundle { return buildProduction("bakeryL2", 6, 5.8, 7.6, "spinZ"); }
+function buildBakeryL3(): AssetBundle { return buildProduction("bakeryL3", 6.6, 6.4, 8.4, "spinZ"); }
+function buildWeaveryL1(): AssetBundle { return buildProduction("weaveryL1", 5.4, 5.2, 3.8); }
+function buildWeaveryL2(): AssetBundle { return buildProduction("weaveryL2", 6, 5.8, 4.4, "spinZ"); }
+function buildWeaveryL3(): AssetBundle { return buildProduction("weaveryL3", 6.6, 6.4, 5, "spinZ"); }
+function buildKilnL1(): AssetBundle { return buildProduction("kilnL1", 5.4, 5.2, 5.65); }
+function buildKilnL2(): AssetBundle { return buildProduction("kilnL2", 6, 5.8, 6.4); }
+function buildKilnL3(): AssetBundle { return buildProduction("kilnL3", 6.6, 6.4, 7.25); }
+function buildJoineryL1(): AssetBundle { return buildProduction("joineryL1", 5.4, 5.2, 3.8); }
+function buildJoineryL2(): AssetBundle { return buildProduction("joineryL2", 6.2, 6, 5.6, "swayY"); }
+function buildJoineryL3(): AssetBundle { return buildProduction("joineryL3", 6.6, 6.4, 6.4, "swayY"); }
+function buildWineryL1(): AssetBundle { return buildProduction("wineryL1", 5.4, 5.2, 3.8); }
+function buildWineryL2(): AssetBundle { return buildProduction("wineryL2", 6, 5.8, 4.6); }
+function buildWineryL3(): AssetBundle { return buildProduction("wineryL3", 6.6, 6.4, 6); }
 // ================================================================ 8. ROUND 9 MEGACOMPLEXES (10^2 / 10^3 Endgame Landmarks)
 
 /** Animated sparkling courtyard fountain water jet (`mode: "bobY"`) for `megaResidential`. */
@@ -3624,25 +1992,6 @@ function processionalRamp(
   }
 }
 
-/** Helper to draw a crisp seamless faceted brass torus ring centered at (cx, cy, cz) with any Euler tilt. */
-function brassRing(
-  m: MeshComposer,
-  r: number,
-  thickness: number,
-  segs: number,
-  colorHex: number,
-  cx: number,
-  cy: number,
-  cz: number,
-  tiltX = 0,
-  tiltZ = 0,
-): void {
-  // TorusGeometry defaults to XY plane; rotateX(PI/2) lays it flat in XZ so tiltX/tiltZ incline it seamlessly!
-  const g = new TorusGeometry(r, thickness * 0.56, 5, Math.max(12, segs));
-  g.rotateX(Math.PI * 0.5);
-  m.addGeometry(g, colorHex, { x: cx, y: cy, z: cz, rx: tiltX, rz: tiltZ });
-  g.dispose();
-}
 
 /** Animated sparkling twin waterfall / fountain cascades (`mode: "bobY"`) for `citadelResidential`. */
 function buildGardenCascade(pivot: readonly [number, number, number]): AnimatedSubPart {
@@ -3730,60 +2079,6 @@ function buildVerticalWindTurbine(r: number, h: number, pivot: readonly [number,
     centeredBox(m, 0.06, sailH * 0.94, 0.62, PALETTE.clothCream, ox, sailMidY, oz, 0, sailYaw, 0);
     centeredBox(m, 0.09, 0.06, 0.66, PALETTE.timberDark, ox, yBot + sailH * 0.25, oz, 0, sailYaw, 0);
     centeredBox(m, 0.09, 0.06, 0.66, PALETTE.timberDark, ox, yBot + sailH * 0.75, oz, 0, sailYaw, 0);
-  }
-
-  return {
-    geometry: m.build(),
-    pivot,
-    mode: "spinY",
-  };
-}
-
-/** Slowly orbiting gilded brass armillary / astrolabe sphere (`mode: "spinY"`) for `citadelGuild`. */
-function buildArmillarySphere(r: number, pivot: readonly [number, number, number]): AnimatedSubPart {
-  const m = new MeshComposer();
-
-  // Central brass polar axis rod + radiant golden celestial core sun
-  centeredCyl(m, 0.05, 0.06, r * 2.15, 6, PALETTE.brass, 0, 0, 0);
-  octa(m, r * 0.30, SUMER.amberBright, 0, 0, 0, 1.0, 1.0, 1.0, 0.4);
-  octa(m, 0.15, SUMER.brassBright, 0, r * 1.12, 0, 0.85, 1.4, 0.85);
-
-  // Equatorial gilded ring + two seamless inclined celestial meridian/ecliptic brass rings
-  brassRing(m, r, 0.11, 16, SUMER.brassBright, 0, 0, 0, 0, 0);
-  brassRing(m, r * 0.88, 0.095, 14, PALETTE.brass, 0, 0, 0, 0.88, 0.28);
-  brassRing(m, r * 0.76, 0.09, 14, SUMER.copperRiveted, 0, 0, 0, -0.92, -0.42);
-
-  // 4 cardinal brass astrolabe pointer nodes on equatorial ring
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2;
-    octa(m, 0.11, SUMER.amberBright, Math.cos(a) * r, 0, Math.sin(a) * r);
-  }
-
-  return {
-    geometry: m.build(),
-    pivot,
-    mode: "spinY",
-  };
-}
-
-/** Rotating gilded celestial brass-ring halo (`mode: "spinY"`) crowning the Sovereign `apexZiggurat`. */
-function buildCelestialHalo(rOuter: number, rInner: number, pivot: readonly [number, number, number]): AnimatedSubPart {
-  const m = new MeshComposer();
-
-  // Radiant central golden-amber summit sun beacon + vertical brass spindle
-  centeredCyl(m, 0.06, 0.08, 1.65, 6, PALETTE.brass, 0, -0.10, 0);
-  octa(m, 0.36, SUMER.amberBright, 0, 0.05, 0, 0.92, 1.38, 0.92, 0.35);
-  octa(m, 0.22, SUMER.brassBright, 0, 0.92, 0, 0.8, 1.5, 0.8, 0);
-
-  // Broad horizontal gilded celestial halo ring (echoing the golden summit halo of both concept keyframes!)
-  brassRing(m, rOuter, 0.14, 16, SUMER.brassBright, 0, 0.05, 0, 0, 0);
-  // Inner tilted brass astrolabe ring
-  brassRing(m, rInner, 0.11, 14, SUMER.amberGlass, 0, 0.05, 0, 0.48, 0.20);
-
-  // 6 gleaming golden solar nodes mounted around the outer celestial halo
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    octa(m, 0.14, SUMER.amberBright, Math.cos(a) * rOuter, 0.05, Math.sin(a) * rOuter, 1.0, 1.25, 1.0);
   }
 
   return {
@@ -4139,11 +2434,11 @@ export function buildCitadelExtractor(): AssetBundle {
 }
 
 /**
- * 4. Sunlit Sandstone & Glazed-Lapis Astrolabe Basilica (`×500` Guild Halls — `citadelGuild`).
+ * 4. Sunlit Sandstone & Glazed-Lapis Basilica (`×500` Guild Halls — `citadelGuild`).
  * Monumental stepped limestone & dressed-sandstone ziggurat-basilica accented with glazed royal-lapis
  * friezes, grand exterior processional ramp stairs, 4 sunlit buttressed corner bastions topped with
  * emerald garden beds, vertical burnished-brass facade ribs, ribbed domed sanctuary (`roof`), and a
- * slowly orbiting gilded brass armillary/astrolabe sphere (`spinY`)!
+ * a static bronze pinnacle.
  */
 export function buildCitadelGuild(): AssetBundle {
   const body = new MeshComposer();
@@ -4234,17 +2529,16 @@ export function buildCitadelGuild(): AssetBundle {
     centeredBox(body, 0.10, 0.82, 0.10, SUMER.brassBright, Math.sin(a) * 0.98, domeY + 1.04, Math.cos(a) * 0.98, -0.94, a, 0);
   }
 
-  // Octagonal Observatory Cupola Pedestal supporting the orbiting Armillary Sphere (y = 7.98..8.66)
+  // Octagonal bronze pedestal.
   const pedY = domeY + 1.38;
   body.cyl(0.68, 0.76, 0.22, 8, PALETTE.stoneLight, 0, pedY, 0, 0, Math.PI / 8);
   body.cyl(0.46, 0.54, 0.42, 8, SUMER.lapisGlaze, 0, pedY + 0.22, 0, 0, Math.PI / 8);
   body.cyl(0.56, 0.52, 0.12, 8, PALETTE.brass, 0, pedY + 0.62, 0, 0, Math.PI / 8);
 
-  // SLOWLY ORBITING GILDED BRASS ARMILLARY / ASTROLABE SPHERE (`spinY`)
-  // Pivot [0, 9.88, 0], radius 1.12 -> top ~11.24 <= 11.4!
-  const animated = buildArmillarySphere(1.12, [0, pedY + 1.92, 0]);
-
-  return finalize("citadelGuild", body, roof, { width: 7.8, depth: 7.8, height: 11.4 }, animated);
+  body.cyl(0.22, 0.36, 0.86, 8, 0x9a7838, 0, pedY + 0.74);
+  body.dodeca(0.42, PALETTE.brass, 0, pedY + 1.76, 0, 0.85, 1.4, 0.85);
+  body.cone(0.14, 0.42, 6, 0x9a7838, 0, pedY + 2.12);
+  return finalize("citadelGuild", body, roof, { width: 7.8, depth: 7.8, height: 11.4 });
 }
 
 /**
@@ -4253,7 +2547,7 @@ export function buildCitadelGuild(): AssetBundle {
  * 5-tier stepped dressed-sandstone, warm travertine, and glazed-lapis-frieze ziggurat encircled by
  * lush emerald hanging-garden terraces, monumental central processional ramp stairways,
  * 4 radial arched stone viaduct portals, 4 corner domed shrine pavilions (`roof`), crisp dark
- * recessed colonnaded clerestories, and a rotating gilded celestial brass-ring halo (`spinY`)!
+ * recessed colonnaded clerestories and stepped summit shrine.
  */
 export function buildApexZiggurat(): AssetBundle {
   const body = new MeshComposer();
@@ -4364,11 +2658,10 @@ export function buildApexZiggurat(): AssetBundle {
   processionalRamp(body, 0, baseY, 4.18, t2Y + 2.10, 2.74, 0.96, Math.PI * 0.5);
   processionalRamp(body, 0, baseY, 4.18, t2Y + 2.10, 2.74, 0.96, -Math.PI * 0.5);
 
-  // ROTATING GILDED CELESTIAL BRASS-RING HALO (`spinY`) crowning the Sovereign Summit Shrine!
-  // Pivot [0, 13.78, 0], rOuter = 1.62, upper spire tip ~15.02 <= 15.2!
-  const animated = buildCelestialHalo(1.62, 1.08, [0, t5Y + 4.34, 0]);
-
-  return finalize("apexZiggurat", body, roof, { width: 9.4, depth: 9.4, height: 15.2 }, animated);
+  body.box(0.76, 0.24, 0.76, PALETTE.plasterCream, 0, t5Y + 3.36);
+  body.box(0.54, 0.26, 0.54, 0x9a7838, 0, t5Y + 3.60);
+  body.cone(0.38, 0.65, 4, PALETTE.brass, 0, t5Y + 3.86, 0, Math.PI / 4);
+  return finalize("apexZiggurat", body, roof, { width: 9.4, depth: 9.4, height: 15.2 });
 }
 
 // ================================================================ 10. ROUND 12 SHOULDER-TO-SHOULDER URBAN ROW BLOCKS
@@ -4502,7 +2795,7 @@ function leanGableRoof(
  * plaster walls, ground arched shopfronts & striped awnings, shuttered front + rear windows,
  * cantilevered balconies, window flower-boxes & clay chimney pots!
  */
-export function buildUrbanRowHouses(): AssetBundle {
+export function buildUrbanRowHouses(style: ResidenceStyle = 0): AssetBundle {
   const body = new MeshComposer();
   const roof = new MeshComposer();
 
@@ -4512,7 +2805,7 @@ export function buildUrbanRowHouses(): AssetBundle {
 
   // ---- UNIT A (Left: 2-Story Cream Plaster Townhouse, x = -2.20, w = 2.20, d = 2.06, h = 2.22) ----
   const ax = -2.20;
-  const ah = 2.22;
+  const ah = [2.22,2.32,2.08][style]!;
   timberFramedBox(body, 2.20, ah, 2.06, ax, baseY, 0, {
     wallColor: PALETTE.plasterCream,
     lowerStoneH: 0.74,
@@ -4536,7 +2829,7 @@ export function buildUrbanRowHouses(): AssetBundle {
   corbelledChimney(body, ax - 0.66, baseY + ah + 0.24, -0.56, 0.28, 0.86, PALETTE.brickDark);
 
   // ---- UNIT B (Center: Tall 3-Story Sunlit Ochre Townhouse with Cross-Gable, Quoins & Balconies, x = 0, w = 2.24, d = 2.18, h = 2.68) ----
-  const bh = 2.68;
+  const bh = style===2 ? 2.52 : 2.68;
   timberFramedBox(body, 2.24, bh, 2.18, 0, baseY, 0, {
     wallColor: SUMER.sandstoneGold,
     lowerStoneH: 0.94,
@@ -4557,8 +2850,11 @@ export function buildUrbanRowHouses(): AssetBundle {
   dualFaceWindowPair(body, 0, baseY + 1.22, 0, 2.18, 0.44, 0.42, 0.50, "z", { shutterColor: ACCENT.shutterBlue, sillColor: PALETTE.timberMid });
   dualFaceWindowPair(body, 0, baseY + 2.07, 0, 2.18, 0.42, 0.38, 0.40, "z", { shutters: false });
   // Front-facing Mediterranean cross-gable roof + stepped Sumerian gable crest & terracotta finials (maxY ~3.87 <= 3.90!)
-  leanGableRoof(body, roof, 2.18, baseY + bh, 2.24, 0.78, 0, 0, Math.PI * 0.5, SUMER.sandstoneGold, 0.14, 0.10);
-  for (const sz of [-1, 1]) {
+  if(style===1) {
+    roof.hipRoof(2.42,.58,2.42,1.52,.18,PORT.white,0,baseY+bh,0);
+    body.box(2.41,.12,2.4,PORT.cornice,0,baseY+bh-.12,0);
+  } else leanGableRoof(body, roof, 2.18, baseY + bh, 2.24, 0.78, 0, 0, Math.PI * 0.5, SUMER.sandstoneGold, 0.14, 0.10);
+  if(style!==1) for (const sz of [-1, 1]) {
     body.box(0.42, 0.10, 0.18, PALETTE.stoneLight, 0, baseY + bh + 0.66, sz * 1.12);
     body.box(0.24, 0.10, 0.16, PALETTE.plasterWarm, 0, baseY + bh + 0.76, sz * 1.12);
     body.box(0.14, 0.09, 0.12, ACCENT.clayPot, 0, baseY + bh + 0.86, sz * 1.12);
@@ -4610,12 +2906,12 @@ export function buildUrbanRowHouses(): AssetBundle {
  * planters, warm honey-amber arched upper clerestory gallery, and tiered hipped roofs (`roof`)
  * flanked by twin sandstone-and-lapis skylight conservatory lanterns!
  */
-export function buildImperialRowInsula(): AssetBundle {
+export function buildImperialRowInsula(style: ResidenceStyle = 0): AssetBundle {
   const body = new MeshComposer();
   const roof = new MeshComposer();
 
-  const lapisTrim = 0x1e3b62;
-  const sandstoneWall = 0xd8c39d;
+  const lapisTrim = [0x1e3b62,0x84412e,0x3e615b][style]!;
+  const sandstoneWall = [0xd8c39d,0xedd9b8,0xe2b18e][style]!;
   const travertinePier = 0xcbbda5;
   const shutterBronze = 0x5c4f41;
 
@@ -4706,13 +3002,15 @@ export function buildImperialRowInsula(): AssetBundle {
   body.box(3.66, 0.06, 2.22, PALETTE.stoneLight, 0, s4Y + 0.18, 0);
   body.box(3.64, 0.12, 2.18, lapisTrim, 0, s4Y + 0.74, 0);
   body.box(3.68, 0.07, 2.24, PALETTE.brass, 0, s4Y + 0.86, 0);
-  for (const wx of [-1.40, -0.70, 0, 0.70, 1.40]) {
-    body.box(0.46, 0.50, 2.19, PALETTE.windowDark, wx, s4Y + 0.24, 0);
+  const openings=5-style, spacing=3.5/openings;
+  for (let i=0;i<openings;i++) {
+    body.box(spacing*.66, 0.50, 2.19, PALETTE.windowDark, (i-(openings-1)/2)*spacing, s4Y + 0.24, 0);
   }
-  for (const mx of [-1.05, -0.35, 0.35, 1.05]) {
-    body.box(0.09, 0.56, 2.22, SUMER.brassBright, mx, s4Y + 0.22, 0);
+  for (let i=1;i<openings;i++) {
+    body.box(0.09, 0.56, 2.22, SUMER.brassBright, (i-openings/2)*spacing, s4Y + 0.22, 0);
   }
-  hippedRoofWithEaves(body, roof, 4.18, s4Y + 0.94, 2.10, 0.74, 0, 0, {
+  if(style===1) leanGableRoof(body,roof,3.75,s4Y+.94,2.24,.75,0,0,0,sandstoneWall,.12,.08);
+  else hippedRoofWithEaves(body, roof, 4.18, s4Y + 0.94, 2.10, style===2 ? .42 : .74, 0, 0, {
     ridgeW: 2.65,
     ridgeD: 0.26,
     overhang: 0.30,
@@ -4878,7 +3176,7 @@ export function buildUrbanMarketArcade(): AssetBundle {
  * chimney pots, striped café awnings, and a lush inner courtyard with stone well & twin Italian cypresses —
  * eliminating flat-topped waffle roofs across every 20-agent frontier-model city at < 240K tris!
  */
-export function buildUrbanQuarterBlock(): AssetBundle {
+export function buildUrbanQuarterBlock(style: ResidenceStyle = 0): AssetBundle {
   const body = new MeshComposer();
   const roof = new MeshComposer();
 
@@ -4908,7 +3206,7 @@ export function buildUrbanQuarterBlock(): AssetBundle {
 
     // Lean Story-2 dual-face shuttered window pair (staggered depth -> zero Z-fighting!)
     const span = winAxis === "z" ? d : w;
-    const off = (winAxis === "z" ? w : d) * 0.23;
+    const off = (winAxis === "z" ? w : d) * [.23,.175,.273][style]!;
     const pairSpan = off * 2 + 0.68;
     if (winAxis === "z") {
       body.box(pairSpan, 0.065, span + 0.10, PALETTE.stoneLight, hx, baseY + 1.24, hz);
@@ -4989,7 +3287,8 @@ export function buildUrbanQuarterBlock(): AssetBundle {
   addQuarterHouse(1.02, 3.36, 2.58, 2.46, 3.08, SUMER.sandstoneGold, PALETTE.stoneLight, ACCENT.shutterBlue, "z", "+z", true);
   body.box(1.48, 0.07, 0.20, PALETTE.timberDark, 1.02, baseY + 1.10, 4.68);
   sculptedHedgeStrip(body, 1.02, baseY + 1.17, 4.71, 1.36, 0.14, 0.18, { maxTufts: 3, blossoms: true });
-  leanGableRoof(body, roof, 2.46, baseY + 3.08, 2.58, 1.08, 1.02, 3.36, Math.PI * 0.5, SUMER.sandstoneGold, 0.16, 0.10);
+  if (style===1) addCrispHip(1.02,baseY+3.08,3.36,2.58,2.46,.81);
+  else leanGableRoof(body, roof, 2.46, baseY + 3.08, 2.58, 1.08, 1.02, 3.36, Math.PI * 0.5, SUMER.sandstoneGold, 0.16, 0.10);
 
   // H3 (SE Corner — Terracotta-Blush 2.5-Story Corner Tavern + Pitched Gable along Z + East Awning + South Street Window)
   addQuarterHouse(3.48, 3.04, 2.34, 3.06, 2.46, 0xd9bfa4, PALETTE.stoneMid, PALETTE.terracotta, "x", "+x");
@@ -5031,7 +3330,8 @@ export function buildUrbanQuarterBlock(): AssetBundle {
 
   // H8 (East Center — Tall 3-Story Cream Plaster + Steep Narrow-Ridge Hipped Roof)
   addQuarterHouse(3.48, -0.42, 2.32, 2.24, 2.86, PALETTE.plasterCream, PALETTE.stoneLight, ACCENT.shutterGreen, "x", "+x", true);
-  addCrispHip(3.48, baseY + 2.86, -0.42, 2.32, 2.24, 1.02);
+  if(style===2) leanGableRoof(body,roof,2.32,baseY+2.86,2.24,.86,3.48,-.42,0,PORT.cream,.14,.08);
+  else addCrispHip(3.48, baseY + 2.86, -0.42, 2.32, 2.24, 1.02);
 
   // ---- 4 ARCHED ALLEYWAY ENTRANCES (N / S / E / W) WITH SCULPTED BOTANICAL PLANTERS ----
   body.box(1.28, 0.42, 0.54, PALETTE.stoneLight, -0.92, baseY + 1.54, 4.26);
@@ -5062,7 +3362,7 @@ export function buildUrbanQuarterBlock(): AssetBundle {
  * varied steep overhanging gables, cross-gables, narrow-ridge hipped roofs, terracotta chimney pots, a sunlit
  * belvedere corner pavilion, 2 covered pitched-roof skybridges, and an emerald courtyard fountain & cypresses!
  */
-export function buildImperialQuarterBlock(): AssetBundle {
+export function buildImperialQuarterBlock(style: ResidenceStyle = 0): AssetBundle {
   const body = new MeshComposer();
   const roof = new MeshComposer();
 
@@ -5215,10 +3515,11 @@ export function buildImperialQuarterBlock(): AssetBundle {
   };
 
   // ---- 4 VARIED CORNER IMPERIAL PALAZZI (strictly inside ±5.06 <= ±5.10, organic skyline 5.4u..7.12u <= 7.20!) ----
-  addCornerPalazzo(-3.38, 3.38, 2.96, 2.96, 4.46, PALETTE.plasterCream, "gableZ");
-  addCornerPalazzo(3.38, 3.38, 2.96, 2.96, 4.10, blushWall, "terraceHip");
-  addCornerPalazzo(-3.38, -3.38, 2.96, 2.96, 4.66, sandstoneWall, "belvedere");
-  addCornerPalazzo(3.38, -3.38, 2.96, 2.96, 4.38, PALETTE.plasterWarm, "gableX");
+  const crowns=["gableZ","terraceHip","belvedere","gableX"] as const;
+  addCornerPalazzo(-3.38, 3.38, 2.96, 2.96, 4.46, PALETTE.plasterCream, crowns[style]);
+  addCornerPalazzo(3.38, 3.38, 2.96, 2.96, 4.10, blushWall, crowns[style+1]!);
+  addCornerPalazzo(-3.38, -3.38, 2.96, 2.96, 4.66, sandstoneWall, crowns[(style+2)%4]!);
+  addCornerPalazzo(3.38, -3.38, 2.96, 2.96, 4.38, PALETTE.plasterWarm, crowns[(style+3)%4]!);
 
   // ---- 6 INTERCONNECTED 3-STORY FLANK INSULAE (staggered heights 3.26..3.92 + mixed gables & steep hips!) ----
   addFlankInsula(-1.22, 3.60, 1.44, 2.56, 3.26, "z", PALETTE.plasterWarm, false);
@@ -5632,12 +3933,9 @@ export {
   hangingGardenRing,
   brassRibbedTier,
   processionalRamp,
-  brassRing,
   buildGardenCascade,
   buildGearedFlywheel,
   buildVerticalWindTurbine,
-  buildArmillarySphere,
-  buildCelestialHalo,
   buildFountainJet,
   buildTwinAcropolisBanners,
   addFoliageTuft,
@@ -5645,3 +3943,458 @@ export {
   finalize as finalizeClassicBundle,
 };
 export type { FaceDir };
+
+/** Repeated recessed openings on all exposed elevations, baked into the body batch. */
+function storey(p: PortBuilding, x: number, y: number, z: number, w: number, d: number,
+  height: number, bays: number, shutters = false) {
+  for (let side=0; side<4; side++) {
+    const yaw = side*Math.PI/2, c = Math.cos(yaw), s = Math.sin(yaw);
+    const span = side%2 ? d : w, offset = (side%2 ? w : d)/2+0.012;
+    const count = Math.max(1,Math.round(bays*span/w));
+    for (let i=0; i<count; i++) {
+      const along = span*((i+0.5)/count-0.5);
+      const px = x+along*c+offset*s, pz = z-along*s+offset*c;
+      const ww = span/count*0.38, wh = Math.min(height*0.53,ww*2.15);
+      const bottom = y+height*0.47-wh/2;
+      p.panel(px,bottom,pz,ww,wh,PALETTE.windowGlass,yaw);
+      p.panel(px+s*0.008,bottom-0.08,pz+c*0.008,ww*1.35,0.08,PORT.cornice,yaw);
+      if (shutters) for (const dir of [-1,1]) {
+        p.panel(px+dir*ww*0.69*c,bottom,pz-dir*ww*0.69*s,ww*0.32,wh,PORT.cedar,yaw);
+      }
+    }
+  }
+}
+
+function pennant(x: number, y: number, z: number, size: number): AnimatedSubPart {
+  const m = new MeshComposer();
+  m.box(size*0.84,size*0.38,0.035,PORT.red,size*0.42,-size*0.38);
+  m.box(size*0.16,size*0.38,0.04,PORT.gilt,size*0.91,-size*0.38);
+  return { geometry:m.build(), mode:"swayY", pivot:[x,y,z] };
+}
+
+function arcade(p: PortBuilding, x: number, base: number, z: number, width: number, h: number, bays: number) {
+  const span = width/bays, r = span/2.42;
+  for (let i=0; i<=bays; i++) {
+    const px = x-width/2+i*span;
+    p.body.box(span*0.18,h-r*1.21,0.32,PORT.stone,px,base,z);
+    p.body.box(span*0.26,0.11,0.4,PORT.cornice,px,base+h-r*1.21-0.11,z);
+    if (i<bays) p.arch(px+span/2,base+h-r*1.21,z,r,0.32,0,5);
+  }
+  p.body.box(width+span*0.26,0.12,0.48,PORT.shade,x,base+h,z);
+}
+
+/** Atrium house with a lower street court and occupied rear range. */
+function domus(p: PortBuilding, level: number, style: ResidenceStyle) {
+  const {w,d,h,body:b,roof:r} = p;
+  const elite = level>=8, base = 0.34;
+  const wing = w*0.215, wh = Math.min(h*0.49,4.35), rear = d*0.34;
+  b.plinth(w*0.98,d*0.98,base,PORT.base);
+  const x = w*0.365;
+  for (const s of [-1,1]) {
+    b.box(wing,wh,d*0.6,PORT.cream,s*x,base,d*0.14);
+    b.box(wing+0.14,0.16,d*0.61,PORT.cornice,s*x,base+wh,d*0.14);
+    if (style === 1) r.gableRoof(d*0.63,0.82,wing+0.27,PORT.white,s*x,base+wh+0.16,d*0.14,Math.PI/2);
+    else r.hipRoof(wing+0.28,0.74,d*0.63,0.12,d*0.47,PORT.white,s*x,base+wh+0.16,d*0.14);
+    const sill=base+wh*0.31;
+    p.panel(s*x,sill,d*0.44+0.01,wing*0.39,wh*0.41,PALETTE.windowGlass);
+    b.box(wing*0.62,0.11,0.19,PORT.cornice,s*x,sill-0.09,d*0.444);
+    b.box(wing*0.68,0.14,0.18,PORT.shade,s*x,sill+wh*0.41,d*0.444);
+    for(let i=0;i<3;i++) {
+      const zi=d*(i*0.185-0.044), edge=s*(x+wing/2+0.015);
+      p.panel(edge,sill,zi,0.59,wh*0.42,PALETTE.windowGlass,s*Math.PI/2);
+      p.panel(edge,sill-0.1,zi,0.78,0.1,PORT.cornice,s*Math.PI/2);
+      p.panel(edge,sill+wh*0.42,zi,0.78,0.12,PORT.shade,s*Math.PI/2);
+    }
+    if (level<=5 || elite) {
+      b.cyl(0.24,0.165,0.43,6,PORT.tile,s*w*0.218,base,d*0.432);
+      b.dodeca(0.48,0x597044,s*w*0.218,base+0.89,d*0.432,0.64,1.94,0.64);
+    }
+    for (let i=0; i<4; i++) p.column(s*w*0.21,base,d*(-0.096+i*0.165),wh*0.78,0.12,elite);
+    b.box(0.66,0.16,d*0.57,PORT.stone,s*w*0.22,base+wh*0.78,d*0.13);
+    r.hipRoof(0.89,0.32,d*0.6,0.21,d*0.5,PORT.white,s*w*0.22,base+wh*0.78+0.16,d*0.13);
+  }
+  b.box(w*0.29,0.14,d*0.31,PORT.cornice,0,base,d*0.16);
+  b.box(w*0.25,0.016,d*0.27,style===2 ? 0x846045 : 0x478b89,0,base+0.14,d*0.16);
+  if (style===2) for(const side of [-1,1]) {
+    b.box(w*.082,.28,d*.23,0x637b41,side*w*.064,base+.15,d*.16);
+  }
+  const eaves = h-1.42, rz = -d*0.296;
+  b.box(w*0.88,eaves-base,rear,PORT.cream,0,base,rz);
+  b.box(w*0.92,0.18,rear+0.15,PORT.cornice,0,eaves,rz);
+  if (style===2) {
+    r.hipRoof(w*.67,1.24,rear+.29,w*.34,.12,PORT.white,0,eaves+.18,rz);
+    for (const side of [-1,1]) b.box(w*.11,.48,rear+.07,PORT.shade,side*w*.397,eaves+.18,rz);
+  } else if (style===1) r.gableRoof(w*.96,1.24,rear+.36,PORT.white,0,eaves+.18,rz);
+  else r.hipRoof(w*0.963,1.24,rear+0.36,w*0.56,0.12,PORT.white,0,eaves+0.18,rz);
+  p.door(0,base,rz+rear/2,1.1,2.1,true);
+  p.portico(0,base,0,w*0.47,wh*0.82,d*0.135,4,elite);
+  const n = Math.max(1,Math.floor((eaves-wh)/2.3));
+  for (let i=0; i<n; i++) {
+    const pitch = (eaves-wh-base)/n;
+    storey(p,0,base+wh+pitch*i,rz,w*0.88,rear,pitch,style===1 ? 3 : 4,elite || style===1);
+    if (i>0) b.box(w*0.894,0.1,rear+0.08,PORT.shade,0,base+wh+pitch*i,rz);
+  }
+  if (level===10) {
+    b.cyl(0.036,0.05,1.05,5,PORT.bronze,0,h-1.09,rz+0.79);
+    return p.finish(pennant(0,h-0.08,rz+0.79,0.72));
+  }
+  return p.finish();
+}
+
+function basilica(p: PortBuilding, level: number) {
+  const {w,d,h,body:b,roof:r} = p;
+  const high = level>=8, early = level<=3;
+  const top = high ? h*0.68 : h-(early ? 1 : 1.4);
+  const aisle = top*0.48, eaves = top-w*0.129, base = 0.42;
+  b.plinth(w*0.98,d*0.98,base,PORT.base);
+  const nave = w*0.51, length = d*0.59;
+  b.box(nave,eaves-base,length,PORT.cream,0,base);
+  // The apse intersects only the rear wall, leaving its semicircular outside exposed.
+  b.cyl(d*0.18,d*0.18,aisle*1.16,10,PORT.stone,0,base,-length/2);
+  r.cone(d*0.195,0.86,10,PORT.white,0,base+aisle*1.16,-length/2);
+  for (const s of [-1,1]) {
+    const x = s*w*0.345;
+    b.box(w*0.22,aisle-base,length,PORT.stone,x,base);
+    r.hipRoof(w*0.257,0.81,length+0.34,w*0.03,length-0.22,PORT.white,x,aisle);
+    for (let i=0; i<5; i++) {
+      const z = length*(i-2)/5.5;
+      p.panel(s*(nave/2+0.013),aisle+(eaves-aisle)*0.46,z,0.48,(eaves-aisle)*0.37,PALETTE.windowGlass,s*Math.PI/2);
+      p.panel(s*w*0.457,base+aisle*0.25,z,0.48,aisle*0.46,PORT.recess,s*Math.PI/2);
+      if (!early) b.box(0.18,aisle-base,0.2,PORT.shade,s*w*0.459,base,z+length/11);
+    }
+  }
+  b.box(nave+0.34,0.16,length+0.25,PORT.cornice,0,eaves-0.16);
+  r.gableRoof(length+0.32,top-eaves,nave+0.46,PORT.white,0,eaves,0,Math.PI/2);
+  p.door(0,base,length/2,nave*0.31,aisle*0.81,true);
+  if (!early) {
+    p.portico(0,base,d*0.447,w*0.68,aisle*0.95,d*0.16,high?6:4,high);
+    b.box(nave+0.21,0.14,length+0.12,PORT.lapis,0,eaves-0.32);
+    p.stairs(w*0.54,d*0.5,d*0.064,base,3);
+  }
+  if (!early) {
+    const face=length/2+0.025, wy=aisle*0.95+w*0.205;
+    const wh=Math.min(1.54,eaves-wy-0.6);
+    for (let i=-1;i<=1;i++) {
+      const x=i*nave*0.235;
+      p.panel(x,wy,face,0.72,wh,PORT.recess);
+      p.panel(x,wy,face+0.012,0.07,wh,PORT.bronze);
+      b.box(0.93,0.11,0.25,PORT.cornice,x,wy-0.08,face);
+      if (high) p.arch(x,wy+wh,face,0.36,0.2,0,7,false);
+    }
+    for (const s of [-1,1]) {
+      b.box(0.22,eaves-aisle-0.32,0.24,PORT.shade,s*nave*0.463,aisle,face);
+      p.panel(s*w*0.386,base+aisle*0.29,face,0.61,aisle*0.47,PORT.recess);
+      b.box(0.83,0.11,0.25,PORT.cornice,s*w*0.386,base+aisle*0.29,face);
+    }
+    b.box(nave+0.17,0.13,length+0.22,PORT.shade,0,wy-0.21);
+  }
+  if (high) {
+    const x = w*0.344, z = -d*0.227, tw = w*0.196;
+    const bell = h-tw*1.26;
+    b.box(tw,bell-base,tw,PORT.stone,x,base,z);
+    for (let i=1;i<=3;i++) {
+      b.box(tw*1.08,0.16,tw*1.08,PORT.shade,x,bell*i/4,z);
+      storey(p,x,bell*i/4,z,tw,tw,bell/4,2);
+    }
+    for (const dir of [-1,1]) {
+      for (const side of [-1,1]) b.box(0.16,bell-base,0.16,PORT.shade,x+dir*tw*0.476,base,z+side*tw*0.476);
+      p.arch(x,bell-1.11,z+dir*(tw/2+0.018),tw*0.32,0.16,dir===1 ? 0 : Math.PI,7,false);
+    }
+    b.box(tw*1.18,0.23,tw*1.18,PORT.cornice,x,bell,z);
+    b.box(tw*1.12,0.12,tw*1.12,PORT.lapis,x,bell-0.12,z);
+    r.cone(tw*0.84,tw*1.26-0.49,4,PORT.white,x,bell+0.23,z,Math.PI/4);
+    b.cyl(0.045,0.12,0.31,6,PORT.bronze,x,h-0.31,z);
+    return p.finish();
+  }
+  b.box(0.07,h-top+0.09,0.07,PORT.bronze,0,top-0.09,length*0.36);
+  return p.finish(pennant(0,h-0.04,length*0.36,0.93));
+}
+
+export type ResidenceStyle = 0 | 1 | 2;
+export const hasResidentialStyles=(id:string)=>/^(houseL|greatHouse|urbanMidriseBlock|urbanRowHouses|urbanQuarterBlock|imperialQuarterBlock|imperialRowInsula)/.test(id);
+
+/** A tiled portico, a gabled loggia or a setback terrace. All keep the same lot and door axis. */
+export function buildResidence(id: string, w: number, d: number, h: number, style: ResidenceStyle = 0): AssetBundle {
+  if (id==="urbanRowHouses") return buildUrbanRowHouses(style);
+  if (id==="imperialRowInsula") return buildImperialRowInsula(style);
+  if (id==="urbanQuarterBlock") return buildUrbanQuarterBlock(style);
+  if (id==="imperialQuarterBlock") return buildImperialQuarterBlock(style);
+  const p = new PortBuilding(id,w,d,h);
+  const level = Number(id.split("L")[1] ?? 4);
+  if (id.startsWith("greatHouse")) return domus(p,level,style);
+  if (id.startsWith("guildHall")) return basilica(p,level);
+  const high = level>=8, early = level<=3;
+  const b = p.body, r = p.roof;
+  const base = 0.26, front = d*(early?0.31:0.22), rear = -d*0.41;
+  const width = w*0.84, depth = front-rear, z = (front+rear)/2;
+  const eaves = h-w*0.21, floors = Math.max(1,Math.round((eaves-base)/2.84));
+  b.box(w*0.94,base,d*0.94,PORT.base);
+  b.box(width,eaves-base,depth,style===1 ? 0xf0dcbc : style===2 ? 0xdca47b : level%2 ? PORT.cream : PORT.ochre,0,base,z);
+  b.box(width+0.12,0.29,depth+0.06,PORT.shade,0,base,z-0.034);
+  const pitch = (eaves-base)/floors;
+  for (let i=0; i<floors; i++) {
+    if (i>0) b.box(width+0.17,0.13,depth+0.17,PORT.stone,0,base+pitch*i,z);
+    if (i>0) storey(p,0,base+i*pitch,z,width,depth,pitch,style===1 ? 4 : high ? 5 : 3,style!==1);
+    if (style===2 && i%2===1) {
+      const y=base+i*pitch, center=width*(i%4===1 ? -.185 : .185);
+      b.box(width*.53,.15,.68,PORT.cornice,center,y,front+.31);
+      b.box(width*.52,.44,.11,PORT.shade,center,y+.15,front+.59);
+      for (const side of [-1,1]) b.box(.11,.44,.53,PORT.stone,center+side*width*.25,y+.15,front+.29);
+    }
+  }
+  p.door(0,base,front,Math.min(w*0.215,1.25),Math.min(2.4,eaves-base-0.14));
+  if (early) {
+    for (const s of [-1,1]) {
+      const x = s*width*(style===1 ? .285 : .32);
+      const pane=style===1 ? .43 : .55, rise=style===1 ? .98 : .78;
+      p.panel(x,base+0.85,front+0.02,pane,rise,PALETTE.windowGlass);
+      for (const dir of [-1,1]) b.box(.18,rise,.085,style===1 ? PORT.patina : PORT.cedar,x+dir*(pane/2+.095),base+.85,front+.03);
+      p.panel(x,base+.86,rear-.012,.54,.73,PALETTE.windowGlass,Math.PI);
+      for (const t of [-1,1]) p.panel(s*(width/2+0.01),base+0.9,z+t*depth*0.23,0.55,0.7,PORT.recess,s*Math.PI/2);
+    }
+    b.box(1.46,0.12,0.48,PORT.stone,0,base,front+0.24);
+    if (level>1) b.box(0.38,h*0.4,0.42,PORT.cedar,-w*0.25,h*0.55,z);
+  } else {
+    const porch = Math.min(3.55,pitch*0.92);
+    if (style===1) {
+      const span=w*.7;
+      arcade(p,0,base,d*.41,span,porch,3);
+      r.gableRoof(span+.48,.53,d*.245,PORT.white,0,base+porch+.12,d*.33);
+    } else if (style===2) {
+      for (const s of [-1,1]) p.column(s*w*.17,base,d*.415,porch,.13);
+      b.box(w*.44,.2,d*.255,PORT.cornice,0,base+porch,d*.335);
+      b.box(w*.4,.26,.14,PORT.shade,0,base+porch+.2,d*.45);
+    } else p.portico(0,base,d*0.44,w*0.69,porch,d*0.23,high?6:4,high);
+    for(const dir of [-1,1]) {
+      p.panel(dir*width*0.28,base+0.67,front+0.023,0.74,1.17,PALETTE.windowGlass);
+      p.panel(dir*width*.28,base+.67,rear-.013,.74,1.17,PALETTE.windowGlass,Math.PI);
+      for (let j=-1;j<=1;j++) p.panel(dir*(width/2+0.012),base+0.72,z+j*depth*0.29,0.68,1.14,PORT.recess,dir*Math.PI/2);
+    }
+    if (style===0 && (high || id.startsWith("urban"))) {
+      const gallery=base+porch+w*0.164;
+      b.box(w*0.73,0.18,d*0.114,PORT.stone,0,gallery-0.18,front+d*0.055);
+      arcade(p,0,gallery,front+d*0.073,w*0.67,Math.min(pitch*0.75,eaves-gallery-0.1),4);
+    }
+    if (high) b.box(width+0.22,0.14,depth+0.22,PORT.lapis,0,eaves-0.32,z);
+  }
+  b.box(width+0.28,0.15,depth+0.28,early ? PORT.cedar : PORT.cornice,0,eaves-0.15,z);
+  if (style===1) {
+    r.gableRoof(depth+.4,h-eaves,width+.38,PORT.white,0,eaves,z,Math.PI/2);
+  } else if (style===2) {
+    // A recessed tiled belvedere with a planted, parapeted sun terrace.
+    b.box(width*.63,(h-eaves)*.47,depth*.7,PORT.stone,-w*.086,eaves,z-depth*.076);
+    r.hipRoof(width*.69,(h-eaves)*.53,depth*.8,width*.42,.09,PORT.white,-w*.086,eaves+(h-eaves)*.47,z-depth*.076);
+    b.box(width+.16,.32,.14,PORT.stone,0,eaves,front+.045);
+    for (const s of [-1,1]) {
+      b.box(.13,.41,depth+.12,PORT.stone,s*width*.49,eaves,z);
+      b.box(.32,.54,.32,PORT.cornice,s*width*.475,eaves,front-.04);
+    }
+    b.box(width*.086,.46,depth*.59,0x687d46,width*.379,eaves,z);
+  } else r.hipRoof(width+0.4,h-eaves,depth+0.44,width*0.55,0.16,PORT.white,0,eaves,z);
+  return p.finish();
+}
+
+/** A supported hub and a single instanced moving part, including on the smallest lots. */
+function yardMachine(p: PortBuilding, motion: AnimatedSubPart["mode"], mill: boolean, base: number): AnimatedSubPart {
+  const { w,d,h,body:b,roof:r } = p;
+  const x = w*0.237, z = d*0.061;
+  const m = new MeshComposer();
+  if (motion === "spinZ") {
+    const radius = Math.min(w*(mill ? 0.242 : 0.202),h*0.26);
+    const y = mill ? h-radius-0.04 : base+radius;
+    const face = z+w*(mill ? 0.166 : 0.122);
+    if (mill) {
+      b.cyl(w*0.104,w*0.142,y-base+0.38,8,PORT.stone,x,base,z);
+      b.box(w*0.23,0.13,w*0.23,PORT.cedar,x,y+0.25,z);
+      if (h>8.5) {
+        b.cyl(w*0.141,w*0.142,0.18,8,PORT.shade,x,base+h*0.38,z);
+        p.panel(x,base+0.28,z+w*0.143,w*0.093,1.43,PORT.cedar);
+      }
+      r.cone(w*0.122,radius*0.68,8,PORT.white,x,y+0.38,z);
+    } else {
+      b.box(0.23,radius+0.2,0.27,PORT.cedar,x,base,z);
+      b.box(radius*2.35,0.07,0.57,0x538883,x,base,face);
+    }
+    b.box(0.15,0.15,face-z+0.09,PORT.bronze,x,y,z+(face-z)/2);
+    m.cyl(0.145,0.145,0.26,6,PORT.cedar,0,0,-0.13,Math.PI/2);
+    for (let i=0;i<4;i++) {
+      const a = i*Math.PI/2+(mill?0.57:0);
+      const arm = (length:number, width:number, offset:number, color:number, dz:number) => {
+        const g = new BoxGeometry(width,length,0.073);
+        m.addGeometry(g,color,{x:Math.sin(a)*offset,y:Math.cos(a)*offset,z:dz,rz:-a});
+        g.dispose();
+      };
+      arm(radius,0.095,radius/2,PORT.cedar,0);
+      if (mill) arm(radius*0.72,radius*0.32,radius*0.62,PORT.cornice,0.042);
+      else {
+        const pt = (angle:number,rad:number): [number,number,number] => [Math.sin(angle)*rad,Math.cos(angle)*rad,0];
+        for(let j=0;j<3;j++) {
+          const t = a+j*Math.PI/6, end=t+Math.PI/6;
+          const q = [pt(t,radius),pt(end,radius),pt(end,radius*0.81),pt(t,radius*0.81)] as const;
+          m.face(PORT.cedar,...q).face(PORT.cedar,q[3],q[2],q[1],q[0]);
+        }
+      }
+    }
+    return {geometry:m.build(),mode:motion,pivot:[x,y,face]};
+  }
+  const top = h-0.32;
+  b.box(0.25,top-base,0.27,PORT.cedar,x,base,z);
+  const boom = motion==="bobY" ? b : m;
+  const bx = motion==="bobY"?x:0, by = motion==="bobY"?top:0, bz = motion==="bobY"?z:0;
+  boom.box(0.17,0.17,d*0.43,PORT.cedar,bx,by,bz+d*0.096);
+  boom.box(0.044,top*0.58,0.044,PORT.recess,bx,by-top*0.58,bz+d*0.28);
+  const offset = motion==="bobY";
+  m.cyl(0.28,0.21,0.38,6,PORT.bronze,0,offset?-0.35:-top*0.58-0.35,offset?0:d*0.28);
+  return {geometry:m.build(),mode:motion,pivot:offset?[x,top*0.42,z+d*0.28]:[x,top,z]};
+}
+
+export function buildProduction(id: string, w: number, d: number, h: number, motion?: AnimatedSubPart["mode"]): AssetBundle {
+  const p = new PortBuilding(id,w,d,h), b = p.body, r = p.roof;
+  const [role,tier] = id.split("L"), level = Number(tier);
+  const early = level<=3, grand = level>=8;
+  const fields = role==="farm" || role==="flaxField";
+  const mill = role==="bakery" || (role==="farm" && level!==6 && level!==9);
+  const flue = role==="kiln" || (role==="clayPit" && !motion);
+  const x = -w*0.163, z = -d*0.19, width = w*0.51, depth = d*0.441;
+  const base = 0.16, peak = h*(mill || flue || motion==="swayY" || motion==="bobY" ? 0.69 : 1);
+  const eaves = peak-Math.min(peak*0.24,width*0.33), front = z+depth/2;
+  b.box(w*0.96,base,d*0.96,fields?0x99805b:PORT.base);
+  const finish = role==="kiln" ? 0xd19272 : role==="winery" ? 0xe7bd89 :
+    role==="joinery" || role==="woodlot" ? 0xdcb98a : PORT.cream;
+  b.box(width,eaves-base,depth,finish,x,base,z);
+  b.box(width+0.09,0.31,depth+0.04,PORT.shade,x,base,z-0.026);
+  b.box(width+0.31,0.13,depth+0.34,PORT.cedar,x,eaves-0.13,z);
+  if (fields || role==="winery") {
+    r.hipRoof(width+0.41,peak-eaves,depth+0.41,width*0.62,0.14,PORT.white,x,eaves,z);
+  } else {
+    r.gableRoof(width+0.41,peak-eaves,depth+0.41,PORT.white,x,eaves,z);
+  }
+  p.door(x,base,front,width*0.34,Math.min(eaves-base-0.19,2.38));
+  if (!early) {
+    const stories = Math.max(1,Math.floor((eaves-base)/2.4));
+    for (let i=1;i<stories;i++) {
+      const y = base+(eaves-base)*i/stories;
+      b.box(width+0.12,0.13,depth+0.12,PORT.stone,x,y,z);
+      storey(p,x,y,z,width,depth,(eaves-base)/stories,3,grand);
+    }
+    const porchH = Math.min(eaves*0.73,grand ? eaves-2.25 : 2.9,2.9);
+    p.portico(x,base,d*0.2,width*1.04,porchH,d*0.18,4,grand);
+    if (level>=5) {
+      for(const dir of [-1,1]) {
+        b.box(0.176,eaves-base,0.174,PORT.stone,x+dir*width*0.48,base,front);
+        for (const s of [-1,1]) p.panel(x+dir*(width/2+0.016),base+0.76,z+s*depth*0.218,0.63,0.98,PORT.recess,dir*Math.PI/2);
+      }
+    }
+    if (grand) {
+      b.box(width+0.21,0.12,depth+0.22,PORT.lapis,x,eaves-0.28,z);
+      const floor=base+porchH+width*0.215;
+      b.box(width,0.18,0.51,PORT.stone,x,floor-0.18,front+0.21);
+      arcade(p,x,floor,front+0.23,width*0.84,Math.min(1.43,eaves-floor-0.18),3);
+    }
+  } else {
+    // Clerestory light and a timber lintel relieve the tall workshop walls.
+    // Keep the mill and animated loom tiers within their small mesh budgets.
+    p.panel(x,base+.88,z-depth/2-.018,width*.36,.68,PORT.recess,Math.PI);
+    if(role!=="weavery" && role!=="bakery" && eaves>3.32) {
+      for (const side of [-1,1]) {
+        p.panel(x+side*width*.222,eaves-1.11,front+.022,width*.143,.61,PORT.recess);
+        p.panel(x+side*width*.222,eaves-1.18,front+.025,width*.188,.074,PORT.cornice);
+        p.panel(x+side*(width/2+.02),eaves-1.09,z,.71,.55,PORT.recess,side*Math.PI/2);
+      }
+      p.panel(x,eaves-.38,front+.023,width,.11,PORT.cedar);
+    }
+    for (const s of [-1,1]) {
+      p.panel(x+s*width*0.335,0.8,front+0.02,0.36,0.62,PORT.recess);
+      p.panel(x+s*(width/2+0.02),0.84,z,0.53,0.63,PORT.recess,s*Math.PI/2);
+    }
+  }
+  if (flue) {
+    const cx=w*0.267;
+    b.cyl(w*0.112,w*0.173,h*0.46,8,0xb46848,cx,base,z);
+    b.cyl(0.3,w*0.112,h*0.54-base-0.19,8,PORT.shade,cx,base+h*0.46,z);
+    b.cyl(0.4,0.4,0.19,8,PORT.cedar,cx,h-0.19,z);
+    p.panel(cx,base,z+w*0.173,0.66,0.79,PORT.recess);
+    p.panel(cx,base,z+w*0.173+0.01,0.44,0.43,PALETTE.hearthGlow);
+  }
+  if (fields) {
+    const flax = role==="flaxField";
+    const cropRow=(i:number)=>w*(-.417+i*.08+(i>=2 ? .18 : 0));
+    for (let i=0;i<6;i++) {
+      const row = cropRow(i);
+      b.box(w*0.068,0.27+(i%3)*0.043,d*0.226,flax ? (i%2 ? 0x7d91b4 : 0x768650) : (i%2 ? 0xcaa14c : 0xe7be68),row,base,d*0.35);
+    }
+    // Continue the crop rows around the barn and leave a path to the mill.
+    const rows = motion ? 3 : 5;
+    for(let i=0;i<rows;i++) {
+      const row = w*(0.146+i*0.065);
+      b.box(w*0.048,0.33+0.055*(i%2),d*0.29,flax ? 0x879a68 : 0xbe9444,row,base,-d*0.285);
+      b.box(w*0.049,0.08,d*0.29,flax ? 0x7493bd : 0xe1b651,row,base+0.33+0.055*(i%2),-d*0.285);
+    }
+    if (!early) {
+      for (let i=0;i<5;i++) {
+        const row = cropRow(i);
+        for (const dir of [-1,1]) b.cone(0.155,0.3,4,flax?0x7589ae:0xecc379,row,base+0.28,d*0.345+dir*0.44);
+      }
+    }
+  } else if (role==="winery" || role==="weavery") {
+    const cx = w*0.28, cz = -d*0.26;
+    for (const s of [-1,1]) for (const t of [-1,1]) b.box(0.13,1.82,0.13,PORT.cedar,cx+s*0.74,base,cz+t*0.73);
+    for (let i=-1;i<=1;i++) b.box(0.16,0.12,1.89,PORT.cedar,cx+i*0.76,base+1.82,cz);
+    for (const dir of [-1,1]) {
+      p.panel(cx,base+1.68,cz+dir*0.79,1.74,0.16,PORT.cedar,dir>0?0:Math.PI);
+      p.panel(cx,base+1.68,cz+dir*0.79,1.74,0.16,PORT.cedar,dir>0?Math.PI:0);
+    }
+    if (!early || role==="winery") {
+      const canopy=role==="winery"?0x526737:0xd9b468;
+      b.box(1.9,0.14,1.85,canopy,cx,base+1.89,cz);
+      if(!early) {
+        for(let i=0;i<3;i++) {
+          const ax=w*.21+(i-1)*width*0.24;
+          if(role==="weavery") b.box(0.55,0.91,0.05,[0xb2533a,0xe1bd78,0x354f7c][i]!,ax,base+0.16,d*0.365);
+          else {
+            b.cyl(0.22,0.14,0.64,6,0xb15630,ax,base,d*0.34);
+            b.cyl(0.112,0.22,0.22,6,PORT.tile,ax,base+0.64,d*0.34);
+          }
+        }
+        if(role==="weavery") {
+          b.box(width*0.81,0.09,0.09,PORT.cedar,w*.21,base+1.07,d*0.365);
+          for(const dir of [-1,1]) b.box(0.1,1.15,0.1,PORT.cedar,w*.21+dir*width*0.384,base,d*0.365);
+        }
+      }
+    }
+    if (role==="weavery") {
+      for (let i=0;i<3;i++) p.panel(cx+(i-1)*0.51,base+0.74,cz+0.7,0.38,1.1,[PORT.red,PORT.lapis,PORT.cornice][i]!);
+    } else for (let i=0;i<3;i++) {
+      const ax = cx+(i-1)*0.51;
+      b.cyl(0.19,0.095,0.52,5,PORT.tile,ax,base,cz+0.94);
+      b.cyl(0.082,0.19,0.21,5,PORT.tile,ax,base+0.52,cz+0.94);
+    }
+  } else if (role==="joinery" || role==="woodlot") {
+    for(let i=0;i<4;i++) b.box(w*0.42,0.17,0.28,i%2?PORT.cedar:0xad7040,w*0.21,base+i*0.17,d*0.35);
+    if (role==="joinery") {
+      for(const dir of [-1,1]) {
+        b.box(0.14,1.86,0.14,PORT.cedar,w*0.382,base,d*(-0.235+dir*0.148));
+        b.box(w*0.327,0.16,0.13,PORT.cedar,w*0.24,base+1.77,d*(-0.235+dir*0.148));
+      }
+      r.gableRoof(w*0.398,0.59,d*0.405,PORT.white,w*0.245,base+1.92,-d*0.235);
+      b.box(1.45,0.71,0.62,0x99623c,w*0.25,base,-d*0.177);
+    }
+    if (role==="woodlot") for (const s of [-1,1]) {
+      b.box(0.14,1.68,0.14,PORT.cedar,w*0.29+s*0.54,base,-d*0.31);
+      b.dodeca(1.03,0x56683f,w*0.29+s*0.54,1.96,-d*0.31,0.84,1.26,0.84);
+      b.dodeca(0.85,0x657947,w*0.29+s*0.47,2.78+s*0.22,-d*0.29,0.96,1.16,1.07);
+    }
+  } else if (role==="clayPit") {
+    b.cyl(0.97,1.08,0.17,8,0x9b5438,w*0.2,base,d*0.325);
+    b.cyl(0.76,0.76,0.025,8,0x713f2f,w*0.2,base+0.17,d*0.325);
+    for(let j=0;j<4;j++) b.box(0.69,0.174,0.41,j%2 ? 0xbd7451 : 0xa05132,w*0.284,base+0.174*j,-d*0.304);
+  } else if (role==="kiln") {
+    b.cyl(0.312,0.312,0.035,8,PORT.recess,w*0.267,h-0.034,z);
+    for(let i=0;i<5;i++) b.box(0.649,0.19,0.49,i%2?PORT.tile:0xcf835f,w*.07+(i%3)*0.698,base+Math.floor(i/3)*0.19,d*0.324);
+  } else if (role==="bakery") {
+    b.dome(0.62,6,0xc17a50,-w*0.35,base+0.42,d*0.335);
+    b.cyl(0.62,0.62,0.42,6,PORT.shade,-w*0.35,base,d*0.335);
+    p.panel(-w*0.35,base,d*0.335+0.62,0.49,0.38,PORT.recess);
+  }
+  return p.finish(motion ? yardMachine(p,motion,mill,base) : undefined);
+}

@@ -16,6 +16,7 @@
 
 import { useMemo, useState } from "preact/hooks";
 import { fmtStat, resolveModelBrand, type ModelLabId, type ModelMarkerShape } from "../../brand";
+import { CORPUS_FACTS } from "../../corpus-facts";
 import { LabIcon, resolveModelChartStyle } from "../../ui/lab-brand";
 import {
   CORPUS_RUN_SNAPSHOT,
@@ -839,7 +840,7 @@ export function ScalingCurveSvg({
 
       <figcaption class="rf-caption">
         <span>
-          Source: 199-world Eridu corpus ({dataset.totalRuns} shown in {framingNote}). Per-agent retention pairs multi-agent runs against matched N=1 solo seeds where available.
+          Source: {CORPUS_FACTS.totalCompleteRuns}-world frozen Eridu benchmark ({dataset.totalRuns} shown in {framingNote}; {CORPUS_FACTS.excludedIncompleteRuns} incomplete excluded). Per-agent retention pairs multi-agent runs against matched N=1 solo seeds where available.
         </span>
       </figcaption>
     </figure>

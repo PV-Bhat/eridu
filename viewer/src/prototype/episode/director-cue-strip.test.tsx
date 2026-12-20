@@ -329,10 +329,10 @@ describe("Studio DirectorCueStrip & 4K Render Command Panel (v12.3.0)", () => {
     expect(onOpenEvidence).toHaveBeenCalledTimes(1);
     expect(onOpenEvidence).toHaveBeenCalledWith(ch3Ev1.open, EP1.chapters[2]);
 
-    // Clicking Jump to chapter on Chapter 3 fires onJumpChapter(3, 135)
+    // Clicking Jump to chapter on Chapter 3 fires onJumpChapter(3, 122)
     dom.root.querySelector('[data-testid="dcs-jump-3"]')?.click();
     expect(onJumpChapter).toHaveBeenCalledTimes(1);
-    expect(onJumpChapter).toHaveBeenCalledWith(3, 135);
+    expect(onJumpChapter).toHaveBeenCalledWith(3, 122);
   });
 
   it("builds valid render-episode-4k.mjs CLI commands (round-tripped through parseEpisodeRenderArgs) and copies cleanly", async () => {
@@ -355,7 +355,7 @@ describe("Studio DirectorCueStrip & 4K Render Command Panel (v12.3.0)", () => {
 
     // Default: 4K 30fps with --vtt
     expect(cmdText()).toBe("node scripts/render-episode-4k.mjs public/episodes/ep1.json --preset 4k --fps 30 --vtt");
-    expect(budgetText()).toContain("12,600 frames");
+    expect(budgetText()).toContain("11,850 frames");
     expect(budgetText()).toContain("3840×2160");
 
     // Toggle 1080p, 24 fps, scope to Chapter 3, burn captions, ProRes, dry-run

@@ -227,17 +227,17 @@ export { SunMark as OpenEriduSunMark };
 
 export function FunnelIcon() {
   return (
-    <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" class="rf-ico">
-      <path d="M2 3h12l-4.6 5.4V13l-2.8 1.2V8.4L2 3z" fill="currentColor" />
+    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="rf-ico">
+      <path d="M2 3h12l-4.6 5.4V13l-2.8 1.2V8.4L2 3z" />
     </svg>
   );
 }
 
 export function SearchIcon() {
   return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-      <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.7" />
-      <path d="M10.6 10.6L14 14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="rf-ico">
+      <circle cx="7" cy="7" r="4.6" />
+      <path d="M10.6 10.6L14 14" />
     </svg>
   );
 }
@@ -423,26 +423,15 @@ export function ChevronDownIcon({ open = false }: { open?: boolean }) {
 function ThemeIcon({ isDark }: { isDark: boolean }) {
   if (isDark) {
     return (
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-        <circle cx="8" cy="8" r="3.1" fill="none" stroke="currentColor" stroke-width="1.4" />
-        <path
-          d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1"
-          stroke="currentColor"
-          stroke-width="1.35"
-          stroke-linecap="round"
-        />
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="rf-ico">
+        <circle cx="8" cy="8" r="3.1" />
+        <path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" />
       </svg>
     );
   }
   return (
-    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" class="rf-ico">
-      <path
-        d="M12.7 10.1A5.2 5.2 0 0 1 5.9 3.3a5.4 5.4 0 1 0 6.8 6.8Z"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.4"
-        stroke-linejoin="round"
-      />
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="rf-ico">
+      <path d="M12.7 10.1A5.2 5.2 0 0 1 5.9 3.3a5.4 5.4 0 1 0 6.8 6.8Z" />
     </svg>
   );
 }
@@ -499,7 +488,7 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
           onPointerEnter={prefetchRunSelectorModal} onFocus={prefetchRunSelectorModal}
           aria-label={"Open Branch Atlas · " + model} title={"Open Branch Atlas · " + model}>
           {run?.labLogo && <LabLogo src={run.labLogo} labName={run.labName} labId={run.labId} size="xs" decorative/>}
-          <span>{model}</span>{props.agentCount > 0 && <small>{props.agentCount} agents</small>}<ChevronDownIcon/>
+          <span>{model}</span>{props.agentCount > 0 && <small><span class="platform-count">{props.agentCount}</span> {props.agentCount === 1 ? "agent" : "agents"}</small>}<ChevronDownIcon/>
         </button>}
         <button type="button" onClick={props.onOpenShare} aria-label="Share" title="Share">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">

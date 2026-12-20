@@ -6,7 +6,7 @@ import { resolveCurtainLabels } from "../ui/curtain-overlay";
 import { validateEpisodeManifest } from "./episode-manifest";
 
 describe("EpisodeManifestV1 schema & ep1.json validation", () => {
-  it("validates public/episodes/ep1.json cleanly with 6 chapters totaling 420s", () => {
+  it("validates public/episodes/ep1.json cleanly with 6 chapters totaling 395s", () => {
     const res = validateEpisodeManifest(ep1Json);
     expect(res.errors).toEqual([]);
     expect(res.ok).toBe(true);
@@ -14,7 +14,7 @@ describe("EpisodeManifestV1 schema & ep1.json validation", () => {
     expect(res.manifest?.runId).toBe("astra-castle-n20-02");
     expect(res.manifest?.compareRunId).toBe("astra-castle-n20-01");
     expect(res.manifest?.chapters).toHaveLength(6);
-    expect(res.manifest?.durationSec).toBe(420);
+    expect(res.manifest?.durationSec).toBe(395);
   });
 
   it("rejects malformed manifests with clear diagnostic errors", () => {

@@ -31,6 +31,8 @@ import "./story-cards-export.css";
 export interface StoryCardsExportProps {
   /** Direct archived moment input (takes precedence if `manifest` is omitted). */
   moment?: StoryCardMomentInput;
+  /** Optional inherited live Studio shot context (enables "Live shot" vs "Episode" mode). */
+  shotMoment?: StoryCardMomentInput | null;
   /** Optional episode manifest (`ep1.json`, `ep2.json`, `ep3.json`) enabling chapter switching. */
   manifest?: EpisodeManifestV1;
   /** Initial 1-based chapter index when inspecting a `manifest` (default `1`). */
@@ -90,6 +92,7 @@ const DEFAULT_FALLBACK_MOMENT: StoryCardMomentInput = {
  */
 export function StoryCardsExport({
   moment: momentProp,
+  shotMoment = null,
   manifest,
   initialChapterIndex = 1,
   initialAspect = "16:9",
@@ -106,9 +109,16 @@ export function StoryCardsExport({
   const [aspect, setAspect] = useState<StoryCardAspect>(initialAspect);
   const [theme, setTheme] = useState<StoryCardTheme>(initialTheme);
   const [chapterIndex, setChapterIndex] = useState<number>(initialChapterIndex);
+  const [sourceMode, setSourceMode] = useState<"shot" | "episode">(() =>
+    shotMoment ? "shot" : "episode",
+  );
   const [exportingPng, setExportingPng] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const hasShotSource = Boolean(shotMoment && !momentProp);
+  const effectiveSource: "shot" | "episode" =
+    hasShotSource && (sourceMode === "shot" || !manifest) ? "shot" : "episode";
 
   const prevManifestIdRef = useRef<string | undefined>(manifest?.id);
   useEffect(() => {
@@ -124,6 +134,9 @@ export function StoryCardsExport({
     if (momentProp) {
       return baseUrl && !momentProp.baseUrl ? { ...momentProp, baseUrl } : momentProp;
     }
+    if (effectiveSource === "shot" && shotMoment) {
+      return baseUrl && !shotMoment.baseUrl ? { ...shotMoment, baseUrl } : shotMoment;
+    }
     if (manifest) {
       return storyCardFromEpisodeChapter(manifest, chapterIndex, {
         baseUrl,
@@ -133,7 +146,7 @@ export function StoryCardsExport({
       });
     }
     return baseUrl ? { ...DEFAULT_FALLBACK_MOMENT, baseUrl } : DEFAULT_FALLBACK_MOMENT;
-  }, [act2Multiple, baseUrl, chapterIndex, day100Score, day400Score, manifest, momentProp]);
+  }, [act2Multiple, baseUrl, chapterIndex, day100Score, day400Score, effectiveSource, manifest, momentProp, shotMoment]);
 
   const options = useMemo(() => ({ aspect, theme }), [aspect, theme]);
   const dimensions = STORY_CARD_DIMENSIONS[aspect];
@@ -215,9 +228,40 @@ export function StoryCardsExport({
         )}
       </header>
 
-      {/* Aspect & Theme Controls */}
+      {/* Aspect, Theme & Source Controls */}
       <div class="sce-toolbar">
         <div class="sce-controls-group">
+          {hasShotSource && manifest && (
+            <div class="sce-seg-group" role="group" aria-label="Moment card source">
+              <button
+                type="button"
+                class="sce-seg-btn"
+                aria-pressed={effectiveSource === "shot"}
+                data-testid="sce-source-shot"
+                onClick={() => {
+                  setSourceMode("shot");
+                  setCopiedUrl(false);
+                  setStatusMessage(null);
+                }}
+              >
+                Live shot
+              </button>
+              <button
+                type="button"
+                class="sce-seg-btn"
+                aria-pressed={effectiveSource === "episode"}
+                data-testid="sce-source-episode"
+                onClick={() => {
+                  setSourceMode("episode");
+                  setCopiedUrl(false);
+                  setStatusMessage(null);
+                }}
+              >
+                Episode
+              </button>
+            </div>
+          )}
+
           <div class="sce-seg-group" role="group" aria-label="Card aspect ratio">
             {(["16:9", "1:1"] as const).map((a) => (
               <button
@@ -265,8 +309,8 @@ export function StoryCardsExport({
         </span>
       </div>
 
-      {/* Chapter Selector (when backed by an EpisodeManifestV1 and no explicit moment override) */}
-      {manifest && !momentProp && (
+      {/* Chapter Selector (when backed by an EpisodeManifestV1 in episode mode) */}
+      {manifest && !momentProp && effectiveSource === "episode" && (
         <div class="sce-chapter-strip" role="group" aria-label="Episode chapters" data-testid="sce-chapter-strip">
           {manifest.chapters.map((ch) => (
             <button

@@ -1,5 +1,5 @@
 /* ============================================================================
- * OpenERiDU Sprint 3 — Stage Flow Toggles & Talk-vs-Trade Balance Bar
+ * Open Eridu Sprint 3 — Stage Flow Toggles & Talk-vs-Trade Balance Bar
  * Zero blur · Zero backdrop-filter · Zero animate-pulse · Radius <= 6px
  * Twilight / Dawn AA compliant via ui/tokens.css
  * ============================================================================ */
@@ -231,9 +231,9 @@
 }
 
 .sft-show-all-btn[aria-pressed="true"] {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-foreground);
+  background: transparent;
+  border-color: var(--lapis);
+  color: var(--lapis);
 }
 
 .sft-more {

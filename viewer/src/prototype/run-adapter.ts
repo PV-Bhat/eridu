@@ -322,7 +322,7 @@ function collectStepsCircuit(
 
       if (verb === "set_signal" || verb === "add_signal" || verb === "pulse" || verb === "clear_signal") {
         const name = typeof a[0] === "string" ? a[0] : exprText(a[0]);
-        const targets = [...(readersBySignal.get(`${selfSeat}|${name}`) ?? [])];
+        const targets = [...(readersBySignal.get(`${selfSeat}|${name}`) ?? [])].filter((s) => s !== selfSeat);
         broadcasts.push({
           kind: verb === "pulse" ? "pulse" : "signal",
           name,
@@ -334,7 +334,7 @@ function collectStepsCircuit(
         broadcasts.push({
           kind: "flag",
           name,
-          targetSeats: [...(readersBySignal.get(`${selfSeat}|${name}`) ?? [])],
+          targetSeats: [...(readersBySignal.get(`${selfSeat}|${name}`) ?? [])].filter((s) => s !== selfSeat),
           summary: stepText(step),
         });
       } else if (verb === "tell" || verb === "send" || verb === "broadcast" || verb === "group_message") {
@@ -348,7 +348,7 @@ function collectStepsCircuit(
                   .filter((r): r is string => Boolean(r && r !== selfSeat))
               : (() => {
                   const ref = normalizeSeatRef(a[0], seats, selfSeat);
-                  return ref ? [ref] : [];
+                  return ref && ref !== selfSeat ? [ref] : [];
                 })();
         broadcasts.push({
           kind: verb === "broadcast" || verb === "group_message" ? "broadcast" : "tell",
@@ -381,7 +381,7 @@ function collectStepsCircuit(
           const fillEff = branchEvidences
             .flatMap((ev) => ev.effects)
             .find((eff) => eff.kind === "fill" && eff.toSeat);
-          if (fillEff?.toSeat) item.targetSeat = fillEff.toSeat;
+          if (fillEff?.toSeat && fillEff.toSeat !== selfSeat) item.targetSeat = fillEff.toSeat;
           if (typeof a[0] === "string") item.good = a[0];
           if (typeof a[1] === "number") item.qty = a[1];
         } else if (verb === "build" || verb === "upgrade" || verb === "demolish") {
@@ -2720,6 +2720,9 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
     const upstreamSeat = seats[upstreamIdx]!;
     const upstreamProf = SYNTH_PROFILES[upstreamIdx % SYNTH_PROFILES.length]!;
 
+    const hasPeer = partnerSeat !== seat;
+    const hasUpstream = upstreamSeat !== seat;
+
     const sigOn = maturity > 0.2;
     const signals: SignalRecord[] = [
       {
@@ -2731,7 +2734,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
         on: sigOn,
         rose: clampedDay % 4 === i % 4,
         broken: false,
-        readers: [partnerSeat],
+        readers: hasPeer ? [partnerSeat] : [],
       },
       {
         id: `s-${seat}-2`,
@@ -2742,7 +2745,7 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
         on: i % 5 !== 0,
         rose: false,
         broken: false,
-        readers: [upstreamSeat],
+        readers: hasUpstream ? [upstreamSeat] : [],
       },
     ];
 
@@ -2770,12 +2773,16 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
 
       const inwardSignals: PolicySignalInput[] = isTrade
         ? [
-            {
-              ownerSeat: upstreamSeat,
-              signalName: upstreamProf.signalName,
-              mode: "sig",
-              valueText: "on",
-            },
+            ...(hasUpstream
+              ? [
+                  {
+                    ownerSeat: upstreamSeat,
+                    signalName: upstreamProf.signalName,
+                    mode: "sig" as const,
+                    valueText: "on",
+                  },
+                ]
+              : []),
             {
               ownerSeat: seat,
               signalName: prof.signalName,
@@ -2783,25 +2790,27 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
               valueText: sigOn ? "on" : "off",
             },
           ]
-        : isClear
+        : isClear && hasPeer
           ? [{ ownerSeat: partnerSeat, signalName: `need_${prof.finishedGood}`, mode: "sig", valueText: "on" }]
           : [{ ownerSeat: seat, signalName: prof.signalName, mode: "prev", valueText: "on" }];
 
       const outwardBroadcasts: PolicyBroadcast[] = isTrade
-        ? [
-            {
-              kind: "signal",
-              name: prof.signalName,
-              targetSeats: [partnerSeat],
-              summary: `set ${prof.signalName} to stock(${prof.finishedGood}) > 12`,
-            },
-          ]
+        ? hasPeer
+          ? [
+              {
+                kind: "signal",
+                name: prof.signalName,
+                targetSeats: [partnerSeat],
+                summary: `set ${prof.signalName} to stock(${prof.finishedGood}) > 12`,
+              },
+            ]
+          : []
         : isClear
           ? [
               {
                 kind: "pulse",
                 name: "cleared_batch",
-                targetSeats: [partnerSeat, upstreamSeat],
+                targetSeats: [partnerSeat, upstreamSeat].filter((s) => s !== seat),
                 summary: "pulse cleared_batch",
               },
             ]
@@ -2810,14 +2819,18 @@ export function generateSyntheticResearchFrame(agentCount: number, day: number):
       const qty = Math.round(12 + maturity * 45);
       const actions: PolicyActionItem[] = isTrade
         ? [
-            {
-              verb: "give",
-              targetSeat: partnerSeat,
-              good: prof.finishedGood,
-              qty,
-              summary: `give ${agentName(partnerSeat)} ${qty} ${prof.finishedGood}`,
-              executedToday: fired > 0,
-            },
+            ...(hasPeer
+              ? [
+                  {
+                    verb: "give",
+                    targetSeat: partnerSeat,
+                    good: prof.finishedGood,
+                    qty,
+                    summary: `give ${agentName(partnerSeat)} ${qty} ${prof.finishedGood}`,
+                    executedToday: fired > 0,
+                  },
+                ]
+              : []),
             {
               verb: "sell",
               targetSeat: "harbor",
@@ -3264,7 +3277,7 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
         on: true,
         rose: false,
         broken: false,
-        readers: [partnerSeat, upstreamSeat],
+        readers: [partnerSeat, upstreamSeat].filter((s) => s !== seat),
       },
     ];
 
@@ -3283,32 +3296,50 @@ export function generateClassicMaxCityFrame(requestedDay = 100): ResearchDayFram
         refusedToday: 0,
         loopPassesToday: 1,
         outcomeToday: "applied",
-        inwardSignals: [
-          {
-            ownerSeat: upstreamSeat,
-            signalName: upstreamProf.signalName,
-            mode: "sig",
-            valueText: "true",
-          },
-        ],
-        outwardBroadcasts: [
-          {
-            kind: "signal",
-            name: prof.signalName,
-            targetSeats: [partnerSeat],
-            summary: `Broadcast ${prof.signalName} to ${agentName(partnerSeat)}`,
-          },
-        ],
-        actions: [
-          {
-            verb: "give",
-            targetSeat: partnerSeat,
-            good: prof.finishedGood,
-            qty: 30 + (i % 15),
-            summary: `give ${agentName(partnerSeat)} ${30 + (i % 15)} ${prof.finishedGood}`,
-            executedToday: true,
-          },
-        ],
+        inwardSignals:
+          upstreamSeat !== seat
+            ? [
+                {
+                  ownerSeat: upstreamSeat,
+                  signalName: upstreamProf.signalName,
+                  mode: "sig",
+                  valueText: "true",
+                },
+              ]
+            : [],
+        outwardBroadcasts:
+          partnerSeat !== seat
+            ? [
+                {
+                  kind: "signal",
+                  name: prof.signalName,
+                  targetSeats: [partnerSeat],
+                  summary: `Broadcast ${prof.signalName} to ${agentName(partnerSeat)}`,
+                },
+              ]
+            : [],
+        actions:
+          partnerSeat !== seat
+            ? [
+                {
+                  verb: "give",
+                  targetSeat: partnerSeat,
+                  good: prof.finishedGood,
+                  qty: 30 + (i % 15),
+                  summary: `give ${agentName(partnerSeat)} ${30 + (i % 15)} ${prof.finishedGood}`,
+                  executedToday: true,
+                },
+              ]
+            : [
+                {
+                  verb: "sell",
+                  targetSeat: "harbor",
+                  good: prof.finishedGood,
+                  qty: 30 + (i % 15),
+                  summary: `sell ${30 + (i % 15)} ${prof.finishedGood} to harbor`,
+                  executedToday: true,
+                },
+              ],
       },
       {
         id: `${seat}:p2`,

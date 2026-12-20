@@ -18,8 +18,8 @@ function EpisodeTitle() {
   </>;
 }
 
-export function HomeDoor({ open, navigate, atlas }: {
-  open: boolean; navigate: Navigate; atlas: () => void;
+export function HomeDoor({ open, navigate, atlas, liveStat }: {
+  open: boolean; navigate: Navigate; atlas: () => void; liveStat?: string;
 }) {
   const [leaving, setLeaving] = useState(open);
   useEffect(() => {
@@ -83,13 +83,16 @@ export function HomeDoor({ open, navigate, atlas }: {
     <p class="door-tagline">A hundred days of intelligence. Three hundred days of consequence.</p>
     <div class="door-episode">
       <EpisodeTitle/>
+      <p class="door-live-stat" aria-label="Featured world stats">
+        {liveStat ?? <>Day <span class="door-stat-num">{FEATURE.day}</span> · <span class="door-stat-num">65,075</span> buildings</>}
+      </p>
       <button class="door-primary" type="button" onClick={() => navigate("watch")}>
         <ScreenIcon screen="watch" size={20}/>Watch Episode 1
       </button>
     </div>
     {doors.map(([room, title, count]) => <button class="door-row" key={room} type="button"
       onClick={room === "explore" ? atlas : () => navigate(room)}>
-      <ScreenIcon screen={room} size={19}/>{title}<small>{count}</small><span aria-hidden="true">→</span>
+      <ScreenIcon screen={room} size={19}/>{title}<small>{count}</small><span aria-hidden="true">›</span>
     </button>)}
   </aside>;
 }
@@ -140,6 +143,20 @@ function Playback({ engine, room, muted, sharing, toggleSound, navigate, atlas }
 export function WatchRoom(props: WatchProps) {
   const { room, dark, available, exploreCity, sharing, atlas } = props;
   const { engine, shelf, setShelf } = room;
+  const [loadProgress, setLoadProgress] = useState(0);
+  const showingPreview = !shelf && !(engine && (room.active || room.retracting));
+  const loading = showingPreview && !room.error && available && !engine;
+  useEffect(() => {
+    if (!loading) {
+      setLoadProgress(engine ? 100 : 0);
+      return;
+    }
+    setLoadProgress(18);
+    const t1 = window.setTimeout(() => setLoadProgress(54), 220);
+    const t2 = window.setTimeout(() => setLoadProgress(82), 620);
+    return () => { window.clearTimeout(t1); window.clearTimeout(t2); };
+  }, [loading, engine]);
+
   if (shelf) return <EpisodeShelf catalogUrl={resolvePublicUrl("/episodes/catalog.json")} isDark={dark}
     keyboardEnabled={!sharing} activeEpisodeId={engine?.manifest.id}
     onWatchEpisode={entry => {
@@ -154,11 +171,36 @@ export function WatchRoom(props: WatchProps) {
     {room.active && room.context.chapter === 6 && props.series && props.day < props.series.lastDay &&
       <ScoreTrace series={props.series} day={props.day}/>}
   </>;
+  const handlePreviewPlay = () => {
+    if (engine) {
+      engine.play();
+      return;
+    }
+    room.retry();
+  };
   return <aside class="door-sheet watch-preview" aria-label="Episode 1">
     <EpisodeTitle/>
-    <p role="status">{room.error || (available ? "Loading the episode city…" : "The featured run is unavailable in this archive.")}</p>
-    {room.error && <button class="door-primary" type="button" onClick={room.retry}>Retry episode</button>}
-    <button class="door-row" type="button" onClick={atlas}>Explore any civilization<span aria-hidden="true">→</span></button>
+    {room.error ? (
+      <>
+        <p role="status">{room.error}</p>
+        <button class="door-primary" type="button" onClick={room.retry}>Retry episode</button>
+      </>
+    ) : !available ? (
+      <p role="status">The featured run is unavailable in this archive.</p>
+    ) : engine ? (
+      <button class="door-primary" type="button" onClick={handlePreviewPlay}>
+        <ScreenIcon screen="watch" size={18}/>Play
+      </button>
+    ) : (
+      <div class="watch-loading-state">
+        <div class="watch-progress" role="progressbar" aria-label="Preparing Episode 1"
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={loadProgress}>
+          <div class="watch-progress-fill" style={{ width: `${loadProgress}%` }}/>
+        </div>
+        <p class="watch-loading-label">Preparing Episode 1 · {loadProgress}%</p>
+      </div>
+    )}
+    <button class="door-row" type="button" onClick={atlas}>Explore any civilization<span aria-hidden="true">›</span></button>
   </aside>;
 }
 

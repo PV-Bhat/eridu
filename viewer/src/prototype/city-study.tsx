@@ -65,6 +65,47 @@ export function JourneyButton({scene,id,ready,onPrepare}:{
   </div>;
 }
 
+export interface PolicyOriginRef {
+  seat: string;
+  policyId: string;
+  policyName?: string;
+}
+
+/** Resolve the originating policy for a policy-driven cart trip (explicit ref/id first, then matching active policy on owner/sender seat). */
+export function resolveTripPolicyOrigin(trip: CartTrip, frame: ResearchDayFrame): PolicyOriginRef | null {
+  const ref = trip.policyRefs?.find((r) => Boolean(r.policyId && r.seat));
+  if (ref) {
+    return { seat: ref.seat, policyId: ref.policyId, policyName: ref.policyName };
+  }
+  const ownerSeat = trip.policySeat || trip.fromSeat;
+  if (trip.policyId && ownerSeat) {
+    return { seat: ownerSeat, policyId: trip.policyId, policyName: trip.policyName };
+  }
+  if (trip.by !== "policy" || !ownerSeat) return null;
+  const owner = frame.agents.find((a) => a.seat === ownerSeat);
+  if (!owner || !owner.policies?.length) return null;
+  if (trip.policyName) {
+    const needle = trip.policyName.trim().toLowerCase();
+    const byName = owner.policies.find(
+      (pol) => pol.name?.trim().toLowerCase() === needle || pol.id.toLowerCase() === needle,
+    );
+    if (byName) return { seat: ownerSeat, policyId: byName.id, policyName: byName.name };
+  }
+  const goodNeedle = trip.good.trim().toLowerCase();
+  const activePolicies = owner.policies.filter((pol) => !pol.paused);
+  const pool = activePolicies.length > 0 ? activePolicies : owner.policies;
+  const matchingGood = pool.find(
+    (pol) =>
+      pol.firedToday > 0 &&
+      `${pol.name ?? ""} ${pol.doText ?? ""} ${pol.whenText ?? ""}`.toLowerCase().includes(goodNeedle),
+  );
+  if (matchingGood) return { seat: ownerSeat, policyId: matchingGood.id, policyName: matchingGood.name };
+  const firstFired = pool.find((pol) => pol.firedToday > 0);
+  if (firstFired) return { seat: ownerSeat, policyId: firstFired.id, policyName: firstFired.name };
+  const firstActive = activePolicies[0];
+  return firstActive ? { seat: ownerSeat, policyId: firstActive.id, policyName: firstActive.name } : null;
+}
+
 // Use only the observer's counted legs. Different goods have different
 // units so the all-goods overview encodes event count, never summed volume.
 export function tradeMatrix(trips: readonly CartTrip[], good:string) {
@@ -153,7 +194,14 @@ export function CityStudy(p:Props) {
   const cells = useMemo(()=>tradeMatrix(f.carts,selectedGood),[f,selectedGood]);
   const lookup = (seat:string)=>f.agents.find(a=>a.seat===seat);
   const name = (seat:string) => seat==="castle"?"Citadel":seat==="harbor"?"Harbor":p.identities.get(seat)?.nickname ?? agentName(seat);
-  const dot = (seat:string)=><i title={agentName(seat)} style={{background:p.identities.get(seat)?.baseHex ?? colors(lookup(seat)?.colorHex ?? 0xb98942)}} />;
+  const namedWithId = (seat:string) => {
+    if (seat==="castle") return "Citadel";
+    if (seat==="harbor") return "Harbor";
+    const nick = name(seat);
+    const sid = agentName(seat);
+    return nick === sid ? nick : `${nick} (${sid})`;
+  };
+  const dot = (seat:string)=><i title={namedWithId(seat)} style={{background:p.identities.get(seat)?.baseHex ?? colors(lookup(seat)?.colorHex ?? 0xb98942)}} />;
   function select(t: CartTrip) {
     patch({view:view==="trade"?"trade":"city",playing:false,selectedCartId:t.id,selectedPolicyId:null,selectedSeat:null,selectedBuilding:null,splitCompare:false});
     p.setOpen(false);
@@ -254,14 +302,31 @@ export function CityStudy(p:Props) {
               {e.trips.map((t) => {
                 const ownerNote =
                   t.by === "policy" && t.policySeat && t.policySeat !== e.from
-                    ? ` · via ${name(t.policySeat)}`
+                    ? ` · via ${namedWithId(t.policySeat)}`
                     : "";
+                const origin = resolveTripPolicyOrigin(t, f);
                 return (
-                  <button type="button" class="study-row study-trip" onClick={() => select(t)}>
-                    <b>{number(t.qty)} {t.good}</b>
-                    <span>{t.by === "policy" ? "Policy" : "Manual"}{ownerNote} · L{t.cartLevel ?? 1}</span>
-                    <b>Trace ›</b>
-                  </button>
+                  <div key={t.id} class="study-trip-group">
+                    <button type="button" class="study-row study-trip" onClick={() => select(t)}>
+                      <b>{number(t.qty)} {t.good}</b>
+                      <span>{t.by === "policy" ? "Policy-driven" : "Manual"}{ownerNote} · L{t.cartLevel ?? 1}</span>
+                      <b>Trace ›</b>
+                    </button>
+                    {origin && (
+                      <button
+                        type="button"
+                        class="study-origin-policy-btn"
+                        title={`Inspect ${origin.policyName || origin.policyId} by ${namedWithId(origin.seat)}`}
+                        onClick={() => {
+                          patch({ view: "policies", playing: false });
+                          p.setOpen(false);
+                          p.inspect(origin.seat, origin.policyId);
+                        }}
+                      >
+                        Inspect originating policy
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </section>
@@ -336,7 +401,10 @@ export function CityStudy(p:Props) {
       const c = cause.trim();
       if (!c || c === "scheduled" || c === "scheduled turn") return "Scheduled turn";
       if (c.startsWith("wake_policy:signal:")) return `Signal: ${c.slice("wake_policy:signal:".length)}`;
-      if (c.startsWith("wake_policy:message:")) return `Message from ${c.slice("wake_policy:message:".length)}`;
+      if (c.startsWith("wake_policy:message:")) {
+        const sender = c.slice("wake_policy:message:".length).trim();
+        return `Message from ${namedWithId(sender)}`;
+      }
       return c.replace(/_/g, " ");
     };
     const formatSleep = (until: number | string | null | undefined): string => {

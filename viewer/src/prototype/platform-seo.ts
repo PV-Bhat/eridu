@@ -274,7 +274,7 @@ export const EPISODE_SEO_CATALOG: Readonly<Record<number, EpisodeSeoEntry>> = {
     lab: "OpenAI",
     agentCount: 20,
     totalDays: 400,
-    durationSec: 420,
+    durationSec: 395,
     ogCard: "ep1",
     ogImageAlt:
       "Episode 1: The Minds Went Quiet — Dawn Orange rising sun over coastal Project ERiDU civilization on Open Eridu",

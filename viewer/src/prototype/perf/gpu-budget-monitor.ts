@@ -37,9 +37,9 @@ export interface GpuBudgetThresholds {
   readonly presetSwitchMaxFrameMs: number;
   /** Maximum permitted new compiled shader programs during a preset switch (`0`). */
   readonly maxPresetSwitchProgramDelta: number;
-  /** Draw-call budget warning ceiling for interactive tier (`320` at N=100). */
+  /** Draw-call budget ceiling for v12.3.4 overview freeze target (`250`, Opus §B7). */
   readonly maxDrawCalls: number;
-  /** Triangle budget warning ceiling for interactive tier (`1_500_000`). */
+  /** Triangle budget ceiling for v12.3.4 overview freeze target (`900_000`, Opus §B7). */
   readonly maxTriangles: number;
 }
 
@@ -49,8 +49,8 @@ export const DEFAULT_GPU_BUDGET_THRESHOLDS: Readonly<GpuBudgetThresholds> = {
   maxFrameGapMs: 34,
   presetSwitchMaxFrameMs: 50,
   maxPresetSwitchProgramDelta: 0,
-  maxDrawCalls: 320,
-  maxTriangles: 1_500_000,
+  maxDrawCalls: 250,
+  maxTriangles: 900_000,
 };
 
 export interface PresetSwitchRecord {

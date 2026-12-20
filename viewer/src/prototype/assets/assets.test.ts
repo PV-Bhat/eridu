@@ -1,3 +1,12 @@
+import { compileArchCodeTS } from "./blueprint-compiler";
+import { MeshComposer, PALETTE } from "./builder";
+import { buildRomanTheatre, buildTriumphalArch, buildStonePine, pastureEdge } from "./extractors";
+import { buildResidence, hasResidentialStyles } from "./workshops";
+import { alley, connectPlot, dressPlot, footpath, frontages, planPlot, sharedFrontages, yards } from "./classic-tiers/plots";
+import { obbsOverlap, segmentToOBB, type OBB2D } from "../grid";
+import { Masonry } from "../masonry";
+import { CURB_TOP_Y, LANE_SURFACE_Y, curbWidthForTier } from "../road-mesh";
+import { createClassicHighTierRegistry, disposeClassicHighTierRegistry } from "./classic-tiers";
 import {BRIDGE_WIDTH_SCALE,FOOTWAY,KERB} from "../bridge-section";
 import { Box3, Vector3, type BufferGeometry } from "three";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -152,6 +161,111 @@ function measureBox(geo: BufferGeometry, offset?: readonly [number, number, numb
   return box;
 }
 
+describe("Street courts and rural frontages", () => {
+  const entry={x:0,y:.02,z:0,ry:0,sx:1,sy:1,sz:1};
+  const street={
+    castleForum:{siteIndex:0,name:"Forum",cx:100,cz:100,minX:90,maxX:110,minZ:90,maxZ:110},
+    roadNodes:[-12,12].map((x,id)=>({x,z:8,id,segments:[0],neighbors:[1-id],districtIndex:1,isHighway:false})),
+    roadSegments:[{id:0,u:0,v:1,tier:"street" as const,width:2.5,length:24,angle:0,districtIndex:1,bridge:null}],
+  };
+  const plot=planPlot(entry,3,3,"house","houseL2");
+  it("separates a recorded midrise from its two workshops without changing the source parcels", () => {
+    const lots=[
+      {x:37.3,z:10.72,halfW:2.12,halfD:2.04,yaw:0},
+      {x:39.65,z:10.72,halfW:4.13,halfD:4.13,yaw:Math.PI},
+      {x:42.4,z:10.72,halfW:2.05,halfD:2.11,yaw:Math.PI/2},
+    ];
+    const original=lots.map(l=>({...l}));
+    const fitted=sharedFrontages(lots);
+    expect(lots).toEqual(original);
+    expect(fitted).toEqual(sharedFrontages([...lots].reverse()).reverse());
+    for(const [i,lot] of fitted.entries()) {
+      expect(lot.halfW*lot.halfD).toBeGreaterThan(0);
+      expect(fitted.slice(i+1).some(b=>obbsOverlap(lot,b))).toBe(false);
+    }
+  });
+  it("meets the actual dirt lane or raised curb and rejects obstructed roads", () => {
+    for (const stage of [0,3]) {
+      const roads=frontages(street,stage);
+      const route=footpath(plot,roads,()=>false)!;
+      expect(route.lane).toBe(stage===0);
+      expect(route.points[0]).toEqual({x:plot.gate,z:2.98});
+      expect(route.points[1]!.z).toBeCloseTo(8-(stage===0 ? 1.12 : 1.25+curbWidthForTier("street"))+.035);
+      const m=new Masonry();
+      dressPlot(m,plot,route,()=>0);
+      const atRoad=m.positions.filter((_,i)=>i%3===1 && Math.abs(m.positions[i+1]!-route.points[1]!.z)<1e-5);
+      expect(Math.max(...atRoad)).toBeCloseTo((stage===0 ? LANE_SURFACE_Y : CURB_TOP_Y)-.002);
+      expect(footpath(plot,roads,()=>true)).toBeUndefined();
+    }
+    expect(footpath(plot,frontages({...street,roadSegments:[]}),()=>false)).toBeUndefined();
+    const reverse=planPlot({...entry,ry:Math.PI},3,3,"house","houseL2");
+    const route=footpath(reverse,frontages(street),()=>false)!;
+    expect(Math.abs(route.points[1]!.x)).toBeGreaterThan(reverse.lot.halfW);
+  });
+
+  it("bakes seven distinct finite yard signatures and a planted field edge into masonry", () => {
+    const signatures=new Map<string,string>();
+    for(const role of Object.keys(yards) as (keyof typeof yards)[]) {
+      const m=new Masonry(), lot=planPlot({...entry,ry:.2},4,4,role,role);
+      dressPlot(m,lot,footpath(lot,frontages(street),()=>false),x=>.02*x);
+      signatures.set(yards[role],JSON.stringify([...new Set(m.colors)]));
+      pastureEdge(m,9,10,.64,()=>.05);
+      const geo=m.geometry();
+      for (const attr of Object.values(geo.attributes)) expect(attr.array.every(Number.isFinite),role).toBe(true);
+      geo.dispose();
+    }
+    expect(new Set(signatures.values()).size).toBe(7);
+  });
+
+  it("finds a paved alley around an intervening block without crossing its walls", () => {
+    const block={x:0,z:5.1,halfW:3.45,halfD:.6,yaw:0};
+    const blocked=(strip:OBB2D)=>obbsOverlap(strip,block);
+    const roads=frontages(street);
+    expect(footpath(plot,roads,blocked)).toBeUndefined();
+    const access=alley(plot,roads,blocked,[plot.lot,block])!;
+    expect(access.points.length).toBeGreaterThan(3);
+    for(let i=1;i<access.points.length;i++) {
+      const a=access.points[i-1]!,b=access.points[i]!;
+      expect(blocked(segmentToOBB(a.x,a.z,b.x,b.z,access.width))).toBe(false);
+    }
+    const m=new Masonry();
+    dressPlot(m,plot,access,()=>0);
+    expect(m.positions.every(Number.isFinite)).toBe(true);
+  });
+
+  it("uses the opposite quarter entrance when another structure blocks the front", () => {
+    const plan=planPlot({...entry,ry:Math.PI},4,4,"house","imperialQuarterBlock");
+    const route=connectPlot(plan,frontages(street),strip=>strip.z<0,()=>[],false)!;
+    expect(route.points[0]!.z).toBeCloseTo(3.81);
+    expect(route.points.at(-1)!.z).toBeGreaterThan(6);
+  });
+
+  it("extends beaten tracks to isolated homesteads only while the countryside is sparse", () => {
+    const roads=frontages({...street,roadNodes:street.roadNodes.map(n=>({...n,z:56}))},0);
+    expect(connectPlot(plot,roads,()=>false,()=>[],false)).toBeUndefined();
+    const track=connectPlot(plot,roads,()=>false,()=>[],true)!;
+    expect(track.points.length).toBe(3);
+    expect(track.points[2]!.z).toBeCloseTo(56-1.12+.035);
+    expect(track.lane).toBe(true);
+    expect(connectPlot(plot,roads,()=>true,()=>[],true)).toBeUndefined();
+  });
+
+  it("keeps all three seeded elevations inside their original rotated plots", () => {
+    const styles=new Set<number>();
+    for(let i=0;i<64;i++) {
+      const e={...entry,x:i-20,z:2*i,ry:i*.22};
+      const plan=planPlot(e,5,2,"house","urbanRowHouses");
+      expect(plan).toEqual(planPlot(e,5,2,"house","urbanRowHouses"));
+      styles.add(plan.style);
+      const {pose,lot}=plan, a=pose.ry-e.ry, c=Math.abs(Math.cos(a)),s=Math.abs(Math.sin(a));
+      expect(5*pose.sx*c+2*pose.sz*s).toBeLessThan(lot.halfW);
+      expect(5*pose.sx*s+2*pose.sz*c+Math.hypot(pose.x-e.x,pose.z-e.z)).toBeLessThan(lot.halfD);
+      expect(pose.sx*pose.sz).toBeGreaterThan(0);
+    }
+    expect(styles).toEqual(new Set([0,1,2]));
+  });
+});
+
 describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
   let registry: AssetRegistry;
   beforeAll(() => {
@@ -159,6 +273,152 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
   });
   afterAll(() => {
     disposeAssetRegistry(registry);
+  });
+
+  it("varies the actual residential roofs and facades without moving the base or adding moving parts", () => {
+    const tiers=createClassicHighTierRegistry();
+    try {
+      const homes=Object.values({...registry,...tiers}).filter(b=>hasResidentialStyles(b.id));
+      expect(homes.length).toBeGreaterThanOrEqual(25);
+      for(const {id,bounds:{width,depth,height},animated} of homes) {
+        const roofs=new Set<string>(), elevations=new Set<string>();
+        for(const style of [0,1,2] as const) {
+          const home=buildResidence(id,width,depth,height,style);
+          expect(home.animated?.mode,id).toBe(animated?.mode);
+          expect(home.animated?.pivot,id).toEqual(animated?.pivot);
+          home.animated?.geometry.dispose();
+          for(const [geo,shapes] of [[home.body,elevations],[home.roof!,roofs]] as const) {
+            checkGeometryAttributes(geo,id);
+            shapes.add(JSON.stringify(geo.getAttribute("position").array));
+            const box=measureBox(geo);
+            expect(box.min.y,id).toBeGreaterThanOrEqual(-.001);
+            expect(box.max.y,id).toBeLessThanOrEqual(height+.001);
+            expect(Math.max(-box.min.x,box.max.x),id).toBeLessThanOrEqual(width*.5+.001);
+            expect(Math.max(-box.min.z,box.max.z),id).toBeLessThanOrEqual(depth*.5+.001);
+            geo.dispose();
+          }
+        }
+        expect([roofs.size,elevations.size],id).toEqual([3,3]);
+      }
+    } finally { disposeClassicHighTierRegistry(tiers); }
+  });
+
+  it("reserves vertical spin for the working extractor turbine across both registries", () => {
+    const tiers = createClassicHighTierRegistry();
+    try {
+      const spinning = [...Object.values(registry), ...Object.values(tiers)]
+        .filter((bundle: AssetBundle) => bundle.animated?.mode === "spinY")
+        .map((bundle: AssetBundle) => bundle.id);
+      expect(spinning).toEqual(["citadelExtractor"]);
+    } finally {
+      disposeClassicHighTierRegistry(tiers);
+    }
+  });
+
+  it("keeps retired moving crowns out of every asset source file", () => {
+    const sources = import.meta.glob<string>("./**/*.{ts,tsx}", { eager: true, query: "?raw", import: "default" });
+    const forbidden = ["build" + "ArmillarySphere", "build" + "CelestialHalo", "hasExtra" + "AstrolabeRing"];
+    expect(Object.keys(sources)).toContain("./classic-tiers/extractors-castle.ts");
+    expect(Object.keys(sources).filter(path => forbidden.some(key => sources[path]!.includes(key)))).toEqual([]);
+  });
+
+  it("compiles saved lanterns without orbit geometry or automatic ziggurat crowns", () => {
+    const current = compileArchCodeTS("lantern_finial(y=12, r=2)");
+    const legacy = compileArchCodeTS("observatory_armillary(y=12, r=2)");
+    expect(current.valid).toBe(true);
+    expect(legacy.valid).toBe(true);
+    expect(legacy.primitives).toEqual(current.primitives);
+    expect(current.primitives.length).toBeGreaterThan(0);
+    expect(current.primitives.some(op => op.kind==="torus")).toBe(false);
+    const bare = compileArchCodeTS("ziggurat_default(tiers=3, width=20, height=39)");
+    expect(bare.valid).toBe(true);
+    expect(bare.constituentModels).not.toContain("lantern_finial");
+  });
+
+  it("keeps local pane UVs for the existing night-glazing shader", () => {
+    for (const id of ["houseL1","greatHouse","guildHallL3"] as const) {
+      const uv=registry[id].body.getAttribute("uv");
+      const panes=Array.from({length:uv.count},(_,i)=>uv.getX(i)).filter(u=>u>=64 && u<=65);
+      expect(panes.length,id).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it("uses downhill V and constant cross-slope U on every rotated roof face", () => {
+    for (const yaw of [0, Math.PI/2, 0.53]) {
+      const geo = new MeshComposer()
+        .gableRoof(6,1.6,4,PALETTE.whiteRoofBase,2,4,1,yaw)
+        .hipRoof(6,2.4,5,2,0.8,PALETTE.whiteRoofBase,-3,1,1,yaw).build();
+      const p=geo.getAttribute("position"), n=geo.getAttribute("normal"), uv=geo.getAttribute("uv");
+      let slopes=0;
+      for(let i=0;i<p.count;i+=3) {
+        if (n.getY(i)<0.001 || n.getY(i)>0.999) continue;
+        slopes++;
+        const normal = new Vector3().fromBufferAttribute(n,i);
+        const fall = new Vector3(0,-1,0).projectOnPlane(normal).normalize();
+        for(let j=i+1;j<i+3;j++) {
+          const edge = new Vector3().fromBufferAttribute(p,j).sub(new Vector3().fromBufferAttribute(p,i));
+          expect(uv.getY(j)-uv.getY(i)).toBeCloseTo(0.42*edge.dot(fall),4);
+          expect(uv.getX(j)-uv.getX(i)).toBeCloseTo(0.42*edge.dot(new Vector3().crossVectors(fall,normal)),4);
+        }
+      }
+      expect(slopes).toBe(12);
+      geo.dispose();
+    }
+  });
+
+  it("keeps civic additions and every numbered entry tier within its full triangle budget", () => {
+    for (const bundle of Object.values(registry) as AssetBundle[]) {
+      const level = Number(bundle.id.split("L")[1]);
+      if (!level && bundle.id!=="castle") continue;
+      const tris = [bundle.body,bundle.roof,bundle.animated?.geometry]
+        .reduce((n,g) => n + (g?.getAttribute("position").count ?? 0)/3,0);
+      expect(tris,bundle.id).toBeLessThanOrEqual(bundle.id.startsWith("castle") ? 6000 : level<=3 ? 400 : 1200);
+    }
+    for (const bundle of [buildRomanTheatre(),buildTriumphalArch()]) {
+      const box = measureBox(bundle.body);
+      if (bundle.roof) box.union(measureBox(bundle.roof));
+      expect(box.min.y).toBeCloseTo(0,4);
+      expect(box.max.y).toBeLessThanOrEqual(bundle.bounds.height);
+      expect(Math.max(-box.min.x,box.max.x)).toBeLessThanOrEqual(bundle.bounds.width/2);
+      expect(Math.max(-box.min.z,box.max.z)).toBeLessThanOrEqual(bundle.bounds.depth/2);
+      expect(checkGeometryAttributes(bundle.body,bundle.id)+(bundle.roof ? checkGeometryAttributes(bundle.roof,bundle.id) : 0)).toBeLessThanOrEqual(2500);
+      bundle.body.dispose();
+      bundle.roof?.dispose();
+    }
+  });
+
+  it("builds compact, closed foliage volumes with baked shading and seated limestone", () => {
+    const pine = buildStonePine();
+    for (const tree of [registry.treeCypress,registry.treeBroadleaf,pine]) {
+      const crown=tree.roof!;
+      const total=checkGeometryAttributes(tree.body,tree.id)+checkGeometryAttributes(crown,tree.id);
+      expect(total).toBeGreaterThanOrEqual(60);
+      expect(total).toBeLessThanOrEqual(140);
+      const box = measureBox(crown);
+      expect(box.max.y).toBeLessThanOrEqual(tree.bounds.height);
+      expect(Math.max(-box.min.x,box.max.x)).toBeLessThanOrEqual(tree.bounds.width/2);
+      expect(Math.max(-box.min.z,box.max.z)).toBeLessThanOrEqual(tree.bounds.depth/2);
+      const vertices=crown.getAttribute("position"), edges=new Map<string,number>();
+      const key=(i:number) => [vertices.getX(i),vertices.getY(i),vertices.getZ(i)].map(x=>Math.round(x*1e4)).join(",");
+      for(let i=0;i<vertices.count;i+=3) {
+        for(let j=0;j<3;j++) {
+          const edge=[key(i+j), key(i+(j+1)%3)].sort().join("/");
+          edges.set(edge,(edges.get(edge) ?? 0)+1);
+        }
+      }
+      expect([...edges.values()].every(count=>count===2),tree.id).toBe(true);
+      const colors=crown.getAttribute("color");
+      const greens=Array.from({length:colors.count},(_,i)=>colors.getY(i));
+      expect(Math.max(...greens)).toBeGreaterThan(Math.min(...greens)*1.5);
+    }
+    pine.body.dispose();
+    pine.roof!.dispose();
+    const rock = registry.rockOutcrop.body.getAttribute("position");
+    for(let i=0;i<3;i++) {
+      const ys=Array.from({length:108},(_,j)=>rock.getY(i*108+j));
+      expect(Math.min(...ys)).toBeCloseTo(-0.15,5);
+      expect(new Set(ys).size).toBeGreaterThan(12);
+    }
   });
 
   it("builds all assets cleanly with valid positions, normals, colors, grounding, and declared bounds", () => {
@@ -195,7 +455,9 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
       const halfW = bundle.bounds.width * 0.5 + eps;
       const halfD = bundle.bounds.depth * 0.5 + eps;
 
-      if (combined.min.y < -0.05) {
+      if (key === "rockOutcrop") {
+        expect(combined.min.y).toBeCloseTo(-0.15,5);
+      } else if (combined.min.y < -0.05) {
         violations.push(`${key} minY=${combined.min.y.toFixed(3)} < -0.05`);
       }
       if (combined.min.y > 0.20) {

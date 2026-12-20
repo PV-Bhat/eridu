@@ -10,15 +10,11 @@
  *     `"Open its cities"` triggers calling `onOpenModelCities(modelKey)`.
  */
 
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { lazy, Suspense } from "preact/compat";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ModelLabId } from "../brand";
 import { CORPUS_FACTS } from "../corpus-facts";
 import { LAB_IDENTITIES, LabIcon } from "../ui/lab-brand";
-import { RunDiffView } from "./diff/run-diff-view";
-import { SeedVarianceView } from "./diff/seed-variance-view";
-import { RegimeScatterSvg } from "./figures/regime-scatter-svg";
-import { ScalingCurveSvg } from "./figures/scaling-curve-svg";
-import { SleepEconomyChart } from "./figures/sleep-economy-chart";
 import { ModelCard } from "./model-card";
 import {
   MODEL_CARDS_DATA,
@@ -26,10 +22,42 @@ import {
   type ModelCardData,
   type ResearchFigureDoor,
 } from "./model-cards-data";
-import { ModelEvalDrawer } from "./model-eval-drawer";
-import { NetworkDivergenceView } from "./network-lens/network-divergence-view";
-import { RegimeExplorer } from "./regime-explorer";
 import "./research-screen.css";
+
+const RunDiffView = lazy(() =>
+  import("./diff/run-diff-view").then((m) => ({ default: m.RunDiffView })),
+);
+const SeedVarianceView = lazy(() =>
+  import("./diff/seed-variance-view").then((m) => ({ default: m.SeedVarianceView })),
+);
+const RegimeScatterSvg = lazy(() =>
+  import("./figures/regime-scatter-svg").then((m) => ({ default: m.RegimeScatterSvg })),
+);
+const ScalingCurveSvg = lazy(() =>
+  import("./figures/scaling-curve-svg").then((m) => ({ default: m.ScalingCurveSvg })),
+);
+const SleepEconomyChart = lazy(() =>
+  import("./figures/sleep-economy-chart").then((m) => ({ default: m.SleepEconomyChart })),
+);
+const ModelEvalDrawer = lazy(() =>
+  import("./model-eval-drawer").then((m) => ({ default: m.ModelEvalDrawer })),
+);
+const NetworkDivergenceView = lazy(() =>
+  import("./network-lens/network-divergence-view").then((m) => ({
+    default: m.NetworkDivergenceView,
+  })),
+);
+const RegimeExplorer = lazy(() =>
+  import("./regime-explorer").then((m) => ({ default: m.RegimeExplorer })),
+);
+
+function ResearchLazyFallback({ label }: { label: string }) {
+  return (
+    <div class="rs-lazy-loading" role="status" aria-live="polite">
+      Loading {label}…
+    </div>
+  );
+}
 
 export type ResearchViewTab = "overview" | "figures" | "regimes" | "diff" | "networks";
 
@@ -50,6 +78,8 @@ export interface ResearchScreenProps {
     seat?: string,
   ) => void;
   onClose?: () => void;
+  /** Invoked once on entering Research so the host can frame the left 3D city overview. */
+  onResearchEnter?: () => void;
 }
 
 function detectDarkTheme(propTheme?: "light" | "dark"): boolean {
@@ -63,7 +93,7 @@ function detectDarkTheme(propTheme?: "light" | "dark"): boolean {
 const RESEARCH_VIEW_TABS: ReadonlyArray<{ id: ResearchViewTab; label: string }> = [
   { id: "overview", label: "Overview" },
   { id: "figures", label: "Interactive figures" },
-  { id: "regimes", label: "179 regimes" },
+  { id: "regimes", label: `${CORPUS_FACTS.totalContinuations} regimes` },
   { id: "diff", label: "Trajectory diff" },
   { id: "networks", label: "4-layer networks" },
 ];
@@ -80,6 +110,7 @@ export function ResearchScreen({
   onOpenComparison,
   onOpenDayLens,
   onClose,
+  onResearchEnter,
 }: ResearchScreenProps) {
   const [activeTab, setActiveTab] = useState<ResearchViewTab>(initialTab);
   const [labFilter, setLabFilter] = useState<ModelLabId | "all">("all");
@@ -90,6 +121,12 @@ export function ResearchScreen({
     seq: 0,
   });
   const isDark = detectDarkTheme(theme);
+
+  const onResearchEnterRef = useRef(onResearchEnter);
+  onResearchEnterRef.current = onResearchEnter;
+  useEffect(() => {
+    onResearchEnterRef.current?.();
+  }, []);
 
   useEffect(() => {
     if (!onClose) return;
@@ -168,17 +205,21 @@ export function ResearchScreen({
           <div class="rs-header-copy">
             <h1 class="rs-title">Research</h1>
             <p class="rs-ledger">
-              <span>{CORPUS_FACTS.totalCompleteRuns} worlds</span>
+              <span><span class="rs-mono">{CORPUS_FACTS.totalCompleteRuns}</span> worlds</span>
               <span aria-hidden="true">·</span>
-              <span>{CORPUS_FACTS.totalStandardRuns} standard</span>
+              <span><span class="rs-mono">{CORPUS_FACTS.totalStandardRuns}</span> standard</span>
               <span aria-hidden="true">·</span>
-              <span>{CORPUS_FACTS.totalContribRuns} cooperative</span>
+              <span><span class="rs-mono">{CORPUS_FACTS.totalContribRuns}</span> cooperative</span>
               <span aria-hidden="true">·</span>
-              <span>{CORPUS_FACTS.totalContinuations} continuations</span>
+              <span><span class="rs-mono">{CORPUS_FACTS.totalContinuations}</span> continuations</span>
               <span aria-hidden="true">·</span>
-              <span>{CORPUS_FACTS.labCount} labs</span>
+              <span><span class="rs-mono">{CORPUS_FACTS.labCount}</span> labs</span>
               <span aria-hidden="true">·</span>
-              <span>{CORPUS_FACTS.modelCount} models</span>
+              <span><span class="rs-mono">{CORPUS_FACTS.modelCount}</span> models</span>
+              <span aria-hidden="true">·</span>
+              <span title={`Frozen benchmark snapshot ${CORPUS_FACTS.schemaVersion} (${CORPUS_FACTS.frozenAt}). Live local archives may include additional post-freeze or community runs.`}>
+                Frozen benchmark (<span class="rs-mono">{CORPUS_FACTS.excludedIncompleteRuns}</span> incomplete excl.)
+              </span>
             </p>
           </div>
           <div class="rs-header-actions">
@@ -222,12 +263,14 @@ export function ResearchScreen({
 
         {compareOpen && (
           <div class="rs-drawer-host" data-testid="research-compare-drawer">
-            <ModelEvalDrawer
-              theme={theme}
-              onOpenRun={handleOpenRun}
-              onOpenModelCities={onOpenModelCities}
-              onClose={() => setCompareOpen(false)}
-            />
+            <Suspense fallback={<ResearchLazyFallback label="model comparison" />}>
+              <ModelEvalDrawer
+                theme={theme}
+                onOpenRun={handleOpenRun}
+                onOpenModelCities={onOpenModelCities}
+                onClose={() => setCompareOpen(false)}
+              />
+            </Suspense>
           </div>
         )}
 
@@ -238,7 +281,9 @@ export function ResearchScreen({
             <h2 id="rs-figures-heading" class="rs-section-title">
               Seven empirical questions
             </h2>
-            <span class="rs-section-meta">Figures 00–06</span>
+            <span class="rs-section-meta">
+              Figures <span class="rs-mono">00–06</span>
+            </span>
           </div>
 
           <ol class="rs-figure-list">
@@ -271,7 +316,7 @@ export function ResearchScreen({
               </p>
             </div>
             <span class="rs-section-meta">
-              {visibleModels.length} of {models.length} models
+              <span class="rs-mono">{visibleModels.length}</span> of <span class="rs-mono">{models.length}</span> models
             </span>
           </div>
 
@@ -306,23 +351,23 @@ export function ResearchScreen({
             <div class="rs-regime-legend" aria-label="Act II continuation regime legend">
               <span class="rs-legend-item">
                 <span class="rs-swatch rs-reg--accel" aria-hidden="true" />
-                Accelerating ({CORPUS_FACTS.regimes.accelerating})
+                Accelerating (<span class="rs-mono">{CORPUS_FACTS.regimes.accelerating}</span>)
               </span>
               <span class="rs-legend-item">
                 <span class="rs-swatch rs-reg--linear" aria-hidden="true" />
-                Near-linear ({CORPUS_FACTS.regimes.nearLinear})
+                Near-linear (<span class="rs-mono">{CORPUS_FACTS.regimes.nearLinear}</span>)
               </span>
               <span class="rs-legend-item">
                 <span class="rs-swatch rs-reg--decel" aria-hidden="true" />
-                Decelerating ({CORPUS_FACTS.regimes.decelerating})
+                Decelerating (<span class="rs-mono">{CORPUS_FACTS.regimes.decelerating}</span>)
               </span>
               <span class="rs-legend-item">
                 <span class="rs-swatch rs-reg--stall" aria-hidden="true" />
-                Stalled ({CORPUS_FACTS.regimes.stalled})
+                Stalled (<span class="rs-mono">{CORPUS_FACTS.regimes.stalled}</span>)
               </span>
               <span class="rs-legend-item">
                 <span class="rs-swatch rs-reg--rev" aria-hidden="true" />
-                Reversal ({CORPUS_FACTS.regimes.reversal})
+                Reversal (<span class="rs-mono">{CORPUS_FACTS.regimes.reversal}</span>)
               </span>
             </div>
           </div>
@@ -344,42 +389,58 @@ export function ResearchScreen({
 
         {activeTab === "figures" && (
           <div class="rs-module-stack" data-testid="research-tab-figures">
-            <ScalingCurveSvg theme={theme} onOpenRun={handleOpenRun} />
-            <RegimeScatterSvg theme={theme} onOpenRun={handleOpenRun} />
-            <SleepEconomyChart theme={theme} onOpenRun={handleOpenRun} />
+            <Suspense fallback={<ResearchLazyFallback label="scaling curve" />}>
+              <ScalingCurveSvg theme={theme} onOpenRun={handleOpenRun} />
+            </Suspense>
+            <Suspense fallback={<ResearchLazyFallback label="regime scatter" />}>
+              <RegimeScatterSvg theme={theme} onOpenRun={handleOpenRun} />
+            </Suspense>
+            <Suspense fallback={<ResearchLazyFallback label="sleep economy figure" />}>
+              <SleepEconomyChart theme={theme} onOpenRun={handleOpenRun} />
+            </Suspense>
           </div>
         )}
 
         {activeTab === "regimes" && (
           <div class="rs-module-stack" data-testid="research-tab-regimes">
-            <RegimeExplorer theme={theme} onOpenAct2Run={handleOpenAct2} />
+            <Suspense fallback={<ResearchLazyFallback label="regime explorer" />}>
+              <RegimeExplorer theme={theme} onOpenAct2Run={handleOpenAct2} />
+            </Suspense>
           </div>
         )}
 
         {activeTab === "diff" && (
           <div class="rs-module-stack" data-testid="research-tab-diff">
-            <RunDiffView
-              key={`${diffPair.runA}:${diffPair.runB}:${diffPair.seq}`}
-              initialRunA={diffPair.runA}
-              initialRunB={diffPair.runB}
-              theme={theme}
-              onOpenComparison={handleOpenComparison}
-            />
-            <SeedVarianceView
-              theme={theme}
-              onOpenPair={(runA, runB) =>
-                setDiffPair((prev) => ({ runA, runB, seq: prev.seq + 1 }))
-              }
-            />
+            <Suspense fallback={<ResearchLazyFallback label="trajectory diff" />}>
+              <RunDiffView
+                key={`${diffPair.runA}:${diffPair.runB}:${diffPair.seq}`}
+                initialRunA={diffPair.runA}
+                initialRunB={diffPair.runB}
+                theme={theme}
+                onOpenComparison={handleOpenComparison}
+              />
+            </Suspense>
+            <Suspense fallback={<ResearchLazyFallback label="seed variance matrix" />}>
+              <SeedVarianceView
+                theme={theme}
+                onOpenPair={(runA, runB) =>
+                  setDiffPair((prev) => ({ runA, runB, seq: prev.seq + 1 }))
+                }
+              />
+            </Suspense>
           </div>
         )}
 
         {activeTab === "networks" && (
           <div class="rs-module-stack" data-testid="research-tab-networks">
-            <NetworkDivergenceView onOpenDayLens={handleOpenDayLens} />
+            <Suspense fallback={<ResearchLazyFallback label="network divergence" />}>
+              <NetworkDivergenceView onOpenDayLens={handleOpenDayLens} />
+            </Suspense>
           </div>
         )}
       </div>
     </aside>
   );
 }
+
+export default ResearchScreen;

@@ -1,15 +1,22 @@
+import { lazy, Suspense } from "preact/compat";
 import { useState, useEffect } from "preact/hooks";
 import type { MountedObservatoryScene } from "../scene";
-import { StudioScreen, type StudioScreenProps } from "../studio/studio-screen";
+import type { StudioScreenProps } from "../studio/studio-screen";
 import { soundscape } from "../soundscape";
 import { ScreenIcon } from "../assets/icons";
 import type { Navigate, Screen } from "./screens";
+
+const loadStudioScreen = () => import("../studio/studio-screen");
+const LazyStudioScreen = lazy(() => loadStudioScreen().then((m) => ({ default: m.StudioScreen })));
 
 const rooms = ["watch", "explore", "research", "studio"] as const;
 export function ScreenSwitcher({ screen, navigate }: { screen: Screen; navigate: Navigate }) {
   return <nav class="room-switcher" aria-label="Rooms">
     {rooms.map(room => <button key={room} type="button" aria-current={screen === room ? "page" : undefined}
-      title={`G then ${room[0]!.toUpperCase()}`} onClick={() => navigate(room)}>
+      title={`G then ${room[0]!.toUpperCase()}`}
+      onPointerEnter={room === "studio" ? () => { void loadStudioScreen(); } : undefined}
+      onFocus={room === "studio" ? () => { void loadStudioScreen(); } : undefined}
+      onClick={() => navigate(room)}>
       <ScreenIcon screen={room} size={21}/>{room[0]!.toUpperCase() + room.slice(1)}
     </button>)}
   </nav>;
@@ -53,6 +60,6 @@ export function StudioRoom({ camera, shot, audio, ...tools }: StudioScreenProps 
       setAmbienceVolume(Math.max(0, Math.min(1, v)));
     },
   };
-  return <StudioScreen {...tools} audio={wiredAudio} shot={{ ...shot, cameraYawDeg: Math.atan2(x, z) * 180 / Math.PI,
-    cameraPitchDeg: Math.atan2(y, Math.hypot(x, z)) * 180 / Math.PI, cameraDistance: Math.hypot(x, y, z) }}/>;
+  return <Suspense fallback={null}><LazyStudioScreen {...tools} audio={wiredAudio} shot={{ ...shot, cameraYawDeg: Math.atan2(x, z) * 180 / Math.PI,
+    cameraPitchDeg: Math.atan2(y, Math.hypot(x, z)) * 180 / Math.PI, cameraDistance: Math.hypot(x, y, z) }}/></Suspense>;
 }

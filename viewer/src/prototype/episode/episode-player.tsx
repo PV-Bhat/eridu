@@ -113,6 +113,7 @@ const MAX_EVIDENCE_CHIPS = 3;
 const DEFAULT_IDLE_DELAY_MS = 2500;
 const CAPTION_MAX_LINE_CHARS = 46;
 const CAPTION_MAX_LINES = 2;
+const CHAPTER_SEGMENT_TITLE_MIN_PX = 160;
 
 /** Format seconds into compact tabular `MM:SS` readout. */
 export function formatEpisodeTime(seconds: number): string {
@@ -279,6 +280,23 @@ export function selectActiveCaptionCue(
     }
   }
   return cues[0] ?? null;
+}
+
+/** Pick the most recent finished caption cue in the current chapter to hold dimly between cues. */
+export function selectHeldCaptionCue(
+  captions: readonly EpisodeCaption[],
+  chapterLocalSec: number,
+): EpisodeCaptionCue | null {
+  let latest: EpisodeCaption | null = null;
+  for (const cap of captions) {
+    const end = cap.atSec + cap.holdSec;
+    if (end < chapterLocalSec && (!latest || end >= latest.atSec + latest.holdSec)) {
+      latest = cap;
+    }
+  }
+  if (!latest) return null;
+  const cues = splitCaptionSubCues(latest);
+  return cues[cues.length - 1] ?? null;
 }
 
 /** Convenience adapter binding an `EpisodeEngine` instance directly to `EpisodePlayerProps` callbacks. */
@@ -552,6 +570,8 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
   const [internalMuted, setInternalMuted] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [isIdle, setIsIdle] = useState(false);
+  const [wideSegments, setWideSegments] = useState<Record<number, boolean>>({});
+  const chapterBarRef = useRef<HTMLElement | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const captionsOn = captionsProp !== undefined ? captionsProp : internalCaptions;
@@ -560,10 +580,57 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
   const isSteppedInside = state.status === "stepped_inside";
   const isEnded = state.status === "ended" || state.done;
 
+  // Signal active cinema playback so the stage controller caps survey whiteout (<= 0.6) on lens chapters
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    if (!root || !root.dataset) return;
+    if (!isSteppedInside) {
+      root.dataset.eriduCinema = "1";
+    } else {
+      delete root.dataset.eriduCinema;
+    }
+    return () => {
+      if (root.dataset) {
+        delete root.dataset.eriduCinema;
+      }
+    };
+  }, [isSteppedInside]);
+
   const chapterSpans = useMemo<readonly EpisodeChapterSpan[]>(
     () => (chaptersProp && chaptersProp.length > 0 ? chaptersProp : buildChapterTimeline(manifest)),
     [chaptersProp, manifest],
   );
+
+  // Measure chapter segment widths so inactive segments show truncated titles when >= 160px wide
+  useEffect(() => {
+    const bar = chapterBarRef.current;
+    if (!bar || typeof bar.querySelectorAll !== "function") return;
+    const measure = () => {
+      const next: Record<number, boolean> = {};
+      const buttons = bar.querySelectorAll<HTMLElement>("[data-chapter-index]");
+      for (let i = 0; i < buttons.length; i++) {
+        const el = buttons[i]!;
+        const idx = Number(el.getAttribute("data-chapter-index"));
+        if (!Number.isFinite(idx)) continue;
+        const rect = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+        next[idx] = Boolean(rect && rect.width >= CHAPTER_SEGMENT_TITLE_MIN_PX);
+      }
+      setWideSegments((prev) => {
+        const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+        for (const k of keys) {
+          const n = Number(k);
+          if (Boolean(prev[n]) !== Boolean(next[n])) return next;
+        }
+        return prev;
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [chapterSpans]);
 
   const handleToggleCaptions = useCallback(() => {
     if (captionsProp === undefined) {
@@ -704,14 +771,22 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
     [state.activeCaption, state.chapterLocalSec],
   );
 
+  const heldCue = useMemo(
+    () => (activeCue || isEnded ? null : selectHeldCaptionCue(state.chapter.captions, state.chapterLocalSec)),
+    [activeCue, isEnded, state.chapter.captions, state.chapterLocalSec],
+  );
+
+  const displayedCue = activeCue ?? heldCue;
+  const isHeldCue = !activeCue && Boolean(heldCue);
+
   const captionSegments = useMemo(
-    () => (activeCue ? tokenizeCaptionText(activeCue.text) : []),
-    [activeCue],
+    () => (displayedCue ? tokenizeCaptionText(displayedCue.text) : []),
+    [displayedCue],
   );
 
   const quoteAuthor = useMemo(
-    () => (activeCue?.quote ? resolveEpisodeAgent(activeCue.quote.seat, { resolveAgent, agents }) : null),
-    [activeCue, resolveAgent, agents],
+    () => (displayedCue?.quote ? resolveEpisodeAgent(displayedCue.quote.seat, { resolveAgent, agents }) : null),
+    [displayedCue, resolveAgent, agents],
   );
 
   const visibleEvidence: readonly EpisodeEvidence[] = useMemo(
@@ -784,13 +859,12 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
               class="ep-evidence-chip"
               data-testid={`evidence-chip-${ev.id}`}
               data-evidence-id={ev.id}
-              title={`Open Day ${ev.open.day} (${ev.open.lens})`}
+              title={`${ev.label} · ${ev.value} — Open Day ${ev.open.day} (${ev.open.lens})`}
               onClick={() => onStepInside(ev.open)}
             >
               <span class="ep-evidence-chip-label">{ev.label}</span>
               <span class="ep-evidence-chip-sep" aria-hidden="true">·</span>
               <span class="ep-evidence-chip-value">{ev.value}</span>
-              <span class="ep-evidence-chip-door" aria-hidden="true">↗</span>
             </button>
           ))}
         </div>
@@ -805,9 +879,15 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
           aria-atomic="true"
           data-testid="episode-subtitle-rail"
         >
-          {captionsOn && activeCue && (
-            <div key={activeCue.id} class="ep-caption-stage" data-testid="episode-active-caption" data-caption-id={activeCue.id}>
-              {activeCue.quote && quoteAuthor && (
+          {captionsOn && displayedCue && (
+            <div
+              key={displayedCue.id}
+              class={`ep-caption-stage${isHeldCue ? " is-held" : ""}`}
+              data-testid="episode-active-caption"
+              data-caption-id={displayedCue.id}
+              data-caption-held={isHeldCue ? "true" : "false"}
+            >
+              {displayedCue.quote && quoteAuthor && (
                 <div class="ep-quote-meta" data-testid="episode-quote-meta">
                   <span
                     class="ep-agent-dot"
@@ -816,11 +896,11 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
                   />
                   <span class="ep-agent-name">{quoteAuthor.displayName}</span>
                   <span aria-hidden="true">·</span>
-                  <span class="ep-quote-day">Day {activeCue.quote.day}</span>
+                  <span class="ep-quote-day">Day {displayedCue.quote.day}</span>
                 </div>
               )}
-              <p class={`ep-caption-text${activeCue.quote ? " is-quote" : ""}`}>
-                {activeCue.quote ? "“" : null}
+              <p class={`ep-caption-text${displayedCue.quote ? " is-quote" : ""}`}>
+                {displayedCue.quote ? "“" : null}
                 {captionSegments.map((seg, i) => {
                   if (seg.kind === "text") {
                     return <span key={i}>{seg.text}</span>;
@@ -837,7 +917,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
                     </span>
                   );
                 })}
-                {activeCue.quote ? "”" : null}
+                {displayedCue.quote ? "”" : null}
               </p>
             </div>
           )}
@@ -845,6 +925,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
 
         {/* 6 Proportional Rectangular Chapter Segments (stay visible on idle) */}
         <nav
+          ref={chapterBarRef}
           class="ep-chapter-bar"
           aria-label="Episode chapters"
           data-testid="episode-chapter-bar"
@@ -853,6 +934,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
             const idx = span.chapter.index;
             const isCurrent = idx === state.chapterIndex;
             const isPast = idx < state.chapterIndex || isEnded;
+            const showTitle = isCurrent || Boolean(wideSegments[idx]);
             const fillPct = isPast
               ? 100
               : isCurrent
@@ -867,6 +949,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
                 style={{ flexGrow: span.chapter.durationSec, flexBasis: 0 }}
                 aria-current={isCurrent ? "step" : undefined}
                 aria-label={`Chapter ${idx}: ${span.chapter.title}`}
+                title={`Chapter ${idx}: ${span.chapter.title}`}
                 data-testid={`chapter-seg-${idx}`}
                 data-chapter-index={idx}
                 data-duration-sec={span.chapter.durationSec}
@@ -874,8 +957,11 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
               >
                 <span class="ep-chapter-seg-head">
                   <span class="ep-chapter-num">{idx}</span>
-                  {isCurrent && (
-                    <span class="ep-chapter-title" data-testid="active-chapter-title">
+                  {showTitle && (
+                    <span
+                      class="ep-chapter-title"
+                      data-testid={isCurrent ? "active-chapter-title" : undefined}
+                    >
                       {span.chapter.title}
                     </span>
                   )}

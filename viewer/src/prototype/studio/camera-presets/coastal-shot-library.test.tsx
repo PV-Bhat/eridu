@@ -265,14 +265,14 @@ afterEach(() => {
 
 /* ───────────────────── 1. Library & coastalPlan(N) Geometry Tests ───────────────────── */
 
-describe("Coastal Shot Library — 12 Director Presets & coastalPlan(N) Semantics", () => {
-  it("defines 12 unique semantic coastal presets covering all signature shots and all 5 Dawn atmospheres", () => {
-    expect(COASTAL_SHOT_LIBRARY).toHaveLength(12);
+describe("Coastal Shot Library — 14 Director & Human-Scale Presets & coastalPlan(N) Semantics", () => {
+  it("defines 14 unique semantic coastal & human-scale presets covering all signature shots and all 5 Dawn atmospheres", () => {
+    expect(COASTAL_SHOT_LIBRARY).toHaveLength(14);
 
     const ids = new Set(COASTAL_SHOT_LIBRARY.map((s) => s.id));
-    expect(ids.size).toBe(12);
+    expect(ids.size).toBe(14);
     expect(COASTAL_SHOT_LIBRARY.map((s) => s.index)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
     ]);
 
     const titles = new Set(COASTAL_SHOT_LIBRARY.map((s) => s.title));
@@ -285,6 +285,8 @@ describe("Coastal Shot Library — 12 Director Presets & coastalPlan(N) Semantic
       "Agent District Macro",
       "Act II Clockwork Dawn Orbit",
       "Wide Coastal Archipelago",
+      "Street Promenade",
+      "Forum Plaza",
     ]) {
       expect(titles.has(requiredTitle)).toBe(true);
     }
@@ -312,6 +314,36 @@ describe("Coastal Shot Library — 12 Director Presets & coastalPlan(N) Semantic
     expect(act2Shot).toBeDefined();
     expect(act2Shot?.act).toBe(2);
     expect(act2Shot?.act2Notice).toBe(ACT2_RECORD_SCOPE_NOTICE);
+
+    // Human-scale low-altitude eye-level presets (street_promenade & forum_plaza)
+    const promenade = getCoastalShotById("street_promenade");
+    const forum = getCoastalShotById("forum_plaza");
+    expect(promenade).toBeDefined();
+    expect(promenade?.title).toBe("Street Promenade");
+    expect(promenade?.distanceMode).toBe("eye_level");
+    expect(promenade?.pitchDeg[0]).toBeLessThanOrEqual(7);
+    expect(forum).toBeDefined();
+    expect(forum?.title).toBe("Forum Plaza");
+    expect(forum?.distanceMode).toBe("eye_level");
+    expect(forum?.pitchDeg[0]).toBeLessThanOrEqual(7);
+  });
+
+  it("keeps human-scale eye-level presets at low altitude across N = 1..140", () => {
+    for (const n of [1, 5, 20, 60, 140]) {
+      const plan = coastalPlan(n, 38, 1337);
+      const promenade = resolveCoastalShotCamera(getCoastalShotById("street_promenade")!, { plan });
+      const forum = resolveCoastalShotCamera(getCoastalShotById("forum_plaza")!, { plan });
+
+      expect(promenade.distanceRange).toEqual([32, 24]);
+      expect(promenade.startPose.pos[1]).toBeGreaterThanOrEqual(3.5);
+      expect(promenade.startPose.pos[1]).toBeLessThanOrEqual(7.5);
+      expect(promenade.endPose.pos[1]).toBeLessThanOrEqual(7.5);
+
+      expect(forum.distanceRange).toEqual([36, 26]);
+      expect(forum.startPose.pos[1]).toBeGreaterThanOrEqual(3.5);
+      expect(forum.startPose.pos[1]).toBeLessThanOrEqual(8);
+      expect(forum.endPose.pos[1]).toBeLessThanOrEqual(8);
+    }
   });
 
   it("scales camera targets and distances accurately across coastalPlan(N) for N = 1..140", () => {
@@ -356,7 +388,7 @@ describe("Coastal Shot Library — 12 Director Presets & coastalPlan(N) Semantic
 /* ───────────────────── 2. EriduStoryboardV1 Export & eridu-cinema-render Parity ───────────────────── */
 
 describe("EriduStoryboardV1 Export & eridu-cinema-render Compatibility", () => {
-  it("exports all 12 shots to strictly valid EriduStoryboardV1 JSON ready for 4K and 1080p capture", () => {
+  it("exports all 14 shots to strictly valid EriduStoryboardV1 JSON ready for 4K and 1080p capture", () => {
     for (const shot of COASTAL_SHOT_LIBRARY) {
       const sb4k = exportCoastalShotStoryboard(shot, {
         runId: "astra-castle-n20-02",
@@ -424,7 +456,7 @@ describe("EriduStoryboardV1 Export & eridu-cinema-render Compatibility", () => {
     expect(lateAct2.act2Day).toBeGreaterThan(100);
   });
 
-  it("exports a full 12-shot multi-scene Coastal Director Reel and valid CLI render commands", () => {
+  it("exports a full 14-shot multi-scene Coastal Director Reel and valid CLI render commands", () => {
     const reel = exportCoastalReelStoryboard(undefined, {
       runId: "astra-castle-n20-02",
       nSeats: 20,
@@ -432,8 +464,8 @@ describe("EriduStoryboardV1 Export & eridu-cinema-render Compatibility", () => {
       fps: 30,
     });
     expect(validateStoryboard(reel).ok).toBe(true);
-    expect(reel.shots).toHaveLength(12);
-    expect(reel.titleCards).toHaveLength(12);
+    expect(reel.shots).toHaveLength(14);
+    expect(reel.titleCards).toHaveLength(14);
 
     const expectedDuration = COASTAL_SHOT_LIBRARY.reduce((sum, s) => sum + s.durationSec, 0);
     expect(getStoryboardDurationSec(reel)).toBe(expectedDuration);
@@ -456,7 +488,7 @@ describe("EriduStoryboardV1 Export & eridu-cinema-render Compatibility", () => {
 /* ───────────────────── 3. CoastalShotPicker DOM & Interaction Tests ───────────────────── */
 
 describe("CoastalShotPicker — Dawn Studio Grid, SVG Wireframes & Actions", () => {
-  it("renders all 12 shot cards with rule-of-thirds/horizon SVG wireframes and strictly ONE Dawn Orange primary CTA", () => {
+  it("renders all 14 shot cards with rule-of-thirds/horizon SVG wireframes and strictly ONE Dawn Orange primary CTA", () => {
     const onApplyShot = vi.fn<(shot: CoastalShotPreset, resolved: ResolvedCoastalShotCamera) => void>();
     const onExportStoryboard = vi.fn<
       (sb: EriduStoryboardV1, json: string, shot: CoastalShotPreset, filename: string) => void
@@ -475,17 +507,17 @@ describe("CoastalShotPicker — Dawn Studio Grid, SVG Wireframes & Actions", () 
     // Header coastalPlan(20) stamp shows exact R = 364m
     expect(findByTestId(root, "csp-plan-stamp")?.textContent).toContain("N=20");
     expect(findByTestId(root, "csp-plan-stamp")?.textContent).toContain("R=364m");
-    expect(findByTestId(root, "csp-plan-stamp")?.textContent).toContain("12 shots");
+    expect(findByTestId(root, "csp-plan-stamp")?.textContent).toContain("14 shots");
 
-    // 12 shot cards and 12 accessible SVG wireframes with rule-of-thirds + horizon sightlines
+    // 14 shot cards and 14 accessible SVG wireframes with rule-of-thirds + horizon sightlines
     const cards = findAll(root, (el) => el.localName === "article" && el.getAttribute("data-shot-id") !== null);
-    expect(cards).toHaveLength(12);
+    expect(cards).toHaveLength(14);
 
     const svgs = findAll(root, (el) => el.localName === "svg" && el.getAttribute("role") === "img");
-    expect(svgs).toHaveLength(12);
-    expect(findAll(root, (el) => el.getAttribute("data-wireframe-thirds") === "true")).toHaveLength(12);
-    expect(findAll(root, (el) => el.getAttribute("data-wireframe-horizon") === "true")).toHaveLength(12);
-    expect(findAll(root, (el) => el.getAttribute("data-wireframe-sightline") === "true")).toHaveLength(12);
+    expect(svgs).toHaveLength(14);
+    expect(findAll(root, (el) => el.getAttribute("data-wireframe-thirds") === "true")).toHaveLength(14);
+    expect(findAll(root, (el) => el.getAttribute("data-wireframe-horizon") === "true")).toHaveLength(14);
+    expect(findAll(root, (el) => el.getAttribute("data-wireframe-sightline") === "true")).toHaveLength(14);
 
     // Blueprint §0: Strictly ONE Dawn Orange primary CTA button visible at rest
     const primaryCtas = findAll(root, (el) => el.getAttribute("data-primary-cta") === "true");

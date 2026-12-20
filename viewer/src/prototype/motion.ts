@@ -160,6 +160,7 @@ const _col = new Color();
 const _hlWhite = new Color(0xffffff);
 const _dimSlate = new Color(0x94a3b8);
 const _pickCenter = new Vector3();
+const _pickCartPt = new Vector3();
 const _pickA = new Vector3();
 const _pickB = new Vector3();
 const _pickRayPt = new Vector3();
@@ -261,6 +262,233 @@ export function cargoKindForGood(good: string): CartCargoKind {
   if (g === "bread" || g === "food") return "cartBread";
   if (g === "cloth" || g === "linen" || g === "furniture") return "cartCloth";
   return "cartWood";
+}
+
+export const ERIDU_DAWN_GOLD_HEX = 0xf0a854;
+export const ERIDU_DAWN_GOLD_SOFT_HEX = 0xf5c06b;
+export const ERIDU_LAPIS_HEX = 0x2e4c8a;
+export const MIN_MAJOR_SHIPMENT_QTY = 500;
+
+export type CivicCompletionKind = "castle_upgrade" | "monument" | "great_house";
+
+export interface CivicCompletionEvent {
+  id: string;
+  kind: CivicCompletionKind;
+  day: number;
+  label: string;
+  targetName?: string;
+  seat?: string;
+  prevValue: number;
+  nextValue: number;
+  colorHex: number;
+}
+
+/**
+ * Pure empirical detector comparing consecutive recorded frames on the same run.
+ * Never fires on run switches (`sourceId` change), topology changes, backward seeks,
+ * same-day updates, or direct jumps (`dayGap > 2`).
+ */
+export function detectCivicCompletionEvents(
+  prevFrame: ResearchDayFrame | null | undefined,
+  nextFrame: ResearchDayFrame | null | undefined,
+): CivicCompletionEvent[] {
+  if (!prevFrame || !nextFrame) return [];
+  if (prevFrame.sourceId !== nextFrame.sourceId) return [];
+  if (prevFrame.agentCount !== nextFrame.agentCount) return [];
+  const dayGap = nextFrame.day - prevFrame.day;
+  if (!(dayGap > 0 && dayGap <= 2)) return [];
+
+  const events: CivicCompletionEvent[] = [];
+
+  // 1. Citadel level upgrade
+  const prevCastleLvl = Number(prevFrame.castle?.level ?? 0);
+  const nextCastleLvl = Number(nextFrame.castle?.level ?? 0);
+  if (Number.isFinite(prevCastleLvl) && Number.isFinite(nextCastleLvl) && nextCastleLvl > prevCastleLvl) {
+    events.push({
+      id: `castle-up-${nextFrame.day}-L${nextCastleLvl}`,
+      kind: "castle_upgrade",
+      day: nextFrame.day,
+      label: `Citadel L${nextCastleLvl}`,
+      targetName: "castle",
+      prevValue: prevCastleLvl,
+      nextValue: nextCastleLvl,
+      colorHex: ERIDU_DAWN_GOLD_SOFT_HEX,
+    });
+  }
+
+  // 2. Newly completed civic monuments (multiset diff so duplicate kinds are tracked accurately)
+  const normKey = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  const prevMonCounts = new Map<string, number>();
+  const prevMon = prevFrame.castle?.monumentsBuilt ?? [];
+  for (let i = 0; i < prevMon.length; i++) {
+    const k = normKey(prevMon[i] ?? "");
+    if (!k) continue;
+    prevMonCounts.set(k, (prevMonCounts.get(k) ?? 0) + 1);
+  }
+  const seenNextMonCounts = new Map<string, number>();
+  const nextMon = nextFrame.castle?.monumentsBuilt ?? [];
+  for (let i = 0; i < nextMon.length; i++) {
+    const raw = (nextMon[i] ?? "").trim();
+    const k = normKey(raw);
+    if (!k) continue;
+    const prevCnt = prevMonCounts.get(k) ?? 0;
+    const nextCnt = (seenNextMonCounts.get(k) ?? 0) + 1;
+    seenNextMonCounts.set(k, nextCnt);
+    if (nextCnt > prevCnt) {
+      events.push({
+        id: `monument-${nextFrame.day}-${k}-${nextCnt}`,
+        kind: "monument",
+        day: nextFrame.day,
+        label: raw,
+        targetName: raw,
+        prevValue: prevCnt,
+        nextValue: nextCnt,
+        colorHex: ERIDU_DAWN_GOLD_HEX,
+      });
+    }
+  }
+
+  // 3. Newly completed Great Houses per district
+  const prevGreatHouses = new Map<string, number>();
+  const prevAgents = prevFrame.agents ?? [];
+  for (let i = 0; i < prevAgents.length; i++) {
+    const a = prevAgents[i]!;
+    prevGreatHouses.set(a.seat, Number(a.roles?.["great house"]?.count ?? 0));
+  }
+  const nextAgents = nextFrame.agents ?? [];
+  for (let i = 0; i < nextAgents.length; i++) {
+    const a = nextAgents[i]!;
+    const nextCnt = Number(a.roles?.["great house"]?.count ?? 0);
+    const prevCnt = prevGreatHouses.get(a.seat) ?? 0;
+    if (Number.isFinite(nextCnt) && Number.isFinite(prevCnt) && nextCnt > prevCnt) {
+      events.push({
+        id: `great-house-${nextFrame.day}-${a.seat}`,
+        kind: "great_house",
+        day: nextFrame.day,
+        label: `Great House · ${a.displayName || a.seat}`,
+        seat: a.seat,
+        prevValue: prevCnt,
+        nextValue: nextCnt,
+        colorHex: ERIDU_DAWN_GOLD_SOFT_HEX,
+      });
+    }
+  }
+
+  return events;
+}
+
+export type ShipmentConvoyTier = "routine" | "major" | "monument";
+
+export interface ShipmentConvoyStyle {
+  tier: ShipmentConvoyTier;
+  scaleMult: number;
+  bodyTintHex: number;
+  metalTintHex: number;
+  emissiveTintHex: number;
+  escortLantern: boolean;
+  lanternColorHex: number;
+  lanternScale: number;
+}
+
+export const SHIPMENT_CONVOY_STYLE: Readonly<Record<ShipmentConvoyTier, ShipmentConvoyStyle>> = {
+  routine: {
+    tier: "routine",
+    scaleMult: 1.0,
+    bodyTintHex: 0xffffff,
+    metalTintHex: 0xffffff,
+    emissiveTintHex: 0xffffff,
+    escortLantern: false,
+    lanternColorHex: ERIDU_DAWN_GOLD_SOFT_HEX,
+    lanternScale: 0,
+  },
+  major: {
+    tier: "major",
+    scaleMult: 1.08,
+    bodyTintHex: ERIDU_DAWN_GOLD_SOFT_HEX,
+    metalTintHex: ERIDU_DAWN_GOLD_HEX,
+    emissiveTintHex: 0xffe0a3,
+    escortLantern: true,
+    lanternColorHex: ERIDU_DAWN_GOLD_SOFT_HEX,
+    lanternScale: 0.78,
+  },
+  monument: {
+    tier: "monument",
+    scaleMult: 1.15,
+    bodyTintHex: ERIDU_LAPIS_HEX,
+    metalTintHex: ERIDU_DAWN_GOLD_HEX,
+    emissiveTintHex: 0xffd888,
+    escortLantern: true,
+    lanternColorHex: ERIDU_DAWN_GOLD_HEX,
+    lanternScale: 1.02,
+  },
+};
+
+const MONUMENT_TARGET_RE = /\b(castle|citadel|monument|watchtower|great[\s_-]?house|public[\s_-]?work|temple|town[\s_-]?hall|church)\b/i;
+
+export type ClassifiableCartTrip = CartTrip & {
+  isMonumentContribution?: boolean;
+  kind?: string;
+  to?: string;
+  target?: string;
+  reason?: string;
+};
+
+/**
+ * Compute the top-15% recorded delivery threshold for the day (floored at 500 units
+ * so sparse low-volume early days never falsely elevate routine carts).
+ */
+export function computeMajorShipmentThreshold(
+  frame: Pick<ResearchDayFrame, "carts"> | null | undefined,
+): number {
+  const carts = frame?.carts;
+  if (!carts || carts.length === 0) return MIN_MAJOR_SHIPMENT_QTY;
+  const qtys: number[] = [];
+  for (let i = 0; i < carts.length; i++) {
+    const q = carts[i]?.qty;
+    if (typeof q === "number" && Number.isFinite(q) && q > 0) qtys.push(q);
+  }
+  if (qtys.length === 0) return MIN_MAJOR_SHIPMENT_QTY;
+  qtys.sort((a, b) => b - a);
+  const cutoffIdx = Math.max(0, Math.ceil(qtys.length * 0.15) - 1);
+  return Math.max(MIN_MAJOR_SHIPMENT_QTY, qtys[cutoffIdx]!);
+}
+
+/**
+ * Pure classifier distinguishing monument/Citadel-bound convoys and high-volume
+ * major economic deliveries from routine carts using strictly recorded frame data.
+ */
+export function classifyShipmentConvoy(
+  cart: ClassifiableCartTrip,
+  frame: Pick<ResearchDayFrame, "carts"> | null | undefined,
+  majorThreshold?: number,
+): ShipmentConvoyTier {
+  if (cart.isMonumentContribution === true) return "monument";
+  if (cart.toKind === "castle") return "monument";
+  const targetStr = `${cart.toSeat ?? ""} ${cart.to ?? ""} ${cart.target ?? ""}`;
+  if (MONUMENT_TARGET_RE.test(targetStr)) return "monument";
+  const metaStr = `${cart.kind ?? ""} ${cart.reason ?? ""} ${cart.label ?? ""}`;
+  if (
+    cart.fromSeat !== "castle" &&
+    MONUMENT_TARGET_RE.test(metaStr) &&
+    !/\bfrom\s+(castle|citadel)\b/i.test(metaStr)
+  ) {
+    return "monument";
+  }
+  if (cart.legs) {
+    for (let i = 0; i < cart.legs.length; i++) {
+      const cause = cart.legs[i]?.cause;
+      if (cause && MONUMENT_TARGET_RE.test(cause)) return "monument";
+    }
+  }
+
+  const threshold =
+    typeof majorThreshold === "number" && Number.isFinite(majorThreshold)
+      ? majorThreshold
+      : computeMajorShipmentThreshold(frame);
+  if (typeof cart.qty === "number" && Number.isFinite(cart.qty) && cart.qty >= threshold) {
+    return "major";
+  }
+  return "routine";
 }
 
 /**
@@ -506,6 +734,8 @@ interface ActiveCart {
   laneOffset: number;
   /** Vivid data-viz Trade-lens route color (kept intact for Trade vector overlays). */
   goodColorHex: number;
+  /** Recorded convoy prominence tier (`routine` | `major` | `monument`). */
+  convoyTier: ShipmentConvoyTier;
   worldX: number;
   worldY: number;
   worldZ: number;
@@ -1252,6 +1482,16 @@ export function createCityMotion(
   }
 
   const _white = new Color(0xffffff);
+  const _fallbackLampOffset = new Vector3(0, 1.35, 0.85);
+  const _convoyBodyCol = new Color();
+  const _convoyMetalCol = new Color();
+  const _convoyEmissiveCol = new Color();
+  // Slightly lifted lapis tint for 3D albedo multiplication so cedar/linen textures stay luminous & readable.
+  const _monumentBodyTint = new Color(0x6e90cf);
+  const _majorBodyTint = new Color(ERIDU_DAWN_GOLD_SOFT_HEX);
+  const _grandMetalTint = new Color(ERIDU_DAWN_GOLD_HEX);
+  const _majorEmissiveTint = new Color(0xffe0a3);
+  const _monumentEmissiveTint = new Color(0xffd888);
 
   const leveledCartPools: LeveledCartPool[] = [];
   const loads = new Map<Freight,InstancedMesh>();
@@ -2260,6 +2500,7 @@ export function createCityMotion(
 
     const chosenFreight = selectBalancedTrips(freightTrips, targetFreightCap, machineEraVisual.active);
     const chosenRiders = selectBalancedTrips(peerGiftTrips, targetRiderCap, false);
+    const majorShipmentThreshold = computeMajorShipmentThreshold(frame);
 
     // Route real inter-agent signal couriers onto horseback riders when no peer gift carts fired today (100% real observer facts!)
     if (chosenRiders.length === 0 && frame.signalEdges.length > 0) {
@@ -2352,6 +2593,7 @@ export function createCityMotion(
         escapeTimer: 0,
         laneOffset: lane,
         goodColorHex: commodityHexFor(trip.good, 0xf59e0b),
+        convoyTier: classifyShipmentConvoy(trip, frame, majorShipmentThreshold),
         worldX: sample.x,
         worldY: roadElevationAt(sample.x, sample.z),
         worldZ: sample.z,
@@ -3880,8 +4122,8 @@ export function createCityMotion(
 
     // Zero-alloc count reset across all 10 Sumer-Steampunk cart level pools (`L1 → L10`)
     _levelCounts.fill(0);
-    // Moving additive convoy headlight flares disabled along avenues for clean visual calm.
-    const showLanterns = false;
+    // Warm Dawn-gold escort lanterns appear ONLY on recorded major & monument/Citadel-bound convoys (routine carts stay calm).
+    const showLanterns = !analysisHideTraffic && currentAltitude < 225;
     const showSteam = !analysisHideTraffic && currentAltitude < 225;
     const zoomLift = cartZoomScaleLift();
     for (const load of loads.values()) load.count=0;
@@ -3932,8 +4174,17 @@ export function createCityMotion(
       c.worldY = y;
 
       const isSel = selectedCartId === c.trip.id;
+      const convoySpec = SHIPMENT_CONVOY_STYLE[c.convoyTier];
+      const tierScale =
+        isSel || c.convoyTier === "routine"
+          ? 1.0
+          : asset.isRail
+            ? 1 + (convoySpec.scaleMult - 1) * 0.35
+            : baseY > 0.12
+              ? 1 + (convoySpec.scaleMult - 1) * 0.5
+              : convoySpec.scaleMult;
       // `0.94×` at street close-up locks L9/L10 rail wheels (`±0.583u`) squarely onto the 3D brass rails; gentle far-zoom lift preserves wide-shot readability!
-      const sc = baseY>.12 ? .94 : (isSel ? 1.24 : 0.94) * zoomLift;
+      const sc = (baseY>.12 ? .94 : (isSel ? 1.24 : 0.94) * zoomLift) * tierScale;
       _pos.set(c.worldX, y, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
       if (pitchRad !== 0) {
@@ -3949,17 +4200,33 @@ export function createCityMotion(
 
       pool.body.setMatrixAt(idx, _mat4);
       pool.metal.setMatrixAt(idx, _mat4);
-      const lamp=convoyLights[lvlIdx];
-      if (lamp && showLanterns && lanternIdx < MAX_CARTS) {
-        const pulse=sc*(.96 + .08*Math.sin(simClock*4 + c.runtimeId*1.3));
+      if (c.convoyTier === "monument") {
+        _convoyBodyCol.copy(_monumentBodyTint);
+        _convoyMetalCol.copy(_grandMetalTint);
+        _convoyEmissiveCol.copy(_monumentEmissiveTint);
+      } else if (c.convoyTier === "major") {
+        _convoyBodyCol.copy(_majorBodyTint);
+        _convoyMetalCol.copy(_grandMetalTint);
+        _convoyEmissiveCol.copy(_majorEmissiveTint);
+      } else {
+        _convoyBodyCol.copy(_white);
+        _convoyMetalCol.copy(_white);
+        _convoyEmissiveCol.copy(_white);
+      }
+      pool.body.setColorAt(idx, _convoyBodyCol);
+      pool.metal.setColorAt(idx, _convoyMetalCol);
+      if (convoySpec.escortLantern && showLanterns && lanternIdx < MAX_CARTS) {
+        const lamp = convoyLights[lvlIdx] ?? _fallbackLampOffset;
+        const pulse = sc * convoySpec.lanternScale * (0.94 + 0.08 * Math.sin(simClock * 2.8 + c.runtimeId * 1.3));
         _pos.copy(lamp).applyMatrix4(_mat4);
-        loadMatrix.makeScale(pulse,pulse,pulse).setPosition(_pos);
+        loadMatrix.makeScale(pulse, pulse, pulse).setPosition(_pos);
         convoyLanternMesh.setMatrixAt(lanternIdx++, loadMatrix);
       }
       const load=loadFor(c.trip.good);
       load.setMatrixAt(load.count++,loadMatrix.multiplyMatrices(_mat4,pool.mount));
       if (pool.emissive) {
         pool.emissive.setMatrixAt(idx, _mat4);
+        pool.emissive.setColorAt(idx, _convoyEmissiveCol);
       }
       _levelCounts[lvlIdx] = idx + 1;
 
@@ -4086,7 +4353,12 @@ export function createCityMotion(
       if (cnt > 0 || prevCnt > 0) {
         pool.body.instanceMatrix.needsUpdate = true;
         pool.metal.instanceMatrix.needsUpdate = true;
-        if (pool.emissive) pool.emissive.instanceMatrix.needsUpdate = true;
+        if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
+        if (pool.metal.instanceColor) pool.metal.instanceColor.needsUpdate = true;
+        if (pool.emissive) {
+          pool.emissive.instanceMatrix.needsUpdate = true;
+          if (pool.emissive.instanceColor) pool.emissive.instanceColor.needsUpdate = true;
+        }
       }
     }
     lastUploadedCartZoomLift = zoomLift;
@@ -6565,7 +6837,7 @@ export function createCityMotion(
     if (analysisHideTraffic) return null;
     let bestId: string | null = null;
     let bestDistSq = 3.2 * 3.2;
-    const p = new Vector3();
+    const p = _pickCartPt;
     for (const c of activeCarts) {
       if (!c.visible) continue;
       p.set(c.worldX, c.worldY + 0.85, c.worldZ);

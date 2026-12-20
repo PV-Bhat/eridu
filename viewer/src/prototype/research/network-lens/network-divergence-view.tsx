@@ -400,7 +400,7 @@ export function NetworkDivergenceView({
                       onOpenDayLens(activeShowcase.runId, activeShowcase.day, col.layer.lensTarget, col.topHubSeat)
                     }
                   >
-                    Lens ↗
+                    Lens ›
                   </button>
                 )}
               </div>

@@ -250,8 +250,8 @@ export function DeckComparisonDrawer({
           <div className="dcd-title-row">
             <h2 className="dcd-title">Compare citizens</h2>
             <span className="dcd-slot-meta" aria-live="polite">
-              {selectedCards.length} of {maxSlots} compared
-              {day !== undefined ? ` · Day ${day}` : ""}
+              <span className="dcd-num">{selectedCards.length}</span> of <span className="dcd-num">{maxSlots}</span> compared
+              {day !== undefined ? <> · Day <span className="dcd-num">{day}</span></> : null}
               {act2 ? " · Rules running" : ""}
             </span>
           </div>
@@ -363,7 +363,7 @@ export function DeckComparisonDrawer({
                             </strong>
                           </div>
                           <span className="dcd-agent-sub">
-                            #{card.rank} of {card.totalAgents} · {card.industryRole}
+                            <span className="dcd-num">#{card.rank}</span> of <span className="dcd-num">{card.totalAgents}</span> · {card.industryRole}
                           </span>
                         </div>
                       </div>
@@ -524,7 +524,7 @@ export function DeckComparisonDrawer({
                     <div className="dcd-good-meta">
                       <span className="dcd-good-name">{row.label}</span>
                       <span className="dcd-good-spread">
-                        {row.spread > 0 ? `Δ ${compactNumber(row.spread)}` : row.maxQty > 0 ? "Even" : "None"}
+                        {row.spread > 0 ? <span className="dcd-num">{`Δ ${compactNumber(row.spread)}`}</span> : row.maxQty > 0 ? "Even" : "None"}
                       </span>
                     </div>
                   </div>

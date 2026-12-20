@@ -515,7 +515,7 @@
   color: var(--muted-foreground);
 }
 
-/* The ONE Dawn Orange primary CTA (dark ink on Dawn Orange in both themes) */
+/* Secondary outlined action (keeps RunDiffView as the single filled Dawn Orange CTA on the diff tab) */
 .svm-open-pair-cta {
   appearance: none;
   display: inline-flex;
@@ -527,18 +527,18 @@
   padding: 6px 13px;
   border: 1px solid var(--dawn-orange);
   border-radius: var(--radius-sm, 3px);
-  background-color: var(--dawn-orange);
-  color: #1e1914;
+  background: transparent;
+  color: var(--ink);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
-  transition: filter 120ms var(--ease-atlas);
+  transition: background-color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
 }
 
 .svm-open-pair-cta:hover {
-  filter: brightness(1.06);
+  background: color-mix(in srgb, var(--dawn-orange) 10%, transparent);
 }
 
 .svm-open-pair-cta-sub {

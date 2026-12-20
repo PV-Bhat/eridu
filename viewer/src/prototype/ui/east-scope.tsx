@@ -1,5 +1,5 @@
 /**
- * OpenERiDU — Shared East Sheet Scope Bar & Collapsed Tab (Sprint 5 §3.3)
+ * Open Eridu — Shared East Sheet Scope Bar & Collapsed Tab (Sprint 5 §3.3)
  *
  * - `EastScopeBar`: sits at the top of both AgentInspectorDrawer and ConversationRail.
  *   In Agents lens: two-segment control `[crest Ruby] [All agents 252]`.

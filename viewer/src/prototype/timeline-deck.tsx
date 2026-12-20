@@ -15,6 +15,8 @@ import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fmtStat } from "./brand";
+import { agentName } from "../names";
+import { getAgentColorIdentity } from "./agent-palette";
 import { formatAct2TradeNotice } from "./corpus-facts";
 import { isResearchDayCached } from "./run-adapter";
 import { COMMODITY_HEX, type AfterlifePoint, type AfterlifeSeries, type ResearchDayFrame, type TimelineMilestone } from "./types";
@@ -324,6 +326,53 @@ export interface BottomTimelineDeckProps {
 /* ────────────────────────────────────────────────────────────────────────── */
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** Enrich bare seat IDs (e.g. `S13`, `Agent-14`) inside milestone/notification copy with house name alongside seat ID. */
+export function formatNamedAgentText(
+  text: string,
+  agents?: ReadonlyArray<{ seat: string; index: number }>,
+): string {
+  if (!text || !agents || agents.length === 0) return text;
+  const bySeat = new Map<string, string>();
+  const byAgentId = new Map<string, { nickname: string; seatId: string }>();
+  for (const a of agents) {
+    const nick = getAgentColorIdentity(a.seat, a.index).nickname;
+    const seatId = agentName(a.seat);
+    const label = nick === seatId ? nick : `${nick} (${seatId})`;
+    bySeat.set(a.seat, label);
+    byAgentId.set(seatId, { nickname: nick, seatId });
+  }
+  return text
+    .replace(/\bS\d+\b/g, (m) => bySeat.get(m) ?? m)
+    .replace(/\bAgent-(\d+)\b/g, (full, _n, offset, str) => {
+      // Avoid double-wrapping when already inside `Name (Agent-N)`
+      const before = offset > 0 ? str.slice(Math.max(0, offset - 2), offset) : "";
+      if (before.endsWith("(")) return full;
+      const hit = byAgentId.get(full);
+      if (!hit || hit.nickname === hit.seatId) return full;
+      return `${hit.nickname} (${hit.seatId})`;
+    });
+}
+
+/** Resolve a human-readable followed agent label ensuring house name + canonical seat ID appear together. */
+function formatFollowedLabel(
+  raw: string | null | undefined,
+  agents?: ReadonlyArray<{ seat: string; index: number }>,
+): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!agents || agents.length === 0) return trimmed;
+  if (/\(Agent-\d+\)/.test(trimmed)) return trimmed;
+  const matched = agents.find((a) => {
+    const nick = getAgentColorIdentity(a.seat, a.index).nickname;
+    return a.seat === trimmed || agentName(a.seat) === trimmed || nick === trimmed;
+  });
+  if (!matched) return trimmed;
+  const nick = getAgentColorIdentity(matched.seat, matched.index).nickname;
+  const sid = agentName(matched.seat);
+  return nick === sid ? nick : `${nick} (${sid})`;
+}
 
 /** Returns `summary` only when it adds distinct information beyond `label` (avoids "Signals Signals ON"). */
 export function dedupeFilterChipSummary(label: string, summary?: string | null): string | null {
@@ -787,6 +836,8 @@ interface DeckLaneProps {
   onSnapLiveFrontier?: () => void;
   /** Called when clicking a timeline drama marker diamond (camera swoop + audio chime). */
   onMilestoneClick?: (milestone: TimelineMilestone, drama: SoundMilestoneKind) => void;
+  /** Optional active frame agents used to enrich milestone tooltips with house names alongside seat IDs. */
+  agents?: ReadonlyArray<{ seat: string; index: number }>;
   /** Custom key handling (return true when handled). */
   onKey?: (key: string, cur: number) => boolean;
 }
@@ -796,7 +847,7 @@ function DeckLane(props: DeckLaneProps) {
     uid, variant, startDay, endDay, value, curve, milestones = [], disabled, paused,
     ariaLabel, valueText, resetKey, message, startCap, endCap, laneRef, renderTip, onScrub,
     onScrubbingChange, onDragDayChange,
-    liveFrontierDay = null, onSnapLiveFrontier, onMilestoneClick, onKey,
+    liveFrontierDay = null, onSnapLiveFrontier, onMilestoneClick, agents, onKey,
   } = props;
   const elRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
@@ -1062,7 +1113,7 @@ function DeckLane(props: DeckLaneProps) {
               style={`left:${pct.toFixed(3)}%`}
               tabIndex={disabled ? -1 : 0}
               disabled={disabled}
-              aria-label={`Jump to ${MILESTONE_ICON[drama]} milestone Day ${m.day}: ${m.title}`}
+              aria-label={`Jump to ${MILESTONE_ICON[drama]} milestone Day ${m.day}: ${formatNamedAgentText(m.title, agents)}`}
               onPointerDown={(e) => e.stopPropagation()}
               onPointerEnter={() => { if (!draggingRef.current) setHover({ day: m.day, milestone: m }); }}
               onPointerMove={(e) => { if (!draggingRef.current) e.stopPropagation(); }}
@@ -1105,8 +1156,8 @@ function DeckLane(props: DeckLaneProps) {
             return (
               <>
                 <em class={`etd-tip-kind k-${hover.milestone.kind} d-${drama}`}>{MILESTONE_ICON[drama]} · Day {hover.milestone.day}</em>
-                <b>{hover.milestone.title}</b>
-                <span>{hover.milestone.detail}</span>
+                <b>{formatNamedAgentText(hover.milestone.title, agents)}</b>
+                <span>{formatNamedAgentText(hover.milestone.detail, agents)}</span>
                 <em class="etd-tip-cta">Click to jump &amp; inspect</em>
               </>
             );
@@ -2321,18 +2372,27 @@ function SectorBreakdown({
         <div class="etd-sector-panel">
           <h5>Top agent wealth <small>{act === "act2" ? `Frozen D${totalDays} snapshot` : `Day ${frame.day}`} · {frame.agentCount} agents</small></h5>
           <ul>
-            {data.agents.map((a, i) => (
-              <li key={a.seat}>
-                <span class="etd-hlabel"><i class="etd-rank">{i + 1}</i>{a.displayName}</span>
-                <span class="etd-htrack">
-                  <i
-                    class="etd-hbar wealth"
-                    style={`width:${((Math.abs(a.wealth) / data.maxW) * 100).toFixed(2)}%;--agent:#${a.colorHex.toString(16).padStart(6, "0")}`}
-                  />
-                </span>
-                <b>{fmtStat(a.wealth)}</b>
-              </li>
-            ))}
+            {data.agents.map((a, i) => {
+              const ident = getAgentColorIdentity(a.seat, a.index);
+              const seatId = agentName(a.seat);
+              const showSeatId = seatId !== ident.nickname;
+              return (
+                <li key={a.seat} title={`${ident.nickname}${showSeatId ? ` (${seatId})` : ""}`}>
+                  <span class="etd-hlabel">
+                    <i class="etd-rank">{i + 1}</i>
+                    <span class="etd-hname">{ident.nickname}</span>
+                    {showSeatId && <span class="etd-seat-id">{seatId}</span>}
+                  </span>
+                  <span class="etd-htrack">
+                    <i
+                      class="etd-hbar wealth"
+                      style={`width:${((Math.abs(a.wealth) / data.maxW) * 100).toFixed(2)}%;--agent:${ident.baseHex}`}
+                    />
+                  </span>
+                  <b>{fmtStat(a.wealth)}</b>
+                </li>
+              );
+            })}
           </ul>
         </div>
       </div>
@@ -2722,9 +2782,9 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
         />
       )}
 
-      {/* ── Tier 1: Archival Atlas South Chronometer Control Strip (Time & Era ONLY) ── */}
+      {/* ── Tier 1: Calm 3-Group South Chronometer (Playback | Analysis | Presentation) ── */}
       <div class="etd-topbar">
-        <div class="etd-tb-left">
+        <div class="etd-group etd-group--playback" role="group" aria-label="Playback controls">
           {activeFilterChip && !activeFilterChip.legendOpen && (() => {
             const chipSummary = dedupeFilterChipSummary(activeFilterChip.label, activeFilterChip.summary);
             return (
@@ -2808,7 +2868,6 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             </Button>
           </div>
 
-          {/* Sprint 7 (§1.3 & §8.2): Score, Act II multiplier, and Day 100 layout tag live beside the day they describe */}
           {!hideScoreReadout && (
             <div class="etd-score-strip" aria-live="polite">
               <span class="etd-score-val" data-act2-score="dock">
@@ -2833,7 +2892,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
 
           {isLiveRun && !inAct2 && !loadFailed && (
             <Button
-              variant={followingLive ? "warm" : "outline"}
+              variant="outline"
               size="xs"
               className="etd-live-btn"
               onClick={() => {
@@ -2852,8 +2911,27 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             </Button>
           )}
 
-          <Separator orientation="vertical" />
+          {showReplay && onReplay && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="etd-reset-btn"
+              disabled={transportDisabled}
+              onClick={onReplay}
+              title="Reset day"
+              aria-label="Reset day"
+            >
+              ⟲
+            </Button>
+          )}
+        </div>
 
+        {/* Visually-hidden LLM-calls telemetry anchor preserved for automated audits */}
+        <span class="etd-sr-only" data-telem="act2-llm-calls">{llmCallsText}</span>
+
+        <Separator orientation="vertical" className="etd-group-sep" />
+
+        <div class="etd-group etd-group--analysis" role="group" aria-label="Analysis controls">
           <ToggleGroup label="Playback speed" className="etd-speeds-tg">
             {speeds.map((s) => (
               <ToggleGroupItem
@@ -2868,6 +2946,96 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             ))}
           </ToggleGroup>
 
+          {/* Dramatic Day-100 "Inference Shutoff" Act I | Act II Gate */}
+          {!hasAct2 && resolvedShowcaseBadge ? (
+            <span class="etd-showcase-stamp" role="status" title="Classic ERiDU handcrafted L1–L10 architectural showcase city">
+              {resolvedShowcaseBadge}
+            </span>
+          ) : (
+            <div class={`etd-era-control${inAct2 ? " is-act2" : ""}`}>
+              <ToggleGroup label="Simulation era" className="etd-era-tg">
+                <ToggleGroupItem
+                  pressed={!inAct2}
+                  disabled={transportDisabled}
+                  onClick={() => { if (inAct2) exitAct2(); }}
+                  title={`Act I — Agents playing (Days 1 → ${safeTotal})`}
+                  className="etd-era-act1"
+                >
+                  {inAct2 ? (
+                    <>
+                      <span class="etd-act-long">← Agents playing</span>
+                      <span class="etd-act-short">Act I</span>
+                    </>
+                  ) : "Act I"}
+                </ToggleGroupItem>
+                <span class="etd-era-gate-mark" aria-hidden="true" title={`Day ${safeTotal} Inference Shutoff threshold`}>
+                  D{safeTotal}
+                </span>
+                {!hasAct2 && !isLiveRun && canTriggerAfterlife && onTriggerAfterlife ? (
+                  <ToggleGroupItem
+                    pressed={false}
+                    warm
+                    disabled={transportDisabled || afterlifeTriggerRunning}
+                    onClick={onTriggerAfterlife}
+                    title={`Day ${safeTotal} — the last thought. Run continuation on code alone (D${safeTotal} → D400)`}
+                    className="etd-era-act2"
+                  >
+                    {afterlifeTriggerRunning ? "Starting…" : "Run Act II"}
+                  </ToggleGroupItem>
+                ) : (
+                  <ToggleGroupItem
+                    pressed={inAct2}
+                    warm
+                    disabled={(!hasAct2 && !inAct2) || transportDisabled}
+                    onClick={() => { if (!inAct2) enterAct2(); }}
+                    title={
+                      hasAct2
+                        ? `Day ${safeTotal} — the last thought → Running on code alone (D${safeTotal} → D${act2TargetDay} · ${gateStatus.text})`
+                        : "No continuation recorded for this run"
+                    }
+                    className="etd-era-act2"
+                  >
+                    {inAct2 ? "Code Alone" : "Agents Removed"}
+                  </ToggleGroupItem>
+                )}
+              </ToggleGroup>
+              {(act2Blocked || gateStatus.retry) && onRetryAfterlife && (
+                <Button
+                  variant="destructive"
+                  size="xs"
+                  onClick={onRetryAfterlife}
+                  aria-label={`${gateStatus.retry ?? "Retry"} continuation data`}
+                >
+                  {gateStatus.retry ?? "Retry"}
+                </Button>
+              )}
+            </div>
+          )}
+
+          {onStudy && <Button variant="ghost" size="sm" className="etd-study-btn" aria-expanded={studyOpen}
+            onClick={onStudy} title="Pin a day, compare districts and inspect the ledger">Study day</Button>}
+          <Button
+            variant="outline"
+            size="sm"
+            className="etd-prod-toggle"
+            aria-expanded={barsOpen}
+            aria-controls={stageId}
+            onClick={() => setBarsOpen(!barsOpen)}
+            title="Toggle the Economic Production bar graph & cross-lab comparison"
+          >
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+              <rect x="1.5" y="8" width="3" height="6.5" rx="0.4" fill="currentColor" />
+              <rect x="6.5" y="4.5" width="3" height="10" rx="0.4" fill="currentColor" />
+              <rect x="11.5" y="1.5" width="3" height="13" rx="0.4" fill="currentColor" />
+            </svg>
+            <span>Production</span>
+            <ChevronDownIcon open={barsOpen} className="etd-caret" />
+          </Button>
+        </div>
+
+        <Separator orientation="vertical" className="etd-group-sep" />
+
+        <div class="etd-group etd-group--presentation" role="group" aria-label="Presentation controls">
           {(onStartStoryWalkthrough || onSelectCameraPreset || onToggleCinematicTour || onToggleFollowAgent || onResetFreeOrbit || (tourCount > 0 && onStepTour)) && (
             <div class="etd-tour-wrap" ref={tourMenuRef}>
               <Button
@@ -2936,7 +3104,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                           <span class="etd-tour-mark" aria-hidden="true" />
                           <span class="etd-tour-txt">
                             <b>Follow Agent</b>
-                            <small>{followAgentActive && followedAgentLabel ? `Tracking ${followedAgentLabel}` : "Lock camera onto a citizen POV"}</small>
+                            <small>{followAgentActive && followedAgentLabel ? `Tracking ${formatFollowedLabel(followedAgentLabel, frame?.agents)}` : "Lock camera onto a citizen POV"}</small>
                           </span>
                           <kbd class="etd-kbd">F</kbd>
                           {followAgentActive && <span class="etd-tour-check" aria-hidden="true">✓</span>}
@@ -3066,113 +3234,6 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             )}
           </Button>
 
-          {showReplay && onReplay && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="etd-reset-btn"
-              disabled={transportDisabled}
-              onClick={onReplay}
-              title="Reset day"
-              aria-label="Reset day"
-            >
-              ⟲
-            </Button>
-          )}
-        </div>
-
-        {/* Visually-hidden LLM-calls telemetry anchor preserved for automated audits */}
-        <span class="etd-sr-only" data-telem="act2-llm-calls">{llmCallsText}</span>
-
-        <div class="etd-tb-right">
-          {/* Dramatic Day-100 "Inference Shutoff" Act I | Act II Gate */}
-          {!hasAct2 && resolvedShowcaseBadge ? (
-            <span class="etd-showcase-stamp" role="status" title="Classic ERiDU handcrafted L1–L10 architectural showcase city">
-              {resolvedShowcaseBadge}
-            </span>
-          ) : (
-            <div class={`etd-era-control${inAct2 ? " is-act2" : ""}`}>
-              <ToggleGroup label="Simulation era" className="etd-era-tg">
-                <ToggleGroupItem
-                  pressed={!inAct2}
-                  disabled={transportDisabled}
-                  onClick={() => { if (inAct2) exitAct2(); }}
-                  title={`Act I — Agents playing (Days 1 → ${safeTotal})`}
-                  className="etd-era-act1"
-                >
-                  {inAct2 ? (
-                    <>
-                      <span class="etd-act-long">← Agents playing</span>
-                      <span class="etd-act-short">Act I</span>
-                    </>
-                  ) : "Act I"}
-                </ToggleGroupItem>
-                <span class="etd-era-gate-mark" aria-hidden="true" title={`Day ${safeTotal} Inference Shutoff threshold`}>
-                  D{safeTotal}
-                </span>
-                {!hasAct2 && !isLiveRun && canTriggerAfterlife && onTriggerAfterlife ? (
-                  <ToggleGroupItem
-                    pressed={false}
-                    warm
-                    disabled={transportDisabled || afterlifeTriggerRunning}
-                    onClick={onTriggerAfterlife}
-                    title={`Day ${safeTotal} — the last thought. Run continuation on code alone (D${safeTotal} → D400)`}
-                    className="etd-era-act2"
-                  >
-                    {afterlifeTriggerRunning ? "Starting…" : "Run Act II"}
-                  </ToggleGroupItem>
-                ) : (
-                  <ToggleGroupItem
-                    pressed={inAct2}
-                    warm
-                    disabled={(!hasAct2 && !inAct2) || transportDisabled}
-                    onClick={() => { if (!inAct2) enterAct2(); }}
-                    title={
-                      hasAct2
-                        ? `Day ${safeTotal} — the last thought → Running on code alone (D${safeTotal} → D${act2TargetDay} · ${gateStatus.text})`
-                        : "No continuation recorded for this run"
-                    }
-                    className="etd-era-act2"
-                  >
-                    {inAct2 ? "Code Alone" : "Agents Removed"}
-                  </ToggleGroupItem>
-                )}
-              </ToggleGroup>
-              {(act2Blocked || gateStatus.retry) && onRetryAfterlife && (
-                <Button
-                  variant="destructive"
-                  size="xs"
-                  onClick={onRetryAfterlife}
-                  aria-label={`${gateStatus.retry ?? "Retry"} continuation data`}
-                >
-                  {gateStatus.retry ?? "Retry"}
-                </Button>
-              )}
-            </div>
-          )}
-
-          <Separator orientation="vertical" />
-
-          {onStudy && <Button variant="ghost" size="sm" className="etd-study-btn" aria-expanded={studyOpen}
-            onClick={onStudy} title="Pin a day, compare districts and inspect the ledger">Study day</Button>}
-          <Button
-            variant="outline"
-            size="sm"
-            className="etd-prod-toggle"
-            aria-expanded={barsOpen}
-            aria-controls={stageId}
-            onClick={() => setBarsOpen(!barsOpen)}
-            title="Toggle the Economic Production bar graph & cross-lab comparison"
-          >
-            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-              <rect x="1.5" y="8" width="3" height="6.5" rx="0.4" fill="currentColor" />
-              <rect x="6.5" y="4.5" width="3" height="10" rx="0.4" fill="currentColor" />
-              <rect x="11.5" y="1.5" width="3" height="13" rx="0.4" fill="currentColor" />
-            </svg>
-            <span>Production</span>
-            <ChevronDownIcon open={barsOpen} className="etd-caret" />
-          </Button>
-
           <div class="etd-info-wrap" ref={infoNoteRef}>
             <Button
               variant="ghost"
@@ -3231,6 +3292,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             value={afterlifeDay}
             curve={act2Series?.points ?? []}
             milestones={act2Milestones}
+            agents={frame?.agents}
             disabled={transportDisabled || act2Blocked || continuation.kind === "loading"}
             paused={!playing}
             ariaLabel={`Act II: Only Policies and Signals Remain (Days ${act2Start} to ${maxAfterDay}, 0 LLM calls)`}
@@ -3275,6 +3337,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             value={loadFailed ? null : clampedDay}
             curve={sortedTimeline}
             milestones={milestones}
+            agents={frame?.agents}
             liveFrontierDay={hasLiveHorizon ? safeCommitted : null}
             onSnapLiveFrontier={() => {
               onScrubDayRef.current(safeCommitted);

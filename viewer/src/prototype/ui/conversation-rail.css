@@ -1,5 +1,5 @@
 /* ============================================================================
- * OpenERiDU — East-Sheet Conversations Rail (§3.4, §6.3)
+ * Open Eridu — East-Sheet Conversations Rail (§3.4, §6.3)
  *
  * Strictly shares the East sheet rectangle (`right: 12px`, `bottom: calc(var(--dock-h) + 20px)`)
  * so it NEVER covers the South timeline scrubber.
@@ -98,8 +98,9 @@
 }
 
 .cr-off-show-btn:hover {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: transparent;
+  color: var(--lapis);
+  border-color: var(--lapis);
 }
 
 /* Scope bar (36px) */

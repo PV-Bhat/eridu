@@ -13,6 +13,8 @@
  *   5. Performance — `< 2 ms` on N = 20 agents.
  */
 
+import { agentName } from "../names";
+import { getAgentColorIdentity } from "./agent-palette";
 import { fmtStat } from "./brand";
 import type { AfterlifeSeries, AgentDistrictData, ResearchDayFrame } from "./types";
 
@@ -77,7 +79,16 @@ function makeId(runName: string, day: number, kind: BeatKind, seat?: string): st
 }
 
 function humanAgentName(a: AgentDistrictData): string {
-  return a.displayName || a.seat;
+  const idLabel = agentName(a.seat);
+  const rawDisplay = (a.displayName ?? "").trim();
+  const isBareSeat =
+    !rawDisplay ||
+    rawDisplay === a.seat ||
+    rawDisplay === idLabel ||
+    /^Agent-\d+$/i.test(rawDisplay) ||
+    /^S\d+$/i.test(rawDisplay);
+  const name = isBareSeat ? getAgentColorIdentity(a.seat, a.index ?? 0).nickname : rawDisplay;
+  return name === idLabel ? name : `${name} (${idLabel})`;
 }
 
 function topAgentByWealth(agents: readonly AgentDistrictData[]): AgentDistrictData | null {

@@ -17,6 +17,7 @@
 
 import { useState } from "preact/hooks";
 import { agentSeatNumber, getAgentColorIdentity } from "../../agent-palette";
+import { CORPUS_FACTS } from "../../corpus-facts";
 import "./research-figures.css";
 
 export type NetworkLayerId = "talk" | "policy_web" | "direct_trade" | "auto_trade";
@@ -80,7 +81,7 @@ export const LAYER_COLUMNS: ReadonlyArray<{
  * (`network_centrality_stats.json`, board record #461).
  */
 export const LAYER_DIVERGENCE_STATS = {
-  runsAudited: 52,
+  runsAudited: CORPUS_FACTS.largeNetworkRunsAudited,
   sampledRunDaysAll4Active: 27,
   expandedRunDaysAll4Active: 99,
   talkNeAutoPct: 88.9,
@@ -532,7 +533,7 @@ export function LayerDivergenceCard({
       {/* Pairwise Spearman Footer Strip */}
       <figcaption class="rf-caption rf-caption--layers">
         <span>
-          Median Spearman rank correlation across all 52 N≥10 runs (active days ≥3 edges):{" "}
+          Median Spearman rank correlation across all {LAYER_DIVERGENCE_STATS.runsAudited} N≥10 runs (active days ≥3 edges):{" "}
           {LAYER_DIVERGENCE_STATS.spearmanMedians.map((s, idx) => (
             <span key={s.pair} class="rf-rho-item">
               {idx > 0 ? " · " : ""}

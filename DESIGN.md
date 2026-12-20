@@ -46,4 +46,39 @@ The Agent Player Card is the only card pattern. It replaces the citizen inspecto
 
 The full 5∶7 card is 344 × 482px in a 368px folio. Show the house crest, name, rank and state, a plan of the district, four comparable measures, the ten goods in production order, signature policies and four actions. Keep Activity, Policies, Messages and Assets immediately below. Rank navigation stops at each end.
 
-In Citizens, use the same design at 220 × 308px, scaled to two columns on phones. Retain the crest, plan, wealth share and three largest holdings. Lift 2px on hover. Enter over 220ms from 8px below, with no tilt or flip. Show exact quantities on demand and draw inventory ticks only from recorded listing and shortage data.
+In Citizens, use the same design at 220 × 308px, scaled to two columns on phones. Retain the crest, plan, wealth share and three largest holdings. Lift 2px on hover. Enter over 200ms from 8px below, with no tilt or flip. Show exact quantities on demand and draw inventory ticks only from recorded listing and shortage data.
+
+## Materials
+
+Locked architectural direction: **Eridu meets Imperial Rome, as a classical Mediterranean port.** Stepped civic podium terraces (ziggurat plinths), glazed lapis frieze bands (≤ 5% of any façade), and Dawn sunlight over the sea carry classical Roman forms: fluted travertine columns, triangular pediments with dentil cornices, coffered arches, ribbed Pantheon domes, peristyle Great Houses, macellum porticos, and aqueduct arcades. Buildings carry **no floating or spinning ring ornaments**; grounded mechanisms (pennants, windmills, waterwheels, jib cranes, and fountain jets) remain.
+
+All ten seamless WebP PBR texture sets live under `viewer/public/textures/roman/` (`*_albedo.webp` in sRGB + `*_normal.webp` in linear OpenGL `+Y`):
+
+| Role | Hex | Texture pair (`viewer/public/textures/roman/`) | Primary use |
+| --- | --- | --- | --- |
+| Travertine ashlar | `#E6D9BF` | `travertine_ashlar_albedo.webp`, `travertine_ashlar_normal.webp` | Civic podiums, fluted columns, ashlar walls, harbor quays |
+| Stucco / limewash | `#EAD2A8` / warm `#E3BE8E` | `stucco_plaster_albedo.webp`, `stucco_plaster_normal.webp` | Houses, insulae, plastered courtyards |
+| Terracotta imbrex/tegula | `#B9573A` → weathered `#A9604A` | `terracotta_tiles_albedo.webp`, `terracotta_tiles_normal.webp` | Pitched roofs (UV `v` runs down-slope so ribs drain correctly) |
+| Via basalt flagstone | `#47423D` (curb `#D8CCB4`) | `roman_flagstone_albedo.webp`, `roman_flagstone_normal.webp` | Roads, avenues, plazas, recessed lapis curb inlays |
+| Meadow terrain | `#9AA36A` / dry `#B7A874` | `terrain_meadow_albedo.webp`, `terrain_meadow_normal.webp` | Terrain base with two-scale rotation blend and distant normal fade |
+| Farmland loam | `#8C6A48` | `farmland_loam_albedo.webp`, `farmland_loam_normal.webp` | Agricultural field parcels and tilled earth |
+| Coastal rock | `#B9AE98` | `coastal_rock_albedo.webp`, `coastal_rock_normal.webp` | Outcrops, breakwater moles, cliffs, foundations |
+| Mediterranean foliage | olive `#7E8B5A`, cypress `#3F5236`, pine `#56683F` | `mediterranean_foliage_albedo.webp`, `mediterranean_foliage_normal.webp` | Volumetric stone pine, cypress, and olive crowns |
+| Roman timber | `#6B4E35` | `roman_timber_albedo.webp`, `roman_timber_normal.webp` | Roof rafters, harbor cranes, docks, timber framing |
+| Eridu lapis frieze | `#24476E` / glaze `#2E4C8A` | `eridu_lapis_frieze_albedo.webp`, `eridu_lapis_frieze_normal.webp` | Signature frieze bands, podium courses, recessed road curbs |
+
+Flat accent tints (no separate texture map):
+
+| Role | Hex | Use |
+| --- | --- | --- |
+| Pompeian red (≤ 3%) | `#9C3A2B` | Door panels, interior frieze accents |
+| Burnished bronze | `#9A7838` | Dome ribs, finials, civic statuary, fittings |
+| Verdigris bronze | `#5D7E6C` | Monumental ribbed domes and weathered roof crests |
+
+### Material rules
+
+- **No extra material slots:** Upgrade existing procedural `CanvasTexture` slots in place via `ImageBitmapLoader` during post-reveal idle (`colorSpace`, `RepeatWrapping`, mipmaps, and anisotropy preserved) so boot shader compilation stays flat.
+- **Scale and normal restraint:** Tile meadow at ~6 m per tile with `normalScale` `0.18–0.25`, fading to `0` beyond 150 m. Orient terracotta roof UVs down-slope along `v`.
+- **Single-CTA discipline:** Keep Dawn Orange (`#f08a45`) reserved for **one** filled primary CTA per screen, progress indicators, and active room underlines. Secondary controls, `D100` era threshold chips, and active toggle states use crisp outlines (`#24476E` Lapis or `--dawn-ink`) with dark ink or high-contrast text.
+- **Unified line icons:** All goods, state, screen, and lens icons share a unified `1.5px` stroke grammar (`fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"`).
+- **Monospace restraint:** Reserve `IBM Plex Mono` strictly for numbers, IDs, coordinates, dates, and counts—keep prose words (`agents`, `of`, labels) in `Inter`.

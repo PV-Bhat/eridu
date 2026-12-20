@@ -1,4 +1,5 @@
 import { getAgentColorIdentity } from "./agent-palette";
+import { formatCitadelNameplate } from "./ui/monument-provenance";
 import {
   AdditiveBlending,
   BufferAttribute,
@@ -54,9 +55,16 @@ import {
   type LivingCityStats,
 } from "./living-city";
 import { createLightingAndPost, createObservatoryMaterials, MUTED_ROOF_PALETTE } from "./materials";
-import { createCityMotion, type OverlayArcPickInfo } from "./motion";
+import {
+  createCityMotion,
+  detectCivicCompletionEvents,
+  type CivicCompletionEvent,
+  type CivicCompletionKind,
+  type OverlayArcPickInfo,
+} from "./motion";
+export { detectCivicCompletionEvents, type CivicCompletionEvent, type CivicCompletionKind };
 import { createStageController, type StagePassSnapshot } from "./stage/stage-controller";
-import { finishRunSwitch, getArrivalEvents, onArrivalComplete } from "../arrival";
+import { finishRunSwitch, getArrivalEvents, onArrivalComplete, onArrivalReveal } from "../arrival";
 import { createGpuBudgetMonitor } from "./perf/gpu-budget-monitor";
 import {
   DeferredShadowBakeController,
@@ -126,6 +134,8 @@ export type ShowcaseCameraPreset =
   | ZoomTier
   | "hero"
   | "street_close"
+  | "street_promenade"
+  | "forum_plaza"
   | "river_bridge"
   | "royal_bridge"
   | "seafront"
@@ -137,6 +147,11 @@ export type ShowcaseCameraPreset =
   | "suburbs"
   | "isometric"
   | "free_orbit";
+
+export const LOW_ALTITUDE_CAMERA_PRESETS: readonly { id: "street_promenade" | "forum_plaza"; label: string }[] = [
+  { id: "street_promenade", label: "Street Promenade" },
+  { id: "forum_plaza", label: "Forum Plaza" },
+];
 
 export interface DirectShotOptions {
   target: readonly [number, number, number];
@@ -1323,6 +1338,214 @@ export function mountObservatoryScene(
   mindLightMesh.visible = false;
   directorGroup.add(mindLightMesh);
 
+  // Civic Project & Citadel Completion Pulse Rig (reuses `mindLightMat` — ZERO new ShaderMaterial / ZERO new programs!)
+  // Warm burnished Dawn-gold architectural lantern glow + gentle upward incense/ember rise over completed landmarks.
+  // Hidden (`visible = false`) whenever idle so normal frames pay 0 extra draw calls.
+  const MAX_COMPLETION_PULSES = 4;
+  const COMPLETION_MOTES_PER_PULSE = 14;
+  const COMPLETION_SLOTS_PER_PULSE = 1 + COMPLETION_MOTES_PER_PULSE;
+  const MAX_COMPLETION_QUADS = MAX_COMPLETION_PULSES * COMPLETION_SLOTS_PER_PULSE;
+  const COMPLETION_DURATION_SEC = 3.2;
+
+  const completionInstGeo = new InstancedBufferGeometry();
+  completionInstGeo.index = mindQuadGeo.index;
+  completionInstGeo.setAttribute("position", mindQuadGeo.getAttribute("position"));
+  completionInstGeo.setAttribute("uv", mindQuadGeo.getAttribute("uv"));
+  const completionOriginAttr = new InstancedBufferAttribute(new Float32Array(MAX_COMPLETION_QUADS * 3), 3);
+  const completionStateAttr = new InstancedBufferAttribute(new Float32Array(MAX_COMPLETION_QUADS * 3), 3);
+  completionInstGeo.setAttribute("aOrigin", completionOriginAttr);
+  completionInstGeo.setAttribute("aState", completionStateAttr);
+  completionInstGeo.instanceCount = 0;
+
+  const completionPulseMesh = new Mesh(completionInstGeo, mindLightMat);
+  completionPulseMesh.name = "Director_CivicCompletionPulses";
+  completionPulseMesh.frustumCulled = false;
+  completionPulseMesh.matrixAutoUpdate = false;
+  completionPulseMesh.renderOrder = 7;
+  completionPulseMesh.visible = false;
+  directorGroup.add(completionPulseMesh);
+
+  interface ActiveCompletionPulse {
+    active: boolean;
+    kind: CivicCompletionKind;
+    elapsedSec: number;
+    durationSec: number;
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+    riseHeight: number;
+    lanternSize: number;
+    seed: number;
+  }
+  const completionPulses: ActiveCompletionPulse[] = Array.from({ length: MAX_COMPLETION_PULSES }, () => ({
+    active: false,
+    kind: "monument",
+    elapsedSec: 0,
+    durationSec: COMPLETION_DURATION_SEC,
+    x: 0,
+    y: 0,
+    z: 0,
+    radius: 3.0,
+    riseHeight: 11.0,
+    lanternSize: 4.5,
+    seed: 0,
+  }));
+  let hasActiveCompletionPulse = false;
+
+  function clearCompletionPulses() {
+    for (let i = 0; i < MAX_COMPLETION_PULSES; i++) {
+      completionPulses[i]!.active = false;
+      completionPulses[i]!.elapsedSec = 0;
+    }
+    hasActiveCompletionPulse = false;
+    completionInstGeo.instanceCount = 0;
+    completionPulseMesh.visible = false;
+  }
+
+  function triggerCivicCompletionPulses(events: readonly CivicCompletionEvent[]) {
+    if (events.length === 0) return;
+    const castleAnchor = getCastleAnchor();
+    const castleCrownY = arch.getCastleCrownY();
+    for (let e = 0; e < events.length; e++) {
+      const ev = events[e]!;
+      // Find a free slot or recycle the oldest active pulse slot
+      let targetSlot = -1;
+      let maxElapsed = -1;
+      for (let i = 0; i < MAX_COMPLETION_PULSES; i++) {
+        const s = completionPulses[i]!;
+        if (!s.active) {
+          targetSlot = i;
+          break;
+        }
+        if (s.elapsedSec > maxElapsed) {
+          maxElapsed = s.elapsedSec;
+          targetSlot = i;
+        }
+      }
+      if (targetSlot < 0) continue;
+
+      let px = castleAnchor ? castleAnchor.pos[0] : 0;
+      let py = castleAnchor ? Math.max(4.5, castleCrownY + 1.2) : 12.0;
+      let pz = castleAnchor ? castleAnchor.pos[2] : 0;
+      let radius = 3.2;
+      let riseHeight = 12.5;
+      let lanternSize = 4.6;
+
+      if (ev.kind === "castle_upgrade") {
+        radius = 4.6;
+        riseHeight = 16.0;
+        lanternSize = 6.2;
+      } else if (ev.kind === "monument") {
+        const ma = ev.targetName ? getMonumentAnchor(ev.targetName) : null;
+        if (ma) {
+          px = ma.pos[0];
+          py = Math.max(5.0, ma.pos[1] + 2.8);
+          pz = ma.pos[2];
+          radius = clamp(ma.radius * 0.24, 2.2, 4.4);
+        }
+        riseHeight = 12.5;
+        lanternSize = 4.6;
+      } else if (ev.kind === "great_house") {
+        const sa = ev.seat ? getSeatAnchor(ev.seat) : null;
+        if (sa) {
+          px = sa.pos[0];
+          py = Math.max(4.6, sa.pos[1] + 3.2);
+          pz = sa.pos[2];
+        }
+        radius = 2.4;
+        riseHeight = 9.5;
+        lanternSize = 3.6;
+      }
+
+      const slot = completionPulses[targetSlot]!;
+      slot.active = true;
+      slot.kind = ev.kind;
+      slot.elapsedSec = 0;
+      slot.durationSec = COMPLETION_DURATION_SEC;
+      slot.x = px;
+      slot.y = py;
+      slot.z = pz;
+      slot.radius = radius;
+      slot.riseHeight = riseHeight;
+      slot.lanternSize = lanternSize;
+      slot.seed = ((ev.day * 0.371 + targetSlot * 0.618 + ev.nextValue * 0.173) % 1 + 1) % 1;
+    }
+    hasActiveCompletionPulse = true;
+    syncDirectorRigVisibility();
+  }
+
+  function updateCompletionPulses(dtSec: number): boolean {
+    if (!hasActiveCompletionPulse) return false;
+    const cityVisible = (state.view === "city" || state.splitCompare) && !galleryMode;
+    if (!cityVisible) {
+      completionPulseMesh.visible = false;
+      return false;
+    }
+    const originArr = completionOriginAttr.array as Float32Array;
+    const stateArr = completionStateAttr.array as Float32Array;
+    let outIdx = 0;
+    let anyActive = false;
+
+    for (let i = 0; i < MAX_COMPLETION_PULSES; i++) {
+      const s = completionPulses[i]!;
+      if (!s.active) continue;
+      s.elapsedSec += dtSec;
+      const t = clamp(s.elapsedSec / s.durationSec, 0, 1);
+      if (t >= 1) {
+        s.active = false;
+        continue;
+      }
+      anyActive = true;
+      const easeIn = Math.min(1, t / 0.14);
+      const easeOut = 1 - Math.pow(1 - t, 2.4);
+      const fadeOut = Math.pow(1 - Math.max(0, (t - 0.18) / 0.82), 1.6);
+      const lanternIntensity = easeIn * easeIn * (3 - 2 * easeIn) * fadeOut;
+
+      // 1. Soft grounded Dawn-gold architectural lantern glow above the completed landmark
+      const o0 = outIdx * 3;
+      originArr[o0] = s.x;
+      originArr[o0 + 1] = s.y + 1.6 * easeOut;
+      originArr[o0 + 2] = s.z;
+      stateArr[o0] = lanternIntensity;
+      stateArr[o0 + 1] = s.seed;
+      stateArr[o0 + 2] = s.lanternSize * (0.86 + 0.24 * easeOut);
+      outIdx++;
+
+      // 2. Gentle upward incense/ember motes drifting on a soft breeze (ZERO rings, ZERO neon)
+      for (let m = 0; m < COMPLETION_MOTES_PER_PULSE; m++) {
+        const mf = m / COMPLETION_MOTES_PER_PULSE;
+        const delay = mf * 0.42;
+        const localT = clamp((t - delay) / (1 - delay), 0, 1);
+        if (localT <= 0.002 || localT >= 0.998) continue;
+        const mIn = Math.min(1, localT / 0.16);
+        const mFade = mIn * Math.pow(1 - localT, 1.5);
+        const angle = (mf * Math.PI * 2) + s.seed * 6.2831 + localT * 0.65;
+        const radial = s.radius * (0.28 + 0.68 * ((m * 0.6180339887) % 1)) * (0.85 + 0.35 * localT);
+        const driftX = Math.sin(localT * 4.2 + m * 1.9 + s.seed * 5.0) * 0.55 * localT;
+        const driftZ = Math.cos(localT * 3.7 + m * 2.3 + s.seed * 4.0) * 0.55 * localT;
+        const riseY = Math.pow(localT, 0.86) * s.riseHeight * (0.72 + 0.28 * ((m * 0.381966) % 1));
+        const om = outIdx * 3;
+        originArr[om] = s.x + Math.cos(angle) * radial + driftX;
+        originArr[om + 1] = s.y - 0.6 + riseY;
+        originArr[om + 2] = s.z + Math.sin(angle) * radial + driftZ;
+        stateArr[om] = mFade * 0.88;
+        stateArr[om + 1] = (s.seed + mf) % 1;
+        stateArr[om + 2] = (1.15 + 0.95 * ((m * 0.293) % 1)) * (1 - 0.35 * localT);
+        outIdx++;
+      }
+    }
+
+    hasActiveCompletionPulse = anyActive;
+    completionInstGeo.instanceCount = outIdx;
+    if (outIdx > 0) {
+      completionOriginAttr.needsUpdate = true;
+      completionStateAttr.needsUpdate = true;
+    }
+    completionPulseMesh.visible = anyActive && outIdx > 0 && cityVisible;
+    return anyActive;
+  }
+
   // Per-agent Mind-Light Inference Ceremony state
   interface MindLightSlot {
     seat: string;
@@ -1400,6 +1623,7 @@ export function mountObservatoryScene(
       mindLightSlots.length > 0 &&
       inferenceMode === "shutting" &&
       inferenceClockSec < inferenceDurationSec + 0.45;
+    completionPulseMesh.visible = cityVisible && hasActiveCompletionPulse && completionInstGeo.instanceCount > 0;
   }
 
   function updateInferenceCeremony(dtSec: number): boolean {
@@ -2082,13 +2306,22 @@ export function mountObservatoryScene(
     }
 
     // Drive 3-Tier Zoom-Out Map Simplification (`Close < 95`, `Mid 95..280`, `Macro >= 280`) + Street Per-Bucket Distance LOD
-    // Render Distance: architecture divides by its own multiplier internally; motion receives the effective altitude.
+    // B7 Overview Budget: keep close street/district views at full `renderDistMult`, but smoothly taper the multiplier
+    // back to 1.0 between dist 180..260 so wide overview shots cull tiny L1–L4 detail props/decor/walkers (`<= 900k tris`).
+    const overviewTaperT = clamp((dist - 180) / 80, 0, 1);
+    const overviewSmooth = overviewTaperT * overviewTaperT * (3 - 2 * overviewTaperT);
+    const effectiveLodMult =
+      renderTier === "cinema_4k" || renderDistancePreset === "ultra"
+        ? renderDistMult
+        : renderDistMult + (1.0 - renderDistMult) * overviewSmooth;
+    const detailLodAlt = alt * (renderDistMult / Math.max(0.4, effectiveLodMult));
     arch.setCameraFocus(target.x, target.z);
-    arch.setLodAltitude(alt);
-    motion.setLodAltitude(alt / renderDistMult);
+    arch.setLodAltitude(detailLodAlt);
+    motion.setLodAltitude(alt / Math.max(0.4, effectiveLodMult));
+    riverfront.setLodAltitude?.(detailLodAlt / renderDistMult);
     living.setCameraState(target.x, target.z, alt);
-    harborShips.setLodAltitude(alt, renderDistMult);
-    agentChars.setLodAltitude(alt, renderDistMult);
+    harborShips.setLodAltitude(alt, effectiveLodMult);
+    agentChars.setLodAltitude(alt, effectiveLodMult);
     cameraDirty = false;
     overlaysDirty = true;
     // Sprint 5 (P10): Only recompute aqueduct visibility when altitude tier changes (not every camera step).
@@ -2568,6 +2801,8 @@ export function mountObservatoryScene(
       preset === "seafront" || preset === "offshore" ||
       preset === "street" ||
       preset === "street_close" ||
+      preset === "street_promenade" ||
+      preset === "forum_plaza" ||
       preset === "suburbs" ||
       preset === "skyline"
     ) {
@@ -2576,7 +2811,32 @@ export function mountObservatoryScene(
     const { anchors, R } = plan;
     const outer = graph?.outerRadius ?? R;
     const cn = graph?.nodes[0] ?? anchors.citadel;
-    if (preset === "street" || preset === "street_close") {
+    if (preset === "street_promenade") {
+      // Sweeping three-quarter eye-level promenade framing both the fluted Roman Capitolium colonnade and the flagstone avenue
+      desiredTarget.set(cn.x, MIN_TARGET_Y + 5.2, cn.z);
+      desiredDist = 52;
+      desiredPitch = Math.max(MIN_PITCH, 0.135);
+      let promYaw = 0.58;
+      const horiz = Math.cos(desiredPitch) * desiredDist;
+      if (plan.isWater(desiredTarget.x + Math.sin(promYaw) * horiz, desiredTarget.z + Math.cos(promYaw) * horiz, 2.5)) {
+        promYaw = plan.isWater(desiredTarget.x + Math.sin(-0.58) * horiz, desiredTarget.z + Math.cos(-0.58) * horiz, 2.5) ? 0.36 : -0.58;
+      }
+      desiredYaw = promYaw;
+    } else if (preset === "forum_plaza") {
+      // Low-altitude eye-level framing inside the Castle Forum Plaza looking across the forecourt toward the Citadel facade
+      const cf = graph?.castleForum;
+      const fx = cf ? cf.cx : cn.x;
+      const fz = cf ? cf.cz : cn.z;
+      desiredTarget.set(fx, MIN_TARGET_Y + 2.4, fz);
+      desiredDist = 24;
+      desiredPitch = Math.max(MIN_PITCH, 0.115);
+      let plazaYaw = 0.34;
+      const horiz = Math.cos(desiredPitch) * desiredDist;
+      if (plan.isWater(fx + Math.sin(plazaYaw) * horiz, fz + Math.cos(plazaYaw) * horiz, 2.5)) {
+        plazaYaw = -0.34;
+      }
+      desiredYaw = plazaYaw;
+    } else if (preset === "street" || preset === "street_close") {
       const focusNode = state.selectedSeat && graph?.byId.has(state.selectedSeat)
         ? graph.nodes[graph.byId.get(state.selectedSeat)!]!
         : cn;
@@ -3782,13 +4042,11 @@ export function mountObservatoryScene(
       }
     }
 
-    // Priority 2: Central Eridu Citadel & River Harbor (anchored cleanly above the dome/astrolabe crown + reflects live preview/era level!)
+    // Priority 2: Central Eridu Citadel & River Harbor (anchored cleanly just above the static Roman Capitolium dome finial/lantern!)
     const castleNode = graph.nodes[0]!;
-    const effectiveCastleLevel =
-      activeLevelOverride !== null ? activeLevelOverride : Math.max(1, frame.castle.level);
-    const castleLabelText = `CITADEL · L${effectiveCastleLevel}`;
+    const castleLabelText = formatCitadelNameplate(frame, activeLevelOverride);
     const castleSubtext = `${frame.castle.monumentsBuilt.length} monuments`;
-    const castleLabelY = Math.max(14.5, arch.getCastleCrownY() + 3.0);
+    const castleLabelY = Math.max(14.2, arch.getCastleCrownY() + 1.1);
     tryAdd(
       "castle",
       "castle",
@@ -4765,6 +5023,7 @@ export function mountObservatoryScene(
     const hasActiveRise = arch.getRisingLotCount() > 0;
     const ceremonyBusy = updateInferenceCeremony(dt);
     const flourishBusy = updateFlourish(dt);
+    const completionBusy = updateCompletionPulses(dt);
     const ceremonyKeepRolling = ceremonyBusy;
     if (score.animate(dt)) {
       frameDirty = true;
@@ -4808,7 +5067,8 @@ export function mountObservatoryScene(
       shadowFading ||
       stageBusy ||
       hasActiveRise ||
-      flourishBusy;
+      flourishBusy ||
+      completionBusy;
 
     if (shouldRender) {
       if (worldAnimating) {
@@ -5347,6 +5607,13 @@ export function mountObservatoryScene(
 
   // Sprint 6 Round 2 (P6): Strictly defer texture upgrades & idle prewarm until `>= 1.2s` AFTER
   // the arrival veil completes so reveal & welcome-card frames have every gap `< 50ms`!
+  // P0-2: Start the Dawn Match Cut crane immediately under Beat 2 dissolve (never wait for full fade-out!).
+  const arrivalRevealUnsub = onArrivalReveal(() => {
+    if (dawnCut) {
+      dawnCut.unveiled = true;
+      markFrameDirty();
+    }
+  });
   const arrivalCompleteUnsub = onArrivalComplete(() => {
     arrivalVeilGone = true;
     if (dawnCut) {
@@ -5426,12 +5693,12 @@ export function mountObservatoryScene(
           setTimeout(resolve, 32);
         }
       });
-    const compileGroupSlicedAsync = async (rootObj: Group, taskLabel: string) => {
+    const compileGroupSlicedAsync = async (rootObj: Group, taskLabel: string, onlyHidden = false) => {
       if (disposed) return;
       const uniqueTargets = collectCompileTargets([rootObj], {
         includeHidden: true,
         includeEmpty: true,
-      });
+      }).filter((obj) => !onlyHidden || !obj.visible);
       if (uniqueTargets.length === 0) return;
       const offscreenRt = lighting.composer?.renderTarget1 ?? null;
       const pending: Promise<unknown>[] = [];
@@ -5447,6 +5714,8 @@ export function mountObservatoryScene(
           withBackgroundTask(taskLabel, () => {
             const prevVis = target.visible;
             let savedInstCount: number | null = null;
+            let savedGeoInstCount: number | null = null;
+            const targetGeo = (target as unknown as { geometry?: BufferGeometry }).geometry;
             const prevRt = renderer.getRenderTarget();
             try {
               target.visible = true;
@@ -5458,6 +5727,12 @@ export function mountObservatoryScene(
               ) {
                 savedInstCount = target.count;
                 target.count = 1;
+              } else if (
+                targetGeo instanceof InstancedBufferGeometry &&
+                targetGeo.instanceCount === 0
+              ) {
+                savedGeoInstCount = targetGeo.instanceCount;
+                targetGeo.instanceCount = 1;
               }
               if (offscreenRt) renderer.setRenderTarget(offscreenRt);
               if (typeof r.compileAsync === "function") {
@@ -5469,6 +5744,9 @@ export function mountObservatoryScene(
               renderer.setRenderTarget(prevRt);
               if (savedInstCount !== null && target instanceof InstancedMesh) {
                 target.count = savedInstCount;
+              }
+              if (savedGeoInstCount !== null && targetGeo instanceof InstancedBufferGeometry) {
+                targetGeo.instanceCount = savedGeoInstCount;
               }
               target.visible = prevVis;
             }
@@ -5484,6 +5762,20 @@ export function mountObservatoryScene(
     //   2) Stage overlay programs (avatars) via sliced idle prewarm
     //   3) Score columns, motion empty pools, and deferred architecture lens/overlay pools (1 target/slice)
     const slots: Array<() => Promise<void> | void> = [
+      async () => {
+        // P0-4: Prewarm sky bake PMREM programs during post-reveal idle so preset switches incur Δprograms = 0.
+        await waitForIdleBudget(10);
+        if (disposed) return;
+        withBackgroundTask("prewarmSkyBake", () => {
+          (lighting as { prewarmSkyBake?: () => void }).prewarmSkyBake?.();
+        });
+      },
+      async () => {
+        // Prewarm hidden dusk/night atmosphere layers (`LivingCity_DawnLanterns`, `riverfront.lights`/`pools`)
+        // right after `prewarmSkyBake` so the first cold switch to `dawn_rise` / `synthwave_dawn` incurs Δprograms = 0.
+        await compileGroupSlicedAsync(living.group, "prewarmLivingGroup", true);
+        await compileGroupSlicedAsync(riverfront.group, "prewarmRiverfrontGroup", true);
+      },
       async () => {
         if (diagramTargetPrewarmed) return;
         await waitForIdleBudget(10);
@@ -5807,6 +6099,7 @@ export function mountObservatoryScene(
     const buildT0 = performance.now();
     const isRapidScrub = lastSetFrameTs > 0 && buildT0 - lastSetFrameTs < 120;
     lastSetFrameTs = buildT0;
+    const prevFrameForEvents = frame;
     const prevSource = frame?.sourceId;
     const prevCount = frame?.agentCount;
     const advancing=state.playing && frame && frame.sourceId===nextFrame.sourceId &&
@@ -5851,7 +6144,7 @@ export function mountObservatoryScene(
         callbacks.onStatePatch?.({ architecturalStyle: nextFrame.architecturalStyle });
       }
     }
-    let needsHighTiers = (nextFrame.castle.level ?? 1) >= 4 || (nextFrame.cityTierLevel ?? 0) >= 4;
+    let needsHighTiers = (nextFrame.castle.level ?? 0) >= 4 || (nextFrame.cityTierLevel ?? 0) >= 4;
     if (!needsHighTiers) {
       const ags = nextFrame.agents;
       for (let i = 0; i < ags.length; i++) {
@@ -5948,6 +6241,14 @@ export function mountObservatoryScene(
       leaderBannerGroup.visible = false;
       leaderBannerSeat = null;
       leaderBannerUnfurlSec = -1;
+      clearCompletionPulses();
+    } else if (prevFrameForEvents && (nextFrame.day < prevFrameForEvents.day || nextFrame.day - prevFrameForEvents.day > 2)) {
+      clearCompletionPulses();
+    } else if (advancing && prevFrameForEvents && !prefersReducedMotion() && (state.view === "city" || state.splitCompare) && !galleryMode) {
+      const completedEvents = detectCivicCompletionEvents(prevFrameForEvents, nextFrame);
+      if (completedEvents.length > 0) {
+        triggerCivicCompletionPulses(completedEvents);
+      }
     }
     syncMindLightSlots();
     harborShips.setFrame(
@@ -6378,6 +6679,10 @@ export function mountObservatoryScene(
     focusBuilding: (worldPos: readonly [number, number, number], radius?: number) => focusBuilding(worldPos, radius),
     setHideHud: (hidden: boolean) => setHideHud(hidden),
     setCameraPreset: (preset: ShowcaseCameraPreset) => applyCameraPreset(preset, true),
+    getCameraPresets: (): ShowcaseCameraPreset[] => [
+      "overview", "citadel", "harbor", "street", "street_close", "street_promenade", "forum_plaza",
+      "suburbs", "skyline", "royal_bridge", "seafront", "offshore", "isometric", "macro", "district", "hero", "free_orbit",
+    ],
     setCameraPose: (pos: [number, number, number], tgt: [number, number, number], fovDeg?: number) => setCameraPose(pos, tgt, fovDeg),
     setPausedRender,
     captureDataUrl,
@@ -6604,6 +6909,7 @@ export function mountObservatoryScene(
 
   function dispose() {
     disposed = true;
+    arrivalRevealUnsub();
     arrivalCompleteUnsub();
     if (prewarmFallbackTimer !== null) {
       clearTimeout(prewarmFallbackTimer);
@@ -6646,6 +6952,7 @@ export function mountObservatoryScene(
     scene.remove(directorGroup);
     mindQuadGeo.dispose();
     mindInstGeo.dispose();
+    completionInstGeo.dispose();
     mindLightMat.dispose();
     flourishRingGeo.dispose();
     flourishRingMat.dispose();

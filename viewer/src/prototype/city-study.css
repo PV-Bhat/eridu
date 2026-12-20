@@ -85,9 +85,25 @@ header.study-heading button:last-child {font-size:18px;padding:0 6px}
 .city-matrix button[aria-pressed=true],.city-matrix button:hover {outline:2px solid var(--accent-warm,#994226);z-index:1}
 .study-edge {border-top:1px solid var(--border,#d6cab7);padding:8px 0}
 .study-edge small {font-size:11px}
-.city-study .study-trip {border:0;background:var(--surface-recessed,#eee8df);padding:6px;margin-top:3px}
+.study-trip-group {display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.city-study .study-trip {border:0;background:var(--surface-recessed,#eee8df);padding:6px;margin-top:0}
 .city-study .study-trip:hover {background:var(--accent,#e9e1d3)}
 .study-trip b:last-child {color:var(--accent-warm,#994226)}
+.city-study .study-origin-policy-btn {
+  align-self:flex-start;
+  padding:4px 9px;
+  font-size:11.5px;
+  font-weight:500;
+  color:var(--lapis,#24476e);
+  background:transparent;
+  border:1px solid var(--lapis,#24476e);
+  border-radius:3px;
+  transition:background-color 120ms ease,color 120ms ease;
+}
+.city-study .study-origin-policy-btn:hover {
+  background:var(--accent);
+  color:var(--lapis,#24476e);
+}
 .journey-control {flex-wrap:wrap;margin-bottom:8px;gap:8px}
 .journey-control small {flex:1;font-size:11px}
 .obs-hud .cart-only .journey-control button[aria-pressed=true] {

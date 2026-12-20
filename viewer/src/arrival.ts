@@ -26,7 +26,7 @@ export const ARRIVAL_TRACK_WEIGHTS: Readonly<Record<ArrivalTrack, number>> = {
 /** Sprint 7 §6 timing constants. */
 export const CHASE_TIME_CONSTANT_SEC = 0.35;
 export const STATUS_CROSSFADE_MS = 160;
-export const SKIP_FADE_MS = 180;
+export const SKIP_FADE_MS = 220;
 export const STALL_WATCHDOG_MS = 12_000;
 
 export interface ArrivalTimingMilestone {
@@ -46,7 +46,7 @@ export interface ArrivalTimingReport {
 }
 
 export interface ArrivalEventRecord {
-  kind: "begin" | "finish" | "run_switch_begin" | "run_switch_finish";
+  kind: "begin" | "reveal" | "finish" | "run_switch_begin" | "run_switch_finish";
   tsMs: number;
   detail?: string;
 }
@@ -91,7 +91,7 @@ interface ArrivalWaapiRig {
  * - Percentage labels and `aria-valuenow` read directly from timeline `currentTime`.
  * - 12s stall watchdog surfaces a clean "Try again" button if no track advances.
  * - Beat 2 waits for 2 consecutive <20ms presented frames, then runs compositor opacity animations.
- * - Interactive skip plays a smooth 180ms compositor fade instead of cutting in 1 tick.
+ * - Interactive skip plays a smooth 220ms compositor fade instead of cutting in 1 tick.
  */
 let arrivalStartedOnce = false;
 let active: HTMLElement | null = null;
@@ -105,6 +105,7 @@ let firstLightTimer: ReturnType<typeof setTimeout> | null = null;
 let statusFadeTimer: ReturnType<typeof setTimeout> | null = null;
 let watchdogTimer: ReturnType<typeof setInterval> | null = null;
 let revealGateRaf = 0;
+let revealGateTimer: ReturnType<typeof setTimeout> | null = null;
 let steerRaf = 0;
 let skipCleanup: (() => void) | undefined;
 let gateCleanup: (() => void) | undefined;
@@ -131,8 +132,10 @@ let trackValues: Record<ArrivalTrack, number> = {
   firstFrame: 0,
 };
 
+const arrivalRevealListeners = new Set<() => void>();
 const arrivalCompleteListeners = new Set<() => void>();
 const arrivalEvents: ArrivalEventRecord[] = [];
+let arrivalRevealed = false;
 
 function clamp01(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
@@ -254,6 +257,34 @@ function recordArrivalEvent(kind: ArrivalEventRecord["kind"], detail?: string) {
 
 export function getArrivalEvents(): ArrivalEventRecord[] {
   return arrivalEvents.slice();
+}
+
+export function onArrivalReveal(cb: () => void): () => void {
+  if (arrivalRevealed) {
+    try {
+      cb();
+    } catch (err) {
+      console.error("onArrivalReveal callback failed", err);
+    }
+    return () => {};
+  }
+  arrivalRevealListeners.add(cb);
+  return () => {
+    arrivalRevealListeners.delete(cb);
+  };
+}
+
+function emitArrivalReveal(recordEvent = true) {
+  if (arrivalRevealed) return;
+  arrivalRevealed = true;
+  if (recordEvent) recordArrivalEvent("reveal");
+  for (const cb of [...arrivalRevealListeners]) {
+    try {
+      cb();
+    } catch (err) {
+      console.error("onArrivalReveal callback failed", err);
+    }
+  }
 }
 
 export function onArrivalComplete(cb: () => void): () => void {
@@ -745,6 +776,10 @@ function cleanupListeners() {
     cancelAnimationFrame(revealGateRaf);
     revealGateRaf = 0;
   }
+  if (revealGateTimer !== null) {
+    clearTimeout(revealGateTimer);
+    revealGateTimer = null;
+  }
   if (statusFadeTimer !== null) {
     clearTimeout(statusFadeTimer);
     statusFadeTimer = null;
@@ -935,15 +970,31 @@ export function arrivalStage(stage: number, title: string, detail: string) {
  * bounded by a 12-frame / 220ms safety cap so throttled tabs never stall.
  */
 function waitForTwoFastFrames(onReady: () => void): void {
-  if (typeof requestAnimationFrame !== "function") {
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (revealGateRaf) {
+      cancelAnimationFrame(revealGateRaf);
+      revealGateRaf = 0;
+    }
+    if (revealGateTimer !== null) {
+      clearTimeout(revealGateTimer);
+      revealGateTimer = null;
+    }
     onReady();
+  };
+  if (typeof requestAnimationFrame !== "function") {
+    finish();
     return;
   }
+  revealGateTimer = setTimeout(finish, 260);
   let consecutiveFast = 0;
   let frames = 0;
   let lastTs = nowMs();
   const startTs = lastTs;
   const check = (ts: number) => {
+    if (done) return;
     const dt = ts - lastTs;
     lastTs = ts;
     frames++;
@@ -953,8 +1004,7 @@ function waitForTwoFastFrames(onReady: () => void): void {
       consecutiveFast = 0;
     }
     if (consecutiveFast >= 2 || frames >= 12 || ts - startTs >= 220) {
-      revealGateRaf = 0;
-      onReady();
+      finish();
       return;
     }
     revealGateRaf = requestAnimationFrame(check);
@@ -994,10 +1044,11 @@ export function finishArrival(immediate = false) {
     if (gateEl) gateEl.hidden = true;
     panel.setAttribute("data-leaving", "");
     panel.hidden = true;
+    emitArrivalReveal(false);
     emitArrivalComplete();
   };
 
-  /** Smooth 180ms skip fade (Sprint 7 §6) — never cuts in 1 tick when user skips interactively! */
+  /** Smooth 220ms skip fade (Sprint 7 §6) — never cuts in 1 tick when user skips interactively! */
   const dismissSmooth = () => {
     if (dismissed) return;
     cleanupListeners();
@@ -1006,6 +1057,7 @@ export function finishArrival(immediate = false) {
     if (gateEl) gateEl.hidden = true;
     panel.setAttribute("data-leaving", "");
     if (panel.style) panel.style.pointerEvents = "none";
+    emitArrivalReveal();
     if (!isReducedMotion() && supportsWaapi(panel)) {
       const fadeAnim = panel.animate([{ opacity: 1 }, { opacity: 0 }], {
         duration: SKIP_FADE_MS,
@@ -1044,7 +1096,7 @@ export function finishArrival(immediate = false) {
   const reduced = isReducedMotion();
   const useTitleGate = new URLSearchParams(location.search).get("title_gate") === "1";
 
-  // Any key, click, or touch skips cleanly with a smooth 180ms fade
+  // Any key, click, or touch skips cleanly with a smooth 220ms fade
   const onSkip = () => dismissSmooth();
   window.addEventListener("keydown", onSkip, { once: true });
   panel.addEventListener("pointerdown", onSkip, { once: true });
@@ -1059,16 +1111,18 @@ export function finishArrival(immediate = false) {
 
   const startBeat2CompositorReveal = () => {
     if (dismissed) return;
+    if (panel.style) panel.style.pointerEvents = "none";
+    emitArrivalReveal();
     if (!reduced) {
       setTimeout(() => {
         if (!dismissed) spawnFirstLightWash();
       }, peakHoldMs);
     }
 
-    const runFade = (el: Element | null, duration: number): Animation | null => {
+    const runFade = (el: Element | null, duration: number, delay = peakHoldMs): Animation | null => {
       if (!supportsWaapi(el)) return null;
       const anim = el.animate([{ opacity: 1 }, { opacity: 0 }], {
-        delay: peakHoldMs,
+        delay,
         duration,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         fill: "forwards",
@@ -1088,7 +1142,7 @@ export function finishArrival(immediate = false) {
 
     const veilAnim = runFade(veilEl, veilFadeMs);
     runFade(dawnEl, veilFadeMs);
-    runFade(skylineEl, veilFadeMs);
+    runFade(skylineEl, 150, 0);
     runFade(sunClipEl, lockupFadeMs);
     runFade(horizonEl, lockupFadeMs);
     runFade(stageEl, lockupFadeMs);
@@ -1135,6 +1189,7 @@ export function _resetArrivalForTests(): void {
   cancelWaapiRig();
   active = null;
   arrivalStartedOnce = false;
+  arrivalRevealed = false;
   runSwitchActive = false;
   isPreviewMode = false;
   stallUiShown = false;

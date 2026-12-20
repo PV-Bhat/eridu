@@ -397,10 +397,10 @@ describe("Sprint 7 Arrival WAAPI Timeline Invariants — Monotonicity, <=1% Labe
     return { panel, bySel, pctLeft, pctRight, animations, rootStyleWrites, listeners, windowListeners };
   }
 
-  it("keeps WAAPI timeline strictly monotonic, syncs labels <= 1% of currentTime, and plays 180ms skip fade", () => {
+  it("keeps WAAPI timeline strictly monotonic, syncs labels <= 1% of currentTime, and plays 220ms skip fade", () => {
     expect(CHASE_TIME_CONSTANT_SEC).toBeCloseTo(0.35, 4);
     expect(STATUS_CROSSFADE_MS).toBe(160);
-    expect(SKIP_FADE_MS).toBe(180);
+    expect(SKIP_FADE_MS).toBe(220);
 
     // Glide target invariant: never moves backward and never exceeds 96% pre-first-frame cap
     for (const p of [0.05, 0.10, 0.24, 0.48, 0.70, 0.92, 0.96]) {

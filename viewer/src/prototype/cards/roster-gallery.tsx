@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ResearchDayFrame } from "../types";
 import { useFunnelFocusTrap } from "../run-funnel";
-import { cardsFor, stateNames, type Card } from "./card-model";
+import { cardsFor, deckSubtitleFor, majorityArchetypeFor, stateNames, type Card } from "./card-model";
 import { PlayerCard } from "./player-card";
 
 const sorts = {
@@ -16,17 +16,29 @@ export function RosterGallery({ frame, act2, onClose, onSelectSeat }: {
   frame: ResearchDayFrame; act2: boolean; onClose: () => void; onSelectSeat: (seat: string) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Move initial focus to the heading before the focus trap checks containment so Close stays clean on open.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
   useFunnelFocusTrap(panel, true, onClose);
   const [sort, setSort] = useState<keyof typeof sorts>("Rank");
   const [role, setRole] = useState("");
   const [state, setState] = useState("");
   const cards = useMemo(() => cardsFor(frame,act2), [frame,act2]);
+  const majorityArchetype = useMemo(() => majorityArchetypeFor(cards), [cards]);
   const roles = [...new Set(cards.map(c => c.archetype))].sort();
   const shown = cards.filter(c => (!role || role === c.archetype) && (!state || state === c.state))
     .sort((a,b) => sorts[sort](a)-sorts[sort](b) || a.rank-b.rank);
   return <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Citizens" class="roster-gallery">
     <header>
-      <h1>Citizens <small aria-live="polite">{shown.length} of {cards.length}{act2 && " · Day 100 record"}</small></h1>
+      <h1 ref={headingRef} tabIndex={-1}>
+        Citizens{" "}
+        <small aria-live="polite">
+          <span class="num">{shown.length}</span> of <span class="num">{cards.length}</span>
+          {act2 && <> · Day <span class="num">100</span> record</>}
+        </small>
+      </h1>
       <button type="button" onClick={onClose}>Close</button>
     </header>
     <div class="roster-filter">
@@ -45,7 +57,9 @@ export function RosterGallery({ frame, act2, onClose, onSelectSeat }: {
     <div class="roster-grid">
       {shown.map(card => <button key={card.agent.seat} type="button" class="roster-choice"
         aria-label={`Focus ${card.identity.nickname}, ${card.agent.displayName}, rank ${card.rank}`}
-        onClick={() => onSelectSeat(card.agent.seat)}><PlayerCard card={card}/></button>)}
+        onClick={() => onSelectSeat(card.agent.seat)}>
+        <PlayerCard card={card} subtitle={deckSubtitleFor(card, majorityArchetype)}/>
+      </button>)}
     </div>
   </div>;
 }

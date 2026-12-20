@@ -1,5 +1,5 @@
 /**
- * OpenERiDU — Agents Stage Flow Toggles (§3.5)
+ * Open Eridu — Agents Stage Flow Toggles (§3.5)
  *
  * - Primary switches first: `Messages` + `Sleep state`.
  * - Remaining 4 layers (`Agent trade`, `Citadel deliveries`, `Signals`, `Policy rings`)

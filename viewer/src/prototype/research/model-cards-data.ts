@@ -693,7 +693,7 @@ export const RESEARCH_FIGURES: readonly ResearchFigureDoor[] = [
     num: "00",
     chapterId: "findings-cmp",
     question: "How do two civilizations compare side by side?",
-    populationNote: `n=${CORPUS_FACTS.totalCompleteRuns} complete worlds · ${CORPUS_FACTS.modelCount} models`,
+    populationNote: `n=${CORPUS_FACTS.totalCompleteRuns} complete worlds · ${CORPUS_FACTS.modelCount} models · ${CORPUS_FACTS.excludedIncompleteRuns} incomplete excl.`,
   },
   {
     chapterIndex: 1,
@@ -707,7 +707,7 @@ export const RESEARCH_FIGURES: readonly ResearchFigureDoor[] = [
     num: "02",
     chapterId: "findings-fig-2",
     question: "Does a swarm beat N isolated solo agents?",
-    populationNote: "n=5 models with matched N=1 baselines",
+    populationNote: `n=${CORPUS_FACTS.soloControlModelCount} models with matched N=1 baselines`,
   },
   {
     chapterIndex: 3,
@@ -728,7 +728,7 @@ export const RESEARCH_FIGURES: readonly ResearchFigureDoor[] = [
     num: "05",
     chapterId: "findings-fig-5",
     question: "Which cities accelerate, coast, or stall?",
-    populationNote: `${CORPUS_FACTS.regimes.accelerating} accel · ${CORPUS_FACTS.regimes.nearLinear} linear · ${CORPUS_FACTS.regimes.decelerating} decel · ${CORPUS_FACTS.regimes.stalled} stall · ${CORPUS_FACTS.regimes.reversal} rev`,
+    populationNote: `${CORPUS_FACTS.primaryPlottedContinuations} plotted + ${CORPUS_FACTS.nonPlottedContinuations} stall/rev (${CORPUS_FACTS.regimes.accelerating}·${CORPUS_FACTS.regimes.nearLinear}·${CORPUS_FACTS.regimes.decelerating}·${CORPUS_FACTS.regimes.stalled}·${CORPUS_FACTS.regimes.reversal})`,
   },
   {
     chapterIndex: 6,

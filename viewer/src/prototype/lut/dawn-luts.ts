@@ -150,10 +150,10 @@ export function evaluateDawnLutColor(
     let g = clamp01(g0 * scale);
     let b = clamp01(b0 * scale);
 
-    // Warm limestone midtones (#f5efe3 feel) + subtle cool archival shadow base
-    r += wMid * 0.024 + wHigh * 0.012 - wShadow * 0.008;
-    g += wMid * 0.012 + wHigh * 0.006 - wShadow * 0.002;
-    b += wShadow * 0.016 - wMid * 0.012 - wHigh * 0.010;
+    // Warm limestone midtones (#f5efe3 feel), gentle golden-hour highlight warmth & cool slate-blue archival shadow split-tone (B5)
+    r += wMid * 0.025 + wHigh * 0.018 - wShadow * 0.011;
+    g += wMid * 0.012 + wHigh * 0.008 - wShadow * 0.003;
+    b += wShadow * 0.024 - wMid * 0.012 - wHigh * 0.016;
 
     // Crisp lapis sea preservation: boost clarity slightly when blue dominates over red
     const blueDominance = clamp01((b0 - Math.max(r0, g0 * 0.94)) * 2.2);
@@ -172,10 +172,10 @@ export function evaluateDawnLutColor(
     let g = clamp01(g0 * scale);
     let b = clamp01(b0 * scale);
 
-    // Cool blue-violet shadow lift -> warm amber glint in highlights
-    r += -wShadow * 0.006 + wMid * 0.020 + wHigh * 0.044;
-    g += -wShadow * 0.004 + wMid * 0.008 + wHigh * 0.018;
-    b += wShadow * 0.034 - wMid * 0.016 - wHigh * 0.036;
+    // Cool slate-blue shadow lift -> warm amber glint in highlights (B5 golden-hour split-tone)
+    r += -wShadow * 0.010 + wMid * 0.022 + wHigh * 0.048;
+    g += -wShadow * 0.004 + wMid * 0.009 + wHigh * 0.020;
+    b += wShadow * 0.040 - wMid * 0.016 - wHigh * 0.040;
 
     // Subtle terracotta warmth on warm red/orange facades
     const warmTerracotta = clamp01((r0 - b0) * 1.4) * wMid;

@@ -131,7 +131,8 @@ const EPISODE_BUNDLES = [
     expectedId: "ep1-the-minds-went-quiet",
     expectedRunId: "astra-castle-n20-02",
     expectedCompareRunId: "astra-castle-n20-01",
-    expectedDurationSec: 420,
+    expectedDurationSec: 395,
+    expectedManifestDurationSec: 395,
     expectedAgentCount: 20,
     expectedVerifiedEvents: 69,
     expectedStatus: "playable" as const,
@@ -210,7 +211,9 @@ describe("Episode catalog.json & Episode 1/2/3 manifests end-to-end", () => {
       expect(manifest.id).toBe(b.expectedId);
       expect(manifest.runId).toBe(b.expectedRunId);
       expect(manifest.compareRunId).toBe(b.expectedCompareRunId);
-      expect(manifest.durationSec).toBe(b.expectedDurationSec);
+      expect(manifest.durationSec).toBe(
+        "expectedManifestDurationSec" in b ? b.expectedManifestDurationSec : b.expectedDurationSec,
+      );
       expect(manifest.chapters).toHaveLength(6);
 
       // Compiled 4K storyboard must validate with 0 errors and semantic-anchor camera targets only

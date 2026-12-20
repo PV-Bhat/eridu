@@ -125,7 +125,7 @@ for i in range(4):
     lancet_window_bay(y=y + 2, w=w + 0.3, h=14, color="#f5b855", emissive="#f5b855")
 hanging_garden_terrace(y=74, w=15, d=15, color="#3b7a57")
 water_cascade_basin(y=56, x=9, z=0, h=30, color="#2ea8b8")
-observatory_armillary(y=110, r=5.5, color="#e2b466")
+lantern_finial(y=110, r=5.5, color="#e2b466")
 lantern_crown(y=120, r=3.2, color="#f5b855")
 `;
 
@@ -170,7 +170,7 @@ function kitSnippet(model: string, y: number): string {
     case "geodesic_dome": return `geodesic_dome(y=${yy}, r=6, color="#38bdf8", opacity=0.55)`;
     case "ribbed_spire": return `ribbed_spire(y=${yy}, r=4, h=22, color="#e2b466")`;
     case "obelisk_finial": return `obelisk_finial(y=${yy}, w=3, h=18, color="#d4a04a")`;
-    case "observatory_armillary": return `observatory_armillary(y=${yy}, r=5, color="#e2b466")`;
+    case "lantern_finial": return `lantern_finial(y=${yy}, r=5, color="#e2b466")`;
     case "courtyard_cloister": return `courtyard_cloister(y=${yy}, w=18, d=18, h=8, color="#d8c8b0")`;
     case "helical_stair_ribbon": return `helical_stair_ribbon(y=${yy}, r=7, h=24, turns=2, color="#e2b466")`;
     case "lantern_crown": return `lantern_crown(y=${yy}, r=4, color="#f5b855")`;
@@ -213,7 +213,7 @@ function makeStarterModularRecord(spec: BlueprintSpec, idx: number): BlueprintRe
     totalHeightMeters: totalHeight,
     scoreHeightCapMeters: maxHeightForCityScore(STARTER_MODULAR_PRESETS[idx]?.targetScore ?? 500_000),
     blueprintHash: hash,
-    structuralNotes: ["Starter Modular Sumer-Steampunk combination — click Remix to customize any floor, roof, wing, or palette."],
+    structuralNotes: ["Starter Roman-Eridu combination — click Remix to customize any floor, roof, wing, or palette."],
   };
 }
 
@@ -498,6 +498,75 @@ function BlueprintTurntableCanvas({
     />
   );
 }
+
+// The modal can also be mounted without the host's Atlas theme variables.
+// Use opaque surfaces for the stage labels: the canvas can be noon or twilight.
+const studioContrast = `
+.oe-studio-backdrop {
+  color-scheme: light;
+  --paper: #f7f0e2; --tile: #fffaf0; --inset: #eee5d5; --line: #b6a48b;
+  --ink: #1a1714; --caption: #5a5045; --ochre: #9a4b12; --lapis: #1d4f82;
+  --selected: #e4edf5; --alert: #8d291f; --alert-bg: #fbe7dd;
+  --action: #204e78; --on-action: #fffaf0;
+  --foreground: var(--ink); --muted-foreground: var(--caption);
+  --background: var(--paper); --surface: var(--tile); --muted: var(--inset);
+  --border: var(--line); --border-strong: var(--line);
+  --primary: var(--lapis); --primary-soft: var(--selected);
+  --destructive: var(--alert); --destructive-soft: var(--alert-bg);
+  --cs-text-1: var(--ink); --cs-text-2: var(--caption); --cs-text-3: var(--caption);
+  --cs-gold-ink: var(--ochre); --cs-border: var(--line); --cs-border-gold: var(--ochre);
+  --cs-hairline: var(--line); --cs-bg-1: var(--tile); --cs-tile-bg: var(--tile);
+  --cs-surface-1: var(--tile); --cs-surface-2: var(--inset); --cs-surface-3: var(--selected);
+  accent-color: var(--lapis);
+}
+.oe-studio-backdrop[data-theme="dark"],
+:is(.dark, [data-theme="dark"]) .oe-studio-backdrop:not([data-theme]) {
+  color-scheme: dark;
+  --paper: #191613; --tile: #27221e; --inset: #342d26; --line: #89755d;
+  --ink: #fff6e8; --caption: #d7c9b6; --ochre: #ffcb82; --lapis: #b3d9ff;
+  --selected: #263d51; --alert: #ffbbae; --alert-bg: #46241f;
+  --action: #f3c383; --on-action: #211a12;
+}
+.oe-studio-backdrop .oe-studio-modal { background: var(--paper) !important; color: var(--ink); }
+/* Swap surfaces and ink in the same frame when changing themes. */
+.oe-studio-backdrop button { transition-property: transform, border-color; }
+.oe-studio-backdrop :is(.oe-cat-col,.oe-sandbox-col,.oe-dossier-col,.oe-sheet-lightbox-card) {
+  background: var(--paper); color: var(--ink); border-color: var(--line);
+}
+.oe-studio-backdrop :is(.oe-bp-item,.oe-kpi,.oe-prov-card,.oe-floor-row,.oe-json-pre,.oe-arch-editor,
+  .oe-input,.oe-select,option,.oe-stage-title-pill,.oe-stage-hint,button:not(.oe-sheet-img-btn)) {
+  background: var(--tile); color: var(--ink); border-color: var(--line); text-shadow: none;
+}
+.oe-studio-backdrop :is(.oe-bp-item-meta,.oe-prov-row,.oe-kpi small,.oe-notes-list,.oe-field label,
+  .oe-meter-head,.oe-floor-meta,.oe-stage-title-pill small,.oe-stage-hint,.oe-sheet-lightbox-head span) {
+  color: var(--caption);
+}
+.oe-studio-backdrop :is(.oe-bp-item-top b,.oe-prov-row b,.oe-kpi b,.oe-sheet-lightbox-head b,.oe-stage-title-pill h3) {
+  color: var(--ink);
+}
+.oe-studio-backdrop :is(.oe-sec-label,.oe-kpi.hi b,.oe-meter-head b,.oe-field label b,.oe-floor-idx,
+  .oe-tier-cost-pill b,.oe-valid-strip b,.oe-cat-notice b) { color: var(--ochre); }
+.oe-studio-backdrop :is(.oe-cat-notice,.oe-valid-strip,.oe-tier-cost-pill,.oe-color-chip,.oe-tag-pill) {
+  background: var(--inset); color: var(--ink); border-color: var(--line);
+}
+.oe-studio-backdrop :is(.oe-adoption-pill,.oe-tier-pill,.oe-tier-pill.t6,.oe-bp-adopt-pill,
+  .oe-tier-cost-pill.is-active,button.is-active,button.is-on,button.oe-author-btn,
+  button:not(:disabled):not(.oe-sheet-img-btn):hover) {
+  background: var(--selected); color: var(--lapis); border-color: var(--lapis);
+}
+.oe-studio-backdrop button.oe-btn.primary, .oe-studio-backdrop button.oe-btn.primary:hover {
+  background: var(--action); color: var(--on-action); filter: none; border-color: var(--action);
+}
+.oe-studio-backdrop button:disabled {
+  opacity: 1; background: var(--inset); color: var(--caption); border-style: dashed;
+}
+.oe-studio-backdrop :is(input,textarea)::placeholder { opacity: 1; color: var(--caption); }
+.oe-studio-backdrop .oe-range { accent-color: var(--lapis); }
+.oe-studio-backdrop :is(.oe-err-box,.oe-budget-warning) { background: var(--alert-bg); color: var(--alert); }
+.oe-studio-backdrop :is(button,input,textarea,select):focus-visible {
+  outline: 2px solid var(--lapis); outline-offset: 2px;
+}
+`;
 
 export interface BlueprintStudioModalProps {
   frame: ResearchDayFrame;
@@ -870,6 +939,7 @@ export function BlueprintStudioModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
+      <style>{studioContrast}</style>
       <section ref={modalRef} tabIndex={-1} class="oe-studio-modal">
         <header class="oe-studio-head">
           <div class="oe-studio-brand">
@@ -892,7 +962,7 @@ export function BlueprintStudioModal({
                   </>
                 ) : (
                   <>
-                    Starter Modular Blueprints · Stack <b>32 Sumer-Steampunk modules</b> across <b>8 palettes</b>
+                    Starter Modular Blueprints · Stack <b>32 Roman-Eridu modules</b> across <b>8 palettes</b>
                     {activeStyle && ARCHITECTURAL_STYLE_BY_ID[activeStyle] ? (
                       <> · Active City Style: <b>{ARCHITECTURAL_STYLE_BY_ID[activeStyle].name}</b></>
                     ) : null}
@@ -964,7 +1034,7 @@ export function BlueprintStudioModal({
 
                 {!isLiveCityBlueprints && (
                   <div class="oe-cat-notice">
-                    <b>Starter Modular Blueprints.</b> No landmarks certified by Day {frame.day} yet — preview curated Sumer-Steampunk stacks or scrub ahead to watch agents originate and adopt styles!
+                    <b>Starter blueprints</b> · Curated Roman-Eridu archetypes ready to inspect or remix before peer adoptions occur.
                   </div>
                 )}
 
@@ -1398,9 +1468,9 @@ export function BlueprintStudioModal({
                       </div>
                     </div>
 
-                    {/* 1. Style Palette (8 Cohesive Sumer-Steampunk Palettes) */}
+                    {/* 1. Style Palette (8 Cohesive Roman-Eridu Palettes) */}
                     <div>
-                      <div class="oe-sec-label">1. Style Palette (8 Sumer-Steampunk Swatches)</div>
+                      <div class="oe-sec-label">1. Style Palette (8 Roman-Eridu Swatches)</div>
                       <div class="oe-palette-grid">
                         {MODULAR_PALETTES.map((p) => {
                           const on = modStack.style === p.id;
@@ -1639,7 +1709,7 @@ export function BlueprintStudioModal({
                         <div>
                           Live ArchCode: <b>{fmtHeight(sandboxHeight)}</b> · <b>{liveArchCompile.primitives.length}</b> primitives ·{" "}
                           <b>{liveArchCompile.constituentModels.length}</b> kit models
-                          {liveArchCompile.capped && <span style="color:#fca5a5;"> · Budget capped safely</span>}
+                          {liveArchCompile.capped && <span class="oe-budget-warning"> · Budget capped safely</span>}
                         </div>
                         <div class="oe-meter-grid">
                           {[
@@ -1967,7 +2037,7 @@ export function BlueprintStudioModal({
                   <div class="oe-stage-title-pill">
                     <h3>{liveSandboxSpec.name || "Untitled Landmark"}</h3>
                     <small>
-                      Tier {liveSandboxSpec.tier} · {sandboxMode === "modular" ? "Modular Sumer-Steampunk Stack" : sandboxMode === "archcode" ? "ArchCode Lab IR" : humanize(liveSandboxSpec.plan)} · {fmtHeight(sandboxHeight)}
+                      Tier {liveSandboxSpec.tier} · {sandboxMode === "modular" ? "Modular Roman-Eridu Stack" : sandboxMode === "archcode" ? "ArchCode Lab IR" : humanize(liveSandboxSpec.plan)} · {fmtHeight(sandboxHeight)}
                     </small>
                   </div>
                   <div class="oe-stage-controls">

@@ -10,6 +10,8 @@
  */
 
 import type { ResearchDayFrame } from "../types";
+import { agentName } from "../../names";
+import { getAgentColorIdentity } from "../agent-palette";
 
 export interface FollowPolicyFiring {
   id: string;
@@ -19,6 +21,8 @@ export interface FollowPolicyFiring {
 
 export interface FollowTelemetryData {
   seat: string;
+  /** Canonical seat ID label (e.g. "Agent-14"). */
+  seatId: string;
   name: string;
   swatchHex: string;
   day: number;
@@ -44,7 +48,7 @@ export interface FollowTelemetryIdentity {
   baseHex: string;
 }
 
-function formatHumanWakeCause(raw?: string): string | null {
+function formatHumanWakeCause(raw?: string, frame?: ResearchDayFrame): string | null {
   if (!raw) return null;
   const c = raw.trim();
   if (!c) return null;
@@ -53,7 +57,14 @@ function formatHumanWakeCause(raw?: string): string | null {
     return `Signal: ${c.slice("wake_policy:signal:".length).replace(/_/g, " ")}`;
   }
   if (c.startsWith("wake_policy:message:")) {
-    return `Note from ${c.slice("wake_policy:message:".length)}`;
+    const sender = c.slice("wake_policy:message:".length).trim();
+    const senderSeatId = agentName(sender);
+    const senderAgent = frame?.agents.find((a) => a.seat === sender);
+    if (senderAgent) {
+      const nick = getAgentColorIdentity(senderAgent.seat, senderAgent.index).nickname;
+      return `Note from ${nick === senderSeatId ? nick : `${nick} (${senderSeatId})`}`;
+    }
+    return `Note from ${senderSeatId}`;
   }
   if (c === "wake_policy" || c === "wake_rule") return "Wake rule";
   return c.replace(/[_:]+/g, " ");
@@ -146,13 +157,16 @@ export function deriveFollowTelemetry(
 
   const awake = Boolean(agent.awake);
 
+  const seatId = agentName(seat);
+
   return {
     seat,
+    seatId,
     name,
     swatchHex,
     day: curFrame.day,
     awake,
-    wakeCauseLabel: awake ? formatHumanWakeCause(agent.wakeCause) : null,
+    wakeCauseLabel: awake ? formatHumanWakeCause(agent.wakeCause, curFrame) : null,
     sleepLabel: awake ? null : formatHumanSleepLabel(name, agent.sleepUntil, programCount),
     coinDelta,
     coinDeltaText: coinDelta === null ? null : formatSignedCoin(coinDelta),
@@ -198,12 +212,13 @@ export function FollowTelemetryCard({
         : "var(--destructive)";
 
   if (!data.awake) {
+    const showSeatId = Boolean(data.seatId && data.seatId !== data.name);
     return (
       <aside
         class={rootClasses}
         data-testid="follow-telemetry-card"
         data-awake="false"
-        aria-label={`Following ${data.name}`}
+        aria-label={`Following ${data.name}${showSeatId ? ` (${data.seatId})` : ""}`}
         style={{
           maxWidth: "280px",
           maxHeight: "140px",
@@ -248,7 +263,21 @@ export function FollowTelemetryCard({
               flexShrink: 0,
             }}
           />
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{data.sleepLabel}</span>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+            {data.sleepLabel}
+            {showSeatId && (
+              <span
+                style={{
+                  marginLeft: "5px",
+                  fontFamily: "var(--font-mono, 'IBM Plex Mono', monospace)",
+                  fontSize: "10px",
+                  color: "var(--muted-foreground, #574d41)",
+                }}
+              >
+                ({data.seatId})
+              </span>
+            )}
+          </span>
         </span>
         {onClose && (
           <button
@@ -275,12 +304,14 @@ export function FollowTelemetryCard({
     );
   }
 
+  const showSeatId = Boolean(data.seatId && data.seatId !== data.name);
+
   return (
     <aside
       class={rootClasses}
       data-testid="follow-telemetry-card"
       data-awake="true"
-      aria-label={`Following ${data.name}`}
+      aria-label={`Following ${data.name}${showSeatId ? ` (${data.seatId})` : ""}`}
       style={{
         width: "280px",
         maxWidth: "280px",
@@ -346,6 +377,20 @@ export function FollowTelemetryCard({
           >
             {data.name}
           </strong>
+          {showSeatId && (
+            <span
+              class="eridu-follow-seat-id"
+              style={{
+                fontFamily: "var(--font-mono, 'IBM Plex Mono', monospace)",
+                fontSize: "10px",
+                color: "var(--muted-foreground, #574d41)",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              ({data.seatId})
+            </span>
+          )}
         </div>
         <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
           {data.coinDeltaText !== null && (
@@ -440,7 +485,7 @@ export function FollowTelemetryCard({
               >
                 <span
                   style={{
-                    fontFamily: "var(--font-mono, 'IBM Plex Mono', monospace)",
+                    fontFamily: "var(--font-sans, Inter, system-ui, sans-serif)",
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
@@ -475,7 +520,7 @@ export function FollowTelemetryCard({
               >
                 <span
                   style={{
-                    fontFamily: "var(--font-mono, 'IBM Plex Mono', monospace)",
+                    fontFamily: "var(--font-sans, Inter, system-ui, sans-serif)",
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",

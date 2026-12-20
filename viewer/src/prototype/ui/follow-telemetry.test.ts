@@ -122,4 +122,19 @@ describe("FollowTelemetryCard — deriveFollowTelemetry", () => {
     const data = deriveFollowTelemetry(null, cur, "enlil")!;
     expect(data.recentFirings.map((f) => f.name)).toEqual(["List bricks", "Order cloth"]);
   });
+
+  it("exposes canonical seatId and resolves wake_policy:message senders with house identity", () => {
+    const sender = makeAgent({ seat: "S13", index: 13 });
+    const receiver = makeAgent({ seat: "S00", index: 0, wakeCause: "wake_policy:message:S13" });
+    const cur = {
+      sourceId: "run-a",
+      runName: "test-run",
+      day: 42,
+      agents: [receiver, sender],
+    } as unknown as ResearchDayFrame;
+
+    const data = deriveFollowTelemetry(null, cur, "S00", { nickname: "Slate", baseHex: "#24476e" })!;
+    expect(data.seatId).toBe("Agent-1");
+    expect(data.wakeCauseLabel).toMatch(/^Note from .+ \(Agent-14\)$/);
+  });
 });

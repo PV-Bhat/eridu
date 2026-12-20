@@ -19,8 +19,10 @@ import { createGroves, type Planting, type ShrubPlanting } from "./groves";
 import { createPorters } from "./street-life";
 import { crane, portFurniture, roofLife, createFountains } from "./city-craft";
 const tau = Math.PI * 2;
-const stone = 0xe7bf89, coping = 0xffe7b5, cedar = 0x824129, bronze = 0x503635, gold = 0xde9336;
-const silk = [0x98432e,0x446a69,0xb37c3a,0x384e67,0x863e3b];
+const stone = 0xe6d9bf, coping = 0xf2e8d4, cedar = 0x824129, bronze = 0x503635, gold = 0x9a7838;
+const travertine = 0xe6d9bf, travertineMid = 0xd8c6a6, travertineDark = 0xbca988;
+const romanBrick = 0xa9604a, terracotta = 0xb9573a, verdigris = 0x5d7e6c, lapisBand = 0x2e4c8a, limestoneRock = 0xb9ae98;
+const silk = [0x9c3a2b,0x446a69,0xb37c3a,0x2e4c8a,0x863e3b];
 
 type Park=Masonry & {plots?:Planting[]; shrubs?:ShrubPlanting[]};
 function cypress(m:Park,x:number,y:number,z:number,h:number) {
@@ -251,35 +253,42 @@ function gallery(m:Masonry, x:number, y:number, z:number, r:number, n:number, he
   }
 }
 
-// A stepped Pharos. Each storey has its own battered octagon, slit windows
-// on the flats and a projecting cornice. The cape is a navigation landmark
-// even before the first length of the commercial quay has been built.
+// Imperial Roman-Eridu Pharos. Warm travertine ashlar courses, restrained Eridu
+// lapis cornice bands, classical stepped plinth, bronze lantern drum, verdigris
+// dome cap, and static bronze finial — zero cartoon stripes or floating rings.
 function capeLight(p:WorldPlan, m:Masonry, lights:number[]){
   const {x,z,tier}=p.lighthouse, f=p.seafrontZ;
   const scale=tier===3 ? Math.min(1.38,Math.max(1,p.R/500)) : 1;
   const base=(2.65+.95*tier)*scale;
-  m.box(x,-1.7,(f+z)/2,6.6,1.96,z-f+2,0xb49776);
-  for(const s of [-1,1])m.box(x+s*3.06,.26,(f+z)/2,.38,.38,z-f,stone);
-  m.taper(x,-2,z,12.6,10.5,2.7,0xa28365,12);
-  m.taper(x,.7,z,10.3,9.98,.34,stone,12);
+  m.box(x,-1.7,(f+z)/2,6.6,1.96,z-f+2,travertineDark);
+  for(const s of [-1,1])m.box(x+s*3.06,.26,(f+z)/2,.38,.38,z-f,travertine);
+  m.taper(x,-2,z,12.8,10.7,2.7,travertineDark,12);
+  m.taper(x,.7,z,10.5,10.12,.34,travertine,12);
   let y=1.04;
   const course=(r:number,top:number,h:number,tint:number,n=8)=>{
     m.taper(x,y,z,r,top,h,tint,n);
     y+=h;
   };
-  course(base+1.84,base+1.68,.46,0xb08965);
-  course(base+1.48,base+1.31,.45,stone);
-  course(base+1.1,base+.98,.31,coping);
+  // Classical stepped podium plinth with recessed shadow reveal & lapis trim
+  course(base+2.02,base+1.90,.42,travertineDark);
+  course(base+1.70,base+1.58,.38,travertineMid);
+  course(base+1.40,base+1.34,.14,lapisBand);
+  course(base+1.22,base+1.06,.34,coping);
   let neck=base;
   for(let k=0;k<tier;k++){
     const r=base-k*1.22*scale, rise=(6.3+2*tier-1.42*k)*scale;
     neck=r-(.75+.12*k)*scale;
-    course(r+.56,r+.32,.53,0xc79970);
+    course(r+.56,r+.32,.50,travertineMid);
     const sill=y, radius=(t:number)=>r+(neck-r)*t;
     const bands=8;
     for(let i=0;i<bands;i++){
-      course(radius(i/bands),radius((i+1)/bands),rise/bands,
-        i===6 ? 0xb86240 : i%2 ? 0xf3dbb3 : 0xe9c99c);
+      const ashlarTint = i%3===0 ? travertineMid : i%2 ? travertine : 0xdfd0b4;
+      course(radius(i/bands),radius((i+1)/bands),rise/bands,ashlarTint);
+      if(i===3 || i===6){
+        // Proud dressed travertine stringcourse lip marking ashlar storey courses
+        const ry=radius((i+1)/bands);
+        m.taper(x,y-.06,z,ry+.09,ry+.09,.08,coping,8);
+      }
     }
     for(let i=0;i<8;i++){
       const a=(i+.5)*tau/8, s=Math.sin(a), c=Math.cos(a);
@@ -295,54 +304,56 @@ function capeLight(p:WorldPlan, m:Masonry, lights:number[]){
       if(k===0 && i===7){
         // Sea gate. The arch follows the same batter as the window jambs.
         const spring=.24, half=.76*scale;
-        panel(-half,0,half,spring,.075,0x56372c);
+        panel(-half,0,half,spring,.075,0x49352c);
         for(const d of [-1,1]){
           const u=d*half;
-          panel(u-.12,0,u+.12,spring,.24,stone);
-          m.panel(at(u,0,.075),at(u,spring,.075),at(u,spring,.24),at(u,0,.24),0x926347);
+          panel(u-.12,0,u+.12,spring,.24,travertine);
+          m.panel(at(u,0,.075),at(u,spring,.075),at(u,spring,.24),at(u,0,.24),travertineDark);
         }
         const arc=(j:number,r:number,d:number):Point=>at(r*Math.cos(j*Math.PI/7),
           spring+r*Math.sin(j*Math.PI/7)/rise,d);
         for(let j=0;j<7;j++){
           m.triangle(at(0,spring,.075),arc(j,half,.075),arc(j+1,half,.075),bronze);
-          m.panel(arc(j,half,.075),arc(j+1,half,.075),arc(j+1,half,.24),arc(j,half,.24),0x916746);
-          m.panel(arc(j,half,.24),arc(j+1,half,.24),arc(j+1,half+.28,.24),arc(j,half+.28,.24),j%2?coping:stone);
+          m.panel(arc(j,half,.075),arc(j+1,half,.075),arc(j+1,half,.24),arc(j,half,.24),travertineDark);
+          m.panel(arc(j,half,.24),arc(j+1,half,.24),arc(j+1,half+.28,.24),arc(j,half+.28,.24),j%2?coping:travertine);
         }
         m.box(...at(0,-.55/rise,.4),2*half+.65,.63,1.26,coping,a);
         continue;
       }
-      panel(-w,.28,w,.56,.06,0x4d3832);
+      panel(-w,.28,w,.56,.06,0x433530);
       for(const sign of [-1,1]){
         const edge=sign*w;
-        m.panel(at(edge,.28,.06),at(edge,.56,.06),at(edge,.56,.21),at(edge,.28,.21),0x987050);
-        panel(edge-.065,.28,edge+.065,.56,.21,stone);
+        m.panel(at(edge,.28,.06),at(edge,.56,.06),at(edge,.56,.21),at(edge,.28,.21),travertineDark);
+        panel(edge-.065,.28,edge+.065,.56,.21,travertine);
       }
       m.box(...at(0,.255,.145),2*w+.42,.025*rise,.36,coping,a);
       m.box(...at(0,.56,.145),2*w+.34,.034*rise,.34,coping,a);
     }
     if(tier===3 && k===0){
-      // Eight dressed corner piers give the tall Pharos a heavier foot.
+      // Eight dressed corner pilasters give the tall Pharos a monumental Roman foot.
       for(let j=0;j<8;j++){
         const a=j*tau/8, s=Math.sin(a), c=Math.cos(a);
         const corner=(u:number,t:number,d:number):Point=>
           [x+(radius(t)+d)*s+u*c,sill+t*rise,z+(radius(t)+d)*c-u*s];
         for(const d of [-1,1]){
-          m.panel(corner(d*.38,0,-.2),corner(d*.38,0,.24),corner(d*.28,1,.1),corner(d*.28,1,-.2),0xbc916b);
+          m.panel(corner(d*.38,0,-.2),corner(d*.38,0,.24),corner(d*.28,1,.1),corner(d*.28,1,-.2),travertineDark);
         }
-        m.panel(corner(-.38,0,.24),corner(.38,0,.24),corner(.28,1,.1),corner(-.28,1,.1),stone);
+        m.panel(corner(-.38,0,.24),corner(.38,0,.24),corner(.28,1,.1),corner(-.28,1,.1),travertine);
       }
     }
-    course(neck+.14,neck+.5,.4,stone);
-    course(neck+.58,neck+.58,.22,coping);
+    // Restrained Eridu lapis frieze band directly beneath each projecting cornice
+    course(neck+.08,neck+.12,.20,lapisBand);
+    course(neck+.16,neck+.52,.36,travertine);
+    course(neck+.60,neck+.60,.22,coping);
     if(k+1<tier){
-      if(tier===3 && k===0)gallery(m,x,y,z,neck+.44,8,.95);
-      course(neck+.33,neck+.21,.26,0x9b6946);
+      if(tier===3 && k===0)gallery(m,x,y,z,neck+.46,8,.95);
+      course(neck+.33,neck+.21,.24,travertineDark);
     }
   }
 
   const deck=neck+1.03, lens=1.05+.22*tier, drum=2.1+.44*tier;
   course(neck+.12,deck-.18,.51,bronze,16);
-  course(deck,deck,.24,0x96633f,16);
+  course(deck,deck,.24,travertineDark,16);
   gallery(m,x,y,z,deck-.17,16,1.04);
   course(lens+.37,lens+.24,.38,bronze);
   course(lens+.24,lens+.24,.15,gold);
@@ -368,56 +379,194 @@ function capeLight(p:WorldPlan, m:Masonry, lights:number[]){
     const a=(i+.25)*tau/4;
     lights.push(x+lens*.85*Math.sin(a),lanternY+drum*.5,z+lens*.85*Math.cos(a));
   }
-  course(lens+.26,lens+.26,.2,bronze);
-  course(lens+.67,lens+.51,.19,0x48716b,16);
-  course(lens+.51,.39,1.18+.35*tier,0xb45432,16);
-  course(.43,.29,.34,bronze);
-  course(.3,.06,.93,gold);
+  // Static Roman verdigris bronze dome cupola & burnished finial (no floating/spinning rings)
+  course(lens+.28,lens+.28,.20,gold);
+  course(lens+.65,lens+.49,.19,travertine);
+  course(lens+.49,lens*.78,.46+.12*tier,verdigris,12);
+  course(lens*.78,.39,.72+.22*tier,verdigris,12);
+  course(.44,.29,.30,gold,8);
+  course(.28,.06,.88,gold,8);
 }
 
-// Two open bays under one clay-tile roof. Cut the soffits into the wall
-// itself so each arch has depth and reads equally well from sea and land.
-function fishArcade(m:Masonry,x:number,z:number,y:number){
-  const spring=y+2.03, eaves=spring+1.18;
+// Varied Roman-Eridu fish-market stall / quayside arcade with travertine colonnettes,
+// pitched tegula terracotta roof (consistent down-slope quad winding), varied bay counts,
+// varied fabric awnings, and grounded market stock so no two waterfront stalls look identical.
+function fishArcade(m:Masonry,cloth:Masonry,x:number,z:number,y:number,seed=0){
+  const wide = seed > 0.62;
+  const bays = wide ? 3 : 2;
+  const baySpan = wide ? 2.12 : 2.86;
+  const halfSpan = bays * baySpan * 0.5;
+  const spring=y+2.03, eaves=spring+1.16;
+  const roofTint = seed > 0.5 ? romanBrick : terracotta;
+  const awningTint = silk[Math.floor(seed * silk.length) % silk.length]!;
+  const hasFrontAwning = seed > 0.25;
+  const awningReach = hasFrontAwning ? 0.62 + (seed % 0.35) * 1.15 : 0;
   for(const side of [-1,1]){
     const front=z+side*1.41;
-    for(const u of [-2.94,0,2.94]){
-      m.box(x+u,y,front,.53,.27,.54,0xb38a64);
-      m.taper(x+u,y+.27,front,.23,.17,1.56,stone,6);
-      m.box(x+u,spring-.2,front,.54,.2,.56,coping);
+    for(let bi=0;bi<=bays;bi++){
+      const u = -halfSpan + bi * baySpan;
+      m.box(x+u,y,front,.50,.27,.52,travertineDark);
+      m.taper(x+u,y+.27,front,.22,.16,1.56,travertine,6);
+      m.box(x+u,spring-.2,front,.52,.2,.54,coping);
     }
-    for(const centre of [-1.47,1.47]){
+    for(let bi=0;bi<bays;bi++){
+      const centre = -halfSpan + (bi + 0.5) * baySpan;
+      const archHalf = baySpan * 0.43;
       const arc=(j:number,d:number):Point=>[
-        x+centre-1.24*Math.cos(j*Math.PI/8),spring+.92*Math.sin(j*Math.PI/8),front+d
+        x+centre-archHalf*Math.cos(j*Math.PI/6),spring+.86*Math.sin(j*Math.PI/6),front+d
       ];
-      for(let j=0;j<8;j++){
-        for(const depth of [-.2,.2]){
+      for(let j=0;j<6;j++){
+        for(const depth of [-.18,.18]){
           const a=arc(j,depth),b=arc(j+1,depth);
-          m.panel(a,b,[b[0],eaves,b[2]],[a[0],eaves,a[2]],j%2?stone:0xf2d6a6);
+          m.panel(a,b,[b[0],eaves,b[2]],[a[0],eaves,a[2]],j%2?travertine:0xf2e4c8);
         }
-        m.panel(arc(j,-.2),arc(j,.2),arc(j+1,.2),arc(j+1,-.2),0xbc9168);
+        m.panel(arc(j,-.18),arc(j,.18),arc(j+1,.18),arc(j+1,-.18),travertineDark);
       }
-      m.box(x+centre,eaves-.36,front+side*.28,.31,.39,.24,coping);
+      m.box(x+centre,eaves-.34,front+side*.26,.29,.36,.22,coping);
     }
-    for(const u of [-2.94,0,2.94])m.box(x+u,spring,front,.46,1.18,.4,stone);
-    m.box(x,eaves,front,6.65,.18,.62,cedar);
+    for(let bi=0;bi<=bays;bi++){
+      const u = -halfSpan + bi * baySpan;
+      m.box(x+u,spring,front,.44,1.16,.38,travertine);
+    }
+    m.box(x,eaves,front,halfSpan*2+.76,.18,.60,cedar);
     const edge=z+side*1.98;
-    m.panel([x-3.39,eaves+.18,edge],[x+3.39,eaves+.18,edge],
-      [x+3.39,eaves+1.06,z],[x-3.39,eaves+1.06,z],0xb65332);
-    m.box(x,eaves+.04,edge,6.78,.14,.16,0xd97548);
-    m.triangle([x+side*3.09,eaves+.18,z-1.61],[x+side*3.09,eaves+.18,z+1.61],
-      [x+side*3.09,eaves+1.06,z],stone);
-    m.box(x+side*3.04,eaves,z,.25,.24,2.32,cedar);
-  }
-  m.box(x,eaves+1.01,z,6.86,.18,.23,0xdc7747);
-  for(const u of [-1.47,1.47]){
-    m.box(x+u,y,z+.32,2.28,.8,1.08,cedar);
-    m.box(x+u,y+.8,z+.32,2.46,.14,1.26,coping);
-    for(let i=-2;i<=2;i++){
-      const cx=x+u+i*.4;
-      m.taper(cx,y+.94,z+.31,.16,.12,.17,i%2?0x80a7a4:0xbcd0bd,5);
-      m.triangle([cx-.14,y+.96,z+.73],[cx+.14,y+.96,z+.73],[cx,y+1.06,z+.39],0x668986);
+    // Consistent down-slope roof winding (eave -> ridge runs along the second edge pair)
+    m.panel([x-halfSpan-.44,eaves+.18,edge],[x+halfSpan+.44,eaves+.18,edge],
+      [x+halfSpan+.44,eaves+1.06,z],[x-halfSpan-.44,eaves+1.06,z],roofTint);
+    m.box(x,eaves+.04,edge,halfSpan*2+.92,.14,.16,0xce6f4a);
+    m.triangle([x+side*(halfSpan+.12),eaves+.18,z-1.61],[x+side*(halfSpan+.12),eaves+.18,z+1.61],
+      [x+side*(halfSpan+.12),eaves+1.06,z],travertineMid);
+    m.box(x+side*(halfSpan+.08),eaves,z,.25,.24,2.32,cedar);
+    // Optional varied fabric awning projecting over the seaward (+Z) or landward quay
+    if(side === 1 && hasFrontAwning){
+      const spanA = halfSpan * (0.58 + (seed % 0.4) * 0.42);
+      const yOut = eaves - 0.34 - awningReach * 0.22;
+      cloth.panel([x-spanA,eaves-.02,edge+.04],[x+spanA,eaves-.02,edge+.04],
+        [x+spanA,yOut,edge+awningReach],[x-spanA,yOut,edge+awningReach],awningTint);
+      cloth.panel([x-spanA,yOut,edge+awningReach],[x+spanA,yOut,edge+awningReach],
+        [x+spanA,yOut-.22,edge+awningReach],[x-spanA,yOut-.22,edge+awningReach],0xf2e4c8);
     }
+  }
+  m.box(x,eaves+1.01,z,halfSpan*2+.96,.18,.23,0xd97950);
+  for(let bi=0;bi<bays;bi++){
+    const centre = -halfSpan + (bi + 0.5) * baySpan;
+    if(seed < 0.18 && bi === bays - 1) continue; // leave one open walk-through bay on some stalls
+    const tableW = baySpan * 0.78;
+    m.box(x+centre,y,z+.32,tableW,.78,1.04,cedar);
+    m.box(x+centre,y+.78,z+.32,tableW+.16,.13,1.20,coping);
+    if((bi + Math.floor(seed * 7)) % 2 === 0){
+      for(let i=-1;i<=1;i++){
+        const cx=x+centre+i*.48;
+        m.taper(cx,y+.91,z+.31,.16,.12,.17,i%2?0x80a7a4:0xbcd0bd,5);
+        m.triangle([cx-.14,y+.94,z+.71],[cx+.14,y+.94,z+.71],[cx,y+1.05,z+.38],0x668986);
+      }
+    } else {
+      // Amphora jars & terracotta crates on alternating stalls
+      for(let i=-1;i<=1;i++){
+        const cx=x+centre+i*.46;
+        m.taper(cx,y+.91,z+.28,.12,.21,.34,i===0?romanBrick:terracotta,6);
+        m.taper(cx,y+1.25,z+.28,.21,.08,.12,romanBrick,6);
+      }
+    }
+  }
+}
+
+// Ostia-style Roman-Eridu Horrea harbor warehouse: arched travertine/warm-brick bays,
+// rhythmic pilasters, recessed shadowed archways, subtle lapis frieze course, and pitched
+// tegula terracotta roof (consistent down-slope quad winding).
+function harborHorrea(m:Masonry,x:number,z:number,y:number,seed=0){
+  const bays = seed > 0.45 ? 3 : 2;
+  const bayW = 2.02;
+  const halfW = bays * bayW * 0.5;
+  const depth = 4.25;
+  const halfD = depth * 0.5;
+  const wallH = 3.1 + (seed > 0.7 ? 0.55 : 0);
+  const archTop = wallH - 0.85;
+  // Grounded travertine plinth
+  m.box(x,y,z,halfW*2+.54,.36,depth+.54,travertineDark);
+  // Core brick-and-stucco masonry block seated solidly on plinth
+  m.box(x,y+.36,z,halfW*2,wallH-.36,depth,seed > 0.5 ? travertineMid : 0xdecdb2);
+  // Restrained Eridu lapis frieze band + projecting travertine cornice
+  m.box(x,y+wallH-.26,z,halfW*2+.26,.16,depth+.26,lapisBand);
+  m.box(x,y+wallH-.10,z,halfW*2+.46,.22,depth+.46,coping);
+  // Arched recessed facade bays & rhythmic pilasters on both seaward (+Z) and landward (-Z) elevations
+  for(const side of [-1,1]){
+    const face = z + side * (halfD + 0.09);
+    for(let bi=0;bi<=bays;bi++){
+      const px = x - halfW + bi * bayW;
+      m.box(px,y+.36,face,.38,wallH-.46,.24,travertine);
+    }
+    for(let bi=0;bi<bays;bi++){
+      const cx = x - halfW + (bi + 0.5) * bayW;
+      const openHalf = bayW * 0.34;
+      // Recessed dark doorway/loading shadow clearing wall cleanly (zero Z-fighting)
+      m.box(cx,y+.36,z+side*(halfD+.05),openHalf*2,archTop-.46,.08,0x3c3029);
+      const springY = y + archTop - 0.52;
+      for(let j=0;j<5;j++){
+        const a0 = j * Math.PI / 5, a1 = (j + 1) * Math.PI / 5;
+        const p0:Point = [cx - openHalf * Math.cos(a0), springY + 0.48 * Math.sin(a0), face + side * 0.09];
+        const p1:Point = [cx - openHalf * Math.cos(a1), springY + 0.48 * Math.sin(a1), face + side * 0.09];
+        const q0:Point = [cx - (openHalf + 0.17) * Math.cos(a0), springY + 0.65 * Math.sin(a0), face + side * 0.09];
+        const q1:Point = [cx - (openHalf + 0.17) * Math.cos(a1), springY + 0.65 * Math.sin(a1), face + side * 0.09];
+        m.panel(p0,p1,q1,q0,j%2 ? coping : travertine);
+      }
+      // Subtle timber loading sill
+      m.box(cx,y+.36,face+side*.08,openHalf*2+.18,.12,.22,travertineDark);
+    }
+  }
+  // Pitched tegula terracotta roof (eave -> ridge quad winding)
+  const roofEave = y + wallH + 0.12;
+  const ridgeY = roofEave + 1.24;
+  const roofTint = seed > 0.35 ? terracotta : romanBrick;
+  for(const side of [-1,1]){
+    const eZ = z + side * (halfD + 0.52);
+    m.panel([x-halfW-.38,roofEave,eZ],[x+halfW+.38,roofEave,eZ],[x+halfW+.38,ridgeY,z],[x-halfW-.38,ridgeY,z],roofTint);
+    m.triangle([x+side*halfW,roofEave,z-halfD],[x+side*halfW,roofEave,z+halfD],[x+side*halfW,ridgeY,z],travertineMid);
+  }
+  m.box(x,ridgeY-.04,z,halfW*2+.82,.16,.24,0xd27a52);
+}
+
+// Grounded Mediterranean port clutter (amphorae, timber stacks, barrels, coiled mooring ropes, ballast blocks)
+// to break waterfront repetition along seawall and canal quays with zero extra draw calls.
+function quayClutter(m:Masonry,x:number,y:number,z:number,yaw:number,seed:number){
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const pt = (u:number,v:number):[number,number] => [x + u*c + v*s, z + v*c - u*s];
+  const pick = Math.floor(seed * 4) % 4;
+  if(pick === 0){
+    // Terracotta amphora cluster (low-poly 6-sided)
+    for(let k=0;k<3;k++){
+      const [ax,az] = pt((k-1)*0.34, (k%2)*0.24 - 0.10);
+      const h = 0.44 + (k%2)*0.12;
+      m.taper(ax,y,az,0.12,0.22,h*0.65,k===1?romanBrick:terracotta,6);
+      m.taper(ax,y+h*0.65,az,0.22,0.08,h*0.35,terracotta,6);
+    }
+  } else if(pick === 1){
+    // Stacked timber planks + bronze banding
+    for(let row=0;row<2;row++){
+      const [tx,tz] = pt(0, row*0.08 - 0.04);
+      m.box(tx,y+row*0.24,tz,1.35,0.22,0.46,row===0?0x7b4c2d:0x94613b,yaw + row*0.08);
+    }
+    const [bx,bz] = pt(0.32, 0.36);
+    m.taper(bx,y,bz,0.24,0.24,0.52,0x8a5634,6);
+  } else if(pick === 2){
+    // Coiled mooring rope disc + oak barrel pair
+    const [rx,rz] = pt(-0.36, 0.08);
+    m.taper(rx,y,rz,0.34,0.30,0.12,0xc4a472,7);
+    m.taper(rx,y+0.12,rz,0.25,0.22,0.10,0xb3925e,7);
+    for(const k of [0,1]){
+      const [bx,bz] = pt(0.24 + k*0.38, -0.08 + k*0.18);
+      m.taper(bx,y,bz,0.20,0.22,0.54,k?0x7e4d2e:0x915b38,6);
+      m.taper(bx,y+0.16,bz,0.23,0.23,0.06,bronze,6);
+    }
+  } else {
+    // Dressed cargo crate + ballast limestone block + leaning jar
+    const [cx,cz] = pt(-0.22, 0);
+    m.box(cx,y,cz,0.72,0.62,0.68,0xaa7442,yaw);
+    m.box(cx,y+0.62,cz,0.76,0.07,0.72,cedar,yaw);
+    const [sx,sz] = pt(0.46, 0.10);
+    m.box(sx,y,sz,0.54,0.42,0.48,limestoneRock,yaw + 0.18);
+    const [ax,az] = pt(0.32, -0.34);
+    m.taper(ax,y,az,0.11,0.19,0.40,romanBrick,6);
   }
 }
 
@@ -464,41 +613,78 @@ function harborSteps(m:Masonry,x:number,z:number,width:number,top:number,sea:num
   }
 }
 
-// The southern derricks all face open water (+Z). Cut each diagonal in
-// its actual plane so even the long bronze stays have a constant section.
-function quayCrane(m:Masonry,x:number,y:number,z:number){
+// Varied waterfront derrick cranes: deterministic yaw angle, jib pitch, timber vs bronze hoist,
+// and varied cargo (wooden crate, amphora bundle, strapped bale) so no two quay cranes look copy-pasted.
+function quayCrane(m:Masonry,x:number,y:number,z:number,seed=0){
+  const yaw = (seed - 0.5) * 0.92;
+  const cYaw = Math.cos(yaw), sYaw = Math.sin(yaw);
+  const boomLift = (seed > 0.5 ? 0.55 : -0.25) + (parcelSeed(seed * 17, 3.1) - 0.5) * 0.35;
+  const bronzeHoist = seed > 0.56;
+  const timberCol = bronzeHoist ? 0x6f4328 : cedar;
+  const hoistCol = bronzeHoist ? gold : bronze;
+  const rot = (u:number,v:number):[number,number] => [x + u*cYaw + v*sYaw, z + v*cYaw - u*sYaw];
   function brace(u:number,v0:number,h0:number,v1:number,h1:number,width:number,color:number){
     const dv=v1-v0, dh=h1-h0, k=width/(2*Math.hypot(dv,dh));
     const corner=(v:number,h:number,i:number):Point=>{
       const side=i%4<2 ? -1 : 1, normal=i%4===0 || i%4===3 ? -1 : 1;
-      return [x+u+side*width/2,h+normal*dv*k,z+v-normal*dh*k];
+      const [wx,wz]=rot(u+side*width/2, v-normal*dh*k);
+      return [wx, h+normal*dv*k, wz];
     };
     for(let i=0;i<4;i++){
       m.panel(corner(v0,h0,i),corner(v0,h0,i+1),corner(v1,h1,i+1),corner(v1,h1,i),color);
     }
   }
-  m.taper(x,y,z,1.28,1.19,.25,stone,10);
-  m.taper(x,y+.25,z,.96,.96,.24,bronze,10);
+  m.taper(x,y,z,1.28,1.19,.25,travertine,10);
+  m.taper(x,y+.25,z,.96,.96,.24,hoistCol,10);
   for(const d of [-1,1]){
-    m.box(x+d*.34,y+.49,z,.24,4.82,.33,cedar);
-    brace(d*.34,-.74,y+.44,0,3.54,.14,0x96623a);
-    brace(d*.22,0,1.88,2.93,4.25,.24,cedar);
-    brace(d*.14,0,5.27,4.24,4.51,.07,bronze);
+    const [px,pz]=rot(d*.34,0);
+    m.box(px,y+.49,pz,.24,4.82,.33,timberCol,yaw);
+    brace(d*.34,-.74,y+.44,0,3.54,.14,bronzeHoist?bronze:0x96623a);
+    brace(d*.22,0,1.88,2.93,4.25+boomLift*.72,.24,timberCol);
+    brace(d*.14,0,5.27,4.24,4.51+boomLift,.07,hoistCol);
   }
-  m.box(x,5.22,z,1.06,.27,.54,0x895432);
-  m.taper(x,5.49,z,.25,.06,.37,bronze,6);
-  m.box(x,3.94,z+1.47,.32,.38,6.12,cedar);
-  for(const v of [-1.23,0,2.91,4.25])m.box(x,3.83,z+v,.8,.6,.22,bronze);
-  m.box(x,3.18,z-1.23,.98,.76,.66,0x83624a);
-  m.box(x,3.96,z,1.21,.26,.5,gold);
-  const hook=z+4.25;
-  m.taper(x,4.43,hook,.23,.17,.19,gold,6);
-  m.taper(x,2.24,hook,.056,.056,1.59,bronze,5);
-  m.box(x,1.51,hook,.98,.74,.85,0xbd7c48);
-  for(const d of [-1,1]){
-    m.box(x+d*.31,1.45,hook,.09,.86,.98,0x693f30);
-    brace(0,4.25+d*.38,2.28,4.25,2.83,.065,bronze);
+  m.box(x,5.22,z,1.06,.27,.54,bronzeHoist?0x5c422e:0x895432,yaw);
+  m.taper(x,5.49,z,.25,.06,.37,hoistCol,6);
+  const [jx,jz]=rot(0,1.47);
+  m.box(jx,3.94+boomLift*.32,jz,.32,.38,6.12,timberCol,yaw);
+  for(const v of [-1.23,0,2.91,4.25]){
+    const [bx,bz]=rot(0,v);
+    m.box(bx,3.83+boomLift*(v>0?.22*v:0),bz,.8,.6,.22,hoistCol,yaw);
   }
+  const [wx,wz]=rot(0,-1.23);
+  m.box(wx,3.18,wz,.98,.76,.66,travertineDark,yaw);
+  m.box(x,3.96,z,1.21,.26,.5,gold,yaw);
+  const [hx,hz]=rot(0,4.25);
+  const hookY=4.43+boomLift;
+  const cargoBaseY=1.51+Math.max(0,boomLift*.3);
+  m.taper(hx,hookY,hz,.23,.17,.19,gold,6);
+  m.taper(hx,cargoBaseY+.73,hz,.056,.056,Math.max(.6,hookY-cargoBaseY-.73),hoistCol,5);
+  const cargoType = Math.floor(seed * 3) % 3;
+  if(cargoType === 0){
+    // Strapped timber shipping crate
+    m.box(hx,cargoBaseY,hz,.98,.74,.85,0xbd7c48,yaw);
+    for(const d of [-1,1]){
+      const [sx,sz]=rot(d*.31,4.25);
+      m.box(sx,cargoBaseY-.06,sz,.09,.86,.98,0x693f30,yaw);
+      brace(0,4.25+d*.38,cargoBaseY+.77,4.25,cargoBaseY+1.32,.065,hoistCol);
+    }
+  } else if(cargoType === 1){
+    // Bundled terracotta amphorae sling
+    for(let k=0;k<3;k++){
+      const [ax,az]=rot((k-1)*.26, 4.25+(k===1?.16:-.08));
+      m.taper(ax,cargoBaseY,az,.13,.21,.52,k===1?romanBrick:terracotta,6);
+      m.taper(ax,cargoBaseY+.52,az,.21,.08,.20,terracotta,6);
+    }
+    m.box(hx,cargoBaseY+.22,hz,.86,.10,.62,0x8f6642,yaw);
+  } else {
+    // Grain bale / merchant sack pallet
+    m.box(hx,cargoBaseY,hz,1.08,.12,.92,cedar,yaw);
+    m.box(hx,cargoBaseY+.12,hz,.94,.56,.78,0xd6be8f,yaw);
+    m.box(hx,cargoBaseY+.36,hz,.98,.08,.82,0x8e603a,yaw);
+  }
+  // Grounded companion clutter beside the crane plinth
+  const [cx,cz]=rot(1.78, -0.65);
+  quayClutter(m,cx,y,cz,yaw+.4,parcelSeed(x,z));
 }
 
 // The shore shares the neutral, non-pickable promenade batches. Bay origins
@@ -541,12 +727,20 @@ function dressCoast(p: WorldPlan, m: Masonry, cloth: Masonry, lights: number[],
         m.box(x,.99,f-.24,6.65,.16,.44,coping);
       }
       if(growth<.35)continue;
+      const baySeed=parcelSeed(i*3.7+side*11.3, side*7.1);
       if(craneBay){
-        quayCrane(m,x,wallY,f-3.1);
+        quayCrane(m,x,wallY,f-3.1,baySeed);
       }else if(i%12===7){
         seineRack(m,cloth,x,f-3.64,wallY);
+        if(baySeed>.32) quayClutter(m,x+(side*1.85),wallY,f-1.85,baySeed*1.2,baySeed);
       }else if(i%12===2 || i%12===3){
-        fishArcade(m,x,f-4.6,wallY);
+        fishArcade(m,cloth,x,f-4.6,wallY,baySeed);
+      }else if(i%12===9 && p.nSeats>=10){
+        harborHorrea(m,x,f-5.65,wallY,baySeed);
+        quayClutter(m,x-side*1.9,wallY,f-1.8,baySeed*.8,parcelSeed(i,side+19));
+      }else if(i%3===1){
+        // Scatter grounded amphorae, timber stacks, mooring ropes & barrels along open seawall bays
+        quayClutter(m,x+(baySeed-.5)*2.6,wallY,f-2.15,(baySeed-.5)*1.4,baySeed);
       }
     }
   }
@@ -566,29 +760,65 @@ function dressCoast(p: WorldPlan, m: Masonry, cloth: Masonry, lights: number[],
   }
   if(growth>=.12) for(const [i,mole] of p.moles.entries()){
     const x=mole.x, tip=mole.z+mole.length*growth, span=tip-f;
-    m.box(x,-1.85,f+(span-.14)/2,4.4,2.05,span+.14,0xa98363);
+    // Arched Roman breakwater mole: recessed dark vaulted core + proud dressed piers & voussoir arches
+    const coreHalfW = 1.98;
+    m.box(x,-1.85,f+(span-.14)/2,coreHalfW*2,1.73,span+.14,0x5b4d3e);
+    const archPitch = 4.2;
+    const archCount = Math.max(1, Math.floor((span - 1.6) / archPitch));
+    const pierStep = Math.max(2.4, (span - 1.2) / archCount);
+    // Deck slab & ashlar parapet coping over the arched piers
+    m.box(x,-.12,f+(span-.14)/2,4.46,.32,span+.14,travertineMid);
     for(const side of [-1,1]){
       const u=x+side*1.88;
-      m.box(u,.2,f+(span-2)/2,.46,.47,span-2,stone);
-      m.box(u,.67,f+(span-2)/2,.57,.19,span-2,coping);
-      for(let j=0;j*2.5<span-2;j++){
-        m.taper(x+side*2.24,-1.45,f+1.2+j*2.5,1.48,1.06,1.35+.19*parcelSeed(j,i),0x897561,5);
+      const flank=x+side*2.18;
+      m.box(u,.2,f+(span-2)/2,.46,.46,span-2,travertine);
+      m.box(u,.66,f+(span-2)/2,.58,.18,span-2,coping);
+      // Vaulted piers & stone arch rings standing proud of the dark recessed core (zero Z-fighting!)
+      for(let a=0;a<=archCount;a++){
+        const pz = f + 0.6 + a * pierStep;
+        m.box(flank,-1.85,pz,.44,1.95,.84,travertineDark);
+        m.box(flank,.02,pz,.50,.14,.94,coping);
+        if(a < archCount){
+          const cz = pz + pierStep * 0.5;
+          const rOpen = Math.max(0.7, pierStep * 0.5 - 0.42);
+          for(let j=0;j<5;j++){
+            const t0 = j * Math.PI / 5, t1 = (j + 1) * Math.PI / 5;
+            const p0:Point = [flank + side*0.18, -1.05 + rOpen*0.62*Math.sin(t0), cz - rOpen*Math.cos(t0)];
+            const p1:Point = [flank + side*0.18, -1.05 + rOpen*0.62*Math.sin(t1), cz - rOpen*Math.cos(t1)];
+            const q0:Point = [flank + side*0.18, -1.05 + (rOpen+0.26)*0.68*Math.sin(t0), cz - (rOpen+0.26)*Math.cos(t0)];
+            const q1:Point = [flank + side*0.18, -1.05 + (rOpen+0.26)*0.68*Math.sin(t1), cz - (rOpen+0.26)*Math.cos(t1)];
+            m.panel(p0,p1,q1,q0,j%2?coping:travertine);
+          }
+          // Grounded bronze mooring bollard on alternating pier bays
+          if(a%2===0){
+            m.taper(x+side*1.58,.20,cz,.19,.15,.44,bronze,6);
+            m.taper(x+side*1.58,.64,cz,.22,.20,.10,gold,6);
+          }
+        }
+      }
+      // Coastal limestone armor stones clustered along the outer submerged breakwater toe
+      for(let j=0;j*2.8<span-2;j++){
+        const rs = parcelSeed(j, i*3.3 + side);
+        m.taper(x+side*2.32,-1.52,f+1.2+j*2.8,1.38+.3*rs,.92+.2*rs,1.25+.24*rs,rs>.5?limestoneRock:0x9b907c,6);
       }
     }
-    m.taper(x,-1.7,tip,3.48,3.12,2.22,stone,12);
-    m.taper(x,.52,tip,3.23,3.23,.22,coping,12);
+    m.taper(x,-1.7,tip,3.52,3.16,2.22,travertine,12);
+    m.taper(x,.52,tip,3.26,3.26,.22,coping,12);
     if(i===1){
-      m.taper(x,.74,tip,1.63,1.4,.48,0xb05a3b,8);
-      m.taper(x,1.22,tip,1.25,.84,3.4,coping,8);
-      m.taper(x,4.62,tip,1.19,1.19,.36,bronze,8);
-      m.taper(x,4.98,tip,.65,.65,1.28,0xffcb65,8);
+      // Classical travertine harbor beacon with lapis collar, verdigris dome & static bronze finial
+      m.taper(x,.74,tip,1.65,1.44,.42,travertineDark,8);
+      m.taper(x,1.16,tip,1.32,1.22,.16,lapisBand,8);
+      m.taper(x,1.32,tip,1.20,.88,1.65,travertine,8);
+      m.taper(x,2.97,tip,.90,.82,1.65,travertineMid,8);
+      m.taper(x,4.62,tip,1.18,1.18,.34,bronze,8);
+      m.taper(x,4.96,tip,.64,.64,1.26,0xffcb65,8);
       for(let j=0;j<6;j++){
         const a=tau*j/6;
-        m.box(x+.83*Math.sin(a),4.98,tip+.83*Math.cos(a),.11,1.28,.11,bronze,a);
+        m.box(x+.83*Math.sin(a),4.96,tip+.83*Math.cos(a),.11,1.26,.11,bronze,a);
       }
-      m.taper(x,6.26,tip,1.16,.14,.92,0xb75436,8);
-      m.taper(x,7.18,tip,.18,0,.49,gold,6);
-      for(const d of [-1,1])lights.push(x+d*.53,5.6,tip+.53,x+d*.53,5.6,tip-.53);
+      m.taper(x,6.22,tip,1.14,.22,.88,verdigris,10);
+      m.taper(x,7.10,tip,.20,.02,.52,gold,6);
+      for(const d of [-1,1])lights.push(x+d*.53,5.58,tip+.53,x+d*.53,5.58,tip-.53);
     }else{
       lamp(x,.74,tip,3.7);
     }
@@ -754,12 +984,12 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
       m.box(wx, -0.82, wz, 0.46, 0.42, 2.2 + variation * 1.3, 0x474a40, angle);
     }
     if (loads>0 && !isCrane && !isSouk && i%(loads>10?3:5) === 2) {
-      for (const k of [-1,0,1]) {
-        const [cx, , cz] = at(2.38, -0.95 + k * 0.86, 0);
-        m.box(cx,y,cz,0.72,0.68,0.8,0xb67a44,angle);
-        m.box(cx,y+0.18,cz,0.76,0.08,0.82,cedar,angle);
-        m.box(cx,y+0.51,cz,0.76,0.08,0.82,cedar,angle);
-      }
+      const [cx, , cz] = at(2.38, -0.85, 0);
+      quayClutter(m, cx, y, cz, angle + (variation - 0.5) * 0.45, parcelSeed(i * 1.9, side * 3.7 + loads));
+    } else if (!isCrane && !isSouk && variation > 0.58) {
+      // Sparse grounded canal-quay cargo/rope clutter so bays never read copy-pasted
+      const [cx, , cz] = at(2.12, -1.6 + variation * 1.4, 0);
+      quayClutter(m, cx, y, cz, angle + (variation - 0.5) * 0.6, variation);
     }
   }
 
@@ -1124,27 +1354,8 @@ function finishCivicModels(assets:AssetRegistry){
     }
   }
 
-  finish(assets.castle.body,b=>{
-    for(const x of [-1.72,-.62,.62,1.72])b.box(.68,.15,.46,stone,x,5.18,6.39);
-    for(const x of [-5.45,5.45])for(const z of [-5.45,5.45]){
-      b.box(2.58,.15,2.58,0xb58150,x,5.87,z);
-      b.dome(.27,8,0xa65a31,x,8.85,z,.89);
-      for(const u of [-1.12,1.12])for(const v of [-1.12,1.12]){
-        b.box(.53,.13,.53,stone,x+u,6.84,z+v);
-      }
-    }
-  });
-  finish(assets.castleL3.body,b=>{
-    for(const u of [-3.6,-1.2,1.2,3.6]){
-      for(const d of [-1,1])b.box(.32,.68,.74,coping,d*7.48,5.86,u);
-      b.box(.74,.68,.32,coping,u,5.86,-7.48);
-      if(Math.abs(u)>3)b.box(.74,.68,.32,coping,u,5.86,7.48);
-    }
-    for(const x of [-6.65,6.65])for(const z of [-6.65,6.65]){
-      b.box(3.48,.21,3.48,0xb47c47,x,7.97,z);
-      b.dome(.32,8,0xab6337,x,13.93,z,.87);
-    }
-  });
+  // `castle` and `castleL3` use the self-contained Capitolium geometry from `extractors.ts`;
+  // skip the legacy pre-Capitolium corner slabs, floating domes, and coping blocks.
   finish(assets.greatHouse.body,b=>{
     arcade(b,[-1.2,-.4,.4,1.2],2.67,.35,.37);
     for(const x of [-2.38,2.38]){
@@ -1195,6 +1406,8 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
   const grove=createGroves(assets,mats),orchards=createGroves(assets,mats);
   let onShore:Planting[]=[],inCourts:Planting[]=[];
   const porters=createPorters(),pharos=createPharos();
+  let portersLodVisible = true;
+  let crowdsEnabled = true;
   const group = new Group();
   const surface = new MeshLambertMaterial({vertexColors:true,side:DoubleSide});
   const shore = new Mesh(new BufferGeometry(),surface);
@@ -1300,10 +1513,15 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
   }
   shore.castShadow = canopy.castShadow = true;
   shore.receiveShadow = canopy.receiveShadow = true;
-  const pools = new Mesh(new BufferGeometry(),new MeshBasicMaterial({
+  const poolsGeo = new BufferGeometry();
+  poolsGeo.setAttribute("position",new Float32BufferAttribute([],3));
+  poolsGeo.setAttribute("color",new Float32BufferAttribute([],3));
+  const pools = new Mesh(poolsGeo,new MeshBasicMaterial({
     vertexColors:true,depthWrite:false,transparent:true,side:DoubleSide,blending:AdditiveBlending,
   }));
-  const lights = new Points(new BufferGeometry(),new ShaderMaterial({
+  const lightsGeo = new BufferGeometry();
+  lightsGeo.setAttribute("position",new Float32BufferAttribute([],3));
+  const lights = new Points(lightsGeo,new ShaderMaterial({
     transparent:true,blending:AdditiveBlending,depthWrite:false,
     uniforms:{uNight:{value:0}},
     vertexShader:`
@@ -1393,9 +1611,17 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       }
     },
     setActivity(crowds:boolean,jets:boolean){
-      porters.group.visible=crowds;
+      crowdsEnabled=crowds;
+      porters.group.visible=crowds && portersLodVisible;
       spray=jets;
       fountains.water.visible=jets && !!fountains.water.geometry.getAttribute("position")?.count;
+    },
+    setLodAltitude(altitude:number){
+      const next = altitude < 165;
+      if(next !== portersLodVisible){
+        portersLodVisible = next;
+        porters.group.visible = next && crowdsEnabled;
+      }
     },
     animate(time:number) {
       clock.value=time;

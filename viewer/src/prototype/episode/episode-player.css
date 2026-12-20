@@ -161,7 +161,7 @@
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-  max-width: 100%;
+  max-width: min(38ch, 100%);
   padding: 6px 10px;
   border-radius: var(--radius-sm, 3px);
   border: 1px solid var(--hairline);
@@ -172,6 +172,9 @@
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
   text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: border-color 140ms var(--ease-atlas), background-color 140ms var(--ease-atlas), color 140ms var(--ease-atlas);
 }
@@ -192,6 +195,9 @@
   font-weight: 500;
   color: var(--muted-foreground);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 52%;
   flex: none;
 }
 
@@ -205,6 +211,8 @@
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
+  min-width: 0;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -259,6 +267,12 @@
   gap: 4px;
   max-width: min(46ch, 100%);
   animation: ep-caption-fade 240ms ease both;
+  transition: opacity 240ms ease;
+}
+
+.ep-caption-stage.is-held {
+  opacity: 0.4;
+  animation: none;
 }
 
 @keyframes ep-caption-fade {
@@ -398,6 +412,11 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.ep-chapter-seg:not(.is-current) .ep-chapter-title {
+  color: var(--ep-ink-muted);
+  font-weight: 400;
 }
 
 .ep-chapter-track {

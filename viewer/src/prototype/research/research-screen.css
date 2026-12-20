@@ -71,11 +71,28 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 7px;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 11.5px;
   line-height: 1.4;
-  font-variant-numeric: tabular-nums;
   color: var(--muted-foreground);
+}
+
+.rs-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.rs-lazy-loading {
+  display: flex;
+  align-items: center;
+  min-height: 76px;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md, 4px);
+  background: var(--bg);
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
 }
 
 .rs-close-btn {
@@ -235,9 +252,8 @@
 
 .rs-section-meta {
   flex: none;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 11px;
-  font-variant-numeric: tabular-nums;
   color: var(--muted-foreground);
 }
 
@@ -377,9 +393,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-sans);
+  font-size: 11px;
   color: var(--muted-foreground);
 }
 
@@ -446,7 +461,7 @@
 
 .mc-head {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
   gap: 10px;
   padding: 13px 14px 11px;
@@ -462,6 +477,7 @@
 
 .mc-lab-mark {
   flex: none;
+  align-self: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -516,7 +532,8 @@
 
 .mc-count-split {
   margin-top: 2px;
-  font-size: 10px;
+  font-family: var(--font-sans);
+  font-size: 10.5px;
   color: var(--muted-foreground);
   line-height: 1.2;
   white-space: nowrap;
@@ -527,6 +544,7 @@
 .mc-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -555,6 +573,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  flex: 1 1 auto;
   gap: 2px;
   width: 100%;
   padding: 0;
@@ -590,9 +609,11 @@
 }
 
 .mc-metric-sub {
+  margin-top: auto;
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1.25;
+  min-height: 1.25em;
   font-variant-numeric: tabular-nums;
   color: var(--muted-foreground);
   max-width: 100%;
@@ -650,10 +671,9 @@
 }
 
 .mc-regimes-summary {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 10.5px;
   line-height: 1.3;
-  font-variant-numeric: tabular-nums;
   color: var(--foreground-secondary);
 }
 
@@ -663,11 +683,11 @@
   appearance: none;
   margin-top: auto;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   width: 100%;
   min-height: 38px;
-  padding: 0 14px;
+  padding: 10px 14px;
   border: 0;
   border-top: 1px solid var(--hairline);
   border-radius: 0;

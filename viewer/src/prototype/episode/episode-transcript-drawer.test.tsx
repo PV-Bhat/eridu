@@ -370,7 +370,7 @@ describe("EpisodeTranscriptDrawer searchable transcript & evidence index (v12.3.
     render(
       <EpisodeTranscriptDrawer
         manifest={EP1}
-        currentTimeSec={140}
+        currentTimeSec={127}
         onSeek={onSeek}
         onOpenEvidence={onOpenEvidence}
         onCopyMarkdown={onCopyMarkdown}
@@ -386,13 +386,13 @@ describe("EpisodeTranscriptDrawer searchable transcript & evidence index (v12.3.
     expect(featured).toHaveLength(1);
     expect(featured[0]!.getAttribute("data-testid")).toBe("etd-download-md");
 
-    // Current time 140s highlights Chapter 3's active caption & evidence entries
+    // Current time 127s highlights Chapter 3's active caption & evidence entries
     expect(dom.root.querySelector('[data-testid="etd-entry-ep1.ch3.c1"]')?.getAttribute("data-active")).toBe("true");
     expect(dom.root.querySelector('[data-testid="etd-entry-ep1.ch3.e1"]')?.getAttribute("data-active")).toBe("true");
 
-    // Clicking timestamp button on ep1.ch3.c1 seeks to 137s (135 + 2)
+    // Clicking timestamp button on ep1.ch3.c1 seeks to 124s (122 + 2)
     dom.root.querySelector('[data-testid="etd-seek-ep1.ch3.c1"]')?.click();
-    expect(onSeek).toHaveBeenCalledWith(137);
+    expect(onSeek).toHaveBeenCalledWith(124);
 
     // Clicking Open Day 45 on ep1.ch3.e1 invokes onOpenEvidence with exact StepInsideTarget
     const ch3Ev1 = EP1.chapters[2]!.evidence[0]!;

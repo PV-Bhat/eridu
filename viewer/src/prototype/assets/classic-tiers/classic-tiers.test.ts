@@ -82,6 +82,16 @@ describe("Classic ERiDU Handcrafted L4–L10 Artisan Tiers (All 96 Bundles)", ()
     expect(violations, violations.join("\n")).toEqual([]);
   }, 120000);
 
+  it("counts moving parts and roofs against the architectural tier budgets", () => {
+    for (const bundle of Object.values(reg) as AssetBundle[]) {
+      const level=Number(bundle.id.split("L")[1]);
+      const limit=bundle.id.startsWith("castle") ? 6000 : level<8 ? 1200 : 2500;
+      const tris=[bundle.body,bundle.roof,bundle.animated?.geometry]
+        .reduce((n,g)=>n+(g?.getAttribute("position").count ?? 0)/3,0);
+      expect(tris,bundle.id).toBeLessThanOrEqual(limit);
+    }
+  });
+
   it("scales height strictly monotonically across L4..L10 for every handcrafted role, castle & harbor", () => {
     const series: readonly (readonly ClassicHighTierKey[])[] = [
       ["houseL5", "houseL6", "houseL7", "houseL8", "houseL9", "houseL10"],

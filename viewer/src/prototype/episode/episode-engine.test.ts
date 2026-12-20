@@ -16,13 +16,13 @@ import type { EpisodeManifestV1 } from "./episode-manifest";
 const EP1 = ep1Json as unknown as EpisodeManifestV1;
 
 describe("EpisodeEngine clock, chapters, seek, speed, and audio sync (v12.3.0)", () => {
-  it("computes exact 6-chapter timeline spans totaling 420s and resolves captions + evidence", () => {
+  it("computes exact 6-chapter timeline spans totaling 395s and resolves captions + evidence", () => {
     const spans = buildChapterTimeline(EP1);
     expect(spans).toHaveLength(6);
     expect(spans[0]!.startSec).toBe(0);
     expect(spans[0]!.endSec).toBe(60);
-    expect(spans[2]!.startSec).toBe(135); // 60 + 75
-    expect(spans[5]!.endSec).toBe(420);
+    expect(spans[2]!.startSec).toBe(122); // 60 + 62
+    expect(spans[5]!.endSec).toBe(395);
 
     // Chapter 1 at 26s: Agent-1 Day 1 quote card active
     const ch1Eval = evaluateEpisodeAtTime(EP1, 26);
@@ -30,8 +30,8 @@ describe("EpisodeEngine clock, chapters, seek, speed, and audio sync (v12.3.0)",
     expect(ch1Eval.activeCaption?.id).toBe("ep1.ch1.c3");
     expect(ch1Eval.activeCaption?.quote?.seat).toBe("Agent-1");
 
-    // Chapter 3 at 140s (5s into chapter 3): Day 45 zero-wake evidence chip active
-    const ch3Eval = evaluateEpisodeAtTime(EP1, 140);
+    // Chapter 3 at 127s (5s into chapter 3): Day 45 zero-wake evidence chip active
+    const ch3Eval = evaluateEpisodeAtTime(EP1, 127);
     expect(ch3Eval.chapterIndex).toBe(3);
     expect(ch3Eval.chapterLocalSec).toBeCloseTo(5, 3);
     expect(ch3Eval.activeEvidence.length).toBeGreaterThan(0);
@@ -67,22 +67,22 @@ describe("EpisodeEngine clock, chapters, seek, speed, and audio sync (v12.3.0)",
     snap = engine.back(10);
     expect(snap.chapterLocalSec).toBeCloseTo(31, 3);
 
-    // Next chapter jumps to Chapter 4 start (195s)
+    // Next chapter jumps to Chapter 4 start (182s)
     snap = engine.nextChapter();
     expect(snap.chapterIndex).toBe(4);
     expect(snap.chapterLocalSec).toBeCloseTo(0, 3);
 
-    // Prev chapter from 0s jumps to Chapter 3 start (135s)
+    // Prev chapter from 0s jumps to Chapter 3 start (122s)
     snap = engine.prevChapter();
     expect(snap.chapterIndex).toBe(3);
-    expect(snap.timeSec).toBeCloseTo(135, 3);
+    expect(snap.timeSec).toBeCloseTo(122, 3);
 
     // Reaching end transitions cleanly to "ended"
-    engine.seek(419.95);
+    engine.seek(394.95);
     now += 200;
     snap = engine.tick();
     expect(snap.status).toBe("ended");
-    expect(snap.timeSec).toBe(420);
+    expect(snap.timeSec).toBe(395);
 
     engine.dispose();
   });
@@ -126,7 +126,7 @@ describe("EpisodeEngine clock, chapters, seek, speed, and audio sync (v12.3.0)",
     expect(engine.getState().status).toBe("stepped_inside");
     expect(step.chapterIndex).toBe(3);
     expect(step.chapterLocalSec).toBeCloseTo(41, 3);
-    expect(step.timeSec).toBeCloseTo(176, 3);
+    expect(step.timeSec).toBeCloseTo(163, 3);
     expect(step.fromToken).toBe("ep1.3@41");
     expect(step.pose).toEqual(savedPose);
 
@@ -134,12 +134,12 @@ describe("EpisodeEngine clock, chapters, seek, speed, and audio sync (v12.3.0)",
     now += 25_000;
     const stillStepped = engine.tick();
     expect(stillStepped.status).toBe("stepped_inside");
-    expect(stillStepped.timeSec).toBeCloseTo(176, 3);
+    expect(stillStepped.timeSec).toBeCloseTo(163, 3);
 
     // Resume restores exact stored frame timestamp and camera pose
     const resumed = engine.resume();
     expect(resumed.snapshot.status).toBe("playing");
-    expect(resumed.snapshot.timeSec).toBeCloseTo(176, 3);
+    expect(resumed.snapshot.timeSec).toBeCloseTo(163, 3);
     expect(resumed.snapshot.steppedInside).toBeNull();
     expect(resumed.pose).toEqual(savedPose);
 

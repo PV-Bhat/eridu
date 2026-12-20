@@ -186,6 +186,16 @@ describe("story-beats", () => {
     const quiet = summarizeSeek(f1, makeFrame(20, { score: 2500 }));
     expect(quiet).not.toBeNull();
     expect(quiet!.line).toContain("10 days later — output");
+
+    // Bare Agent-17 displayName resolves to house nickname + seat ID ("Ruby (Agent-17)")
+    const prevLead = makeAgent(1, { index: 0, seat: "S00", displayName: "Agent-1", wealth: 12000 });
+    const newLead = makeAgent(17, { index: 16, seat: "S16", displayName: "Agent-17", wealth: 24000 });
+    const leadSwap = summarizeSeek(
+      makeFrame(10, { agents: [prevLead, makeAgent(17, { index: 16, seat: "S16", displayName: "Agent-17", wealth: 4000 })] }),
+      makeFrame(60, { agents: [prevLead, newLead] }),
+    );
+    expect(leadSwap).not.toBeNull();
+    expect(leadSwap!.line).toContain("Ruby (Agent-17) took the lead");
   });
 
   it("derives machine multiples and stalls from AfterlifeSeries", () => {

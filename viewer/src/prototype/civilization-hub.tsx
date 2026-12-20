@@ -20,6 +20,8 @@ import {
   type ResearchDayFrame,
 } from "./types";
 import { fmtStat } from "./brand";
+import { agentName } from "../names";
+import { resolveTripPolicyOrigin } from "./city-study";
 import {
   MannequinAvatarSvg,
   agentSeatNumber,
@@ -466,6 +468,8 @@ function AdminPlayerCard({
   privateMode = false,
   onJumpDay,
   initialTab = "overview",
+  initialPolicyId = null,
+  onInspectPolicy,
   onSwitchAgent,
   onFocusIn3D,
   onFollowIn3D,
@@ -485,6 +489,8 @@ function AdminPlayerCard({
   privateMode?: boolean;
   onJumpDay?: (day: number) => void;
   initialTab?: DossierTab;
+  initialPolicyId?: string | null;
+  onInspectPolicy?: (seat: string, policyId: string) => void;
   onSwitchAgent: (seat: string) => void;
   onFocusIn3D: (seat: string) => void;
   onFollowIn3D?: (seat: string) => void;
@@ -496,13 +502,14 @@ function AdminPlayerCard({
   const [dossierTab, setDossierTab] = useState<DossierTab>(initialTab);
   const [messagesView, setMessagesView] = useState<"direct" | "board">("direct");
   const [activePeerId, setActivePeerId] = useState<string | null>(null);
-  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
+  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(initialPolicyId);
   const [showCompare, setShowCompare] = useState(false);
 
   useEffect(() => {
     setDossierTab(initialTab);
     setActivePeerId(null);
-  }, [agent.seat, initialTab]);
+    if (initialPolicyId) setExpandedRuleId(initialPolicyId);
+  }, [agent.seat, initialTab, initialPolicyId]);
 
   const identity = identities.get(agent.seat);
   const canonicalRole = useMemo(() => deriveCanonicalCitizenRole(agent), [agent]);
@@ -563,6 +570,47 @@ function AdminPlayerCard({
     }
     return { total: outLegs + inLegs, outLegs, inLegs, goodsCount: goods.size };
   }, [frame.carts, agent.seat]);
+
+  // Strictly real policy-driven shipments touching this agent today
+  const policyDrivenTrips = useMemo(() => {
+    const out: Array<{
+      id: string;
+      fromSeat: string;
+      toSeat: string;
+      toKind: "agent" | "castle" | "harbor";
+      good: string;
+      qty: number;
+      origin: { seat: string; policyId: string; policyName?: string };
+    }> = [];
+    for (const c of frame.carts ?? []) {
+      if (c.fromSeat !== agent.seat && c.toSeat !== agent.seat) continue;
+      if (c.by !== "policy" && !c.policyId && !(c.policyRefs && c.policyRefs.length > 0)) continue;
+      const origin = resolveTripPolicyOrigin(c, frame);
+      if (!origin) continue;
+      out.push({
+        id: c.id,
+        fromSeat: c.fromSeat,
+        toSeat: c.toSeat,
+        toKind: c.toKind,
+        good: c.good,
+        qty: c.qty,
+        origin,
+      });
+    }
+    return out.sort((a, b) => b.qty - a.qty).slice(0, 6);
+  }, [frame, agent.seat]);
+
+  const formatSeatLabel = useCallback(
+    (seat: string, kind?: "agent" | "castle" | "harbor") => {
+      if (kind === "castle" || seat === "castle") return { nick: "Citadel", sid: "" };
+      if (kind === "harbor" || seat === "harbor") return { nick: "Harbor", sid: "" };
+      const a = agentBySeat.get(seat);
+      const nick = identities.get(seat)?.nickname ?? a?.displayName ?? agentName(seat);
+      const sid = agentName(seat);
+      return { nick, sid: sid === nick ? "" : sid };
+    },
+    [agentBySeat, identities],
+  );
 
   // Strictly real cross-agent signal edges touching this agent today
   const signalEdgeCount = useMemo(() => {
@@ -1022,6 +1070,51 @@ function AdminPlayerCard({
                 )}
               </div>
             </div>
+
+            {policyDrivenTrips.length > 0 && (
+              <div class="eridu-card-sec" style="margin-top:12px;">
+                <div class="eridu-card-sec-head">
+                  <span>Policy-Driven Shipments</span>
+                  <b>{policyDrivenTrips.length} routes</b>
+                </div>
+                <div class="eridu-folio-list">
+                  {policyDrivenTrips.map((t) => {
+                    const from = formatSeatLabel(t.fromSeat);
+                    const to = formatSeatLabel(t.toSeat, t.toKind);
+                    const originLbl = formatSeatLabel(t.origin.seat);
+                    return (
+                      <div key={t.id} class="eridu-folio-row" style="flex-wrap:wrap;gap:6px;align-items:center;">
+                        <span class="eridu-folio-row-name" style="min-width:0;">
+                          <span>{from.nick}</span>
+                          {from.sid && <span style="font-family:var(--font-mono);font-size:10.5px;color:var(--muted-foreground);"> ({from.sid})</span>}
+                          <span aria-hidden="true"> → </span>
+                          <span>{to.nick}</span>
+                          {to.sid && <span style="font-family:var(--font-mono);font-size:10.5px;color:var(--muted-foreground);"> ({to.sid})</span>}
+                          <span style="color:var(--muted-foreground);"> · </span>
+                          <span style="font-family:var(--font-mono);font-variant-numeric:tabular-nums;">{t.qty.toLocaleString("en-US")}</span>
+                          <span> {t.good} · Policy-driven</span>
+                        </span>
+                        <button
+                          type="button"
+                          title={`Inspect ${t.origin.policyName || t.origin.policyId} by ${originLbl.nick}${originLbl.sid ? ` (${originLbl.sid})` : ""}`}
+                          style="appearance:none;background:transparent;color:var(--lapis,#24476e);border:1px solid var(--lapis,#24476e);border-radius:3px;padding:3px 8px;font-family:var(--font-sans);font-size:11px;font-weight:500;line-height:1.25;cursor:pointer;white-space:nowrap;"
+                          onClick={() => {
+                            if (t.origin.seat !== agent.seat && onInspectPolicy) {
+                              onInspectPolicy(t.origin.seat, t.origin.policyId);
+                            } else {
+                              setDossierTab("policies");
+                              setExpandedRuleId(t.origin.policyId);
+                            }
+                          }}
+                        >
+                          Inspect originating policy
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1484,6 +1577,7 @@ export const CivilizationHub = memo(function CivilizationHub({
   onToggleTheme,
 }: CivilizationHubProps) {
   const [requestedTab, setRequestedTab] = useState<DossierTab>(initialOpenChats ? "messages" : "overview");
+  const [requestedPolicyId, setRequestedPolicyId] = useState<string | null>(null);
   const [searchText, setSearchText] = useState("");
   const [expandedReaders, setExpandedReaders] = useState<Record<string, boolean>>({});
   const [rosterSort, setRosterSort] = useState<RosterSortKey>("rank");
@@ -1680,6 +1774,7 @@ export const CivilizationHub = memo(function CivilizationHub({
   const handleSelectRosterSeat = useCallback(
     (seat: string) => {
       setRequestedTab("overview");
+      setRequestedPolicyId(null);
       onSelectSeat(seat);
       onPreviewFocusSeat?.(seat);
     },
@@ -1689,6 +1784,7 @@ export const CivilizationHub = memo(function CivilizationHub({
   const handleInspectMind = useCallback(
     (seat: string) => {
       setRequestedTab("activity");
+      setRequestedPolicyId(null);
       onSelectSeat(seat);
       onChangeSection("citizens");
     },
@@ -1698,6 +1794,7 @@ export const CivilizationHub = memo(function CivilizationHub({
   const handleOpenPlayerCard = useCallback(
     (seat: string, openChats = false) => {
       setRequestedTab(openChats ? "messages" : "overview");
+      setRequestedPolicyId(null);
       onSelectSeat(seat);
       onChangeSection("citizens");
     },
@@ -1960,8 +2057,15 @@ export const CivilizationHub = memo(function CivilizationHub({
                     privateMode={privateMode}
                     onJumpDay={onJumpDay}
                     initialTab={requestedTab}
+                    initialPolicyId={requestedPolicyId}
+                    onInspectPolicy={(seat, policyId) => {
+                      setRequestedTab("policies");
+                      setRequestedPolicyId(policyId);
+                      onSelectSeat(seat);
+                    }}
                     onSwitchAgent={(seat) => {
                       setRequestedTab("overview");
+                      setRequestedPolicyId(null);
                       onSelectSeat(seat);
                       onPreviewFocusSeat?.(seat);
                     }}

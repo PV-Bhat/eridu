@@ -31,6 +31,22 @@ export interface ExpandingDockProps {
   lensCounts?: Partial<Record<InfoView, number | string>>;
 }
 
+export const CURTAIN_SPLIT_LABEL = "Curtain";
+export const CURTAIN_SPLIT_TITLE = "Curtain Split — peel 3D city to reveal Trade & Policies underneath";
+
+/** Pure helper: metadata for the top-level Curtain Split control beside Lenses. */
+export function getCurtainSplitControlMeta(splitCompare: boolean): {
+  label: string;
+  title: string;
+  ariaPressed: boolean;
+} {
+  return {
+    label: CURTAIN_SPLIT_LABEL,
+    title: CURTAIN_SPLIT_TITLE,
+    ariaPressed: splitCompare,
+  };
+}
+
 /** Pure helper: toggle board open/closed state. */
 export function toggleBoardOpen(current: boolean): boolean {
   return !current;
@@ -92,11 +108,11 @@ const STANDARD_LENSES: readonly LensDef[] = [
 
 function FoldedBoardIcon() {
   return (
-    <svg class="eed-trigger-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-      <rect x="2.5" y="2.5" width="6" height="6" rx="1.2" stroke="currentColor" stroke-width="1.5" />
-      <rect x="11.5" y="2.5" width="6" height="6" rx="1.2" stroke="currentColor" stroke-width="1.5" />
-      <rect x="2.5" y="11.5" width="6" height="6" rx="1.2" stroke="currentColor" stroke-width="1.5" />
-      <rect x="11.5" y="11.5" width="6" height="6" rx="1.2" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.5" />
+    <svg class="eed-trigger-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="2.5" y="2.5" width="6" height="6" rx="1.2" />
+      <rect x="11.5" y="2.5" width="6" height="6" rx="1.2" />
+      <rect x="2.5" y="11.5" width="6" height="6" rx="1.2" />
+      <rect x="11.5" y="11.5" width="6" height="6" rx="1.2" />
     </svg>
   );
 }
@@ -105,60 +121,60 @@ function LensIcon({ id }: { id: InfoView | "split" }) {
   switch (id) {
     case "city":
       return (
-        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M2.5 13.5V6.5L6.5 4.5V13.5M6.5 13.5V2.5L10.5 4.5V13.5M10.5 13.5V7.5L13.5 6V13.5" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2.5 13.5V6.5L6.5 4.5V13.5M6.5 13.5V2.5L10.5 4.5V13.5M10.5 13.5V7.5L13.5 6V13.5" />
         </svg>
       );
     case "agents":
       return (
-        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <circle cx="8" cy="4.2" r="1.9" fill="currentColor" />
-          <path d="M5 13.5V9.2c0-1.4 1.3-2.5 3-2.5s3 1.1 3 2.5v4.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="8" cy="4.2" r="2" />
+          <path d="M4.8 13.5V9.2c0-1.4 1.4-2.5 3.2-2.5s3.2 1.1 3.2 2.5v4.3" />
         </svg>
       );
     case "policies":
       return (
-        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M3.5 3h9v10h-9zM5.8 6h4.4M5.8 8.5h4.4M5.8 11h2.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3.5 3h9v10h-9zM5.8 6h4.4M5.8 8.5h4.4M5.8 11h2.8" />
         </svg>
       );
     case "signals":
       return (
-        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <circle cx="8" cy="8" r="1.5" fill="currentColor" />
-          <path d="M5 11a4.2 4.2 0 010-6M11 5a4.2 4.2 0 010 6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="8" cy="8" r="1.5" />
+          <path d="M5 11a4.2 4.2 0 010-6M11 5a4.2 4.2 0 010 6" />
         </svg>
       );
     case "trade":
       return (
-        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13" />
         </svg>
       );
     case "awake":
       return (
-        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M2 8s2.3-4 6-4 6 4 6 4-2.3 4-6 4-6-4-6-4z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
-          <circle cx="8" cy="8" r="1.6" fill="currentColor" />
+        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 8s2.3-4 6-4 6 4 6 4-2.3 4-6 4-6-4-6-4z" />
+          <circle cx="8" cy="8" r="1.6" />
         </svg>
       );
     case "score":
       return (
-        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M2.5 13.5V9h2.6v4.5M6.7 13.5V5.5h2.6v8M10.9 13.5V2.5h2.6v11" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
+        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2.5 13.5V9h2.6v4.5M6.7 13.5V5.5h2.6v8M10.9 13.5V2.5h2.6v11" />
         </svg>
       );
     case "custom":
       return (
-        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M2.5 4h11M4.5 8h7M6.5 12h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2.5 4h11M4.5 8h7M6.5 12h3" />
         </svg>
       );
     case "split":
       return (
-        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="2" y="3" width="12" height="10" rx="1.2" stroke="currentColor" stroke-width="1.3" />
-          <line x1="8" y1="2" x2="8" y2="14" stroke="currentColor" stroke-width="1.5" />
+        <svg class="eed-key-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="3" width="12" height="10" rx="1.2" />
+          <line x1="8" y1="2" x2="8" y2="14" />
         </svg>
       );
   }
@@ -257,21 +273,27 @@ function ExpandingDockImpl(props: ExpandingDockProps) {
     setOpen(false);
   }, [setOpen]);
 
+  const curtainMeta = getCurtainSplitControlMeta(splitCompare);
   const views: [string, () => void, boolean?][] = [
     ["Policy web", () => props.onOpenView?.("policies"), hubSection === "policies"],
     ["Trade web", () => props.onOpenView?.("trade"), hubSection === "trade"],
     ["Board", () => props.onOpenView?.("board"), hubSection === "board"],
     ["Messages", onOpenNetworks, hubSection === "messages"],
     ["Economy", () => props.onEconomy?.()],
-    ["Curtain split", onToggleSplitCompare, splitCompare],
     ["Findings", onToggleFindings, findingsOpen],
     ["Citizens", onOpenCitizens, hubSection === "citizens"],
     ["Display", onToggleDisplay, displayOpen],
     ["Run details", () => props.onRunSpec?.()],
   ];
   return <div ref={rootRef} class="eridu-expanding-dock" data-theme={theme}>
-    <button ref={triggerRef} type="button" class="eed-trigger" aria-expanded={isOpen}
-      title="Viewing lenses (B)" onClick={handleToggle}><FoldedBoardIcon/>Lens</button>
+    <div class="eed-triggers">
+      <button ref={triggerRef} type="button" class="eed-trigger" aria-expanded={isOpen}
+        title="Viewing lenses (B)" onClick={handleToggle}><FoldedBoardIcon/>Lens</button>
+      <button type="button" class="eed-trigger eed-curtain-trigger" aria-pressed={curtainMeta.ariaPressed}
+        aria-label={curtainMeta.title} title={curtainMeta.title} onClick={onToggleSplitCompare}>
+        <LensIcon id="split"/><span class="eed-curtain-label">{curtainMeta.label}</span>
+      </button>
+    </div>
     {isOpen && <nav class="eridu-board" aria-label="Viewing lenses">
       <div class="eed-header"><strong>Lens</strong>
         <button type="button" onClick={() => setOpen(false)}>Close</button>

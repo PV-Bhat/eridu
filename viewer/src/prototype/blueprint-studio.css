@@ -1,5 +1,5 @@
 /* ============================================================================
- * OpenEridu — Interactive 3D Blueprint Studio & Gallery (Cyber-Sumer × Liquid Glass)
+ * Open Eridu — Interactive 3D Blueprint Studio & Gallery (Archival Atlas)
  * ============================================================================ */
 
 .oe-studio-backdrop {
@@ -78,24 +78,23 @@
 }
 .oe-studio-crest {
   padding: 7px 11px;
-  border-radius: 12px;
-  background: var(--cs-clay-bg, linear-gradient(180deg, #6b3521, #442115));
-  border: 1px solid rgba(242, 204, 133, 0.42);
-  color: #fbe7bf;
-  font: 800 11px/1 var(--cs-font-display, system-ui, sans-serif);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  border-radius: 3px;
+  background: var(--muted, #ece4d3);
+  border: 1px solid var(--border-strong, #b8aa92);
+  color: var(--foreground, #1e1914);
+  font: 600 11px/1 var(--font-mono, monospace);
+  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 .oe-studio-titles h2 {
   margin: 0;
-  font: 700 17px/1.15 var(--cs-font-display, system-ui, sans-serif);
-  color: var(--cs-text-1, #f4ede1);
+  font: 500 17px/1.15 var(--cs-font-display, Georgia, serif);
+  color: var(--foreground, var(--cs-text-1, #1e1914));
 }
 .oe-studio-titles p {
   margin: 3px 0 0;
   font: 500 12px/1.4 var(--cs-font, system-ui, sans-serif);
-  color: #cbb9a4;
+  color: var(--muted-foreground, var(--cs-text-3, #6e6253));
   font-variant-numeric: tabular-nums;
 }
 .oe-studio-titles p b {
@@ -177,7 +176,7 @@
   flex-direction: column;
   padding: 12px;
   gap: 10px;
-  background: rgba(15, 11, 8, 0.28);
+  background: var(--surface-recessed, var(--cs-bg-1, #f5efe3));
 }
 .oe-cat-filters {
   display: flex;
@@ -204,9 +203,9 @@
   border-color: var(--cs-border-strong, rgba(226, 186, 144, 0.24));
 }
 .oe-chip.is-active {
-  background: rgba(200, 90, 50, 0.24);
-  border-color: var(--cs-border-gold, rgba(226, 180, 102, 0.5));
-  color: var(--cs-gold-ink, #ecc276);
+  background: var(--primary-soft, rgba(36, 71, 110, 0.12));
+  border-color: var(--primary, #24476e);
+  color: var(--primary, #24476e);
 }
 
 .oe-select,
@@ -228,11 +227,11 @@
 
 .oe-cat-notice {
   padding: 9px 11px;
-  border-radius: 11px;
-  background: rgba(200, 90, 50, 0.12);
-  border: 1px solid rgba(223, 110, 69, 0.28);
+  border-radius: 6px;
+  background: var(--accent-brass-soft, rgba(132, 97, 35, 0.1));
+  border: 1px solid var(--border-strong, #b8aa92);
   font: 500 12px/1.45 var(--cs-font, system-ui, sans-serif);
-  color: #dfd3c2;
+  color: var(--foreground-secondary, var(--cs-text-2, #4e453b));
 }
 .oe-cat-notice b {
   color: var(--cs-gold-ink, #ecc276);
@@ -266,9 +265,9 @@
   transform: translateY(-1px);
 }
 .oe-bp-item.is-active {
-  background: linear-gradient(135deg, rgba(200, 90, 50, 0.22), rgba(226, 180, 102, 0.1));
-  border-color: var(--cs-border-gold, rgba(226, 180, 102, 0.55));
-  box-shadow: var(--cs-specular, inset 0 1px 0 rgba(255, 232, 185, 0.16));
+  background: var(--primary-soft, rgba(36, 71, 110, 0.1));
+  border-color: var(--primary, #24476e);
+  box-shadow: var(--cs-specular, inset 0 1px 0 rgba(255, 255, 255, 0.45));
 }
 .oe-bp-item-top {
   display: flex;
@@ -293,9 +292,9 @@
   font: 700 10px/1 var(--cs-font-mono, monospace);
 }
 .oe-tier-pill.t6 {
-  background: linear-gradient(180deg, rgba(242, 204, 133, 0.28), rgba(200, 90, 50, 0.24));
-  border-color: rgba(242, 204, 133, 0.62);
-  color: #fff3d4;
+  background: var(--accent-brass-soft, rgba(132, 97, 35, 0.16));
+  border-color: var(--cs-border-gold, #b8aa92);
+  color: var(--foreground, var(--cs-text-1, #1e1914));
 }
 .oe-bp-item-meta {
   display: flex;
@@ -303,7 +302,7 @@
   justify-content: space-between;
   gap: 8px;
   font: 500 11.5px/1.35 var(--cs-font, system-ui, sans-serif);
-  color: #cbb9a4;
+  color: var(--muted-foreground, var(--cs-text-3, #6e6253));
   font-variant-numeric: tabular-nums;
 }
 .oe-bp-orig {
@@ -324,10 +323,10 @@
 }
 .oe-bp-adopt-pill {
   padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(200, 90, 50, 0.2);
-  border: 1px solid rgba(226, 180, 102, 0.36);
-  color: #f3ce88;
+  border-radius: 3px;
+  background: var(--accent-brass-soft, rgba(132, 97, 35, 0.12));
+  border: 1px solid var(--border-strong, #b8aa92);
+  color: var(--cs-gold-ink, #6e4f19);
   font: 700 10px/1.1 var(--cs-font, system-ui, sans-serif);
   white-space: nowrap;
 }
@@ -418,9 +417,9 @@
 }
 .oe-stage-btn:hover,
 .oe-stage-btn.is-active {
-  border-color: rgba(226, 180, 102, 0.55);
-  background: rgba(200, 90, 50, 0.28);
-  color: #fff3d4;
+  border-color: rgba(240, 138, 69, 0.72);
+  background: rgba(36, 71, 110, 0.94);
+  color: #faf6ee;
 }
 
 .oe-stage-hint {
@@ -433,9 +432,9 @@
   margin: 0 auto;
   padding: 5px 12px;
   border-radius: 14px;
-  background: rgba(18, 13, 10, 0.76);
-  border: 1px solid rgba(226, 186, 144, 0.16);
-  color: #cbbba7;
+  background: rgba(18, 13, 10, 0.86);
+  border: 1px solid rgba(226, 186, 144, 0.22);
+  color: #f4ede1;
   font: 500 10.5px/1.3 var(--cs-font, system-ui, sans-serif);
   pointer-events: none;
   white-space: normal;
@@ -451,13 +450,12 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  background: rgba(15, 11, 8, 0.34);
+  background: var(--surface-recessed, var(--cs-bg-1, #f5efe3));
 }
 .oe-sec-label {
-  font: 700 10.5px/1.2 var(--cs-font, system-ui, sans-serif);
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
-  color: var(--cs-gold-ink, #ecc276);
+  font: 700 11px/1.2 var(--cs-font, system-ui, sans-serif);
+  letter-spacing: 0.02em;
+  color: var(--cs-gold-ink, #6e4f19);
   margin-bottom: 7px;
 }
 .oe-prov-card {
@@ -475,24 +473,24 @@
   justify-content: space-between;
   gap: 10px;
   font: 500 12px/1.45 var(--cs-font, system-ui, sans-serif);
-  color: #cbb9a4;
+  color: var(--foreground-secondary, var(--cs-text-2, #4e453b));
 }
 .oe-prov-row b {
-  color: var(--cs-text-1, #f4ede1);
+  color: var(--foreground, var(--cs-text-1, #1e1914));
   font-variant-numeric: tabular-nums;
 }
 .oe-author-btn {
-  border: 1px solid rgba(226, 180, 102, 0.36);
-  background: rgba(200, 90, 50, 0.18);
-  color: var(--cs-gold-ink, #ecc276);
+  border: 1px solid var(--border-strong, #b8aa92);
+  background: var(--accent-brass-soft, rgba(132, 97, 35, 0.12));
+  color: var(--cs-gold-ink, #6e4f19);
   font: 700 11.5px/1 var(--cs-font, system-ui, sans-serif);
   padding: 4px 9px;
-  border-radius: 999px;
+  border-radius: 3px;
   cursor: pointer;
 }
 .oe-author-btn:hover {
-  background: rgba(200, 90, 50, 0.32);
-  color: #fff8ef;
+  background: var(--muted, #ece4d3);
+  color: var(--foreground, var(--cs-text-1, #1e1914));
 }
 
 .oe-kpi-grid {
@@ -510,10 +508,9 @@
   gap: 3px;
 }
 .oe-kpi small {
-  font: 700 10px/1.2 var(--cs-font, system-ui, sans-serif);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #cbb9a4;
+  font: 600 10.5px/1.2 var(--cs-font, system-ui, sans-serif);
+  letter-spacing: 0.01em;
+  color: var(--muted-foreground, var(--cs-text-3, #6e6253));
 }
 .oe-kpi b {
   font: 700 16px/1.1 var(--cs-font-display, system-ui, sans-serif);
@@ -531,11 +528,11 @@
 }
 .oe-tag-pill {
   padding: 5px 9px;
-  border-radius: 8px;
-  background: var(--cs-surface-2, rgba(255, 232, 204, 0.06));
-  border: 1px solid var(--cs-hairline, rgba(226, 186, 144, 0.14));
+  border-radius: 3px;
+  background: var(--cs-surface-2, rgba(30, 25, 20, 0.055));
+  border: 1px solid var(--cs-hairline, rgba(46, 36, 24, 0.14));
   font: 500 12px/1.4 var(--cs-font, system-ui, sans-serif);
-  color: #ded2c2;
+  color: var(--foreground-secondary, var(--cs-text-2, #4e453b));
 }
 
 .oe-notes-list {
@@ -545,7 +542,7 @@
   flex-direction: column;
   gap: 6px;
   font: 500 12px/1.5 var(--cs-font, system-ui, sans-serif);
-  color: #cbb9a4;
+  color: var(--foreground-secondary, var(--cs-text-2, #4e453b));
 }
 .oe-json-pre {
   margin: 6px 0 0;
@@ -582,12 +579,12 @@
   border-color: var(--cs-border-gold, rgba(226, 180, 102, 0.52));
 }
 .oe-btn.primary {
-  background: linear-gradient(180deg, #df6e45 0%, #c85a32 55%, #a34321 100%);
-  border-color: rgba(242, 204, 133, 0.42);
-  color: #fff8ef;
+  background: var(--dawn-orange, #f08a45);
+  border-color: transparent;
+  color: #1e1914;
 }
 .oe-btn.primary:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.04);
 }
 
 /* Sandbox author controls column */
@@ -599,7 +596,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: rgba(15, 11, 8, 0.32);
+  background: var(--surface-recessed, var(--cs-bg-1, #f5efe3));
 }
 .oe-form-grid {
   display: grid;
@@ -643,9 +640,9 @@
   cursor: pointer;
 }
 .oe-app-chip.is-on {
-  background: rgba(200, 90, 50, 0.26);
-  border-color: rgba(242, 204, 133, 0.5);
-  color: #fff3d4;
+  background: var(--primary-soft, rgba(36, 71, 110, 0.12));
+  border-color: var(--primary, #24476e);
+  color: var(--primary, #24476e);
 }
 .oe-valid-strip {
   padding: 9px 11px;
@@ -714,10 +711,10 @@
 }
 .oe-err-box {
   padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(239, 68, 68, 0.16);
-  border: 1px solid rgba(248, 113, 113, 0.45);
-  color: #fecaca;
+  border-radius: 4px;
+  background: var(--destructive-soft, rgba(153, 66, 38, 0.12));
+  border: 1px solid var(--destructive, #994226);
+  color: var(--destructive, #994226);
   font: 500 11px/1.35 var(--cs-font-mono, monospace);
 }
 .oe-color-row {
@@ -792,9 +789,9 @@
   color: var(--cs-gold-ink, #ecc276);
 }
 .oe-tier-cost-pill.is-active {
-  background: rgba(200, 90, 50, 0.22);
-  border-color: rgba(242, 204, 133, 0.55);
-  color: #fff6e5;
+  background: var(--primary-soft, rgba(36, 71, 110, 0.12));
+  border-color: var(--primary, #24476e);
+  color: var(--foreground, var(--cs-text-1, #1e1914));
 }
 
 .oe-sheet-img-btn {
@@ -881,7 +878,7 @@
   border: 1px solid rgba(226, 186, 144, 0.22);
 }
 
-/* Modular Stack Builder controls (OpenEridu modular_v1) */
+/* Modular Stack Builder controls (Open Eridu modular_v1) */
 .oe-studio-modal:focus {
   outline: none;
 }
@@ -909,9 +906,9 @@
   color: var(--cs-text-1, #f4ede1);
 }
 .oe-palette-btn.is-active {
-  background: rgba(200, 90, 50, 0.22);
-  border-color: rgba(242, 204, 133, 0.58);
-  color: #fff6e5;
+  background: var(--primary-soft, rgba(36, 71, 110, 0.12));
+  border-color: var(--primary, #24476e);
+  color: var(--foreground, var(--cs-text-1, #1e1914));
 }
 .oe-swatch-strip {
   flex: none;
@@ -985,8 +982,8 @@
   place-items: center;
 }
 .oe-icon-btn:hover:not(:disabled) {
-  border-color: rgba(242, 204, 133, 0.55);
-  color: #fff6e5;
+  border-color: var(--primary, #24476e);
+  color: var(--foreground, var(--cs-text-1, #1e1914));
 }
 .oe-icon-btn:disabled {
   opacity: 0.35;

@@ -1839,7 +1839,8 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       if (!marinePlan) clampShipToSafeWater(s);
 
       const rawTurnRate = dt > 1e-4 ? wrapAngleDiff(s.yaw, prevYaw) / dt : 0;
-      s.turnRate = lerp(s.turnRate, Math.max(-1.6, Math.min(1.6, rawTurnRate)), Math.min(1, dt * 6 + 0.1));
+      const turnEase = dt > 0 ? 1 - Math.exp(-dt * 6.5) : 0;
+      s.turnRate = lerp(s.turnRate, Math.max(-1.6, Math.min(1.6, rawTurnRate)), turnEase);
 
       // ---- 2. Physical Wave Riding (`sampleRiverWave`), Pitch, Roll & GTA Turn Banking ----
       const hwAtZ = riverHalfWidth(s.z);
@@ -1889,11 +1890,13 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       // Hinge mast cleanly aft up to ~79° (`-1.38 rad`) so masthead drops well below the stone bridge arch underside!
       s.mastPivot.rotation.x = -lowered * 1.38;
 
-      // Gentle sail billow (furls neatly tight against the yardarm while mast is lowered under a bridge!) & masthead pennant flutter
+      // Gentle sail billow (furls neatly tight against the yardarm while mast is lowered under a bridge!) & smooth masthead pennant flutter
       const baseSailH = s.state === "docked_trading" ? 0.62 : 1.0;
-      const sailBillow = (0.72 + speedNorm * 0.42 + Math.sin(elapsedSec * 2.1 + s.phase) * 0.08) * (1 - lowered * 0.82);
+      const sailBillow = (0.72 + speedNorm * 0.42 + Math.sin(elapsedSec * 1.9 + s.phase) * 0.065) * (1 - lowered * 0.82);
       s.sailMesh.scale.set(1.0, lerp(baseSailH, 0.14, lowered), Math.max(0.16, sailBillow));
-      s.pennantMesh.rotation.y = Math.sin(elapsedSec * 5.2 + s.phase) * 0.24 * (1 - lowered * 0.75);
+      s.pennantMesh.rotation.y =
+        (Math.sin(elapsedSec * 4.4 + s.phase) * 0.19 + Math.sin(elapsedSec * 7.1 + s.phase * 1.7) * 0.05) *
+        (1 - lowered * 0.75);
 
       wakes.track(s.id,s.x,s.z,s.yaw,s.scale,speedNorm);
       const bowVis = speedNorm > 0.22;

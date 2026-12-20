@@ -70,8 +70,13 @@
   text-transform: none;
 }
 
-.dcd-slot-meta {
+.dcd-num {
   font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.dcd-slot-meta {
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
   font-size: 11px;
   color: var(--muted-foreground, #574d41);
   white-space: nowrap;
@@ -332,7 +337,7 @@
 }
 
 .dcd-agent-sub {
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
   font-size: 10.5px;
   color: var(--muted-foreground, #574d41);
   white-space: nowrap;
@@ -457,7 +462,7 @@
   border-radius: var(--radius-xs, 2px);
   background: var(--primary-soft, rgba(240, 138, 69, 0.14));
   color: var(--dawn-ink, #b4541c);
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
   font-size: 10px;
   font-weight: 600;
   white-space: nowrap;
@@ -529,7 +534,7 @@
 }
 
 .dcd-section-note {
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
   font-size: 10.5px;
   color: var(--muted-foreground, #574d41);
 }
@@ -704,7 +709,7 @@
 }
 
 .dcd-good-spread {
-  font-family: var(--font-mono, "IBM Plex Mono", monospace);
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
   font-size: 10px;
   color: var(--muted-foreground, #574d41);
 }

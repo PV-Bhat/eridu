@@ -1,5 +1,5 @@
 /**
- * OpenERiDU — East-Sheet Conversations Rail (§3.4, §3.5)
+ * Open Eridu — East-Sheet Conversations Rail (§3.4, §3.5)
  *
  * - Sits cleanly in the shared East sheet rectangle (`right: 12px`, `bottom: calc(var(--dock-h) + 20px)`)
  *   so it NEVER covers the South timeline scrubber.
@@ -347,14 +347,17 @@ function ConversationRailImpl({
             <HouseEmblem
               seat={selectedSeat!}
               index={selectedMeta.index}
-              title={selectedMeta.nickname}
+              title={`${selectedMeta.nickname} (${selectedMeta.seatId})`}
               sizePx={14}
             />
             <span>{selectedMeta.nickname}</span>
+            {selectedMeta.seatId !== selectedMeta.nickname && (
+              <span class="cr-sender-id">{selectedMeta.seatId}</span>
+            )}
             <button
               type="button"
               class="cr-chip-clear"
-              aria-label={`Clear ${selectedMeta.nickname} filter`}
+              aria-label={`Clear ${selectedMeta.nickname} (${selectedMeta.seatId}) filter`}
               onClick={() => onSelectSeat?.(null)}
             >
               ×
@@ -441,17 +444,17 @@ function ConversationRailImpl({
                         <button
                           type="button"
                           class="cr-sender-btn"
-                          title={`Inspect ${meta.nickname}`}
+                          title={`Inspect ${meta.nickname} (${meta.seatId})`}
                           onClick={() => onSelectSeat?.(post.seat)}
                         >
                           <HouseEmblem
                             seat={post.seat}
                             index={meta.index}
-                            title={meta.nickname}
+                            title={`${meta.nickname} (${meta.seatId})`}
                           />
                           <span class="cr-sender-name">{meta.nickname}</span>
                         </button>
-                        <span class="cr-sender-id">{meta.seatId}</span>
+                        {meta.seatId !== meta.nickname && <span class="cr-sender-id">{meta.seatId}</span>}
                       </span>
                       <span class="cr-meta-right">
                         <span class="cr-day">v{post.version}</span>
@@ -527,7 +530,7 @@ function ConversationRailImpl({
                         <button
                           type="button"
                           class="cr-sender-btn"
-                          title={`Inspect ${fromMeta.nickname}`}
+                          title={`Inspect ${fromMeta.nickname} (${fromMeta.seatId})`}
                           onClick={(e) => {
                             e.stopPropagation();
                             onSelectSeat?.(msg.from);
@@ -540,7 +543,7 @@ function ConversationRailImpl({
                           />
                           <span class="cr-sender-name">{fromMeta.nickname}</span>
                         </button>
-                        <span class="cr-sender-id">{fromMeta.seatId}</span>
+                        {fromMeta.seatId !== fromMeta.nickname && <span class="cr-sender-id">{fromMeta.seatId}</span>}
                         <span class="cr-arrow" aria-hidden="true">→</span>
                         <span class="cr-recip-summary">{recipientSummary}</span>
                       </span>
@@ -569,9 +572,12 @@ function ConversationRailImpl({
                             const rm = agentMeta(seat);
                             return (
                               <div key={seat} class="cr-recip-row" role="listitem">
-                                <span class="cr-recip-who">
-                                  <HouseEmblem seat={seat} index={rm.index} title={rm.nickname} sizePx={13} />
+                                <span class="cr-recip-who" title={`${rm.nickname} (${rm.seatId})`}>
+                                  <HouseEmblem seat={seat} index={rm.index} title={`${rm.nickname} (${rm.seatId})`} sizePx={13} />
                                   <span class="cr-recip-name">{rm.nickname}</span>
+                                  {rm.seatId !== rm.nickname && (
+                                    <span class="cr-sender-id">{rm.seatId}</span>
+                                  )}
                                 </span>
                                 <span class={`cr-state-pill is-${state}`}>
                                   <DeliveryMarker state={state} />

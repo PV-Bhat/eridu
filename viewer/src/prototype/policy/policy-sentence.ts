@@ -18,6 +18,7 @@
  */
 
 import { agentSeatNumber, getAgentColorIdentity } from "../agent-palette";
+import { isDistinctPeerSeat } from "./policy-evidence";
 import {
   COMMODITY_GLYPH_MAP,
   REAL_ACTION_VERB_NAMES,
@@ -910,7 +911,12 @@ export function describeActionOp(
   if (op.good) addGood(goods, op.good);
   const verbGlyphId = VERB_GLYPH_MAP[verb as RealActionVerb];
   const goodGlyphId = op.good ? COMMODITY_GLYPH_MAP[op.good.toLowerCase()] : undefined;
-  const targetSeat = op.targetSeat;
+  const targetSeat =
+    op.targetSeat &&
+    (!op.targetKind || op.targetKind === "seat" || op.targetKind === "broadcast") &&
+    isDistinctPeerSeat(op.targetSeat, "")
+      ? op.targetSeat
+      : undefined;
   const target = resolveOpTargetLabel(op, seatName);
   const qg = qtyGoodPhrase(op.qty, op.good, op.dynamicQty);
   const role = op.targetRole ?? "building";
@@ -1204,22 +1210,22 @@ function resolvePrimaryTarget(
   ops: readonly PolicyOpNode[],
 ): PolicySentence["target"] {
   for (const op of ops) {
-    if (op.targetSeat && op.targetSeat !== record.seat) {
-      return { kind: "seat", seat: op.targetSeat };
-    }
     if (op.targetKind === "castle" || op.verb === "deliver") return { kind: "citadel" };
     if (op.targetKind === "harbor" || op.verb === "sell") return { kind: "harbor" };
     if (op.targetKind === "market" || op.verb === "list") return { kind: "market" };
+    if (op.targetSeat && isDistinctPeerSeat(op.targetSeat, record.seat)) {
+      return { kind: "seat", seat: op.targetSeat };
+    }
   }
   for (const act of record.actions ?? []) {
     if (act.targetSeat === "castle" || act.verb === "deliver") return { kind: "citadel" };
     if (act.targetSeat === "harbor" || act.verb === "sell") return { kind: "harbor" };
-    if (act.targetSeat && act.targetSeat !== record.seat) {
+    if (act.targetSeat && isDistinctPeerSeat(act.targetSeat, record.seat)) {
       return { kind: "seat", seat: act.targetSeat };
     }
   }
   for (const b of record.outwardBroadcasts ?? []) {
-    const peer = b.targetSeats.find((s) => s !== record.seat);
+    const peer = b.targetSeats.find((s) => isDistinctPeerSeat(s, record.seat));
     if (peer) return { kind: "seat", seat: peer };
   }
   if (ops.length > 0 || (record.actions?.length ?? 0) > 0) return { kind: "self" };

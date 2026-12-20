@@ -31,10 +31,16 @@ export const DEFAULT_BUDGETS = Object.freeze({
   sceneGzipKB: 260,
   maxSingleJsGzipKB: 320,
   maxSingleJsRawKB: 1200, // mirrors vite.config.ts chunkSizeWarningLimit: 1200
-  totalJsGzipKB: 1500,
+  homeBootJsGzipKB: 700, // dist/index.html <script type="module"> + <link rel="modulepreload"> JS only
+  mainThreadJsGzipKB: 1400, // all non-worker JS chunks (group !== "worker") — Opus v12.3.4 freeze budget
+  workerJsGzipKB: 220, // async off-thread Web Workers (day/roads/courts)
+  totalJsGzipKB: 1600, // all JS incl. off-thread workers
+  totalJsBrotliKB: 1450, // all JS brotli-9 incl. off-thread workers
   totalCssGzipKB: 150,
   maxAllowedEpackBytes: 3_500_000, // permits compact progressive fast-start (~2.31 MB), blocks 12+ MB full packs
 });
+
+export const FORBIDDEN_HOME_BOOT_GROUPS = Object.freeze(["research-screen", "studio-screen"]);
 
 export function classifyChunk(fileName) {
   const base = path.basename(fileName);
@@ -45,10 +51,24 @@ export function classifyChunk(fileName) {
   if (/^vendor-charts-[A-Za-z0-9_-]+\.js$/i.test(base)) return "vendor-charts";
   if (/^shared-engine-[A-Za-z0-9_-]+\.js$/i.test(base)) return "shared-engine";
   if (/^scene-[A-Za-z0-9_-]+\.js$/i.test(base)) return "scene";
+  if (/^research-screen-[A-Za-z0-9_-]+\.js$/i.test(base)) return "research-screen";
+  if (/^studio-screen-[A-Za-z0-9_-]+\.js$/i.test(base)) return "studio-screen";
+  if (/^ink-overlay-[A-Za-z0-9_-]+\.js$/i.test(base)) return "ink-overlay";
+  if (/^blueprint-compiler-[A-Za-z0-9_-]+\.js$/i.test(base)) return "blueprint-compiler";
+  if (/^findings-modal-[A-Za-z0-9_-]+\.js$/i.test(base)) return "findings-modal";
   if (/^app-[A-Za-z0-9_-]+\.js$/i.test(base)) return "app";
   if (/^prototype-[A-Za-z0-9_-]+\.js$/i.test(base)) return "prototype";
   if (/\.worker-[A-Za-z0-9_-]+\.js$/i.test(base)) return "worker";
   return "other-js";
+}
+
+function normalizeAssetRef(ref) {
+  return ref
+    .trim()
+    .replace(/[?#].*$/, "")
+    .replace(/^https?:\/\/[^/]+/i, "")
+    .replace(/^(?:\.\/|\/)+/, "")
+    .replace(/\\/g, "/");
 }
 
 function roundKB(bytes) {
@@ -78,14 +98,39 @@ export function auditHtmlDocument(html) {
   const failures = [];
   const hasArrivalStyle = /<style\b[^>]*id=["']arrival-critical["'][^>]*>/i.test(html);
   const hasArrivalShell = /<div\b[^>]*id=["']arrival["'][^>]*>/i.test(html);
-  const modulePreloads = [...html.matchAll(/<link\b[^>]*rel=["']modulepreload["'][^>]*href=["']([^"']+)["'][^>]*>/gi)].map(
-    (m) => m[1],
+
+  const moduleScripts = [];
+  for (const tagMatch of html.matchAll(/<script\b[^>]*>/gi)) {
+    const tag = tagMatch[0];
+    if (!/\btype=["']module["']/i.test(tag)) continue;
+    const srcMatch = /\bsrc=["']([^"']+)["']/i.exec(tag);
+    if (srcMatch) moduleScripts.push(srcMatch[1]);
+  }
+
+  const modulePreloads = [];
+  for (const tagMatch of html.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = tagMatch[0];
+    if (!/\brel=["']modulepreload["']/i.test(tag)) continue;
+    const hrefMatch = /\bhref=["']([^"']+)["']/i.exec(tag);
+    if (hrefMatch) modulePreloads.push(hrefMatch[1]);
+  }
+
+  const homeBootFiles = [
+    ...new Set([...moduleScripts, ...modulePreloads].map(normalizeAssetRef).filter((f) => /\.js$/i.test(f))),
+  ];
+  const homeBootForbiddenChunks = homeBootFiles.filter((file) =>
+    FORBIDDEN_HOME_BOOT_GROUPS.includes(classifyChunk(file)),
   );
   const hasScenePreload = modulePreloads.some((href) => /(?:^|\/)assets\/scene-[^/]+\.js$/i.test(href));
 
   if (!hasArrivalStyle) failures.push("Missing inline <style id=\"arrival-critical\"> in dist/index.html");
   if (!hasArrivalShell) failures.push("Missing <div id=\"arrival\"> boot shell in dist/index.html");
   if (!hasScenePreload) failures.push("Missing <link rel=\"modulepreload\"> for critical scene-*.js chunk");
+  if (homeBootForbiddenChunks.length > 0) {
+    failures.push(
+      `Home boot preloads forbidden lazy screen chunk(s) in dist/index.html: ${homeBootForbiddenChunks.join(", ")}`,
+    );
+  }
 
   // OG & Twitter absolute HTTPS checks
   const ogTags = {};
@@ -133,7 +178,10 @@ export function auditHtmlDocument(html) {
     hasArrivalStyle,
     hasArrivalShell,
     hasScenePreload,
+    moduleScripts,
     modulePreloads,
+    homeBootFiles,
+    homeBootForbiddenChunks,
     ogTags,
     thirdPartyAssets,
     failures,
@@ -174,8 +222,44 @@ export function auditBundleSnapshot({ chunks, epacks, indexHtml, budgets = DEFAU
     })
     .sort((a, b) => b.gzipBytes - a.gzipBytes);
 
+  // HTML Arrival preload + OG + Home boot isolation checks
+  const htmlAudit =
+    indexHtml != null
+      ? auditHtmlDocument(indexHtml)
+      : {
+          pass: false,
+          hasArrivalStyle: false,
+          hasArrivalShell: false,
+          hasScenePreload: false,
+          moduleScripts: [],
+          modulePreloads: [],
+          homeBootFiles: [],
+          homeBootForbiddenChunks: [],
+          ogTags: {},
+          thirdPartyAssets: [],
+          failures: ["Missing dist/index.html"],
+        };
+  for (const f of htmlAudit.failures) {
+    failures.push(f);
+  }
+
   const jsChunks = enrichedChunks.filter((c) => c.group !== "css");
   const cssChunks = enrichedChunks.filter((c) => c.group === "css");
+  const workerChunks = jsChunks.filter((c) => c.group === "worker");
+  const mainThreadChunks = jsChunks.filter((c) => c.group !== "worker");
+  const homeBootFileSet = new Set(htmlAudit.homeBootFiles.map(normalizeAssetRef));
+  const homeBootChunks = jsChunks.filter((c) => homeBootFileSet.has(normalizeAssetRef(c.file)));
+  const homeBootForbiddenChunks = htmlAudit.homeBootForbiddenChunks;
+
+  const homeBootJsRawKB = roundKB(homeBootChunks.reduce((s, c) => s + c.rawBytes, 0));
+  const homeBootJsGzipKB = roundKB(homeBootChunks.reduce((s, c) => s + c.gzipBytes, 0));
+  const homeBootJsBrotliKB = roundKB(homeBootChunks.reduce((s, c) => s + c.brotliBytes, 0));
+  const mainThreadJsRawKB = roundKB(mainThreadChunks.reduce((s, c) => s + c.rawBytes, 0));
+  const mainThreadJsGzipKB = roundKB(mainThreadChunks.reduce((s, c) => s + c.gzipBytes, 0));
+  const mainThreadJsBrotliKB = roundKB(mainThreadChunks.reduce((s, c) => s + c.brotliBytes, 0));
+  const workerJsRawKB = roundKB(workerChunks.reduce((s, c) => s + c.rawBytes, 0));
+  const workerJsGzipKB = roundKB(workerChunks.reduce((s, c) => s + c.gzipBytes, 0));
+  const workerJsBrotliKB = roundKB(workerChunks.reduce((s, c) => s + c.brotliBytes, 0));
   const totalJsRawKB = roundKB(jsChunks.reduce((s, c) => s + c.rawBytes, 0));
   const totalJsGzipKB = roundKB(jsChunks.reduce((s, c) => s + c.gzipBytes, 0));
   const totalJsBrotliKB = roundKB(jsChunks.reduce((s, c) => s + c.brotliBytes, 0));
@@ -183,8 +267,26 @@ export function auditBundleSnapshot({ chunks, epacks, indexHtml, budgets = DEFAU
   const totalCssGzipKB = roundKB(cssChunks.reduce((s, c) => s + c.gzipBytes, 0));
   const totalCssBrotliKB = roundKB(cssChunks.reduce((s, c) => s + c.brotliBytes, 0));
 
-  if (totalJsGzipKB > budgets.totalJsGzipKB) {
+  const homeBootBudgetPass = homeBootJsGzipKB <= budgets.homeBootJsGzipKB;
+  const mainThreadBudgetPass = mainThreadJsGzipKB <= budgets.mainThreadJsGzipKB;
+  const workerBudgetPass = workerJsGzipKB <= budgets.workerJsGzipKB;
+  const totalJsGzipBudgetPass = totalJsGzipKB <= budgets.totalJsGzipKB;
+  const totalJsBrotliBudgetPass = totalJsBrotliKB <= budgets.totalJsBrotliKB;
+
+  if (!homeBootBudgetPass) {
+    failures.push(`Home boot JS gzip ${homeBootJsGzipKB} KB exceeds budget ${budgets.homeBootJsGzipKB} KB`);
+  }
+  if (!mainThreadBudgetPass) {
+    failures.push(`Main-thread JS gzip ${mainThreadJsGzipKB} KB exceeds budget ${budgets.mainThreadJsGzipKB} KB`);
+  }
+  if (!workerBudgetPass) {
+    failures.push(`Worker JS gzip ${workerJsGzipKB} KB exceeds budget ${budgets.workerJsGzipKB} KB`);
+  }
+  if (!totalJsGzipBudgetPass) {
     failures.push(`Total JS gzip ${totalJsGzipKB} KB exceeds budget ${budgets.totalJsGzipKB} KB`);
+  }
+  if (!totalJsBrotliBudgetPass) {
+    failures.push(`Total JS brotli ${totalJsBrotliKB} KB exceeds budget ${budgets.totalJsBrotliKB} KB`);
   }
   if (totalCssGzipKB > budgets.totalCssGzipKB) {
     failures.push(`Total CSS gzip ${totalCssGzipKB} KB exceeds budget ${budgets.totalCssGzipKB} KB`);
@@ -213,18 +315,24 @@ export function auditBundleSnapshot({ chunks, epacks, indexHtml, budgets = DEFAU
   }
   const epackGuardPass = badEpacks.length === 0;
 
-  // HTML Arrival preload + OG checks
-  const htmlAudit = indexHtml != null ? auditHtmlDocument(indexHtml) : { pass: false, failures: ["Missing dist/index.html"] };
-  for (const f of htmlAudit.failures) {
-    failures.push(f);
-  }
-
   return {
     pass: failures.length === 0,
     budgets,
     totals: {
       jsChunkCount: jsChunks.length,
+      homeBootJsChunkCount: homeBootChunks.length,
+      mainThreadJsChunkCount: mainThreadChunks.length,
+      workerJsChunkCount: workerChunks.length,
       cssChunkCount: cssChunks.length,
+      homeBootJsRawKB,
+      homeBootJsGzipKB,
+      homeBootJsBrotliKB,
+      mainThreadJsRawKB,
+      mainThreadJsGzipKB,
+      mainThreadJsBrotliKB,
+      workerJsRawKB,
+      workerJsGzipKB,
+      workerJsBrotliKB,
       totalJsRawKB,
       totalJsGzipKB,
       totalJsBrotliKB,
@@ -232,8 +340,54 @@ export function auditBundleSnapshot({ chunks, epacks, indexHtml, budgets = DEFAU
       totalCssGzipKB,
       totalCssBrotliKB,
     },
+    tiers: {
+      homeBoot: {
+        chunkCount: homeBootChunks.length,
+        files: homeBootChunks.map((c) => c.file),
+        rawKB: homeBootJsRawKB,
+        gzipKB: homeBootJsGzipKB,
+        brotliKB: homeBootJsBrotliKB,
+        budgetGzipKB: budgets.homeBootJsGzipKB,
+        forbiddenLazyChunks: homeBootForbiddenChunks,
+        pass: homeBootBudgetPass && homeBootForbiddenChunks.length === 0,
+      },
+      mainThread: {
+        chunkCount: mainThreadChunks.length,
+        rawKB: mainThreadJsRawKB,
+        gzipKB: mainThreadJsGzipKB,
+        brotliKB: mainThreadJsBrotliKB,
+        budgetGzipKB: budgets.mainThreadJsGzipKB,
+        pass: mainThreadBudgetPass,
+      },
+      workers: {
+        chunkCount: workerChunks.length,
+        files: workerChunks.map((c) => c.file),
+        rawKB: workerJsRawKB,
+        gzipKB: workerJsGzipKB,
+        brotliKB: workerJsBrotliKB,
+        budgetGzipKB: budgets.workerJsGzipKB,
+        pass: workerBudgetPass,
+      },
+      totalJs: {
+        chunkCount: jsChunks.length,
+        rawKB: totalJsRawKB,
+        gzipKB: totalJsGzipKB,
+        brotliKB: totalJsBrotliKB,
+        budgetGzipKB: budgets.totalJsGzipKB,
+        budgetBrotliKB: budgets.totalJsBrotliKB,
+        pass: totalJsGzipBudgetPass && totalJsBrotliBudgetPass,
+      },
+    },
     gates: {
-      chunkBudgets: enrichedChunks.every((c) => c.pass) && totalJsGzipKB <= budgets.totalJsGzipKB && totalCssGzipKB <= budgets.totalCssGzipKB,
+      chunkBudgets:
+        enrichedChunks.every((c) => c.pass) &&
+        homeBootBudgetPass &&
+        mainThreadBudgetPass &&
+        workerBudgetPass &&
+        totalJsGzipBudgetPass &&
+        totalJsBrotliBudgetPass &&
+        totalCssGzipKB <= budgets.totalCssGzipKB,
+      homeBootIsolation: homeBootForbiddenChunks.length === 0,
       codeSplitting: codeSplittingPass,
       epackGuard: epackGuardPass,
       htmlPreloadAndOg: htmlAudit.pass,
@@ -320,9 +474,29 @@ export function formatBudgetMarkdown(report) {
   lines.push("# Open Eridu Production Bundle Budget Audit");
   lines.push("");
   lines.push(`- **Status:** ${report.pass ? "PASS" : "FAIL"}`);
-  lines.push(`- **JS Chunks:** ${report.totals.jsChunkCount} (${report.totals.totalJsRawKB} KB raw / ${report.totals.totalJsGzipKB} KB gzip / ${report.totals.totalJsBrotliKB} KB brotli; budget <= ${report.budgets.totalJsGzipKB} KB gzip)`);
+  lines.push(`- **Tier 1 — Home Boot JS (index.html entry + modulepreload):** ${report.totals.homeBootJsChunkCount} chunks (${report.totals.homeBootJsRawKB} KB raw / ${report.totals.homeBootJsGzipKB} KB gzip / ${report.totals.homeBootJsBrotliKB} KB brotli; budget <= ${report.budgets.homeBootJsGzipKB} KB gzip; zero research-screen/studio-screen)`);
+  lines.push(`- **Tier 2 — Main-Thread JS (non-worker):** ${report.totals.mainThreadJsChunkCount} chunks (${report.totals.mainThreadJsRawKB} KB raw / ${report.totals.mainThreadJsGzipKB} KB gzip / ${report.totals.mainThreadJsBrotliKB} KB brotli; budget <= ${report.budgets.mainThreadJsGzipKB} KB gzip)`);
+  lines.push(`- **Tier 3 — Off-Thread Worker JS:** ${report.totals.workerJsChunkCount} chunks (${report.totals.workerJsRawKB} KB raw / ${report.totals.workerJsGzipKB} KB gzip / ${report.totals.workerJsBrotliKB} KB brotli; budget <= ${report.budgets.workerJsGzipKB} KB gzip)`);
+  lines.push(`- **Total JS (incl. workers):** ${report.totals.jsChunkCount} chunks (${report.totals.totalJsRawKB} KB raw / ${report.totals.totalJsGzipKB} KB gzip / ${report.totals.totalJsBrotliKB} KB brotli; budget <= ${report.budgets.totalJsGzipKB} KB gzip / <= ${report.budgets.totalJsBrotliKB} KB brotli)`);
   lines.push(`- **CSS Chunks:** ${report.totals.cssChunkCount} (${report.totals.totalCssRawKB} KB raw / ${report.totals.totalCssGzipKB} KB gzip / ${report.totals.totalCssBrotliKB} KB brotli; budget <= ${report.budgets.totalCssGzipKB} KB gzip)`);
-  lines.push(`- **Gates:** Chunk Budgets=${report.gates.chunkBudgets ? "PASS" : "FAIL"} | Code Splitting=${report.gates.codeSplitting ? "PASS" : "FAIL"} | Epack Guard=${report.gates.epackGuard ? "PASS" : "FAIL"} | HTML Preload & OG=${report.gates.htmlPreloadAndOg ? "PASS" : "FAIL"}`);
+  lines.push(`- **Gates:** Chunk Budgets=${report.gates.chunkBudgets ? "PASS" : "FAIL"} | Home Boot Isolation=${report.gates.homeBootIsolation ? "PASS" : "FAIL"} | Code Splitting=${report.gates.codeSplitting ? "PASS" : "FAIL"} | Epack Guard=${report.gates.epackGuard ? "PASS" : "FAIL"} | HTML Preload & OG=${report.gates.htmlPreloadAndOg ? "PASS" : "FAIL"}`);
+  lines.push("");
+  lines.push("## JS Tier Summary");
+  lines.push("");
+  lines.push("| Tier | Chunks | Raw KB | Gzip KB | Brotli KB | Budget | Status |");
+  lines.push("|---|---:|---:|---:|---:|---:|---|");
+  lines.push(
+    `| Home Boot (index.html) | ${report.tiers.homeBoot.chunkCount} | ${report.tiers.homeBoot.rawKB.toFixed(1)} | ${report.tiers.homeBoot.gzipKB.toFixed(1)} | ${report.tiers.homeBoot.brotliKB.toFixed(1)} | <= ${report.tiers.homeBoot.budgetGzipKB} KB gz | ${report.tiers.homeBoot.pass ? "PASS" : "FAIL"} |`,
+  );
+  lines.push(
+    `| Main-Thread (non-worker) | ${report.tiers.mainThread.chunkCount} | ${report.tiers.mainThread.rawKB.toFixed(1)} | ${report.tiers.mainThread.gzipKB.toFixed(1)} | ${report.tiers.mainThread.brotliKB.toFixed(1)} | <= ${report.tiers.mainThread.budgetGzipKB} KB gz | ${report.tiers.mainThread.pass ? "PASS" : "FAIL"} |`,
+  );
+  lines.push(
+    `| Off-Thread Workers | ${report.tiers.workers.chunkCount} | ${report.tiers.workers.rawKB.toFixed(1)} | ${report.tiers.workers.gzipKB.toFixed(1)} | ${report.tiers.workers.brotliKB.toFixed(1)} | <= ${report.tiers.workers.budgetGzipKB} KB gz | ${report.tiers.workers.pass ? "PASS" : "FAIL"} |`,
+  );
+  lines.push(
+    `| Total JS (all) | ${report.tiers.totalJs.chunkCount} | ${report.tiers.totalJs.rawKB.toFixed(1)} | ${report.tiers.totalJs.gzipKB.toFixed(1)} | ${report.tiers.totalJs.brotliKB.toFixed(1)} | <= ${report.tiers.totalJs.budgetGzipKB} KB gz / <= ${report.tiers.totalJs.budgetBrotliKB} KB br | ${report.tiers.totalJs.pass ? "PASS" : "FAIL"} |`,
+  );
   lines.push("");
   lines.push("| Chunk | Group | Raw KB | Gzip KB | Brotli KB | Gzip Budget | Status |");
   lines.push("|---|---|---:|---:|---:|---:|---|");
@@ -365,6 +539,10 @@ function buildDryRunFixtureReport() {
     '<meta property="og:image" content="https://openeridu.org/brand/og/og-home.png" />',
     '<meta name="twitter:image" content="https://openeridu.org/brand/og/og-home.png" />',
     '<style id="arrival-critical">#arrival{position:fixed}</style>',
+    '<script type="module" crossorigin src="/assets/index-dryrun01.js"></script>',
+    '<link rel="modulepreload" crossorigin href="/assets/vendor-ui-dryrun01.js">',
+    '<link rel="modulepreload" crossorigin href="/assets/vendor-three-dryrun01.js">',
+    '<link rel="modulepreload" crossorigin href="/assets/shared-engine-dryrun01.js">',
     '<link rel="modulepreload" crossorigin href="/assets/scene-dryrun01.js">',
     '</head><body><div id="arrival"></div></body></html>',
   ].join("");
@@ -423,6 +601,7 @@ if (isMain) {
           dryRun: Boolean(report.dryRun),
           distDir: report.distDir,
           totals: report.totals,
+          tiers: report.tiers,
           gates: report.gates,
           topChunks: report.chunks.slice(0, 8).map((c) => ({
             file: c.file,

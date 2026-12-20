@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
+import expandingDockRaw from "./expanding-dock.tsx?raw";
 import {
+  CURTAIN_SPLIT_LABEL,
+  CURTAIN_SPLIT_TITLE,
+  getCurtainSplitControlMeta,
   isCitizensHubActive,
   isNetworksHubActive,
   isPrimaryLensActive,
@@ -85,5 +89,28 @@ describe("ExpandingDock pure helpers", () => {
     expect(isPrimaryLensActive(props.activeView, props.filterEnabled)).toBe(true);
     expect(props.open).toBe(true);
     expect(props.lensCounts?.policies).toBe(12);
+  });
+
+  it("promotes Curtain Split as a top-level Explore dock control outside the collapsed Lens menu", () => {
+    expect(getCurtainSplitControlMeta(false)).toEqual({
+      label: CURTAIN_SPLIT_LABEL,
+      title: CURTAIN_SPLIT_TITLE,
+      ariaPressed: false,
+    });
+    expect(getCurtainSplitControlMeta(true).ariaPressed).toBe(true);
+    expect(CURTAIN_SPLIT_LABEL).toBe("Curtain");
+    expect(CURTAIN_SPLIT_TITLE).toBe("Curtain Split — peel 3D city to reveal Trade & Policies underneath");
+
+    // Verify top-level button is rendered inside .eed-triggers BEFORE the conditional {isOpen && <nav ...>}
+    const triggersIdx = expandingDockRaw.indexOf('class="eed-triggers"');
+    const curtainBtnIdx = expandingDockRaw.indexOf("eed-curtain-trigger");
+    const boardNavIdx = expandingDockRaw.indexOf("{isOpen && <nav");
+    expect(triggersIdx).toBeGreaterThan(-1);
+    expect(curtainBtnIdx).toBeGreaterThan(triggersIdx);
+    expect(curtainBtnIdx).toBeLessThan(boardNavIdx);
+    expect(expandingDockRaw).toContain("aria-pressed={curtainMeta.ariaPressed}");
+    expect(expandingDockRaw).toContain("onClick={onToggleSplitCompare}");
+    expect(expandingDockRaw).toContain('<LensIcon id="split"/>');
+    expect(expandingDockRaw).toContain('class="eed-curtain-label"');
   });
 });

@@ -16,12 +16,19 @@ import { getHouseEmblem, renderHouseEmblemSvg } from "../stage/house-emblems";
 import type { AgentDistrictData, PolicyRecord, ResearchDayFrame } from "../types";
 import { POLICY_GLYPHS, type GlyphPrimitive, type PolicyGlyphId } from "./policy-glyphs";
 import {
+  collectCrossAgentPeers,
+  isCrossAgentPolicy,
+  isDistinctPeerSeat,
+} from "./policy-evidence";
+import {
   describePolicy,
   formatEmptyEvidenceMessage,
   formatPolicyOutcomeLabel,
   sentenceCasePolicyTitle,
   type PolicySentence,
 } from "./policy-sentence";
+
+export { isCrossAgentPolicy, collectCrossAgentPeers, isDistinctPeerSeat };
 
 export type PolicyStatusBucket = "all" | "fired" | "idle" | "refused";
 
@@ -133,39 +140,10 @@ function MiniCrest({ seat, index }: { seat: string; index: number }) {
   );
 }
 
-function isCrossAgentPolicy(p: PolicyRecord): boolean {
-  if (p.inwardSignals.some((s) => s.ownerSeat && s.ownerSeat !== p.seat)) return true;
-  if (p.outwardBroadcasts.some((b) => b.targetSeats.some((s) => s !== p.seat))) return true;
-  if (p.actions.some((a) => a.targetSeat && a.targetSeat !== p.seat && a.targetSeat !== "castle" && a.targetSeat !== "harbor")) {
-    return true;
-  }
-  const ops = [...(p.circuit?.thenBranch ?? []), ...(p.circuit?.elseBranch ?? [])];
-  return ops.some((op) => Boolean(op.targetSeat && op.targetSeat !== p.seat));
-}
-
 function statusBucketOf(kind: PolicySentence["outcome"]["kind"]): Exclude<PolicyStatusBucket, "all"> {
   if (kind === "fired" || kind === "partial") return "fired";
   if (kind === "refused") return "refused";
   return "idle";
-}
-
-function collectPeerSeats(p: PolicyRecord): string[] {
-  const peers = new Set<string>();
-  for (const s of p.inwardSignals) {
-    if (s.ownerSeat && s.ownerSeat !== p.seat) peers.add(s.ownerSeat);
-  }
-  for (const b of p.outwardBroadcasts) {
-    for (const t of b.targetSeats) if (t !== p.seat) peers.add(t);
-  }
-  for (const a of p.actions) {
-    if (a.targetSeat && a.targetSeat !== p.seat && a.targetSeat !== "castle" && a.targetSeat !== "harbor") {
-      peers.add(a.targetSeat);
-    }
-  }
-  for (const op of [...(p.circuit?.thenBranch ?? []), ...(p.circuit?.elseBranch ?? [])]) {
-    if (op.targetSeat && op.targetSeat !== p.seat) peers.add(op.targetSeat);
-  }
-  return Array.from(peers);
 }
 
 function buildRawRuleText(p: PolicyRecord): string {
@@ -217,18 +195,20 @@ export function PolicyInspectorTab({
     setRawOpenId(null);
   }, [agent.seat]);
 
+  const seats = useMemo(() => frame.agents.map((a) => a.seat), [frame.agents]);
+
   const enriched = useMemo(() => {
     return [...agent.policies]
       .sort((a, b) => a.orderIndex - b.orderIndex)
       .map((policy) => {
         const sentence = describePolicy(policy, frame.day, seatName);
         const bucket = statusBucketOf(sentence.outcome.kind);
-        const crossAgent = isCrossAgentPolicy(policy);
+        const crossAgent = isCrossAgentPolicy(policy, seats);
         const imported = Boolean(policy.importRef || policy.circuit?.importedFrom);
-        const peers = collectPeerSeats(policy);
+        const peers = collectCrossAgentPeers(policy, seats);
         return { policy, sentence, bucket, crossAgent, imported, peers };
       });
-  }, [agent.policies, frame.day, seatName]);
+  }, [agent.policies, frame.day, seatName, seats]);
 
   const counts = useMemo(() => {
     let fired = 0;
@@ -322,15 +302,17 @@ export function PolicyInspectorTab({
 
         {(counts.crossAgent > 0 || counts.imported > 0) && (
           <div class="pi-secondary-row" role="group" aria-label="Additional policy filters">
-            <button
-              type="button"
-              class="pi-filter-toggle"
-              aria-pressed={crossAgentOnly}
-              onClick={() => setCrossAgentOnly((v) => !v)}
-            >
-              <span>Cross-agent</span>
-              <span class="pi-toggle-count">{counts.crossAgent}</span>
-            </button>
+            {counts.crossAgent > 0 && (
+              <button
+                type="button"
+                class="pi-filter-toggle"
+                aria-pressed={crossAgentOnly}
+                onClick={() => setCrossAgentOnly((v) => !v)}
+              >
+                <span>Cross-agent</span>
+                <span class="pi-toggle-count">{counts.crossAgent}</span>
+              </button>
+            )}
             {counts.imported > 0 && (
               <button
                 type="button"
@@ -462,7 +444,7 @@ export function PolicyInspectorTab({
                             )}
                             <span>
                               {st.text}
-                              {st.targetSeat && st.targetSeat !== agent.seat && (
+                              {st.targetSeat && isDistinctPeerSeat(st.targetSeat, agent.seat, seats) && (
                                 <button
                                   type="button"
                                   class="pi-target-jump"

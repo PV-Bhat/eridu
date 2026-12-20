@@ -1,50 +1,50 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { JSX } from "preact";
 import type { AgentDistrictData, ResearchDayFrame } from "../types";
 import { GOOD_ORDER, GOOD_LABELS, GoodIcon, StateGlyph } from "../assets/icons";
 import { getHouseEmblem, renderHouseEmblemSvg } from "../stage/house-emblems";
-import { cardsFor, compactNumber, crossesHouses, policyLabel, policyWindow, quantity, stateNames, type Card } from "./card-model";
-import { lazy, Suspense } from "preact/compat";
+import { buildBehavioralSummary, cardsFor, compactNumber, crossesHouses, policyLabel, policyWindow, quantity, resolveExecutedPoliciesToday, stateNames, type Card } from "./card-model";
+import { DistrictPlan } from "./district-plan";
 import { InventoryTray } from "./inventory-tray";
 import "./cards.css";
-
-// Defer the grid and road mesh until the viewer actually needs a portrait.
-const DistrictPlan = lazy(() => import("./district-plan").then(module => ({ default: module.DistrictPlan })));
 
 interface Actions {
   following: boolean;
   onFollow: () => void;
   onStep: (seat: string) => void;
-  onTab: (tab: "policies" | "messages") => void;
+  onTab?: (tab: "policies" | "messages") => void;
   onFolio: () => void;
 }
 
-function Crest({ card }: { card: Card }) {
+function Crest({ card, subtitle }: { card: Card; subtitle?: string }) {
   const { agent, identity, archetype, state, rank, frame } = card;
+  const sub = subtitle ?? archetype;
   const emblem = useMemo(() => renderHouseEmblemSvg(getHouseEmblem(agent.seat,agent.index),36,
     { monochrome: true, cutoutFill: "var(--surface)" }), [agent.seat, agent.index]);
   return <div class="player-crest">
     <span class="player-emblem" dangerouslySetInnerHTML={{ __html: emblem }}/>
-    <div title={agent.displayName}><strong>{identity.nickname}</strong><span title={archetype}>{archetype}</span></div>
-    <div class="player-rank">{rank} of {frame.agents.length}
+    <div title={agent.displayName}><strong>{identity.nickname}</strong><span title={sub !== archetype ? `${sub} · ${archetype}` : archetype}>{sub}</span></div>
+    <div class="player-rank"><span class="num">{rank}</span> of <span class="num">{frame.agents.length}</span>
       <span class={"player-state " + state}><StateGlyph state={state} size={15}/>{stateNames[state]}</span>
     </div>
   </div>;
 }
 
 function Stats({ card, compact }: { card: Card; compact: boolean }) {
-  const { agent, automation, wealthRatio, workforceRatio, share } = card;
-  const rows: [string, string, number, string][] = [
-    ["Wealth share", (share*100).toFixed(1)+"%", wealthRatio, "M2 12V6h3v6m2 0V2h3v10m2 0V4h2v8"],
-    ["Workforce", compactNumber(agent.workers), workforceRatio, "M2 14v-2a6 5 0 0 1 12 0v2M5 4a3 3 0 1 1 6 0 3 3 0 1 1-6 0"],
-    ["Automation", automation.pct+"%", automation.pct/100, "M2 7a6 6 0 0 1 11-2M13 1v4H9M14 9a6 6 0 0 1-11 2M3 15v-4h4"],
-    ["Policy throughput", agent.firingsToday+" of "+agent.policyCount,
-      agent.firingsToday/Math.max(1,agent.policyCount), "M2 3h12M2 8h8M2 13h5m4-2 2 2 2-4"],
+  const { agent, frame, automation, wealthRatio, workforceRatio, share } = card;
+  const { executed: executedToday, total: totalPolicies } = resolveExecutedPoliciesToday(agent, frame);
+  const rows: [string, JSX.Element | string, string, number, string, boolean][] = [
+    ["Wealth share", <span class="num">{(share*100).toFixed(1)}%</span>, (share*100).toFixed(1)+"%", wealthRatio, "M2 12V6h3v6m2 0V2h3v10m2 0V4h2v8", true],
+    ["Workforce", <span class="num">{compactNumber(agent.workers)}</span>, compactNumber(agent.workers), workforceRatio, "M2 14v-2a6 5 0 0 1 12 0v2M5 4a3 3 0 1 1 6 0 3 3 0 1 1-6 0", false],
+    ["Automation", <span class="num">{automation.pct}%</span>, automation.pct+"%", automation.pct/100, "M2 7a6 6 0 0 1 11-2M13 1v4H9M14 9a6 6 0 0 1-11 2M3 15v-4h4", false],
+    ["Policy throughput", <><span class="num">{executedToday}</span> of <span class="num">{totalPolicies}</span></>, executedToday+" of "+totalPolicies,
+      executedToday/Math.max(1,totalPolicies), "M2 3h12M2 8h8M2 13h5m4-2 2 2 2-4", false],
   ];
   return <div class="player-stats">
-    {rows.slice(0,compact ? 1 : 4).map(([name,value,ratio,path]) =>
-      <div key={name} title={name === "Wealth share" ? agent.wealth.toLocaleString("en-US") + " wealth" : name + " · " + value}>
+    {rows.slice(0,compact ? 1 : 4).map(([name,value,text,ratio,path,isWealth]) =>
+      <div key={name} title={name === "Wealth share" ? agent.wealth.toLocaleString("en-US") + " wealth" : name + " · " + text}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d={path}/></svg>
-        {name}<span><i style={{ width: Math.min(100,Math.max(0,100*ratio))+"%" }}/></span>
+        {name}<span><i class={isWealth ? "is-wealth" : ""} style={{ width: Math.min(100,Math.max(0,100*ratio))+"%" }}/></span>
         <b key={card.frame.day}>{value}</b>
       </div>)}
   </div>;
@@ -68,7 +68,7 @@ function Signatures({ card }: { card: Card }) {
   const period = days > 1 ? "Last " + days + " days" : "Day " + frame.day;
   const top = agent.policies.map(policy => ({ policy, n: count?.(policy) ?? policy.firedToday }))
     .sort((a,b) => b.n-a.n || a.policy.orderIndex-b.policy.orderIndex).slice(0,3);
-  return <div class="player-signatures" aria-label={"Signature policies · "+period}>
+  return <div class="player-signatures" data-testid="agent-execution" aria-label={"Signature policies · "+period}>
     {!top.length && <span>No policies</span>}
     {top.map(({ policy, n }) => <span key={policy.id} title={policyLabel(policy)+" · "+n+" firings · "+period}>
       <span>{policyLabel(policy)}</span>
@@ -79,21 +79,43 @@ function Signatures({ card }: { card: Card }) {
   </div>;
 }
 
-export function PlayerCard({ card, actions }: { card: Card; actions?: Actions }) {
+function BehavioralNarrative({ card }: { card: Card }) {
+  const summary = useMemo(() => buildBehavioralSummary(card), [card]);
+  const highlightText = summary.highlights.length > 0 ? ` (${summary.highlights.join(", ")})` : "";
+  const policyWord = summary.totalPolicies === 1 ? "policy" : "policies";
+  return (
+    <div class="player-narrative" data-testid="behavioral-summary" aria-label="Behavioral summary">
+      <p class="player-narrative-lead">
+        {summary.status}{" "}
+        {summary.totalPolicies === 0 ? (
+          "No policies configured yet."
+        ) : (
+          <>
+            <span class="num">{summary.executedPolicies}</span> of{" "}
+            <span class="num">{summary.totalPolicies}</span> {policyWord} executed today{highlightText}.
+          </>
+        )}
+      </p>
+      <p class="player-narrative-meta">
+        Workforce <span class="num">{summary.workforceLabel}</span> · Automation{" "}
+        <span class="num">{summary.automationPct}%</span>
+      </p>
+    </div>
+  );
+}
+
+export function PlayerCard({ card, actions, subtitle }: { card: Card; actions?: Actions; subtitle?: string }) {
   const { agent, frame, identity } = card;
   return <div class={"player-card" + (actions ? "" : " compact")} style={{ "--house": identity.baseHex }}>
-    <Crest card={card}/>
-    <Suspense fallback={<div class="district-plan" aria-busy="true"/>}>
-      <DistrictPlan frame={frame} agent={agent}/>
-    </Suspense>
+    <Crest card={card} subtitle={subtitle}/>
+    {actions && <BehavioralNarrative card={card}/>}
+    <DistrictPlan frame={frame} agent={agent}/>
     <Stats card={card} compact={!actions}/>
     {actions ? <>
       <InventoryTray agent={agent}/>
       <Signatures card={card}/>
       <div class="player-actions">
         <button type="button" onClick={actions.onFollow} aria-pressed={actions.following}>{actions.following ? "Following" : "Follow in 3D"}</button>
-        <button type="button" onClick={() => actions.onTab("policies")}>Policies</button>
-        <button type="button" onClick={() => actions.onTab("messages")}>Messages</button>
         <button type="button" onClick={actions.onFolio}>Full folio</button>
       </div>
     </> : <div class="player-holdings">

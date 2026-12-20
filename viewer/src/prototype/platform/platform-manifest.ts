@@ -1,6 +1,29 @@
 import type { RunOption } from "../types";
+import { CORPUS_FACTS } from "../corpus-facts";
 import { isCorpusOnlyRun, loadResearchDay, registerPackedRunUrl, resolvePublicUrl } from "../run-adapter";
 import { validateEpisodeManifest } from "../episode/episode-manifest";
+
+/**
+ * Canonical frozen-benchmark corpus metadata exposed to platform routes & manifests.
+ * Sourced directly from `CORPUS_FACTS` so zero denominators drift across Home, Atlas, or Research.
+ */
+export const PLATFORM_CORPUS_MANIFEST = {
+  schemaVersion: CORPUS_FACTS.schemaVersion,
+  frozenAt: CORPUS_FACTS.frozenAt,
+  completeWorlds: CORPUS_FACTS.totalCompleteRuns,
+  standardRuns: CORPUS_FACTS.totalStandardRuns,
+  cooperativeRuns: CORPUS_FACTS.totalContribRuns,
+  continuations: CORPUS_FACTS.totalContinuations,
+  plottedContinuations: CORPUS_FACTS.primaryPlottedContinuations,
+  nonPlottedContinuations: CORPUS_FACTS.nonPlottedContinuations,
+  excludedIncompleteRuns: CORPUS_FACTS.excludedIncompleteRuns,
+  ruleCohortCount: CORPUS_FACTS.ruleCohortCount,
+  soloControlModels: CORPUS_FACTS.soloControlModelCount,
+  largeNetworkRunsAudited: CORPUS_FACTS.largeNetworkRunsAudited,
+  models: CORPUS_FACTS.modelCount,
+  labs: CORPUS_FACTS.labCount,
+  figures: CORPUS_FACTS.figureCount,
+} as const;
 
 export const FEATURE = {
   run: "astra-castle-n20-02",

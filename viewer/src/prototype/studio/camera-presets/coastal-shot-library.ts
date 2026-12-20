@@ -1,7 +1,7 @@
 /**
  * Project ERiDU — Studio Coastal Camera Shot & Storyboard Library (v12.3.0)
  *
- * Twelve director-grade coastal camera shot presets anchored strictly to
+ * Fourteen director-grade coastal & human-scale camera shot presets anchored strictly to
  * `coastalPlan(N)` semantics (Sprint 7 Blueprint §4.2, §4.5, §5; Owner Dawn
  * Override #423):
  *   - Zero literal world coordinates inside presets (every target resolves via
@@ -49,7 +49,9 @@ export type FramingGuideKind =
   | "policy_lattice"
   | "curtain_split"
   | "dawn_orbit"
-  | "archipelago_wide";
+  | "archipelago_wide"
+  | "street_avenue"
+  | "forum_eye_level";
 
 export interface CoastalShotFramingSpec {
   guide: FramingGuideKind;
@@ -94,10 +96,12 @@ export interface CoastalShotPreset {
   readonly theme: "light" | "dark";
   /** Storyboard camera motion kind. */
   readonly cameraKind: "orbit" | "follow";
-  /** Distance scaling law relative to `coastalPlan(N).R`. */
-  readonly distanceMode: "plan_r" | "macro_law";
+  /** Distance scaling law relative to `coastalPlan(N).R` (or fixed human-scale meters for `eye_level`). */
+  readonly distanceMode: "plan_r" | "macro_law" | "eye_level";
   /** Start and end camera distance expressed as multiples of `plan.R`. */
   readonly distanceFactorR: readonly [number, number];
+  /** Optional fixed human-scale distance range in meters used when `distanceMode === "eye_level"`. */
+  readonly eyeLevelDistanceM?: readonly [number, number];
   /** Start and end camera yaw in degrees (0° = south looking north; -90° = west looking east). */
   readonly yawDeg: readonly [number, number];
   /** Start and end camera pitch in degrees (clamped safely inside [5°, 82°]). */
@@ -248,7 +252,7 @@ export const COASTAL_SHOT_CATEGORIES: readonly {
 ] as const;
 
 /**
- * Twelve director-grade coastal camera presets anchored strictly to `coastalPlan(N)`.
+ * Fourteen director-grade coastal & human-scale camera presets anchored strictly to `coastalPlan(N)`.
  */
 export const COASTAL_SHOT_LIBRARY: readonly CoastalShotPreset[] = [
   {
@@ -672,6 +676,76 @@ export const COASTAL_SHOT_LIBRARY: readonly CoastalShotPreset[] = [
       aspectLabel: "16:9",
     },
   },
+  {
+    id: "street_promenade",
+    index: 13,
+    title: "Street Promenade",
+    subtitle: "Low-altitude eye-level street view looking along the travertine avenue and market colonnade toward the civic skyline.",
+    category: "civic",
+    act: 1,
+    anchor: "seafront",
+    worldPlanAnchor: "seafront",
+    targetElevationY: 2.2,
+    atmosphere: "golden_harbor",
+    atmosphereLabel: "Golden Harbor",
+    view: "city",
+    lensLabel: "City",
+    theme: "light",
+    cameraKind: "orbit",
+    distanceMode: "eye_level",
+    distanceFactorR: [0.09, 0.07],
+    eyeLevelDistanceM: [32, 24],
+    yawDeg: [-32, -22],
+    pitchDeg: [5, 6],
+    fovDeg: [52, 48],
+    ease: "easeInOutCubic",
+    durationSec: 11,
+    day: { from: 40, to: 65, ease: "linear" },
+    cinematicLens: true,
+    framing: {
+      guide: "street_avenue",
+      horizonY01: 0.58,
+      focalPoint: [0.50, 0.54],
+      sunPoint: [0.76, 0.36],
+      sightline: [0.50, 0.90, 0.50, 0.54],
+      aspectLabel: "2.39:1",
+    },
+  },
+  {
+    id: "forum_plaza",
+    index: 14,
+    title: "Forum Plaza",
+    subtitle: "Low-altitude eye-level civic square framing the Roman forum plaza, flanking porticos, and Capitolium podium steps.",
+    category: "civic",
+    act: 1,
+    anchor: "citadel",
+    worldPlanAnchor: "citadel",
+    targetElevationY: 3.0,
+    atmosphere: "mediterranean_noon",
+    atmosphereLabel: "Mediterranean Noon",
+    view: "city",
+    lensLabel: "City",
+    theme: "light",
+    cameraKind: "orbit",
+    distanceMode: "eye_level",
+    distanceFactorR: [0.10, 0.07],
+    eyeLevelDistanceM: [36, 26],
+    yawDeg: [-14, 14],
+    pitchDeg: [6, 5],
+    fovDeg: [54, 46],
+    ease: "smootherstep",
+    durationSec: 12,
+    day: 75,
+    cinematicLens: true,
+    framing: {
+      guide: "forum_eye_level",
+      horizonY01: 0.60,
+      focalPoint: [0.50, 0.46],
+      sunPoint: [0.62, 0.16],
+      sightline: [0.36, 0.84, 0.64, 0.52],
+      aspectLabel: "2.39:1",
+    },
+  },
 ] as const;
 
 export function getCoastalShotById(id: string): CoastalShotPreset | undefined {
@@ -723,6 +797,11 @@ export function resolveCoastalShotCamera(
     const macroEnd = clamp(preset.distanceFactorR[1] * plan.R, 458, 2.6 * plan.R);
     d0 = round2(clamp(macroBase, CINEMA_SAFE_MIN_DIST, safeCeiling));
     d1 = round2(clamp(macroEnd, CINEMA_SAFE_MIN_DIST, safeCeiling));
+  } else if (preset.distanceMode === "eye_level") {
+    // Human-scale eye-level presets stay at realistic pedestrian/terrace distance regardless of N
+    const [m0, m1] = preset.eyeLevelDistanceM ?? [32, 24];
+    d0 = round2(clamp(m0, CINEMA_SAFE_MIN_DIST, safeCeiling));
+    d1 = round2(clamp(m1, CINEMA_SAFE_MIN_DIST, safeCeiling));
   } else {
     d0 = round2(clamp(preset.distanceFactorR[0] * plan.R, CINEMA_SAFE_MIN_DIST, safeCeiling));
     d1 = round2(clamp(preset.distanceFactorR[1] * plan.R, CINEMA_SAFE_MIN_DIST, safeCeiling));
@@ -934,7 +1013,7 @@ export function exportCoastalShotStoryboard(
 }
 
 /**
- * Export an ordered selection of coastal shots (defaults to all 12 shots) as a
+ * Export an ordered selection of coastal shots (defaults to all library shots) as a
  * single multi-shot `EriduStoryboardV1` director reel ready for 4K rendering.
  */
 export function exportCoastalReelStoryboard(

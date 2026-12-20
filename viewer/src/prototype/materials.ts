@@ -51,6 +51,7 @@ import {
   createFilmicLutShaderConfig, resolveAtmospherePreset, type AtmosphereId, type AtmospherePreset,
 } from "./living-city";
 import { createDawnLutDataTexture, type DawnLutId } from "./lut/dawn-luts";
+import { ROMAN_TEXTURE_URLS, upgradeTexture } from "./materials/texture-library";
 import {
   STAGE_CAP_LANDMARK,
   STAGE_CAP_ORDINARY,
@@ -336,6 +337,8 @@ export interface LightingAndPost {
   prewarmDiagramTarget?: () => void;
   /** Sprint 6 R2 (P3): Compiles active Frame-1 composer post-pass materials (LUT/bloom/output) against their exact matching render targets during the compile hold. */
   precompilePostPasses?: (targetRenderer?: WebGLRenderer, targetCamera?: Camera) => Promise<void>;
+  /** P0-4: Idempotently pre-compiles sky-bake & PMREM programs behind the post-reveal idle budget so first preset switch has deltaPrograms === 0. */
+  prewarmSkyBake?: () => void;
   /** Sprint 5 (§1.3 item 1): Computes linear sky horizon colour from live sky uniforms. */
   skyHorizonLinear?: (out?: Color) => Color;
   /** Sprint 5 (§1.3 + W4): Binds terrain horizon haze uniform and `.obs-shell` element for single-source atmosphere sync. */
@@ -1432,6 +1435,78 @@ function makeQuayWallTextures(anisotropy: number): {
   return { albedo, normal, roughness };
 }
 
+/** Fast tileable 2D lattice hash in [0, 1] with exact integer period `p` (zero trig). */
+function periodicHash2D(ix: number, iy: number, p: number, seed: number): number {
+  const x = ((ix % p) + p) % p;
+  const y = ((iy % p) + p) % p;
+  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+/** Seamless tileable bilinear value noise over unit UV `[0, 1)^2` with integer frequency `period`. */
+function periodicValueNoise2D(u: number, v: number, period: number, seed: number): number {
+  const fx = u * period;
+  const fy = v * period;
+  const ix = Math.floor(fx);
+  const iy = Math.floor(fy);
+  const tx = fx - ix;
+  const ty = fy - iy;
+  const sx = tx * tx * (3 - 2 * tx);
+  const sy = ty * ty * (3 - 2 * ty);
+  const n00 = periodicHash2D(ix, iy, period, seed);
+  const n10 = periodicHash2D(ix + 1, iy, period, seed);
+  const n01 = periodicHash2D(ix, iy + 1, period, seed);
+  const n11 = periodicHash2D(ix + 1, iy + 1, period, seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+/** Seamless 4-octave value-noise fbm in `[0, 1]` (ZERO sinusoid terms). */
+function periodicFbm4(u: number, v: number, basePeriod: number, seed: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let period = basePeriod;
+  for (let oct = 0; oct < 4; oct++) {
+    sum += amp * periodicValueNoise2D(u, v, period, seed + oct * 31);
+    norm += amp;
+    amp *= 0.5;
+    period *= 2;
+  }
+  return sum / norm;
+}
+
+/** Seamless tileable Voronoi edge crack metric (`F2 - F1`) over integer cell grid `cells`. */
+function periodicVoronoiEdge2D(u: number, v: number, cells: number, seed: number): number {
+  const gx = u * cells;
+  const gy = v * cells;
+  const cx = Math.floor(gx);
+  const cy = Math.floor(gy);
+  let f1 = 99;
+  let f2 = 99;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      const jx = periodicHash2D(nx, ny, cells, seed) * 0.78 + 0.11;
+      const jy = periodicHash2D(nx, ny, cells, seed + 17) * 0.78 + 0.11;
+      const px = nx + jx - gx;
+      const py = ny + jy - gy;
+      const dist = Math.sqrt(px * px + py * py);
+      if (dist < f1) {
+        f2 = f1;
+        f1 = dist;
+      } else if (dist < f2) {
+        f2 = dist;
+      }
+    }
+  }
+  return Math.max(0, f2 - f1);
+}
+
 function makeStrataMicroTextures(anisotropy: number): {
   albedo: CanvasTexture;
   normal: CanvasTexture;
@@ -1445,37 +1520,33 @@ function makeStrataMicroTextures(anisotropy: number): {
   const aImg = aCtx.createImageData(size, size);
 
   for (let y = 0; y < size; y++) {
+    const v01 = y / size;
     for (let x = 0; x < size; x++) {
-      const u = (x / size) * Math.PI * 2;
-      const v = (y / size) * Math.PI * 2;
-      const macro =
-        Math.sin(u * 2 + v * 1 + 0.4 * Math.cos(v * 2)) * 0.24 +
-        Math.cos(u * 3 - v * 2 + 0.35 * Math.sin(u * 3)) * 0.18 +
-        Math.sin(u * 6 + v * 5) * 0.11;
-      const bladeWisp =
-        Math.sin(u * 29 + v * 13 + Math.sin(v * 9) * 1.4) * 0.10 +
-        Math.cos(u * 17 - v * 33 + Math.cos(u * 11) * 1.2) * 0.08;
-      const grain = ((((x * 31 + y * 83) ^ (x * y * 11)) & 63) / 63 - 0.5) * 0.22;
+      const u01 = x / size;
+      // P0-5: 4-octave seamless value-noise fbm (ZERO sinusoid terms — kills corrugated ribbing).
+      const macroFbm = periodicFbm4(u01, v01, 4, 101) - 0.5;
+      const microTuft = periodicFbm4(u01, v01, 16, 211) - 0.5;
+      const grain = ((((x * 31 + y * 83) ^ (x * y * 11)) & 63) / 63 - 0.5) * 0.16;
       const speckSeed = ((x * 53 + y * 97) ^ (x * 13 - y * 29)) & 255;
       const isWarmSpeck = speckSeed === 7 || speckSeed === 113 || speckSeed === 191;
       const isEarthSpeck = speckSeed === 41 || speckSeed === 197 || speckSeed === 83;
-      const h = Math.max(0, Math.min(1, 0.52 + macro * 0.30 + bladeWisp + grain));
+      const h = Math.max(0, Math.min(1, 0.52 + macroFbm * 0.48 + microTuft * 0.24 + grain));
       height[y * size + x] = h;
 
       // Rich painterly Mediterranean grass-blade & dry-clover warm-earth variation (ZERO flat olive plastic!)
-      const warmGlade = Math.max(0, Math.min(1, 0.5 + macro * 1.2));
-      const baseMul = 0.76 + 0.24 * h;
-      let r = baseMul * (234 + warmGlade * 24 + bladeWisp * 30);
-      let g = baseMul * (234 + warmGlade * 10 + bladeWisp * 22);
-      let b = baseMul * (198 + (1 - warmGlade) * 16 - bladeWisp * 10);
+      const warmGlade = Math.max(0, Math.min(1, 0.5 + macroFbm * 1.4));
+      const baseMul = 0.80 + 0.20 * h;
+      let r = baseMul * (234 + warmGlade * 22 + microTuft * 24);
+      let g = baseMul * (234 + warmGlade * 10 + microTuft * 18);
+      let b = baseMul * (198 + (1 - warmGlade) * 14 - microTuft * 10);
       if (isWarmSpeck) {
-        r = Math.min(254, r + 28);
-        g = Math.min(248, g + 20);
-        b = Math.max(145, b - 20);
+        r = Math.min(254, r + 24);
+        g = Math.min(248, g + 18);
+        b = Math.max(145, b - 18);
       } else if (isEarthSpeck) {
         r = Math.max(148, r - 10);
-        g = Math.max(138, g - 24);
-        b = Math.max(112, b - 32);
+        g = Math.max(138, g - 20);
+        b = Math.max(112, b - 28);
       }
       const idx = (y * size + x) * 4;
       aImg.data[idx] = Math.round(Math.max(0, Math.min(255, r)));
@@ -1495,7 +1566,7 @@ function makeStrataMicroTextures(anisotropy: number): {
   albedo.minFilter = LinearMipmapLinearFilter;
   albedo.needsUpdate = true;
 
-  const { normal, roughness } = deriveNormalAndRoughness(height, size, 1.65, 0.86, 0.98, [1, 1], anisotropy);
+  const { normal, roughness } = deriveNormalAndRoughness(height, size, 1.15, 0.86, 0.98, [1, 1], anisotropy);
   roughness.dispose();
   return { albedo, normal };
 }
@@ -1613,25 +1684,26 @@ function makeRockStrataTextures(anisotropy: number): {
   const aImg = aCtx.createImageData(size, size);
 
   for (let y = 0; y < size; y++) {
-    const v = (y / size) * Math.PI * 2;
+    const v01 = y / size;
     for (let x = 0; x < size; x++) {
-      const u = (x / size) * Math.PI * 2;
-      const bed =
-        Math.sin(v * 6 + 0.8 * Math.sin(u * 2)) * 0.34 +
-        Math.cos(v * 13 - u * 3 + 0.5 * Math.cos(u * 4)) * 0.22;
-      const fracture = Math.abs(Math.sin(u * 5 + v * 2 + 0.6 * Math.sin(v * 3)));
-      const crack = fracture < 0.14 ? (0.14 - fracture) / 0.14 : 0;
-      const grit = ((((x * 29 + y * 73) ^ (x * y * 17)) & 63) / 63 - 0.5) * 0.18;
-      const h = Math.max(0, Math.min(1, 0.58 + bed * 0.36 - crack * 0.42 + grit));
+      const u01 = x / size;
+      // P0-5: Voronoi-crack + 4-octave periodic fbm (ZERO horizontal banding sinusoids).
+      const warpU = (periodicValueNoise2D(u01, v01, 4, 307) - 0.5) * 0.06;
+      const warpV = (periodicValueNoise2D(u01, v01, 4, 353) - 0.5) * 0.06;
+      const edgeDist = periodicVoronoiEdge2D(u01 + warpU, v01 + warpV, 6, 409);
+      const crack = edgeDist < 0.085 ? (0.085 - edgeDist) / 0.085 : 0;
+      const fbm = periodicFbm4(u01, v01, 5, 503);
+      const grit = ((((x * 29 + y * 73) ^ (x * y * 17)) & 63) / 63 - 0.5) * 0.14;
+      const h = Math.max(0, Math.min(1, 0.52 + (fbm - 0.5) * 0.58 - crack * 0.38 + grit));
       height[y * size + x] = h;
 
-      // Layered travertine/limestone/shale rock tones
-      const warmBand = Math.max(0, Math.min(1, 0.5 + bed * 0.9));
-      const shade = (0.72 + 0.28 * h) * (1 - crack * 0.32);
+      // Warm coastal limestone tones (#B9AE98 family) with natural Voronoi crevice shading
+      const warmPatch = Math.max(0, Math.min(1, fbm));
+      const shade = (0.76 + 0.24 * h) * (1 - crack * 0.28);
       const idx = (y * size + x) * 4;
-      aImg.data[idx] = Math.round(Math.max(58, Math.min(240, (132 + warmBand * 46) * shade)));
-      aImg.data[idx + 1] = Math.round(Math.max(58, Math.min(234, (128 + warmBand * 38) * shade)));
-      aImg.data[idx + 2] = Math.round(Math.max(56, Math.min(220, (121 + warmBand * 24) * shade)));
+      aImg.data[idx] = Math.round(Math.max(72, Math.min(238, (164 + warmPatch * 32) * shade)));
+      aImg.data[idx + 1] = Math.round(Math.max(68, Math.min(232, (156 + warmPatch * 28) * shade)));
+      aImg.data[idx + 2] = Math.round(Math.max(60, Math.min(216, (138 + warmPatch * 22) * shade)));
       aImg.data[idx + 3] = 255;
     }
   }
@@ -3258,7 +3330,12 @@ export function createObservatoryMaterials(
             float nFine = orgNoise(gp * 0.28 + vec2(nMed * 1.4, -nMacro * 1.2));
             float dry = smoothstep(0.32, 0.78, nMacro * 0.58 + nMed * 0.42);
             float tuft = (nFine - 0.5) * 0.14;
-            vec3 orgTint = mix(vec3(0.86, 0.90, 0.78), vec3(1.16, 1.04, 0.78), dry);
+            vec3 oliveMeadow = vec3(0.84, 0.88, 0.72);
+            vec3 dryStraw = vec3(1.16, 1.04, 0.76);
+            vec3 sunlitEarth = vec3(1.06, 0.90, 0.68);
+            float earthPatch = smoothstep(0.56, 0.84, orgNoise(gp * 0.042 + vec2(-9.3, 6.1)) * 0.65 + nMed * 0.35);
+            vec3 orgTint = mix(oliveMeadow, dryStraw, dry);
+            orgTint = mix(orgTint, sunlitEarth, earthPatch * 0.42);
             orgTint = mix(vec3(1.0), orgTint, uOchreMix) + vec3(tuft * 0.85, tuft * 0.78, tuft * 0.55);
             float _effOrgW = max(uWhiteout, uStageWhiteout);
             diffuseColor.rgb = mix(diffuseColor.rgb * orgTint, uStageGroundCol, _effOrgW);
@@ -3268,7 +3345,10 @@ export function createObservatoryMaterials(
             "#include <roughnessmap_fragment>",
             `
             #include <roughnessmap_fragment>
-            roughnessFactor = mix(roughnessFactor, uInfoRough, max(uWhiteout, uStageWhiteout));
+            float _rBreak = (orgNoise(vOrgPos.xz * 0.085 + vec2(-5.2, 4.9)) - 0.5) * 0.14
+                          + (orgNoise(vOrgPos.xz * 0.28 + vec2(3.7, -2.1)) - 0.5) * 0.08;
+            float _rVar = clamp(roughnessFactor + _rBreak, 0.78, 0.98);
+            roughnessFactor = mix(_rVar, uInfoRough, max(uWhiteout, uStageWhiteout));
             `,
           );
       shader.fragmentShader = injectDisableShadows(shader, shader.fragmentShader);
@@ -3292,7 +3372,7 @@ export function createObservatoryMaterials(
   const meadowTerrainMat = new MeshStandardMaterial({
     map: strataMicro.albedo,
     normalMap: strataMicro.normal,
-    normalScale: new Vector2(0.85, 0.85),
+    normalScale: new Vector2(0.18, 0.18),
     roughnessMap: whiteLinearTex,
     color: new Color(0xffffff),
     vertexColors: true,
@@ -3641,8 +3721,11 @@ float eriduRidge2(vec2 p) {
           float farRidges = smoothstep(760.0, 1550.0, radialDist);
           float lowHorizonMask = 1.0 - smoothstep(28.0, 165.0, vTerrainWorldPos.y);
           vec3 aerial = uHorizonHazeCol * mix(vec3(0.90, 0.96, 1.05), vec3(1.0), lowHorizonMask);
-          float hazeT = (midRidges * 0.08 + farRidges * 0.42) * (1.0 - max(uWhiteout, uStageWhiteout));
-          litBase = mix(litBase, aerial, clamp(hazeT, 0.0, 0.50));
+          float _hazeInvW = 1.0 - max(uWhiteout, uStageWhiteout);
+          float _litLuma = dot(litBase, vec3(0.2126, 0.7152, 0.0722));
+          litBase = mix(litBase, vec3(_litLuma), farRidges * 0.06 * _hazeInvW);
+          float hazeT = (midRidges * 0.18 + farRidges * 0.58) * _hazeInvW;
+          litBase = mix(litBase, aerial, clamp(hazeT, 0.0, 0.62));
           float _effTerPlateW = max(uWhiteout, uStageWhiteout);
           diffuseColor.rgb = mix(litBase, uStageGroundCol, _effTerPlateW);
           `,
@@ -3720,7 +3803,15 @@ float eriduRidge2(vec2 p) {
       float shade=texture2D(uGroveShade,groveUv).r;
       float bench=smoothstep(.15,4.,vTerrainWorldPos.y)*(1.-smoothstep(15.,43.,vTerrainWorldPos.y));
       float shadeAmount=(.46*shade+.17*bench)*(1.-.6*uWhiteout)*(1.-uStageWhiteout);
-      gl_FragColor.rgb*=1.-shadeAmount*vec3(1.,.80,1.08);`);
+      gl_FragColor.rgb*=1.-shadeAmount*vec3(1.,.80,1.08);
+      // #643: Fade outer terrain slab boundary seamlessly into atmospheric horizon haze (zero hard edge).
+      float _edgeRadial = length(vTerrainWorldPos.xz);
+      float _edgeFade = smoothstep(1180.0, 1660.0, _edgeRadial) * (1.0 - max(uWhiteout, uStageWhiteout));
+      vec3 _edgeCol = uHorizonHazeCol;
+      #ifdef USE_FOG
+        _edgeCol = mix(uHorizonHazeCol, fogColor, 0.55);
+      #endif
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, _edgeCol, _edgeFade);`);
   };
 
   const hexGroundMat = new MeshStandardMaterial({
@@ -4166,9 +4257,11 @@ float eriduRidge2(vec2 p) {
           if (uCoastalMode > 0.5) {
             vec2 p = vRiverWorldPos.xz;
             float shore = shoreDistance(p);
-            float depth = smoothstep(0.0, 0.5 * uCityRadius, shore);
-            float sea = smoothstep(-1.0, 3.0, shore);
-            vec3 tint = mix(uShallowCol * vec3(0.8, 1.35, 1.44), uDeepCol, depth);
+            float depth = smoothstep(-28.0, 0.55 * uCityRadius, shore);
+            // #643: Wide smoothstep transition around harbor mouth / seawall Z so canal glides into sea with zero seam.
+            float sea = smoothstep(-34.0, 28.0, shore);
+            vec3 shallowSea = mix(uShallowCol, uShallowCol * vec3(0.84, 1.24, 1.32), smoothstep(-16.0, 18.0, shore));
+            vec3 tint = mix(shallowSea, uDeepCol, depth);
             rCol = mix(rCol, tint, sea);
             float beach = smoothstep(0.90, 0.94, abs(p.x) / uCityRadius);
             float tip = min(distance(p, uMoleWest), distance(p, uMoleEast));
@@ -4177,6 +4270,9 @@ float eriduRidge2(vec2 p) {
               beach * (1.0 - smoothstep(0.1, 3.0, abs(shore - 1.4 * froth))));
             rCol = mix(rCol, uFoamCol, foam * (0.12 + 0.48 * froth));
           }
+          // B5: Pull water albedo saturation -12% for warm Mediterranean land/sky color harmony.
+          float rColLuma = dot(rCol, vec3(0.2126, 0.7152, 0.0722));
+          rCol = mix(vec3(rColLuma), rCol, 0.88);
           float _effRiverW = max(uWhiteout, uStageWhiteout);
           diffuseColor.rgb = mix(rCol, uStageWaterCol, _effRiverW);
           `,
@@ -4223,6 +4319,14 @@ float eriduRidge2(vec2 p) {
             vec2 mRotA = mat2(0.8746, 0.4848, -0.4848, 0.8746) * mA;
             vec2 mRotB = mat2(0.6018, -0.7986, 0.7986, 0.6018) * mB;
             rSlope += (mRotA * 0.030 + mRotB * 0.022);
+            // B5: Second scrolling normal octave at 4x frequency, faded smoothly out beyond 60m (kills near-field smear).
+            float nNearFade = 1.0 - smoothstep(24.0, 60.0, nCamDist);
+            if (nNearFade > 0.01) {
+              vec2 microUvC = (mat2(0.4540, -0.8910, 0.8910, 0.4540) * (vRiverWorldPos.xz + nWarpB * 0.6)) * 0.76 + vec2(wt * 0.088, -wt * 0.145);
+              vec2 mC = texture2D(normalMap, microUvC).xy * 2.0 - 1.0;
+              vec2 mRotC = mat2(0.4540, 0.8910, -0.8910, 0.4540) * mC;
+              rSlope += mRotC * (0.028 * nNearFade);
+            }
           #endif
 
           // Filter each band in its own projected footprint. Independent,
@@ -4277,7 +4381,9 @@ float eriduRidge2(vec2 p) {
           vec3 rEraHorizon = mix(uSkyHorizonCol, vec3(0.95, 0.58, 0.28), clamp(uEraCopper * 0.45 + uEraNight * 0.22, 0.0, 0.60));
           vec3 rSkyReflWarm = mix(rEraHorizon, uSkyZenithCol, pow(rSkyElev, 0.52));
           rSkyReflWarm = mix(rSkyReflWarm, uCloudCol, rCloudWisp * 0.30 * (1.0 - rSkyElev * 0.48));
-          diffuseColor.rgb = mix(diffuseColor.rgb, rSkyReflWarm * vec3(0.92, 0.96, 1.02), rFresnel * 0.48 * rFoamSuppress * rCityMask);
+          // B5: Gentle peach Fresnel sky-reflection tint sampling horizon color at grazing angles.
+          vec3 rFresnelTint = mix(rEraHorizon, rSkyReflWarm * vec3(0.96, 0.97, 1.00), smoothstep(0.05, 0.45, rNdotV));
+          diffuseColor.rgb = mix(diffuseColor.rgb, rFresnelTint, rFresnel * 0.54 * rFoamSuppress * rCityMask);
 
           // Warm golden-hour grazing Fresnel sheen + dual-octave wave-crest diamond sparkle surviving hero overview distances
           float sDist = length(cameraPosition - vRiverWorldPos);
@@ -4319,8 +4425,14 @@ float eriduRidge2(vec2 p) {
           // A sea pixel spans many metres at the skyline. Fade the entire
           // lighting result into the same air colour as the dome, keeping
           // the broad solar reflection through the haze.
-          float seaHaze = horizon * smoothstep(120.0, 460.0, rCamDist) * rCityMask;
+          // B5: Also blend far sea edge into fog colour over the last 8% of distance to erase double horizon line.
+          float seaFarDist = max(920.0, uCityRadius * 7.5);
+          float seaEdgeBlend = smoothstep(seaFarDist * 0.92, seaFarDist, rCamDist) * uCoastalMode;
+          float seaHaze = max(horizon * smoothstep(120.0, 460.0, rCamDist), seaEdgeBlend) * rCityMask;
           vec3 seaAir = mix(rEraHorizon, uSunCol, 0.035);
+          #ifdef USE_FOG
+            seaAir = mix(seaAir, fogColor, seaEdgeBlend * 0.65);
+          #endif
           seaAir += rSunTint * (horizonSunGlow + 0.90 * path) * uSunGlintStrength;
           outgoingLight = mix(outgoingLight, seaAir, seaHaze);
           #include <opaque_fragment>
@@ -4718,36 +4830,37 @@ float eriduRidge2(vec2 p) {
             float verge = 1.0-smoothstep(0.045,0.21,edge);
             diffuseColor.rgb *= 1.0 - (0.13 * (wear.x + wear.y) + 0.24 * verge) * impCity;
 
-            // Soft-feathered runner strips + burnished bronze trim + optional cobalt-lapis tramway median & brass rails
+            // #643: Restrained Roman travertine/basalt flagstones with subtle recessed lapis curb inlay & weathered bronze trim (never loud blue-and-gold!)
             float stoneJoint = 0.90 + 0.10 * smoothstep(0.0, 0.14, abs(fract(vRoadLocalUv.x * 3.5) - 0.5));
-            float basaltMask = smoothstep(0.084, 0.104, edge) * (1.0 - smoothstep(0.118, 0.140, edge));
-            float bronzeMask = smoothstep(0.062, 0.072, edge) * (1.0 - smoothstep(0.084, 0.094, edge));
-            float kerbMask = 1.0 - smoothstep(0.052, 0.062, edge);
-            float centerJoint = 0.86 + 0.14 * smoothstep(0.0, 0.16, abs(fract(vRoadLocalUv.x * 2.4) - 0.5));
-            float centerWidth = mix(0.028, 0.095, uTramTrack);
-            float centerMask = (1.0 - smoothstep(centerWidth * 0.65, centerWidth, abs(rv - 0.5))) * mix(0.40, 0.94, uTramTrack);
+            float basaltMask = smoothstep(0.088, 0.106, edge) * (1.0 - smoothstep(0.122, 0.142, edge));
+            float lapisInlayMask = smoothstep(0.068, 0.074, edge) * (1.0 - smoothstep(0.084, 0.090, edge)) * max(uTramTrack, 0.35 * uBronzeTrim);
+            float kerbMask = 1.0 - smoothstep(0.052, 0.064, edge);
+            float centerJoint = 0.88 + 0.12 * smoothstep(0.0, 0.16, abs(fract(vRoadLocalUv.x * 2.4) - 0.5));
+            float centerWidth = mix(0.020, 0.036, uTramTrack);
+            float centerMask = (1.0 - smoothstep(centerWidth * 0.65, centerWidth, abs(rv - 0.5))) * mix(0.28, 0.46, uTramTrack);
 
-            // Parallel gleaming brass steam-tram rails & stone sleepers when uTramTrack > 0.5 (lapis_tramway)
+            // Subtle inset weathered-bronze tram rails (no garish bright gold stripes)
             float railDistL = abs(rv - 0.31);
             float railDistR = abs(rv - 0.69);
-            float railAA = min(0.05,0.45*fwidth(rv));
-            float railMask = (1.0 - smoothstep(0.009-railAA, 0.017+railAA, min(railDistL, railDistR))) * uTramTrack;
-            float railGroove = (1.0 - smoothstep(0.016, 0.026, min(railDistL, railDistR))) * (1.0 - railMask) * uTramTrack;
+            float railAA = min(0.05, 0.45 * fwidth(rv));
+            float railMask = (1.0 - smoothstep(0.006 - railAA, 0.012 + railAA, min(railDistL, railDistR))) * uTramTrack;
+            float railGroove = (1.0 - smoothstep(0.011, 0.020, min(railDistL, railDistR))) * (1.0 - railMask) * uTramTrack;
             float sleeperMask = step(0.45, fract(vRoadLocalUv.x * 4.5)) * smoothstep(0.23, 0.27, rv) * (1.0 - smoothstep(0.73, 0.77, rv)) * uTramTrack;
 
-            vec3 basaltCol = uBasaltCol * stoneJoint;
-            vec3 bronzeCol = uBronzeCol * (0.94 + 0.06 * sin(vRoadLocalUv.x * 28.0));
-            vec3 dividerCol = uDividerCol * centerJoint;
-            vec3 kerbCol = uKerbCol * stoneJoint;
+            vec3 basaltCol = mix(vec3(0.32, 0.30, 0.27), uBasaltCol, 0.55) * stoneJoint;
+            vec3 lapisInlayCol = vec3(0.18, 0.28, 0.48) * stoneJoint;
+            vec3 mutedBronzeCol = mix(vec3(0.44, 0.37, 0.27), uBronzeCol, 0.32);
+            vec3 dividerCol = mix(basaltCol, uDividerCol, 0.35) * centerJoint;
+            vec3 kerbCol = mix(vec3(0.78, 0.73, 0.63), uKerbCol, 0.55) * stoneJoint;
 
             vec3 highwayCol = diffuseColor.rgb;
-            highwayCol = mix(highwayCol, highwayCol * 0.86, sleeperMask * 0.45);
-            highwayCol = mix(highwayCol, dividerCol, centerMask * max(uBronzeTrim, 0.25));
-            highwayCol = mix(highwayCol, basaltCol, basaltMask * 0.78 * uBronzeTrim);
-            highwayCol = mix(highwayCol, bronzeCol, bronzeMask * 0.92 * uBronzeTrim);
-            highwayCol = mix(highwayCol, kerbCol, kerbMask * mix(0.68, 0.26, uBronzeTrim));
-            highwayCol = mix(highwayCol, vec3(0.11, 0.095, 0.08), railGroove * 0.78);
-            highwayCol = mix(highwayCol, bronzeCol, railMask * 0.66);
+            highwayCol = mix(highwayCol, highwayCol * 0.90, sleeperMask * 0.32);
+            highwayCol = mix(highwayCol, dividerCol, centerMask * max(uBronzeTrim, 0.22));
+            highwayCol = mix(highwayCol, basaltCol, basaltMask * 0.65 * uBronzeTrim);
+            highwayCol = mix(highwayCol, lapisInlayCol, lapisInlayMask * 0.52);
+            highwayCol = mix(highwayCol, kerbCol, kerbMask * mix(0.68, 0.38, uBronzeTrim));
+            highwayCol = mix(highwayCol, vec3(0.14, 0.13, 0.11), railGroove * 0.62);
+            highwayCol = mix(highwayCol, mutedBronzeCol, railMask * 0.58);
             float _effImpW = max(uWhiteout, uStageWhiteout);
             diffuseColor.rgb = mix(highwayCol, uStageRoadCol, _effImpW);
             `,
@@ -4759,12 +4872,10 @@ float eriduRidge2(vec2 p) {
             float rRv = clamp(vRoadLocalUv.y, 0.0, 1.0);
             float rEdge = min(rRv, 1.0 - rRv);
             float rCityEff = 1.0 - max(uWhiteout, uStageWhiteout);
-            float rBronze = smoothstep(0.062, 0.072, rEdge) * (1.0 - smoothstep(0.084, 0.094, rEdge)) * uBronzeTrim * rCityEff;
-            float rRail = (1.0 - smoothstep(0.009, 0.017, min(abs(rRv - 0.31), abs(rRv - 0.69)))) * uTramTrack * rCityEff;
-            float rLapisCenter = (1.0 - smoothstep(0.062, 0.095, abs(rRv - 0.5))) * uTramTrack * rCityEff;
-            roughnessFactor = mix(roughnessFactor, 0.30, rBronze);
-            roughnessFactor = mix(roughnessFactor, 0.20, rLapisCenter * 0.80);
-            roughnessFactor = mix(roughnessFactor, 0.14, rRail);
+            float rLapisInlay = smoothstep(0.068, 0.074, rEdge) * (1.0 - smoothstep(0.084, 0.090, rEdge)) * max(uTramTrack, 0.35 * uBronzeTrim) * rCityEff;
+            float rRail = (1.0 - smoothstep(0.006, 0.012, min(abs(rRv - 0.31), abs(rRv - 0.69)))) * uTramTrack * rCityEff;
+            roughnessFactor = mix(roughnessFactor, 0.44, rLapisInlay * 0.65);
+            roughnessFactor = mix(roughnessFactor, 0.34, rRail);
             roughnessFactor = mix(roughnessFactor, 0.94, max(uWhiteout, uStageWhiteout));
             `,
           )
@@ -4773,11 +4884,8 @@ float eriduRidge2(vec2 p) {
             `
             #include <metalnessmap_fragment>
             float mRv = clamp(vRoadLocalUv.y, 0.0, 1.0);
-            float mEdge = min(mRv, 1.0 - mRv);
-            float mBronze = smoothstep(0.062, 0.072, mEdge) * (1.0 - smoothstep(0.084, 0.094, mEdge)) * uBronzeTrim * (1.0 - uWhiteout);
-            float mRail = (1.0 - smoothstep(0.009, 0.017, min(abs(mRv - 0.31), abs(mRv - 0.69)))) * uTramTrack * (1.0 - uWhiteout);
-            metalnessFactor = mix(metalnessFactor, 0.72, mBronze);
-            metalnessFactor = mix(metalnessFactor, 0.90, mRail);
+            float mRail = (1.0 - smoothstep(0.006, 0.012, min(abs(mRv - 0.31), abs(mRv - 0.69)))) * uTramTrack * (1.0 - uWhiteout);
+            metalnessFactor = mix(metalnessFactor, 0.36, mRail);
             metalnessFactor *= (1.0 - uWhiteout);
             `,
           )
@@ -4944,7 +5052,7 @@ float eriduRidge2(vec2 p) {
       shader.uniforms.uStageTopLift = { value: topLift };
       bindStageUniforms(shader, capScale, groundY, layerRank);
       const vShader =
-        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}uniform float uStageShouldCrush;\nvarying vec3 vEriduWorldNormal;\n` +
+        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}uniform float uStageShouldCrush;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vEriduPatinaPos;\n` +
         shader.vertexShader.replace(
           "#include <beginnormal_vertex>",
           `#include <beginnormal_vertex>\n${STAGE_BEGINNORMAL_GATED_GLSL}`,
@@ -4954,21 +5062,29 @@ float eriduRidge2(vec2 p) {
         `
         #include <begin_vertex>
         ${STAGE_FLATTEN_BEGINVERTEX_GLSL}
+        vec4 _spWp = vec4(transformed, 1.0);
         vec3 _spWn = objectNormal;
         #ifdef USE_INSTANCING
+          _spWp = instanceMatrix * _spWp;
           _spWn = mat3(instanceMatrix) * _spWn;
         #endif
+        vEriduPatinaPos = (modelMatrix * _spWp).xyz;
         vEriduWorldNormal = normalize(mat3(modelMatrix) * _spWn);
         `,
       );
       const fShader =
-        `${STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL}uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\nuniform float uStagePlateMode;\nuniform vec3 uStageFlatPlateCol;\nuniform float uStageFlatPlateMix;\nuniform float uStageTopLift;\nvarying vec3 vEriduWorldNormal;\n` +
+        `${STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL}uniform float uWhiteout;\nuniform vec3 uInfoCol;\nuniform float uInfoRough;\nuniform float uStagePlateMode;\nuniform vec3 uStageFlatPlateCol;\nuniform float uStageFlatPlateMix;\nuniform float uStageTopLift;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vEriduPatinaPos;\n` +
         shader.fragmentShader
           .replace(
             "#include <color_fragment>",
             `
             #include <color_fragment>
             float _effSpW = max(uWhiteout, uStageWhiteout);
+            // #643: Subtle weathered stone patina & plinth base grounding so ashlar masonry never reads sterile/plastic.
+            float _spPatina = fract(sin(dot(floor(vEriduPatinaPos.xz * 0.45 + vEriduPatinaPos.y * 0.25), vec2(127.1, 311.7))) * 43758.5453);
+            float _spBaseWeath = 1.0 - smoothstep(0.0, 2.8, max(0.0, vEriduPatinaPos.y));
+            vec3 _spTint = mix(vec3(0.95, 0.94, 0.91), vec3(1.03, 1.01, 0.97), _spPatina) * (1.0 - _spBaseWeath * 0.08);
+            diffuseColor.rgb = mix(diffuseColor.rgb * _spTint, diffuseColor.rgb, _effSpW);
             ${UNIFIED_STAGE_PLATE_FRAG_GLSL("_effSpW")}
             `,
           )
@@ -4976,7 +5092,8 @@ float eriduRidge2(vec2 p) {
             "#include <roughnessmap_fragment>",
             `
             #include <roughnessmap_fragment>
-            roughnessFactor = mix(roughnessFactor, uInfoRough, max(uWhiteout, uStageWhiteout));
+            float _spRoughVar = clamp(roughnessFactor + (fract(sin(dot(floor(vEriduPatinaPos.xz * 0.55), vec2(269.5, 183.3))) * 43758.5453) - 0.5) * 0.09, 0.12, 0.98);
+            roughnessFactor = mix(_spRoughVar, uInfoRough, max(uWhiteout, uStageWhiteout));
             `,
           )
           .replace(
@@ -5010,6 +5127,31 @@ float eriduRidge2(vec2 p) {
     );
   };
 
+  // B3: Track textures upgraded in place to Nano Banana WebP maps so procedural idle swaps never overwrite them.
+  const romanUpgradedTextures = new WeakSet<Texture>();
+  let romanUpgradeActive = false;
+
+  const upgradeSingleRomanTexture = (tex: Texture | null | undefined, url: string): Promise<boolean> => {
+    if (!tex || !url) return Promise.resolve(false);
+    return upgradeTexture(tex, url, {
+      maxAniso,
+      renderer,
+      isDisposed: () => materialsDisposed,
+    }).then((ok) => {
+      if (ok) romanUpgradedTextures.add(tex);
+      return ok;
+    });
+  };
+
+  const upgradeStyleGlazedToRomanLapis = (styleSet: SteampunkStyleMaterialSet): void => {
+    if (styleSet.glazed.map) {
+      void upgradeSingleRomanTexture(styleSet.glazed.map, ROMAN_TEXTURE_URLS.eridu_lapis_frieze.albedo);
+    }
+    if (styleSet.glazed.normalMap) {
+      void upgradeSingleRomanTexture(styleSet.glazed.normalMap, ROMAN_TEXTURE_URLS.eridu_lapis_frieze.normal);
+    }
+  };
+
   const getOrCreateSteampunkStyle = (style: ArchitecturalStyleId): SteampunkStyleMaterialSet => {
     const cached = materializedSteampunkStyles.get(style);
     if (cached) return cached;
@@ -5019,6 +5161,9 @@ float eriduRidge2(vec2 p) {
     applySteampunkWhiteoutShader(styleSet.glazed, 0xd4d9df, 0.92, false);
     applySteampunkWhiteoutShader(styleSet.emissive, 0xe4e7eb, 0.94, true);
     applySteampunkWhiteoutShader(styleSet.glass, 0xd9dfe5, 0.90, false);
+    if (romanUpgradeActive) {
+      upgradeStyleGlazedToRomanLapis(styleSet);
+    }
     materializedSteampunkStyles.set(style, styleSet);
     return styleSet;
   };
@@ -5067,13 +5212,16 @@ float eriduRidge2(vec2 p) {
     const next = getOrCreateRoadAppearance(appearance);
     activeRoadAppearance = next.id;
 
+    // #643: Keep late-game `lapis_tramway` roads grounded on weathered Roman travertine/basalt flagstones
+    // with restrained recessed lapis curb inlay & muted bronze instead of garish bright blue-and-gold textures.
+    const flagstoneBase = next.id === "lapis_tramway" ? getOrCreateRoadAppearance("travertine_avenue") : next;
     const applyRoadPbr = (mat: MeshStandardMaterial, roughDelta = 0, metalDelta = 0) => {
-      mat.map = next.road.albedo;
-      mat.normalMap = next.road.normal;
-      mat.roughnessMap = next.road.roughness;
-      mat.normalScale.set(next.roadNormalScale, next.roadNormalScale);
-      mat.roughness = Math.max(0.45, Math.min(0.96, next.roadRoughness + roughDelta));
-      mat.metalness = Math.max(0.0, Math.min(0.45, next.roadMetalness + metalDelta));
+      mat.map = flagstoneBase.road.albedo;
+      mat.normalMap = flagstoneBase.road.normal;
+      mat.roughnessMap = flagstoneBase.road.roughness;
+      mat.normalScale.set(flagstoneBase.roadNormalScale, flagstoneBase.roadNormalScale);
+      mat.roughness = Math.max(0.54, Math.min(0.96, flagstoneBase.roadRoughness + roughDelta));
+      mat.metalness = Math.max(0.0, Math.min(0.18, flagstoneBase.roadMetalness + metalDelta));
       mat.needsUpdate = true;
     };
 
@@ -5103,10 +5251,10 @@ float eriduRidge2(vec2 p) {
     courtyardStoneMat.color.setHex(courtyardTintByRoad[next.id]);
     courtyardStoneMat.needsUpdate = true;
 
-    impBasaltCol.setHex(next.highwayTrim.basaltHex);
-    impBronzeCol.setHex(next.highwayTrim.bronzeHex);
-    impDividerCol.setHex(next.highwayTrim.dividerHex);
-    impKerbCol.setHex(next.highwayTrim.kerbHex);
+    impBasaltCol.setHex(next.id === "lapis_tramway" ? 0x4b4640 : next.highwayTrim.basaltHex);
+    impBronzeCol.setHex(next.id === "lapis_tramway" ? 0x7c6848 : next.highwayTrim.bronzeHex);
+    impDividerCol.setHex(next.id === "lapis_tramway" ? 0x5d574f : next.highwayTrim.dividerHex);
+    impKerbCol.setHex(next.id === "lapis_tramway" ? 0xd8ccb4 : next.highwayTrim.kerbHex);
     impTramTrackUniform.value = next.highwayTrim.railTrackStrength;
     impBronzeTrimUniform.value = next.id === "earth_cobble" ? 0.0 : 1.0;
   };
@@ -5572,6 +5720,14 @@ float eriduRidge2(vec2 p) {
   };
 
   const swapTexImage = (dst: Texture, src: Texture, uploadRenderer?: WebGLRenderer): void => {
+    if (romanUpgradedTextures.has(dst)) {
+      try {
+        src.dispose();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
     dst.dispose();
     dst.image = src.image;
     dst.needsUpdate = true;
@@ -5695,8 +5851,64 @@ float eriduRidge2(vec2 p) {
     const generators = makeUpgradeFamilyGenerators(interactiveTarget);
     const pendingSwaps: TextureSwapPair[] = [];
     let genIdx = 0;
-    // 6 family CPU builds + 21 single-texture swaps (2+4+4+4+4+3)
-    upgradeTotalTasks = generators.length + 21;
+
+    // B3: Queue ALL 10 seamless Nano Banana 512x512 WebP albedo+normal pairs for zero-permutation in-place upgrade.
+    // Note: Do NOT overwrite alpha-cutout card masks (`canopyBroadleafTex`/`canopyCypressTex`); WebPs are opaque (`alpha=false`).
+    const romanQueue: Array<[Texture | null | undefined, string]> = [
+      // 1. Meadow terrain
+      [meadow.albedo, ROMAN_TEXTURE_URLS.terrain_meadow.albedo],
+      [meadow.normal, ROMAN_TEXTURE_URLS.terrain_meadow.normal],
+      [strataMicro.albedo, ROMAN_TEXTURE_URLS.terrain_meadow.albedo],
+      [strataMicro.normal, ROMAN_TEXTURE_URLS.terrain_meadow.normal],
+      // 2. Farmland loam
+      [clayPitTex, ROMAN_TEXTURE_URLS.farmland_loam.albedo],
+      [cropFurrowNormal, ROMAN_TEXTURE_URLS.farmland_loam.normal],
+      // 3. Coastal limestone rock
+      [rockStrataPbr.albedo, ROMAN_TEXTURE_URLS.coastal_rock.albedo],
+      [rockStrataPbr.normal, ROMAN_TEXTURE_URLS.coastal_rock.normal],
+      [riverBankPbr.albedo, ROMAN_TEXTURE_URLS.coastal_rock.albedo],
+      [riverBankPbr.normal, ROMAN_TEXTURE_URLS.coastal_rock.normal],
+      // 4. Travertine ashlar (civic masonry, arches, quays)
+      [dressedStonePbr.albedo, ROMAN_TEXTURE_URLS.travertine_ashlar.albedo],
+      [dressedStonePbr.normal, ROMAN_TEXTURE_URLS.travertine_ashlar.normal],
+      [archMicro.albedo, ROMAN_TEXTURE_URLS.travertine_ashlar.albedo],
+      [archMicro.normal, ROMAN_TEXTURE_URLS.travertine_ashlar.normal],
+      [quayWallPbr.albedo, ROMAN_TEXTURE_URLS.travertine_ashlar.albedo],
+      [quayWallPbr.normal, ROMAN_TEXTURE_URLS.travertine_ashlar.normal],
+      // 5. Stucco plaster (houses & domestic walls)
+      [troweledPlasterPbr.albedo, ROMAN_TEXTURE_URLS.stucco_plaster.albedo],
+      [troweledPlasterPbr.normal, ROMAN_TEXTURE_URLS.stucco_plaster.normal],
+      // 6. Terracotta tegula/imbrex tiles (roofs)
+      [roofShingle.albedo, ROMAN_TEXTURE_URLS.terracotta_tiles.albedo],
+      [roofShingle.normal, ROMAN_TEXTURE_URLS.terracotta_tiles.normal],
+      // 7. Roman flagstone (courtyards + active travertine_avenue road set)
+      [courtyardPbr.albedo, ROMAN_TEXTURE_URLS.roman_flagstone.albedo],
+      [courtyardPbr.normal, ROMAN_TEXTURE_URLS.roman_flagstone.normal],
+      // 8. Mediterranean foliage (volumetric crowns & shrubs)
+      [foliagePbr.albedo, ROMAN_TEXTURE_URLS.mediterranean_foliage.albedo],
+      [foliagePbr.normal, ROMAN_TEXTURE_URLS.mediterranean_foliage.normal],
+      // 9. Roman cedar timber
+      [cedarTimberPbr.albedo, ROMAN_TEXTURE_URLS.roman_timber.albedo],
+      [cedarTimberPbr.normal, ROMAN_TEXTURE_URLS.roman_timber.normal],
+    ];
+    const baseRoad = roadAppearanceCache.get("travertine_avenue");
+    if (baseRoad) {
+      romanQueue.push(
+        [baseRoad.road.albedo, ROMAN_TEXTURE_URLS.roman_flagstone.albedo],
+        [baseRoad.road.normal, ROMAN_TEXTURE_URLS.roman_flagstone.normal],
+      );
+    }
+    // 10. Eridu lapis glaze frieze (already-materialized steampunk glazed slots; lazy ones upgrade in getOrCreateSteampunkStyle)
+    for (const styleSet of materializedSteampunkStyles.values()) {
+      romanQueue.push(
+        [styleSet.glazed.map, ROMAN_TEXTURE_URLS.eridu_lapis_frieze.albedo],
+        [styleSet.glazed.normalMap, ROMAN_TEXTURE_URLS.eridu_lapis_frieze.normal],
+      );
+    }
+    let romanIdx = 0;
+
+    // 6 family CPU builds + 21 single-texture swaps (2+4+4+4+4+3) + Nano Banana WebP upgrades
+    upgradeTotalTasks = generators.length + 21 + romanQueue.length;
 
     type IdleDeadlineLike = { timeRemaining: () => number; didTimeout?: boolean };
     type RicFn = (cb: (deadline: IdleDeadlineLike) => void, opts?: { timeout: number }) => number;
@@ -5749,6 +5961,11 @@ float eriduRidge2(vec2 p) {
           }
         }
         upgradeTasksCompleted++;
+      } else if (romanIdx < romanQueue.length) {
+        romanUpgradeActive = true;
+        const [tex, url] = romanQueue[romanIdx++]!;
+        void upgradeSingleRomanTexture(tex, url);
+        upgradeTasksCompleted++;
       } else if (genIdx < generators.length) {
         const gen = generators[genIdx++]!;
         try {
@@ -5764,7 +5981,7 @@ float eriduRidge2(vec2 p) {
       const taskMs = Math.round((performance.now() - t0) * 10) / 10;
       if (taskMs > upgradeLongestTaskMs) upgradeLongestTaskMs = taskMs;
 
-      if (pendingSwaps.length > 0 || genIdx < generators.length) {
+      if (pendingSwaps.length > 0 || romanIdx < romanQueue.length || genIdx < generators.length) {
         scheduleIdleSlice(runNextSlice);
       } else {
         currentTexResolution = interactiveTarget;
@@ -6135,7 +6352,9 @@ export function createLightingAndPost(
       }
 
       vec3 cloudDeck(vec3 sky, vec3 ray, float mu, float visibility) {
-        float entry = (uCloudBase - cameraPosition.y) / ray.y;
+        // B5: Clamp cloud projection divisor to max(ray.y, 0.10) and fade zenith alpha to eliminate radial streaks.
+        float safeRayY = max(ray.y, 0.10);
+        float entry = (uCloudBase - cameraPosition.y) / safeRayY;
         float haze = smoothstep(1400.0, 11000.0 - 3800.0 * uHaze, entry);
         vec2 base = (cameraPosition.xz + ray.xz * entry + uCloudWind * uTime) * uCloudScale;
         // Limit the slant footprint of the sparse march near the horizon.
@@ -6164,7 +6383,8 @@ export function createLightingAndPost(
           inscatter += transmission * opacity * source;
           transmission *= 1.0 - opacity;
         }
-        float weight = visibility * smoothstep(0.0, 0.10, uCloudCoverage) * (1.0 - haze);
+        float zenithCloudFade = 1.0 - smoothstep(0.85, 0.99, ray.y);
+        float weight = visibility * smoothstep(0.0, 0.10, uCloudCoverage) * (1.0 - haze) * zenithCloudFade;
         vec3 bank = mix(inscatter, uAirColor * (1.0 - transmission), haze * 0.60);
         return mix(sky, sky * transmission + bank, weight);
       }
@@ -6192,20 +6412,24 @@ export function createLightingAndPost(
           float limb = sqrt(max(0.0, 1.0 - r*r));
           float v = clamp(0.5 + 0.5 * (y - uSunDir.y) / (radius * max(0.1, length(uSunDir.xz))), 0.0, 1.0);
           vec3 disc = mix(uDiscBottom, uDiscTop, v);
+          float innerCorona = exp(-max(0.0, r - 0.85) * 1.45) * 2.15;
+          float outerCorona = exp(-r * 0.58) * 0.52;
+          sky += disc * (innerCorona + outerCorona) * smoothstep(0.0, 0.025, y) * uSkyCityMode;
           sky += disc * (20.0 + 18.0 * limb) * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, r)) * uSkyCityMode;
 
           float visibility = uSkyCityMode * uCloudEnabled * (1.0 - smoothstep(650.0, 850.0, cameraPosition.y));
           if (visibility > 0.0 && y > 0.015) {
             vec2 along = normalize(uCloudWind + vec2(0.0001, 0.0));
-            vec2 high = cameraPosition.xz + dir.xz * ((2400.0 - cameraPosition.y) / y)
+            vec2 high = cameraPosition.xz + dir.xz * ((2400.0 - cameraPosition.y) / max(y, 0.10))
                       + uCloudWind * (0.35 * uTime);
             vec2 uv = vec2(dot(high, along) * 0.62, dot(high, vec2(-along.y, along.x))) * uCloudScale;
             // Soften the longitudinal streaks with a second, sheared octave.
             vec4 veil = texture2D(uCloudField, uv);
             float fibre = texture2D(uCloudField, uv * vec2(1.7, 1.3) + 0.035 * veil.rg).b;
             float wisp = smoothstep(0.23, 0.91, mix(veil.b, fibre, 0.36));
+            float zenithCirrusFade = 1.0 - smoothstep(0.85, 0.99, y);
             sky = mix(sky, uSunColor + 0.35 * uZenithColor,
-                      visibility * uCirrus * 0.48 * wisp * smoothstep(0.06, 0.32, y));
+                      visibility * uCirrus * 0.48 * wisp * smoothstep(0.06, 0.32, y) * zenithCirrusFade);
             if (uCloudCoverage > 0.0 && (uCloudBase - cameraPosition.y) < y * 12500.0)
               sky = cloudDeck(sky, dir, mu, visibility);
           }
@@ -6249,7 +6473,8 @@ export function createLightingAndPost(
   fillLight.position.set(-90, 65, -75);
   scene.add(fillLight);
 
-  const hemiLight = new HemisphereLight(0x9bc4f0, 0x6b7c4a, 0.56);
+  // B5: Cool slate-blue hemisphere ground bounce (#6F7896) so golden-hour shade reads subtly cool against warm dawn sun.
+  const hemiLight = new HemisphereLight(0x9bc4f0, 0x6f7896, 0.25);
   scene.add(hemiLight);
 
   const fog = new FogExp2(0xd8e5ef, 0.00032);
@@ -6387,7 +6612,7 @@ export function createLightingAndPost(
   const savedCityFog = new Color(0xedd9be);
   const savedCitySunColor = new Color(0xfff1d6);
   const savedCityHemiSky = new Color(0x9bc4f0);
-  const savedCityHemiGround = new Color(0x6b7c4a);
+  const savedCityHemiGround = new Color(0x6f7896);
   let savedCitySunIntensity = 3.28;
   let savedCityFillIntensity = 0.46;
   let savedCityHemiIntensity = 0.58;
@@ -6479,8 +6704,18 @@ export function createLightingAndPost(
     fillLight.color.setHex(palette.fillColor);
     fillLight.intensity = palette.fillIntensity;
     hemiLight.color.setHex(palette.hemiSky);
-    hemiLight.groundColor.setHex(palette.hemiGround);
-    hemiLight.intensity = palette.hemiIntensity;
+    // B5: Harmonize golden-hour/dawn shadow ground bounce toward cool slate-blue (#6F7896).
+    const activeLook = resolveAtmospherePreset(selected);
+    if (activeLook === "golden_harbor") {
+      hemiLight.groundColor.setHex(0x6f7896);
+      hemiLight.intensity = 0.25;
+    } else if (activeLook === "dawn_rise") {
+      hemiLight.groundColor.setHex(palette.hemiGround).lerp(new Color(0x6f7896), 0.5);
+      hemiLight.intensity = palette.hemiIntensity * 0.72;
+    } else {
+      hemiLight.groundColor.setHex(palette.hemiGround);
+      hemiLight.intensity = palette.hemiIntensity;
+    }
     renderer.toneMappingExposure = palette.exposure;
     savedCityZenith.copy(skyMat.uniforms.uZenithColor!.value as Color);
     savedCityHorizon.copy(skyMat.uniforms.uHorizonColor!.value as Color);
@@ -6645,6 +6880,9 @@ export function createLightingAndPost(
   let disposedFlag = false;
   let skyIdleTimer: ReturnType<typeof setTimeout> | null = null;
   let skyPmrem: PMREMGenerator | null = null;
+  let skyBakeMat: ShaderMaterial | null = null;
+  let skyBakeEnvScene: Scene | null = null;
+  let skyBakePrewarmed = false;
   let onEnvironment: ((texture: Texture) => void) | undefined;
   const skyEnvTargets = new Map<AtmosphereId, WebGLRenderTarget>();
   const skyLoading = new Set<AtmosphereId>();
@@ -6680,8 +6918,21 @@ export function createLightingAndPost(
       !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     selected = id;
     const from = presented.map(c => c.clone());
+    // B5: Keep golden-hour hemisphere ground bounce cool slate-blue (#6F7896) so shade contrasts warmly with dawn sun.
+    const targetHemiGround =
+      id === "golden_harbor"
+        ? 0x6f7896
+        : id === "dawn_rise"
+          ? new Color(pal.hemiGround).lerp(new Color(0x6f7896), 0.5).getHex()
+          : pal.hemiGround;
+    const targetHemiIntensity =
+      id === "golden_harbor"
+        ? 0.25
+        : id === "dawn_rise"
+          ? pal.hemiIntensity * 0.72
+          : pal.hemiIntensity;
     const to = [pal.zenith, pal.horizon, pal.skyGround, pal.sunColor, pal.sunColor, pal.fillColor,
-      pal.hemiSky, pal.hemiGround, pal.discTop, pal.discBottom, cfg.shadowTint, cfg.highlightTint]
+      pal.hemiSky, targetHemiGround, pal.discTop, pal.discBottom, cfg.shadowTint, cfg.highlightTint]
       .map(hex => new Color(hex));
     const previous = { ...levels };
     const source = liveSun.clone(), target = new Vector3(...pal.sunOffset).normalize();
@@ -6711,7 +6962,7 @@ export function createLightingAndPost(
       });
       levels.sun = blend(previous.sun, pal.sunIntensity);
       levels.fill = blend(previous.fill, pal.fillIntensity);
-      levels.hemi = blend(previous.hemi, pal.hemiIntensity);
+      levels.hemi = blend(previous.hemi, targetHemiIntensity);
       levels.exposure = blend(previous.exposure, pal.exposure);
       levels.fog = blend(previous.fog, pal.fogDensity);
       levels.softness = blend(previous.softness, id === "nordic_crisp" ? 0.55 : 1);
@@ -6845,6 +7096,73 @@ export function createLightingAndPost(
     }
   };
 
+  // P0-4: Hoist ONE persistent `skyPmrem`, `skyBakeMat`, and `skyBakeEnvScene` so preset switches
+  // update uniforms in place (zero per-bake `new ShaderMaterial(...)` and zero cold shader delta).
+  const ensureSkyBakeResources = (): void => {
+    if (!skyBakeMat || !skyBakeEnvScene) {
+      skyBakeMat = new ShaderMaterial({
+        side: BackSide, depthWrite: false, fog: false, toneMapped: true,
+        vertexShader: skyMat.vertexShader, fragmentShader: skyMat.fragmentShader,
+        uniforms: {
+          ...skyMat.uniforms,
+          uZenithColor: { value: new Color() }, uHorizonColor: { value: new Color() },
+          uGroundColor: { value: new Color() }, uSunColor: { value: new Color() },
+          uAirColor: { value: new Color() },
+          uDiscTop: { value: new Color() }, uDiscBottom: { value: new Color() },
+          uDiscScale: { value: 1 },
+          uSunDir: { value: new Vector3(0, 1, 0) }, uSkyCityMode: { value: 1 },
+          uCloudEnabled: { value: 0 }, uTime: { value: 0 }, uCloudSteps: { value: clouds.uCloudSteps.value },
+          uCloudCoverage: { value: 0 }, uCirrus: { value: 0 },
+          uHaze: { value: 0.5 },
+        },
+      });
+      skyBakeEnvScene = new Scene();
+      const mesh = new Mesh(skyGeo, skyBakeMat);
+      mesh.frustumCulled = false;
+      skyBakeEnvScene.add(mesh);
+    }
+    skyPmrem ??= new PMREMGenerator(renderer);
+  };
+
+  const populateSkyBakeUniforms = (id: AtmosphereId, cloudsLoaded: boolean): void => {
+    if (!skyBakeMat) return;
+    const pal = atmospherePalette(id);
+    const u = skyBakeMat.uniforms;
+    const zenith = u.uZenithColor!.value as Color;
+    const horizon = u.uHorizonColor!.value as Color;
+    const sun = u.uSunColor!.value as Color;
+    zenith.setHex(pal.zenith);
+    horizon.setHex(pal.horizon);
+    (u.uGroundColor!.value as Color).setHex(pal.skyGround);
+    sun.setHex(pal.sunColor);
+    computeSkyHorizonLinear(zenith, horizon, sun, 1, u.uAirColor!.value as Color);
+    (u.uDiscTop!.value as Color).setHex(pal.discTop);
+    (u.uDiscBottom!.value as Color).setHex(pal.discBottom);
+    u.uDiscScale!.value = 1;
+    (u.uSunDir!.value as Vector3).set(...pal.sunOffset).normalize();
+    u.uSkyCityMode!.value = 1;
+    u.uCloudEnabled!.value = cloudsLoaded ? 1 : 0;
+    u.uTime!.value = 0;
+    u.uCloudSteps!.value = clouds.uCloudSteps.value;
+    u.uCloudCoverage!.value = pal.cloudCoverage;
+    u.uCirrus!.value = pal.cirrus;
+    u.uHaze!.value = pal.fogDensity / 0.0006;
+  };
+
+  /** P0-4: Idempotent throwaway 16px bake invoked post-reveal to pre-compile sky-bake & PMREM programs. */
+  const prewarmSkyBake = (): void => {
+    if (disposedFlag || skyBakePrewarmed) return;
+    skyBakePrewarmed = true;
+    try {
+      ensureSkyBakeResources();
+      populateSkyBakeUniforms(desiredSkyPreset, false);
+      const throwaway = skyPmrem!.fromScene(skyBakeEnvScene!, 0, 0.1, 100, { size: 16 });
+      throwaway.dispose();
+    } catch (error) {
+      console.warn("Procedural sky-bake prewarm failed", error);
+    }
+  };
+
   // Bake the very same shader in an isolated scene. Fixed inputs avoid accidentally
   // caching an in-flight transition, a survey plate or the macro camera's faded deck.
   const queueSkyBake = (id: AtmosphereId) => {
@@ -6854,37 +7172,14 @@ export function createLightingAndPost(
     skyLoading.add(id);
     void field.ready.then(loaded => runSkyIdleSlot(12, () => {
       skyLoading.delete(id);
-      if (id !== desiredSkyPreset || !skyboxActive) return;
-      const pal = atmospherePalette(id);
-      const zenith = new Color(pal.zenith), horizon = new Color(pal.horizon), sun = new Color(pal.sunColor);
-      const bakeMat = new ShaderMaterial({
-        side: BackSide, depthWrite: false, fog: false, toneMapped: true,
-        vertexShader: skyMat.vertexShader, fragmentShader: skyMat.fragmentShader,
-        uniforms: {
-          ...skyMat.uniforms,
-          uZenithColor: { value: zenith }, uHorizonColor: { value: horizon },
-          uGroundColor: { value: new Color(pal.skyGround) }, uSunColor: { value: sun },
-          uAirColor: { value: computeSkyHorizonLinear(zenith, horizon, sun, 1) },
-          uDiscTop: { value: new Color(pal.discTop) }, uDiscBottom: { value: new Color(pal.discBottom) },
-          uDiscScale: { value: 1 },
-          uSunDir: { value: new Vector3(...pal.sunOffset).normalize() }, uSkyCityMode: { value: 1 },
-          uCloudEnabled: { value: loaded ? 1 : 0 }, uTime: { value: 0 }, uCloudSteps: { value: clouds.uCloudSteps.value },
-          uCloudCoverage: { value: pal.cloudCoverage }, uCirrus: { value: pal.cirrus },
-          uHaze: { value: pal.fogDensity / 0.0006 },
-        },
-      });
-      const environment = new Scene();
-      const mesh = new Mesh(skyGeo, bakeMat);
-      mesh.frustumCulled = false;
-      environment.add(mesh);
+      if (disposedFlag || id !== desiredSkyPreset || !skyboxActive) return;
       try {
-        skyPmrem ??= new PMREMGenerator(renderer);
-        skyEnvTargets.set(id, skyPmrem.fromScene(environment, 0, 0.1, 100, { size: 256 }));
+        ensureSkyBakeResources();
+        populateSkyBakeUniforms(id, Boolean(loaded));
+        skyEnvTargets.set(id, skyPmrem!.fromScene(skyBakeEnvScene!, 0, 0.1, 100, { size: 256 }));
         bindEnvironment();
       } catch (error) {
         console.warn("Procedural environment bake failed", id, error);
-      } finally {
-        bakeMat.dispose();
       }
     }));
   };
@@ -7348,7 +7643,11 @@ export function createLightingAndPost(
     dawnLuts.clear();
     for (const rt of skyEnvTargets.values()) rt.dispose();
     skyEnvTargets.clear();
+    skyBakeMat?.dispose();
+    skyBakeMat = null;
+    skyBakeEnvScene = null;
     skyPmrem?.dispose();
+    skyPmrem = null;
     renderTarget.dispose();
     lutPass.dispose();
     lutOutputPass?.dispose();
@@ -7565,6 +7864,7 @@ export function createLightingAndPost(
     ensureComposerSize: applyComposerSizeIfDirty,
     prewarmDiagramTarget,
     precompilePostPasses,
+    prewarmSkyBake,
     skyHorizonLinear,
     bindAtmosphereTargets,
     syncHorizonFogColor,

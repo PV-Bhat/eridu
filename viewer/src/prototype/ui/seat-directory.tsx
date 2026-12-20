@@ -1,5 +1,5 @@
 /**
- * OpenERiDU — Real Citizens Directory Popover (§3.6)
+ * Open Eridu — Real Citizens Directory Popover (§3.6)
  *
  * - Slot: left 66px, top `--topnav-bottom + 12`, width 320px, z-index 40.
  *   Below 900px: single bottom tray above the South timeline dock.

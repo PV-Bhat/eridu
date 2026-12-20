@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { openCachedRun } from "../load";
 import { fmtStat, type ModelLabId, type ModelMarkerShape } from "./brand";
-import { CORPUS_FACTS } from "./corpus-facts";
+import { CORPUS_FACTS, describeLiveCatalogScope } from "./corpus-facts";
 import {
   classifyPromptFraming,
   computeBranchComparison,
@@ -564,6 +564,24 @@ export function FindingsModal({
     () => labScopedRuns.filter((r) => r.afterlifeLastDay != null && r.afterlifeLastDay > 100),
     [labScopedRuns],
   );
+  const allCompleteCount = useMemo(
+    () => allAiLabRuns.filter((r) => r.days >= 100 && r.finalScore > 0).length,
+    [allAiLabRuns],
+  );
+  const allWithAfterlifeCount = useMemo(
+    () => allAiLabRuns.filter((r) => r.afterlifeLastDay != null && r.afterlifeLastDay > 100).length,
+    [allAiLabRuns],
+  );
+  const datasetScope = useMemo(
+    () =>
+      describeLiveCatalogScope({
+        catalogAiLabTotal: allAiLabRuns.length,
+        catalogCompleteRuns: allCompleteCount,
+        catalogContinuations: allWithAfterlifeCount,
+      }),
+    [allAiLabRuns.length, allCompleteCount, allWithAfterlifeCount],
+  );
+  const isUnfilteredCatalog = labFilter === "all" && rulesCohort === "all";
 
   // Unified loaded afterlife series map
   const effectiveLoadedSeriesMap = useMemo(() => {
@@ -726,9 +744,15 @@ export function FindingsModal({
     const payload = {
       version: "Project ERiDU v12.1.0",
       generatedAt: new Date().toISOString(),
+      datasetScope: datasetScope.isFrozenBenchmark ? "frozen_benchmark" : "live_local_catalog",
+      benchmarkCorpusVersion: CORPUS_FACTS.schemaVersion,
+      benchmarkCompleteRuns: CORPUS_FACTS.totalCompleteRuns,
+      benchmarkContinuations: CORPUS_FACTS.totalContinuations,
+      benchmarkExcludedIncompleteRuns: CORPUS_FACTS.excludedIncompleteRuns,
       cohort: rulesCohort,
       labFilter,
       completedAiLabRuns: completeRuns.length,
+      incompleteRunsInCatalog: datasetScope.catalogIncompleteRuns,
       standardRuns: standardCompleteCount,
       contribRuns: contribCompleteCount,
       runsWithContinuation: cohortWithAfterlife.length,
@@ -1014,6 +1038,30 @@ export function FindingsModal({
       }),
     [cohortRuns, fig2Framing, fig2Estimator, labFilter],
   );
+  const fig2MeanData = useMemo(
+    () =>
+      fig2Estimator === "matched_mean"
+        ? fig2Data
+        : computeSwarmSynergyData(cohortRuns, {
+            framing: fig2Framing,
+            estimator: "matched_mean",
+            labFilter,
+            botRef: DEFAULT_STEWARD_CASTLE_BOT_REF,
+          }),
+    [fig2Estimator, fig2Data, cohortRuns, fig2Framing, labFilter],
+  );
+  const fig2MedianData = useMemo(
+    () =>
+      fig2Estimator === "median"
+        ? fig2Data
+        : computeSwarmSynergyData(cohortRuns, {
+            framing: fig2Framing,
+            estimator: "median",
+            labFilter,
+            botRef: DEFAULT_STEWARD_CASTLE_BOT_REF,
+          }),
+    [fig2Estimator, fig2Data, cohortRuns, fig2Framing, labFilter],
+  );
 
   const f2Bounds = useMemo(() => {
     const lo = Math.min(0.035, fig2Data.minRatio * 0.78);
@@ -1280,18 +1328,32 @@ export function FindingsModal({
             <div>
               <div class="fm-title-row">
                 <h1>Empirical Findings</h1>
-                <span class="fm-edition-tag">Project ERiDU Corpus · n = {CORPUS_FACTS.totalCompleteRuns}</span>
+                <span class="fm-edition-tag" data-testid="findings-scope-badge">
+                  {isUnfilteredCatalog
+                    ? datasetScope.scopeLabel
+                    : `Filtered view · n = ${completeRuns.length} of ${allCompleteCount}`}
+                </span>
               </div>
               <p class="fm-sub">
-                Multi-agent economic scaling across <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.totalCompleteRuns : completeRuns.length}</b> complete 100-day runs (
-                <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.totalStandardRuns : standardCompleteCount}</b> standard ·{" "}
-                <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.totalContribRuns : contribCompleteCount}</b> cooperative framing ·{" "}
-                <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.totalContinuations : cohortWithAfterlife.length}</b> autonomous continuations) spanning{" "}
-                <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.modelCount : new Set(completeRuns.map((r) => r.modelName)).size}</b> models across{" "}
-                <b>{labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.labCount : (visibleLabCount || aiLabCount)}</b> frontier AI{" "}
-                {(labFilter === "all" && rulesCohort === "all" ? CORPUS_FACTS.labCount : (visibleLabCount || aiLabCount)) === 1 ? "lab" : "labs"}
+                Multi-agent economic scaling across <b>{completeRuns.length}</b> complete 100-day runs (
+                <b>{standardCompleteCount}</b> standard ·{" "}
+                <b>{contribCompleteCount}</b> cooperative framing ·{" "}
+                <b>{cohortWithAfterlife.length}</b> autonomous continuations) spanning{" "}
+                <b>{new Set(completeRuns.map((r) => r.modelName)).size}</b> models across{" "}
+                <b>{visibleLabCount || aiLabCount}</b> frontier AI{" "}
+                {(visibleLabCount || aiLabCount) === 1 ? "lab" : "labs"}
                 {labFilter !== "all" ? ` (${LAB_IDENTITIES[labFilter]?.name ?? labFilter})` : ""}
-                {" · "}Peak continuation: <b>{CORPUS_FACTS.peakContinuation.multiple.toFixed(2)}×</b> ({CORPUS_FACTS.peakContinuation.runId}, n = {CORPUS_FACTS.totalContinuations}).
+                {datasetScope.postFreezeExtraCompleteRuns > 0 && isUnfilteredCatalog ? (
+                  <>
+                    {" · "}Frozen benchmark: <b>{CORPUS_FACTS.totalCompleteRuns}</b> complete (<b>{CORPUS_FACTS.totalContinuations}</b> cont. · <b>{CORPUS_FACTS.excludedIncompleteRuns}</b> excl.)
+                    {datasetScope.catalogIncompleteRuns > 0 ? ` · ${datasetScope.catalogIncompleteRuns} short/incomplete in local catalog` : ""}
+                  </>
+                ) : (
+                  <>
+                    {" · "}Frozen snapshot (<b>{CORPUS_FACTS.excludedIncompleteRuns}</b> incomplete excl.)
+                  </>
+                )}
+                {" · "}Peak benchmark continuation: <b>{CORPUS_FACTS.peakContinuation.multiple.toFixed(2)}×</b> ({CORPUS_FACTS.peakContinuation.runId}, n = {CORPUS_FACTS.totalContinuations}).
               </p>
             </div>
           </div>
@@ -1396,7 +1458,9 @@ export function FindingsModal({
                   aria-label="Filter by engine rules SHA cohort"
                   onChange={(e) => setRulesCohort(e.currentTarget.value)}
                 >
-                  <option value="all">All Cohorts ({allAiLabRuns.length})</option>
+                  <option value="all">
+                    All Rule Cohorts ({allCompleteCount} complete{datasetScope.catalogIncompleteRuns > 0 ? ` · ${allAiLabRuns.length} incl. ${datasetScope.catalogIncompleteRuns} short` : ""})
+                  </option>
                   {rulesCohorts.map(([sha, info]) => (
                     <option key={sha} value={sha}>
                       {sha} ({info.count}){info.isContrib ? " · Co-op Framing" : ""}
@@ -1417,13 +1481,14 @@ export function FindingsModal({
                 <b>Act I — Swarm Era (Days 1–100):</b> Teams of <code>N ∈ {"{1, 2, 3, 5, 10, 20}"}</code> independent AI agents inhabit a deterministic multi-good economy, writing compiled E-10 signals and ordered policies into their Guild Halls while managing bounded wake compute. Score equals exact Gross Wealth minus Starting Wealth (<code>N × 147</code>). Zero-residual national accounts hold across all runs. <i>Rule caveat for N = 1–2:</i> monument contributor requirements (normally 2 builders, or 3 wine contributors for Temple) are capped at <code>min(required, N)</code> so 1- and 2-agent settlements are not locked out of monuments, which removes the multi-seat monument coordination hurdle for solo baselines.
               </p>
               <p>
-                <b>Swarm Synergy &amp; Bot Control:</b> Each model's multi-agent per-agent score is normalized against its own <code>N = 1</code> solo baseline in the corpus (n = {CORPUS_FACTS.totalCompleteRuns} complete runs across {CORPUS_FACTS.modelCount} models and {CORPUS_FACTS.labCount} labs). The deterministic <code>StewardCastle</code> mechanical bot scales from <code>1.000×</code> at <code>N = 1</code> to <code>1.069×</code> at <code>N = 20</code> due to <code>ceil(N/3)</code> castle orders — while noting the relaxed monument contributor cap for <code>N = 1–2</code> above.
+                <b>Swarm Synergy &amp; Bot Control:</b> Each model's multi-agent per-agent score is normalized against its own <code>N = 1</code> solo baseline. The frozen benchmark corpus (<code>{CORPUS_FACTS.schemaVersion}</code>, {CORPUS_FACTS.frozenAt}) contains <b>{CORPUS_FACTS.totalCompleteRuns}</b> complete runs (<b>{CORPUS_FACTS.totalStandardRuns}</b> standard · <b>{CORPUS_FACTS.totalContribRuns}</b> cooperative · <b>{CORPUS_FACTS.totalContinuations}</b> continuations · <b>{CORPUS_FACTS.excludedIncompleteRuns}</b> incomplete excluded) across {CORPUS_FACTS.modelCount} models and {CORPUS_FACTS.labCount} labs
+                {datasetScope.postFreezeExtraCompleteRuns > 0 ? ` — this live local workspace mounts ${allCompleteCount} complete runs (+${datasetScope.postFreezeExtraCompleteRuns} post-freeze) and ${allWithAfterlifeCount} continuations (${datasetScope.catalogIncompleteRuns} short/incomplete runs excluded from Day 100 plots)` : ""}. The deterministic <code>StewardCastle</code> mechanical bot scales from <code>1.000×</code> at <code>N = 1</code> to <code>1.069×</code> at <code>N = 20</code> due to <code>ceil(N/3)</code> castle orders — while noting the relaxed monument contributor cap for <code>N = 1–2</code> above.
               </p>
               <p>
                 <b>Prompt Framing Intervention (<code>fp=840d438b</code>):</b> Zero engine or economic rules change. Only the opening objective paragraph shifts from passive collective-score framing to <i>personal contribution attribution</i> and high-trust peer expectation; the entire rules tail from <code>Wealth =</code> onward is verified byte-for-byte identical.
               </p>
               <p>
-                <b>Act II — Autonomous Era (Days 100–400 · running on code alone):</b> All waking turns cease permanently at Day 100. Compiled policies and harbor traders run up to 300 more days with minds quiet, halting early only after ten consecutive daily gains below <code>0.1%</code>. Acceleration compares fixed 30-day pre-settlement windows (<code>D369→D399</code> vs <code>D100→D130</code>): across <b>{regimeSensitivity.total}</b> plotted runs, primary <code>[0.9×, 1.5×]</code> yields <b>{regimeSensitivity.primary.accelerating}</b> Accelerating / <b>{regimeSensitivity.primary.nearLinear}</b> Near-Linear / <b>{regimeSensitivity.primary.decelerating}</b> Decelerating, and symmetric <code>[0.80×, 1.25×]</code> yields <b>{regimeSensitivity.symmetric.accelerating}</b> / <b>{regimeSensitivity.symmetric.nearLinear}</b> / <b>{regimeSensitivity.symmetric.decelerating}</b>.
+                <b>Act II — Autonomous Era (Days 100–400 · running on code alone):</b> All waking turns cease permanently at Day 100. Compiled policies and harbor traders run up to 300 more days with minds quiet, halting early only after ten consecutive daily gains below <code>0.1%</code>. Acceleration compares fixed 30-day pre-settlement windows (<code>D369→D399</code> vs <code>D100→D130</code>): across <b>{regimeSensitivity.total}</b> positive-gain plotted runs in this view (frozen benchmark = <b>{CORPUS_FACTS.primaryPlottedContinuations}</b> plotted + <b>{CORPUS_FACTS.nonPlottedContinuations}</b> stalled/reversal = <b>{CORPUS_FACTS.totalContinuations}</b> continuations), primary <code>[0.9×, 1.5×]</code> yields <b>{regimeSensitivity.primary.accelerating}</b> Accelerating / <b>{regimeSensitivity.primary.nearLinear}</b> Near-Linear / <b>{regimeSensitivity.primary.decelerating}</b> Decelerating, and symmetric <code>[0.80×, 1.25×]</code> yields <b>{regimeSensitivity.symmetric.accelerating}</b> / <b>{regimeSensitivity.symmetric.nearLinear}</b> / <b>{regimeSensitivity.symmetric.decelerating}</b>.
               </p>
             </section>
           )}
@@ -1733,7 +1798,7 @@ export function FindingsModal({
 
             <div class="fm-takeaway">
               <span>
-                <strong>Key Finding (n = {fig1Data.points.length} of {CORPUS_FACTS.totalCompleteRuns} complete runs):</strong> At matched team sizes (<code>N = 1–20</code>), frontier models separate by orders of magnitude in sustained 100-day output — a compounding gap invisible to single-turn benchmarks. Monument contributor rules are capped at <code>min(required, N)</code> for <code>N = 1–2</code>.
+                <strong>Key Finding (n = {fig1Data.points.length} of {allCompleteCount} complete runs{datasetScope.postFreezeExtraCompleteRuns > 0 ? `; frozen benchmark = ${CORPUS_FACTS.totalCompleteRuns}` : ""}):</strong> At matched team sizes (<code>N = 1–20</code>), frontier models separate by orders of magnitude in sustained 100-day output — a compounding gap invisible to single-turn benchmarks. Monument contributor rules are capped at <code>min(required, N)</code> for <code>N = 1–2</code>.
               </span>
               <span class="fm-takeaway-metrics">
                 <span>Models <b>{fig1Data.models.length}</b></span>
@@ -1988,14 +2053,49 @@ export function FindingsModal({
                     Co-op Framing
                   </ToggleGroupItem>
                 </ToggleGroup>
-                <ToggleGroup label="Figure 2 estimator">
-                  <ToggleGroupItem pressed={fig2Estimator === "matched_mean"} onClick={() => setFig2Estimator("matched_mean")}>
-                    World-Matched
-                  </ToggleGroupItem>
-                  <ToggleGroupItem pressed={fig2Estimator === "median"} onClick={() => setFig2Estimator("median")}>
-                    Median
-                  </ToggleGroupItem>
-                </ToggleGroup>
+              </div>
+            </div>
+
+            {/* Prominent top-of-card Estimator sensitivity switch (Archival Parchment / Nocturnal Folio — not competing with primary CTA) */}
+            <div class="fm-estimator-bar" data-testid="fig2-estimator-bar">
+              <div class="fm-estimator-label-group">
+                <span class="fm-estimator-label" id="fm-fig2-estimator-label">Estimator sensitivity</span>
+                <span class="fm-estimator-hint">
+                  Compare matched-seed mean vs. median across shared runs
+                </span>
+              </div>
+              <div
+                class="fm-estimator-switch"
+                role="radiogroup"
+                aria-labelledby="fm-fig2-estimator-label"
+                data-testid="fig2-estimator-switch"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={fig2Estimator === "matched_mean"}
+                  class={`fm-estimator-opt${fig2Estimator === "matched_mean" ? " is-active" : ""}`}
+                  data-estimator="matched_mean"
+                  onClick={() => setFig2Estimator("matched_mean")}
+                >
+                  <span>World-matched mean</span>
+                  <span class="fm-estimator-stat">
+                    {fig2MeanData.cellsBelowParity}/{fig2MeanData.totalCells} &lt;1.00×
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={fig2Estimator === "median"}
+                  class={`fm-estimator-opt${fig2Estimator === "median" ? " is-active" : ""}`}
+                  data-estimator="median"
+                  onClick={() => setFig2Estimator("median")}
+                >
+                  <span>Median</span>
+                  <span class="fm-estimator-stat">
+                    {fig2MedianData.cellsBelowParity}/{fig2MedianData.totalCells} &lt;1.00×
+                  </span>
+                </button>
               </div>
             </div>
 
@@ -2289,17 +2389,19 @@ export function FindingsModal({
               )}
             </div>
 
-            <aside class="fm-science">
-              <div class="fm-science-col">
-                <span class="fm-science-kicker">Why This Matters Scientifically</span>
+            <aside class="fm-science fm-science--epistemic" aria-label="Measured finding versus proposed mechanism to test">
+              <div class="fm-science-col fm-science-card is-measured" data-testid="fig2-measured-finding">
+                <span class="fm-science-kicker">Measured finding</span>
                 <p>
-                  A multi-agent swarm is only economically justified if agents interacting in a shared world outperform <b>N isolated solo threads</b> consuming the same compute (the parallel-efficiency criterion). Because the deterministic <code>StewardCastle</code> bot achieves <b>1.05×–1.07×</b> from shared castle orders (even with monument contributor thresholds relaxed at <code>N = 1–2</code>), models falling far under <code>1.00×</code> pay a measurable <b>coordination tax</b>. The inverse <code>M* = 1/σ</code> defines the implied <b>Coasean hurdle</b> — the specialization bonus a real-world task would need before adding agents pays off.
+                  Under <b>{fig2Framing === "standard" ? "Standard" : "Cooperative"} framing</b>,{" "}
+                  <b>{fig2MeanData.cellsBelowParity} of {fig2MeanData.totalCells}</b> matched (Model, N) cells sit below equal-agent solo parity (<code>1.00×</code>) on <b>World-matched mean</b>, compared with{" "}
+                  <b>{fig2MedianData.cellsBelowParity} of {fig2MedianData.totalCells}</b> on <b>Median</b>. By contrast, the deterministic <code>StewardCastle</code> bot scales to <b>1.05×–1.07×</b> from shared castle orders (noting relaxed monument contributor thresholds at <code>N = 1–2</code>). Most multi-agent cells pool <code>k = 2</code> shared runs against <code>k = 10</code> solo seeds, making mean-vs.-median sensitivity material to any parity claim.
                 </p>
               </div>
-              <div class="fm-science-col">
-                <span class="fm-science-kicker">The Two-Extremes Paradox</span>
+              <div class="fm-science-col fm-science-card is-hypothesis" data-testid="fig2-proposed-mechanism">
+                <span class="fm-science-kicker">Proposed mechanism to test</span>
                 <p>
-                  Under Standard framing, coordination loss is severest at <b>opposite ends of individual capability</b>: <b>Claude Opus 5.5</b> drops to <code>0.07×–0.22×</code> via early passive withdrawal, while the strongest solo compounder <b>GPT-6.2 Astra</b> (2.75M solo median) drops to <code>0.05×–0.26×</code> because peer interactions disrupt tightly timed solo exponential loops. <b>Averaging sensitivity:</b> on World-Matched Means, all <code>25/25</code> cells sit below parity (<b>GPT-6.2 Sol</b> peaks at <code>0.99×</code> at N=10; <b>Hydrogen</b> at <code>0.92×</code>); switching to <b>Median</b> yields <code>20/25</code> below parity, with <b>GPT-6.2 Sol</b> beating its solo median at every group size (<code>1.01×–1.46×</code>). Most group sizes currently pool <code>k = 2</code> shared runs against <code>k = 10</code> solo seeds.
+                  <i>Hypothesized, not yet causally isolated:</i> coordination losses at opposite capability extremes may arise from two distinct mechanisms — early passive withdrawal in lower-output swarms (e.g. <b>Claude Opus 5.5</b>) versus peer-interaction disruption of tightly timed solo compounding loops in top solo performers (e.g. <b>GPT-6.2 Astra</b>). Testing these requires controlled ablations: larger <code>k</code> matched-seed pools, policy-lock/cadence interventions isolating message disruption, and uniform monument contributor thresholds across <code>N = 1–20</code>.
                 </p>
               </div>
             </aside>
@@ -2615,7 +2717,8 @@ export function FindingsModal({
             <div class="fm-plate-head">
               <div class="fm-plate-title-col">
                 <div class="fm-kicker">
-                  Figure 04 · Autonomous Era · Days 100 → 400 (Running on code alone) · {afterlifeCurves.length} Selected Examples from {fig4Pool.length} Continuations
+                  Figure 04 · Autonomous Era · Days 100 → 400 (Running on code alone) · {afterlifeCurves.length} featured trajectories from {fig4Pool.length} continuations
+                  {!datasetScope.isFrozenBenchmark && isUnfilteredCatalog && fig4Framing === "all" ? ` (frozen benchmark = ${CORPUS_FACTS.totalContinuations})` : ""}
                   {unavailableAfterlifeCount > 0 ? ` · ${unavailableAfterlifeCount} unavailable` : ""}
                 </div>
                 <h2>After the Agents Leave: Institutional Persistence Under Zero Inference</h2>
@@ -2845,7 +2948,8 @@ export function FindingsModal({
             <div class="fm-plate-head">
               <div class="fm-plate-title-col">
                 <div class="fm-kicker">
-                  Figure 05 · Dynamical Regimes · {fig5Data.plotted.length} Plotted · {fig5Data.excluded.length} Stalled / Reversal / Undefined
+                  Figure 05 · Dynamical Regimes · {fig5Data.plotted.length} positive-gain plotted · {fig5Data.excluded.length} stalled / reversal / undefined ({fig5Data.plotted.length + fig5Data.excluded.length} continuations total)
+                  {!datasetScope.isFrozenBenchmark && isUnfilteredCatalog ? ` · frozen benchmark = ${CORPUS_FACTS.primaryPlottedContinuations}+${CORPUS_FACTS.nonPlottedContinuations}` : ""}
                 </div>
                 <h2>Autonomous Machine Regime Map: Scale vs. 30-Day Acceleration</h2>
                 <p class="fm-plate-deck">

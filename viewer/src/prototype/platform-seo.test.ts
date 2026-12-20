@@ -341,7 +341,7 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     expect(ep1.openGraph.type).toBe("video.episode");
     expect(ep1.title).toContain("The Minds Went Quiet");
     expect(ep1.jsonLd["@type"]).toEqual(["VideoObject", "Episode"]);
-    expect(ep1.jsonLd.duration).toBe("PT7M");
+    expect(ep1.jsonLd.duration).toBe("PT6M35S");
     expect(ep1.jsonLd.episodeNumber).toBe(1);
     assertAllMetadataUrlsAbsolute(ep1, "https://openeridu.org");
     assertBrandAndDawnCompliance(ep1);
@@ -351,7 +351,7 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     expect(ch3.title).toContain("The day nobody woke");
     expect(ch3.description).toContain("The day nobody woke");
     expect(ch3.canonicalUrl).toBe("https://openeridu.org/?screen=watch&ep=1&ch=3&t=41");
-    expect(ch3.jsonLd.duration).toBe("PT7M");
+    expect(ch3.jsonLd.duration).toBe("PT6M35S");
     assertAllMetadataUrlsAbsolute(ch3, "https://openeridu.org");
     assertBrandAndDawnCompliance(ch3);
 

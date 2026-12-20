@@ -17,6 +17,11 @@ import {
   type StoryCardMomentInput,
   type StoryCardTheme,
 } from "./story-cards-export";
+import {
+  buildMomentFromStudioShot,
+  formatStudioAtmosphere,
+  StudioScreen,
+} from "../studio/studio-screen";
 import type * as StoryCardsExportUi from "./story-cards-export.jsx";
 
 const { StoryCardsExport } = await vi.importActual<typeof StoryCardsExportUi>("./story-cards-export.tsx");
@@ -466,5 +471,148 @@ describe("Studio StoryCardsExport deterministic SVG/PNG generator & UI (v12.3.0)
 
     dom.root.querySelector('[data-testid="sce-close"]')?.click();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("inherits live Studio shotMoment by default with source toggle to Episode chapters and single CTA", async () => {
+    const liveShotMoment: StoryCardMomentInput = {
+      title: "Cobalt · Day 64",
+      subtitle: "Golden Harbor · Act I",
+      runId: "astra63-contrib-solo-01-a",
+      day: 64,
+      era: "act1",
+      lens: "policies",
+      followSeat: "Agent-1",
+      sky: "golden_harbor",
+    };
+
+    render(
+      <StoryCardsExport
+        manifest={EP1}
+        shotMoment={liveShotMoment}
+        baseUrl="https://openeridu.org/"
+      />,
+      dom.root as unknown as Element,
+    );
+
+    // Defaults to inherited Live shot rather than EP1 Chapter 1
+    expect(dom.root.querySelector('[data-testid="sce-dimensions"]')?.textContent).toContain("astra63-contrib-solo-01-a");
+    expect(dom.root.querySelector('[data-testid="sce-dimensions"]')?.textContent).toContain("Day 64");
+    expect(dom.root.querySelector('[data-testid="sce-chapter-strip"]')).toBeNull();
+    expect(dom.root.querySelector('[data-testid="sce-share-url"]')?.textContent).toContain("run=astra63-contrib-solo-01-a");
+    expect(dom.root.querySelector('[data-testid="sce-share-url"]')?.textContent).toContain("lens=policies");
+
+    // Toggle to Episode mode exposes chapter strip cleanly
+    dom.root.querySelector('[data-testid="sce-source-episode"]')?.click();
+    await flushPreact();
+    expect(dom.root.querySelector('[data-testid="sce-chapter-strip"]')).not.toBeNull();
+    expect(dom.root.querySelector('[data-testid="sce-dimensions"]')?.textContent).toContain("astra-castle-n20-02");
+
+    // Toggle back to Live shot
+    dom.root.querySelector('[data-testid="sce-source-shot"]')?.click();
+    await flushPreact();
+    expect(dom.root.querySelector('[data-testid="sce-dimensions"]')?.textContent).toContain("astra63-contrib-solo-01-a");
+
+    // Strictly ONE Dawn Orange CTA remains visible
+    expect(dom.root.querySelectorAll('[data-featured-cta="true"]')).toHaveLength(1);
+  });
+
+  it("renders Studio active-shot pill across sub-tabs, Return to Explore button, and inherited shot telemetry", async () => {
+    const onReturnToExplore = vi.fn();
+    const onClose = vi.fn();
+    const noop = () => {};
+
+    const shot = {
+      runId: "astra-castle-n20-02",
+      cityLabel: "astra-castle-n20-02",
+      day: 142,
+      era: "Act II",
+      activeLens: "policies",
+      atmosphere: "synthwave_dawn",
+      cameraPreset: "street_promenade",
+      cameraYawDeg: -28,
+      cameraPitchDeg: 5,
+      cameraDistance: 32,
+      selectedAgent: "Agent-14",
+      selectedAgentLabel: "Copper",
+    };
+
+    render(
+      <StudioScreen
+        onOpenDirector={noop}
+        onOpenBlueprint={noop}
+        onOpenCityCraft={noop}
+        onOpenPhotoMode={noop}
+        onOpenNewRun={noop}
+        onReturnToExplore={onReturnToExplore}
+        onClose={onClose}
+        shot={shot}
+        episodeManifests={[EP1]}
+      />,
+      dom.root as unknown as Element,
+    );
+
+    // Active-shot pill shows run, Day/Act II, lens, and agent
+    const pill = dom.root.querySelector('[data-testid="studio-active-shot-pill"]');
+    expect(pill).not.toBeNull();
+    expect(dom.root.querySelector('[data-testid="studio-shot-run"]')?.textContent).toBe("astra-castle-n20-02");
+    expect(dom.root.querySelector('[data-testid="studio-shot-day"]')?.textContent).toBe("Day 142 · Act II");
+    expect(dom.root.querySelector('[data-testid="studio-shot-lens"]')?.textContent).toBe("Policies");
+    expect(dom.root.querySelector('[data-testid="studio-shot-agent"]')?.textContent).toBe("Copper");
+    expect(formatStudioAtmosphere("synthwave_dusk")).toBe("Synthwave Dawn");
+
+    // Return to Explore button calls explicit handler (never competes with Dawn Orange CTA)
+    const returnBtn = dom.root.querySelector('[data-testid="studio-return-explore"]');
+    expect(returnBtn).not.toBeNull();
+    expect(returnBtn?.textContent).toContain("Return to Explore");
+    returnBtn?.click();
+    expect(onReturnToExplore).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Inherited moment builder produces accurate Act II Moment Card input
+    const moment = buildMomentFromStudioShot(shot);
+    expect(moment).not.toBeNull();
+    expect(moment?.runId).toBe("astra-castle-n20-02");
+    expect(moment?.day).toBe(142);
+    expect(moment?.era).toBe("act2");
+    expect(moment?.lens).toBe("policies");
+    expect(moment?.followSeat).toBe("Agent-14");
+    expect(moment?.sky).toBe("synthwave_dawn");
+
+    // Switching to Director cues keeps the active-shot pill and shows inherited context strip
+    dom.root.querySelector('[data-studio-tab="cues"]')?.click();
+    await flushPreact();
+    expect(dom.root.querySelector('[data-testid="studio-active-shot-pill"]')).not.toBeNull();
+    expect(dom.root.querySelector('[data-testid="studio-cues-shot-context"]')?.textContent).toContain("Street Promenade");
+
+    // Switching to Dawn audio keeps the active-shot pill
+    dom.root.querySelector('[data-studio-tab="audio"]')?.click();
+    await flushPreact();
+    expect(dom.root.querySelector('[data-testid="studio-active-shot-pill"]')).not.toBeNull();
+  });
+
+  it("enforces responsive width-containment CSS rules to eliminate 1366x768 horizontal overflow", async () => {
+    const fsSpec = "node:fs";
+    const fsMod = (await import(/* @vite-ignore */ fsSpec)) as {
+      readFileSync: (path: URL, encoding: "utf8") => string;
+    };
+    const sceCss = fsMod.readFileSync(new URL("./story-cards-export.css", import.meta.url), "utf8");
+    const stCss = fsMod.readFileSync(new URL("../studio/studio-screen.css", import.meta.url), "utf8");
+
+    // Moment card panel never forces fixed 880px wider than parent container
+    expect(sceCss).toContain("width: 100%;");
+    expect(sceCss).toContain("max-width: min(880px, calc(100vw - 32px));");
+    expect(sceCss).toContain("aspect-ratio: 16 / 9;");
+    expect(sceCss).toContain("aspect-ratio: 1 / 1;");
+    expect(sceCss).toContain("min-width: 0;");
+    expect(sceCss).not.toMatch(/min-width:\s*220px/);
+    expect(sceCss.toLowerCase()).not.toContain("#e8846b");
+    expect(sceCss.toLowerCase()).not.toContain("dusk");
+
+    // Studio wide subpanel constrains embedded Moment Card & Director Cue panels to 100% width
+    expect(stCss).toContain(".st-subpanel .sce-panel");
+    expect(stCss).toContain("max-width: 100%;");
+    expect(stCss).toContain("min-height: 44px;");
+    expect(stCss.toLowerCase()).not.toContain("#e8846b");
+    expect(stCss.toLowerCase()).not.toContain("dusk");
   });
 });

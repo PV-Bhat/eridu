@@ -16,6 +16,7 @@ import type {
   ConfirmedEffect,
   PolicyCircuit,
   PolicyExecutionEvidence,
+  PolicyRecord,
   PolicyRefusalReasonCode,
   PredicateNode,
   ResearchDayFrame,
@@ -57,6 +58,91 @@ export interface DayPolicyEvidenceIndex {
   firedCountBySeat: Map<string, number>;
   /** `fill_msg_id` captured per `cause_eid` so peer `fill` transfers carry exact request provenance. */
   fillMsgIdByCauseEid: Map<string, string>;
+}
+
+const NON_AGENT_TARGET_IDS = new Set<string>([
+  "castle",
+  "citadel",
+  "harbor",
+  "market",
+  "board",
+  "self",
+  "broadcast",
+  "request_tray",
+  "none",
+  "null",
+  "undefined",
+]);
+
+/**
+ * Return true strictly when `targetSeat` names a distinct *other* agent seat
+ * (never self, never null/empty, never Citadel/Harbor/market/board, and never
+ * true in a solo `N <= 1` run).
+ */
+export function isDistinctPeerSeat(
+  targetSeat: string | null | undefined,
+  ownerSeat: string,
+  seatsOrAgentCount?: readonly string[] | number,
+): boolean {
+  if (!targetSeat) return false;
+  const trimmed = targetSeat.trim();
+  if (!trimmed) return false;
+  if (trimmed === ownerSeat) return false;
+  if (NON_AGENT_TARGET_IDS.has(trimmed.toLowerCase())) return false;
+  if (typeof seatsOrAgentCount === "number") {
+    if (seatsOrAgentCount <= 1) return false;
+  } else if (seatsOrAgentCount) {
+    if (seatsOrAgentCount.length <= 1) return false;
+    if (!seatsOrAgentCount.includes(trimmed)) return false;
+  }
+  return true;
+}
+
+/**
+ * Collect all distinct peer agent seats referenced by a policy's inward signals,
+ * outward broadcasts, legacy actions, or compiled circuit branches.
+ * Always returns `[]` for solo (`N <= 1`) runs.
+ */
+export function collectCrossAgentPeers(
+  policy: Pick<PolicyRecord, "seat" | "inwardSignals" | "outwardBroadcasts" | "actions" | "circuit">,
+  seatsOrAgentCount?: readonly string[] | number,
+): string[] {
+  if (typeof seatsOrAgentCount === "number" && seatsOrAgentCount <= 1) return [];
+  if (Array.isArray(seatsOrAgentCount) && seatsOrAgentCount.length <= 1) return [];
+
+  const peers = new Set<string>();
+  for (const s of policy.inwardSignals ?? []) {
+    if (isDistinctPeerSeat(s.ownerSeat, policy.seat, seatsOrAgentCount)) peers.add(s.ownerSeat);
+  }
+  for (const b of policy.outwardBroadcasts ?? []) {
+    for (const t of b.targetSeats ?? []) {
+      if (isDistinctPeerSeat(t, policy.seat, seatsOrAgentCount)) peers.add(t);
+    }
+  }
+  for (const a of policy.actions ?? []) {
+    if (isDistinctPeerSeat(a.targetSeat, policy.seat, seatsOrAgentCount)) peers.add(a.targetSeat!);
+  }
+  const ops = [...(policy.circuit?.thenBranch ?? []), ...(policy.circuit?.elseBranch ?? [])];
+  for (const op of ops) {
+    if (op.targetKind && op.targetKind !== "seat" && op.targetKind !== "broadcast") continue;
+    if (isDistinctPeerSeat(op.targetSeat, policy.seat, seatsOrAgentCount)) peers.add(op.targetSeat!);
+    for (const t of op.targetSeats ?? []) {
+      if (isDistinctPeerSeat(t, policy.seat, seatsOrAgentCount)) peers.add(t);
+    }
+  }
+  return Array.from(peers);
+}
+
+/**
+ * Canonical pure classifier: true strictly when `policy` references at least one
+ * distinct other agent seat. Never true for solo (`N <= 1`) runs or for policies
+ * that only target self, Citadel/Castle, Harbor, Market, Board, or null.
+ */
+export function isCrossAgentPolicy(
+  policy: Pick<PolicyRecord, "seat" | "inwardSignals" | "outwardBroadcasts" | "actions" | "circuit">,
+  seatsOrAgentCount?: readonly string[] | number,
+): boolean {
+  return collectCrossAgentPeers(policy, seatsOrAgentCount).length > 0;
 }
 
 /** Classify raw engine refusal reason strings into one of the 6 zero-text reason glyph codes. */

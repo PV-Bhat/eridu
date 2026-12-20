@@ -91,7 +91,15 @@ export function ModelCard({ card, isDark = false, onOpenModelCities, onOpenRun }
         <div class="mc-count" title={runSplitTitle}>
           <span class="mc-count-n">n={card.runCount}</span>
           <span class="mc-count-split">
-            {card.contribCount > 0 ? `${card.standardCount} std · ${card.contribCount} co-op` : `${card.standardCount} std`}
+            {card.contribCount > 0 ? (
+              <>
+                <span class="rs-mono">{card.standardCount}</span> std · <span class="rs-mono">{card.contribCount}</span> co-op
+              </>
+            ) : (
+              <>
+                <span class="rs-mono">{card.standardCount}</span> std
+              </>
+            )}
           </span>
         </div>
       </header>
@@ -182,7 +190,12 @@ export function ModelCard({ card, isDark = false, onOpenModelCities, onOpenRun }
         </div>
         <div class="mc-regimes-summary">
           {nonZeroSegments.length > 0
-            ? nonZeroSegments.map((seg) => `${seg.count} ${seg.shortLabel}`).join(" · ")
+            ? nonZeroSegments.map((seg, i) => (
+                <span key={seg.key}>
+                  {i > 0 && " · "}
+                  <span class="rs-mono">{seg.count}</span> {seg.shortLabel}
+                </span>
+              ))
             : "No Act II runs"}
         </div>
       </div>

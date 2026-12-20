@@ -438,13 +438,19 @@ describe("Sprint 7 Arrival Compositor Audit — WAAPI Keyframes & Beat 2 Dissolv
     const expectedVeilMs = Math.round(VEIL_REVEAL_SEC * 1000);
     const expectedLockupMs = Math.round(WORDMARK_FADE_SEC * 1000);
 
-    for (const sel of [".arrival-veil", ".arrival-dawn-band", ".arrival-skyline-wrap"] as const) {
+    for (const sel of [".arrival-veil", ".arrival-dawn-band"] as const) {
       const a = beat2ByTarget.get(sel)!;
       expect(a.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
       expect(a.options.delay).toBe(expectedPeakHoldMs);
       expect(a.options.duration).toBe(expectedVeilMs);
       expect(a.options.fill).toBe("forwards");
     }
+    // P0-2: skyline fades out immediately (delay 0, 150ms) before the veil clears to eliminate ghosting
+    const skylineAnim = beat2ByTarget.get(".arrival-skyline-wrap")!;
+    expect(skylineAnim.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+    expect(skylineAnim.options.delay).toBe(0);
+    expect(skylineAnim.options.duration).toBe(150);
+    expect(skylineAnim.options.fill).toBe("forwards");
     for (const sel of [".arrival-sun-clip", ".arrival-horizon-wrap", ".arrival-stage", ".reading"] as const) {
       const a = beat2ByTarget.get(sel)!;
       expect(a.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
@@ -484,10 +490,12 @@ describe("Sprint 7 Arrival Compositor Audit — WAAPI Keyframes & Beat 2 Dissolv
     expect(beat2Anims.length).toBe(BEAT2_DISSOLVE_TARGETS.length);
     for (const a of beat2Anims) {
       expect(a.options.delay).toBe(0);
-      expect(a.options.duration).toBe(Math.round(REDUCED_REVEAL_SEC * 1000));
+      expect(a.options.duration).toBe(
+        a.target === ".arrival-skyline-wrap" ? 150 : Math.round(REDUCED_REVEAL_SEC * 1000),
+      );
     }
     expect(dom.bodyAppended.length).toBe(0);
-    expect(SKIP_FADE_MS).toBe(180);
+    expect(SKIP_FADE_MS).toBe(220);
   });
 });
 

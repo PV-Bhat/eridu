@@ -180,7 +180,7 @@ for idx in range(4):
 # Glazed lapis astragal collar & cantilevered limestone watch gallery
 cylinder(x=0, y=46.6, z=0, rBot=6.85, rTop=6.95, h=1.9, sides=8, color=lapis)
 cylinder(x=0, y=48.5, z=0, rBot=6.7, rTop=7.85, h=1.4, sides=12, color=limestone)
-torus(x=0, y=50.55, z=0, r=7.65, tube=0.34, rx=pi * 0.5, material=mat("#c29248", roughness=0.26, metalness=0.86, preset="burnished_bronze"))
+cylinder(x=0, y=49.85, z=0, rBot=7.85, rTop=7.85, h=0.36, sides=12, color=bronze)
 
 # 4. Tier 3 - Peristyle Storm-Glass Lantern Chamber (49.9..64.0m)
 colonnade_ring(x=0, y=49.9, z=0, r=6.1, h=13.2, count=12, color=limestone, trim=bronze)
@@ -188,8 +188,7 @@ cylinder(x=0, y=50.1, z=0, rBot=4.85, rTop=4.75, h=12.6, sides=12, material=stor
 # Elevated bronze Fresnel reflector pedestal and Dawn Orange luminous beacon
 cylinder(x=0, y=50.2, z=0, rBot=2.5, rTop=2.1, h=4.2, sides=10, color=bronze)
 sphere(x=0, y=57.2, z=0, r=2.55, material=dawn_beacon)
-torus(x=0, y=57.2, z=0, r=3.55, tube=0.28, rx=pi * 0.5, material=mat("#c29248", roughness=0.26, metalness=0.86, preset="burnished_bronze"))
-torus(x=0, y=57.2, z=0, r=3.25, tube=0.22, rx=0.45, ry=0.35, material=mat("#e6d3a7", roughness=0.30, metalness=0.56, preset="alabaster_gold"))
+cylinder(x=0, y=54.4, z=0, rBot=2.1, rTop=2.65, h=0.48, sides=12, color=bronze)
 
 # 5. Crown - Verdigris & Bronze Lantern Dome + Dawn Finial (63.2..78.0m)
 cylinder(x=0, y=63.2, z=0, rBot=6.45, rTop=5.95, h=1.35, sides=12, color=bronze)
@@ -562,9 +561,9 @@ const DAWN_OBSERVATORY_SPIRE_SPEC: BlueprintSpec = {
   baseWidth: 30,
   baseDepth: 30,
   paletteSummary:
-    "Sunlit travertine ziggurat, deep glazed lapis azimuth friezes, indigo-slate celestial glass, burnished bronze armillary & Dawn solar spire",
+    "Sunlit travertine ziggurat, deep glazed lapis azimuth friezes, indigo-slate celestial glass, burnished bronze lantern & Dawn solar spire",
   architectNote:
-    "Monumental four-tier astronomical ziggurat oriented to first light, encircled by a helical bronze horizon walkway and crowned by a ribbed celestial dome, nested armillary sphere, and solstice needle.",
+    "Monumental four-tier astronomical ziggurat oriented to first light, encircled by a helical bronze horizon walkway and crowned by a ribbed celestial dome, bronze lantern, and solstice needle.",
   constituentModels: [
     "ziggurat_tier",
     "stepped_pylon",
@@ -575,7 +574,7 @@ const DAWN_OBSERVATORY_SPIRE_SPEC: BlueprintSpec = {
     "helical_stair_ribbon",
     "solar_vane_array",
     "geodesic_dome",
-    "observatory_armillary",
+    "lantern_finial",
     "ribbed_spire",
   ],
   customColors: {
@@ -587,7 +586,7 @@ const DAWN_OBSERVATORY_SPIRE_SPEC: BlueprintSpec = {
     alabaster_gold: COASTAL_DAWN_PALETTE.alabasterGold,
     emissive: COASTAL_DAWN_PALETTE.dawnOrange,
   },
-  archCode: `# Dawn Observatory Spire (Tier 6 - 116m Astronomical Ziggurat & Bronze Armillary Spire)
+  archCode: `# Dawn Observatory Spire (Tier 6 - 116m Astronomical Ziggurat & Bronze Lantern Spire)
 limestone = palette("travertine")
 sandstone = palette("sandstone_ashlar")
 basalt = palette("kiln_basalt")
@@ -633,10 +632,10 @@ cylinder(x=0, y=64.0, z=0, rBot=6.15, rTop=6.0, h=2.1, sides=8, color=lapis)
 helical_stair_ribbon(x=0, y=52.0, z=0, r=6.9, h=24.0, turns=1.5, color=bronze)
 solar_vane_array(x=0, y=71.2, z=0, r=6.6, count=6, color=lapis, trim=bronze)
 
-# 4. Celestial Dome, Nested Bronze Armillary & Dawn Solstice Spire (78.2..116.0m)
+# 4. Celestial Dome, Bronze Lantern & Dawn Solstice Spire (78.2..116.0m)
 cylinder(x=0, y=78.2, z=0, rBot=6.15, rTop=5.95, h=1.4, sides=12, color=bronze)
 geodesic_dome(x=0, y=79.6, z=0, r=5.6, h=6.2, color=bronze, glass=celestial_glass, glow=dawn_glow)
-observatory_armillary(x=0, y=85.8, z=0, r=5.1, color=bronze, glow=dawn_glow)
+lantern_finial(x=0, y=85.8, z=0, r=5.1, color=bronze, glow=dawn_glow)
 ribbed_spire(x=0, y=96.2, z=0, r=2.3, h=19.2, color=bronze, glow=gold_glow)
 `,
   sections: [
@@ -972,7 +971,7 @@ for sx in [-6.4, 6.4]:
 
 # Central clockwork gearhouse drum, Dawn ember lantern crown & guild obelisk spire
 prism(x=0, y=33.6, z=0, rBot=5.4, rTop=4.8, h=7.4, sides=8, color=brick)
-torus(x=0, y=37.4, z=0, r=5.65, tube=0.34, rx=pi * 0.5, material=bronze_mat)
+cylinder(x=0, y=37.4, z=0, rBot=5.28, rTop=5.28, h=0.32, sides=8, material=bronze_mat)
 lantern_crown(x=0, y=41.0, z=0, r=4.1, h=6.4, frame=bronze, glow=ember_glow)
 obelisk_finial(x=0, y=48.2, z=0, w=2.4, h=7.8, color=bronze, glow=amber_glow)
 `,
@@ -1092,7 +1091,7 @@ export const COASTAL_LANDMARK_ENTRIES: readonly CoastalLandmarkEntry[] = [
   {
     id: "dawn-observatory-spire",
     title: "Dawn Observatory Spire",
-    subtitle: "Astronomical ziggurat and nested bronze armillary spire aligned to first light",
+    subtitle: "Astronomical ziggurat and bronze lantern aligned to first light",
     districtZone: "acropolis_ridge",
     eraTag: "Dawn Monument",
     targetHeightMeters: 116,

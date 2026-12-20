@@ -9,8 +9,8 @@
  *     smelter/forge tier, peristyle treasury hall, corbeled chancery hall)
  *   - 6 Setback Transitions (stepped ziggurat collar, belvedere colonnade, palm oasis terrace,
  *     aqueduct cascade ledge, tiled cloister collar, bronze sky-gallery collar)
- *   - 6 Architectural Crowns (terracotta hipped lantern, 8-ribbed lapis dome, gilded armillary
- *     observatory, bronze stepped spire, twin-axis badgir wind-catchers, hanging oasis sanctuary)
+ *   - 6 Architectural Crowns (terracotta hipped lantern, 8-ribbed lapis dome, tholos
+ *     lantern, bronze stepped spire, twin-axis badgir wind-catchers, hanging oasis sanctuary)
  *   - 4 Side Wing Accents (none, corner watch turrets, flying stone buttresses, brazier pylons)
  *
  * Every module is 100% socket-snapped and structurally grounded (zero floating boxes), split
@@ -155,6 +155,11 @@ function sha256HexSync(input: string): string {
 
 // ---------------------------------------------------------------- Canonical Normalization, Metrics, Validation & Hash
 
+// Keep persisted IDs intact for cross-runtime serialization and resolve only at lookup.
+function resolveCrown(id: string) {
+  return MODULAR_MODULES_BY_ID.get(id === "gilded_armillary_observatory" ? "tholos_lantern" : id);
+}
+
 function round1(v: number): number {
   return Math.round(v * 10) / 10;
 }
@@ -199,7 +204,7 @@ export function canonicalModularSpecHash(stack: Partial<ModularStackSpec>): stri
 export function computeModularStackMetrics(stack: Partial<ModularStackSpec>): ModularStackMetrics {
   const norm = normalizeModularStack(stack);
   const baseDef = MODULAR_MODULES_BY_ID.get(norm.base) ?? MODULAR_MODULES_BY_ID.get("grand_stair_plinth")!;
-  const roofDef = MODULAR_MODULES_BY_ID.get(norm.roof) ?? MODULAR_MODULES_BY_ID.get("terracotta_hipped_lantern")!;
+  const roofDef = resolveCrown(norm.roof) ?? MODULAR_MODULES_BY_ID.get("terracotta_hipped_lantern")!;
   const accentDef = MODULAR_MODULES_BY_ID.get(norm.accent) ?? MODULAR_MODULES_BY_ID.get("none")!;
 
   let floorHeightSum = 0;
@@ -292,7 +297,7 @@ export function validateModularStack(
     }
   }
 
-  const roofDef = MODULAR_MODULES_BY_ID.get(norm.roof);
+  const roofDef = resolveCrown(norm.roof);
   if (!roofDef || roofDef.slot !== "crown") {
     errors.push(`Invalid roof crown module '${norm.roof}'.`);
   }
@@ -1621,8 +1626,7 @@ function buildCrownModule(
       break;
     }
 
-    case "gilded_armillary_observatory": {
-      // Open 8-column Sumerian rotunda cradling 3 interlocked burnished-bronze celestial armillary rings + amber oculus!
+    case "tholos_lantern": {
       const rotH = h * 0.38;
       const rotR = r * 0.80;
       b.solid.cyl(rotR * 1.04, rotR * 1.10, 0.24, 8, pal.stone, 0, y0 + 0.10, 0);
@@ -1630,20 +1634,19 @@ function buildCrownModule(
         const a = (k / 8) * Math.PI * 2;
         addFlutedColumn(b, pal, Math.cos(a) * rotR, y0 + 0.34, Math.sin(a) * rotR, 0.11, rotH - 0.22);
       }
-      // Bronze entablature ring + inner glowing observatory pedestal
-      addTorus(b.metallic, rotR * 1.02, 0.14, pal.metal, 0, y0 + 0.16 + rotH, 0, Math.PI * 0.5, 0, 0, 16);
-      b.glazed.cyl(rotR * 0.44, rotR * 0.56, rotH * 0.72, 8, pal.glazed, 0, y0 + 0.31, 0);
-
-      // Interlocked celestial armillary sphere centered cleanly inside the remaining height
-      const armR = Math.min(rotR * 0.92, (h - rotH) * 0.44);
-      const cy = y0 + rotH + armR * 1.06;
-      addTorus(b.metallic, armR, Math.max(0.065, armR * 0.085), pal.metal, 0, cy, 0, 0.42, 0.25, 0, 18);
-      addTorus(b.metallic, armR * 0.82, Math.max(0.055, armR * 0.075), pal.metal, 0, cy, 0, -0.68, 1.15, 0.2, 16);
-      addTorus(b.metallic, armR * 0.64, Math.max(0.05, armR * 0.068), pal.metal, 0, cy, 0, Math.PI * 0.5, 0, 0, 14);
-      // Radiant golden astral oculus core + top meridian needle reaching y0 + h
-      addOcta(b.emissive, armR * 0.32, pal.emissive, 0, cy, 0, 1, 1.25, 1, 0, { bottom: 0.95, top: 1.08, jitter: 0.02 });
-      const topRem = Math.max(0.15, y0 + h - (cy + armR * 0.82));
-      b.metallic.cyl(0.03, 0.08, topRem, 6, pal.metal, 0, cy + armR * 0.82, 0);
+      const spring = y0 + rotH + 0.32;
+      const rise = h * 0.41;
+      b.solid.cyl(rotR * 1.14, rotR * 1.1, 0.24, 8, pal.stone, 0, spring - 0.24);
+      b.metallic.cyl(rotR * 1.16, rotR * 1.16, 0.08, 8, pal.metal, 0, spring - 0.06);
+      b.glazed.cyl(rotR * 0.3, rotR * 0.4, rotH * 0.22, 8, pal.glazed, 0, y0 + 0.33);
+      b.emissive.cyl(rotR * 0.22, rotR * 0.22, rotH * 0.75, 8, pal.emissive, 0, y0 + 0.33 + rotH * 0.22);
+      b.solid.dome(rotR * 1.12, 8, 0xb9573a, 0, spring, 0, rise / (rotR * 1.12));
+      for (let k = 0; k < 4; k++) {
+        const rib = new THREE.TorusGeometry(rotR * 1.12, 0.065, 4, 8, Math.PI);
+        b.metallic.addGeometry(rib, pal.metal, { y: spring, ry: k * Math.PI / 4, sy: rise / (rotR * 1.12) });
+        rib.dispose();
+      }
+      b.metallic.cone(0.27, y0 + h - spring - rise + 0.09, 8, pal.metal, 0, spring + rise - 0.09);
       break;
     }
 
@@ -1942,7 +1945,7 @@ export function compileModularBuilding(stack: Partial<ModularStackSpec>): Compil
   const baseDef: ModularModuleDef =
     MODULAR_MODULES_BY_ID.get(norm.base) ?? MODULAR_MODULES_BY_ID.get("grand_stair_plinth")!;
   const roofDef: ModularModuleDef =
-    MODULAR_MODULES_BY_ID.get(norm.roof) ?? MODULAR_MODULES_BY_ID.get("terracotta_hipped_lantern")!;
+    resolveCrown(norm.roof) ?? MODULAR_MODULES_BY_ID.get("terracotta_hipped_lantern")!;
   const accentDef: ModularModuleDef =
     MODULAR_MODULES_BY_ID.get(norm.accent) ?? MODULAR_MODULES_BY_ID.get("none")!;
 

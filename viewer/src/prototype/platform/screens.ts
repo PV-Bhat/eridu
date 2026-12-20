@@ -398,7 +398,11 @@ export function useHomeCamera(active: boolean, scene: { current: MountedObservat
       touched = true;
       window.clearInterval(interval);
     }
-    function down(e: PointerEvent) { stop(); start = e; }
+    function down(e: PointerEvent) {
+      if ((e.target as Element | null)?.closest?.(".home-door")) return;
+      stop();
+      start = e;
+    }
     function move(e: PointerEvent) {
       if (start && e.pointerId === start.pointerId && Math.hypot(e.clientX-start.clientX, e.clientY-start.clientY) > 3) {
         start = undefined;
@@ -455,4 +459,47 @@ export function usePlatformSeoSync(input: PlatformSeoRouteInput): void {
     );
     applyPlatformSeoToDocument(meta, document);
   }, [screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, model, tool]);
+}
+
+/** Frame the city overview into the left ~40% while the Research archival sheet occupies the right side. */
+export function frameResearchCamera(scene: MountedObservatoryScene | null): void {
+  if (!scene) return;
+  if (scene.directShot) {
+    const anchor = scene.resolveAnchor("overview") ?? scene.getCastleAnchor?.();
+    const R = anchor?.radius && anchor.radius > 40 ? anchor.radius : 170;
+    const distance = R * 1.58;
+    const yawRad = 0.36;
+    const shift = distance * 0.24;
+    void scene.directShot({
+      target: [(anchor?.pos[0] ?? 0) + Math.cos(yawRad) * shift, 4, (anchor?.pos[2] ?? 0) - Math.sin(yawRad) * shift],
+      distance,
+      yawDeg: (yawRad * 180) / Math.PI,
+      pitchDeg: (0.64 * 180) / Math.PI,
+      durationMs: 750,
+      ease: "glide",
+      orbitDegPerSec: 0,
+    });
+    return;
+  }
+  scene.setCameraPreset("overview");
+}
+
+/** Preload the lazy ResearchScreen chunk on hover or keyboard focus of the Research nav tab. */
+export function useResearchTabPreload(root: { current: HTMLElement | null }, preload: () => unknown): void {
+  const fn = useRef(preload);
+  fn.current = preload;
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const trigger = (e: Event) => {
+      const btn = (e.target as Element | null)?.closest?.(".room-switcher button");
+      if (btn && btn.textContent?.toLowerCase().includes("research")) void fn.current();
+    };
+    el.addEventListener("pointerenter", trigger, true);
+    el.addEventListener("focusin", trigger, true);
+    return () => {
+      el.removeEventListener("pointerenter", trigger, true);
+      el.removeEventListener("focusin", trigger, true);
+    };
+  }, [root]);
 }

@@ -182,9 +182,9 @@
 }
 
 .dawn-audio-dock__toggle[aria-pressed="true"] {
-  background: var(--dawn-orange, #f08a45);
+  background: transparent;
   border-color: var(--dawn-orange, #f08a45);
-  color: #1e1914;
+  color: var(--dawn-ink, #b4541c);
 }
 
 .dawn-audio-dock__toggle-left {

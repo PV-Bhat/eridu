@@ -86,29 +86,57 @@
   border: 0;
 }
 
-/* ── Tier 1: Compact Single-Row Control Header (24px · Time & Era ONLY) ──── */
+/* ── Tier 1: Calm 3-Group Single-Row Control Header (Playback | Analysis | Presentation) ── */
 .etd-topbar {
   position: relative;
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  height: 24px;
-  min-height: 24px;
+  gap: 10px;
+  height: 28px;
+  min-height: 28px;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .etd-topbar .ui-btn {
-  height: 24px;
+  height: 26px;
   font-size: 11.5px;
 }
-.etd-topbar .ui-btn-icon-sm {
-  width: 24px;
-  height: 24px;
+.etd-topbar .ui-btn-icon-sm,
+.etd-topbar .ui-btn--icon-sm {
+  width: 26px;
+  height: 26px;
 }
-.etd-topbar .ui-separator-vertical {
-  height: 14px;
+.etd-topbar .ui-sep--vertical,
+.etd-topbar .etd-group-sep {
+  height: 16px;
+  width: 1px;
+  flex: none;
+  margin-inline: 2px;
+  background: var(--border-strong);
+  opacity: 0.55;
+  align-self: center;
+}
+
+.etd-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.etd-group--playback {
+  flex: 1 1 auto;
+}
+.etd-group--analysis {
+  flex: 0 0 auto;
+  gap: 8px;
+}
+.etd-group--presentation {
+  flex: 0 0 auto;
+  gap: 4px;
 }
 
 .etd-tb-left,
@@ -121,6 +149,21 @@
 .etd-tb-right {
   margin-left: auto;
   flex: 0 0 auto;
+}
+
+/* Strictly ONE filled Dawn Orange CTA in the South Chronometer (Play/Pause) */
+.etd-topbar .etd-play-btn.ui-btn--default {
+  background: var(--dawn-orange);
+  border-color: var(--dawn-orange);
+  color: #1e1914;
+}
+.etd-topbar .etd-play-btn.ui-btn--outline {
+  background: transparent;
+  border-color: var(--lapis);
+  color: var(--lapis);
+}
+.etd-topbar .etd-play-btn.ui-btn--outline:hover {
+  background: var(--accent);
 }
 
 .etd-day-nav {
@@ -210,27 +253,27 @@
   display: inline-flex;
   align-items: center;
   height: 100%;
-  padding: 0 4px;
+  padding: 0 5px;
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: var(--accent-warm);
-  background: color-mix(in srgb, var(--accent-warm) 8%, var(--surface-recessed));
-  border-left: 1px solid var(--border);
-  border-right: 1px solid var(--border);
+  color: var(--dawn-ink);
+  background: transparent;
+  border: 1px solid var(--dawn-orange);
+  border-radius: var(--radius-xs);
   user-select: none;
   pointer-events: none;
 }
 .etd-era-control.is-act2 .etd-era-gate-mark {
-  color: var(--accent-warm);
-  background: color-mix(in srgb, var(--accent-warm) 16%, var(--surface));
-  border-color: color-mix(in srgb, var(--accent-warm) 42%, var(--border));
+  color: var(--dawn-ink);
+  background: transparent;
+  border: 1.5px solid var(--dawn-orange);
 }
 .etd-era-act2[aria-pressed="true"] {
-  background: var(--accent-warm) !important;
-  color: var(--primary-foreground) !important;
-  border-color: var(--accent-warm) !important;
+  background: transparent !important;
+  color: var(--vermilion) !important;
+  border: 1px solid var(--vermilion) !important;
   font-weight: 600;
 }
 
@@ -1659,14 +1702,26 @@
 .etd-hlabel {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-transform: capitalize;
   color: var(--foreground-secondary);
   font-weight: 500;
+}
+.etd-hname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.etd-seat-id {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  text-transform: none;
 }
 .etd-swatch {
   flex: none;
@@ -1885,16 +1940,22 @@
   .etd-tab small { display: none; }
   .etd-rb-hint { display: none; }
 }
-@media (max-width: 1360px), (max-height: 760px) {
+@media (max-width: 1380px), (max-height: 780px) {
   .obs-bottom-dock.eridu-timeline-dock {
-    padding: 4px 10px 4px;
-    gap: 3px;
+    padding: 6px 14px 5px;
+    gap: 4px;
+    overflow: visible;
   }
   .etd-topbar {
     height: 28px;
+    min-height: 28px;
+    gap: 8px;
+  }
+  .etd-group--analysis {
+    gap: 6px;
   }
   .etd-lane {
-    height: 26px;
+    height: 24px;
   }
 }
 @media (max-width: 1024px) {
@@ -1932,6 +1993,24 @@
     justify-content: space-between;
     gap: 4px;
   }
+  .etd-group--playback {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .etd-group--analysis {
+    flex: 0 0 auto;
+    margin-left: 0;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .etd-group--presentation,
+  .etd-group-sep,
+  .etd-topbar .ui-sep--vertical {
+    display: none !important;
+  }
   .etd-tb-left {
     flex: 1 1 auto;
     min-width: 0;
@@ -1960,6 +2039,7 @@
   }
   .etd-topbar .ui-btn,
   .etd-topbar .ui-btn-icon-sm,
+  .etd-topbar .ui-btn--icon-sm,
   .etd-era-tg .ui-toggle-item,
   .etd-step-btn {
     min-height: 44px;

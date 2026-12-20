@@ -129,27 +129,27 @@ describe("Episode 1 offline procedural Dawn Dreamwave soundtrack renderer", () =
     expect(parsed.outPath).toBe("renders/test.wav");
   });
 
-  it("aligns the 7-minute (420s) soundtrack plan 1:1 with Episode 1 chapters and cues", () => {
+  it("aligns the tightened (395s) soundtrack plan 1:1 with Episode 1 chapters and cues", () => {
     const plan = mod.buildSoundtrackPlan(ep1Json);
 
     expect(plan.episodeId).toBe("ep1-the-minds-went-quiet");
-    expect(plan.manifestDurationSec).toBe(420);
-    expect(plan.durationSec).toBe(420);
+    expect(plan.manifestDurationSec).toBe(395);
+    expect(plan.durationSec).toBe(395);
     expect(plan.sampleRate).toBe(44100);
-    expect(plan.numSamples).toBe(420 * 44100);
-    expect(plan.wavBytes).toBe(44 + 420 * 44100 * 4);
+    expect(plan.numSamples).toBe(395 * 44100);
+    expect(plan.wavBytes).toBe(44 + 395 * 44100 * 4);
 
     expect(plan.chapters).toHaveLength(6);
     expect(plan.chapters[0]).toMatchObject({ index: 1, startSec: 0, endSec: 60, act: 1 });
-    expect(plan.chapters[1]).toMatchObject({ index: 2, startSec: 60, endSec: 135, act: 1 });
-    expect(plan.chapters[2]).toMatchObject({ index: 3, startSec: 135, endSec: 195, act: 1 });
-    expect(plan.chapters[3]).toMatchObject({ index: 4, startSec: 195, endSec: 275, act: 1 });
-    expect(plan.chapters[4]).toMatchObject({ index: 5, startSec: 275, endSec: 340, act: 1 });
-    expect(plan.chapters[5]).toMatchObject({ index: 6, startSec: 340, endSec: 420, act: 2 });
+    expect(plan.chapters[1]).toMatchObject({ index: 2, startSec: 60, endSec: 122, act: 1 });
+    expect(plan.chapters[2]).toMatchObject({ index: 3, startSec: 122, endSec: 182, act: 1 });
+    expect(plan.chapters[3]).toMatchObject({ index: 4, startSec: 182, endSec: 250, act: 1 });
+    expect(plan.chapters[4]).toMatchObject({ index: 5, startSec: 250, endSec: 315, act: 1 });
+    expect(plan.chapters[5]).toMatchObject({ index: 6, startSec: 315, endSec: 395, act: 2 });
 
-    expect(plan.shutoffAtSec).toBe(332);
-    expect(plan.act2StartSec).toBe(340);
-    expect(plan.endCardStartSec).toBe(404);
+    expect(plan.shutoffAtSec).toBe(307);
+    expect(plan.act2StartSec).toBe(315);
+    expect(plan.endCardStartSec).toBe(379);
     expect(plan.cues.map((c) => c.kind)).toEqual(
       expect.arrayContaining([
         "dawn_swell",
@@ -215,9 +215,9 @@ describe("Episode 1 offline procedural Dawn Dreamwave soundtrack renderer", () =
     expect(ch2Stats.bassRms).toBeGreaterThan(0.015);
     expect(ch2Stats.clockRms).toBe(0);
 
-    // Act II (Ch 6, 345..355s): bass pulse completely dissolved, sparse pad + quiet clockwork ticks active
+    // Act II (Ch 6, 320..330s): bass pulse completely dissolved, sparse pad + quiet clockwork ticks active
     const act2Plan = mod.buildSoundtrackPlan(ep1Json, {
-      startSec: 345,
+      startSec: 320,
       durationSec: 10,
       sampleRate: 11025,
     });
@@ -227,9 +227,9 @@ describe("Episode 1 offline procedural Dawn Dreamwave soundtrack renderer", () =
     expect(ch6Stats.bassRms).toBe(0);
     expect(ch6Stats.clockRms).toBeGreaterThan(0.001);
 
-    // Final Dawn End Card (406..420s): warm Dawn chord swells & releases smoothly to silence
+    // Final Dawn End Card (381..395s): warm Dawn chord swells & releases smoothly to silence
     const endPlan = mod.buildSoundtrackPlan(ep1Json, {
-      startSec: 406,
+      startSec: 381,
       durationSec: 14,
       sampleRate: 11025,
     });
@@ -239,12 +239,12 @@ describe("Episode 1 offline procedural Dawn Dreamwave soundtrack renderer", () =
     expect(Math.abs(endCard.right[endCard.numSamples - 1]!)).toBeLessThan(0.002);
   }, 20_000);
 
-  it("executes --dry-run cleanly via runCli and prints the 420s Episode 1 cue plan", () => {
+  it("executes --dry-run cleanly via runCli and prints the 395s Episode 1 cue plan", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const res = mod.runCli(["--dry-run"]);
       expect(res.exitCode).toBe(0);
-      expect(res.plan?.durationSec).toBe(420);
+      expect(res.plan?.durationSec).toBe(395);
       expect(res.plan?.chapters).toHaveLength(6);
       expect(logSpy).toHaveBeenCalled();
     } finally {

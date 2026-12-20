@@ -14,7 +14,7 @@
         "lab": "OpenAI"
       },
       "agentCount": 20,
-      "durationSec": 420,
+      "durationSec": 395,
       "verifiedEventCount": 69,
       "status": "playable",
       "manifestUrl": "episodes/ep1.json",

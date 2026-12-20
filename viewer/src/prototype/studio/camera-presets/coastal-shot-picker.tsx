@@ -253,6 +253,44 @@ export function CoastalShotWireframeSvg({ shot }: { shot: CoastalShotPreset }): 
             <circle cx="198" cy={hy - 26} r="2.6" fill="#d47652" stroke="none" />
           </g>
         );
+      case "street_avenue":
+        // Low-altitude eye-level travertine avenue & market colonnade receding toward skyline
+        return (
+          <g class="csp-wf-silhouette" stroke={inkStroke} fill={massFill} strokeWidth={1.1}>
+            <polygon points={`22,${VIEW_H} 102,${hy + 4} 138,${hy + 4} 218,${VIEW_H}`} fill="none" strokeDasharray="3 2.5" opacity={0.8} />
+            {/* Left & right market colonnade bays */}
+            <rect x="18" y={hy - 28} width="26" height="58" />
+            <rect x="50" y={hy - 18} width="20" height="40" />
+            <rect x="76" y={hy - 10} width="14" height="24" />
+            <rect x="196" y={hy - 28} width="26" height="58" />
+            <rect x="170" y={hy - 18} width="20" height="40" />
+            <rect x="150" y={hy - 10} width="14" height="24" />
+            {/* Civic skyline & dome silhouette at vanishing point */}
+            <rect x="104" y={hy - 14} width="32" height="18" />
+            <path d={`M111 ${hy - 14} Q120 ${hy - 26} 129 ${hy - 14} Z`} />
+          </g>
+        );
+      case "forum_eye_level":
+        // Low-altitude eye-level Roman forum plaza, porticos & Capitolium podium steps
+        return (
+          <g class="csp-wf-silhouette" stroke={inkStroke} fill={massFill} strokeWidth={1.1}>
+            {/* Plaza paving lines */}
+            <line x1="16" y1={VIEW_H} x2="86" y2={hy + 8} strokeDasharray="3 2.5" opacity={0.65} />
+            <line x1="224" y1={VIEW_H} x2="154" y2={hy + 8} strokeDasharray="3 2.5" opacity={0.65} />
+            {/* Flanking porticos */}
+            <rect x="16" y={hy - 16} width="46" height="32" />
+            <rect x="178" y={hy - 16} width="46" height="32" />
+            {/* Capitolium podium steps + hexastyle pediment */}
+            <rect x="78" y={hy + 2} width="84" height="10" />
+            <rect x="86" y={hy - 6} width="68" height="8" />
+            <rect x="92" y={hy - 28} width="56" height="22" />
+            <polygon points={`88,${hy - 28} 120,${hy - 44} 152,${hy - 28}`} />
+            <line x1="102" y1={hy - 28} x2="102" y2={hy - 6} />
+            <line x1="114" y1={hy - 28} x2="114" y2={hy - 6} />
+            <line x1="126" y1={hy - 28} x2="126" y2={hy - 6} />
+            <line x1="138" y1={hy - 28} x2="138" y2={hy - 6} />
+          </g>
+        );
       case "archipelago_wide":
       default:
         // Wide coastal plain, shoreline contour, canal & distant ridge
@@ -478,7 +516,7 @@ export function CoastalShotPicker({
         <div class="csp-title-block">
           <h2 class="csp-title">Coastal shot library</h2>
           <p class="csp-subtitle">
-            Twelve director-grade camera setups anchored to coastalPlan(N) and ready for offline 4K capture
+            {COASTAL_SHOT_LIBRARY.length} director-grade &amp; human-scale camera setups anchored to coastalPlan(N) and ready for offline 4K capture
           </p>
         </div>
         <div class="csp-header-right">

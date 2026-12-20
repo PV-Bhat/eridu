@@ -197,7 +197,8 @@
   font-size: 12px;
 }
 .platform-context > span:not(.rf-logo) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.platform-context small { white-space: nowrap; color: var(--muted-foreground); font: 11px var(--font-mono); }
+.platform-context small { white-space: nowrap; color: var(--muted-foreground); font: 11px var(--font-sans); }
+.platform-context small .platform-count { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .room-switcher button { position: relative; color: color-mix(in srgb, var(--ink) 62%, transparent); padding-inline: 16px; }
 .room-switcher button[aria-current], .room-switcher button:hover { color: var(--ink); }
 .room-switcher button[aria-current]::after {
@@ -217,10 +218,14 @@
   .platform-context small { font-size: 10px; }
 }
 @media (max-width: 899px) {
-  .obs-shell .rf-topnav.platform-bar { grid-template-columns: auto 1fr; padding: 0 6px; }
-  .platform-home span, .platform-controls .bar-extra { display: none; }
-  .platform-controls .platform-context { height: 44px; margin-inline: auto; }
-  .platform-controls button[aria-label="Share"] span { display: inline; }
+  .obs-shell .rf-topnav.platform-bar { grid-template-columns: auto minmax(0, 1fr); gap: 4px; padding: 0 4px; }
+  .platform-bar .platform-home { padding-inline: 6px; gap: 5px; font-size: 15px; flex: none; }
+  .platform-home span { display: inline; }
+  .platform-controls .bar-extra { display: none; }
+  .platform-controls .platform-context { height: 44px; padding-inline: 6px; gap: 5px; margin-inline: auto 0; max-width: 100%; }
+  .platform-context small { display: none; }
+  .platform-controls button[aria-label="Share"] { padding-inline: 8px; }
+  .platform-controls button[aria-label="Share"] span { display: none; }
   .room-switcher {
     position: fixed;
     inset: auto 0 0;
@@ -232,4 +237,7 @@
   .room-switcher button { flex: 1; height: 56px; padding: 0; gap: 3px; flex-direction: column; font-size: 11px; }
   .room-switcher button[aria-current]::after { inset: 0 14px auto; }
   .room-switcher svg { display: block; }
+}
+@media (max-width: 359px) {
+  .platform-home span { display: none; }
 }

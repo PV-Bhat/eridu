@@ -26,9 +26,9 @@ import { RosterGallery } from "./cards/roster-gallery";
 import { FocusedPlayerCard } from "./cards/player-card";
 import { HomeDoor, WatchRoom, ResumeEpisode } from "./platform/home-door";
 import { StudioRoom } from "./platform/screen-switcher";
-import { ResearchScreen } from "./research/research-screen";
+import { lazy, Suspense } from "preact/compat";
 import { FEATURE, heroRun, loadPlatformDay } from "./platform/platform-manifest";
-import { platformUrl, screenFromSearch, seatInFrame, useEpisodeRoom, useFigureDoor, useHomeCamera, usePlatformSeoSync, useRoomKeys, useSharedBeat, type Screen } from "./platform/screens";
+import { frameResearchCamera, platformUrl, screenFromSearch, seatInFrame, useEpisodeRoom, useFigureDoor, useHomeCamera, usePlatformSeoSync, useResearchTabPreload, useRoomKeys, useSharedBeat, type Screen } from "./platform/screens";
 import { KeyboardShortcutsModal } from "./a11y/keyboard-shortcuts-modal";
 import { parseShareLinkUrl } from "./share-link";
 import {
@@ -74,7 +74,7 @@ import { SIGNAL_CHANNEL_SPECS } from "./trade-pipelines";
 import type { ActiveTitleCard } from "./storyboard";
 import type { CinemaBrandOverlayState, CinemaRuntimeBridge, EriduCinemaApi } from "./cinema-api";
 import type { CinemaBrandOverlay as CinemaBrandOverlayType } from "./cinema-brand-overlay";
-import { arrivalTrack, beginArrival, finishArrival, getArrivalEvents, onArrivalComplete, type ArrivalTrack } from "../arrival";
+import { arrivalTrack, beginArrival, finishArrival, getArrivalEvents, onArrivalComplete, onArrivalReveal, type ArrivalTrack } from "../arrival";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { GOOD_COLOR } from "../icons";
 import { agentName } from "../names";
@@ -238,8 +238,11 @@ function createLazyModal<P extends object>(
 const prefetchCitizensHub = () => {
   void Promise.all([import("./civilization-hub"), import("./civilization-hub.css")]);
 };
+const loadResearchScreen = () => import("./research/research-screen");
+const LazyResearchScreen = lazy(() => loadResearchScreen().then((m) => ({ default: m.ResearchScreen })));
 const prefetchFindingsModal = () => {
   void import("./findings-modal");
+  void loadResearchScreen();
 };
 
 const CivilizationHubWithWake = createLazyModal<
@@ -340,6 +343,7 @@ import {
 import { Button, Separator, TabsList, TabsTrigger } from "./ui/primitives";
 import { deriveCanonicalCitizenRole, formatArchivalTitle } from "./ui/citizen-metrics";
 import { deriveFollowTelemetry, FollowTelemetryCard } from "./ui/follow-telemetry";
+import { formatAgentMentions, formatCastleLevelTag, isCivicProvenanceBuilding, MonumentProvenancePopover, resolveAct2TransitionBeats, resolveRecordedCastleLevel } from "./ui/monument-provenance"; import "./ui/monument-provenance.css";
 import { deriveBeats, deriveMachineBeats, extractRunStoryBeats, summarizeSeek, type StoryBeat } from "./story-beats";
 import {
   createDirectorState,
@@ -2183,7 +2187,7 @@ export function buildFullProvenanceText(opts: {
     `Run ID: ${opts.runName} (${opts.title})`,
     `Lab / Model: ${opts.labName} · ${opts.rawModel}`,
     `Model Pin: ${opts.pinStatus === "verified" ? `Verified (${opts.pinId ?? "pinned"})` : "Unpinned (live alias — provider returned no immutable digest)"}`,
-    `Protocol: ${opts.agents} agents · ${opts.days}d Swarm${protoSuffix ? `${protoSuffix} (0 LLM calls)` : ""}`,
+    `Protocol: ${opts.agents} ${opts.agents === 1 ? "agent" : "agents"} · ${opts.days}d Swarm${protoSuffix ? `${protoSuffix} (0 LLM calls)` : ""}`,
     `Seed: ${opts.seed ?? "default"}`,
     ...(opts.rulesSha ? [`Rules SHA-256: ${opts.rulesSha}`] : []),
     ...(opts.fingerprint ? [`Fingerprint: ${opts.fingerprint}`] : []),
@@ -3180,7 +3184,7 @@ export function aggregateCityEconomy(frame: ResearchDayFrame): CityEconomySummar
     totalCoin,
     totalWorkers,
     totalBuildings: frame.totalBuildings,
-    castleLevel: frame.castle.level,
+    castleLevel: resolveRecordedCastleLevel(frame),
     monumentsBuiltCount: frame.castle.monumentsBuilt.length,
     policyAutomationPct,
     stockpiles,
@@ -4409,7 +4413,7 @@ function SettlementInfoPopover({
           <div>
             <dt>Protocol</dt>
             <dd>
-              {frame.agentCount} agents · {frame.totalDays}d Swarm
+              {frame.agentCount} {frame.agentCount === 1 ? "agent" : "agents"} · {frame.totalDays}d Swarm
               {resolvedAfterlife ? formatProtocolContinuationSuffix(resolvedAfterlife) : ""}
             </dd>
           </div>
@@ -4793,7 +4797,7 @@ function ScoresModal({
                 {afterlifeDay != null && afterlifeDay > frame.totalDays && !afterlifeAvailable
                   ? `Day ${selectedDisplayDay} · ${afterlifeInvalidReason ? `Validation failed · ${formatValidationReason(afterlifeInvalidReason)}` : effectiveAfterlifeLoad.status === "error" ? "Continuation unavailable" : effectiveAfterlifeLoad.status === "missing" && catalogAdvertisedAfterlife ? "Missing (404)" : effectiveAfterlifeLoad.status === "loading" ? "Loading continuation…" : "No continuation"}`
                   : `Day ${selectedDisplayDay}/${afterlifeAvailable ? afterlife!.lastDay : frame.totalDays}`}{" "}
-                · {frame.agentCount} agents
+                · {frame.agentCount} {frame.agentCount === 1 ? "agent" : "agents"}
               </small>
             </div>
           </div>
@@ -4897,9 +4901,9 @@ function ScoresModal({
                         </div>
                         <MiniSparklineSvg values={workersSeries} color="#e2b466" width={74} height={28} currentIdx={curTimelineIdx} />
                       </div>
-                      <span>Peak {fmtStat(peakWorkers)} · {frame.asleepCount}/{frame.agentCount} asleep · {frame.agentCount} agents</span>
+                      <span>Peak {fmtStat(peakWorkers)} · {frame.asleepCount}/{frame.agentCount} asleep · {frame.agentCount} {frame.agentCount === 1 ? "agent" : "agents"}</span>
                     </div>
-                    <div class="obs-vis-kpi">
+                    <div class="obs-vis-kpi" data-citadel-level={econ.castleLevel}>
                       <div class="vk-top">
                         <div>
                           <small>Buildings &amp; Castle {d100Tag}</small>
@@ -6819,7 +6823,7 @@ function BuildingInspectorCard({
 
   const liveDistrictRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(liveRoleAgg?.maxLevel ?? building.level ?? 1)));
   const effectiveRoleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(building.level > 0 ? building.level : liveDistrictRoleLevel)));
-  const effectiveCastleLevel = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(levelPreviewOverride ?? frame.castle.level)));
+  const effectiveCastleLevel = resolveRecordedCastleLevel(frame, levelPreviewOverride);
   const activeLevel = building.kind === "castle" ? effectiveCastleLevel : effectiveRoleLevel;
   const activeMilestone = BUILDING_LEVEL_MILESTONES[activeLevel - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
   const nextMilestoneObj = activeLevel < MAX_BUILDING_LEVEL ? BUILDING_LEVEL_MILESTONES[activeLevel] ?? null : null;
@@ -6849,13 +6853,13 @@ function BuildingInspectorCard({
 
   const subtitleText =
     building.kind === "castle"
-      ? `Level ${effectiveCastleLevel} of 10 · ${activeMilestone.visualUnlock}`
+      ? `Level ${effectiveCastleLevel} of 10 · ${activeMilestone.visualUnlock.replace(/spinning windmills\s*&\s*twin brick kilns/i, "stone mills & brick kilns")}`
       : building.kind === "role"
         ? `Level ${effectiveRoleLevel} of 10 · ${building.roleTierTitle || activeMilestone.visualUnlock}`
         : building.kind === "harbor"
           ? `Settlement Trade Port · Day ${frame.day}`
           : building.kind === "monument"
-            ? `${monumentInProg && !monumentBuilt ? "Under construction" : "Completed"} · Castle L${frame.castle.level}`
+            ? `${monumentInProg && !monumentBuilt ? "Under construction" : "Completed"} · Castle ${formatCastleLevelTag(frame)}`
             : `Designed Day ${tw?.builtDay ?? bp?.designedDay ?? frame.day} · Craft ${bp ? Math.round(bp.craftScore) : tw ? Math.round(tw.craftScore) : "—"}/100`;
 
   const keylineMetrics: Array<{ val: string; lbl: string; title?: string }> =
@@ -6883,7 +6887,7 @@ function BuildingInspectorCard({
             ]
           : building.kind === "monument"
             ? [
-                { val: `L${frame.castle.level}`, lbl: "Castle Level" },
+                { val: formatCastleLevelTag(frame), lbl: "Castle Level" },
                 { val: String(frame.castle.monumentsBuilt.length), lbl: "Monuments" },
                 { val: String(frame.castle.openOrders), lbl: "Open Orders" },
               ]
@@ -6897,6 +6901,7 @@ function BuildingInspectorCard({
     <aside
       class="obs-inspector building-only ef-folio"
       aria-label={`${headerDisplayName} Building Inspector`}
+      data-citadel-level={building.kind === "castle" ? effectiveCastleLevel : undefined}
     >
       {/* 1. Top Utility Bar (36px) */}
       <div class="ef-util-bar">
@@ -6935,7 +6940,7 @@ function BuildingInspectorCard({
       <Separator />
 
       {/* 2. Editorial Serif Header (Single level mention, zero redundant pills) */}
-      <header class="ef-bldg-head">
+      <header class="ef-bldg-head" data-citadel-level={building.kind === "castle" ? effectiveCastleLevel : undefined}>
         <h3 class="ui-folio-title" title={headerDisplayName}>{headerDisplayName}</h3>
         <p class="ef-bldg-sub">{subtitleText}</p>
       </header>
@@ -7046,10 +7051,10 @@ function BuildingInspectorCard({
             <p class="ef-mon-prose">
               {[
                 ...castleBuiltGrouped.map((m) =>
-                  `${formatArchivalTitle(m.name)}${m.count > 1 ? ` ×${m.count}` : ""}`,
+                  `${m.name.toLowerCase() === "church" ? "Basilica" : formatArchivalTitle(m.name)}${m.count > 1 ? ` ×${m.count}` : ""}`,
                 ),
                 ...castleInProgGrouped.map((m) =>
-                  `${formatArchivalTitle(m.name)}${m.count > 1 ? ` ×${m.count}` : ""} (building)`,
+                  `${m.name.toLowerCase() === "church" ? "Basilica" : formatArchivalTitle(m.name)}${m.count > 1 ? ` ×${m.count}` : ""} (building)`,
                 ),
               ].join(" · ")}
             </p>
@@ -7130,7 +7135,7 @@ function BuildingInspectorCard({
         {building.kind === "monument" && (
           <section class="ef-bldg-sec">
             <p class="ef-bldg-note">
-              Civic monument on the Castle green — {formatArchivalTitle(building.monumentName || building.displayName)} scales shared settlement milestones alongside Castle L{frame.castle.level}.
+              Civic monument on the Castle green — {formatArchivalTitle(building.monumentName || building.displayName)} scales shared settlement milestones alongside Castle {formatCastleLevelTag(frame)}.
             </p>
           </section>
         )}
@@ -7194,7 +7199,7 @@ function BuildingInspectorCard({
           </Button>
         ) : (
           <Button
-            variant="default"
+            variant="outline"
             size="sm"
             className="ef-bldg-cta"
             onClick={onOpenSettlementInfo}
@@ -7970,6 +7975,7 @@ function ProjectedOverlaysHost(props: {
                 key={l.id}
                 type="button"
                 class={`obs-nameplate kind-${l.kind}${isScoreBar ? " is-score-bar" : ""}${l.selected ? " selected" : ""}${isExpanded ? " is-expanded" : ""}${l.awake === false ? " asleep" : ""}`}
+                data-citadel-level={l.kind === "castle" && frame ? resolveRecordedCastleLevel(frame, levelPreviewOverride) : undefined}
                 style={`transform:translate3d(${l.x.toFixed(1)}px,${(l.y - (isAgent && !isScoreBar && labelLiftPx > 0 ? labelLiftPx : 0)).toFixed(1)}px,0) translate(-50%,-100%)`}
                 onClick={() => { if (isAgent) onJumpToSeat(l.id); }}
                 onFocus={() => { if (isAgent) setFocusedLabelId(l.id); }}
@@ -10112,19 +10118,21 @@ export function PrototypeApp() {
   }, [patchState]);
 
   // ── Wave 3 Director Shot Executor, Chronicle, Opening Flight, Day-100 Ceremony, Highlight Reel & Follow POV ──
-  const pushChronicleBeats = useCallback((beats: readonly StoryBeat[]) => {
+  const pushChronicleBeats = useCallback((beats: readonly StoryBeat[], replaceVisible = false) => {
     if (!beats.length) return;
+    const curAgents = frameRef.current?.agents;
+    const named = beats.map((b) => ({ ...b, title: formatAgentMentions(b.title, curAgents), line: formatAgentMentions(b.line, curAgents) }));
     const now = Date.now();
     setChronicleLog((prev) => {
       const seen = new Set(prev.map((b) => b.id));
-      const added = beats.filter((b) => !seen.has(b.id));
+      const added = named.filter((b) => !seen.has(b.id));
       if (!added.length) return prev;
       return [...added, ...prev].slice(0, 120);
     });
     setChronicleVisible((prev) => {
-      const seen = new Set(prev.map((x) => x.beat.id));
-      const next = [...prev.filter((x) => x.expiresAt > now)];
-      for (const b of beats) {
+      const next = replaceVisible ? [] : [...prev.filter((x) => x.expiresAt > now)];
+      const seen = new Set(next.map((x) => x.beat.id));
+      for (const b of named) {
         if (seen.has(b.id)) continue;
         seen.add(b.id);
         next.unshift({ beat: b, expiresAt: now + 7_000 });
@@ -10254,30 +10262,19 @@ export function PrototypeApp() {
   }, []);
 
   useEffect(() => {
-    let revealTimer: number | null = null;
-    const scheduleWelcomeReveal = () => {
-      if (revealTimer != null) return;
-      revealTimer = window.setTimeout(() => {
-        revealTimer = null;
-        setDoorReady(true);
-      }, 400);
-    };
-    const alreadyFinished =
-      getArrivalEvents().some((e) => e.kind === "finish") ||
+    const alreadyRevealed =
+      getArrivalEvents().some((e) => e.kind === "reveal" || e.kind === "finish") ||
       (typeof document !== "undefined" && !document.getElementById("arrival"));
-    if (alreadyFinished && !doorReady) setDoorReady(true);
-    const unsub = onArrivalComplete(() => {
-      if (outsideExplore) scheduleWelcomeReveal();
-      else {
-        setDoorReady(true);
-        if (!initMetaRef.current?.skylineZoom && !entry.pose && !entry.follow && !entry.from) runOpeningFlight();
+    if (alreadyRevealed) setDoorReady(true);
+    const unsubReveal = onArrivalReveal(() => setDoorReady(true));
+    const unsubComplete = onArrivalComplete(() => {
+      setDoorReady(true);
+      if (!outsideExplore && !initMetaRef.current?.skylineZoom && !entry.pose && !entry.follow && !entry.from) {
+        runOpeningFlight();
       }
     });
-    return () => {
-      unsub();
-      if (revealTimer != null) window.clearTimeout(revealTimer);
-    };
-  }, [runOpeningFlight, outsideExplore, doorReady]);
+    return () => { unsubReveal(); unsubComplete(); };
+  }, [runOpeningFlight, outsideExplore]);
 
   const finishLastThoughtCeremony = useCallback((advanceToAct2: boolean) => {
     if (ceremonyTimerRef.current != null) {
@@ -10507,6 +10504,8 @@ export function PrototypeApp() {
           }
         }
       }
+    } else if (Math.abs(deltaDays) > 2) {
+      setChronicleVisible([]);
     } else if (deltaDays > 1 && !reelActiveRef.current) {
       const summary = summarizeSeek(prev, frame);
       if (summary) pushChronicleBeats([summary]);
@@ -10534,12 +10533,14 @@ export function PrototypeApp() {
     const prevD = prevAfterlifeDayRef.current;
     prevAfterlifeDayRef.current = effectiveAfterlifeDay;
     if (prevD == null || effectiveAfterlifeDay <= prevD) return;
-    const beats = deriveMachineBeats(validAfter, prevD, effectiveAfterlifeDay);
+    const directJump = Math.abs(effectiveAfterlifeDay - prevD) > 2;
+    if (directJump) setChronicleVisible([]);
+    const beats = resolveAct2TransitionBeats(validAfter, prevD, effectiveAfterlifeDay, deriveMachineBeats(validAfter, prevD, effectiveAfterlifeDay)).beats;
     if (!beats.length) return;
     const res = stepDirector(directorStateRef.current, { type: "beats", beats }, Date.now());
     directorStateRef.current = res.state;
     setDirectorYieldSec(res.yieldRemainingSec);
-    pushChronicleBeats(res.chronicleBeats);
+    pushChronicleBeats(res.chronicleBeats, directJump);
     soundscape.playStoryBeat(beats[0]!);
     if (
       res.shot &&
@@ -12771,7 +12772,10 @@ export function PrototypeApp() {
       patchState({ view: "city", playing: false, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null,
         selectedCartId: null, splitCompare: false, atmospherePreset: "golden_hour", livingCity: true,
         levelPreviewOverride: null, ...(featuredRun && { sourceId: featuredRun.id, day }) });
-    } else patchState({ playing: false });
+    } else {
+      patchState({ playing: false });
+      if (next === "research") frameResearchCamera(sceneRef.current);
+    }
   };
   const showAtlas = () => { navigate("explore"); openArchiveModal(); };
   const openCity = (runId: string) => {
@@ -12781,8 +12785,10 @@ export function PrototypeApp() {
     else { setAtlasSearch(runId); openArchiveModal(); }
   };
   const studioTool = (open: () => void) => () => { navigate("explore"); open(); };
-  useHomeCamera(screen === "home" && doorReady, sceneRef, canvasRef,
+  useHomeCamera(screen === "home" && !!sceneRef.current, sceneRef, canvasRef,
     () => setScreen("explore"), frame?.sourceId);
+  useResearchTabPreload(shellRef, loadResearchScreen);
+  useEffect(() => { if (screen === "research" && sceneRef.current) frameResearchCamera(sceneRef.current); }, [screen, doorReady]);
   useRoomKeys(navigate, () => {
     if (screen !== "explore") navigate("explore");
     toggleHubSection("citizens");
@@ -12793,7 +12799,7 @@ export function PrototypeApp() {
   const showAfterlifeBanner = false;
 
   return (
-    <div ref={shellRef} data-screen={screen} data-theme={theme} data-lens={state.view} class={`obs-shell has-topnav${state.cinema ? " cinema" : ""}${state.splitCompare ? " split" : ""}${!state.playing && !state.cinema ? " paused" : ""}${effectiveAfterlifeDay != null ? " in-act2" : ""}${hubSection !== null ? " hub-open" : ""}`}>
+    <div ref={shellRef} data-screen={screen} data-theme={theme} data-lens={state.view} data-citadel-level={frame ? resolveRecordedCastleLevel(frame, state.levelPreviewOverride) : undefined} class={`obs-shell has-topnav${state.cinema ? " cinema" : ""}${state.splitCompare ? " split" : ""}${!state.playing && !state.cinema ? " paused" : ""}${effectiveAfterlifeDay != null ? " in-act2" : ""}${hubSection !== null ? " hub-open" : ""}`}>
       {/* Full-Bleed Daylight 3D City Canvas */}
       <div class="obs-stage">
         <canvas ref={canvasRef} class="obs-canvas" />
@@ -13061,7 +13067,7 @@ export function PrototypeApp() {
 
       {/* Minimal Game-UI HUD Overlay (cleanly UNMOUNTED during 4K cinema renders — Opus R1 §4.3!) */}
       {!state.cinema && !cinemaRenderActive && (
-        <div class="obs-hud">
+        <div class="obs-hud" data-citadel-level={frame ? resolveRecordedCastleLevel(frame, state.levelPreviewOverride) : undefined}>
           {!lastThoughtState && (
               <TopNavigationBar screen={screen} navigate={navigate}
                 episode={episode.context}
@@ -13481,19 +13487,7 @@ export function PrototypeApp() {
             const activeRoadId: RoadAppearanceId = state.roadAppearance ?? DEFAULT_ROAD_APPEARANCE;
             const activeRoadMeta = ROAD_APPEARANCES.find((r) => r.id === activeRoadId) ?? ROAD_APPEARANCES[0]!;
             const lvlOverride = state.levelPreviewOverride ?? null;
-            const liveCityMaxLvl = Math.max(
-              1,
-              Math.min(
-                MAX_BUILDING_LEVEL,
-                Math.round(
-                  frame.cityTierLevel ??
-                    Math.max(
-                      frame.castle.level || 1,
-                      ...frame.agents.map((a) => a.maxHouseLevel || 1),
-                    ),
-                ),
-              ),
-            );
+            const liveCityMaxLvl = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(frame.cityTierLevel ?? Math.max(resolveRecordedCastleLevel(frame), ...frame.agents.map((a) => a.maxHouseLevel || 1)))));
             const shownLvl = lvlOverride ?? liveCityMaxLvl;
             const shownMilestone = BUILDING_LEVEL_MILESTONES[shownLvl - 1] ?? BUILDING_LEVEL_MILESTONES[0]!;
             const shownCart = CART_LEVEL_MILESTONES[shownLvl - 1] ?? CART_LEVEL_MILESTONES[0]!;
@@ -13816,18 +13810,7 @@ export function PrototypeApp() {
               onClose={() => patchState({ selectedCartId: null })}
             />
           ) : state.selectedBuilding && frame ? (
-            <BuildingInspectorCard
-              building={state.selectedBuilding}
-              frame={frame}
-              levelPreviewOverride={state.levelPreviewOverride ?? null}
-              onPreviewLevel={(lvl) => selectLevelPreview(lvl)}
-              onFocusBuilding={focusSelectedBuilding}
-              onJumpSeat={jumpToSeat}
-              onInspectPolicy={inspectPolicy}
-              onOpenSettlementInfo={() => setInfoOpen(true)}
-              onOpenBlueprintStudio={openBlueprintStudio}
-              onClose={() => patchState({ selectedBuilding: null })}
-            />
+            <><BuildingInspectorCard building={state.selectedBuilding} frame={frame} levelPreviewOverride={state.levelPreviewOverride ?? null} onPreviewLevel={(lvl) => selectLevelPreview(lvl)} onFocusBuilding={focusSelectedBuilding} onJumpSeat={jumpToSeat} onInspectPolicy={inspectPolicy} onOpenSettlementInfo={() => setInfoOpen(true)} onOpenBlueprintStudio={openBlueprintStudio} onClose={() => patchState({ selectedBuilding: null })} />{isCivicProvenanceBuilding(state.selectedBuilding) && !state.cinema && <MonumentProvenancePopover building={state.selectedBuilding} frame={frame} afterlifeSeries={validAfterlifeSeries} levelPreviewOverride={state.levelPreviewOverride ?? null} onJumpSeat={jumpToSeat} onClose={() => patchState({ selectedBuilding: null })} />}</>
           ) : selectedAgent && frame && !east.collapsed ? (
             <AgentInspectorDrawer act2={effectiveAfterlifeDay != null}
               agent={selectedAgent}
@@ -13933,17 +13916,20 @@ export function PrototypeApp() {
             sharing={shareOpen} available={!catalogSettled || !!featuredRun}/>}
           {screen === "explore" && !archiveOpen && !findingsOpen && !scoresOpen && !hubSection &&
             <ResumeEpisode room={episode} navigate={navigate}/>}
-          {screen === "research" && !findingsOpen && <ResearchScreen theme={theme}
+          {screen === "research" && !findingsOpen && <Suspense fallback={null}><LazyResearchScreen theme={theme}
             onOpenFigure={chapter => { setFigure(chapter); openFindingsModal(); }}
             onOpenModelCities={model => { setAtlasSearch(model); showAtlas(); }}
             onOpenRun={openCity}
             onOpenAct2Run={(id, d) => { openCity(id); setAfterlifeDay(d); selectLens("score"); }}
             onOpenComparison={(a, b) => { openCity(a); setSelectedRivalId(runs.find(r => r.name === b || r.id === b)?.id ?? null); setProductionOpen(true); }}
             onOpenDayLens={(id, d, l, seat) => { openCity(id); setAfterlifeDay(d > 100 ? d : null); patchState({ day: Math.min(100, d), selectedSeat: seat ?? null }); selectLens(l); }}
-            onClose={shareOpen ? undefined : () => navigate("explore")}/>}
+            onClose={shareOpen ? undefined : () => navigate("explore")}
+            onResearchEnter={() => frameResearchCamera(sceneRef.current)}/></Suspense>}
           {screen === "studio" && <StudioRoom camera={sceneRef.current}
-            shot={{ day: effectiveAfterlifeDay ?? frame?.day, era: effectiveAfterlifeDay == null ? "Act I" : "Act II",
-              cityLabel: frame?.runName, atmosphere: state.atmospherePreset, lens: state.view, cameraPreset: state.zoom }}
+            shot={{ runId: frame?.sourceId, day: effectiveAfterlifeDay ?? frame?.day, era: effectiveAfterlifeDay == null ? "Act I" : "Act II",
+              cityLabel: frame?.runName, atmosphere: state.atmospherePreset, lens: state.view, activeLens: state.view,
+              selectedAgent: state.selectedSeat, selectedAgentLabel: state.selectedSeat ? agentName(state.selectedSeat) : null, cameraPreset: state.zoom }}
+            onReturnToExplore={() => navigate("explore")}
             onOpenDirector={studioTool(() => { setModeClean("director"); if (!state.playing) togglePlayback(); })}
             onOpenBlueprint={studioTool(() => openBlueprintStudio(null))}
             onOpenCityCraft={studioTool(() => { patchState({ selectedSeat: null, selectedBuilding: null, selectedCartId: null }); setCraftOpen(true); })}

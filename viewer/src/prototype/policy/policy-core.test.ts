@@ -3,7 +3,7 @@ import type { ObserverEvent } from "../../events.gen";
 import type { Run } from "../../load";
 import type { Manifest, Snapshot } from "../../types";
 import { buildFrameFromRealDay } from "../run-adapter";
-import { CURRENT_FRAME_SCHEMA_VERSION, type ResearchDayFrame } from "../types";
+import { CURRENT_FRAME_SCHEMA_VERSION, type PolicyRecord, type ResearchDayFrame } from "../types";
 import { extractAgentWakeTrace, mergeCircuitEvidenceIntoTrace } from "../wake-trace";
 import {
   computeDialScreenMultipliers,
@@ -16,9 +16,13 @@ import {
 import { compilePolicyCircuit, normalizePolicyId } from "./policy-compiler";
 import {
   buildDayPolicyEvidenceIndex,
+  collectCrossAgentPeers,
   findConfirmedCartLegsForPolicy,
+  isCrossAgentPolicy,
+  isDistinctPeerSeat,
   summarizeAgentPolicyEvidence,
 } from "./policy-evidence";
+import { describePolicy } from "./policy-sentence";
 
 interface NodeFsLike {
   existsSync(p: string): boolean;
@@ -471,6 +475,168 @@ describe("Sprint 3 Policy Core: Compiler, Evidence Joiner & ME Dials", () => {
       const e0 = Number(m[1]);
       const e1 = Number(m[2]);
       expect(e0, `GLSL smoothstep(${e0}, ${e1}, ...) must have edge0 < edge1`).toBeLessThan(e1);
+    }
+  });
+
+  it("never counts self-targeted, Citadel, Harbor, or N=1 solo policies as cross-agent, while keeping N>=2 distinct peers", () => {
+    const soloSeat = "Agent-1";
+    const soloSeats = [soloSeat];
+    const duoSeats = ["Agent-1", "Agent-2"];
+
+    const soloPolicies: PolicyRecord[] = [
+      // Self-targeted give + tell
+      {
+        id: "p1",
+        seat: soloSeat,
+        name: "self_loop",
+        version: 1,
+        orderIndex: 0,
+        whenText: "coin > 0",
+        doText: "give self 5 bread",
+        elseText: "",
+        paused: false,
+        firedToday: 1,
+        refusedToday: 0,
+        loopPassesToday: 0,
+        outcomeToday: "applied" as const,
+        inwardSignals: [{ ownerSeat: soloSeat, signalName: "ready", mode: "sig" as const, valueText: "on" }],
+        outwardBroadcasts: [{ kind: "tell" as const, name: "tell", targetSeats: [soloSeat], summary: "tell self" }],
+        actions: [{ verb: "give", targetSeat: soloSeat, good: "bread", qty: 5, summary: "give self 5 bread", executedToday: true }],
+      },
+      // Citadel delivery with targetSeat="castle" in both legacy action and circuit op
+      {
+        id: "p2",
+        seat: soloSeat,
+        name: "deliver_citadel",
+        version: 1,
+        orderIndex: 1,
+        whenText: "furniture > 0",
+        doText: "deliver 4 furniture to castle",
+        elseText: "",
+        paused: false,
+        firedToday: 1,
+        refusedToday: 0,
+        loopPassesToday: 0,
+        outcomeToday: "applied" as const,
+        inwardSignals: [],
+        outwardBroadcasts: [{ kind: "signal" as const, name: "ship", targetSeats: ["castle", "harbor"], summary: "notify" }],
+        actions: [{ verb: "deliver", targetSeat: "castle", good: "furniture", qty: 4, summary: "deliver 4 furniture to castle", executedToday: true }],
+        circuit: {
+          schemaVersion: 1,
+          policyId: "p2",
+          ownerSeat: soloSeat,
+          version: 1,
+          orderIndex: 1,
+          paused: false,
+          glyphCoverage: 1,
+          trigger: { kind: "always" as const },
+          thenBranch: [
+            { stepIndex: 0, verb: "deliver", targetKind: "castle" as const, targetSeat: "castle", good: "furniture", qty: 4 },
+            { stepIndex: 1, verb: "sell", targetKind: "harbor" as const, targetSeat: "harbor", good: "wine", qty: 3 },
+          ],
+          elseBranch: [],
+          evidence: [],
+          firingHistory: [],
+        },
+      },
+      // Even a stray other-seat reference MUST NOT count as cross-agent when N <= 1
+      {
+        id: "p3",
+        seat: soloSeat,
+        name: "stray_ref_solo",
+        version: 1,
+        orderIndex: 2,
+        whenText: "always",
+        doText: "give Agent-2 1 wood",
+        elseText: "",
+        paused: false,
+        firedToday: 0,
+        refusedToday: 0,
+        loopPassesToday: 0,
+        outcomeToday: "idle" as const,
+        inwardSignals: [],
+        outwardBroadcasts: [],
+        actions: [{ verb: "give", targetSeat: "Agent-2", good: "wood", qty: 1, summary: "give Agent-2 1 wood", executedToday: false }],
+      },
+    ];
+
+    // Solo N=1: strictly 0 cross-agent policies!
+    expect(soloPolicies.filter((p) => isCrossAgentPolicy(p, soloSeats))).toHaveLength(0);
+    expect(soloPolicies.filter((p) => isCrossAgentPolicy(p, 1))).toHaveLength(0);
+    for (const p of soloPolicies) {
+      expect(collectCrossAgentPeers(p, soloSeats)).toEqual([]);
+      expect(collectCrossAgentPeers(p, 1)).toEqual([]);
+    }
+
+    // Castle/harbor/self are never distinct peer seats even when N >= 2
+    expect(isDistinctPeerSeat("castle", soloSeat, duoSeats)).toBe(false);
+    expect(isDistinctPeerSeat("harbor", soloSeat, duoSeats)).toBe(false);
+    expect(isDistinctPeerSeat("citadel", soloSeat, duoSeats)).toBe(false);
+    expect(isDistinctPeerSeat(soloSeat, soloSeat, duoSeats)).toBe(false);
+    expect(isDistinctPeerSeat("Agent-2", soloSeat, soloSeats)).toBe(false);
+    expect(isDistinctPeerSeat("Agent-2", soloSeat, duoSeats)).toBe(true);
+
+    // N >= 2: Citadel/Harbor and self policies remain non-cross-agent, while true peer transfer IS cross-agent
+    expect(isCrossAgentPolicy(soloPolicies[0]!, duoSeats)).toBe(false);
+    expect(isCrossAgentPolicy(soloPolicies[1]!, duoSeats)).toBe(false);
+    expect(isCrossAgentPolicy(soloPolicies[2]!, duoSeats)).toBe(true);
+    expect(collectCrossAgentPeers(soloPolicies[2]!, duoSeats)).toEqual(["Agent-2"]);
+
+    // Plain-English sentence target for Citadel delivery must resolve to citadel, never seat:"castle"
+    const deliverSentence = describePolicy(soloPolicies[1]!, 5, (s) => s);
+    expect(deliverSentence.target).toEqual({ kind: "citadel" });
+    expect(deliverSentence.actionSteps[0]?.targetSeat).toBeUndefined();
+    expect(deliverSentence.actionSteps[1]?.targetSeat).toBeUndefined();
+
+    // Real adapter frame build for a solo N=1 snapshot produces 0 cross-agent policies
+    const soloManifest = {
+      name: "astra63-contrib-solo-01-a",
+      seats: [soloSeat],
+      days: 1,
+    } as unknown as Manifest;
+    const soloSnap = {
+      day: 1,
+      seats: {
+        [soloSeat]: {
+          coin: 500,
+          stock: { bread: 20, furniture: 10, wine: 10 },
+          buildings: [],
+          auto: {
+            awake: false,
+            machine: {
+              policy_order: ["p_deliver", "p_sell", "p_self_tell"],
+              policies: {
+                p_deliver: { id: "p_deliver", name: "deliver_citadel", when: true, do: [["deliver", "o1", "furniture", 4]] },
+                p_sell: { id: "p_sell", name: "sell_harbor", when: true, do: [["sell", "t1", "wine", 3]] },
+                p_self_tell: { id: "p_self_tell", name: "self_note", when: true, do: [["tell", soloSeat, "note"], ["give", soloSeat, "bread", 2]] },
+              },
+            },
+          },
+        },
+      },
+      orders: {},
+      listings: {},
+      messages: {},
+    } as unknown as Snapshot;
+    const soloFrame = buildFrameFromRealDay(
+      "astra63-contrib-solo-01-a",
+      "astra63-contrib-solo-01-a",
+      { manifest: soloManifest, summary: [] } as unknown as Run,
+      1,
+      soloSnap,
+      null,
+      [],
+      null,
+    );
+    const frameSeats = soloFrame.agents.map((a) => a.seat);
+    expect(frameSeats).toHaveLength(1);
+    const soloCrossCount = soloFrame.agents[0]!.policies.filter((p) => isCrossAgentPolicy(p, frameSeats)).length;
+    expect(soloCrossCount).toBe(0);
+    // Outward broadcasts must not record self as a target seat
+    for (const p of soloFrame.agents[0]!.policies) {
+      for (const b of p.outwardBroadcasts) {
+        expect(b.targetSeats).not.toContain(soloSeat);
+      }
     }
   });
 });

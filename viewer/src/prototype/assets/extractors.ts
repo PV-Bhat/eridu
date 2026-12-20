@@ -3,11 +3,11 @@ import {
   BufferAttribute,
   BufferGeometry,
   CylinderGeometry,
-  ConeGeometry,
-  DodecahedronGeometry,
-  IcosahedronGeometry,
 } from "three";
-import { buildProduction } from "./workshops";
+import { buildTreeCypress, buildTreeBroadleaf, buildRockOutcrop } from "./mediterranean-trees";
+export { buildTreeCypress, buildTreeBroadleaf, buildRockOutcrop, buildDecorParkGarden } from "./mediterranean-trees";
+export { buildStonePine } from "./mediterranean-trees";
+import { buildProduction, colonnade, inhabitedRange, tiledRange, centeredBox } from "./workshops";
 import { parcelSeed, type Masonry } from "../masonry";
 import { MeshComposer, PALETTE, PORT, PortBuilding, type Point } from "./builder";
 import type { AssetBundle, AssetRegistry } from "./types";
@@ -1749,90 +1749,6 @@ function buildAgentMeeple(): AssetBundle {
   };
 }
 
-/** Open-ended tapered bark trunk/bough segment (ONLY 10 tris for 5-sided cylinder — zero hidden interior end caps!). */
-function addBarkLimb(
-  c: MeshComposer,
-  rTop: number,
-  rBot: number,
-  h: number,
-  segs: number,
-  colorHex: number,
-  x: number,
-  y: number,
-  z: number,
-  rx = 0,
-  ry = 0,
-  rz = 0,
-  centered = false,
-): void {
-  const g = new CylinderGeometry(rTop, rBot, h, segs, 1, true);
-  if (!centered) g.translate(0, h / 2, 0);
-  c.addGeometry(g, colorHex, { x, y, z, rx, ry, rz }, { bottom: 0.78, top: 1.02, jitter: 0.03 });
-  g.dispose();
-}
-
-
-/** Position-based displacement keeps duplicated edges of flat-shaded facets welded. */
-function weather(src: BufferGeometry, seed: number, strength: number) {
-  const pos=src.getAttribute("position");
-  for(let i=0;i<pos.count;i++) {
-    const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
-    const value = Math.sin(17*x+37*y+11*z+seed*3.1)*0.56 + Math.cos(7*x-9*y+19*z+seed)*0.44;
-    const k=1+strength*value;
-    pos.setXYZ(i,x*k,y*(1+strength*value*0.68),z*k);
-  }
-  return src;
-}
-
-function lobe(c:MeshComposer, seed:number, x:number,y:number,z:number, rx:number,ry:number,rz:number, hex:number) {
-  const g=weather(new IcosahedronGeometry(1,0),seed,0.17);
-  c.addGeometry(g,hex,{x,y,z,sx:rx,sy:ry,sz:rz,ry:seed*1.72},{bottom:0.72,top:1.13,jitter:0.063});
-  g.dispose();
-}
-
-/** The inner branches receive less skylight, while the top faces pick up warm sun. */
-function canopy(c: MeshComposer, bottom: number, top: number, radius: number): BufferGeometry {
-  const geo=c.build(), pos=geo.getAttribute("position"), color=geo.getAttribute("color");
-  for(let i=0;i<pos.count;i++) {
-    const t=Math.max(0,Math.min(1,(pos.getY(i)-bottom)/(top-bottom)));
-    const edge=Math.min(1,Math.hypot(pos.getX(i),pos.getZ(i))/radius);
-    const light=0.59+0.29*edge+0.37*t;
-    color.setXYZ(i,color.getX(i)*light*(0.95+0.23*t),color.getY(i)*light,color.getZ(i)*light*(1.09-0.18*t));
-  }
-  return geo;
-}
-
-// Cedar board grain runs along U. Project the trunk length onto that axis.
-function trunk(b: MeshComposer): BufferGeometry {
-  const geo=b.build(), uv=geo.getAttribute("uv"), pos=geo.getAttribute("position");
-  for (let i=0;i<uv.count;i++) uv.setXY(i,pos.getY(i)*0.23,uv.getX(i)*0.42+0.43);
-  return geo;
-}
-
-function buildTreeCypress(): AssetBundle {
-  const b=new MeshComposer(), c=new MeshComposer();
-  addBarkLimb(b,0.11,0.22,0.83,5,0x76513a,0,0,0);
-  addBarkLimb(b,0.049,0.12,2.38,5,0x714832,0,0.81,0);
-  // Two overlapping, unevenly waisted cones. Pull the bottom ring inward
-  // so neither skirt presents a hard horizontal ledge against the sky.
-  for(let k=0;k<2;k++) {
-    const g=new ConeGeometry(1,2,8,3);
-    const pos=g.getAttribute("position");
-    for(let i=0;i<pos.count;i++) {
-      const t=(pos.getY(i)+1)*0.5;
-      const a=pos.getX(i), z=pos.getZ(i);
-      const waist=t<0.1?0.48:t<0.5?1.32:(k===0?2.16:1.62);
-      pos.setXYZ(i,a*waist+0.07*t, t*2-1+(a*z)*0.11,z*waist-0.04*t);
-    }
-    weather(g,7+k,0.105);
-    c.addGeometry(g,k===0?0x405737:0x435f3b,{
-      x:k*0.035,y:k===0?2.54:3.85,z:0,sx:k===0?0.79:0.607,sy:k===0?1.76:1.59,sz:k===0?0.73:0.57,ry:0.46*k,
-    });
-    g.dispose();
-  }
-  return {id:"treeCypress",body:trunk(b),roof:canopy(c,0.7,5.6,0.82),bounds:{width:1.8,depth:1.8,height:5.6}};
-}
-
 /** A broken dry-stone return, herbs and a pair of low terrace beds.
  * The orchard trees beside it are supplied by the existing species pools. */
 export function pastureEdge(m: Masonry,x:number,z:number,yaw:number,ground:(x:number,z:number)=>number,size=1) {
@@ -1859,65 +1775,6 @@ export function pastureEdge(m: Masonry,x:number,z:number,yaw:number,ground:(x:nu
     for(const dir of [-1,1])bed(dir*1.8,-.52,.12,.87,.13,PORT.cedar);
     for(const h of [.31,.65])bed(0,-.52,3.72,.092,.09,0x996036,h);
   }
-}
-
-export function buildStonePine(): AssetBundle {
-  const b=new MeshComposer(), c=new MeshComposer();
-  addBarkLimb(b,0.105,0.212,3.98,5,0x815438,0,0,0,0.02,0,0.028);
-  for(let j=0;j<3;j++) {
-    const a=j*2*Math.PI/3;
-    addBarkLimb(b,0.043,0.109,1.22,4,0x85563c,-0.09,3.12,0.07,0.86,a);
-    lobe(c,j+2,Math.sin(a)*0.89,4.24+j*0.084,Math.cos(a)*0.85,1.37,0.69,1.31,0x56683f);
-  }
-  lobe(c,9,-0.12,4.7,0.08,1.57,0.76,1.56,0x637b44);
-  lobe(c,15,-0.71,4.48,0.66,1.16,0.65,1.18,0x617b48);
-  return {id:"treeStonePine",body:trunk(b),roof:canopy(c,3.56,5.6,2.1),bounds:{width:4.8,depth:4.8,height:5.6}};
-}
-
-function buildTreeBroadleaf(): AssetBundle {
-  const b=new MeshComposer(), c=new MeshComposer();
-  addBarkLimb(b,0.19,0.31,0.94,5,0x74513c,0,0,0,0,0,0.14);
-  addBarkLimb(b,0.136,0.21,1.12,5,0x84634c,-0.126,0.86,0,0.08,0,-0.25);
-  for(let j=0;j<3;j++) {
-    const a=0.36+j*Math.PI*2/3;
-    addBarkLimb(b,0.063,0.134,1.27,5,0x79604a,0.1,1.76,0.07,0.74,a);
-    lobe(c,j+21,0.04+Math.sin(a)*0.84,2.89+j*0.11,Math.cos(a)*0.81,1.024,1.09,1.03,0x7e8b5a);
-  }
-  lobe(c,29,0.1,3.71,0.04,1.19,1.034,1.13,0x909e70);
-  return {id:"treeBroadleaf",body:trunk(b),roof:canopy(c,1.88,4.8,1.78),bounds:{width:3.8,depth:3.8,height:4.8}};
-}
-
-function buildRockOutcrop(): AssetBundle {
-  const b=new MeshComposer();
-  // Each rock has its own bearing and fracture pattern. Seat the actual lowest
-  // displaced point, not the centre of its undeformed bounding sphere.
-  for(const [x,z,r,flat,seed] of [[-0.63,-0.26,1.78,0.77,3],[1.08,-0.27,1.19,0.69,8],[0.48,1.07,0.89,0.63,13]] as const) {
-    const g=weather(new DodecahedronGeometry(1,0),seed,0.168);
-    g.rotateZ(seed*0.35).rotateY(seed*0.77);
-    g.scale(r,r*flat,r*0.88);
-    g.computeBoundingBox();
-    b.addGeometry(g,0xb9ae98,{x,y:-0.15-g.boundingBox!.min.y,z},{bottom:0.6,top:1.12,jitter:0.07});
-    g.dispose();
-  }
-  const geo=b.build(), pos=geo.getAttribute("position"), color=geo.getAttribute("color");
-  for(let i=0;i<pos.count;i++) {
-    const y=pos.getY(i), x=pos.getX(i), z=pos.getZ(i);
-    const crevice=Math.exp(-((x-0.49)**2*4+(z+0.16)**2*0.53));
-    const k=1-0.36*crevice*Math.max(0,1-y/2.1);
-    color.setXYZ(i,color.getX(i)*k,color.getY(i)*k,color.getZ(i)*k);
-  }
-  // Tufts at the foot of the coast-facing fractures share the foliage batch.
-  const skirt=new MeshComposer();
-  for(const [x,z] of [[-1.42,0.87],[-1.27,0.89],[-0.58,1.1],[1.39,0.68],[1.7,0.51],[0.83,1.45]] as const) {
-    for(let i=0;i<5;i++) {
-      const t=i*2.4+x, dx=Math.sin(t), dz=Math.cos(t);
-      const tx=x+dx*0.1, tz=z+dz*0.074, color=i%2 ? 0x92964d : 0x788143;
-      const a:Point=[tx-dz*0.065,-0.05,tz+dx*0.065], b:Point=[tx+dz*0.065,-0.05,tz-dx*0.065];
-      const tip:Point=[tx+dx*0.19,0.19+0.12*Math.sin(5.2*t)+i*0.021,tz+dz*0.19];
-      skirt.face(color,a,b,tip).face(color,tip,b,a);
-    }
-  }
-  return {id:"rockOutcrop",body:geo,roof:skirt.build(),bounds:{width:5.2,depth:4.4,height:2.8}};
 }
 
 function buildStockpileYard(): AssetBundle {
@@ -2136,86 +1993,6 @@ function addSelectionMarker(
     void y2;
     void z1;
   }
-}
-
-/**
- * 1. Caesar IV Manicured Courtyard Park (`decorParkGarden`, 3.8 × 3.8 × 2.4):
- *    Honed travertine & limestone curb with 4-way cardinal gate bollards, clipped boxwood hedges,
- *    lush emerald lawn, warm stone cross-paths, 4 stone-edged organic rose & marigold beds,
- *    central carved travertine & burnished-bronze sundial urn, and 4 slender Italian cypresses!
- */
-export function buildDecorParkGarden(): AssetBundle {
-  const b = new MeshComposer();
-
-  // Honed travertine & limestone perimeter curb + lush manicured emerald lawn
-  b.box(3.72, 0.14, 3.72, PALETTE.stoneLight, 0, 0, 0);
-  b.box(3.48, 0.08, 3.48, ACCENT.lawnBright, 0, 0.10, 0);
-
-  // Warm travertine cross-paths (split E/W wings so cross-paths never Z-fight at center!) + central octagonal court
-  b.box(0.68, 0.05, 3.56, ACCENT.travertine, 0, 0.16, 0);
-  b.box(1.44, 0.05, 0.68, ACCENT.travertine, -1.06, 0.16, 0);
-  b.box(1.44, 0.05, 0.68, ACCENT.travertine, 1.06, 0.16, 0);
-  b.cyl(0.76, 0.80, 0.07, 8, PALETTE.stoneLight, 0, 0.16, 0, 0, Math.PI / 8);
-  b.cyl(0.62, 0.64, 0.04, 8, ACCENT.travertine, 0, 0.23, 0, 0, Math.PI / 8);
-
-  // Sculpted multi-tuft boxwood hedgerow perimeter with 4 crisp cardinal openings & limestone gate bollards!
-  const hY = 0.18;
-  for (const s of [-1, 1]) {
-    for (const seg of [-1.06, 1.06]) {
-      addSculptedHedgeRow(b, seg, hY, s * 1.60, 1.14, 0.28, 0.40, { maxTufts: 3, bright: s > 0 });
-      addSculptedHedgeRow(b, s * 1.60, hY, seg, 0.28, 1.14, 0.40, { maxTufts: 3, bright: seg > 0 });
-    }
-    // Carved limestone gate bollards with beveled travertine caps on N/S AND E/W entries!
-    for (const [bx, bz] of [
-      [s * 0.44, 1.62],
-      [s * 0.44, -1.62],
-      [1.62, s * 0.44],
-      [-1.62, s * 0.44],
-    ] as const) {
-      b.box(0.17, 0.42, 0.17, PALETTE.stoneLight, bx, 0.14, bz);
-      b.box(0.21, 0.06, 0.21, ACCENT.travertine, bx, 0.54, bz);
-    }
-  }
-
-  // 4 Quadrant Stone-Edged Organic Flower Beds (soft olive foliage + rounded rose & marigold blooms!) + 4 Corner Cypresses
-  const quads: readonly [number, number, number][] = [
-    [-0.96, -0.96, 0],
-    [0.96, -0.96, 1],
-    [-0.96, 0.96, 2],
-    [0.96, 0.96, 3],
-  ];
-  for (const [qx, qz, idx] of quads) {
-    // Low limestone flowerbed edging + rich garden loam
-    b.box(0.92, 0.09, 0.92, PALETTE.stoneLight, qx, 0.14, qz);
-    b.box(0.78, 0.08, 0.78, PALETTE.soilDark, qx, 0.17, qz);
-    const colA = idx % 2 === 0 ? ACCENT.flowerRose : ACCENT.flowerMarigold;
-    const colB = idx % 2 === 0 ? ACCENT.flowerMarigold : ACCENT.flowerRose;
-    // Soft rounded botanical foliage cushion crowned with delicate organic floral clusters (ZERO spiky dodecas!)
-    addOrganicLeafCluster(b, 0.34, 0.20, 0.34, 6, ACCENT.oliveLeaf, qx, 0.23, qz, idx * 1.3, 0.72);
-    addOrganicLeafCluster(b, 0.16, 0.15, 0.16, 5, colA, qx - 0.16, 0.28, qz - 0.14, idx + 0.4, 0.62);
-    addOrganicLeafCluster(b, 0.15, 0.14, 0.15, 5, colB, qx + 0.16, 0.28, qz + 0.14, idx + 1.1, 0.62);
-    addOrganicLeafCluster(b, 0.14, 0.13, 0.14, 5, colA, qx + 0.15, 0.27, qz - 0.15, idx + 1.8, 0.60);
-    addOrganicLeafCluster(b, 0.14, 0.13, 0.14, 5, colB, qx - 0.15, 0.27, qz + 0.15, idx + 2.5, 0.60);
-
-    // Tall slender Italian cypress tucked cleanly into each outer garden corner (maxY ~2.30 <= 2.4!)
-    addCypressTree(b, qx * 1.24, 0.16, qz * 1.24, 0.40);
-  }
-
-  // Central Classical Travertine & Burnished-Bronze Garden Sundial Urn (harmonized with decorFountainPlaza!)
-  b.cyl(0.32, 0.40, 0.16, 8, PALETTE.stoneLight, 0, 0.23, 0);
-  b.cyl(0.16, 0.22, 0.46, 10, ACCENT.travertine, 0, 0.39, 0);
-  b.cyl(0.22, 0.18, 0.07, 10, ACCENT.bronzeDark, 0, 0.84, 0);
-  b.cyl(0.36, 0.20, 0.20, 10, PALETTE.brass, 0, 0.90, 0);
-  b.cyl(0.38, 0.36, 0.04, 10, ACCENT.brassBright, 0, 1.09, 0);
-  // Horizontal bronze sundial dial plate & crisp triangular gnomon fin
-  b.cyl(0.28, 0.28, 0.035, 10, ACCENT.bronzeDark, 0, 1.12, 0);
-  addWedge(b, 0.04, 0.24, 0.26, ACCENT.brassBright, 0, 1.15, 0, 0);
-
-  return {
-    id: "decorParkGarden",
-    body: b.build(),
-    bounds: { width: 3.8, depth: 3.8, height: 2.4 },
-  };
 }
 
 /**
@@ -3836,66 +3613,149 @@ function buildMacellum() {
 }
 
 /** The horrea face an open loading court. The working crane stands clear of both eaves. */
+// The beacon effect in riverfront.place() uses these *unscaled* pier-local
+// coordinates. Nothing opaque crosses the lantern between sill and lintel.
+function pharos(p:PortBuilding,base:number,tier:number) {
+  const b=p.body, imperial=tier===10, lit=tier>=7;
+  const x=imperial?-4.22:-4.18, z=imperial?-2.48:-2.42;
+  const sill=imperial?7.14:lit?5.8:tier===4?4.72:3.85;
+  const lintel=imperial?8.56:lit?7:sill+.974;
+  const radius=imperial?1.31:lit?1.166:tier===4?1.044:.795;
+  const at=(i:number,r:number,y:number):Point=>[x+Math.sin(i*Math.PI/4)*r,y,z+Math.cos(i*Math.PI/4)*r];
+  function drum(y:number,upper:number,lo:number,hi:number,color:number,cap=false) {
+    for(let i=0;i<8;i++) {
+      const a=at(i,hi,upper),c=at(i+1,hi,upper);
+      b.face(color,at(i,lo,y),at(i+1,lo,y),c,a);
+      if(cap)b.face(color,[x,upper,z],a,c);
+    }
+  }
+  const landing=base+(sill-base)*.55;
+  const wide=radius*.958,neck=radius*.72;
+  b.box(wide*2,.227,wide*2,PORT.base,x,base,z);
+  b.box(wide*1.88,landing-base-.19,wide*1.88,PORT.stone,x,base+.19,z);
+  b.box(wide*1.99,.155,wide*1.99,PORT.lapis,x,landing-.18,z);
+  b.box(radius*2,.131,radius*2,PORT.cornice,x,landing-.052,z);
+  drum(landing+.07,sill-.314,wide*.91,neck,0xe6ca96);
+  drum(sill-.315,sill-.21,neck,radius*.98,PORT.shade);
+  drum(sill-.21,sill-.084,radius*.98,radius*.98,PORT.lapis);
+  drum(sill-.084,sill,radius,radius,PORT.cornice,true);
+  for(let side=0;side<4;side++) {
+    const a=side*Math.PI/2,s=Math.sin(a),c=Math.cos(a),r=wide*.94;
+    const px=x+s*r,pz=z+c*r;
+    const height=landing-base;
+    p.panel(px+s*.012,base+.48,pz+c*.012,r*.45,height*.535,PALETTE.windowGlass,a);
+    b.box(r*.648,.11,.158,PORT.shade,px,base+.39,pz,a);
+    if(tier>=4) {
+      p.arch(px,base+.48+height*.535,pz,r*.229,.154,a,5,false);
+      for(const dir of [-1,1]) {
+        b.box(.139,height-.394,.132,PORT.shade,px+c*r*.886*dir,base+.219,pz-s*r*.886*dir,a);
+      }
+    }
+  }
+  for(let i=0;i<8;i++) {
+    const a=(i+.5)*Math.PI/4;
+    const [px,,pz]=at(i+.5,wide*.788,0);
+    if(tier>=4||i%2===0) {
+      const hh=(sill-landing)*.391;
+      centeredBox(b,.167,hh,.093,PORT.recess,px,landing+(sill-landing)*.442,pz,-.055,a);
+    }
+    const [cx,,cz]=at(i+.5,lit?(imperial?1.043:.961):radius*.769,0);
+    if(lit)p.column(cx,sill,cz,lintel-sill,imperial?.104:.094,imperial);
+    else if(i%2===0)b.box(.145,lintel-sill,.145,PORT.stone,cx,sill,cz,a);
+  }
+  if(!lit) {
+    b.cyl(.285,.173,.458,6,PORT.bronze,x,sill,z);
+    b.dome(.232,6,PALETTE.hearthGlow,x,sill+.444,z);
+  }
+  drum(lintel,lintel+.137,radius,radius,PORT.cornice,true);
+  drum(lintel+.137,lintel+.21,radius,radius*.948,PORT.bronze,true);
+  const y=lintel+.21,crown=p.h-.434, rise=crown-y;
+  // A segmented copper cap with raised standing seams. Each rib follows
+  // precisely the same profile as the panels below it.
+  for(let i=0;i<8;i++) {
+    const n=lit?5:3;
+    const point=(j:number,k:number,lift=0):Point=>{
+      const a=k/n*1.426;
+      return at(j,Math.cos(a)*radius*.936+lift,y+rise*Math.sin(a)+lift);
+    };
+    for(let j=0;j<n;j++) {
+      b.face(i%2?0x38766e:PORT.patina,point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1));
+      if(lit) for(const side of [-1,1]) {
+        const a=point(i+side*.044,j),c=point(i+side*.044,j+1),k=point(i,j,.041),l=point(i,j+1,.041);
+        if(side>0)b.face(PORT.gilt,k,a,c,l);
+        else b.face(PORT.bronze,a,k,l,c);
+      }
+    }
+  }
+  b.cyl(.112,.209,.154,8,PORT.bronze,x,crown-.042,z);
+  b.cone(.125,.318,8,PORT.gilt,x,crown+.11,z);
+}
+
 export function buildHorrea(id:string,w:number,d:number,h:number):AssetBundle {
-  const p=new PortBuilding(id,w,d,h), b=p.body, r=p.roof;
-  const high = id==="harborL10", base=0.36;
-  b.box(w*0.985,base,d*0.985,PORT.base);
-  const height=h*0.53;
-  for(const s of [-1,1]) {
-    const x=s*w*0.346, z=-d*0.076;
-    b.box(w*0.224,height,d*0.64,0xd5a377,x,base,z);
-    b.box(w*0.25,0.19,d*0.68,PORT.cornice,x,base+height,z);
-    r.gableRoof(d*0.72,1.12,w*0.265,PORT.white,x,base+height+0.19,z,Math.PI/2);
-    p.door(x,base,d*0.244,w*0.115,2.23);
-    for(let i=0;i<3;i++) {
-      const tz=z+(i-1)*d*0.193;
-      p.panel(s*w*0.459,base+height*0.49,tz,0.69,0.95,PORT.recess,s*Math.PI/2);
-      if(high) p.column(s*w*0.218,base,tz,height,0.15,true);
-    }
+  const p=new PortBuilding(id,w,d,h),b=p.body;
+  const level=Number(id.split("L")[1]??1), early=level===1, grand=level>=7;
+  const base=.422, hall={x:w*.123,z:-d*.144,w:w*.588,d:d*.477};
+  const eaves=early?3.381:level===4?4.561:level===7?4.948:5.687;
+  b.box(w*.99,base-.093,d*.984,0x897259);
+  b.box(w*.994,.093,d*.991,PORT.base,0,base-.093);
+  // Boardwalk on the river side, ashlar quay on the inland side.
+  for(let i=0;i<18;i++) {
+    const z=d*.976*(i/18-.5),end=z+d*.053;
+    b.face(i%3===0?0x935e3b:0xaf8055,[-w*.49,base+.005,z],[-w*.49,base+.005,end],
+      [-w*.188,base+.005,end],[-w*.188,base+.005,z]);
   }
-  const pitch=w*0.144;
-  for(let i=0;i<4;i++) {
-    b.box(0.29,1.72,0.36,PORT.stone,(i-1.5)*pitch,base,-d*0.19);
-    if(i<3) p.arch((i-1)*pitch,base+1.72,-d*0.19,pitch/2.42,0.36,0,5);
-  }
-  b.box(w*0.48,height*0.7,d*0.143,PORT.ochre,0,base,-d*0.354);
-  const top=base+1.72+pitch*0.52;
-  b.box(w*0.49,0.18,d*0.305,PORT.shade,0,top,-d*0.307);
-  r.gableRoof(w*0.49,0.82,d*0.34,PORT.white,0,top+0.18,-d*0.307);
-  // Ashlar quoins, raised loading bays and mooring posts articulate the quay.
-  for(const s of [-1,1]) {
-    const x=s*w*0.346, front=d*0.144;
-    b.box(w*0.242,0.24,d*0.659,PORT.shade,x,base,-d*0.076);
-    b.box(w*0.242,0.154,d*0.67,PORT.stone,x,base+height*0.72,-d*0.076);
+  inhabitedRange(p,hall,base,eaves,{floors:early?1:2,bays:grand?4:early?2:3,
+    returns:grand?3:early?1:2,entry:true,rearDoor:grand,color:0xe6b77d,
+    shutters:0x35675e,accent:grand?PORT.lapis:PORT.cedar,compact:!grand,pilasters:grand});
+  tiledRange(p,hall,eaves,eaves+(early?.994:1.273),level===4?2:0,!grand);
+  const porch=early?eaves-.112:(eaves+base)/2;
+  colonnade(p,hall,0,base,porch,hall.w*.824,1.08,early?2:3,true,level===10);
+  if(grand) {
+    colonnade(p,hall,2,base,porch,hall.w*.848,.885,3,true);
     for(const dir of [-1,1]) {
-      b.box(0.17,height,0.24,PORT.stone,x+dir*w*0.104,base,front);
-      b.cyl(0.124,0.155,0.33,6,PORT.bronze,s*w*0.408,base,d*(0.375+dir*0.064));
+      const x=hall.x+dir*hall.w*.341;
+      b.box(.18,.84,.18,PORT.stone,x,porch,hall.z+hall.d/2+.931);
+      b.box(.66,.283,.142,PORT.lapis,x,porch+.52,hall.z+hall.d/2+.931);
     }
-    for (const dz of [-0.31,-0.12,0.07]) {
-      b.box(0.21,height,0.19,PORT.shade,s*w*0.458,base,d*dz);
-    }
-    p.panel(x,base+height*0.79,front+0.013,0.96,0.47,PORT.recess);
-    b.box(1.42,0.12,0.46,PORT.cedar,x,base+height*0.78,front+0.18);
-    b.box(1.34,0.16,0.52,PORT.stone,x,base,front+0.26);
+    b.box(hall.w*.853,.085,.098,PORT.bronze,hall.x,porch+.535,hall.z+hall.d/2+.934);
+    for(let i=0;i<11;i++)b.box(.059,.554,.061,PORT.bronze,hall.x+hall.w*.084*(i-5),porch,hall.z+hall.d/2+.934);
   }
-  for (let i=0;i<5;i++) {
-    const bx=-w*0.30+i%3*0.56, by=base+Math.floor(i/3)*0.49;
-    b.box(0.52,0.48,0.53,0xab7248,bx,by,d*0.326);
-    b.box(0.055,0.48,0.544,PORT.cedar,bx-0.104,by,d*0.326);
-    b.box(0.055,0.48,0.544,PORT.cedar,bx+0.104,by,d*0.326);
+  pharos(p,base,level);
+
+  // The crane's pivot sits in the fork of the mast. Keep the whole sweep
+  // clear of the lighthouse and the eaves of the customs loggia.
+  const mx=-w*.322,mz=d*.273, top=h*.624,reach=w*.207;
+  b.box(.29,top-base,.29,PORT.cedar,mx,base,mz);
+  b.box(.662,.324,.662,PORT.shade,mx,base,mz);
+  b.box(.365,.159,.36,PORT.bronze,mx,top-.264,mz);
+  const arm=new MeshComposer(),jib=early?b:arm;
+  const ax=early?mx:0,ay=early?top:0,az=early?mz:0;
+  jib.box(reach+.81,.174,.205,PORT.cedar,ax+reach/2-.229,ay-.097,az);
+  jib.box(.378,.44,.416,PORT.shade,ax-.446,ay-.398,az);
+  addCenteredBox(jib,.13,Math.hypot(reach*.74,1.12),.132,0x8c5938,ax+reach*.37,ay-.614,az,0,0,-Math.atan2(reach*.74,1.12));
+  jib.box(.042,top*.526,.042,PORT.recess,ax+reach,ay-top*.526,az);
+  const hook=early?0:-top*.526;
+  arm.box(.609,.485,.566,0xb47c4d,early?0:reach,hook-.448);
+  for(const s of [-1,1])arm.box(.056,.496,.58,PORT.cedar,(early?0:reach)+s*.175,hook-.448);
+  const crates=early?2:grand?6:4;
+  for(let i=0;i<crates;i++) {
+    const x=w*.223+.577*(i%3),y=base+.539*Math.floor(i/3),z=d*.35;
+    b.box(.54,.536,.517,0xae7643,x,y,z);
+    for(const s of [-1,1])b.box(.05,.539,.541,PORT.cedar,x+s*.192,y,z);
   }
-  const mast=h-0.45;
-  b.cyl(0.135,0.21,mast-base,6,PORT.cedar,0,base,d*0.286);
-  b.cyl(0.48,0.59,0.43,8,PORT.shade,0,base,d*0.286);
-  b.cyl(0.27,0.27,0.19,8,PORT.bronze,0,mast-0.42,d*0.286);
-  const arm=new MeshComposer();
-  const crane=id!=="harbor";
-  const jib=crane?arm:b, y=crane?0:mast, z=crane?0:d*0.286;
-  addCenteredBox(jib,0.16,Math.hypot(w*0.17,1.55),0.17,PORT.cedar,w*0.085,y-0.86,z,0,0,-Math.atan2(w*0.17,1.55));
-  jib.box(w*0.45,0.23,0.23,PORT.cedar,w*0.071,y-0.18,z);
-  jib.box(0.055,mast*0.59,0.055,PORT.recess,w*0.26,y-mast*0.59,z);
-  arm.box(0.78,0.66,0.69,PORT.cedar,crane?w*0.26:0,crane?-mast*0.59-0.62:-0.62);
-  return p.finish({mode:crane?"swayY":"bobY",pivot:crane?[0,mast,d*0.286]:[w*0.26,mast*0.41,d*0.286],geometry:arm.build()});
+  const bx=w*.403,bz=d*.265;
+  b.cyl(.306,.314,.695,6,0x895133,bx,base,bz);
+  for(const y of [.107,.524])b.cyl(.328,.328,.068,6,PALETTE.iron,bx,base+y,bz);
+  for(let i=0;i<(early?1:3);i++) {
+    const x=w*.056+i*.4;
+    b.cyl(.182,.092,.441,5,PORT.tile,x,base,d*.392);
+    b.cyl(.071,.182,.195,5,0xd78b56,x,base+.44,d*.392);
+  }
+  if(!early)for(const z of [-.04,.138,.416]) {
+    b.box(.246,.803,.242,PORT.cedar,-w*.476,0,z*d);
+    b.box(.265,.106,.261,PORT.bronze,-w*.476,.701,z*d);
+  }
+  return p.finish({mode:early?"bobY":"swayY",pivot:early?[mx+reach,top*.474,mz]:[mx,top,mz],geometry:arm.build()});
 }
 
 /** A standalone gateway uses the same placement envelope as the old bridgehead plinth. */

@@ -24,6 +24,44 @@ const _c = new Color();
 
 export type Point = readonly [number, number, number];
 
+/** Sentinel indicating "use the owning material's default texture" (`aTexLayer = 0.0` on GPU). */
+export const TEX_LAYER_NONE = 0;
+
+/**
+ * 22-layer Roman-Eridu Nano Banana PBR `DataArrayTexture` indices (`NONE: 0`, layers `1..22`),
+ * matching `ROMAN_TEXTURE_STEMS` in `materials/texture-library.ts` (`slice = layer - 1`).
+ *
+ * WebGL2 unbound float vertex attributes default to `0.0`, so `0` (`NONE`) safely inherits
+ * the owning material's default map on every legacy/merged mesh that omits `aTexLayer`.
+ */
+export const TEX_LAYER = {
+  NONE: 0,
+  TRAVERTINE: 1,
+  ROMAN_BRICK: 2,
+  CREAM_STUCCO: 3,
+  OCHRE_STUCCO: 4,
+  FLUTED_TRAVERTINE: 5,
+  HALF_TIMBER: 6,
+  CEDAR_DOOR: 7,
+  TIMBER: 8,
+  TERRACOTTA: 9,
+  TERRACOTTA_OCHRE: 10,
+  TERRACOTTA_CRIMSON: 11,
+  VERDIGRIS: 12,
+  LAPIS_FRIEZE: 13,
+  COURTYARD: 14,
+  FLAGSTONE: 15,
+  QUAY_ASHLAR: 16,
+  LINEN_AWNING: 17,
+  PINE_BARK: 18,
+  FOLIAGE: 19,
+  MEADOW: 20,
+  LOAM: 21,
+  COASTAL_ROCK: 22,
+} as const;
+
+export type TexLayerId = (typeof TEX_LAYER)[keyof typeof TEX_LAYER];
+
 export interface PartTransform {
   x?: number;
   y?: number;
@@ -34,6 +72,8 @@ export interface PartTransform {
   sx?: number;
   sy?: number;
   sz?: number;
+  /** Optional `TEX_LAYER.*` slice override (`-1` or omitted uses the composer's active layer). */
+  texLayer?: number;
 }
 
 /**
@@ -48,6 +88,26 @@ export class MeshComposer {
   private normals: number[] = [];
   private colors: number[] = [];
   private panes: number[] = [];
+  private texLayers: number[] = [];
+  private activeTexLayer: number = TEX_LAYER_NONE;
+
+  /** Set the active `TEX_LAYER.*` slice for subsequent primitives (`TEX_LAYER_NONE` = default material map). */
+  setTexLayer(layer: number): this {
+    this.activeTexLayer = layer;
+    return this;
+  }
+
+  /** Scope a `TEX_LAYER.*` slice across a block of geometry calls, restoring the prior layer cleanly. */
+  withTexLayer(layer: number, fn: () => void): this {
+    const prev = this.activeTexLayer;
+    this.activeTexLayer = layer;
+    try {
+      fn();
+    } finally {
+      this.activeTexLayer = prev;
+    }
+    return this;
+  }
 
   /** Append any BufferGeometry with transform, base hex color, and subtle vertical AO shading. */
   addGeometry(
@@ -121,6 +181,7 @@ export class MeshComposer {
         Math.min(1, baseCol.g * k),
         Math.min(1, baseCol.b * k),
       );
+      this.texLayers.push(t.texLayer ?? this.activeTexLayer);
     }
 
     if (nonIdx !== src) nonIdx.dispose();
@@ -128,7 +189,7 @@ export class MeshComposer {
   }
 
   /** A flat triangle or convex quad. Supply vertices counterclockwise from outside. */
-  face(hex: number, a: Point, b: Point, c: Point, d?: Point): this {
+  face(hex: number, a: Point, b: Point, c: Point, d?: Point, texLayer?: number): this {
     const n = new Vector3().subVectors(new Vector3(...b), new Vector3(...a))
       .cross(new Vector3().subVectors(new Vector3(...c), new Vector3(...a))).normalize();
     if (hex === PALETTE.windowGlass && d) {
@@ -138,10 +199,12 @@ export class MeshComposer {
     }
     const col = _c.setHex(hex);
     const light = 0.91 + 0.09 * n.y;
+    const layer = texLayer ?? this.activeTexLayer;
     for (const p of d ? [a, b, c, a, c, d] : [a, b, c]) {
       this.positions.push(...p);
       this.normals.push(n.x, n.y, n.z);
       this.colors.push(col.r * light, col.g * light, col.b * light);
+      this.texLayers.push(layer);
     }
     return this;
   }
@@ -371,10 +434,16 @@ export class MeshComposer {
       uvArr[j] = this.panes[i+1]!;
       uvArr[j+1] = this.panes[i+2]!;
     }
+    const texLayerArr = new Float32Array(vCount);
+    for (let i = 0; i < vCount; i++) {
+      const raw = this.texLayers[i] ?? TEX_LAYER.NONE;
+      texLayerArr[i] = raw >= 1 && raw <= 22 ? Math.floor(raw) : 0;
+    }
     geo.setAttribute("position", new BufferAttribute(posArr, 3));
     geo.setAttribute("normal", new BufferAttribute(normArr, 3));
     geo.setAttribute("uv", new BufferAttribute(uvArr, 2));
     geo.setAttribute("color", new BufferAttribute(colArr, 3));
+    geo.setAttribute("aTexLayer", new BufferAttribute(texLayerArr, 1));
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
     return geo;
@@ -472,20 +541,44 @@ export class PortBuilding {
     }
   }
 
-  /** Door leaf set behind the jambs, with a round-headed shaded tympanum. */
+  /** Door leaf set cleanly behind proud travertine jambs & archivolt (zero coplanar Z-fighting!). */
   door(x: number, y: number, z: number, w: number, h: number, bronze = false) {
-    const r = w * 0.5, spring = y + h - r, t = w * 0.105;
-    this.panel(x, y, z + 0.009, w, h - r, PORT.recess);
+    const r = w * 0.5, spring = y + h - r, t = Math.max(0.08, w * 0.105);
+    const recessZ = z + 0.032;
+    const leafZ = recessZ + 0.040;
+    const bronzeZ = leafZ + 0.043;
+    const surroundDepth = Math.max(0.15, leafZ - z + 0.08);
+    const surroundCenterZ = z + surroundDepth * 0.5;
+    const jambH = Math.max(0.08, h - r);
+
+    // Deep shaded doorway backing & arched tympanum (`+0.032u` clear of wall face)
+    this.panel(x, y, recessZ, w, jambH, PORT.recess);
     for (let i = 0; i < 7; i++) {
-      const p = (a: number): Point => [x + r * Math.cos(a*Math.PI/7), spring + r*Math.sin(a*Math.PI/7), z + 0.009];
-      this.body.face(PORT.recess, [x,spring,z+0.009], p(i), p(i+1));
+      const p = (a: number): Point => [x + r * Math.cos(a * Math.PI / 7), spring + r * Math.sin(a * Math.PI / 7), recessZ];
+      this.body.face(PORT.recess, [x, spring, recessZ], p(i), p(i + 1));
     }
-    for (const s of [-1,1]) {
-      this.panel(x+s*w*0.215, y, z+0.019, w*0.4, (h-r)*0.94, bronze ? 0x75502e : PORT.cedar);
-      this.body.box(t, h-r, t*1.35, PORT.stone, x+s*(r+t/2), y, z+t*0.5);
-      if (bronze) this.panel(x+s*w*0.215, y+(h-r)*0.16, z+0.024, w*0.3, (h-r)*0.7, PORT.bronze);
+
+    for (const s of [-1, 1]) {
+      // Twin carved cedar door leaves (`+0.040u` clear in front of recess backing)
+      this.body.withTexLayer(TEX_LAYER.CEDAR_DOOR, () => {
+        this.panel(x + s * w * 0.225, y + 0.02, leafZ, w * 0.41, Math.max(0.04, jambH * 0.96 - 0.02), bronze ? 0x75502e : PORT.cedar);
+      });
+      if (bronze) {
+        this.panel(x + s * w * 0.225, y + jambH * 0.16, bronzeZ, w * 0.29, jambH * 0.68, PORT.bronze);
+      }
+      // Proud carved travertine jamb (`>= 0.15u` deep, flush back at `z`, generous `>= 0.08u` reveal ahead of door leaf)
+      this.body.withTexLayer(TEX_LAYER.TRAVERTINE, () => {
+        this.body.box(t, jambH, surroundDepth, PORT.stone, x + s * (r + t * 0.5), y, surroundCenterZ);
+        // Subtle impost molding bridging jamb cleanly into archivolt spring
+        this.body.box(t * 1.18, Math.min(0.09, t * 0.72), surroundDepth + 0.025, PORT.cornice, x + s * (r + t * 0.5), spring - 0.03, surroundCenterZ + 0.012);
+      });
     }
-    this.arch(x,spring,z+t*0.5,r,t*1.35,0,7,false);
+
+    // Grounded travertine threshold sill + continuous proud Roman archivolt (`>= 0.08u` ahead of tympanum)
+    this.body.withTexLayer(TEX_LAYER.TRAVERTINE, () => {
+      this.body.box(w + t * 2.25, Math.min(0.06, t * 0.55), surroundDepth + 0.04, PORT.shade, x, y, surroundCenterZ + 0.02);
+      this.arch(x, spring, surroundCenterZ, r, surroundDepth, 0, 7, false);
+    });
   }
 
   /** Open-ended tapered shaft. The base and projecting capital seal the ends. */
@@ -498,8 +591,9 @@ export class PortBuilding {
       return [x+Math.sin(a)*rad,py,z+Math.cos(a)*rad];
     };
     for (let i = 0; i < n; i++) {
-      b.face(fluted && i%2 ? 0xdac9aa : PORT.stone, p(i,y+foot,1),p(i+1,y+foot,1),p(i+1,neck,0.84),p(i,neck,0.84));
-      if (fluted) b.face(i%2 ? PORT.shade : PORT.cornice, p(i,neck,0.84),p(i+1,neck,0.84),p(i+1,y+h-r*0.4,1.35),p(i,y+h-r*0.4,1.35));
+      const colLayer = fluted ? TEX_LAYER.FLUTED_TRAVERTINE : TEX_LAYER.TRAVERTINE;
+      b.face(fluted && i%2 ? 0xdac9aa : PORT.stone, p(i,y+foot,1),p(i+1,y+foot,1),p(i+1,neck,0.84),p(i,neck,0.84), colLayer);
+      if (fluted) b.face(i%2 ? PORT.shade : PORT.cornice, p(i,neck,0.84),p(i+1,neck,0.84),p(i+1,y+h-r*0.4,1.35),p(i,y+h-r*0.4,1.35), TEX_LAYER.TRAVERTINE);
     }
     const cap = fluted ? r*0.4 : r*1.18;
     b.box(r*2.82,cap,r*2.82,PORT.cornice,x,y+h-cap,z);

@@ -1169,15 +1169,12 @@ function createRibbonShaderMaterial(): ShaderMaterial {
         float sideCore = smoothstep(borderFrac - aa, borderFrac + aa, edgeDist);
         float coreMask = sideCore * startCap;
 
-        // Cylindrical pipeline crown highlight + crisp engraved inner rail bevel
+        // Cylindrical pipeline crown highlight + crisp engraved inner rail bevel (pure vivid commodity pigment in both Act I & Act II!)
         float coreT = clamp((across - borderFrac) / max(0.02, 1.0 - 2.0 * borderFrac), 0.0, 1.0);
         float dome = pow(sin(coreT * 3.14159265), 1.45);
         float innerBevel = smoothstep(0.0, 0.08, coreT) * smoothstep(1.0, 0.92, coreT);
-        vec3 baseCore = vColor * (0.86 + 0.18 * dome + 0.05 * uDuskBoost);
-        // Cool machine-era tint when minds go quiet ("running on code alone")
-        vec3 machineTint = mix(baseCore, vec3(0.36, 0.72, 0.82), 0.42);
-        baseCore = mix(baseCore, machineTint, uMachineMode);
-        vec3 coreCol = baseCore + vec3(0.11 * dome * dome * (0.85 + 0.35 * uDuskBoost)) * innerBevel;
+        vec3 baseCore = vColor * (0.84 + 0.34 * dome + 0.06 * uDuskBoost);
+        vec3 coreCol = baseCore + mix(vColor, vec3(1.0), 0.14) * (0.03 * dome * dome * (0.85 + 0.35 * uDuskBoost)) * innerBevel;
 
         // Silky directional transit pulse along the pipe core (supplements crisp instanced chevrons)
         float hasFlow = step(0.01, flowSpeed);
@@ -1206,14 +1203,13 @@ function createRibbonShaderMaterial(): ShaderMaterial {
           }
         }
 
-        // Crisp hairline center sheen for architectural transit legibility
+        // Crisp hairline center sheen (pigment-tinted so rich commodity colors never wash out)
         float railLine = smoothstep(0.06, 0.0, abs(coreT - 0.5));
-        coreCol += vec3(railLine * (hoverState > 0.5 ? 0.12 : (0.04 + 0.04 * uMachineMode)));
+        coreCol += mix(vColor, vec3(1.0), 0.25) * (railLine * (hoverState > 0.5 ? 0.12 : 0.04));
 
         // Obsidian/ink outer border casing for unmistakable contrast on travertine, lapis & nocturnal roads
         vec3 borderCol = vec3(${OBSIDIAN_R.toFixed(3)}, ${OBSIDIAN_G.toFixed(3)}, ${OBSIDIAN_B.toFixed(3)});
         borderCol = mix(borderCol, vec3(0.045, 0.055, 0.085), uDuskBoost * 0.55);
-        borderCol = mix(borderCol, vec3(0.09, 0.18, 0.24), uMachineMode * 0.55);
         if (hoverState > 0.5) {
           borderCol = mix(borderCol, vec3(0.99, 0.97, 0.91), 0.34);
           coreCol = mix(coreCol, vec3(1.0), 0.18);
@@ -1272,7 +1268,6 @@ function createMarkerShaderMaterial(): ShaderMaterial {
 
       void main() {
         vec3 col = vColor * (1.0 + 0.08 * uDuskBoost);
-        col = mix(col, mix(col, vec3(0.42, 0.78, 0.88), 0.36), uMachineMode);
         if (vHover > 0.5) {
           col = mix(col, vec3(1.0, 0.985, 0.94), 0.22);
         } else if (vHover < -0.5) {

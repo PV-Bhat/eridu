@@ -1904,7 +1904,7 @@ export function mountObservatoryScene(
     arch.setLevelPreviewOverride(next);
     syncResolvedSelectedBuilding();
     motion.setLevelPreviewOverride(next);
-    if (frame) riverfront.setBeacon(arch.getHarborBerthAnchor(),next ?? frame.cityTierLevel ?? frame.castle.level);
+    if (frame) riverfront.setBeacon(arch.getHarborBerthAnchor(),next ?? frame.cityTierLevel ?? frame.castle.level,arch.getHarborPharosWorldPos());
     living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
     syncRoadsToMotion();
     shadowDirty = true;
@@ -3545,7 +3545,9 @@ export function mountObservatoryScene(
       // Zero instant `uWhiteout` sets! ALL non-City lenses tween smoothly over 420ms via `stageController.setView`!
       mats.setSplitViewUniforms?.(0.0, view === "trade" ? 1.0 : 0.0, 0.0);
       if (view === "city") {
+        applyAtmospherePaletteBase();
         lighting.setInfoViewLighting("city");
+        applyMachineEraLighting();
       }
       if (ground !== applied) arch.applyView(ground, state.policyMetric);
       motion.updateOverlay(state, activeOverlayView);
@@ -3600,6 +3602,17 @@ export function mountObservatoryScene(
     // while strictly bypassed in full whiteout analysis lenses (`trade`/`policies`/`signals`/`awake`)!
     setPostSplitX(state.splitCompare ? clamp(state.splitRatio ?? 0.5, 0, 1) : 1.0);
     lighting.setAtmosphereLut(atmospherePreset, showCityPost, machineEraState.active ? 0.65 : 1.0);
+    const dawnLutId: DawnLutId | null =
+      !showCityPost
+        ? null
+        : atmospherePreset === "dawn_rise"
+          ? "dawn_archival_film"
+          : atmospherePreset === "golden_harbor"
+            ? "golden_harbor_cinema"
+            : atmospherePreset === "synthwave_dawn"
+              ? "synthwave_dawn"
+              : null;
+    lighting.setDawnLutPreset?.(dawnLutId);
     lighting.setCinematicLens(cinematicLensOn && showCityPost);
   }
 
@@ -4401,13 +4414,22 @@ export function mountObservatoryScene(
 
   function applyAtmospherePreset(preset: AtmospherePreset, durationMs?: number) {
     atmospherePreset = resolveAtmospherePreset(preset);
+    const effDuration = clockMode === "fixed" ? 0 : durationMs;
     applyAtmospherePaletteBase();
+    // Drive sky, sun, fill, hemi, water, clouds, LUT, Dawn 3D LUT strip, and PMREM env-map in one transition BEFORE syncing Act II / night uniforms so `selected` & `savedCity*` never lag behind.
+    syncLivingCityView(effDuration);
     if (state.view === "city" || state.splitCompare) {
-      lighting.setInfoViewLighting("city");
-      applyMachineEraLighting();
+      if (machineEraState.active) {
+        applyMachineEraLighting();
+      } else {
+        if (effDuration === 0) lighting.setInfoViewLighting("city");
+        const pal = atmospherePalette(atmospherePreset);
+        lighting.setBloomStrength(pal.bloom);
+        setTerrainEraUniforms(pal.terrainWarmth, pal.terrainNight, 0, 0);
+        syncSunPositionForTarget();
+        syncFogDistance();
+      }
     }
-    // A single transition in materials.ts drives the sky, sun, water, clouds and grade.
-    syncLivingCityView(clockMode === "fixed" ? 0 : durationMs);
     lastSunElevKey = -1;
     shadowDirty = true;
     markCurtainTargetsDirty(true, false);
@@ -6225,7 +6247,7 @@ export function mountObservatoryScene(
       }
       riverfront.rebuild(graph,newLots || stage!==lastStage || frontierBucket!==lastFrontierBucket ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights(),stage,loads,
         arch.getHarborBerthAnchor(),activeLevelOverride ?? nextFrame.cityTierLevel ?? nextFrame.castle.level,
-        state.playing && nextFrame.day < nextFrame.totalDays, nextFrame.totalBuildings);
+        state.playing && nextFrame.day < nextFrame.totalDays, nextFrame.totalBuildings, arch.getHarborPharosWorldPos(), arch.hasForumTheatre());
       if (riverfrontStageDecorHidden) {
         enforceRiverfrontStageDecorHidden();
       }
@@ -6484,6 +6506,7 @@ export function mountObservatoryScene(
         signalFilter: state.signalFilter ?? "all",
       });
       motion.updateOverlay(state, activeOverlayView);
+      markFrameDirty();
     }
     if (prev.selectedSeat !== state.selectedSeat && frame) {
       actorsDirty=true;

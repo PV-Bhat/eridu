@@ -8,7 +8,7 @@ import {
 import { mergeAttributes } from "three/addons/utils/BufferGeometryUtils.js";
 import { MeshComposer } from "./assets/builder";
 import { type CityRoadGraph } from "./grid";
-import type { BuildingRoadFootprint, HarborBerthAnchor } from "./architecture";
+import type { BuildingRoadFootprint, HarborBerthAnchor, HarborPharosAnchor } from "./architecture";
 import type { InfoView, MachineEraVisualState } from "./types";
 import { CURB_TOP_Y, type AvenueLight } from "./road-mesh";
 
@@ -827,7 +827,7 @@ function dressCoast(p: WorldPlan, m: Masonry, cloth: Masonry, lights: number[],
   if(growth>.48)saltWorks(p,m);
 }
 
-export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLight[] = [], stage=3, loads=0, berth?:HarborBerthAnchor) {
+export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLight[] = [], stage=3, loads=0, berth?:HarborBerthAnchor, hasEastTheatre=false) {
   const plan=worldPlanFor(graph);
   const basins:Point[]=[];
   const fabric=new Masonry();
@@ -1022,6 +1022,7 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
   const halfWidth = (f.maxX-f.minX)/2 - 3.6;
   const halfDepth = (f.maxZ-f.minZ)/2 - 3.6;
   for (const sign of [-1,1]) {
+    if (hasEastTheatre && sign > 0) continue;
     const x = f.cx+sign*(halfWidth-3.45);
     const y = 0.085;
     if (halfWidth < 19 || halfDepth < 13) continue;
@@ -1054,7 +1055,8 @@ export function buildPromenade(graph: CityRoadGraph, avenues: readonly AvenueLig
       cypress(m,x+sign*1.6,y+.44,z-end*.89,3.7);
       for (const k of [-1,1]) lamp(x+k*2.7,y,f.cz+end*length/2,3.85);
     }
-    for (const end of [-1,1]) {
+    // Keep the north monument esplanade free of curb beds and cypresses.
+    for (const end of [1]) {
       const z = f.cz+end*(halfDepth-1.04);
       for (let i=0;i<4;i++) {
         const u=f.cx+sign*(5.6+i*2.72);
@@ -1086,46 +1088,59 @@ const _guildToneB = new Color();
 // alternating glazed clay / bronze bands tie the campanile to the keep.
 function guildLantern(m:Masonry,b:BuildingRoadFootprint) {
   const gild=b.guild!, x=b.x,z=b.z,form=gild.seat%3;
-  const r=Math.min(2.48,Math.min(b.halfW,b.halfD)*.65);
+  // Graceful centered campanile seated cleanly on the Guild Hall roof crown (never crushing the facade or portico).
+  const r=Math.min(1.55,Math.min(b.halfW,b.halfD)*.40);
   const tile=_guildToneA.setHex(gild.tile).lerp(_guildToneB.setHex(form===1?0x33515a:0xb45232),.58).getHex();
-  const base=gild.top*.40;
-  const shoulder=gild.top*.70+.9;
-  const ledge=shoulder+2.55+form*.66;
-  const deck=ledge+2.48;
+  const base=Math.max(gild.top-.55,gild.top*.88);
+  const shoulder=base+1.55;
+  const ledge=shoulder+2.35+form*.56;
+  const deck=ledge+2.28;
   const course=(y:number,radius:number,height:number,tint:number)=>{
     m.box(x,y,z,2*radius,height,2*radius,tint);
   };
-  course(base,r,shoulder-base,0xb38a5c);
-  for (let y=base+.8;y<shoulder-.3;y+=1.36)course(y,r+.03,.09,0x765435);
-  course(shoulder-.53,r*1.08,.32,coping);
-  course(shoulder-.21,r*1.04,.24,lapis);
-  course(shoulder,r*.79,ledge-shoulder,0xd4b487);
+  course(base,r*1.06,.24,coping);
+  course(base+.24,r,shoulder-base-.24,0xdcc7a4);
+  course(shoulder-.38,r*1.06,.18,lapis);
+  course(shoulder-.20,r*1.09,.20,coping);
+  course(shoulder,r*.79,ledge-shoulder,stone);
   course(ledge-.39,r*.94,.22,firedClay);
   course(ledge-.17,r,.17,coping);
-  course(ledge,r*.71,2.48,0x44332b);
+  course(ledge,r*.71,deck-ledge,0x44332b);
   for (const i of [-1,1]) for(const j of [-1,1]) {
     const post=(y:number,d:number,w:number,h:number,tint:number)=>
       m.box(x+i*r*d,y,z+j*r*d,w,h,w,tint);
-    post(base,.92,.72,shoulder-base-.54,0xc69e70);
-    post(shoulder,.77,.45,ledge-shoulder-.29,stone);
-    post(ledge,.68,.39,2.45,coping);
-    post(deck+.53,.82,.29,.52,gold);
+    post(base+.22,.94,.36,shoulder-base-.42,coping);
+    post(shoulder,.77,.32,ledge-shoulder-.29,coping);
+    post(ledge,.68,.30,deck-ledge-.03,coping);
+    post(deck+.53,.82,.24,.46,gold);
   }
   for (let face=0;face<4;face++){
     const a=face*tau/4,s=Math.sin(a),c=Math.cos(a);
+    // Engaged central pilaster separating paired blind arches on the lower travertine drum.
+    m.box(x+s*r*1.02,base+.24,z+c*r*1.02,.18,shoulder-base-.62,.10,coping,a);
     for(const u of [-.36,.36]){
       const project=(dx:number,y:number,d=.72):Point=>[x+c*(r*u+dx)+s*r*d,y,z-s*(r*u+dx)+c*r*d];
-      m.box(...project(0,shoulder+.48,.80),r*.24,ledge-shoulder-1.42,.09,lapis,a);
-      m.box(...project(0,ledge+.29),r*.4,1.33,.08,lampGlass,a);
-      m.box(...project(0,ledge+.25,.76),.08,1.44,.09,bronze,a);
-      m.box(...project(0,ledge+1.23,.76),r*.45,.09,.08,gold,a);
-      const arc=(n:number,rad:number)=>project(r*rad*Math.cos(n*Math.PI/6),ledge+1.61+r*rad*Math.sin(n*Math.PI/6),.74);
+      // Lower drum recessed arched blind niche with bronze mullion & stone archivolt.
+      m.box(...project(0,base+.38,1.01),r*.34,shoulder-base-.96,.08,0x4b3f35,a);
+      m.box(...project(0,base+.36,1.03),r*.40,.08,.09,coping,a);
+      const lowArc=(n:number,rad:number)=>project(r*rad*Math.cos(n*Math.PI/6),shoulder-.58+r*rad*Math.sin(n*Math.PI/6),1.02);
       for(let j=0;j<6;j++){
-        m.triangle(project(0,ledge+1.59,.74),arc(j,.20),arc(j+1,.20),lampGlass);
+        m.triangle(project(0,shoulder-.58,1.02),lowArc(j,.17),lowArc(j+1,.17),0x4b3f35);
+        m.panel(lowArc(j,.17),lowArc(j,.23),lowArc(j+1,.23),lowArc(j+1,.17),j===3?gold:coping);
+      }
+      // Mid shaft recessed lapis window panel.
+      m.box(...project(0,shoulder+.44,.80),r*.24,ledge-shoulder-1.26,.09,lapis,a);
+      // Upper belfry glowing arched lantern window.
+      m.box(...project(0,ledge+.27),r*.4,1.18,.08,lampGlass,a);
+      m.box(...project(0,ledge+.23,.76),.07,1.28,.09,bronze,a);
+      m.box(...project(0,ledge+1.12,.76),r*.45,.08,.08,gold,a);
+      const arc=(n:number,rad:number)=>project(r*rad*Math.cos(n*Math.PI/6),ledge+1.47+r*rad*Math.sin(n*Math.PI/6),.74);
+      for(let j=0;j<6;j++){
+        m.triangle(project(0,ledge+1.45,.74),arc(j,.20),arc(j+1,.20),lampGlass);
         m.panel(arc(j,.2),arc(j,.29),arc(j+1,.29),arc(j+1,.2),j===3?gold:stone);
       }
     }
-    m.box(x+s*r*.744,ledge,z+c*r*.744,.2,2.36,.2,stone,a);
+    m.box(x+s*r*.744,ledge,z+c*r*.744,.18,deck-ledge-.12,.18,stone,a);
   }
   course(deck-.19,r*.84,.24,lapis);
   course(deck+.05,r*.95,.19,gold);
@@ -1136,11 +1151,11 @@ function guildLantern(m:Masonry,b:BuildingRoadFootprint) {
       m.taper(x,deck+.52+i*.4,z,radius(i),radius(i+1),.4,tile,12);
     }
   } else {
-    m.taper(x,deck+.52,z,r*1.16,.47,form===1?3.15:2.18,tile,4);
+    m.taper(x,deck+.52,z,r*1.12,.42,form===1?2.95:2.05,tile,4);
   }
-  const peak=deck+(form===0?2.45:form===1?3.64:2.68);
-  m.taper(x,peak,z,.44,.25,.49,gold,6);
-  m.taper(x,peak+.49,z,.13,0,1.22,bronze,6);
+  const peak=deck+(form===0?2.45:form===1?3.44:2.55);
+  m.taper(x,peak,z,.38,.22,.44,gold,6);
+  m.taper(x,peak+.44,z,.11,0,1.12,bronze,6);
 }
 
 type Surface=Record<string,{data:Float32Array;size:number}>;
@@ -1184,8 +1199,8 @@ export function plantCourtyards(graph: CourtMap, footprints: readonly BuildingRo
   const guilds=new Set<number>();
   const exclusions: ExclusionZone[] = [];
   for (const b of footprints) {
-    if(towers!==null && stage>=2 && b.guild && !guilds.has(b.guild.seat)){
-      guildLantern(towers??m,b);
+    // Retired synthetic `guildLantern` overlay: handcrafted Classic Eridu Guild Halls already include their own domed/spired belfry crowns.
+    if(b.guild && !guilds.has(b.guild.seat)){
       guilds.add(b.guild.seat);
     }
     const isDecor = /^decor/i.test(b.poolKey);
@@ -1194,7 +1209,14 @@ export function plantCourtyards(graph: CourtMap, footprints: readonly BuildingRo
     const setback = isDecor ? 1.75 : isRock ? 1.15 : .91;
     mark(b.x,b.z,b.halfW*c+b.halfD*s+setback,b.halfD*c+b.halfW*s+setback);
     if (isDecor) {
-      exclusions.push({ x: b.x, z: b.z, r: Math.hypot(b.halfW, b.halfD) + 1.35 });
+      const isMarketDecor = /market|bazaar|stall/i.test(b.poolKey);
+      exclusions.push({
+        x: b.x,
+        z: b.z,
+        r: isMarketDecor
+          ? Math.max(4.0, Math.hypot(b.halfW, b.halfD) + 2.2)
+          : Math.hypot(b.halfW, b.halfD) + 1.35,
+      });
     } else if (isRock) {
       exclusions.push({ x: b.x, z: b.z, r: Math.hypot(b.halfW, b.halfD) + 0.85 });
     }
@@ -1240,7 +1262,7 @@ export function plantCourtyards(graph: CourtMap, footprints: readonly BuildingRo
 function createPharos() {
   const group=new Group();
   const chamber=new Mesh(new CylinderGeometry(1,1,1,8),
-    new MeshBasicMaterial({color:0xffce73,toneMapped:false}));
+    new MeshBasicMaterial({color:0xffd88a,transparent:true,opacity:0.92,toneMapped:false}));
   group.add(chamber);
   // Project a ribbon normal to the eye-to-beam plane. Its transverse UV
   // is the ray's radial distance. No near/far cone faces to double-blend.
@@ -1295,7 +1317,15 @@ function createPharos() {
   let dark=0;
   let enabled=false;
   return {group,
-    place(b:HarborBerthAnchor,tier:number) {
+    place(b:HarborBerthAnchor,tier:number,anchor?:HarborPharosAnchor) {
+      if (anchor) {
+        enabled = anchor.enabled;
+        group.position.set(anchor.x, anchor.y, anchor.z);
+        glint.position.y = -anchor.y - 0.49;
+        chamber.scale.set(anchor.radius, anchor.height, anchor.radius);
+        group.visible = enabled && dark > 0.01;
+        return;
+      }
       enabled=tier>=7;
       const x=(tier>=10?-4.22:-4.18)*1.12,z=(tier>=10?-2.48:-2.42)*1.12;
       const y=.24+(tier>=10?7.84:6.4)*1.12;
@@ -1327,8 +1357,18 @@ function finishCivicModels(assets:AssetRegistry){
     sculpt(b);
     const trim=b.build();
     for(const name of ["position","normal","color","uv"]){
-      const combined=mergeAttributes([body.getAttribute(name) as BufferAttribute,trim.getAttribute(name) as BufferAttribute]);
+      const a=body.getAttribute(name) as BufferAttribute | undefined;
+      const t=trim.getAttribute(name) as BufferAttribute | undefined;
+      if(!a || !t)continue;
+      const combined=mergeAttributes([a,t]);
       body.setAttribute(name,combined);
+    }
+    const bodyTex=body.getAttribute("aTexLayer") as BufferAttribute | undefined;
+    const trimTex=trim.getAttribute("aTexLayer") as BufferAttribute | undefined;
+    if(bodyTex || trimTex){
+      const aTex=bodyTex ?? new BufferAttribute(new Float32Array(body.getAttribute("position").count),1);
+      const tTex=trimTex ?? new BufferAttribute(new Float32Array(trim.getAttribute("position").count),1);
+      body.setAttribute("aTexLayer",mergeAttributes([aTex,tTex]));
     }
     trim.dispose();
     body.computeBoundingBox();
@@ -1539,7 +1579,7 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
   }));
   for(const piece of [shore,fabric,pharos.group,pools,lights])piece.traverse(child=>{child.raycast=()=>{};});
   group.add(guilds,shore,canopy,pools,lights,fabric,porters.group,pharos.group);
-  let lastStage=-1,lastLoads=-1,lastGrowth=-1;
+  let lastStage=-1,lastLoads=-1,lastGrowth=-1,lastHasEastTheatre=false;
   let current: CityRoadGraph | null = null;
   let streets: readonly AvenueLight[] | undefined;
   // A single outstanding job and one overwriteable pending slot bound both
@@ -1633,10 +1673,10 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       setWorks();
     },
     setBeacon:pharos.place,
-    rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number, berth:HarborBerthAnchor,tier:number,streaming=false,totalBuildings?:number) {
+    rebuild(graph: CityRoadGraph, footprints: readonly BuildingRoadFootprint[] | null, avenues: readonly AvenueLight[] | undefined, stage:number, loads:number, berth:HarborBerthAnchor,tier:number,streaming=false,totalBuildings?:number,pharosAnchor?:HarborPharosAnchor,hasEastTheatre=false) {
       const growth=coastGrowth(worldPlanFor(graph));
       const sameDistrict=graph===current && stage===lastStage;
-      pharos.place(berth,tier);
+      pharos.place(berth,tier,pharosAnchor);
       porters.sync(graph,stage,loads,berth);
       const bucket=loads>10?11:loads>0?1:0;
       // Most expansion is in local side streets. Preserve the waterfront
@@ -1645,8 +1685,8 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
         const b=streets![i]!;
         return a.x===b.x && a.z===b.z && a.ux===b.ux && a.uz===b.uz && a.district===b.district;
       }))avenues=streets;
-      if (growth!==lastGrowth || graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket) {
-        const data = buildPromenade(graph,avenues,stage,bucket,berth);
+      if (growth!==lastGrowth || graph!==current || streets!==avenues || lastStage!==stage || lastLoads!==bucket || lastHasEastTheatre!==hasEastTheatre) {
+        const data = buildPromenade(graph,avenues,stage,bucket,berth,hasEastTheatre);
         onShore=data.plantings;
         grove.plantShrubs(data.shrubs);
         if(!footprints)grove.plant(onShore,inCourts);
@@ -1655,6 +1695,7 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
         lastGrowth=growth;
         lastStage=stage;
         lastLoads=bucket;
+        lastHasEastTheatre=hasEastTheatre;
         fabric.geometry.dispose();
         fabric.geometry=data.fabric;
         basins.forEach((mesh,i)=>{
@@ -1677,10 +1718,9 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
         lights.geometry.setAttribute("position",new Float32BufferAttribute(data.lights,3));
       }
       if (!footprints) return;
+      // Retired synthetic `guildLantern` overlay: handcrafted Classic Eridu Guild Halls already carry their own domed/spired crowns.
       const seats=new Map<number,BuildingRoadFootprint>();
-      if(stage>=2)for(const b of footprints)if(b.guild && !seats.has(b.guild.seat))seats.set(b.guild.seat,b);
-      const signatures=Array.from(seats.values(),b=>[b.guild!.seat,b.x,b.z,
-        Math.min(2.48,Math.min(b.halfW,b.halfD)*.65),b.guild!.top,b.guild!.tile].join(","));
+      const signatures: string[] = [];
       const signature=signatures.join("|");
       if(spires!==signature){
         spires=signature;

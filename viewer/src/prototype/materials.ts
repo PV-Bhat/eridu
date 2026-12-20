@@ -51,7 +51,12 @@ import {
   createFilmicLutShaderConfig, resolveAtmospherePreset, type AtmosphereId, type AtmospherePreset,
 } from "./living-city";
 import { createDawnLutDataTexture, type DawnLutId } from "./lut/dawn-luts";
-import { ROMAN_TEXTURE_URLS, upgradeTexture } from "./materials/texture-library";
+import {
+  ROMAN_TEXTURE_URLS,
+  createPlaceholderPbrArrayPair,
+  hydratePbrArrayPair,
+  upgradeTexture,
+} from "./materials/texture-library";
 import {
   STAGE_CAP_LANDMARK,
   STAGE_CAP_ORDINARY,
@@ -2326,6 +2331,14 @@ export function createObservatoryMaterials(
 
   type AssetSurfaceTag = "body" | "roof" | "brick" | "stone" | "plaster" | "timber" | "foliage" | "reeds";
 
+  // WebGL2 22-layer Roman-Eridu PBR DataArrayTexture (placeholder at boot -> 0 cold shader delta!)
+  const { albedoArray: pbrAlbedoArray, normalArray: pbrNormalArray } = createPlaceholderPbrArrayPair();
+  let pbrArrayHydrating = false;
+  let pbrArrayHydrated = false;
+  const pbrAlbedoArrayUniform = { value: pbrAlbedoArray };
+  const pbrNormalArrayUniform = { value: pbrNormalArray };
+  const pbrArrayReadyUniform = { value: 0.0 };
+
   const applyWhiteoutShader = (
     mat: MeshStandardMaterial,
     flattenable: boolean,
@@ -2363,10 +2376,13 @@ export function createObservatoryMaterials(
       shader.uniforms.uInfoRough = { value: infoRoughness };
       shader.uniforms.uFlatAlabasterCol = { value: flatAlabasterCol };
       shader.uniforms.uLandmarkAlabasterCol = { value: landmarkAlabasterCol };
+      shader.uniforms.uPbrAlbedoArray = pbrAlbedoArrayUniform;
+      shader.uniforms.uPbrNormalArray = pbrNormalArrayUniform;
+      shader.uniforms.uPbrArrayReady = pbrArrayReadyUniform;
       bindStageUniforms(shader, stageCapScale, 0.0);
 
       let vShader =
-        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}${isRoof ? "" : "uniform float uTime;\nuniform float uIsReedPool;\nuniform float uIsBrickPool;\nuniform float uIsTimberPool;\nuniform float uIsFoliagePool;\n"}uniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uAllowTradeFlatten;\nuniform float uAllowMetalHighlight;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
+        `${STAGE_FLATTEN_VERT_UNIFORMS_GLSL}${isRoof ? "" : "uniform float uTime;\nuniform float uIsReedPool;\nuniform float uIsBrickPool;\nuniform float uIsTimberPool;\nuniform float uIsFoliagePool;\n"}attribute float aTexLayer;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uAllowTradeFlatten;\nuniform float uAllowMetalHighlight;\nvarying float vTexLayer;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
         shader.vertexShader.replace(
           "#include <beginnormal_vertex>",
           `#include <beginnormal_vertex>\n${STAGE_FLATTEN_BEGINNORMAL_GLSL}`,
@@ -2423,6 +2439,7 @@ export function createObservatoryMaterials(
         "#include <begin_vertex>",
         `
         #include <begin_vertex>
+        vTexLayer = aTexLayer;
         if (uAllowTradeFlatten > 0.5) {
           #ifdef USE_INSTANCING_COLOR
             float instTintV = clamp(length(instanceColor.rgb - vec3(1.0)) * 2.8, 0.0, 1.0);
@@ -2610,8 +2627,8 @@ export function createObservatoryMaterials(
           if (_effPlateW > 0.004) {
             vec3 _roofHue = vRawVertCol * vRawInstCol;
             vec3 _roofPlate = mix(uStageRoofBaseCol, _roofHue, uStageRoofHueKeep);
-            if (uTradeFlatten > 0.5 && vInstanceTint > 0.01) {
-              _roofPlate = mix(_roofPlate, vRawInstCol, vInstanceTint * 0.80);
+            if (vInstanceTint > 0.05) {
+              _roofPlate = mix(_roofPlate, vRawInstCol, vInstanceTint * 0.82);
             }
             diffuseColor.rgb = mix(diffuseColor.rgb, _roofPlate, _effPlateW);
           }
@@ -2628,7 +2645,7 @@ export function createObservatoryMaterials(
               float _stStepShade = mix(0.95, 1.0, clamp(vStageHeight01 * 0.7 + _stUp * 0.3, 0.0, 1.0));
               vec3 _plateCol = _stBaseCol * _stStepShade;
               if (vInstanceTint > 0.005) {
-                float _tintMix = uTradeFlatten > 0.5 ? (vInstanceTint * 0.82) : (vInstanceTint * 0.58);
+                float _tintMix = uTradeFlatten > 0.5 ? (vInstanceTint * 0.82) : (vInstanceTint * 0.78);
                 _plateCol = mix(_plateCol, vRawInstCol * mix(0.88, 1.04, _stUp), _tintMix);
               }
               diffuseColor.rgb = mix(diffuseColor.rgb, _plateCol, _effPlateW);
@@ -2644,17 +2661,32 @@ export function createObservatoryMaterials(
 
       const fShader = surfaceVaryings +
         STAGE_WHITEOUT_FRAG_UNIFORMS_GLSL +
-        `${isRoof ? "" : "uniform float uIsTimberPool;\nuniform float uIsStonePool;\nuniform float uIsFoliagePool;\n"}uniform float uTime;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uTopLift;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
+        `${isRoof ? "" : "uniform float uIsTimberPool;\nuniform float uIsStonePool;\nuniform float uIsFoliagePool;\n"}#if __VERSION__ >= 300\nuniform highp sampler2DArray uPbrAlbedoArray;\nuniform highp sampler2DArray uPbrNormalArray;\n#endif\nuniform float uPbrArrayReady;\nuniform float uTime;\nuniform float uWhiteout;\nuniform float uTradeFlatten;\nuniform float uTopLift;\nuniform float uInfoRough;\nuniform vec3 uFlatAlabasterCol;\nuniform vec3 uLandmarkAlabasterCol;\nvarying float vTexLayer;\nvarying float vInstanceTint;\nvarying vec3 vEriduWorldPos;\nvarying vec3 vEriduWorldNormal;\nvarying vec3 vRawVertCol;\nvarying vec3 vRawInstCol;\n` +
         shader.fragmentShader
           .replace(
             "#include <map_fragment>",
             `
             ${readSurface}
             float _effFragW = max(uWhiteout, uStageWhiteout);
+            float _hasArrLayer = step(0.5, uPbrArrayReady) * step(0.5, vTexLayer);
+            float _pbrLayer = clamp(floor(vTexLayer - 0.5), 0.0, 21.0);
             #ifdef USE_MAP
               vec4 sampledDiffuseColor = texture2D( map, vMapUv );
-              float _neutralizeAmt = max(_effFragW, _mSuppressMap * (1.0 - _effFragW));
-              sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.955), _neutralizeAmt);
+              #if __VERSION__ >= 300
+                if (_hasArrLayer > 0.5) {
+                  vec4 _arrAlb = texture(uPbrAlbedoArray, vec3(vMapUv, _pbrLayer));
+                  float _arrLum = max(0.08, dot(_arrAlb.rgb, vec3(0.299, 0.587, 0.114)));
+                  vec3 _arrChroma = clamp(_arrAlb.rgb / max(_arrLum, 0.30), 0.72, 1.28);
+                  float _arrVal = ${isRoof ? "clamp(0.76 + _arrLum * 0.34, 0.72, 1.08)" : "(uIsFoliagePool > 0.5 ? clamp(0.84 + _arrLum * 0.24, 0.80, 1.08) : clamp(0.76 + _arrLum * 0.34, 0.72, 1.08))"};
+                  sampledDiffuseColor = vec4(mix(_arrChroma * _arrVal, vec3(0.955), _effFragW), 1.0);
+                } else {
+                  float _neutralizeAmt = max(_effFragW, _mSuppressMap * (1.0 - _effFragW));
+                  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.955), _neutralizeAmt);
+                }
+              #else
+                float _neutralizeAmt = max(_effFragW, _mSuppressMap * (1.0 - _effFragW));
+                sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.955), _neutralizeAmt);
+              #endif
               diffuseColor *= sampledDiffuseColor;
             #endif
             `,
@@ -2663,7 +2695,13 @@ export function createObservatoryMaterials(
           .replace(
             "#include <roughnessmap_fragment>",
             `
-            vec4 eriduRelief = texture2D(normalMap, vNormalMapUv);
+            #if __VERSION__ >= 300
+              vec4 eriduRelief = _hasArrLayer > 0.5
+                ? vec4(texture(uPbrNormalArray, vec3(vNormalMapUv, _pbrLayer)).xyz, texture2D(normalMap, vNormalMapUv).a)
+                : texture2D(normalMap, vNormalMapUv);
+            #else
+              vec4 eriduRelief = texture2D(normalMap, vNormalMapUv);
+            #endif
             float roughnessFactor = roughness * eriduRelief.a;
             float _rPatina = 0.94 + 0.12 * (0.5 + 0.5 * sin(vEriduWorldPos.x * 0.31 - vEriduWorldPos.z * 0.27 + vEriduWorldPos.y * 0.5));
             float _rDamp = mix(0.05, 0.0, smoothstep(0.0, 0.9, max(0.0, vEriduWorldPos.y)));
@@ -2702,7 +2740,9 @@ export function createObservatoryMaterials(
               #if defined( USE_PACKED_NORMALMAP )
                 mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
               #endif
-              float _normKeep = (1.0 - _mSuppressMap * 0.96) * (1.0 - max(uWhiteout, uStageWhiteout) * 0.72);
+              float _normKeep = _hasArrLayer > 0.5
+                ? (1.0 - max(uWhiteout, uStageWhiteout) * 0.72)
+                : (1.0 - _mSuppressMap * 0.96) * (1.0 - max(uWhiteout, uStageWhiteout) * 0.72);
               mapN.xy *= normalScale * _normKeep;
               normal = normalize( tbn * mapN );
             #elif defined( USE_BUMPMAP )
@@ -2777,6 +2817,18 @@ export function createObservatoryMaterials(
                 float reach=smoothstep(4.5,6.8,v)*(1.-smoothstep(1.,10.,h))*(1.-smoothstep(9.,11.,v));
                 totalEmissiveRadiance+=vec3(.95,.39,.093)*reach*(.11+.69*cone)*min(uLanterns*2.7,1.);
               }
+            } else if (_effEmissW < 0.01) {
+              // Stylized AAA foliage subsurface sky-bounce & backlit crown rim (zero black silhouettes at dawn/night!)
+              vec3 _folN = normalize(vEriduWorldNormal + vec3(0.0, 0.0001, 0.0));
+              vec3 _folV = normalize(cameraPosition - vEriduWorldPos);
+              float _folUp = smoothstep(-0.35, 0.85, _folN.y);
+              float _folRim = pow(1.0 - max(dot(_folN, _folV), 0.0), 2.3);
+              float _folH = smoothstep(0.35, 3.8, vEriduWorldPos.y);
+              float _duskWarm = clamp(uLanterns * 1.4, 0.0, 1.0);
+              vec3 _folBounceDay = mix(vec3(0.11, 0.16, 0.11), vec3(0.24, 0.30, 0.18), _folUp * 0.72 + _folH * 0.28);
+              vec3 _folBounceDusk = mix(vec3(0.14, 0.22, 0.17), vec3(0.26, 0.32, 0.20), _folUp * 0.68 + _folH * 0.32);
+              vec3 _folRimTint = mix(vec3(0.18, 0.26, 0.10), vec3(0.38, 0.24, 0.11), _duskWarm);
+              totalEmissiveRadiance += diffuseColor.rgb * (mix(_folBounceDay, _folBounceDusk, _duskWarm) + _folRimTint * _folRim * (0.35 + 0.45 * _folH));
             }` : ""}
             if (_mWater > 0.02 && _effEmissW < 0.99) {
               vec3 _fwV = normalize(vViewPosition);
@@ -2930,46 +2982,46 @@ export function createObservatoryMaterials(
   });
   applyWhiteoutShader(assetBodyMat, false, 0.94, "body");
 
-  // Fine Roman/Mesopotamian overlapping barrel terracotta roof tiles (2.2× UV density, natural matte clay — NOT glossy plastic!)
+  // Fine Roman/Mesopotamian overlapping barrel terracotta roof tiles (crisp close-up relief, natural matte clay)
   const assetRoofMat = new MeshStandardMaterial({
     map: roofShingle.albedo,
     normalMap: roofShingle.normal,
-    normalScale: new Vector2(0.84, 0.84),
+    normalScale: new Vector2(1.04, 1.04),
     roughnessMap: roofShingle.roughness,
     color: new Color(0xffffff),
     vertexColors: true,
-    roughness: 0.80,
+    roughness: 0.78,
     metalness: 0.02,
     envMap,
-    envMapIntensity: 0.34,
+    envMapIntensity: 0.36,
   });
   applyWhiteoutShader(assetRoofMat, false, 0.94, "roof");
 
   const assetBodyFlatMat = new MeshStandardMaterial({
     map: archMicro.albedo,
     normalMap: archMicro.normal,
-    normalScale: new Vector2(0.46, 0.46),
+    normalScale: new Vector2(0.54, 0.54),
     roughnessMap: archMicro.roughness,
     color: new Color(0xffffff),
     vertexColors: true,
-    roughness: 0.86,
+    roughness: 0.85,
     metalness: 0.03,
     envMap,
-    envMapIntensity: 0.42,
+    envMapIntensity: 0.44,
   });
   applyWhiteoutShader(assetBodyFlatMat, true, 0.94, "body");
 
   const assetRoofFlatMat = new MeshStandardMaterial({
     map: roofShingle.albedo,
     normalMap: roofShingle.normal,
-    normalScale: new Vector2(0.84, 0.84),
+    normalScale: new Vector2(1.04, 1.04),
     roughnessMap: roofShingle.roughness,
     color: new Color(0xffffff),
     vertexColors: true,
-    roughness: 0.80,
+    roughness: 0.78,
     metalness: 0.02,
     envMap,
-    envMapIntensity: 0.34,
+    envMapIntensity: 0.36,
   });
   applyWhiteoutShader(assetRoofFlatMat, true, 0.94, "roof");
 
@@ -3001,13 +3053,13 @@ export function createObservatoryMaterials(
     return [mFull, mFlat];
   };
 
-  const [assetFoliageMat, assetFoliageFlatMat] = makeAssetSurfacePair(foliagePbr, 1.05, 0.86, 0.01, 0.40, "foliage");
-  const [assetReedsSwayMat, assetReedsSwayFlatMat] = makeAssetSurfacePair(foliagePbr, 0.92, 0.84, 0.01, 0.42, "reeds");
+  const [assetFoliageMat, assetFoliageFlatMat] = makeAssetSurfacePair(foliagePbr, 0.82, 0.84, 0.01, 0.44, "foliage");
+  const [assetReedsSwayMat, assetReedsSwayFlatMat] = makeAssetSurfacePair(foliagePbr, 0.88, 0.84, 0.01, 0.44, "reeds");
   assetReedsSwayFlatMat.dispose();
-  const [assetPlasterMat, assetPlasterFlatMat] = makeAssetSurfacePair(troweledPlasterPbr, 0.72, 0.88, 0.02, 0.44, "plaster");
-  const [assetTimberMat, assetTimberFlatMat] = makeAssetSurfacePair(cedarTimberPbr, 0.95, 0.84, 0.02, 0.42, "timber");
-  const [assetStoneMat, assetStoneFlatMat] = makeAssetSurfacePair(dressedStonePbr, 0.92, 0.84, 0.03, 0.48, "stone");
-  const [assetBrickMat, assetBrickFlatMat] = makeAssetSurfacePair(weatheredBrickPbr, 1.12, 0.90, 0.03, 0.42, "brick");
+  const [assetPlasterMat, assetPlasterFlatMat] = makeAssetSurfacePair(troweledPlasterPbr, 0.88, 0.85, 0.02, 0.46, "plaster");
+  const [assetTimberMat, assetTimberFlatMat] = makeAssetSurfacePair(cedarTimberPbr, 1.02, 0.82, 0.02, 0.44, "timber");
+  const [assetStoneMat, assetStoneFlatMat] = makeAssetSurfacePair(dressedStonePbr, 1.14, 0.80, 0.03, 0.52, "stone");
+  const [assetBrickMat, assetBrickFlatMat] = makeAssetSurfacePair(weatheredBrickPbr, 1.32, 0.86, 0.03, 0.44, "brick");
 
   // GTA Vice City 512×512 Procedural RGBA Alpha-Cutout Leaf-Cluster Canopy Textures (solid core + feathery serrated leaf perimeter + RGB bleed for zero mip fringes!)
   const makeAlphaLeafCardTexture = (kind: "broadleaf" | "cypress"): CanvasTexture => {
@@ -3204,16 +3256,28 @@ export function createObservatoryMaterials(
         );
       const fShader =
         `uniform float uWhiteout;\nuniform float uStageWhiteout;\nuniform vec3 uStageTreeCol;\nuniform float uStageTreeMix;\nvarying vec3 vEriduWorldPos;\n` +
-        shader.fragmentShader.replace(
-          "#include <color_fragment>",
-          `
-          #include <color_fragment>
-          float _effTreeW = max(uWhiteout, uStageWhiteout);
-          if (_effTreeW > 0.004) {
-            diffuseColor.rgb = mix(diffuseColor.rgb, uStageTreeCol, _effTreeW * uStageTreeMix);
-          }
-          `,
-        );
+        shader.fragmentShader
+          .replace(
+            "#include <color_fragment>",
+            `
+            #include <color_fragment>
+            float _effTreeW = max(uWhiteout, uStageWhiteout);
+            if (_effTreeW > 0.004) {
+              diffuseColor.rgb = mix(diffuseColor.rgb, uStageTreeCol, _effTreeW * uStageTreeMix);
+            }
+            `,
+          )
+          .replace(
+            "#include <emissivemap_fragment>",
+            `
+            #include <emissivemap_fragment>
+            float _effTreeEmissW = max(uWhiteout, uStageWhiteout);
+            if (_effTreeEmissW < 0.99) {
+              // Subtle foliage sky-bounce lift so alpha-cutout shrubs stay vibrant living green at dawn & night
+              totalEmissiveRadiance += diffuseColor.rgb * 0.16 * (1.0 - _effTreeEmissW);
+            }
+            `,
+          );
       shader.fragmentShader = injectDisableShadows(shader, fShader);
     };
 
@@ -5584,7 +5648,7 @@ float eriduRidge2(vec2 p) {
   };
 
   const setEnvironmentMap = (nextEnv: Texture): void => {
-    if (nextEnv === currentEnvMap) return;
+    if (!nextEnv || nextEnv === currentEnvMap) return;
     currentEnvMap = nextEnv;
     for (let i = 0; i < envMaterials.length; i++) {
       envMaterials[i]!.envMap = nextEnv;
@@ -5986,6 +6050,20 @@ float eriduRidge2(vec2 p) {
       } else {
         currentTexResolution = interactiveTarget;
         upgradeDoneMs = Math.round(performance.now() * 10) / 10;
+        if (!pbrArrayHydrating && !pbrArrayHydrated && !materialsDisposed) {
+          pbrArrayHydrating = true;
+          const arraySize = _proceduralTexSize <= 256 ? 256 : 512;
+          void hydratePbrArrayPair(pbrAlbedoArray, pbrNormalArray, {
+            size: arraySize,
+            maxAniso,
+            isDisposed: () => materialsDisposed,
+            renderer,
+          }).then((ok) => {
+            if (!ok || materialsDisposed) return;
+            pbrArrayHydrated = true;
+            pbrArrayReadyUniform.value = 1.0;
+          });
+        }
       }
     };
 
@@ -6079,6 +6157,8 @@ float eriduRidge2(vec2 p) {
       idleUpgradeArrivalUnsub = null;
     }
     for (const tex of trackedTextures) tex.dispose();
+    pbrAlbedoArray.dispose();
+    pbrNormalArray.dispose();
     releaseField(renderer);
     lattice.dispose();
     districtMasonry.wall.dispose();
@@ -6606,17 +6686,17 @@ export function createLightingAndPost(
   const plateHemiSkyDark = new Color(0x6b7fa6);
   const plateHemiGroundDark = new Color(0x25304a);
   const goldenSunColor = new Color(0xfff1d6);
-  const savedCityZenith = new Color(0x2862b0);
-  const savedCityHorizon = new Color(0xf6cfa0);
-  const savedCityGround = new Color(0xd4c1a4);
-  const savedCityFog = new Color(0xedd9be);
-  const savedCitySunColor = new Color(0xfff1d6);
-  const savedCityHemiSky = new Color(0x9bc4f0);
-  const savedCityHemiGround = new Color(0x6f7896);
-  let savedCitySunIntensity = 3.28;
-  let savedCityFillIntensity = 0.46;
-  let savedCityHemiIntensity = 0.58;
-  let savedCityExposure = 1.06;
+  const savedCityZenith = new Color(0x3f6aa8);
+  const savedCityHorizon = new Color(0xf8c98e);
+  const savedCityGround = new Color(0xd8c3a5);
+  const savedCityFog = new Color(0xebd4b6);
+  const savedCitySunColor = new Color(0xffdfa2);
+  const savedCityHemiSky = new Color(0x8fb4f0);
+  const savedCityHemiGround = new Color(0x6f82a8);
+  let savedCitySunIntensity = 3.45;
+  let savedCityFillIntensity = 0.68;
+  let savedCityHemiIntensity = 0.74;
+  let savedCityExposure = 1.05;
   let stageBypassPostActive = false;
   let desiredShadowFade = 1.0;
   let plateShadowScale = 1.0;
@@ -6704,18 +6784,8 @@ export function createLightingAndPost(
     fillLight.color.setHex(palette.fillColor);
     fillLight.intensity = palette.fillIntensity;
     hemiLight.color.setHex(palette.hemiSky);
-    // B5: Harmonize golden-hour/dawn shadow ground bounce toward cool slate-blue (#6F7896).
-    const activeLook = resolveAtmospherePreset(selected);
-    if (activeLook === "golden_harbor") {
-      hemiLight.groundColor.setHex(0x6f7896);
-      hemiLight.intensity = 0.25;
-    } else if (activeLook === "dawn_rise") {
-      hemiLight.groundColor.setHex(palette.hemiGround).lerp(new Color(0x6f7896), 0.5);
-      hemiLight.intensity = palette.hemiIntensity * 0.72;
-    } else {
-      hemiLight.groundColor.setHex(palette.hemiGround);
-      hemiLight.intensity = palette.hemiIntensity;
-    }
+    hemiLight.groundColor.setHex(palette.hemiGround);
+    hemiLight.intensity = palette.hemiIntensity;
     renderer.toneMappingExposure = palette.exposure;
     savedCityZenith.copy(skyMat.uniforms.uZenithColor!.value as Color);
     savedCityHorizon.copy(skyMat.uniforms.uHorizonColor!.value as Color);
@@ -6918,21 +6988,8 @@ export function createLightingAndPost(
       !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     selected = id;
     const from = presented.map(c => c.clone());
-    // B5: Keep golden-hour hemisphere ground bounce cool slate-blue (#6F7896) so shade contrasts warmly with dawn sun.
-    const targetHemiGround =
-      id === "golden_harbor"
-        ? 0x6f7896
-        : id === "dawn_rise"
-          ? new Color(pal.hemiGround).lerp(new Color(0x6f7896), 0.5).getHex()
-          : pal.hemiGround;
-    const targetHemiIntensity =
-      id === "golden_harbor"
-        ? 0.25
-        : id === "dawn_rise"
-          ? pal.hemiIntensity * 0.72
-          : pal.hemiIntensity;
     const to = [pal.zenith, pal.horizon, pal.skyGround, pal.sunColor, pal.sunColor, pal.fillColor,
-      pal.hemiSky, targetHemiGround, pal.discTop, pal.discBottom, cfg.shadowTint, cfg.highlightTint]
+      pal.hemiSky, pal.hemiGround, pal.discTop, pal.discBottom, cfg.shadowTint, cfg.highlightTint]
       .map(hex => new Color(hex));
     const previous = { ...levels };
     const source = liveSun.clone(), target = new Vector3(...pal.sunOffset).normalize();
@@ -6962,22 +7019,33 @@ export function createLightingAndPost(
       });
       levels.sun = blend(previous.sun, pal.sunIntensity);
       levels.fill = blend(previous.fill, pal.fillIntensity);
-      levels.hemi = blend(previous.hemi, targetHemiIntensity);
+      levels.hemi = blend(previous.hemi, pal.hemiIntensity);
       levels.exposure = blend(previous.exposure, pal.exposure);
       levels.fog = blend(previous.fog, pal.fogDensity);
       levels.softness = blend(previous.softness, id === "nordic_crisp" ? 0.55 : 1);
       liveSun.copy(source).applyQuaternion(rotation.identity().slerp(arc, sunT)).normalize();
       if (city) {
+        fog.density = levels.fog;
         sunLight.intensity = levels.sun;
         fillLight.intensity = levels.fill;
         hemiLight.intensity = levels.hemi;
-        savedCitySunColor.copy(sunLight.color);
         renderer.toneMappingExposure = levels.exposure;
         sunLight.shadow.radius = levels.softness;
         clouds.uSunDir.value.copy(liveSun);
         const distance = sunLight.position.distanceTo(sunLight.target.position);
         sunLight.position.copy(sunLight.target.position).addScaledVector(liveSun, distance);
         syncHorizonFogColor();
+        savedCityZenith.copy(skyMat.uniforms.uZenithColor!.value as Color);
+        savedCityHorizon.copy(skyMat.uniforms.uHorizonColor!.value as Color);
+        savedCityGround.copy(skyMat.uniforms.uGroundColor!.value as Color);
+        savedCityFog.copy(fog.color);
+        savedCitySunColor.copy(sunLight.color);
+        savedCityHemiSky.copy(hemiLight.color);
+        savedCityHemiGround.copy(hemiLight.groundColor);
+        savedCitySunIntensity = sunLight.intensity;
+        savedCityFillIntensity = fillLight.intensity;
+        savedCityHemiIntensity = hemiLight.intensity;
+        savedCityExposure = renderer.toneMappingExposure;
       }
       return sunT < 1;
     };
@@ -7033,9 +7101,9 @@ export function createLightingAndPost(
   };
 
   // The host's environment callback invalidates its paused frame on demand. Resending
-  // the current texture is cheap because setEnvironmentMap guards identical bindings.
+  // the current texture is cheap because setEnvironmentMap guards identical bindings (and falsy textures).
   const invalidate = () => {
-    if (scene.environment) onEnvironment?.(scene.environment);
+    onEnvironment?.(scene.environment as Texture);
   };
   const prepareAtmosphere = () => {
     const now = performance.now();

@@ -1,4 +1,6 @@
-import { buildRomanTheatre, buildTriumphalArch, buildStonePine, pastureEdge } from "./assets/extractors";
+import { getAgentColorIdentity } from "./agent-palette";
+import { buildRomanTheatre, buildTriumphalArch, pastureEdge } from "./assets/extractors";
+import { buildStonePine } from "./assets/mediterranean-trees";
 import { buildResidence, hasResidentialStyles, type ResidenceStyle } from "./assets/workshops";
 import { connectPlot, dressPlot, frontages, planPlot, sharedFrontages, yards, type Access, type Plot } from "./assets/classic-tiers/plots";
 import { coastalWaterU, getActiveWorldPlan, setActiveWorldPlan, updateCoastGrowth, type WorldPlan } from "./world-plan";
@@ -850,10 +852,13 @@ function buildStreetOptimizedGeometry(src: BufferGeometry, minArea: number): Buf
   const nArr = new Float32Array(outVerts * 3);
   const uArr = new Float32Array(outVerts * 2);
   const cArr = new Float32Array(outVerts * 3);
+  const texLayerAttr = src.getAttribute("aTexLayer");
+  const tArr = texLayerAttr ? new Float32Array(outVerts) : null;
   const srcP = pos.array as Float32Array;
   const srcN = norm.array as Float32Array;
   const srcU = uv.array as Float32Array;
   const srcC = col.array as Float32Array;
+  const srcT = texLayerAttr ? (texLayerAttr.array as Float32Array) : null;
 
   for (let k = 0; k < keepIdx.length; k++) {
     const s0 = keepIdx[k]!;
@@ -874,6 +879,7 @@ function buildStreetOptimizedGeometry(src: BufferGeometry, minArea: number): Buf
       const di2 = (d0 + v) * 2;
       uArr[di2] = srcU[si2]!;
       uArr[di2 + 1] = srcU[si2 + 1]!;
+      if (tArr && srcT) tArr[d0 + v] = srcT[s0 + v]!;
     }
   }
   const geo = new BufferGeometry();
@@ -881,6 +887,7 @@ function buildStreetOptimizedGeometry(src: BufferGeometry, minArea: number): Buf
   geo.setAttribute("normal", new BufferAttribute(nArr, 3));
   geo.setAttribute("uv", new BufferAttribute(uArr, 2));
   geo.setAttribute("color", new BufferAttribute(cArr, 3));
+  if (tArr) geo.setAttribute("aTexLayer", new BufferAttribute(tArr, 1));
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
@@ -1128,6 +1135,7 @@ class AssetPool {
         const distance=camera.position.distanceToSquared(viewSphere.center);
         const band=this.architectural && this.quality==="full" ? 0
           : this.architectural && this.quality==="light" ? 4
+          : distance<=58*58 ? 0
           : parcelBand(distance,range,viewSphere.radius,slot,this.bands[slot]!);
         this.bands[slot]=band;
         // These compounds have dozens of individual tiled eaves. At survey
@@ -1289,7 +1297,7 @@ class AssetPool {
       key.startsWith("tree") ||
       key.startsWith("macroAqueduct") ||
       key.startsWith("decor");
-    this.streetBodyGeo = isOrganicOrHero ? null : buildStreetOptimizedGeometry(bundle.body, 0.015);
+    this.streetBodyGeo = isOrganicOrHero ? null : buildStreetOptimizedGeometry(bundle.body, 0.008);
     this.streetRoofGeo = isOrganicOrHero || !bundle.roof ? null : buildStreetOptimizedGeometry(bundle.roof, 0);
     const silBodyKind: SilhouetteKind =
       key === "treeCypress" || key === "macroAqueductCypress"
@@ -1528,6 +1536,8 @@ class AssetPool {
     castleRouteHex = 0,
     harborRouteHex = 0,
     routeRevision = 0,
+    selectedSeatIdx = -1,
+    selectedSeatHex = 0,
   ) {
     const n = this.entries.length;
     const before=this.prior;
@@ -1697,26 +1707,45 @@ class AssetPool {
           const e = this.entries[b.entryIndices[bi]!]!;
           const flatten = view === "trade" && e.isFlattenable;
           if (view === "city" || view === "agents" || view === "signals" || view === "score" || view === "custom") {
-            b.body.setColorAt(bi, _white);
-            if (b.roof) {
-              applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
-              b.roof.setColorAt(bi, _col);
-            }
-          } else if (view === "policies") {
-            // §4.4 Policies district shade: brass tercile by policies fired today (mixed <= 60% into plate colour in shader).
-            const rHex = e.seatIndex >= 0 ? (seatRouteHex?.[e.seatIndex] ?? 0) : 0;
-            if (rHex > 0) {
-              _col.setHex(rHex);
+            const isSel = view !== "city" && selectedSeatIdx >= 0 && selectedSeatHex > 0 && e.seatIndex === selectedSeatIdx;
+            if (isSel) {
+              _col.setHex(selectedSeatHex);
               b.body.setColorAt(bi, _col);
+              if (b.roof) b.roof.setColorAt(bi, _col);
             } else {
               b.body.setColorAt(bi, _white);
+              if (b.roof) {
+                applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
+                b.roof.setColorAt(bi, _col);
+              }
             }
-            if (b.roof) {
-              applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
-              b.roof.setColorAt(bi, _col);
+          } else if (view === "policies") {
+            const isSel = selectedSeatIdx >= 0 && selectedSeatHex > 0 && e.seatIndex === selectedSeatIdx;
+            if (isSel) {
+              _col.setHex(selectedSeatHex);
+              b.body.setColorAt(bi, _col);
+              if (b.roof) b.roof.setColorAt(bi, _col);
+            } else {
+              // §4.4 Policies district shade: brass tercile by policies fired today (mixed <= 60% into plate colour in shader).
+              const rHex = e.seatIndex >= 0 ? (seatRouteHex?.[e.seatIndex] ?? 0) : 0;
+              if (rHex > 0) {
+                _col.setHex(rHex);
+                b.body.setColorAt(bi, _col);
+              } else {
+                b.body.setColorAt(bi, _white);
+              }
+              if (b.roof) {
+                applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
+                b.roof.setColorAt(bi, _col);
+              }
             }
           } else if (view === "awake") {
-            if (e.isAwakeTintTarget && e.seatIndex >= 0) {
+            const isSel = selectedSeatIdx >= 0 && selectedSeatHex > 0 && e.seatIndex === selectedSeatIdx;
+            if (isSel) {
+              _col.setHex(selectedSeatHex);
+              b.body.setColorAt(bi, _col);
+              if (b.roof) b.roof.setColorAt(bi, _col);
+            } else if (e.isAwakeTintTarget && e.seatIndex >= 0) {
               awakeTintColor(seatAwakeKind[e.seatIndex] ?? "asleep", _col);
               _col.lerp(_white, 0.22);
               b.body.setColorAt(bi, _col);
@@ -1790,6 +1819,8 @@ class AssetPool {
     castleRouteHex = 0,
     harborRouteHex = 0,
     routeRevision = 0,
+    selectedSeatIdx = -1,
+    selectedSeatHex = 0,
   ) {
     if (this.entries.length === 0) return;
     if (
@@ -1812,25 +1843,44 @@ class AssetPool {
             b.roof.setColorAt(bi, _col);
           }
         } else if (view === "policies") {
-          const rHex = e.seatIndex >= 0 ? (seatRouteHex?.[e.seatIndex] ?? 0) : 0;
-          if (rHex > 0) {
-            _col.setHex(rHex);
+          const isSel = selectedSeatIdx >= 0 && selectedSeatHex > 0 && e.seatIndex === selectedSeatIdx;
+          if (isSel) {
+            _col.setHex(selectedSeatHex);
             b.body.setColorAt(bi, _col);
+            if (b.roof) b.roof.setColorAt(bi, _col);
           } else {
-            b.body.setColorAt(bi, _white);
-          }
-          if (b.roof) {
-            applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
-            b.roof.setColorAt(bi, _col);
+            const rHex = e.seatIndex >= 0 ? (seatRouteHex?.[e.seatIndex] ?? 0) : 0;
+            if (rHex > 0) {
+              _col.setHex(rHex);
+              b.body.setColorAt(bi, _col);
+            } else {
+              b.body.setColorAt(bi, _white);
+            }
+            if (b.roof) {
+              applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
+              b.roof.setColorAt(bi, _col);
+            }
           }
         } else if (view === "signals" || view === "agents" || view === "score" || view === "custom") {
-          b.body.setColorAt(bi, _white);
-          if (b.roof) {
-            applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
-            b.roof.setColorAt(bi, _col);
+          const isSel = selectedSeatIdx >= 0 && selectedSeatHex > 0 && e.seatIndex === selectedSeatIdx;
+          if (isSel) {
+            _col.setHex(selectedSeatHex);
+            b.body.setColorAt(bi, _col);
+            if (b.roof) b.roof.setColorAt(bi, _col);
+          } else {
+            b.body.setColorAt(bi, _white);
+            if (b.roof) {
+              applySunBakedRoofColor(_col, e.roofColorHex, e.x, e.z, e.seatIndex >= 0);
+              b.roof.setColorAt(bi, _col);
+            }
           }
         } else if (view === "awake") {
-          if (e.isAwakeTintTarget && e.seatIndex >= 0) {
+          const isSel = selectedSeatIdx >= 0 && selectedSeatHex > 0 && e.seatIndex === selectedSeatIdx;
+          if (isSel) {
+            _col.setHex(selectedSeatHex);
+            b.body.setColorAt(bi, _col);
+            if (b.roof) b.roof.setColorAt(bi, _col);
+          } else if (e.isAwakeTintTarget && e.seatIndex >= 0) {
             awakeTintColor(seatAwakeKind[e.seatIndex] ?? "asleep", _col);
             _col.lerp(_white, 0.22);
             b.body.setColorAt(bi, _col);
@@ -2984,11 +3034,13 @@ function roofSite(geo:BufferGeometry) {
     b.fromBufferAttribute(positions,geo.index?.getX(i+1)??i+1);
     c.fromBufferAttribute(positions,geo.index?.getX(i+2)??i+2);
     n.subVectors(b,a).cross(e.subVectors(c,a));
-    if(n.y<1.6 || n.y<n.length()*.55)continue;
+    // Strictly require a flat horizontal roof terrace (`normal.y >= 0.99`) with generous deck area (`>= 4.0` -> `|n| >= 8.0`).
+    const nLen=n.length();
+    if(nLen<8.0 || n.y<nLen*0.99)continue;
     const y=(a.y+b.y+c.y)/3, merit=n.y*Math.max(0,y);
     if(merit<=best)continue;
     best=merit;
-    selected={x:(a.x+b.x+c.x)/3,y,z:(a.z+b.z+c.z)/3,flat:n.y>10 && n.y>n.length()*.995};
+    selected={x:(a.x+b.x+c.x)/3,y,z:(a.z+b.z+c.z)/3,flat:true};
   }
   roofSites.set(geo,selected);
   return selected;
@@ -3014,6 +3066,17 @@ export interface HarborBerthAnchor {
   channelX: number;
   side: 1 | -1;
   yaw: number;
+}
+
+export interface HarborPharosAnchor {
+  enabled: boolean;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  height: number;
+  tier: number;
+  poolKey: string;
 }
 
 export interface DistrictPlazaAnchor {
@@ -3123,6 +3186,10 @@ export interface CityArchitecture {
   };
   /** Clean bridge-clear river-tangent Harbor berth anchor for GTA-style docking trade ships (`harbor-ships.ts`). */
   getHarborBerthAnchor(): HarborBerthAnchor;
+  /** Lockstep world position of the Harbor Pharos lantern chamber (`enabled=false` below `harborL7`). */
+  getHarborPharosWorldPos(): HarborPharosAnchor;
+  /** True when the grand civic Roman Theatre occupies the East Royal Forum esplanade (clears East wing pool/beds in `riverfront.ts`). */
+  hasForumTheatre(): boolean;
   /** Per-seat district plaza anchors for real 3D programmatic robot characters + sleeping beds (`agent-characters-3d.ts`). */
   getDistrictPlazaAnchors(): Map<string, DistrictPlazaAnchor>;
   /** Active Act II compounding kiln smokestack world tips for surging living-city smoke plumes. */
@@ -4055,15 +4122,18 @@ export function createCityArchitecture(
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
     });
-    // Subtle Cities: Skylines X-ray back-edge pass (`depthTest: false`) so all 4 sides read cleanly even behind tall L10 walls!
+    // X-ray bleed-through disabled so selection & hover footprints hug the ground plinth cleanly instead of floating over roofs.
     const xrayMat = new MeshBasicMaterial({
       color: cornerHex,
       transparent: true,
-      opacity: xrayOpacity,
-      depthTest: false,
+      opacity: 0,
+      depthTest: true,
       depthWrite: false,
       side: DoubleSide,
       toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
 
     const rectGroup = new Group();
@@ -4091,13 +4161,17 @@ export function createCityArchitecture(
     const xS = makeBar(xrayMat, renderOrderBase + 3);
     const xE = makeBar(xrayMat, renderOrderBase + 3);
     const xW = makeBar(xrayMat, renderOrderBase + 3);
+    xN.visible = xS.visible = xE.visible = xW.visible = false;
     const xCX: Mesh[] = [];
     const xCZ: Mesh[] = [];
     for (let ci = 0; ci < 4; ci++) {
       cX.push(makeBar(cornerMat, renderOrderBase + 2));
       cZ.push(makeBar(cornerMat, renderOrderBase + 2));
-      xCX.push(makeBar(xrayMat, renderOrderBase + 3));
-      xCZ.push(makeBar(xrayMat, renderOrderBase + 3));
+      const xc = makeBar(xrayMat, renderOrderBase + 3);
+      const zc = makeBar(xrayMat, renderOrderBase + 3);
+      xc.visible = zc.visible = false;
+      xCX.push(xc);
+      xCZ.push(zc);
     }
 
     const circleGroup = new Group();
@@ -4108,6 +4182,7 @@ export function createCityArchitecture(
     const circleOuterMesh = new Mesh(circleOuterGeo, innerMat);
     const circleInnerMesh = new Mesh(circleInnerGeo, cornerMat);
     const circleXrayMesh = new Mesh(circleOuterGeo, xrayMat);
+    circleXrayMesh.visible = false;
     circleOuterMesh.renderOrder = renderOrderBase + 1;
     circleInnerMesh.renderOrder = renderOrderBase + 2;
     circleXrayMesh.renderOrder = renderOrderBase + 3;
@@ -4122,9 +4197,9 @@ export function createCityArchitecture(
       m.scale.set(sx, 1, sz);
     };
 
-    const apply = (building: SelectedBuilding, baseYOffset: number, pad: number) => {
-      const baseY = Math.max(0.02, building.worldPos[1]);
-      root.position.set(building.worldPos[0], baseY + baseYOffset, building.worldPos[2]);
+    const apply = (building: SelectedBuilding, _baseYOffset: number, pad: number) => {
+      const baseY = Math.min(0.45, Math.max(0.02, building.worldPos[1]));
+      root.position.set(building.worldPos[0], baseY + 0.08, building.worldPos[2]);
       const useRect =
         building.footprintShape !== "circle" &&
         typeof building.footprintHalfW === "number" &&
@@ -5110,7 +5185,7 @@ export function createCityArchitecture(
   const formatNextMilestone = (level: number): string => {
     const clamped = Math.max(1, Math.min(MAX_BUILDING_LEVEL, Math.round(level)));
     if (clamped >= MAX_BUILDING_LEVEL) {
-      return "Apex L10 Reached — Full 10-floor Sumer-Steampunk silhouette";
+      return "Apex L10 Reached — Full Classic Roman-Eridu Imperial silhouette";
     }
     const next = BUILDING_LEVEL_MILESTONES[clamped];
     return next ? `L${next.level} ${next.title} — ${next.visualUnlock}` : `Level ${clamped + 1}`;
@@ -5187,6 +5262,8 @@ export function createCityArchitecture(
   let seatRouteHex = new Uint32Array(MAX_AGENTS);
   let castleRouteHex = 0;
   let harborRouteHex = 0;
+  let selectedSeatIdx = -1;
+  let selectedSeatHex = 0;
   let routeRevision = 0;
   let routeContext: {
     tradeGood?: string;
@@ -5216,6 +5293,17 @@ export function createCityArchitecture(
     side: 1,
     yaw: 0,
   };
+  let cachedHarborPharos: HarborPharosAnchor = {
+    enabled: false,
+    x: cachedHarborBerth.x,
+    y: 0.24,
+    z: cachedHarborBerth.z,
+    radius: 0.7,
+    height: 1.13,
+    tier: 1,
+    poolKey: "harbor",
+  };
+  let cachedHasForumTheatre = false;
   const districtPlazaAnchors = new Map<string, DistrictPlazaAnchor>();
   let lastRisingDebug: RisingLotDebug = {
     risingCount: 0,
@@ -5400,7 +5488,7 @@ export function createCityArchitecture(
   let renderDistMult = 1.0;
   let rawLodAltitude = currentAltitude;
   let lodForceMax = false;
-  const detailRadius = () => (lodForceMax ? Infinity : 92 * renderDistMult);
+  const detailRadius = () => (lodForceMax ? Infinity : 108 * renderDistMult);
 
   function setLodAltitude(altitude: number) {
     rawLodAltitude = altitude;
@@ -5430,7 +5518,24 @@ export function createCityArchitecture(
     }
     const stallPool = pools.get("decorMarketStall");
     if (stallPool) {
-      for (const e of stallPool.entries) markets.push({ x: e.x, y: e.y, z: e.z, yaw: e.ry });
+      const treePools = [pools.get("treeBroadleaf"), pools.get("treeCypress"), pools.get("treeStonePine")];
+      const clearSq = 4.2 * 4.2;
+      for (const e of stallPool.entries) {
+        let hitsTree = false;
+        for (const tp of treePools) {
+          if (!tp) continue;
+          for (const t of tp.entries) {
+            const dx = e.x - t.x;
+            const dz = e.z - t.z;
+            if (dx * dx + dz * dz < clearSq) {
+              hitsTree = true;
+              break;
+            }
+          }
+          if (hitsTree) break;
+        }
+        if (!hitsTree) markets.push({ x: e.x, y: e.y, z: e.z, yaw: e.ry });
+      }
     }
     return { fountains, markets };
   }
@@ -5442,7 +5547,7 @@ export function createCityArchitecture(
     if(activeView==="city")altitude=Math.min(379,altitude);
     currentAltitude = altitude;
     const tier: LodTierName =
-      altitude < 92
+      altitude < 115
         ? "street_full"
         : altitude < 165
           ? "district_clean"
@@ -5586,6 +5691,8 @@ export function createCityArchitecture(
           castleRouteHex,
           harborRouteHex,
           routeRevision,
+          selectedSeatIdx,
+          selectedSeatHex,
         );
       }
     }
@@ -5841,6 +5948,18 @@ export function createCityArchitecture(
     castleRouteHex = 0;
     harborRouteHex = 0;
 
+    // Track the selected agent's signature house color across all non-city lenses so their 3D buildings highlight unmistakably.
+    const sel = routeContext.selectedSeat;
+    if (sel) {
+      const idx = frame.agents.findIndex((a) => a.seat === sel);
+      selectedSeatIdx = idx;
+      const parsedHex = idx >= 0 ? parseInt(getAgentColorIdentity(frame.agents[idx]!.seat, frame.agents[idx]!.index).baseHex.replace(/^#/, ""), 16) : 0;
+      selectedSeatHex = Number.isFinite(parsedHex) && parsedHex > 0 ? parsedHex : 0;
+    } else {
+      selectedSeatIdx = -1;
+      selectedSeatHex = 0;
+    }
+
     // §1.2 & §5: Signals lens has NO district role tint on buildings (bright orange/gold/blue/slate removed).
     if (view === "policies") {
       // §4.4: Each seat's buildings take a brass tint by how many of its policies fired today, in terciles across seats.
@@ -5901,7 +6020,6 @@ export function createCityArchitecture(
       outWeight.set(from, (outWeight.get(from) ?? 0) + w);
       inWeight.set(to, (inWeight.get(to) ?? 0) + w);
     };
-    const sel = routeContext.selectedSeat;
     const cf = routeContext.cartFilter;
     for (const c of frame.carts) {
       if (routeContext.tradeGood && c.good !== routeContext.tradeGood) continue;
@@ -5952,6 +6070,8 @@ export function createCityArchitecture(
           castleRouteHex,
           harborRouteHex,
           routeRevision,
+          selectedSeatIdx,
+          selectedSeatHex,
         );
       }
     }
@@ -5969,7 +6089,7 @@ export function createCityArchitecture(
       routeContext.tradeGood !== next.tradeGood ||
       routeContext.signalFilter !== next.signalFilter;
     routeContext = { ...next };
-    if (changed && cachedFrame && (activeView === "trade" || activeView === "policies" || activeView === "signals")) {
+    if (changed && cachedFrame && activeView !== "city") {
       computeSeatRouteColors(cachedFrame, activeView);
       const boost = currentAltitude >= 380 ? 1.65 : 1.0;
       for (const pool of pools.values()) {
@@ -5983,6 +6103,8 @@ export function createCityArchitecture(
           castleRouteHex,
           harborRouteHex,
           routeRevision,
+          selectedSeatIdx,
+          selectedSeatHex,
         );
       }
     }
@@ -6014,6 +6136,8 @@ export function createCityArchitecture(
         castleRouteHex,
         harborRouteHex,
         routeRevision,
+        selectedSeatIdx,
+        selectedSeatHex,
       );
       pool.updateDistanceLod(lastFocusX, lastFocusZ, useDistrictLod, detailRadius());
     }
@@ -6131,6 +6255,8 @@ export function createCityArchitecture(
         castleRouteHex,
         harborRouteHex,
         routeRevision,
+        selectedSeatIdx,
+        selectedSeatHex,
       );
       if (!pool.producerGood) continue;
       const highlight =
@@ -6459,6 +6585,17 @@ export function createCityArchitecture(
     const pastoralCypressMesh=stage(live.pastoralCypressMesh),pastoralOliveMesh=stage(live.pastoralOliveMesh);
     const pastoralFarmMesh=stage(live.pastoralFarmMesh);
     let windbreaks=0,castleTop=0,harborTop=0;
+    let builtForumTheatre = false;
+    let harborPharos: HarborPharosAnchor = {
+      enabled: false,
+      x: 0,
+      y: 0.24,
+      z: 0,
+      radius: 0.7,
+      height: 1.13,
+      tier: 1,
+      poolKey: "harbor",
+    };
 
     // 100% Handcrafted Classic ERiDU L1–L10 Architecture Engine (procedural 4-style tower override retired cleanly!).
     const isMaxedStyleCity = Boolean(frame.sourceId.startsWith("synthetic:max-")) || Boolean(frame.architecturalStyle);
@@ -7867,7 +8004,26 @@ export function createCityArchitecture(
               ? "harborL4"
               : "harbor";
       const activeHarborPool = pools.get(harborPoolKey) ?? pools.get("harbor")!;
-      const harborScale = harborPoolKey === "harbor" ? 1.24 : 1.12;
+      const resolvedHarborPoolKey = activeHarborPool.key;
+      const harborScale = resolvedHarborPoolKey === "harbor" ? 1.24 : 1.12;
+      {
+        const hasPharosTower = resolvedHarborPoolKey === "harborL7" || resolvedHarborPoolKey === "harborL10";
+        const lx = resolvedHarborPoolKey === "harborL10" ? -4.22 : -4.18;
+        const ly = resolvedHarborPoolKey === "harborL10" ? 7.84 : 6.40;
+        const lz = resolvedHarborPoolKey === "harborL10" ? -2.48 : -2.42;
+        const c = Math.cos(berth.yaw);
+        const s = Math.sin(berth.yaw);
+        harborPharos = {
+          enabled: hasPharosTower,
+          x: berth.x + lx * harborScale * c + lz * harborScale * s,
+          y: 0.24 + ly * harborScale,
+          z: berth.z - lx * harborScale * s + lz * harborScale * c,
+          radius: resolvedHarborPoolKey === "harborL10" ? 0.764 : 0.70,
+          height: resolvedHarborPoolKey === "harborL10" ? 1.34 : 1.13,
+          tier: effHarborTier,
+          poolKey: resolvedHarborPoolKey,
+        };
+      }
       const hBounds = activeHarborPool.bundle.bounds;
       harborTop = Math.max(10.0, 0.24 + hBounds.height * harborScale);
       const harborStories = effHarborTier >= 10 ? 4 : effHarborTier >= 7 ? 3 : effHarborTier >= 4 ? 2 : 1;
@@ -7936,12 +8092,12 @@ export function createCityArchitecture(
     // 3c. Symmetric 2×3 *Caesar IV* Imperial Civic Forum Colonnade Wings (legacy runs only — omitted in Sumer-Steampunk Styled Mode so Greco-Roman temples NEVER clip the styled Castle terrace!)
     if (!useStyledMode) {
       const monumentSlots: readonly [number, number, number][] = [
-        [-7.4, -9.8, 0.0],
-        [0.0, -9.8, 0.0],
-        [7.4, -9.8, 0.0],
-        [-7.4, -14.0, 0.0],
-        [0.0, -14.0, 0.0],
-        [7.4, -14.0, 0.0],
+        [-9.6, -7.6, 0.0],
+        [0.0, -7.6, 0.0],
+        [9.6, -7.6, 0.0],
+        [-9.6, -14.5, 0.0],
+        [0.0, -14.5, 0.0],
+        [9.6, -14.5, 0.0],
       ];
       const allMonuments = [...frame.castle.monumentsBuilt, ...frame.castle.monumentsInProgress];
       for (let m = 0; m < Math.min(monumentSlots.length, allMonuments.length); m++) {
@@ -7951,9 +8107,13 @@ export function createCityArchitecture(
         if (isInRiver(mx, mz, 5.0)) continue;
         const name = allMonuments[m]!;
         const isBuilt = m < frame.castle.monumentsBuilt.length;
-        const ms = isBuilt ? 0.74 : 0.64;
         const mKey = monumentKey(name);
-        pools.get(mKey)!.push({
+        const ms = mKey === "monumentTheatre"
+          ? (isBuilt ? 1.05 : 0.92)
+          : (isBuilt ? 0.96 : 0.82);
+        const mPool = pools.get(mKey)!;
+        const mBounds = mPool.bundle.bounds;
+        mPool.push({
           x: mx, y: 0.09, z: mz, ry: mry, sx: ms, sy: ms, sz: ms,
           seatIndex: -1,
           roofColorHex: isBuilt ? 0xbe8d46 : 0x9ca5ae,
@@ -7971,40 +8131,59 @@ export function createCityArchitecture(
             starved: 0,
             idle: isBuilt ? 0 : 1,
             worldPos: [mx, 0.1, mz],
-            footprintRadius: 4.0 * ms,
+            footprintRadius: Math.max(mBounds.width, mBounds.depth) * 0.52 * ms,
           },
         });
       }
     }
 
-    // 3d. Royal Processional Forecourt Ornaments (South Fountain at `(18.2, 11.1)`, Twin Gilded Gate Statues at `z=7.6`, Forum Cypresses — 100% clear of `1.14x` Castle L3 `±9.8u` & South Forum walker orbits!)
-    // Keep the south forum's original 3.84 m reservation. N20 and larger
-    // Act II settlements dedicate that same square to the public theatre.
-    // The final day and Act II share a cached city layout. Stage the theatre
-    // with the annexes so it is present even when playback stops on that day.
+    // 3d. Royal Processional Forecourt Ornaments & Dedicated East Esplanade Roman Theatre
+    // Give the Roman Theatre genuine monumental civic scale (`1.60×` -> `12.8×10.56×7.68u`, clearly dwarfing
+    // carts, stalls, and houses!) seated on the unobstructed East Royal Forum esplanade (`f.cx + 18.2, f.cz + 2.2`,
+    // rotated to face inward toward the Castle; `riverfront.ts` clears the East wing basin & beds when active!).
+    const forum = graph.castleForum;
     const theatre = frame.agentCount >= 20 && (frame.day >= frame.totalDays || machineEraVisual.active) &&
       ![...frame.castle.monumentsBuilt,...frame.castle.monumentsInProgress].some(name => monumentKey(name) === "monumentTheatre");
-    const centerpiece = pools.get(theatre ? "monumentTheatre" : "decorFountainPlaza");
-    const scale = theatre ? 0.48 : 0.96;
-    centerpiece?.push({
-      x: 18.2, y: 0.09, z: 11.1, ry: 0,
-      sx: scale, sy: scale, sz: scale,
-      seatIndex: -1, roofColorHex: 0xb65c42,
-      isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: 0,
-      selectable: theatre ? {
-        id: "forum-theatre", kind: "monument", displayName: "Roman Theatre", monumentName: "Roman Theatre",
-        level: frame.castle.level, countRepresented: 1, totalRoleCount: 1, tierLabel: "Civic Square",
-        working: 1, starved: 0, idle: 0, worldPos: [18.2,0.09,11.1], footprintRadius: 1.92,
-      } : undefined,
-    });
+    builtForumTheatre = theatre;
+    const theatreX = forum.cx + 18.2;
+    const theatreZ = forum.cz + 2.2;
+    const theatreScale = 1.60;
+    const isClearOfForumTheatre = (px: number, pz: number, pad: number): boolean =>
+      !theatre || Math.abs(px - theatreX) >= 5.28 + pad || Math.abs(pz - theatreZ) >= 6.40 + pad;
+    if (theatre) {
+      const theatrePool = pools.get("monumentTheatre");
+      const tBounds = theatrePool?.bundle.bounds ?? { width: 8.0, depth: 6.6, height: 4.8 };
+      theatrePool?.push({
+        x: theatreX, y: 0.09, z: theatreZ, ry: -Math.PI * 0.5,
+        sx: theatreScale, sy: theatreScale, sz: theatreScale,
+        seatIndex: -1, roofColorHex: 0xb65c42,
+        isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: 0,
+        selectable: {
+          id: "forum-theatre", kind: "monument", displayName: "Roman Theatre", monumentName: "Roman Theatre",
+          level: frame.castle.level, countRepresented: 1, totalRoleCount: 1, tierLabel: "Civic Square",
+          working: 1, starved: 0, idle: 0, worldPos: [theatreX, 0.09, theatreZ],
+          footprintRadius: Math.max(tBounds.width, tBounds.depth) * 0.52 * theatreScale,
+        },
+      });
+    } else {
+      pools.get("decorFountainPlaza")?.push({
+        x: forum.cx - 12.6, y: 0.09, z: forum.cz + 14.5, ry: 0,
+        sx: 0.96, sy: 0.96, sz: 0.96,
+        seatIndex: -1, roofColorHex: 0xb65c42,
+        isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: 0,
+      });
+    }
     const forumStatue = pools.get("decorStatuePlinth");
     if (forumStatue) {
-      for (const [sx, sz, sry] of [
-        [11.0, 7.6, 0.0],
-        [21.2, 7.6, 0.0],
-        [4.8, -18.8, Math.PI * 0.5],
-        [25.6, -18.8, -Math.PI * 0.5],
+      for (const [ox, oz, sry] of [
+        [-5.2, 16.4, 0.0],
+        [5.2, 16.4, 0.0],
+        [-13.4, -4.6, Math.PI * 0.5],
+        [13.4, -4.6, -Math.PI * 0.5],
       ] as const) {
+        const sx = forum.cx + ox;
+        const sz = forum.cz + oz;
+        if (!isClearOfForumTheatre(sx, sz, 1.4)) continue;
         forumStatue.push({
           x: sx, y: 0.09, z: sz, ry: sry,
           sx: 0.84, sy: 0.90, sz: 0.84,
@@ -8013,14 +8192,17 @@ export function createCityArchitecture(
         });
       }
     }
-    for (const [tx, tz] of [
-      [25.6, 13.8],
-      [25.6, -22.2],
-      [4.8, -22.2],
-      [4.4, -13.2],
-      [12.4, 13.8],
-      [23.2, 13.8],
+    for (const [ox, oz] of [
+      [-13.4, 15.8],
+      [13.4, 15.8],
+      [-14.2, -16.2],
+      [14.2, -16.2],
+      [-7.6, 17.6],
+      [7.6, 17.6],
     ] as const) {
+      const tx = forum.cx + ox;
+      const tz = forum.cz + oz;
+      if (!isClearOfForumTheatre(tx, tz, 1.8)) continue;
       pools.get("treeCypress")!.push({
         x: tx, y: 0.09, z: tz, ry: tx * 0.7,
         sx: 0.82, sy: 0.90, sz: 0.82,
@@ -8053,11 +8235,16 @@ export function createCityArchitecture(
         for (const sz of [-1, 1] as const) {
           const bx = castleNode.x + sx * cornerRadX;
           const bz = castleCenterZ + sz * cornerRadZ;
-          // Formal pair of tall Mediterranean cypresses framing each outer piazza corner
+          // Warm civic market stalls on south corners & statuary on north corners of the royal piazza
+          const ax = castleNode.x + sx * (cornerRadX - 1.0);
+          const az = castleCenterZ + sz * (cornerRadZ - 3.6);
+          const isClearOfForumStall = (tx: number, tz: number) =>
+            !(sz > 0 && forumStallPool && (tx - ax) ** 2 + (tz - az) ** 2 < 4.0 * 4.0);
+          // Formal pair of tall Mediterranean cypresses framing each outer piazza corner (clear of market stall bunting)
           for (const [dx, dz] of [[0, 0], [sx * -2.2, sz * 1.1]] as const) {
             const tx = bx + dx;
             const tz = bz + dz;
-            if (!forumClearOfRoads(tx, tz, 1.0)) continue;
+            if (!forumClearOfRoads(tx, tz, 1.0) || !isClearOfForumStall(tx, tz) || !isClearOfForumTheatre(tx, tz, 1.8)) continue;
             pools.get("treeCypress")!.push({
               x: tx, y: 0.09, z: tz, ry: (sx * 1.3 + sz * 0.9),
               sx: 0.96, sy: 1.12, sz: 0.96,
@@ -8065,10 +8252,7 @@ export function createCityArchitecture(
               isFlattenable: false, isGuildHall: false, isAwakeTintTarget: false, phase: tx + tz,
             });
           }
-          // Warm civic market stalls on south corners & statuary on north corners of the royal piazza
-          const ax = castleNode.x + sx * (cornerRadX - 1.0);
-          const az = castleCenterZ + sz * (cornerRadZ - 3.6);
-          if (sz > 0 && forumStallPool && forumClearOfRoads(ax, az, 1.8)) {
+          if (sz > 0 && forumStallPool && forumClearOfRoads(ax, az, 1.8) && isClearOfForumTheatre(ax, az, 2.2)) {
             forumStallPool.push({
               x: ax, y: 0.09, z: az, ry: sx > 0 ? -Math.PI * 0.5 : Math.PI * 0.5,
               sx: 1.04, sy: 1.04, sz: 1.04,
@@ -8653,55 +8837,207 @@ export function createCityArchitecture(
       const districtParcelList = graph.districtParcels[node.index] ?? [];
       const usedParcelIdx = new Uint8Array(districtParcelList.length);
 
-      /** Claim next free Voronoi parcel matching preference (megaSlot -> roleHint -> zone -> closest infill!). */
+      // Programmatic District Sub-Zoning: partition each agent's city blocks into 4 coherent
+      // functional quarters (`civic`, `residential`, `artisan`, `agricultural`) and cluster
+      // related supply chains (`clay`, `grain`, `cloth`, `timber`, `wine`) onto dedicated
+      // blocks so kilns/factories never drop next to calm residential insulae.
+      type SubQuarter = "civic" | "residential" | "artisan" | "agricultural";
+      type SupplyChain = "clay" | "grain" | "cloth" | "timber" | "wine" | "none";
+      const chainForRole = (role: BuildingRole): SupplyChain => {
+        if (role === "kiln" || role === "clay pit") return "clay";
+        if (role === "bakery" || role === "farm") return "grain";
+        if (role === "weavery" || role === "flax field") return "cloth";
+        if (role === "joinery" || role === "woodlot") return "timber";
+        if (role === "winery") return "wine";
+        return "none";
+      };
+      const quarterOrderForRole = (role: BuildingRole): readonly [SubQuarter, SubQuarter, SubQuarter, SubQuarter] => {
+        if (role === "guild hall") return ["civic", "residential", "artisan", "agricultural"];
+        if (role === "great house") return ["civic", "residential", "agricultural", "artisan"];
+        if (role === "house") return ["residential", "civic", "agricultural", "artisan"];
+        if (role === "farm" || role === "flax field" || role === "clay pit" || role === "woodlot") {
+          return ["agricultural", "artisan", "residential", "civic"];
+        }
+        return ["artisan", "agricultural", "civic", "residential"];
+      };
+      const blockStats = new Map<
+        string,
+        { sumDist: number; sumX: number; sumZ: number; count: number; hasGuild: boolean; rural: number; workshop: number; res: number }
+      >();
+      const parcelBlockKeys: string[] = new Array(districtParcelList.length);
+      for (let k = 0; k < districtParcelList.length; k++) {
+        const p = districtParcelList[k]!;
+        const bk = `${Math.floor((p.x + 13) / 26)}|${Math.floor((p.z + 11) / 22)}`;
+        parcelBlockKeys[k] = bk;
+        let st = blockStats.get(bk);
+        if (!st) {
+          st = { sumDist: 0, sumX: 0, sumZ: 0, count: 0, hasGuild: false, rural: 0, workshop: 0, res: 0 };
+          blockStats.set(bk, st);
+        }
+        st.sumDist += p.distFromGuild;
+        st.sumX += p.x;
+        st.sumZ += p.z;
+        st.count++;
+        if (p.zone === "guild") st.hasGuild = true;
+        else if (p.zone === "rural") st.rural++;
+        else if (p.zone === "workshop") st.workshop++;
+        else st.res++;
+      }
+      const blockMeta = [...blockStats.entries()].map(([bk, st]) => ({
+        bk,
+        meanDist: st.sumDist / Math.max(1, st.count),
+        cx: st.sumX / Math.max(1, st.count),
+        cz: st.sumZ / Math.max(1, st.count),
+        hasGuild: st.hasGuild,
+        rural: st.rural,
+        workshop: st.workshop,
+        res: st.res,
+      }));
+      blockMeta.sort((a, b) => a.meanDist - b.meanDist);
+      const blockQuarter = new Map<string, SubQuarter>();
+      const blockChain = new Map<string, SupplyChain>();
+      const SUPPLY_CHAINS: readonly SupplyChain[] = ["clay", "grain", "cloth", "timber", "wine"];
+      const nonGuildBlocks = blockMeta.filter((b) => !b.hasGuild);
+      // Reserve proportional industrial & agricultural quarters based on the agent's real building mix.
+      const totalArtisanRoles =
+        (agent.roles.bakery?.count ?? 0) +
+        (agent.roles.weavery?.count ?? 0) +
+        (agent.roles.kiln?.count ?? 0) +
+        (agent.roles.joinery?.count ?? 0) +
+        (agent.roles.winery?.count ?? 0);
+      const totalAgRoles =
+        (agent.roles.farm?.count ?? 0) +
+        (agent.roles["flax field"]?.count ?? 0) +
+        (agent.roles["clay pit"]?.count ?? 0) +
+        (agent.roles.woodlot?.count ?? 0);
+      const totalResRoles =
+        (agent.roles.house?.count ?? 0) +
+        (agent.roles["great house"]?.count ?? 0);
+      const activeTotal = Math.max(1, totalArtisanRoles + totalAgRoles + totalResRoles);
+      const targetAgCount =
+        nonGuildBlocks.length >= 4 && totalAgRoles > 0
+          ? Math.max(1, Math.min(Math.floor(nonGuildBlocks.length * 0.45), Math.round((totalAgRoles / activeTotal) * nonGuildBlocks.length)))
+          : 0;
+      const targetArtisanCount =
+        nonGuildBlocks.length >= 3 && totalArtisanRoles > 0
+          ? Math.max(1, Math.min(Math.floor(nonGuildBlocks.length * 0.4), Math.round((totalArtisanRoles / activeTotal) * nonGuildBlocks.length)))
+          : 0;
+      for (const b of blockMeta) {
+        if (b.hasGuild) {
+          blockQuarter.set(b.bk, "civic");
+          blockChain.set(b.bk, "none");
+        }
+      }
+      let assignedAg = 0;
+      for (let bi = nonGuildBlocks.length - 1; bi >= 0; bi--) {
+        const b = nonGuildBlocks[bi]!;
+        if (assignedAg < targetAgCount || b.rural > b.res + b.workshop) {
+          blockQuarter.set(b.bk, "agricultural");
+          assignedAg++;
+        }
+      }
+      // Assign civic core block immediately adjacent to the Guild Hall if there's headroom.
+      let assignedCivicCore = false;
+      for (let bi = 0; bi < nonGuildBlocks.length; bi++) {
+        const b = nonGuildBlocks[bi]!;
+        if (blockQuarter.has(b.bk)) continue;
+        if (!assignedCivicCore && nonGuildBlocks.length >= 4) {
+          blockQuarter.set(b.bk, "civic");
+          blockChain.set(b.bk, "none");
+          assignedCivicCore = true;
+        }
+      }
+      // Group Artisan / Industrial blocks into a contiguous angular wing separated from calm residential blocks.
+      const unassignedMid = nonGuildBlocks
+        .filter((b) => !blockQuarter.has(b.bk))
+        .map((b) => ({
+          b,
+          ang: Math.atan2(b.cz - node.z, b.cx - node.x),
+        }));
+      const workshopAngleBias = unassignedMid.sort((u, v) => {
+        const wu = u.b.workshop > u.b.res ? -1 : 0;
+        const wv = v.b.workshop > v.b.res ? -1 : 0;
+        if (wu !== wv) return wu - wv;
+        // Prefer downwind-east/south wing so industrial clusters sit cohesively on one flank.
+        const targetAng = Math.PI * 0.25 + ((i % 4) * Math.PI * 0.5);
+        const du = Math.abs(Math.atan2(Math.sin(u.ang - targetAng), Math.cos(u.ang - targetAng)));
+        const dv = Math.abs(Math.atan2(Math.sin(v.ang - targetAng), Math.cos(v.ang - targetAng)));
+        return du - dv;
+      });
+      let assignedArtisan = 0;
+      for (const item of workshopAngleBias) {
+        if (assignedArtisan < targetArtisanCount || item.b.workshop > item.b.res) {
+          blockQuarter.set(item.b.bk, "artisan");
+          assignedArtisan++;
+        } else {
+          blockQuarter.set(item.b.bk, "residential");
+          blockChain.set(item.b.bk, "none");
+        }
+      }
+      // Assign matching supply-chain sector affinity across artisan & agricultural blocks.
+      for (const b of nonGuildBlocks) {
+        const q = blockQuarter.get(b.bk);
+        if (q !== "artisan" && q !== "agricultural") continue;
+        const ang = Math.atan2(b.cz - node.z, b.cx - node.x);
+        const norm = (ang + Math.PI) / (Math.PI * 2);
+        const cIdx = Math.min(SUPPLY_CHAINS.length - 1, Math.floor(norm * SUPPLY_CHAINS.length));
+        blockChain.set(b.bk, SUPPLY_CHAINS[cIdx]!);
+      }
+      const parcelQuarter: SubQuarter[] = new Array(districtParcelList.length);
+      const parcelChain: SupplyChain[] = new Array(districtParcelList.length);
+      for (let k = 0; k < districtParcelList.length; k++) {
+        const bk = parcelBlockKeys[k]!;
+        parcelQuarter[k] = blockQuarter.get(bk) ?? "residential";
+        parcelChain[k] = blockChain.get(bk) ?? "none";
+      }
+
+      /** Claim next free Voronoi parcel strictly preferring the role's functional quarter & supply-chain block (100% preserving emitted counts!). */
       const claimParcel = (
         role: BuildingRole,
         preferMega: boolean,
         allowSpillover: boolean,
       ): ZoneParcel | null => {
         const z = roleZoneFor(role);
-        if (preferMega) {
-          for (let k = 0; k < districtParcelList.length; k++) {
-            if (usedParcelIdx[k]) continue;
-            const p = districtParcelList[k]!;
-            if (p.megaSlot && (p.roleHint === role || p.zone === z)) {
-              usedParcelIdx[k] = 1;
-              return p;
-            }
-          }
-          for (let k = 0; k < districtParcelList.length; k++) {
-            if (usedParcelIdx[k]) continue;
-            const p = districtParcelList[k]!;
-            if (p.megaSlot && p.zone !== "guild") {
-              usedParcelIdx[k] = 1;
-              return p;
-            }
-          }
-        }
+        const qOrder = quarterOrderForRole(role);
+        const wantChain = chainForRole(role);
+        const preferOuter = qOrder[0] === "agricultural";
+        let bestK = -1;
+        let bestScore = -1e9;
         for (let k = 0; k < districtParcelList.length; k++) {
           if (usedParcelIdx[k]) continue;
           const p = districtParcelList[k]!;
-          if (p.roleHint === role) {
-            usedParcelIdx[k] = 1;
-            return p;
+          if (role !== "guild hall" && p.zone === "guild") continue;
+          const exactRoleMatch = p.roleHint === role;
+          const exactZoneMatch = p.zone === z;
+          if (!allowSpillover && !exactRoleMatch && !exactZoneMatch && !(preferMega && p.megaSlot)) {
+            continue;
+          }
+          const pq = parcelQuarter[k]!;
+          const qRank =
+            pq === qOrder[0] ? 0 : pq === qOrder[1] ? 1 : pq === qOrder[2] ? 2 : 3;
+          let score = (3 - qRank) * 1000;
+          if (preferMega && p.megaSlot) score += 2400;
+          if (wantChain !== "none" && parcelChain[k] === wantChain) score += 360;
+          if (exactRoleMatch) score += 180;
+          if (exactZoneMatch) score += 90;
+          // Tie-break by distance: inner for civic/residential/artisan, outer for agricultural outskirts.
+          const dTerm = Math.min(200, p.distFromGuild);
+          score += preferOuter ? dTerm * 0.25 : (200 - dTerm) * 0.25;
+          if (score > bestScore) {
+            bestScore = score;
+            bestK = k;
           }
         }
-        for (let k = 0; k < districtParcelList.length; k++) {
-          if (usedParcelIdx[k]) continue;
-          const p = districtParcelList[k]!;
-          if (p.zone === z) {
-            usedParcelIdx[k] = 1;
-            return p;
-          }
+        if (bestK >= 0) {
+          usedParcelIdx[bestK] = 1;
+          return districtParcelList[bestK]!;
         }
-        if (allowSpillover) {
+        // Final non-dropping guard if `role === "guild hall"` needs a guild slot when none matched.
+        if (role === "guild hall") {
           for (let k = 0; k < districtParcelList.length; k++) {
             if (usedParcelIdx[k]) continue;
-            const p = districtParcelList[k]!;
-            if (p.zone !== "guild") {
-              usedParcelIdx[k] = 1;
-              return p;
-            }
+            usedParcelIdx[k] = 1;
+            return districtParcelList[k]!;
           }
         }
         return null;
@@ -10371,6 +10707,8 @@ export function createCityArchitecture(
       live.cachedAqueductTermini.splice(0,live.cachedAqueductTermini.length,...cachedAqueductTermini);
       live.steampunkSteamAnchors.splice(0,live.steampunkSteamAnchors.length,...steampunkSteamAnchors);
       cachedHarborBerth=berth;
+      cachedHarborPharos=harborPharos;
+      cachedHasForumTheatre=builtForumTheatre;
       morphOriginX=castleNode.x;
       morphOriginZ=castleCenterZ;
       lastStyledCastleCrownY=castleTop;
@@ -12779,6 +13117,8 @@ export function createCityArchitecture(
     getRenderDistanceMultiplier: () => renderDistMult,
     getDecorAnchors,
     getHarborBerthAnchor: () => ({ ...cachedHarborBerth }),
+    getHarborPharosWorldPos: () => ({ ...cachedHarborPharos }),
+    hasForumTheatre: () => cachedHasForumTheatre,
     getDistrictPlazaAnchors: () => districtPlazaAnchors,
     getAct2StackAnchors: () => activeAct2StackAnchors,
     getAct2AnnexStats: () => ({
@@ -12833,6 +13173,9 @@ export function createCityArchitecture(
     getQuarterBlockPlacements,
     scoreSites,drawWithColumns,
     districtPigment(seat,view) {
+      if (view !== "city" && view !== "trade" && seat === selectedSeatIdx && selectedSeatHex > 0) {
+        return selectedSeatHex;
+      }
       if(view==="awake") {
         awakeTintColor(seatAwakeKind[seat]??"asleep",_col);
         return _col.lerp(_white,.22).getHex();

@@ -172,8 +172,8 @@ function buildShrubBlossomGeometry(): BufferGeometry {
 
 const SHRUB_FOLIAGE_TINTS = [0x8ea672, 0x7c9665, 0xa2b37c, 0x6f8b5b, 0x8a9d6a, 0x99ab78] as const;
 const SHRUB_BLOSSOM_TINTS = [0xc9564e, 0xdd8d7a, 0xb34354, 0xebcb9e, 0xd46b4b] as const;
-const CYPRESS_CANOPY_TINTS = [0xe2ebd8, 0xd5e0ca, 0xebf0e2, 0xcad6be, 0xdce4cf] as const;
-const OLIVE_CANOPY_TINTS = [0xe5ead5, 0xd4dbc3, 0xeceee0, 0xc8d2b6, 0xdfe5cd] as const;
+const CYPRESS_CANOPY_TINTS = [0xedf3e2, 0xe2ebd5, 0xf4f7ea, 0xd8e4c8, 0xe8efda] as const;
+const OLIVE_CANOPY_TINTS = [0xf0f4e6, 0xe5ecd8, 0xf6f8ec, 0xdbe5ca, 0xebf1dc] as const;
 
 // The market, courts and original avenues share the same bark, leaf
 // cards, alpha-tested shadows and wind uniforms. Only site and scale vary.
@@ -200,8 +200,7 @@ export function createGroves(assets:AssetRegistry,mats:ObservatoryMaterials){
     const tall=type==="cypress";
     const tree=tall?assets.treeCypress:assets.treeBroadleaf;
     const trunk=new InstancedMesh(tree.body,mats.assetTimberMat,1536);
-    const leaves=new InstancedMesh(tree.roof!,tall?mats.treeCanopyCypressMat:mats.treeCanopyBroadleafMat,1536);
-    leaves.customDepthMaterial=tall?mats.treeCanopyCypressDepthMat:mats.treeCanopyBroadleafDepthMat;
+    const leaves=new InstancedMesh(tree.roof!,mats.assetFoliageMat ?? mats.assetBodyMat,1536);
     const contactAO = new InstancedMesh(aoGeo, aoMat, 1536);
     contactAO.name = "Pastoral · " + type + " contactAO";
     contactAO.frustumCulled = false;

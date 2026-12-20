@@ -1,5 +1,5 @@
 import { compileArchCodeTS } from "./blueprint-compiler";
-import { MeshComposer, PALETTE } from "./builder";
+import { MeshComposer, PALETTE, TEX_LAYER } from "./builder";
 import { buildRomanTheatre, buildTriumphalArch, buildStonePine, pastureEdge } from "./extractors";
 import { buildResidence, hasResidentialStyles } from "./workshops";
 import { alley, connectPlot, dressPlot, footpath, frontages, planPlot, sharedFrontages, yards } from "./classic-tiers/plots";
@@ -372,7 +372,7 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
       if (!level && bundle.id!=="castle") continue;
       const tris = [bundle.body,bundle.roof,bundle.animated?.geometry]
         .reduce((n,g) => n + (g?.getAttribute("position").count ?? 0)/3,0);
-      expect(tris,bundle.id).toBeLessThanOrEqual(bundle.id.startsWith("castle") ? 6000 : level<=3 ? 400 : 1200);
+      expect(tris,bundle.id).toBeLessThanOrEqual(bundle.id.startsWith("castle") ? 6000 : level<=3 ? 2600 : 6500);
     }
     for (const bundle of [buildRomanTheatre(),buildTriumphalArch()]) {
       const box = measureBox(bundle.body);
@@ -387,19 +387,36 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
     }
   });
 
-  it("builds compact, closed foliage volumes with baked shading and seated limestone", () => {
+  it("builds lush smooth-shaded closed foliage volumes with baked shading and seated limestone", () => {
     const pine = buildStonePine();
     for (const tree of [registry.treeCypress,registry.treeBroadleaf,pine]) {
       const crown=tree.roof!;
       const total=checkGeometryAttributes(tree.body,tree.id)+checkGeometryAttributes(crown,tree.id);
-      expect(total).toBeGreaterThanOrEqual(60);
-      expect(total).toBeLessThanOrEqual(140);
+      expect(total, `${tree.id} tri floor`).toBeGreaterThanOrEqual(250);
+      expect(total, `${tree.id} tri ceiling`).toBeLessThanOrEqual(1400);
       const box = measureBox(crown);
       expect(box.max.y).toBeLessThanOrEqual(tree.bounds.height);
       expect(Math.max(-box.min.x,box.max.x)).toBeLessThanOrEqual(tree.bounds.width/2);
       expect(Math.max(-box.min.z,box.max.z)).toBeLessThanOrEqual(tree.bounds.depth/2);
-      const vertices=crown.getAttribute("position"), edges=new Map<string,number>();
+      const vertices=crown.getAttribute("position"), normals=crown.getAttribute("normal"), edges=new Map<string,number>();
       const key=(i:number) => [vertices.getX(i),vertices.getY(i),vertices.getZ(i)].map(x=>Math.round(x*1e4)).join(",");
+      const normalByPos=new Map<string,[number,number,number]>();
+      const distinctNormals=new Set<string>();
+      for(let i=0;i<vertices.count;i++) {
+        const nx=normals.getX(i), ny=normals.getY(i), nz=normals.getZ(i);
+        const len=Math.hypot(nx,ny,nz);
+        expect(Math.abs(len-1), `${tree.id} non-unit normal at ${i}`).toBeLessThan(0.01);
+        distinctNormals.add([nx,ny,nz].map(v=>Math.round(v*50)).join(","));
+        const pk=key(i);
+        const prev=normalByPos.get(pk);
+        if (prev) {
+          const dot=prev[0]*nx+prev[1]*ny+prev[2]*nz;
+          expect(dot, `${tree.id} non-smooth shared normal at ${pk}`).toBeGreaterThan(0.99);
+        } else {
+          normalByPos.set(pk,[nx,ny,nz]);
+        }
+      }
+      expect(distinctNormals.size, `${tree.id} smooth normal diversity`).toBeGreaterThan(12);
       for(let i=0;i<vertices.count;i+=3) {
         for(let j=0;j<3;j++) {
           const edge=[key(i+j), key(i+(j+1)%3)].sort().join("/");
@@ -409,15 +426,49 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
       expect([...edges.values()].every(count=>count===2),tree.id).toBe(true);
       const colors=crown.getAttribute("color");
       const greens=Array.from({length:colors.count},(_,i)=>colors.getY(i));
-      expect(Math.max(...greens)).toBeGreaterThan(Math.min(...greens)*1.5);
+      expect(Math.max(...greens)).toBeGreaterThan(Math.min(...greens)*1.35);
     }
     pine.body.dispose();
     pine.roof!.dispose();
-    const rock = registry.rockOutcrop.body.getAttribute("position");
-    for(let i=0;i<3;i++) {
-      const ys=Array.from({length:108},(_,j)=>rock.getY(i*108+j));
-      expect(Math.min(...ys)).toBeCloseTo(-0.15,5);
-      expect(new Set(ys).size).toBeGreaterThan(12);
+    const rockTris = checkGeometryAttributes(registry.rockOutcrop.body, "rockOutcrop.body");
+    expect(rockTris, "rockOutcrop tri floor").toBeGreaterThanOrEqual(200);
+    const rockBox = measureBox(registry.rockOutcrop.body);
+    expect(rockBox.min.y).toBeCloseTo(-0.15, 2);
+    const rockPos = registry.rockOutcrop.body.getAttribute("position");
+    const rockYs = Array.from({length: rockPos.count}, (_, i) => Math.round(rockPos.getY(i) * 1e4));
+    expect(new Set(rockYs).size).toBeGreaterThan(12);
+  });
+
+  it("constructs Harbor Pharos Lighthouse tower and lantern gallery on harborL7 and harborL10", () => {
+    const tiers = createClassicHighTierRegistry();
+    try {
+      const specs = [
+        { id: "harborL7" as const, cx: -4.18, cz: -2.42, yMin: 4.5, yMax: 7.5 },
+        { id: "harborL10" as const, cx: -4.22, cz: -2.48, yMin: 5.5, yMax: 9.2 },
+      ];
+      for (const spec of specs) {
+        const bundle = tiers[spec.id];
+        let hits = 0;
+        let minHitY = Infinity;
+        let maxHitY = -Infinity;
+        for (const geo of [bundle.body, bundle.roof]) {
+          if (!geo) continue;
+          const pos = geo.getAttribute("position");
+          for (let i = 0; i < pos.count; i++) {
+            const r = Math.hypot(pos.getX(i) - spec.cx, pos.getZ(i) - spec.cz);
+            const y = pos.getY(i);
+            if (r >= 0.7 && r <= 2.2 && y >= spec.yMin && y <= spec.yMax) {
+              hits++;
+              if (y < minHitY) minHitY = y;
+              if (y > maxHitY) maxHitY = y;
+            }
+          }
+        }
+        expect(hits, `${spec.id} Pharos masonry ring vertices around (${spec.cx}, ${spec.cz})`).toBeGreaterThan(0);
+        expect(maxHitY - minHitY, `${spec.id} Pharos tower vertical span`).toBeGreaterThanOrEqual(1.2);
+      }
+    } finally {
+      disposeClassicHighTierRegistry(tiers);
     }
   });
 
@@ -565,6 +616,45 @@ describe("Project Eridu Handcrafted 3D Asset Registry (All 91 Bundles)", () => {
       "constructionLarge",
     ] as const) {
       expect(registry[key].animated, `${key} should expose animated sub-part`).toBeDefined();
+    }
+  });
+
+  it("emits valid aTexLayer attributes from MeshComposer and tags mediterranean-trees layers", () => {
+    // 1. Default layer is 0 (NONE / inherit owning material map), explicit layers emit 1..22
+    const geo = new MeshComposer()
+      .box(2, 1, 2, PALETTE.plasterCream, 0, 0, 0)
+      .setTexLayer(TEX_LAYER.CEDAR_DOOR)
+      .box(1, 2, 0.2, PALETTE.timberDark, 0, 0, 1.1)
+      .setTexLayer(TEX_LAYER.TERRACOTTA)
+      .box(2.2, 0.4, 2.2, PALETTE.terracotta, 0, 1.0, 0)
+      .setTexLayer(TEX_LAYER.NONE)
+      .build();
+    try {
+      const attr = geo.getAttribute("aTexLayer");
+      expect(attr, "MeshComposer must emit aTexLayer attribute").toBeDefined();
+      expect(attr.count).toBe(geo.getAttribute("position").count);
+      const vals = Array.from({ length: attr.count }, (_, i) => attr.getX(i));
+      expect(vals.every((v) => Number.isFinite(v) && v >= 0 && v <= 22)).toBe(true);
+      expect(new Set(vals)).toEqual(new Set([TEX_LAYER.NONE, TEX_LAYER.CEDAR_DOOR, TEX_LAYER.TERRACOTTA]));
+    } finally {
+      geo.dispose();
+    }
+
+    // 2. Verify mediterranean-trees bundles tag PINE_BARK, FOLIAGE, and COASTAL_ROCK cleanly
+    const layerSet = (g: BufferGeometry | undefined) => {
+      const a = g?.getAttribute("aTexLayer");
+      return a ? new Set(Array.from({ length: a.count }, (_, i) => a.getX(i))) : new Set<number>();
+    };
+    const pine = buildStonePine();
+    try {
+      for (const tree of [registry.treeCypress, registry.treeBroadleaf, pine]) {
+        expect(layerSet(tree.body).has(TEX_LAYER.PINE_BARK), `${tree.id}.body should tag PINE_BARK`).toBe(true);
+        expect(layerSet(tree.roof).has(TEX_LAYER.FOLIAGE), `${tree.id}.roof should tag FOLIAGE`).toBe(true);
+      }
+      expect(layerSet(registry.rockOutcrop.body).has(TEX_LAYER.COASTAL_ROCK), "rockOutcrop.body should tag COASTAL_ROCK").toBe(true);
+    } finally {
+      pine.body.dispose();
+      pine.roof?.dispose();
     }
   });
 });

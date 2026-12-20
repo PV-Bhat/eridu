@@ -2644,6 +2644,23 @@
   outline-offset: -2px;
 }
 
+.etd-score-strip {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.etd-score-strip .etd-score-mult::before,
+.etd-score-strip .etd-layout-tag::before {
+  content: "·";
+  margin-right: 5px;
+  color: var(--muted-foreground);
+  opacity: 0.72;
+}
+
 @media (max-width: 768px) {
   .obs-bottom-dock.eridu-timeline-dock.is-south-embedded {
     width: 100%;

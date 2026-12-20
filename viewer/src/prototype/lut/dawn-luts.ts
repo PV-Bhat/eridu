@@ -56,21 +56,21 @@ export const DAWN_LUT_META: Readonly<Record<DawnLutId, DawnLutMeta>> = {
     id: "dawn_archival_film",
     label: "Dawn archival film",
     description: "Warm limestone midtones, crisp lapis sea blues, and soft Kodachrome highlight rolloff.",
-    shadowHex: "#1c2433",
+    shadowHex: "#233048",
     highlightHex: "#faf3e6",
   },
   golden_harbor_cinema: {
     id: "golden_harbor_cinema",
     label: "Golden harbor cinema",
     description: "Amber sea glint highlights, cool blue-violet shadow lift, and subtle terracotta warmth.",
-    shadowHex: "#2a2f4a",
+    shadowHex: "#2a3552",
     highlightHex: "#ffe0b3",
   },
   synthwave_dawn: {
     id: "synthwave_dawn",
     label: "Synthwave dawn",
-    description: "Deep pre-dawn indigo shadows (#121826) rising into warm Dawn Orange (#f08a45) highlights with zero neon magenta.",
-    shadowHex: "#121826",
+    description: "Luminous pre-dawn indigo shadows (#1b2747) rising into warm Dawn Orange (#f08a45) highlights with zero neon magenta.",
+    shadowHex: "#1b2747",
     highlightHex: "#f08a45",
   },
 };
@@ -143,8 +143,8 @@ export function evaluateDawnLutColor(
   const wHigh = Math.pow(smoothstep(0.32, 0.96, l0), 1.35) * (1 - 0.35 * smoothstep(0.92, 1.0, l0));
 
   if (id === "dawn_archival_film") {
-    // Soft Kodachrome rolloff with subtle toe lift & gentle contrast
-    const lTarget = monotonicFilmicCurve(l0, 0.014, 0.16, 0.08);
+    // Soft Kodachrome rolloff with luminous toe lift & gentle contrast
+    const lTarget = monotonicFilmicCurve(l0, 0.020, 0.15, 0.08);
     const scale = l0 > 1e-5 ? lTarget / l0 : 1;
     let r = clamp01(r0 * scale);
     let g = clamp01(g0 * scale);
@@ -165,8 +165,8 @@ export function evaluateDawnLutColor(
   }
 
   if (id === "golden_harbor_cinema") {
-    // Rich cinema curve with blue-violet shadow lift (#2a2f4a) and amber sea glint highlights
-    const lTarget = monotonicFilmicCurve(l0, 0.022, 0.22, 0.10);
+    // Rich cinema curve with luminous slate-blue shadow lift (#2a3552) and amber sea glint highlights
+    const lTarget = monotonicFilmicCurve(l0, 0.028, 0.20, 0.10);
     const scale = l0 > 1e-5 ? lTarget / l0 : 1;
     let r = clamp01(r0 * scale);
     let g = clamp01(g0 * scale);
@@ -186,9 +186,9 @@ export function evaluateDawnLutColor(
     return adjustSaturation(r, g, b, 1.07);
   }
 
-  // "synthwave_dawn": deep pre-dawn indigo shadows (#121826) -> glowing Dawn Orange (#f08a45) highlights
+  // "synthwave_dawn": luminous pre-dawn indigo shadows (#1b2747) -> glowing Dawn Orange (#f08a45) highlights
   // Strictly ZERO neon magenta (green stays balanced between red and blue, never dipped into pink/purple!).
-  const lTarget = monotonicFilmicCurve(l0, 0.028, 0.24, 0.09);
+  const lTarget = monotonicFilmicCurve(l0, 0.036, 0.20, 0.09);
   const scale = l0 > 1e-5 ? lTarget / l0 : 1;
   let r = clamp01(r0 * scale);
   let g = clamp01(g0 * scale);

@@ -61,63 +61,9 @@ export function portFurniture(m:Masonry,graph:CityRoadGraph,berth?:HarborBerthAn
   }
 }
 
-export function roofLife(m:Masonry,blocks:readonly BuildingRoadFootprint[]) {
-  // A fixed density per eligible roof prevents duplicate flues on the
-  // same grouped model. Roof positions are derived from real mesh faces.
-  // Pools arrive in archetype order. A cap on that order would spend
-  // every pot on distant level-one cottages before the first workshop.
-  const rank=(b:BuildingRoadFootprint)=>b.x*b.x+b.z*b.z-(/kiln|bakery|workshop/i.test(b.poolKey)?6000:0);
-  const district=blocks.filter(b=>b.roofSite && !b.guild && !/^houseL1(?!\d)/.test(b.poolKey));
-  district.sort((a,b)=>rank(a)-rank(b));
-  let count=0;
-  for(const b of district){
-    if(count>=340)break;
-    const seed=parcelSeed(b.x,b.z);
-    const {x,y:surface,z,flat}=b.roofSite!, yaw=b.yaw;
-    let y=surface;
-    const industrial=/kiln|bakery|workshop/i.test(b.poolKey);
-    if(!industrial && seed<.31)continue;
-    count++;
-    const terrace=flat || (seed>.742 && Math.min(b.halfW,b.halfD)>1.95);
-    // On a pitched roof build a raised dormer platform into the roof
-    // plane. None of the four pergola feet should hang over the tiles.
-    if(terrace && !flat && !industrial && seed>=.59){
-      m.box(x,y-.88,z,1.92,1.6,1.81,0xd1a173,yaw);
-      m.box(x,y+.67,z,2.1,.135,2.03,limestone,yaw);
-      y+=.805;
-    }
-    if(industrial || seed<.59) {
-      const h=industrial?1.62:.91+seed*.5;
-      m.box(x,y-.88,z,.63,h+.88,.57,0xa4593c,yaw);
-      m.box(x,y+h-.17,z,.79,.19,.74,0xe3aa70,yaw);
-      for(const d of [-1,1]){
-        const u=x+d*.169*Math.cos(yaw),v=z-d*.169*Math.sin(yaw);
-        m.taper(u,y+h,v,.137,.116,.34,clay,5);
-        m.taper(u,y+h+.32,v,.099,.098,.032,iron,5);
-      }
-    } else if(!terrace) {
-      // A shuttered roof dormer and projecting lintel.
-      m.box(x,y-.79,z,1.25,1.39,.97,0xe1b581,yaw);
-      m.box(x,y-.14,z,1.31,.53,1.01,0x38556a,yaw);
-      m.box(x,y+.58,z,1.48,.17,1.15,seed>.8?clay:cedar,yaw);
-    } else if(seed>.87){
-      m.taper(x,y-.29,z,.76,.76,1.46,0x897358,8);
-      m.taper(x,y+.81,z,.79,.79,.14,iron,8);
-      m.taper(x,y+1.17,z,.81,.19,.56,0x48716b,8);
-    } else {
-      const c=Math.cos(yaw),s=Math.sin(yaw);
-      const at=(u:number,v:number,h:number):Point=>[x+u*c+v*s,y+h,z+v*c-u*s];
-      for(const u of [-.78,.78]) for(const v of [-.68,.68]){
-        m.box(...at(u,v,-.035),.082,1.56,.083,cedar,yaw);
-      }
-      for(let k=-2;k<=2;k++)m.box(...at(k*.4,0,1.52),.246,.14,1.84,cedar,yaw);
-      const start=m.positions.length;
-      m.box(x,y+1.66,z,1.43,.066,1.68,seed>.807?0xbd703d:0x458483,yaw);
-      m.flutter(start,.31);
-      m.taper(...at(.52,.23,0),.22,.33,.41,clay,6);
-      m.taper(...at(.52,.23,.4),.37,.09,.63,0x597241,6);
-    }
-  }
+export function roofLife(_m:Masonry,_blocks:readonly BuildingRoadFootprint[]) {
+  // Retired generic rooftop plop-ons (octagonal cupolas, stick pergolas, and duplicate synthetic chimneys).
+  // Each handcrafted building model owns its own clean architectural roof silhouette.
 }
 
 // Analytic ballistic arcs and surface spray. One draw for both water

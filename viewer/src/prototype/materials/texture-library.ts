@@ -11,25 +11,44 @@
  */
 
 import {
+  DataArrayTexture,
   ImageBitmapLoader,
   LinearFilter,
   LinearMipmapLinearFilter,
+  NoColorSpace,
+  RGBAFormat,
   RepeatWrapping,
+  SRGBColorSpace,
+  UnsignedByteType,
   type Texture,
 } from "three";
 
 export const ROMAN_TEXTURE_STEMS = [
-  "terrain_meadow",
-  "travertine_ashlar",
-  "terracotta_tiles",
-  "roman_flagstone",
-  "stucco_plaster",
-  "coastal_rock",
-  "farmland_loam",
-  "mediterranean_foliage",
-  "roman_timber",
-  "eridu_lapis_frieze",
+  "travertine_ashlar",     // 1 -> slice 0
+  "roman_brick",           // 2 -> slice 1
+  "stucco_plaster",        // 3 -> slice 2
+  "ochre_stucco",          // 4 -> slice 3
+  "fluted_travertine",     // 5 -> slice 4
+  "half_timber_plaster",   // 6 -> slice 5
+  "cedar_door_timber",     // 7 -> slice 6
+  "roman_timber",          // 8 -> slice 7
+  "terracotta_tiles",      // 9 -> slice 8
+  "terracotta_ochre",      // 10 -> slice 9
+  "terracotta_crimson",    // 11 -> slice 10
+  "verdigris_bronze",      // 12 -> slice 11
+  "eridu_lapis_frieze",    // 13 -> slice 12
+  "courtyard_paving",      // 14 -> slice 13
+  "roman_flagstone",       // 15 -> slice 14
+  "harbor_quay_ashlar",    // 16 -> slice 15
+  "linen_awning",          // 17 -> slice 16
+  "pine_cypress_bark",     // 18 -> slice 17
+  "mediterranean_foliage", // 19 -> slice 18
+  "terrain_meadow",        // 20 -> slice 19
+  "farmland_loam",         // 21 -> slice 20
+  "coastal_rock",          // 22 -> slice 21
 ] as const;
+
+export const ROMAN_TEX_ARRAY_DEPTH = ROMAN_TEXTURE_STEMS.length; // 22
 
 export type RomanTextureStem = (typeof ROMAN_TEXTURE_STEMS)[number];
 export type RomanTextureChannel = "albedo" | "normal";
@@ -173,6 +192,168 @@ export const ROMAN_TEXTURE_URLS: Readonly<
     },
   ]),
 ) as Record<RomanTextureStem, Readonly<{ albedo: string; normal: string }>>;
+
+export interface PbrArrayPair {
+  albedoArray: DataArrayTexture;
+  normalArray: DataArrayTexture;
+  depth: number;
+}
+
+/**
+ * Create a lightweight `1×1×22` placeholder `DataArrayTexture` pair (white albedo + flat
+ * `(128,128,255)` tangent-space normal) so WebGL2 `sampler2DArray` uniforms are always bound
+ * at boot with zero cold shader recompilation (`deltaPrograms === 0`).
+ */
+export function createPlaceholderPbrArrayPair(
+  depth = ROMAN_TEX_ARRAY_DEPTH,
+): PbrArrayPair {
+  const albedoBytes = new Uint8Array(depth * 4);
+  const normalBytes = new Uint8Array(depth * 4);
+  for (let i = 0; i < depth; i++) {
+    const o = i * 4;
+    albedoBytes[o] = 255;
+    albedoBytes[o + 1] = 255;
+    albedoBytes[o + 2] = 255;
+    albedoBytes[o + 3] = 255;
+    normalBytes[o] = 128;
+    normalBytes[o + 1] = 128;
+    normalBytes[o + 2] = 255;
+    normalBytes[o + 3] = 255;
+  }
+
+  const albedoArray = new DataArrayTexture(albedoBytes, 1, 1, depth);
+  albedoArray.format = RGBAFormat;
+  albedoArray.type = UnsignedByteType;
+  albedoArray.colorSpace = SRGBColorSpace;
+  albedoArray.wrapS = RepeatWrapping;
+  albedoArray.wrapT = RepeatWrapping;
+  albedoArray.minFilter = LinearMipmapLinearFilter;
+  albedoArray.magFilter = LinearFilter;
+  albedoArray.generateMipmaps = true;
+  albedoArray.flipY = false;
+  albedoArray.needsUpdate = true;
+
+  const normalArray = new DataArrayTexture(normalBytes, 1, 1, depth);
+  normalArray.format = RGBAFormat;
+  normalArray.type = UnsignedByteType;
+  normalArray.colorSpace = NoColorSpace;
+  normalArray.wrapS = RepeatWrapping;
+  normalArray.wrapT = RepeatWrapping;
+  normalArray.minFilter = LinearMipmapLinearFilter;
+  normalArray.magFilter = LinearFilter;
+  normalArray.generateMipmaps = true;
+  normalArray.flipY = false;
+  normalArray.needsUpdate = true;
+
+  return { albedoArray, normalArray, depth };
+}
+
+/**
+ * Asynchronously loads all 22 seamless Nano Banana WebP albedo+normal pairs and upgrades
+ * `albedoArray` & `normalArray` **in place** (`512×512×22` contiguous RGBA `Uint8Array`).
+ *
+ * Safe no-op returning `false` offline, in Node/Vitest, or if disposed mid-load.
+ */
+export async function hydratePbrArrayPair(
+  albedoArray: DataArrayTexture,
+  normalArray: DataArrayTexture,
+  opts?: {
+    size?: number;
+    maxAniso?: number;
+    isDisposed?: () => boolean;
+    renderer?: { initTexture?: (tex: Texture) => void };
+  },
+): Promise<boolean> {
+  if (typeof document === "undefined" || opts?.isDisposed?.()) return false;
+  const size = Math.max(64, Math.min(512, Math.floor(opts?.size ?? 512)));
+  const depth = ROMAN_TEX_ARRAY_DEPTH;
+  const sliceBytes = size * size * 4;
+  const albedoBuf = new Uint8Array(sliceBytes * depth);
+  const normalBuf = new Uint8Array(sliceBytes * depth);
+
+  for (let i = 0; i < albedoBuf.length; i += 4) {
+    albedoBuf[i] = 244;
+    albedoBuf[i + 1] = 244;
+    albedoBuf[i + 2] = 244;
+    albedoBuf[i + 3] = 255;
+    normalBuf[i] = 128;
+    normalBuf[i + 1] = 128;
+    normalBuf[i + 2] = 255;
+    normalBuf[i + 3] = 255;
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return false;
+
+  const rasterizeInto = (
+    decoded: DecodedTextureImage,
+    dst: Uint8Array,
+    sliceIndex: number,
+  ): void => {
+    const isBitmap = typeof ImageBitmap !== "undefined" && decoded instanceof ImageBitmap;
+    ctx.save();
+    ctx.clearRect(0, 0, size, size);
+    if (!isBitmap) {
+      ctx.translate(0, size);
+      ctx.scale(1, -1);
+    }
+    ctx.drawImage(decoded, 0, 0, size, size);
+    ctx.restore();
+    const imgData = ctx.getImageData(0, 0, size, size).data;
+    dst.set(imgData, sliceIndex * sliceBytes);
+  };
+
+  let loadedCount = 0;
+  const jobs = ROMAN_TEXTURE_STEMS.map((stem, i) => {
+    const pair = ROMAN_TEXTURE_URLS[stem];
+    return Promise.all([loadTextureImage(pair.albedo), loadTextureImage(pair.normal)]).then(
+      ([aImg, nImg]) => {
+        if (opts?.isDisposed?.()) return;
+        if (aImg) {
+          rasterizeInto(aImg, albedoBuf, i);
+          loadedCount++;
+        }
+        if (nImg) {
+          rasterizeInto(nImg, normalBuf, i);
+        }
+      },
+    );
+  });
+  await Promise.all(jobs);
+
+  if (loadedCount === 0 || opts?.isDisposed?.()) return false;
+
+  const maxAniso = Math.max(1, Math.min(8, Math.floor(opts?.maxAniso ?? 8)));
+  albedoArray.image = { data: albedoBuf, width: size, height: size, depth };
+  albedoArray.anisotropy = maxAniso;
+  albedoArray.minFilter = LinearMipmapLinearFilter;
+  albedoArray.magFilter = LinearFilter;
+  albedoArray.generateMipmaps = true;
+  albedoArray.flipY = false;
+  albedoArray.needsUpdate = true;
+
+  normalArray.image = { data: normalBuf, width: size, height: size, depth };
+  normalArray.anisotropy = maxAniso;
+  normalArray.minFilter = LinearMipmapLinearFilter;
+  normalArray.magFilter = LinearFilter;
+  normalArray.generateMipmaps = true;
+  normalArray.flipY = false;
+  normalArray.needsUpdate = true;
+
+  const initTex = opts?.renderer?.initTexture;
+  if (typeof initTex === "function") {
+    try {
+      initTex.call(opts?.renderer, albedoArray);
+      initTex.call(opts?.renderer, normalArray);
+    } catch {
+      // Safe no-op on mock or disposed renderers
+    }
+  }
+  return true;
+}
 
 /** Clears the decoded URL cache (used by tests or full renderer teardown if needed). */
 export function _clearRomanTextureCacheForTests(): void {

@@ -136,7 +136,7 @@ export const STORY_CARD_PALETTES: Readonly<Record<StoryCardTheme, StoryCardPalet
 export const ACT2_HONESTY_BADGE_TEXT =
   "Act II · City as built Day 100 · Days 101–400 record score only";
 
-const DEFAULT_BASE_URL = "https://openeridu.org/";
+const DEFAULT_BASE_URL = "https://openeridu.com/";
 const FONT_SERIF = "'Newsreader', Georgia, 'Times New Roman', serif";
 const FONT_SANS = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 const FONT_MONO = "'IBM Plex Mono', ui-monospace, SFMono-Regular, Consolas, monospace";

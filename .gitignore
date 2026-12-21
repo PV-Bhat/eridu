@@ -16,4 +16,7 @@ old-worktree-files/
 viewer/renders/
 viewer/output/
 viewer/public/packs/
+viewer/.cloudflare/
+.cloudflare/
+
 

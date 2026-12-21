@@ -26,7 +26,7 @@ import type { InfoView } from "./types";
 export const PLATFORM_NAME = "Open Eridu" as const;
 export const EXPERIENCE_NAME = "Project ERiDU" as const;
 export const PLATFORM_VERSION = "v12.3.4" as const;
-export const DEFAULT_SITE_URL = "https://openeridu.org" as const;
+export const DEFAULT_SITE_URL = "https://openeridu.com" as const;
 export const PLATFORM_TAGLINE = "A hundred days of intelligence. Three hundred days of consequence." as const;
 
 export const DAWN_THEME_COLOR = "#121826" as const;

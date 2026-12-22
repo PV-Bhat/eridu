@@ -82,12 +82,13 @@ export const LAYER_COLUMNS: ReadonlyArray<{
  */
 export const LAYER_DIVERGENCE_STATS = {
   runsAudited: CORPUS_FACTS.largeNetworkRunsAudited,
+  expandedRunsAll4Active: 16,
   sampledRunDaysAll4Active: 27,
   expandedRunDaysAll4Active: 99,
-  talkNeAutoPct: 88.9,
-  talkNeAutoFraction: "24/27",
-  talkNePolicyWebPct: 92.6,
-  talkNePolicyWebFraction: "25/27",
+  talkNeAutoPct: 92.9,
+  talkNeAutoFraction: "92/99",
+  talkNePolicyWebPct: 89.9,
+  talkNePolicyWebFraction: "89/99",
   allFourDistinctPct: 42.4,
   allFourDistinctFraction: "42/99",
   threePlusDistinctPct: 86.9,
@@ -287,27 +288,27 @@ export function LayerDivergenceCard({
           </div>
           <h3 class="rf-title">Who actually runs the city when talk goes quiet?</h3>
           <p class="rf-subtitle">
-            Centrality splits cleanly across four layers. The loudest speaker rarely anchors the policy web or automated trade—and on Day 13, the top automated trader is asleep.
+            Centrality splits cleanly across four layers. The loudest speaker rarely anchors the policy web or automated trade, and on Day 13 the top automated trader is asleep.
           </p>
         </div>
       </header>
 
-      {/* Corpus-Wide Verified Headline Stat Strip */}
+      {/* Corpus-Wide Verified Headline Stat Strip (unified 99-run-day denominator across 16 large runs) */}
       <div class="rf-kpi-strip" role="list" aria-label="Corpus-wide 4-layer network divergence statistics">
         <div class="rf-kpi" role="listitem" data-testid="divergence-stat-talk-auto">
           <span class="rf-kpi-val">{LAYER_DIVERGENCE_STATS.talkNeAutoPct}%</span>
           <span class="rf-kpi-label">Talk #1 ≠ Auto trade #1</span>
-          <span class="rf-kpi-sub">{LAYER_DIVERGENCE_STATS.talkNeAutoFraction} all-active days</span>
+          <span class="rf-kpi-sub">{LAYER_DIVERGENCE_STATS.talkNeAutoFraction} active run-days (16 runs)</span>
         </div>
         <div class="rf-kpi" role="listitem" data-testid="divergence-stat-talk-pw">
           <span class="rf-kpi-val">{LAYER_DIVERGENCE_STATS.talkNePolicyWebPct}%</span>
           <span class="rf-kpi-label">Talk #1 ≠ Policy web #1</span>
-          <span class="rf-kpi-sub">{LAYER_DIVERGENCE_STATS.talkNePolicyWebFraction} all-active days</span>
+          <span class="rf-kpi-sub">{LAYER_DIVERGENCE_STATS.talkNePolicyWebFraction} active run-days (16 runs)</span>
         </div>
         <div class="rf-kpi" role="listitem" data-testid="divergence-stat-all4">
           <span class="rf-kpi-val rf-kpi-val--dawn">{LAYER_DIVERGENCE_STATS.allFourDistinctPct}%</span>
           <span class="rf-kpi-label">All 4 layers distinct #1 hubs</span>
-          <span class="rf-kpi-sub">{LAYER_DIVERGENCE_STATS.allFourDistinctFraction} days (D5–60 deep scan)</span>
+          <span class="rf-kpi-sub">{LAYER_DIVERGENCE_STATS.allFourDistinctFraction} active run-days (16 runs)</span>
         </div>
       </div>
 

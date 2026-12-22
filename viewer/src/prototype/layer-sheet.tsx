@@ -253,6 +253,7 @@ export interface LayerControls {
   frame: ResearchDayFrame | null;
   scoreMultiplier?: number;
   scoreScale?: ScoreScaleInfo | null;
+  isAct2?: boolean;
 }
 
 function commodityCssColor(good: string): string {
@@ -261,7 +262,7 @@ function commodityCssColor(good: string): string {
   return `#${hex.toString(16).padStart(6, "0")}`;
 }
 
-export function LayerSheet({ state, patch, hover, frame, scoreMultiplier = 1, scoreScale = null }: LayerControls) {
+export function LayerSheet({ state, patch, hover, frame, scoreMultiplier = 1, scoreScale = null, isAct2 = false }: LayerControls) {
   const layers = state.layers ?? defaults;
   const custom = state.view === "custom";
   const update = (change: Partial<Layers>) => patch({ layers: { ...layers, ...change } });
@@ -283,9 +284,10 @@ export function LayerSheet({ state, patch, hover, frame, scoreMultiplier = 1, sc
       ? frame.startWealth / agents.length
       : 147;
   const leader = agents.reduce<typeof agents[number] | undefined>((a, b) => (a && a.wealth > b.wealth ? a : b), undefined);
-  const mult = Number.isFinite(scoreMultiplier) && scoreMultiplier > 1 ? scoreMultiplier : 1;
+  const mult = Number.isFinite(scoreMultiplier) && scoreMultiplier > 0 ? scoreMultiplier : 1;
+  const act2Only = Boolean(isAct2 || mult !== 1);
   const a = agents.find((ag) => ag.seat === (hover ?? state.selectedSeat)) ?? leader;
-  const aAdded = a ? Math.round(agentScoreAdded(a.wealth, startPerAgent) * mult) : 0;
+  const aAdded = a ? Math.round(agentScoreAdded(a.wealth, startPerAgent)) : 0;
   const cityTotal = frame ? Math.round(Math.max(0, frame.score) * mult) : 0;
   const goods = [...new Set(frame?.carts.map((c) => c.good) ?? [])];
   if (state.tradeGood && !goods.includes(state.tradeGood)) goods.push(state.tradeGood);
@@ -302,7 +304,7 @@ export function LayerSheet({ state, patch, hover, frame, scoreMultiplier = 1, sc
       {line("citadel", "Citadel total spire")}
       {(showsColumns(state) || layers.citadel) && frame && (
         <>
-          {a && showsColumns(state) && (
+          {a && showsColumns(state) && !act2Only && (
             <div class="layer-reading">
               <span>
                 <i style={{ background: getAgentColorIdentity(a.seat, a.index).baseHex }} />
@@ -320,20 +322,22 @@ export function LayerSheet({ state, patch, hover, frame, scoreMultiplier = 1, sc
               <b>{cityTotal.toLocaleString("en-US")}</b>
             </div>
           )}
-          {!layers.logarithmic && scoreScale && scoreScale.agentTick > 0 && (
+          {!layers.logarithmic && scoreScale && (scoreScale.agentTick > 0 || scoreScale.totalTick > 0) && (
             <div class="layer-reading">
-              <span>Each notch = <b>{Math.round(scoreScale.agentTick * mult).toLocaleString("en-US")}</b></span>
+              {!act2Only && scoreScale.agentTick > 0 && (
+                <span>Each notch = <b>{Math.round(scoreScale.agentTick).toLocaleString("en-US")}</b></span>
+              )}
               {layers.citadel && scoreScale.totalTick > 0 && (
-                <span>Total notch = <b>{Math.round(scoreScale.totalTick * mult).toLocaleString("en-US")}</b></span>
+                <span>Total notch = <b>{Math.round(scoreScale.totalTick * (act2Only ? 1 : mult)).toLocaleString("en-US")}</b></span>
               )}
             </div>
           )}
           <p>
-            District bars show net score added per agent
-            {layers.logarithmic ? " on a log(1 + score) scale" : ""}.
-            {layers.citadel && " The Total bar shows net city wealth on its own scale."}
+            {act2Only
+              ? "After Day 100, only the city total score was recorded. Individual governor bars are hidden in Act II."
+              : <>District bars show net score added per agent{layers.logarithmic ? " on a log(1 + score) scale" : ""}.{layers.citadel && " The Total bar shows net city wealth on its own scale."}</>}
           </p>
-          {!custom && <p>Click any bar or label to inspect its agent.</p>}
+          {!custom && !act2Only && <p>Click any bar or label to inspect its agent.</p>}
         </>
       )}
       {custom && (

@@ -297,27 +297,27 @@ describe("Studio DirectorCueStrip & 4K Render Command Panel (v12.3.0)", () => {
     const rows = dom.root.querySelectorAll(".dcs-chapter-row");
     expect(rows).toHaveLength(6);
 
-    // Chapter 1: Act I, Days 1-33, authored coastal anchor, Dawn Rise -> Mediterranean Noon, 5 captions + 1 quote
-    expect(dom.root.querySelector('[data-testid="dcs-days-1"]')?.textContent).toBe("Act I · Days 1–33");
+    // Chapter 1: Act I, Days 1-2, authored coastal anchor, Dawn Rise -> Mediterranean Noon, 4 captions + 1 quote
+    expect(dom.root.querySelector('[data-testid="dcs-days-1"]')?.textContent).toBe("Act I · Days 1–2");
     expect(dom.root.querySelector('[data-testid="dcs-anchor-1"]')?.textContent).toBe(
       formatCameraAnchorLabel(resolveChapterCameraAnchor(EP1.chapters[0]!)),
     );
     expect(dom.root.querySelector('[data-testid="dcs-atm-1"]')?.textContent).toBe("Dawn rise → Mediterranean noon");
-    expect(dom.root.querySelector('[data-testid="dcs-captions-1"]')?.textContent).toBe("5 captions · 1 quote");
+    expect(dom.root.querySelector('[data-testid="dcs-captions-1"]')?.textContent).toBe("4 captions · 1 quote");
 
     // Chapter 2: authored/stepInside anchor matches manifest
     expect(dom.root.querySelector('[data-testid="dcs-anchor-2"]')?.textContent).toBe(
       formatCameraAnchorLabel(resolveChapterCameraAnchor(EP1.chapters[1]!)),
     );
     // Fallback when a chapter has empty shots array resolves stepInside seat or chapter default
-    expect(resolveChapterCameraAnchor({ ...EP1.chapters[0]!, shots: [] })).toBe("citadel");
-    expect(resolveChapterCameraAnchor({ ...EP1.chapters[1]!, shots: [] })).toBe("seat:Agent-14");
+    expect(resolveChapterCameraAnchor({ ...EP1.chapters[0]!, shots: [] })).toBe("seat:Agent-15");
+    expect(resolveChapterCameraAnchor({ ...EP1.chapters[1]!, shots: [] })).toBe("citadel");
 
-    // Chapter 3: Synthwave Dawn -> Dawn Rise (zero "Dusk" anywhere!)
+    // Chapter 3: Mediterranean noon (zero "Dusk" anywhere!)
     expect(dom.root.querySelector('[data-testid="dcs-anchor-3"]')?.textContent).toBe(
       formatCameraAnchorLabel(resolveChapterCameraAnchor(EP1.chapters[2]!)),
     );
-    expect(dom.root.querySelector('[data-testid="dcs-atm-3"]')?.textContent).toBe("Synthwave Dawn → Dawn rise");
+    expect(dom.root.querySelector('[data-testid="dcs-atm-3"]')?.textContent).toBe("Mediterranean noon");
     expect(dom.root.textContent.toLowerCase()).not.toContain("dusk");
 
     // Chapter 6: Act II · Days 100-400
@@ -329,10 +329,10 @@ describe("Studio DirectorCueStrip & 4K Render Command Panel (v12.3.0)", () => {
     expect(onOpenEvidence).toHaveBeenCalledTimes(1);
     expect(onOpenEvidence).toHaveBeenCalledWith(ch3Ev1.open, EP1.chapters[2]);
 
-    // Clicking Jump to chapter on Chapter 3 fires onJumpChapter(3, 122)
+    // Clicking Jump to chapter on Chapter 3 fires onJumpChapter(3, 125)
     dom.root.querySelector('[data-testid="dcs-jump-3"]')?.click();
     expect(onJumpChapter).toHaveBeenCalledTimes(1);
-    expect(onJumpChapter).toHaveBeenCalledWith(3, 122);
+    expect(onJumpChapter).toHaveBeenCalledWith(3, 125);
   });
 
   it("builds valid render-episode-4k.mjs CLI commands (round-tripped through parseEpisodeRenderArgs) and copies cleanly", async () => {
@@ -355,7 +355,7 @@ describe("Studio DirectorCueStrip & 4K Render Command Panel (v12.3.0)", () => {
 
     // Default: 4K 30fps with --vtt
     expect(cmdText()).toBe("node scripts/render-episode-4k.mjs public/episodes/ep1.json --preset 4k --fps 30 --vtt");
-    expect(budgetText()).toContain("11,850 frames");
+    expect(budgetText()).toContain("12,000 frames");
     expect(budgetText()).toContain("3840×2160");
 
     // Toggle 1080p, 24 fps, scope to Chapter 3, burn captions, ProRes, dry-run
@@ -371,7 +371,7 @@ describe("Studio DirectorCueStrip & 4K Render Command Panel (v12.3.0)", () => {
       "node scripts/render-episode-4k.mjs public/episodes/ep1.json --preset 1080p --fps 24 --chapter 3 --burn-subtitles --prores --dry-run";
     expect(cmdText()).toBe(expectedCmd);
     expect(budgetText()).toContain("Chapter 3");
-    expect(budgetText()).toContain("1,440 frames");
+    expect(budgetText()).toContain("1,800 frames");
     expect(budgetText()).toContain("1920×1080");
 
     // Round-trip through the real CLI parser in cinema-render-plan.ts

@@ -63,6 +63,32 @@
   min-width: 0;
 }
 
+.rs-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+
+.rs-home-link {
+  appearance: none;
+  padding: 2px 7px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xs, 2px);
+  background: var(--bg);
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
+}
+
+.rs-home-link:hover {
+  color: var(--ink);
+  border-color: var(--border-strong);
+}
+
 .rs-title {
   margin: 0;
   font-family: var(--font-serif);
@@ -166,12 +192,277 @@
   color: var(--ink);
 }
 
+/* ───────────────────── North Star Strip & 4 Finding Cards ───────────────────── */
+
+.rs-northstar {
+  margin-top: 16px;
+  padding: 16px 18px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-top: 2px solid var(--dawn-orange);
+  border-radius: var(--radius-md, 4px);
+}
+
+.rs-northstar-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.rs-northstar-copy {
+  min-width: 0;
+}
+
+.rs-northstar-headline {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.rs-northstar-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.rs-watch-cta {
+  appearance: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 130ms var(--ease-atlas);
+}
+
+.rs-watch-cta:hover {
+  background: color-mix(in srgb, var(--primary) 88%, var(--surface));
+}
+
+.rs-solo-bars {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rs-solo-row {
+  appearance: none;
+  display: grid;
+  grid-template-columns: minmax(150px, 1.05fr) minmax(90px, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 3px);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
+}
+
+.rs-solo-row:hover {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--lapis) 5%, var(--surface));
+}
+
+.rs-solo-model {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.rs-solo-logo {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+
+.rs-solo-logo img {
+  width: 12px;
+  height: 12px;
+  object-fit: contain;
+  display: block;
+}
+
+.rs-solo-logo.is-mono img {
+  filter: brightness(0) opacity(0.84);
+}
+
+[data-theme="dark"] .rs-solo-logo.is-mono img {
+  filter: brightness(0) invert(0.92);
+}
+
+.rs-solo-name-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rs-solo-name {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rs-solo-note {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.25;
+  color: var(--muted-foreground);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.rs-solo-track {
+  display: block;
+  width: 100%;
+  height: 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 2px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.rs-solo-fill {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+}
+
+.rs-solo-val {
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: right;
+  color: var(--ink);
+}
+
+.rs-epistemic-note {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--muted-foreground);
+}
+
+.rs-takeaways {
+  margin-top: 14px;
+}
+
+.rs-findings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.rs-finding-card {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md, 4px);
+  transition: border-color 130ms var(--ease-atlas);
+}
+
+.rs-finding-card:hover {
+  border-color: var(--border-strong);
+}
+
+.rs-finding-stat {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dawn-ink);
+  line-height: 1.2;
+}
+
+.rs-finding-title {
+  margin: 4px 0 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.22;
+  color: var(--ink);
+}
+
+.rs-finding-desc {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.42;
+  color: var(--foreground-secondary);
+}
+
+.rs-finding-link {
+  appearance: none;
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 8px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--lapis);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rs-finding-link:hover {
+  color: var(--dawn-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.rs-all-data-head {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.rs-all-data-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
 .rs-view-tabs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 16px;
-  margin-top: 12px;
+  margin-top: 8px;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -743,6 +1034,10 @@
   .rs-sheet {
     border-left: 0;
   }
+
+  [data-testid="research-expand-figure"] {
+    display: none;
+  }
 }
 
 @media (max-width: 899px) {
@@ -784,8 +1079,41 @@
 }
 
 @media (max-width: 679px) {
-  .rs-cards-grid {
+  .rs-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .rs-header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .rs-compare-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  .rs-cards-grid,
+  .rs-findings-grid {
     grid-template-columns: 1fr;
+  }
+
+  .rs-northstar-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rs-watch-cta {
+    width: 100%;
+    min-height: 42px;
+  }
+
+  .rs-solo-row {
+    grid-template-columns: minmax(125px, 1.15fr) minmax(60px, 1fr) 34px;
+    gap: 8px;
   }
 }
 

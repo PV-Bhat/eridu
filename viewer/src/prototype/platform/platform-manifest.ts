@@ -25,6 +25,103 @@ export const PLATFORM_CORPUS_MANIFEST = {
   figures: CORPUS_FACTS.figureCount,
 } as const;
 
+export const VERSION = "v12.8.0" as const;
+export const CANONICAL_URL = "https://openeridu.com" as const;
+
+export const OPEN_ERIDU_IDENTITY = {
+  platformName: "Open ERiDU",
+  mission: "Studying & democratizing collective intelligence",
+  flagshipName: "Project ERiDU",
+  flagshipSubtitle: "3D Civilization Observatory, Replay Viewer & Creator Studio",
+  coreQuestion: "Can twenty AIs build a better city than one?",
+  coreStatement: "On average, no team of twenty AIs did the work of twenty.",
+  version: VERSION,
+  canonicalUrl: CANONICAL_URL,
+} as const;
+
+export interface SoloEquivalentBar {
+  readonly id: string;
+  readonly modelName: string;
+  readonly shortName: string;
+  readonly labId: "openai" | "google" | "anthropic";
+  readonly labName: string;
+  readonly score: number;
+  readonly maxScore: number;
+  readonly runId: string;
+  readonly logo: string;
+  readonly color: string;
+  readonly note?: string;
+}
+
+/**
+ * Canonical 5-Bar Solo-Equivalent Benchmark at N=20 (matched seeds {1, 2} pooled sum ratio,
+ * standard instructions; "A perfect team would score 20"). Shared by Landing & Findings.
+ */
+export const SOLO_EQUIVALENT_N20: readonly SoloEquivalentBar[] = [
+  {
+    id: "sol",
+    modelName: "GPT-6.2 Sol",
+    shortName: "GPT-6.2 Sol",
+    labId: "openai",
+    labName: "OpenAI",
+    score: 16.8,
+    maxScore: 20,
+    runId: "sol-castle-n20-01",
+    logo: "/brand/models/openai.svg",
+    color: "#0f766e",
+  },
+  {
+    id: "hydrogen",
+    modelName: "Gemini 4 Hydrogen",
+    shortName: "Gemini 4 Hydrogen",
+    labId: "google",
+    labName: "Google DeepMind",
+    score: 15.7,
+    maxScore: 20,
+    runId: "hydrogen-castle-n20-01",
+    logo: "/brand/models/gemini.svg",
+    color: "#4338ca",
+    note: "18.2 across 6 runs",
+  },
+  {
+    id: "neon",
+    modelName: "Gemini 4 Neon",
+    shortName: "Gemini 4 Neon",
+    labId: "google",
+    labName: "Google DeepMind",
+    score: 6.9,
+    maxScore: 20,
+    runId: "neon-castle-n20-01",
+    logo: "/brand/models/gemini.svg",
+    color: "#0369a1",
+  },
+  {
+    id: "astra",
+    modelName: "GPT-6.2 Astra",
+    shortName: "GPT-6.2 Astra",
+    labId: "openai",
+    labName: "OpenAI",
+    score: 4.7,
+    maxScore: 20,
+    runId: "astra-castle-n20-02",
+    logo: "/brand/models/openai.svg",
+    color: "#047857",
+    note: "Episode 1 city · richest overall",
+  },
+  {
+    id: "opus",
+    modelName: "Claude Opus 5.5",
+    shortName: "Claude Opus 5.5",
+    labId: "anthropic",
+    labName: "Anthropic",
+    score: 1.4,
+    maxScore: 20,
+    runId: "opus-castle-n20-01",
+    logo: "/brand/models/claude.svg",
+    color: "#be3a34",
+  },
+] as const;
+
 export const FEATURE = {
   run: "astra-castle-n20-02",
   day: 100,
@@ -32,7 +129,7 @@ export const FEATURE = {
   manifest: "/episodes/ep1.json",
   pack: "/episodes/ep1-faststart.epack",
   title: "The Minds Went Quiet",
-  facts: "GPT-6.2 Astra · 20 agents · 400 days · 7 min",
+  facts: "GPT-6.2 Astra · 20 copies · 400 days · 6 min 40 s",
 } as const;
 
 export function heroRun(runs: readonly RunOption[]) {

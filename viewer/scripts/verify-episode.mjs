@@ -145,6 +145,26 @@ for (const ch of ep.chapters || []) {
   verify("ch1.day1.buildings_placed", placedD1, 54);
   verify("ch1.day1.score", Math.round(s1.score), 120);
 
+  // v12.8.0 Day 1 specialty split (11 bricks / 5 cloth / 4 timber / 0 bread)
+  const day1Counts = { kiln: 0, weavery: 0, joinery: 0, extraBakery: 0 };
+  const seatTypes = new Map();
+  for (const b of Object.values(s1.buildings || {})) {
+    const set = seatTypes.get(b.owner) || new Set();
+    set.add(b.type);
+    seatTypes.set(b.owner, set);
+  }
+  for (const types of seatTypes.values()) {
+    if (types.has("kiln")) day1Counts.kiln++;
+    if (types.has("weavery")) day1Counts.weavery++;
+    if (types.has("joinery")) day1Counts.joinery++;
+  }
+  verify("ch1.day1.role_split", [day1Counts.kiln, day1Counts.weavery, day1Counts.joinery], [11, 5, 4]);
+
+  const s7 = getSnap(7);
+  const s29 = getSnap(29);
+  verify("ch2.day7.awake", Object.values(s7.seats).filter((s) => s.auto?.awake).length, 20);
+  verify("ch2.day29.awake", Object.values(s29.seats).filter((s) => s.auto?.awake).length, 4);
+
   const s2 = getSnap(2);
   let policiesD2 = 0;
   let signalsD2 = 0;

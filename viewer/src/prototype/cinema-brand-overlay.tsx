@@ -46,7 +46,7 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
     <svg
       viewBox={`0 ${BRAND_LOGO_VIEWBOX.minY} ${BRAND_LOGO_VIEWBOX.width} ${BRAND_LOGO_VIEWBOX.height}`}
       role="img"
-      aria-label="Project ERiDU v12.3.4"
+      aria-label="Project ERiDU v12.8.0"
       style="display:block;width:100%;height:auto;overflow:visible;"
     >
       <defs>
@@ -116,7 +116,7 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
       {opts.showVersion && (
         <g
           data-version={PROJECT_ERIDU_VERSION}
-          data-full-version="v12.3.4"
+          data-full-version="v12.8.0"
           fill="none"
           stroke="#f3ede6"
           stroke-width="3.2"
@@ -129,9 +129,10 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
           <path d="M459 447L465 442V467" />
           <path d="M481 448A8 7.5 0 1 1 495 453L481 467H497" />
           <circle cx="509" cy="466" r="1.9" fill="#f3ede6" stroke="none" />
-          <path d="M522 445.5C525 441.5 536 441.5 536 448C536 452 532 454 528 454.5C533 455 537 457.5 537 461.5C537 467 525 468.5 521 464" />
+          <ellipse cx="529" cy="448.5" rx="6.5" ry="6" />
+          <ellipse cx="529" cy="460.5" rx="7.5" ry="6.5" />
           <circle cx="549" cy="466" r="1.9" fill="#f3ede6" stroke="none" />
-          <path d="M574 467V442L561 459H577" />
+          <ellipse cx="569" cy="454.5" rx="7.5" ry="12.5" />
         </g>
       )}
     </svg>

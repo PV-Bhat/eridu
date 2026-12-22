@@ -3377,7 +3377,7 @@ export interface CityArchitecture {
   hasForumTheatre(): boolean;
   /** Per-seat district plaza anchors for real 3D programmatic robot characters + sleeping beds (`agent-characters-3d.ts`). */
   getDistrictPlazaAnchors(): Map<string, DistrictPlazaAnchor>;
-  /** Active Act II compounding kiln smokestack world tips for surging living-city smoke plumes. */
+  /** Retained for smoke consumers. The frozen skyline has no additional stacks. */
   getAct2StackAnchors(): ReadonlyArray<{ x: number; y: number; z: number }>;
   /** Diagnostic summary of active Act II industrial annex count, discovered slots & mean stack vertical scale. */
   getAct2AnnexStats(): { activeCount: number; totalSlots: number; meanStackScaleY: number };
@@ -4754,75 +4754,6 @@ export function createCityArchitecture(
   horizonHighwaysMesh.visible = false; // Shown once a real run loads -> clean empty valley on broken-run screen!
   group.add(horizonHighwaysMesh);
 
-  // Act II Autonomous Compounding Urban Expansion: REAL hand-crafted ERiDU building assets
-  // (`kilnL3`, `guildHallL3`, `greatHouse`, `houseL4` — authentic sculpted bodies + pitched terracotta tiled roofs, ZERO primitive boxes or yellow-tipped matchstick chimneys!)
-  const MAX_ACT2_ANNEXES = 156;
-  const _act2RoofColor = new Color();
-  const ACT2_ROOF_PALETTE = [0xb85838, 0xc66b43, 0xc97b42, 0xba5e3e, 0xae4f32, 0xc26740] as const;
-  interface Act2AssetBucket {
-    key: "kilnL3" | "guildHallL3" | "greatHouse" | "houseL4";
-    bodyMesh: InstancedMesh;
-    roofMesh: InstancedMesh | null;
-    normScale: number;
-    topY: number;
-    emitsSmoke: boolean;
-  }
-  const makeAct2AssetBucket = (
-    key: Act2AssetBucket["key"],
-    bundle: AssetBundle,
-    surface: PoolSurfaceKind,
-    emitsSmoke: boolean,
-  ): Act2AssetBucket => {
-    if (!bundle.body.boundingBox) bundle.body.computeBoundingBox();
-    const bb = bundle.body.boundingBox;
-    const bw = bb ? Math.max(1.2, bb.max.x - bb.min.x) : 2.8;
-    const bd = bb ? Math.max(1.2, bb.max.z - bb.min.z) : 2.8;
-    const maxSpan = Math.max(bw, bd);
-    const normScale = Math.min(1.02, 3.25 / Math.max(2.2, maxSpan));
-    const topY = bb ? Math.max(2.6, bb.max.y) : 3.8;
-    const bodyMesh = new InstancedMesh(bundle.body, resolvePoolSurfaceMat(surface, false), MAX_ACT2_ANNEXES);
-    bodyMesh.name = `Act2Expansion_${key}_Body`;
-    bodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    ensureWhiteInstanceColor(bodyMesh, MAX_ACT2_ANNEXES);
-    bodyMesh.castShadow = true;
-    bodyMesh.receiveShadow = true;
-    bodyMesh.frustumCulled = false;
-    bodyMesh.visible = false;
-    bodyMesh.count = 0;
-    group.add(bodyMesh);
-
-    let roofMesh: InstancedMesh | null = null;
-    if (bundle.roof) {
-      roofMesh = new InstancedMesh(bundle.roof, mats.assetRoofMat, MAX_ACT2_ANNEXES);
-      roofMesh.name = `Act2Expansion_${key}_Roof`;
-      roofMesh.instanceMatrix.setUsage(DynamicDrawUsage);
-      ensureWhiteInstanceColor(roofMesh, MAX_ACT2_ANNEXES);
-      roofMesh.castShadow = true;
-      roofMesh.receiveShadow = true;
-      roofMesh.frustumCulled = false;
-      roofMesh.visible = false;
-      roofMesh.count = 0;
-      group.add(roofMesh);
-    }
-    return { key, bodyMesh, roofMesh, normScale, topY, emitsSmoke };
-  };
-  const act2AssetBuckets: readonly Act2AssetBucket[] = [
-    makeAct2AssetBucket("kilnL3", assets.kilnL3, "brick", true),
-    makeAct2AssetBucket("guildHallL3", assets.guildHallL3, "stone", false),
-    makeAct2AssetBucket("greatHouse", assets.greatHouse, "plaster", false),
-    makeAct2AssetBucket("houseL4", assets.houseL4, "plaster", false),
-  ];
-  const setAct2ExpansionVisible = (visible: boolean) => {
-    for (let i = 0; i < act2AssetBuckets.length; i++) {
-      const b = act2AssetBuckets[i]!;
-      const show = visible && b.bodyMesh.count > 0;
-      b.bodyMesh.visible = show;
-      if (b.roofMesh) b.roofMesh.visible = show;
-    }
-  };
-
-  // Legacy Act II floating yellow diamond embers (`Act2HearthOutputMotesMesh`) removed per user direction.
-
   // Sailing river cargo barge fleet (Act I & Act II): uses the REAL curved wooden & brass boat hull (`riverBarge.animated.geometry`),
   // NEVER `riverBarge.body` (which holds the stationary twin mooring pilings!). Gently lowers upper rig above local y=1.05 so
   // sailing barges glide cleanly underneath every arched stone bridge (`deckY=1.35`) with animated V-shaped foamy stern wakes!
@@ -5087,22 +5018,6 @@ export function createCityArchitecture(
   pastoralFarmMesh.visible = false;
   pastoralFarmMesh.count = 0;
   group.add(pastoralFarmMesh);
-
-  interface Act2AnnexSpot {
-    x: number;
-    z: number;
-    yaw: number;
-    sx: number;
-    sy: number;
-    sz: number;
-    seatIndex: number;
-    variant: 0 | 1 | 2 | 3;
-    roofHex: number;
-  }
-  const act2AnnexSpots: Act2AnnexSpot[] = [];
-  const activeAct2StackAnchors: Array<{ x: number; y: number; z: number }> = [];
-  let lastAct2ActiveCount = 0;
-  let lastAct2MeanStackScaleY = 0;
 
   // OpenEridu Procedural Cyber-Sumer Skyscraper Rendering System (5 dedicated PBR channels with procedural 512×512 PBR textures + box-projected UVs, cached by `blueprintHash`, clickable with full provenance!)
   const skyscraperGroup = new Group();
@@ -5884,8 +5799,6 @@ export function createCityArchitecture(
     const showSailingBarges = !externalHarborShips && activeView === "city" && altitude < 240;
     if (act2BargeBodyMesh) act2BargeBodyMesh.visible = showSailingBarges && act2BargeBodyMesh.count > 0;
     bargeWakeMesh.visible = showSailingBarges && bargeWakeMesh.count > 0;
-    const showAct2Annexes = !isMacro && machineEraVisual.active && activeView === "city" && lastAct2ActiveCount > 0;
-    setAct2ExpansionVisible(showAct2Annexes);
     // LOD-cull translucent skyscraper & styled-city glass sheets only at extreme macro altitude while keeping solid towers & beacons crisp across the valley
     const showTowerGlass = activeView === "city" && !isMacro;
     for (let si = 0; si < placedSkyscrapers.length; si++) {
@@ -6000,6 +5913,10 @@ export function createCityArchitecture(
       }
     }
     const result=new Map<string,Site>(sites);
+    // The Citadel lot is committed before the high-tier mesh finishes loading.
+    if (cachedFrame && !result.has("castle")) {
+      result.set("castle", { x: morphOriginX, z: morphOriginZ, width: 12 });
+    }
     cachedFrame?.agents.forEach((a,i)=>{
       const n=cachedGraph?.nodes[i+1];
       if(n && !result.has(a.seat))result.set(a.seat,{x:n.x,z:n.z,width:6.4});
@@ -6392,8 +6309,6 @@ export function createCityArchitecture(
     updatePlazasAndBlocks(view, policyMetric);
     const isWhiteout = view !== "city";
     setPastoralVisible(!isWhiteout);
-    const showAct2Annexes = !isWhiteout && currentLodTier !== "macro_regional" && machineEraVisual.active && lastAct2ActiveCount > 0;
-    setAct2ExpansionVisible(showAct2Annexes);
     const boost = currentAltitude >= 380 ? 1.65 : 1.0;
     const useDistrictLod = currentLodTier !== "street_full";
     const isStageView = view === "agents" || view === "policies";
@@ -6611,7 +6526,7 @@ export function createCityArchitecture(
       String(frame.agentCount),
       String(graph.cityBlocks.length),
       String(settlementStage(frame.totalBuildings)),
-      frame.day>=frame.totalDays || machineEraVisual.active ? 'annex' : 'founding',
+      frame.day >= frame.totalDays ? "terminal" : "founding",
       String(frame.castle.level),
       String(frame.castle.monumentsBuilt.length),
       String(frame.castle.monumentsInProgress.length),
@@ -8605,7 +8520,7 @@ export function createCityArchitecture(
     const forum = graph.castleForum;
     const cityScore = Number.isFinite(frame.score) ? Math.max(0, frame.score) : 0;
     const theatre =
-      (cityScore >= 100_000 || (frame.agentCount >= 20 && (frame.day >= frame.totalDays || machineEraVisual.active))) &&
+      (cityScore >= 100_000 || (frame.agentCount >= 20 && frame.day >= frame.totalDays)) &&
       ![...frame.castle.monumentsBuilt,...frame.castle.monumentsInProgress].some(name => monumentKey(name) === "monumentTheatre");
     builtForumTheatre = theatre;
     const theatreX = forum.cx + 18.2;
@@ -12336,7 +12251,7 @@ export function createCityArchitecture(
 
       // OpenEridu Procedural Cyber-Sumer Skyscrapers: place every tower built on or before `frame.day`
       // strictly anchored inside the built urban district core on sculpted stone citadel plazas (ZERO farmland floaters!)
-      // BEFORE decor/tree/annex passes so nothing clips their courtyards or plinths.
+      // BEFORE decor/tree passes so nothing clips their courtyards or plinths.
       skyscraperGroup.clear();
       citadelApronInst.count = 0;
       citadelApronInst.visible = false;
@@ -12895,119 +12810,6 @@ export function createCityArchitecture(
         }
       }
 
-      // Sol R3 P1-3 + #619: Collect deterministic, strictly road/riverbank/Castle/OBB-building/decor/tree-clear interior urban parcels
-      // across ALL active agent districts (strict >= 10.5u river setback so real ERiDU expansion buildings NEVER line narrow riverbank strips!).
-      act2AnnexSpots.length = 0;
-      // Only the terminal layout can host the second act. Clear stale
-      // annexes on a rewind, but defer the parcel search until then.
-      if (frame.day>=frame.totalDays || machineEraVisual.active) {
-      const maxAnnexCityR = Math.max(120, graph.cityExtentRadius + 18);
-      const isClearForAnnex = (cx: number, cz: number, yaw: number): boolean => {
-        if (cx * cx + cz * cz > maxAnnexCityR * maxAnnexCityR) return false;
-        if (isInRiver(cx, cz, 10.5)) return false;
-        const cf = graph.castleForum;
-        if (
-          cx >= cf.minX - 2.8 &&
-          cx <= cf.maxX + 2.8 &&
-          cz >= cf.minZ - 2.8 &&
-          cz <= cf.maxZ + 2.8
-        ) {
-          return false;
-        }
-        const annexHalfW = 1.62;
-        const annexHalfD = 1.42;
-        const annexR = Math.hypot(annexHalfW, annexHalfD);
-        if (hitsAnyRoad(cx, cz, yaw, annexHalfW, annexHalfD, ROAD_CLEAR_PAD + 0.25)) return false;
-        const candOBB: OBB2D = { x: cx, z: cz, yaw, halfW: annexHalfW, halfD: annexHalfD };
-        if (overlapsAnyOBB(candOBB, annexR, placedBuildingOBBs, 0.40)) return false;
-        if (overlapsAnyOBB(candOBB, annexR, acceptedDecorOBBs, 0.30)) return false;
-        if (overlapsAnyOBB(candOBB, annexR, acceptedTreeOBBs, 0.20)) return false;
-        for (let ai = 0; ai < act2AnnexSpots.length; ai++) {
-          const prev = act2AnnexSpots[ai]!;
-          const dx = cx - prev.x;
-          const dz = cz - prev.z;
-          if (dx * dx + dz * dz < 3.8 * 3.8) return false;
-        }
-        return true;
-      };
-      // Bucket candidates per active seat so real ERiDU Act II expansion spreads evenly across interior urban districts!
-      const perSeatCandidates = new Map<number, Act2AnnexSpot[]>();
-      const pushCandidate = (seatIdx: number, cx: number, cz: number, yaw: number, seed: number) => {
-        if (!isClearForAnnex(cx, cz, yaw)) return;
-        const sx = 0.88 + hash01(seed * 17 + 3) * 0.16;
-        const sy = 0.90 + hash01(seed * 31 + 7) * 0.20;
-        const sz = 0.88 + hash01(seed * 47 + 11) * 0.16;
-        const vr = hash01(seed * 73 + 19);
-        const variant: 0 | 1 | 2 | 3 = vr < 0.40 ? 0 : vr < 0.62 ? 1 : vr < 0.81 ? 2 : 3;
-        const roofHex = ACT2_ROOF_PALETTE[Math.floor(hash01(seed * 89 + 5) * ACT2_ROOF_PALETTE.length) % ACT2_ROOF_PALETTE.length]!;
-        const spot: Act2AnnexSpot = { x: cx, z: cz, yaw, sx, sy, sz, seatIndex: seatIdx, variant, roofHex };
-        let list = perSeatCandidates.get(seatIdx);
-        if (!list) {
-          list = [];
-          perSeatCandidates.set(seatIdx, list);
-        }
-        list.push(spot);
-        act2AnnexSpots.push(spot);
-      };
-      // Pass 1: Primary open interior courtyard parcels inside Voronoi city blocks
-      for (let bi = 0; bi < graph.cityBlocks.length && act2AnnexSpots.length < MAX_ACT2_ANNEXES * 2; bi++) {
-        const blk = graph.cityBlocks[bi]!;
-        if (blk.isCivicPlaza || blk.districtIndex < 1 || blk.width < 5.0 || blk.depth < 5.0) continue;
-        const seatIdx = blk.districtIndex - 1;
-        if (seatIdx < 0 || seatIdx >= frame.agents.length) continue;
-        const cols = Math.max(2, Math.min(6, Math.floor(blk.width / 3.6)));
-        const rows = Math.max(2, Math.min(6, Math.floor(blk.depth / 3.6)));
-        for (let ci = 0; ci < cols; ci++) {
-          for (let ri = 0; ri < rows; ri++) {
-            const u = ((ci + 0.5) / cols - 0.5) * Math.max(2, blk.width - 2.6);
-            const v = ((ri + 0.5) / rows - 0.5) * Math.max(2, blk.depth - 2.6);
-            const cx = blk.x + u;
-            const cz = blk.z + v;
-            const annexYaw = ((bi + ci + ri) % 4) * (Math.PI * 0.5);
-            pushCandidate(seatIdx, cx, cz, annexYaw, bi * 37 + ci * 13 + ri * 7);
-          }
-        }
-      }
-      // Pass 2: Interior district courtyard rings (`10..44u`, strictly clear of riverbanks)
-      if (act2AnnexSpots.length < MAX_ACT2_ANNEXES) {
-        const radii = [10, 15, 20, 26, 32, 38, 44];
-        for (let ri = 0; ri < radii.length && act2AnnexSpots.length < MAX_ACT2_ANNEXES; ri++) {
-          const rad = radii[ri]!;
-          for (let ai = 0; ai < frame.agents.length && act2AnnexSpots.length < MAX_ACT2_ANNEXES; ai++) {
-            const node = graph.nodes[ai + 1];
-            if (!node) continue;
-            for (let k = 0; k < 16 && act2AnnexSpots.length < MAX_ACT2_ANNEXES; k++) {
-              const ang = (k / 16) * Math.PI * 2 + ai * 0.61 + ri * 0.37;
-              const cx = node.x + Math.cos(ang) * rad;
-              const cz = node.z + Math.sin(ang) * rad;
-              pushCandidate(ai, cx, cz, Math.round((ang + Math.PI * 0.5) / (Math.PI * 0.5)) * (Math.PI * 0.5), ai * 101 + ri * 29 + k * 11);
-            }
-          }
-        }
-      }
-      // Interleave candidates round-robin across seats (ordered by agent wealth/output!) so growth spreads visibly across the entire city!
-      const orderedSeats = Array.from(perSeatCandidates.keys()).sort((a, b) => {
-        const wa = frame.agents[a]?.wealth ?? 0;
-        const wb = frame.agents[b]?.wealth ?? 0;
-        return wb - wa || a - b;
-      });
-      act2AnnexSpots.length = 0;
-      let layer = 0;
-      while (act2AnnexSpots.length < MAX_ACT2_ANNEXES) {
-        let addedAny = false;
-        for (let si = 0; si < orderedSeats.length && act2AnnexSpots.length < MAX_ACT2_ANNEXES; si++) {
-          const list = perSeatCandidates.get(orderedSeats[si]!);
-          if (list && layer < list.length) {
-            act2AnnexSpots.push(list[layer]!);
-            addedAny = true;
-          }
-        }
-        if (!addedAny) break;
-        layer++;
-      }
-      }
-      syncAct2Annexes();
-
       // Register only committed, road-fitted lots. Crops are fields, not
       // additional buildings. Their edges remain available for the farm path.
       clearCourts();
@@ -13303,105 +13105,10 @@ export function createCityArchitecture(
     bargeWakeMesh.visible = bargeCount > 0;
   }
 
-  function syncAct2Annexes() {
-    activeAct2StackAnchors.length = 0;
-    const { p, mult, isStalled } = act2MultParams();
-    // Sol R3 P0-1: Pure deterministic causal high-water mark from `peakScoreMultiplier` (ZERO session state / ZERO future leak on rewind!)
-    const causalPeak = Number.isFinite(machineEraVisual.peakScoreMultiplier)
-      ? (machineEraVisual.peakScoreMultiplier as number)
-      : Number.isFinite(machineEraVisual.scoreMultiplier)
-        ? (machineEraVisual.scoreMultiplier as number)
-        : 1 + p * 36;
-    const effectiveMult = machineEraVisual.active ? Math.max(1, causalPeak, mult) : 1;
-    if (
-      !machineEraVisual.active ||
-      activeView !== "city" ||
-      effectiveMult <= 1.05 ||
-      act2AnnexSpots.length === 0
-    ) {
-      for (let bi = 0; bi < act2AssetBuckets.length; bi++) {
-        const b = act2AssetBuckets[bi]!;
-        b.bodyMesh.count = 0;
-        b.bodyMesh.visible = false;
-        if (b.roofMesh) {
-          b.roofMesh.count = 0;
-          b.roofMesh.visible = false;
-        }
-      }
-      lastAct2ActiveCount = 0;
-      lastAct2MeanStackScaleY = 0;
-      return;
-    }
-
-    // Sol R3 P1-3: Non-saturating progression across D100 -> D200 (~47% of slots) -> D300 (~76%) -> D400 (100% of slots; >= 2x denser at D400 vs D200!)
-    const logNorm = Math.max(0, Math.min(1, Math.log2(Math.max(1, effectiveMult)) / Math.log2(38)));
-    const stageRatio = Math.pow(logNorm, 2.0);
-    const targetFloat = Math.min(act2AnnexSpots.length, stageRatio * act2AnnexSpots.length);
-    const activeCount = Math.min(MAX_ACT2_ANNEXES, Math.ceil(targetFloat));
-    const statureBoost = 0.92 + 0.30 * stageRatio;
-    const bucketCounts = [0, 0, 0, 0];
-    let statureScaleYSum = 0;
-
-    for (let i = 0; i < activeCount; i++) {
-      const spot = act2AnnexSpots[i]!;
-      const bucket = act2AssetBuckets[spot.variant]!;
-      const slot = bucketCounts[spot.variant]!;
-      if (slot >= MAX_ACT2_ANNEXES) continue;
-      bucketCounts[spot.variant] = slot + 1;
-
-      const rawFrac = Math.max(0, Math.min(1, targetFloat - i));
-      const ease = 1 - (1 - rawFrac) * (1 - rawFrac) * (1 - rawFrac);
-      const xzScale = (0.78 + 0.22 * ease) * bucket.normScale;
-      const yScale = (0.30 + 0.70 * ease) * bucket.normScale * statureBoost;
-      const sx = spot.sx * xzScale;
-      const sy = spot.sy * yScale;
-      const sz = spot.sz * xzScale;
-      statureScaleYSum += sy;
-
-      _pos.set(spot.x, 0.02, spot.z);
-      _quat.setFromAxisAngle(_up, spot.yaw);
-      _scale.set(sx, sy, sz);
-      _mat4.compose(_pos, _quat, _scale);
-      bucket.bodyMesh.setMatrixAt(slot, _mat4);
-      if (bucket.roofMesh) {
-        bucket.roofMesh.setMatrixAt(slot, _mat4);
-        _act2RoofColor.setHex(spot.roofHex);
-        bucket.roofMesh.setColorAt(slot, _act2RoofColor);
-      }
-
-      // Feed gentle lazy smoke cleanly from the REAL sculpted `kilnL3` chimney tops!
-      if (bucket.emitsSmoke && !isStalled && ease >= 0.45) {
-        activeAct2StackAnchors.push({
-          x: spot.x,
-          y: (bucket.topY + 0.15) * sy,
-          z: spot.z,
-        });
-      }
-    }
-
-    lastAct2ActiveCount = activeCount;
-    lastAct2MeanStackScaleY = activeCount > 0 ? statureScaleYSum / activeCount : 0;
-    const showMesh = currentLodTier !== "macro_regional" && activeCount > 0;
-    for (let bi = 0; bi < act2AssetBuckets.length; bi++) {
-      const b = act2AssetBuckets[bi]!;
-      const cnt = bucketCounts[bi]!;
-      b.bodyMesh.count = cnt;
-      b.bodyMesh.instanceMatrix.needsUpdate = true;
-      b.bodyMesh.visible = showMesh && cnt > 0;
-      if (b.roofMesh) {
-        b.roofMesh.count = cnt;
-        b.roofMesh.instanceMatrix.needsUpdate = true;
-        if (b.roofMesh.instanceColor) b.roofMesh.instanceColor.needsUpdate = true;
-        b.roofMesh.visible = showMesh && cnt > 0;
-      }
-    }
-  }
-
   function syncAct2SpectacleVisibility() {
     const showBarges = !externalHarborShips && activeView === "city" && currentAltitude < 240;
     if (act2BargeBodyMesh) act2BargeBodyMesh.visible = showBarges && act2BargeBodyMesh.count > 0;
     bargeWakeMesh.visible = showBarges && bargeWakeMesh.count > 0;
-    syncAct2Annexes();
   }
 
   function updateAct2Spectacle(elapsedSec: number) {
@@ -14039,12 +13746,9 @@ export function createCityArchitecture(
     getUrbanBounds: () => ({ ...cachedUrbanBounds }),
     hasForumTheatre: () => cachedHasForumTheatre,
     getDistrictPlazaAnchors: () => districtPlazaAnchors,
-    getAct2StackAnchors: () => activeAct2StackAnchors,
-    getAct2AnnexStats: () => ({
-      activeCount: lastAct2ActiveCount,
-      totalSlots: act2AnnexSpots.length,
-      meanStackScaleY: lastAct2MeanStackScaleY,
-    }),
+    // Only the aggregate score was recorded after Day 100. Keep the final city intact.
+    getAct2StackAnchors: () => [],
+    getAct2AnnexStats: () => ({ activeCount: 0, totalSlots: 0, meanStackScaleY: 1 }),
     getSkylineBounds: () => ({ ...skylineBounds }),
     setExternalSystems: (opts: { agentCharacters?: boolean; harborShips?: boolean }) => {
       if (typeof opts.agentCharacters === "boolean") externalAgentCharacters = opts.agentCharacters;

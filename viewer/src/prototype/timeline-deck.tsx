@@ -909,7 +909,9 @@ function DeckLane(props: DeckLaneProps) {
     const labels: Array<{ pct: number; text: string; edge?: "start" | "end" }> = [];
     const startPct = slotCenterPct(startDay, startDay, endDay);
     const endPct = slotCenterPct(endDay, startDay, endDay);
-    labels.push({ pct: startPct, text: `${startDay}`, edge: "start" });
+    if (!startCap) {
+      labels.push({ pct: startPct, text: `${startDay}`, edge: "start" });
+    }
     if (endDay > startDay) {
       for (let d = Math.ceil(startDay / major) * major; d <= endDay; d += major) {
         if (d === startDay || d === endDay) continue;
@@ -918,7 +920,9 @@ function DeckLane(props: DeckLaneProps) {
         if (Math.abs(pct - startPct) < 4.5 || Math.abs(pct - endPct) < 4.5) continue;
         labels.push({ pct, text: `${d}` });
       }
-      labels.push({ pct: endPct, text: `${endDay}`, edge: "end" });
+      if (!endCap) {
+        labels.push({ pct: endPct, text: `${endDay}`, edge: "end" });
+      }
     }
     return { minor, majors, labels };
   }, [n, startDay, endDay, startCap, endCap]);
@@ -1092,9 +1096,14 @@ function DeckLane(props: DeckLaneProps) {
         )}
 
         {headPct != null && !message && (
-          <div class={`etd-head${headPct < 5 ? " near-start" : headPct > 95 ? " near-end" : ""}`} style={`left:${headPct.toFixed(3)}%`}>
+          <div class={`etd-head${headPct < 10 ? " near-start" : headPct > 84 ? " near-end" : ""}`} style={`left:${headPct.toFixed(3)}%`}>
             <span class="etd-head-line" aria-hidden="true" />
-            <span class="etd-head-knob" aria-hidden="true" />
+            <span class="etd-head-grip" aria-hidden="true">
+              <i /><i />
+            </span>
+            {shownDay != null && (
+              <span class="etd-head-day" aria-hidden="true">Day {shownDay}</span>
+            )}
           </div>
         )}
       </div>
@@ -2860,7 +2869,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                   data-act2-honesty="day100"
                   title={formatAct2TradeNotice()}
                 >
-                  Act II · rules running · layout frozen at day {safeTotal}
+                  Day {safeTotal} layout
                 </span>
               )}
             </div>
@@ -2934,15 +2943,20 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                   pressed={!inAct2}
                   disabled={transportDisabled}
                   onClick={() => { if (inAct2) exitAct2(); }}
-                  title={`Act I — Agents playing (Days 1 → ${safeTotal})`}
+                  title={`Act I: AI on (Days 1 to ${safeTotal})`}
                   className="etd-era-act1"
                 >
                   {inAct2 ? (
                     <>
-                      <span class="etd-act-long">← Agents playing</span>
-                      <span class="etd-act-short">Act I</span>
+                      <span class="etd-act-long">← AI on (1-{safeTotal})</span>
+                      <span class="etd-act-short">AI on</span>
                     </>
-                  ) : "Act I"}
+                  ) : (
+                    <>
+                      <span class="etd-act-long">AI on (1-{safeTotal})</span>
+                      <span class="etd-act-short">AI on</span>
+                    </>
+                  )}
                 </ToggleGroupItem>
                 {!hasAct2 && !isLiveRun && canTriggerAfterlife && onTriggerAfterlife ? (
                   <ToggleGroupItem
@@ -2950,10 +2964,10 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                     warm
                     disabled={transportDisabled || afterlifeTriggerRunning}
                     onClick={onTriggerAfterlife}
-                    title={`Day ${safeTotal} — the last thought. Run continuation on code alone (D${safeTotal} → D400)`}
+                    title={`Day ${safeTotal}: the last thought. Run continuation on code alone (D${safeTotal} to D400)`}
                     className="etd-era-act2"
                   >
-                    {afterlifeTriggerRunning ? "Starting…" : "Run Act II"}
+                    {afterlifeTriggerRunning ? "Starting…" : "Run AI off"}
                   </ToggleGroupItem>
                 ) : (
                   <ToggleGroupItem
@@ -2963,20 +2977,20 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                     onClick={() => { if (!inAct2) enterAct2(); }}
                     title={
                       hasAct2
-                        ? `Day ${safeTotal} — the last thought → Running on code alone (D${safeTotal} → D${act2TargetDay} · ${gateStatus.text})`
+                        ? `Day ${safeTotal}: AI switched off. Running on code alone (D${safeTotal} to D${act2TargetDay} · ${gateStatus.text})`
                         : "No continuation recorded for this run"
                     }
                     className="etd-era-act2"
                   >
                     {inAct2 ? (
                       <>
-                        <span class="etd-act-long">Act II · rules running</span>
-                        <span class="etd-act-short">Act II</span>
+                        <span class="etd-act-long">AI off ({safeTotal + 1}-{act2TargetDay})</span>
+                        <span class="etd-act-short">AI off</span>
                       </>
                     ) : (
                       <>
-                        <span class="etd-act-long">Continue without agents · days {safeTotal + 1}–{act2TargetDay}</span>
-                        <span class="etd-act-short">Act II · days {safeTotal + 1}–{act2TargetDay}</span>
+                        <span class="etd-act-long">AI off ({safeTotal + 1}-{act2TargetDay})</span>
+                        <span class="etd-act-short">AI off</span>
                       </>
                     )}
                   </ToggleGroupItem>
@@ -3128,7 +3142,9 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             agents={frame?.agents}
             disabled={transportDisabled || act2Blocked || continuation.kind === "loading"}
             paused={!playing}
-            ariaLabel={`Act II: Only Policies and Signals Remain (Days ${act2Start} to ${maxAfterDay}, 0 LLM calls)`}
+            startCap={`AI off · D${act2Start}`}
+            endCap={`Day ${maxAfterDay} · Code only`}
+            ariaLabel={`AI off (Days ${act2Start} to ${maxAfterDay}, 0 LLM calls)`}
             valueText={`Machine Day ${afterlifeDay} of ${maxAfterDay}`}
             resetKey={resetKey}
             message={act2LaneMessage}
@@ -3179,7 +3195,9 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             }}
             disabled={transportDisabled}
             paused={!playing}
-            ariaLabel={isLiveRun ? `Live Act I simulation — Day ${clampedDay} of ${safeCommitted} committed (${liveHorizon} target)` : "Act I: Agents Playing — simulation day scrubber"}
+            startCap="AI on · D1"
+            endCap={`Day ${liveHorizon}`}
+            ariaLabel={isLiveRun ? `Live Act I simulation: Day ${clampedDay} of ${safeCommitted} committed (${liveHorizon} target)` : `AI on (Days 1 to ${safeTotal}): drag to scrub days`}
             valueText={isLiveRun ? `Day ${clampedDay} of ${safeCommitted} committed (${liveHorizon} target)` : `Day ${clampedDay} of ${safeTotal}`}
             resetKey={resetKey}
             laneRef={laneRef}

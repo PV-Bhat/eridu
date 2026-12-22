@@ -12,9 +12,15 @@
 
 import { lazy, Suspense } from "preact/compat";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { ScreenIcon } from "../assets/icons";
 import type { ModelLabId } from "../brand";
 import { CORPUS_FACTS } from "../corpus-facts";
-import { LAB_IDENTITIES, LabIcon } from "../ui/lab-brand";
+import {
+  FEATURE,
+  OPEN_ERIDU_IDENTITY,
+  SOLO_EQUIVALENT_N20,
+} from "../platform/platform-manifest";
+import { LAB_IDENTITIES, LabIcon, resolveModelChartStyle } from "../ui/lab-brand";
 import { ModelCard } from "./model-card";
 import {
   MODEL_CARDS_DATA,
@@ -66,6 +72,7 @@ export interface ResearchScreenProps {
   figures?: readonly ResearchFigureDoor[];
   theme?: "light" | "dark";
   initialTab?: ResearchViewTab;
+  focusFigure?: number | null;
   onOpenFigure: (chapterIndex: number) => void;
   onOpenModelCities: (modelKey: string) => void;
   onOpenRun?: (runId: string) => void;
@@ -77,6 +84,8 @@ export interface ResearchScreenProps {
     lens: "agents" | "trade" | "policies",
     seat?: string,
   ) => void;
+  onWatchEpisode?: () => void;
+  onOpenLanding?: () => void;
   onClose?: () => void;
   /** Invoked once on entering Research so the host can frame the left 3D city overview. */
   onResearchEnter?: () => void;
@@ -103,16 +112,21 @@ export function ResearchScreen({
   figures = RESEARCH_FIGURES,
   theme,
   initialTab = "overview",
+  focusFigure = null,
   onOpenFigure,
   onOpenModelCities,
   onOpenRun,
   onOpenAct2Run,
   onOpenComparison,
   onOpenDayLens,
+  onWatchEpisode,
+  onOpenLanding,
   onClose,
   onResearchEnter,
 }: ResearchScreenProps) {
-  const [activeTab, setActiveTab] = useState<ResearchViewTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<ResearchViewTab>(
+    focusFigure != null ? "figures" : initialTab,
+  );
   const [labFilter, setLabFilter] = useState<ModelLabId | "all">("all");
   const [compareOpen, setCompareOpen] = useState(false);
   const [figureExpanded, setFigureExpanded] = useState(false);
@@ -121,6 +135,7 @@ export function ResearchScreen({
     runB: "astra-castle-n20-01",
     seq: 0,
   });
+  const dataSectionRef = useRef<HTMLDivElement | null>(null);
   const isDark = detectDarkTheme(theme);
 
   const onResearchEnterRef = useRef(onResearchEnter);
@@ -128,6 +143,26 @@ export function ResearchScreen({
   useEffect(() => {
     onResearchEnterRef.current?.();
   }, []);
+
+  useEffect(() => {
+    if (focusFigure == null) return;
+    setActiveTab("figures");
+    const timer = window.setTimeout(() => {
+      const targetAnchor =
+        focusFigure === 1 || focusFigure === 2
+          ? "scaling"
+          : focusFigure === 4 || focusFigure === 5
+            ? "regimes"
+            : focusFigure === 6
+              ? "sleep"
+              : null;
+      const el = targetAnchor
+        ? document.querySelector<HTMLElement>(`[data-rs-figure-slot="${targetAnchor}"]`)
+        : null;
+      (el ?? dataSectionRef.current)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [focusFigure]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -206,12 +241,32 @@ export function ResearchScreen({
     [models, labFilter],
   );
 
+  const handleWatchEpisode = () => {
+    if (onWatchEpisode) {
+      onWatchEpisode();
+    } else {
+      onOpenRun?.(FEATURE.run);
+    }
+  };
+
   return (
-    <aside class={"rs-screen" + (figureExpanded ? " is-expanded" : "")} aria-label="Research">
+    <aside class={"rs-screen" + (figureExpanded ? " is-expanded" : "")} aria-label="Findings">
       <div class="rs-sheet">
         <header class="rs-header">
           <div class="rs-header-copy">
-            <h1 class="rs-title">Research</h1>
+            <div class="rs-title-row">
+              <h1 class="rs-title">Findings</h1>
+              {onOpenLanding && (
+                <button
+                  type="button"
+                  class="rs-home-link"
+                  onClick={onOpenLanding}
+                  title="Return to Open ERiDU overview"
+                >
+                  Open ERiDU home
+                </button>
+              )}
+            </div>
             <p class="rs-ledger">
               <span><span class="rs-mono">{CORPUS_FACTS.totalCompleteRuns}</span> worlds</span>
               <span aria-hidden="true">·</span>
@@ -253,8 +308,8 @@ export function ResearchScreen({
                 type="button"
                 class="rs-close-btn"
                 onClick={onClose}
-                aria-label="Close Research"
-                title="Close Research (Esc)"
+                aria-label="Close Findings"
+                title="Close Findings (Esc)"
               >
                 ×
               </button>
@@ -262,7 +317,142 @@ export function ResearchScreen({
           </div>
         </header>
 
-        <nav class="rs-view-tabs" role="tablist" aria-label="Research views">
+        {/* ── North Star Strip: Headline + Clickable 5-Bar Chart + Watch Episode 1 ── */}
+        <section class="rs-northstar" aria-label="Benchmark North Star">
+          <div class="rs-northstar-top">
+            <div class="rs-northstar-copy">
+              <h2 class="rs-northstar-headline">{OPEN_ERIDU_IDENTITY.coreStatement}</h2>
+              <p class="rs-northstar-sub">
+                Teamwork score at 20 agents (standard instructions; perfect team ={" "}
+                <span class="rs-mono">20</span>). This measures teamwork, not wealth: Astra built
+                the richest city. Only 5 of 9 models have solo baselines.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="rs-watch-cta"
+              onClick={handleWatchEpisode}
+              title={`Watch Episode 1: ${FEATURE.title} (${FEATURE.facts})`}
+            >
+              <ScreenIcon screen="watch" size={16} />
+              <span>Watch Episode 1</span>
+            </button>
+          </div>
+
+          <div class="rs-solo-bars" role="group" aria-label="Solo-equivalent N equals 20 benchmark">
+            {SOLO_EQUIVALENT_N20.map((bar) => {
+              const pct = Math.max(4, Math.min(100, (bar.score / bar.maxScore) * 100));
+              const barColor = resolveModelChartStyle(bar.modelName, bar.labId, isDark).color;
+              return (
+                <button
+                  key={bar.id}
+                  type="button"
+                  class="rs-solo-row"
+                  data-run-id={bar.runId}
+                  onClick={() => handleOpenRun(bar.runId)}
+                  title={`Open ${bar.modelName} (${bar.runId}) in Project ERiDU`}
+                >
+                  <span class="rs-solo-model">
+                    <span class="rs-solo-logo" aria-hidden="true">
+                      <LabIcon labId={bar.labId} size={14} isDark={isDark} />
+                    </span>
+                    <span class="rs-solo-name-wrap">
+                      <span class="rs-solo-name">{bar.modelName}</span>
+                      {bar.note && <span class="rs-solo-note">{bar.note}</span>}
+                    </span>
+                  </span>
+                  <span class="rs-solo-track" aria-hidden="true">
+                    <span
+                      class="rs-solo-fill"
+                      style={{ width: `${pct.toFixed(1)}%`, backgroundColor: barColor }}
+                    />
+                  </span>
+                  <span class="rs-solo-val rs-mono">{bar.score.toFixed(1)}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <p class="rs-epistemic-note">
+            Exploratory benchmark: most standard multi-agent cells use k=2 matched seeds vs k=10
+            solo. These averages are means. On medians, GPT-6.2 Sol passes parity at all five team
+            sizes. Nine individual standard runs beat parity (including two 20-agent Hydrogen cities
+            at 21.2 and 22.0), and cooperative framing (n=50) pushes Hydrogen past 1.0x in single
+            runs, while 0 of 25 standard team-size means reach parity. Evolved strategies are
+            excluded from blind frontier curves.
+          </p>
+        </section>
+
+        {/* ── Four Bite-Sized Finding Cards ── */}
+        <section class="rs-takeaways" aria-label="Key findings">
+          <div class="rs-findings-grid">
+            <article class="rs-finding-card">
+              <div class="rs-finding-stat rs-mono">2.64M vs 1.80M</div>
+              <h3 class="rs-finding-title">Best soloist is not the best teammate</h3>
+              <p class="rs-finding-desc">
+                GPT-6.2 Astra averages 2.64M solo (n=10), yet its two 10-agent cities averaged 1.80M total.
+              </p>
+              <button
+                type="button"
+                class="rs-finding-link"
+                onClick={() => handleOpenRun("astra-castle-n10-01")}
+              >
+                See it in the city →
+              </button>
+            </article>
+
+            <article class="rs-finding-card">
+              <div class="rs-finding-stat rs-mono">12 of 179 · 189.3x peak</div>
+              <h3 class="rs-finding-title">12 of 179 sped up with zero AI</h3>
+              <p class="rs-finding-desc">
+                All 12 accelerating continuations are Astra or Sol, peaking at 189.3x on astra-castle-n3-02.
+              </p>
+              <button
+                type="button"
+                class="rs-finding-link"
+                onClick={() => handleOpenAct2("astra-castle-n3-02", 400)}
+              >
+                See it in the city →
+              </button>
+            </article>
+
+            <article class="rs-finding-card">
+              <div class="rs-finding-stat rs-mono">Day 167 · 851.68M vs 519M</div>
+              <h3 class="rs-finding-title">The city that was behind won</h3>
+              <p class="rs-finding-desc">
+                astra-castle-n20-02 trailed by 2.7M on Day 100, overtook on Day 167, and finished 64% ahead.
+              </p>
+              <button
+                type="button"
+                class="rs-finding-link"
+                onClick={() => handleOpenAct2("astra-castle-n20-02", 167)}
+              >
+                See it in the city →
+              </button>
+            </article>
+
+            <article class="rs-finding-card">
+              <div class="rs-finding-stat rs-mono">0 / 3,244 · 92.9% mismatch</div>
+              <h3 class="rs-finding-title">0 of 3,244 unprompted code imports</h3>
+              <p class="rs-finding-desc">
+                Zero foreign policy imports across 147 unguided runs, and 92.9% Talk #1 ≠ Auto-trade #1 across 99 active run-days.
+              </p>
+              <button
+                type="button"
+                class="rs-finding-link"
+                onClick={() => handleOpenDayLens("astra-castle-n20-02", 13, "trade")}
+              >
+                See it in the city →
+              </button>
+            </article>
+          </div>
+        </section>
+
+        <div ref={dataSectionRef} class="rs-all-data-head">
+          <h2 class="rs-all-data-title">All the data</h2>
+        </div>
+
+        <nav class="rs-view-tabs" role="tablist" aria-label="Findings data views">
           {RESEARCH_VIEW_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -366,25 +556,25 @@ export function ResearchScreen({
             </div>
 
             <div class="rs-regime-legend" aria-label="Act II continuation regime legend">
-              <span class="rs-legend-item">
+              <span class="rs-legend-item" data-regime="accelerating">
                 <span class="rs-swatch rs-reg--accel" aria-hidden="true" />
-                Accelerating (<span class="rs-mono">{CORPUS_FACTS.regimes.accelerating}</span>)
+                Speeding up (<span class="rs-mono">{CORPUS_FACTS.regimes.accelerating}</span>)
               </span>
-              <span class="rs-legend-item">
+              <span class="rs-legend-item" data-regime="linear">
                 <span class="rs-swatch rs-reg--linear" aria-hidden="true" />
-                Near-linear (<span class="rs-mono">{CORPUS_FACTS.regimes.nearLinear}</span>)
+                Steady growth (<span class="rs-mono">{CORPUS_FACTS.regimes.nearLinear}</span>)
               </span>
-              <span class="rs-legend-item">
+              <span class="rs-legend-item" data-regime="decelerating">
                 <span class="rs-swatch rs-reg--decel" aria-hidden="true" />
-                Decelerating (<span class="rs-mono">{CORPUS_FACTS.regimes.decelerating}</span>)
+                Slowing down (<span class="rs-mono">{CORPUS_FACTS.regimes.decelerating}</span>)
               </span>
-              <span class="rs-legend-item">
+              <span class="rs-legend-item" data-regime="stalled">
                 <span class="rs-swatch rs-reg--stall" aria-hidden="true" />
-                Stalled (<span class="rs-mono">{CORPUS_FACTS.regimes.stalled}</span>)
+                Flatlined (<span class="rs-mono">{CORPUS_FACTS.regimes.stalled}</span>)
               </span>
-              <span class="rs-legend-item">
+              <span class="rs-legend-item" data-regime="reversal">
                 <span class="rs-swatch rs-reg--rev" aria-hidden="true" />
-                Reversal (<span class="rs-mono">{CORPUS_FACTS.regimes.reversal}</span>)
+                Went backwards (<span class="rs-mono">{CORPUS_FACTS.regimes.reversal}</span>)
               </span>
             </div>
           </div>
@@ -406,30 +596,36 @@ export function ResearchScreen({
 
         {activeTab === "figures" && (
           <div class="rs-module-stack" data-testid="research-tab-figures">
-            <Suspense fallback={<ResearchLazyFallback label="scaling curve" />}>
-              <ScalingCurveSvg
-                theme={theme}
-                expanded={figureExpanded}
-                onToggleExpand={() => setFigureExpanded((v) => !v)}
-                onOpenRun={handleOpenRun}
-              />
-            </Suspense>
-            <Suspense fallback={<ResearchLazyFallback label="regime scatter" />}>
-              <RegimeScatterSvg
-                theme={theme}
-                expanded={figureExpanded}
-                onToggleExpand={() => setFigureExpanded((v) => !v)}
-                onOpenRun={handleOpenRun}
-              />
-            </Suspense>
-            <Suspense fallback={<ResearchLazyFallback label="sleep economy figure" />}>
-              <SleepEconomyChart
-                theme={theme}
-                expanded={figureExpanded}
-                onToggleExpand={() => setFigureExpanded((v) => !v)}
-                onOpenRun={handleOpenRun}
-              />
-            </Suspense>
+            <div data-rs-figure-slot="scaling">
+              <Suspense fallback={<ResearchLazyFallback label="scaling curve" />}>
+                <ScalingCurveSvg
+                  theme={theme}
+                  expanded={figureExpanded}
+                  onToggleExpand={() => setFigureExpanded((v) => !v)}
+                  onOpenRun={handleOpenRun}
+                />
+              </Suspense>
+            </div>
+            <div data-rs-figure-slot="regimes">
+              <Suspense fallback={<ResearchLazyFallback label="regime scatter" />}>
+                <RegimeScatterSvg
+                  theme={theme}
+                  expanded={figureExpanded}
+                  onToggleExpand={() => setFigureExpanded((v) => !v)}
+                  onOpenRun={handleOpenRun}
+                />
+              </Suspense>
+            </div>
+            <div data-rs-figure-slot="sleep">
+              <Suspense fallback={<ResearchLazyFallback label="sleep economy figure" />}>
+                <SleepEconomyChart
+                  theme={theme}
+                  expanded={figureExpanded}
+                  onToggleExpand={() => setFigureExpanded((v) => !v)}
+                  onOpenRun={handleOpenRun}
+                />
+              </Suspense>
+            </div>
           </div>
         )}
 

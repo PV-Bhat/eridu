@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PEAK_HOLD_SEC, WORDMARK_FADE_SEC } from "./brand-intro";
 import {
   STORYBOARD_SCHEMA_VERSION,
   applyEasing,
@@ -423,7 +424,12 @@ describe("storyboard v1 schema & evaluator", () => {
     expect(auto.shots[0]?.atmosphere).toBe("dawn_eridu");
     expect(auto.shots.at(-1)?.kind).toBe("brand_outro");
 
-    const fIntro = evaluateStoryboardAtTime(auto, 1.5);
+    const fIntroHold = evaluateStoryboardAtTime(auto, 0.4 + PEAK_HOLD_SEC * 0.5);
+    expect(fIntroHold.shotKind).toBe("brand_intro");
+    expect(fIntroHold.brandIntro?.phase).toBe("P2");
+    expect(fIntroHold.watermark).toBe(false);
+
+    const fIntro = evaluateStoryboardAtTime(auto, 0.4 + PEAK_HOLD_SEC + WORDMARK_FADE_SEC + 0.1);
     expect(fIntro.shotKind).toBe("brand_intro");
     expect(fIntro.brandIntro?.phase).toBe("P3");
     expect(fIntro.watermark).toBe(false);

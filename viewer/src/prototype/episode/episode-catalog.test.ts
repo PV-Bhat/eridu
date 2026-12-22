@@ -131,14 +131,15 @@ const EPISODE_BUNDLES = [
     expectedId: "ep1-the-minds-went-quiet",
     expectedRunId: "astra-castle-n20-02",
     expectedCompareRunId: "astra-castle-n20-01",
-    expectedDurationSec: 395,
-    expectedManifestDurationSec: 395,
+    expectedDurationSec: 400,
+    expectedManifestDurationSec: 400,
     expectedAgentCount: 20,
-    expectedVerifiedEvents: 69,
+    expectedVerifiedEvents: 71,
     expectedStatus: "playable" as const,
     expectedLabId: "openai" as const,
-    expectedCues: 32,
-    hasAuthoredShots: false,
+    expectedCues: 37,
+    hasAuthoredShots: true,
+    hasManifestAct2HonestyChip: false,
   },
   {
     key: "ep2",
@@ -156,6 +157,7 @@ const EPISODE_BUNDLES = [
     expectedLabId: "openai" as const,
     expectedCues: 21,
     hasAuthoredShots: true,
+    hasManifestAct2HonestyChip: true,
   },
   {
     key: "ep3",
@@ -173,6 +175,7 @@ const EPISODE_BUNDLES = [
     expectedLabId: "google" as const,
     expectedCues: 19,
     hasAuthoredShots: true,
+    hasManifestAct2HonestyChip: true,
   },
 ] as const;
 
@@ -237,8 +240,8 @@ describe("Episode catalog.json & Episode 1/2/3 manifests end-to-end", () => {
           expect(active.length, `${b.key} ${ch.id} t=${t}s concurrent evidence`).toBeLessThanOrEqual(3);
         }
 
-        // Every Act II chapter must carry the standing Day 100 honesty notice
-        if (ch.act === 2) {
+        // Every Act II chapter in manifests without automatic player badge carries the standing Day 100 honesty notice
+        if (ch.act === 2 && b.hasManifestAct2HonestyChip) {
           const honesty = ch.evidence.find(
             (e) => e.value === ACT2_HONESTY_LINE && e.atSec === 0 && e.holdSec >= ch.durationSec,
           );

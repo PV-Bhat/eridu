@@ -80,10 +80,10 @@ export const REGIME_META: Readonly<
   Record<RegimeKind, { label: string; shortLabel: string; swatchClass: string }>
 > = {
   accelerating: { label: "Accelerating", shortLabel: "Accelerating", swatchClass: "re-reg--accel" },
-  linear: { label: "Near-linear", shortLabel: "Near-linear", swatchClass: "re-reg--linear" },
+  linear: { label: "Steady growth", shortLabel: "Steady growth", swatchClass: "re-reg--linear" },
   decelerating: { label: "Decelerating", shortLabel: "Decelerating", swatchClass: "re-reg--decel" },
   stalled: { label: "Stalled", shortLabel: "Stalled", swatchClass: "re-reg--stall" },
-  reversal: { label: "Reversal", shortLabel: "Reversal", swatchClass: "re-reg--rev" },
+  reversal: { label: "Went backwards", shortLabel: "Went backwards", swatchClass: "re-reg--rev" },
 };
 
 const REGIME_ORDER: readonly RegimeKind[] = [
@@ -315,7 +315,7 @@ export function RegimeExplorer({
       <div
         class="re-dist-bar"
         role="img"
-        aria-label={`Continuation regime distribution across ${counts.all} runs: ${counts.accelerating} accelerating, ${counts.linear} near-linear, ${counts.decelerating} decelerating, ${counts.stalled} stalled, ${counts.reversal} reversal`}
+        aria-label={`Continuation regime distribution across ${counts.all} runs: ${counts.accelerating} accelerating, ${counts.linear} steady growth, ${counts.decelerating} decelerating, ${counts.stalled} stalled, ${counts.reversal} went backwards`}
       >
         {REGIME_ORDER.map((rk) =>
           counts[rk] > 0 ? (

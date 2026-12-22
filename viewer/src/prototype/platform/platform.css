@@ -24,10 +24,10 @@
   from { opacity: 0; translate: 0 10px; }
   to { opacity: 1; translate: 0 0; }
 }
-.obs-hud > .home-door {
+.obs-hud > .door-sheet.home-door {
   animation: door-in 420ms var(--ease-atlas) 650ms both;
 }
-.obs-hud > .home-door.leaving { animation: none; opacity: 0; pointer-events: none; }
+.obs-hud > .door-sheet.home-door.leaving { animation: none; opacity: 0; pointer-events: none; }
 .door-sheet h1, .door-sheet h2, .door-sheet p { margin: 0; color: inherit; }
 .door-brand-head {
   display: flex;
@@ -284,16 +284,15 @@
   inset: auto;
 }
 .obs-shell .ep-player .ep-evidence-chip {
-  max-width: 38ch;
+  max-width: min(46ch, 100%);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .obs-shell .ep-player .ep-evidence-chip-label {
-  max-width: 52%;
+  max-width: none;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
 }
 .obs-shell .ep-player .ep-evidence-chip-value {
   min-width: 0;
@@ -346,8 +345,8 @@
   .obs-shell .ep-player .ep-ctl-step-inside { grid-area: 1 / 1 / 2 / -1; }
   .obs-shell .ep-player [data-testid="ep-btn-back-10"] svg { display: none; }
   .obs-shell .ep-player .ep-chapter-seg { min-height: 36px; }
-  .obs-shell .ep-player .ep-evidence-chip { gap: 5px; max-width: min(38ch, 100%); }
-  .obs-shell .ep-player .ep-evidence-chip-label { max-width: 44%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .obs-shell .ep-player .ep-evidence-chip { gap: 5px; max-width: min(42ch, 100%); }
+  .obs-shell .ep-player .ep-evidence-chip-label { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .obs-shell .ep-player .ep-bar-bottom { gap: 5px; padding: 8px; }
 }
 .obs-shell[data-screen=research] .obs-canvas, .obs-shell:has(.roster-gallery) .obs-canvas {

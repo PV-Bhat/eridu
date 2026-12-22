@@ -64,7 +64,7 @@ const descriptions = {
 };
 
 export function DisplaySettings({
-  mode = "display",
+  mode: _mode = "settings",
   state,
   patch,
   close,
@@ -77,9 +77,7 @@ export function DisplaySettings({
   children,
 }: Props) {
   const { clouds, haze } = weather;
-  const isFullSettings = mode === "settings";
-  const [displayPage, setDisplayPage] = useState<"graphics" | "world">("graphics");
-  const [settingsPage, setSettingsPage] = useState<"display" | "controls" | "audio" | "general">("display");
+  const [settingsPage, setSettingsPage] = useState<"look" | "controls" | "audio" | "general">("look");
   const [dimensions, setDimensions] = useState("");
   const [slowAtMaximum, setSlowAtMaximum] = useState(false);
   const lowFpsSinceRef = useRef<number | null>(null);
@@ -216,144 +214,173 @@ export function DisplaySettings({
   </>;
 
   return <aside
-    class={`eridu-rail-popover display-settings ${isFullSettings ? "display-settings--right" : "display-settings--left"}`}
-    aria-label={isFullSettings ? "Settings" : "Display options"}
-    data-testid={isFullSettings ? "full-settings-panel" : "display-options-panel"}
+    class="eridu-rail-popover display-settings display-settings--right"
+    aria-label="Settings"
+    data-testid="full-settings-panel"
   >
     <header class="eridu-pop-head">
-      <h3>{isFullSettings ? "Settings" : "Display"}</h3>
-      <button type="button" class="eridu-pop-close" aria-label={isFullSettings ? "Close settings" : "Close display options"} onClick={close}>
+      <h3>Settings</h3>
+      <button type="button" class="eridu-pop-close" aria-label="Close settings" onClick={close}>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.5" /></svg>
       </button>
     </header>
 
-    {!isFullSettings ? (
-      <>
-        <Choices name="Display sections" value={displayPage} select={setDisplayPage}
-          options={[["graphics", "Graphics"], ["world", "Atmosphere"]]} />
-        <div key={displayPage} class="display-body">
-          {displayPage === "graphics" ? graphicsSection : worldSection}
-        </div>
-      </>
-    ) : (
-      <>
-        <Choices name="Settings sections" value={settingsPage} select={setSettingsPage}
-          options={[["display", "Display"], ["controls", "Controls"], ["audio", "Audio"], ["general", "General"]]} />
-        <div key={settingsPage} class="display-body">
-          {settingsPage === "display" && (
-            <>
-              {graphicsSection}
-              <div class="display-rule" />
-              {worldSection}
-            </>
-          )}
-          {settingsPage === "controls" && extras && (
-            <>
-              <h4>Playback &amp; Chronicle</h4>
-              <label class="display-row">
-                <span>Playback speed</span>
-                <select
-                  aria-label="Playback speed"
-                  value={String(state.speed)}
-                  onChange={(e) => patch({ speed: Number(e.currentTarget.value) || 1 })}
-                >
-                  <option value="0.5">0.5× slow</option>
-                  <option value="1">1× normal</option>
-                  <option value="2">2×</option>
-                  <option value="4">4×</option>
-                  <option value="8">8×</option>
-                </select>
-              </label>
-              <label class="display-row">
-                <span>Chronicle detail</span>
-                <select
-                  aria-label="Chronicle detail"
-                  value={extras.chronicleDetail}
-                  onChange={(e) => extras.onChronicleDetailChange(e.currentTarget.value as ChronicleDetailLevel)}
-                >
-                  <option value="important">Important</option>
-                  <option value="standard">Key updates</option>
-                  <option value="all">All events</option>
-                </select>
-              </label>
-              <label class="display-row">
-                <span>Auto-camera (360° Chronicle tour)</span>
-                <input
-                  type="checkbox"
-                  checked={extras.autoCamera}
-                  onChange={(e) => extras.onToggleAutoCamera(e.currentTarget.checked)}
-                />
-              </label>
-              <div class="display-rule" />
-              <h4>Camera &amp; navigation</h4>
-              <div class="display-action-stack">
-                <button type="button" class="display-action-btn" onClick={extras.onResetOverview}>
-                  Reset to Grand Overview
-                </button>
-                <button type="button" class="display-action-btn" onClick={() => { close(); extras.onOpenCleanFrame(); }}>
-                  Clean frame / Photo mode (H)
-                </button>
-                <button type="button" class="display-action-btn" onClick={() => { close(); extras.onOpenShortcuts(); }}>
-                  Keyboard shortcuts (?)
-                </button>
-              </div>
-              <p>Use W/A/S/D to pan, Q/E to rotate, Left-drag to pan, Right-drag to orbit, and H to hide UI.</p>
-            </>
-          )}
-          {settingsPage === "audio" && extras && (
-            <>
-              <h4>Soundscape &amp; SFX</h4>
-              <label class="display-row">
-                <span>Master audio</span>
-                <input
-                  type="checkbox"
-                  checked={extras.audioEnabled}
-                  onChange={extras.onToggleAudio}
-                />
-              </label>
-              <label class="display-row">
-                <span>Soundscape volume</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  disabled={!extras.audioEnabled}
-                  value={Math.round(extras.musicVolume * 100)}
-                  onInput={(e) => extras.onMusicVolumeChange(Number(e.currentTarget.value) / 100)}
-                />
-              </label>
-              <label class="display-row">
-                <span>Building &amp; citizen SFX</span>
-                <input
-                  type="checkbox"
-                  checked={extras.clickSfxEnabled}
-                  onChange={extras.onToggleClickSfx}
-                />
-              </label>
-              <p>Ambient city sounds observe a 7 to 15 second cooldown between one-shots and never loop continuously.</p>
-            </>
-          )}
-          {settingsPage === "general" && extras && (
+    <Choices name="Settings sections" value={settingsPage} select={setSettingsPage}
+      options={[["look", "Look"], ["controls", "Controls"], ["audio", "Audio"], ["general", "General"]]} />
+    <div key={settingsPage} class="display-body">
+      {settingsPage === "look" && (
+        <>
+          {extras && (
             <>
               <h4>Appearance</h4>
-              <label class="display-row">
-                <span>Nocturnal dark theme</span>
-                <input type="checkbox" checked={extras.theme === "dark"} onChange={extras.onToggleTheme} />
-              </label>
+              <Choices
+                name="Color theme"
+                value={extras.theme}
+                select={(next) => {
+                  if (next !== extras.theme) extras.onToggleTheme();
+                }}
+                options={[["light", "Parchment"], ["dark", "Nocturnal"]]}
+              />
               <div class="display-rule" />
-              <h4>Workspace</h4>
-              <div class="display-action-stack">
-                <button type="button" class="display-action-btn" onClick={() => { close(); extras.onCaptureStill(); }}>
-                  Capture PNG snapshot
-                </button>
-                <button type="button" class="display-action-btn" onClick={() => { close(); extras.onOpenStudio(); }}>
-                  Open Studio room
-                </button>
-                <button type="button" class="display-action-btn" onClick={() => patch(presets.balanced)}>
-                  Reset graphics to Balanced
-                </button>
-              </div>
+            </>
+          )}
+          {graphicsSection}
+          <div class="display-rule" />
+          {worldSection}
+        </>
+      )}
+      {settingsPage === "controls" && (
+        extras ? (
+          <>
+            <h4>Playback &amp; Chronicle</h4>
+            <label class="display-row">
+              <span>Playback speed</span>
+              <select
+                aria-label="Playback speed"
+                value={String(state.speed)}
+                onChange={(e) => patch({ speed: Number(e.currentTarget.value) || 1 })}
+              >
+                <option value="0.5">0.5× slow</option>
+                <option value="1">1× normal</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+                <option value="8">8×</option>
+              </select>
+            </label>
+            <label class="display-row">
+              <span>Chronicle detail</span>
+              <select
+                aria-label="Chronicle detail"
+                value={extras.chronicleDetail}
+                onChange={(e) => extras.onChronicleDetailChange(e.currentTarget.value as ChronicleDetailLevel)}
+              >
+                <option value="important">Important</option>
+                <option value="standard">Key updates</option>
+                <option value="all">All events</option>
+              </select>
+            </label>
+            <label class="display-row">
+              <span>Auto-camera (360° Chronicle tour)</span>
+              <input
+                type="checkbox"
+                checked={extras.autoCamera}
+                onChange={(e) => extras.onToggleAutoCamera(e.currentTarget.checked)}
+              />
+            </label>
+            <div class="display-rule" />
+            <h4>Camera &amp; navigation</h4>
+            <div class="display-action-stack">
+              <button type="button" class="display-action-btn" onClick={extras.onResetOverview}>
+                Reset to Grand Overview
+              </button>
+              <button type="button" class="display-action-btn" onClick={() => { close(); extras.onOpenCleanFrame(); }}>
+                Clean frame / Photo mode (H)
+              </button>
+              <button type="button" class="display-action-btn" onClick={() => { close(); extras.onOpenShortcuts(); }}>
+                Keyboard shortcuts (?)
+              </button>
+            </div>
+            <p>Use W/A/S/D to pan, Q/E to rotate, Left-drag to pan, Right-drag to orbit, and H to hide UI.</p>
+          </>
+        ) : (
+          <>
+            <h4>Playback</h4>
+            <label class="display-row">
+              <span>Playback speed</span>
+              <select
+                aria-label="Playback speed"
+                value={String(state.speed)}
+                onChange={(e) => patch({ speed: Number(e.currentTarget.value) || 1 })}
+              >
+                <option value="0.5">0.5× slow</option>
+                <option value="1">1× normal</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+                <option value="8">8×</option>
+              </select>
+            </label>
+            <p>Use W/A/S/D to pan, Q/E to rotate, Left-drag to pan, Right-drag to orbit, and H to hide UI.</p>
+          </>
+        )
+      )}
+      {settingsPage === "audio" && (
+        extras ? (
+          <>
+            <h4>Soundscape &amp; SFX</h4>
+            <label class="display-row">
+              <span>Master audio</span>
+              <input
+                type="checkbox"
+                checked={extras.audioEnabled}
+                onChange={extras.onToggleAudio}
+              />
+            </label>
+            <label class="display-row">
+              <span>Soundscape volume</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                disabled={!extras.audioEnabled}
+                value={Math.round(extras.musicVolume * 100)}
+                onInput={(e) => extras.onMusicVolumeChange(Number(e.currentTarget.value) / 100)}
+              />
+            </label>
+            <label class="display-row">
+              <span>Building &amp; citizen SFX</span>
+              <input
+                type="checkbox"
+                checked={extras.clickSfxEnabled}
+                onChange={extras.onToggleClickSfx}
+              />
+            </label>
+            <p>Ambient city sounds observe a 7 to 15 second cooldown between one-shots and never loop continuously.</p>
+          </>
+        ) : (
+          <p>Audio controls are available when the observatory soundscape is active.</p>
+        )
+      )}
+      {settingsPage === "general" && (
+        <>
+          <h4>Workspace</h4>
+          <div class="display-action-stack">
+            {extras && (
+              <button type="button" class="display-action-btn" onClick={() => { close(); extras.onCaptureStill(); }}>
+                Capture PNG snapshot
+              </button>
+            )}
+            {extras && (
+              <button type="button" class="display-action-btn" onClick={() => { close(); extras.onOpenStudio(); }}>
+                Open Studio room
+              </button>
+            )}
+            <button type="button" class="display-action-btn" onClick={() => patch(presets.balanced)}>
+              Reset graphics to Balanced
+            </button>
+          </div>
+          {extras && (
+            <>
               <div class="display-rule" />
               <h4>Game cache</h4>
               <div class="display-row">
@@ -364,10 +391,10 @@ export function DisplaySettings({
               </div>
             </>
           )}
-          {children}
-        </div>
-      </>
-    )}
+        </>
+      )}
+      {children}
+    </div>
 
     <footer>
       <span>{saved ? "Saved in this browser" : "Session only · storage unavailable"}</span>

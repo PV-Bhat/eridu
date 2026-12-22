@@ -317,8 +317,8 @@ describe("Studio StoryCardsExport deterministic SVG/PNG generator & UI (v12.3.0)
       expect(svg).toContain("Open Eridu");
       expect(svg).toContain("Project ERiDU");
       expect(svg).toContain("astra-castle-n20-02");
-      expect(svg).toContain("Cobalt · Day 1");
-      expect(svg).toContain("Brick supplier.");
+      expect(svg).toContain("Moss · Day 2");
+      expect(svg).toContain("I am switching to bread as Agent-1 suggested.");
       // Act I Day 1 must NOT show Act II honesty badge
       expect(svg).not.toContain('data-act2-honesty="true"');
 
@@ -345,12 +345,12 @@ describe("Studio StoryCardsExport deterministic SVG/PNG generator & UI (v12.3.0)
 
     expect(isAct2Moment(ch6)).toBe(true);
     expect(ch6.day).toBe(167);
-    expect(ch6.act2Multiple).toBeCloseTo(77.07, 2);
+    expect(ch6.act2Multiple).toBeCloseTo(77.1, 2);
 
     const svg = renderStoryCardSvg(ch6, { aspect: "16:9", theme: "nocturnal" });
     expect(svg).toContain('data-act2-honesty="true"');
     expect(svg).toContain(escapeXml(ACT2_HONESTY_BADGE_TEXT));
-    expect(svg).toContain("77.07×");
+    expect(svg).toContain("77.10×");
     expect(svg).toContain("11,050,909");
     expect(svg).toContain("851,682,811");
 
@@ -568,7 +568,8 @@ describe("Studio StoryCardsExport deterministic SVG/PNG generator & UI (v12.3.0)
     // Return to Explore button calls explicit handler (single exit)
     const returnBtn = dom.root.querySelector('[data-testid="studio-return-explore"]');
     expect(returnBtn).not.toBeNull();
-    expect(returnBtn?.textContent).toContain("Return to Explore");
+    expect(returnBtn?.textContent).toContain("Explore");
+    expect(returnBtn?.getAttribute("aria-label")).toBe("Return to Explore");
     returnBtn?.click();
     expect(onReturnToExplore).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();

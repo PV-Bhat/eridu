@@ -16,14 +16,6 @@
   pointer-events:auto;
   z-index:40;
 }
-.obs-shell .eridu-rail-popover.display-settings--left,
-.obs-shell.has-topnav:not(.hub-open) .eridu-rail-popover.display-settings--left {
-  position:fixed;
-  left:14px;
-  right:auto;
-  top:calc(var(--nav-h, 44px) + 64px);
-  bottom:auto;
-}
 .obs-shell .eridu-rail-popover.display-settings--right,
 .obs-shell.has-topnav:not(.hub-open) .eridu-rail-popover.display-settings--right {
   position:fixed;

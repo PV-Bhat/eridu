@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Color, ShaderChunk } from "three";
 import { pixelRatio } from "./graphics";
-import { brandIntroFrame } from "./brand-intro";
+import { PEAK_HOLD_SEC, VEIL_REVEAL_SEC, brandIntroFrame } from "./brand-intro";
 import {
   _resetArrivalForTests,
   arrivalProgress,
@@ -62,7 +62,12 @@ describe("Blueprint §1.3 Navy pre-dawn arrival guard & monotonic progress", () 
       expect(f.phase).toBe("P0");
       expect(f.haloOpacity).toBeLessThanOrEqual(0.22 + 1e-6);
     }
-    const end = brandIntroFrame(0.95);
+    const hold = brandIntroFrame(PEAK_HOLD_SEC * 0.5);
+    expect(hold.phase).toBe("P2");
+    expect(hold.done).toBe(false);
+    expect(hold.haloOpacity).toBeLessThanOrEqual(0.22 + 1e-6);
+
+    const end = brandIntroFrame(PEAK_HOLD_SEC + VEIL_REVEAL_SEC);
     expect(end.done).toBe(true);
     expect(end.veil).toBeCloseTo(0, 5);
   });

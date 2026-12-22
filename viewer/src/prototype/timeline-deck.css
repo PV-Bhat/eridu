@@ -508,11 +508,11 @@
 
 .etd-lane {
   position: relative;
-  height: 24px;
+  height: 44px;
   border-radius: var(--radius-xs);
   background: var(--surface-recessed);
   border: 1px solid var(--border);
-  cursor: pointer;
+  cursor: grab;
   user-select: none;
   touch-action: none;
   overflow: visible;
@@ -608,10 +608,11 @@
 .etd-diamond {
   appearance: none;
   position: absolute;
-  top: 50%;
-  width: 16px;
-  height: 16px;
-  margin: -8px 0 0 -8px;
+  top: auto;
+  bottom: 2px;
+  width: 14px;
+  height: 14px;
+  margin: 0 0 0 -7px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -619,6 +620,9 @@
   display: grid;
   place-items: center;
   cursor: pointer;
+}
+.etd-diamond.is-current {
+  pointer-events: none;
 }
 .etd-diamond i {
   display: block;
@@ -667,7 +671,7 @@
   z-index: 2;
 }
 
-/* Sharp 2px Architectural Playhead Marker (ZERO glowing orbs, ZERO colliding endpoint pills) */
+/* Tactile Architectural Playhead Handle + Attached Day Chip */
 .etd-head {
   position: absolute;
   top: -1px;
@@ -684,22 +688,61 @@
   width: 2px;
   background: var(--etd-accent);
 }
-.etd-head-knob {
+.etd-head-grip {
   position: absolute;
-  top: -3px;
-  left: -3px;
-  width: 6px;
-  height: 6px;
-  border-radius: 1px;
-  transform: rotate(45deg);
+  top: 50%;
+  left: -6px;
+  width: 12px;
+  height: 22px;
+  margin-top: -11px;
+  border-radius: 3px;
   background: var(--etd-accent);
   border: 1px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(18, 24, 38, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.etd-head-grip i {
+  display: block;
+  width: 1px;
+  height: 10px;
+  background: var(--surface);
+  opacity: 0.85;
+}
+.etd-head-day {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  padding: 2px 6px;
+  border-radius: var(--radius-xs, 2px);
+  background: var(--surface-elevated, var(--surface));
+  border: 1px solid var(--etd-accent);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(18, 24, 38, 0.14);
+}
+.etd-head.near-start .etd-head-day {
+  left: 10px;
+  transform: translateY(-50%);
+}
+.etd-head.near-end .etd-head-day {
+  left: auto;
+  right: 10px;
+  transform: translateY(-50%);
 }
 
-/* Lane Hover Tooltip — cleanly above South Chronometer & clear of endpoint ticks */
+/* Lane Hover Tooltip — cleanly above South Chronometer topbar */
 .etd-tip {
   position: absolute;
-  bottom: calc(100% + 34px);
+  bottom: calc(100% + 36px);
   transform: translateX(-50%);
   z-index: 40;
   display: flex;

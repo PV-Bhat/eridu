@@ -420,10 +420,10 @@ describe("RegimeScatterSvg (Act II 179-continuation regime map)", () => {
     const aria = svg?.getAttribute("aria-label") ?? "";
     expect(aria).toContain("179 continuations");
     expect(aria).toContain("12 accelerating");
-    expect(aria).toContain("136 near-linear");
+    expect(aria).toContain("136 steady growth");
     expect(aria).toContain("26 decelerating");
     expect(aria).toContain("4 stalled");
-    expect(aria).toContain("1 reversal");
+    expect(aria).toContain("1 went backwards");
 
     // Exact 179 plotted SVG dots broken down by regime
     const dots = findAllByTestId(root, "regime-point");
@@ -484,13 +484,15 @@ describe("LayerDivergenceCard (4-layer network centrality divergence)", () => {
       <LayerDivergenceCard onInspectDay={onInspectDay} onOpenRun={onOpenRun} />,
     );
 
-    // Verified #461 headline numbers
-    expect(findByTestId(root, "divergence-stat-talk-auto")?.textContent).toContain("88.9%");
-    expect(findByTestId(root, "divergence-stat-talk-auto")?.textContent).toContain("24/27");
-    expect(findByTestId(root, "divergence-stat-talk-pw")?.textContent).toContain("92.6%");
-    expect(findByTestId(root, "divergence-stat-talk-pw")?.textContent).toContain("25/27");
+    // Verified #461 headline numbers (unified 99 active 4-layer run-days across 16 large runs)
+    expect(findByTestId(root, "divergence-stat-talk-auto")?.textContent).toContain("92.9%");
+    expect(findByTestId(root, "divergence-stat-talk-auto")?.textContent).toContain("92/99");
+    expect(findByTestId(root, "divergence-stat-talk-pw")?.textContent).toContain("89.9%");
+    expect(findByTestId(root, "divergence-stat-talk-pw")?.textContent).toContain("89/99");
     expect(findByTestId(root, "divergence-stat-all4")?.textContent).toContain("42.4%");
     expect(findByTestId(root, "divergence-stat-all4")?.textContent).toContain("42/99");
+    expect(LAYER_DIVERGENCE_STATS.expandedRunsAll4Active).toBe(16);
+    expect(LAYER_DIVERGENCE_STATS.expandedRunDaysAll4Active).toBe(99);
     expect(LAYER_DIVERGENCE_STATS.runsAudited).toBe(52);
     expect(LAYER_SHOWCASE_DAYS).toHaveLength(2);
 

@@ -317,13 +317,13 @@ function regimeLabelOf(regime: ContinuationRegimeKey): string {
     case "accelerating":
       return "Accelerating";
     case "linear":
-      return "Near-linear";
+      return "Steady growth";
     case "decelerating":
       return "Decelerating";
     case "stalled":
       return "Stalled";
     case "reversal":
-      return "Reversal";
+      return "Went backwards";
   }
 }
 
@@ -753,7 +753,13 @@ export function SleepEconomyChart({
           </div>
           <h3 class="rf-title">Do cities that sleep more compound further per wake?</h3>
           <p class="rf-subtitle">
-            Total Act I LLM wakes versus Act II outcome across every verified continuation. Dawn rings mark the 12 accelerating cities; the dashed curve traces the upper-left Pareto frontier.
+            Total AI wake-ups in Days 1-100 versus outcome after shutdown across every verified continuation. Dawn rings mark the 12 accelerating cities; the dashed curve traces the top efficiency frontier.{" "}
+            <span class="rf-log-note" tabIndex={0}>
+              Why 10x steps?
+              <span class="rf-log-note-tip" role="tooltip">
+                Scores run from thousands to millions. On a normal scale, the small cities would vanish.
+              </span>
+            </span>
           </p>
         </div>
 
@@ -931,7 +937,7 @@ export function SleepEconomyChart({
 
           {/* Axis labels */}
           <text x={padL + plotW / 2} y={H - 6} text-anchor="middle" class="rf-axis-label">
-            Total Act I LLM wakes (log scale — fewer wakes left)
+            Total AI wake-ups in Days 1-100 · fewer wakes left
           </text>
           <text
             x={14}
@@ -940,7 +946,9 @@ export function SleepEconomyChart({
             transform={`rotate(-90 14 ${(padT + plotH / 2).toFixed(1)})`}
             class="rf-axis-label"
           >
-            {metric === "act2Score" ? "Act II final score (log)" : "Act II multiplier (Day 400 ÷ Day 100, log)"}
+            {metric === "act2Score"
+              ? "City wealth on Day 400 · each gridline is 10x more"
+              : "Growth after the AI was switched off"}
           </text>
 
           {/* All 179 continuation points */}

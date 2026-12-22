@@ -96,7 +96,10 @@ export const SKYLINE_TIER_THRESHOLDS = [0.18, 0.38, 0.58, 0.78] as const;
 export const SKYLINE_TIER_RAMP = 0.2;
 export const LIGHTHOUSE_LANTERN_THRESHOLD = 0.92;
 
-export const PEAK_HOLD_SEC = 0.25;
+export const PEAK_HOLD_SEC = 0.9;
+export const PEAK_HOLD_REPEAT_SEC = 0.35;
+export const MIN_FIRST_SUNRISE_MS = 1600;
+export const MIN_REPEAT_SUNRISE_MS = 650;
 export const WORDMARK_FADE_SEC = 0.3;
 export const VEIL_REVEAL_SEC = 0.7;
 export const FIRST_LIGHT_WASH_SEC = 1.4;

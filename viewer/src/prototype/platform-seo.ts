@@ -1,5 +1,5 @@
 /**
- * Open Eridu / Project ERiDU — Standalone Website Metadata, Open Graph & JSON-LD Resolver (v12.3.4)
+ * Open Eridu / Project ERiDU — Standalone Website Metadata, Open Graph & JSON-LD Resolver (v12.8.0)
  *
  * Pure, DOM-optional metadata engine resolving exact `<title>`, `<meta name="description">`,
  * Open Graph (`og:*`), Twitter Card (`twitter:*`), canonical `<link>`, and Schema.org JSON-LD
@@ -25,7 +25,7 @@ import type { InfoView } from "./types";
 
 export const PLATFORM_NAME = "Open Eridu" as const;
 export const EXPERIENCE_NAME = "Project ERiDU" as const;
-export const PLATFORM_VERSION = "v12.3.4" as const;
+export const PLATFORM_VERSION = "v12.8.0" as const;
 export const DEFAULT_SITE_URL = "https://openeridu.com" as const;
 export const PLATFORM_TAGLINE = "A hundred days of intelligence. Three hundred days of consequence." as const;
 
@@ -120,7 +120,7 @@ export interface PlatformSeoRouteInput {
 }
 
 export interface PlatformSeoOptions {
-  /** Absolute canonical origin (e.g. `https://openeridu.org` or `VITE_SITE_URL`). */
+  /** Absolute canonical origin (e.g. `https://openeridu.com` or `VITE_SITE_URL`). */
   siteUrl?: string | null;
   /** Image asset format for `og:image` / `twitter:image` (default `"png"` for universal crawler support; `"svg"` for vector cards). */
   imageFormat?: OgImageFormat;
@@ -128,7 +128,7 @@ export interface PlatformSeoOptions {
   corpus?: CorpusFacts;
   /** Optional live episode catalog overrides (merges on top of built-in Episode 1/2/3 entries). */
   episodes?: Readonly<Record<number, EpisodeSeoEntry>>;
-  /** Optional release version string (defaults to `v12.3.4`). */
+  /** Optional release version string (defaults to `v12.8.0`). */
   version?: string;
 }
 
@@ -274,18 +274,18 @@ export const EPISODE_SEO_CATALOG: Readonly<Record<number, EpisodeSeoEntry>> = {
     lab: "OpenAI",
     agentCount: 20,
     totalDays: 400,
-    durationSec: 395,
+    durationSec: 400,
     ogCard: "ep1",
     ogImageAlt:
       "Episode 1: The Minds Went Quiet — Dawn Orange rising sun over coastal Project ERiDU civilization on Open Eridu",
     status: "playable",
     chapters: [
-      { index: 1, id: "ch1-first-light", title: "First light", act: 1, days: [1, 33] },
-      { index: 2, id: "ch2-the-last-29-timber", title: "The last 29 timber", act: 1, days: [33, 43] },
-      { index: 3, id: "ch3-the-day-nobody-woke", title: "The day nobody woke", act: 1, days: [44, 46] },
-      { index: 4, id: "ch4-the-rules-start-building", title: "The rules start building", act: 1, days: [50, 96] },
-      { index: 5, id: "ch5-the-last-day", title: "The last day", act: 1, days: [97, 100] },
-      { index: 6, id: "ch6-three-hundred-days-of-consequence", title: "Three hundred days of consequence", act: 2, days: [100, 400] },
+      { index: 1, id: "ch1-twenty-copies", title: "Twenty copies", act: 1, days: [1, 2] },
+      { index: 2, id: "ch2-they-write-rules", title: "They write rules", act: 1, days: [7, 29] },
+      { index: 3, id: "ch3-five-buildings-eleven-days", title: "Five buildings in eleven days", act: 1, days: [33, 43] },
+      { index: 4, id: "ch4-the-day-nobody-woke", title: "The day nobody woke", act: 1, days: [44, 46] },
+      { index: 5, id: "ch5-lights-out", title: "Lights out", act: 1, days: [96, 100] },
+      { index: 6, id: "ch6-three-hundred-days-without-them", title: "Three hundred days without them", act: 2, days: [100, 400] },
     ],
   },
   2: {
@@ -353,7 +353,7 @@ export function isAbsoluteHttpUrl(value: string): boolean {
 }
 
 /**
- * Normalize a site origin or subpath base URL (e.g. `https://openeridu.org` or `https://example.com/eridu`).
+ * Normalize a site origin or subpath base URL (e.g. `https://openeridu.com` or `https://example.com/eridu`).
  * Rejects relative paths, unresolved Vite placeholders (`%VITE_SITE_URL%`), and unsafe schemes,
  * falling back cleanly to `DEFAULT_SITE_URL`.
  */

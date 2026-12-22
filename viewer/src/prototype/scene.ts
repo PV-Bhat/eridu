@@ -39,7 +39,7 @@ import { createCityArchitecture } from "./architecture";
 import { createAssetRegistry, disposeAssetRegistry, getMaterializedAssetCount, type AssetRegistry } from "./assets";
 import { buildCityRoadGraph, pickHexIdAt, seedOf, worldPlanFor, type CityRoadGraph } from "./grid";
 import { coastalPlan, getActiveWorldPlan, setActiveWorldPlan, valleyPlan, type WorldPlan } from "./world-plan";
-import { screenFromSearch } from "./platform/screens";
+import { screenFromSearch, seatInFrame } from "./platform/screens";
 import { BRAND_LOGO_VIEWBOX, FIRST_LIGHT_WASH_SEC } from "./brand-intro";
 import type { DawnLutId } from "./lut/dawn-luts";
 import { createHarborShipsSystem } from "./harbor-ships";
@@ -176,6 +176,12 @@ export interface WorldAnchor {
   radius: number;
 }
 
+export interface EpisodeStageCues {
+  publicWorks?: readonly string[];
+  activePublicWork?: string | null;
+  roleGroups?: ReadonlyArray<{ seat: string; color: number }> | null;
+}
+
 export type InferenceStateMode = "live" | "shutting" | "machine";
 
 export interface InferenceStateOptions {
@@ -303,7 +309,12 @@ export interface ChronicleCameraFocus {
   force?: boolean;
 }
 
+export type SceneHandle = MountedObservatoryScene;
+
 export interface MountedObservatoryScene {
+  /** Run the visual clock independently of simulation playback. */
+  setAmbientMotion(on: boolean): void;
+  setEpisodeStageCues(cues: EpisodeStageCues | null, act2Day?: number | null): void;
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame, opts?: { mode?: "preview" | "commit" }): void;
   prepareFrame(next:ResearchDayFrame,imminent?:boolean):Promise<void>;
@@ -920,6 +931,11 @@ export function mountObservatoryScene(
   (arch as { setOnHighTiersLoaded?: (cb: () => void) => void }).setOnHighTiersLoaded?.(() => {
     withBackgroundTask("highTiersLoaded", () => {
       if (!firstFramePresentedMarked) pendingPresentation = true;
+      // Rebind the tower mask when the real Citadel replaces its loading slot.
+      if (!disposed && frame && (showsColumns(state) || (state.view === "custom" && state.layers?.citadel))) {
+        score.update(frame, state, arch.scoreSites(), scoreUpdateOptions());
+        overlaysDirty = true;
+      }
       shadowDirty = true;
       if (stageController.transition.tracks.hideDecor) {
         arch.setStageVisibility(true, stageController.transition.phase);
@@ -991,10 +1007,30 @@ export function mountObservatoryScene(
     },
   };
   let runScaleScore = 0;
+  let episodeScoreDay: number | null = null;
+  function cityTotalOnly() {
+    return machineEraState.active || (episodeScoreDay != null && episodeScoreDay > 100);
+  }
+
   function scoreUpdateOptions() {
+    const multiplier = machineEraState.active ? machineEraState.scoreMultiplier : undefined;
+    let recordedCityTotal: number | undefined;
+    if (frame?.afterlife && cityTotalOnly()) {
+      // Watch supplies an exact day. Explore's lighting multiplier floors reversals
+      // at 1, so recover the recorded point from its Day 100..400 progress.
+      if (episodeScoreDay != null) {
+        recordedCityTotal = frame.afterlife.points.find(p => p.day === episodeScoreDay)?.score;
+      } else if (multiplier === 1) {
+        const day = frame.totalDays + Math.round(machineEraState.progress * (400 - frame.totalDays));
+        const point = frame.afterlife.points.find(p => p.day === day);
+        if (point && point.score < frame.score) recordedCityTotal = point.score;
+      }
+    }
     return {
       runScaleScore: runScaleScore > 0 ? runScaleScore : undefined,
-      machineScoreMultiplier: machineEraState.active ? Math.max(1, machineEraState.scoreMultiplier ?? 1) : 1,
+      act2CityTotalOnly: cityTotalOnly(),
+      machineScoreMultiplier: multiplier,
+      recordedCityTotal,
     };
   }
   function scoreHit(x:number, rect:DOMRect) {
@@ -1131,7 +1167,8 @@ export function mountObservatoryScene(
       living.group.visible = !hidden && livingCityOn && !galleryMode;
       harborShips.setVisible(!hidden && (state.view === "city" || state.splitCompare) && !galleryMode);
       const showWalkers = !hidden && livingCityOn && graphics.crowds;
-      const showCarts = !hidden || tradeFlowActive;
+      // Trade keeps its own vehicles when the survey transition hides scenery.
+      const showCarts = state.view === "trade" || !hidden || tradeFlowActive;
       motion.setStreetActivity(showWalkers, showCarts);
       riverfront.setActivity(showWalkers, !hidden && livingCityOn && graphics.fountains);
       if (hidden && !stageController.transition.isTransitioning) {
@@ -1166,6 +1203,10 @@ export function mountObservatoryScene(
     return "light";
   };
   let activePlateTheme: "light" | "dark" = readShellPlateTheme();
+  const homeSky = (): "synthwave_dawn" | "mediterranean_noon" | null => shellElForAtmosphere?.dataset.screen === "home"
+    ? activePlateTheme === "dark" ? "synthwave_dawn" : "mediterranean_noon"
+    : null;
+  let landingSky = homeSky();
   const applyPlateThemeEverywhere = (nextTheme: "light" | "dark", markDirty = true) => {
     activePlateTheme = nextTheme;
     mats.setPlateTheme?.(nextTheme);
@@ -1184,8 +1225,14 @@ export function mountObservatoryScene(
         if (nextTheme !== activePlateTheme) {
           applyPlateThemeEverywhere(nextTheme);
         }
+        const nextSky = homeSky();
+        if (landingSky !== nextSky) {
+          landingSky = nextSky;
+          cancelDawnMatchCut();
+          applyAtmospherePreset(state.atmospherePreset ?? "golden_harbor", 0);
+        }
       });
-      themeObserver.observe(shell, { attributes: true, attributeFilter: ["data-theme"] });
+      themeObserver.observe(shell, { attributes: true, attributeFilter: ["data-theme", "data-screen"] });
     }
   }
   let deferredCoverageTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1847,7 +1894,9 @@ export function mountObservatoryScene(
   // ---------------------------------------------------------------- Studio Render Settings (Render Distance / Atmosphere / Lens / Living City)
   let renderDistancePreset: RenderDistancePreset = state.renderDistance ?? "far";
   let renderDistMult = renderDistanceMultiplier(renderDistancePreset);
-  let atmospherePreset = resolveAtmospherePreset(search.get("sky") ?? state.atmospherePreset);
+  // A landing look must not overwrite the selected Explore or episode sky.
+  const sceneSky = (preset?: string | null) => landingSky ?? resolveAtmospherePreset(preset);
+  let atmospherePreset = sceneSky(search.get("sky") ?? state.atmospherePreset);
   let cinematicLensOn = state.cinematicLens ?? false;
   let livingCityOn = state.livingCity ?? true;
   let activeArchitecturalStyle: ArchitecturalStyleId = state.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE;
@@ -1899,7 +1948,7 @@ export function mountObservatoryScene(
   }
 
   function syncPhotoModeHidden() {
-    const hidden = hideHudMode || Boolean(state.cinema);
+    const hidden = hideHudMode || Boolean(state.cinema) || Boolean(episodeCues?.roleGroups?.length);
     arch.setHighlightsHidden(hidden);
     (motion as { setHideHud?: (h: boolean) => void }).setHideHud?.(hidden);
     if (hidden) {
@@ -2305,7 +2354,9 @@ export function mountObservatoryScene(
     // Dynamic altitude-scaled near plane + smooth telephoto overview FOV (44° street <60m -> 35° overview >175m)
     const desiredNear = Math.max(Math.min(1.4, dist * 0.055), alt * 0.025);
     const fovT = clamp((alt - 60) / (175 - 60), 0, 1);
-    const desiredFov = 44 - (44 - 35) * (fovT * fovT * (3 - 2 * fovT));
+    // The full governor spread needs the wide lens supplied by the role shot.
+    const shotLens = episodeCues?.roleGroups?.length || (episodeScoreDay != null && state.view === "score");
+    const desiredFov = shotLens ? camera.fov : 44 - 9 * (fovT * fovT * (3 - 2 * fovT));
     if (Math.abs(camera.near - desiredNear) > 0.15 || Math.abs(camera.fov - desiredFov) > 0.25) {
       camera.near = desiredNear;
       if (Math.abs(camera.fov - desiredFov) > 0.25) camera.fov = desiredFov;
@@ -2633,6 +2684,7 @@ export function mountObservatoryScene(
 
   function setInferenceState(mode: InferenceStateMode, opts?: InferenceStateOptions) {
     inferenceMode = mode;
+    ceremonyPaused = false;
     const durMs = Math.max(400, Number.isFinite(opts?.durationMs) ? opts!.durationMs! : 3000);
     inferenceDurationSec = durMs / 1000;
     const order = opts?.order ?? (frame ? frame.agents.filter((a) => a.awake).map((a) => a.seat) : []);
@@ -2744,6 +2796,116 @@ export function mountObservatoryScene(
     markFrameDirty();
   }
 
+  // Shot cues can arrive before their day finishes loading. Rebind them to
+  // the placed footprints on frame changes, without replaying the flourish.
+  const episodeRings = new Group();
+  episodeRings.name = "EpisodeStageRings";
+  episodeRings.renderOrder = 30;
+  scene.add(episodeRings);
+  const episodeRingGeo = new RingGeometry(0.84, 1, 64).rotateX(-Math.PI / 2);
+  const episodeRingMaterials = new Map<number, MeshBasicMaterial>();
+  let episodeCues: EpisodeStageCues | null = null;
+  let episodeFlourish: ActiveFlourish | null = null;
+  let lastFlourishedWork: string | null = null;
+  const workKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const dawnGold = 0xff902b;
+  const activeGold = 0xffdf60;
+  const ringBorder = 0x693417;
+
+  function addEpisodeRing(name: string, x: number, y: number, z: number, radius: number, color: number, order = 1) {
+    let material = episodeRingMaterials.get(color);
+    if (!material) {
+      // World-anchored annotations must survive occlusion by roofs, steps and the stage plate.
+      material = new MeshBasicMaterial({ color, transparent: true, depthTest: false, depthWrite: false,
+        fog: false, toneMapped: false, opacity: 0.98 });
+      episodeRingMaterials.set(color, material);
+    }
+    const ring = new Mesh(episodeRingGeo, material);
+    ring.name = name;
+    ring.position.set(x, y + 0.35, z);
+    ring.scale.set(radius, 1, radius);
+    ring.renderOrder = order;
+    episodeRings.add(ring);
+  }
+
+  function pulseEpisodeRings(time: number) {
+    const pulse = Math.sin(time * 2.4);
+    const gold = episodeRingMaterials.get(dawnGold);
+    const active = episodeRingMaterials.get(activeGold);
+    if (gold) gold.opacity = 0.94 + 0.05 * pulse;
+    if (active) active.opacity = 0.90 + 0.10 * pulse;
+  }
+
+  function syncEpisodeRings() {
+    episodeRings.clear();
+    for (const material of episodeRingMaterials.values()) material.dispose();
+    episodeRingMaterials.clear();
+    markCurtainTargetsDirty();
+    markFrameDirty();
+    const works = new Set(episodeCues?.publicWorks?.map(workKey));
+    const active = workKey(episodeCues?.activePublicWork ?? "");
+    if (lastFlourishedWork && !works.has(lastFlourishedWork)) {
+      lastFlourishedWork = null;
+      if (episodeFlourish && episodeFlourish === activeFlourish) {
+        activeFlourish = null;
+        flourishRingMesh.visible = flourishVeilMesh.visible = false;
+      }
+      episodeFlourish = null;
+    }
+    if (!episodeCues || !frame || !graph) return;
+    for (const { seat, color } of episodeCues.roleGroups ?? []) {
+      const id = seatInFrame(frame, seat) ?? seat;
+      const anchor = getSeatAnchor(id);
+      if (!anchor) continue;
+      const y = arch.getDistrictPlazaAnchors().get(id)?.y ?? 0;
+      // Episode 1 encoded the terracotta swatch one green step too high.
+      const pigment = color === 0xc95b38 ? 0xc95a38 : color;
+      addEpisodeRing(id, anchor.pos[0], y, anchor.pos[2], 10.8, pigment);
+      addEpisodeRing(id + "-inner", anchor.pos[0], y, anchor.pos[2], 7.9, pigment);
+    }
+    if (!works.size) return;
+    // Placed forum footprints are independent of LOD and click visibility.
+    // The two rows are 6.9 m apart, so leave a gap between adjacent outlines.
+    for (const building of arch.getEconomicBuildingAnchors()) {
+      if (building.kind !== "monument" || !building.monumentName || !building.working) continue;
+      const key = workKey(building.monumentName);
+      if (!works.has(key)) continue;
+      const { x, z } = building;
+      const y = 0.1;
+      const radius = clamp(Math.max(building.halfW, building.halfD) * 1.06, 3, 3.4);
+      addEpisodeRing(key + "-edge", x, y, z, radius * 1.08, ringBorder, 0);
+      addEpisodeRing(key, x, y, z, radius, key === active ? activeGold : dawnGold);
+      if (key === active) addEpisodeRing(key + "-beacon", x, y, z, radius * 0.68, activeGold);
+      if (key === active && key !== lastFlourishedWork) {
+        lastFlourishedWork = key;
+        const previous = activeFlourish;
+        flourish("monument_done", { pos: [x, y, z], radius });
+        episodeFlourish = previous !== activeFlourish ? activeFlourish : null;
+      }
+    }
+    pulseEpisodeRings(animSec);
+  }
+
+  function setEpisodeStageCues(cues: EpisodeStageCues | null, act2Day: number | null = null) {
+    if (episodeScoreDay !== act2Day) {
+      episodeScoreDay = act2Day;
+      if (!disposed && frame && (state.view === "score" || state.view === "custom")) {
+        score.update(frame, state, arch.scoreSites(), scoreUpdateOptions());
+        overlaysDirty = true;
+        markFrameDirty();
+      }
+    }
+    if (episodeCues === cues) return;
+    const hadRoles = Boolean(episodeCues?.roleGroups?.length);
+    episodeCues = cues;
+    if (hadRoles !== Boolean(cues?.roleGroups?.length) && !disposed) {
+      // Fixed-size seat medallions otherwise cover the rear row of role rings.
+      syncPhotoModeHidden();
+      overlaysDirty = true;
+    }
+    syncEpisodeRings();
+  }
+
   // Rolling frame-time stats for 60 FPS flight proof (§5)
   const FRAME_TIME_WINDOW = 120;
   const frameTimesMs = new Float64Array(FRAME_TIME_WINDOW);
@@ -2828,7 +2990,7 @@ export function mountObservatoryScene(
   }
 
   function beginDawnMatchCut() {
-    if (disposed || !frame || dawnCut || clockMode !== "wall" || state.view !== "city" ||
+    if (landingSky || disposed || !frame || dawnCut || clockMode !== "wall" || state.view !== "city" ||
         state.splitCompare || galleryMode || machineEraState.active) return;
     if (prefersReducedMotion()) {
       applyAtmospherePreset("golden_harbor", 0);
@@ -3370,6 +3532,14 @@ export function mountObservatoryScene(
     // Leave room for the open ledger at left and the time ruler below.
     const seats=Array.from(score.markers.values());
     if(!seats.length)return;
+    if (seats.length === 1 && seats[0]!.seat === "castle" && cityTotalOnly()) {
+      const { x, z, target: height } = seats[0]!;
+      // Leave headroom for playback without moving the camera on every score tick.
+      const middle = Math.max(75, height * 0.5);
+      const distance = middle * 5;
+      setCameraPose([x + 0.18 * distance, middle + 0.55 * distance, z + 0.81 * distance], [x, middle, z]);
+      return;
+    }
     const xs=seats.map(s=>s.x), zs=seats.map(s=>s.z);
     const left=Math.min(...xs),right=Math.max(...xs),back=Math.min(...zs),front=Math.max(...zs);
     const wide=camera.aspect>1.15;
@@ -3736,6 +3906,51 @@ export function mountObservatoryScene(
     return state.view !== "city";
   }
 
+  function hideCurtainTraffic(view: InfoView) {
+    return !stageController.isTradeFlowActive() &&
+      (view === "agents" || ((view === "signals" || view === "policies") && !state.showTrafficInAnalysis));
+  }
+
+  // Hover and click share the same ray and precedence. Broad ink/road hit
+  // regions must never take a visible traveller's click.
+  const pickCenter = new Vector3();
+  function pickPointerTarget(clientX: number, rect: DOMRect) {
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const ray = _raycaster.ray;
+    const column = scoreHit(clientX, rect);
+    if (column) return { kind: "score", column } as const;
+    const leftCity = state.splitCompare && clientX - rect.left < getCurtainSplitPx();
+    const view = leftCity ? "city" : state.splitCompare && state.view === "city" ? "policies" : state.view;
+    if (!state.splitCompare || leftCity || !hideCurtainTraffic(view)) {
+      const walker = motion.pickWalkerAt?.(ray)?.hit;
+      const cart = motion.pickCartAt?.(ray)?.hit;
+      // Walker capsules can overlap the middle of a cart on narrow roads.
+      // In an overlap, prefer the body whose center is closest to the pointer.
+      if (walker && cart) {
+        pickCenter.fromArray(cart.worldPos);
+        pickCenter.y += cart.kind === "rider" ? 0.9 : 0.85;
+        const cartOffsetSq = ray.distanceSqToPoint(pickCenter);
+        pickCenter.fromArray(walker.worldPos);
+        pickCenter.y += 1.225;
+        if (cartOffsetSq < ray.distanceSqToPoint(pickCenter)) return { kind: "cart", id: cart.id, cart } as const;
+      }
+      if (walker) return { kind: "walker", walker } as const;
+      const id = motion.pickCartAt ? cart?.id : motion.pickCart(ray);
+      if (id) return { kind: "cart", id, cart } as const;
+    }
+    if (view === "city" && harborShips.group.visible && !frame?.isSynthetic) {
+      const boat = harborShips.pick(ray);
+      if (boat) return { kind: "ship", boat } as const;
+    }
+    const stage = view === "agents" || view === "policies" ? stageController.pickStage(ray) : null;
+    if (stage && stage.kind !== "ribbon") return { kind: "stage", stage } as const;
+    if (isOverlayArcPickingActive(clientX, rect)) {
+      const arc = motion.pickOverlayArc(ray);
+      if (arc) return { kind: "arc", arc } as const;
+    }
+    return stage ? { kind: "stage", stage } as const : null;
+  }
+
   function emitOverlayArcCallout(
     arc: OverlayArcPickInfo | null,
     pinned: boolean,
@@ -3878,17 +4093,16 @@ export function mountObservatoryScene(
           lastHoverPickTs = nowTs;
           const rect = canvas.getBoundingClientRect();
           const hasRay = rayToGround(e.clientX, e.clientY, _hit);
-          const overlayZone = isOverlayArcPickingActive(e.clientX, rect);
-          let pickedArc: OverlayArcPickInfo | null = null;
-          if (overlayZone && rect.width > 0 && rect.height > 0) {
-            pickedArc = motion.pickOverlayArc(_raycaster.ray);
-          }
-          const hover=scoreHit(e.clientX,rect);
-          callbacks.onScoreHover?.(hover);
-          const nextCursor = hover || pickedArc ? "pointer" : "";
+          const pick = pickPointerTarget(e.clientX, rect);
+          const pickedArc = pick?.kind === "arc" ? pick.arc : null;
+          const overActor = pick?.kind === "walker" || pick?.kind === "cart" || pick?.kind === "ship";
+          callbacks.onScoreHover?.(pick?.kind === "score" ? pick.column : null);
+          const nextCursor = pick ? "pointer" : "";
           if (canvas.style.cursor !== nextCursor) canvas.style.cursor = nextCursor;
 
-          if (pinnedArcId === null) {
+          if (overActor) {
+            clearPinnedOverlayArc();
+          } else if (pinnedArcId === null) {
             const nextArcId = pickedArc?.id ?? null;
             if (nextArcId !== lastHoverArcId) {
               lastHoverArcId = nextArcId;
@@ -3898,14 +4112,14 @@ export function mountObservatoryScene(
             emitOverlayArcCallout(pickedArc, false, e.clientX, e.clientY);
           }
 
-          if (state.view !== "city" || overlayZone) {
+          if (state.view !== "city" || pick || isOverlayArcPickingActive(e.clientX, rect)) {
             if (lastHoverBldgId !== null) {
               lastHoverBldgId = null;
               arch.setHoveredBuilding(null);
               markFrameDirty();
             }
-            if (hasRay) {
-              const hovered = pickedArc ? null : pickHexIdAt(graph, _hit.x, _hit.z);
+            if (hasRay || pick) {
+              const hovered = pick ? null : pickHexIdAt(graph, _hit.x, _hit.z);
               if (hovered !== lastHoverHexId) {
                 lastHoverHexId = hovered;
                 motion.setHoveredHex(graph, hovered);
@@ -3937,63 +4151,55 @@ export function mountObservatoryScene(
     try { canvas.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
 
     if (wasPan && movedPx < 5 && graph) {
-      // Click-to-select priority: 0) 3D Overlay Flow Arcs (Trade/Policies/Signals/Split right half) -> 1) Carts -> 2) Buildings -> 3) District ground!
       const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
       _ndc.set(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         -((e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       _raycaster.setFromCamera(_ndc, camera);
-      const col=scoreHit(e.clientX,rect);
-      if(col){
+      const pick = pickPointerTarget(e.clientX, rect);
+      if (pick?.kind === "score") {
+        const col = pick.column;
         callbacks.onSelectBuilding?.(null);
         callbacks.onSelectSeat?.(col==="castle"?null:col);
         callbacks.onScoreHover?.(col);
         markFrameDirty();
         return;
       }
-      const onLeftCityHalf = Boolean(
-        state.splitCompare && e.clientX - rect.left < getCurtainSplitPx(),
-      );
-      if (!onLeftCityHalf && (state.view === "agents" || state.view === "policies")) {
-        const hitGround = _raycaster.ray.intersectPlane(_groundPlane, _hit) ? { x: _hit.x, z: _hit.z } : null;
-        const stageHit = stageController.pickStage(_raycaster.ray, hitGround);
-        if (stageHit) {
-          arch.setSelectedBuilding(null);
-          callbacks.onSelectBuilding?.(null);
-          if (stageHit.kind === "dial_pip" && stageHit.pip) {
-            stageController.setPolicyFocus(stageHit.pip.seat, stageHit.pip.policyId);
-            callbacks.onSelectSeat?.(stageHit.pip.seat);
-          } else if (stageHit.kind === "ribbon" && stageHit.ribbon) {
-            stageController.setHighlightedMessageId(stageHit.ribbon.messageIds[0] ?? null);
-            callbacks.onSelectSeat?.(stageHit.ribbon.fromSeat);
-          } else if (stageHit.seat) {
-            callbacks.onSelectSeat?.(stageHit.seat);
-          }
+      if (pick?.kind === "stage") {
+        const stageHit = pick.stage;
+        arch.setSelectedBuilding(null);
+        callbacks.onSelectBuilding?.(null);
+        if (stageHit.kind === "dial_pip" && stageHit.pip) {
+          stageController.setPolicyFocus(stageHit.pip.seat, stageHit.pip.policyId);
+          callbacks.onSelectSeat?.(stageHit.pip.seat);
+        } else if (stageHit.kind === "ribbon" && stageHit.ribbon) {
+          stageController.setHighlightedMessageId(stageHit.ribbon.messageIds[0] ?? null);
+          callbacks.onSelectSeat?.(stageHit.ribbon.fromSeat);
+        } else if (stageHit.seat) {
+          callbacks.onSelectSeat?.(stageHit.seat);
+        }
+        markFrameDirty();
+        return;
+      }
+      if (pick?.kind === "arc") {
+        const pickedArc = pick.arc;
+        if (pinnedArcId === pickedArc.id) {
+          clearPinnedOverlayArc();
+        } else {
+          pinnedArcId = pickedArc.id;
+          lastHoverArcId = pickedArc.id;
+          motion.setHoveredOverlayArc(pickedArc.id);
+          emitOverlayArcCallout(pickedArc, true);
           markFrameDirty();
-          return;
         }
+        return;
       }
-      if (isOverlayArcPickingActive(e.clientX, rect)) {
-        const pickedArc = motion.pickOverlayArc(_raycaster.ray);
-        if (pickedArc) {
-          if (pinnedArcId === pickedArc.id) {
-            clearPinnedOverlayArc();
-          } else {
-            pinnedArcId = pickedArc.id;
-            lastHoverArcId = pickedArc.id;
-            motion.setHoveredOverlayArc(pickedArc.id);
-            emitOverlayArcCallout(pickedArc, true);
-            markFrameDirty();
-          }
-          return;
-        }
-      }
-      if (pinnedArcId !== null) {
+      if (pinnedArcId !== null || lastHoverArcId !== null) {
         clearPinnedOverlayArc();
       }
-      const boat = state.view==="city" && !state.splitCompare && !frame?.isSynthetic ?
-        harborShips.pick(_raycaster.ray) : null;
+      const boat = pick?.kind === "ship" ? pick.boat : null;
       callbacks.onVessel?.(boat);
       if (boat) {
         const shipEntity: PickedLivingEntity = {
@@ -4015,9 +4221,8 @@ export function mountObservatoryScene(
         markFrameDirty();
         return;
       }
-      const pickedWalkerRes = motion.pickWalkerAt?.(_raycaster.ray) ?? null;
-      const pickedWalkerHit = pickedWalkerRes?.hit ?? null;
-      if (pickedWalkerHit) {
+      if (pick?.kind === "walker") {
+        const pickedWalkerHit = pick.walker;
         const trueLabel = pickedWalkerHit.label || pickedWalkerHit.role;
         const walkerEntity: PickedLivingEntity = {
           id: pickedWalkerHit.id,
@@ -4040,9 +4245,8 @@ export function mountObservatoryScene(
         markFrameDirty();
         return;
       }
-      const pickedCartHit = (motion as unknown as { pickCartAt?: (r: typeof _raycaster.ray) => { dist: number; hit: { id: string; label: string; role: string; cargoGood?: string | null; agentSeat?: string | null; targetRole?: string | null } } | null }).pickCartAt?.(_raycaster.ray)?.hit ?? null;
-      const pickedCart = pickedCartHit?.id ?? motion.pickCart(_raycaster.ray);
-      if (pickedCart) {
+      if (pick?.kind === "cart") {
+        const { id: pickedCart, cart: pickedCartHit } = pick;
         const trip = frame?.carts.find((c) => c.id === pickedCart);
         const vehicleLabel = pickedCartHit?.label || (trip?.cartLevel ? (trip.cartLevel <= 2 ? "Handcart" : trip.cartLevel <= 4 ? "Ox Cart" : trip.cartLevel <= 6 ? "Wagon" : trip.cartLevel <= 8 ? "Trade Convoy" : "Imperial Caravan") : "Trade Convoy");
         const isChariot = pickedCartHit?.role === "charioteer";
@@ -4647,7 +4851,7 @@ export function mountObservatoryScene(
 
   function emitProjectedLabels() {
     if (!callbacks.onLabels) return;
-    if (galleryMode || !graph || !frame || !state.showLabels || state.cinema || hideHudMode) {
+    if (galleryMode || !graph || !frame || !state.showLabels || state.cinema || hideHudMode || episodeCues?.roleGroups?.length) {
       callbacks.onLabels([]);
       return;
     }
@@ -4681,6 +4885,7 @@ export function mountObservatoryScene(
       force = false,
     ) => {
       const column=score.markers.get(id);
+      if (hasScoreColumns && cityTotalOnly() && kind === "agent" && !column) return;
       let sx = 0;
       let sy = 0;
       if(column) {
@@ -4896,6 +5101,19 @@ export function mountObservatoryScene(
   let lastTelemetryEmit = 0;
   let lastStageMorphEndTs = -1e9;
   let renderPaused = false;
+  let ambientMotion = false;
+  let ceremonyPaused = false;
+
+  function setAmbientMotion(on: boolean) {
+    // Pausing during the last thought must also suspend its independent clock.
+    ceremonyPaused = !on && inferenceMode === "shutting";
+    if (ambientMotion === on) return;
+    ambientMotion = on;
+    actorsDirty = true;
+    markCurtainTargetsDirty();
+    markFrameDirty();
+  }
+
   let machineCartSpeedMult = 1.0;
   let machineAnimSpeedMult = 1.0;
   const terrainUserData = mats.meadowTerrainMat.userData as {
@@ -5147,7 +5365,7 @@ export function mountObservatoryScene(
   }
 
   function applyAtmospherePreset(preset: AtmospherePreset, durationMs?: number) {
-    atmospherePreset = resolveAtmospherePreset(preset);
+    atmospherePreset = sceneSky(preset);
     const effDuration = clockMode === "fixed" ? 0 : durationMs;
     applyAtmospherePaletteBase();
     // Drive sky, sun, fill, hemi, water, clouds, LUT, Dawn 3D LUT strip, and PMREM env-map in one transition BEFORE syncing Act II / night uniforms so `selected` & `savedCity*` never lag behind.
@@ -5266,6 +5484,11 @@ export function mountObservatoryScene(
     syncDirectorRigVisibility();
     if (frame && (showsColumns(state) || (state.layers ?? defaults).citadel) && (state.view === "score" || state.view === "custom")) {
       score.update(frame, state, arch.scoreSites(), scoreUpdateOptions());
+      // On a direct Explore link the phase can arrive after the initial Day 100 frame.
+      if (wasActive !== machineEraState.active && state.view === "score" && !state.splitCompare &&
+          initialPose?.length !== 6 && shellElForAtmosphere?.dataset.screen === "explore") {
+        frameColumns();
+      }
       overlaysDirty = true;
     }
     // Cleanly clear any stale hover/selection ring when entering Act II so no district outline lingers!
@@ -5294,7 +5517,7 @@ export function mountObservatoryScene(
   }
 
   function renderFrame() {
-    for (const actor of actors) actor.sync(state.playing || actorsDirty || !!journey);
+    for (const actor of actors) actor.sync(state.playing || ambientMotion || actorsDirty || !!journey);
     actorsDirty=false;
     camera.updateMatrixWorld();
     const city = !state.splitCompare && state.view==="city" && !galleryMode;
@@ -5432,7 +5655,7 @@ export function mountObservatoryScene(
       if (stageController.transition.isTransitioning || lighting.isAtmosphereTransitioning() || shadowDirty || clockMode === "fixed") {
         curtainCityDirty = true;
         curtainLensDirty = true;
-      } else if (state.playing || journey !== null || arch.getRisingLotCount() > 0) {
+      } else if (state.playing || ambientMotion || journey !== null || arch.getRisingLotCount() > 0) {
         if (!curtainCityDirty && !curtainLensDirty) {
           if (curtainAlternator === 0) curtainCityDirty = true;
           else curtainLensDirty = true;
@@ -5486,11 +5709,7 @@ export function mountObservatoryScene(
             // Right half: complete single-view Survey Plate Lens through diagram + OutputPass pipeline
             renderer.shadowMap.needsUpdate = false;
             applyShadowSuppression(false);
-            const hideRightTraffic =
-              !stageController.isTradeFlowActive() &&
-              (rightView === "agents" ||
-                ((rightView === "signals" || rightView === "policies") && !(state.showTrafficInAnalysis ?? false)));
-            motion.setAnalysisTrafficHidden(hideRightTraffic);
+            motion.setAnalysisTrafficHidden(hideCurtainTraffic(rightView));
             mats.setSplitViewUniforms?.(0.0, rightView === "trade" ? 1.0 : 0.0, 0.0);
             lighting.setSkyboxActive(false);
             mats.setCloudShadows?.(0);
@@ -5524,6 +5743,8 @@ export function mountObservatoryScene(
           }
         } finally {
           stageController.restorePassState(curtainStageSnap);
+          // Keep the city half animated and pickable between lens passes.
+          motion.setAnalysisTrafficHidden(false);
           lighting.setAtmosphereLut(atmospherePreset, prevLutActive, machineEraState.active ? 0.65 : 1.0);
           lighting.setCinematicLens(prevCinematicLens);
           for (const actor of actors) actor.sync(true);
@@ -5809,10 +6030,10 @@ export function mountObservatoryScene(
     const lensPitchMoving = stepLensPitchTween(dt);
     const atmoFading = lighting.isAtmosphereTransitioning();
     const hasActiveRise = arch.getRisingLotCount() > 0;
-    const ceremonyBusy = updateInferenceCeremony(dt);
-    const flourishBusy = updateFlourish(dt);
+    const ceremonyKeepRolling = (!ceremonyPaused || forceAnimate || state.playing) && updateInferenceCeremony(dt);
+    const flourishPaused = episodeFlourish && episodeFlourish === activeFlourish && !ambientMotion && !forceAnimate;
+    const flourishBusy = !flourishPaused && updateFlourish(dt);
     const completionBusy = updateCompletionPulses(dt);
-    const ceremonyKeepRolling = ceremonyBusy;
     if (score.animate(dt)) {
       frameDirty = true;
       overlaysDirty = true;
@@ -5843,7 +6064,9 @@ export function mountObservatoryScene(
       frameDirty = true;
     }
     wasStageBusy = stageBusy;
-    const worldAnimating = forceAnimate || state.playing || ceremonyKeepRolling;
+    const worldAnimating = forceAnimate || state.playing || ambientMotion || ceremonyKeepRolling;
+    const machineAmbience = ambientMotion && !forceAnimate && !state.playing && inferenceMode === "machine";
+    const trafficAnimating = worldAnimating && !machineAmbience;
     const shouldRender =
       worldAnimating ||
       journey !== null ||
@@ -5860,7 +6083,8 @@ export function mountObservatoryScene(
 
     if (shouldRender) {
       if (worldAnimating) {
-        animSec += dt * machineAnimSpeedMult;
+        animSec += dt * (machineAmbience ? 0.45 : machineAnimSpeedMult);
+        if (episodeCues?.publicWorks?.length) pulseEpisodeRings(animSec);
         mats.updateMaterials(animSec);
         arch.animate(animSec);
         if (arch.consumeShadowRefresh()) shadowDirty = true;
@@ -5874,12 +6098,12 @@ export function mountObservatoryScene(
       const targetCadence = actorCadence(state.speed);
       cadence = dt > 0 ? cadence + (targetCadence - cadence) * (1 - Math.exp(-dt * 9)) : targetCadence;
       const actorDt = dt * cadence * machineAnimSpeedMult;
-      if (worldAnimating || journey) quayTime += actorDt;
-      if (worldAnimating) citizenTime += actorDt;
-      if (actorsDirty || worldAnimating || journey) {
+      if (trafficAnimating || journey) quayTime += actorDt;
+      if (trafficAnimating) citizenTime += actorDt;
+      if (actorsDirty || trafficAnimating || journey) {
         if (livingCityOn && !galleryMode && !frame?.isSynthetic) riverfront.animate(quayTime);
-        harborShips.animate(quayTime, actorDt, !worldAnimating && journey?.ship == null, mats.uniforms.uTime.value);
-        agentChars.animate(citizenTime, actorDt, !worldAnimating);
+        harborShips.animate(quayTime, actorDt, !trafficAnimating && journey?.ship == null, mats.uniforms.uTime.value);
+        agentChars.animate(citizenTime, actorDt, !trafficAnimating);
       }
       if (state.view === "city" && spatialAmbient.hasUserGesture() && !spatialAmbient.isMuted()) {
         const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -5944,7 +6168,7 @@ export function mountObservatoryScene(
           day: frame?.day ?? 1,
         });
       }
-      motion.animate(dt, (worldAnimating && dt > 0) || journey !== null, journey ? 0.42 : cadence * machineCartSpeedMult);
+      motion.animate(dt, (trafficAnimating && dt > 0) || journey !== null, journey ? 0.42 : cadence * machineCartSpeedMult);
     }
     return { shouldRender, cameraMoving };
   }
@@ -7018,6 +7242,7 @@ export function mountObservatoryScene(
     const rebuiltStructure = skipArchPreview
       ? false
       : arch.rebuild(graph, nextFrame, state.view, state.policyMetric);
+    if (episodeCues) syncEpisodeRings();
     if (!skipArchPreview && nextStructSig.length > 0) {
       lastStructureSig = nextStructSig;
     }
@@ -7178,7 +7403,7 @@ export function mountObservatoryScene(
       } else if (restorePose && initialPose) {
         setCameraPose([initialPose[0]!,initialPose[1]!,initialPose[2]!],[initialPose[3]!,initialPose[4]!,initialPose[5]!]);
       } else if (isFirstSetFrame && initialHome && state.view === "city" && !state.splitCompare) {
-        if (search.has("sky") || valley) applyCameraPreset("seafront", true);
+        if (landingSky || search.has("sky") || valley) applyCameraPreset("seafront", true);
         else beginDawnMatchCut();
       } else if (showsColumns(state)) {
         frameColumns();
@@ -7619,6 +7844,8 @@ export function mountObservatoryScene(
     getSeatAnchor,
     getCastleAnchor,
     getMonumentAnchor,
+    setAmbientMotion,
+    setEpisodeStageCues,
     setInferenceState,
     flourish,
     triggerPolicyFirePulse: (
@@ -7826,6 +8053,9 @@ export function mountObservatoryScene(
     if (galleryGroup) scene.remove(galleryGroup);
     galleryGeoToDispose?.dispose();
     scene.remove(directorGroup);
+    setEpisodeStageCues(null);
+    scene.remove(episodeRings);
+    episodeRingGeo.dispose();
     mindQuadGeo.dispose();
     mindInstGeo.dispose();
     completionInstGeo.dispose();
@@ -7915,6 +8145,8 @@ export function mountObservatoryScene(
     getSeatAnchor,
     getCastleAnchor,
     getMonumentAnchor,
+    setAmbientMotion,
+    setEpisodeStageCues,
     setInferenceState,
     flourish,
     triggerPolicyFirePulse: protoApi.triggerPolicyFirePulse,

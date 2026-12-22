@@ -134,8 +134,12 @@ function buildShadedUnitBarGeometry(): BoxGeometry {
 export interface ScoreColumnUpdateOptions {
   /** Fixed Act I Day 100 city total score for the active run so heights never shrink day-to-day. */
   runScaleScore?: number;
-  /** Act II autonomous machine score multiplier (`>= 1`). */
+  /** Only the city total is measured during machine playback. */
   machineScoreMultiplier?: number;
+  /** Explicit phase takes precedence over inferring growth from the multiplier. */
+  act2CityTotalOnly?: boolean;
+  /** Exact continuation point when the episode supplies a recorded day. */
+  recordedCityTotal?: number;
 }
 
 export type Site = { x: number; z: number; width: number };
@@ -285,14 +289,12 @@ export function createScoreColumns() {
       typeof frame.startWealth === "number" && frame.startWealth >= 0 && frame.agents.length > 0
         ? frame.startWealth / frame.agents.length
         : 147;
-    const mult =
-      Number.isFinite(opts?.machineScoreMultiplier) && (opts?.machineScoreMultiplier ?? 1) > 1
-        ? opts!.machineScoreMultiplier!
-        : 1;
-
-    const addedValues = frame.agents.map((a) => Math.round(agentScoreAdded(a.wealth, startPerAgent) * mult));
+    const multiplier = opts?.machineScoreMultiplier ?? 1;
+    const mult = Number.isFinite(multiplier) ? Math.max(0, multiplier) : 1;
+    const cityOnly = opts?.act2CityTotalOnly ?? (mult > 1);
+    const addedValues = cityOnly ? [] : frame.agents.map(a => agentScoreAdded(a.wealth, startPerAgent));
     const maxTodayAdded = Math.max(0, ...addedValues);
-    const cityTotal = Math.max(0, Math.round(Math.max(0, frame.score) * mult));
+    const cityTotal = Math.max(0, Math.round(opts?.recordedCityTotal ?? frame.score * mult));
 
     let cityRef: number;
     let agentRef: number;
@@ -347,7 +349,7 @@ export function createScoreColumns() {
     }
 
     let tallestAgentHeight = AGENT_BASE_HEIGHT;
-    if (showsColumns(state)) {
+    if (!cityOnly && showsColumns(state)) {
       frame.agents.forEach((a, i) => {
         const val = addedValues[i] ?? 0;
         const house = getAgentColorIdentity(a.seat, a.index ?? i);

@@ -1,5 +1,8 @@
 import {
   LIGHTHOUSE_LANTERN_THRESHOLD,
+  MIN_FIRST_SUNRISE_MS,
+  MIN_REPEAT_SUNRISE_MS,
+  PEAK_HOLD_REPEAT_SEC,
   PEAK_HOLD_SEC,
   REDUCED_REVEAL_SEC,
   SKYLINE_TIER_RAMP,
@@ -64,6 +67,21 @@ declare global {
 }
 
 const BOOT_PHASE_STORAGE_KEY = "eridu:boot-phase-ms";
+const ARRIVAL_SESSION_SEEN_KEY = "eridu:arrival-seen";
+function isRepeatArrivalSession(): boolean {
+  try {
+    return typeof sessionStorage !== "undefined" && sessionStorage.getItem(ARRIVAL_SESSION_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function markArrivalSessionSeen(): void {
+  try {
+    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(ARRIVAL_SESSION_SEEN_KEY, "1");
+  } catch {
+    /* ignore storage quota / private mode */
+  }
+}
 const GLIDE_CEILINGS = [0.22, 0.44, 0.64, 0.80, 0.94, 1.0] as const;
 const DEFAULT_PHASE_MS = [1100, 1600, 2000, 2000, 2000, 900] as const;
 const TIMELINE_DURATION_MS = 1000;
@@ -1223,7 +1241,9 @@ export function finishArrival(immediate = false) {
     panel.removeEventListener("pointerdown", onSkip);
   };
 
-  const peakHoldMs = reduced ? 0 : Math.round(PEAK_HOLD_SEC * 1000);
+  const repeatVisit = isRepeatArrivalSession();
+  const minSunriseMs = reduced ? 0 : repeatVisit ? MIN_REPEAT_SUNRISE_MS : MIN_FIRST_SUNRISE_MS;
+  const peakHoldMs = reduced ? 0 : Math.round((repeatVisit ? PEAK_HOLD_REPEAT_SEC : PEAK_HOLD_SEC) * 1000);
   const lockupFadeMs = Math.round((reduced ? REDUCED_REVEAL_SEC : WORDMARK_FADE_SEC) * 1000);
   const veilFadeMs = Math.round((reduced ? REDUCED_REVEAL_SEC : VEIL_REVEAL_SEC) * 1000);
 
@@ -1245,6 +1265,7 @@ export function finishArrival(immediate = false) {
 
   const startBeat2CompositorReveal = () => {
     if (dismissed) return;
+    markArrivalSessionSeen();
     settleAt100();
     if (panel.style) panel.style.pointerEvents = "none";
     emitArrivalReveal();
@@ -1358,14 +1379,15 @@ export function finishArrival(immediate = false) {
     return;
   }
 
-  // Smooth final sweep to 100% if real tracks loaded faster than the visual glide so % NEVER jumps
-  // abruptly from low % straight to 100% (stays dark until 100%, then blooms white outward while fading!)
+  // Smooth final sweep to 100% enforcing minimum sunrise dwell so cached reloads never flash past
+  // before the skyline and rising sun register (first visit >= 1.6s sunrise + 0.9s hold; repeat ~1.0s).
   const startFrom = clamp01(displayProgress);
+  const elapsedSinceArrival = timing ? Math.max(0, nowMs() - timing.arrivalStartMs) : 0;
+  const minSweepRemainMs = Math.max(0, minSunriseMs - elapsedSinceArrival);
   const needsSmoothSweep = Boolean(
-    waapiRig &&
-      currentProgress > ARRIVAL_TRACK_BASE + 0.02 &&
-      startFrom < 0.96 &&
-      typeof requestAnimationFrame === "function",
+    typeof requestAnimationFrame === "function" &&
+      (minSweepRemainMs > 60 ||
+        (waapiRig && currentProgress > ARRIVAL_TRACK_BASE + 0.02 && startFrom < 0.96)),
   );
 
   if (!needsSmoothSweep) {
@@ -1375,7 +1397,8 @@ export function finishArrival(immediate = false) {
 
   const targetBeforeBloom = 0.98;
   const remaining = Math.max(0.02, targetBeforeBloom - startFrom);
-  const sweepMs = Math.round(Math.max(320, Math.min(720, remaining * 1100)));
+  const baseSweepMs = Math.round(Math.max(320, Math.min(720, remaining * 1100)));
+  const sweepMs = Math.round(Math.max(baseSweepMs, minSweepRemainMs));
   const sweepStart = nowMs();
 
   if (waapiRig) {

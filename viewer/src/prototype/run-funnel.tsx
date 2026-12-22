@@ -1,8 +1,9 @@
-import { ScreenSwitcher } from "./platform/screen-switcher";
+import { ScreenSwitcher, preloadStudioScreen } from "./platform/screen-switcher";
+import { VERSION } from "./platform/platform-manifest";
 import type { Navigate, Screen } from "./platform/screens";
 import { useEffect, useState } from "preact/hooks";
+import { ScreenIcon } from "./assets/icons";
 import type { ModelLabId } from "./brand";
-import { PROJECT_ERIDU_VERSION } from "./brand-intro";
 import {
   CLASSIC_MAXED_CITY_ID,
   type ArchitecturalStyleId,
@@ -481,8 +482,8 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
   const switchTheme = theme === "dark" ? "Use light theme" : "Use dark theme";
   return <>
     <header class={"rf-topnav platform-bar" + (idle ? " is-idle" : "")} data-theme={theme}>
-      <button class="platform-home" type="button" onClick={() => navigate("home")} aria-label="Open Eridu">
-        <SunMark width={25} height={23}/><span>Open Eridu</span>
+      <button class="platform-home" type="button" onClick={() => navigate("home")} aria-label="Open ERiDU">
+        <SunMark width={25} height={23}/><span>Open ERiDU</span>
       </button>
       <ScreenSwitcher screen={screen} navigate={navigate}/>
       <div class="platform-controls">
@@ -501,34 +502,31 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
               class="platform-run-spec bar-extra"
               type="button"
               onClick={props.onOpenRunSpec}
-              aria-label={`Run details · Project ERiDU ${PROJECT_ERIDU_VERSION}`}
-              title={`Run details · Project ERiDU ${PROJECT_ERIDU_VERSION}`}
+              aria-label={`Run details · Project ERiDU ${VERSION}`}
+              title={`Run details · Project ERiDU ${VERSION}`}
             >
               <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="8" cy="8" r="6.2"/>
                 <path d="M8 7.3v3.5M8 4.8h.01"/>
               </svg>
-              <span class="platform-version-tag">{PROJECT_ERIDU_VERSION}</span>
+              <span class="platform-version-tag">{VERSION}</span>
             </button>
           )}
         </div>}
-        {props.onToggleDisplay && (
-          <button
-            class={"bar-extra platform-display-btn" + (props.displayOpen ? " is-active" : "")}
-            type="button"
-            aria-expanded={!!props.displayOpen}
-            aria-pressed={!!props.displayOpen}
-            onClick={props.onToggleDisplay}
-            aria-label="Settings"
-            title="All settings (display, controls, audio, interface)"
-          >
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="10" cy="10" r="2.8"/>
-              <path d="M10 2.5v2.1M10 15.4v2.1M4.7 4.7l1.5 1.5M13.8 13.8l1.5 1.5M2.5 10h2.1M15.4 10h2.1M4.7 15.3l1.5-1.5M13.8 6.2l1.5-1.5"/>
-            </svg>
-            <span>Settings</span>
-          </button>
-        )}
+        <button
+          class={"bar-extra platform-studio-btn" + (screen === "studio" ? " is-active" : "")}
+          type="button"
+          data-room="studio"
+          aria-current={screen === "studio" ? "page" : undefined}
+          onPointerEnter={preloadStudioScreen}
+          onFocus={preloadStudioScreen}
+          onClick={() => navigate("studio")}
+          aria-label="Studio"
+          title="Creator & Video Studio (G then S)"
+        >
+          <ScreenIcon screen="studio" size={16}/>
+          <span>Studio</span>
+        </button>
         <button type="button" onClick={props.onOpenShare} aria-label="Share" title="Share">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
             <path d="M10 13V2m-4 4 4-4 4 4M5 9H3v8h14V9h-2"/>
@@ -542,6 +540,23 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
         <button class="bar-extra" type="button" onClick={props.onToggleTheme} title={switchTheme} aria-label={switchTheme}>
           <ThemeIcon isDark={theme === "dark"}/>
         </button>
+        {props.onToggleDisplay && (
+          <button
+            class={"platform-display-btn" + (props.displayOpen ? " is-active" : "")}
+            type="button"
+            aria-expanded={!!props.displayOpen}
+            aria-pressed={!!props.displayOpen}
+            onClick={props.onToggleDisplay}
+            aria-label="Settings"
+            title="Settings (look, controls, audio, general)"
+          >
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="10" cy="10" r="2.8"/>
+              <path d="M10 2.5v2.1M10 15.4v2.1M4.7 4.7l1.5 1.5M13.8 13.8l1.5 1.5M2.5 10h2.1M15.4 10h2.1M4.7 15.3l1.5-1.5M13.8 6.2l1.5-1.5"/>
+            </svg>
+            <span>Settings</span>
+          </button>
+        )}
       </div>
     </header>
   </>;

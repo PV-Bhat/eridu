@@ -190,6 +190,12 @@ export interface StoryboardShot {
   policyPlateSeat?: string;
   /** Sprint 3: Optional normalized policy ID (e.g. `"p17"`) to highlight in the Circuit Plate/Tablet. */
   policyCircuitId?: string;
+  /** v12.8.0: Optional 3D episode stage cues (completed public-work highlight rings, Day-1 role-sort district rings). */
+  stageCues?: {
+    publicWorks?: readonly string[];
+    activePublicWork?: string | null;
+    roleGroups?: ReadonlyArray<{ seat: string; color: number }> | null;
+  } | null;
 }
 
 export interface StoryboardTitleCard {
@@ -518,6 +524,7 @@ const SHOT_SCHEMA_KEYS = [
   "stageFocusSeat",
   "policyPlateSeat",
   "policyCircuitId",
+  "stageCues",
 ] as const;
 
 const STAGE_FLOWS_SCHEMA_KEYS = ["mask", "harborSales"] as const;

@@ -43,7 +43,7 @@ export interface StoryCardsExportProps {
   initialAspect?: StoryCardAspect;
   /** Initial card theme (default `"parchment"`). */
   initialTheme?: StoryCardTheme;
-  /** Optional site base URL for canonical citation links (default `"https://openeridu.org/"`). */
+  /** Optional site base URL for canonical citation links (default `"https://openeridu.com/"`). */
   baseUrl?: string;
   /** Optional Day 100 -> 400 metadata passed through for episode chapters. */
   act2Multiple?: number | null;

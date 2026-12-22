@@ -219,14 +219,26 @@
   font-variant-numeric: tabular-nums;
 }
 .platform-display-btn.is-active,
-.platform-display-btn[aria-pressed="true"] {
+.platform-display-btn[aria-pressed="true"],
+.platform-studio-btn.is-active,
+.platform-studio-btn[aria-current="page"] {
   color: var(--lapis);
   background: var(--accent);
+}
+.platform-studio-btn {
+  position: relative;
+}
+.platform-studio-btn[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 10px 0;
+  height: 2px;
+  background: var(--dawn-orange);
 }
 .platform-context > span:not(.rf-logo) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .platform-context small { white-space: nowrap; color: var(--muted-foreground); font: 11px var(--font-sans); }
 .platform-context small .platform-count { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.room-switcher button { position: relative; color: color-mix(in srgb, var(--ink) 62%, transparent); padding-inline: 16px; }
+.room-switcher button { position: relative; color: color-mix(in srgb, var(--ink) 62%, transparent); padding-inline: 18px; }
 .room-switcher button[aria-current], .room-switcher button:hover { color: var(--ink); }
 .room-switcher button[aria-current]::after {
   content: ""; position: absolute; inset: auto 12px 0; height: 2px; background: var(--dawn-orange);
@@ -238,9 +250,10 @@
 }
 @media (max-width: 1150px) {
   .platform-controls button[aria-label="Share"] span,
+  .platform-controls .platform-studio-btn span,
   .platform-controls .platform-display-btn span,
   .platform-controls .platform-version-tag { display: none; }
-  .room-switcher button { padding-inline: 10px; }
+  .room-switcher button { padding-inline: 12px; }
 }
 @media (max-width: 1010px) and (min-width: 900px) {
   .platform-controls .platform-context { gap: 4px; padding-inline: 4px; font-size: 11px; }
@@ -253,8 +266,10 @@
   .platform-controls .bar-extra { display: none; }
   .platform-controls .platform-context { height: 44px; padding-inline: 6px; gap: 5px; margin-inline: auto 0; max-width: 100%; }
   .platform-context small { display: none; }
-  .platform-controls button[aria-label="Share"] { padding-inline: 8px; }
-  .platform-controls button[aria-label="Share"] span { display: none; }
+  .platform-controls button[aria-label="Share"],
+  .platform-controls .platform-display-btn { padding-inline: 8px; min-width: 40px; }
+  .platform-controls button[aria-label="Share"] span,
+  .platform-controls .platform-display-btn span { display: none; }
   .room-switcher {
     position: fixed;
     inset: auto 0 0;

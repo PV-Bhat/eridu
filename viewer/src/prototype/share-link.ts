@@ -24,6 +24,7 @@ export interface ShareLinkState {
   t?: number | null;
   from?: string | null;
   curtain?: string | null;
+  figure?: number | null;
 }
 
 const VALID_SCREENS = new Set<ShareScreenId>(["home", "watch", "explore", "research", "studio"]);
@@ -141,6 +142,10 @@ export function buildShareLinkUrl(baseHref: string, state: ShareLinkState): stri
     sp.set("curtain", curtain);
   }
 
+  if (typeof state.figure === "number" && Number.isInteger(state.figure) && state.figure >= 0 && state.figure <= 6) {
+    sp.set("figure", String(state.figure));
+  }
+
   // Strip any existing query/hash from baseHref cleanly
   const cleanBase = baseHref.split("#")[0]!.split("?")[0]!;
   const qs = sp.toString();
@@ -224,6 +229,11 @@ export function parseShareLinkUrl(search: string): ShareLinkState {
 
   const curtain = cleanToken(sp.get("curtain") ?? (sp.get("split") === "1" ? "1" : null));
   if (curtain) out.curtain = curtain;
+
+  const rawFig = (sp.get("figure") ?? "").trim();
+  if (/^[0-6]$/.test(rawFig)) {
+    out.figure = Number(rawFig);
+  }
 
   return out;
 }

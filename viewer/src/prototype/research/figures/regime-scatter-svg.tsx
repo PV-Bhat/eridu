@@ -97,8 +97,8 @@ export const REGIME_META_ORDER: readonly RegimeMeta[] = [
   },
   {
     key: "linear",
-    label: "Near-linear",
-    shortLabel: "Near-linear",
+    label: "Steady growth",
+    shortLabel: "Steady growth",
     colorVar: "var(--lapis)",
     swatchClass: "rf-reg-swatch--linear",
     zOrder: 1,
@@ -121,8 +121,8 @@ export const REGIME_META_ORDER: readonly RegimeMeta[] = [
   },
   {
     key: "reversal",
-    label: "Reversal",
-    shortLabel: "Reversal",
+    label: "Went backwards",
+    shortLabel: "Went backwards",
     colorVar: "var(--ink)",
     swatchClass: "rf-reg-swatch--rev",
     zOrder: 5,
@@ -390,7 +390,7 @@ export function RegimeScatterSvg({
   const visibleCount =
     regimeFilter === "all" ? dataset.counts.total : dataset.counts[regimeFilter];
 
-  const svgAriaLabel = `Act II autonomous continuation regime map plotting Day 100 score against Day 400 multiplier across ${dataset.counts.total} continuations: ${dataset.counts.accelerating} accelerating, ${dataset.counts.linear} near-linear, ${dataset.counts.decelerating} decelerating, ${dataset.counts.stalled} stalled, and ${dataset.counts.reversal} reversal. Select any point to open its city.`;
+  const svgAriaLabel = `Act II autonomous continuation regime map plotting City wealth on Day 100 against Growth after the AI was switched off across ${dataset.counts.total} continuations: ${dataset.counts.accelerating} accelerating, ${dataset.counts.linear} steady growth, ${dataset.counts.decelerating} decelerating, ${dataset.counts.stalled} stalled, and ${dataset.counts.reversal} went backwards. Select any point to open its city.`;
 
   const tooltipLeftPct = activePoint ? Math.min(72, Math.max(4, (activePoint.x / W) * 100)) : 50;
   const tooltipAlignRight = activePoint ? activePoint.x > W * 0.6 : false;
@@ -412,7 +412,13 @@ export function RegimeScatterSvg({
           </div>
           <h3 class="rf-title">Which cities accelerate, coast, or stall?</h3>
           <p class="rf-subtitle">
-            Day 100 score versus autonomous Act II multiplier across every verified continuation. Filter by regime or click any dot to open the world.
+            Day 100 wealth versus growth after the AI was switched off across every verified continuation. Filter by outcome or click any dot to open the world.{" "}
+            <span class="rf-log-note" tabIndex={0}>
+              Why 10x steps?
+              <span class="rf-log-note-tip" role="tooltip">
+                Scores run from thousands to millions. On a normal scale, the small cities would vanish.
+              </span>
+            </span>
           </p>
         </div>
 
@@ -526,7 +532,7 @@ export function RegimeScatterSvg({
 
           {/* Axis labels */}
           <text x={padL + plotW / 2} y={H - 6} text-anchor="middle" class="rf-axis-label">
-            Day 100 score (log scale)
+            City wealth on Day 100 · each gridline is 10x more
           </text>
           <text
             x={14}
@@ -535,7 +541,7 @@ export function RegimeScatterSvg({
             transform={`rotate(-90 14 ${(padT + plotH / 2).toFixed(1)})`}
             class="rf-axis-label"
           >
-            Act II multiplier (Day 400 ÷ Day 100, log)
+            Growth after the AI was switched off
           </text>
 
           {/* All 179 continuation points */}

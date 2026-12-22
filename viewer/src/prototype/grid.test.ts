@@ -2181,11 +2181,11 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       arch.rebuild(graph, frame, "city", "policies");
       arch.setLodAltitude(90);
 
-      // 1. Verify >= 32 valid annex slots discovered on a 20-agent metropolis (never saturating at 8!)
+      // 1. Epistemic honesty (v12.8.0): Act II only records total score; ZERO unrecorded procedural annexes or smokestacks may be invented!
       const initialStats = arch.getAct2AnnexStats();
-      expect(initialStats.totalSlots, "20-agent city must discover >= 32 valid road/building-clear Act II annex slots").toBeGreaterThanOrEqual(32);
+      expect(initialStats.activeCount, "Act II must keep procedural annex count strictly at 0").toBe(0);
 
-      // 2. Drive D200 (12.12x) -> D400 (37.7x) -> rewind D200 (12.12x): bit-identical annex count & stack scale on both D200 visits!
+      // 2. Drive D200 (12.12x) -> D400 (37.7x) -> rewind D200 (12.12x): city skyline remains faithfully frozen at Day 100!
       const d200Visual = {
         active: true,
         progress: 100 / 300,
@@ -2210,25 +2210,20 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       arch.setMachineEraVisual(d400Visual);
       const d400Stats = arch.getAct2AnnexStats();
 
-      // Rewind D400 -> D200: ZERO future construction leak!
+      // Rewind D400 -> D200: still strictly 0 invented annexes & 0 extra smokestack anchors
       arch.setMachineEraVisual(d200Visual);
       const d200Rewound = arch.getAct2AnnexStats();
       const d200RewoundAnchors = arch.getAct2StackAnchors().map((a) => ({ ...a }));
 
-      expect(d200First.activeCount, "D200 must build real Act II annexes").toBeGreaterThanOrEqual(8);
-      expect(d400Stats.activeCount, "D400 must produce >= 1.8x more annexes than D200 (no D200 saturation!)").toBeGreaterThanOrEqual(
-        Math.ceil(d200First.activeCount * 1.8),
-      );
-      expect(d400Stats.meanStackScaleY, "D400 kiln smokestacks must grow taller than D200").toBeGreaterThan(
-        d200First.meanStackScaleY,
-      );
-      expect(d200Rewound.activeCount, "Rewinding D400 -> D200 must yield bit-identical annex count").toBe(d200First.activeCount);
-      expect(d200Rewound.meanStackScaleY, "Rewinding D400 -> D200 must yield bit-identical stack scale").toBe(
-        d200First.meanStackScaleY,
-      );
-      expect(d200RewoundAnchors, "Rewinding D400 -> D200 must yield identical stack anchors").toEqual(d200FirstAnchors);
+      expect(d200First.activeCount, "D200 must invent 0 unrecorded Act II annexes").toBe(0);
+      expect(d400Stats.activeCount, "D400 must invent 0 unrecorded Act II annexes").toBe(0);
+      expect(d400Stats.meanStackScaleY, "Act II stack scale remains neutral 1").toBe(1);
+      expect(d200Rewound.activeCount, "Rewinding D400 -> D200 keeps 0 annexes").toBe(0);
+      expect(d200Rewound.meanStackScaleY, "Rewinding D400 -> D200 keeps neutral stack scale").toBe(1);
+      expect(d200FirstAnchors, "Act II exposes 0 invented smokestack anchors").toEqual([]);
+      expect(d200RewoundAnchors, "Rewinding D400 -> D200 keeps 0 stack anchors").toEqual([]);
 
-      // 3. Forward slowdown/dip day (D250 dipping below D200 score with causal peakScoreMultiplier = 12.12) preserves ALL built annexes!
+      // 3. Forward slowdown/dip day also keeps 0 invented annexes
       arch.setMachineEraVisual({
         active: true,
         progress: 150 / 300,
@@ -2238,10 +2233,8 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
         peakScoreMultiplier: 12.12,
       });
       const d250DipStats = arch.getAct2AnnexStats();
-      expect(d250DipStats.activeCount, "Forward slowdown day with causal peakScoreMultiplier=12.12 must preserve all D200 annexes").toBe(
-        d200First.activeCount,
-      );
-      expect(d250DipStats.meanStackScaleY).toBe(d200First.meanStackScaleY);
+      expect(d250DipStats.activeCount, "Act II dip day keeps 0 invented annexes").toBe(0);
+      expect(d250DipStats.meanStackScaleY).toBe(1);
     } finally {
       arch.dispose();
       std.dispose();

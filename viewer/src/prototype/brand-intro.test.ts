@@ -6,7 +6,6 @@ import bootTsRaw from "../boot.ts?raw";
 import projectLogoSvgRaw from "../../public/brand/project-eridu-logo.svg?raw";
 import sunMarkSvgRaw from "../../public/brand/open-eridu-sun-mark.svg?raw";
 import cinemaBrandOverlayRaw from "./cinema-brand-overlay.tsx?raw";
-import homeDoorRaw from "./platform/home-door.tsx?raw";
 import episodePlayerRaw from "./episode/episode-player.tsx?raw";
 import {
   BRAND_LOGO_VIEWBOX,
@@ -16,6 +15,7 @@ import {
   SUN_PEAK_EXPOSURE,
   SUN_REVEAL_TARGET_EXPOSURE,
   VEIL_REVEAL_SEC,
+  WORDMARK_FADE_SEC,
   brandIntroFrame,
   brandOutroFrame,
   dawnBandForProgress,
@@ -102,7 +102,8 @@ describe("Sprint 6 §3 rising-sun choreography (brandIntroFrame)", () => {
     expect(dawnHalf.scaleY).toBeCloseTo(0.8, 5);
   });
 
-  it("never emits deleted P1 flash and holds 250ms peak -> 700ms monotonic dissolve with steady sun & synchronized fade (Gate B7)", () => {
+  it("never emits deleted P1 flash and holds peak -> 700ms monotonic dissolve with steady sun & synchronized fade (Gate B7)", () => {
+    expect(PEAK_HOLD_SEC).toBe(0.9);
     expect(SUN_REVEAL_TARGET_EXPOSURE).toBe(SUN_PEAK_EXPOSURE);
     const peakTranslateY = sunTranslateYForExposure(SUN_PEAK_EXPOSURE);
     let prevVeil = 1;
@@ -119,28 +120,30 @@ describe("Sprint 6 §3 rising-sun choreography (brandIntroFrame)", () => {
       prevVeil = f.veil;
     }
 
-    // During 0..250ms peak hold: veil stays 1, sun stays at 86% exposure, lantern lit
-    const fHold = brandIntroFrame(0.15);
+    // During 0..PEAK_HOLD_SEC (900ms) peak hold: veil stays 1, sun stays at 86% exposure, lantern lit
+    const fHold = brandIntroFrame(PEAK_HOLD_SEC * 0.5);
+    expect(fHold.phase).toBe("P2");
     expect(fHold.veil).toBe(1);
     expect(fHold.sunExposure).toBeCloseTo(SUN_PEAK_EXPOSURE, 4);
     expect(fHold.lanternOpacity).toBe(1);
     expect(fHold.firstLightWashOpacity).toBe(0);
 
-    // At 250 + 300 = 550ms: lockup & sun faded, sun held steady at peak position, veil still fading
-    const f550 = brandIntroFrame(0.55);
-    expect(f550.settled).toBe(true);
-    expect(f550.glyphOpacity).toBeCloseTo(0, 4);
-    expect(f550.openOpacity).toBeCloseTo(0, 4);
-    expect(f550.sunOpacity).toBeCloseTo(0, 4);
-    expect(f550.sunTranslateY).toBeCloseTo(peakTranslateY, 3);
-    expect(f550.veil).toBeGreaterThan(0.1);
-    expect(f550.firstLightWashOpacity).toBeGreaterThan(0);
+    // At PEAK_HOLD_SEC + WORDMARK_FADE_SEC (900 + 300 = 1200ms, +1ms past IEEE-754 boundary): lockup & sun faded, sun held steady at peak position, veil still fading
+    const fWordmarkDone = brandIntroFrame(PEAK_HOLD_SEC + WORDMARK_FADE_SEC + 0.001);
+    expect(fWordmarkDone.phase).toBe("P3");
+    expect(fWordmarkDone.settled).toBe(true);
+    expect(fWordmarkDone.glyphOpacity).toBeCloseTo(0, 4);
+    expect(fWordmarkDone.openOpacity).toBeCloseTo(0, 4);
+    expect(fWordmarkDone.sunOpacity).toBeCloseTo(0, 4);
+    expect(fWordmarkDone.sunTranslateY).toBeCloseTo(peakTranslateY, 3);
+    expect(fWordmarkDone.veil).toBeGreaterThan(0.1);
+    expect(fWordmarkDone.firstLightWashOpacity).toBeGreaterThan(0);
 
-    // At 250 + 700 = 950ms: veil completely dissolved
-    const f950 = brandIntroFrame(0.95);
-    expect(f950.phase).toBe("P4");
-    expect(f950.veil).toBeCloseTo(0, 4);
-    expect(f950.done).toBe(true);
+    // At PEAK_HOLD_SEC + VEIL_REVEAL_SEC (900 + 700 = 1600ms): veil completely dissolved
+    const fDone = brandIntroFrame(PEAK_HOLD_SEC + VEIL_REVEAL_SEC);
+    expect(fDone.phase).toBe("P4");
+    expect(fDone.veil).toBeCloseTo(0, 4);
+    expect(fDone.done).toBe(true);
   });
 
   it("is 100% pure deterministic and honors prefers-reduced-motion with zero sun motion and 220ms fade (Gate B9)", () => {
@@ -165,13 +168,15 @@ describe("Sprint 6 §3 rising-sun choreography (brandIntroFrame)", () => {
 });
 
 describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets invariants", () => {
-  it("matches v{major} of viewer/package.json and has zero v11 or open ERiDU on loading screen (Gate B11)", () => {
+  it("matches v{major} / v{version} of viewer/package.json and has zero v11 or malformed Open ERiDU casing (Gate B11)", () => {
     const major = pkg.version.split(".")[0];
     const expectedVersion = `v${major}`;
+    const expectedFullVersion = `v${pkg.version}`;
     expect(PROJECT_ERIDU_VERSION).toBe(expectedVersion);
 
-    expect(indexHtmlRaw).toContain(`<title>Project ERiDU ${expectedVersion} — Open Eridu</title>`);
-    expect(indexHtmlRaw).toContain(`content="Project ERiDU ${expectedVersion} city on Open Eridu"`);
+    expect(indexHtmlRaw).toContain(`<title>Open ERiDU · Project ERiDU ${expectedFullVersion}</title>`);
+    expect(indexHtmlRaw).toContain(`<span class="arrival-scale">Open ERiDU · Project ERiDU ${expectedFullVersion}</span>`);
+    expect(indexHtmlRaw).toContain(`content="Project ERiDU ${expectedFullVersion} coastal city observatory on Open ERiDU"`);
     expect(indexHtmlRaw).not.toContain('id="version-stamp"');
     expect(indexHtmlRaw).not.toMatch(/\bv11\b/);
     expect(indexHtmlRaw).not.toMatch(/open ERiDU|OpenERiDU|OpenEridu/);
@@ -185,7 +190,6 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     const canonicalProjectTransform = 'transform="translate(224.3 9.3) scale(0.84)"';
     expect(indexHtmlRaw).toContain(canonicalProjectTransform);
     expect(projectLogoSvgRaw).toContain(canonicalProjectTransform);
-    expect(homeDoorRaw).toContain(canonicalProjectTransform);
     expect(episodePlayerRaw).toContain(canonicalProjectTransform);
     expect(cinemaBrandOverlayRaw).toContain(canonicalProjectTransform);
     expect(BRAND_LOGO_VIEWBOX.height).toBe(496);

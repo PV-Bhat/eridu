@@ -381,6 +381,9 @@ interface LabelPlacement {
   shortName: string;
   x: number;
   y: number;
+  anchorX: number;
+  anchorY: number;
+  needsLeader: boolean;
   color: string;
 }
 
@@ -388,7 +391,7 @@ function resolveEndLabelCollisions(
   items: readonly LabelPlacement[],
   minY: number,
   maxY: number,
-  minGap = 12.5,
+  minGap = 14,
 ): LabelPlacement[] {
   const sorted = [...items].sort((a, b) => a.y - b.y);
   for (let i = 1; i < sorted.length; i++) {
@@ -446,7 +449,7 @@ export function ScalingCurveSvg({
   const W = 720;
   const H = 340;
   const padL = 56;
-  const padR = 96;
+  const padR = 112;
   const padT = 22;
   const padB = 40;
   const plotW = W - padL - padR;
@@ -497,15 +500,20 @@ export function ScalingCurveSvg({
     for (const { series, style } of styledSeries) {
       const last = series.points[series.points.length - 1];
       if (!last) continue;
+      const anchorX = xOfN(last.n) + 4;
+      const anchorY = yOfVal(valOf(last));
       raw.push({
         modelKey: series.modelKey,
         shortName: series.shortName,
-        x: xOfN(last.n) + 9,
-        y: yOfVal(valOf(last)),
+        x: padL + plotW + 10,
+        y: anchorY,
+        anchorX,
+        anchorY,
+        needsLeader: last.n < 20,
         color: style.color,
       });
     }
-    return resolveEndLabelCollisions(raw, padT + 8, padT + plotH - 6);
+    return resolveEndLabelCollisions(raw, padT + 8, padT + plotH - 6, 14);
   }, [styledSeries, metric, minPow, maxPow]);
 
   const framingTabs: ReadonlyArray<{ id: EvalFramingFilter; label: string }> = [
@@ -546,7 +554,13 @@ export function ScalingCurveSvg({
           </div>
           <h3 class="rf-title">Does a larger swarm build a richer city?</h3>
           <p class="rf-subtitle">
-            Median Day 100 score across team sizes on log–log axes. Vertical hairlines mark seed spread; click any node to open its median city.
+            Median Day 100 city wealth across team sizes. Vertical hairlines mark seed spread; click any node to open its median city.{" "}
+            <span class="rf-log-note" tabIndex={0}>
+              Why 10x steps?
+              <span class="rf-log-note-tip" role="tooltip">
+                Scores run from thousands to millions. On a normal scale, the small cities would vanish.
+              </span>
+            </span>
           </p>
         </div>
 
@@ -659,7 +673,7 @@ export function ScalingCurveSvg({
             text-anchor="middle"
             class="rf-axis-label"
           >
-            Team size N (log scale)
+            Agents in the city
           </text>
           <text
             x={14}
@@ -668,7 +682,9 @@ export function ScalingCurveSvg({
             transform={`rotate(-90 14 ${(padT + plotH / 2).toFixed(1)})`}
             class="rf-axis-label"
           >
-            {metric === "total" ? "Day 100 score (log)" : "Per-agent score (log)"}
+            {metric === "total"
+              ? "City wealth on Day 100 · each gridline is 10x more"
+              : "Wealth per agent · each gridline is 10x more"}
           </text>
 
           {/* Series lines & seed spread whiskers */}
@@ -729,34 +745,48 @@ export function ScalingCurveSvg({
             const isDimmed = activeModel !== null && activeModel !== lbl.modelKey;
             const togglePin = () => setPinnedModel((cur) => (cur === lbl.modelKey ? null : lbl.modelKey));
             return (
-              <text
-                key={`lbl-${lbl.modelKey}`}
-                x={lbl.x}
-                y={lbl.y + 3}
-                role="button"
-                tabIndex={0}
-                aria-pressed={isPinned}
-                aria-label={`${isPinned ? "Unpin" : "Highlight"} ${lbl.modelKey}`}
-                data-testid="scaling-legend-item"
-                data-model={lbl.modelKey}
-                class={"rf-end-label rf-end-label--interactive" + (isHighlighted ? " is-active" : "")}
-                fill={lbl.color}
-                font-weight={isHighlighted ? 700 : 500}
-                opacity={isDimmed ? 0.22 : 1}
-                onMouseEnter={() => setHoveredModel(lbl.modelKey)}
-                onMouseLeave={() => setHoveredModel(null)}
-                onFocus={() => setHoveredModel(lbl.modelKey)}
-                onBlur={() => setHoveredModel((cur) => (cur === lbl.modelKey ? null : cur))}
-                onClick={togglePin}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    togglePin();
-                  }
-                }}
-              >
-                {lbl.shortName}
-              </text>
+              <g key={`lbl-${lbl.modelKey}`}>
+                {lbl.needsLeader && (
+                  <line
+                    x1={lbl.anchorX}
+                    y1={lbl.anchorY}
+                    x2={padL + plotW + 6}
+                    y2={lbl.y}
+                    stroke={lbl.color}
+                    stroke-width="1"
+                    stroke-dasharray="2.5 2.5"
+                    stroke-opacity={isDimmed ? 0.14 : isHighlighted ? 0.8 : 0.45}
+                    pointer-events="none"
+                  />
+                )}
+                <text
+                  x={lbl.x}
+                  y={lbl.y + 3}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isPinned}
+                  aria-label={`${isPinned ? "Unpin" : "Highlight"} ${lbl.modelKey}`}
+                  data-testid="scaling-legend-item"
+                  data-model={lbl.modelKey}
+                  class={"rf-end-label rf-end-label--interactive" + (isHighlighted ? " is-active" : "")}
+                  fill={lbl.color}
+                  font-weight={isHighlighted ? 700 : 500}
+                  opacity={isDimmed ? 0.22 : 1}
+                  onMouseEnter={() => setHoveredModel(lbl.modelKey)}
+                  onMouseLeave={() => setHoveredModel(null)}
+                  onFocus={() => setHoveredModel(lbl.modelKey)}
+                  onBlur={() => setHoveredModel((cur) => (cur === lbl.modelKey ? null : cur))}
+                  onClick={togglePin}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      togglePin();
+                    }
+                  }}
+                >
+                  {lbl.shortName}
+                </text>
+              </g>
             );
           })}
 

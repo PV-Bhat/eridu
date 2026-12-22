@@ -217,7 +217,8 @@ export function splitCaptionSubCues(
     return [{ id: caption.id, text: clean, startLocalSec: startSec, endLocalSec: endSec, quote: caption.quote }];
   }
 
-  const sentences = clean.match(/[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$/g)?.map((s) => s.trim()).filter(Boolean) ?? [clean];
+  const sentences = clean.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  if (sentences.length === 0) sentences.push(clean);
   const atoms: string[] = [];
   for (const sentence of sentences) {
     if (wrapsWithinTwoLines(sentence, maxCharsPerLine, maxLines)) {
@@ -848,6 +849,33 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
         </div>
       </div>
 
+      {/* Persistent Episode Context Pills: Model Identity + Stage Beat Counter + Act II Honesty Notice */}
+      {!isEnded && !isSteppedInside && (
+        <div class="ep-stage-badges" data-testid="episode-stage-badges">
+          <span class="ep-model-badge" data-testid="episode-model-badge">
+            {manifest.model.display} × 20
+          </span>
+          {state.shot?.stageCues?.roleGroups && (
+            <span class="ep-cue-badge" data-testid="episode-role-split-badge">
+              11 Bricks · 5 Cloth · 4 Timber · 0 Bread
+            </span>
+          )}
+          {state.shot?.stageCues?.publicWorks && state.shot.stageCues.publicWorks.length > 0 && (
+            <span class="ep-cue-badge ep-cue-badge--works" data-testid="episode-public-works-badge">
+              Public work {state.shot.stageCues.publicWorks.length} of 5
+              {state.shot.stageCues.activePublicWork
+                ? ` · ${state.shot.stageCues.activePublicWork.replace(/_/g, " ")}`
+                : ""}
+            </span>
+          )}
+          {state.act === 2 && (
+            <span class="ep-honesty-badge" data-testid="episode-act2-honesty-badge">
+              City shown as it stood on Day 100. After that, only the score was recorded.
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Evidence Strip — bottom-right above lower ink bar (<= 3 hairline mono chips) */}
       {!isEnded && visibleEvidence.length > 0 && (
         <div
@@ -863,12 +891,12 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
               class="ep-evidence-chip"
               data-testid={`evidence-chip-${ev.id}`}
               data-evidence-id={ev.id}
-              title={`${ev.label} · ${ev.value} — Open Day ${ev.open.day} (${ev.open.lens})`}
+              aria-label={`${ev.label}: ${ev.value}. Open Day ${ev.open.day} (${ev.open.lens})`}
+              title={`${ev.label}: ${ev.value} (Open Day ${ev.open.day})`}
               onClick={() => onStepInside(ev.open)}
             >
               <span class="ep-evidence-chip-label">{ev.label}</span>
-              <span class="ep-evidence-chip-sep" aria-hidden="true">·</span>
-              <span class="ep-evidence-chip-value">{ev.value}</span>
+              <span class="ep-evidence-chip-door" aria-hidden="true">→</span>
             </button>
           ))}
         </div>

@@ -165,10 +165,12 @@ function splitIntoCompliantChunks(text) {
     return [{ text: clean, lines: initial.lines }];
   }
 
-  // Split at sentence boundaries first
-  const sentences = (clean.match(/[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$/g) || [clean])
+  // Split at sentence boundaries first (never split inside decimals like 6.2 or 851.68)
+  const sentences = clean
+    .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
+  if (sentences.length === 0) sentences.push(clean);
 
   // If any individual sentence still exceeds 2 × 46, break at clause or phrase/word boundaries
   const atoms = [];

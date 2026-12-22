@@ -24,7 +24,8 @@ import { ExpandingDock } from "./ui/expanding-dock";
 import { publishSafeArea } from "./ui/safe-area";
 import { RosterGallery } from "./cards/roster-gallery";
 import { FocusedPlayerCard } from "./cards/player-card";
-import { HomeDoor, WatchRoom, ResumeEpisode, type HomeWorldCard } from "./platform/home-door";
+import { HomeDoor, WatchRoom, ResumeEpisode, type HomeWorldCard, type OpenCityRunOptions } from "./platform/home-door";
+import { CuriosityCards, type CuriosityQuest } from "./ui/curiosity-cards";
 import { StudioRoom } from "./platform/screen-switcher";
 import { lazy, Suspense } from "preact/compat";
 import { FEATURE, heroRun, loadPlatformDay } from "./platform/platform-manifest";
@@ -2922,6 +2923,7 @@ function InfoViewLegendCard({
   onStageFlowsChange,
   onToggleSignalChannel,
   onSelectSignalChannelPill,
+  onJumpDay,
   lensStats,
   theme,
 }: {
@@ -2954,6 +2956,7 @@ function InfoViewLegendCard({
   onStageFlowsChange?: (next: StageFlowConfig) => void;
   onToggleSignalChannel?: (ch: import("./trade-pipelines").SignalChannelId) => void;
   onSelectSignalChannelPill?: (channel: "all" | "direct" | "order" | "market" | "trader") => void;
+  onJumpDay?: (day: number) => void;
   lensStats?: LensStats | null;
   theme?: "light" | "dark";
 }) {
@@ -3048,6 +3051,20 @@ function InfoViewLegendCard({
       )}
       {view === "policies" && (
         <div class="obs-legend-body" data-theme={theme}>
+          {(frame?.day ?? 1) <= 1 && (frame?.totalPolicies ?? 0) === 0 && (lensStats?.total ?? 0) === 0 && (
+            <div class="sl-density-row" data-testid="policies-day1-empty">
+              <span>No rules yet. The first ones appear on Day 2.</span>
+              {onJumpDay && (
+                <button
+                  type="button"
+                  class="sl-show-all-btn"
+                  onClick={() => onJumpDay(2)}
+                >
+                  Jump to Day 2
+                </button>
+              )}
+            </div>
+          )}
           {policyWorkedExample && (
             <div class="pl-example">
               <span class="pl-example-meta">
@@ -4928,7 +4945,7 @@ export function PrototypeApp() {
   const lastFolioPageRef = useRef<FolioPage>("citizens");
   const [archiveOpen, setArchiveOpen] = useState(() => screen === "explore" && initMetaRef.current?.panel === "archive");
   const [findingsOpen, setFindingsOpen] = useState(() => screen === "explore" && initMetaRef.current?.panel === "findings");
-  const [figure, setFigure] = useState<number | null>(null);
+  const [figure, setFigure] = useState<number | null>(() => (screen === "research" && entry.figure != null ? entry.figure : null));
   const [atlasSearch, setAtlasSearch] = useState("");
   useFigureDoor(figure, findingsOpen);
   useEffect(() => { if (!archiveOpen) setAtlasSearch(""); }, [archiveOpen]);
@@ -5161,6 +5178,11 @@ export function PrototypeApp() {
     const next = soundscape.toggle();
     setAudioEnabled(next);
     setState((prev) => ({ ...prev, soundFeedback: next }));
+    try {
+      window.localStorage.setItem("eridu.audio.userMuted", next ? "0" : "1");
+    } catch {
+      // ignore storage errors
+    }
   }, []);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     try {
@@ -6474,10 +6496,12 @@ export function PrototypeApp() {
     return platformUrl(url, screen, {
       follow: directorMode === "follow" ? followedSeat : state.selectedSeat,
       beat: beat ?? (entry.day === (effectiveAfterlifeDay ?? frame.day) && entry.run === frame.runName ? entry.beat : null),
-      curtain: state.splitCompare ? state.view : null, ...episode.link,
+      curtain: state.splitCompare ? state.view : null,
+      figure: screen === "research" ? figure : null,
+      ...episode.link,
     });
   }, [
-    screen, frame?.sourceId, episode.link.ch, episode.link.t, episode.link.from, episode.link.beat, directorMode, followedSeat, beat,
+    screen, figure, frame?.sourceId, episode.link.ch, episode.link.t, episode.link.from, episode.link.beat, directorMode, followedSeat, beat,
     frame?.runName,
     frame?.day,
     frame?.isSynthetic,
@@ -7295,6 +7319,19 @@ export function PrototypeApp() {
     soundscape.setAtmosphere(state.atmospherePreset ?? DEFAULT_ATMOSPHERE_PRESET);
     soundscape.setAmbientActive(!loadError && !archiveOpen && (mode === "episode" ? episode.context.playing : true));
   }, [doorReady, screen, effectiveAfterlifeDay != null, state.atmospherePreset, episode.context.playing, loadError, archiveOpen]);
+
+  // Sync warm world ambient MP3 beds with Episode 1 chapter pacing (off outside Watch)
+  useEffect(() => {
+    if (screen !== "watch" || !episode.context.playing) {
+      soundscape.setEpisodeWorldScene("off", 0.9);
+      return;
+    }
+    const ch = episode.context.chapter;
+    if (ch <= 1) soundscape.setEpisodeWorldScene("dawn", 1.2);
+    else if (ch <= 3) soundscape.setEpisodeWorldScene("settlement", 1.4);
+    else if (ch <= 5) soundscape.setEpisodeWorldScene("street", 1.4);
+    else soundscape.setEpisodeWorldScene("sea_only", 1.6);
+  }, [screen, episode.context.playing, episode.context.chapter]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -10043,11 +10080,67 @@ export function PrototypeApp() {
     // Studio preserves live playback and normal speed so users can pan and watch the city develop.
   };
   const showAtlas = () => { navigate("explore"); openArchiveModal(); };
+  const startWatchEpisode = () => {
+    let userMuted = false;
+    try {
+      userMuted = window.localStorage.getItem("eridu.audio.userMuted") === "1";
+    } catch {
+      userMuted = false;
+    }
+    if (!userMuted && !soundscape.isEnabled()) {
+      soundscape.setEnabled(true);
+      setAudioEnabled(true);
+      setState((prev) => ({ ...prev, soundFeedback: true }));
+    }
+    navigate("watch");
+  };
   const openCity = (runId: string) => {
     const run = runs.find(r => r.name === runId || r.id === runId);
     navigate("explore");
     if (run) selectRunOption(run);
     else { setAtlasSearch(runId); openArchiveModal(); }
+  };
+  const openCityWithOptions = (runId: string, opts?: OpenCityRunOptions) => {
+    const targetRun = runs.find((r) => r.id === runId || r.name === runId);
+    if (targetRun && isCorpusOnlyRun(targetRun)) {
+      navigate("explore");
+      setCorpusNotice(
+        `Recorded 3D replay for ${targetRun.name} is archived in the full corpus. Showing benchmark figures or pick a packed 3D city from the archive.`,
+      );
+      return;
+    }
+    const resolved = targetRun ? resolveInitialSource(runsRef.current, targetRun.id) : null;
+    setCorpusNotice(null);
+    navigate("explore");
+    const targetEra = opts?.era ?? (opts?.day != null && opts.day > 100 ? "act2" : "act1");
+    const targetDay = opts?.day ?? 1;
+    setAfterlifeDay(targetEra === "act2" ? Math.max(101, targetDay) : null);
+    setEndOfRun(false);
+    setFocusMessageId(null);
+    const nextLens = (opts?.lens as InfoView | undefined) ?? (targetEra === "act2" ? "score" : "city");
+    selectLens(nextLens);
+    patchState({
+      ...(resolved ? { sourceId: resolved.sourceId } : targetRun ? { sourceId: targetRun.id } : {}),
+      day: Math.max(1, Math.min(100, targetDay)),
+      playing: opts?.day == null || (targetDay === 1 && targetEra === "act1"),
+      speed: 1,
+      view: nextLens,
+      selectedSeat: null,
+      selectedPolicyId: null,
+      selectedBuilding: null,
+      selectedCartId: null,
+    });
+  };
+  const openCuriosityQuest = (quest: CuriosityQuest) => {
+    openCityWithOptions(quest.targetRun, {
+      day: quest.targetDay,
+      era: quest.targetEra,
+      lens: quest.targetLens,
+    });
+    patchState({ playing: false });
+    if (quest.openPanel === "board" || quest.openPanel === "messages") {
+      setEast({ mode: "all", collapsed: false });
+    }
   };
   const studioTool = (open: () => void) => () => { navigate("explore"); open(); };
   useHomeCamera(screen === "home" && !!sceneRef.current, sceneRef, canvasRef,
@@ -10411,7 +10504,7 @@ export function PrototypeApp() {
               onEconomy={() => openEconomyModal(effectiveAfterlifeDay ? "trends" : "overview")}
               onRunSpec={() => setInfoOpen(true)}
               findingsOpen={findingsOpen}
-              displayOpen={railMenu === "display"}
+              displayOpen={railMenu === "settings"}
               open={dockOpen}
               onOpenChange={(nextOpen) => {
                 setDockOpen(nextOpen);
@@ -10427,31 +10520,7 @@ export function PrototypeApp() {
               }}
               theme={theme}
               extraTrigger={!blueprintStudioOpen && !state.cinema ? (
-                <>
-                  <ProclamationScrolls frame={frame} onJumpSeat={jumpToSeat} onOpenScores={() => setScoresOpen(true)} onOpenSignals={() => patchState({ view: "signals" })} />
-                  <button
-                    type="button"
-                    class={"eed-trigger" + (railMenu === "display" ? " is-active" : "")}
-                    aria-expanded={railMenu === "display"}
-                    aria-pressed={railMenu === "display"}
-                    title="Display & atmosphere options"
-                    onClick={() => {
-                      setDockOpen(false);
-                      setHubSection(null);
-                      setSeatDirectoryOpen(false);
-                      setCameraMenu(false);
-                      setRailMenu((m) => (m === "display" ? "none" : "display"));
-                    }}
-                  >
-                    <svg class="eed-trigger-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
-                      <circle cx="5.5" cy="4.5" r="1.4" fill="var(--surface)" />
-                      <circle cx="10.5" cy="8" r="1.4" fill="var(--surface)" />
-                      <circle cx="7" cy="11.5" r="1.4" fill="var(--surface)" />
-                    </svg>
-                    <span>Display</span>
-                  </button>
-                </>
+                <ProclamationScrolls frame={frame} onJumpSeat={jumpToSeat} onOpenScores={() => setScoresOpen(true)} onOpenSignals={() => patchState({ view: "signals" })} />
               ) : null}
               onSelectView={(v) => {
                 setHubSection(null);
@@ -10484,8 +10553,8 @@ export function PrototypeApp() {
                 setSeatDirectoryOpen(false);
                 setCameraMenu(false);
                 setRailMenu((m) => {
-                  const next = m === "display" ? "none" : "display";
-                  if (next === "display" && viewport.w < 900) {
+                  const next = m === "settings" ? "none" : "settings";
+                  if (next === "settings" && viewport.w < 900) {
                     setEast((e) => (e.mode ? { ...e, collapsed: true } : e));
                   }
                   return next;
@@ -10531,14 +10600,14 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Display-only popover (left Explore bar next to Scrolls) OR Full Settings panel (top-right Settings) */}
+          {/* Unified Settings panel (Look first, anchored top-right) */}
           {(railMenu === "display" || railMenu === "settings") && (() => {
             const cStats = getGameCacheStats();
             void cacheResetTick;
             const cacheSummary = `Cached ${cStats.writes} · Hits ${cStats.l3MemoryHits + cStats.l2IndexedDbHits + cStats.l1ServerHits}`;
             return (
               <DisplaySettings
-                mode={railMenu === "settings" ? "settings" : "display"}
+                mode="settings"
                 state={state}
                 patch={patchState}
                 saved={displaySaved}
@@ -10547,7 +10616,7 @@ export function PrototypeApp() {
                 setWeather={setWeather}
                 getFps={() => liveFpsRef.current}
                 close={() => setRailMenu("none")}
-                extras={railMenu === "settings" ? {
+                extras={{
                   theme,
                   onToggleTheme: toggleTheme,
                   audioEnabled,
@@ -10577,7 +10646,7 @@ export function PrototypeApp() {
                     clearResearchDayCache();
                     setCacheResetTick((t) => t + 1);
                   },
-                } : undefined}
+                }}
               />
             );
           })()}
@@ -11182,25 +11251,18 @@ export function PrototypeApp() {
               }
               return picked;
             })()}
-            onDiveWorld={(runId) => {
-              const targetRun = runs.find((r) => r.id === runId || r.name === runId);
-              const resolved = targetRun ? resolveInitialSource(runsRef.current, targetRun.id) : null;
-              navigate("explore");
-              setAfterlifeDay(null);
-              setEndOfRun(false);
-              setFocusMessageId(null);
-              patchState({
-                ...(resolved ? { sourceId: resolved.sourceId } : targetRun ? { sourceId: targetRun.id } : {}),
-                day: 1,
-                playing: true,
-                speed: 1,
-                view: "city",
-                selectedSeat: null,
-                selectedPolicyId: null,
-                selectedBuilding: null,
-                selectedCartId: null,
-              });
+            onDiveWorld={(runId) => openCityWithOptions(runId, { day: 1, era: "act1", lens: "city" })}
+            onOpenCityRun={openCityWithOptions}
+            onWatchEpisode={startWatchEpisode}
+            onOpenFindings={(fig) => {
+              navigate("research");
+              if (fig != null) setFigure(fig);
             }}
+            onOpenExports={() => {
+              navigate("research");
+              openFindingsModal();
+            }}
+            onOpenStudio={() => navigate("studio")}
             poolTotal={
               runs.length > 0
                 ? runs.filter((r) => {
@@ -11217,6 +11279,9 @@ export function PrototypeApp() {
           {screen === "explore" && !archiveOpen && !findingsOpen && !scoresOpen && !hubSection &&
             <ResumeEpisode room={episode} navigate={navigate}/>}
           {screen === "research" && !findingsOpen && <Suspense fallback={null}><LazyResearchScreen theme={theme}
+            focusFigure={figure}
+            onWatchEpisode={startWatchEpisode}
+            onOpenLanding={() => navigate("home")}
             onOpenFigure={chapter => { setFigure(chapter); openFindingsModal(); }}
             onOpenModelCities={model => { setAtlasSearch(model); showAtlas(); }}
             onOpenRun={openCity}
@@ -11226,6 +11291,7 @@ export function PrototypeApp() {
             onClose={shareOpen ? undefined : () => navigate("explore")}
             onResearchEnter={() => frameResearchCamera(sceneRef.current)}/></Suspense>}
           {screen === "studio" && !state.cinema && <StudioRoom camera={sceneRef.current}
+            onOpenRunPair={(runA, runB) => { openCity(runA); setSelectedRivalId(runs.find(r => r.name === runB || r.id === runB)?.id ?? null); setProductionOpen(true); }}
             shot={{ runId: frame?.sourceId, day: effectiveAfterlifeDay ?? frame?.day, era: effectiveAfterlifeDay == null ? "Act I" : "Act II",
               cityLabel: frame?.runName, atmosphere: state.atmospherePreset, lens: state.view, activeLens: state.view,
               selectedAgent: state.selectedSeat, selectedAgentLabel: state.selectedSeat ? agentName(state.selectedSeat) : null, cameraPreset: state.zoom }}
@@ -11233,10 +11299,20 @@ export function PrototypeApp() {
               playing: state.playing,
               speed: state.speed,
               day: effectiveAfterlifeDay ?? frame?.day ?? state.day,
-              totalDays: frame?.totalDays ?? FEATURE.day,
+              totalDays:
+                effectiveAfterlifeDay != null
+                  ? Math.max(400, afterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 400)
+                  : (frame?.totalDays ?? FEATURE.day),
               onTogglePlay: togglePlayback,
               onSetSpeed: (sp) => patchState({ speed: sp }),
               onStepDay: (delta) => {
+                if (effectiveAfterlifeDay != null) {
+                  const maxA2 = Math.max(400, afterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 400);
+                  const nextA2 = Math.max(101, Math.min(maxA2, effectiveAfterlifeDay + delta));
+                  setAfterlifeDay(nextA2);
+                  patchState({ playing: false });
+                  return;
+                }
                 const total = Math.max(1, frame?.totalDays ?? state.day);
                 const nextDay = Math.max(1, Math.min(total, state.day + delta));
                 setAfterlifeDay(null);
@@ -11305,9 +11381,10 @@ export function PrototypeApp() {
             </div>
           )}
 
-          {/* Sprint 8 Owner Upgrade: Left-Hand Visual Chronicle Feed (replaces old tiny bottom-left notifications) */}
+          {/* Sprint 8 Owner Upgrade: Left-Hand Visual Chronicle Feed (starts folded so Explore opens calm) */}
           {!outsideExplore && !lastThoughtState && folioPage === null && !archiveOpen && !findingsOpen && !scoresOpen && !blueprintStudioOpen && (
             <ChronicleFeed
+              defaultMinimized={true}
               events={chronicleEvents}
               currentDay={effectiveAfterlifeDay ?? frame?.day ?? state.day}
               theme={theme}
@@ -11445,6 +11522,52 @@ export function PrototypeApp() {
             const filterSummary =
               activeLensId === "custom" ? describeCustomFilterSummary(customFilter) : activeLensLabel;
             return (
+              <>
+              {frame && state.view === "trade" && !showSouthLegend && !archiveOpen && !findingsOpen && !scoresOpen && !blueprintStudioOpen && (
+                <button
+                  type="button"
+                  class="trade-building-key"
+                  data-testid="trade-building-key"
+                  onClick={() => setLegendFilter((prev) => ({ ...prev, legendOpen: true }))}
+                  title="District roof tint key (click to open full Trade legend)"
+                >
+                  <span class="trade-key-label">Buildings:</span>
+                  <span class="trade-key-item"><i style="background:#2d8a7e" />Exporter</span>
+                  <span class="trade-key-item"><i style="background:#c85a32" />Importer</span>
+                  <span class="trade-key-item"><i style="background:#6b7db3" />Balanced</span>
+                  <span class="trade-key-item"><i style="background:#d8cfc4" />Quiet</span>
+                </button>
+              )}
+              {frame && effectiveAfterlifeDay != null && !archiveOpen && !findingsOpen && !scoresOpen && !blueprintStudioOpen && (
+                <div class="explore-act2-honesty" data-testid="explore-act2-honesty" role="note">
+                  City shown as it stood on Day 100. After that, only the score was recorded.
+                </div>
+              )}
+              {frame && (
+                <CuriosityCards
+                  visible={
+                    !archiveOpen &&
+                    !findingsOpen &&
+                    !scoresOpen &&
+                    !blueprintStudioOpen &&
+                    hubSection === null &&
+                    !seatDirectoryOpen &&
+                    !productionOpen &&
+                    !showSouthLegend &&
+                    !episode.inside &&
+                    !storyActive &&
+                    railMenu === "none"
+                  }
+                  runtime={{
+                    runName: frame.runName,
+                    day: effectiveAfterlifeDay ?? frame.day,
+                    era: effectiveAfterlifeDay != null ? "act2" : "act1",
+                    selectedSeat: state.selectedSeat,
+                    lens: state.view,
+                  }}
+                  onShowQuest={openCuriosityQuest}
+                />
+              )}
               <SouthDockLayout legendOpen={showSouthLegend} theme={theme}>
                 <SouthLegendDrawer
                   open={showSouthLegend}
@@ -11465,6 +11588,7 @@ export function PrototypeApp() {
                       frame,
                       scoreMultiplier: effectiveAfterlifeDay != null && machineDisplay.multVsD100 != null ? machineDisplay.multVsD100 : 1,
                       scoreScale,
+                      isAct2: effectiveAfterlifeDay != null,
                     }}
                     view={activeLensId}
                     policyMetric={state.policyMetric}
@@ -11500,6 +11624,10 @@ export function PrototypeApp() {
                     onToggleSignalChannel={(ch) => {
                       const prev = state.signalChannels ?? {};
                       patchState({ signalChannels: { ...prev, [ch]: prev[ch] === false } });
+                    }}
+                    onJumpDay={(d) => {
+                      setAfterlifeDay(null);
+                      patchState({ day: d, playing: false });
                     }}
                     onSelectSignalChannelPill={(channel) => {
                       if (channel === "all") {
@@ -11724,6 +11852,7 @@ export function PrototypeApp() {
                 resetKey={`${state.view}|${scoresOpen ? 1 : 0}|${archiveOpen ? 1 : 0}|${findingsOpen ? 1 : 0}|${state.cinema ? 1 : 0}`}
               />
               </SouthDockLayout>
+              </>
             );
           })()}
 

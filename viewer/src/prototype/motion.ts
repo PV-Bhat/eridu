@@ -735,6 +735,8 @@ interface ActiveCart {
   laneOffset: number;
   /** Vivid data-viz Trade-lens route color (kept intact for Trade vector overlays). */
   goodColorHex: number;
+  /** Shared by the chassis, contact shadow and picking capsule. */
+  visualScale: number;
   /** Recorded convoy prominence tier (`routine` | `major` | `monument`). */
   convoyTier: ShipmentConvoyTier;
   worldX: number;
@@ -1566,6 +1568,9 @@ interface LeveledCartPool {
   });
   const loads = new Map<Freight,InstancedMesh>();
   const loadMatrix = new Matrix4();
+  // The imperial wagon has an exposed rear chest. Smaller Roman carts already
+  // carry sculpted sacks and amphorae or have an enclosed linen canopy.
+  const rearChest = new Matrix4().makeScale(0.94, 1, 0.94).setPosition(0, 0.98, -2.61);
   function loadFor(good:string) {
     const kind = freightFor(good);
     let load=loads.get(kind);
@@ -2953,6 +2958,7 @@ interface LeveledCartPool {
         escapeTimer: 0,
         laneOffset: lane,
         goodColorHex: commodityHexFor(trip.good, 0xf59e0b),
+        visualScale: 1,
         convoyTier: classifyShipmentConvoy(trip, frame, majorShipmentThreshold),
         worldX: sample.x,
         worldY: roadElevationAt(sample.x, sample.z),
@@ -4432,10 +4438,12 @@ interface LeveledCartPool {
     syncWalkerMeshes();
   }
 
-  /** Gentle far-zoom scale lift so carts stay legible in District/Wide views while locking millimeter-exact to rails at Street zoom! */
   function cartZoomScaleLift(): number {
-    const altT = Math.max(0, Math.min(1, (currentAltitude - 75) / 140));
-    return 1.0 + altT * 0.28;
+    // Keep rail wheels aligned at street level. Trade needs readable wagons even
+    // on the low approach to the bridge in the Day 45 shot.
+    const wide = Math.max(0, Math.min(1, (currentAltitude - 20) / 100));
+    if (conduitView === "trade") return 1.6 + 0.05 * wide;
+    return 1 + wide * (isClassicStyle() ? 0.34 : 0.22);
   }
 
   /** Sync the single instanced soft contact-shadow pool beneath ALL visible carts, riders & walkers (ZERO ghost baked shadows!). */
@@ -4453,14 +4461,15 @@ interface LeveledCartPool {
       const asset = leveledCartSet.get(c.cartLevel);
       _pos.set(c.worldX, roadElevationAt(c.worldX, c.worldZ) + 0.025, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
-      _scale.set(asset.shadowScale[0]*zoomLift*1.35,1,asset.shadowScale[1]*zoomLift*1.18);
+      _scale.set(asset.shadowScale[0]*c.visualScale*1.35,1,asset.shadowScale[1]*c.visualScale*1.18);
       _mat4.compose(_pos, _quat, _scale);
       contactShadowMesh.setMatrixAt(idx++, _mat4);
       // The soft chassis penumbra is complemented by small, denser
       // contacts exactly where the wheel rims meet the relief.
       if(currentAltitude<48){
-        const scale=(selectedCartId===c.trip.id?1.24:.94)*zoomLift;
-        for(const axle of asset.wheelAxles)for(const side of [-1,1]){
+        const scale = c.visualScale;
+        const axles = isClassicStyle() ? romanConvoys[c.cartLevel - 1]!.wheelAxles : asset.wheelAxles;
+        for(const axle of axles)for(const side of [-1,1]){
           _wheelOffset.set(side*axle.halfTrack*scale,0,axle.z*scale).applyQuaternion(_quat);
           const x=c.worldX+_wheelOffset.x,z=c.worldZ+_wheelOffset.z;
           _pos.set(x,roadElevationAt(x,z)+.024,z);
@@ -4586,8 +4595,8 @@ interface LeveledCartPool {
             : baseY > 0.12
               ? 1 + (convoySpec.scaleMult - 1) * 0.5
               : convoySpec.scaleMult;
-      // `0.94×` at street close-up locks L9/L10 rail wheels (`±0.583u`) squarely onto the 3D brass rails; gentle far-zoom lift preserves wide-shot readability!
-      const sc = (baseY>.12 ? .94 : (isSel ? 1.24 : 0.94) * zoomLift) * tierScale;
+      const sc = (isSel ? 1.24 : 0.94) * zoomLift * tierScale;
+      c.visualScale = sc;
       _pos.set(c.worldX, y, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
       if (pitchRad !== 0) {
@@ -4607,6 +4616,10 @@ interface LeveledCartPool {
         // Keep warm sunlit cedar, linen canopy & natural draft-animal colors (no cold blue-steel locomotive tint!).
         _convoyBodyCol.setHex(c.convoyTier === "monument" ? 0xfff0d4 : 0xffffff);
         _convoyMetalCol.setHex(c.convoyTier === "routine" ? 0xffffff : 0xffe6b8);
+        if (conduitView === "trade") {
+          _convoyBodyCol.multiplyScalar(1.34);
+          _convoyMetalCol.multiplyScalar(1.18);
+        }
         _convoyEmissiveCol.copy(_white);
       } else if (c.convoyTier === "monument") {
         _convoyBodyCol.copy(_monumentBodyTint);
@@ -4630,9 +4643,9 @@ interface LeveledCartPool {
         loadMatrix.makeScale(pulse, pulse, pulse).setPosition(_pos);
         convoyLanternMesh.setMatrixAt(lanternIdx++, loadMatrix);
       }
-      if (!classic) {
-        const load=loadFor(c.trip.good);
-        load.setMatrixAt(load.count++,loadMatrix.multiplyMatrices(_mat4,pool.mount));
+      if (!classic || c.cartLevel >= 9) {
+        const load = loadFor(c.trip.good);
+        load.setMatrixAt(load.count++, loadMatrix.multiplyMatrices(_mat4, classic ? rearChest : pool.mount));
       }
       if (!classic && pool.emissive) {
         pool.emissive.setMatrixAt(idx, _mat4);
@@ -4722,7 +4735,7 @@ interface LeveledCartPool {
 
     const classicNow = isClassicStyle();
     for(const load of loads.values()){
-      load.visible=!classicNow && load.count>0 && !analysisHideTraffic && currentAltitude<245;
+      load.visible = vehiclesVisible() && load.count > 0;
       if (load.visible) load.instanceMatrix.needsUpdate=true;
     }
     wheelSpokeMesh.visible = showWheels && wheelIdx > 0;
@@ -4748,7 +4761,7 @@ interface LeveledCartPool {
       cartRingMesh.visible = false;
     }
 
-    const showPoolVehicles = cartsEnabled && !analysisHideTraffic && currentAltitude < 245;
+    const showPoolVehicles = vehiclesVisible();
     for (let lvlIdx = 0; lvlIdx < MAX_CART_LEVEL; lvlIdx++) {
       const pool = leveledCartPools[lvlIdx]!;
       const cnt = _levelCounts[lvlIdx]!;
@@ -4844,7 +4857,7 @@ interface LeveledCartPool {
         cartRingMesh.visible = !hudHidden;
       }
     }
-    const showRiderVehicles = cartsEnabled && !analysisHideTraffic && currentAltitude < 245;
+    const showRiderVehicles = vehiclesVisible();
     const prevCnt = giftRiderPool.body.count;
     giftRiderPool.body.count = cnt;
     giftRiderPool.body.visible = showRiderVehicles && cnt > 0;
@@ -6599,7 +6612,7 @@ interface LeveledCartPool {
       signalBerthBollardMesh.visible = showSigMeshes && signalBerthBollardMesh.count > 0;
       signalSquarePacketMesh.visible = showSigMeshes && signalSquarePacketMesh.count > 0;
     } else {
-      tradePipelines.setFlowOpacity?.(1);
+      tradePipelines.setFlowOpacity?.(conduitView === "trade" ? 0.20 : 1);
       vectorSegMat.opacity = 0.84;
       vectorArrowMat.opacity = 0.96;
     }
@@ -6609,21 +6622,25 @@ interface LeveledCartPool {
     lastOverlayState = state;
     const cartSelChanged = selectedCartId !== state.selectedCartId;
     selectedCartId = state.selectedCartId;
-    if (cartSelChanged && cachedFrame) {
-      syncCartMeshes();
-      syncGiftRiderMeshes();
-    }
     if (!cachedGraph || !cachedFrame) return;
     lastSignalsEdgesTotal = cachedFrame.signalEdges.length;
     lastSignalsEdgesDrawn = 0;
     overlayRouteCounter = 0;
 
     const view = viewOverride ?? state.view;
-    if (conduitView !== view) {
+    const viewChanged = conduitView !== view;
+    if (viewChanged) {
       conduitView = view;
       syncMachineConduits(false);
       applyRoadAppearanceAndLodVisibility();
     }
+    if (viewChanged || cartSelChanged) {
+      syncCartMeshes();
+      syncGiftRiderMeshes();
+      syncContactShadows();
+    }
+    // Only the rendered strip narrows. Pipeline pick geometry keeps its full road tolerance.
+    tradePipelines.setWidthScale?.(view === "trade" ? 0.52 : activeRenderTier === "cinema_4k" ? 2 : 1);
     const segs: OverlaySegment[] = [];
     const arrows: OverlayArrow[] = [];
     animatedArrowTracks.length = 0;
@@ -6736,7 +6753,7 @@ interface LeveledCartPool {
     }
 
     const layers=view==="custom" ? state.layers??defaults : null;
-    inkOverlayBridge?.onOverlayState?.(state, view, cachedGraph, cachedFrame);
+    syncInkOverlay(state, view);
     if (state.stageFlows) {
       stageFlowConfig = {
         mask: state.stageFlows.mask,
@@ -7014,17 +7031,26 @@ interface LeveledCartPool {
     hoveredHexOutline.visible = !hudHidden;
   }
 
+  function syncInkOverlay(state: ObservatoryState, view: InfoView) {
+    inkOverlayBridge?.onOverlayState?.(hudHidden ? { ...state, hideHud: true } : state, view, cachedGraph, cachedFrame);
+  }
+
   function setHideHud(hidden: boolean) {
     if (hudHidden === hidden) return;
     hudHidden = hidden;
+    if (lastOverlayState) syncInkOverlay(lastOverlayState, conduitView);
     selectedHexOutline.visible = selectedHexDesiredVisible && !hudHidden;
     hoveredHexOutline.visible = hoveredHexDesiredVisible && !hudHidden;
     cartRingMesh.visible = cartRingDesiredVisible && !hudHidden;
   }
 
+  function vehiclesVisible() {
+    return cartsEnabled && !analysisHideTraffic && currentAltitude < 245;
+  }
+
   function applyDynamicVisibility() {
     // Cohesive resolution transitions: walkers smooth out at `WALKER_CULL_ALT` (112u), carts stay visible across District/Wide (`< 245u`)!
-    const showVehicles = cartsEnabled && !analysisHideTraffic && currentAltitude < 245;
+    const showVehicles = vehiclesVisible();
     const showWalkers = !analysisHideTraffic && currentAltitude < WALKER_CULL_ALT;
     const changed = showVehicles !== lastVisVehicles || showWalkers !== lastVisWalkers;
     lastVisVehicles = showVehicles;
@@ -7036,7 +7062,7 @@ interface LeveledCartPool {
       pool.metal.visible = showVehicles && pool.metal.count > 0;
       if (pool.emissive) pool.emissive.visible = !classicNow && showVehicles && pool.emissive.count > 0;
     }
-    for (const load of loads.values()) load.visible = !classicNow && showVehicles && load.count > 0;
+    for (const load of loads.values()) load.visible = showVehicles && load.count > 0;
     if (!showVehicles) {
       steamPuffMesh.visible = false;
       wheelSpokeMesh.visible = false;
@@ -7059,7 +7085,7 @@ interface LeveledCartPool {
     if (!showVehicles) {
       cartRingDesiredVisible = false;
       cartRingMesh.visible = false;
-    } else if (conduitView === "city") {
+    } else {
       // Skip redundant GPU cart matrix re-uploads on every tiny orbit/zoom tick while paused unless visibility or zoom-lift meaningfully changed!
       const zoomLiftNow = cartZoomScaleLift();
       if (changed || Math.abs(zoomLiftNow - lastUploadedCartZoomLift) > 0.008) {
@@ -7246,7 +7272,6 @@ interface LeveledCartPool {
   function setRenderTier(tier: "interactive" | "studio" | "cinema_4k") {
     if (activeRenderTier === tier) return;
     activeRenderTier = tier;
-    tradePipelines.setWidthScale?.(tier === "cinema_4k" ? 2.0 : 1.0);
     if (lastOverlayState && cachedGraph && cachedFrame) {
       updateOverlay(lastOverlayState);
     }
@@ -7311,15 +7336,28 @@ interface LeveledCartPool {
     for (let i=0; i<steps; i++) stepCarts(dtSec/steps, speed, i === steps-1);
   }
 
+  function cartDistanceSq(ray: Ray, c: ActiveCart): number {
+    const sc = c.visualScale;
+    _pickCartPt.set(c.worldX, c.worldY + 0.85 * sc, c.worldZ);
+    if (!isClassicStyle() || c.cartLevel < 5) return ray.distanceSqToPoint(_pickCartPt);
+    // Include the draft team and rear load without widening the hit area across lanes.
+    const imperial = c.cartLevel >= 9;
+    const dx = Math.sin(c.yaw) * sc, dz = Math.cos(c.yaw) * sc;
+    const rear = imperial ? -2.61 : -1;
+    const front = imperial ? 3.2 : 1.35;
+    _pickA.set(c.worldX + dx * rear, _pickCartPt.y, c.worldZ + dz * rear);
+    _pickB.set(c.worldX + dx * front, _pickCartPt.y, c.worldZ + dz * front);
+    return ray.distanceSqToSegment(_pickA, _pickB);
+  }
+
   function pickCart(ray: Ray): string | null {
-    if (analysisHideTraffic) return null;
+    if (!vehiclesVisible()) return null;
     let bestId: string | null = null;
     let bestDistSq = 3.2 * 3.2;
     const p = _pickCartPt;
     for (const c of activeCarts) {
       if (!c.visible) continue;
-      p.set(c.worldX, c.worldY + 0.85, c.worldZ);
-      const dSq = ray.distanceSqToPoint(p);
+      const dSq = cartDistanceSq(ray, c);
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
         bestId = c.trip.id;
@@ -7338,15 +7376,14 @@ interface LeveledCartPool {
   }
 
   function pickCartAt(ray: Ray): { dist: number; hit: PickedCartInfo } | null {
-    if (analysisHideTraffic) return null;
+    if (!vehiclesVisible()) return null;
     let best: PickedCartInfo | null = null;
     let bestDistSq = 3.2 * 3.2;
     let bestCamDist = Infinity;
     const p = _pickCartPt;
     for (const c of activeCarts) {
       if (!c.visible) continue;
-      p.set(c.worldX, c.worldY + 0.85, c.worldZ);
-      const dSq = ray.distanceSqToPoint(p);
+      const dSq = cartDistanceSq(ray, c);
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
         bestCamDist = p.distanceTo(ray.origin);
@@ -7410,7 +7447,7 @@ interface LeveledCartPool {
   }
 
   function pickWalkerAt(ray: Ray): { dist: number; hit: PickedWalkerInfo } | null {
-    if (analysisHideTraffic || !walkersEnabled) return null;
+    if (analysisHideTraffic || !walkersEnabled || currentAltitude >= WALKER_CULL_ALT) return null;
     // Generous upright hit capsule (radius 1.65m, height 0..2.45m) prioritizing closest ray-to-centerline hit.
     const WALKER_PICK_RADIUS = 1.65;
     const WALKER_PICK_RADIUS_SQ = WALKER_PICK_RADIUS * WALKER_PICK_RADIUS;

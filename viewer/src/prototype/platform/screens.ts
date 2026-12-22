@@ -9,7 +9,7 @@ import type { StepInsideTarget } from "../episode/episode-manifest";
 import { computeCameraPoseFromEvaluated, parseSemanticCameraTarget } from "../storyboard";
 import { resolveSoundscapeAtmosphere, soundscape } from "../soundscape";
 import { FEATURE, fetchEpisode, loadPlatformDay, onPlatformDayProgress } from "./platform-manifest";
-import { applyPlatformSeoToDocument, resolvePlatformSeo, type PlatformSeoRouteInput } from "../platform-seo";
+import { applyPlatformSeoToDocument, PLATFORM_VERSION, resolvePlatformSeo, type PlatformSeoRouteInput } from "../platform-seo";
 
 export type Screen = ShareScreenId;
 export type Navigate = (screen: Screen) => void;
@@ -93,6 +93,37 @@ function shotPose(scene: MountedObservatoryScene, frame: ResearchDayFrame | null
   const cam = snap.evaluatedShot.camera;
   const focus = parseSemanticCameraTarget(cam.target);
   const solve = (pos: EpisodeCameraPose["target"]) => computeCameraPoseFromEvaluated(cam, pos);
+  const cues = snap.shot?.stageCues;
+  if (cues?.roleGroups?.length) {
+    // Look down the long streets so the near plazas stay inside the letterbox.
+    const seats = cues.roleGroups.map(({ seat }) => scene.getSeatAnchor?.(seatInFrame(frame, seat) ?? seat));
+    const xs = seats.flatMap(a => a ? [a.pos[0]] : []);
+    const zs = seats.flatMap(a => a ? [a.pos[2]] : []);
+    if (xs.length) {
+      const centre = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const span = Math.max(...xs) - Math.min(...xs);
+      const front = Math.max(...zs);
+      const depth = front - Math.min(...zs);
+      const halfHeight = Math.max(depth * 0.60, span * 0.64 / (window.innerWidth / window.innerHeight));
+      return computeCameraPoseFromEvaluated({
+        ...cam, yawDeg: cam.yawDeg * 0.12, pitchDeg: 39 + cam.pitchDeg * 0.15,
+        fovDeg: Math.max(cam.fovDeg, 2 * Math.atan(halfHeight / cam.distance) * 180 / Math.PI),
+      }, [centre, 2, front - depth * 0.22]);
+    }
+  }
+  if (cues?.publicWorks?.length && snap.evaluatedShot.view === "city") {
+    // The forum lies behind the Citadel from the original approach. Orbit from its north side.
+    const castle = scene.getCastleAnchor?.();
+    if (castle) return computeCameraPoseFromEvaluated({
+      ...cam, yawDeg: cam.yawDeg + 180, pitchDeg: cam.pitchDeg + 14,
+    }, [castle.pos[0], 3, castle.pos[2] - 10]);
+  }
+  if (snap.evaluatedShot.act2Day != null && snap.evaluatedShot.view === "score" && focus.kind === "anchor" && focus.name === "citadel") {
+    // Keep the entire total spire within the letterbox as the recorded score grows.
+    const castle = scene.getCastleAnchor?.();
+    if (castle) return computeCameraPoseFromEvaluated({ ...cam, distance: Math.max(380, cam.distance) },
+      [castle.pos[0], 80, castle.pos[2]]);
+  }
   if (focus.kind === "vec3") return solve(focus.pos);
   if (focus.kind === "seat") {
     const seat = seatInFrame(frame, focus.seat) ?? focus.seat;
@@ -220,12 +251,19 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
     if (!active || !engine || !scene.current) return;
     const camera = scene.current;
     let previousShot = "", previousDay = -1, previousSecond = -1, previousChapter = 0;
+    let previousStatus: EpisodeSnapshot["status"] | undefined;
     let animation = 0;
     const present = (snap: EpisodeSnapshot) => {
-      if (snap.steppedInside || current.current.screen !== "watch") return;
+      if (snap.steppedInside || current.current.screen !== "watch") {
+        camera.setAmbientMotion(false);
+        camera.setEpisodeStageCues(null);
+        return;
+      }
       const { evaluatedShot: shot, day, chapterIndex } = snap;
-      const changed = shot.shotId !== previousShot;
-      if (changed || day !== previousDay) {
+      const changed = shot.shotId !== previousShot || chapterIndex !== previousChapter;
+      const statusChanged = snap.status !== previousStatus;
+      const frameChanged = changed || day !== previousDay;
+      if (frameChanged) {
         const { patch, machineDay, frame } = current.current;
         const view = shot.curtain.enabled ? shot.curtain.rightView : shot.view;
         patch({ day: Math.min(displayDay(day), FEATURE.day), view, playing: false, splitCompare: shot.curtain.enabled,
@@ -234,6 +272,8 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
           selectedPolicyId: shot.policyCircuitId, selectedBuilding: null, selectedCartId: null,
           cartFilter: view === "trade" ? "policy" : "all" });
         machineDay(shot.act2Day);
+        // Watch keeps its authored sky, so convey the score day independently of machine lighting.
+        camera.setEpisodeStageCues(snap.shot?.stageCues ?? null, shot.act2Day);
         if (changed) {
           if (previousChapter !== chapterIndex) soundscape.triggerCue(chapterIndex === 1 ? "dawn" : "chapter");
           if (shot.ceremony === "last_thought") {
@@ -246,9 +286,13 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
         previousShot = shot.shotId;
         previousDay = day;
       }
+      if (frameChanged || statusChanged) {
+        camera.setAmbientMotion(snap.status === "playing" && (snap.act === 2 || (day >= 1 && day <= FEATURE.day)));
+      }
+      previousStatus = snap.status;
       const pose = shotPose(camera, current.current.frame, snap);
       camera.setCameraPose(pose.pos, pose.target, pose.fovDeg);
-      if (changed || Math.floor(snap.timeSec) !== previousSecond || snap.status !== "playing") {
+      if (changed || statusChanged || Math.floor(snap.timeSec) !== previousSecond || snap.status !== "playing") {
         previousSecond = Math.floor(snap.timeSec);
         setMoment(episodeFields(snap));
         setPlaying(snap.status === "playing");
@@ -290,6 +334,8 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
     } else launch();
     return () => {
       off();
+      camera.setAmbientMotion(false);
+      camera.setEpisodeStageCues(null);
       cancelAnimationFrame(animation);
       gliding.current = false;
       engine.pause();
@@ -421,8 +467,9 @@ export function useHomeCamera(active: boolean, scene: { current: MountedObservat
       touched = true;
       window.clearInterval(interval);
     }
+    const insideLanding = (e: Event) => e.target instanceof Element && e.target.closest(".home-door, .open-eridu-landing");
     function down(e: PointerEvent) {
-      if ((e.target as Element | null)?.closest?.(".home-door")) return;
+      if (insideLanding(e)) return;
       stop();
       start = e;
     }
@@ -433,7 +480,11 @@ export function useHomeCamera(active: boolean, scene: { current: MountedObservat
       }
     }
     function release() { start = undefined; }
-    function wheel() { stop(); onEnter.current(); }
+    function wheel(e: WheelEvent) {
+      if (insideLanding(e)) return;
+      stop();
+      onEnter.current();
+    }
     el.addEventListener("pointerdown", down);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", release);
@@ -441,21 +492,43 @@ export function useHomeCamera(active: boolean, scene: { current: MountedObservat
     el.addEventListener("wheel", wheel, { passive: true });
 
     const camera = scene.current;
-    if (camera?.directShot && !matchMedia("(prefers-reduced-motion: reduce)").matches &&
-        !new URLSearchParams(location.search).has("pose")) {
-      const centre = camera.getCastleAnchor?.()?.pos;
-      const views = [[-18, 19, 151], [4, 23, 171], [26, 28, 187]] as const;
+    camera?.setAmbientMotion(true);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (camera?.directShot && source && !new URLSearchParams(location.search).has("pose")) {
+      const anchor = camera.resolveAnchor("overview") ?? camera.getCastleAnchor?.();
+      const R = anchor?.radius && anchor.radius > 40 ? anchor.radius : 170;
+      const views = [
+        [24, 30, R * 1.38],
+        [36, 33, R * 1.48],
+        [14, 27, R * 1.32],
+      ] as const;
       let i = 0;
+      let first = true;
       const drift = () => {
         const [yawDeg, pitchDeg, distance] = views[i]!;
-        void camera.directShot?.({ target: [centre?.[0] ?? 0, 7, centre?.[2] ?? 0],
-          distance, yawDeg, pitchDeg, durationMs: 12000, ease: "glide", orbitDegPerSec: 0.26 });
+        const yawRad = (yawDeg * Math.PI) / 180;
+        const shift = distance * 0.22;
+        void camera.directShot?.({
+          target: [
+            (anchor?.pos[0] ?? 0) - Math.cos(yawRad) * shift,
+            6,
+            (anchor?.pos[2] ?? 0) + Math.sin(yawRad) * shift,
+          ],
+          distance,
+          yawDeg,
+          pitchDeg,
+          durationMs: first ? 0 : 1400,
+          ease: "glide",
+          orbitDegPerSec: reduced ? 0 : 0.14,
+        });
+        first = false;
         i = (i + 1) % views.length;
       };
       drift();
-      interval = window.setInterval(drift, 30000);
+      if (!reduced) interval = window.setInterval(drift, 32000);
     }
     return () => {
+      camera?.setAmbientMotion(false);
       el.removeEventListener("pointerdown", down);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", release);
@@ -478,7 +551,7 @@ export function usePlatformSeoSync(input: PlatformSeoRouteInput): void {
     const siteUrl = typeof location !== "undefined" && /^https?:$/i.test(location.protocol) ? location.origin : undefined;
     const meta = resolvePlatformSeo(
       { screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, model, tool },
-      { siteUrl, version: "v12.3.0" },
+      { siteUrl, version: PLATFORM_VERSION },
     );
     applyPlatformSeoToDocument(meta, document);
   }, [screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, model, tool]);
@@ -515,8 +588,10 @@ export function useResearchTabPreload(root: { current: HTMLElement | null }, pre
     const el = root.current;
     if (!el) return;
     const trigger = (e: Event) => {
-      const btn = (e.target as Element | null)?.closest?.(".room-switcher button");
-      if (btn && btn.textContent?.toLowerCase().includes("research")) void fn.current();
+      const btn = (e.target as Element | null)?.closest?.<HTMLButtonElement>(".room-switcher button");
+      if (!btn) return;
+      const label = btn.textContent?.toLowerCase() ?? "";
+      if (btn.dataset.room === "research" || label.includes("findings") || label.includes("research")) void fn.current();
     };
     el.addEventListener("pointerenter", trigger, true);
     el.addEventListener("focusin", trigger, true);

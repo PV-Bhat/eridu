@@ -34,6 +34,8 @@ export type SoundscapeMode = (typeof SOUNDSCAPE_MODES)[number];
 export const SOUNDSCAPE_CUES = ["dawn", "chapter", "monument", "shutoff"] as const;
 export type SoundscapeCueKind = (typeof SOUNDSCAPE_CUES)[number];
 
+export type EpisodeWorldBedScene = "off" | "dawn" | "settlement" | "street" | "sea_only";
+
 export const SOUNDSCAPE_ATMOSPHERE_IDS = [
   "dawn_rise",
   "mediterranean_noon",
@@ -117,6 +119,7 @@ export interface SoundscapeController extends EriduSoundscape {
   playBranchSwitch(): void;
   playUiTick(): void;
   playDawnSting(opts?: DawnStingOptions): void;
+  setEpisodeWorldScene(scene: EpisodeWorldBedScene, fadeSec?: number): void;
 }
 
 /** Resolve any canonical Sprint 7 or legacy atmosphere preset ID into a canonical SoundscapeAtmosphereId. */
@@ -185,14 +188,14 @@ const MODE_PROFILES: Readonly<Record<SoundscapeMode, ModeProfile>> = {
     useArrivalRise: false,
   },
   episode: {
-    // Cinema documentary bed: restrained & warm so captions, cues, and future narration breathe clearly
-    padGain: 0.16,
-    padCutoffHz: 860,
-    bassGain: 0.11,
-    shimmerGain: 0.16,
+    // v12.8.0 warm documentary bed: world ambient leads; soft F-major sine/triangle ~60 BPM underneath, zero sawtooth/bass/tape echo
+    padGain: 0.12,
+    padCutoffHz: 760,
+    bassGain: 0.0,
+    shimmerGain: 0.04,
     clockGain: 0.0,
-    harborGain: 0.018,
-    useQuietAct2Voicing: false,
+    harborGain: 0.02,
+    useQuietAct2Voicing: true,
     useArrivalRise: false,
   },
 };
@@ -310,6 +313,51 @@ const ACT2_QUIET_PROGRESSION: readonly ChordVoicing[] = [
     shimmerHz: [440.0, 392.0],
   },
 ];
+
+/** Episode 1 warm documentary F-major progression (pure sine + triangle, ~60 BPM). */
+const EPISODE_F_MAJOR_PROGRESSION: readonly ChordVoicing[] = [
+  {
+    // Fmaj9
+    bassHz: 87.31,
+    padHz: [174.61, 220.0, 261.63, 329.63, 392.0],
+    shimmerHz: [523.25, 440.0],
+  },
+  {
+    // Bbmaj7
+    bassHz: 116.54,
+    padHz: [174.61, 233.08, 293.66, 349.23],
+    shimmerHz: [440.0, 392.0],
+  },
+  {
+    // Dm9
+    bassHz: 73.42,
+    padHz: [146.83, 220.0, 261.63, 329.63],
+    shimmerHz: [440.0, 523.25],
+  },
+  {
+    // C6/9
+    bassHz: 130.81,
+    padHz: [196.0, 220.0, 261.63, 293.66, 329.63],
+    shimmerHz: [523.25, 392.0],
+  },
+];
+
+const EPISODE_WORLD_BED_FILES = {
+  sea: "/audio/sfx/ambient_sea_waves.mp3",
+  birds: "/audio/sfx/ambient_birds_grove.mp3",
+  settlement: "/audio/sfx/ambient_settlement_bed.mp3",
+  street: "/audio/sfx/ambient_crowded_street.mp3",
+} as const;
+
+type WorldBedKey = keyof typeof EPISODE_WORLD_BED_FILES;
+
+const EPISODE_WORLD_BED_MIX: Readonly<Record<EpisodeWorldBedScene, Readonly<Record<WorldBedKey, number>>>> = {
+  off: { sea: 0, birds: 0, settlement: 0, street: 0 },
+  dawn: { sea: 0.24, birds: 0.16, settlement: 0.0, street: 0.0 },
+  settlement: { sea: 0.12, birds: 0.08, settlement: 0.22, street: 0.04 },
+  street: { sea: 0.06, birds: 0.04, settlement: 0.14, street: 0.24 },
+  sea_only: { sea: 0.26, birds: 0.0, settlement: 0.0, street: 0.0 },
+};
 
 /** Arrival rising dawn chords: luminous, unhurried anticipation from first light. */
 const ARRIVAL_DAWN_PROGRESSION: readonly ChordVoicing[] = [
@@ -489,6 +537,12 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
   private lastCueMs = -Infinity;
   private listeners = new Set<(enabled: boolean) => void>();
   private visibilityBound = false;
+  private episodeWorldScene: EpisodeWorldBedScene = "off";
+  private episodeBedGains: Partial<Record<WorldBedKey, GainNode>> = {};
+  private episodeBedBuffers: Partial<Record<WorldBedKey, AudioBuffer>> = {};
+  private episodeBedLoading = new Set<WorldBedKey>();
+  private episodeBedTimers: Partial<Record<WorldBedKey, ReturnType<typeof setTimeout>>> = {};
+  private episodeBedSources = new Set<AudioBufferSourceNode>();
 
   private readonly onVisibilityChange = () => {
     this.syncAudioMix(0.45);
@@ -772,14 +826,16 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
     if (g.harborGain) {
       rampLinear(g.harborGain.gain, targetHarbor, now, fadeSec);
     }
+    const isEpisode = this.mode === "episode";
     if (g.delayWetL && g.delayWetR) {
-      rampLinear(g.delayWetL.gain, 0.24 * atmo.delayWetScale, now, fadeSec);
-      rampLinear(g.delayWetR.gain, 0.22 * atmo.delayWetScale, now, fadeSec);
+      rampLinear(g.delayWetL.gain, isEpisode ? 0.0001 : 0.24 * atmo.delayWetScale, now, fadeSec);
+      rampLinear(g.delayWetR.gain, isEpisode ? 0.0001 : 0.22 * atmo.delayWetScale, now, fadeSec);
     }
     if (g.delayFbL && g.delayFbR) {
-      rampLinear(g.delayFbL.gain, atmo.delayFeedback, now, fadeSec);
-      rampLinear(g.delayFbR.gain, Math.max(0.14, atmo.delayFeedback - 0.02), now, fadeSec);
+      rampLinear(g.delayFbL.gain, isEpisode ? 0.0001 : atmo.delayFeedback, now, fadeSec);
+      rampLinear(g.delayFbR.gain, isEpisode ? 0.0001 : Math.max(0.14, atmo.delayFeedback - 0.02), now, fadeSec);
     }
+    this.syncEpisodeWorldBeds(fadeSec);
   }
 
   private syncScheduler(): void {
@@ -819,15 +875,17 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       this.nextStepTime = g.ctx.currentTime + 0.04;
     }
     let scheduled = 0;
+    const stepDur = this.mode === "episode" ? 0.5 : this.eighthSec;
     while (this.nextStepTime < horizon && scheduled < 8) {
       this.scheduleGridStep(g, this.stepIndex, this.nextStepTime);
-      this.nextStepTime += this.eighthSec;
+      this.nextStepTime += stepDur;
       this.stepIndex = (this.stepIndex + 1) % 64;
       scheduled++;
     }
   }
 
   private getCurrentProgression(): readonly ChordVoicing[] {
+    if (this.mode === "episode") return EPISODE_F_MAJOR_PROGRESSION;
     const profile = MODE_PROFILES[this.mode];
     if (profile.useQuietAct2Voicing) return ACT2_QUIET_PROGRESSION;
     if (profile.useArrivalRise) return ARRIVAL_DAWN_PROGRESSION;
@@ -844,7 +902,8 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
 
     // 1. Overlapping warm analog pad chord every 2 bars (16 eighth-notes)
     if (stepInChord === 0) {
-      const chordDur = this.eighthSec * 16;
+      const stepDur = this.mode === "episode" ? 0.5 : this.eighthSec;
+      const chordDur = stepDur * 16;
       this.scheduleAnalogPadChord(
         g,
         chord.padHz,
@@ -1223,15 +1282,26 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
 
     switch (cue) {
       case "dawn": {
-        scheduleDawnSting(ctx, cueBus, t, {
-          flashSec: 0.58,
-          durationSec: 7.5,
-          bpm: this.bpm,
-          gain: 0.62,
-        });
+        if (this.mode === "episode") {
+          // Warm documentary opening: world sea + birds bed + single gentle F4 bronze bell (no sawtooth sting)
+          this.setEpisodeWorldScene("dawn", 1.5);
+          this.playBellNote(ctx, cueBus, 349.23, t + 0.08, 0.065, 2.4, 0.14);
+        } else {
+          scheduleDawnSting(ctx, cueBus, t, {
+            flashSec: 0.58,
+            durationSec: 7.5,
+            bpm: this.bpm,
+            gain: 0.62,
+          });
+        }
         break;
       }
       case "chapter": {
+        if (this.mode === "episode") {
+          // Single quiet bell at chapter change so speech/captions breathe cleanly
+          this.playBellNote(ctx, cueBus, 523.25, t + 0.04, 0.045, 1.9, 0.14);
+          break;
+        }
         // Restrained cinema chapter transition: warm filtered fifth-to-ninth analog bloom
         try {
           const cf = ctx.createBiquadFilter();
@@ -1276,6 +1346,13 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
         break;
       }
       case "shutoff": {
+        if (this.mode === "episode") {
+          // Lights-out is a gentle 4-second subtraction: street/settlement and pad fade until only sea remains, then one soft bell.
+          this.setEpisodeWorldScene("sea_only", 4.0);
+          rampLinear(g.padBus.gain, 0.0001, t, 3.8);
+          this.playBellNote(ctx, cueBus, 174.61, t + 4.05, 0.085, 3.2, 0.14);
+          break;
+        }
         // Day 100 "The minds went quiet": warm descending analog sigh -> hushed breath -> deep bell -> 2 quiet ticks
         try {
           const sf = ctx.createBiquadFilter();
@@ -1502,6 +1579,121 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
     });
   }
 
+  setEpisodeWorldScene(scene: EpisodeWorldBedScene, fadeSec = 1.6): void {
+    this.episodeWorldScene = scene;
+    this.syncEpisodeWorldBeds(fadeSec);
+  }
+
+  private ensureEpisodeWorldBedLoaded(key: WorldBedKey): void {
+    if (this.disposed || this.episodeBedBuffers[key] || this.episodeBedLoading.has(key)) return;
+    if (typeof fetch !== "function" || typeof window === "undefined") return;
+    const g = this.graph;
+    if (!g) return;
+    this.episodeBedLoading.add(key);
+    const base = (import.meta.env?.BASE_URL ?? "/").replace(/\/+$/, "");
+    const url = `${base}${EPISODE_WORLD_BED_FILES[key]}`;
+    void fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => (buf && this.graph && !this.disposed ? this.graph.ctx.decodeAudioData(buf.slice(0)) : null))
+      .then((decoded) => {
+        if (!decoded || this.disposed) return;
+        this.episodeBedBuffers[key] = decoded;
+        this.scheduleCrossfadedBedLoop(key);
+      })
+      .catch(() => {
+        /* ignore offline/headless audio fetch failure */
+      })
+      .finally(() => {
+        this.episodeBedLoading.delete(key);
+      });
+  }
+
+  private scheduleCrossfadedBedLoop(key: WorldBedKey): void {
+    if (this.disposed || this.muted || !this.ambientActive || this.mode !== "episode" || isTabHidden()) return;
+    const g = this.graph;
+    const buf = this.episodeBedBuffers[key];
+    const bus = this.episodeBedGains[key];
+    if (!g || !buf || !bus) return;
+    const target = EPISODE_WORLD_BED_MIX[this.episodeWorldScene][key];
+    if (target <= 0.001) return;
+    if (this.episodeBedTimers[key] !== undefined) return;
+
+    const overlapSec = Math.min(1.0, Math.max(0.35, buf.duration * 0.2));
+    const stepMs = Math.max(400, Math.round((buf.duration - overlapSec) * 1000));
+
+    const playOne = () => {
+      if (this.disposed || this.muted || !this.ambientActive || this.mode !== "episode" || isTabHidden()) {
+        delete this.episodeBedTimers[key];
+        return;
+      }
+      const mixNow = EPISODE_WORLD_BED_MIX[this.episodeWorldScene][key];
+      if (mixNow <= 0.001 || !this.graph) {
+        delete this.episodeBedTimers[key];
+        return;
+      }
+      try {
+        const ctx = this.graph.ctx;
+        const now = ctx.currentTime + 0.02;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(1.0, now + overlapSec);
+        env.gain.setValueAtTime(1.0, Math.max(now + overlapSec, now + buf.duration - overlapSec));
+        env.gain.linearRampToValueAtTime(0.0001, now + buf.duration);
+        src.connect(env);
+        env.connect(bus);
+        this.episodeBedSources.add(src);
+        src.onended = () => {
+          this.episodeBedSources.delete(src);
+          try {
+            src.disconnect();
+            env.disconnect();
+          } catch {
+            /* ignore */
+          }
+        };
+        src.start(now);
+        src.stop(now + buf.duration + 0.05);
+      } catch {
+        /* ignore */
+      }
+      this.episodeBedTimers[key] = setTimeout(playOne, stepMs);
+    };
+    playOne();
+  }
+
+  private syncEpisodeWorldBeds(fadeSec = 1.6): void {
+    const g = this.graph;
+    if (!g) return;
+    const active = !this.muted && !this.disposed && this.ambientActive && this.mode === "episode" && !isTabHidden();
+    const mix = active ? EPISODE_WORLD_BED_MIX[this.episodeWorldScene] : EPISODE_WORLD_BED_MIX.off;
+    const now = g.ctx.currentTime;
+    const keys: WorldBedKey[] = ["sea", "birds", "settlement", "street"];
+    for (const key of keys) {
+      let bus = this.episodeBedGains[key];
+      if (!bus && mix[key] > 0.001) {
+        bus = g.ctx.createGain();
+        bus.gain.setValueAtTime(0.0001, now);
+        bus.connect(g.limiter);
+        this.episodeBedGains[key] = bus;
+      }
+      if (bus) {
+        rampLinear(bus.gain, Math.max(0.0001, mix[key]), now, Math.max(0.25, fadeSec));
+      }
+      if (mix[key] > 0.001) {
+        if (this.episodeBedBuffers[key]) {
+          this.scheduleCrossfadedBedLoop(key);
+        } else {
+          this.ensureEpisodeWorldBedLoaded(key);
+        }
+      } else if (this.episodeBedTimers[key] !== undefined) {
+        clearTimeout(this.episodeBedTimers[key]);
+        delete this.episodeBedTimers[key];
+      }
+    }
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -1512,6 +1704,28 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       clearInterval(this.schedulerTimer);
       this.schedulerTimer = null;
     }
+    for (const key of Object.keys(this.episodeBedTimers) as WorldBedKey[]) {
+      const tm = this.episodeBedTimers[key];
+      if (tm !== undefined) clearTimeout(tm);
+      delete this.episodeBedTimers[key];
+    }
+    for (const src of this.episodeBedSources) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.episodeBedSources.clear();
+    for (const bus of Object.values(this.episodeBedGains)) {
+      try {
+        bus?.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.episodeBedGains = {};
 
     if (this.visibilityBound && typeof document !== "undefined") {
       try {

@@ -40,6 +40,7 @@ const STUDIO_EPISODE_PATHS = [
   "episodes/ep1.json",
   "episodes/ep2.json",
   "episodes/ep3.json",
+  "episodes/trailer-90s.json",
 ] as const;
 
 let studioEpisodesCache: EpisodeManifestV1[] | null = null;
@@ -170,6 +171,8 @@ export interface StudioScreenProps {
   onSelectCameraPreset?: (preset: ShowcaseCameraPreset) => void;
   /** Reset to free orbit for shared `CameraMenu`. */
   onResetFreeOrbit?: () => void;
+  /** Open a ready-made side-by-side run comparison (e.g. solo vs 10-agent Astra pair). */
+  onOpenRunPair?: (runA: string, runB: string) => void;
 }
 
 type StudioToolId = "citycraft" | "photo" | "newrun";
@@ -345,6 +348,7 @@ export function StudioScreen({
   onCaptureFrame,
   onSelectCameraPreset,
   onResetFreeOrbit,
+  onOpenRunPair,
 }: StudioScreenProps) {
   const [activeTab, setActiveTab] = useState<CanonicalStudioTabId>(() => normalizeStudioTab(initialTab));
   const [folded, setFolded] = useState(false);
@@ -429,7 +433,7 @@ export function StudioScreen({
   const rawExportPath = (shot?.runId || "").trim() || null;
   const activeLensLabel = formatLensLabel(shot?.activeLens || shot?.lens);
   const activeDay = typeof shot?.day === "number" && Number.isFinite(shot.day) ? Math.round(shot.day) : null;
-  const isAct2 = isAct2Shot(shot?.day, shot?.era);
+  const isAct2 = isAct2Shot(playback?.day ?? shot?.day, shot?.era);
   const returnToExploreHandler = onReturnToExplore ?? onOpenExplore ?? onClose;
   const inheritedMoment = useMemo(() => buildMomentFromStudioShot(shot), [shot]);
   const matchedChapterIndex = useMemo(() => {
@@ -562,6 +566,12 @@ export function StudioScreen({
         </div>
       </header>
 
+      {isAct2 && (
+        <p class="st-act2-honesty" data-testid="studio-act2-honesty-badge" role="note">
+          City shown as it stood on Day 100. After that, only the score was recorded.
+        </p>
+      )}
+
       <nav class="st-tabs" role="tablist" aria-label="Studio workspace">
         {STUDIO_TABS.map((tab) => (
           <button
@@ -580,6 +590,49 @@ export function StudioScreen({
 
       {activeTab === "shot" && (
         <div class="st-subpanel" data-testid="studio-tab-shot">
+          <section class="st-creator-kit" aria-label="Creator kit" data-testid="studio-creator-kit">
+            <div class="st-creator-head">
+              <span class="st-creator-kicker">Creator kit</span>
+              <span class="st-creator-reuse">Use any footage or chart. Please link back.</span>
+            </div>
+            <div class="st-creator-actions">
+              {onOpenRunPair && (
+                <button
+                  type="button"
+                  class="st-creator-btn st-creator-btn--pair"
+                  data-testid="studio-pair-1v10"
+                  onClick={() => onOpenRunPair("astra-solo-01-c", "astra-castle-n10-01")}
+                >
+                  <span class="st-creator-btn-title">Compare 1 vs 10 agents (5.85M vs 1.04M)</span>
+                  <span class="st-creator-btn-sub">
+                    Chosen extreme pair (astra-solo-01-c vs astra-castle-n10-01). True averages: 2.64M solo (n=10) vs 1.80M 10-agent mean (n=2).
+                  </span>
+                </button>
+              )}
+              <div class="st-creator-quick-row">
+                {onToggleCleanFrame && (
+                  <button type="button" class="st-ghost-btn" onClick={onToggleCleanFrame}>
+                    Hide UI (H)
+                  </button>
+                )}
+                <button type="button" class="st-ghost-btn" onClick={() => setActiveTab("cards")}>
+                  Moment cards
+                </button>
+                <button
+                  type="button"
+                  class="st-ghost-btn"
+                  onClick={() => {
+                    const trailerIdx = manifests.findIndex((m) => m.id.includes("trailer"));
+                    if (trailerIdx >= 0) setSelectedEpIdx(trailerIdx);
+                    setActiveTab("episodes");
+                  }}
+                >
+                  90s trailer cues
+                </button>
+              </div>
+            </div>
+          </section>
+
           {playback && (
             <div class="st-playback-bar" data-testid="studio-playback-bar">
               <div class="st-playback-top">
@@ -602,7 +655,10 @@ export function StudioScreen({
                   >
                     ‹
                   </button>
-                  <span class="st-day-readout">Day {playback.day} / {playback.totalDays}</span>
+                  <span class="st-day-readout">
+                    Day {playback.day} /{" "}
+                    {isAct2 || playback.day > 100 ? Math.max(400, playback.totalDays) : playback.totalDays}
+                  </span>
                   <button
                     type="button"
                     class="st-step-btn"

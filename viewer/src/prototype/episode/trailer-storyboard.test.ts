@@ -321,10 +321,10 @@ describe("90-Second Open Eridu Season 1 Launch Trailer Storyboard & Verification
     expect(manifest.chapters[0]!.evidence[0]!.value).toContain(`${CORPUS_FACTS.totalCompleteRuns} complete worlds`);
     expect(manifest.chapters[0]!.evidence[0]!.value).toContain(`${CORPUS_FACTS.totalContinuations} Act II continuations`);
 
-    // Beat 2: Day 43 collision EIDs match ep1.json Ch2 exactly
-    const ep1Ch2Refusals = ep1.chapters[1]!.evidence.find((e) => e.id === "ep1.ch2.e3")!.source.eids;
+    // Beat 2: Day 43 collision EIDs match ep1.json Ch3 exactly
+    const ep1Ch3Refusals = ep1.chapters[2]!.evidence.find((e) => e.id === "ep1.ch3.e3")!.source.eids;
     const trailerB2Refusals = manifest.chapters[1]!.evidence[1]!.source.eids;
-    expect(trailerB2Refusals).toEqual(ep1Ch2Refusals);
+    expect(trailerB2Refusals).toEqual(ep1Ch3Refusals);
     expect(manifest.chapters[1]!.evidence[0]!.source.eids).toEqual(["d43:e93"]);
 
     // Beat 3: Day 45 0-wake automation on astra-castle-n20-02

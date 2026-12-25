@@ -1,5 +1,5 @@
 /**
- * Project ERiDU v12 — Deterministic Rising-Sun Civilization Loading Choreography (Sprint 6 §2–§3)
+ * Project ERiDU v12 · Deterministic Rising-Sun Civilization Loading Choreography (Sprint 6 §2 to §3)
  *
  * Pure, DOM-free animation evaluator:
  *   - P0 Pre-dawn / Loading hold (Beat 1):
@@ -20,7 +20,7 @@
  *   - P1 flash phase remains permanently deleted.
  */
 
-export const PROJECT_ERIDU_VERSION = "v12";
+export const PROJECT_ERIDU_VERSION = `v${typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "12.9.0"}`;
 
 const VERSION_GLYPH_CELL_W = 20;
 const VERSION_DOT_CELL_W = 12;
@@ -60,7 +60,7 @@ function versionGlyphSvg(ch: string, cx: number, idx: number): string {
 
 /**
  * Build-time stroke-glyph version stamp renderer (Sprint 7 §6).
- * Generates inline SVG `<g id="version-stamp">` from `package.json` so `v12.1.0` paints at `0ms`.
+ * Generates inline SVG `<g id="version-stamp">` from `package.json` so `v12.9.0` paints at `0ms`.
  */
 export function renderVersionStampSvg(versionRaw: string): string {
   const clean = versionRaw.trim().replace(/^v/i, "");
@@ -98,8 +98,8 @@ export const LIGHTHOUSE_LANTERN_THRESHOLD = 0.92;
 
 export const PEAK_HOLD_SEC = 0.9;
 export const PEAK_HOLD_REPEAT_SEC = 0.35;
-export const MIN_FIRST_SUNRISE_MS = 1600;
-export const MIN_REPEAT_SUNRISE_MS = 650;
+export const MIN_FIRST_SUNRISE_MS = 2200;
+export const MIN_REPEAT_SUNRISE_MS = 2200;
 export const WORDMARK_FADE_SEC = 0.3;
 export const VEIL_REVEAL_SEC = 0.7;
 export const FIRST_LIGHT_WASH_SEC = 1.4;
@@ -153,7 +153,7 @@ export interface BrandIntroFrame {
   horizonGrow01: number;
   /** Horizon line opacity [0..1] (fades out with lockup after peak hold). */
   horizonOpacity: number;
-  /** Legacy field (0 in pre-dawn — wordmark uses #f3ede6 directly). */
+  /** Legacy field (0 in pre-dawn · wordmark uses #f3ede6 directly). */
   embossOpacity: number;
   /** Visible fraction of the sun disc diameter above the horizon (0.08..0.86 during loading). */
   sunExposure: number;

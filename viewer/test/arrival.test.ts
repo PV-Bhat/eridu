@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { arrivalProgress, beginArrival, finishArrival } from "../src/arrival";
+import { arrivalProgress, getArrivalEvents, _resetArrivalForTests } from "../src/arrival";
 import { BOAT_COUNT, FLOCK_COUNT, paintFlock, startFlock } from "../src/swarm-art";
 
 afterEach(() => {
-  finishArrival(true);
+  _resetArrivalForTests();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -141,71 +141,10 @@ it("glides boats and organized bird flocks over time and holds still under reduc
   expect(stillAtFour).toEqual(stillAtZero);
 });
 
-it("tracks arrival progress state, CSS progress variable, and ready transition", () => {
-  const titleEl = { textContent: "" };
-  const detailEl = { textContent: "" };
-  const fillEl = { style: { width: "" } };
-  const pctEl = { textContent: "" };
-  const barAttrs = new Map<string, string>();
-  const barEl = { setAttribute: (k: string, v: string) => barAttrs.set(k, v) };
-  const props = new Map<string, string>();
-  const panel = {
-    hidden: false,
-    dataset: {} as Record<string, string>,
-    style: { setProperty: (k: string, v: string) => props.set(k, v) },
-    setAttribute: vi.fn(),
-    removeAttribute: vi.fn(),
-    prepend: vi.fn(),
-    querySelector(sel: string) {
-      if (sel === "strong") return titleEl;
-      if (sel === ".reading span") return detailEl;
-      if (sel === ".progress-fill") return fillEl;
-      if (sel === ".progress .pct") return pctEl;
-      if (sel === ".progress") return barEl;
-      return null;
-    },
-  };
-  const makeCanvas = () => ({
-    width: 0,
-    height: 0,
-    setAttribute: vi.fn(),
-    cloneNode: () => makeCanvas(),
-    replaceWith: vi.fn(),
-    remove: vi.fn(),
-    getContext: () => createMockCtx(),
-  });
-  vi.stubGlobal("location", { search: "" });
-  vi.stubGlobal("innerWidth", 1440);
-  vi.stubGlobal("innerHeight", 900);
-  vi.stubGlobal("devicePixelRatio", 1);
-  vi.stubGlobal("window", {
-    matchMedia: () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    setTimeout: (fn: () => void) => {
-      fn();
-      return 1;
-    },
-  });
-  vi.stubGlobal("document", {
-    getElementById: (id: string) => (id === "arrival" ? panel : null),
-    createElement: () => makeCanvas(),
-  });
-
-  beginArrival();
-  expect(panel.dataset.state).toBe("loading");
-  expect(pctEl.textContent).toBe("5%");
-  expect(barAttrs.get("aria-valuenow")).toBe("5");
-
-  arrivalProgress(0.62, "Reading the run", "ASTRA · 3.1 / 5.1 MB");
-  expect(panel.dataset.state).toBe("loading");
-  expect(props.get("--arrival-progress")).toBe("0.6200");
-  expect(titleEl.textContent).toBe("Reading the run");
-  expect(detailEl.textContent).toBe("ASTRA · 3.1 / 5.1 MB");
-  expect(pctEl.textContent).toBe("62%");
-
-  arrivalProgress(1, "Observatory ready", "Day 100");
-  expect(panel.dataset.state).toBe("ready");
-  expect(props.get("--arrival-progress")).toBe("1.0000");
-  expect(pctEl.textContent).toBe("100%");
+it("keeps website loading invisible until a game is requested",()=>{
+  const read=vi.fn();
+  vi.stubGlobal("document",{getElementById:read});
+  arrivalProgress(1,"Ready");
+  expect(getArrivalEvents()).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
 });

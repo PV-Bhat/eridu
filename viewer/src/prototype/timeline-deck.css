@@ -93,12 +93,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  height: 28px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   min-height: 28px;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
+  /* The bar shares its row with the legend, so it responds to its own width, not the viewport's. */
+  container: etd-bar / inline-size;
 }
 
 .etd-topbar .ui-btn {
@@ -127,8 +129,10 @@
   gap: 6px;
   min-width: 0;
 }
+/* Never narrower than its text: a bar that runs out of room wraps a group instead of painting Score over buttons. */
 .etd-group--playback {
   flex: 1 1 auto;
+  min-width: max-content;
 }
 .etd-group--analysis {
   flex: 0 0 auto;
@@ -137,6 +141,7 @@
 .etd-group--presentation {
   flex: 0 0 auto;
   gap: 4px;
+  margin-left: auto;
 }
 
 .etd-tb-left,
@@ -930,7 +935,10 @@
 .obs-shell:has(.ui-agents-roster:not(.is-collapsed)) .etd-stage .etd-stage-blocked,
 .obs-shell:has(.chr-shell[data-open="true"]) .etd-stage .etd-plot,
 .obs-shell:has(.chr-shell[data-open="true"]) .etd-stage .etd-readout-bar,
-.obs-shell:has(.chr-shell[data-open="true"]) .etd-stage .etd-stage-blocked {
+.obs-shell:has(.chr-shell[data-open="true"]) .etd-stage .etd-stage-blocked,
+.obs-shell:has(.chr-shell[data-open="false"]) .etd-stage .etd-plot,
+.obs-shell:has(.chr-shell[data-open="false"]) .etd-stage .etd-readout-bar,
+.obs-shell:has(.chr-shell[data-open="false"]) .etd-stage .etd-stage-blocked {
   left: 14px !important;
   right: 14px !important;
   width: auto !important;
@@ -2033,9 +2041,8 @@
     overflow: visible;
   }
   .etd-topbar {
-    height: 28px;
     min-height: 28px;
-    gap: 8px;
+    gap: 4px 8px;
   }
   .etd-group--analysis {
     gap: 6px;
@@ -2739,7 +2746,7 @@
     display: inline;
   }
   .eridu-south-dock.has-legend-open .etd-topbar {
-    gap: 5px;
+    gap: 4px 5px;
   }
   .eridu-south-dock.has-legend-open .etd-group--analysis {
     gap: 4px;
@@ -2770,6 +2777,77 @@
     flex: 0 0 auto;
   }
   .etd-filter-chip-summary {
+    display: none;
+  }
+}
+
+/* ── Topbar density by the bar's own width. Clipped labels stay in the accessible name. ── */
+@container etd-bar (max-width: 1000px) {
+  .etd-topbar .etd-act-long,
+  .etd-topbar .etd-filter-chip-summary,
+  .etd-topbar .etd-group-sep,
+  .etd-group--playback:has(.etd-filter-chip) .etd-day > span {
+    display: none;
+  }
+  .etd-topbar .etd-act-short {
+    display: inline;
+  }
+  .etd-topbar .etd-layout-tag {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* 1024px viewport with the legend open leaves the bar 690px. */
+@container etd-bar (max-width: 860px) {
+  .etd-topbar .etd-day > span,
+  .etd-topbar .etd-audio-btn {
+    display: none;
+  }
+  .etd-topbar .etd-prod-toggle > span,
+  .etd-topbar .etd-tour-trigger > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container etd-bar (max-width: 660px) {
+  .etd-topbar .etd-speeds-tg,
+  .etd-topbar .etd-study-btn {
+    display: none;
+  }
+}
+
+/* Phone: one 44px row. Score may shrink, but it clips inside its own box and never reaches the AI toggle. */
+@media (max-width: 640px) {
+  .etd-group--playback .etd-score-strip {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: clip;
+    overflow-clip-margin: 3px;
+    font-size: 11.5px;
+  }
+  .etd-topbar .etd-score-mult,
+  .etd-group--playback:has(.etd-filter-chip) :is(.etd-step-btn, .etd-score-lbl) {
+    display: none;
+  }
+  .etd-filter-chip-label {
+    max-width: 72px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@container etd-bar (max-width: 350px) {
+  .etd-topbar .etd-score-lbl {
+    display: none;
+  }
+}
+@container etd-bar (max-width: 300px) {
+  .etd-topbar .etd-step-btn {
     display: none;
   }
 }

@@ -483,7 +483,7 @@ export const CURATED_DIFF_PAIRS: readonly CuratedDiffPairMeta[] = [
     id: "ep1-sibling-overtake",
     title: "Episode 1 sibling overtake",
     shortLabel: "Ep 1 siblings · Day 167",
-    subtitle: "Same model, same 20 seats, opposite Act II fates — Seed 2 trails at shutdown, then passes Seed 1 on Day 167.",
+    subtitle: "Same model, same 20 seats, opposite Act II fates: Seed 2 trails at shutdown, then passes Seed 1 on Day 167.",
     runIdA: "astra-castle-n20-02",
     runIdB: "astra-castle-n20-01",
     highlightDay: 167,
@@ -494,7 +494,7 @@ export const CURATED_DIFF_PAIRS: readonly CuratedDiffPairMeta[] = [
     id: "solo-crossover-reversal",
     title: "Solo crossover and reversal",
     shortLabel: "Solo reversal · Day 117 & 129",
-    subtitle: "Matched N=1 Seed 1 solo runs — Sol overtakes Neon on Day 117 before Neon peaks on Day 129 and declines into the corpus's lone reversal.",
+    subtitle: "Matched N=1 Seed 1 solo runs. Sol overtakes Neon on Day 117 before Neon peaks on Day 129 and declines into the corpus's lone reversal.",
     runIdA: "neon-solo-01-b",
     runIdB: "sol-solo-01-b",
     highlightDay: 117,
@@ -505,7 +505,7 @@ export const CURATED_DIFF_PAIRS: readonly CuratedDiffPairMeta[] = [
     id: "extreme-act2-divergence",
     title: "Corpus peak vs verified stall",
     shortLabel: "Peak vs stall · Day 163",
-    subtitle: "Three-agent cities at opposite ends of Act II — Astra's 189.33× compounding record versus Neon's Day 163 flatline ceiling.",
+    subtitle: "Three-agent cities at opposite ends of Act II: Astra's 189.33× compounding record versus Neon's Day 163 flatline ceiling.",
     runIdA: "astra-castle-n3-02",
     runIdB: "neon-castle-n3-01",
     highlightDay: 163,
@@ -525,7 +525,7 @@ function normalizeFraming(raw?: string): PromptFraming {
 
 function normalizeSeed(seed?: string | null): string {
   const s = (seed ?? "").trim();
-  if (!s) return "—";
+  if (!s) return "n/a";
   if (/^\d+$/.test(s)) return String(Number(s));
   return s;
 }
@@ -550,7 +550,7 @@ function normalizeRegime(raw?: string | null): AfterlifeRegime {
  * and reversals (`256.8k -> 246.8k`) never collapse to the same rounded label.
  */
 export function formatDiffScore(n: number | null | undefined, opts?: { exact?: boolean }): string {
-  if (typeof n !== "number" || !Number.isFinite(n)) return "—";
+  if (typeof n !== "number" || !Number.isFinite(n)) return "n/a";
   if (opts?.exact) return Math.round(n).toLocaleString("en-US");
   const sign = n < 0 ? "-" : "";
   const abs = Math.abs(n);
@@ -561,12 +561,12 @@ export function formatDiffScore(n: number | null | undefined, opts?: { exact?: b
 }
 
 export function formatDiffMultiple(multiple: number | null | undefined): string {
-  if (typeof multiple !== "number" || !Number.isFinite(multiple)) return "—";
+  if (typeof multiple !== "number" || !Number.isFinite(multiple)) return "n/a";
   return `${multiple.toFixed(2)}×`;
 }
 
 export function formatDiffRatio(ratio: number | null | undefined): string {
-  if (typeof ratio !== "number" || !Number.isFinite(ratio)) return "—";
+  if (typeof ratio !== "number" || !Number.isFinite(ratio)) return "n/a";
   if (ratio >= 100) return `${ratio.toFixed(1)}×`;
   return `${ratio.toFixed(2)}×`;
 }
@@ -1196,7 +1196,7 @@ export function analyzeRunDiff(
   let provenanceNote: string;
   if (hasRecordedAct1) {
     provenanceNote =
-      "Recorded daily archive series (Act I Days 1–100 + Act II Days 100–400). City geometry stays as built on Day 100; Act II records score only.";
+      "Recorded daily archive series (Act I Days 1 to 100 + Act II Days 100 to 400). City geometry stays as built on Day 100; Act II records score only.";
   } else if (hasRecordedAct2Daily) {
     provenanceNote =
       "Recorded Day 100 anchor and daily Act II series from the 199-world corpus. City geometry stays as built on Day 100; Act II records score only.";
@@ -1326,7 +1326,7 @@ export function analyzeRunDiff(
     runB,
     sameModel: runA.modelKey === runB.modelKey,
     sameTeamSize: runA.agents === runB.agents,
-    sameSeed: runA.seed === runB.seed && runA.seed !== "—",
+    sameSeed: runA.seed === runB.seed && runA.seed !== "n/a",
     sameFraming: runA.framing === runB.framing,
     isSiblingPair: runA.modelKey === runB.modelKey && runA.agents === runB.agents,
     minDay,

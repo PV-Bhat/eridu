@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { LENS_OBSERVABILITY_PROFILES, type ObservabilityLens } from "../observability/lens-diagnostics";
 import type { InfoView } from "../types";
 import type { FolioPage } from "./kit";
 import "./expanding-dock.css";
@@ -34,6 +35,7 @@ export interface ExpandingDockProps {
   theme?: "light" | "dark";
   lensCounts?: Partial<Record<InfoView, number | string>>;
   extraTrigger?: ComponentChildren;
+  hideCurtain?: boolean;
 }
 
 export const CURTAIN_SPLIT_LABEL = "Curtain";
@@ -95,7 +97,7 @@ export function lensAccentColor(activeView: InfoView, filterEnabled: boolean, sp
 }
 
 interface LensDef {
-  id: InfoView;
+  id: ObservabilityLens;
   label: string;
   keyHint: string;
   title: string;
@@ -297,10 +299,12 @@ function ExpandingDockImpl(props: ExpandingDockProps) {
         </svg>
         Folio
       </button>
-      <button type="button" class="eed-trigger eed-curtain-trigger" aria-pressed={curtainMeta.ariaPressed}
-        aria-label={curtainMeta.title} title={curtainMeta.title} onClick={onToggleSplitCompare}>
-        <LensIcon id="split"/><span class="eed-curtain-label">{curtainMeta.label}</span>
-      </button>
+      {!props.hideCurtain && (
+        <button type="button" class="eed-trigger eed-curtain-trigger" aria-pressed={curtainMeta.ariaPressed}
+          aria-label={curtainMeta.title} title={curtainMeta.title} onClick={onToggleSplitCompare}>
+          <LensIcon id="split"/><span class="eed-curtain-label">{curtainMeta.label}</span>
+        </button>
+      )}
       {props.extraTrigger}
     </div>
     {isOpen && <nav class="eridu-board" aria-label="Viewing lenses">
@@ -311,10 +315,11 @@ function ExpandingDockImpl(props: ExpandingDockProps) {
         {STANDARD_LENSES.map(({ id, label, title, keyHint }) =>
           <button type="button" key={id} title={title} aria-pressed={activeView === id}
             onClick={() => pickAndFold(() => onSelectView(id))}>
-            <LensIcon id={id}/>{label}<kbd>{keyHint}</kbd>
+            <LensIcon id={id}/><span class="eed-lens-label">{label}</span>
+            <span class="eed-lens-tag">{LENS_OBSERVABILITY_PROFILES[id].tag}</span><kbd>{keyHint}</kbd>
           </button>)}
         <button type="button" aria-pressed={activeView === "custom"} onClick={() => pickAndFold(onToggleCustomFilter)}>
-          <LensIcon id="custom"/>Custom<kbd>8</kbd>
+          <LensIcon id="custom"/><span class="eed-lens-label">Custom</span><kbd>8</kbd>
         </button>
       </div>
     </nav>}

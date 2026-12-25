@@ -33,6 +33,7 @@ let runsCatalogMemo: CachedRunCatalog | null = null;
 
 export function invalidateRunsCatalogMemo() {
   runsCatalogMemo = null;
+  mergedCatalogMemo = null;
 }
 
 function computeLiveManifestStamp(dir: string, entries: ReturnType<typeof listRunsUncached>): string {
@@ -358,6 +359,182 @@ export function replayLibrary(dir: string, localRoot: string | null = path.join(
   };
 }
 
+const PACK_FILE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\.epack$/;
+const MERGED_CATALOG_TTL_MS = 5_000;
+
+interface MergedCatalogMemo {
+  builtAt: number;
+  entries: Array<Record<string, unknown>>;
+}
+let mergedCatalogMemo: MergedCatalogMemo | null = null;
+
+function hasEpacksDir(dir: string): boolean {
+  const packsDir = path.join(dir, "packs");
+  try {
+    if (!fs.statSync(packsDir).isDirectory()) return false;
+    return fs.readdirSync(packsDir).some((n) => n.endsWith(".epack"));
+  } catch {
+    return false;
+  }
+}
+
+export function discoverPackSources(): string[] {
+  const candidates = [
+    process.env.ERIDU_PACKS_SOURCE?.trim(),
+    hasEpacksDir(path.join(here, "dist")) ? path.join(here, "dist") : undefined,
+    path.resolve(repo, "..", "pvb-astro", "public", "openeridu"),
+    path.join(here, ".cloudflare", "output", "v1", "workers", "default", "assets"),
+  ].filter((v): v is string => Boolean(v));
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const cand of candidates) {
+    let resolved: string;
+    try {
+      resolved = fs.realpathSync.native(path.resolve(cand));
+    } catch {
+      continue;
+    }
+    if (seen.has(resolved)) continue;
+    if (hasEpacksDir(resolved) || fs.existsSync(path.join(resolved, "runs.json"))) {
+      seen.add(resolved);
+      out.push(resolved);
+    }
+  }
+  return out;
+}
+
+export function discoverArchiveRunRoots(): string[] {
+  const candidates: string[] = [];
+  const envRoots = (process.env.ERIDU_ARCHIVE_ROOTS ?? "").trim();
+  if (envRoots) {
+    for (const part of envRoots.split(path.delimiter)) {
+      const clean = part.trim();
+      if (clean) candidates.push(clean);
+    }
+  }
+  const parent = path.dirname(repo);
+  try {
+    for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^Eridu-/i.test(entry.name)) continue;
+      const candRuns = path.join(parent, entry.name, "runs");
+      try {
+        if (fs.statSync(candRuns).isDirectory()) candidates.push(candRuns);
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  let localRunsReal: string | null = null;
+  try {
+    localRunsReal = fs.realpathSync.native(path.join(repo, "runs"));
+  } catch {
+    localRunsReal = path.resolve(repo, "runs");
+  }
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const cand of candidates) {
+    let resolved: string;
+    try {
+      resolved = fs.realpathSync.native(path.resolve(cand));
+    } catch {
+      continue;
+    }
+    if (resolved === localRunsReal || seen.has(resolved)) continue;
+    seen.add(resolved);
+    out.push(resolved);
+  }
+  return out;
+}
+
+function resolvePackFile(fname: string): string | null {
+  if (!PACK_FILE_RE.test(fname) || fname.includes("..")) return null;
+  for (const root of discoverPackSources()) {
+    const packsDir = path.resolve(root, "packs");
+    const target = path.resolve(packsDir, fname);
+    if (!target.startsWith(packsDir + path.sep)) continue;
+    try {
+      if (fs.statSync(target).isFile()) return target;
+    } catch {
+      /* continue */
+    }
+  }
+  return null;
+}
+
+function loadPackedCatalogRows(): Array<Record<string, unknown>> {
+  for (const root of discoverPackSources()) {
+    const runsPath = path.join(root, "runs.json");
+    if (!fs.existsSync(runsPath)) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(runsPath, "utf8")) as unknown;
+      if (!Array.isArray(parsed) || parsed.length === 0) continue;
+      const packsDir = path.join(root, "packs");
+      const rows: Array<Record<string, unknown>> = [];
+      for (const item of parsed) {
+        if (!item || typeof item !== "object") continue;
+        const rec = item as Record<string, unknown>;
+        if (typeof rec.name !== "string" || !rec.name.trim()) continue;
+        if (typeof rec.pack === "string" && rec.pack) {
+          const fname = path.basename(rec.pack);
+          if (!fs.existsSync(path.join(packsDir, fname))) continue;
+        }
+        rows.push({ ...rec });
+      }
+      if (rows.length > 0) return rows;
+    } catch {
+      /* continue */
+    }
+  }
+  return [];
+}
+
+function listMergedRunsCatalog(opts?: { bypassCache?: boolean; library?: ReturnType<typeof replayLibrary> }) {
+  const now = Date.now();
+  if (!opts?.bypassCache && mergedCatalogMemo && now - mergedCatalogMemo.builtAt < MERGED_CATALOG_TTL_MS) {
+    return mergedCatalogMemo.entries;
+  }
+  const local = listRuns(undefined, { bypassCache: opts?.bypassCache });
+  const liveLocal = local.filter((r) => r.live || r.status === "in progress");
+  const localExports = local.filter((r) => !(r.live || r.status === "in progress"));
+  const packed = loadPackedCatalogRows();
+
+  const merged: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+  const addRows = (rows: ReadonlyArray<Record<string, unknown>>) => {
+    for (const r of rows) {
+      const name = typeof r.name === "string" ? r.name : "";
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      merged.push(r);
+    }
+  };
+
+  // Precedence: live local > packed > local export > archive
+  addRows(liveLocal);
+  addRows(packed);
+  addRows(localExports);
+  if (opts?.library) addRows(opts.library.entries());
+  for (const archRoot of discoverArchiveRunRoots()) {
+    try {
+      const archRows = listRuns(archRoot).filter((r) => !r.live && r.status === "complete");
+      addRows(archRows);
+    } catch {
+      /* ignore unreadable archive root */
+    }
+  }
+
+  const playing = (r: Record<string, unknown>) => (r.status === "in progress" ? 1 : 0);
+  const mtime = (r: Record<string, unknown>) => (typeof r.mtime === "number" ? r.mtime : 0);
+  merged.sort((a, b) => playing(b) - playing(a) || mtime(b) - mtime(a));
+  mergedCatalogMemo = { builtAt: Date.now(), entries: merged };
+  return merged;
+}
+
 export function createRunsJsonHandler(dirOverride?: string, library?: ReturnType<typeof replayLibrary>) {
   return (
     req: { url?: string },
@@ -367,8 +544,12 @@ export function createRunsJsonHandler(dirOverride?: string, library?: ReturnType
     res.setHeader("Content-Type", "application/json");
     try {
       const bypassCache = typeof req?.url === "string" && /[?&]live=1(?:&|$)/.test(req.url);
-      const local = listRuns(dirOverride, { bypassCache });
-      res.end(JSON.stringify(library ? [...local, ...library.entries()] : local));
+      if (dirOverride) {
+        const local = listRuns(dirOverride, { bypassCache });
+        res.end(JSON.stringify(library ? [...local, ...library.entries()] : local));
+        return;
+      }
+      res.end(JSON.stringify(listMergedRunsCatalog({ bypassCache, library })));
     } catch (err) {
       res.statusCode = 500;
       const message = err instanceof Error ? err.message : String(err ?? "Failed to read runs catalog");
@@ -1562,7 +1743,39 @@ function attachEriduMiddleware(
   middlewares.use("/api/live-tail", runnerBridge.handleLiveTail);
   middlewares.use("/api/jobs", runnerBridge.handleJobs);
   const library = process.env.ERIDU_REPLAY_ROOT ? replayLibrary(process.env.ERIDU_REPLAY_ROOT) : undefined;
+  const resolveMultiRootData = (rel: string): string | null => {
+    const allowPriv = process.env.ERIDU_PRIVATE === "1";
+    const archRoots = discoverArchiveRunRoots();
+    const allRoots = [...roots, ...archRoots];
+    const direct = allowedFile(allRoots, path.resolve(repo, rel), allowPriv);
+    if (direct) return direct;
+    if (rel.startsWith("runs/")) {
+      const sub = rel.slice("runs/".length);
+      for (const ar of archRoots) {
+        const hit = allowedFile(allRoots, path.resolve(ar, sub), allowPriv);
+        if (hit) return hit;
+      }
+    }
+    return library?.observer(rel) ?? null;
+  };
   middlewares.use("/runs.json", createRunsJsonHandler(undefined, library));
+  middlewares.use("/packs/", (req, res) => {
+    const fname = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
+    if (!PACK_FILE_RE.test(fname) || fname.includes("..")) {
+      res.statusCode = 400;
+      res.end();
+      return;
+    }
+    const target = resolvePackFile(fname);
+    if (!target) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Content-Type", "application/octet-stream");
+    fs.createReadStream(target).pipe(res);
+  });
   middlewares.use("/corpus/eridu-all-runs-corpus.json", (_req, res) => {
     const allCorpusPath = path.resolve(here, "public", "corpus", "eridu-all-runs-corpus.json");
     if (!fs.existsSync(allCorpusPath)) {
@@ -1595,8 +1808,20 @@ function attachEriduMiddleware(
     }
     const runsRoot = path.resolve(repo, "runs");
     const localPath = path.resolve(runsRoot, runName, "machine_only.json");
-    const target = localPath.startsWith(runsRoot + path.sep) && fs.existsSync(localPath)
-      ? localPath : library?.continuation(runName);
+    let target: string | null =
+      localPath.startsWith(runsRoot + path.sep) && fs.existsSync(localPath) ? localPath : null;
+    if (!target) {
+      for (const ar of discoverArchiveRunRoots()) {
+        const cand = path.resolve(ar, runName, "machine_only.json");
+        if (cand.startsWith(ar + path.sep) && fs.existsSync(cand)) {
+          target = cand;
+          break;
+        }
+      }
+    }
+    if (!target) {
+      target = library?.continuation(runName) ?? null;
+    }
     if (!target) {
       res.statusCode = 404;
       res.end();
@@ -1618,7 +1843,7 @@ function attachEriduMiddleware(
     const baseRel = m[1]!;
     const dayStem = m[2]!;
     const srcRel = `${baseRel}/observer/events/${dayStem}.jsonl`;
-    const file = allowedFile(roots, path.resolve(repo, srcRel), process.env.ERIDU_PRIVATE === "1") ?? library?.observer(srcRel);
+    const file = resolveMultiRootData(srcRel);
     if (!file) {
       // Transient Windows atomic-swap window while `live_export.py` / `sandbox_run.py` renames `live.new -> live`
       const liveMatch = /^runs\/([a-zA-Z0-9._-]+)\/live$/i.exec(baseRel);
@@ -1647,7 +1872,7 @@ function attachEriduMiddleware(
   });
   middlewares.use("/data/", (req, res) => {
     const rel = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
-    const file = allowedFile(roots, path.resolve(repo, rel), process.env.ERIDU_PRIVATE === "1") ?? library?.observer(rel);
+    const file = resolveMultiRootData(rel);
     if (!file) {
       res.statusCode = 404;
       res.end();
@@ -1725,6 +1950,9 @@ function readPackageVersion(): string {
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? "/",
+  define: {
+    __APP_VERSION__: JSON.stringify(readPackageVersion()),
+  },
   // Keep the locale compatibility transform active during dev as well.
   optimizeDeps: { exclude: ["uplot"] },
   plugins: [
@@ -1867,6 +2095,14 @@ export default defineConfig({
               includeDependenciesRecursively: false,
             },
             {
+              // v13: Keep Live Game Mode (SSE client, Live Day Bar, Decree Desk, Finale/Redaction Modal)
+              // strictly in its own lazy async chunk so `prototype.js` stays under the 420 KB budget.
+              name: "live-game",
+              test: /[\\/]src[\\/]prototype[\\/]live[\\/]/,
+              priority: 22,
+              includeDependenciesRecursively: false,
+            },
+            {
               // P0-6: Isolate Studio shell from Home/prototype so Studio is never fetched on Home boot.
               name: "studio-screen",
               test: /[\\/]src[\\/]prototype[\\/]studio[\\/]studio-screen\.tsx$/,
@@ -1902,6 +2138,12 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    proxy: {
+      "/api/v1": {
+        target: `http://127.0.0.1:${process.env.ERIDU_LIVE_PORT ?? "8765"}`,
+        changeOrigin: false,
+      },
+    },
     fs: { deny: [".env", ".env.*", "**/fixtures/**", "**/private/**", "**/*.sqlite*", "**/runs/**"] },
   },
 });

@@ -1,3 +1,4 @@
+import { homeShot } from "./home-shot";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { MountedObservatoryScene } from "../scene";
 import type { AfterlifeSeries, AtmospherePreset, ObservatoryState, ResearchDayFrame, RunOption } from "../types";
@@ -8,16 +9,20 @@ import { createEpisodeEngine, parseEpisodeFromToken, type EpisodeCameraPose, typ
 import type { StepInsideTarget } from "../episode/episode-manifest";
 import { computeCameraPoseFromEvaluated, parseSemanticCameraTarget } from "../storyboard";
 import { resolveSoundscapeAtmosphere, soundscape } from "../soundscape";
-import { FEATURE, fetchEpisode, loadPlatformDay, onPlatformDayProgress } from "./platform-manifest";
-import { applyPlatformSeoToDocument, PLATFORM_VERSION, resolvePlatformSeo, type PlatformSeoRouteInput } from "../platform-seo";
+import { DEFAULT_EPISODE } from "./episode-registry";
+import { fetchEpisode, loadPlatformDay, onPlatformDayProgress } from "./platform-manifest";
+import { applyPlatformSeoToDocument, DEFAULT_SITE_URL, PLATFORM_VERSION, resolvePlatformSeo, type PlatformSeoRouteInput } from "../platform-seo";
 
 export type Screen = ShareScreenId;
+export const platformOf = (s: Screen): "site" | "research" | "play" =>
+  s === "home" ? "site" : s === "research" ? "research" : "play";
+export const inCity = (s: Screen) => ["watch","tutorial","explore","swarm"].includes(s);
 export type Navigate = (screen: Screen) => void;
 
 export function screenFromSearch(search: string): Screen {
   const route = parseShareLinkUrl(search);
   const params = new URLSearchParams(search);
-  if (!params.has("screen") && params.has("run")) return "explore";
+
   if (route.screen) return route.screen;
   return ["run", "source", "sourceId", "city", "day", "era", "panel", "lens", "view", "pose", "zoom", "from", "follow", "beat",
     "gallery", "classic", "cinema", "arrival_preview"].some(key => params.has(key)) ? "explore" : "home";
@@ -60,7 +65,7 @@ export function useSharedBeat(entry: ShareLinkState, frame: ResearchDayFrame | n
         const item = frame.milestones?.[Number(milestone[1])];
         return item?.day === day ? item.title : undefined;
       }
-      if (id === "reel:final" && day === frame.totalDays) return "Day " + day + " — the last thought";
+      if (id === "reel:final" && day === frame.totalDays) return "Day " + day + " · the last thought";
       if (id === "reel:machine" && series?.lastDay === day) return "×" + series.multToEnd.toFixed(1) + " since the minds went quiet";
       if (!id.startsWith(frame.runName + ":" + day + ":")) return;
       if (series && day > frame.totalDays) return deriveMachineBeats(series, day - 1, day).find(b => b.id === id)?.title;
@@ -111,7 +116,7 @@ function shotPose(scene: MountedObservatoryScene, frame: ResearchDayFrame | null
       }, [centre, 2, front - depth * 0.22]);
     }
   }
-  if (cues?.publicWorks?.length && snap.evaluatedShot.view === "city") {
+  if (cues?.publicWorks?.length && snap.evaluatedShot.view === "city" && focus.kind !== "monument") {
     // The forum lies behind the Citadel from the original approach. Orbit from its north side.
     const castle = scene.getCastleAnchor?.();
     if (castle) return computeCameraPoseFromEvaluated({
@@ -142,12 +147,13 @@ function shotPose(scene: MountedObservatoryScene, frame: ResearchDayFrame | null
   return solve(a ? [a.pos[0], Math.max(8, a.pos[1] + 6), a.pos[2]] : [0, 8, 0]);
 }
 
-function episodeFields(snap: EpisodeSnapshot): ShareLinkState {
-  return { ep: FEATURE.episode, ch: snap.chapterIndex, t: snap.chapterLocalSec,
+function episodeFields(snap: EpisodeSnapshot, story: typeof DEFAULT_EPISODE): ShareLinkState {
+  return { ep: story.number, ch: snap.chapterIndex, t: snap.chapterLocalSec,
     beat: snap.activeCaption?.id, from: snap.steppedInside?.fromToken };
 }
 
 interface EpisodeRoomOptions {
+  story: typeof DEFAULT_EPISODE;
   screen: Screen;
   frame: ResearchDayFrame | null;
   scene: { current: MountedObservatoryScene | null };
@@ -165,13 +171,13 @@ interface EpisodeRoomOptions {
 export function useEpisodeRoom(options: EpisodeRoomOptions) {
   const current = useRef(options);
   current.current = options;
-  const { screen, frame, scene, canvas, ready, sharing, sparse } = options;
+  const { story, screen, frame, scene, canvas, ready, sharing, sparse } = options;
   const watching = screen === "watch";
   const [route] = useState(() => parseShareLinkUrl(location.search));
   const [engine, setEngine] = useState<EpisodeEngine | null>(null);
   const [fetchingEpisode, setFetchingEpisode] = useState(false);
   const [dayLoadFraction, setDayLoadFraction] = useState<number | null>(null);
-  const [loadingDayNumber, setLoadingDayNumber] = useState<number>(FEATURE.day);
+  const [loadingDayNumber, setLoadingDayNumber] = useState<number>(story.day);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [shelf, setShelf] = useState(false);
@@ -204,11 +210,12 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
   }, []);
 
   useEffect(() => {
+    if (engine && engine.manifest.number !== story.number) { setEngine(null); return; }
     if (!wanted || engine) return;
     const request = new AbortController();
     setError("");
     setFetchingEpisode(true);
-    void fetchEpisode(request.signal).then(manifest => {
+    void fetchEpisode(request.signal,story).then(manifest => {
       if (request.signal.aborted) return;
       const player = createEpisodeEngine(manifest, { reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches });
       const link = restore.current ?? start.current;
@@ -230,7 +237,7 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
       }
     });
     return () => request.abort();
-  }, [wanted, engine, retry, watching]);
+  }, [wanted, engine, retry, watching, story]);
   useEffect(() => () => engine?.dispose(), [engine]);
 
   const step = (target?: StepInsideTarget, manual = false) => {
@@ -266,7 +273,7 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
       if (frameChanged) {
         const { patch, machineDay, frame } = current.current;
         const view = shot.curtain.enabled ? shot.curtain.rightView : shot.view;
-        patch({ day: Math.min(displayDay(day), FEATURE.day), view, playing: false, splitCompare: shot.curtain.enabled,
+        patch({ day: Math.min(displayDay(day), story.day), view, playing: false, splitCompare: shot.curtain.enabled,
           splitRatio: shot.curtain.x, atmospherePreset: resolveSoundscapeAtmosphere(shot.atmosphere) as AtmospherePreset,
           selectedSeat: seatInFrame(frame, shot.policyPlateSeat ?? shot.stageFocusSeat),
           selectedPolicyId: shot.policyCircuitId, selectedBuilding: null, selectedCartId: null,
@@ -287,14 +294,14 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
         previousDay = day;
       }
       if (frameChanged || statusChanged) {
-        camera.setAmbientMotion(snap.status === "playing" && (snap.act === 2 || (day >= 1 && day <= FEATURE.day)));
+        camera.setAmbientMotion(snap.status === "playing" && (snap.act === 2 || (day >= 1 && day <= story.day)));
       }
       previousStatus = snap.status;
       const pose = shotPose(camera, current.current.frame, snap);
       camera.setCameraPose(pose.pos, pose.target, pose.fovDeg);
       if (changed || statusChanged || Math.floor(snap.timeSec) !== previousSecond || snap.status !== "playing") {
         previousSecond = Math.floor(snap.timeSec);
-        setMoment(episodeFields(snap));
+        setMoment(episodeFields(snap,story));
         setPlaying(snap.status === "playing");
       }
     };
@@ -376,41 +383,19 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
 
   const loadState: { phase: "fetching" | "loading_day" | "ready"; day: number; fraction: number | null } =
     !engine || fetchingEpisode
-      ? { phase: "fetching", day: FEATURE.day, fraction: null }
+      ? { phase: "fetching", day: story.day, fraction: null }
       : !ready
         ? { phase: "loading_day", day: loadingDayNumber, fraction: dayLoadFraction }
         : { phase: "ready", day: loadingDayNumber, fraction: 1 };
-  const link = watching ? { ep: FEATURE.episode, ch: moment.ch ?? 1, t: moment.t ?? 0, beat: moment.beat } :
+  const link = watching ? { ep: story.number, ch: moment.ch ?? 1, t: moment.t ?? 0, beat: moment.beat } :
     inside ? { from: inside.fromToken } : {};
-  return { engine, active, retracting, error, loadState, retry: () => setRetry(n => n + 1), shelf, setShelf, inside, step, link, displayDay,
-    context: { number: FEATURE.episode, chapter: moment.ch ?? 1, playing, shelf, openShelf: () => setShelf(v => !v) },
+  return { story, engine, active, retracting, error, loadState, retry: () => setRetry(n => n + 1), shelf, setShelf, inside, step, link, displayDay,
+    context: { number: story.number, chapter: moment.ch ?? 1, playing, shelf, openShelf: () => setShelf(v => !v) },
     resume: () => { resumePose.current = inside?.pose ?? null; },
     dismiss: () => { setInside(null); engine?.resume({ autoPlay: false }); } };
 }
 
-export function useFigureDoor(chapter: number | null, open: boolean) {
-  useEffect(() => {
-    if (!open || chapter == null) return;
-    // Wait for the lazy plate, then use Findings' chapter button so its
-    // selected tab, stepper, and scroll position all change together.
-    const index = chapter;
-    const id = index === 0 ? "findings-cmp" : "findings-fig-" + index;
-    const observer = new MutationObserver(reveal);
-    function reveal() {
-      const section = document.getElementById(id);
-      const button = section?.closest(".fm-modal")?.querySelectorAll<HTMLButtonElement>(".fm-chap-btn")[index];
-      if (!section || !button) return;
-      observer.disconnect();
-      section.scrollIntoView({ block: "start", behavior: "instant" });
-      button.click();
-    }
-    observer.observe(document.body, { childList: true, subtree: true });
-    reveal();
-    return () => observer.disconnect();
-  }, [chapter, open]);
-}
-
-const shortcuts: Record<string, Screen> = { w: "watch", e: "explore", r: "research", s: "studio" };
+const shortcuts: Record<string, Screen> = { w: "watch", e: "explore", s: "studio" };
 
 export function useRoomKeys(navigate: Navigate, citizens: () => void, blocked: boolean) {
   const actions = useRef({ navigate, citizens });
@@ -492,42 +477,23 @@ export function useHomeCamera(active: boolean, scene: { current: MountedObservat
     el.addEventListener("wheel", wheel, { passive: true });
 
     const camera = scene.current;
+    const portraitQuery = matchMedia("(max-width: 767px)");
+    let resize: (() => void) | undefined;
     camera?.setAmbientMotion(true);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (camera?.directShot && source && !new URLSearchParams(location.search).has("pose")) {
-      const anchor = camera.resolveAnchor("overview") ?? camera.getCastleAnchor?.();
-      const R = anchor?.radius && anchor.radius > 40 ? anchor.radius : 170;
-      const views = [
-        [24, 30, R * 1.38],
-        [36, 33, R * 1.48],
-        [14, 27, R * 1.32],
-      ] as const;
+      const c = camera.getCastleAnchor?.()?.pos ?? [0, 0, 0];
       let i = 0;
-      let first = true;
-      const drift = () => {
-        const [yawDeg, pitchDeg, distance] = views[i]!;
-        const yawRad = (yawDeg * Math.PI) / 180;
-        const shift = distance * 0.22;
-        void camera.directShot?.({
-          target: [
-            (anchor?.pos[0] ?? 0) - Math.cos(yawRad) * shift,
-            6,
-            (anchor?.pos[2] ?? 0) + Math.sin(yawRad) * shift,
-          ],
-          distance,
-          yawDeg,
-          pitchDeg,
-          durationMs: first ? 0 : 1400,
-          ease: "glide",
-          orbitDegPerSec: reduced ? 0 : 0.14,
-        });
-        first = false;
-        i = (i + 1) % views.length;
+      const compose = () => {
+        void camera.directShot?.(homeShot(c, portraitQuery.matches, i++));
       };
-      drift();
-      if (!reduced) interval = window.setInterval(drift, 32000);
+      compose();
+      resize = () => { if (!touched) { i = 0; compose(); } };
+      portraitQuery.addEventListener("change", resize);
+      if (!reduced) interval = window.setInterval(compose, 13000);
     }
     return () => {
+      if (resize) portraitQuery.removeEventListener("change", resize);
       camera?.setAmbientMotion(false);
       el.removeEventListener("pointerdown", down);
       window.removeEventListener("pointermove", move);
@@ -545,59 +511,27 @@ export function useHomeCamera(active: boolean, scene: { current: MountedObservat
 }
 
 export function usePlatformSeoSync(input: PlatformSeoRouteInput): void {
-  const { screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, model, tool } = input;
+  const { screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, finding, model, tool } = input;
   useEffect(() => {
     if (typeof document === "undefined") return;
-    const siteUrl = typeof location !== "undefined" && /^https?:$/i.test(location.protocol) ? location.origin : undefined;
+    // Always canonicalize to configured production siteUrl (never emit localhost/127.0.0.1 in canonical/OG/JSON-LD)
+    const configuredUrl = (import.meta.env?.VITE_SITE_URL ?? "").trim();
+    const isLocalOrigin =
+      typeof location !== "undefined" && /^(?:localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname);
+    const siteUrl =
+      configuredUrl ||
+      (typeof location !== "undefined" && /^https:$/i.test(location.protocol) && !isLocalOrigin
+        ? location.origin
+        : DEFAULT_SITE_URL);
+    const resolvedFinding =
+      finding ??
+      (screen === "research" && typeof location !== "undefined"
+        ? new URLSearchParams(location.search).get("finding")
+        : null);
     const meta = resolvePlatformSeo(
-      { screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, model, tool },
+      { screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, finding: resolvedFinding, model, tool },
       { siteUrl, version: PLATFORM_VERSION },
     );
     applyPlatformSeoToDocument(meta, document);
-  }, [screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, model, tool]);
-}
-
-/** Frame the city overview into the left ~40% while the Research archival sheet occupies the right side. */
-export function frameResearchCamera(scene: MountedObservatoryScene | null): void {
-  if (!scene) return;
-  if (scene.directShot) {
-    const anchor = scene.resolveAnchor("overview") ?? scene.getCastleAnchor?.();
-    const R = anchor?.radius && anchor.radius > 40 ? anchor.radius : 170;
-    const distance = R * 1.58;
-    const yawRad = 0.36;
-    const shift = distance * 0.24;
-    void scene.directShot({
-      target: [(anchor?.pos[0] ?? 0) + Math.cos(yawRad) * shift, 4, (anchor?.pos[2] ?? 0) - Math.sin(yawRad) * shift],
-      distance,
-      yawDeg: (yawRad * 180) / Math.PI,
-      pitchDeg: (0.64 * 180) / Math.PI,
-      durationMs: 750,
-      ease: "glide",
-      orbitDegPerSec: 0,
-    });
-    return;
-  }
-  scene.setCameraPreset("overview");
-}
-
-/** Preload the lazy ResearchScreen chunk on hover or keyboard focus of the Research nav tab. */
-export function useResearchTabPreload(root: { current: HTMLElement | null }, preload: () => unknown): void {
-  const fn = useRef(preload);
-  fn.current = preload;
-  useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    const trigger = (e: Event) => {
-      const btn = (e.target as Element | null)?.closest?.<HTMLButtonElement>(".room-switcher button");
-      if (!btn) return;
-      const label = btn.textContent?.toLowerCase() ?? "";
-      if (btn.dataset.room === "research" || label.includes("findings") || label.includes("research")) void fn.current();
-    };
-    el.addEventListener("pointerenter", trigger, true);
-    el.addEventListener("focusin", trigger, true);
-    return () => {
-      el.removeEventListener("pointerenter", trigger, true);
-      el.removeEventListener("focusin", trigger, true);
-    };
-  }, [root]);
+  }, [screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, finding, model, tool]);
 }

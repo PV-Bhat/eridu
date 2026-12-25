@@ -172,9 +172,10 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     const major = pkg.version.split(".")[0];
     const expectedVersion = `v${major}`;
     const expectedFullVersion = `v${pkg.version}`;
-    expect(PROJECT_ERIDU_VERSION).toBe(expectedVersion);
+    expect(PROJECT_ERIDU_VERSION).toBe(expectedFullVersion);
 
-    expect(indexHtmlRaw).toContain(`<title>Open ERiDU · Project ERiDU ${expectedFullVersion}</title>`);
+    expect(indexHtmlRaw).toContain("<title>Headcount Bench by Open ERiDU: multi-agent AI benchmark</title>");
+    expect(indexHtmlRaw).toContain(`HEADCOUNT BENCH · BY OPEN ERiDU · RELEASE ${expectedFullVersion}`);
     expect(indexHtmlRaw).toContain(`<span class="arrival-scale">Open ERiDU · Project ERiDU ${expectedFullVersion}</span>`);
     expect(indexHtmlRaw).toContain(`content="Project ERiDU ${expectedFullVersion} coastal city observatory on Open ERiDU"`);
     expect(indexHtmlRaw).not.toContain('id="version-stamp"');
@@ -193,14 +194,14 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     expect(episodePlayerRaw).toContain(canonicalProjectTransform);
     expect(cinemaBrandOverlayRaw).toContain(canonicalProjectTransform);
     expect(BRAND_LOGO_VIEWBOX.height).toBe(496);
-    expect(cinemaBrandOverlayRaw).toContain(`data-full-version="v${pkg.version}"`);
+    expect(cinemaBrandOverlayRaw).toContain("data-full-version={PROJECT_ERIDU_VERSION}");
   });
 
-  it("keeps index.html <= 26 KB raw, <= 9 KB gzip, Classical Roman horizon skyline, pre-paint theme tokens, Dawn Orange canonical, and two-flank beam (Sprint 8 Roman Arrival)", async () => {
+  it("keeps index.html <= 36 KB raw, <= 12 KB gzip (incl. static GEO JSON-LD & noscript), Classical Roman horizon skyline, pre-paint theme tokens, Dawn Orange canonical, and two-flank beam (Sprint 8 Roman Arrival)", async () => {
     const rawBytes = new TextEncoder().encode(indexHtmlRaw).byteLength;
     const gzBytes = await gzipByteLength(indexHtmlRaw);
-    expect(rawBytes).toBeLessThanOrEqual(26 * 1024);
-    expect(gzBytes).toBeLessThanOrEqual(9 * 1024);
+    expect(rawBytes).toBeLessThanOrEqual(36 * 1024);
+    expect(gzBytes).toBeLessThanOrEqual(12 * 1024);
 
     // Classical Roman "Lighting Up the Dark" horizon skyline + progressive lit tiers + living touches
     expect(indexHtmlRaw).toContain('class="arrival-sky-night"');
@@ -214,7 +215,7 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     expect(indexHtmlRaw).toContain('class="arrival-flags"');
     expect(indexHtmlRaw).toContain('class="arrival-smoke-puff');
     expect(indexHtmlRaw).toContain('class="arrival-water-glint"');
-    expect(indexHtmlRaw).toContain('class="arrival-pct"');
+    expect(indexHtmlRaw).not.toContain('class="arrival-pct"');
     expect(indexHtmlRaw).toContain('class="arrival-scale"');
     expect(indexHtmlRaw).not.toContain('id="version-stamp"');
     expect(indexHtmlRaw).not.toContain("arrival-horizon-pct");
@@ -223,8 +224,8 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     expect(indexHtmlRaw).toContain('localStorage.getItem("eridu.atlas.theme")');
     expect(indexHtmlRaw).toContain('data-theme');
 
-    // No external stylesheet or font <link> in Beat 0 HTML
-    expect(indexHtmlRaw).not.toMatch(/<link[^>]+rel=["']stylesheet["']/i);
+    expect(indexHtmlRaw).toContain('<link rel="stylesheet" href="./fonts/fonts.css">');
+    expect(indexHtmlRaw).not.toMatch(/<link[^>]+href=["']https?:.*?fonts/i);
     // Dawn Orange locked canonical (white-sun dead code removed)
     expect(indexHtmlRaw).not.toContain('data-sun="white"');
     expect(indexHtmlRaw).not.toContain("sun-disc-grad-white");

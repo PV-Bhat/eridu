@@ -475,8 +475,8 @@ describe("RegimeScatterSvg (Act II 179-continuation regime map)", () => {
 
 /* ───────────────────── 3. LayerDivergenceCard Tests ───────────────────── */
 
-describe("LayerDivergenceCard (4-layer network centrality divergence)", () => {
-  it("renders verified #461 corpus statistics, accessible 4-layer SVG, and clickable Inspect this day doors", () => {
+describe("LayerDivergenceCard (talk to written policy, with its negative control)", () => {
+  it("renders the surviving corpus result and its null, accessible 4-layer SVG, and clickable Inspect this day doors", () => {
     const onInspectDay = vi.fn<(target: LayerInspectTarget) => void>();
     const onOpenRun = vi.fn<(runId: string, day?: number) => void>();
 
@@ -484,15 +484,15 @@ describe("LayerDivergenceCard (4-layer network centrality divergence)", () => {
       <LayerDivergenceCard onInspectDay={onInspectDay} onOpenRun={onOpenRun} />,
     );
 
-    // Verified #461 headline numbers (unified 99 active 4-layer run-days across 16 large runs)
-    expect(findByTestId(root, "divergence-stat-talk-auto")?.textContent).toContain("92.9%");
-    expect(findByTestId(root, "divergence-stat-talk-auto")?.textContent).toContain("92/99");
-    expect(findByTestId(root, "divergence-stat-talk-pw")?.textContent).toContain("89.9%");
-    expect(findByTestId(root, "divergence-stat-talk-pw")?.textContent).toContain("89/99");
-    expect(findByTestId(root, "divergence-stat-all4")?.textContent).toContain("42.4%");
-    expect(findByTestId(root, "divergence-stat-all4")?.textContent).toContain("42/99");
-    expect(LAYER_DIVERGENCE_STATS.expandedRunsAll4Active).toBe(16);
-    expect(LAYER_DIVERGENCE_STATS.expandedRunDaysAll4Active).toBe(99);
+    // The surviving result, beside its negative control
+    expect(findByTestId(root, "institution-shift-Talk")?.textContent).toContain("55% → 6%");
+    expect(findByTestId(root, "institution-shift-Policy Web")?.textContent).toContain("28% → 58%");
+    expect(findByTestId(root, "institution-shift-AutoTrade")?.textContent).toContain("17% → 39%");
+    const control = findByTestId(root, "divergence-null-control")?.textContent;
+    expect(control).toContain("85.0%");
+    expect(control).toContain("92.7%");
+    expect(control).toContain("1.000");
+    expect(layerSource).not.toMatch(/92\.9|88\.9|92\.6|42\.4/);
     expect(LAYER_DIVERGENCE_STATS.runsAudited).toBe(52);
     expect(LAYER_SHOWCASE_DAYS).toHaveLength(2);
 

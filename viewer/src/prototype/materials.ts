@@ -255,6 +255,7 @@ export interface ObservatoryMaterials {
   setSunDirection?: (dir: Vector3) => void;
   setCoastalWater: (coast: CoastalWater | null) => void;
   /** Smoothly shifts terrain & water shader uniforms into the Act II Machine Era (copper warmth, dusk/lantern sheen). */
+  setWindowPower?: (power: number) => void;
   setMachineEraAtmosphere?: (active: boolean, progress: number) => void;
   /** Live-switches all road, curb, junction & courtyard textures across the 4 Sumer-Steampunk road appearances with zero GPU leaks. */
   setRoadAppearance: (appearance: Exclude<RoadAppearanceId, "auto">) => void;
@@ -2184,6 +2185,8 @@ export function createObservatoryMaterials(
   lattice.needsUpdate=true;
   const cloudStrengthUniform = { value: 0 };
   const windowFraction = { value: atmospherePalette().windowsLit };
+  let windowPower = 1;
+  const lanternUniform = { get value() { return windowFraction.value * windowPower; } };
 
   // In-shader shadow suppression so Trade, Stage (>=0.6), Split Compare & Cold Dawn deferred shadows skip sampling with zero sunLight.castShadow churn
   const injectDisableShadows = (
@@ -2280,7 +2283,7 @@ export function createObservatoryMaterials(
   districtMasonry.wall.customProgramCacheKey = () => "eridu_district_wall_stage_v2";
   districtMasonry.wall.onBeforeCompile=shader=>{
     bindStageUniforms(shader, STAGE_CAP_ORDINARY, 0.0, "relief");
-    shader.uniforms.uLanterns = windowFraction;
+    shader.uniforms.uLanterns = lanternUniform;
     const varying="varying vec2 vBays; varying vec3 vEriduWorldPos; varying vec3 vEriduWorldNormal;\n";
     shader.vertexShader =
       STAGE_FLATTEN_VERT_UNIFORMS_GLSL +
@@ -2364,7 +2367,7 @@ export function createObservatoryMaterials(
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = timeUniform;
       shader.uniforms.uWhiteout = whiteoutUniform;
-      shader.uniforms.uLanterns = windowFraction;
+      shader.uniforms.uLanterns = lanternUniform;
       shader.uniforms.uTradeFlatten = tradeFlattenUniform;
       shader.uniforms.uAllowTradeFlatten = { value: flattenable ? 1.0 : 0.0 };
       shader.uniforms.uTopLift = { value: flattenable ? 1.0 : 0.98 };
@@ -6426,6 +6429,7 @@ float eriduRidge2(vec2 p) {
     setAtmosphere,
     setSunDirection,
     setCoastalWater,
+    setWindowPower: (power: number) => { windowPower = power; },
     setMachineEraAtmosphere,
     setRoadAppearance,
     getRoadAppearance: () => activeRoadAppearance,

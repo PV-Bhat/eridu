@@ -1,10 +1,10 @@
 /* ==========================================================================================
- * Project ERiDU v11 — North Marginalia (TopNavigationBar) + Archival Plate Catalog (RunSelectorFunnel)
- * Authoritative aesthetic: Archival Atlas (/DESIGN.md) — shadcn/ui (lyra × sera)
+ * Project ERiDU v11 · North Marginalia (TopNavigationBar) + Archival Plate Catalog (RunSelectorFunnel)
+ * Authoritative aesthetic: Archival Atlas (/DESIGN.md) · shadcn/ui (lyra × sera)
  *   - Default: Archival Parchment (#f5efe3 / #faf6ee, iron-gall ink #1e1914)
  *   - Dark:    Nocturnal Folio ([data-theme="dark"], #121826 / #182033, vellum ink #f3ede6)
  *   - Corners: 2px badges/marks · 3px controls/chips · 4px bars/cards/popovers · 6px dialog max
- *   - Strictly zero 999px pills, zero blinking/pulsing dots, zero neon glow, zero box-in-box soup
+ *   - Strictly zero 2px pills, zero blinking/pulsing dots, zero neon glow, zero box-in-box soup
  *   - Vermilion strictly reserved for Act II; Lapis Indigo & Tarnished Brass carry catalog/UI hierarchy
  * ========================================================================================== */
 
@@ -76,7 +76,7 @@
 
 
 /* ==========================================================================================
- * COMPONENT 2 — RunSelectorFunnel (Archival Parchment Plate Catalog)
+ * COMPONENT 2 · RunSelectorFunnel (Archival Parchment Plate Catalog)
  * ========================================================================================== */
 .rf-backdrop {
   position: fixed;
@@ -247,7 +247,7 @@
   background: var(--rf-surface-recessed);
 }
 
-/* Header Action Buttons (Lapis Indigo primary for + New Run — Vermilion reserved for Act II!) */
+/* Header Action Buttons (Lapis Indigo primary for + New Run · Vermilion reserved for Act II!) */
 .rf-head-actions {
   display: flex;
   align-items: center;
@@ -907,7 +907,7 @@
   color: var(--story-accent);
 }
 
-/* ---------- Live Now Strip (inside Live Now Tab — Tarnished Brass, Zero Blinking) ---------- */
+/* ---------- Live Now Strip (inside Live Now Tab · Tarnished Brass, Zero Blinking) ---------- */
 .rf-live-strip {
   flex: none;
   display: flex;
@@ -987,7 +987,7 @@
   white-space: nowrap;
 }
 
-/* ---------- Archival Plate Card (100% Archival Palette — Zero SaaS Emerald Green) ---------- */
+/* ---------- Archival Plate Card (100% Archival Palette · Zero SaaS Emerald Green) ---------- */
 .rf-card {
   position: relative;
   display: flex;
@@ -1170,7 +1170,7 @@
   border-color: color-mix(in srgb, var(--rf-warm) 38%, transparent);
 }
 
-/* Spec Row (plain muted mono run slug — NO dashed pill box!) */
+/* Spec Row (plain muted mono run slug · NO dashed pill box!) */
 .rf-spec-row {
   display: flex;
   flex-wrap: wrap;
@@ -1326,7 +1326,7 @@
   background: var(--rf-primary);
 }
 
-/* Act II Machine Continuation Band (hairline-separated section inside card — zero nested card box!) */
+/* Act II Machine Continuation Band (hairline-separated section inside card · zero nested card box!) */
 .rf-machine-strip {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -2768,7 +2768,7 @@
 .obs-archive-findings-btn:hover { background: rgba(224, 116, 64, 0.28); color: #fff; }
 
 /* ==========================================================================================
- * RunCityThumb — Theme-Aware Roman-Eridu Coastal-City Miniatures
+ * RunCityThumb · Theme-Aware Roman-Eridu Coastal-City Miniatures
  * Archival Parchment default · Nocturnal Folio [data-theme="dark"]
  * Zero text-transform: uppercase · Max 6px border-radius · Mono strictly for numbers/IDs
  * ========================================================================================== */
@@ -2952,3 +2952,10 @@
     height: 30px;
   }
 }
+.rf-imperial {display:grid;gap:8px;width:100%;text-align:left;padding:20px;color:var(--ink);background:var(--surface);border:1px solid var(--hairline);border-radius:2px;cursor:pointer}
+.rf-imperial strong{font:500 24px Newsreader,serif}
+.rf-imperial:hover{color:var(--dawn-ink)}
+
+.rf-wonders>button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:8px;flex:1;background:transparent;color:var(--ink);border:0;padding:16px;cursor:pointer;font:400 14px/1.5 Inter,sans-serif}
+.rf-wonders strong{font:500 26px Newsreader,serif}.rf-wonders p{margin:8px 0;color:var(--muted-foreground)}.rf-wonders b{margin-top:auto;color:var(--dawn-ink)}
+.rf-wonders:has(button:focus-visible){outline:2px solid var(--lapis)}

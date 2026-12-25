@@ -1,7 +1,7 @@
 import { render } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  CORPUS_DIVERGENCE_BENCHMARK,
+  CORPUS_NETWORK_BENCHMARK,
   NETWORK_SHOWCASE_DAYS,
   analyzeShowcaseDay,
   averageRanksDesc,
@@ -276,10 +276,15 @@ describe("network-divergence-model pure analytics (v12.3.0)", () => {
     expect(res.spearmanMatrix.policyWeb.directTrade).toBe(-0.34);
     expect(res.spearmanMatrix.directTrade.autoTrade).toBe(-0.264);
 
-    // Corpus benchmark headline stats & symmetric Spearman lookup
-    expect(CORPUS_DIVERGENCE_BENCHMARK.sampledAll4Active.talkNeqAutoPct).toBe(88.9);
-    expect(CORPUS_DIVERGENCE_BENCHMARK.sampledAll4Active.talkNeqPolicyPct).toBe(92.6);
-    expect(CORPUS_DIVERGENCE_BENCHMARK.expandedAll4Active.allFourDistinctPct).toBe(42.4);
+    // The surviving result, its negative control & symmetric Spearman lookup
+    const { institutionalization, hubNullControl } = CORPUS_NETWORK_BENCHMARK;
+    expect(institutionalization.channels.map((c) => [c.id, c.from, c.to])).toEqual([
+      ["Talk", 55, 6],
+      ["Policy Web", 28, 58],
+      ["AutoTrade", 17, 39],
+    ]);
+    expect(hubNullControl).toEqual({ observedPct: 85, shuffledPct: 92.7, pValue: 1, activeDays: 237, runs: 69 });
+    expect(hubNullControl.observedPct).toBeLessThan(hubNullControl.shuffledPct);
 
     const cMat = buildCorpusSpearmanMatrix();
     expect(cMat.talk.autoTrade?.rho).toBe(0.031);
@@ -307,6 +312,14 @@ describe("NetworkDivergenceView component interactions (v12.3.0)", () => {
       dom.root as unknown as Element,
     );
     await flush();
+
+    // Leads with what survived, states the null, and repeats no withdrawn figure
+    expect(dom.root.textContent).toContain("55% → 6%");
+    const control = dom.root.find((el) => el.getAttribute("data-null-control") !== null)!;
+    expect(control.textContent).toContain("85.0%");
+    expect(control.textContent).toContain("92.7%");
+    expect(control.textContent).toContain("p = 1.000");
+    expect(dom.root.textContent).not.toMatch(/92\.9|88\.9|92\.6|distinct hubs|[–—]/);
 
     // 4 layer columns rendered
     const cols = dom.root.findAll((el) => el.getAttribute("data-layer-col") !== null);

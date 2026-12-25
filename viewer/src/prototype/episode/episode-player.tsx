@@ -864,7 +864,9 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
             <span class="ep-cue-badge ep-cue-badge--works" data-testid="episode-public-works-badge">
               Public work {state.shot.stageCues.publicWorks.length} of 5
               {state.shot.stageCues.activePublicWork
-                ? ` · ${state.shot.stageCues.activePublicWork.replace(/_/g, " ")}`
+                ? ` · ${state.shot.stageCues.activePublicWork
+                    .replace(/_/g, " ")
+                    .replace(/\b\w/g, (c) => c.toUpperCase())}`
                 : ""}
             </span>
           )}
@@ -997,7 +999,15 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
                 data-testid={`chapter-seg-${idx}`}
                 data-chapter-index={idx}
                 data-duration-sec={span.chapter.durationSec}
-                onClick={() => onSeekChapter(idx)}
+                onClick={(e) => {
+                  const rect = (e.currentTarget as HTMLElement)?.getBoundingClientRect?.();
+                  if (isCurrent && rect && rect.width > 0 && typeof e.clientX === "number" && e.clientX > 0) {
+                    const frac = Math.max(0, Math.min(0.99, (e.clientX - rect.left) / rect.width));
+                    onSeek(span.startSec + frac * span.chapter.durationSec);
+                  } else {
+                    onSeekChapter(idx);
+                  }
+                }}
               >
                 <span class="ep-chapter-seg-head">
                   <span class="ep-chapter-num">{idx}</span>
@@ -1131,14 +1141,14 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
             <button
               type="button"
               class="ep-ctl-btn ep-ctl-btn--icon"
-              aria-label={isMuted ? "Unmute sound" : "Mute sound"}
-              aria-pressed={isMuted}
-              title="Mute (M)"
+              aria-label={isMuted ? "Enable sound" : "Mute sound"}
+              aria-pressed={!isMuted}
+              title="Toggle sound (M)"
               data-testid="ep-btn-mute"
               onClick={handleToggleMute}
             >
               <SoundGlyph muted={isMuted} />
-              <span>{isMuted ? "Muted" : "Mute"}</span>
+              <span>{isMuted ? "Sound off" : "Sound on"}</span>
             </button>
 
             <button

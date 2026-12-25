@@ -218,7 +218,7 @@ export function SeedVarianceView({
         <div class="svm-head-copy">
           <h2 class="svm-title">Seed variance matrix</h2>
           <p class="svm-subtitle">
-            Within-model sibling spread at identical team size N — click any cell to inspect CV, IQR, and open its extreme pair
+            Within-model sibling spread at identical team size N. Click any cell to inspect CV, IQR, and open its extreme pair
           </p>
         </div>
         {onClose && (
@@ -358,7 +358,7 @@ export function SeedVarianceView({
                     if (!cell) {
                       return (
                         <td key={n} class="svm-cell-td">
-                          <span class="svm-cell-empty" aria-label="No runs">—</span>
+                          <span class="svm-cell-empty" aria-label="No runs">·</span>
                         </td>
                       );
                     }
@@ -416,11 +416,11 @@ export function SeedVarianceView({
               </span>
               <span class="svm-legend-item">
                 <span class="svm-swatch svm-tier--2" aria-hidden="true" />
-                1.5–2.5×
+                1.5 to 2.5×
               </span>
               <span class="svm-legend-item">
                 <span class="svm-swatch svm-tier--3" aria-hidden="true" />
-                2.5–5×
+                2.5 to 5×
               </span>
               <span class="svm-legend-item">
                 <span class={"svm-swatch svm-tier--4" + (isAct2Metric ? " is-act2" : "")} aria-hidden="true" />
@@ -610,7 +610,7 @@ export function SeedVarianceView({
 
         <p class="svm-honesty-note">
           {isAct2Metric
-            ? "Act II records score only across Days 100–400 (zero model calls); city layout stays as built on Day 100."
+            ? "Act II records score only across Days 100 to 400 (zero model calls); city layout stays as built on Day 100."
             : "Day 100 scores come directly from the 199-world archive; CV uses Bessel-corrected sample standard deviation (n−1)."}
         </p>
       </div>

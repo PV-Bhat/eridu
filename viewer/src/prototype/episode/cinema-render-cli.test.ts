@@ -43,22 +43,22 @@ describe("4K Cinema Render CLI plan, chapter slices, VTT, and ffmpeg assembly", 
     expect(full4k.cssWidth).toBe(1920);
     expect(full4k.cssHeight).toBe(1080);
     expect(full4k.dpr).toBe(2);
-    expect(full4k.totalDurationSec).toBe(400);
-    expect(full4k.frameCount).toBe(12_000);
+    expect(full4k.totalDurationSec).toBe(168);
+    expect(full4k.frameCount).toBe(5_040);
     expect(full4k.chapters).toHaveLength(6);
-    expect(full4k.chapters[0]).toMatchObject({ index: 1, startSec: 0, endSec: 70, startFrame: 0, endFrame: 2100, frameCount: 2100 });
-    expect(full4k.chapters[2]).toMatchObject({ index: 3, startSec: 125, endSec: 200, startFrame: 3750, endFrame: 6000, frameCount: 2250 });
+    expect(full4k.chapters[0]).toMatchObject({ index: 1, startSec: 0, endSec: 32, startFrame: 0, endFrame: 960, frameCount: 960 });
+    expect(full4k.chapters[2]).toMatchObject({ index: 3, startSec: 56, endSec: 90, startFrame: 1680, endFrame: 2700, frameCount: 1020 });
 
-    // Single chapter slice at 1080p 24fps: Chapter 3 (75s -> 1,800 frames starting at frame 3,000)
+    // Single chapter slice at 1080p 24fps: Chapter 3 (34s -> 816 frames starting at frame 1,344)
     const ch3 = computeEpisodeRenderPlan(EP1, { preset: "1080p", fps: 24, chapter: 3 });
     expect(ch3.width).toBe(1920);
     expect(ch3.height).toBe(1080);
     expect(ch3.dpr).toBe(1);
-    expect(ch3.startSec).toBe(125);
-    expect(ch3.endSec).toBe(200);
-    expect(ch3.startFrame).toBe(3000);
-    expect(ch3.endFrame).toBe(4800);
-    expect(ch3.frameCount).toBe(1800);
+    expect(ch3.startSec).toBe(56);
+    expect(ch3.endSec).toBe(90);
+    expect(ch3.startFrame).toBe(1344);
+    expect(ch3.endFrame).toBe(2160);
+    expect(ch3.frameCount).toBe(816);
 
     // Also accepts compiled EriduStoryboardV1 directly
     const sb = episodeToStoryboard(EP1, { fps: 60 });
@@ -72,17 +72,17 @@ describe("4K Cinema Render CLI plan, chapter slices, VTT, and ffmpeg assembly", 
   it("generates valid WebVTT captions with quote attribution and chapter-relative timestamps", () => {
     const fullVtt = generateEpisodeVtt(EP1);
     expect(fullVtt.startsWith("WEBVTT\n")).toBe(true);
-    expect(fullVtt).toContain("ep1.ch1.c4");
+    expect(fullVtt).toContain("ep1.ch1.c5");
     expect(fullVtt).toContain("Agent-15 (Day 2):");
-    expect(fullVtt).toContain("00:00:52.000 --> 00:01:08.000");
+    expect(fullVtt).toContain("00:00:26.800 --> 00:00:31.600");
     // Agent tokens like {Agent-14} are cleaned to plain text
     expect(fullVtt).not.toContain("{Agent-14}");
-    expect(fullVtt).toContain("Agent-14 gets there first.");
+    expect(fullVtt).toContain("Agent-14 beats everyone to the gate.");
 
-    // Chapter 3 window (125..200s) shifts timestamps to start near 00:00:01.000
-    const ch3Vtt = generateEpisodeVtt(EP1, { startSec: 125, endSec: 200 });
+    // Chapter 3 window (56..90s) shifts timestamps to start near 00:00:00.200
+    const ch3Vtt = generateEpisodeVtt(EP1, { startSec: 56, endSec: 90 });
     expect(ch3Vtt).toContain("ep1.ch3.c1");
-    expect(ch3Vtt).toContain("00:00:01.000 --> 00:00:27.000");
+    expect(ch3Vtt).toContain("00:00:00.200 --> 00:00:03.200");
     expect(ch3Vtt).not.toContain("ep1.ch1.c1");
   });
 

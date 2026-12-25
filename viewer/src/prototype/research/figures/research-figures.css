@@ -151,11 +151,12 @@
   overflow: hidden;
 }
 
-.rf-seg-btn {
+.rf-card button.rf-seg-btn {
   appearance: none;
   min-height: 28px;
   padding: 0 10px;
   border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--muted-foreground);
   font-family: var(--font-sans, "Inter", system-ui, sans-serif);
@@ -167,15 +168,15 @@
   transition: color 120ms var(--ease-atlas, ease), background-color 120ms var(--ease-atlas, ease);
 }
 
-.rf-seg-btn + .rf-seg-btn {
+.rf-card button.rf-seg-btn + button.rf-seg-btn {
   border-left: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
 }
 
-.rf-seg-btn:hover {
+.rf-card button.rf-seg-btn:hover {
   color: var(--ink, #1e1914);
 }
 
-.rf-seg-btn.is-active {
+.rf-card button.rf-seg-btn.is-active {
   background: var(--surface, #faf6ee);
   color: var(--ink, #1e1914);
   font-weight: 600;
@@ -409,7 +410,7 @@
   background: var(--bg, #f5efe3);
 }
 
-.rf-legend-btn {
+.rf-card button.rf-legend-btn {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -427,16 +428,16 @@
   transition: opacity 120ms var(--ease-atlas, ease), border-color 120ms var(--ease-atlas, ease);
 }
 
-.rf-legend-btn:hover {
+.rf-card button.rf-legend-btn:hover {
   border-color: var(--lapis, #24476e);
 }
 
-.rf-legend-btn.is-pinned {
+.rf-card button.rf-legend-btn.is-pinned {
   border-color: var(--lapis, #24476e);
   box-shadow: inset 0 -2px 0 var(--dawn-orange, #f08a45);
 }
 
-.rf-legend-btn.is-dim {
+.rf-card button.rf-legend-btn.is-dim {
   opacity: 0.44;
 }
 
@@ -470,7 +471,7 @@
   border-bottom: 1px solid var(--hairline, rgba(30, 25, 20, 0.14));
 }
 
-.rf-regime-tab {
+.rf-card button.rf-regime-tab {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -958,7 +959,7 @@
   }
 }
 
-.rf-expand-btn {
+.rf-card button.rf-expand-btn {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -975,8 +976,8 @@
   cursor: pointer;
   transition: border-color 140ms var(--ease-atlas), background-color 140ms var(--ease-atlas), color 140ms var(--ease-atlas);
 }
-.rf-expand-btn:hover,
-.rf-expand-btn.is-active {
+.rf-card button.rf-expand-btn:hover,
+.rf-card button.rf-expand-btn.is-active {
   border-color: var(--lapis);
   background: var(--accent);
   color: var(--lapis);

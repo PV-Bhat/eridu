@@ -4,6 +4,8 @@ import { currentPreset, presets, standard, type Graphics, type Preset } from "./
 import type { ObservatoryState } from "./types";
 import { AtmosphereSelector } from "./ui/atmosphere-selector";
 import { atmospherePalette } from "./living-city";
+import { soundscape } from "./soundscape";
+import { defaults as mixDefaults, type Channel } from "./audio/audio-mixer";
 import type { ChronicleDetailLevel } from "./ui/chronicle-feed";
 import "./display-settings.css";
 
@@ -14,6 +16,8 @@ export interface FullSettingsExtras {
   onToggleAudio: () => void;
   musicVolume: number;
   onMusicVolumeChange: (v: number) => void;
+  ambienceVolume?: number;
+  onAmbienceVolumeChange?: (v: number) => void;
   clickSfxEnabled: boolean;
   onToggleClickSfx: () => void;
   autoCamera: boolean;
@@ -62,6 +66,59 @@ const descriptions = {
   full: "Locks the original models at every zoom. Dense cities can run slower.",
   light: "Locks lightweight models at every zoom. Landmarks keep their distinctive shapes.",
 };
+
+const CHANNELS: readonly (readonly [Channel, string])[] = [
+  ["master", "Master"],
+  ["music", "Music"],
+  ["environment", "Environment"],
+  ["interaction", "Interaction"],
+  ["documentary", "Documentary"],
+];
+
+/** The soundscape owns and saves every level. This only draws them. */
+function AudioMixer({ extras }: { extras: FullSettingsExtras }) {
+  const [, redraw] = useState(0);
+  const off = !extras.audioEnabled;
+  const setLevel = (channel: Channel, level: number) => {
+    soundscape.setBusVolume(channel, level);
+    // The shell keeps its own copy of these two and drives the coastal ambience from one of them.
+    if (channel === "master") extras.onMusicVolumeChange(level);
+    if (channel === "environment") extras.onAmbienceVolumeChange?.(level);
+    redraw((n) => n + 1);
+  };
+  return <>
+    <div role="group" aria-label="Audio mixer" data-testid="audio-mixer">
+      {CHANNELS.map(([channel, label]) => {
+        const percent = Math.round(soundscape.getBusVolume(channel) * 100);
+        return <label key={channel} class="display-row" data-bus={channel}>
+          <span>{label}</span>
+          <span class="display-range-wrap">
+            <input
+              type="range"
+              aria-label={`${label} volume`}
+              aria-valuetext={`${percent}%`}
+              min={0}
+              max={100}
+              step={1}
+              disabled={off}
+              value={percent}
+              onInput={(e) => setLevel(channel, Number(e.currentTarget.value) / 100)}
+            />
+            <span class="display-range-pct">{percent}%</span>
+          </span>
+        </label>;
+      })}
+    </div>
+    <div class="display-action-pair">
+      <button type="button" class="display-action-btn" disabled={off} onClick={() => soundscape.playLensSwitch("policies")}>
+        Test Lens Foley
+      </button>
+      <button type="button" class="display-action-btn" onClick={() => CHANNELS.forEach(([channel]) => setLevel(channel, mixDefaults[channel]))}>
+        Reset Audio Defaults
+      </button>
+    </div>
+  </>;
+}
 
 export function DisplaySettings({
   mode: _mode = "settings",
@@ -336,25 +393,16 @@ export function DisplaySettings({
               />
             </label>
             <label class="display-row">
-              <span>Soundscape volume</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                disabled={!extras.audioEnabled}
-                value={Math.round(extras.musicVolume * 100)}
-                onInput={(e) => extras.onMusicVolumeChange(Number(e.currentTarget.value) / 100)}
-              />
-            </label>
-            <label class="display-row">
               <span>Building &amp; citizen SFX</span>
               <input
                 type="checkbox"
+                disabled={!extras.audioEnabled}
                 checked={extras.clickSfxEnabled}
                 onChange={extras.onToggleClickSfx}
               />
             </label>
+            <h4>Mixer</h4>
+            <AudioMixer extras={extras} />
             <p>Ambient city sounds observe a 7 to 15 second cooldown between one-shots and never loop continuously.</p>
           </>
         ) : (

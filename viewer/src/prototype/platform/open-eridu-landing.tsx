@@ -1,606 +1,559 @@
-import { useCallback, useRef } from "preact/hooks";
-import { ScreenIcon } from "../assets/icons";
-import { CORPUS_FACTS } from "../corpus-facts";
-import { SunMark } from "../run-funnel";
-import { LabIcon, resolveModelChartStyle } from "../ui/lab-brand";
-import {
-  FEATURE,
-  OPEN_ERIDU_IDENTITY,
-  SOLO_EQUIVALENT_N20,
-  VERSION,
-} from "./platform-manifest";
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { CORPUS_FACTS as corpus } from "../corpus-facts";
+import { OpenEriduWordmark, ProjectEriduWordmark } from "./brand-logos";
+import { EPISODE_REGISTRY, type EpisodeManifestEntry } from "./episode-registry";
+import { SOLO_EQUIVALENT_N20, VERSION } from "./platform-manifest";import { useReveal } from "./use-reveal";
+import { landingSeries, millions, endLead, type Scores } from "./score-series";
 import type { Navigate } from "./screens";
-import "./open-eridu-landing.css";
+import { resolvePublicUrl } from "../run-adapter";
+import { HeadcountExplorer, ModelLogo, Tally, type BenchView } from "./headcount-explorer";
+import {
+  BENCHMARK_NAME,
+  BENCHMARK_QUESTION,
+  GITHUB_URL,
+  HEADCOUNT_KPIS,
+  RESEARCH_FIELDS,
+  TWIN_CITIES as twins,
+} from "./headcount-bench-data";
 
 export interface OpenCityRunOptions {
   day?: number;
   era?: "act1" | "act2";
   lens?: string;
 }
-
-export interface OpenEriduLandingProps {
-  open: boolean;
+export interface Doors {
   navigate: Navigate;
   atlas: () => void;
-  liveStat?: string;
-  poolTotal?: number;
-  onOpenCityRun?: (runId: string, opts?: OpenCityRunOptions) => void;
-  onDiveWorld?: (runId: string) => void;
-  onSelectWorld?: (runId: string) => void;
-  onWatchEpisode?: () => void;
-  onOpenFindings?: (figure?: number | null) => void;
-  onOpenExports?: () => void;
-  onOpenStudio?: () => void;
+  watch: (story: EpisodeManifestEntry) => void;
 }
-
-interface VerifiedFindingSpec {
-  id: string;
-  index: string;
-  stat: string;
-  statUnit: string;
-  title: string;
-  body: string;
-  ctaLabel: string;
-  runId: string;
-  opts: OpenCityRunOptions;
-  secondaryCta?: {
-    label: string;
-    runId: string;
-    opts: OpenCityRunOptions;
-  };
-}
-
-const VERIFIED_FINDINGS: readonly VerifiedFindingSpec[] = [
-  {
-    id: "solo-equivalent",
-    index: "01",
-    stat: "16.8 / 1.4",
-    statUnit: "solo-equivalent out of 20",
-    title: "Twenty agents averaged 1.4 to 16.8 on matched seeds",
-    body: "Twenty agents averaged the work of 1.4 to 16.8 on matched seeds. Two single Hydrogen runs passed 20 (21.2 and 22.0 against the 10-run solo mean), and nine individual runs across all team sizes beat parity, but 0 of 25 team-size averages reached parity. A deterministic bot scales 1.05x to 1.07x per agent.",
-    ctaLabel: "See 22.0 Hydrogen run →",
-    runId: "hydrogen-castle-n20-06",
-    opts: { day: 100, era: "act1", lens: "city" },
-  },
-  {
-    id: "soloist-vs-teammate",
-    index: "02",
-    stat: "2.64M vs 1.80M",
-    statUnit: "solo mean vs 10-agent total",
-    title: "The best soloist is not the best teammate",
-    body: "GPT-6.2 Astra averages 2.64M alone across 10 solo runs, yet its two 10-agent cities averaged 1.80M total. Ten Astras averaged less than one Astra alone (two cities).",
-    ctaLabel: "See it in Project ERiDU →",
-    runId: "astra-castle-n10-01",
-    opts: { day: 100, era: "act1", lens: "city" },
-  },
-  {
-    id: "after-ai-switched-off",
-    index: "03",
-    stat: "12 / 179",
-    statUnit: "sped up · peak 189.3x",
-    title: "Most cities kept growing after AI switched off, few sped up",
-    body: "Only 12 of 179 continuations accelerated (all Astra or Sol, peaking at 189.3x on astra-castle-n3-02 on 107 wakes). Another 136 grew steadily, 26 slowed, 4 flatlined, and 1 went backwards.",
-    ctaLabel: "See 189.3x peak →",
-    runId: "astra-castle-n3-02",
-    opts: { day: 400, era: "act2", lens: "score" },
-    secondaryCta: {
-      label: "See D129 reversal →",
-      runId: "neon-solo-01-b",
-      opts: { day: 129, era: "act2", lens: "score" },
-    },
-  },
-  {
-    id: "behind-won",
-    index: "04",
-    stat: "Day 167",
-    statUnit: "overtake · finished 64% ahead",
-    title: "The city that was behind won",
-    body: "astra-castle-n20-02 trailed its twin n20-01 by 2.7M on Day 100 (11.05M vs 13.78M), overtook on Day 167, and finished 64% ahead (851.68M vs 519.49M) after zero LLM calls.",
-    ctaLabel: "See it in Project ERiDU →",
-    runId: "astra-castle-n20-02",
-    opts: { day: 167, era: "act2", lens: "score" },
-  },
-  {
-    id: "zero-foreign-imports",
-    index: "05",
-    stat: "0 / 3,244",
-    statUnit: "unprompted peer code imports",
-    title: "Agents never borrowed each other's code unprompted",
-    body: "Shared policies appeared in 3,244 wake prompts across 147 unguided runs with zero foreign imports until agents were explicitly instructed to adopt peer work.",
-    ctaLabel: "See it in Project ERiDU →",
-    runId: "astra-castle-n20-02",
-    opts: { day: 45, era: "act1", lens: "policies" },
-  },
-];
-
-interface IntegrityProofSpec {
-  id: string;
-  tag: string;
-  title: string;
-  body: string;
-}
-
-const BENCHMARK_PROOFS: readonly IntegrityProofSpec[] = [
-  {
-    id: "deterministic",
-    tag: "01 · Auditability",
-    title: "Deterministic & Tamper-Evident",
-    body: "Non-spatial Python economic engine with cryptographic rules_sha256 fingerprinting and a replay auditor (eridu/audit.py) that re-runs each game from its accepted replies and checks it against the journal.",
-  },
-  {
-    id: "contamination",
-    tag: "02 · Contamination Resistance",
-    title: "Contamination-Resistant",
-    body: "No static multiple-choice answers to memorize. Agents must coordinate across 100 days of scarce goods and live market pressure, then survive 300 autonomous days with zero LLM calls.",
-  },
-  {
-    id: "ceiling",
-    tag: "03 · Frontier Headroom",
-    title: "Unsaturated Frontier Ceiling",
-    body: "0 of 25 standard-instruction frontier averages reach 1.0x solo parity, and 0 of 3,244 unguided wakes reuse peer code.",
-  },
-  {
-    id: "limits",
-    tag: "04 · Epistemic Honesty",
-    title: "Honest Limits & Scaling Roadmap",
-    body: "Exploratory benchmark: most standard multi-agent cells use k=2 matched seeds vs k=10 solo. These averages are means. On medians, GPT-6.2 Sol passes parity at all five team sizes. Nine individual standard runs beat parity (including two 20-agent Hydrogen cities at 21.2 and 22.0), and cooperative framing (n=50) pushes Hydrogen past 1.0x in single runs, while 0 of 25 standard team-size means reach parity. Evolved strategies are excluded from blind frontier curves.",
-  },
-];
-
-export function OpenEriduLanding({
-  open,
-  navigate,
-  atlas,
-  liveStat,
-  poolTotal,
-  onOpenCityRun,
-  onDiveWorld,
-  onSelectWorld,
-  onWatchEpisode,
-  onOpenFindings,
-  onOpenExports,
-  onOpenStudio,
-}: OpenEriduLandingProps) {
-  const findingsRef = useRef<HTMLElement | null>(null);
-
-  const worldCount = CORPUS_FACTS.totalCompleteRuns;
-  const isDark =
-    typeof document !== "undefined" && document.documentElement.dataset.theme === "dark";
-
-  const handleWatchEpisode = useCallback(() => {
-    if (onWatchEpisode) {
-      onWatchEpisode();
-      return;
-    }
-    navigate("watch");
-  }, [onWatchEpisode, navigate]);
-
-  const handleOpenFindings = useCallback(
-    (figure: number | null = null) => {
-      if (onOpenFindings) {
-        onOpenFindings(figure);
-        return;
-      }
-      navigate("research");
-    },
-    [onOpenFindings, navigate],
-  );
-
-  const handleOpenCityRun = useCallback(
-    (runId: string, opts?: OpenCityRunOptions) => {
-      if (onOpenCityRun) {
-        onOpenCityRun(runId, opts);
-        return;
-      }
-      if (onDiveWorld) {
-        onDiveWorld(runId);
-        return;
-      }
-      if (onSelectWorld) {
-        onSelectWorld(runId);
-        return;
-      }
-      atlas();
-    },
-    [onOpenCityRun, onDiveWorld, onSelectWorld, atlas],
-  );
-
-  const handleOpenExports = useCallback(() => {
-    if (onOpenExports) {
-      onOpenExports();
-      return;
-    }
-    handleOpenFindings(null);
-  }, [onOpenExports, handleOpenFindings]);
-
-  const handleOpenStudio = useCallback(() => {
-    if (onOpenStudio) {
-      onOpenStudio();
-      return;
-    }
-    navigate("studio");
-  }, [onOpenStudio, navigate]);
-
-  const scrollToFindings = useCallback(() => {
-    findingsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, []);
-
+export function Episodes({
+  watch,
+  onHoverEpisode,
+}: Pick<Doors, "watch"> & { onHoverEpisode?: (ep: EpisodeManifestEntry | null) => void }) {
   return (
-    <div
-      class={"open-eridu-landing home-door" + (open ? "" : " leaving")}
-      inert={!open}
-      aria-label="Open ERiDU"
-      data-testid="open-eridu-landing"
-    >
-      {/* ── Band 1: Hero over Live 3D City ── */}
-      <section class="oel-hero" aria-label="Open ERiDU Overview">
-        <div class="oel-hero-inner">
-          <div class="oel-folio-card">
-            <div class="oel-brand-strip">
-              <span class="oel-brand-lockup">
-                <SunMark width={22} height={20} className="oel-sun-mark" />
-                <span class="oel-brand-name">{OPEN_ERIDU_IDENTITY.platformName}</span>
-              </span>
-              <span class="oel-mission-badge">{OPEN_ERIDU_IDENTITY.mission}</span>
+    <div class="lab-episodes" onMouseLeave={() => onHoverEpisode?.(null)}>
+      {EPISODE_REGISTRY.map((ep) => (
+        <div
+          key={ep.id}
+          class="lab-episode-row"
+          data-episode-id={ep.id}
+          onMouseEnter={() => onHoverEpisode?.(ep)}
+          onFocusIn={() => onHoverEpisode?.(ep)}
+        >
+          <button disabled={ep.status !== "playable"} onClick={() => watch(ep)}>
+            <span>{ep.number}</span>
+            <div>
+              <strong>{ep.title}</strong>
+              <p>{ep.logline}</p>
             </div>
+            <span>{ep.durationLabel}</span>
+            <small>{ep.status === "playable" ? "Watch" : "In production"}</small>
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
 
-            <div class="oel-showcase-line">
-              <span class="oel-showcase-name">{OPEN_ERIDU_IDENTITY.flagshipName}</span>
-              <span aria-hidden="true">·</span>
-              <span>3D Civilization Observatory &amp; Replay Viewer</span>
-            </div>
-
-            <h1 class="oel-headline">{OPEN_ERIDU_IDENTITY.coreQuestion}</h1>
-
-            <p class="oel-setup">
-              Project ERiDU is a replay observatory of recorded multi-agent experiments, not live
-              agents. Each city ran 100 days of frontier AI decisions, then 300 autonomous days on
-              the economic rules those agents left behind.
-            </p>
-
-            {liveStat && (
-              <p class="oel-live-stat" aria-label="Featured city summary">
-                {liveStat}
-              </p>
-            )}
-
-            <div class="oel-cta-row">
-              <button
-                type="button"
-                class="oel-btn oel-btn--primary"
-                onClick={handleWatchEpisode}
-                title={`Guided cinematic story: ${FEATURE.title} (${FEATURE.facts})`}
-              >
-                <ScreenIcon screen="watch" size={17} />
-                <span>Watch Episode 1</span>
-              </button>
-              <button
-                type="button"
-                class="oel-btn oel-btn--secondary"
-                onClick={() => handleOpenFindings(null)}
-                title="Open interactive findings, model cards, and corpus figures"
-              >
-                <ScreenIcon screen="research" size={16} />
-                <span>Read Findings</span>
-              </button>
-              <button
-                type="button"
-                class="oel-btn oel-btn--secondary"
-                onClick={atlas}
-                title={`Browse all ${worldCount} recorded cities in Explore`}
-              >
-                <ScreenIcon screen="explore" size={16} />
-                <span>Explore {worldCount} Cities</span>
-              </button>
-            </div>
-
-            <div class="oel-bench-panel" aria-label="Solo-equivalent benchmark at N equals 20">
-              <div class="oel-bench-head">
-                <p class="oel-bench-claim">{OPEN_ERIDU_IDENTITY.coreStatement}</p>
-                <div class="oel-bench-scale">
-                  <span>Teamwork score at 20 agents</span>
-                  <span class="oel-bench-target">Perfect team = 20</span>
-                </div>
-                <p class="oel-bench-explainer">
-                  This measures teamwork, not wealth: Astra built the richest city. Only 5 of 9
-                  models have solo baselines.
-                </p>
-              </div>
-
-              <div class="oel-bars" role="group" aria-label="Solo-equivalent work by model">
-                {SOLO_EQUIVALENT_N20.map((bar) => {
-                  const pct = Math.max(4, Math.min(100, (bar.score / bar.maxScore) * 100));
-                  const barColor = resolveModelChartStyle(bar.modelName, bar.labId, isDark).color;
-                  return (
-                    <button
-                      key={bar.id}
-                      type="button"
-                      class="oel-bar-row"
-                      data-run-id={bar.runId}
-                      onClick={() =>
-                        handleOpenCityRun(bar.runId, { day: 1, era: "act1", lens: "city" })
-                      }
-                      title={`Open ${bar.modelName} (${bar.runId}) at Day 1`}
-                    >
-                      <span class="oel-bar-model">
-                        <span class="oel-bar-logo" aria-hidden="true">
-                          <LabIcon labId={bar.labId} size={14} isDark={isDark} />
-                        </span>
-                        <span class="oel-bar-name-wrap">
-                          <span class="oel-bar-name">{bar.modelName}</span>
-                          {bar.note && <span class="oel-bar-note">{bar.note}</span>}
-                        </span>
-                      </span>
-
-                      <span class="oel-bar-track" aria-hidden="true">
-                        <span
-                          class="oel-bar-fill"
-                          style={{ width: `${pct.toFixed(1)}%`, backgroundColor: barColor }}
-                        />
-                        <span class="oel-bar-parity" />
-                      </span>
-
-                      <span class="oel-bar-val">{bar.score.toFixed(1)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <p class="oel-bench-foot">
-                Click any model to step into its 20-agent city at Day 1. Episode 1 ({FEATURE.facts}).
-              </p>
-            </div>
-          </div>
-
-          <div class="oel-scroll-row">
-            <button
-              type="button"
-              class="oel-scroll-cue"
-              onClick={scrollToFindings}
-              aria-label="Scroll down to findings, mission, and benchmark brief"
+const commands = ["pip install project-eridu", "eridu play --demo", "Spin up ERiDU and let our agents play"];
+export function Terminal() {
+  const [copied, setCopied] = useState("");
+  return (
+    <div class="lab-terminal">
+      {commands.map((line, i) => (
+        <button
+          key={line}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(line);
+              setCopied(line);
+              window.setTimeout(() => setCopied(""), 2000);
+            } catch {
+              setCopied("failed");
+            }
+          }}
+        >
+          <code>
+            <span>{i === 2 ? "›" : "$"}</span> {line}
+          </code>
+          <small aria-live="polite">{copied === line ? "Copied" : "Copy"}</small>
+        </button>
+      ))}
+      {copied === "failed" && <p>Select the command to copy it manually.</p>}
+    </div>
+  );
+}
+export function ParityPlate({ inspect }: { inspect: (id: string) => void }) {
+  const [active, setActive] = useState<string>();
+  const bar = SOLO_EQUIVALENT_N20.find((b) => b.id === active);
+  return (
+    <div class="lab-bars" data-reveal="">
+      <p>
+        <strong>Solo equivalents:</strong> how many AIs working alone it would take to match this team of 20.{" "}
+        <strong>20 means nothing was lost by working together.</strong>
+      </p>
+      <div class="parity-key">
+        <span>lost to coordination</span>Parity 20
+      </div>
+      <div class="parity-rows" onMouseLeave={() => setActive(undefined)}>
+        {SOLO_EQUIVALENT_N20.map((b, i) => (
+          <button
+            key={b.id}
+            data-muted={!!active && active !== b.id}
+            style={{ "--i": i }}
+            onMouseEnter={() => setActive(b.id)}
+            onFocus={() => setActive(b.id)}
+            onBlur={() => setActive(undefined)}
+            onClick={() =>
+              inspect(b.id === "sol" ? "parity" : b.id === "opus" ? "opus-gap" : "parity-" + b.id)
+            }
+          >
+            <span>
+              <img src={resolvePublicUrl(b.logo)} alt="" width="20" height="20" data-lab={b.labId} />
+              {b.shortName}
+            </span>
+            <i>
+              <b style={{ width: (100 * b.score) / b.maxScore + "%" }} />
+              <em />
+            </i>
+            <output>{b.score.toFixed(1)}</output>
+          </button>
+        ))}
+      </div>
+      <div class="parity-note" aria-live="polite">
+        {bar ? (
+          <>
+            <strong>
+              Day 100 · Team average {bar.teamAverage} · One AI alone {bar.soloAverage}
+            </strong>
+            <br />2 teams, matched to solo cities on the same two seeds.
+          </>
+        ) : (
+          <>
+            {corpus.soloControlModelCount} of {corpus.modelCount} models have matched solo baselines.
+            <br />
+            Focus a model to compare scores. Select it to inspect the city.
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+export function Overtake({ open, action = "Inspect in Research →" }: { open: () => void; action?: string }) {
+  const [data, setData] = useState<Awaited<ReturnType<typeof landingSeries>>>();
+  const [day, setDay] = useState(167),
+    [failed, setFailed] = useState(false),
+    [active, setActive] = useState(false),
+    [kbdFocus, setKbdFocus] = useState(false);
+  const pointerDownRef = useRef(false);
+  const host = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    void landingSeries()
+      .then(setData)
+      .catch(() => setFailed(true));
+    const el = host.current!;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setWidth(entry.contentRect.width);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const a = data?.series.find((s) => s.runId === data.overtake.winnerRunId),
+    b = data?.series.find((s) => s.runId === data.overtake.runnerUpRunId);
+  const small = width < 520,
+    h = small ? 252 : Math.min(390, width * 0.48),
+    bottom = h - 28,
+    left = small ? 39 : 54,
+    right = width - (small ? 22 : 47);
+  const x = (d: number) => left + ((d - 100) / 300) * (right - left),
+    y = (score: number) => bottom - (score / 9e8) * (bottom - 30);
+  const at = (s: Scores, d: number) => s.scores[d - 100]!;
+  const path = (s: Scores) => "M" + s.days.map((d, i) => x(d) + " " + y(s.scores[i]!)).join("L");
+  const cross = data?.overtake.day ?? 167,
+    cy = a ? y(at(a, cross)) : 0;
+  return (
+    <figure class="lab-plot" ref={host} data-reveal="">
+      {a && b && width > 0 ? (
+        <>
+          <figcaption>
+            <span>This city</span>
+            <span>Its twin (same model, different seed)</span>
+          </figcaption>
+          <div class="plot-canvas" style={{ height: h }} data-kbd-focus={kbdFocus ? "true" : undefined}>
+            <svg
+              width={width}
+              height={h}
+              role="img"
+              aria-label={"Lead changes on Day " + cross + ". The final lead is " + endLead(a, b)}
             >
-              <span>Scroll for findings, mission &amp; benchmark brief</span>
-              <span class="oel-scroll-arrow" aria-hidden="true">
-                ↓
-              </span>
-            </button>
+              {[0, 300, 600, 900].map((m) => (
+                <g key={m}>
+                  <path d={"M" + left + " " + y(m * 1e6) + "H" + right} stroke="currentColor" opacity=".17" />
+                  <text x={left - 7} y={y(m * 1e6) + 4} text-anchor="end">
+                    {m ? m + "M" : 0}
+                  </text>
+                </g>
+              ))}
+              {[100, 200, 300, 400].map((d) => (
+                <text key={d} x={x(d)} y={bottom + 21} text-anchor="middle">
+                  {d}
+                </text>
+              ))}
+              <path
+                class="plot-area"
+                d={path(a) + "V" + bottom + "H" + left + "Z"}
+                fill="var(--lab-accent)"
+                fill-opacity=".1"
+              />
+              {[b, a].map((s) => (
+                <path
+                  key={s.runId}
+                  d={path(s)}
+                  fill="none"
+                  stroke={s === a ? "var(--lab-accent)" : "currentColor"}
+                  stroke-width="2.5"
+                  pathLength="1"
+                  class={"plot-line" + (s === a ? " winner" : "")}
+                />
+              ))}
+              <path d={"M" + x(cross) + " " + cy + "v-56"} stroke="currentColor" />
+              <circle cx={x(cross)} cy={cy} r="4" fill="var(--lab-accent)" />
+              <text x={Math.max(left, x(cross) - 45)} y={cy - 64}>
+                Day {cross} · Lead changes
+              </text>
+              <path
+                d={"M" + (right + 4) + " " + y(a.d400Score) + "h8V" + y(b.d400Score) + "h-8"}
+                fill="none"
+                stroke="var(--lab-accent)"
+              />
+              <text class="plot-lead" x={right} y={y(a.d400Score) - 12} text-anchor="end">
+                {endLead(a, b)}
+              </text>
+              {active && (
+                <g>
+                  <path d={"M" + x(day) + " 28V" + bottom} stroke="currentColor" opacity=".4" />
+                  {[b, a].map((s) => (
+                    <circle
+                      key={s.runId}
+                      cx={x(day)}
+                      cy={y(at(s, day))}
+                      r="5"
+                      stroke="var(--lab-bg)"
+                      stroke-width="2"
+                      fill={s === a ? "var(--lab-accent)" : "currentColor"}
+                    />
+                  ))}
+                </g>
+              )}
+            </svg>
+            <input
+              type="range"
+              min="100"
+              max="400"
+              value={day}
+              aria-label="Inspect scores by day"
+              aria-valuetext={"Day " + day + ", " + millions(at(a, day)) + " versus " + millions(at(b, day))}
+              style={{ left: left + "px", width: right - left + "px" }}
+              onPointerDown={() => {
+                pointerDownRef.current = true;
+                setKbdFocus(false);
+              }}
+              onPointerUp={() => {
+                pointerDownRef.current = false;
+              }}
+              onInput={(e) => setDay(+e.currentTarget.value)}
+              onFocus={() => {
+                setActive(true);
+                if (!pointerDownRef.current) setKbdFocus(true);
+              }}
+              onBlur={() => {
+                setActive(false);
+                setKbdFocus(false);
+                pointerDownRef.current = false;
+              }}
+              onPointerLeave={(e) => {
+                if (document.activeElement !== e.currentTarget) setActive(false);
+              }}
+              onPointerMove={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                setActive(true);
+                setDay(Math.round(100 + 300 * Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))));
+              }}
+            />
           </div>
+          <div class="plot-readout">
+            <span>Day {active ? day : 400}</span>
+            {[a, b].map((s) => (
+              <span key={s.runId}>
+                {active ? s.runId : s === a ? "This city" : "Its twin"} ·{" "}
+                {millions(at(s, active ? day : 400))}
+              </span>
+            ))}
+          </div>
+          <button class="plot-open" onClick={open}>
+            {action}
+          </button>
+        </>
+      ) : (
+        <p role="status">{failed ? "Score history unavailable." : "Reading the scores…"}</p>
+      )}
+    </figure>
+  );
+}
+
+/** A real, crawlable link that routes inside the app on a plain click. */
+function RouteLink({
+  href,
+  go,
+  class: className,
+  children,
+}: {
+  href: string;
+  go: () => void;
+  class?: string;
+  children: ComponentChildren;
+}) {
+  return (
+    <a
+      href={href}
+      class={className}
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        go();
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+const LENSES = ["City", "Agents", "Trade", "Policies", "Signals", "Awake", "Score", "Curtain Split"] as const;
+
+interface LandingProps extends Doors {
+  research: (finding?: string, tab?: string) => void;
+  theme?: "light" | "dark";
+  onToggleTheme?: () => void;
+}
+
+export function OpenEriduLanding({ navigate, atlas, research, theme = "light", onToggleTheme }: LandingProps) {
+  const root = useReveal();
+  const [menu, setMenu] = useState(false);
+  const [view, setView] = useState<BenchView>("retention");
+  function jump(id: string, nextView?: BenchView) {
+    setMenu(false);
+    if (nextView) setView(nextView);
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    root.current?.querySelector("#" + id)?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  }
+  const play = () => navigate("play");
+  const findings = () => research();
+  const data = () => research(undefined, "data");
+  return (
+    <main ref={root} class="open-eridu-landing">
+      <header class="hb-header" onKeyDown={(e) => e.key === "Escape" && setMenu(false)}>
+        <div class="hb-width">
+          <RouteLink href="./" class="hb-brand" go={() => jump("headcount-bench")}>
+            <OpenEriduWordmark height={38} title="Open ERiDU" />
+          </RouteLink>
+          <button
+            type="button"
+            class="hb-menu"
+            aria-expanded={menu}
+            aria-controls="hb-nav"
+            onClick={() => setMenu(!menu)}
+          >
+            {menu ? "Close" : "Menu"}
+          </button>
+          <nav id="hb-nav" aria-label="Primary navigation" data-open={menu}>
+            <RouteLink href="#headcount-bench" go={() => jump("headcount-bench")}>{BENCHMARK_NAME}</RouteLink>
+            <RouteLink href="#leaderboard" go={() => jump("leaderboard", "retention")}>Leaderboard</RouteLink>
+            <RouteLink href="#leaderboard" go={() => jump("leaderboard", "failures")}>Findings</RouteLink>
+            <RouteLink href="?screen=play" go={play}>Project ERiDU</RouteLink>
+            <RouteLink href="?screen=research" go={findings}>Research</RouteLink>
+            <RouteLink href="?screen=research&tab=data" go={data}>Data</RouteLink>
+            <a href={GITHUB_URL} target="_blank" rel="noopener">GitHub</a>
+            {onToggleTheme && (
+              <button type="button" onClick={onToggleTheme}>
+                {theme === "dark" ? "Light theme" : "Dark theme"}
+              </button>
+            )}
+          </nav>
+        </div>
+      </header>
+
+      <section class="hb-hero" id="headcount-bench">
+        <div class="hb-width">
+          <p class="hb-badge">HEADCOUNT BENCH · BY OPEN ERiDU · RELEASE {VERSION}</p>
+          <h1>{BENCHMARK_QUESTION}</h1>
+          <div class="hb-hero-grid">
+            <div>
+              <p class="hb-lead">
+                Open ERiDU builds Project ERiDU, an open 3D environment for studying {RESEARCH_FIELDS} as swarms grow.{" "}
+                {BENCHMARK_NAME}, the evaluation suite inside it, asks whether a team of AI agents outproduces the same
+                number working alone, over 100 active days and 300 with every model switched off.
+              </p>
+              <div class="hb-actions">
+                <RouteLink class="hb-btn is-primary" href="?screen=play" go={play}>Enter Project ERiDU →</RouteLink>
+                <RouteLink class="hb-btn" href="?screen=research" go={findings}>Explore Interactive Findings</RouteLink>
+                <RouteLink class="hb-btn" href="?screen=research&tab=data" go={data}>
+                  Download Corpus &amp; Kaggle Brief
+                </RouteLink>
+              </div>
+            </div>
+            <figure class="hb-count">
+              <figcaption>What a team of 20 is worth in soloists, Day 100</figcaption>
+              <ul>
+                {SOLO_EQUIVALENT_N20.map((b) => (
+                  <li key={b.id}>
+                    <span class="hb-model">
+                      <ModelLogo logo={b.logo} labId={b.labId} size={18} />
+                      {b.shortName}
+                    </span>
+                    <Tally
+                      total={b.maxScore}
+                      filled={b.score}
+                      label={`${b.score.toFixed(1)} of ${b.maxScore} solo equivalents`}
+                    />
+                    <b>{b.score.toFixed(1)}</b>
+                  </li>
+                ))}
+              </ul>
+            </figure>
+          </div>
+          <dl class="hb-kpis">
+            {HEADCOUNT_KPIS.map((k) => (
+              <div key={k.id} tabIndex={0} aria-describedby={"hb-kpi-" + k.id}>
+                <dt>{k.label}</dt>
+                <dd>
+                  <b>{k.value}</b>
+                  <span>{k.summary}</span>
+                </dd>
+                <dd class="hb-tip" id={"hb-kpi-" + k.id}>{k.detail}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
 
-      {/* ── Solid Archival Editorial Surface Below the Fold ── */}
-      <div class="oel-editorial-body">
-        {/* ── Band 2: Five Verified Findings ── */}
-        <section
-          ref={findingsRef}
-          id="oel-findings"
-          class="oel-band"
-          aria-labelledby="oel-findings-title"
-        >
-          <div class="oel-container">
-            <header class="oel-band-head">
-              <span class="oel-eyebrow">
-                Corpus Findings · {CORPUS_FACTS.totalCompleteRuns} Complete Worlds
-              </span>
-              <h2 id="oel-findings-title" class="oel-band-title">
-                Five findings from {CORPUS_FACTS.totalCompleteRuns} recorded civilizations
-              </h2>
-              <p class="oel-band-lead">
-                Every number below is computed directly from deterministic simulation logs across{" "}
-                {CORPUS_FACTS.labCount} frontier labs and {CORPUS_FACTS.modelCount} models. Click
-                any finding to inspect the exact city, day, and lens in 3D.
+      <section class="hb-section" id="leaderboard">
+        <div class="hb-width">
+          <h2>Leaderboard</h2>
+          <HeadcountExplorer view={view} setView={setView} research={research} atlas={atlas} />
+        </div>
+      </section>
+
+      <section class="hb-section" id="project-eridu">
+        <div class="hb-width">
+          <article class="hb-portal">
+            <img
+              decoding="async"
+              src={resolvePublicUrl("/boot/dawn.webp")}
+              width="1920"
+              height="1080"
+              alt="A Roman harbor city at dawn in Project ERiDU: a red-domed citadel, market stalls and ships on the canal"
+            />
+            <div class="hb-portal-copy">
+              <ProjectEriduWordmark height={104} idPrefix="portal" title="Project ERiDU" />
+              <h2>Walk through the cities behind the numbers.</h2>
+              <p>
+                An open 3D environment for studying {RESEARCH_FIELDS} as swarms grow. {BENCHMARK_NAME} runs inside it.
               </p>
-            </header>
-
-            <div class="oel-findings-grid">
-              {VERIFIED_FINDINGS.map((item, idx) => (
-                <article
-                  key={item.id}
-                  class={"oel-finding-card" + (idx < 2 ? " is-wide" : "")}
-                >
-                  <div class="oel-finding-top">
-                    <span class="oel-finding-num">{item.index}</span>
-                    <div class="oel-finding-stat-box">
-                      <span class="oel-finding-stat">{item.stat}</span>
-                      <span class="oel-finding-unit">{item.statUnit}</span>
-                    </div>
-                  </div>
-                  <h3 class="oel-finding-title">{item.title}</h3>
-                  <p class="oel-finding-body">{item.body}</p>
-                  <div class="oel-finding-actions">
-                    <button
-                      type="button"
-                      class="oel-link-btn"
-                      onClick={() => handleOpenCityRun(item.runId, item.opts)}
-                    >
-                      {item.ctaLabel}
-                    </button>
-                    {item.secondaryCta && (
-                      <button
-                        type="button"
-                        class="oel-link-btn oel-link-btn--subtle"
-                        onClick={() =>
-                          handleOpenCityRun(item.secondaryCta!.runId, item.secondaryCta!.opts)
-                        }
-                      >
-                        {item.secondaryCta.label}
-                      </button>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* ── Band 3: Why Swarms Matter ── */}
-        <section class="oel-band oel-band--ruled" aria-labelledby="oel-mission-title">
-          <div class="oel-container">
-            <div class="oel-mission-grid">
-              <div class="oel-mission-copy">
-                <span class="oel-eyebrow">Research Agenda · Collective Intelligence</span>
-                <h2 id="oel-mission-title" class="oel-band-title">
-                  Why swarms matter: one monolithic model or collective intelligence for everyone
-                </h2>
-                <p>
-                  If intelligence only scales inside a single monolithic model owned by one lab,
-                  economic and scientific agency concentrates in one place. A healthier future
-                  depends on democratized swarms: smaller, accessible models that divide labor,
-                  negotiate scarce resources, share verifiable tools, and compound each other's
-                  work.
-                </p>
-                <p>
-                  Today, multi-agent coordination is mostly invisible. Benchmarks score lone models
-                  on static quizzes while real coordination failures happen across dozens of turns,
-                  broken handoffs, and unwritten norms.{" "}
-                  <strong>Swarm observability is missing public infrastructure.</strong> Open ERiDU
-                  exists to make collective failure modes legible, reproducible, and open to study.
-                </p>
-              </div>
-
-              <div class="oel-architecture-ledger" aria-label="Platform and flagship implementation">
-                <div class="oel-ledger-block">
-                  <div class="oel-ledger-head">
-                    <span class="oel-ledger-role">Platform &amp; Research Agenda</span>
-                    <span class="oel-ledger-tag">openeridu.com</span>
-                  </div>
-                  <h3>{OPEN_ERIDU_IDENTITY.platformName}</h3>
-                  <p>
-                    The open scientific initiative dedicated to studying and democratizing
-                    collective intelligence: standardized multi-agent benchmarks, public replay
-                    corpora, reproducible evaluation protocols, and transparent failure analysis.
-                  </p>
-                </div>
-
-                <div class="oel-ledger-rule" />
-
-                <div class="oel-ledger-block">
-                  <div class="oel-ledger-head">
-                    <span class="oel-ledger-role">Flagship Implementation</span>
-                    <span class="oel-ledger-tag">{VERSION}</span>
-                  </div>
-                  <h3>{OPEN_ERIDU_IDENTITY.flagshipName}</h3>
-                  <p>
-                    The 3D Civilization Observatory, deterministic economic simulation engine,
-                    interactive replay viewer, and Creator Studio built to inspect how AI agents
-                    govern, trade, automate policies, and endure after inference stops.
-                  </p>
-                </div>
+              <div class="hb-actions">
+                <RouteLink class="hb-btn is-primary" href="?screen=play" go={play}>
+                  Launch Project ERiDU Observatory →
+                </RouteLink>
+                <RouteLink class="hb-btn" href="?screen=research" go={() => navigate("research")}>
+                  Watch Research Documentary
+                </RouteLink>
+                <button type="button" class="hb-btn" onClick={atlas}>
+                  Open World ({corpus.totalCompleteRuns} Cities)
+                </button>
               </div>
             </div>
-          </div>
-        </section>
-
-        {/* ── Band 4: Frontier Benchmark Integrity & Research Collaboration Brief ── */}
-        <section class="oel-band oel-band--ruled" aria-labelledby="oel-brief-title">
-          <div class="oel-container">
-            <header class="oel-band-head">
-              <span class="oel-eyebrow">
-                Benchmark Integrity · Frontier Labs, Researchers &amp; Benchmark Funders
-              </span>
-              <h2 id="oel-brief-title" class="oel-band-title">
-                A contamination-resistant testbed for multi-agent scaling
-              </h2>
-              <p class="oel-band-lead">
-                Designed for frontier labs, academic groups, and independent benchmark programs
-                seeking high-signal, unsaturated evaluation of long-horizon coordination.
-              </p>
-            </header>
-
-            <div class="oel-proof-grid">
-              {BENCHMARK_PROOFS.map((proof) => (
-                <article key={proof.id} class="oel-proof-card">
-                  <span class="oel-proof-tag">{proof.tag}</span>
-                  <h3 class="oel-proof-title">{proof.title}</h3>
-                  <p class="oel-proof-body">{proof.body}</p>
-                </article>
+            <ul class="hb-lenses" aria-label="Ways to see a city">
+              {LENSES.map((lens) => (
+                <li key={lens}>{lens}</li>
               ))}
-            </div>
+            </ul>
+          </article>
+        </div>
+      </section>
 
-            <div class="oel-brief-actions">
-              <a
-                href="https://github.com/PV-Bhat/eridu"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="oel-btn oel-btn--primary"
-              >
-                <span>Code and data</span>
-              </a>
-              <a
-                href="https://pruthvibhat.com/contact"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="oel-btn oel-btn--secondary"
-              >
-                <span>Contact</span>
-              </a>
-              <button
-                type="button"
-                class="oel-btn oel-btn--secondary"
-                onClick={() => handleOpenFindings(null)}
-              >
-                <ScreenIcon screen="research" size={16} />
-                <span>Open Interactive Findings</span>
-              </button>
-              <button
-                type="button"
-                class="oel-btn oel-btn--secondary"
-                onClick={handleOpenExports}
-              >
-                <span>Export CSV / JSON / BibTeX</span>
-              </button>
-              <button
-                type="button"
-                class="oel-btn oel-btn--secondary"
-                onClick={handleOpenStudio}
-              >
-                <ScreenIcon screen="studio" size={16} />
-                <span>Creator &amp; Video Studio</span>
-              </button>
+      <section class="hb-section" id="twin-cities">
+        <div class="hb-width">
+          <h2>The city that was behind won, with every AI switched off.</h2>
+          <p class="hb-lead">
+            Two cities, same model, different seed. The trailing one overtakes on Day {twins.crossoverDay} on the rules
+            its agents left behind.
+          </p>
+          <dl class="hb-twins">
+            <div>
+              <dt>Day {twins.crossoverDay}, lead changes</dt>
+              <dd>{twins.crossoverM[0].toFixed(1)}M vs {twins.crossoverM[1].toFixed(1)}M</dd>
             </div>
-          </div>
-        </section>
+            <div>
+              <dt>Day 400</dt>
+              <dd>{twins.day400M[0]}M vs {twins.day400M[1]}M</dd>
+            </div>
+            <div>
+              <dt>Final lead</dt>
+              <dd>+{twins.leadM}M</dd>
+            </div>
+            <div>
+              <dt>Growth after Day 100</dt>
+              <dd>{twins.multiple}x</dd>
+            </div>
+          </dl>
+          <Overtake open={() => research("overtake")} action="Inspect in 3D Documentary →" />
+        </div>
+      </section>
 
-        <footer class="oel-footer">
-          <div class="oel-container oel-footer-inner">
-            <div class="oel-footer-brand">
-              <SunMark width={16} height={15} className="oel-sun-mark" />
-              <span>
-                <strong>{OPEN_ERIDU_IDENTITY.platformName}</strong> ·{" "}
-                {OPEN_ERIDU_IDENTITY.flagshipName}
-              </span>
-              <span class="oel-footer-ver">{VERSION}</span>
-            </div>
-            <div class="oel-footer-right">
-              <nav class="oel-footer-links" aria-label="Public links">
-                <a
-                  href="https://github.com/PV-Bhat/eridu"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Code &amp; data
-                </a>
-                <span aria-hidden="true">·</span>
-                <a
-                  href="https://pruthvibhat.com/contact"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Contact
-                </a>
-              </nav>
-              <p class="oel-footer-note">
-                Use any footage or chart with a link back to{" "}
-                <a href={OPEN_ERIDU_IDENTITY.canonicalUrl} target="_blank" rel="noopener noreferrer">
-                  openeridu.com
-                </a>
-                .
-              </p>
-            </div>
+      <section class="hb-section" id="reproduce">
+        <div class="hb-width hb-reproduce">
+          <div>
+            <h2>Reproduce it.</h2>
+            <dl class="hb-sources">
+              <div>
+                <dt>Kaggle</dt>
+                <dd>
+                  <a href="./llms-full.txt">Benchmark brief</a>
+                  <a href="./corpus/eridu-all-runs-corpus.json">{corpus.totalCompleteRuns}-city corpus (JSON)</a>
+                </dd>
+              </div>
+              <div>
+                <dt>Frontier labs</dt>
+                <dd>
+                  <a href={GITHUB_URL} target="_blank" rel="noopener">Source on GitHub</a>
+                  <a href="./llms.txt">llms.txt</a>
+                </dd>
+              </div>
+              <div>
+                <dt>Academic</dt>
+                <dd>
+                  <RouteLink href="?screen=research&tab=data" go={data}>CSV and BibTeX</RouteLink>
+                  <a href="./corpus/landing-series.json">Day 100 to 400 series (JSON)</a>
+                </dd>
+              </div>
+            </dl>
           </div>
-        </footer>
-      </div>
-    </div>
+          <Terminal />
+        </div>
+      </section>
+
+      <footer class="hb-footer">
+        <div class="hb-width">
+          <OpenEriduWordmark height={36} idPrefix="footer" title="Open ERiDU" />
+          <RouteLink href="?screen=play" go={play}>Project ERiDU</RouteLink>
+          <RouteLink href="?screen=research" go={findings}>Research</RouteLink>
+          <a href="./llms.txt">llms.txt</a>
+          <a href="./llms-full.txt">llms-full.txt</a>
+          <span>{VERSION}</span>
+        </div>
+      </footer>
+    </main>
   );
 }
 

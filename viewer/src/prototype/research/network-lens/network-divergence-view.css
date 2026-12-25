@@ -57,7 +57,7 @@
   line-height: 1.38;
 }
 
-.nd-close-btn {
+.nd-panel button.nd-close-btn {
   appearance: none;
   flex: none;
   display: inline-flex;
@@ -77,7 +77,7 @@
   transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
 }
 
-.nd-close-btn:hover {
+.nd-panel button.nd-close-btn:hover {
   color: var(--ink);
   border-color: var(--border-strong);
   background: var(--bg);
@@ -149,7 +149,7 @@
   gap: 6px;
 }
 
-.nd-tab {
+.nd-panel button.nd-tab {
   appearance: none;
   display: inline-flex;
   flex-direction: column;
@@ -165,12 +165,12 @@
   transition: border-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas);
 }
 
-.nd-tab:hover {
+.nd-panel button.nd-tab:hover {
   border-color: var(--border-strong);
   color: var(--ink);
 }
 
-.nd-tab.is-active {
+.nd-panel button.nd-tab.is-active {
   background: var(--surface);
   border-color: var(--lapis);
   color: var(--ink);
@@ -196,8 +196,8 @@
   gap: 6px;
 }
 
-.nd-toggle-seats,
-.nd-open-3d-btn {
+.nd-panel button.nd-toggle-seats,
+.nd-panel button.nd-open-3d-btn {
   appearance: none;
   min-height: 28px;
   padding: 0 10px;
@@ -213,13 +213,13 @@
   transition: border-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas);
 }
 
-.nd-open-3d-btn {
+.nd-panel button.nd-open-3d-btn {
   color: var(--lapis);
   border-color: color-mix(in srgb, var(--lapis) 40%, var(--hairline));
 }
 
-.nd-toggle-seats:hover,
-.nd-open-3d-btn:hover {
+.nd-panel button.nd-toggle-seats:hover,
+.nd-panel button.nd-open-3d-btn:hover {
   border-color: var(--lapis);
   color: var(--lapis);
 }
@@ -319,7 +319,7 @@
   font-weight: 600;
 }
 
-.nd-unpin-btn {
+.nd-panel button.nd-unpin-btn {
   appearance: none;
   padding: 2px 6px;
   border: 1px solid var(--hairline);
@@ -403,6 +403,19 @@
   border-bottom: 1px solid var(--hairline);
 }
 
+/* Inside the 50% Research notebook column (~620px), render 4 layers as a clean 2x2 grid */
+.research-desk .nd-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.research-desk .nd-col:nth-child(odd) {
+  border-left: 0;
+}
+
+.research-desk .nd-col:nth-child(n + 3) {
+  border-top: 1px solid var(--hairline);
+}
+
 .nd-col {
   display: flex;
   flex-direction: column;
@@ -435,9 +448,9 @@
   text-transform: none;
 }
 
-.nd-col-lens-btn {
+.nd-panel button.nd-col-lens-btn {
   appearance: none;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border: 1px solid var(--hairline);
   border-radius: 2px;
   background: var(--surface);
@@ -448,7 +461,7 @@
   cursor: pointer;
 }
 
-.nd-col-lens-btn:hover {
+.nd-panel button.nd-col-lens-btn:hover {
   border-color: var(--lapis);
 }
 
@@ -478,7 +491,7 @@
   border-top: 0;
 }
 
-.nd-seat-row {
+.nd-panel button.nd-seat-row {
   appearance: none;
   position: relative;
   display: flex;
@@ -489,6 +502,7 @@
   padding: 4px 10px;
   border: 0;
   border-left: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
   color: var(--ink);
   font-family: var(--font-sans);
@@ -499,18 +513,18 @@
   transition: opacity 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
 }
 
-.nd-seat-row.is-hub {
+.nd-panel button.nd-seat-row.is-hub {
   border-left-color: var(--dawn-orange);
 }
 
-.nd-seat-row:hover,
-.nd-seat-row.is-highlighted {
+.nd-panel button.nd-seat-row:hover,
+.nd-panel button.nd-seat-row.is-highlighted {
   background: color-mix(in srgb, var(--dawn-orange) 13%, var(--surface));
   border-left-color: var(--dawn-orange);
   opacity: 1;
 }
 
-.nd-seat-row.is-dimmed {
+.nd-panel button.nd-seat-row.is-dimmed {
   opacity: 0.4;
 }
 

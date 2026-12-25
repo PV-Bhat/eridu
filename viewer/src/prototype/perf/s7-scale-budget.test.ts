@@ -1,15 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import materialsSrc from "../materials.ts?raw";
 import {
-  _resetArrivalForTests,
-  CHASE_TIME_CONSTANT_SEC,
-  SKIP_FADE_MS,
-  STATUS_CROSSFADE_MS,
-  arrivalProgress,
-  arrivalTrack,
-  beginArrival,
-  computeGlideTarget,
-  finishArrival,
+  risePos, riseVel, settlePos, settleDuration, ARRIVAL_SUNRISE_MIN_MS, ARRIVAL_SETTLE_MIN_MS, ARRIVAL_HOLD_MS, ARRIVAL_FADE_MS,
 } from "../../arrival";
 import { buildCityRoadGraph, seedOf } from "../grid";
 import {
@@ -263,274 +255,29 @@ describe("Sprint 7 Atmosphere — Interactive Cloud Step Guard (uCloudSteps <= 3
   });
 });
 
-interface MockWaapiAnimation {
-  target: string;
-  keyframes: Keyframe[];
-  options: KeyframeAnimationOptions;
-  currentTime: number;
-  playbackRate: number;
-  playState: "running" | "paused" | "idle";
-  cancelled: boolean;
-  onfinish: (() => void) | null;
-  play: () => void;
-  pause: () => void;
-  cancel: () => void;
-  updatePlaybackRate: (rate: number) => void;
-}
-
-describe("Sprint 7 Arrival WAAPI Timeline Invariants — Monotonicity, <=1% Label Sync & Skip Fade", () => {
-  afterEach(() => {
-    _resetArrivalForTests();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+describe("Sunrise motion budget", () => {
+  it("joins at the same position and velocity for cold and warm starts",()=>{
+    expect([ARRIVAL_SUNRISE_MIN_MS,ARRIVAL_SETTLE_MIN_MS,ARRIVAL_HOLD_MS,ARRIVAL_FADE_MS]).toEqual([2200,900,240,700]);
+    for (const t of [0,50,500,1000,1300,2200,5000,12000,30000]) {
+      const p=risePos(t),v=riseVel(t),D=settleDuration(t);
+      expect(D+t).toBeGreaterThanOrEqual(2200);
+      expect(settlePos(0,p,v,D)).toBe(p);
+      expect((settlePos(0.00001,p,v,D)-p)/(0.00001*D)).toBeCloseTo(v,7);
+      expect(settlePos(1,p,v,D)).toBe(1);
+      expect(v*D).toBeLessThanOrEqual(3*(1-p));
+    }
   });
-
-  function createMockWaapiArrivalDom() {
-    const animations: MockWaapiAnimation[] = [];
-    const rootStyleWrites: Array<[string, string]> = [];
-    const listeners = new Map<string, Array<() => void>>();
-
-    const makeEl = (tag: string, name: string) => {
-      const attrs = new Map<string, string>();
-      const classes = new Set<string>();
-      return {
-        tagName: tag.toUpperCase(),
-        name,
-        hidden: false,
-        textContent: "",
-        dataset: {} as Record<string, string>,
-        style: {
-          width: "",
-          pointerEvents: "",
-          setProperty(k: string, v: string) {
-            if (name === "#arrival") rootStyleWrites.push([k, v]);
-          },
-        },
-        classList: {
-          add: (c: string) => classes.add(c),
-          remove: (c: string) => classes.delete(c),
-          has: (c: string) => classes.has(c),
-        },
-        setAttribute: (k: string, v: string) => attrs.set(k, v),
-        getAttribute: (k: string) => attrs.get(k) ?? null,
-        removeAttribute: (k: string) => attrs.delete(k),
-        addEventListener: (ev: string, fn: () => void) => {
-          const list = listeners.get(`${name}:${ev}`) ?? [];
-          list.push(fn);
-          listeners.set(`${name}:${ev}`, list);
-        },
-        removeEventListener: (ev: string, fn: () => void) => {
-          const list = listeners.get(`${name}:${ev}`);
-          if (!list) return;
-          const idx = list.indexOf(fn);
-          if (idx >= 0) list.splice(idx, 1);
-        },
-        animate(keyframes: Keyframe[], options: KeyframeAnimationOptions): Animation {
-          const rec: MockWaapiAnimation = {
-            target: name,
-            keyframes,
-            options,
-            currentTime: 0,
-            playbackRate: 1,
-            playState: "running",
-            cancelled: false,
-            onfinish: null,
-            play() {
-              this.playState = "running";
-            },
-            pause() {
-              this.playState = "paused";
-            },
-            cancel() {
-              this.cancelled = true;
-              this.playState = "idle";
-            },
-            updatePlaybackRate(rate: number) {
-              this.playbackRate = rate;
-            },
-          };
-          animations.push(rec);
-          return rec as unknown as Animation;
-        },
-      };
-    };
-
-    const bySel: Record<string, ReturnType<typeof makeEl>> = {
-      ".arrival-sky-night": makeEl("div", ".arrival-sky-night"),
-      ".arrival-parchment-wrap": makeEl("div", ".arrival-parchment-wrap"),
-      ".arrival-parchment-sky": makeEl("div", ".arrival-parchment-sky"),
-      ".arrival-dawn-band": makeEl("div", ".arrival-dawn-band"),
-      ".arrival-sun-clip": makeEl("div", ".arrival-sun-clip"),
-      ".arrival-sun-corona": makeEl("div", ".arrival-sun-corona"),
-      ".arrival-sun-svg": makeEl("div", ".arrival-sun-svg"),
-      ".arrival-skyline-wrap": makeEl("div", ".arrival-skyline-wrap"),
-      ".arrival-living-layer": makeEl("div", ".arrival-living-layer"),
-      ".arrival-water": makeEl("div", ".arrival-water"),
-      ".arrival-water-glint": makeEl("div", ".arrival-water-glint"),
-      ".arrival-horizon-wrap": makeEl("div", ".arrival-horizon-wrap"),
-      ".arrival-horizon-line--l": makeEl("div", ".arrival-horizon-line--l"),
-      ".arrival-horizon-line--r": makeEl("div", ".arrival-horizon-line--r"),
-      ".arrival-stage": makeEl("div", ".arrival-stage"),
-      ".reading": makeEl("div", ".reading"),
-      ".arrival-status": makeEl("span", ".arrival-status"),
-      ".sun-ray-1": makeEl("svg", ".sun-ray-1"),
-      ".sun-ray-2": makeEl("svg", ".sun-ray-2"),
-      ".sun-ray-3": makeEl("svg", ".sun-ray-3"),
-      ".sun-ray-4": makeEl("svg", ".sun-ray-4"),
-      ".sun-ray-5": makeEl("svg", ".sun-ray-5"),
-      "#skyline-lit-1": makeEl("svg", "#skyline-lit-1"),
-      "#skyline-lit-2": makeEl("svg", "#skyline-lit-2"),
-      "#skyline-lit-3": makeEl("svg", "#skyline-lit-3"),
-      "#skyline-lit-4": makeEl("svg", "#skyline-lit-4"),
-      "#skyline-lantern": makeEl("svg", "#skyline-lantern"),
-    };
-    const pctLeft = makeEl("span", ".arrival-horizon-pct--left");
-    const pctRight = makeEl("span", ".arrival-horizon-pct--right");
-
-    const panel = {
-      ...makeEl("div", "#arrival"),
-      querySelector(sel: string) {
-        return bySel[sel] ?? null;
-      },
-      querySelectorAll(sel: string) {
-        if (sel === ".arrival-horizon-pct") return [pctLeft, pctRight];
-        return [];
-      },
-    };
-
-    const windowListeners = new Map<string, Array<() => void>>();
-    return { panel, bySel, pctLeft, pctRight, animations, rootStyleWrites, listeners, windowListeners };
-  }
-
-  it("keeps WAAPI timeline strictly monotonic, syncs labels <= 1% of currentTime, and plays 220ms skip fade", () => {
-    expect(CHASE_TIME_CONSTANT_SEC).toBeCloseTo(0.35, 4);
-    expect(STATUS_CROSSFADE_MS).toBe(160);
-    expect(SKIP_FADE_MS).toBe(220);
-
-    // Glide target invariant: never moves backward and never exceeds 96% pre-first-frame cap
-    for (const p of [0.05, 0.10, 0.24, 0.48, 0.70, 0.92, 0.96]) {
-      const { target, ceiling } = computeGlideTarget(p);
-      expect(target).toBeGreaterThanOrEqual(p);
-      expect(target).toBeLessThanOrEqual(ceiling);
-      expect(target).toBeLessThanOrEqual(0.96);
-    }
-
-    const dom = createMockWaapiArrivalDom();
-    let now = 100;
-    let rafId = 0;
-    const rafQueue = new Map<number, FrameRequestCallback>();
-
-    vi.spyOn(performance, "now").mockImplementation(() => now);
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
-      const id = ++rafId;
-      rafQueue.set(id, cb);
-      return id;
-    });
-    vi.stubGlobal("cancelAnimationFrame", (id: number) => {
-      rafQueue.delete(id);
-    });
-    vi.stubGlobal("location", { search: "" });
-    vi.stubGlobal("window", {
-      matchMedia: () => ({ matches: false }),
-      addEventListener: (ev: string, fn: () => void) => {
-        const list = dom.windowListeners.get(ev) ?? [];
-        list.push(fn);
-        dom.windowListeners.set(ev, list);
-      },
-      removeEventListener: (ev: string, fn: () => void) => {
-        const list = dom.windowListeners.get(ev);
-        if (!list) return;
-        const idx = list.indexOf(fn);
-        if (idx >= 0) list.splice(idx, 1);
-      },
-    });
-    vi.stubGlobal("document", {
-      getElementById: (id: string) => (id === "arrival" ? dom.panel : null),
-      body: { appendChild: vi.fn() },
-    });
-
-    const stepFrame = (dtMs: number) => {
-      now += dtMs;
-      // Advance running WAAPI timelines by playbackRate * dtMs (just like browser compositor)
-      for (const anim of dom.animations) {
-        if (anim.playState === "running" && !anim.cancelled) {
-          const dur = Number(anim.options.duration ?? 1000);
-          anim.currentTime = Math.max(0, Math.min(dur, anim.currentTime + dtMs * anim.playbackRate));
-        }
-      }
-      const pending = Array.from(rafQueue.entries());
-      rafQueue.clear();
-      for (const [, cb] of pending) cb(now);
-    };
-
-    beginArrival();
-
-    // 1. All 18 moving Classical Roman arrival elements bind to one shared 1000ms transform/opacity WAAPI rig
-    expect(dom.animations.length).toBe(18);
-    for (const anim of dom.animations) {
-      expect(anim.options.duration).toBe(1000);
-      expect(anim.options.fill).toBe("both");
-      for (const kf of anim.keyframes) {
-        for (const prop of Object.keys(kf)) {
-          expect(["offset", "transform", "opacity"]).toContain(prop);
-        }
+  it("never reverses or advances more than 2.5% in a 60 Hz frame",()=>{
+    let low=1,high=0;
+    for(let t=0;t<=12000;t+=25){
+      const D=settleDuration(t),p=risePos(t),v=riseVel(t);
+      let before=0;
+      for(let ms=0;ms<t+D+17;ms+=1000/60){
+        const next=ms<t?risePos(ms):settlePos(Math.min(1,(ms-t)/D),p,v,D);
+        low=Math.min(low,next-before);high=Math.max(high,next-before);before=next;
       }
     }
-
-    const master = dom.animations.find((a) => a.target === ".arrival-horizon-line--l")!;
-    expect(master).toBeDefined();
-
-    // 2. Drive progress with real tracks + regressive out-of-order noise; verify monotonicity & <=1% label sync
-    const sequence: Array<() => void> = [
-      () => arrivalTrack("catalog", 1, "astra-castle-n20-02"),
-      () => arrivalTrack("data", 0.5, "ep1-faststart.epack"),
-      () => arrivalTrack("data", 0.1, "stale-out-of-order"),
-      () => arrivalTrack("scene", 0.8, "coastal scene"),
-      () => arrivalProgress(0.12, "Stale regression", "must ignore"),
-      () => arrivalTrack("city", 0.9, "20 districts"),
-      () => arrivalTrack("shaders", 0.95, "18 / 19"),
-      () => arrivalProgress(0.99, "Pre-first-frame ceiling test"),
-    ];
-
-    let prevTimeMs = master.currentTime;
-    for (const emit of sequence) {
-      emit();
-      for (let f = 0; f < 8; f++) {
-        stepFrame(16);
-        expect(master.currentTime, "WAAPI currentTime moved backward").toBeGreaterThanOrEqual(prevTimeMs - 1e-6);
-        // Never reaches 100% (1000ms) before finishArrival()
-        expect(master.currentTime).toBeLessThanOrEqual(960.001);
-        prevTimeMs = master.currentTime;
-
-        // aria-valuenow must match drawn timeline currentTime within <= 1% (Sprint 8 retired visible % readouts)
-        const drawnPct = master.currentTime / 10;
-        const ariaPct = Number(dom.bySel[".arrival-horizon-wrap"]!.getAttribute("aria-valuenow"));
-        expect(Math.abs(ariaPct - drawnPct)).toBeLessThanOrEqual(1.0);
-      }
-    }
-
-    // Zero root `#arrival` custom-property writes during WAAPI loading!
-    expect(dom.rootStyleWrites.length).toBe(0);
-
-    // 3. Interactive skip after finishArrival(false) plays a smooth 180ms fade instead of a 1-tick cut
-    finishArrival(false);
-    expect(dom.panel.hidden).toBe(false);
-    const animCountBeforeSkip = dom.animations.length;
-
-    const skipHandlers = dom.listeners.get("#arrival:pointerdown") ?? [];
-    expect(skipHandlers.length).toBe(1);
-    skipHandlers[0]!();
-
-    const skipFadeAnim = dom.animations[animCountBeforeSkip];
-    expect(skipFadeAnim, "Skip must start a WAAPI fade animation").toBeDefined();
-    expect(skipFadeAnim!.target).toBe("#arrival");
-    expect(skipFadeAnim!.options.duration).toBe(SKIP_FADE_MS);
-    expect(skipFadeAnim!.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
-    // Must remain visible while the 180ms skip fade is in flight (no hard cut!)
-    expect(dom.panel.hidden).toBe(false);
-
-    // Completing the fade hides the arrival veil cleanly
-    skipFadeAnim!.onfinish?.();
-    expect(dom.panel.hidden).toBe(true);
+    expect(low).toBeGreaterThanOrEqual(0);
+    expect(high).toBeLessThanOrEqual(0.025);
   });
 });

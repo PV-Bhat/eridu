@@ -1,16 +1,9 @@
 import {
   LIGHTHOUSE_LANTERN_THRESHOLD,
-  MIN_FIRST_SUNRISE_MS,
-  MIN_REPEAT_SUNRISE_MS,
-  PEAK_HOLD_REPEAT_SEC,
-  PEAK_HOLD_SEC,
-  REDUCED_REVEAL_SEC,
   SKYLINE_TIER_RAMP,
   SKYLINE_TIER_THRESHOLDS,
   SUN_MIN_EXPOSURE,
   SUN_PEAK_EXPOSURE,
-  VEIL_REVEAL_SEC,
-  WORDMARK_FADE_SEC,
   sunTranslateYForExposure,
 } from "./prototype/brand-intro";
 
@@ -27,7 +20,7 @@ export const ARRIVAL_TRACK_WEIGHTS: Readonly<Record<ArrivalTrack, number>> = {
 };
 
 /** Sprint 7 §6 timing constants. */
-export const CHASE_TIME_CONSTANT_SEC = 0.35;
+
 export const STATUS_CROSSFADE_MS = 160;
 export const SKIP_FADE_MS = 220;
 export const STALL_WATCHDOG_MS = 12_000;
@@ -60,33 +53,12 @@ declare global {
     __ERIDU_ARRIVAL__?: {
       preview: (fraction: number, title?: string, detail?: string) => void;
       dismiss: () => void;
+      getProgress: () => number;
       getTiming: () => ArrivalTimingReport | null;
       getEvents: () => ArrivalEventRecord[];
     };
   }
 }
-
-const BOOT_PHASE_STORAGE_KEY = "eridu:boot-phase-ms";
-const ARRIVAL_SESSION_SEEN_KEY = "eridu:arrival-seen";
-function isRepeatArrivalSession(): boolean {
-  try {
-    return typeof sessionStorage !== "undefined" && sessionStorage.getItem(ARRIVAL_SESSION_SEEN_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-function markArrivalSessionSeen(): void {
-  try {
-    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(ARRIVAL_SESSION_SEEN_KEY, "1");
-  } catch {
-    /* ignore storage quota / private mode */
-  }
-}
-const GLIDE_CEILINGS = [0.22, 0.44, 0.64, 0.80, 0.94, 1.0] as const;
-const DEFAULT_PHASE_MS = [1100, 1600, 2000, 2000, 2000, 900] as const;
-const TIMELINE_DURATION_MS = 1000;
-const MAX_LOADING_RATE = 0.16;
-const MAX_RATE_ACCEL_PER_SEC = 1.2;
 
 // Percentage translateY in `.arrival-sun-svg` (height = 285u) and `.arrival-sun-corona` (height = 240u)
 const SUN_START_U = sunTranslateYForExposure(SUN_MIN_EXPOSURE); // 88.55968u
@@ -96,60 +68,10 @@ const SUN_PEAK_PCT = (SUN_PEAK_U / 285) * 100;
 const CORONA_START_PCT = (SUN_START_U / 240) * 100;
 const CORONA_PEAK_PCT = (SUN_PEAK_U / 240) * 100;
 
-interface ArrivalWaapiRig {
-  master: Animation;
-  all: Animation[];
-  lastRate: number;
-}
-
-/**
- * Project ERiDU v12.1 Rising-Sun Boot & Arrival (Sprint 7 §6):
- * - Runs full-screen veil AT MOST ONCE per page load (`arrivalStartedOnce`).
- * - ONE compositor-driven Web Animations API timeline per moving element (1000ms = 0..100%),
- *   steered smoothly via `updatePlaybackRate()` from a single rAF clock (350ms chase constant).
- * - Zero root `#arrival` custom-property writes during loading in WAAPI browsers.
- * - Percentage labels and `aria-valuenow` read directly from timeline `currentTime`.
- * - 12s stall watchdog surfaces a clean "Try again" button if no track advances.
- * - Beat 2 waits for 2 consecutive <20ms presented frames, then runs compositor opacity animations.
- * - Interactive skip plays a smooth 220ms compositor fade instead of cutting in 1 tick.
- */
-let arrivalStartedOnce = false;
-let active: HTMLElement | null = null;
-let waapiRig: ArrivalWaapiRig | null = null;
-let revealAnims: Animation[] = [];
 let runSwitchActive = false;
 let runSwitchBarEl: HTMLElement | null = null;
 let runSwitchHideTimer: ReturnType<typeof setTimeout> | null = null;
-let firstLightEl: HTMLElement | null = null;
-let firstLightTimer: ReturnType<typeof setTimeout> | null = null;
-let statusFadeTimer: ReturnType<typeof setTimeout> | null = null;
-let watchdogTimer: ReturnType<typeof setInterval> | null = null;
-let revealGateRaf = 0;
-let revealGateTimer: ReturnType<typeof setTimeout> | null = null;
-let finishSweepRaf = 0;
-let finishSweepTimer: ReturnType<typeof setTimeout> | null = null;
-let steerRaf = 0;
-let skipCleanup: (() => void) | undefined;
-let gateCleanup: (() => void) | undefined;
-let currentProgress = 0;
-let displayProgress = 0;
-let lastRenderedPct = -1;
-let lastRenderedStatus = "";
-let pendingStatus = "";
-let currentTitle = "Surveying the valley";
-let currentDetail = "";
-let telemetryRun = "";
-let telemetryBytes = "";
-let telemetryCity = "";
-let telemetryShaders = "";
-let isPreviewMode = false;
-let lastTrackAdvanceMs = 0;
-let stallUiShown = false;
 let timing: ArrivalTimingReport | null = null;
-let lastPhaseIdx = 0;
-let lastPhaseEnteredMs = 0;
-let measuredPhaseMs: number[] = [];
-
 let trackValues: Record<ArrivalTrack, number> = {
   catalog: 0,
   data: 0,
@@ -223,56 +145,6 @@ function isReducedMotion(): boolean {
   }
 }
 
-function readSavedPhaseTimings(): number[] {
-  try {
-    if (typeof localStorage === "undefined") return [...DEFAULT_PHASE_MS];
-    const raw = localStorage.getItem(BOOT_PHASE_STORAGE_KEY);
-    if (!raw) return [...DEFAULT_PHASE_MS];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [...DEFAULT_PHASE_MS];
-    return DEFAULT_PHASE_MS.map((fallback, idx) => {
-      const val = Number(parsed[idx]);
-      return Number.isFinite(val) && val >= 400 ? Math.min(12000, Math.max(1200, val)) : fallback;
-    });
-  } catch {
-    return [...DEFAULT_PHASE_MS];
-  }
-}
-
-function savePhaseTimings(durations: number[]): void {
-  try {
-    if (typeof localStorage === "undefined" || durations.length === 0) return;
-    const prev = readSavedPhaseTimings();
-    const merged = prev.map((oldMs, idx) => {
-      const cur = durations[idx];
-      if (cur === undefined || !Number.isFinite(cur) || cur <= 0) return oldMs;
-      return Math.round(oldMs * 0.4 + cur * 0.6);
-    });
-    localStorage.setItem(BOOT_PHASE_STORAGE_KEY, JSON.stringify(merged));
-  } catch {
-    /* ignore storage quota / private-mode restrictions */
-  }
-}
-
-function phaseIndexForProgress(p: number): number {
-  for (let i = 0; i < GLIDE_CEILINGS.length; i++) {
-    if (p < GLIDE_CEILINGS[i]! - 0.005) return i;
-  }
-  return GLIDE_CEILINGS.length - 1;
-}
-
-/** Compute the never-still target 60% of the way to the next milestone ceiling (never crossing it). */
-export function computeGlideTarget(progress01: number): { target: number; ceiling: number; phaseIdx: number } {
-  const p = clamp01(progress01);
-  const phaseIdx = phaseIndexForProgress(p);
-  const ceiling = GLIDE_CEILINGS[phaseIdx]!;
-  if (p >= 0.96 || ceiling <= p) {
-    return { target: p, ceiling: Math.max(ceiling, p), phaseIdx };
-  }
-  const target = Math.min(0.96, p + 0.60 * (ceiling - p));
-  return { target, ceiling, phaseIdx };
-}
-
 function recordArrivalEvent(kind: ArrivalEventRecord["kind"], detail?: string) {
   arrivalEvents.push({
     kind,
@@ -331,22 +203,6 @@ function emitArrivalComplete() {
   }
 }
 
-function progressToStage(clamped: number): "1" | "2" | "3" | "4" {
-  if (clamped >= 0.995) return "4";
-  if (clamped >= 0.62) return "3";
-  if (clamped >= 0.24) return "2";
-  return "1";
-}
-
-function formatStatusLine(title: string, detail: string): string {
-  const cleanTitle = (title || "Surveying the valley").trim();
-  const cleanDetail = (detail || "").trim();
-  if (!cleanDetail || cleanDetail.toLowerCase() === "open eridu") {
-    return cleanTitle;
-  }
-  return `${cleanTitle} · ${cleanDetail}`;
-}
-
 function recordMilestone(progress: number, label: string, detail: string) {
   if (!timing) return;
   const now = nowMs();
@@ -377,25 +233,6 @@ function ensureRunSwitchBar(): HTMLElement | null {
   document.body.appendChild(bar);
   runSwitchBarEl = bar;
   return bar;
-}
-
-function spawnFirstLightWash(): void {
-  if (typeof document === "undefined" || !document.body || isReducedMotion()) return;
-  if (firstLightTimer !== null) {
-    clearTimeout(firstLightTimer);
-    firstLightTimer = null;
-  }
-  firstLightEl?.remove();
-  const wash = document.createElement("div");
-  wash.id = "eridu-first-light-wash";
-  wash.setAttribute("aria-hidden", "true");
-  document.body.appendChild(wash);
-  firstLightEl = wash;
-  firstLightTimer = setTimeout(() => {
-    firstLightTimer = null;
-    wash.remove();
-    if (firstLightEl === wash) firstLightEl = null;
-  }, 1500);
 }
 
 export function beginRunSwitch(initialProgress = 0.15): void {
@@ -439,19 +276,28 @@ function supportsWaapi(el: Element | null | undefined): el is Element & { animat
   return Boolean(el && typeof (el as Element).animate === "function");
 }
 
-function setAnimPlaybackRate(anim: Animation, rate: number): void {
-  if (typeof anim.updatePlaybackRate === "function") {
-    anim.updatePlaybackRate(rate);
-  } else {
-    anim.playbackRate = rate;
-  }
-}
 
-/**
- * Create ONE compositor-driven Web Animations API timeline per moving element (duration = 1000ms).
- * Every moving element stays strictly locked to `currentTime = progress * 1000`, using transform/opacity only.
- */
-function buildWaapiRig(panel: HTMLElement, initialProgress: number, reduced: boolean): ArrivalWaapiRig | null {
+export const ARRIVAL_SUNRISE_MIN_MS = 2200;
+export const ARRIVAL_SETTLE_MIN_MS = 900;
+export const ARRIVAL_HOLD_MS = 240;
+export const ARRIVAL_FADE_MS = 700;
+const RISE_MS = 12000;
+export const risePos = (t: number) => 0.88 * (1 - Math.exp(-Math.pow(t / 2600, 1.5)));
+export const riseVel = (t: number) => t <= 0 ? 0 :
+  0.88 * (1.5 / 2600) * Math.pow(t / 2600, 0.5) * Math.exp(-Math.pow(t / 2600, 1.5));
+export function settlePos(u: number, p0: number, v0: number, D: number) {
+  if (u >= 1) return 1;
+  const u2 = u * u, u3 = u2 * u;
+  return Math.min(1, (2*u3 - 3*u2 + 1)*p0 + (u3 - 2*u2 + u)*D*v0 + (3*u2 - 2*u3));
+}
+export function settleDuration(t: number) {
+  return Math.max(ARRIVAL_SUNRISE_MIN_MS - t, ARRIVAL_SETTLE_MIN_MS);
+}
+function sampled(curve: (u: number) => number) {
+  return "linear(" + Array.from({length: 120}, (_, i) => curve(i / 119).toFixed(8)).join(",") + ")";
+}
+interface ArrivalWaapiRig { master: Animation; all: Animation[] }
+function buildWaapiRig(panel: HTMLElement, reduced: boolean, opts: KeyframeAnimationOptions, start: number, manual: boolean): ArrivalWaapiRig | null {
   const sunSvg = panel.querySelector(".arrival-sun-svg");
   const horizonL = panel.querySelector(".arrival-horizon-line--l");
   const horizonR = panel.querySelector(".arrival-horizon-line--r");
@@ -459,24 +305,14 @@ function buildWaapiRig(panel: HTMLElement, initialProgress: number, reduced: boo
     return null;
   }
 
-  const opts: KeyframeAnimationOptions = {
-    duration: TIMELINE_DURATION_MS,
-    fill: "both",
-    easing: "linear",
-  };
   const all: Animation[] = [];
-  const startMs = clamp01(initialProgress) * TIMELINE_DURATION_MS;
-
   const add = (el: Element | null, keyframes: Keyframe[]): Animation | null => {
     if (!supportsWaapi(el)) return null;
     const anim = el.animate(keyframes, opts);
-    anim.currentTime = startMs;
-    setAnimPlaybackRate(anim, 0);
-    if (reduced) {
+    if (manual) {
       anim.pause();
-    } else {
-      anim.play();
-    }
+      anim.currentTime = reduced ? 1000 : 0;
+    } else anim.startTime = start;
     all.push(anim);
     return anim;
   };
@@ -509,10 +345,7 @@ function buildWaapiRig(panel: HTMLElement, initialProgress: number, reduced: boo
     add(coronaEl, coronaFrames);
   }
 
-  // 3. Dawn band rising behind the centered Roman horizon:
-  //    Stays deep dark pre-dawn (0.03 -> 0.14) across 0..98% so contrast stays razor-sharp
-  //    while the surrounding Roman silhouettes catch soft edge-bleed dawn gradients.
-  //    ONLY at 98.5..100% (when loading finishes!) does the bright sunrise bloom!
+  // Light and sky bloom together at the end of the same sweep.
   const dawnEl = panel.querySelector(".arrival-dawn-band");
   if (dawnEl) {
     add(
@@ -522,26 +355,23 @@ function buildWaapiRig(panel: HTMLElement, initialProgress: number, reduced: boo
         : [
             { offset: 0, transform: "scaleY(0.54)", opacity: 0.03 },
             { offset: 0.45, transform: "scaleY(0.58)", opacity: 0.07 },
-            { offset: 0.85, transform: "scaleY(0.64)", opacity: 0.13 },
-            { offset: 0.985, transform: "scaleY(0.68)", opacity: 0.15 },
+            { offset: 0.82, transform: "scaleY(0.64)", opacity: 0.13 },
+            { offset: 0.91, transform: "scaleY(0.8)", opacity: 0.48 },
             { offset: 1, transform: "scaleY(1)", opacity: 1 },
           ],
     );
   }
 
-  // 4. Outward-expanding bright white-day dome (Light theme; hidden under dark theme wrapper):
-  //    Stays strictly opacity 0 across 0..98.5% so the screen stays dark all the way through
-  //    loading, then radiates outward from the centered rising sun at 100% while fading!
   const parchmentSkyEl = panel.querySelector(".arrival-parchment-sky");
   if (parchmentSkyEl) {
     add(
       parchmentSkyEl,
       reduced
-        ? [{ transform: "scale(1)", opacity: 1 }, { transform: "scale(1)", opacity: 1 }]
+        ? [{ transform: "scale(0.86)", opacity: 0.36 }, { transform: "scale(0.86)", opacity: 0.36 }]
         : [
             { offset: 0, transform: "scale(0.06)", opacity: 0 },
-            { offset: 0.985, transform: "scale(0.08)", opacity: 0 },
-            { offset: 1, transform: "scale(1)", opacity: 1 },
+            { offset: 0.82, transform: "scale(0.08)", opacity: 0 },
+            { offset: 1, transform: "scale(0.86)", opacity: 0.36 },
           ],
     );
   }
@@ -643,890 +473,170 @@ function buildWaapiRig(panel: HTMLElement, initialProgress: number, reduced: boo
 
   const master = hLAnim ?? sunAnim ?? all[0];
   if (!master) return null;
-  return { master, all, lastRate: 0 };
+  return { master, all };
 }
 
-function cancelWaapiRig(): void {
-  if (waapiRig) {
-    for (const anim of waapiRig.all) {
-      try { anim.cancel(); } catch { /* ignore */ }
-    }
-    waapiRig = null;
-  }
-}
 
-function cancelRevealAnims(): void {
-  for (const anim of revealAnims) {
-    try { anim.cancel(); } catch { /* ignore */ }
-  }
-  revealAnims = [];
-}
-
-function formatScaleTelemetry(detail: string): string {
-  const parts: string[] = [];
-  if (telemetryCity) {
-    parts.push(telemetryCity);
-  } else if (telemetryRun) {
-    parts.push(telemetryBytes ? `${telemetryRun} · ${telemetryBytes}` : telemetryRun);
-  } else if (detail && detail.toLowerCase() !== "open eridu") {
-    parts.push(detail);
-  }
-  if (telemetryShaders) {
-    parts.push(telemetryShaders);
-  }
-  return parts.join(" · ");
-}
-
-function setStatusTextCrossFade(panel: HTMLElement, title: string, detail: string, immediate = false): void {
-  const statusEl = panel.querySelector(".arrival-status") as HTMLElement | null;
-  const scaleEl = panel.querySelector(".arrival-scale") as HTMLElement | null;
-  const cleanTitle = (title || "Surveying the valley").trim();
-  const cleanScale = formatScaleTelemetry((detail || "").trim());
-  if (scaleEl) {
-    const nextScale = cleanScale || ((detail || "").trim() || "Project ERiDU · v12");
-    if (scaleEl.textContent !== nextScale) scaleEl.textContent = nextScale;
-  }
-  const formatted = scaleEl ? cleanTitle : formatStatusLine(title, detail);
-  if (statusEl) {
-    if (formatted === lastRenderedStatus && !pendingStatus) return;
-    if (formatted === pendingStatus) return;
-    if (statusFadeTimer !== null) {
-      clearTimeout(statusFadeTimer);
-      statusFadeTimer = null;
-    }
-    if (immediate || !lastRenderedStatus || isReducedMotion() || typeof statusEl.classList?.add !== "function") {
-      statusEl.textContent = formatted;
-      lastRenderedStatus = formatted;
-      pendingStatus = "";
-      statusEl.classList?.remove?.("is-fading");
-      return;
-    }
-    // 160ms cross-fade (80ms out + 80ms in) without touching root #arrival styles
-    pendingStatus = formatted;
-    statusEl.classList.add("is-fading");
-    statusFadeTimer = setTimeout(() => {
-      statusFadeTimer = null;
-      statusEl.textContent = formatted;
-      lastRenderedStatus = formatted;
-      pendingStatus = "";
-      statusEl.classList.remove("is-fading");
-    }, Math.round(STATUS_CROSSFADE_MS / 2));
-    return;
-  }
-  // Legacy mock DOM fallback for unit tests
-  const titleEl = panel.querySelector("strong");
-  if (titleEl) titleEl.textContent = title;
-  const detailEl = panel.querySelector(".reading span");
-  if (detailEl) detailEl.textContent = detail;
-  lastRenderedStatus = formatted;
-}
-
-function syncProgressLabels(panel: HTMLElement, progress01: number, writeRootFallbackVar: boolean): void {
-  const clamped = clamp01(progress01);
-  const pct = Math.round(clamped * 100);
-  const stage = progressToStage(clamped);
-
-  if (panel.dataset.stage !== stage) panel.dataset.stage = stage;
-  const nextState = pct >= 100 ? "ready" : "loading";
-  if (panel.dataset.state !== nextState) panel.dataset.state = nextState;
-
-  // Never write root #arrival custom properties during loading when WAAPI timelines drive visuals!
-  if (writeRootFallbackVar) {
-    panel.style.setProperty("--arrival-progress", clamped.toFixed(4));
-  }
-
-  if (pct === lastRenderedPct && !writeRootFallbackVar) return;
-  lastRenderedPct = pct;
-
-  const pctText = `${pct}%`;
-  const arrivalPctEl = panel.querySelector(".arrival-pct");
-  if (arrivalPctEl) arrivalPctEl.textContent = pctText;
-  const fillEl = panel.querySelector(".progress-fill") as HTMLElement | null;
-  if (fillEl) fillEl.style.width = `${(clamped * 100).toFixed(1)}%`;
-  const pctEl = panel.querySelector(".progress .pct");
-  if (pctEl) pctEl.textContent = pctText;
-  const barEl = panel.querySelector(".arrival-horizon-wrap") ?? panel.querySelector(".progress");
-  if (barEl) barEl.setAttribute("aria-valuenow", String(pct));
-}
-
-function showStallRetry(panel: HTMLElement): void {
-  if (stallUiShown) return;
-  stallUiShown = true;
-  setStatusTextCrossFade(panel, "Taking longer than expected", "Check connection or try again", true);
-  const reading = panel.querySelector(".reading");
-  if (!reading || reading.querySelector(".arrival-retry-btn")) return;
-  if (typeof document === "undefined" || typeof document.createElement !== "function") return;
-  const wrap = document.createElement("div");
-  wrap.className = "arrival-retry-wrap";
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "ui-btn ui-btn--outline arrival-retry-btn";
-  btn.textContent = "Try again";
-  btn.onclick = () => {
-    if (typeof location !== "undefined" && typeof location.reload === "function") {
-      location.reload();
-    }
-  };
-  wrap.appendChild(btn);
-  reading.appendChild(wrap);
-}
-
-function hideStallRetry(panel: HTMLElement): void {
-  if (!stallUiShown) return;
-  stallUiShown = false;
-  const wrap = panel.querySelector(".arrival-retry-wrap");
-  wrap?.remove?.();
-}
-
-function startWatchdog(panel: HTMLElement): void {
-  stopWatchdog();
-  if (typeof setInterval !== "function") return;
-  lastTrackAdvanceMs = nowMs();
-  stallUiShown = false;
-  watchdogTimer = setInterval(() => {
-    if (!active || active !== panel || isPreviewMode) {
-      stopWatchdog();
-      return;
-    }
-    if (nowMs() - lastTrackAdvanceMs >= STALL_WATCHDOG_MS) {
-      showStallRetry(panel);
-    }
-  }, 1000);
-}
-
-function stopWatchdog(): void {
-  if (watchdogTimer !== null) {
-    clearInterval(watchdogTimer);
-    watchdogTimer = null;
-  }
-}
-
-function stopSteering(): void {
-  if (steerRaf) {
-    cancelAnimationFrame(steerRaf);
-    steerRaf = 0;
-  }
-}
-
-/**
- * Single rAF clock steering the WAAPI compositor timelines via `updatePlaybackRate()`.
- * - `displayProgress` reads directly from `waapiRig.master.currentTime / 1000`.
- * - Chases `targetProgress` with a 350ms time constant and gently eases toward the learned phase soft ceiling.
- * - Never moves backward and never reaches 100% before `finishArrival()`.
- */
-function startSteeringLoop(panel: HTMLElement): void {
-  stopSteering();
-  if (!waapiRig || isReducedMotion() || typeof requestAnimationFrame !== "function") return;
-  const savedPhaseMs = readSavedPhaseTimings();
-  let lastTickMs = nowMs();
-
-  const tick = () => {
-    if (!active || active !== panel || !waapiRig || isPreviewMode) {
-      steerRaf = 0;
-      return;
-    }
-
-    const now = nowMs();
-    const dtSec = Math.max(0.004, Math.min(0.12, (now - lastTickMs) / 1000));
-    lastTickMs = now;
-
-    const { target: softTarget, phaseIdx } = computeGlideTarget(currentProgress);
-    const maxAllowedWhileLoading = currentProgress >= 0.995 ? 1 : 0.96;
-    const chaseTarget = currentProgress >= 0.995
-      ? 1
-      : Math.min(maxAllowedWhileLoading, Math.max(currentProgress, softTarget));
-
-    const rawTimeMs = typeof waapiRig.master.currentTime === "number" ? waapiRig.master.currentTime : displayProgress * TIMELINE_DURATION_MS;
-    const clampedTimeline = clamp01(rawTimeMs / TIMELINE_DURATION_MS);
-
-    // Prevent compositor runaway past the active loading phase during long synchronous WebGL/scene stalls
-    const safeCeiling = currentProgress >= 0.995
-      ? 1
-      : Math.min(maxAllowedWhileLoading, Math.max(displayProgress, chaseTarget));
-
-    if (clampedTimeline > safeCeiling + 0.001) {
-      const capMs = safeCeiling * TIMELINE_DURATION_MS;
-      for (const anim of waapiRig.all) anim.currentTime = capMs;
-      displayProgress = Math.max(displayProgress, safeCeiling);
-    } else {
-      displayProgress = Math.max(displayProgress, clampedTimeline);
-    }
-
-    let targetRate = 0;
-    if (displayProgress < currentProgress - 0.001) {
-      // Smoothly catch up to truthful milestone without overshooting during main-thread stalls
-      targetRate = Math.min(
-        MAX_LOADING_RATE,
-        Math.max(0.06, (currentProgress - displayProgress) / CHASE_TIME_CONSTANT_SEC),
-      );
-    } else if (displayProgress < chaseTarget - 0.001) {
-      // Gently glide toward the next phase soft ceiling using learned phase timings
-      const phaseSec = Math.max(1.1, (savedPhaseMs[phaseIdx] ?? 1800) / 1000);
-      targetRate = Math.min(
-        0.22,
-        Math.max(0.025, (chaseTarget - displayProgress) / Math.max(CHASE_TIME_CONSTANT_SEC, phaseSec * 0.65)),
-      );
-    } else {
-      targetRate = 0;
-    }
-
-    // Slew-limit playback rate changes so velocity eases smoothly with zero sudden jerks
-    const maxDelta = MAX_RATE_ACCEL_PER_SEC * dtSec;
-    const nextRate = Math.max(
-      0,
-      waapiRig.lastRate + Math.max(-maxDelta, Math.min(maxDelta, targetRate - waapiRig.lastRate)),
-    );
-
-    if (Math.abs(nextRate - waapiRig.lastRate) > 0.003 || (targetRate === 0 && waapiRig.lastRate > 0)) {
-      const appliedRate = targetRate === 0 && nextRate < 0.01 ? 0 : nextRate;
-      waapiRig.lastRate = appliedRate;
-      for (const anim of waapiRig.all) {
-        setAnimPlaybackRate(anim, appliedRate);
-      }
-    }
-
-    // Labels & aria-valuenow read directly from the drawn timeline's currentTime
-    syncProgressLabels(panel, displayProgress, false);
-
-    steerRaf = requestAnimationFrame(tick);
-  };
-
-  steerRaf = requestAnimationFrame(tick);
-}
-
-function cleanupListeners() {
-  stopSteering();
-  stopWatchdog();
-  if (finishSweepRaf) {
-    cancelAnimationFrame(finishSweepRaf);
-    finishSweepRaf = 0;
-  }
-  if (finishSweepTimer !== null) {
-    clearTimeout(finishSweepTimer);
-    finishSweepTimer = null;
-  }
-  if (revealGateRaf) {
-    cancelAnimationFrame(revealGateRaf);
-    revealGateRaf = 0;
-  }
-  if (revealGateTimer !== null) {
-    clearTimeout(revealGateTimer);
-    revealGateTimer = null;
-  }
-  if (statusFadeTimer !== null) {
-    clearTimeout(statusFadeTimer);
-    statusFadeTimer = null;
-  }
-  skipCleanup?.();
-  skipCleanup = undefined;
-  gateCleanup?.();
-  gateCleanup = undefined;
-}
-
-export function beginArrival() {
-  if (typeof document === "undefined") return;
-  const panel = document.getElementById("arrival");
-  if (!panel || new URLSearchParams(location.search).has("gallery")) return;
-
-  // Hard rule: `beginArrival()` runs the full-screen veil AT MOST ONCE per page load.
-  if (arrivalStartedOnce) {
-    if (!active) {
-      beginRunSwitch(0.15);
-    }
-    return;
-  }
-  if (active) return;
-
-  arrivalStartedOnce = true;
-  cleanupListeners();
-  cancelWaapiRig();
-  cancelRevealAnims();
-  resetTracks();
-  active = panel;
-  isPreviewMode = false;
-  currentProgress = 0.05;
-  displayProgress = 0.05;
-  lastRenderedPct = -1;
-  lastRenderedStatus = "";
-  pendingStatus = "";
-  currentTitle = "Surveying the valley";
-  currentDetail = "";
-  telemetryRun = "";
-  telemetryBytes = "";
-  telemetryCity = "";
-  telemetryShaders = "";
-  const now = nowMs();
-  lastPhaseIdx = 0;
-  lastPhaseEnteredMs = now;
-  lastTrackAdvanceMs = now;
-  measuredPhaseMs = [];
-  timing = {
-    arrivalStartMs: Math.round(now),
-    finishMs: null,
-    totalFromNavStartMs: null,
-    totalFromArrivalMs: null,
-    milestones: [],
-  };
-  if (typeof window !== "undefined") {
-    window.__ERIDU_BOOT_TIMING__ = timing;
-  }
-  recordArrivalEvent("begin");
-  panel.hidden = false;
-  panel.removeAttribute("data-leaving");
-  panel.removeAttribute("data-preview");
-  document.getElementById("app")?.setAttribute("aria-busy", "true");
-
-  const reduced = isReducedMotion();
-  waapiRig = buildWaapiRig(panel, currentProgress, reduced);
-
-  setStatusTextCrossFade(panel, currentTitle, currentDetail, true);
-  syncProgressLabels(panel, currentProgress, !waapiRig);
-
-  if (waapiRig && !reduced) {
-    startSteeringLoop(panel);
-  }
-  startWatchdog(panel);
-  recordMilestone(currentProgress, currentTitle, currentDetail);
-}
-
-export function arrivalProgress(fraction: number, title?: string, detail?: string, allowDecrease = false) {
-  const clamped = clamp01(fraction);
-  if (!active) {
-    if (runSwitchActive) {
-      updateRunSwitchProgress(clamped);
-    }
-    return;
-  }
-  const prev = currentProgress;
-  const next = allowDecrease ? clamped : Math.max(currentProgress, clamped);
-  if (!allowDecrease && next > prev + 0.0005) {
-    lastTrackAdvanceMs = nowMs();
-    hideStallRetry(active);
-    const nextPhase = phaseIndexForProgress(next);
-    if (nextPhase > lastPhaseIdx) {
-      const now = nowMs();
-      measuredPhaseMs[lastPhaseIdx] = Math.round(now - lastPhaseEnteredMs);
-      lastPhaseIdx = nextPhase;
-      lastPhaseEnteredMs = now;
-    }
-  }
-  currentProgress = next;
-  if (title !== undefined) currentTitle = title;
-  if (detail !== undefined) currentDetail = detail;
-
-  setStatusTextCrossFade(active, currentTitle, currentDetail, allowDecrease);
-
-  if (allowDecrease) {
-    // Deterministic preview scrub (`?arrival_preview=NN`)
-    isPreviewMode = true;
-    stopSteering();
-    stopWatchdog();
-    displayProgress = next;
-    if (waapiRig) {
-      const ms = next * TIMELINE_DURATION_MS;
-      for (const anim of waapiRig.all) {
-        anim.pause();
-        anim.currentTime = ms;
-      }
-      waapiRig.lastRate = 0;
-      syncProgressLabels(active, next, false);
-    } else {
-      syncProgressLabels(active, next, true);
-    }
-  } else if (!waapiRig || isReducedMotion()) {
-    // Non-WAAPI fallback (Vitest mock DOM) or reduced-motion: sync immediately
-    displayProgress = next;
-    if (waapiRig) {
-      const ms = next * TIMELINE_DURATION_MS;
-      for (const anim of waapiRig.all) {
-        anim.pause();
-        anim.currentTime = ms;
-      }
-    }
-    syncProgressLabels(active, next, !waapiRig);
-  }
-  // When WAAPI steering loop is running, it smoothly chases `currentProgress` via `updatePlaybackRate()`
-  // with ZERO root custom-property writes and ZERO velocity resets!
-
-  recordMilestone(currentProgress, currentTitle, currentDetail);
-}
-
-export function arrivalTrack(track: ArrivalTrack, local01: number, detail?: string): void {
-  const clampedLocal = clamp01(local01);
-  if (clampedLocal > trackValues[track]) {
-    trackValues[track] = clampedLocal;
-    lastTrackAdvanceMs = nowMs();
-    if (active) hideStallRetry(active);
-  }
-  const weighted = computeArrivalTrackProgress(trackValues);
-  if (track === "shaders" && active && detail !== undefined) {
-    active.dataset.shaderProgress = detail;
-  }
-  const cleanDetail = (detail ?? "").trim();
-  if (track === "catalog" && clampedLocal >= 1 && cleanDetail) {
-    telemetryRun = cleanDetail;
-  } else if (track === "data" && cleanDetail) {
-    const byteMatch = cleanDetail.match(/(\d+(?:\.\d+)?\s*(?:KB|MB)(?:\s*\/\s*\d+(?:\.\d+)?\s*(?:KB|MB))?)/i);
-    if (byteMatch) telemetryBytes = byteMatch[1]!;
-    const runPart = cleanDetail.split("·")[0]?.trim();
-    if (runPart && !/KB|MB/i.test(runPart)) telemetryRun = runPart;
-  } else if (track === "city" && cleanDetail) {
-    telemetryCity = cleanDetail;
-  } else if (track === "shaders" && cleanDetail) {
-    const ratio = cleanDetail.match(/(\d+\s*\/\s*\d+)/);
-    telemetryShaders = ratio ? `${ratio[1]!.replace(/\s+/g, " ")} shaders` : cleanDetail;
-  }
-
-  let nextTitle: string | undefined;
-  let nextDetail: string | undefined;
-  if (track === "firstFrame" && clampedLocal > 0) {
-    nextTitle = "First light over Eridu";
-    nextDetail = "";
-  } else if (track === "city" || track === "shaders") {
-    nextTitle = track === "shaders" && trackValues.city >= 0.99 ? "Compiling shaders" : "Raising the city";
-    if (cleanDetail) nextDetail = cleanDetail;
-  } else if (track === "data") {
-    nextTitle = "Opening the chronicles";
-    if (cleanDetail) nextDetail = cleanDetail;
-  } else if (track === "catalog") {
-    if (clampedLocal >= 1 && cleanDetail) {
-      nextTitle = "Opening the chronicles";
-      nextDetail = cleanDetail;
-    } else {
-      nextTitle = "Surveying the valley";
-      if (cleanDetail) nextDetail = cleanDetail;
-    }
-  } else if (track === "scene") {
-    if (currentProgress < 0.24 && !currentTitle) {
-      nextTitle = "Opening the chronicles";
-    }
-    if (active && detail !== undefined) {
-      active.dataset.sceneProgress = detail;
-    }
-  }
-
-  arrivalProgress(weighted, nextTitle, nextDetail);
-}
-
-const STAGE_PROGRESS = [0.15, 0.45, 0.72, 0.90] as const;
-
-export function arrivalStage(stage: number, title: string, detail: string) {
-  const idx = Math.max(0, Math.min(STAGE_PROGRESS.length - 1, Math.round(stage) - 1));
-  arrivalProgress(STAGE_PROGRESS[idx]!, title, detail);
-}
-
-/**
- * Wait for 2 consecutive presented frames under 20ms before kicking off Beat 2 dissolve (Sprint 7 §6),
- * bounded by a 12-frame / 220ms safety cap so throttled tabs never stall.
- */
-function waitForTwoFastFrames(onReady: () => void): void {
-  let done = false;
-  const finish = () => {
-    if (done) return;
-    done = true;
-    if (revealGateRaf) {
-      cancelAnimationFrame(revealGateRaf);
-      revealGateRaf = 0;
-    }
-    if (revealGateTimer !== null) {
-      clearTimeout(revealGateTimer);
-      revealGateTimer = null;
-    }
-    onReady();
-  };
-  if (typeof requestAnimationFrame !== "function") {
-    finish();
-    return;
-  }
-  revealGateTimer = setTimeout(finish, 260);
-  let consecutiveFast = 0;
-  let frames = 0;
-  let lastTs = nowMs();
-  const startTs = lastTs;
-  const check = (ts: number) => {
-    if (done) return;
-    const dt = ts - lastTs;
-    lastTs = ts;
-    frames++;
-    if (frames > 1 && dt < 20) {
-      consecutiveFast++;
-    } else {
-      consecutiveFast = 0;
-    }
-    if (consecutiveFast >= 2 || frames >= 12 || ts - startTs >= 220) {
-      finish();
-      return;
-    }
-    revealGateRaf = requestAnimationFrame(check);
-  };
-  revealGateRaf = requestAnimationFrame(check);
-}
-
-export function finishArrival(immediate = false) {
-  if (!active) {
-    if (runSwitchActive) finishRunSwitch();
-    return;
-  }
-  const panel = active;
-  active = null;
-  cleanupListeners();
-  hideStallRetry(panel);
-  document.getElementById("app")?.removeAttribute("aria-busy");
-  const now = nowMs();
-  measuredPhaseMs[lastPhaseIdx] = Math.round(now - lastPhaseEnteredMs);
-  savePhaseTimings(measuredPhaseMs);
-
-  if (timing && timing.finishMs === null) {
-    timing.finishMs = Math.round(now);
-    timing.totalFromNavStartMs = Math.round(now);
-    timing.totalFromArrivalMs = Math.round(now - timing.arrivalStartMs);
-  }
-  recordArrivalEvent("finish", immediate ? "immediate" : "reveal");
-
-  let dismissed = false;
-  const finalizeHide = () => {
-    if (dismissed) return;
-    dismissed = true;
-    cleanupListeners();
-    cancelRevealAnims();
-    cancelWaapiRig();
-    const gateEl = panel.querySelector(".arrival-gate") as HTMLElement | null;
-    if (gateEl) gateEl.hidden = true;
-    panel.setAttribute("data-leaving", "");
-    panel.hidden = true;
-    emitArrivalReveal(false);
-    emitArrivalComplete();
-  };
-
-  /** Smooth 220ms skip fade (Sprint 7 §6) — never cuts in 1 tick when user skips interactively! */
-  const dismissSmooth = () => {
-    if (dismissed) return;
-    cleanupListeners();
-    cancelRevealAnims();
-    const gateEl = panel.querySelector(".arrival-gate") as HTMLElement | null;
-    if (gateEl) gateEl.hidden = true;
-    panel.setAttribute("data-leaving", "");
-    if (panel.style) panel.style.pointerEvents = "none";
-    emitArrivalReveal();
-    if (!isReducedMotion() && supportsWaapi(panel)) {
-      const fadeAnim = panel.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: SKIP_FADE_MS,
-        easing: "ease-out",
-        fill: "forwards",
-      });
-      revealAnims.push(fadeAnim);
-      fadeAnim.onfinish = () => finalizeHide();
-      // Safety net in case onfinish is never invoked in a background tab
-      setTimeout(() => finalizeHide(), SKIP_FADE_MS + 80);
-    } else {
-      finalizeHide();
-    }
-  };
-
-  if (immediate || new URLSearchParams(location.search).has("cinema")) {
-    if (timing) panel.dataset.bootTiming = JSON.stringify(timing);
-    finalizeHide();
-    return;
-  }
-
-  const reduced = isReducedMotion();
-  const useTitleGate = new URLSearchParams(location.search).get("title_gate") === "1";
-
-  // Any key, click, or touch skips cleanly with a smooth 220ms fade (even during catch-up sweep)
-  const onSkip = () => dismissSmooth();
-  window.addEventListener("keydown", onSkip, { once: true });
-  panel.addEventListener("pointerdown", onSkip, { once: true });
-  skipCleanup = () => {
-    window.removeEventListener("keydown", onSkip);
-    panel.removeEventListener("pointerdown", onSkip);
-  };
-
-  const repeatVisit = isRepeatArrivalSession();
-  const minSunriseMs = reduced ? 0 : repeatVisit ? MIN_REPEAT_SUNRISE_MS : MIN_FIRST_SUNRISE_MS;
-  const peakHoldMs = reduced ? 0 : Math.round((repeatVisit ? PEAK_HOLD_REPEAT_SEC : PEAK_HOLD_SEC) * 1000);
-  const lockupFadeMs = Math.round((reduced ? REDUCED_REVEAL_SEC : WORDMARK_FADE_SEC) * 1000);
-  const veilFadeMs = Math.round((reduced ? REDUCED_REVEAL_SEC : VEIL_REVEAL_SEC) * 1000);
-
-  const settleAt100 = () => {
-    currentProgress = 1;
-    displayProgress = 1;
-    if (waapiRig) {
-      for (const anim of waapiRig.all) {
-        anim.pause();
-        anim.currentTime = TIMELINE_DURATION_MS;
-      }
-      waapiRig.lastRate = 0;
-    }
-    setStatusTextCrossFade(panel, "First light over Eridu", "", true);
-    syncProgressLabels(panel, 1, !waapiRig);
-    recordMilestone(1, "First light over Eridu", "");
-    if (timing) panel.dataset.bootTiming = JSON.stringify(timing);
-  };
-
-  const startBeat2CompositorReveal = () => {
-    if (dismissed) return;
-    markArrivalSessionSeen();
-    settleAt100();
-    if (panel.style) panel.style.pointerEvents = "none";
-    emitArrivalReveal();
-    if (!reduced) {
-      setTimeout(() => {
-        if (!dismissed) spawnFirstLightWash();
-      }, peakHoldMs);
-    }
-
-    const runFade = (el: Element | null, duration: number, delay = peakHoldMs): Animation | null => {
-      if (!supportsWaapi(el)) return null;
-      const anim = el.animate([{ opacity: 1 }, { opacity: 0 }], {
-        delay,
-        duration,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-        fill: "forwards",
-      });
-      revealAnims.push(anim);
-      return anim;
-    };
-
-    // Dissolve night sky + outward white-day wave + dawn bloom + Roman skyline + harbor water + living sky
-    const skyNightEl = panel.querySelector(".arrival-sky-night");
-    const parchmentWrapEl = panel.querySelector(".arrival-parchment-wrap");
-    const parchmentSkyEl = panel.querySelector(".arrival-parchment-sky");
-    const dawnEl = panel.querySelector(".arrival-dawn-band");
-    const skylineEl = panel.querySelector(".arrival-skyline-wrap");
-    const livingEl = panel.querySelector(".arrival-living-layer");
-    const waterEl = panel.querySelector(".arrival-water");
-    const sunClipEl = panel.querySelector(".arrival-sun-clip");
-    const horizonEl = panel.querySelector(".arrival-horizon-wrap");
-    const stageEl = panel.querySelector(".arrival-stage");
-    const readingEl = panel.querySelector(".reading");
-
-    // Outward-moving bright white day: starts right around the centered rising sun and sweeps
-    // radially outward across the Roman skyline AT THE SAME TIME as the arrival veil fades out!
-    if (!reduced && supportsWaapi(parchmentSkyEl)) {
-      const dayWaveAnim = parchmentSkyEl.animate(
-        [
-          { offset: 0, transform: "scale(0.08)", opacity: 0.55 },
-          { offset: 0.25, transform: "scale(0.44)", opacity: 1 },
-          { offset: 1, transform: "scale(1.9)", opacity: 1 },
-        ],
-        {
-          delay: 0,
-          duration: peakHoldMs + veilFadeMs,
-          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
-          fill: "forwards",
-        },
-      );
-      revealAnims.push(dayWaveAnim);
-    }
-
-    const skyAnim = runFade(skyNightEl, veilFadeMs);
-    const parchmentAnim = runFade(parchmentWrapEl, veilFadeMs);
-    if (!reduced && supportsWaapi(dawnEl)) {
-      const dawnOutAnim = dawnEl.animate(
-        [
-          { transform: "scale(0.84, 0.72)", opacity: 1 },
-          { transform: "scale(1.52, 1.32)", opacity: 0 },
-        ],
-        {
-          delay: peakHoldMs,
-          duration: veilFadeMs,
-          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
-          fill: "forwards",
-        },
-      );
-      revealAnims.push(dawnOutAnim);
-    } else {
-      runFade(dawnEl, veilFadeMs);
-    }
-    runFade(skylineEl, veilFadeMs);
-    runFade(livingEl, veilFadeMs);
-    runFade(waterEl, veilFadeMs);
-    runFade(sunClipEl, lockupFadeMs);
-    runFade(horizonEl, lockupFadeMs);
-    runFade(stageEl, lockupFadeMs);
-    if (!useTitleGate) {
-      runFade(readingEl, lockupFadeMs);
-    }
-
-    const onRevealComplete = () => {
-      if (dismissed) return;
-      if (useTitleGate) {
-        const gateEl = panel.querySelector(".arrival-gate") as HTMLElement | null;
-        const enterBtn = panel.querySelector(".arrival-enter-btn") as HTMLButtonElement | null;
-        if (gateEl && enterBtn) {
-          gateEl.hidden = false;
-          enterBtn.focus();
-          enterBtn.addEventListener("click", dismissSmooth, { once: true });
-          gateCleanup = () => enterBtn.removeEventListener("click", dismissSmooth);
-          return;
-        }
-      }
-      finalizeHide();
-    };
-
-    const revealDriver = skyAnim ?? parchmentAnim;
-    if (revealDriver) {
-      revealDriver.onfinish = onRevealComplete;
-      setTimeout(onRevealComplete, peakHoldMs + veilFadeMs + 120);
-    } else {
-      // Fallback when WAAPI is unavailable (e.g. mock DOM)
-      setTimeout(onRevealComplete, peakHoldMs + veilFadeMs);
-    }
-  };
-
-  if (reduced) {
-    startBeat2CompositorReveal();
-    return;
-  }
-
-  // Smooth final sweep to 100% enforcing minimum sunrise dwell so cached reloads never flash past
-  // before the skyline and rising sun register (first visit >= 1.6s sunrise + 0.9s hold; repeat ~1.0s).
-  const startFrom = clamp01(displayProgress);
-  const elapsedSinceArrival = timing ? Math.max(0, nowMs() - timing.arrivalStartMs) : 0;
-  const minSweepRemainMs = Math.max(0, minSunriseMs - elapsedSinceArrival);
-  const needsSmoothSweep = Boolean(
-    typeof requestAnimationFrame === "function" &&
-      (minSweepRemainMs > 60 ||
-        (waapiRig && currentProgress > ARRIVAL_TRACK_BASE + 0.02 && startFrom < 0.96)),
-  );
-
-  if (!needsSmoothSweep) {
-    waitForTwoFastFrames(startBeat2CompositorReveal);
-    return;
-  }
-
-  const targetBeforeBloom = 0.98;
-  const remaining = Math.max(0.02, targetBeforeBloom - startFrom);
-  const baseSweepMs = Math.round(Math.max(320, Math.min(720, remaining * 1100)));
-  const sweepMs = Math.round(Math.max(baseSweepMs, minSweepRemainMs));
-  const sweepStart = nowMs();
-
-  if (waapiRig) {
-    const rate = remaining / (sweepMs / 1000);
-    for (const anim of waapiRig.all) {
-      anim.currentTime = startFrom * TIMELINE_DURATION_MS;
-      setAnimPlaybackRate(anim, rate);
-      anim.play();
-    }
-    waapiRig.lastRate = rate;
-  }
-
-  let sweepDone = false;
-  const finishSweep = () => {
-    if (sweepDone || dismissed) return;
-    sweepDone = true;
-    if (finishSweepRaf) {
-      cancelAnimationFrame(finishSweepRaf);
-      finishSweepRaf = 0;
-    }
-    if (finishSweepTimer !== null) {
-      clearTimeout(finishSweepTimer);
-      finishSweepTimer = null;
-    }
-    waitForTwoFastFrames(startBeat2CompositorReveal);
-  };
-
-  finishSweepTimer = setTimeout(finishSweep, sweepMs + 140);
-  const stepSweep = () => {
-    if (sweepDone || dismissed) return;
-    const elapsed = nowMs() - sweepStart;
-    const t = clamp01(elapsed / sweepMs);
-    // Cubic ease-out sweep so percentage glides smoothly through every decade to 98% -> 100%
-    const eased = 1 - Math.pow(1 - t, 2.2);
-    const p = Math.min(targetBeforeBloom, startFrom + remaining * eased);
-    displayProgress = Math.max(displayProgress, p);
-    if (waapiRig) {
-      const targetMs = displayProgress * TIMELINE_DURATION_MS;
-      const masterMs = typeof waapiRig.master.currentTime === "number" ? waapiRig.master.currentTime : targetMs;
-      if (Math.abs(masterMs - targetMs) > 25) {
-        for (const anim of waapiRig.all) anim.currentTime = targetMs;
-      }
-    }
-    syncProgressLabels(panel, displayProgress, false);
-    if (t >= 1 || displayProgress >= targetBeforeBloom - 0.002) {
-      finishSweep();
-      return;
-    }
-    finishSweepRaf = requestAnimationFrame(stepSweep);
-  };
-  finishSweepRaf = requestAnimationFrame(stepSweep);
-}
-
-/** Test-only reset hook so unit tests can verify the once-per-load guard cleanly. */
-export function _resetArrivalForTests(): void {
-  cleanupListeners();
-  cancelRevealAnims();
-  cancelWaapiRig();
-  active = null;
-  arrivalStartedOnce = false;
-  arrivalRevealed = false;
-  runSwitchActive = false;
-  isPreviewMode = false;
-  stallUiShown = false;
-  if (runSwitchHideTimer !== null) {
-    clearTimeout(runSwitchHideTimer);
-    runSwitchHideTimer = null;
-  }
-  if (firstLightTimer !== null) {
-    clearTimeout(firstLightTimer);
-    firstLightTimer = null;
-  }
-  firstLightEl?.remove();
-  firstLightEl = null;
-  runSwitchBarEl?.remove();
-  runSwitchBarEl = null;
-  currentProgress = 0;
-  displayProgress = 0;
-  lastRenderedPct = -1;
-  lastRenderedStatus = "";
-  pendingStatus = "";
-  currentTitle = "Surveying the valley";
-  currentDetail = "";
-  telemetryRun = "";
-  telemetryBytes = "";
-  telemetryCity = "";
-  telemetryShaders = "";
-  lastPhaseIdx = 0;
-  lastPhaseEnteredMs = 0;
-  lastTrackAdvanceMs = 0;
-  measuredPhaseMs = [];
-  resetTracks();
-  timing = null;
-  arrivalEvents.length = 0;
-}
-
+let active: HTMLElement | null = null;
+let dispose = () => {};
+let ready = () => {};
+// Keep the read-only diagnostics available on the site without mounting a sunrise.
 if (typeof window !== "undefined") {
   window.__ERIDU_ARRIVAL__ = {
-    preview(fraction: number, title = "Raising the city", detail = "Day 100 · 20 agents · 65,075 buildings") {
-      if (!active) {
-        const panel = document.getElementById("arrival");
-        if (panel) {
-          active = panel;
-          panel.hidden = false;
-          panel.removeAttribute("data-leaving");
-          if (!waapiRig) {
-            waapiRig = buildWaapiRig(panel, fraction, isReducedMotion());
-          }
-        }
+    dismiss: () => {}, preview: () => {}, getProgress: () => 0,
+    getTiming: () => timing, getEvents: getArrivalEvents,
+  };
+}
+export const isArriving = () => active !== null;
+
+function clock() { return Number(document.timeline?.currentTime ?? nowMs()); }
+
+export function beginGameArrival(fromSite = false) {
+  if (active || typeof document === "undefined") return;
+  const panel = document.getElementById("arrival");
+  if (!panel) return;
+  finishRunSwitch();
+  active = panel;
+  resetTracks();
+  arrivalRevealed = false;
+  const reduced = isReducedMotion();
+  const delay = fromSite ? 180 : 0;
+  const start = clock() + delay;
+  const manual = reduced || !globalThis.CSS?.supports("animation-timing-function", "linear(0, 1)");
+  const app = document.getElementById("app");
+  if (app) app.inert = true;
+  panel.hidden = false;
+  panel.dataset.stage = "1";
+  panel.removeAttribute("data-leaving");
+  const intro = delay ? panel.animate?.([{opacity:0},{opacity:1}], {duration:delay, easing:"ease-out"}) : null;
+  timing = window.__ERIDU_BOOT_TIMING__ = {arrivalStartMs:start, finishMs:null, totalFromNavStartMs:null, totalFromArrivalMs:null, milestones:[]};
+  recordArrivalEvent("begin");
+  let rig: ArrivalWaapiRig | null = null;
+  let raf = 0, finished = false, fading = false, gate = false, fast = 0;
+  let previous = 0, readyAt = -1, D = 0, p0 = 0, v0 = 0, progress = 0;
+  const drive = (at: number, duration: number, curve: (u:number)=>number) => {
+    const old = rig;
+    rig = buildWaapiRig(panel, reduced, {duration: manual ? 1000 : duration, fill:"both",
+      easing: manual ? "linear" : sampled(curve)}, at, manual);
+    old?.all.forEach(a => a.cancel());
+  };
+  drive(start, RISE_MS, u => risePos(u*RISE_MS));
+  const status = panel.querySelector(".arrival-status");
+  if (status) status.textContent = "Surveying the valley";
+  const retry = window.setTimeout(() => {
+    if (finished || readyAt >= 0) return;
+    const button = document.createElement("button");
+    button.className = "arrival-retry-btn";
+    button.textContent = "Try again";
+    button.onclick = () => location.reload();
+    panel.querySelector(".reading")?.append(button);
+  }, STALL_WATCHDOG_MS);
+  let fadeTimer = 0;
+  const close = () => {
+    if (finished) return;
+    finished = true;
+    window.clearTimeout(retry);
+    window.clearTimeout(fadeTimer);
+    cancelAnimationFrame(raf);
+    intro?.cancel();
+    rig?.all.forEach(a => a.cancel());
+    panel.querySelector(".arrival-retry-btn")?.remove();
+    panel.hidden = true;
+    panel.removeAttribute("data-leaving");
+    window.removeEventListener("keydown", skip);
+    panel.removeEventListener("click", skip);
+    if (app) app.inert = false;
+    active = null;
+    if (timing) {
+      timing.finishMs = timing.totalFromNavStartMs = nowMs();
+      timing.totalFromArrivalMs = timing.finishMs - start;
+    }
+    recordArrivalEvent("finish");
+    emitArrivalComplete();
+  };
+  function fade() {
+    if (fading) return;
+    fading = true;
+    panel!.dataset.leaving = "1";
+    fadeTimer = window.setTimeout(close, reduced ? SKIP_FADE_MS : ARRIVAL_FADE_MS);
+  }
+  function skip(e?: Event) {
+    if (arrivalRevealed && (!(e instanceof KeyboardEvent) || e.key === "Escape" || e.key === "Enter")) fade();
+  }
+  window.addEventListener("keydown", skip);
+  panel.addEventListener("click", skip);
+  const tick = () => {
+    const now = clock();
+    const t = Math.max(0, now - start);
+    if (gate && readyAt < 0 && now >= start) {
+      fast = previous && now - previous < 20 ? fast + 1 : 0;
+      if (fast >= 2 || now - requested >= 260) {
+        readyAt = t;
+        // Match the compositor's sampled position exactly at the splice.
+        p0 = (!manual && rig?.master.effect?.getComputedTiming().progress) || risePos(t);
+        v0 = riseVel(t);
+        D = settleDuration(t);
+        if (!manual) drive(now, D, u => settlePos(u,p0,v0,D));
+        panel.querySelector(".arrival-retry-btn")?.remove();
       }
-      if (active) {
-        active.dataset.preview = "1";
-      }
-      const p = clamp01(fraction);
-      telemetryRun = p >= 0.24 ? "astra-castle-n20-02" : "";
-      telemetryBytes = p >= 0.24 && p < 0.62 ? "640 KB / 1.4 MB · 12 arch tiers" : "";
-      telemetryCity = p >= 0.62 ? "Day 100 · 20 agents · 65,075 buildings" : "";
-      telemetryShaders = p >= 0.995 ? "19 / 19 shaders" : p >= 0.62 ? "16 / 19 shaders" : "";
-      arrivalProgress(fraction, title, detail, true);
+    }
+    previous = now;
+    const u = readyAt < 0 ? 0 : clamp01((t-readyAt)/D);
+    progress = Math.max(progress, reduced ? 1 : readyAt < 0 ? risePos(t) : settlePos(u,p0,v0,D));
+    if (manual && !reduced) rig?.all.forEach(a => { a.currentTime = progress * 1000; });
+    const stage = progress >= 0.91 ? "4" : progress >= 0.6 ? "3" : progress >= 0.3 ? "2" : "1";
+    if (panel.dataset.stage !== stage) panel.dataset.stage = stage;
+    if (u === 1) {
+      if (!arrivalRevealed) emitArrivalReveal();
+      if (t >= readyAt + D + ARRIVAL_HOLD_MS) fade();
+    }
+    if (!finished && !fading) raf = requestAnimationFrame(tick);
+  };
+  let requested = 0;
+  ready = () => { if (!gate) { requested = clock(); gate = true; } };
+  dispose = close;
+  window.__ERIDU_ARRIVAL__ = {
+    dismiss: () => skip(),
+    getTiming: () => timing,
+    // Observers can run earlier in the frame than tick(). Read the same
+    // timeline that draws the sun, even after a main-thread rendering stall.
+    getProgress: () => {
+      if (manual || finished) return progress;
+      return rig?.master.effect?.getComputedTiming().progress ?? progress;
     },
-    dismiss() {
-      finishArrival(true);
-    },
-    getTiming() {
-      return timing;
-    },
-    getEvents() {
-      return getArrivalEvents();
+    getEvents: getArrivalEvents,
+    preview: (p,title,detail) => {
+      cancelAnimationFrame(raf);
+      progress = clamp01(p);
+      rig?.all.forEach(a => { a.pause(); a.effect?.updateTiming({duration:1000,easing:"linear"}); a.currentTime = progress*1000; });
+      if (status) status.textContent = [title,detail].filter(Boolean).join(" · ");
+      window.clearTimeout(retry);
     },
   };
+  raf = requestAnimationFrame(tick);
+}
+
+export function arrivalProgress(fraction:number,title = "",detail = "") {
+  if (!active) return;
+  recordMilestone(fraction,title,detail);
+  const status = active.querySelector(".arrival-status");
+  if (status && title) status.textContent = [title,detail].filter(Boolean).join(" · ");
+}
+const labels: Record<ArrivalTrack,string> = {
+  catalog:"Finding the city", data:"Opening the recording", scene:"Preparing the shore",
+  city:"Raising the city", shaders:"Lighting the streets", firstFrame:"First light over ERiDU",
+};
+export function arrivalTrack(track:ArrivalTrack, fraction:number, detail = "") {
+  if (!active || fraction < trackValues[track]) return;
+  trackValues[track] = clamp01(fraction);
+  arrivalProgress(computeArrivalTrackProgress(),labels[track],track === "city" ? detail.split(" · ").at(-1) : "");
+}
+export function finishArrival(_immediate = false) { if (active) ready(); else finishRunSwitch(); }
+export function cancelGameArrival() { if (active) dispose(); }
+export function _resetArrivalForTests() {
+  cancelGameArrival();
+  arrivalEvents.length = 0;
+  arrivalRevealed = false;
+  timing = null;
+  resetTracks();
 }

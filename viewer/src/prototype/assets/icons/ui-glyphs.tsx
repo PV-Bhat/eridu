@@ -9,7 +9,7 @@ import type { JSX } from "preact";
 
 export type AgentCardState = "awake" | "automated" | "asleep" | "removed";
 
-export type PlatformScreenId = "home" | "watch" | "explore" | "research" | "studio";
+export type PlatformScreenId = "home" | "play" | "watch" | "explore" | "research" | "studio";
 
 export interface StateGlyphProps {
   state: AgentCardState;
@@ -74,6 +74,14 @@ function renderStatePaths(state: AgentCardState): JSX.Element {
 
 function renderScreenPaths(screen: Exclude<PlatformScreenId, "home">): JSX.Element {
   switch (screen) {
+    case "play":
+      return (
+        <g>
+          <rect x="4" y="4" width="16" height="16" rx="2" />
+          <path d="M9.8 8.4 15.8 12l-6 3.6V8.4Z" />
+        </g>
+      );
+
     case "watch":
       return (
         <g>

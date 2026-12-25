@@ -1,19 +1,5 @@
-/**
- * Project ERiDU — Procedural Coastal Ambience SFX Engine (100% Web Audio API)
- *
- * Synchronized to the coastal civilization world (N=1..140, seafront, harbor, canal):
- *   - Gentle sea swell & shoreline surf (low-pass ocean swell + soft surf-foam wash)
- *   - Warm harbor breeze (velvety band-passed air modulated by slow coastal gusts)
- *   - Subtle wooden quay / hull creak (sparse modal wood resonance near waterfront)
- *   - Soft city bustle scaled by active population & camera altitude, fading smoothly
- *     into quiet coastal breeze in Act II when "the minds go quiet"
- *
- * Guarantees:
- *   - 100% procedural Web Audio API (zero external MP3/CDN fetches, works offline).
- *   - Strictly muted by default (`isMuted() === true`); zero AudioContext until unmuted.
- *   - Completely SSR / Node / headless / Vitest safe with zero errors.
- */
-
+import { coast, cityEvent } from "./audio/city-events";
+import { getSharedMixer } from "./soundscape";
 import { makeSeededNoiseBuffer } from "./dawn-sting";
 import {
   resolveSoundscapeAtmosphere,
@@ -22,6 +8,14 @@ import {
 } from "./soundscape";
 
 export type CoastalAmbienceAct = "act1" | "act2";
+export type CoastalAmbienceZone =
+  | "default"
+  | "city_core"
+  | "residential"
+  | "farmland"
+  | "harbor"
+  | "fountain"
+  | "monument";
 
 export interface CoastalAmbienceParams {
   readonly act: CoastalAmbienceAct;
@@ -33,6 +27,8 @@ export interface CoastalAmbienceParams {
   /** Master ambience volume in 0..1. */
   readonly volume: number;
   readonly muted: boolean;
+  /** Optional contextual urban/coastal acoustic zone. */
+  readonly zone?: CoastalAmbienceZone;
 }
 
 export interface CoastalAmbienceMix {
@@ -81,6 +77,7 @@ export interface CoastalAmbienceController {
       atmosphere: SoundscapeAtmospherePreset | string;
       activePopulation: number;
       cameraAltitude: number;
+      zone: CoastalAmbienceZone;
     }>,
   ): void;
   triggerQuayCreak(): void;
@@ -134,12 +131,25 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
+const ZONE_MODIFIERS: Readonly<
+  Record<CoastalAmbienceZone, { sea: number; breeze: number; bustle: number; creak: number }>
+> = {
+  default: { sea: 1.0, breeze: 1.0, bustle: 1.0, creak: 1.0 },
+  city_core: { sea: 0.72, breeze: 0.85, bustle: 1.25, creak: 0.5 },
+  residential: { sea: 0.85, breeze: 1.05, bustle: 0.58, creak: 0.6 },
+  farmland: { sea: 0.68, breeze: 1.22, bustle: 0.28, creak: 0.3 },
+  harbor: { sea: 1.28, breeze: 1.08, bustle: 0.92, creak: 1.35 },
+  fountain: { sea: 0.78, breeze: 0.95, bustle: 0.7, creak: 0.25 },
+  monument: { sea: 0.82, breeze: 1.12, bustle: 0.62, creak: 0.35 },
+};
+
 /**
  * Pure deterministic acoustic mix law mapping coastal world state (act, atmosphere,
- * active population, camera altitude, volume, muted) to Web Audio gains & filter cutoffs.
+ * active population, camera altitude, volume, muted, optional spatial zone) to Web Audio gains & filter cutoffs.
  */
 export function computeCoastalAmbienceMix(params: CoastalAmbienceParams): CoastalAmbienceMix {
   const atmo = COASTAL_ATMO_PROFILES[params.atmosphere] ?? COASTAL_ATMO_PROFILES.golden_harbor;
+  const zoneMod = ZONE_MODIFIERS[params.zone ?? "default"] ?? ZONE_MODIFIERS.default;
   const vol = clamp(params.volume, 0, 1);
   const alt = clamp(params.cameraAltitude, 0, 1200);
   const pop = Math.max(0, Number.isFinite(params.activePopulation) ? params.activePopulation : 0);
@@ -170,25 +180,25 @@ export function computeCoastalAmbienceMix(params: CoastalAmbienceParams): Coasta
 
   // Sea swell persists gently at all altitudes, strongest near coast; slightly hushed in Act II
   const seaGain =
-    (0.055 + 0.095 * nearShoreFactor) * atmo.seaScale * (isAct2Quiet ? 0.82 : 1.0);
+    (0.055 + 0.095 * nearShoreFactor) * atmo.seaScale * zoneMod.sea * (isAct2Quiet ? 0.82 : 1.0);
 
   // Shoreline surf foam is prominent near the beach/quay and fades smoothly at overview altitude
   const surfFoamGain =
-    0.048 * nearShoreFactor * atmo.seaScale * (isAct2Quiet ? 0.72 : 1.0);
+    0.048 * nearShoreFactor * atmo.seaScale * zoneMod.sea * (isAct2Quiet ? 0.72 : 1.0);
 
   // Harbor breeze opens softly with altitude and becomes the calm coastal bed in Act II
   const breezeGain =
-    (0.036 + 0.058 * highAltFactor) * atmo.breezeScale * (isAct2Quiet ? 1.08 : 1.0);
+    (0.036 + 0.058 * highAltFactor) * atmo.breezeScale * zoneMod.breeze * (isAct2Quiet ? 1.08 : 1.0);
 
   // City bustle scales with active population & proximity, fading completely to silence in Act II
   const bustleGain = isAct2Quiet
     ? 0.0001
-    : Math.max(0.0001, 0.092 * popFactor * nearCityFactor);
+    : Math.max(0.0001, 0.092 * popFactor * nearCityFactor * zoneMod.bustle);
 
   // Wooden quay / hull creaks are audible near the harbor/seafront, quieter in Act II
   const creakGain =
     nearShoreFactor > 0.15
-      ? 0.068 * nearShoreFactor * (isAct2Quiet ? 0.45 : 1.0)
+      ? 0.068 * nearShoreFactor * zoneMod.creak * (isAct2Quiet ? 0.45 : 1.0)
       : 0;
 
   return {
@@ -290,11 +300,12 @@ function createLoopingColoredBuffer(
         acc = (acc + alpha * (src[i] ?? 0)) / (1 + alpha);
         dst[i] = clamp(acc * norm * 0.42, -0.95, 0.95);
       }
-      const fade = Math.min(Math.floor(sr * 0.4), Math.floor(len / 4));
+      // Equal-power raised-cosine crossfade across 0.85s so loop boundaries are inaudible
+      const fade = Math.min(Math.floor(sr * 0.85), Math.floor(len / 4));
       for (let i = 0; i < fade; i++) {
-        const t = i / fade;
+        const theta = (i / fade) * Math.PI * 0.5;
         const tailIdx = len - fade + i;
-        dst[tailIdx] = (dst[tailIdx] ?? 0) * (1 - t) + (dst[i] ?? 0) * t;
+        dst[tailIdx] = (dst[tailIdx] ?? 0) * Math.cos(theta) + (dst[i] ?? 0) * Math.sin(theta);
       }
     }
     return buf;
@@ -332,16 +343,17 @@ interface CoastalGraph {
 class ProceduralCoastalAmbience implements CoastalAmbienceController {
   private act: CoastalAmbienceAct;
   private atmosphere: SoundscapeAtmosphereId;
+  private zone: CoastalAmbienceZone = "default";
   private activePopulation: number;
   private cameraAltitude: number;
   private volume: number;
   private muted = true; // Strictly muted by default.
   private disposed = false;
 
-  private readonly creakIntervalMs: number;
+  private readonly fixedCreakIntervalMs: number | null;
   private readonly audioContextFactory?: () => AudioContext | null;
   private graph: CoastalGraph | null = null;
-  private creakTimer: ReturnType<typeof setInterval> | null = null;
+  private creakTimer: ReturnType<typeof setTimeout> | null = null;
   private creakStep = 0;
   private listeners = new Set<(state: Readonly<CoastalAmbienceSnapshot>) => void>();
   private visibilityBound = false;
@@ -357,7 +369,8 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
     this.activePopulation = Math.max(0, options.initialPopulation ?? 20);
     this.cameraAltitude = clamp(options.initialCameraAltitude ?? 180, 0, 1200);
     this.volume = clamp(options.initialVolume ?? 0.64, 0, 1);
-    this.creakIntervalMs = clamp(options.creakIntervalMs ?? 6800, 1000, 30000);
+    this.fixedCreakIntervalMs =
+      options.creakIntervalMs !== undefined ? clamp(options.creakIntervalMs, 1000, 30000) : null;
     this.audioContextFactory = options.audioContextFactory;
   }
 
@@ -406,14 +419,15 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
 
     try {
       const now = ctx.currentTime;
-      const seaBuf = createLoopingColoredBuffer(ctx, 4.5, 0x20c0a5, 0.028);
-      const airBuf = createLoopingColoredBuffer(ctx, 4.0, 0x71b3e2, 0.085);
-      const bustleBuf = createLoopingColoredBuffer(ctx, 3.8, 0x93d14f, 0.14);
+      // Prime/incommensurate >8s buffers prevent perceptible periodic swell artifacts
+      const seaBuf = createLoopingColoredBuffer(ctx, 8.3, 0x20c0a5, 0.028);
+      const airBuf = createLoopingColoredBuffer(ctx, 9.7, 0x71b3e2, 0.085);
+      const bustleBuf = createLoopingColoredBuffer(ctx, 11.1, 0x93d14f, 0.14);
       if (!seaBuf || !airBuf || !bustleBuf) return null;
 
       const masterGain = ctx.createGain();
       masterGain.gain.setValueAtTime(0.0001, now);
-      masterGain.connect(ctx.destination);
+
 
       // 1. Sea swell + shoreline surf foam
       const seaSource = ctx.createBufferSource();
@@ -520,6 +534,14 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
       creakBus.gain.setValueAtTime(1.0, now);
       creakBus.connect(masterGain);
 
+      // Standalone renderers supply a context. Bound the three texture grains
+      // to one short opening gesture even if the source buffers are very short.
+      const envelope = ctx.createGain();
+      masterGain.connect(envelope);
+      envelope.connect(ctx.destination);
+      envelope.gain.setValueAtTime(0,now);
+      envelope.gain.linearRampToValueAtTime(.42,now+.62);
+      envelope.gain.linearRampToValueAtTime(0,now+2.35);
       seaSource.start(now);
       seaLfo.start(now);
       foamLfo.start(now);
@@ -527,6 +549,9 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
       breezeLfo.start(now);
       bustleSource.start(now);
       bustleLfo.start(now);
+      for (const grain of [seaSource,breezeSource,bustleSource,seaLfo,foamLfo,breezeLfo,bustleLfo]) {
+        grain.stop(now+2.4);
+      }
 
       this.graph = {
         ctx,
@@ -573,14 +598,23 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
       cameraAltitude: this.cameraAltitude,
       volume: this.volume,
       muted: this.muted || this.disposed || isTabHidden(),
+      zone: this.zone,
     };
   }
 
   private syncMix(fadeSec: number): void {
+    const mix = computeCoastalAmbienceMix(this.currentParams());
+    if (!this.audioContextFactory) {
+      coast.enabled = true;
+      if (!this.disposed) this.ensureVisibilityListener();
+      coast.water = mix.masterGain * (mix.seaGain + mix.surfFoamGain) * 2;
+      coast.creak = mix.masterGain * mix.creakGain * 3;
+      coast.market = mix.masterGain * mix.bustleGain * 2;
+      return;
+    }
     const g = this.graph;
     if (!g) return;
     const now = g.ctx.currentTime;
-    const mix = computeCoastalAmbienceMix(this.currentParams());
 
     rampLinear(g.masterGain.gain, mix.masterGain, now, Math.min(fadeSec, 0.5));
     rampLinear(g.seaGain.gain, mix.seaGain, now, fadeSec);
@@ -593,18 +627,21 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
   }
 
   private syncCreakTimer(): void {
-    const shouldRun = !this.muted && !this.disposed && !isTabHidden() && this.graph !== null;
+    const shouldRun = this.fixedCreakIntervalMs !== null && !this.muted && !this.disposed && !isTabHidden() && this.graph !== null;
     if (!shouldRun) {
       if (this.creakTimer !== null) {
-        clearInterval(this.creakTimer);
+        clearTimeout(this.creakTimer);
         this.creakTimer = null;
       }
       return;
     }
     if (this.creakTimer !== null) return;
-    this.creakTimer = setInterval(() => {
+    // Explicit standalone preview only. Live coastal events use the city gate.
+    const nextDelayMs = this.fixedCreakIntervalMs!;
+    this.creakTimer = setTimeout(() => {
+      this.creakTimer = null;
       this.triggerQuayCreak();
-    }, this.creakIntervalMs);
+    }, nextDelayMs);
   }
 
   private notify(): void {
@@ -623,7 +660,9 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
     const next = Boolean(muted);
     if (this.muted === next) return;
     this.muted = next;
-    if (!next) {
+    if (!this.audioContextFactory) {
+      this.syncMix(.15);
+    } else if (!next) {
       const g = this.ensureGraph();
       if (g) {
         this.syncMix(0.65);
@@ -645,7 +684,7 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
     const clamped = clamp(volume, 0, 1);
     if (this.volume === clamped) return;
     this.volume = clamped;
-    if (this.graph) this.syncMix(0.2);
+    this.syncMix(0.2);
     this.notify();
   }
 
@@ -658,7 +697,7 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
     if (act !== "act1" && act !== "act2") return;
     if (this.act === act) return;
     this.act = act;
-    if (this.graph) {
+    if (!this.disposed) {
       // Smooth 2.4s fade into quiet coastal breeze when entering Act II ("the minds go quiet")
       this.syncMix(act === "act2" ? 2.4 : 1.4);
     }
@@ -674,7 +713,7 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
     const resolved = resolveSoundscapeAtmosphere(preset);
     if (this.atmosphere === resolved) return;
     this.atmosphere = resolved;
-    if (this.graph) this.syncMix(1.2);
+    this.syncMix(1.2);
     this.notify();
   }
 
@@ -687,7 +726,7 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
     const safe = Math.max(0, Number.isFinite(activePopulation) ? activePopulation : 0);
     if (this.activePopulation === safe) return;
     this.activePopulation = safe;
-    if (this.graph) this.syncMix(0.8);
+    this.syncMix(0.8);
     this.notify();
   }
 
@@ -700,7 +739,7 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
     const safe = clamp(altitude, 0, 1200);
     if (Math.abs(this.cameraAltitude - safe) < 0.25) return;
     this.cameraAltitude = safe;
-    if (this.graph) this.syncMix(0.45);
+    this.syncMix(0.45);
     this.notify();
   }
 
@@ -714,6 +753,7 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
       atmosphere: SoundscapeAtmospherePreset | string;
       activePopulation: number;
       cameraAltitude: number;
+      zone: CoastalAmbienceZone;
     }>,
   ): void {
     if (this.disposed) return;
@@ -745,14 +785,23 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
         changed = true;
       }
     }
+    if (params.zone !== undefined && params.zone !== this.zone) {
+      this.zone = params.zone;
+      changed = true;
+    }
     if (changed) {
-      if (this.graph) this.syncMix(fadeSec);
+      this.syncMix(fadeSec);
       this.notify();
     }
   }
 
   /** Synthesize a single subtle wooden quay / hull creak when near the waterfront. */
   triggerQuayCreak(): void {
+    if (!this.audioContextFactory) {
+      const m = getSharedMixer();
+      if (m && !this.muted && !this.disposed) cityEvent(m,[{role:"rigging",gain:coast.creak,pan:.24}]);
+      return;
+    }
     if (this.muted || this.disposed || isTabHidden()) return;
     const g = this.ensureGraph();
     if (!g) return;
@@ -821,9 +870,10 @@ class ProceduralCoastalAmbience implements CoastalAmbienceController {
     this.disposed = true;
     this.muted = true;
     this.listeners.clear();
+    if (!this.audioContextFactory) this.syncMix(0);
 
     if (this.creakTimer !== null) {
-      clearInterval(this.creakTimer);
+      clearTimeout(this.creakTimer);
       this.creakTimer = null;
     }
 

@@ -10,6 +10,7 @@ const root = document.getElementById("app")!;
 
 if (!params.has("classic") || location.pathname.startsWith("/prototype") || params.has("prototype")) {
   void import("./prototype").then(({ PrototypeApp }) => {
+    root.replaceChildren();
     render(<PrototypeApp />, root);
     if (typeof performance !== "undefined" && typeof performance.mark === "function") {
       requestAnimationFrame(() => {
@@ -40,7 +41,7 @@ if (!params.has("classic") || location.pathname.startsWith("/prototype") || para
       } catch { return []; }
     }
 
-    const show = (run: InstanceType<typeof Run>) => render(<App run={run} fetchText={fetchText} runs={runs} base={base} />, root);
+    const show = (run: InstanceType<typeof Run>) => { root.replaceChildren(); render(<App run={run} fetchText={fetchText} runs={runs} base={base} />, root); };
 
     function follow(run: InstanceType<typeof Run>) {
       if (run.manifest.status !== "in progress") return;

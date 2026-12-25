@@ -1,20 +1,18 @@
 /**
- * Project ERiDU — 4-Layer Network Centrality Divergence Model
- * (`research/network-lens/network-divergence-model.ts`, v12.3.0)
+ * Coordination layers on recorded days, and what the corpus supports about them.
  *
- * Pure analytical engine and verified ground-truth datasets from the 52-run
- * N=10/N=20 multi-layer centrality audit (`analyze_s7_quarterly_findings.py` /
- * observer exports in `Eridu-e11/runs/`):
  *   - Layer 1: Talk (direct agent-to-agent messages)
  *   - Layer 2: Direct trade (manual transfers during live agent wakes)
  *   - Layer 3: Auto trade (policy-executed transfers, active even while asleep)
  *   - Layer 4: Policy web (runtime sensing reads + static AST cross-seat references)
  *
- * Zero fabricated numbers: every seat vector and corpus-wide stat is extracted
- * directly from frozen observer exports.
+ * What survived re-audit is the shift over time from talk to written policy. The older claim that
+ * different layers have different leaders did not: shuffled seats disagree at least as often.
+ * Each showcase day is one recorded example, extracted from frozen observer exports.
  */
 
 import { getAgentColorIdentity } from "../../agent-palette";
+import { COORDINATION_EVIDENCE } from "../../platform/headcount-bench-data";
 
 export type NetworkLayerId = "talk" | "directTrade" | "autoTrade" | "policyWeb";
 
@@ -158,39 +156,23 @@ export interface SpearmanPairStat {
   n?: number;
 }
 
-export interface CorpusDivergenceSummary {
+export interface InstitutionShift {
+  id: string;
+  /** Early and late share in percent. Each channel is measured on its own. */
+  from: number;
+  to: number;
+}
+
+export interface CorpusNetworkSummary {
   totalLargeRuns: number;
-  sampledAll4Active: {
-    runDays: number;
+  institutionalization: { runs: number; channels: readonly InstitutionShift[] };
+  /** How often the top talker and top automatic trader differ, against tie-aware shuffled seats. */
+  hubNullControl: {
+    observedPct: number;
+    shuffledPct: number;
+    pValue: number;
+    activeDays: number;
     runs: number;
-    talkNeqAutoPct: number;
-    talkNeqAutoFrac: readonly [number, number];
-    talkNeqPolicyPct: number;
-    talkNeqPolicyFrac: readonly [number, number];
-    directNeqAutoPct: number;
-    directNeqAutoFrac: readonly [number, number];
-    policyNeqAutoPct: number;
-    policyNeqAutoFrac: readonly [number, number];
-    threePlusDistinctPct: number;
-    threePlusDistinctFrac: readonly [number, number];
-    allFourDistinctPct: number;
-    allFourDistinctFrac: readonly [number, number];
-  };
-  expandedAll4Active: {
-    runDays: number;
-    runs: number;
-    talkNeqAutoPct: number;
-    talkNeqAutoFrac: readonly [number, number];
-    talkNeqPolicyPct: number;
-    talkNeqPolicyFrac: readonly [number, number];
-    directNeqAutoPct: number;
-    directNeqAutoFrac: readonly [number, number];
-    policyNeqAutoPct: number;
-    policyNeqAutoFrac: readonly [number, number];
-    threePlusDistinctPct: number;
-    threePlusDistinctFrac: readonly [number, number];
-    allFourDistinctPct: number;
-    allFourDistinctFrac: readonly [number, number];
   };
   corpusSpearman: readonly SpearmanPairStat[];
 }
@@ -204,44 +186,11 @@ export interface AnalyzedShowcaseDay {
   seatProfiles: ReadonlyMap<string, SeatCrossLayerProfile>;
 }
 
-/**
- * Verified corpus-wide 4-layer divergence metrics across all 52 N=10/N=20 runs
- * (`network_centrality_stats.json` / `OPEN_ERIDU_Q4_2026_REPORT.md` §2).
- */
-export const CORPUS_DIVERGENCE_BENCHMARK: CorpusDivergenceSummary = {
+/** Corpus-wide evidence. Spearman medians cover the 52 runs with N=10 or N=20. */
+export const CORPUS_NETWORK_BENCHMARK: CorpusNetworkSummary = {
   totalLargeRuns: 52,
-  sampledAll4Active: {
-    runDays: 27,
-    runs: 13,
-    talkNeqAutoPct: 88.9,
-    talkNeqAutoFrac: [24, 27],
-    talkNeqPolicyPct: 92.6,
-    talkNeqPolicyFrac: [25, 27],
-    directNeqAutoPct: 85.2,
-    directNeqAutoFrac: [23, 27],
-    policyNeqAutoPct: 59.3,
-    policyNeqAutoFrac: [16, 27],
-    threePlusDistinctPct: 85.2,
-    threePlusDistinctFrac: [23, 27],
-    allFourDistinctPct: 40.7,
-    allFourDistinctFrac: [11, 27],
-  },
-  expandedAll4Active: {
-    runDays: 99,
-    runs: 16,
-    talkNeqAutoPct: 92.9,
-    talkNeqAutoFrac: [92, 99],
-    talkNeqPolicyPct: 89.9,
-    talkNeqPolicyFrac: [89, 99],
-    directNeqAutoPct: 89.9,
-    directNeqAutoFrac: [89, 99],
-    policyNeqAutoPct: 68.7,
-    policyNeqAutoFrac: [68, 99],
-    threePlusDistinctPct: 86.9,
-    threePlusDistinctFrac: [86, 99],
-    allFourDistinctPct: 42.4,
-    allFourDistinctFrac: [42, 99],
-  },
+  institutionalization: COORDINATION_EVIDENCE.institutions,
+  hubNullControl: COORDINATION_EVIDENCE.hubNull,
   corpusSpearman: [
     { layerA: "talk", layerB: "directTrade", rho: 0.319, iqr: [0.139, 0.537], n: 74 },
     { layerA: "talk", layerB: "autoTrade", rho: 0.031, iqr: [-0.179, 0.233], n: 68 },
@@ -303,9 +252,9 @@ export const NETWORK_SHOWCASE_DAYS: readonly NetworkShowcaseDay[] = [
     agents: 20,
     awakeCount: 17,
     regimeLabel: "Accelerating · 77.1×",
-    headline: "Episode 1 city: #1 Auto trade hub (Agent-20) is asleep",
+    headline: "Episode 1 city: the top automatic trader is asleep",
     summary:
-      "All four layers name four distinct tie-free #1 hubs on Day 13. Agent-20 records zero direct messages and zero hand trades while asleep, yet leads the city in automated policy trade (17 units across 4 policy transfers).",
+      "Agent-20 sends no direct messages and makes no hand trades on Day 13, yet its rules move the most goods: 17 units across 4 policy transfers. The rules work while their author sleeps.",
     activity: {
       talkDmEdges: 7,
       talkBcast: 1,
@@ -344,9 +293,9 @@ export const NETWORK_SHOWCASE_DAYS: readonly NetworkShowcaseDay[] = [
     agents: 20,
     awakeCount: 20,
     regimeLabel: "Near-linear · 37.7×",
-    headline: "Sibling Seed 1: negative cross-layer rank inversion",
+    headline: "Its twin on Day 17: hand trade and automatic trade pull apart",
     summary:
-      "Even with all 20 agents awake on Day 17, Talk (Agent-20), Direct trade (Agent-12), Auto trade (Agent-18), and Policy web (Agent-5) split into four tie-free #1 hubs with strongly negative Direct vs Auto correlation (-0.490).",
+      "All 20 agents are awake. Those who trade most by hand tend to trade least by rule on this day (Spearman -0.490). It is one day, not a corpus result: the 52-run median is -0.054.",
     activity: {
       talkDmEdges: 14,
       talkBcast: 1,
@@ -385,7 +334,7 @@ export const NETWORK_SHOWCASE_DAYS: readonly NetworkShowcaseDay[] = [
     agents: 10,
     awakeCount: 10,
     regimeLabel: "Accelerating · 26.6×",
-    headline: "10-agent accelerating city: four distinct hubs at mid-Act I",
+    headline: "Ten agents on Day 26: rules already move more goods than hands",
     summary:
       "At N=10, Agent-9 leads direct messages while ranking near the bottom of the policy web (#9.5). Agent-5 executes 55 automated units with zero hand transfers, while Agent-10 anchors 13 sensing dependencies.",
     activity: {
@@ -593,7 +542,7 @@ export function analyzeShowcaseDay(showcase: NetworkShowcaseDay): AnalyzedShowca
 
 /** Build a symmetric 4x4 lookup matrix from corpus-wide pairwise median Spearman stats. */
 export function buildCorpusSpearmanMatrix(
-  benchmark: CorpusDivergenceSummary = CORPUS_DIVERGENCE_BENCHMARK,
+  benchmark: CorpusNetworkSummary = CORPUS_NETWORK_BENCHMARK,
 ): Readonly<Record<NetworkLayerId, Readonly<Record<NetworkLayerId, SpearmanPairStat | null>>>> {
   const mat = {} as Record<NetworkLayerId, Record<NetworkLayerId, SpearmanPairStat | null>>;
   for (const a of NETWORK_LAYERS) {

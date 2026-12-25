@@ -216,10 +216,10 @@ export function scheduleDawnSting(
   swellGain.connect(delaySend);
 
   const swellVoices: ReadonlyArray<{ freq: number; detune: number; type: OscillatorType; pan: number }> = [
-    { freq: 73.42, detune: -6.5, type: "sawtooth", pan: -0.35 },
-    { freq: 73.42, detune: 6.5, type: "sawtooth", pan: 0.35 },
-    { freq: 110.0, detune: -9.5, type: "triangle", pan: -0.22 },
-    { freq: 110.0, detune: 9.5, type: "triangle", pan: 0.22 },
+    { freq: 73.42, detune: -5.5, type: "triangle", pan: -0.35 },
+    { freq: 73.42, detune: 5.5, type: "sine", pan: 0.35 },
+    { freq: 110.0, detune: -8.0, type: "triangle", pan: -0.22 },
+    { freq: 110.0, detune: 8.0, type: "sine", pan: 0.22 },
   ];
   for (const voice of swellVoices) {
     const osc = ctx.createOscillator();
@@ -291,8 +291,8 @@ export function scheduleDawnSting(
     chord.padHz.forEach((freq, idx) => {
       const pan = chord.padHz.length > 1 ? ((idx / (chord.padHz.length - 1)) * 2 - 1) * 0.55 : 0;
       for (const layer of [
-        { type: "sawtooth" as OscillatorType, detune: (idx - 2) * 3.2 - 5.5 },
-        { type: "triangle" as OscillatorType, detune: (idx - 2) * 2.4 + 5.5 },
+        { type: "triangle" as OscillatorType, detune: (idx - 2) * 2.8 - 4.5 },
+        { type: "sine" as OscillatorType, detune: (idx - 2) * 2.2 + 4.5 },
       ]) {
         const osc = ctx.createOscillator();
         osc.type = layer.type;
@@ -339,7 +339,7 @@ export function scheduleDawnSting(
     const accent = i % 4 === 0 ? 1.0 : i % 2 === 0 ? 0.82 : 0.68;
 
     const osc = ctx.createOscillator();
-    osc.type = "sawtooth";
+    osc.type = "triangle";
     osc.frequency.setValueAtTime(bassFreq, stepT);
 
     const sub = ctx.createOscillator();

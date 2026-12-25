@@ -184,8 +184,15 @@
   cursor: pointer;
 }
 .platform-bar button:hover { background: var(--accent); }
-.platform-bar .platform-home { justify-self: start; font: 500 17px var(--font-serif); }
-.platform-home svg { color: var(--dawn-orange); }
+.platform-bar .platform-home {
+  justify-self: start;
+  padding: 0 8px 0 4px;
+  color: var(--ink);
+}
+.platform-home .platform-project-logo {
+  display: block;
+  color: var(--ink);
+}
 .platform-controls { justify-content: end; }
 .platform-controls > :not(.platform-context):not(.platform-run-group), .platform-bar svg { flex: none; }
 .platform-run-group {

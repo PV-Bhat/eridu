@@ -369,8 +369,8 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
   });
 
   it("renders 6 proportional chapter segments (1..6), active chapter title, Dawn Orange progress, tooltips, and seeks on click", () => {
-    // Chapter 2 spans [70, 125] (55s). At t=83.75s, chapterLocalSec=13.75s -> 25% progress.
-    const state = makeSnapshot(83.75, { status: "paused" });
+    // Chapter 2 spans [32, 56] (24s). At t=38s, chapterLocalSec=6s -> 25% progress.
+    const state = makeSnapshot(38, { status: "paused" });
     const cbs = makeCallbacks();
 
     render(
@@ -387,8 +387,8 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     expect(segs).toHaveLength(6);
 
     const durations = segs.map((s) => Number(s.getAttribute("data-duration-sec")));
-    expect(durations).toEqual([70, 55, 75, 55, 65, 80]);
-    expect(segs.map((s) => s.style.flexGrow)).toEqual([70, 55, 75, 55, 65, 80]);
+    expect(durations).toEqual([32, 24, 34, 22, 26, 30]);
+    expect(segs.map((s) => s.style.flexGrow)).toEqual([32, 24, 34, 22, 26, 30]);
 
     // Every segment provides a full chapter title tooltip (critical below 160px)
     expect(segs[0]!.getAttribute("title")).toBe("Chapter 1: Twenty copies");
@@ -398,7 +398,7 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     expect(segs[1]!.getAttribute("aria-current")).toBe("step");
     expect(segs[0]!.getAttribute("aria-current")).toBeNull();
     const activeTitle = dom.root.querySelector('[data-testid="active-chapter-title"]');
-    expect(activeTitle?.textContent).toBe("They write rules");
+    expect(activeTitle?.textContent).toBe("They write autopilot rules");
 
     // Progress fill: past ch1 = 100%, active ch2 = 25%, future ch3 = 0%
     expect(segs[0]!.querySelector(".ep-chapter-fill")?.style.width).toBe("100.00%");
@@ -421,12 +421,12 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     const defaultA14 = resolveEpisodeAgent("Agent-14");
     expect(defaultA14).toEqual({ seat: "Agent-14", displayName: "Copper", colorHex: "#b45309" });
 
-    // Chapter 3 at t=172s (local 47s): sub-cue of ep1.ch3.c2 contains `{Agent-14}`
+    // Chapter 3 at t=84s (local 28s): ep1.ch3.c3 contains `{Agent-14}`
     const cbs = makeCallbacks();
     render(
       <EpisodePlayer
         manifest={EP1}
-        state={makeSnapshot(172)}
+        state={makeSnapshot(84)}
         resolveAgent={(seat) =>
           seat === "Agent-14"
             ? { seat, displayName: "House Copper-14", colorHex: "#b45309" }
@@ -446,9 +446,9 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     const dotEl = tokenEl?.querySelector(".ep-agent-dot");
     expect(dotEl?.style.backgroundColor).toBe("#b45309");
 
-    // Chapter 1 at t=56s: Agent-15 (Moss) Day 2 quote card
+    // Chapter 1 at t=28s: Agent-15 (Moss) Day 2 quote card
     render(
-      <EpisodePlayer manifest={EP1} state={makeSnapshot(56)} {...cbs} />,
+      <EpisodePlayer manifest={EP1} state={makeSnapshot(28)} {...cbs} />,
       dom.root as unknown as Element,
     );
     const quoteMeta = dom.root.querySelector('[data-testid="episode-quote-meta"]');
@@ -456,24 +456,24 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     expect(quoteMeta?.textContent).toContain("Day 2");
     expect(quoteMeta?.querySelector(".ep-agent-dot")?.style.backgroundColor).toBe("#65a30d");
 
-    // Long multi-sentence caption (ep1.ch3.c1, 161 chars) auto-splits into sequential 2-line cues
-    const ch3c1 = EP1.chapters[2]!.captions[0]!;
-    const subCues = splitCaptionSubCues(ch3c1);
+    // Multi-sentence caption (ep1.ch1.c3) auto-splits into sequential 2-line cues
+    const ch1c3 = EP1.chapters[0]!.captions[2]!;
+    const subCues = splitCaptionSubCues(ch1c3);
     expect(subCues.length).toBeGreaterThanOrEqual(2);
     expect(subCues.every((c) => c.text.length <= 92)).toBe(true);
-    expect(selectActiveCaptionCue(ch3c1, 2)?.text).toContain("Day 33, a market.");
-    expect(selectActiveCaptionCue(ch3c1, 24)?.text).toContain("Between fourteen and eighteen");
+    expect(selectActiveCaptionCue(ch1c3, 14)?.text).toContain("Day 1 goes off the rails fast.");
+    expect(selectActiveCaptionCue(ch1c3, 21.5)?.text).toContain("Zero pick bread.");
   });
 
   it("holds the last caption at 40% opacity between cues instead of collapsing to a blank rail", () => {
     const ch1Caps = EP1.chapters[0]!.captions;
-    expect(selectHeldCaptionCue(ch1Caps, 1)).toBeNull();
-    expect(selectHeldCaptionCue(ch1Caps, 18)?.id).toBe("ep1.ch1.c1.3");
+    expect(selectHeldCaptionCue(ch1Caps, 0.2)).toBeNull();
+    expect(selectHeldCaptionCue(ch1Caps, 6.1)?.id).toBe("ep1.ch1.c1.2");
 
     const cbs = makeCallbacks();
-    // t=18s sits in the gap between ep1.ch1.c1 (ends 17s) and ep1.ch1.c2 (starts 19s)
+    // t=6.1s sits in the gap between ep1.ch1.c1 (ends 6.0s) and ep1.ch1.c2 (starts 6.2s)
     render(
-      <EpisodePlayer manifest={EP1} state={makeSnapshot(18)} {...cbs} />,
+      <EpisodePlayer manifest={EP1} state={makeSnapshot(6.1)} {...cbs} />,
       dom.root as unknown as Element,
     );
 
@@ -481,19 +481,20 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     expect(captionEl).not.toBeNull();
     expect(captionEl?.getAttribute("data-caption-held")).toBe("true");
     expect(captionEl?.className).toContain("is-held");
-    expect(captionEl?.textContent).toContain("Each runs its own district with one goal");
+    expect(captionEl?.textContent).toContain("Their goal: build the richest city.");
   });
 
   it("caps evidence strip to at most 3 hairline chips and triggers onStepInside(chip.open) on click", () => {
-    // Chapter 4 at t=226.5s (local 26.5s): both Day 45 evidence chips active
-    const baseState = makeSnapshot(226.5);
+    // Chapter 4 at t=95s (local 5s): Day 45 evidence chip active
+    const baseState = makeSnapshot(95);
     const ev1 = baseState.activeEvidence[0]!;
+    const ev2 = EP1.chapters[3]!.evidence[1]!;
     // Stress-test cap with 5 items
     const stateWithFive: EpisodeSnapshot = {
       ...baseState,
       activeEvidence: [
         ev1,
-        baseState.activeEvidence[1]!,
+        ev2,
         { ...ev1, id: "extra-3" },
         { ...ev1, id: "extra-4" },
         { ...ev1, id: "extra-5" },
@@ -577,7 +578,7 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
 
   it("auto-hides controls after 2.5s stillness while keeping captions & chapter bar visible, and wakes on pointermove", async () => {
     vi.useFakeTimers();
-    const state = makeSnapshot(205, { status: "playing" });
+    const state = makeSnapshot(92, { status: "playing" });
     const cbs = makeCallbacks();
 
     render(
@@ -600,7 +601,7 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     await Promise.resolve();
     expect(controlsRow()?.getAttribute("data-idle")).toBe("true");
     // Captions and chapter numbers remain mounted & visible
-    expect(subtitleRail()?.textContent).toContain("Day 45.");
+    expect(subtitleRail()?.textContent).toContain("Day 45:");
     expect(chapterBar()?.querySelectorAll(".ep-chapter-seg")).toHaveLength(6);
 
     // Pointer activity wakes controls immediately
@@ -610,7 +611,7 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
   });
 
   it("renders the End Card with project ERiDU sun emblem + 2 CTAs and EpisodeResumePill while stepped inside", () => {
-    const endedState = makeSnapshot(400, { status: "ended", done: true });
+    const endedState = makeSnapshot(168, { status: "ended", done: true });
     const cbs = makeCallbacks();
 
     render(
@@ -635,7 +636,7 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
 
     // EpisodeResumePill round-trip with EpisodeEngine.stepInside()
     const engine = createEpisodeEngine(EP1, { autoRaf: false });
-    engine.seekChapter(3, 41);
+    engine.seekChapter(3, 21);
     const snap = engine.stepInside();
     const onResume = vi.fn();
 
@@ -652,8 +653,8 @@ describe("EpisodePlayer HUD, captions, evidence, shortcuts, end card & resume pi
     const pill = dom.root.querySelector('[data-testid="episode-resume-pill"]');
     expect(pill).not.toBeNull();
     expect(pill?.textContent).toContain("Resume episode");
-    expect(pill?.textContent).toContain("Ch 3 · The day nobody woke · 00:41");
-    expect(formatEpisodeTime(41)).toBe("00:41");
+    expect(pill?.textContent).toContain("Ch 3 · The day nobody woke · 00:21");
+    expect(formatEpisodeTime(21)).toBe("00:21");
 
     dom.root.querySelector('[data-testid="ep-resume-btn"]')?.click();
     expect(onResume).toHaveBeenCalledTimes(1);

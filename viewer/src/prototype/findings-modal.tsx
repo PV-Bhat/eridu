@@ -1,5 +1,6 @@
+import { PROJECT_ERIDU_VERSION } from "./brand-intro";
 /**
- * Project ERiDU — Frontier-Lab Empirical Findings Research Monograph (`FindingsModal`)
+ * Project ERiDU · Frontier-Lab Empirical Findings Research Monograph (`FindingsModal`)
  *
  * Publication-grade interactive research suite combining:
  *   - Theme-native Archival Parchment (light) & Nocturnal Folio (dark) typography (`Newsreader`, `Inter`, `IBM Plex Mono`)
@@ -234,14 +235,14 @@ function spreadYs(items: Array<{ id: string; y: number }>, minGap: number, minY:
 }
 
 function fmtMult(v: number): string {
-  if (!Number.isFinite(v)) return "—";
+  if (!Number.isFinite(v)) return "…";
   if (v >= 10) return `${v.toFixed(1)}×`;
   if (v >= 1) return `${v.toFixed(2)}×`;
   return `${v.toFixed(2)}×`;
 }
 
 function fmtPctDelta(pct: number): string {
-  if (!Number.isFinite(pct)) return "—";
+  if (!Number.isFinite(pct)) return "…";
   const sign = pct >= 0 ? "+" : "";
   return `${sign}${Math.round(pct)}%`;
 }
@@ -742,7 +743,7 @@ export function FindingsModal({
     const map = effectiveSeriesMapRef.current;
     const failMap = effectiveFailedMapRef.current;
     const payload = {
-      version: "Project ERiDU v12.1.0",
+      version: `Project ERiDU ${PROJECT_ERIDU_VERSION}`,
       generatedAt: new Date().toISOString(),
       datasetScope: datasetScope.isFrozenBenchmark ? "frozen_benchmark" : "live_local_catalog",
       benchmarkCorpusVersion: CORPUS_FACTS.schemaVersion,
@@ -927,7 +928,7 @@ export function FindingsModal({
     key: "finalScore" | "perAgent" | "synergySigma" | "afterlifeMult",
     val: number | null,
   ): string => {
-    if (val === null || !Number.isFinite(val)) return "—";
+    if (val === null || !Number.isFinite(val)) return "…";
     if (key === "finalScore" || key === "perAgent") return fmtStat(Math.round(val));
     if (key === "synergySigma") return `${val.toFixed(2)}×`;
     return fmtMult(val);
@@ -1478,17 +1479,17 @@ export function FindingsModal({
             <section class="fm-methods" aria-label="Experimental Protocol">
               <h3>Experimental Protocol, Accounting &amp; Epistemic Scope</h3>
               <p>
-                <b>Act I — Swarm Era (Days 1–100):</b> Teams of <code>N ∈ {"{1, 2, 3, 5, 10, 20}"}</code> independent AI agents inhabit a deterministic multi-good economy, writing compiled E-10 signals and ordered policies into their Guild Halls while managing bounded wake compute. Score equals exact Gross Wealth minus Starting Wealth (<code>N × 147</code>). Zero-residual national accounts hold across all runs. <i>Rule caveat for N = 1–2:</i> monument contributor requirements (normally 2 builders, or 3 wine contributors for Temple) are capped at <code>min(required, N)</code> so 1- and 2-agent settlements are not locked out of monuments, which removes the multi-seat monument coordination hurdle for solo baselines.
+                <b>Act I · Swarm Era (Days 1 to 100):</b> Teams of <code>N ∈ {"{1, 2, 3, 5, 10, 20}"}</code> independent AI agents inhabit a deterministic multi-good economy, writing compiled E-10 signals and ordered policies into their Guild Halls while managing bounded wake compute. Score equals exact Gross Wealth minus Starting Wealth (<code>N × 147</code>). Zero-residual national accounts hold across all runs. <i>Rule caveat for N = 1 to 2:</i> monument contributor requirements (normally 2 builders, or 3 wine contributors for Temple) are capped at <code>min(required, N)</code> so 1- and 2-agent settlements are not locked out of monuments, which removes the multi-seat monument coordination hurdle for solo baselines.
               </p>
               <p>
                 <b>Swarm Synergy &amp; Bot Control:</b> Each model's multi-agent per-agent score is normalized against its own <code>N = 1</code> solo baseline. The frozen benchmark corpus (<code>{CORPUS_FACTS.schemaVersion}</code>, {CORPUS_FACTS.frozenAt}) contains <b>{CORPUS_FACTS.totalCompleteRuns}</b> complete runs (<b>{CORPUS_FACTS.totalStandardRuns}</b> standard · <b>{CORPUS_FACTS.totalContribRuns}</b> cooperative · <b>{CORPUS_FACTS.totalContinuations}</b> continuations · <b>{CORPUS_FACTS.excludedIncompleteRuns}</b> incomplete excluded) across {CORPUS_FACTS.modelCount} models and {CORPUS_FACTS.labCount} labs
-                {datasetScope.postFreezeExtraCompleteRuns > 0 ? ` — this live local workspace mounts ${allCompleteCount} complete runs (+${datasetScope.postFreezeExtraCompleteRuns} post-freeze) and ${allWithAfterlifeCount} continuations (${datasetScope.catalogIncompleteRuns} short/incomplete runs excluded from Day 100 plots)` : ""}. The deterministic <code>StewardCastle</code> mechanical bot scales from <code>1.000×</code> at <code>N = 1</code> to <code>1.069×</code> at <code>N = 20</code> due to <code>ceil(N/3)</code> castle orders — while noting the relaxed monument contributor cap for <code>N = 1–2</code> above.
+                {datasetScope.postFreezeExtraCompleteRuns > 0 ? ` · this live local workspace mounts ${allCompleteCount} complete runs (+${datasetScope.postFreezeExtraCompleteRuns} post-freeze) and ${allWithAfterlifeCount} continuations (${datasetScope.catalogIncompleteRuns} short/incomplete runs excluded from Day 100 plots)` : ""}. The deterministic <code>StewardCastle</code> mechanical bot scales from <code>1.000×</code> at <code>N = 1</code> to <code>1.069×</code> at <code>N = 20</code> due to <code>ceil(N/3)</code> castle orders · while noting the relaxed monument contributor cap for <code>N = 1 to 2</code> above.
               </p>
               <p>
                 <b>Prompt Framing Intervention (<code>fp=840d438b</code>):</b> Zero engine or economic rules change. Only the opening objective paragraph shifts from passive collective-score framing to <i>personal contribution attribution</i> and high-trust peer expectation; the entire rules tail from <code>Wealth =</code> onward is verified byte-for-byte identical.
               </p>
               <p>
-                <b>Act II — Autonomous Era (Days 100–400 · running on code alone):</b> All waking turns cease permanently at Day 100. Compiled policies and harbor traders run up to 300 more days with minds quiet, halting early only after ten consecutive daily gains below <code>0.1%</code>. Acceleration compares fixed 30-day pre-settlement windows (<code>D369→D399</code> vs <code>D100→D130</code>): across <b>{regimeSensitivity.total}</b> positive-gain plotted runs in this view (frozen benchmark = <b>{CORPUS_FACTS.primaryPlottedContinuations}</b> plotted + <b>{CORPUS_FACTS.nonPlottedContinuations}</b> stalled/reversal = <b>{CORPUS_FACTS.totalContinuations}</b> continuations), primary <code>[0.9×, 1.5×]</code> yields <b>{regimeSensitivity.primary.accelerating}</b> Accelerating / <b>{regimeSensitivity.primary.nearLinear}</b> Near-Linear / <b>{regimeSensitivity.primary.decelerating}</b> Decelerating, and symmetric <code>[0.80×, 1.25×]</code> yields <b>{regimeSensitivity.symmetric.accelerating}</b> / <b>{regimeSensitivity.symmetric.nearLinear}</b> / <b>{regimeSensitivity.symmetric.decelerating}</b>.
+                <b>Act II · Autonomous Era (Days 100 to 400 · running on code alone):</b> All waking turns cease permanently at Day 100. Compiled policies and harbor traders run up to 300 more days with minds quiet, halting early only after ten consecutive daily gains below <code>0.1%</code>. Acceleration compares fixed 30-day pre-settlement windows (<code>D369→D399</code> vs <code>D100→D130</code>): across <b>{regimeSensitivity.total}</b> positive-gain plotted runs in this view (frozen benchmark = <b>{CORPUS_FACTS.primaryPlottedContinuations}</b> plotted + <b>{CORPUS_FACTS.nonPlottedContinuations}</b> stalled/reversal = <b>{CORPUS_FACTS.totalContinuations}</b> continuations), primary <code>[0.9×, 1.5×]</code> yields <b>{regimeSensitivity.primary.accelerating}</b> Accelerating / <b>{regimeSensitivity.primary.nearLinear}</b> Near-Linear / <b>{regimeSensitivity.primary.decelerating}</b> Decelerating, and symmetric <code>[0.80×, 1.25×]</code> yields <b>{regimeSensitivity.symmetric.accelerating}</b> / <b>{regimeSensitivity.symmetric.nearLinear}</b> / <b>{regimeSensitivity.symmetric.decelerating}</b>.
               </p>
             </section>
           )}
@@ -1541,7 +1542,7 @@ export function FindingsModal({
                   </div>
                   <h2>Compare Alternate Civilizations</h2>
                   <p class="fm-plate-deck">
-                    Pit any two completed 100-day branches against each other across Day 100 wealth, per-agent yield, swarm synergy, and Act II autonomous continuation — then launch either valley in 3D.
+                    Pit any two completed 100-day branches against each other across Day 100 wealth, per-agent yield, swarm synergy, and Act II autonomous continuation · then launch either valley in 3D.
                   </p>
                 </div>
                 <div class="fm-plate-controls">
@@ -1768,7 +1769,7 @@ export function FindingsModal({
                     </span>
                   )}
                 </div>
-                <h2>Civilization Scale Across Four Orders of Magnitude (Log–Log)</h2>
+                <h2>Civilization Scale Across Four Orders of Magnitude (Log to Log)</h2>
                 <p class="fm-plate-deck">
                   Day 100 wealth generated per agent (or total city score) from isolated solo agents (<code>N = 1</code>) to twenty-agent swarms (<code>N = 20</code>). Curves trace exact medians; solid markers denote single-rules-hash replicated cells (≥ 2 seeds).
                 </p>
@@ -1798,7 +1799,7 @@ export function FindingsModal({
 
             <div class="fm-takeaway">
               <span>
-                <strong>Key Finding (n = {fig1Data.points.length} of {allCompleteCount} complete runs{datasetScope.postFreezeExtraCompleteRuns > 0 ? `; frozen benchmark = ${CORPUS_FACTS.totalCompleteRuns}` : ""}):</strong> At matched team sizes (<code>N = 1–20</code>), frontier models separate by orders of magnitude in sustained 100-day output — a compounding gap invisible to single-turn benchmarks. Monument contributor rules are capped at <code>min(required, N)</code> for <code>N = 1–2</code>.
+                <strong>Key Finding (n = {fig1Data.points.length} of {allCompleteCount} complete runs{datasetScope.postFreezeExtraCompleteRuns > 0 ? `; frozen benchmark = ${CORPUS_FACTS.totalCompleteRuns}` : ""}):</strong> At matched team sizes (<code>N = 1 to 20</code>), frontier models separate by orders of magnitude in sustained 100-day output · a compounding gap invisible to single-turn benchmarks. Monument contributor rules are capped at <code>min(required, N)</code> for <code>N = 1 to 2</code>.
               </span>
               <span class="fm-takeaway-metrics">
                 <span>Models <b>{fig1Data.models.length}</b></span>
@@ -2020,13 +2021,13 @@ export function FindingsModal({
               <div class="fm-science-col">
                 <span class="fm-science-kicker">Why This Matters Scientifically</span>
                 <p>
-                  Static QA and coding benchmarks compress frontier model differences into narrow single-digit percentage bands. In an open-ended, 100-day multi-agent economy with compiled E-10 automation and scarce wake compute, small differences in long-horizon planning compound exponentially across four orders of magnitude. Plotting <b>solo (N = 1) through 20-agent swarms on a log–log scale</b> reveals not only raw capability tiers, but how robustly each architecture scales when coordination complexity grows.
+                  Static QA and coding benchmarks compress frontier model differences into narrow single-digit percentage bands. In an open-ended, 100-day multi-agent economy with compiled E-10 automation and scarce wake compute, small differences in long-horizon planning compound exponentially across four orders of magnitude. Plotting <b>solo (N = 1) through 20-agent swarms on a log to log scale</b> reveals not only raw capability tiers, but how robustly each architecture scales when coordination complexity grows.
                 </p>
               </div>
               <div class="fm-science-col">
                 <span class="fm-science-kicker">Reading This Figure</span>
                 <p>
-                  A <b>flat horizontal line</b> in Per-Agent mode signifies linear team scaling (adding agents multiplies total city output proportionately). <b>Downward slope</b> indicates coordination drag — dramatic for <b>GPT-6.2 Astra</b> from N = 1 (2.75M solo median) into N = 2–10 before recovering at N = 20 (689k/ag), and steadily declining for <b>Claude Opus 5.5</b> (13.3k solo → 1.01k/ag at N = 20). Meanwhile <b>GPT-6.2 Sol</b> and <b>Gemini 4 Hydrogen</b> hold near-flat per-agent efficiency through N = 10.
+                  A <b>flat horizontal line</b> in Per-Agent mode signifies linear team scaling (adding agents multiplies total city output proportionately). <b>Downward slope</b> indicates coordination drag · dramatic for <b>GPT-6.2 Astra</b> from N = 1 (2.75M solo median) into N = 2 to 10 before recovering at N = 20 (689k/ag), and steadily declining for <b>Claude Opus 5.5</b> (13.3k solo → 1.01k/ag at N = 20). Meanwhile <b>GPT-6.2 Sol</b> and <b>Gemini 4 Hydrogen</b> hold near-flat per-agent efficiency through N = 10.
                 </p>
               </div>
             </aside>
@@ -2041,7 +2042,7 @@ export function FindingsModal({
                 </div>
                 <h2>Does a Swarm Beat N Isolated Solo Agents?</h2>
                 <p class="fm-plate-deck">
-                  Per-agent multi-agent output divided by each model's own <code>N = 1</code> solo baseline. Above <code>1.00×</code> signals superlinear swarm synergy; below <code>1.00×</code> quantifies coordination process loss. Dashed gray line marks the deterministic <code>StewardCastle</code> bot control (<code>1.05×–1.07×</code>).
+                  Per-agent multi-agent output divided by each model's own <code>N = 1</code> solo baseline. Above <code>1.00×</code> signals superlinear swarm synergy; below <code>1.00×</code> quantifies coordination process loss. Dashed gray line marks the deterministic <code>StewardCastle</code> bot control (<code>1.05× to 1.07×</code>).
                 </p>
               </div>
               <div class="fm-plate-controls">
@@ -2056,7 +2057,7 @@ export function FindingsModal({
               </div>
             </div>
 
-            {/* Prominent top-of-card Estimator sensitivity switch (Archival Parchment / Nocturnal Folio — not competing with primary CTA) */}
+            {/* Prominent top-of-card Estimator sensitivity switch (Archival Parchment / Nocturnal Folio · not competing with primary CTA) */}
             <div class="fm-estimator-bar" data-testid="fig2-estimator-bar">
               <div class="fm-estimator-label-group">
                 <span class="fm-estimator-label" id="fm-fig2-estimator-label">Estimator sensitivity</span>
@@ -2104,8 +2105,8 @@ export function FindingsModal({
                 <strong>Core Result ({fig2Estimator === "matched_mean" ? "World-Matched Mean" : "Median"}):</strong>{" "}
                 {fig2Data.cellsBelowParity} of {fig2Data.totalCells} matched (Model, N) cells fall below equal-agent solo parity (<code>1.00×</code>)
                 {fig2Data.cellsAboveParity > 0
-                  ? ` — ${fig2Data.cellsAboveParity} ${fig2Data.cellsAboveParity === 1 ? "cell exceeds" : "cells exceed"} 1.00×`
-                  : " despite the mechanical bot gaining +5–7% with N"}{" "}
+                  ? ` · ${fig2Data.cellsAboveParity} ${fig2Data.cellsAboveParity === 1 ? "cell exceeds" : "cells exceed"} 1.00×`
+                  : " despite the mechanical bot gaining +5 to 7% with N"}{" "}
                 <span style="opacity:0.78">(most group sizes use k = 2 shared runs vs. k = 10 solo seeds)</span>.
               </span>
               <span class="fm-takeaway-metrics">
@@ -2114,7 +2115,7 @@ export function FindingsModal({
                     Peak σ <b>{topSynergyCell.model} N={topSynergyCell.n} ({fmtMult(topSynergyCell.ratio)})</b>
                   </span>
                 )}
-                <span>Bot Control <b>1.05×–1.07×</b></span>
+                <span>Bot Control <b>1.05× to 1.07×</b></span>
               </span>
             </div>
 
@@ -2395,13 +2396,13 @@ export function FindingsModal({
                 <p>
                   Under <b>{fig2Framing === "standard" ? "Standard" : "Cooperative"} framing</b>,{" "}
                   <b>{fig2MeanData.cellsBelowParity} of {fig2MeanData.totalCells}</b> matched (Model, N) cells sit below equal-agent solo parity (<code>1.00×</code>) on <b>World-matched mean</b>, compared with{" "}
-                  <b>{fig2MedianData.cellsBelowParity} of {fig2MedianData.totalCells}</b> on <b>Median</b>. By contrast, the deterministic <code>StewardCastle</code> bot scales to <b>1.05×–1.07×</b> from shared castle orders (noting relaxed monument contributor thresholds at <code>N = 1–2</code>). Most multi-agent cells pool <code>k = 2</code> shared runs against <code>k = 10</code> solo seeds, making mean-vs.-median sensitivity material to any parity claim.
+                  <b>{fig2MedianData.cellsBelowParity} of {fig2MedianData.totalCells}</b> on <b>Median</b>. By contrast, the deterministic <code>StewardCastle</code> bot scales to <b>1.05× to 1.07×</b> from shared castle orders (noting relaxed monument contributor thresholds at <code>N = 1 to 2</code>). Most multi-agent cells pool <code>k = 2</code> shared runs against <code>k = 10</code> solo seeds, making mean-vs.-median sensitivity material to any parity claim.
                 </p>
               </div>
               <div class="fm-science-col fm-science-card is-hypothesis" data-testid="fig2-proposed-mechanism">
                 <span class="fm-science-kicker">Proposed mechanism to test</span>
                 <p>
-                  <i>Hypothesized, not yet causally isolated:</i> coordination losses at opposite capability extremes may arise from two distinct mechanisms — early passive withdrawal in lower-output swarms (e.g. <b>Claude Opus 5.5</b>) versus peer-interaction disruption of tightly timed solo compounding loops in top solo performers (e.g. <b>GPT-6.2 Astra</b>). Testing these requires controlled ablations: larger <code>k</code> matched-seed pools, policy-lock/cadence interventions isolating message disruption, and uniform monument contributor thresholds across <code>N = 1–20</code>.
+                  <i>Hypothesized, not yet causally isolated:</i> coordination losses at opposite capability extremes may arise from two distinct mechanisms · early passive withdrawal in lower-output swarms (e.g. <b>Claude Opus 5.5</b>) versus peer-interaction disruption of tightly timed solo compounding loops in top solo performers (e.g. <b>GPT-6.2 Astra</b>). Testing these requires controlled ablations: larger <code>k</code> matched-seed pools, policy-lock/cadence interventions isolating message disruption, and uniform monument contributor thresholds across <code>N = 1 to 20</code>.
                 </p>
               </div>
             </aside>
@@ -2416,7 +2417,7 @@ export function FindingsModal({
                 </div>
                 <h2>Prompt Framing as a Collective-Action Phase Transition</h2>
                 <p class="fm-plate-deck">
-                  Identical economy, zero mechanics changes (<code>Wealth =</code> rules tail byte-identical). Replacing passive shared-score framing with <b>personal contribution attribution &amp; high-trust peer assumption</b> (<code>fp=840d438b</code>) reshapes multi-agent output drastically — and differently across frontier labs.
+                  Identical economy, zero mechanics changes (<code>Wealth =</code> rules tail byte-identical). Replacing passive shared-score framing with <b>personal contribution attribution &amp; high-trust peer assumption</b> (<code>fp=840d438b</code>) reshapes multi-agent output drastically · and differently across frontier labs.
                 </p>
               </div>
               <div class="fm-plate-controls">
@@ -2700,13 +2701,13 @@ export function FindingsModal({
               <div class="fm-science-col">
                 <span class="fm-science-kicker">Why This Matters Scientifically</span>
                 <p>
-                  Multi-agent benchmark deficits are often misattributed solely to raw reasoning limits. By holding the entire simulator mechanics byte-identical and changing only the opening objective framing — from passive <i>"shares one collective score"</i> to <b>individual contribution attribution + high-trust peer assumption</b> — ERiDU cleanly isolates <b>motivational &amp; coordination framing</b> from raw economic capability.
+                  Multi-agent benchmark deficits are often misattributed solely to raw reasoning limits. By holding the entire simulator mechanics byte-identical and changing only the opening objective framing · from passive <i>"shares one collective score"</i> to <b>individual contribution attribution + high-trust peer assumption</b> · ERiDU cleanly isolates <b>motivational &amp; coordination framing</b> from raw economic capability.
                 </p>
               </div>
               <div class="fm-science-col">
                 <span class="fm-science-kicker">Model-Dependent Phase Transition</span>
                 <p>
-                  Anthropic models exhibit dramatic gains across every tested team size: <b>Claude Opus 5.5</b> rises <b>1.58×–3.23×</b> across <code>N = 1..20</code> (29 co-op runs), and <b>Claude Fable 5.2</b> rises <b>1.71×–2.55×</b> — overcoming passive free-riding and unlocking active policy building. <b>Gemini 4 Hydrogen</b> jumps to <code>1.94×</code> at N=10 (31.7k/ag, surpassing its own solo baseline!), while <b>GPT-6.2 Astra</b> dips slightly (<code>0.65×–0.78×</code>, n=1/cell), suggesting that models already near solo compounding ceilings can lose focus when nudged toward peer capacity-building.
+                  Anthropic models exhibit dramatic gains across every tested team size: <b>Claude Opus 5.5</b> rises <b>1.58× to 3.23×</b> across <code>N = 1..20</code> (29 co-op runs), and <b>Claude Fable 5.2</b> rises <b>1.71× to 2.55×</b> · overcoming passive free-riding and unlocking active policy building. <b>Gemini 4 Hydrogen</b> jumps to <code>1.94×</code> at N=10 (31.7k/ag, surpassing its own solo baseline!), while <b>GPT-6.2 Astra</b> dips slightly (<code>0.65× to 0.78×</code>, n=1/cell), suggesting that models already near solo compounding ceilings can lose focus when nudged toward peer capacity-building.
                 </p>
               </div>
             </aside>
@@ -2931,13 +2932,13 @@ export function FindingsModal({
               <div class="fm-science-col">
                 <span class="fm-science-kicker">Why This Matters Scientifically</span>
                 <p>
-                  Most agent evaluations measure live supervision while the LLM continuously reacts to every tick. ERiDU's <b>Act II Machine Continuation</b> unplugs every LLM permanently at Day 100 and asks: <i>did the swarm actually engineer durable, self-maintaining institutions?</i> Cities that automated supply chains, housing upkeep, and harbor exports keep multiplying wealth <b>10×–77× across featured runs — and up to 189× (<code>astra-castle-n3-02</code>) — with zero further tokens</b>, whereas micromanaged settlements freeze or stall once active prompting stops.
+                  Most agent evaluations measure live supervision while the LLM continuously reacts to every tick. ERiDU's <b>Act II Machine Continuation</b> unplugs every LLM permanently at Day 100 and asks: <i>did the swarm actually engineer durable, self-maintaining institutions?</i> Cities that automated supply chains, housing upkeep, and harbor exports keep multiplying wealth <b>10× to 77× across featured runs · and up to 189× (<code>astra-castle-n3-02</code>) · with zero further tokens</b>, whereas micromanaged settlements freeze or stall once active prompting stops.
                 </p>
               </div>
               <div class="fm-science-col">
                 <span class="fm-science-kicker">Reading This Figure</span>
                 <p>
-                  Switch to <b>Indexed ×D100</b> to compare pure post-inference compounding rate independent of Day 100 starting scale. Dashed endpoints marked <code>✕</code> denote verified protocol stalls (10 consecutive daily gains &lt;0.1%) — honestly terminating at their true stop day rather than flat-lining to Day 400.
+                  Switch to <b>Indexed ×D100</b> to compare pure post-inference compounding rate independent of Day 100 starting scale. Dashed endpoints marked <code>✕</code> denote verified protocol stalls (10 consecutive daily gains &lt;0.1%) · honestly terminating at their true stop day rather than flat-lining to Day 400.
                 </p>
               </div>
             </aside>
@@ -2953,7 +2954,7 @@ export function FindingsModal({
                 </div>
                 <h2>Autonomous Machine Regime Map: Scale vs. 30-Day Acceleration</h2>
                 <p class="fm-plate-deck">
-                  Color encodes Frontier AI Lab; marker geometry encodes 30-day dynamical acceleration (<code>lateMeanGain[D369–399] ÷ earlyMeanGain[D100–130]</code>). Stalled, reversal, and non-positive-baseline runs sit honestly in the separated bottom strip.
+                  Color encodes Frontier AI Lab; marker geometry encodes 30-day dynamical acceleration (<code>lateMeanGain[D369 to 399] ÷ earlyMeanGain[D100 to 130]</code>). Stalled, reversal, and non-positive-baseline runs sit honestly in the separated bottom strip.
                 </p>
               </div>
             </div>
@@ -2962,7 +2963,7 @@ export function FindingsModal({
               <span>
                 <strong>Regime Census ({regimeSensitivity.total} positive-gain runs):</strong>{" "}
                 <strong>{regimeSensitivity.primary.accelerating}</strong> Accelerating (&gt;1.5×) ·{" "}
-                <strong>{regimeSensitivity.primary.nearLinear}</strong> Near-Linear (0.9–1.5×) ·{" "}
+                <strong>{regimeSensitivity.primary.nearLinear}</strong> Near-Linear (0.9 to 1.5×) ·{" "}
                 <strong>{regimeSensitivity.primary.decelerating}</strong> Decelerating (&lt;0.9×).
               </span>
               <span class="fm-takeaway-metrics">
@@ -3127,7 +3128,7 @@ export function FindingsModal({
                     <div class="fm-strip" aria-label="Stalled, reversal and undefined continuations">
                       <div class="fm-strip-head">
                         <span>Stalled, Reversal &amp; Undefined Continuations ({fig5Data.excluded.length})</span>
-                        <small>Separated honestly from positive log acceleration axis — click any run to inspect</small>
+                        <small>Separated honestly from positive log acceleration axis · click any run to inspect</small>
                       </div>
                       <div class="fm-strip-chips">
                         {fig5Data.excluded.map((ex) => (
@@ -3149,7 +3150,7 @@ export function FindingsModal({
 
                   <div class="fm-legend">
                     <span class="fm-leg-item" style="cursor:default"><b>▲</b> Accelerating (&gt;1.5×)</span>
-                    <span class="fm-leg-item" style="cursor:default"><b>●</b> Near-Linear (0.9–1.5×)</span>
+                    <span class="fm-leg-item" style="cursor:default"><b>●</b> Near-Linear (0.9 to 1.5×)</span>
                     <span class="fm-leg-item" style="cursor:default"><b>▼</b> Decelerating (&lt;0.9×)</span>
                     {labBreakdown.map(([lid]) => {
                       const ident = LAB_IDENTITIES[lid] ?? LAB_IDENTITIES.unknown;
@@ -3170,13 +3171,13 @@ export function FindingsModal({
               <div class="fm-science-col">
                 <span class="fm-science-kicker">Why This Matters Scientifically</span>
                 <p>
-                  High Day-100 wealth alone does not distinguish a brittle manual sprint from a compounding automated institution. By plotting <b>Day 100 productivity (X)</b> against <b>late-vs-early post-inference acceleration (Y)</b>, Figure 05 separates true compounding machines (upper right, <code>&gt;1.5×</code>) from steady linear conveyors (<code>0.9×–1.5×</code>) and depleting equilibria (<code>&lt;0.9×</code> or stalled).
+                  High Day-100 wealth alone does not distinguish a brittle manual sprint from a compounding automated institution. By plotting <b>Day 100 productivity (X)</b> against <b>late-vs-early post-inference acceleration (Y)</b>, Figure 05 separates true compounding machines (upper right, <code>&gt;1.5×</code>) from steady linear conveyors (<code>0.9× to 1.5×</code>) and depleting equilibria (<code>&lt;0.9×</code> or stalled).
                 </p>
               </div>
               <div class="fm-science-col">
                 <span class="fm-science-kicker">Reading This Figure</span>
                 <p>
-                  Most surviving E-10 economies converge to <b>near-linear steady-state production</b>, where compiled policies loop cleanly at constant daily surplus. Only a selective subset — concentrated in OpenAI's Astra and Sol runs — builds self-expanding build/upgrade feedback loops that still accelerate three hundred days after the last LLM turn.
+                  Most surviving E-10 economies converge to <b>near-linear steady-state production</b>, where compiled policies loop cleanly at constant daily surplus. Only a selective subset · concentrated in OpenAI's Astra and Sol runs · builds self-expanding build/upgrade feedback loops that still accelerate three hundred days after the last LLM turn.
                 </p>
               </div>
             </aside>
@@ -3189,7 +3190,7 @@ export function FindingsModal({
                 <div class="fm-kicker">Figure 06 · Temporal Pace Decomposition · SHA-256 Verified Series</div>
                 <h2>Machine Pace: Thirty 10-Day Growth Windows (Days 100 → 400)</h2>
                 <p class="fm-plate-deck">
-                  Scrub across thirty consecutive 10-day bins to inspect exactly when autonomous machines accelerate, plateau, or censor at verified stalls — with sticky matched-seed peer comparison.
+                  Scrub across thirty consecutive 10-day bins to inspect exactly when autonomous machines accelerate, plateau, or censor at verified stalls · with sticky matched-seed peer comparison.
                 </p>
               </div>
             </div>
@@ -3208,13 +3209,13 @@ export function FindingsModal({
               <div class="fm-science-col">
                 <span class="fm-science-kicker">Why This Matters Scientifically</span>
                 <p>
-                  Endpoint ratios can hide mid-horizon phase transitions — such as a policy loop exhausting a stock buffer on Day 190 or unlocking a bottleneck on Day 260. Breaking Days 100–400 into <b>fixed, uncensored 10-day windows</b> relative to each run's opening machine pace makes structural fragility and compounding inflection points visually unmistakable.
+                  Endpoint ratios can hide mid-horizon phase transitions · such as a policy loop exhausting a stock buffer on Day 190 or unlocking a bottleneck on Day 260. Breaking Days 100 to 400 into <b>fixed, uncensored 10-day windows</b> relative to each run's opening machine pace makes structural fragility and compounding inflection points visually unmistakable.
                 </p>
               </div>
               <div class="fm-science-col">
                 <span class="fm-science-kicker">Matched-World Rigor</span>
                 <p>
-                  The sticky peer comparator strictly enforces identical recorded <b>seed, agent count N, and full 64-character <code>rules_sha256</code></b> — ensuring two compared cities faced the exact same harbor trader waves and game mechanics while hatching out every unobserved post-stall interval.
+                  The sticky peer comparator strictly enforces identical recorded <b>seed, agent count N, and full 64-character <code>rules_sha256</code></b> · ensuring two compared cities faced the exact same harbor trader waves and game mechanics while hatching out every unobserved post-stall interval.
                 </p>
               </div>
             </aside>

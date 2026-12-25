@@ -1,4 +1,8 @@
-/* Project ERiDU — Classical Roman "Lighting Up the Dark" Arrival & First-Light Wash
+.arrival-water{position:absolute;left:0;right:0;top:var(--horizon-y);bottom:0;z-index:2;pointer-events:none;overflow:hidden;opacity:var(--veil-opacity,1);will-change:opacity}
+.arrival-living-layer{position:absolute;left:50%;transform:translateX(-50%);width:var(--skyline-w);height:calc(var(--skyline-h) * 2.5);bottom:calc(100% - var(--horizon-y));z-index:3;pointer-events:none;opacity:0.44;will-change:opacity}
+.arrival-flag,.arrival-bird,.arrival-water-reflect{position:absolute;opacity:0;pointer-events:none}
+.arrival-parchment-sky{position:absolute;left:50%;top:var(--horizon-y);width:240vmax;height:240vmax;margin-left:-120vmax;margin-top:-120vmax;border-radius:50%;pointer-events:none;transform:scale(0.06);opacity:var(--parchment-opacity,0);will-change:transform,opacity}
+/* Project ERiDU · Classical Roman "Lighting Up the Dark" Arrival & First-Light Wash
  * Iconic centered composition (--horizon-y: 56vh): `project ERiDU` and the rising sun sit at
  * dead center, flanked directly along that exact 56vh horizon by our Classical Roman skyline
  * (Aqueduct, Colosseum, Insulae, Triumphal Portico | Sovereign Citadel Pantheon Dome, Marble
@@ -6,7 +10,7 @@
  * Sky stays deep dark pre-dawn through loading as soft golden sun-facing edge-bleed gradients
  * melt gently into the silhouettes from center outward; at 100%, a bright alabaster-white day
  * expands radially outward from the crisp Dawn Orange sun while fading simultaneously.
- * Strictly transform & opacity animations ONLY — 60 FPS, composited layers only, reduced-motion safe.
+ * Strictly transform & opacity animations ONLY · 60 FPS, composited layers only, reduced-motion safe.
  */
 
 /* ── 0. Sky Gradients, Horizon Beam, Telemetry & Stage Overrides ─────────── */
@@ -14,13 +18,11 @@
 #arrival .arrival-parchment-sky {
   background: radial-gradient(
     circle at 50% 50%,
-    #fffefb 0%,
-    #fdfbf6 26%,
-    #faf4e8 48%,
-    #f6e6cd 68%,
-    rgba(246, 214, 168, 0.72) 82%,
-    rgba(240, 162, 92, 0.22) 92%,
-    rgba(240, 138, 69, 0) 100%
+    rgba(255, 224, 174, 0.82) 0%,
+    rgba(244, 162, 88, 0.56) 30%,
+    rgba(214, 114, 58, 0.3) 56%,
+    rgba(30, 42, 68, 0.12) 78%,
+    rgba(15, 22, 39, 0) 96%
   );
 }
 
@@ -105,7 +107,7 @@
 }
 
 #arrival .arrival-status {
-  font: 500 13.5px/1.35 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 500 13.5px/1.35 Inter, system-ui, -apple-system, sans-serif;
   letter-spacing: 0.01em;
   max-width: 100%;
   white-space: nowrap;
@@ -177,38 +179,21 @@
   --flag-fill: #a83a27;
 }
 
-/* Light theme stays deep dark pre-dawn through loading for maximum contrast;
- * only when loading hits 100% (stage 4) does the white bright day expand outward
- * from the centered Dawn Orange rising sun while fading into the live 3D city! */
+/* Keep crisp ivory typography over the warm golden dawn horizon right up through the
+ * 700ms reveal dissolve so wordmark & status stay legible even during heavy GPU shader compile. */
 [data-theme="light"] #arrival[data-stage="4"] {
-  --arrival-lockup-ink: #1e1914;
-  --arrival-status-ink: #1e1914;
-  --arrival-scale-ink: #4a3f34;
-  --arrival-pct-ink: #9e4412;
-  --sun-corona-color: rgba(240, 138, 69, 0.16);
-  --horizon-base-color: rgba(163, 74, 23, 0.24);
-  --skyline-far-fill: #cbb89e;
-  --skyline-near-fill: #231c17;
+  --arrival-lockup-ink: #faf5ec;
+  --arrival-status-ink: #faf5ec;
+  --arrival-scale-ink: rgba(243, 237, 230, 0.86);
+  --arrival-pct-ink: #ffd190;
+  --sun-corona-color: rgba(240, 138, 69, 0.34);
+  --horizon-base-color: rgba(240, 138, 69, 0.28);
+  --skyline-far-fill: #1b2438;
+  --skyline-near-fill: #0d1322;
   --skyline-rim-stroke: #ffecc8;
-  --bird-fill: #241c17;
-  --flag-fill: #a33724;
-  --smoke-color: #8f745a;
-}
-
-[data-theme="light"] #arrival[data-stage="4"] .arrival-dawn-band {
-  background:
-    radial-gradient(
-      ellipse 34% 48% at 50% 100%,
-      rgba(255, 253, 248, 0.94) 0%,
-      rgba(255, 248, 236, 0.64) 48%,
-      rgba(255, 248, 236, 0) 84%
-    ),
-    radial-gradient(
-      ellipse 88% 72% at 50% 100%,
-      rgba(246, 168, 96, 0.28) 0%,
-      rgba(240, 144, 72, 0.12) 54%,
-      rgba(253, 252, 249, 0) 100%
-    );
+  --bird-fill: #0b101c;
+  --flag-fill: #a83a27;
+  --smoke-color: #ebd7be;
 }
 
 [data-theme="light"] #arrival[data-stage="4"] .arrival-horizon-line {
@@ -320,27 +305,6 @@
   }
   50% {
     transform: translate3d(0, 0, 0) skewY(-3.8deg) scaleX(0.94);
-  }
-}
-
-/* ── 2. Breathing Pharos Lighthouse Oil-Brazier Beacon ────────────────────── */
-
-#arrival .arrival-beacon-pulse {
-  transform-box: fill-box;
-  transform-origin: 50% 50%;
-  animation: eridu-beacon-breathe 4.2s ease-in-out -1.4s infinite;
-  will-change: transform, opacity;
-}
-
-@keyframes eridu-beacon-breathe {
-  0%,
-  100% {
-    opacity: 0.78;
-    transform: scale(0.92);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.12);
   }
 }
 
@@ -813,7 +777,7 @@
   min-height: var(--ctl-md, 32px);
   padding: 0 18px;
   border-radius: var(--radius-sm, 3px);
-  font: 500 13px/1 var(--font-sans, Inter, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font: 500 13px/1 var(--font-sans, Inter, system-ui, -apple-system, sans-serif);
   cursor: pointer;
   transition:
     background-color 120ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)),
@@ -842,7 +806,7 @@
   color: var(--lapis);
 }
 
-/* Beat 2 Reveal — warm sunlit wave radiating outward across the newly revealed live 3D city */
+/* Beat 2 Reveal · warm sunlit wave radiating outward across the newly revealed live 3D city */
 @keyframes eridu-first-light-fade {
   0% {
     opacity: 0.28;
@@ -901,4 +865,12 @@
   transform-origin: 0% 50%;
   transform: scaleX(var(--switch-progress, 0.15));
   transition: transform 0.16s ease-out;
+}
+
+#arrival[data-leaving] { opacity:0; transition:opacity 700ms ease-in-out; }
+#arrival .reading { width:min(92vw,700px); font-variant-numeric:tabular-nums; }
+#arrival .arrival-status { transition:color 360ms ease; }
+#arrival .arrival-beacon-pulse { animation:none; }
+@media(prefers-reduced-motion:reduce) {
+  #arrival[data-leaving] { transition:opacity 220ms ease-out; }
 }

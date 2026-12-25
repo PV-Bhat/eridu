@@ -318,11 +318,11 @@ describe("EpisodeTranscriptDrawer searchable transcript & evidence index (v12.3.
     const ep1Entries = buildEpisodeTranscriptEntries(EP1);
     expect(ep1Entries.length).toBeGreaterThanOrEqual(34);
 
-    // Search by resolved house name ("Copper") OR raw seat ("Agent-14") finds ep1.ch3.c2
+    // Search by resolved house name ("Copper") OR raw seat ("Agent-14") finds ep1.ch3.c7
     const byCopper = filterTranscriptEntries(ep1Entries, { query: "Copper" });
-    expect(byCopper.some((e) => e.id === "ep1.ch3.c2")).toBe(true);
+    expect(byCopper.some((e) => e.id === "ep1.ch3.c7")).toBe(true);
     const bySeat = filterTranscriptEntries(ep1Entries, { query: "Agent-14" });
-    expect(bySeat.some((e) => e.id === "ep1.ch3.c2")).toBe(true);
+    expect(bySeat.some((e) => e.id === "ep1.ch3.c7")).toBe(true);
 
     // Search by exact archived event ID ("d43:e93") locates the exact town hall delivery evidence chip
     const byEid = filterTranscriptEntries(ep1Entries, { query: "d43:e93" });
@@ -347,9 +347,9 @@ describe("EpisodeTranscriptDrawer searchable transcript & evidence index (v12.3.
     expect(md1).toContain("# Episode 1: The Minds Went Quiet");
     expect(md1).toContain("Open Eridu (Project ERiDU)");
     expect(md1).toContain("`astra-castle-n20-02`");
-    expect(md1).toContain("Copper gets there first.");
+    expect(md1).toContain("Copper beats everyone to the gate.");
     expect(md1).not.toContain("{Agent-14}");
-    expect(md1).toContain("> **[00:52] Moss (Agent-15, Day 2):**");
+    expect(md1).toContain("> **[00:26] Moss (Agent-15, Day 2):**");
     expect(md1).toContain("`d43:e93`");
     expect(md1).toContain("City shown as built on Day 100. After Day 100, only the score is recorded.");
     expect(md1.toLowerCase()).not.toContain("dusk");
@@ -370,7 +370,7 @@ describe("EpisodeTranscriptDrawer searchable transcript & evidence index (v12.3.
     render(
       <EpisodeTranscriptDrawer
         manifest={EP1}
-        currentTimeSec={128}
+        currentTimeSec={58}
         onSeek={onSeek}
         onOpenEvidence={onOpenEvidence}
         onCopyMarkdown={onCopyMarkdown}
@@ -386,13 +386,13 @@ describe("EpisodeTranscriptDrawer searchable transcript & evidence index (v12.3.
     expect(featured).toHaveLength(1);
     expect(featured[0]!.getAttribute("data-testid")).toBe("etd-download-md");
 
-    // Current time 128s highlights Chapter 3's active caption & evidence entries
+    // Current time 58s highlights Chapter 3's active caption & evidence entries
     expect(dom.root.querySelector('[data-testid="etd-entry-ep1.ch3.c1"]')?.getAttribute("data-active")).toBe("true");
     expect(dom.root.querySelector('[data-testid="etd-entry-ep1.ch3.e1"]')?.getAttribute("data-active")).toBe("true");
 
-    // Clicking timestamp button on ep1.ch3.c1 seeks to 126s (125 + 1)
+    // Clicking timestamp button on ep1.ch3.c1 seeks to 56.2s (56 + 0.2)
     dom.root.querySelector('[data-testid="etd-seek-ep1.ch3.c1"]')?.click();
-    expect(onSeek).toHaveBeenCalledWith(126);
+    expect(onSeek).toHaveBeenCalledWith(56.2);
 
     // Clicking Open Day 43 on ep1.ch3.e1 invokes onOpenEvidence with exact StepInsideTarget
     const ch3Ev1 = EP1.chapters[2]!.evidence[0]!;

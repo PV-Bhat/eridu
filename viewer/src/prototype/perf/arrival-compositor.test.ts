@@ -14,22 +14,8 @@ const arrivalCss = nodeFs.readFileSync(
 );
 import {
   _resetArrivalForTests,
-  SKIP_FADE_MS,
-  beginArrival,
-  finishArrival,
+  beginGameArrival, finishArrival, arrivalTrack, getArrivalEvents,
 } from "../../arrival";
-import {
-  LIGHTHOUSE_LANTERN_THRESHOLD,
-  PEAK_HOLD_SEC,
-  REDUCED_REVEAL_SEC,
-  SKYLINE_TIER_RAMP,
-  SKYLINE_TIER_THRESHOLDS,
-  SUN_MIN_EXPOSURE,
-  SUN_PEAK_EXPOSURE,
-  VEIL_REVEAL_SEC,
-  WORDMARK_FADE_SEC,
-  sunTranslateYForExposure,
-} from "../brand-intro";
 
 const ALLOWED_WAAPI_PROPS = new Set(["offset", "transform", "opacity", "easing", "composite"]);
 
@@ -307,235 +293,53 @@ function assertTransformOpacityOnly(anims: readonly MockAnimationRecord[]) {
   }
 }
 
-describe("Sprint 7 Arrival Compositor Audit — WAAPI Keyframes & Beat 2 Dissolve", () => {
-  afterEach(() => {
-    _resetArrivalForTests();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
-  it("binds all 15 moving arrival elements to transform/opacity-only 1000ms WAAPI timelines with exact choreography", () => {
-    const dom = createMockArrivalDom("current-inline-svg");
-    vi.stubGlobal("location", { search: "" });
-    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
-    vi.stubGlobal("cancelAnimationFrame", vi.fn());
-    vi.stubGlobal("window", {
-      matchMedia: () => ({ matches: false }),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    });
-    vi.stubGlobal("document", {
-      getElementById: (id: string) => (id === "arrival" ? dom.panel : null),
-      body: { appendChild: vi.fn() },
-    });
-
-    beginArrival();
-
+describe("Game arrival compositor",()=>{
+  afterEach(()=>{_resetArrivalForTests();vi.useRealTimers();vi.unstubAllGlobals();});
+  function setup(reduced=false,linear=true){
+    vi.useFakeTimers();
+    const dom=createMockArrivalDom("hoisted-html-svg");
+    let ms=0, step:FrameRequestCallback=()=>{};
+    vi.stubGlobal("document",{timeline:{get currentTime(){return ms;}},getElementById:(id:string)=>id==="arrival"?dom.panel:null});
+    vi.stubGlobal("window",{setTimeout,clearTimeout,addEventListener:vi.fn(),removeEventListener:vi.fn(),matchMedia:()=>({matches:reduced})});
+    vi.stubGlobal("CSS",{supports:()=>linear});
+    vi.stubGlobal("requestAnimationFrame",(fn:FrameRequestCallback)=>{step=fn;return 1;});
+    vi.stubGlobal("cancelAnimationFrame",vi.fn());
+    const advance=(end:number)=>{while(ms<end){const delta=Math.min(16,end-ms);ms+=delta;vi.advanceTimersByTime(delta);step(ms);}};
+    return {dom,advance};
+  }
+  it("uses sampled easing, a single replacement rig and no geometry writes",()=>{
+    const {dom,advance}=setup();
+    beginGameArrival();
     expect(dom.animations.length).toBe(ALL_LOADING_TARGETS.length);
-    expect(dom.rootStyleWrites.length).toBe(0);
-
-    const byTarget = new Map(dom.animations.map((a) => [a.target, a]));
-    for (const sel of ALL_LOADING_TARGETS) {
-      const anim = byTarget.get(sel);
-      expect(anim, `Missing WAAPI timeline for ${sel}`).toBeDefined();
-      expect(anim!.options.duration).toBe(1000);
-      expect(anim!.options.fill).toBe("both");
-      expect(anim!.options.easing).toBe("linear");
-      expect(anim!.currentTime).toBeCloseTo(50, 3);
-      expect(anim!.playbackRate).toBe(0);
-      expect(anim!.playState).toBe("running");
+    for(const a of dom.animations){
+      expect(a.options.duration).toBe(12000);
+      expect(a.options.easing?.split(",")).toHaveLength(120);
+      expect(a.playbackRate).toBe(1);
     }
-
+    advance(500);const p=window.__ERIDU_ARRIVAL__!.getProgress();
+    arrivalTrack("data",1);arrivalTrack("data",0);
+    expect(window.__ERIDU_ARRIVAL__!.getProgress()).toBe(p);
+    finishArrival();advance(516);
+    expect(dom.animations.length).toBe(ALL_LOADING_TARGETS.length);
+    advance(550);expect(dom.animations.length).toBe(2*ALL_LOADING_TARGETS.length);
     assertTransformOpacityOnly(dom.animations);
-
-    // Sun & corona exact travel percentages match brand-intro exposure math
-    const expectedSunStart = ((sunTranslateYForExposure(SUN_MIN_EXPOSURE) / 285) * 100).toFixed(4);
-    const expectedSunPeak = ((sunTranslateYForExposure(SUN_PEAK_EXPOSURE) / 285) * 100).toFixed(4);
-    expect(byTarget.get(".arrival-sun-svg")!.keyframes).toEqual([
-      { transform: `translate3d(0, ${expectedSunStart}%, 0)` },
-      { transform: `translate3d(0, ${expectedSunPeak}%, 0)` },
-    ]);
-
-    // Horizon beams animate strictly via scaleX(0 -> 1)
-    expect(byTarget.get(".arrival-horizon-line--l")!.keyframes).toEqual([
-      { transform: "scaleX(0)" },
-      { transform: "scaleX(1)" },
-    ]);
-    expect(byTarget.get(".arrival-horizon-line--r")!.keyframes).toEqual([
-      { transform: "scaleX(0)" },
-      { transform: "scaleX(1)" },
-    ]);
-
-    // Five sun rays emerge symmetrically outward: center 0.35..0.60, inner 0.50..0.75, outer 0.65..0.90
-    const rayWindows: ReadonlyArray<readonly [string, number, number]> = [
-      [".sun-ray-1", 0.65, 0.90],
-      [".sun-ray-2", 0.50, 0.75],
-      [".sun-ray-3", 0.35, 0.60],
-      [".sun-ray-4", 0.50, 0.75],
-      [".sun-ray-5", 0.65, 0.90],
-    ];
-    for (const [sel, t0, t1] of rayWindows) {
-      expect(byTarget.get(sel)!.keyframes).toEqual([
-        { offset: 0, transform: "scale(0)" },
-        { offset: t0, transform: "scale(0)" },
-        { offset: t1, transform: "scale(1)" },
-        { offset: 1, transform: "scale(1)" },
-      ]);
-    }
-
-    // Four Classical Roman skyline lit tiers sweep outward from the Sovereign Citadel
-    for (let i = 0; i < SKYLINE_TIER_THRESHOLDS.length; i++) {
-      const t0 = SKYLINE_TIER_THRESHOLDS[i]!;
-      const t1 = Math.min(1, t0 + SKYLINE_TIER_RAMP);
-      expect(byTarget.get(`#skyline-lit-${i + 1}`)!.keyframes).toEqual([
-        { offset: 0, opacity: 0 },
-        { offset: t0, opacity: 0 },
-        { offset: t1, opacity: 1 },
-        { offset: 1, opacity: 1 },
-      ]);
-    }
-
-    // Pharos Lighthouse watch-fire brazier glows gently pre-dawn and crests at LIGHTHOUSE_LANTERN_THRESHOLD -> 1.0
-    expect(byTarget.get("#skyline-lantern")!.keyframes).toEqual([
-      { offset: 0, opacity: 0.44 },
-      { offset: 0.5, opacity: 0.68 },
-      { offset: LIGHTHOUSE_LANTERN_THRESHOLD, opacity: 0.86 },
-      { offset: 1, opacity: 1 },
-    ]);
+    expect(dom.rootStyleWrites).toEqual([]);
+    advance(2199);expect(getArrivalEvents().map(e=>e.kind)).toEqual(["begin"]);
+    advance(2216);expect(window.__ERIDU_ARRIVAL__!.getProgress()).toBe(1);
+    advance(2456);expect(dom.panel.dataset.leaving).toBe("1");
+    advance(3180);expect(dom.panel.hidden).toBe(true);
+    beginGameArrival(true);finishArrival();advance(5450);expect(dom.panel.hidden).toBe(false);
+    expect(getArrivalEvents().map(e=>e.kind)).toEqual(["begin","reveal","finish","begin"]);
   });
-
-  it("gates Beat 2 dissolve behind 2 consecutive <20ms frames and runs opacity-only compositor fades", () => {
-    const dom = createMockArrivalDom("hoisted-html-svg");
-    let now = 1000;
-    let rafId = 0;
-    const rafQueue = new Map<number, FrameRequestCallback>();
-
-    vi.spyOn(performance, "now").mockImplementation(() => now);
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
-      const id = ++rafId;
-      rafQueue.set(id, cb);
-      return id;
-    });
-    vi.stubGlobal("cancelAnimationFrame", (id: number) => rafQueue.delete(id));
-    vi.stubGlobal("location", { search: "" });
-    vi.stubGlobal("window", {
-      matchMedia: () => ({ matches: false }),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    });
-    vi.stubGlobal("document", {
-      getElementById: (id: string) => (id === "arrival" ? dom.panel : null),
-      createElement: (tag: string) => ({ tagName: tag.toUpperCase(), id: "", setAttribute: vi.fn(), remove: vi.fn() }),
-      body: { appendChild: (el: Record<string, unknown>) => dom.bodyAppended.push(el) },
-    });
-
-    const stepRaf = (dtMs: number) => {
-      now += dtMs;
-      const batch = Array.from(rafQueue.entries());
-      rafQueue.clear();
-      for (const [, cb] of batch) cb(now);
-    };
-
-    const N = ALL_LOADING_TARGETS.length;
-    beginArrival();
-    expect(dom.animations.length).toBe(N);
-
-    finishArrival(false);
-    // Still gated behind waitForTwoFastFrames -> no Beat 2 dissolve animations yet
-    expect(dom.animations.length).toBe(N);
-
-    // Frame 1 (initial baseline) + Frame 2 slow (28ms >= 20ms) -> must NOT unlock Beat 2 yet
-    stepRaf(16);
-    expect(dom.animations.length).toBe(N);
-    stepRaf(28);
-    expect(dom.animations.length).toBe(N);
-
-    // 1 fast frame (16ms) -> still needs 2 consecutive fast frames
-    stepRaf(16);
-    expect(dom.animations.length).toBe(N);
-
-    // 2nd consecutive fast frame (16ms < 20ms) -> Beat 2 outward white-day wave + dissolve fires!
-    stepRaf(16);
-    const beat2Anims = dom.animations.slice(N);
-    expect(beat2Anims.length).toBe(BEAT2_DISSOLVE_TARGETS.length + 1);
-    assertTransformOpacityOnly(beat2Anims);
-
-    const beat2ByTarget = new Map(beat2Anims.map((a) => [a.target, a]));
-    const expectedPeakHoldMs = Math.round(PEAK_HOLD_SEC * 1000);
-    const expectedVeilMs = Math.round(VEIL_REVEAL_SEC * 1000);
-    const expectedLockupMs = Math.round(WORDMARK_FADE_SEC * 1000);
-
-    // Outward bright white-day expansion runs simultaneously across peakHold + veilFade
-    const dayWave = beat2ByTarget.get(".arrival-parchment-sky")!;
-    expect(dayWave).toBeDefined();
-    expect(dayWave.options.delay).toBe(0);
-    expect(dayWave.options.duration).toBe(expectedPeakHoldMs + expectedVeilMs);
-
-    const dawnOut = beat2ByTarget.get(".arrival-dawn-band")!;
-    expect(dawnOut.keyframes).toEqual([
-      { transform: "scale(0.84, 0.72)", opacity: 1 },
-      { transform: "scale(1.52, 1.32)", opacity: 0 },
-    ]);
-    expect(dawnOut.options.delay).toBe(expectedPeakHoldMs);
-    expect(dawnOut.options.duration).toBe(expectedVeilMs);
-
-    for (const sel of [
-      ".arrival-sky-night",
-      ".arrival-parchment-wrap",
-      ".arrival-skyline-wrap",
-      ".arrival-living-layer",
-      ".arrival-water",
-    ] as const) {
-      const a = beat2ByTarget.get(sel)!;
-      expect(a.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
-      expect(a.options.delay).toBe(expectedPeakHoldMs);
-      expect(a.options.duration).toBe(expectedVeilMs);
-      expect(a.options.fill).toBe("forwards");
-    }
-    for (const sel of [".arrival-sun-clip", ".arrival-horizon-wrap", ".arrival-stage", ".reading"] as const) {
-      const a = beat2ByTarget.get(sel)!;
-      expect(a.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
-      expect(a.options.delay).toBe(expectedPeakHoldMs);
-      expect(a.options.duration).toBe(expectedLockupMs);
-      expect(a.options.fill).toBe("forwards");
-    }
-
-    // Completing night-sky dissolve hides arrival cleanly
-    beat2ByTarget.get(".arrival-sky-night")!.onfinish?.();
-    expect(dom.panel.hidden).toBe(true);
-  });
-
-  it("freezes loading motion and skips Beat 2 peak hold under prefers-reduced-motion: reduce", () => {
-    const dom = createMockArrivalDom("hoisted-html-svg");
-    vi.stubGlobal("location", { search: "" });
-    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
-    vi.stubGlobal("cancelAnimationFrame", vi.fn());
-    vi.stubGlobal("window", {
-      matchMedia: () => ({ matches: true }),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    });
-    vi.stubGlobal("document", {
-      getElementById: (id: string) => (id === "arrival" ? dom.panel : null),
-      body: { appendChild: (el: Record<string, unknown>) => dom.bodyAppended.push(el) },
-    });
-
-    const N = ALL_LOADING_TARGETS.length;
-    beginArrival();
-    expect(dom.animations.length).toBe(N);
-    for (const a of dom.animations) {
-      expect(a.playState).toBe("paused");
-    }
-
-    finishArrival(false);
-    const beat2Anims = dom.animations.slice(N);
-    expect(beat2Anims.length).toBe(BEAT2_DISSOLVE_TARGETS.length);
-    for (const a of beat2Anims) {
-      expect(a.options.delay).toBe(0);
-      expect(a.options.duration).toBe(Math.round(REDUCED_REVEAL_SEC * 1000));
-    }
-    expect(dom.bodyAppended.length).toBe(0);
-    expect(SKIP_FADE_MS).toBe(220);
+  it.each([true,false])("enforces minimum and prevents early dismissal, reduced=%s",reduced=>{
+    const {dom,advance}=setup(reduced,false);
+    beginGameArrival();finishArrival();advance(500);
+    window.__ERIDU_ARRIVAL__!.dismiss();
+    expect(dom.panel.hidden).toBe(false);
+    expect(dom.animations[0]!.currentTime).toBe(reduced?1000:window.__ERIDU_ARRIVAL__!.getProgress()*1000);
+    advance(2199);expect(getArrivalEvents()).toHaveLength(1);
+    advance(2230);expect(getArrivalEvents()[1]?.kind).toBe("reveal");
+    advance(reduced?2710:3180);expect(dom.panel.hidden).toBe(true);
   });
 });
 
@@ -614,13 +418,13 @@ describe("Sprint 7 Arrival SVG Hoist Contract & Zero-Paint-Stall Hygiene", () =>
       expect(rec.requiresHoistForEdgeCompositor).toBe(false);
     }
 
-    // Confirm real `beginArrival()` binds identically onto hoisted HTML-level `<svg>` elements with 0 JS changes
+    // Confirm real `beginGameArrival()` binds identically onto hoisted HTML-level `<svg>` elements with 0 JS changes
     const hoistedDom = createMockArrivalDom("hoisted-html-svg");
     vi.stubGlobal("location", { search: "" });
     vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
     vi.stubGlobal("cancelAnimationFrame", vi.fn());
     vi.stubGlobal("window", {
-      matchMedia: () => ({ matches: false }),
+      setTimeout, clearTimeout, matchMedia: () => ({ matches: false }),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     });
@@ -629,7 +433,7 @@ describe("Sprint 7 Arrival SVG Hoist Contract & Zero-Paint-Stall Hygiene", () =>
       body: { appendChild: vi.fn() },
     });
 
-    beginArrival();
+    beginGameArrival();
     expect(hoistedDom.animations.length).toBe(ALL_LOADING_TARGETS.length);
     for (const sel of HOIST_CANDIDATE_TARGETS) {
       const rec = hoistedDom.animations.find((a) => a.target === sel);
@@ -660,13 +464,13 @@ describe("Sprint 7 Arrival SVG Hoist Contract & Zero-Paint-Stall Hygiene", () =>
     expect(indexHtml).toContain('class="arrival-flags"');
     expect(indexHtml).toContain('class="arrival-smoke-puff');
     expect(indexHtml).toContain('class="arrival-water-glint"');
-    expect(indexHtml).toContain('class="arrival-pct"');
+    expect(indexHtml).not.toContain('class="arrival-pct"');
     expect(indexHtml).toContain('class="arrival-scale"');
     expect(indexHtml).toContain('top:var(--horizon-y)');
     expect(indexHtml).not.toContain("arrival-horizon-pct");
     expect(arrivalCss).toContain("@keyframes eridu-bird-arc-left");
     expect(arrivalCss).toContain("@keyframes eridu-flag-sway-a");
-    expect(arrivalCss).toContain("@keyframes eridu-beacon-breathe");
+    expect(arrivalCss).not.toContain("@keyframes eridu-beacon-breathe");
     expect(arrivalCss).toContain("@keyframes eridu-smoke-drift");
     expect(arrivalCss).toContain("prefers-reduced-motion: reduce");
 

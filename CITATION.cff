@@ -1,23 +1,39 @@
 cff-version: 1.2.0
-title: "Project ERiDU v11: Multi-Agent Civilization Observatory and Autonomous Economic Machines"
-message: "If you use Project ERiDU, its benchmark corpus, or the 3D Observatory in your research, please cite it using these metadata."
+title: "Project ERiDU / Open ERiDU (v11.2): Headcount Bench and 3D Observatory for Multi-Agent Economic Scaling"
+message: "If you use Project ERiDU, Open ERiDU, Headcount Bench, its benchmark corpus, or the 3D Observatory in your research, please cite it using these metadata."
 type: software
+repository-code: "https://github.com/PV-Bhat/Eridu"
+url: "https://pruthvibhat.com/openeridu/"
 authors:
   - family-names: Bhat
     given-names: Pruthvi
     email: pruthvi.bhat2002@gmail.com
     affiliation: Technical University of Denmark (DTU)
-version: "11.1.0"
-date-released: "2026-12-01"
+version: "11.2.0"
+date-released: "2026-12-24"
 license: MIT
 keywords:
   - multi-agent systems
-  - swarm intelligence
+  - Headcount Bench
+  - collective scaling
+  - growth-rate retention
+  - institutional persistence
+  - horizon counterfactuals
   - autonomous economic machines
-  - LLM scaling benchmark
   - interactive 3D observatory
 abstract: >-
-  Project ERiDU v11 is an open research testbed and interactive 3D civilization
-  observatory for studying multi-agent LLM swarm scaling (N = 1, 3, 5, 10, 20),
-  emergent division of labor, institutional E-10 policy code reuse, and
-  post-agent autonomous economic machines (Days 100 to 400 under zero LLM calls).
+  Open ERiDU (Project ERiDU v11.2) is an open multi-agent economic testbed,
+  Headcount Bench prototype, and interactive 3D civilization observatory for
+  measuring horizon-dependent collective scaling (N = 1, 2, 3, 5, 10, 20),
+  growth-rate retention, executable E-10 policy reuse, and zero-inference
+  Act II institutional persistence (Days 101 to 400 under exact accounting
+  and horizon counterfactuals).
+preferred-citation:
+  type: article
+  title: "When the Minds Go Quiet: Horizon-Dependent Collective Scaling and Counterfactual Institutional Persistence in Multi-Agent LLM Economies"
+  authors:
+    - family-names: Bhat
+      given-names: Pruthvi
+      affiliation: Technical University of Denmark (DTU)
+  year: 2026
+  month: 12

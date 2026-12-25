@@ -146,7 +146,7 @@ export function buildRegimeEntries(
       labName: brand.labName,
       labShort: brand.labShort,
       agents,
-      seed: (r.seed ?? "").trim() || "—",
+      seed: (r.seed ?? "").trim() || "n/a",
       framing: r.prompt_framing === "contrib" ? "contrib" : "standard",
       d100Score: af.d100Score,
       lastScore: af.lastScore,
@@ -213,13 +213,13 @@ export function filterAndSortRegimeEntries(
 }
 
 export function formatRegimeMultiple(multiple: number): string {
-  if (!Number.isFinite(multiple)) return "—";
+  if (!Number.isFinite(multiple)) return "n/a";
   return multiple >= 100 ? `${multiple.toFixed(1)}×` : `${multiple.toFixed(2)}×`;
 }
 
 export function formatAccelRatio(accelRatio: number | null, stallVerified: boolean): string {
   if (accelRatio === null || !Number.isFinite(accelRatio)) {
-    return stallVerified ? "Stopped" : "—";
+    return stallVerified ? "Stopped" : "n/a";
   }
   return `${accelRatio.toFixed(2)}×`;
 }

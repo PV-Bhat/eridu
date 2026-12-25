@@ -1,7 +1,7 @@
 /* ============================================================================
- * Project ERiDU — Archival Atlas Design System Tokens & shadcn Primitives
+ * Project ERiDU · Archival Atlas Design System Tokens & shadcn Primitives
  * Authoritative specification: /DESIGN.md
- * Style reference: shadcn/ui (lyra × sera) — crisp 2–4px architectural corners,
+ * Style reference: shadcn/ui (lyra × sera) · crisp 2 to 4px architectural corners,
  * editorial serif + crisp sans + tabular mono, warm archival cotton parchment
  * default with Nocturnal Folio [data-theme="dark"] counterpart.
  * Zero blinking dots · Zero 999px pills · Zero neon glow · Zero card soup.
@@ -25,11 +25,11 @@
   --atlas-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='p'><feTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.34  0 0 0 0 0.26  0 0 0 0 0.15  0 0 0 0.032 0'/></filter><rect width='220' height='220' filter='url(%23p)'/></svg>");
 
   /* --- Typography --- */
-  --font-serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Newsreader", serif;
+  --font-sans: "Inter", sans-serif;
   --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
 
-  /* --- Architectural Radius Scale (lyra × sera — hard cap 6px, zero 999px pills) --- */
+  /* --- Architectural Radius Scale (lyra × sera · hard cap 6px, zero 999px pills) --- */
   --radius-none: 0px;
   --radius-xs: 2px;
   --radius-sm: 3px;
@@ -64,8 +64,11 @@
   --ease-atlas: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* The last selector keeps the lens menu, legend and roster (with their .obl readouts) dark whenever
+   either <html> or the shell is dark, even if the panel's own data-theme attribute still says light. */
 [data-theme="dark"],
-.obs-shell[data-screen][data-theme="dark"] {
+.obs-shell[data-screen][data-theme="dark"],
+:is(:root, .obs-shell)[data-theme="dark"] :is(.eridu-expanding-dock, .eridu-south-legend, .obs-legend-body, .ui-agents-roster) {
   color-scheme: dark;
 
   --bg: #121826;
@@ -104,7 +107,8 @@
   --west-legend-h: 0px;
 }
 
-:root, [data-theme="light"], [data-theme="dark"] {
+:root, [data-theme="light"], [data-theme="dark"],
+:is(:root, .obs-shell)[data-theme="dark"] :is(.eridu-expanding-dock, .eridu-south-legend, .obs-legend-body, .ui-agents-roster) {
   --background: var(--bg);
   --foreground: var(--ink);
   --card: var(--surface);
@@ -318,7 +322,7 @@
   align-self: center;
 }
 
-/* Tabs (Underline Cartographic Style — zero bordered pill clutter) */
+/* Tabs (Underline Cartographic Style · zero bordered pill clutter) */
 .ui-tabs-list {
   display: flex;
   align-items: stretch;
@@ -410,7 +414,7 @@
   color: var(--accent-warm);
 }
 
-/* Badge (Sharp 2px archival stamp — NEVER 999px bubble pills) */
+/* Badge (Sharp 2px archival stamp · NEVER 999px bubble pills) */
 .ui-badge {
   display: inline-flex;
   align-items: center;

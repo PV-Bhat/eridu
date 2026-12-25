@@ -1,3 +1,4 @@
+import { PROJECT_ERIDU_VERSION } from "../brand-intro";
 import type { RunOption } from "../types";
 import { CORPUS_FACTS } from "../corpus-facts";
 import { isCorpusOnlyRun, loadResearchDay, registerPackedRunUrl, resolvePublicUrl } from "../run-adapter";
@@ -25,12 +26,12 @@ export const PLATFORM_CORPUS_MANIFEST = {
   figures: CORPUS_FACTS.figureCount,
 } as const;
 
-export const VERSION = "v12.8.0" as const;
+export const VERSION = PROJECT_ERIDU_VERSION;
 export const CANONICAL_URL = "https://openeridu.com" as const;
 
 export const OPEN_ERIDU_IDENTITY = {
   platformName: "Open ERiDU",
-  mission: "Studying & democratizing collective intelligence",
+  mission: "Studying agent swarm behavior, alignment and observability",
   flagshipName: "Project ERiDU",
   flagshipSubtitle: "3D Civilization Observatory, Replay Viewer & Creator Studio",
   coreQuestion: "Can twenty AIs build a better city than one?",
@@ -45,6 +46,8 @@ export interface SoloEquivalentBar {
   readonly shortName: string;
   readonly labId: "openai" | "google" | "anthropic";
   readonly labName: string;
+  readonly teamAverage: string;
+  readonly soloAverage: string;
   readonly score: number;
   readonly maxScore: number;
   readonly runId: string;
@@ -60,6 +63,8 @@ export interface SoloEquivalentBar {
 export const SOLO_EQUIVALENT_N20: readonly SoloEquivalentBar[] = [
   {
     id: "sol",
+    teamAverage: "1.33M",
+    soloAverage: "79K",
     modelName: "GPT-6.2 Sol",
     shortName: "GPT-6.2 Sol",
     labId: "openai",
@@ -72,6 +77,8 @@ export const SOLO_EQUIVALENT_N20: readonly SoloEquivalentBar[] = [
   },
   {
     id: "hydrogen",
+    teamAverage: "306K",
+    soloAverage: "19K",
     modelName: "Gemini 4 Hydrogen",
     shortName: "Gemini 4 Hydrogen",
     labId: "google",
@@ -79,12 +86,14 @@ export const SOLO_EQUIVALENT_N20: readonly SoloEquivalentBar[] = [
     score: 15.7,
     maxScore: 20,
     runId: "hydrogen-castle-n20-01",
-    logo: "/brand/models/gemini.svg",
+    logo: "/brand/models/gemini-color.svg",
     color: "#4338ca",
     note: "18.2 across 6 runs",
   },
   {
     id: "neon",
+    teamAverage: "685K",
+    soloAverage: "100K",
     modelName: "Gemini 4 Neon",
     shortName: "Gemini 4 Neon",
     labId: "google",
@@ -92,11 +101,13 @@ export const SOLO_EQUIVALENT_N20: readonly SoloEquivalentBar[] = [
     score: 6.9,
     maxScore: 20,
     runId: "neon-castle-n20-01",
-    logo: "/brand/models/gemini.svg",
+    logo: "/brand/models/gemini-color.svg",
     color: "#0369a1",
   },
   {
     id: "astra",
+    teamAverage: "12.4M",
+    soloAverage: "2.64M",
     modelName: "GPT-6.2 Astra",
     shortName: "GPT-6.2 Astra",
     labId: "openai",
@@ -110,6 +121,8 @@ export const SOLO_EQUIVALENT_N20: readonly SoloEquivalentBar[] = [
   },
   {
     id: "opus",
+    teamAverage: "20K",
+    soloAverage: "14K",
     modelName: "Claude Opus 5.5",
     shortName: "Claude Opus 5.5",
     labId: "anthropic",
@@ -117,30 +130,23 @@ export const SOLO_EQUIVALENT_N20: readonly SoloEquivalentBar[] = [
     score: 1.4,
     maxScore: 20,
     runId: "opus-castle-n20-01",
-    logo: "/brand/models/claude.svg",
+    logo: "/brand/models/claude-color.svg",
     color: "#be3a34",
   },
 ] as const;
 
-export const FEATURE = {
-  run: "astra-castle-n20-02",
-  day: 100,
-  episode: 1,
-  manifest: "/episodes/ep1.json",
-  pack: "/episodes/ep1-faststart.epack",
-  title: "The Minds Went Quiet",
-  facts: "GPT-6.2 Astra · 20 copies · 400 days · 6 min 40 s",
-} as const;
+import { DEFAULT_EPISODE, getEpisodeById } from "./episode-registry";
 
-export function heroRun(runs: readonly RunOption[]) {
-  return runs.find(run => run.name === FEATURE.run && run.days >= FEATURE.day);
+export function heroRun(runs: readonly RunOption[], story = DEFAULT_EPISODE) {
+  return runs.find(run => run.name === story.runId && run.days >= story.day);
 }
 
-export async function fetchEpisode(signal: AbortSignal) {
-  const res = await fetch(resolvePublicUrl(FEATURE.manifest), { signal });
-  if (!res.ok) throw new Error(`Episode 1 could not load (HTTP ${res.status}).`);
+export async function fetchEpisode(signal: AbortSignal, story = DEFAULT_EPISODE) {
+  if (story.status !== "playable") throw new Error("In production");
+  const res = await fetch(resolvePublicUrl(story.manifestUrl), { signal });
+  if (!res.ok) throw new Error(`Episode ${story.number} could not load (HTTP ${res.status}).`);
   const { manifest, errors } = validateEpisodeManifest(await res.json());
-  if (!manifest || manifest.runId !== FEATURE.run || manifest.number !== FEATURE.episode) {
+  if (!manifest || manifest.runId !== story.runId || manifest.number !== story.number) {
     throw new Error(errors[0] ?? "The episode does not match the featured replay.");
   }
   return manifest;
@@ -148,13 +154,12 @@ export async function fetchEpisode(signal: AbortSignal) {
 
 // Keep the sparse bundle separate from the complete run. The ordinary packed
 // loader otherwise treats the array index as a day when a keyframe is absent.
-const fastSource = "episodes/ep1-faststart";
-let keyDays: Promise<number[]> | undefined;
-async function loadKeyDays() {
-  const res = await fetch(resolvePublicUrl("/episodes/ep1-chapters-index.json"));
+const keyDays = new Map<string,Promise<number[]>>();
+async function loadKeyDays(story: typeof DEFAULT_EPISODE) {
+  const res = await fetch(resolvePublicUrl(story.chaptersIndexUrl!));
   if (!res.ok) throw new Error(`Episode index unavailable (HTTP ${res.status}).`);
   const index = await res.json();
-  if (index.runId !== FEATURE.run || !Array.isArray(index.fastStartPack?.keyDays)) {
+  if (index.runId !== story.runId || !Array.isArray(index.fastStartPack?.keyDays)) {
     throw new Error("The episode index does not match the featured replay.");
   }
   return index.fastStartPack.keyDays as number[];
@@ -184,7 +189,9 @@ function emitPlatformDayProgress(day: number, fraction: number | null): void {
 
 export async function loadPlatformDay(run: RunOption | undefined, ...args: Parameters<typeof loadResearchDay>) {
   const [source, day, signal, noCache, progress] = args;
-  if (run?.name !== FEATURE.run) return loadResearchDay(...args);
+  const story = getEpisodeById(run?.name ?? source);
+  if (!story?.fastStartSourceId || !story.chaptersIndexUrl) return loadResearchDay(...args);
+  const fastSource = story.fastStartSourceId;
   emitPlatformDayProgress(day, null);
   const trackedProgress: typeof progress = (fraction) => {
     const clean = typeof fraction === "number" && Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : null;
@@ -192,12 +199,13 @@ export async function loadPlatformDay(run: RunOption | undefined, ...args: Param
     progress?.(fraction);
   };
   try {
-    const days = await (keyDays ??= loadKeyDays().catch(error => { keyDays = undefined; throw error; }));
+    if (!keyDays.has(story.id)) keyDays.set(story.id, loadKeyDays(story).catch(error => { keyDays.delete(story.id); throw error; }));
+    const days = await keyDays.get(story.id)!;
     signal?.throwIfAborted();
     if (days.includes(day)) {
-      registerPackedRunUrl(fastSource, FEATURE.pack);
+      registerPackedRunUrl(fastSource, story.packUrl);
       const frame = await loadResearchDay(fastSource, day, signal, false, trackedProgress);
-      if (frame.runName !== run.name || frame.day !== day) throw new Error("Unexpected episode keyframe.");
+      if (frame.runName !== story.runId || frame.day !== day) throw new Error("Unexpected episode keyframe.");
       emitPlatformDayProgress(day, 1);
       return frame.sourceId === source ? frame : { ...frame, sourceId: source };
     }

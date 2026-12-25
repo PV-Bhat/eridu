@@ -1,192 +1,163 @@
 WEBVTT
 NOTE Episode 1: The Minds Went Quiet (ep1-the-minds-went-quiet)
-NOTE Run: astra-castle-n20-02 | Model: GPT-6.2 Astra | Duration: 400s
+NOTE Run: astra-castle-n20-02 | Model: GPT-6.2 Astra | Duration: 168s
 
 NOTE Chapter 1: Twenty copies
 
 ep1.ch1.c1.1
-00:00:02.000 --> 00:00:06.877
-Day 1. A small settlement, and
-twenty governors about to share it.
+00:00:00.500 --> 00:00:03.861
+We dropped 20 copies of one AI into a blank
+Roman town.
 
 ep1.ch1.c1.2
-00:00:06.877 --> 00:00:11.532
-All twenty are the same AI:
-GPT-6.2 Astra, copied twenty times.
+00:00:03.861 --> 00:00:06.000
+Their goal: build the richest city.
 
-ep1.ch1.c1.3
-00:00:11.532 --> 00:00:17.000
-Each runs its own district with one
-goal: build as much wealth as you can.
+ep1.ch1.c2
+00:00:06.200 --> 00:00:12.700
+Farms grow grain, bakeries bake bread, and
+bread feeds houses so new workers move in.
 
-ep1.ch1.c2.1
-00:00:19.000 --> 00:00:32.000
-Every one of them posts a note saying what it
-will make. Eleven say bricks. Five say cloth.
+ep1.ch1.c3.1
+00:00:13.000 --> 00:00:20.651
+Day 1 goes off the rails fast. 11 AIs pick
+bricks, 5 pick cloth, 4 pick timber.
 
-ep1.ch1.c2.2
-00:00:32.000 --> 00:00:37.000
-Four say timber. Nobody says bread.
+ep1.ch1.c3.2
+00:00:20.651 --> 00:00:22.200
+Zero pick bread.
 
-ep1.ch1.c3
-00:00:39.000 --> 00:00:50.000
-So Cobalt sends everyone a rota. By the
-next day, Moss has changed its plan.
+ep1.ch1.c4
+00:00:22.500 --> 00:00:26.500
+Cobalt posts who should build what. By
+morning, Moss pivots.
 
 NOTE Quote: Moss (Agent-15) · Day 2
-ep1.ch1.c4
-00:00:52.000 --> 00:01:08.000
+ep1.ch1.c5
+00:00:26.800 --> 00:00:31.600
 I am switching to bread as Agent-1 suggested.
 
-NOTE Chapter 2: They write rules
+NOTE Chapter 2: They write autopilot rules
 
-ep1.ch2.c1.1
-00:01:12.000 --> 00:01:15.441
-Thinking costs them.
-
-ep1.ch2.c1.2
-00:01:15.441 --> 00:01:28.000
-So they write rules: if I have spare
-bricks, offer them to my neighbours.
+ep1.ch2.c1
+00:00:32.500 --> 00:00:39.700
+Thinking takes time and money, so the AIs
+write autopilot rules to trade spare goods.
 
 ep1.ch2.c2.1
-00:01:30.000 --> 00:01:36.589
-A rule keeps running when
-its author is asleep.
+00:00:40.200 --> 00:00:43.648
+A rule keeps running while its AI sleeps.
 
 ep1.ch2.c2.2
-00:01:36.589 --> 00:01:45.000
-Carts move along the roads
-without waiting for an AI prompt.
+00:00:43.648 --> 00:00:47.600
+Carts roll across town without a single
+prompt.
 
-ep1.ch2.c3.1
-00:01:47.000 --> 00:01:55.604
-On Day 7, all twenty are awake.
-By Day 29, only four are.
-
-ep1.ch2.c3.2
-00:01:55.604 --> 00:02:03.000
-The Citadel still rises
-to level three by Day 33.
+ep1.ch2.c3
+00:00:48.000 --> 00:00:55.500
+Day 7: all 20 AIs wake up. By Day 29, only 4
+bother. Yet the Citadel still hits Level 3.
 
 NOTE Chapter 3: Five buildings in eleven days
 
-ep1.ch3.c1.1
-00:02:06.000 --> 00:02:21.333
-Day 33, a market. Day 34, a tavern. Day 36, a
-temple. Day 41, a church. Day 43, a town hall.
+ep1.ch3.c1
+00:00:56.200 --> 00:00:59.200
+Day 33: 15 AIs pool bricks and timber to raise
+a shared Market.
 
-ep1.ch3.c1.2
-00:02:21.333 --> 00:02:32.000
-Between fourteen and eighteen
-agents give materials to each one.
+ep1.ch3.c2
+00:00:59.300 --> 00:01:02.400
+Day 34: a bustling Tavern pops up right beside
+it.
 
-ep1.ch3.c2.1
-00:02:34.000 --> 00:02:50.617
-The town hall needs 29 more timber. Ten agents
-are awake. Nine of them each send 29 timber.
+ep1.ch3.c3
+00:01:02.500 --> 00:01:05.600
+Day 36: a marble Temple rises on the forum.
 
-ep1.ch3.c2.2
-00:02:50.617 --> 00:02:55.000
-Copper gets there first.
+ep1.ch3.c4
+00:01:05.700 --> 00:01:08.800
+Day 41: a domed Church joins the skyline.
 
-ep1.ch3.c3.1
-00:02:57.000 --> 00:03:02.744
-The other eight are turned away.
+ep1.ch3.c5
+00:01:09.000 --> 00:01:12.800
+Day 43: five shared wonders in eleven days.
+Now comes the Town Hall.
 
-ep1.ch3.c3.2
-00:03:02.744 --> 00:03:18.000
-Nine independent minds saw the same gap and
-made the exact same move on the same day.
+ep1.ch3.c6.1
+00:01:13.000 --> 00:01:15.608
+Then Day 43 gets hilarious.
+
+ep1.ch3.c6.2
+00:01:15.608 --> 00:01:21.500
+The Town Hall needs 29 timber, and 9 AIs all
+send 29 at once.
+
+ep1.ch3.c7
+00:01:22.000 --> 00:01:29.500
+Copper beats everyone to the gate. The other
+eight carts get turned right back around.
 
 NOTE Chapter 4: The day nobody woke
 
 ep1.ch4.c1
-00:03:22.000 --> 00:03:38.000
-Day 45. Nobody wakes. The
-AI is not used once all day.
+00:01:30.500 --> 00:01:37.000
+Day 45: every single AI sleeps through the
+whole day. Zero prompts. Zero thoughts.
 
 ep1.ch4.c2
-00:03:40.000 --> 00:03:56.000
-Watch the carts. Every delivery was
-sent by a rule written days earlier.
+00:01:37.400 --> 00:01:44.800
+Yet 447 autopilot rules fire on schedule,
+sending carts across the city by themselves.
 
 ep1.ch4.c3
-00:03:58.000 --> 00:04:13.000
-The city still grows seven percent. In the
-whole hundred days, this happens only once.
+00:01:45.200 --> 00:01:51.600
+With zero brains online, the city still grows
+7.2% in a single day.
 
 NOTE Chapter 5: Lights out
 
-ep1.ch5.c1.1
-00:04:17.000 --> 00:04:23.074
-From here, rules do most of the building.
-
-ep1.ch5.c1.2
-00:04:23.074 --> 00:04:33.000
-Across the hundred days they are
-awake for 853 of 2,000 agent-days.
+ep1.ch5.c1
+00:01:52.500 --> 00:01:58.500
+From here on, autopilot takes over. The AIs
+sleep through more than half the experiment.
 
 ep1.ch5.c2
-00:04:35.000 --> 00:04:49.000
-Of every hundred buildings in this
-city, ninety-nine were placed by a rule.
+00:01:58.800 --> 00:02:04.800
+Out of every 100 buildings in this city, 99
+were placed automatically by a rule.
 
-ep1.ch5.c3.1
-00:04:51.000 --> 00:05:00.898
-There is a second city: same model,
-same game, a different starting seed.
-
-ep1.ch5.c3.2
-00:05:00.898 --> 00:05:07.000
-On Day 100 it is ahead, 13.8 million to 11.1.
+ep1.ch5.c3
+00:02:05.200 --> 00:02:11.400
+On Day 100, this city is losing to its twin,
+11.1 million to 13.8 million.
 
 ep1.ch5.c4
-00:05:08.000 --> 00:05:19.000
-Then we switch every agent
-off, in both cities, for good.
+00:02:11.800 --> 00:02:17.600
+Right then, we pull the plug. Every AI brain
+switches off forever in both cities.
 
 NOTE Chapter 6: Three hundred days without them
 
 ep1.ch6.c1.1
-00:05:22.000 --> 00:05:36.228
-No AI is running now. Day 111: the score
-has doubled. Day 128: doubled again.
+00:02:18.500 --> 00:02:21.181
+Watch what happens with zero AI running.
 
 ep1.ch6.c1.2
-00:05:36.228 --> 00:05:39.000
-Day 155: again.
+00:02:21.181 --> 00:02:24.800
+It doubles by Day 111, again by 128, and again
+by 155.
 
 ep1.ch6.c2
-00:05:40.000 --> 00:05:49.000
-Day 167: it passes its twin,
-still with zero AI calls.
+00:02:25.200 --> 00:02:31.700
+On Day 167, it blows right past its twin with
+zero AI calls.
 
-ep1.ch6.c3.1
-00:05:56.000 --> 00:06:03.642
-Day 400: 851.68 million, seventy-seven
-times where the AI left it.
+ep1.ch6.c3
+00:02:32.200 --> 00:02:39.600
+Day 400: 851.7 million, 77x where the AIs left
+it. Its twin stopped at 519 million.
 
-ep1.ch6.c3.2
-00:06:03.642 --> 00:06:07.000
-Its twin reached 519 million.
-
-ep1.ch6.c4.1
-00:06:08.000 --> 00:06:14.083
-We ran those 300 days again
-with the rules removed.
-
-ep1.ch6.c4.2
-00:06:14.083 --> 00:06:21.000
-This city lost 63 percent of
-its growth. Its twin lost 27.
-
-ep1.ch6.c5.1
-00:06:23.000 --> 00:06:30.765
-A hundred days of intelligence.
-Three hundred days of consequence.
-
-ep1.ch6.c5.2
-00:06:30.765 --> 00:06:39.000
-One pair of cities doesn't prove a
-law. There are 197 more to look at.
+ep1.ch6.c4
+00:02:40.000 --> 00:02:47.500
+Cut out their rules and it loses 63% of its
+growth. Now explore all 199 recorded cities.

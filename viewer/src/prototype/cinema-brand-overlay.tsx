@@ -46,7 +46,7 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
     <svg
       viewBox={`0 ${BRAND_LOGO_VIEWBOX.minY} ${BRAND_LOGO_VIEWBOX.width} ${BRAND_LOGO_VIEWBOX.height}`}
       role="img"
-      aria-label="Project ERiDU v12.8.0"
+      aria-label={`Project ERiDU ${PROJECT_ERIDU_VERSION}`}
       style="display:block;width:100%;height:auto;overflow:visible;"
     >
       <defs>
@@ -116,7 +116,7 @@ export function CinemaBrandOverlay({ brand }: { brand: CinemaBrandOverlayState }
       {opts.showVersion && (
         <g
           data-version={PROJECT_ERIDU_VERSION}
-          data-full-version="v12.8.0"
+          data-full-version={PROJECT_ERIDU_VERSION}
           fill="none"
           stroke="#f3ede6"
           stroke-width="3.2"

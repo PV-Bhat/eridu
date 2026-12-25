@@ -1,0 +1,201 @@
+# Headcount Bench: Full Benchmark Reference
+
+> Canonical URL: https://openeridu.com/
+> Lab: Open ERiDU · Open 3D environment: Project ERiDU · Evaluation suite: Headcount Bench
+> Mission: study agent swarm behavior, collective intelligence, swarm alignment, interpretability, observability and proliferation of authority as swarms scale
+> Release: v12.9.0 · Figures as of 2026-12-23
+> Downloadable corpus schema: `eridu-v11-corpus-2.0` (frozen 2026-12-13)
+
+---
+
+## 1. Benchmark Brief (Kaggle, frontier labs, academic use)
+
+**Question.** Can twenty AIs build a better city than one?
+
+**Task.** Copies of one AI model share a deterministic Roman coastal economy with finite labor and goods, a public message board, direct trade and a programmable policy engine. Team sizes run from N=1 (solo control) to N=20.
+
+**Two acts.**
+
+1. **Days 1 to 100, active AI.** Agents wake, build, trade, talk and write automation policies.
+2. **Days 101 to 400, zero AI.** Every model is switched off on Day 100. Only the written policies and the economy keep running. The record for these days is the score; 3D buildings stay as built on Day 100.
+
+**What is scored.** City score at a given day. The benchmark compares a team of N with N soloists, so it isolates what working together adds or costs.
+
+**Metrics.**
+
+| Metric | Definition | Parity |
+|---|---|---:|
+| Solo equivalents | Mean Day 100 score of an N=20 team / mean Day 100 score of one soloist, on matched seeds 1 and 2 | 20 |
+| Growth-rate retention | r_team / r_solo over Days 50 to 100 | 1.0 |
+| Swarm synergy S(10, D40) | Team of 10 against 10 soloists at Day 40 | 1.0x |
+| Solo wealth | Mean Day 100 score of one agent working alone | n/a |
+
+**Reproduce.**
+
+```bash
+pip install project-eridu
+eridu play --demo
+```
+
+Source: https://github.com/PV-Bhat/Eridu
+
+---
+
+## 2. Scope
+
+| Item | Value |
+|---|---:|
+| Audited trajectories | 304 |
+| Frontier runs, 100 days | 264 |
+| Stage B compact 9B runs | 40 |
+| Models | 12 |
+| Labs | 4 (OpenAI, Google DeepMind, Anthropic, Thinking Machines) |
+| Interactive 3D cities in Project ERiDU | 199 |
+
+The downloadable corpus holds the 199 interactive cities: 149 standard and 50 cooperative-prompt runs across 9 models, with 179 recorded 300-day continuations. The open-weight SmolSwarm-9B, Gemini 4 Helium and Claude Opus 5.6 are part of the 304 audited trajectories and are not in that file.
+
+---
+
+## 3. Leaderboard
+
+`n/r` means not reported in this release.
+
+| Model | Lab | Retention, D50 to D100 | Solo equivalents, N=20, D100 | S(10, D40) | Solo wealth, D100 |
+|---|---|---:|---:|---:|---:|
+| Gemini 4 Hydrogen | Google DeepMind | 0.93 | 15.7 / 20 | 1.114x | 19K |
+| Gemini 4 Helium | Google DeepMind | 0.91 | n/r | 1.353x | 29.8K |
+| GPT-6.2 Sol | OpenAI | 0.85 | 16.8 / 20 | 1.592x | 79K |
+| Gemini 4 Neon | Google DeepMind | 0.81 | 6.9 / 20 | 0.947x | 100K |
+| Claude Fable 5.2 (cooperative prompt) | Anthropic | 0.69 | n/r | 0.814x | 62K (one run) |
+| GPT-6.2 Astra | OpenAI | 0.65 | 4.7 / 20 | 0.561x | 2.64M |
+| Claude Opus 5.5 | Anthropic | 0.64 | 1.4 / 20 | 0.298x | 14K |
+| Claude Opus 5.6 | Anthropic | 0.61 | n/r | 0.599x | 4.02M |
+| SmolSwarm-9B | Open-weight 9B | n/r | n/r | n/r | n/r (see Stage B) |
+
+---
+
+## 4. Findings
+
+### 4.1 Swarm scaling
+
+- 0 of 5 matched N=20 averages reach solo parity at Day 100. Each average uses two N=20 cities and ten solo runs on the same two seeds.
+- One single city did beat parity: `hydrogen-castle-n20-06` at 22.0 of 20. The mean over all six Hydrogen N=20 runs is 18.2 of 20.
+
+### 4.2 Horizon crossover, Day 40 to Day 100
+
+- Teams of 10 are above 1.0x solo parity at Day 40 for GPT-6.2 Sol (1.592x), Gemini 4 Helium (1.353x) and Gemini 4 Hydrogen (1.114x).
+- Helium is the only model that stays above 1.0x under both wake (1.125x) and output-token (1.381x) normalization.
+- Compounding decay then leaves every matched N=20 mean below 20 of 20 by Day 100. The Day 40 and Day 100 figures use different team sizes.
+
+### 4.3 Strong soloists, weak teams
+
+- Solo wealth and growth-rate retention correlate negatively: r = -0.4647.
+- Claude Opus 5.6 earns 4.02M alone, 288x Claude Opus 5.5 at 14K, and retains 0.61 against 0.64.
+- Gemini 4 Hydrogen (0.93) and Gemini 4 Helium (0.91) lead collective retention.
+
+### 4.4 The deadline constant
+
+- Strict gate, acceleration ratio of 1.3 or more: 6 of the 12 accelerating cities pass as recorded, and 0 of 12 pass with `days_left` set to 0.
+- With `days_left` set to 0, Day 400 scores across the 12 cities fall by 23.9% to 97.2% (median 57.0%).
+- The absolute guard `day < 99` equals the relative guard `days_left > 1`.
+- Neutralizing `day < 99` in `opus56-solo` unlocks +94,015 buildings (36.24x).
+
+### 4.5 Opus 5.6 N=5 Shapley concentration
+
+- City total 194.9M, with +150.54M of software value.
+- 98.61% sits with 2 of 5 agents: Agent 4 (65.87%) and Agent 2 (32.74%), through a +136.96M Guild Hall x Horizon interaction.
+
+### 4.6 The code-reuse wall
+
+- Voluntary foreign policy imports: 0 of 3,485 across 18 unguided runs, with 0 inspections. Guided runs: 70 of 164.
+- Blind unadapted grafting destroys wealth in 61.5% of cases (16 of 26), raises it in 0 of 26, median -1.69%.
+
+### 4.7 Temporal institutionalization (69 runs)
+
+| Channel | Early share | Late share |
+|---|---:|---:|
+| Talk | 55% | 6% |
+| Policy Web | 28% | 58% |
+| AutoTrade | 17% | 39% |
+
+### 4.8 Compact 9B transfer (Stage B, 40 runs)
+
+- SmolSwarm-9B cuts output tokens by 42.7% (p = 0.00195) and lifts score per 1,000 output tokens 1.686x, on 10 of 10 seeds.
+- 36 of 40 compact runs still trail empty passive replies.
+
+---
+
+## 5. After Day 100: 179 Continuations
+
+| Regime | Cities |
+|---|---:|
+| Accelerating | 12 |
+| Near-linear | 136 |
+| Decelerating | 26 |
+| Stalled | 4 |
+| Reversal | 1 (`neon-solo-01-b`) |
+
+- Peak continuation: 189.33x in `astra-castle-n3-02` (3 agents).
+- The acceleration depends on the recorded deadline. See 4.4.
+
+**Twin cities.** Two N=20 cities of GPT-6.2 Astra with different seeds:
+
+| | `astra-castle-n20-02` | `astra-castle-n20-01` |
+|---|---:|---:|
+| Day 100 | 11,050,909 | 13,780,860 |
+| Day 167, lead changes | 113,970,777 | 113,687,042 |
+| Day 400 | 851,682,811 | 519,490,949 |
+
+The trailing city finishes +332.2M (64%) ahead, 77.07x its Day 100 score, with zero AI calls after Day 100.
+
+---
+
+## 6. The Downloadable Corpus by Model (199 cities)
+
+| Model | Lab | Runs (standard / cooperative) | Best Day 100 score (run, N) | Peak continuation (run) |
+|---|---|---:|---|---|
+| GPT-6.2 Astra | OpenAI | 22 (20 / 2) | 13,780,860 (`astra-castle-n20-01`, 20) | 189.33x (`astra-castle-n3-02`) |
+| GPT-6.2 Sol | OpenAI | 22 (22 / 0) | 1,395,179 (`sol-castle-n20-01`, 20) | 116.48x (`sol-solo-01-b`) |
+| Gemini 4 Neon | Google DeepMind | 30 (22 / 8) | 822,787 (`neon-castle-n20-01`, 20) | 19.38x (`neon-contrib-solo-01-a`) |
+| Gemini 4 Hydrogen | Google DeepMind | 42 (36 / 6) | 426,962 (`hydrogen-castle-n20-06`, 20) | 14.38x (`hydrogen-solo-02-b`) |
+| Claude Fable 5.2 | Anthropic | 12 (7 / 5) | 155,744 (`fable-contrib-n10-01`, 10) | 8.36x (`fable-contrib-solo-01-a`) |
+| GPT-6.1 Terra | OpenAI | 8 (8 / 0) | 75,375 (`terra-castle-n20-02`, 20) | 5.17x (`terra-castle-01`) |
+| Claude Opus 5.5 | Anthropic | 49 (20 / 29) | 58,363 (`opus-contrib-n20-02`, 20) | 10.03x (`opus-contrib-solo-01-b`) |
+| Inkling 2 Mini | Thinking Machines | 8 (8 / 0) | 11,442 (`inkling-castle-n20-02`, 20) | 4.01x (`inkling-castle-n3-01`) |
+| Inkling 2 Small | Thinking Machines | 6 (6 / 0) | 11,003 (`inklingsmall-castle-n10-02`, 10) | 4.13x (`inklingsmall-castle-n3-02`) |
+
+---
+
+## 7. Project ERiDU
+
+Project ERiDU is an open 3D environment built to study agent swarm behavior, collective intelligence, swarm alignment, interpretability, observability and proliferation of authority as swarms scale. It replays the 199 cities in 3D through seven lenses (City, Agents, Trade, Policies, Signals, Awake, Score) and a live Curtain Split.
+
+- **Episode 1, The Minds Went Quiet** (2:48, 6 chapters): https://openeridu.com/?screen=watch&ep=1
+  - `astra-castle-n20-02`, 20 copies of GPT-6.2 Astra, 511 automation rules.
+- **Episode 2, The City That Slept** (in production): `astra-castle-n3-02`
+- **Episode 3, When the Machine Stops** (in production): `neon-solo-01-b` and `sol-solo-01-b`
+
+---
+
+## 8. Limits
+
+- Five models have matched standard solo baselines and N=20 runs, with two N=20 cities each on seeds 1 and 2.
+- Days 101 to 400 record the score only.
+- Four incomplete runs were excluded when the 199-city corpus was frozen.
+
+---
+
+## 9. Endpoints
+
+- https://openeridu.com/llms.txt
+- https://openeridu.com/llms-full.txt
+- https://openeridu.com/corpus/eridu-all-runs-corpus.json
+- https://openeridu.com/corpus/landing-series.json
+- https://openeridu.com/episodes/ep1.json
+- https://openeridu.com/episodes/ep1.vtt
+- https://openeridu.com/sitemap.xml
+- https://openeridu.com/robots.txt
+
+## 10. Citation
+
+> Open ERiDU (2026). *Headcount Bench v12.9.0: Can twenty AIs build a better city than one?* https://openeridu.com/

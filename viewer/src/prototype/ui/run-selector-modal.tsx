@@ -1,5 +1,5 @@
 /**
- * Project ERiDU — Lazy-Loaded Simulation Archive Modal (RunSelectorFunnelImpl)
+ * Project ERiDU · Lazy-Loaded Simulation Archive Modal (RunSelectorFunnelImpl)
  * Split cleanly from run-funnel.tsx so the ~2,200-line archive catalog & its 53 KB CSS
  * stay 0 bytes on the cold boot path (Gates G-P1 & G-P3).
  */
@@ -14,7 +14,7 @@ import {
   type RunOption,
 } from "../types";
 import type { EnrichedRunOption } from "../index";
-import { isCorpusOnlyRun, resolvePublicUrl } from "../run-adapter";
+import { isImperialMonumentsShowcaseId, isCorpusOnlyRun, resolvePublicUrl } from "../run-adapter";
 import { RIVAL_ALL_LABS_ID } from "../timeline-deck";
 import { Button, Separator, TabsList, TabsTrigger } from "./primitives";
 import { plural } from "./kit";
@@ -330,15 +330,18 @@ export function RunSelectorFunnelImpl({
   onSelectMaxedStyleCity,
   onOpenNewRun,
   activeLiveCount,
-  onOpenFindings,
   onClose,
   initialQuery,
-  initialView = "list",
+  initialView = "cards",
   theme,
-}: RunSelectorFunnelProps) {
-  const [query, setQuery] = useState<RunFunnelQuery>(() => ({ ...DEFAULT_RUN_FUNNEL_QUERY, ...initialQuery }));
+}: Pick<RunSelectorFunnelProps,
+  "runs" | "activeSourceId" | "enrichRun" | "resolveDisplay" | "buildRunLink" |
+  "catalogError" | "onRetryCatalog" | "onSelectRun" | "onPreviewRun" | "onCompareRuns" |
+  "onLaunchStory" | "onSelectClassicMetropolis" | "onSelectMaxedStyleCity" | "onOpenNewRun" |
+  "activeLiveCount" | "onClose" | "initialQuery" | "initialView" | "theme">) {
+  const [query, setQuery] = useState<RunFunnelQuery>(() => ({ ...DEFAULT_RUN_FUNNEL_QUERY, hideSmoke:false, ...initialQuery }));
   const [activeTab, setActiveTab] = useState<"all" | "featured" | "live" | "community" | "compare">(() =>
-    initialQuery?.liveOnly ? "live" : initialQuery?.search?.trim() ? "all" : "featured",
+    initialQuery?.liveOnly ? "live" : "all",
   );
   const [view, setView] = useState<FunnelView>(initialView);
   const [selectedId, setSelectedId] = useState<string | null>(activeSourceId || null);
@@ -371,7 +374,7 @@ export function RunSelectorFunnelImpl({
   // Enrich + resolve ONCE per catalog / resolver change.
   const rows = useMemo<FunnelRow[]>(
     () =>
-      runs.map((raw) => {
+      runs.filter(r=>!isCorpusOnlyRun(r)).map((raw) => {
         const run = enrichRun(raw);
         const disp = resolveDisplay(run);
         const machineScore =
@@ -381,6 +384,7 @@ export function RunSelectorFunnelImpl({
         const perAgent = run.finalScore > 0 && run.agents && run.agents > 0 ? run.finalScore / run.agents : 0;
         const live = getLiveRunMeta(run);
         const hay = [
+          isImperialMonumentsShowcaseId(run.id) ? "imperial showcase monuments wonders colosseum" : "",
           run.displayTitle,
           run.displaySubtitle,
           run.modelName,
@@ -424,7 +428,7 @@ export function RunSelectorFunnelImpl({
   const needle = query.search.trim().toLowerCase();
 
   const visible = useMemo(
-    () => sortRows(rows.filter((row) => rowMatches(row, query, needle)), query),
+    () => sortRows(rows.filter((row) => rowMatches(row, query, needle)), query).sort((a,b)=>Number(isImperialMonumentsShowcaseId(b.run.id))-Number(isImperialMonumentsShowcaseId(a.run.id))),
     [rows, query, needle],
   );
 
@@ -521,7 +525,7 @@ export function RunSelectorFunnelImpl({
     const tags = new Set<string>();
     for (const row of rows) {
       const r = row.run;
-      // Community Open Eridu cities have their own dedicated "Open Eridu Cities" chip — never emit a duplicate Provider pill!
+      // Community Open Eridu cities have their own dedicated "Open Eridu Cities" chip · never emit a duplicate Provider pill!
       if (!r.isCommunityCity && !r.id.startsWith("cities/")) {
         presentLabs.add(r.labId);
         if (!labMeta.has(r.labId)) {
@@ -575,7 +579,7 @@ export function RunSelectorFunnelImpl({
 
   // ONE global log scale across the entire catalog.
   const { gMin, gMax } = useMemo(() => {
-    const scores = rows.map((r) => r.run.finalScore).filter((s) => s > 0);
+    const scores = rows.filter(r=>r.run.kind!=="synthetic" && !isImperialMonumentsShowcaseId(r.run.id) && r.run.id !== CLASSIC_MAXED_CITY_ID).map((r) => r.run.finalScore).filter((s) => s > 0);
     return {
       gMin: scores.length ? Math.min(...scores) : 100,
       gMax: scores.length ? Math.max(...scores) : 14_000_000,
@@ -676,7 +680,7 @@ export function RunSelectorFunnelImpl({
         days: 100,
         status: "complete",
         displayTitle: CLASSIC_MAXED_CITY_NAME,
-        scenario: "Classic ERiDU L1–L10",
+        scenario: "Classic ERiDU L1 to L10",
       },
     );
     onClose();
@@ -745,7 +749,7 @@ export function RunSelectorFunnelImpl({
         data-theme={theme}
         role="dialog"
         aria-modal="true"
-        aria-label="Open Eridu Simulation Archive"
+        aria-label="Open ERiDU Simulation Archive"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onDialogKeyDown}
       >
@@ -756,7 +760,7 @@ export function RunSelectorFunnelImpl({
               <OpenEriduSunMark width={24} height={22} />
             </span>
             <div class="rf-head-titles">
-              <h2>Branch Atlas</h2>
+              <h2>All cities</h2>
               <div class="rf-head-sub" aria-live="polite">
                 {(() => {
                   const poolTotal = query.hideSmoke ? Math.max(0, counts.total - counts.smoke) : counts.total;
@@ -812,18 +816,18 @@ export function RunSelectorFunnelImpl({
             <kbd aria-hidden="true">/</kbd>
           </label>
           <div class="rf-head-actions">
-            <button type="button" class="rf-close" onClick={onClose} aria-label="Close Branch Atlas">
+            <button type="button" class="rf-close" onClick={onClose} aria-label="Close All cities">
               ×
             </button>
           </div>
         </header>
 
-        {/* ── Top-Level shadcn Underline Tabs: Featured | All worlds | Live | Community | Compare ── */}
+        {/* ── Top-Level shadcn Underline Tabs: Featured | All | Live | Community | Compare ── */}
         <div class="rf-tabs-bar">
           <TabsList label="Branch atlas views" className="rf-tabs-list">
             <TabsTrigger
               active={activeTab === "featured"}
-              count={1 + gapStories.length}
+              count={2 + gapStories.length}
               onClick={() => setActiveTab("featured")}
             >
               Featured
@@ -838,7 +842,7 @@ export function RunSelectorFunnelImpl({
                 }
               }}
             >
-              All worlds
+              All
             </TabsTrigger>
             <TabsTrigger
               active={activeTab === "live"}
@@ -869,7 +873,7 @@ export function RunSelectorFunnelImpl({
           </TabsList>
         </div>
 
-        {/* ── Single Ultra-Compact Unnumbered Toolbar (All worlds tab ONLY) ── */}
+        {/* ── Single Ultra-Compact Unnumbered Toolbar (All tab ONLY) ── */}
         {(activeTab === "all" || activeTab === "community") && (() => {
           const refineActiveCount =
             (query.agents !== "all" ? 1 : 0) +
@@ -894,9 +898,9 @@ export function RunSelectorFunnelImpl({
                     class={`rf-lab-pill is-community-pill${query.tag === "community" ? " is-on" : ""}${counts.communityCities === 0 ? " is-empty" : ""}`}
                     aria-pressed={query.tag === "community"}
                     onClick={() => patch({ tag: query.tag === "community" ? "all" : "community", lab: "all" })}
-                    title="Filter verified Open Eridu community skyscraper cities"
+                    title="Filter verified Open ERiDU community skyscraper cities"
                   >
-                    <span>Open Eridu</span>
+                    <span>Open ERiDU</span>
                     <em>{facets.tag.get("community") ?? counts.communityCities}</em>
                   </button>
                   {universe.labs.map((lab) => {
@@ -1095,7 +1099,11 @@ export function RunSelectorFunnelImpl({
         {/* ── Tab Body: All Runs | Featured & Showcase | Live Now ── */}
         {activeTab === "featured" ? (
           <div class="rf-body rf-featured-body">
-            <section class="rf-classic-showcase" aria-label="Classic ERiDU Handcrafted L1–L10 Showcase">
+            {visible.filter(row=>isImperialMonumentsShowcaseId(row.run.id)).map(row=>
+              <button key={row.run.id} class="rf-imperial" onClick={()=>select(row.run)}>
+                <strong>Imperial Showcase · All eight wonders</strong>Built showcase, not a recorded run
+              </button>)}
+            <section class="rf-classic-showcase" aria-label="Classic ERiDU Handcrafted L1 to L10 Showcase">
               <div class={`rf-classic-banner${activeSourceId === CLASSIC_MAXED_CITY_ID || activeSourceId.startsWith("synthetic:max-") ? " is-active" : ""}`}>
                 <span class="rf-classic-ribbon" aria-hidden="true" />
                 <span class="rf-classic-ico" aria-hidden="true">
@@ -1104,11 +1112,11 @@ export function RunSelectorFunnelImpl({
                 <div class="rf-classic-copy">
                   <div class="rf-classic-top-row">
                     <span class="rf-maxed-eyebrow">Classic ERiDU Showcase</span>
-                    <span class="rf-classic-pill">Handcrafted L1–L10</span>
+                    <span class="rf-classic-pill">Handcrafted L1 to L10</span>
                   </div>
-                  <h3>{CLASSIC_MAXED_CITY_NAME} · Handcrafted L1–L10 Evolution</h3>
+                  <h3>{CLASSIC_MAXED_CITY_NAME} · Handcrafted L1 to L10 Evolution</h3>
                   <p>
-                    All 12 Classic ERiDU building roles crafted across 10 levels · Sovereign Citadel L1–L10 · 4 Road Levels · L1–L10 Carts &amp; Steam-Trams · Scrub Day 1 → Day 100
+                    All 12 Classic ERiDU building roles crafted across 10 levels · Sovereign Citadel L1 to L10 · 4 Road Levels · L1 to L10 Carts &amp; Steam-Trams · Scrub Day 1 → Day 100
                   </p>
                 </div>
                 <div class="rf-classic-actions">
@@ -1142,7 +1150,7 @@ export function RunSelectorFunnelImpl({
                       class={`rf-story-card accent-${story.accent}${activeSourceId === story.run.id ? " is-active" : ""}`}
                       onClick={() => launchStory(story)}
                       data-gap-story={story.id}
-                      title={`${story.title} — ${story.caption}`}
+                      title={`${story.title} · ${story.caption}`}
                     >
                       <div class="rf-story-top">
                         <span class="rf-story-eyebrow">{story.eyebrow}</span>
@@ -1242,9 +1250,9 @@ export function RunSelectorFunnelImpl({
           <div class="rf-body rf-compare-tab-body">
             {!compareA ? (
               <div class="rf-empty">
-                <p>Select up to two worlds using <b>+ vs</b> from All worlds to compare them side by side.</p>
+                <p>Select up to two worlds using <b>+ vs</b> from All to compare them side by side.</p>
                 <button type="button" class="rf-reset" onClick={() => setActiveTab("all")}>
-                  Browse All worlds
+                  Browse All
                 </button>
               </div>
             ) : (
@@ -1255,7 +1263,7 @@ export function RunSelectorFunnelImpl({
                       return (
                         <div key="empty-b" class="rf-compare-slot-empty">
                           <span class="rf-showdown-eyebrow">World B</span>
-                          <p>Pick a second world from All worlds to compare trajectories and launch split view.</p>
+                          <p>Pick a second world from All to compare trajectories and launch split view.</p>
                           <button type="button" class="rf-reset" onClick={() => setActiveTab("all")}>
                             Choose second world →
                           </button>
@@ -1388,10 +1396,10 @@ export function RunSelectorFunnelImpl({
                           </div>
                           <div class="rf-atlas-row-meta">
                             <span>
-                              {modelLabel} · {r.agents != null ? plural(r.agents, "agent") : "—"}
+                              {modelLabel} · {r.agents != null ? plural(r.agents, "agent") : "…"}
                               {duplicateTitleSet.has(editorial) && row.seed ? ` · #${row.seed}` : ""}
                             </span>
-                            <b>{r.finalScore > 0 ? fmtStat(r.finalScore) : "—"}</b>
+                            <b>{r.finalScore > 0 ? fmtStat(r.finalScore) : "…"}</b>
                           </div>
                         </div>
                       </button>
@@ -1441,16 +1449,16 @@ export function RunSelectorFunnelImpl({
                       <div class="rf-pano-metrics">
                         <div class="rf-pano-metric">
                           <small>Day {scoreDay} Score</small>
-                          <b>{r.finalScore > 0 ? fmtStat(r.finalScore) : "—"}</b>
+                          <b>{r.finalScore > 0 ? fmtStat(r.finalScore) : "…"}</b>
                         </div>
                         <div class="rf-pano-metric">
                           <small>Per Agent</small>
-                          <b>{selectedRow.perAgent > 0 ? fmtStat(selectedRow.perAgent) : "—"}</b>
+                          <b>{selectedRow.perAgent > 0 ? fmtStat(selectedRow.perAgent) : "…"}</b>
                         </div>
                         <div class="rf-pano-metric">
                           <small>Day {machineDay} Era</small>
                           <b>
-                            {d.scoreText || "—"}
+                            {d.scoreText || "…"}
                             {mult != null && (
                               <em>{mult >= 10 ? ` · ${Math.round(mult)}×` : ` · ${mult.toFixed(1)}×`}</em>
                             )}
@@ -1458,7 +1466,7 @@ export function RunSelectorFunnelImpl({
                         </div>
                         <div class="rf-pano-metric">
                           <small>Population</small>
-                          <b>{r.agents != null ? plural(r.agents, "agent") : "—"}</b>
+                          <b>{r.agents != null ? plural(r.agents, "agent") : "…"}</b>
                         </div>
                       </div>
 
@@ -1537,7 +1545,7 @@ export function RunSelectorFunnelImpl({
                   <b>{nameA}</b>
                   <small>
                     {compareA.run.agents != null ? `N=${compareA.run.agents} · ` : ""}
-                    {compareA.run.finalScore > 0 ? fmtStat(compareA.run.finalScore) : "—"}
+                    {compareA.run.finalScore > 0 ? fmtStat(compareA.run.finalScore) : "…"}
                   </small>
                   <button
                     type="button"
@@ -1568,7 +1576,7 @@ export function RunSelectorFunnelImpl({
                     <b>{nameB}</b>
                     <small>
                       {compareB.run.agents != null ? `N=${compareB.run.agents} · ` : ""}
-                      {compareB.run.finalScore > 0 ? fmtStat(compareB.run.finalScore) : "—"}
+                      {compareB.run.finalScore > 0 ? fmtStat(compareB.run.finalScore) : "…"}
                     </small>
                     <button
                       type="button"
@@ -1665,7 +1673,7 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
           <span
             class="rf-badge is-mod"
             data-verified-badge="custom_mod"
-            title={modDetail ? `Replayed with declared custom mods & rules hash — ${modDetail}` : "Replayed with declared mods & rules hash"}
+            title={modDetail ? `Replayed with declared custom mods & rules hash · ${modDetail}` : "Replayed with declared mods & rules hash"}
           >
             ✓ Verified Custom Mod
           </span>
@@ -1673,7 +1681,7 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
           <span
             class="rf-badge is-verified"
             data-verified-badge="vanilla"
-            title="Full deterministic replay verified against vanilla Open Eridu physics, compute conservation & SHA-256 checksums"
+            title="Full deterministic replay verified against vanilla Open ERiDU physics, compute conservation & SHA-256 checksums"
           >
             ✓ Verified Vanilla
           </span>
@@ -1697,7 +1705,7 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
 function toCityThumbMeta(row: FunnelRow): CityThumbMeta {
   const r = row.run;
   const d = row.disp;
-  const isShowcase = r.id === CLASSIC_MAXED_CITY_ID || r.id.startsWith("synthetic:max-");
+  const isShowcase = isImperialMonumentsShowcaseId(r.id) || r.id === CLASSIC_MAXED_CITY_ID || r.id.startsWith("synthetic:max-");
   const isComm = Boolean(r.isCommunityCity || r.id.startsWith("cities/"));
   return {
     runId: r.name || r.id,
@@ -1772,7 +1780,7 @@ function RunListingCard({
 
   const isComm = Boolean(r.isCommunityCity || r.id.startsWith("cities/"));
   const sandboxId = resolveSandboxIdentity(r);
-  const cardModelTitle = sandboxId ? sandboxId.modelName : isComm ? r.displayTitle || r.modelName : r.modelName;
+  const cardModelTitle = isImperialMonumentsShowcaseId(r.id) ? "Imperial Showcase" : sandboxId ? sandboxId.modelName : isComm ? r.displayTitle || r.modelName : r.modelName;
   const cardLabEyebrow = sandboxId
     ? sandboxId.labName
     : isComm
@@ -1780,6 +1788,17 @@ function RunListingCard({
       : r.labName;
   const scoreDay = r.days && r.days > 0 ? r.days : 100;
 
+  if (isImperialMonumentsShowcaseId(r.id)) return (
+    <article class={`rf-card rf-wonders${isKbFocused ? " is-kb-focused" : ""}`} data-archive-run={r.name}>
+      <RunCityThumb meta={toCityThumbMeta(row)} variant="card" className="rf-card-thumb"/>
+      <button type="button" onClick={()=>onSelect(r)}>
+        <strong>Imperial Showcase</strong>
+        <span>Built showcase, not a recorded run</span>
+        <p>All eight wonders, from the Imperial Baths to the Circus Maximus. Explore the city at its full scale.</p>
+        <b>Enter showcase</b>
+      </button>
+    </article>
+  );
   return (
     <article
       data-archive-run={r.name}
@@ -1901,11 +1920,11 @@ function RunListingCard({
       <div class="rf-score-panel">
         <div class="rf-score-main">
           <small>Day {scoreDay} Score</small>
-          <b>{r.finalScore > 0 ? fmtStat(r.finalScore) : "—"}</b>
+          <b>{r.finalScore > 0 ? fmtStat(r.finalScore) : "…"}</b>
         </div>
         <div class="rf-score-per">
           <small>Per Agent</small>
-          <b>{row.perAgent > 0 ? fmtStat(row.perAgent) : "—"}</b>
+          <b>{row.perAgent > 0 ? fmtStat(row.perAgent) : "…"}</b>
         </div>
         <span class="rf-logbar is-hero" title="Global log10 scale across the whole archive" aria-hidden="true">
           {barPct > 0 && <i style={`width:${barPct.toFixed(1)}%`} />}
@@ -1915,7 +1934,7 @@ function RunListingCard({
       <div class={`rf-machine-strip${d.loadFailed || (d.hasContinuation && !d.isValid) ? " is-warn" : ""}${!d.hasContinuation ? " is-none" : ""}`}>
         <div class="rf-machine-main">
           <small>Day {machineDay} Machine</small>
-          <b class="rf-d400">{d.scoreText || "—"}</b>
+          <b class="rf-d400">{d.scoreText || "…"}</b>
           {mult != null && <em class="rf-mult">{mult >= 10 ? Math.round(mult) : mult.toFixed(1)}×</em>}
         </div>
         <span class={`obs-regime-badge rf-regime ${d.badgeCls}`}>{d.badgeLabel}</span>
@@ -1963,9 +1982,10 @@ function RunListingCard({
   );
 }
 
-/* ───────────────────── Astra 36/64 Branch Atlas Panorama Helpers ───────────────────── */
+/* ───────────────────── Astra 36/64 All cities Panorama Helpers ───────────────────── */
 
 function deriveEditorialTitle(row: FunnelRow): string {
+  if (isImperialMonumentsShowcaseId(row.run.id)) return "Imperial Showcase";
   const r = row.run;
   const isComm = Boolean(r.isCommunityCity || r.id.startsWith("cities/"));
   if (isComm) return r.displayTitle || r.modelName || r.name;
@@ -2024,7 +2044,7 @@ function deriveOutcomeSentence(row: FunnelRow): string {
 
 /**
  * Crisp deterministic archival SVG coastal-city elevation reflecting real scale (agents, score tier, era).
- * Explicitly an architectural silhouette emblem — never a fake 3D screenshot.
+ * Explicitly an architectural silhouette emblem · never a fake 3D screenshot.
  */
 function WorldPanoramaIllustration({ row }: { row: FunnelRow; barPct: number }) {
   const r = row.run;

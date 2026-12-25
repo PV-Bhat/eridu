@@ -1,19 +1,6 @@
-/**
- * Caesar III / IV Spatial Proximity Ambient Audio Scheduler.
- *
- * - Scans nearby active buildings every `~2.5s` (zero per-frame allocs).
- * - Anchors `harbor` & `fish_market` emitters to the riverfront/basin quays.
- * - Distance roll-off: full gain inside `18m`, smooth roll-off to `0` at `62m`.
- * - Zoom-level attenuation: full inside `camY <= 48m`, smoothly culled to `0` at `camY >= 68m`.
- * - Gentle `StereoPannerNode` left/right pan from NDC `screenX` (`[-0.65, +0.65]`).
- * - Occasional non-overlapping playback: 1 random nearby role every `7–14s`,
- *   strict `30s` per-role cooldown, max `1` active ambient clip.
- * - Priority channel stealing: any direct user click fades ambient out in `150ms`
- *   and holds ambient scheduling for `5s`.
- * - Autoplay safe (waits for first pointer/key gesture), honors `!state.soundFeedback`,
- *   and pauses cleanly when `document.hidden === true`.
- */
+/** Proximity selection. The shared city event gate owns playback and release timing. */
 
+import { cityReady } from "./city-events";
 import {
   fadeOutAmbientSfx,
   isClickSfxMuted,
@@ -59,6 +46,8 @@ export interface SpatialAmbientTickInput {
   readonly treeDistanceM?: number;
   /** Optional proximity distance (m) to canal/river bank (`ambient_canal_water`). */
   readonly canalDistanceM?: number;
+  /** Optional proximity distance (m) to courtyard fountains / public basins (`ambient_canal_water`). */
+  readonly fountainDistanceM?: number;
   /** Optional proximity distance (m) to seafront/coast (`ambient_sea_waves`). */
   readonly seaDistanceM?: number;
   /** Optional street activity level ∈ [0, 1] from walker/cart density (`ambient_crowded_street`). */
@@ -366,7 +355,7 @@ export function createSpatialAmbientScheduler(opts: SpatialAmbientOptions = {}):
       for (let i = 0; i < buildings.length; i++) {
         const b = buildings[i]!;
         const role = resolveClickSfxRole(b.role);
-        if (role === "default" || role === "walker" || role === "cart" || role === "ship") continue;
+        if (role === "default" || role === "walker") continue;
         // Skip bed roles from discrete one-shot emitter list; beds are driven continuously.
         if (role === "ambient_farmland_bed" || role === "ambient_settlement_bed" || role === "ambient_city_bed") continue;
         emitters.push({
@@ -435,21 +424,30 @@ export function createSpatialAmbientScheduler(opts: SpatialAmbientOptions = {}):
 
       // Merge tight spatial zone proximity triggers + occasional one-shot density swell (zero loop buzz!).
       let candidatePool: readonly SpatialEmitter[] = emitters;
+      const waterDistM =
+        typeof input.canalDistanceM === "number" && typeof input.fountainDistanceM === "number"
+          ? Math.min(input.canalDistanceM, input.fountainDistanceM)
+          : input.canalDistanceM ?? input.fountainDistanceM;
+      // Suppress woodland birds on heavily crowded urban streets so zones stay acoustically distinct
+      const birdsEligible =
+        typeof input.treeDistanceM === "number" &&
+        input.treeDistanceM < SPATIAL_AMBIENT_DEFAULTS.groveCutoffM &&
+        (input.streetActivity ?? 0) < 0.72;
       const hasZones =
-        (typeof input.treeDistanceM === "number" && input.treeDistanceM < SPATIAL_AMBIENT_DEFAULTS.groveCutoffM) ||
-        (typeof input.canalDistanceM === "number" && input.canalDistanceM < SPATIAL_AMBIENT_DEFAULTS.canalCutoffM) ||
+        birdsEligible ||
+        (typeof waterDistM === "number" && waterDistM < SPATIAL_AMBIENT_DEFAULTS.canalCutoffM) ||
         (typeof input.seaDistanceM === "number" && input.seaDistanceM < SPATIAL_AMBIENT_DEFAULTS.seaCutoffM) ||
         (typeof input.streetActivity === "number" && input.streetActivity >= 0.58) ||
         typeof input.day === "number";
       if (hasZones) {
         tickEmitters.length = 0;
         for (let i = 0; i < emitters.length; i++) tickEmitters.push(emitters[i]!);
-        if (typeof input.treeDistanceM === "number" && input.treeDistanceM < SPATIAL_AMBIENT_DEFAULTS.groveCutoffM) {
+        if (birdsEligible && typeof input.treeDistanceM === "number") {
           const mapped = (input.treeDistanceM / SPATIAL_AMBIENT_DEFAULTS.groveCutoffM) * SPATIAL_AMBIENT_DEFAULTS.cutoffRadiusM;
           tickEmitters.push({ role: "ambient_birds_grove", x: input.targetX + mapped, z: input.targetZ, active: true });
         }
-        if (typeof input.canalDistanceM === "number" && input.canalDistanceM < SPATIAL_AMBIENT_DEFAULTS.canalCutoffM) {
-          const mapped = (input.canalDistanceM / SPATIAL_AMBIENT_DEFAULTS.canalCutoffM) * SPATIAL_AMBIENT_DEFAULTS.cutoffRadiusM;
+        if (typeof waterDistM === "number" && waterDistM < SPATIAL_AMBIENT_DEFAULTS.canalCutoffM) {
+          const mapped = (waterDistM / SPATIAL_AMBIENT_DEFAULTS.canalCutoffM) * SPATIAL_AMBIENT_DEFAULTS.cutoffRadiusM;
           tickEmitters.push({ role: "ambient_canal_water", x: input.targetX, z: input.targetZ + mapped, active: true });
         }
         if (typeof input.seaDistanceM === "number" && input.seaDistanceM < SPATIAL_AMBIENT_DEFAULTS.seaCutoffM) {
@@ -473,7 +471,7 @@ export function createSpatialAmbientScheduler(opts: SpatialAmbientOptions = {}):
       void dtMs;
 
       const choice = selectAmbientCandidate(
-        candidatePool,
+        opts.playFn ? candidatePool : candidatePool.filter(e => cityReady(e.role)),
         input.targetX,
         input.targetZ,
         input.camY,
@@ -482,13 +480,22 @@ export function createSpatialAmbientScheduler(opts: SpatialAmbientOptions = {}):
         SPATIAL_AMBIENT_DEFAULTS.roleCooldownMs,
         rng,
         input.projectScreenX,
-        lastPlayedRole,
+        opts.playFn ? lastPlayedRole : null,
       );
-      scheduleNext(input.nowMs);
-      if (!choice) return null;
+      if (!choice) {
+        if (opts.playFn) scheduleNext(input.nowMs);
+        else nextPlayMs = input.nowMs + 350;
+        return null;
+      }
+      if (!opts.playFn && !playAmbientSfx(choice.role, choice)) {
+        nextPlayMs = input.nowMs + 350;
+        return null;
+      }
+      if (opts.playFn) scheduleNext(input.nowMs);
+      else nextPlayMs = input.nowMs + 7000;
       roleLastPlayedMs.set(choice.role, input.nowMs);
       lastPlayedRole = choice.role;
-      playFn(choice.role, { gain: choice.gain, pan: choice.pan });
+      if (opts.playFn) playFn(choice.role, { gain: choice.gain, pan: choice.pan });
       return choice;
     },
     getBedMix: () => ({ ...curBed }),

@@ -1,27 +1,20 @@
 /**
- * Project ERiDU — 4-Layer Network Centrality Divergence Inspector
- * (`research/network-lens/network-divergence-view.tsx`, v12.3.0)
- *
- * Interactive Dawn-themed Archival Parchment / Nocturnal Folio inspector showing
- * why "the most important agent" depends on which coordination layer you read:
- *   - Corpus-wide breakthrough strip (88.9% #1 Talk != #1 Auto trade, 92.6% #1 Talk != #1 Policy web,
- *     42.4% 4 distinct #1 hubs across expanded all-4-active days)
- *   - Showcase day selector (astra-castle-n20-02 Day 13 with sleeping #1 Auto trade hub Agent-20,
- *     astra-castle-n20-01 Day 17 with negative cross-layer inversion, astra-castle-n10-01 Day 26)
- *   - Inline SVG cross-layer rank-flow slope ribbon + 4 side-by-side ranked hub columns with
- *     synchronized hover/pin highlighting across all 4 layers
- *   - 4x4 Spearman rank correlation matrix (This day live vs 52-run corpus median)
+ * How coordination moves from talk to written policy.
+ *   - The corpus result that survived re-audit: early to late share of each channel
+ *   - The negative control: top talker against top automatic trader, observed and shuffled
+ *   - Three recorded days to explore, with ranked columns and synchronized highlighting
+ *   - 4x4 Spearman rank correlation matrix (this day, or the 52-run corpus median)
  */
 
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
-  CORPUS_DIVERGENCE_BENCHMARK,
+  CORPUS_NETWORK_BENCHMARK,
   NETWORK_LAYERS,
   NETWORK_SHOWCASE_DAYS,
   analyzeShowcaseDay,
   buildCorpusSpearmanMatrix,
   type AnalyzedShowcaseDay,
-  type CorpusDivergenceSummary,
+  type CorpusNetworkSummary,
   type NetworkLayerId,
   type NetworkShowcaseDay,
   type SeatCrossLayerProfile,
@@ -33,8 +26,8 @@ export interface NetworkDivergenceViewProps {
   showcases?: readonly NetworkShowcaseDay[];
   /** Initial showcase id (defaults to "astra-n20-02-d13"). */
   initialShowcaseId?: string;
-  /** Optional corpus-wide benchmark summary (defaults to CORPUS_DIVERGENCE_BENCHMARK). */
-  benchmark?: CorpusDivergenceSummary;
+  /** Optional corpus-wide benchmark summary (defaults to CORPUS_NETWORK_BENCHMARK). */
+  benchmark?: CorpusNetworkSummary;
   /** Optional door opening the live 3D observatory on a specific run, day, lens, and optional seat. */
   onOpenDayLens?: (
     runId: string,
@@ -53,7 +46,7 @@ function formatRank(avgRank: number): string {
 }
 
 function formatRho(rho: number | null): string {
-  if (rho === null || !Number.isFinite(rho)) return "—";
+  if (rho === null || !Number.isFinite(rho)) return "n/a";
   const sign = rho > 0 ? "+" : "";
   return `${sign}${rho.toFixed(3)}`;
 }
@@ -122,7 +115,7 @@ function CrossLayerSlopeRibbon({
       class="nd-ribbon-svg"
       viewBox={`0 0 ${W} ${H}`}
       role="img"
-      aria-label={`Cross-layer rank trajectories for the four #1 hubs on ${analyzed.showcase.runId} Day ${analyzed.showcase.day}`}
+      aria-label={`Cross-layer rank trajectories for each layer's leading agent on ${analyzed.showcase.runId} Day ${analyzed.showcase.day}`}
     >
       {/* Top #1 and bottom #N reference rules */}
       <line x1={padL} y1={yOfRank(1)} x2={W - padR} y2={yOfRank(1)} class="nd-ribbon-rule" />
@@ -156,7 +149,7 @@ function CrossLayerSlopeRibbon({
             onClick={() => onSelectSeat(seat)}
           >
             <title>
-              {`${seat}${profile.awake ? "" : " (Asleep)"} — Talk ${formatRank(profile.byLayer.talk.avgRank)}, Direct ${formatRank(profile.byLayer.directTrade.avgRank)}, Auto ${formatRank(profile.byLayer.autoTrade.avgRank)}, Policy web ${formatRank(profile.byLayer.policyWeb.avgRank)}`}
+              {`${seat}${profile.awake ? "" : " (Asleep)"}: Talk ${formatRank(profile.byLayer.talk.avgRank)}, Direct ${formatRank(profile.byLayer.directTrade.avgRank)}, Auto ${formatRank(profile.byLayer.autoTrade.avgRank)}, Policy web ${formatRank(profile.byLayer.policyWeb.avgRank)}`}
             </title>
             <path
               d={d}
@@ -193,7 +186,7 @@ function CrossLayerSlopeRibbon({
 export function NetworkDivergenceView({
   showcases = NETWORK_SHOWCASE_DAYS,
   initialShowcaseId = "astra-n20-02-d13",
-  benchmark = CORPUS_DIVERGENCE_BENCHMARK,
+  benchmark = CORPUS_NETWORK_BENCHMARK,
   onOpenDayLens,
   onClose,
 }: NetworkDivergenceViewProps) {
@@ -246,12 +239,12 @@ export function NetworkDivergenceView({
   };
 
   return (
-    <section class="nd-panel" aria-label="4-layer network centrality divergence">
+    <section class="nd-panel" aria-label="How coordination moves from talk to policy">
       <header class="nd-head">
         <div class="nd-head-copy">
-          <h2 class="nd-title">Four-layer network divergence</h2>
+          <h2 class="nd-title">Talk gives way to written rules</h2>
           <p class="nd-subtitle">
-            Same civilization, same day: Talk, Direct trade, Auto trade, and Policy web name different #1 hubs across all {benchmark.totalLargeRuns} large runs (N=10 and N=20).
+            Early to late share of each channel across {benchmark.institutionalization.runs} runs. Each share is measured on its own.
           </p>
         </div>
         {onClose && (
@@ -259,7 +252,7 @@ export function NetworkDivergenceView({
             type="button"
             class="nd-close-btn"
             onClick={onClose}
-            aria-label="Close network divergence inspector"
+            aria-label="Close network inspector"
             title="Close inspector (Esc)"
           >
             ×
@@ -267,29 +260,30 @@ export function NetworkDivergenceView({
         )}
       </header>
 
-      {/* Corpus-Wide Breakthrough Strip */}
-      <div class="nd-kpis" aria-label="Corpus-wide hub divergence rates">
-        <div class="nd-kpi">
-          <span class="nd-kpi-val nd-kpi-val--dawn">{benchmark.sampledAll4Active.talkNeqAutoPct.toFixed(1)}%</span>
-          <span class="nd-kpi-label">#1 Talk ≠ #1 Auto trade</span>
-          <span class="nd-kpi-sub">
-            {benchmark.sampledAll4Active.talkNeqAutoFrac[0]}/{benchmark.sampledAll4Active.talkNeqAutoFrac[1]} sampled · {benchmark.expandedAll4Active.talkNeqAutoPct.toFixed(1)}% expanded
+      <div class="nd-kpis" aria-label="Share of coordination by channel, early to late">
+        {benchmark.institutionalization.channels.map((channel) => (
+          <div key={channel.id} class="nd-kpi" data-channel={channel.id}>
+            <span class={"nd-kpi-val" + (channel.to < channel.from ? " nd-kpi-val--dawn" : "")}>
+              {channel.from}% → {channel.to}%
+            </span>
+            <span class="nd-kpi-label">{channel.id}</span>
+          </div>
+        ))}
+      </div>
+
+      <div class="nd-case-banner" data-null-control>
+        <div class="nd-case-head">
+          <h3 class="nd-case-title">Negative control: different leaders prove nothing</h3>
+          <span class="nd-case-stats">
+            p = {benchmark.hubNullControl.pValue.toFixed(3)} · {benchmark.hubNullControl.activeDays} active days ·{" "}
+            {benchmark.hubNullControl.runs} runs
           </span>
         </div>
-        <div class="nd-kpi">
-          <span class="nd-kpi-val">{benchmark.sampledAll4Active.talkNeqPolicyPct.toFixed(1)}%</span>
-          <span class="nd-kpi-label">#1 Talk ≠ #1 Policy web</span>
-          <span class="nd-kpi-sub">
-            {benchmark.sampledAll4Active.talkNeqPolicyFrac[0]}/{benchmark.sampledAll4Active.talkNeqPolicyFrac[1]} sampled · {benchmark.expandedAll4Active.talkNeqPolicyPct.toFixed(1)}% expanded
-          </span>
-        </div>
-        <div class="nd-kpi">
-          <span class="nd-kpi-val">{benchmark.expandedAll4Active.allFourDistinctPct.toFixed(1)}%</span>
-          <span class="nd-kpi-label">4 distinct #1 hubs</span>
-          <span class="nd-kpi-sub">
-            {benchmark.expandedAll4Active.allFourDistinctFrac[0]}/{benchmark.expandedAll4Active.allFourDistinctFrac[1]} expanded · {benchmark.sampledAll4Active.allFourDistinctPct.toFixed(1)}% sampled
-          </span>
-        </div>
+        <p class="nd-case-summary">
+          The top talker and the top automatic trader differ on {benchmark.hubNullControl.observedPct.toFixed(1)}% of
+          active days. With seats shuffled at random they differ on {benchmark.hubNullControl.shuffledPct.toFixed(1)}%.
+          The gap is no larger than chance, so we withdrew the earlier claim. The days below are examples to explore.
+        </p>
       </div>
 
       {/* Showcase Day Switcher */}
@@ -339,7 +333,7 @@ export function NetworkDivergenceView({
         <div class="nd-case-head">
           <h3 class="nd-case-title">{activeShowcase.headline}</h3>
           <span class="nd-case-stats">
-            {analyzed.distinctTopHubCount}/4 distinct hubs{analyzed.allTieFree ? " (tie-free)" : ""} · {activeShowcase.awakeCount}/{activeShowcase.agents} awake · {activeShowcase.regimeLabel}
+            Day {activeShowcase.day} · {activeShowcase.awakeCount}/{activeShowcase.agents} awake · {activeShowcase.regimeLabel}
           </span>
         </div>
         <p class="nd-case-summary">{activeShowcase.summary}</p>

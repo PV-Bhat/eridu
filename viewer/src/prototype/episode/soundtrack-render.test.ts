@@ -129,27 +129,36 @@ describe("Episode 1 offline procedural Dawn Dreamwave soundtrack renderer", () =
     expect(parsed.outPath).toBe("renders/test.wav");
   });
 
-  it("aligns the tightened (400s) soundtrack plan 1:1 with Episode 1 chapters and cues", () => {
+  it("aligns the soundtrack plan 1:1 with Episode 1 chapters and cues", () => {
     const plan = mod.buildSoundtrackPlan(ep1Json);
+    const totalDur = ep1Json.chapters.reduce((acc, c) => acc + c.durationSec, 0);
 
     expect(plan.episodeId).toBe("ep1-the-minds-went-quiet");
-    expect(plan.manifestDurationSec).toBe(400);
-    expect(plan.durationSec).toBe(400);
+    expect(plan.manifestDurationSec).toBe(totalDur);
+    expect(plan.durationSec).toBe(totalDur);
     expect(plan.sampleRate).toBe(44100);
-    expect(plan.numSamples).toBe(400 * 44100);
-    expect(plan.wavBytes).toBe(44 + 400 * 44100 * 4);
+    expect(plan.numSamples).toBe(totalDur * 44100);
+    expect(plan.wavBytes).toBe(44 + totalDur * 44100 * 4);
 
     expect(plan.chapters).toHaveLength(6);
-    expect(plan.chapters[0]).toMatchObject({ index: 1, startSec: 0, endSec: 70, act: 1 });
-    expect(plan.chapters[1]).toMatchObject({ index: 2, startSec: 70, endSec: 125, act: 1 });
-    expect(plan.chapters[2]).toMatchObject({ index: 3, startSec: 125, endSec: 200, act: 1 });
-    expect(plan.chapters[3]).toMatchObject({ index: 4, startSec: 200, endSec: 255, act: 1 });
-    expect(plan.chapters[4]).toMatchObject({ index: 5, startSec: 255, endSec: 320, act: 1 });
-    expect(plan.chapters[5]).toMatchObject({ index: 6, startSec: 320, endSec: 400, act: 2 });
+    let cursor = 0;
+    for (let i = 0; i < ep1Json.chapters.length; i++) {
+      const ch = ep1Json.chapters[i]!;
+      expect(plan.chapters[i]).toMatchObject({
+        index: ch.index,
+        startSec: cursor,
+        endSec: cursor + ch.durationSec,
+        act: ch.act,
+      });
+      cursor += ch.durationSec;
+    }
 
-    expect(plan.shutoffAtSec).toBe(312);
-    expect(plan.act2StartSec).toBe(320);
-    expect(plan.endCardStartSec).toBe(384);
+    const act2Start = plan.chapters[5]!.startSec;
+    expect(plan.act2StartSec).toBe(act2Start);
+    expect(plan.shutoffAtSec).toBeGreaterThan(plan.chapters[4]!.startSec);
+    expect(plan.shutoffAtSec).toBeLessThan(act2Start);
+    expect(plan.endCardStartSec).toBeGreaterThan(act2Start);
+    expect(plan.endCardStartSec).toBeLessThan(totalDur);
     expect(plan.cues.map((c) => c.kind)).toEqual(
       expect.arrayContaining([
         "dawn_swell",
@@ -203,9 +212,13 @@ describe("Episode 1 offline procedural Dawn Dreamwave soundtrack renderer", () =
   }, 20_000);
 
   it("transitions musically from Act I bass pulse to Act II quiet clockwork bed and resolves softly on the Dawn end card", () => {
-    // Act I (Ch 2, 70..76s): warm pad + active muted bass pulse, zero clockwork ticks
+    const fullPlan = mod.buildSoundtrackPlan(ep1Json);
+    const ch2Start = fullPlan.chapters[1]!.startSec;
+    const ch6Start = fullPlan.chapters[5]!.startSec;
+
+    // Act I (Ch 2): warm pad + active muted bass pulse, zero clockwork ticks
     const act1Plan = mod.buildSoundtrackPlan(ep1Json, {
-      startSec: 70,
+      startSec: ch2Start,
       durationSec: 6,
       sampleRate: 11025,
     });
@@ -215,10 +228,10 @@ describe("Episode 1 offline procedural Dawn Dreamwave soundtrack renderer", () =
     expect(ch2Stats.bassRms).toBeGreaterThan(0.015);
     expect(ch2Stats.clockRms).toBe(0);
 
-    // Act II (Ch 6, 325..335s): bass pulse completely dissolved, sparse pad + quiet clockwork ticks active
+    // Act II (Ch 6): bass pulse completely dissolved, sparse pad + quiet clockwork ticks active
     const act2Plan = mod.buildSoundtrackPlan(ep1Json, {
-      startSec: 325,
-      durationSec: 10,
+      startSec: ch6Start + 2,
+      durationSec: 8,
       sampleRate: 11025,
     });
     const act2 = mod.renderSoundtrackBuffer(act2Plan);
@@ -227,10 +240,11 @@ describe("Episode 1 offline procedural Dawn Dreamwave soundtrack renderer", () =
     expect(ch6Stats.bassRms).toBe(0);
     expect(ch6Stats.clockRms).toBeGreaterThan(0.001);
 
-    // Final Dawn End Card (386..400s): warm Dawn chord swells & releases smoothly to silence
+    // Final Dawn End Card: warm Dawn chord swells & releases smoothly to silence
+    const endStart = Math.max(ch6Start, fullPlan.endCardStartSec);
     const endPlan = mod.buildSoundtrackPlan(ep1Json, {
-      startSec: 386,
-      durationSec: 14,
+      startSec: endStart,
+      durationSec: fullPlan.manifestDurationSec - endStart,
       sampleRate: 11025,
     });
     const endCard = mod.renderSoundtrackBuffer(endPlan);
@@ -239,12 +253,12 @@ describe("Episode 1 offline procedural Dawn Dreamwave soundtrack renderer", () =
     expect(Math.abs(endCard.right[endCard.numSamples - 1]!)).toBeLessThan(0.002);
   }, 20_000);
 
-  it("executes --dry-run cleanly via runCli and prints the 400s Episode 1 cue plan", () => {
+  it("executes --dry-run cleanly via runCli and prints the Episode 1 cue plan", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const res = mod.runCli(["--dry-run"]);
       expect(res.exitCode).toBe(0);
-      expect(res.plan?.durationSec).toBe(400);
+      expect(res.plan?.durationSec).toBe(ep1Json.durationSec);
       expect(res.plan?.chapters).toHaveLength(6);
       expect(logSpy).toHaveBeenCalled();
     } finally {

@@ -1,5 +1,5 @@
 /**
- * Project Eridu — Real Research City Observatory (/prototype).
+ * Project Eridu · Real Research City Observatory (/prototype).
  * Inspired directly by Cities: Skylines (PT City) & Caesar III:
  *   - Calm dark slate-charcoal panels with crisp cyan / emerald / amber semantic accents
  *   - Left Info-Views rail + contextual top-left Legend/Metric cards (Policy Density ramp, Signals, Trade pie+filters, Awake/Sleep)
@@ -24,12 +24,16 @@ import { ExpandingDock } from "./ui/expanding-dock";
 import { publishSafeArea } from "./ui/safe-area";
 import { RosterGallery } from "./cards/roster-gallery";
 import { FocusedPlayerCard } from "./cards/player-card";
-import { HomeDoor, WatchRoom, ResumeEpisode, type HomeWorldCard, type OpenCityRunOptions } from "./platform/home-door";
+import { OpenEriduLanding, WatchRoom, ResumeEpisode, type OpenCityRunOptions } from "./platform/home-door";
 import { CuriosityCards, type CuriosityQuest } from "./ui/curiosity-cards";
 import { StudioRoom } from "./platform/screen-switcher";
 import { lazy, Suspense } from "preact/compat";
-import { FEATURE, heroRun, loadPlatformDay } from "./platform/platform-manifest";
-import { frameResearchCamera, platformUrl, screenFromSearch, seatInFrame, useEpisodeRoom, useFigureDoor, useHomeCamera, usePlatformSeoSync, useResearchTabPreload, useRoomKeys, useSharedBeat, type Screen } from "./platform/screens";
+import { DEFAULT_EPISODE, getEpisodeById, type EpisodeManifestEntry } from "./platform/episode-registry";
+import { ProjectEriduWordmark } from "./platform/brand-logos";
+import type { FindingBinding } from "./research/findings-catalog";
+import type { ResearchReturn, ResearchRoute } from "./research/research-screen";
+import { VERSION, heroRun, loadPlatformDay } from "./platform/platform-manifest";
+import { inCity, platformOf, platformUrl, screenFromSearch, seatInFrame, useEpisodeRoom, useHomeCamera, usePlatformSeoSync, useRoomKeys, useSharedBeat, type Screen } from "./platform/screens";
 import { KeyboardShortcutsModal } from "./a11y/keyboard-shortcuts-modal";
 import { parseShareLinkUrl } from "./share-link";
 import {
@@ -75,8 +79,8 @@ import { SIGNAL_CHANNEL_SPECS } from "./trade-pipelines";
 import type { ActiveTitleCard } from "./storyboard";
 import type { CinemaBrandOverlayState, CinemaRuntimeBridge, EriduCinemaApi } from "./cinema-api";
 import type { CinemaBrandOverlay as CinemaBrandOverlayType } from "./cinema-brand-overlay";
-import { arrivalTrack, beginArrival, finishArrival, getArrivalEvents, onArrivalComplete, onArrivalReveal, type ArrivalTrack } from "../arrival";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { arrivalTrack, beginGameArrival, beginRunSwitch, cancelGameArrival, isArriving, finishArrival, onArrivalComplete, onArrivalReveal, type ArrivalTrack } from "../arrival";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { GOOD_COLOR } from "../icons";
 import { agentName } from "../names";
 import {
@@ -155,7 +159,7 @@ import {
 // Cold Dawn: start initial day fetch at shell eval (eliminates 644ms idle gap before setFrame).
 if (typeof window !== "undefined") {
   try {
-    if (!["home", "watch"].includes(screenFromSearch(location.search))) prewarmInitialRunFromSearch();
+    if (screenFromSearch(location.search) === "explore") prewarmInitialRunFromSearch();
   } catch {
     /* ignore */
   }
@@ -174,8 +178,8 @@ import type {
 import type { AgentWakeTracePanel as AgentWakeTracePanelType } from "./wake-trace";
 import type { StoryWalkthroughCard as StoryWalkthroughCardType, StoryWalkthroughContext } from "./story-walkthrough";
 import type { StudioCardMeta, StudioCardRivalGap } from "./studio-card";
-import type { FindingsModal as FindingsModalType, FindingsModalHelpers } from "./findings-modal";
-// Sprint 8 Phase 0 — extracted modules (see docs/SPRINT8_FABLE_UI_MASTER_PLAN.md Part IV).
+import type { FindingsModalHelpers } from "./findings-modal";
+// Sprint 8 Phase 0 · extracted modules (see docs/SPRINT8_FABLE_UI_MASTER_PLAN.md Part IV).
 import { CityCraftPanel } from "./studio/city-craft-panel";
 import { type AfterlifeLoadState, type CharacterCardTab, cleanPolicyActions, commodityColor, deriveArchetypeFromRoles, formatCompact, formatDeliveryLabel, formatRegimeBadge, formatValidationReason, hasValidAfterlifeTelemetry, humanizeIdentifier, humanizePolicyName, type MaybeValidatedSeries, type ObservatoryModalTab, type PieSlice, pluralize, resolveMachineDayDisplay, rollupPieSlices, type SelectedCartStatus, type TimelineDayPoint, ZONE_META, type ZoneSummary } from "./hud-model";
 import { createLazyModal } from "./ui/kit/lazy-modal";
@@ -187,6 +191,7 @@ import { PreviewBanner, type FolioPage } from "./ui/kit";
 import { AchievementsPage } from "./ui/achievements/achievements-page";
 import { resolveRecordedCityTier, resolveUnlockedWonders, resolveWonderReachedDay } from "./ui/achievements/milestones";
 import { AgentsRosterSidebar } from "./ui/agents-roster-sidebar";
+import { ObservabilityLensPanel } from "./observability/observability-lens-panel";
 import { ChronicleFeed, cleanGovernorLabel, type ChronicleCategory, type ChronicleDetailLevel, type ChronicleEventItem } from "./ui/chronicle-feed";
 import { GOOD_ORDER, type GoodId } from "./assets/icons";
 export { type AfterlifeLoadState, aggregateCityEconomy, buildingMixFromRoles, type CharacterCardTab, type CityEconomySummary, cleanPolicyActions, commodityColor, computeGiniAndTopShare, deriveArchetypeFromRoles, formatCompact, formatDeliveryLabel, formatRegimeBadge, formatValidationReason, type GoodsAmount, hasValidAfterlifeTelemetry, humanizeIdentifier, humanizePolicyName, type LeaderboardSortKey, type MachineDayDisplay, niceDayTicks, type ObservatoryModalTab, type PieSlice, pluralize, policiesRelatedToRole, rankAgentsByMetric, type RankedAgentRow, resolveMachineDayDisplay, rollupPieSlices, type RunHistoryData, type SelectedCartStatus, type StatSeries, type TimelineDayPoint, trajectoryDayFromRatio, trendLogTransform, wealthCompositionOf, type WealthCompositionSlice, type ZoneSummary } from "./hud-model";
@@ -197,10 +202,9 @@ const prefetchCitizensHub = () => {
 };
 const loadResearchScreen = () => import("./research/research-screen");
 const LazyResearchScreen = lazy(() => loadResearchScreen().then((m) => ({ default: m.ResearchScreen })));
-const prefetchFindingsModal = () => {
-  void import("./findings-modal");
-  void loadResearchScreen();
-};
+const RunSelectorFunnel = lazy(() => import("./ui/run-selector-modal").then(m=>({default:m.RunSelectorFunnelImpl})));
+const PlayLobby = lazy(() => import("./platform/play-lobby"));
+const TutorialMode = lazy(() => import("./tutorial/tutorial-mode"));
 
 const CivilizationHubWithWake = createLazyModal<
   Parameters<typeof CivilizationHubType>[0] & {
@@ -225,11 +229,6 @@ const CivilizationHubWithWake = createLazyModal<
 const BlueprintStudioModal = createLazyModal<Parameters<typeof BlueprintStudioModalType>[0]>(
   () => import("./blueprint-studio").then((m) => m.BlueprintStudioModal),
   "Blueprint Studio",
-);
-
-const FrontierFindingsModal = createLazyModal<Parameters<typeof FindingsModalType>[0]>(
-  () => import("./findings-modal").then((m) => m.FindingsModal),
-  "Findings",
 );
 
 const NewRunStudio = createLazyModal<Parameters<typeof NewRunStudioType>[0]>(
@@ -262,6 +261,11 @@ const CinemaBrandOverlay = createLazyModal<Parameters<typeof CinemaBrandOverlayT
   "Brand",
 );
 
+import type { LiveGameBridge } from "./live/live-game-overlay";
+const LazyLiveGameOverlay = lazy(() =>
+  import("./live/live-game-overlay").then((m) => ({ default: m.LiveGameOverlay })),
+);
+
 const STORY_BEAT_IDS = [
   "agents-policies",
   "division-of-labor",
@@ -285,8 +289,7 @@ function loadRunStudioModule() {
 }
 
 import {
-  TopNavigationBar,
-  RunSelectorFunnel,
+
   ClassicTempleIcon,
   getLiveRunMeta,
   findSiblingBranch,
@@ -296,7 +299,8 @@ import { Button, Separator, TabsList, TabsTrigger } from "./ui/primitives";
 import { deriveCanonicalCitizenRole, formatArchivalTitle } from "./ui/citizen-metrics";
 import { deriveFollowTelemetry, FollowTelemetryCard } from "./ui/follow-telemetry";
 import { formatAgentMentions, formatCastleLevelTag, resolveAct2TransitionBeats, resolveRecordedCastleLevel } from "./ui/monument-provenance"; import "./ui/monument-provenance.css";
-import { ProclamationScrolls } from "./ui/proclamation-scrolls"; import type { PickedLivingEntity } from "./walker-dialogue"; import { setClickSfxMuted } from "./audio/click-sfx";
+import { ProclamationScrolls } from "./ui/proclamation-scrolls"; import type { PickedLivingEntity } from "./walker-dialogue"; import { getAmbientSfxVolume, setAmbientSfxVolume, setClickSfxMuted } from "./audio/click-sfx";
+import { coastalAmbienceSfx } from "./ambient-city-sfx";
 import { deriveBeats, deriveMachineBeats, extractRunStoryBeats, summarizeSeek, type StoryBeat } from "./story-beats";
 import {
   createDirectorState,
@@ -395,10 +399,10 @@ function CinemaTitleLayer({ cards }: { cards: readonly ActiveTitleCard[] }) {
               <div
                 style={
                   styleKind === "ceremony"
-                    ? "font:500 50px/1.14 var(--font-serif,Georgia,serif);letter-spacing:0.03em;"
+                    ? "font:500 50px/1.14 var(--font-serif,Newsreader,serif);letter-spacing:0.03em;"
                     : styleKind === "minimal"
-                      ? "font:600 44px/1.16 var(--font-serif,Georgia,serif);"
-                      : "font:500 46px/1.15 var(--font-serif,Georgia,serif);"
+                      ? "font:600 44px/1.16 var(--font-serif,Newsreader,serif);"
+                      : "font:500 46px/1.15 var(--font-serif,Newsreader,serif);"
                 }
               >
                 {card.heading}
@@ -746,7 +750,7 @@ export function filterAndSortRuns(runs: readonly RunOption[], query: RunArchiveQ
       if (b.finalScore !== a.finalScore) return b.finalScore - a.finalScore;
       return a.displayTitle.localeCompare(b.displayTitle);
     }
-    // Default: "score" — real runs ranked by score, smoke/synthetic cleanly ordered
+    // Default: "score" · real runs ranked by score, smoke/synthetic cleanly ordered
     if (a.kind !== b.kind && query.lab === "all") return a.kind === "real" ? -1 : 1;
     if (b.finalScore !== a.finalScore) return b.finalScore - a.finalScore;
     if (b.mtime !== a.mtime) return b.mtime - a.mtime;
@@ -1211,7 +1215,7 @@ export function resolveArchiveRunDisplay(
     return {
       hasContinuation: true,
       score: null,
-      scoreText: "—",
+      scoreText: "…",
       badgeLabel: pub.unavailableKind === "missing" ? "Missing" : "Load failed",
       badgeCls: "reg-stalled",
       isValid: false,
@@ -1227,7 +1231,7 @@ export function resolveArchiveRunDisplay(
       hasContinuation: false,
       score: null,
       scoreText: "",
-      badgeLabel: "—",
+      badgeLabel: "…",
       badgeCls: "reg-none",
       isValid: true,
       catalogMismatch: false,
@@ -1240,7 +1244,7 @@ export function resolveArchiveRunDisplay(
     return {
       hasContinuation: true,
       score: null,
-      scoreText: "—",
+      scoreText: "…",
       badgeLabel: "Invalid",
       badgeCls: "reg-stalled",
       isValid: false,
@@ -1254,7 +1258,7 @@ export function resolveArchiveRunDisplay(
     return {
       hasContinuation: true,
       score: pub.finalScore,
-      scoreText: pub.finalScore != null ? formatCompact(pub.finalScore) : "—",
+      scoreText: pub.finalScore != null ? formatCompact(pub.finalScore) : "…",
       badgeLabel: "Mismatch",
       badgeCls: "reg-stalled",
       isValid: true,
@@ -1570,8 +1574,8 @@ export function computeFig3RegimeData(
         perAgent,
         regime: isDecliningStop ? "reversal" : "stalled",
         reason: isDecliningStop
-          ? `10 consecutive declining days — stopped at D${pub.lastDay ?? "?"}`
-          : `10 consecutive days <0.1%/day — stopped at D${pub.lastDay ?? "?"}`,
+          ? `10 consecutive declining days · stopped at D${pub.lastDay ?? "?"}`
+          : `10 consecutive days <0.1%/day · stopped at D${pub.lastDay ?? "?"}`,
         badge: isDecliningStop ? `Reversal D${pub.lastDay ?? "?"}` : `Stalled D${pub.lastDay ?? "?"}`,
       });
     } else if (!pub.isValid || pub.isIncomplete || pub.regime === "incomplete") {
@@ -1603,7 +1607,7 @@ export function computeFig3RegimeData(
         run: r,
         perAgent,
         regime: "undefined",
-        reason: `Early 30d mean gain ≤ 0 — ratio undefined`,
+        reason: `Early 30d mean gain ≤ 0 · ratio undefined`,
         badge: "Undefined (early 30d gain ≤ 0)",
       });
     } else {
@@ -1673,7 +1677,7 @@ export function formatDockMachineChipBadge(
     return { text: `Inc. D${pub.lastDay ?? "?"}`, cls: "reg-undef", lastDay: pub.lastDay, targetDay: pub.targetDay, isValid: true, stallVerified: false, isIncomplete: true };
   }
   if (pub.catalogMismatch) {
-    const scoreTxt = pub.finalScore != null ? formatCompact(pub.finalScore) : "—";
+    const scoreTxt = pub.finalScore != null ? formatCompact(pub.finalScore) : "…";
     return { text: `${scoreTxt} · Mismatch`, cls: "reg-stalled", lastDay: pub.lastDay, targetDay: pub.targetDay, isValid: true, stallVerified: false, isIncomplete: false };
   }
   const regBadge = formatRegimeBadge(pub.regime, pub.lastDay);
@@ -1837,11 +1841,11 @@ export function buildFullProvenanceText(opts: {
     opts.afterlifeUnavailable,
   );
   const mismatchTag = pub.catalogMismatch ? " · Catalog Mismatch" : "";
-  const unverifiedNote = baselineUnverified && opts.afterlifeSeries ? " (Day 100 baseline unverified — catalog unavailable)" : "";
+  const unverifiedNote = baselineUnverified && opts.afterlifeSeries ? " (Day 100 baseline unverified · catalog unavailable)" : "";
   const afterlifeLine = pub.loadFailed
     ? pub.unavailableKind === "missing"
-      ? `Afterlife: Missing (HTTP 404 — endpoint withheld)`
-      : `Afterlife: Unavailable (Load failed — endpoint withheld)`
+      ? `Afterlife: Missing (HTTP 404 · endpoint withheld)`
+      : `Afterlife: Unavailable (Load failed · endpoint withheld)`
     : pub.hasContinuation
       ? pub.isIncomplete && pub.finalScore == null
         ? `Afterlife: Incomplete · Last recorded D${pub.lastDay ?? "?"} (D${pub.targetDay} metrics withheld)${mismatchTag}${unverifiedNote}`
@@ -1853,10 +1857,10 @@ export function buildFullProvenanceText(opts: {
       : null;
   const protoSuffix = formatProtocolContinuationSuffix(pub, "->");
   return [
-    `Project ERiDU v12 — Run Provenance`,
+    `Project ERiDU ${VERSION} · Run Provenance`,
     `Run ID: ${opts.runName} (${opts.title})`,
     `Lab / Model: ${opts.labName} · ${opts.rawModel}`,
-    `Model Pin: ${opts.pinStatus === "verified" ? `Verified (${opts.pinId ?? "pinned"})` : "Unpinned (live alias — provider returned no immutable digest)"}`,
+    `Model Pin: ${opts.pinStatus === "verified" ? `Verified (${opts.pinId ?? "pinned"})` : "Unpinned (live alias · provider returned no immutable digest)"}`,
     `Protocol: ${opts.agents} ${opts.agents === 1 ? "agent" : "agents"} · ${opts.days}d Swarm${protoSuffix ? `${protoSuffix} (0 LLM calls)` : ""}`,
     `Seed: ${opts.seed ?? "default"}`,
     ...(opts.rulesSha ? [`Rules SHA-256: ${opts.rulesSha}`] : []),
@@ -3135,7 +3139,7 @@ function InfoViewLegendCard({
                 onClick={() => onSelectSignalChannelPill?.("all")}
               >
                 <span>All</span>
-                <span class="sl-pill-count">{eventsUnavailable ? "—" : allCount}</span>
+                <span class="sl-pill-count">{eventsUnavailable ? "…" : allCount}</span>
               </button>
               <button
                 type="button"
@@ -3150,7 +3154,7 @@ function InfoViewLegendCard({
                   dangerouslySetInnerHTML={{ __html: renderInkLegendSampleSvg("direct", sampleTheme) }}
                 />
                 <span>Direct</span>
-                <span class="sl-pill-count">{eventsUnavailable ? "—" : directCount}</span>
+                <span class="sl-pill-count">{eventsUnavailable ? "…" : directCount}</span>
               </button>
               <button
                 type="button"
@@ -3165,7 +3169,7 @@ function InfoViewLegendCard({
                   dangerouslySetInnerHTML={{ __html: renderInkLegendSampleSvg("orders", sampleTheme) }}
                 />
                 <span>Orders</span>
-                <span class="sl-pill-count">{eventsUnavailable ? "—" : ordersCount}</span>
+                <span class="sl-pill-count">{eventsUnavailable ? "…" : ordersCount}</span>
               </button>
               <button
                 type="button"
@@ -3180,7 +3184,7 @@ function InfoViewLegendCard({
                   dangerouslySetInnerHTML={{ __html: renderInkLegendSampleSvg("market", sampleTheme) }}
                 />
                 <span>Market</span>
-                <span class="sl-pill-count">{eventsUnavailable ? "—" : marketCount}</span>
+                <span class="sl-pill-count">{eventsUnavailable ? "…" : marketCount}</span>
               </button>
               <button
                 type="button"
@@ -3195,7 +3199,7 @@ function InfoViewLegendCard({
                   dangerouslySetInnerHTML={{ __html: renderInkLegendSampleSvg("trader", sampleTheme) }}
                 />
                 <span>Trader</span>
-                <span class="sl-pill-count">{eventsUnavailable ? "—" : traderCount}</span>
+                <span class="sl-pill-count">{eventsUnavailable ? "…" : traderCount}</span>
               </button>
             </div>
             <div class="sl-direction-note">Arrows point to the reader.</div>
@@ -3262,7 +3266,7 @@ function InfoViewLegendCard({
           <div class="obs-flow-gauge">
             <div class="obs-flow-top">
               <span>Policy-driven routes</span>
-              <b>{eventsUnavailable ? "— (events unavailable)" : `${policyCarts} of ${totalRoutes} (${tradeMix.policyPct}%)`}</b>
+              <b>{eventsUnavailable ? "… (events unavailable)" : `${policyCarts} of ${totalRoutes} (${tradeMix.policyPct}%)`}</b>
             </div>
             <div class="obs-flow-solid-track">
               <i style={`width:${eventsUnavailable ? 0 : tradeMix.policyPct}%`} />
@@ -3272,7 +3276,7 @@ function InfoViewLegendCard({
           <div class="study-tabs" role="group" aria-label="Cart dispatch filter">
             {([["all","All"],["policy","Policy"],["hand","Direct"]] as const).map(([id,label])=>
               <button type="button" aria-pressed={cartFilter===id} onClick={()=>onCartFilter(id)}>
-                {label} {eventsUnavailable?"—":id==="all"?totalRoutes:id==="policy"?policyCarts:handCarts}
+                {label} {eventsUnavailable?"…":id==="all"?totalRoutes:id==="policy"?policyCarts:handCarts}
               </button>)}
           </div>
           <label class="study-heading">Highlight producers
@@ -3284,7 +3288,7 @@ function InfoViewLegendCard({
           {/* Crisp Sorted Horizontal Commodity Bars */}
           <div class="obs-trade-head">
             <span>Transferred · Day {frame?.day ?? 0}</span>
-            <b>{eventsUnavailable ? "—" : `${formatCompact(tradeMix.totalQty)} units`}</b>
+            <b>{eventsUnavailable ? "…" : `${formatCompact(tradeMix.totalQty)} units`}</b>
           </div>
           {!eventsUnavailable && tradeMix.filtered.length > 0 && (
             <div class="obs-trade-unit-sub">
@@ -3293,7 +3297,7 @@ function InfoViewLegendCard({
           )}
           <div class="obs-trade-bars">
             {eventsUnavailable ? (
-              <span class="obs-muted">Event data unavailable — live cart cargo suppressed.</span>
+              <span class="obs-muted">Event data unavailable · live cart cargo suppressed.</span>
             ) : tradeSlices.length === 0 ? (
               <span class="obs-muted">No carts matching filter.</span>
             ) : (() => {
@@ -3327,8 +3331,8 @@ function InfoViewLegendCard({
             </div>
           )}
           <ul class="obs-key-list">
-            <li><i class="sw-box amber" />Awake — active reasoning turn</li>
-            <li><i class="sw-box slate" />Asleep — running automated policies</li>
+            <li><i class="sw-box amber" />Awake · active reasoning turn</li>
+            <li><i class="sw-box slate" />Asleep · running automated policies</li>
             <li><i class="sw-box coral" />Early signal / error wake</li>
           </ul>
           <p class="obs-hint">Column height reflects daily compute spent per district.</p>
@@ -3379,7 +3383,6 @@ function SettlementInfoPopover({
   afterlifeUnavailable = null,
   currentUrl,
   railLeftOffset,
-  onOpenFindings,
   onOpenArchive,
   onClose,
 }: {
@@ -3390,7 +3393,6 @@ function SettlementInfoPopover({
   afterlifeUnavailable?: UnavailableContinuationInfo | null;
   currentUrl: string;
   railLeftOffset: number;
-  onOpenFindings: () => void;
   onOpenArchive: () => void;
   onClose: () => void;
 }) {
@@ -3492,7 +3494,7 @@ function SettlementInfoPopover({
           <img src={logoUrl} alt="" class={`obs-spec-logo${isMonochromeLabLogo(labId) ? " mono" : ""}`} />
           <div class="obs-spec-title-col">
             <h3>{title}</h3>
-            <small>Project ERiDU {frame.eriduVersion ?? "v12"} · {frame.runName}</small>
+            <small>Project ERiDU {VERSION} · {frame.runName}</small>
           </div>
         </div>
         <button type="button" class="obs-x" onClick={onClose} aria-label="Close Run Spec">×</button>
@@ -3536,7 +3538,7 @@ function SettlementInfoPopover({
               <div>
                 <dt>Afterlife</dt>
                 <dd>
-                  <b>{resolvedAfterlife.finalScore != null ? formatCompact(resolvedAfterlife.finalScore) : "—"}</b>{" "}
+                  <b>{resolvedAfterlife.finalScore != null ? formatCompact(resolvedAfterlife.finalScore) : "…"}</b>{" "}
                   {resolvedAfterlife.loadFailed ? (
                     <span class="obs-regime-badge reg-stalled" data-spec-unavailable={resolvedAfterlife.unavailableKind ?? "error"}>
                       {resolvedAfterlife.unavailableKind === "missing" ? "Missing (404)" : "Load failed"}
@@ -3581,9 +3583,7 @@ function SettlementInfoPopover({
           <button type="button" class="obs-mini-btn" onClick={() => { onClose(); onOpenArchive(); }}>
             Switch Run
           </button>
-          <button type="button" class="obs-mini-btn" onClick={() => { onClose(); onOpenFindings(); }}>
-            Findings
-          </button>
+
         </div>
       </div>
       <i class="obs-spec-caret" aria-hidden="true" />
@@ -3930,7 +3930,7 @@ function SpeechBubblesLayer({
             class={`obs-speech-bubble kind-${b.kind}${b.isToday ? " today" : " recent"}${isAwake ? " is-awake" : " is-asleep"}`}
             style={`transform:translate3d(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px,0) translate(-50%,-100%);--sb-accent:${dotColor}`}
             onClick={() => onClickBubble(b)}
-            title={`${b.displayName} (${speakerName})${ag ? ` · ${deriveCanonicalCitizenRole(ag)} · ${isAwake ? "Awake" : "Asleep"}` : ""} — Open Citizen Folio`}
+            title={`${b.displayName} (${speakerName})${ag ? ` · ${deriveCanonicalCitizenRole(ag)} · ${isAwake ? "Awake" : "Asleep"}` : ""} · Open Citizen Folio`}
           >
             <div class="sb-head">
               <i class={`sb-dot${isAwake ? " awake" : " asleep"}`} style={`background:${dotColor}`} />
@@ -3952,7 +3952,7 @@ function SpeechBubblesLayer({
 }
 
 
-/** Full-Width Two-Act Interactive Log-Scaled Milestone Scrubber (Act I: Swarm Era 1–100 | Act II: Autonomous Machine 100→400). */
+/** Full-Width Two-Act Interactive Log-Scaled Milestone Scrubber (Act I: Swarm Era 1 to 100 | Act II: Autonomous Machine 100→400). */
 function TimelineScrubTrack({
   sourceId,
   currentDay,
@@ -4367,7 +4367,7 @@ function TimelineScrubTrack({
       {/* Act II: Interactive Autonomous Machine Continuation Scrubber (Days 100 -> 400 · 0 LLM calls) */}
       {hasAfterlifeAct && (
         <>
-          <div class="obs-act-divider" title="Day 100 — Agents leave; 0 LLM calls from Day 101 onward">
+          <div class="obs-act-divider" title="Day 100 · Agents leave; 0 LLM calls from Day 101 onward">
             <span>D{safeTotal}</span>
           </div>
           <div
@@ -4434,7 +4434,7 @@ function TimelineScrubTrack({
           >
             {afterlifeUnavailable ? (
               <span class="af-top">
-                <b class="af-lbl">Machine {safeTotal}–{Math.max(400, maxAfterDay)}</b>
+                <b class="af-lbl">Machine {safeTotal} to {Math.max(400, maxAfterDay)}</b>
                 <em class="af-reg reg-stalled">{afterlifeMissing ? "Missing (404)" : "Unavailable"}</em>
               </span>
             ) : (() => {
@@ -4453,12 +4453,12 @@ function TimelineScrubTrack({
                 : (chip.lastDay ?? maxAfterDay);
               return (
                 <span class="af-top">
-                  <b class="af-lbl">Machine {safeTotal}–{chipEndDay}</b>
+                  <b class="af-lbl">Machine {safeTotal} to {chipEndDay}</b>
                   <em class={`af-reg ${chip.cls}`}>{chip.text}</em>
                 </span>
               );
             })()}
-            {/* Dedicated 12px lower sparkline + scrubber track — cursor line NEVER crosses text! */}
+            {/* Dedicated 12px lower sparkline + scrubber track · cursor line NEVER crosses text! */}
             <div class="obs-after-track">
               {afterlifeUnavailable ? (
                 <span class="obs-after-track-msg">{afterlifeMissing ? "Continuation missing (404)" : "Continuation unavailable"}</span>
@@ -4486,7 +4486,7 @@ function TimelineScrubTrack({
                 <b>Machine Day {afterHover.day}</b>
                 {(() => {
                   const pt = lookupAfterPoint(afterHover.day);
-                  return pt ? <span>· Score <b>{formatCompact(pt.score)}</b></span> : <span>· Score <b>—</b></span>;
+                  return pt ? <span>· Score <b>{formatCompact(pt.score)}</b></span> : <span>· Score <b>…</b></span>;
                 })()}
               </div>
             )}
@@ -4565,6 +4565,7 @@ function ProjectedOverlaysHost(props: {
   };
   policyCountBySeat: Map<string, number>;
   frame: ResearchDayFrame | null;
+  liveSeatTags?: ReadonlyMap<string, string> | null;
   levelPreviewOverride?: number | null;
   labelLiftPx?: number;
   onJumpToSeat: (seat: string, tab?: CharacterCardTab, focusMsgId?: string | null) => void;
@@ -4588,6 +4589,7 @@ function ProjectedOverlaysHost(props: {
     hudSafeOpts,
     policyCountBySeat,
     frame,
+    liveSeatTags = null,
     levelPreviewOverride = null,
     labelLiftPx = 0,
     onJumpToSeat,
@@ -4756,10 +4758,10 @@ function ProjectedOverlaysHost(props: {
                 : null;
             const hoverTitle = isScoreBar
               ? isAgent
-                ? `${ident?.nickname ?? l.text} (${l.text}) · Score added: +${l.wealth!.toLocaleString("en-US")}${ag ? ` · ${deriveCanonicalCitizenRole(ag)}` : ""} — click to inspect`
+                ? `${ident?.nickname ?? l.text} (${l.text}) · Score added: +${l.wealth!.toLocaleString("en-US")}${ag ? ` · ${deriveCanonicalCitizenRole(ag)}` : ""} · click to inspect`
                 : `Total city score: ${l.wealth!.toLocaleString("en-US")}`
               : isAgent
-                ? `${l.text} (${ident?.nickname ?? l.text})${ag ? ` · ${deriveCanonicalCitizenRole(ag)}` : ""} · ${l.awake ? "Awake" : "Asleep"}${l.policyCount ? ` · ${l.policyCount} pol` : ""} — click to inspect`
+                ? `${l.text} (${ident?.nickname ?? l.text})${ag ? ` · ${deriveCanonicalCitizenRole(ag)}` : ""} · ${l.awake ? "Awake" : "Asleep"}${l.policyCount ? ` · ${l.policyCount} pol` : ""} · click to inspect`
                 : `${labelText}${l.subtext ? ` · ${l.subtext}` : ""}`;
             const isClickable = isAgent || (isCastle && Boolean(onSelectCitadel));
             return (
@@ -4782,7 +4784,7 @@ function ProjectedOverlaysHost(props: {
                 aria-label={hoverTitle}
               >
                 <i class="np-bar" style={`background:${isScoreBar && l.kind === "castle" ? "var(--foreground)" : (ident?.baseHex ?? l.colorCss)}`} />
-                {showNameText && <span class="np-text">{ident?.nickname ?? labelText}</span>}
+                {showNameText && <span class="np-text">{(isAgent && liveSeatTags?.get(l.id)) || (ident?.nickname ?? labelText)}</span>}
                 {scoreBadge != null && <span class="np-value">{scoreBadge}</span>}
                 {l.change != null && <strong class="district-delta" style={{background:l.colorCss}}>{l.subtext}</strong>}
               </button>
@@ -4890,15 +4892,47 @@ function ProjectedOverlaysHost(props: {
 }
 
 export function PrototypeApp() {
+  useLayoutEffect(() => { document.querySelector(".lab-static")?.remove(); }, []);
   const initMetaRef = useRef<ReturnType<typeof initialPanelAndEraFromSearch> | null>(null);
   if (!initMetaRef.current) initMetaRef.current = initialPanelAndEraFromSearch(location.search);
+  const [roomMenuOpen, setRoomMenuOpen] = useState(false);
+  const roomBar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!roomMenuOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!roomBar.current?.contains(event.target as Node)) setRoomMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [roomMenuOpen]);
   const [screen, setScreen] = useState<Screen>(() => screenFromSearch(location.search));
-  const outsideExplore = screen !== "explore";
+  const roomRef = useRef(screen);
+  roomRef.current = screen;
+  const [presented, setPresented] = useState<ResearchDayFrame | null>(null);
+  const [story,setStory] = useState(() => {
+    const requested = getEpisodeById(new URLSearchParams(location.search).get("ep"));
+    return requested?.status === "playable" ? requested : DEFAULT_EPISODE;
+  });
+  const [researchRoute,setResearchRoute] = useState<ResearchRoute>(() => {
+    const params = new URLSearchParams(location.search);
+    return {finding:params.get("finding"),tab:params.get("tab"),chapter:params.get("chapter"),part:Number(params.get("part")) || 1};
+  });
+  const researchRequest = useRef<ResearchRoute | null>(null);
+  const [researchReturn,setResearchReturn] = useState<ResearchReturn | null>(null);
+  const researchLightsOut = useRef(false);
+  const [liveGameBridge, setLiveGameBridge] = useState<LiveGameBridge | null>(null);
+  const outsideExplore = screen !== "explore" && !(screen === "swarm" && liveGameBridge);
+  const [liveSeatTags, setLiveSeatTags] = useState<ReadonlyMap<string, string> | null>(null);
+  const [detectedLiveGameId, setDetectedLiveGameId] = useState<string | null>(null);
+  const isLiveGameActive = Boolean(
+    (liveGameBridge && liveGameBridge.game.state !== "STOPPED") ||
+      (screen === "swarm" && detectedLiveGameId != null),
+  );
   const [entry] = useState(() => ({ ...parseShareLinkUrl(location.search), inspect: new URLSearchParams(location.search).has("agent") }));
   const [state,setState]=useState<ObservatoryState>(() => {
     const initial = restoreDisplay(initialObservatoryStateFromSearch(location.search), location.search);
     initial.soundFeedback = soundscape.isEnabled();
-    if (screen !== "home" && screen !== "watch") return initial;
+    if (!["home","play","tutorial","watch","research","swarm"].includes(screen)) return initial;
     return {
       ...initial,
       ...(screen === "home"
@@ -4908,12 +4942,12 @@ export function PrototypeApp() {
           }
         : {}),
       sourceId: "auto",
-      day: screen === "watch" ? 1 : FEATURE.day,
+      day: screen === "watch" || screen === "tutorial" ? 1 : story.day,
       view: screen === "watch" && entry.pose ? initial.view : "city",
       playing: false,
       splitCompare: false,
       selectedSeat: null,
-      atmospherePreset: "golden_hour",
+      atmospherePreset: screen === "home" || screen === "play" ? "synthwave_dawn" : "dawn_rise",
       livingCity: true,
     };
   });
@@ -4944,10 +4978,9 @@ export function PrototypeApp() {
   const [achievementsOpen, setAchievementsOpen] = useState(false);
   const lastFolioPageRef = useRef<FolioPage>("citizens");
   const [archiveOpen, setArchiveOpen] = useState(() => screen === "explore" && initMetaRef.current?.panel === "archive");
-  const [findingsOpen, setFindingsOpen] = useState(() => screen === "explore" && initMetaRef.current?.panel === "findings");
   const [figure, setFigure] = useState<number | null>(() => (screen === "research" && entry.figure != null ? entry.figure : null));
   const [atlasSearch, setAtlasSearch] = useState("");
-  useFigureDoor(figure, findingsOpen);
+
   useEffect(() => { if (!archiveOpen) setAtlasSearch(""); }, [archiveOpen]);
   const [mapKeyOpen, setMapKeyOpen] = useState(true);
   const [tourIdx, setTourIdx] = useState(-1);
@@ -4957,6 +4990,7 @@ export function PrototypeApp() {
   const [chronicleDetail, setChronicleDetail] = useState<ChronicleDetailLevel>("important");
   const [clickSfxEnabled, setClickSfxEnabled] = useState<boolean>(true);
   const [musicVolume, setMusicVolume] = useState<number>(() => soundscape.getVolume());
+  const [ambienceVolume, setAmbienceVolume] = useState<number>(() => getAmbientSfxVolume());
   const [hubSection, setHubSection] = useState<HubSection | null>(null);
   const [hubOpenChats, setHubOpenChats] = useState(false);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
@@ -5080,7 +5114,7 @@ export function PrototypeApp() {
   const [chronicleLog, setChronicleLog] = useState<StoryBeat[]>([]);
   const [chronicleVisible, setChronicleVisible] = useState<Array<{ beat: StoryBeat; expiresAt: number }>>([]);
   const [chronicleLogOpen, setChronicleLogOpen] = useState(false);
-  const [doorReady, setDoorReady] = useState<boolean>(false);
+  const [doorReady, setDoorReady] = useState(() => !isArriving());
   // Sprint 2: Physical Expanding Button-Board Dock, Filter-Persistent Bottom-Left Legend, First-Class Custom Filter & 4K Cinema Runtime
   const [dockOpen, setDockOpen] = useState(false);
   const [legendFilter, setLegendFilter] = useState<LegendFilterState>(() => ({
@@ -5167,10 +5201,14 @@ export function PrototypeApp() {
   const reelSavedPositionRef = useRef<{ day: number; afterlifeDay: number | null } | null>(null);
 
   useEffect(() => {
-    const unsub = soundscape.subscribe((on) => setAudioEnabled(on));
+    const unsub = soundscape.subscribe((on) => {
+      setAudioEnabled(on);
+      coastalAmbienceSfx.setMuted(!on);
+    });
     return () => {
       unsub();
       soundscape.setAmbientActive(false);
+      coastalAmbienceSfx.setMuted(true);
     };
   }, []);
 
@@ -5273,7 +5311,7 @@ export function PrototypeApp() {
     if (!shell) return;
     const sync = () => {
       const dockH = dock ? Math.ceil(dock.getBoundingClientRect().height) : 68;
-      const topNav = shell.querySelector<HTMLElement>(".rf-topnav");
+      const topNav = shell.querySelector<HTMLElement>(".room-bar, .rf-topnav");
       const navH = topNav ? Math.ceil(topNav.getBoundingClientRect().bottom) : 0;
       const topNavBottom = topNav ? navH + 10 : 14;
       const stageEl = shell.querySelector<HTMLElement>(".etd-stage");
@@ -5306,7 +5344,7 @@ export function PrototypeApp() {
           extraBottomPx: productionOpen ? Math.max(296, dockH + stageH + 20) : window.innerWidth < 900 ? dockH + 68 : 0,
           extraRightPx: Math.max(runStudioOpen ? 464 : 0, liveDockOpen || dockExpanded ? 436 : 0,
             eastSheetOpenNow && agentSheetExpanded && window.innerWidth >= 900 ? 392 : 0),
-          extraLeftPx: Math.max(hubSection !== null ? 440 : 0, chrLeftInset),
+          extraLeftPx: screen === "tutorial" && window.innerWidth >= 900 ? 400 + 48 : Math.max(hubSection !== null ? 440 : 0, chrLeftInset),
           cinema: state.cinema,
         },
       );
@@ -5316,7 +5354,7 @@ export function PrototypeApp() {
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(sync);
     if (dock) ro.observe(dock);
-    const topNav = shell.querySelector<HTMLElement>(".rf-topnav");
+    const topNav = shell.querySelector<HTMLElement>(".room-bar, .rf-topnav");
     if (topNav) ro.observe(topNav);
     const mo = typeof MutationObserver !== "undefined" ? new MutationObserver(sync) : null;
     if (mo) mo.observe(shell, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
@@ -5326,6 +5364,8 @@ export function PrototypeApp() {
     };
   }, [
     state.cinema,
+    screen,
+    doorReady,
     afterlifeDay,
     frame?.sourceId,
     hubSection,
@@ -5361,7 +5401,6 @@ export function PrototypeApp() {
     setScoresTab(tab);
     setScoresOpen(true);
     setArchiveOpen(false);
-    setFindingsOpen(false);
     setInfoOpen(false);
     setBlueprintStudioOpen(false);
     setShareOpen(false);
@@ -5375,22 +5414,6 @@ export function PrototypeApp() {
 
   const openArchiveModal = useCallback(() => {
     setArchiveOpen(true);
-    setScoresOpen(false);
-    setFindingsOpen(false);
-    setInfoOpen(false);
-    setBlueprintStudioOpen(false);
-    setShareOpen(false);
-    setCraftOpen(false);
-    setHubSection(null);
-    setAchievementsOpen(false);
-    setRailMenu("none");
-    setDockOpen(false);
-    setSeatDirectoryOpen(false);
-  }, []);
-
-  const openFindingsModal = useCallback(() => {
-    setFindingsOpen(true);
-    setArchiveOpen(false);
     setScoresOpen(false);
     setInfoOpen(false);
     setBlueprintStudioOpen(false);
@@ -5407,7 +5430,6 @@ export function PrototypeApp() {
     setBlueprintStudioInitialId(blueprintId ?? null);
     setBlueprintStudioOpen(true);
     setRunStudioOpen(false);
-    setFindingsOpen(false);
     setArchiveOpen(false);
     setScoresOpen(false);
     setInfoOpen(false);
@@ -5422,7 +5444,6 @@ export function PrototypeApp() {
 
   const openNewRunStudio = useCallback(() => {
     setRunStudioOpen(true);
-    setFindingsOpen(false);
     setArchiveOpen(false);
     setScoresOpen(false);
     setInfoOpen(false);
@@ -5438,7 +5459,6 @@ export function PrototypeApp() {
 
   const toggleHubSection = useCallback((section: HubSection, openChats = false) => {
     setRailMenu("none");
-    setFindingsOpen(false);
     setScoresOpen(false);
     setArchiveOpen(false);
     setInfoOpen(false);
@@ -5465,10 +5485,9 @@ export function PrototypeApp() {
     setHubSection(cur => cur === section ? null : section);
   }, []);
 
-  /** Unified 7-page Folio navigation seam (Sprint 8 Phase 0 — consumed by Tracks A, B, and C). */
+  /** Unified 7-page Folio navigation seam (Sprint 8 Phase 0 · consumed by Tracks A, B, and C). */
   const openFolioPage = useCallback((page: FolioPage | null) => {
     setRailMenu("none");
-    setFindingsOpen(false);
     setArchiveOpen(false);
     setInfoOpen(false);
     setBlueprintStudioOpen(false);
@@ -5499,7 +5518,7 @@ export function PrototypeApp() {
   const sceneRef = useRef<MountedObservatoryScene | null>(null);
   const [weather, setWeather] = useState<{ clouds?: number; haze?: number }>({});
   useEffect(() => {
-    const authored = screen === "watch" || screen === "home";
+    const authored = ["watch","home","play","tutorial"].includes(screen);
     sceneRef.current?.setCloudCoverage(authored ? undefined : weather.clouds);
     sceneRef.current?.setHaze(authored ? undefined : weather.haze);
   }, [weather, screen, doorReady]);
@@ -5640,6 +5659,24 @@ export function PrototypeApp() {
     patchState({ legendOpen: false });
   }, [patchState]);
 
+  /** Observability readout: wipe the city against `rightView`, or drop the curtain when it already shows that lens. */
+  const toggleObservabilityCurtain = useCallback((rightView: InfoView) => {
+    if (stateRef.current.splitCompare && stateRef.current.view === rightView) {
+      toggleSplitCompare();
+      soundscape.playCurtainWipe("close");
+      return;
+    }
+    selectLens(rightView);
+    setStudyOpen(false);
+    setEast((prev) => (prev.mode ? { ...prev, collapsed: true } : prev));
+    const ratio = clampSplitRatio(stateRef.current.splitRatio ?? 0.5);
+    sceneRef.current?.setCurtainSplit(true, ratio, rightView);
+    patchState({ splitCompare: true, splitRatio: ratio, view: rightView });
+    // On a phone the open tray would cover the comparison.
+    if (window.innerWidth < 900) closeLegendKeepingFilter();
+    soundscape.playCurtainWipe("right");
+  }, [closeLegendKeepingFilter, patchState, selectLens, toggleSplitCompare]);
+
   const toggleFilterEnabled = useCallback((enabled: boolean) => {
     setLegendFilter((prev) => {
       const next = setFilterEnabled(prev, enabled);
@@ -5704,10 +5741,12 @@ export function PrototypeApp() {
         setRuns(list);
         setCatalogError(null);
         let resolved = resolveInitialSource(list, stateRef.current.sourceId);
-        const hero = heroRun(list);
-        const featured = screen === "home" || screen === "watch";
-        if (hero && (featured || stateRef.current.sourceId === hero.id)) {
-          resolved = { sourceId: hero.id, defaultDay: screen === "watch" ? 1 : FEATURE.day };
+        const current = roomRef.current;
+        if (current === "research" || (stateRef.current.sourceId !== "auto" && current === "tutorial")) return;
+        const hero = heroRun(list, current === "watch" ? story : DEFAULT_EPISODE);
+        const featured = ["home","play","watch","tutorial","swarm"].includes(current);
+        if (featured && !(current === "swarm" && stateRef.current.sourceId !== "auto")) {
+          resolved = {sourceId:hero?.id ?? DEFAULT_EPISODE.runId,defaultDay:current === "watch" || current === "tutorial" ? 1 : story.day};
         }
         const targetMeta = list.find((r) => r.id === resolved.sourceId);
         const targetLabel = targetMeta?.name ?? resolved.sourceId.replace(/^runs\//, "").replace(/\/export$/, "");
@@ -5717,13 +5756,13 @@ export function PrototypeApp() {
           setLoadError(null);
           setAfterlifeDay(null);
           setCorpusNotice(
-            `Recorded 3D replay requires local runs/${resolved.corpusOnlyRunName}/ — showing benchmark metrics from tracked corpus`,
+            `Recorded 3D replay requires local runs/${resolved.corpusOnlyRunName}/ · showing benchmark metrics from tracked corpus`,
           );
         }
         setState((prev) => ({
           ...prev,
           sourceId: resolved.sourceId,
-          day: resolved.corpusOnlyRunName ? resolved.defaultDay : (searchHasDay ? prev.day : resolved.defaultDay),
+          day: current === "tutorial" || searchHasDay && !resolved.corpusOnlyRunName ? prev.day : resolved.defaultDay,
         }));
       })
       .catch((err) => {
@@ -5763,12 +5802,13 @@ export function PrototypeApp() {
     setLoadError(null);
     (sceneRef.current as (MountedObservatoryScene & { setDayLoadInFlight?: (loading: boolean) => void }) | null)?.setDayLoadInFlight?.(true);
     const changingRun = frameRef.current?.sourceId !== requestedSource;
-    const isColdBoot = !sceneRef.current;
+    const isColdBoot = !sceneRef.current || isArriving();
+    if (!isColdBoot && inCity(roomRef.current) && !stateRef.current.playing && !isScrubbingRef.current) beginRunSwitch();
     const runMeta = runsRef.current.find((r) => r.id === requestedSource || r.name === requestedSource);
     const runLabel = runMeta?.name ?? requestedSource.replace(/^runs\//, "").replace(/\/export$/, "");
     const fmtBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-    if (changingRun && isColdBoot && !scoresOpen && !archiveOpen && !findingsOpen && !error) {
-      beginArrival();
+    if (changingRun && isColdBoot && !scoresOpen && !archiveOpen && !error) {
+
       arrivalTrack("catalog", 1, runLabel);
       arrivalTrack("data", 0.05, runLabel);
     }
@@ -5860,7 +5900,7 @@ export function PrototypeApp() {
         setLoading(false);
         if (sceneRef.current) setError(null);
         setLoadError(null);
-        // Pause autoplay cleanly when events HTTP failed so Day 100 Act I stays locked showing POLICY RUNS (TODAY) = "—" + Retry!
+        // Pause autoplay cleanly when events HTTP failed so Day 100 Act I stays locked showing POLICY RUNS (TODAY) = "…" + Retry!
         if (f.eventsUnavailable) {
           setState((prev) =>
             prev.day === f.day && !prev.playing
@@ -5897,7 +5937,7 @@ export function PrototypeApp() {
         }
         setLoading(false);
         (sceneRef.current as (MountedObservatoryScene & { setDayLoadInFlight?: (loading: boolean) => void }) | null)?.setDayLoadInFlight?.(false);
-        setFrame(null);
+        if (roomRef.current !== "research") setFrame(null);
         setState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         if (err instanceof RunLoadError) {
           setLoadError({ runId: err.runId, day: err.day, message: err.message });
@@ -5917,8 +5957,8 @@ export function PrototypeApp() {
 
   // Research dialogs suspend rendering and errors can preclude a frame.
   useEffect(() => {
-    if (error || loadError || scoresOpen || archiveOpen || findingsOpen) finishArrival(true);
-  }, [error, loadError, scoresOpen, archiveOpen, findingsOpen]);
+    if (error || loadError || scoresOpen || archiveOpen) finishArrival();
+  }, [error, loadError, scoresOpen, archiveOpen]);
 
   // Idle-preload lazy UI chunks after first frame
   useEffect(() => {
@@ -5975,7 +6015,12 @@ export function PrototypeApp() {
     let cancelled = false;
     let frameKickRaf = 0;
 
-    void import("./scene")
+    const waitForIdle = new Promise<void>(resolve => {
+      if (document.documentElement.dataset.boot === "game" || !["home","play"].includes(roomRef.current)) resolve();
+      else if (window.requestIdleCallback) window.requestIdleCallback(() => resolve(), {timeout:1200});
+      else setTimeout(resolve, 120);
+    });
+    void waitForIdle.then(() => import("./scene"))
       .then(({ mountObservatoryScene }) => {
         if (typeof performance !== "undefined" && typeof performance.mark === "function") {
           try {
@@ -5992,7 +6037,8 @@ export function PrototypeApp() {
         } = {
           onScoreHover: setHoverScore,
           onPresented: (f) => {
-            if (f.sourceId === stateRef.current.sourceId) {
+            if (f.sourceId === stateRef.current.sourceId && f.day === stateRef.current.day) {
+              setPresented(f);
               arrivalTrack("firstFrame", 1);
               finishArrival();
               const pendingPose = pendingBranchPoseRef.current;
@@ -6171,6 +6217,7 @@ export function PrototypeApp() {
         };
         handle = mountObservatoryScene(canvas, stateRef.current, sceneCallbacks);
         sceneRef.current = handle;
+        Object.assign(window, {__ERIDU_SCENE__:handle});
         arrivalTrack("scene", 1);
         const mountedRun = runsRef.current.find((r) => r.id === stateRef.current.sourceId);
         const mountedScale = mountedRun?.finalScore ?? frameRef.current?.score ?? 0;
@@ -6241,6 +6288,7 @@ export function PrototypeApp() {
       cancelled = true;
       if (frameKickRaf) window.cancelAnimationFrame(frameKickRaf);
       handle?.dispose();
+      Reflect.deleteProperty(window,"__ERIDU_SCENE__");
       sceneRef.current = null;
     };
   }, [patchState, sceneRequested]);
@@ -6353,17 +6401,16 @@ export function PrototypeApp() {
     sceneRef.current?.updateState(state);
   }, [state]);
 
-  // Pause 3D WebGL render loop while any full-screen modal (Economy, Archive, Findings) is open
+  // Pause 3D WebGL render loop while any full-screen modal (Economy, Archive, Findings) is open,
+  // or once the scene has presented behind the opaque homepage.
   useEffect(() => {
-    const sc = sceneRef.current as (MountedObservatoryScene & { setPausedRender?: (paused: boolean) => void }) | null;
-    sc?.setPausedRender?.(scoresOpen || archiveOpen || findingsOpen);
-    return () => { sc?.setPausedRender?.(false); };
-  }, [sceneRequested, scoresOpen, archiveOpen, findingsOpen]);
+    const sc = sceneRef.current;
+    sc?.setPausedRender?.(scoresOpen || archiveOpen || (screen === "home" && !!presented));
+    return () => sc?.setPausedRender?.(false);
+  }, [screen, sceneRequested, doorReady, !!presented, scoresOpen, archiveOpen]);
 
   // Sync canonical shareable URL deep-link (?run=&era=&day=&lens=&panel=&agent=&zoom=&split=)
-  const activePanel: ObservatoryPanel = findingsOpen
-    ? "findings"
-    : scoresOpen
+  const activePanel: ObservatoryPanel = scoresOpen
       ? "economy"
       : archiveOpen
         ? "archive"
@@ -6371,17 +6418,18 @@ export function PrototypeApp() {
 
   const effectiveAfterlifeDay = useMemo(() => {
     if (afterlifeDay == null) return null;
+    if (screen === "tutorial" || screen === "research") return afterlifeDay;
     const total = Math.max(1, frame?.totalDays ?? 100);
     const maxA = afterlifeSeries?.lastDay ?? runs.find((r) => r.id === state.sourceId)?.afterlifeLastDay ?? null;
     if (maxA != null && maxA <= total) return null;
     if (maxA != null && afterlifeDay > maxA) return maxA;
     return afterlifeDay;
-  }, [afterlifeDay, afterlifeSeries?.lastDay, runs, state.sourceId, frame?.totalDays]);
+  }, [afterlifeDay, afterlifeSeries?.lastDay, runs, state.sourceId, frame?.totalDays, screen]);
 
   // Clamp out-of-range ?era=machine&day=250 URLs strictly to actual series bounds BEFORE rewriting URL!
   // On status === "error", keep afterlifeDay intact so Retry restores the exact requested day cleanly!
   useEffect(() => {
-    if (afterlifeDay == null) return;
+    if (afterlifeDay == null || roomRef.current === "tutorial" || roomRef.current === "research") return;
     if (afterlifeLoad.status === "error" || afterlifeLoad.status === "loading") return;
     const total = Math.max(1, frame?.totalDays ?? 100);
     const runMatch = runs.find((r) => r.id === state.sourceId);
@@ -6407,17 +6455,17 @@ export function PrototypeApp() {
         : (!isVerifiedStall && (runMatch?.afterlifeRegime === "incomplete" || runMatch?.afterlifeRegime === "stalled"));
       setClampedNotice(
         isVerifiedStall
-          ? `Clamped to Day ${maxA} — run stalled`
+          ? `Clamped to Day ${maxA} · run stalled`
           : isIncomplete
             ? `Incomplete · Last recorded D${maxA}`
-            : `Clamped to Day ${maxA} — final recorded day`,
+            : `Clamped to Day ${maxA} · final recorded day`,
       );
     }
   }, [afterlifeDay, afterlifeLoad.status, afterlifeSeries, runs, state.sourceId, frame?.totalDays]);
 
-  const featuredRun = heroRun(runs);
-  const episode = useEpisodeRoom({ screen, frame, scene: sceneRef, canvas: canvasRef, sharing: shareOpen,
-    ready: doorReady && !!sceneRef.current && frame?.runName === FEATURE.run && !cinemaRenderActive,
+  const featuredRun = heroRun(runs,story);
+  const episode = useEpisodeRoom({ story, screen, frame, scene: sceneRef, canvas: canvasRef, sharing: shareOpen,
+    ready: doorReady && !!sceneRef.current && frame?.runName === story.runId && !cinemaRenderActive,
     sparse: isCorpusOnlyRun(featuredRun), patch: patchState, machineDay: setAfterlifeDay,
     explore: (target, manual) => {
       navigate("explore");
@@ -6427,7 +6475,7 @@ export function PrototypeApp() {
       selectLens(view);
       closeLegendKeepingFilter();
       setAfterlifeDay(target.era === "act2" ? target.day : null);
-      patchState({ day: Math.min(FEATURE.day, target.day), playing: false, selectedSeat: seat,
+      patchState({ day: Math.min(story.day, target.day), playing: false, selectedSeat: seat,
         selectedPolicyId: null, splitCompare: !!target.curtain, splitRatio: target.curtain?.ratio ?? 0.5,
         cartFilter: target.filter === "policy" ? "policy" : "all" });
       if (seat) {
@@ -6443,6 +6491,9 @@ export function PrototypeApp() {
   });
   const beat = reelCaption?.id ?? (storyActive ? STORY_BEAT_IDS[storyBeatIdx] : chronicleVisible[0]?.beat.id);
   const currentCanonicalUrl = useMemo(() => {
+    if (screen === "home") return location.origin + location.pathname;
+    if (screen === "play" || screen === "studio") return location.origin + location.pathname + "?screen=" + screen;
+    if (screen === "tutorial" || screen === "research" || screen === "swarm") return location.href;
     if (!frame || !state.sourceId || state.sourceId === "auto") return `${location.origin}${location.pathname}${location.search}`;
     const keepProto = new URLSearchParams(location.search).has("prototype");
     const runMatch = runs.find((r) => r.id === state.sourceId);
@@ -6497,7 +6548,7 @@ export function PrototypeApp() {
       follow: directorMode === "follow" ? followedSeat : state.selectedSeat,
       beat: beat ?? (entry.day === (effectiveAfterlifeDay ?? frame.day) && entry.run === frame.runName ? entry.beat : null),
       curtain: state.splitCompare ? state.view : null,
-      figure: screen === "research" ? figure : null,
+
       ...episode.link,
     });
   }, [
@@ -6525,7 +6576,7 @@ export function PrototypeApp() {
 
   // Debounce browser history.replaceState (180ms) so fast timeline scrubbing NEVER floods Chromium's history IPC limiter or flickers the URL bar!
   useEffect(() => {
-    if (!frame || !state.sourceId || state.sourceId === "auto") return;
+    if (!["explore","watch"].includes(screen) || !frame || !state.sourceId || state.sourceId === "auto") return;
     const timer = window.setTimeout(() => {
       try {
         const urlObj = new URL(currentCanonicalUrl);
@@ -6536,7 +6587,7 @@ export function PrototypeApp() {
       } catch { /* ignore history restrictions */ }
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [frame, state.sourceId, currentCanonicalUrl]);
+  }, [frame, state.sourceId, currentCanonicalUrl, screen]);
 
   // Scalar catalog values for the active run so background 3.5s `runs` polls NEVER reset timeline loads or playback timers!
   const activeCatalogMatch = useMemo(
@@ -6548,14 +6599,16 @@ export function PrototypeApp() {
 
   // Lazily load lightweight per-day timeline summary for the full-width sparkline scrubber & Scores screen
   useEffect(() => {
-    if (!state.sourceId || state.sourceId === "auto") return;
+    // Reading the timeline opens the full replay pack. Guided rooms only
+    // need episode keyframes and the small published score series.
+    if (outsideExplore || !state.sourceId || state.sourceId === "auto") return;
     let alive = true;
     const totalDays = frame?.totalDays ?? activeCatalogDays;
     loadTimelineSummary(state.sourceId, totalDays)
       .then((pts) => { if (alive) setTimeline(pts); })
       .catch(() => { if (alive) setTimeline([]); });
     return () => { alive = false; };
-  }, [state.sourceId, frame?.totalDays, activeCatalogDays]);
+  }, [state.sourceId, frame?.totalDays, activeCatalogDays, outsideExplore]);
 
   // Reset Act I deadline clock whenever playback starts, speed changes, run changes, or a scrub drag finishes.
   useEffect(() => {
@@ -6724,7 +6777,8 @@ export function PrototypeApp() {
     setEndOfRun(false);
     setTourIdx(-1);
     if (prev !== "auto" && prev !== state.sourceId) {
-      setAfterlifeDay(null);
+      // Guided views commit the destination run and its machine day together.
+      if (roomRef.current !== "research" && roomRef.current !== "tutorial") setAfterlifeDay(null);
       setAfterlifeLoad({ status: "idle", series: null });
       setClampedNotice(null);
     }
@@ -6743,7 +6797,7 @@ export function PrototypeApp() {
     const total = Math.max(1, frame?.totalDays ?? 100);
     const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
     // Sync scene inference state with Act II Machine Era (unless mid-ceremony "shutting")
-    if (!lastThoughtActiveRef.current) {
+    if (!lastThoughtActiveRef.current && !researchLightsOut.current && screen !== "tutorial") {
       if (afterlifeDay != null && afterlifeDay > total && validAfter) {
         sc.setInferenceState?.("machine");
       } else if (!frame || frame.day < total || !ceremonyShownRunsRef.current.has(frame.sourceId)) {
@@ -6815,7 +6869,7 @@ export function PrototypeApp() {
     const snap = screen === "watch" ? episode.engine?.getState() : null;
     return platformUrl(new URL(currentCanonicalUrl), screen, {
       pose: camera.getCameraPose().map(x => x.toFixed(3)).join(","),
-      ...(snap && { ep: FEATURE.episode, ch: snap.chapterIndex, t: snap.chapterLocalSec, beat: snap.activeCaption?.id }),
+      ...(snap && { ep: story.number, ch: snap.chapterIndex, t: snap.chapterLocalSec, beat: snap.activeCaption?.id }),
     });
   }, [shareOpen, currentCanonicalUrl, screen, episode.engine]);
   const copySharePermalink = useCallback(async () => {
@@ -6853,8 +6907,8 @@ export function PrototypeApp() {
       ? curFrame!.afterlife!.points.find((p) => p.day === afterDay) ?? null
       : null;
     const scoreText = isAct2
-      ? (act2Pt ? fmtStat(act2Pt.score) : "—")
-      : (curFrame?.score != null && Number.isFinite(curFrame.score) ? fmtStat(curFrame.score) : "—");
+      ? (act2Pt ? fmtStat(act2Pt.score) : "…")
+      : (curFrame?.score != null && Number.isFinite(curFrame.score) ? fmtStat(curFrame.score) : "…");
     const d100 = curFrame?.afterlife?.d100Score ?? curFrame?.score ?? 0;
     const multText = isAct2 && act2Pt && d100 > 0
       ? `${(act2Pt.score / d100).toFixed(act2Pt.score / d100 >= 10 ? 1 : 2)}×`
@@ -7157,7 +7211,7 @@ export function PrototypeApp() {
     const castle = sc.getCastleAnchor?.();
     const cx = castle?.pos[0] ?? 0;
     const cz = castle?.pos[2] ?? 0;
-    // Astra §3: 4–6s motivated opening valley flight (river valley -> harbor/bridge -> citadel reveal -> stable 3/4 view)
+    // Astra §3: 4 to 6s motivated opening valley flight (river valley -> harbor/bridge -> citadel reveal -> stable 3/4 view)
     void sc
       .directShot({
         target: [cx - 42, 6, cz + 56],
@@ -7183,7 +7237,7 @@ export function PrototypeApp() {
 
   useEffect(() => {
     const alreadyRevealed =
-      getArrivalEvents().some((e) => e.kind === "reveal" || e.kind === "finish") ||
+      !isArriving() ||
       (typeof document !== "undefined" && !document.getElementById("arrival"));
     if (alreadyRevealed) setDoorReady(true);
     const unsubReveal = onArrivalReveal(() => setDoorReady(true));
@@ -7305,7 +7359,7 @@ export function PrototypeApp() {
     };
   }, [sceneRequested, stopWelcomeTour, outsideExplore, episode.inside]);
 
-  // Sync Director playing & speed state + 1s heartbeat (Follow-mode yield countdown only — never hijacks Explore camera!)
+  // Sync Director playing & speed state + 1s heartbeat (Follow-mode yield countdown only · never hijacks Explore camera!)
   useEffect(() => {
     let cur = directorStateRef.current;
     cur = stepDirector(cur, { type: "set_speed", speed: state.speed }, Date.now()).state;
@@ -7318,7 +7372,13 @@ export function PrototypeApp() {
     soundscape.setMode(mode);
     soundscape.setAtmosphere(state.atmospherePreset ?? DEFAULT_ATMOSPHERE_PRESET);
     soundscape.setAmbientActive(!loadError && !archiveOpen && (mode === "episode" ? episode.context.playing : true));
-  }, [doorReady, screen, effectiveAfterlifeDay != null, state.atmospherePreset, episode.context.playing, loadError, archiveOpen]);
+    const awakeCount = frame ? frame.agents.filter((a) => a.awake).length : 20;
+    coastalAmbienceSfx.updateScene({
+      act: effectiveAfterlifeDay != null ? "act2" : "act1",
+      atmosphere: state.atmospherePreset ?? DEFAULT_ATMOSPHERE_PRESET,
+      activePopulation: awakeCount,
+    });
+  }, [doorReady, screen, effectiveAfterlifeDay != null, state.atmospherePreset, episode.context.playing, loadError, archiveOpen, frame?.day]);
 
   // Sync warm world ambient MP3 beds with Episode 1 chapter pacing (off outside Watch)
   useEffect(() => {
@@ -7435,7 +7495,6 @@ export function PrototypeApp() {
             autoCameraRef.current &&
             !lastThoughtActiveRef.current &&
             !archiveOpen &&
-            !findingsOpen &&
             !scoresOpen &&
             hubSection === null &&
             !outsideExplore
@@ -7471,13 +7530,12 @@ export function PrototypeApp() {
     executeDirectorShot,
     startLastThoughtCeremony,
     archiveOpen,
-    findingsOpen,
     scoresOpen,
     hubSection,
     outsideExplore,
   ]);
 
-  // Act II Machine Era StoryBeats (running on code alone — drives Chronicle + Director camera cuts!)
+  // Act II Machine Era StoryBeats (running on code alone · drives Chronicle + Director camera cuts!)
   useEffect(() => {
     const validAfter = isValidAfterlifeSeries(afterlifeSeries) ? afterlifeSeries : null;
     if (outsideExplore || effectiveAfterlifeDay == null || !validAfter) {
@@ -7500,7 +7558,6 @@ export function PrototypeApp() {
       autoCameraRef.current &&
       !lastThoughtActiveRef.current &&
       !archiveOpen &&
-      !findingsOpen &&
       !scoresOpen &&
       hubSection === null &&
       !outsideExplore
@@ -7519,13 +7576,12 @@ export function PrototypeApp() {
     pushChronicleBeats,
     executeDirectorShot,
     archiveOpen,
-    findingsOpen,
     scoresOpen,
     hubSection,
     outsideExplore,
   ]);
 
-  // Follow Agent Live POV — Part A: Smooth 30° chase orbit issued ONLY on follow start, seat change, or yield expiry edge (zero daily snap jitter!)
+  // Follow Agent Live POV · Part A: Smooth 30° chase orbit issued ONLY on follow start, seat change, or yield expiry edge (zero daily snap jitter!)
   useEffect(() => {
     const prevYield = prevFollowYieldRef.current;
     prevFollowYieldRef.current = directorYieldSec;
@@ -7560,7 +7616,7 @@ export function PrototypeApp() {
     }
   }, [directorMode, followedSeat, directorYieldSec]);
 
-  // Follow Agent Live POV — Part B: Per-day single-shot 2s policy-fire pulse along roads (§4c)
+  // Follow Agent Live POV · Part B: Per-day single-shot 2s policy-fire pulse along roads (§4c)
   useEffect(() => {
     if (directorMode !== "follow" || !followedSeat || !frame) return;
     const sc = sceneRef.current;
@@ -7818,7 +7874,7 @@ export function PrototypeApp() {
     const arc: ReelShotSpec[] = [...topAct1];
     arc.push({
       day: safeTotal,
-      title: `Day ${safeTotal} — the last thought`,
+      title: `Day ${safeTotal} · the last thought`,
       priority: 100,
       focus: { kind: "world", radius: 60 },
     });
@@ -8034,7 +8090,7 @@ export function PrototypeApp() {
     sc?.setLevelPreviewOverride?.(null);
     playSteampunkFeedback(stateRef.current.soundFeedback, "apex");
     showBrassToast(
-      "Classic ERiDU L1–L10 Showcase",
+      "Classic ERiDU L1 to L10 Showcase",
       CLASSIC_MAXED_CITY_NAME,
       "All 12 handcrafted roles at L10 · Sovereign Citadel · Brass-Rail Steam-Trams",
       "#d9a24b",
@@ -8044,7 +8100,7 @@ export function PrototypeApp() {
   const selectRunOption = useCallback((run: RunOption) => {
     if (isCorpusOnlyRun(run)) {
       setCorpusNotice(
-        `Recorded 3D replay requires local runs/${run.name}/ — showing benchmark metrics from tracked corpus`,
+        `Recorded 3D replay requires local runs/${run.name}/ · showing benchmark metrics from tracked corpus`,
       );
       return;
     }
@@ -8076,7 +8132,7 @@ export function PrototypeApp() {
         /* ignore canvas capture errors */
       }
       const enriched = enrichRunOption(run);
-      const d100 = enriched.finalScore > 0 ? fmtStat(enriched.finalScore) : "—";
+      const d100 = enriched.finalScore > 0 ? fmtStat(enriched.finalScore) : "…";
       const multStr =
         enriched.afterlifeLastScore && enriched.finalScore > 0
           ? `×${(enriched.afterlifeLastScore / enriched.finalScore).toFixed(1)} at D${enriched.afterlifeLastDay ?? 400}`
@@ -8184,8 +8240,9 @@ export function PrototypeApp() {
 
   // Cities: Skylines + Observatory keyboard shortcuts (modal-safe: disables background hotkeys while any dialog is open!)
   useEffect(() => {
-    const anyModalOpen = findingsOpen || archiveOpen || scoresOpen || achievementsOpen || infoOpen || blueprintStudioOpen || shareOpen;
+    const anyModalOpen = archiveOpen || scoresOpen || achievementsOpen || infoOpen || blueprintStudioOpen || shareOpen;
     const onKey = (e: KeyboardEvent) => {
+      if (isArriving()) return;
       if (lastThoughtActiveRef.current) {
         if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
           e.preventDefault();
@@ -8196,7 +8253,6 @@ export function PrototypeApp() {
       if (e.key === "Escape") {
         if (document.querySelector(".obs-cluster-picker")) return;
         // 1. Modals
-        if (findingsOpen) { e.preventDefault(); setFindingsOpen(false); return; }
         if (archiveOpen) { e.preventDefault(); setArchiveOpen(false); return; }
         if (scoresOpen) { e.preventDefault(); setScoresOpen(false); return; }
         if (achievementsOpen) { e.preventDefault(); setAchievementsOpen(false); return; }
@@ -8207,7 +8263,7 @@ export function PrototypeApp() {
         if (craftOpen) { e.preventDefault(); setCraftOpen(false); return; }
         if (runStudioOpen) { e.preventDefault(); setRunStudioOpen(false); return; }
         if (screen === "watch" && episode.active) return;
-        if (outsideExplore) { e.preventDefault(); setScreen("explore"); return; }
+        if (outsideExplore) { if (screen !== "home") { e.preventDefault(); navigate(screen === "play" || screen === "research" ? "home" : "play"); } return; }
         if (chronicleLogOpen) { e.preventDefault(); setChronicleLogOpen(false); return; }
         if (storyActive) { e.preventDefault(); setStoryActive(false); return; }
         if (hubSection !== null) { e.preventDefault(); setHubSection(null); return; }
@@ -8255,7 +8311,7 @@ export function PrototypeApp() {
           patchState({ selectedSeat: null, selectedPolicyId: null, selectedCartId: null, selectedBuilding: null });
           return;
         }
-        // 5. Expanded All agents (collapses to tab — never leaves Agents lens)
+        // 5. Expanded All agents (collapses to tab · never leaves Agents lens)
         if (stateRef.current.view === "agents" && eastRef.current.mode === "all" && !eastRef.current.collapsed) {
           e.preventDefault();
           setEast({ mode: "all", collapsed: true });
@@ -8341,7 +8397,6 @@ export function PrototypeApp() {
         setScreen("explore");
         setArchiveOpen(true);
         setScoresOpen(false);
-        setFindingsOpen(false);
         setInfoOpen(false);
       }
       else if (e.key === "[" && !e.repeat) {
@@ -8361,12 +8416,6 @@ export function PrototypeApp() {
         if (reelCaption) stopWelcomeTour();
         else startWelcomeTour();
       }
-      else if (e.shiftKey && k === "f" && !e.repeat) {
-        setFindingsOpen(true);
-        setArchiveOpen(false);
-        setScoresOpen(false);
-        setInfoOpen(false);
-      }
       else if (k === "f" && !e.repeat) {
         e.preventDefault();
         toggleFollowAgent();
@@ -8375,7 +8424,6 @@ export function PrototypeApp() {
         setInfoOpen((v) => !v);
         setScoresOpen(false);
         setArchiveOpen(false);
-        setFindingsOpen(false);
       }
       else if (k === "i" && !e.repeat) {
         e.preventDefault();
@@ -8385,7 +8433,6 @@ export function PrototypeApp() {
         setScoresOpen(true);
         setScoresTab("overview");
         setArchiveOpen(false);
-        setFindingsOpen(false);
         setInfoOpen(false);
       }
       else if (e.key === "/") {
@@ -8459,7 +8506,6 @@ export function PrototypeApp() {
     patchState,
     togglePlayback,
     triggerZoom,
-    findingsOpen,
     archiveOpen,
     scoresOpen,
     infoOpen,
@@ -8685,6 +8731,20 @@ export function PrototypeApp() {
     let alive = true;
     const probe = () => {
       if (!alive) return;
+      void fetch(resolvePublicUrl("/api/capabilities"), { cache: "no-store" })
+        .then(async (resp) => {
+          if (!resp.ok) return null;
+          return (await resp.json()) as { liveApi?: boolean; activeGameId?: string | null };
+        })
+        .then((liveCaps) => {
+          if (!alive || !liveCaps) return;
+          if (liveCaps.liveApi && typeof liveCaps.activeGameId === "string" && liveCaps.activeGameId) {
+            setDetectedLiveGameId(liveCaps.activeGameId);
+          }
+        })
+        .catch(() => {
+          /* static hosting without eridu_live server */
+        });
       void fetch(resolvePublicUrl("/api/runner/capabilities"), { cache: "no-store" })
         .then(async (resp) => {
           if (!resp.ok) return null;
@@ -8732,7 +8792,6 @@ export function PrototypeApp() {
 
       setRunStudioOpen(false);
       setArchiveOpen(false);
-      setFindingsOpen(false);
       setScoresOpen(false);
       setBlueprintStudioOpen(false);
       setHubSection(null);
@@ -8776,7 +8835,7 @@ export function PrototypeApp() {
       showBrassToast(
         "Live Sandbox Launched",
         job.runId,
-        `${job.bot} · N=${job.seats} · ${job.days} days — auto-switching once Day 1 commits`,
+        `${job.bot} · N=${job.seats} · ${job.days} days · auto-switching once Day 1 commits`,
         "#34d399",
       );
       handleRefreshCatalog();
@@ -8803,7 +8862,6 @@ export function PrototypeApp() {
       const exportId = cleanId.includes("/") ? cleanId.replace(/\/live\/?$/i, "/export") : `runs/${cleanId}/export`;
       setRunStudioOpen(false);
       setArchiveOpen(false);
-      setFindingsOpen(false);
       setScoresOpen(false);
       setBlueprintStudioOpen(false);
       setHubSection(null);
@@ -8879,14 +8937,15 @@ export function PrototypeApp() {
     });
   }, [activeLiveStatus.committedDays, patchState]);
 
-  // Lightweight catalog & jobs poller (3.5s) — active ONLY while jobs/live runs exist or Studio/Browse is open
+  // Lightweight catalog & jobs poller (3.5s) · active ONLY while jobs/live runs exist or Studio/Browse is open
   const shouldPollCatalog =
+    screen !== "tutorial" && screen !== "research" && screen !== "home" && (
     activeLiveJobCount > 0 ||
     liveCatalogRuns.length > 0 ||
     runStudioOpen ||
     archiveOpen ||
     pendingAutoWatchRunIdRef.current !== null ||
-    pendingAfterlifeRunRef.current !== null;
+    pendingAfterlifeRunRef.current !== null);
 
   useEffect(() => {
     if (!shouldPollCatalog) return;
@@ -8975,7 +9034,7 @@ export function PrototypeApp() {
     };
   }, [shouldPollCatalog, runnerCaps.localRunner, handleWatchLiveRun, showBrassToast]);
 
-  // Active live-run incremental horizon poller (4s) — refreshes manifest + summary without clearing cached past days
+  // Active live-run incremental horizon poller (4s) · refreshes manifest + summary without clearing cached past days
   useEffect(() => {
     if (
       !activeLiveStatus.isLiveRun ||
@@ -9011,7 +9070,7 @@ export function PrototypeApp() {
             showBrassToast(
               "Simulation Complete · Act II Ready",
               promotedName || "Finalized City",
-              "Promoted to final export — Day 400 autonomous machine Act II unlocked",
+              "Promoted to final export · Day 400 autonomous machine Act II unlocked",
               "#dfad56",
             );
           }
@@ -9055,6 +9114,7 @@ export function PrototypeApp() {
   // Lazily load verified machine_only.json continuation for the active run with explicit ok/missing/error state.
   // Hoist `wantAfterlife` so returning Act II -> Act I (when `afterlifeLastDay` is already truthy) NEVER re-fetches a failed continuation until explicit Retry!
   const wantAfterlife = Boolean(
+    screen !== "tutorial" && screen !== "home" && screen !== "play" &&
     activeRunEnriched?.kind === "real" && (activeRunEnriched.afterlifeLastDay || afterlifeDay != null),
   );
   const activeCatalogAdvertisedAfterlife = isCatalogAdvertisedContinuation(activeRunEnriched);
@@ -9166,7 +9226,7 @@ export function PrototypeApp() {
     const maxA = activeRunEnriched?.afterlifeLastDay ?? afterlifeSeries?.lastDay ?? 400;
     const clamped = Math.max(total + 1, Math.min(maxA, Math.round(d)));
     setAfterlifeDay(clamped);
-    // Keep the 3D city honestly anchored at Day 100 and clear any Act I agent/building selection cleanly — preserving user play/pause state!
+    // Keep the 3D city honestly anchored at Day 100 and clear any Act I agent/building selection cleanly · preserving user play/pause state!
     patchState({ day: total, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null });
   }, [activeRunEnriched?.afterlifeLastDay, afterlifeSeries?.lastDay, patchState]);
 
@@ -9564,7 +9624,6 @@ export function PrototypeApp() {
       setCorpusNotice(null);
       setFocusMessageId(null);
       setArchiveOpen(false);
-      setFindingsOpen(false);
       setScoresOpen(false);
       setRunStudioOpen(false);
       setAfterlifeDay(null);
@@ -9696,7 +9755,7 @@ export function PrototypeApp() {
   const hudSafeOpts = {
     hasLegend: state.view !== "city" && !state.splitCompare && leftDrawer === "none" && railMenu === "none" && hubSection === null,
     hasInspector: !!(studyOpen || cameraMenu || runStudioOpen || liveDockOpen || dockExpanded || selectedCartResolved || state.selectedBuilding || selectedAgent),
-    hasModal: scoresOpen || archiveOpen || findingsOpen || blueprintStudioOpen || shareOpen || hubSection !== null,
+    hasModal: scoresOpen || archiveOpen || blueprintStudioOpen || shareOpen || hubSection !== null,
     leftRailWidth: railWidth + 26,
     hasSideDrawer: leftDrawer !== "none" || railMenu !== "none",
     splitDividerX,
@@ -10034,8 +10093,31 @@ export function PrototypeApp() {
     setRetryNonce((n) => n + 1);
   }, []);
 
-  const navigate = (next: Screen) => {
+  // Only a boundary crossing starts a sunrise. A warm, already presented
+  // frame has no pending presentation callback, so also check its identity.
+  useEffect(() => {
+    if (!inCity(screen)) { cancelGameArrival(); setDoorReady(true); return; }
+    if (!isArriving()) return;
+    if (presented && presented.sourceId === state.sourceId && presented.day === state.day) finishArrival();
+  }, [screen,presented,state.sourceId,state.day]);
+  const navigate = (next: Screen, selectedStory = story) => {
+    if (inCity(next) && !inCity(roomRef.current) && roomRef.current !== "research" &&
+        !["gallery","classic","cinema"].some(key=>new URLSearchParams(location.search).has(key))) {
+      beginGameArrival(true);
+      setDoorReady(false);
+    }
+    if (next !== screen) history.replaceState(null,"",location.pathname + (next === "home" ? "" : "?screen="+next));
+    if (screen === next && next === "tutorial") return;
     if (screen === next && next === "watch") { episode.context.openShelf(); return; }
+    if (screen === "research" && next !== "research") {
+      setResearchLightsOut(false);
+      setResearchCurtain(null);
+    }
+    if (next === "research") {
+      setResearchRoute(researchRequest.current ?? {});
+      researchRequest.current = null;
+    }
+    if (next !== "explore") setResearchReturn(null);
     setScreen(next);
     setFigure(null);
     setHelpOpen(false);
@@ -10046,7 +10128,6 @@ export function PrototypeApp() {
     setAchievementsOpen(false);
     setRailMenu("none");
     setArchiveOpen(false);
-    setFindingsOpen(false);
     setScoresOpen(false);
     setInfoOpen(false);
     setShareOpen(false);
@@ -10060,27 +10141,73 @@ export function PrototypeApp() {
     setChronicleLogOpen(false);
     setLeftDrawer("none");
     if (next === "explore") return;
+    if (next !== "swarm") { setLiveGameBridge(null); setLiveSeatTags(null); }
     stopWelcomeTour();
     setProductionOpen(false);
     setVessel(null);
-    if (next === "home" || next === "watch") {
+    if (["home","watch","play","tutorial","swarm"].includes(next)) {
       setAfterlifeDay(null);
       setSkylineActive(false);
       setFollowingLive(false);
       setModeClean("free");
       selectLens("city");
-      const day = next === "watch" ? Math.min(episode.displayDay(episode.engine?.getState().day ?? 1), FEATURE.day) : FEATURE.day;
-      patchState({ view: "city", playing: false, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null,
-        selectedCartId: null, splitCompare: false, atmospherePreset: "golden_hour", livingCity: true,
-        levelPreviewOverride: null, ...(featuredRun && { sourceId: featuredRun.id, day }) });
+      const target = next === "watch" ? selectedStory : DEFAULT_EPISODE;
+      const day = next === "watch" ? Math.min(episode.displayDay(episode.engine?.getState().day ?? 1),target.day)
+        : next === "tutorial" ? 1 : target.day;
+      patchState({ view:"city", playing:false, selectedSeat:null, selectedPolicyId:null, selectedBuilding:null,
+        selectedCartId:null, splitCompare:false, atmospherePreset:next === "play" || next === "home" ? "synthwave_dawn" : "dawn_rise",
+        livingCity:true, levelPreviewOverride:null, sourceId:heroRun(runs,target)?.id ?? (catalogSettled ? target.runId : "auto"), day });
     } else if (next === "research") {
-      patchState({ playing: false });
-      frameResearchCamera(sceneRef.current);
+      setAfterlifeDay(null);
+      patchState({playing:false,splitCompare:false,selectedSeat:null,selectedBuilding:null,levelPreviewOverride:null});
     }
     // Studio preserves live playback and normal speed so users can pan and watch the city develop.
   };
-  const showAtlas = () => { navigate("explore"); openArchiveModal(); };
-  const startWatchEpisode = () => {
+  const showAtlas = () => { if (!inCity(screen)) navigate("play"); setAtlasSearch(""); openArchiveModal(); };
+  const enterShowcase = () => {
+    navigate("explore");
+    setAfterlifeDay(null);
+    patchState({sourceId:IMPERIAL_MONUMENTS_SHOWCASE_ID,day:100,playing:false,view:"city",splitCompare:false,
+      selectedBuilding:null,selectedSeat:null,levelPreviewOverride:null,atmospherePreset:"golden_harbor"});
+    window.requestAnimationFrame(() => triggerShowcaseCameraPreset("overview", true));
+  };
+  useEffect(() => {
+    if (screen === "explore" && presented?.sourceId === IMPERIAL_MONUMENTS_SHOWCASE_ID && sceneRef.current) {
+      triggerShowcaseCameraPreset("overview", true);
+    }
+  }, [screen, presented?.sourceId, triggerShowcaseCameraPreset]);
+  const openResearchAt = (route: ResearchRoute) => {
+    researchRequest.current = route;
+    navigate("research");
+  };
+  // Homepage links open the documentary on the matching beat. Findings it does not cover open in the list.
+  const openResearch = (finding?: string, tab = "documentary") => openResearchAt({finding,tab});
+  function setResearchCurtain(curtain: { ratio: number; view: InfoView } | null) {
+    if (!curtain && !stateRef.current.splitCompare) return;
+    sceneRef.current?.setCurtainSplit(!!curtain, curtain?.ratio ?? 0.5, curtain?.view);
+    patchState(curtain ? { splitCompare: true, splitRatio: curtain.ratio, view: curtain.view } : { splitCompare: false });
+  }
+  function setResearchLightsOut(on: boolean) {
+    if (researchLightsOut.current === on) return;
+    researchLightsOut.current = on;
+    if (on) {
+      sceneRef.current?.setInferenceState?.("shutting", { durationMs: 3200 });
+      soundscape.triggerCue("shutoff");
+    } else sceneRef.current?.setInferenceState?.(afterlifeDayRef.current != null ? "machine" : "live");
+  }
+  const inspectCity = (binding: FindingBinding) => {
+    const run = runs.find(r=>r.name===binding.runId || r.id===binding.runId);
+    if (!run || run.kind==="synthetic" || isCorpusOnlyRun(run)) return false;
+    setLoadError(null);
+    setResearchCurtain(null);
+    setAfterlifeDay(binding.era==="act2" ? binding.day : null);
+    patchState({sourceId:run.id,day:Math.min(binding.day,100),playing:false,
+      selectedSeat:null,selectedBuilding:null,splitCompare:false,view:binding.lens,atmospherePreset:"golden_harbor"});
+    return true;
+  };
+  const startWatchEpisode = (target: EpisodeManifestEntry = DEFAULT_EPISODE) => {
+    if (target.status !== "playable") return;
+    setStory(target);
     let userMuted = false;
     try {
       userMuted = window.localStorage.getItem("eridu.audio.userMuted") === "1";
@@ -10092,7 +10219,7 @@ export function PrototypeApp() {
       setAudioEnabled(true);
       setState((prev) => ({ ...prev, soundFeedback: true }));
     }
-    navigate("watch");
+    navigate("watch",target);
   };
   const openCity = (runId: string) => {
     const run = runs.find(r => r.name === runId || r.id === runId);
@@ -10100,7 +10227,10 @@ export function PrototypeApp() {
     if (run) selectRunOption(run);
     else { setAtlasSearch(runId); openArchiveModal(); }
   };
-  const openCityWithOptions = (runId: string, opts?: OpenCityRunOptions) => {
+  const openCityWithOptions = (
+    runId: string,
+    opts?: OpenCityRunOptions & { curtain?: { rightView: InfoView; ratio: number } },
+  ) => {
     const targetRun = runs.find((r) => r.id === runId || r.name === runId);
     if (targetRun && isCorpusOnlyRun(targetRun)) {
       navigate("explore");
@@ -10124,7 +10254,9 @@ export function PrototypeApp() {
       day: Math.max(1, Math.min(100, targetDay)),
       playing: opts?.day == null || (targetDay === 1 && targetEra === "act1"),
       speed: 1,
-      view: nextLens,
+      view: opts?.curtain?.rightView ?? nextLens,
+      splitCompare: Boolean(opts?.curtain),
+      ...(opts?.curtain ? { splitRatio: opts.curtain.ratio } : {}),
       selectedSeat: null,
       selectedPolicyId: null,
       selectedBuilding: null,
@@ -10143,21 +10275,20 @@ export function PrototypeApp() {
     }
   };
   const studioTool = (open: () => void) => () => { navigate("explore"); open(); };
-  useHomeCamera(screen === "home" && !!sceneRef.current, sceneRef, canvasRef,
-    () => setScreen("explore"), frame?.sourceId);
-  useResearchTabPreload(shellRef, loadResearchScreen);
-  useEffect(() => { if (screen === "research" && sceneRef.current) frameResearchCamera(sceneRef.current); }, [screen, doorReady]);
+  useHomeCamera((screen === "home" || screen === "play") && !!presented && !!sceneRef.current, sceneRef, canvasRef,
+    () => navigate("explore"), frame?.sourceId);
+
   useRoomKeys(navigate, () => {
     if (screen !== "explore") navigate("explore");
     toggleHubSection("citizens");
-  }, !!lastThoughtState || state.cinema || cinemaRenderActive || findingsOpen || archiveOpen || shareOpen || scoresOpen || blueprintStudioOpen);
+  }, !doorReady || !!lastThoughtState || state.cinema || cinemaRenderActive || archiveOpen || shareOpen || scoresOpen || blueprintStudioOpen);
   usePlatformSeoSync({ screen, ep: episode.link.ep, ch: episode.link.ch, t: episode.link.t, run: frame?.runName ?? null,
     day: effectiveAfterlifeDay ?? frame?.day ?? null, era: effectiveAfterlifeDay != null ? "act2" : "act1", lens: state.view,
     follow: state.selectedSeat, curtain: state.splitCompare ? state.view : null, sky: state.atmospherePreset, from: episode.link.from, figure });
   const showAfterlifeBanner = false;
 
   return (
-    <div ref={shellRef} data-screen={screen} data-theme={theme} data-lens={state.view} data-citadel-level={frame ? resolveRecordedCastleLevel(frame, state.levelPreviewOverride) : undefined} class={`obs-shell has-topnav${state.cinema ? " cinema" : ""}${state.splitCompare ? " split" : ""}${!state.playing && !state.cinema ? " paused" : ""}${effectiveAfterlifeDay != null ? " in-act2" : ""}${hubSection !== null ? " hub-open" : ""}`}>
+    <div ref={shellRef} data-platform={platformOf(screen)} data-presented-run={presented?.runName} data-presented-day={presented?.day} data-machine-day={effectiveAfterlifeDay ?? undefined} data-presented={!!presented} data-screen={screen} data-theme={theme} data-lens={state.view} data-citadel-level={frame ? resolveRecordedCastleLevel(frame, state.levelPreviewOverride) : undefined} class={`obs-shell has-topnav${state.cinema ? " cinema" : ""}${state.splitCompare ? " split" : ""}${!state.playing && !state.cinema ? " paused" : ""}${effectiveAfterlifeDay != null ? " in-act2" : ""}${hubSection !== null ? " hub-open" : ""}`}>
       {/* Full-Bleed Daylight 3D City Canvas */}
       <div class="obs-stage">
         <canvas ref={canvasRef} class="obs-canvas" />
@@ -10231,9 +10362,6 @@ export function PrototypeApp() {
             <span class="ab-tag">Tracked Corpus</span>
             <span class="ab-sep">·</span>
             <span class="ab-main">{corpusNotice}</span>
-            <button type="button" class="ab-btn primary" onClick={() => { setCorpusNotice(null); openFindingsModal(); }}>
-              Open Findings
-            </button>
             <button type="button" class="ab-btn" onClick={() => setCorpusNotice(null)} aria-label="Dismiss corpus notice">
               Dismiss
             </button>
@@ -10244,7 +10372,7 @@ export function PrototypeApp() {
         {!state.cinema && frame && eventsUnavailable && (
           <div class="obs-events-unavail-banner" role="alert">
             <b>Event data unavailable</b>
-            <span>{eventsLoadError || `Day ${frame.day} events could not be loaded. Snapshot score remains intact; event-derived counts are suppressed (—).`}</span>
+            <span>{eventsLoadError || `Day ${frame.day} events could not be loaded. Snapshot score remains intact; event-derived counts are suppressed (…).`}</span>
             <button type="button" class="ab-btn primary" onClick={retryCurrentDay}>
               Retry
             </button>
@@ -10314,11 +10442,11 @@ export function PrototypeApp() {
           <div
             class="eridu-last-thought"
             role="dialog"
-            aria-label="Day 100 — the last thought"
+            aria-label="Day 100 · the last thought"
             style="position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);padding:52px 64px;background:linear-gradient(to bottom,rgba(10,11,15,0) 0%,rgba(10,11,15,0.35) 26%,rgba(10,11,15,0.38) 74%,rgba(10,11,15,0) 100%);text-align:center;pointer-events:none;z-index:74;color:#fbf6ec;text-shadow:0 1px 2px rgba(0,0,0,0.92),0 2px 16px rgba(0,0,0,0.62);"
           >
-            <h2 style="margin:0;font:500 50px/1.15 var(--font-serif,Georgia,serif);letter-spacing:0.03em;color:#fbf6ec;">
-              Day {lastThoughtState.day} — the last thought.
+            <h2 style="margin:0;font:500 50px/1.15 var(--font-serif,Newsreader,serif);letter-spacing:0.03em;color:#fbf6ec;">
+              Day {lastThoughtState.day} · the last thought.
             </h2>
             <p style="margin:12px auto 0;max-width:780px;font:500 20px/1.45 var(--font-sans,system-ui);color:rgba(251,246,236,0.94);">
               {lastThoughtState.hasContinuation
@@ -10370,6 +10498,7 @@ export function PrototypeApp() {
           hudSafeOpts={hudSafeOpts}
           policyCountBySeat={policyCountBySeat}
           frame={frame}
+          liveSeatTags={liveSeatTags}
           levelPreviewOverride={state.levelPreviewOverride ?? null}
           onJumpToSeat={jumpToSeat}
           onSelectCitadel={() => {
@@ -10403,7 +10532,7 @@ export function PrototypeApp() {
       </div>
 
       {/* Honest Error Recovery Card (NEVER silently replaces a broken real run with synthetic!) */}
-      {loadError && (
+      {loadError && screen !== "research" && screen !== "home" && (
         <div class="obs-error-card" role="alert">
           <h3>Could not load recorded simulation</h3>
           <p>
@@ -10420,7 +10549,7 @@ export function PrototypeApp() {
           </div>
         </div>
       )}
-      {error && !loadError && <div class="obs-error" role="alert">{error}</div>}
+      {error && screen !== "research" && screen !== "home" && !loadError && <div class="obs-error" role="alert">{error}</div>}
 
       {/* Photo / Showcase Mode: Whisper-subtle restore badge + Capture PNG (unmounted in offline 4K cinema mode!) */}
       {state.cinema && !cinemaRenderActive && (
@@ -10441,7 +10570,7 @@ export function PrototypeApp() {
             style="position:static;"
             onClick={() => patchState({ cinema: false })}
             title="Restore UI (H, Tab, or Escape)"
-            aria-label="Photo Mode — Press H to restore UI"
+            aria-label="Photo Mode · Press H to restore UI"
           >
             <img src={resolvePublicUrl("/brand/eridu-sunburst-128.png")} alt="" class="obs-cinema-ico" />
             <span><b>Photo Mode</b> · Press H to restore UI</span>
@@ -10449,41 +10578,36 @@ export function PrototypeApp() {
         </div>
       )}
 
-      {/* Minimal Game-UI HUD Overlay (cleanly UNMOUNTED during 4K cinema renders — Opus R1 §4.3!) */}
+      {/* Minimal Game-UI HUD Overlay (cleanly UNMOUNTED during 4K cinema renders · Opus R1 §4.3!) */}
       {!state.cinema && !cinemaRenderActive && (
         <div class="obs-hud" data-citadel-level={frame ? resolveRecordedCastleLevel(frame, state.levelPreviewOverride) : undefined}>
-          {!lastThoughtState && (
-              <TopNavigationBar screen={screen} navigate={navigate}
-                episode={episode.context}
-                activeRun={activeRunEnriched ?? null}
-                agentCount={frame?.agentCount ?? 0}
-                onOpenRunSelector={openArchiveModal}
-                runLoadError={loadError ? `Load failed · ${loadError.runId}` : null}
-                theme={theme}
-                onToggleTheme={toggleTheme}
-                onOpenShare={() => {
-                  setShareOpen((v) => !v);
-                  setCraftOpen(false);
-                  setRailMenu("none");
-                  setDockOpen(false);
-                  setSeatDirectoryOpen(false);
-                  setInfoOpen(false);
-                  setLiveDockOpen(false);
-                }}
-                audioEnabled={audioEnabled}
-                onToggleAudio={handleToggleAudio}
-                displayOpen={railMenu === "settings"}
-                onToggleDisplay={() => {
-                  setDockOpen(false);
-                  openFolioPage(null);
-                  setCameraMenu(false);
-                  setRailMenu((m) => (m === "settings" ? "none" : "settings"));
-                }}
-                onOpenRunSpec={() => setInfoOpen(true)}
-              />
-          )}
+          {!lastThoughtState && platformOf(screen) === "play" && <header class="room-bar" ref={roomBar}
+            onKeyDown={e => {
+              if (roomMenuOpen && e.key === "Escape") {
+                e.stopPropagation();
+                setRoomMenuOpen(false);
+                roomBar.current?.querySelector<HTMLButtonElement>(".room-menu-toggle")?.focus();
+              }
+            }}
+            onFocusOut={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setRoomMenuOpen(false); }}>
+            <button aria-label="Project ERiDU lobby" onClick={()=>{setRoomMenuOpen(false);navigate("play")}}><ProjectEriduWordmark height={36}/></button>
+            <button class="room-menu-toggle" aria-expanded={roomMenuOpen} aria-controls="room-actions"
+              onClick={() => setRoomMenuOpen(!roomMenuOpen)}>{roomMenuOpen ? "Close" : "Menu"}</button>
+            <div class="room-actions" id="room-actions" data-open={roomMenuOpen}
+              onClick={e => { if ((e.target as Element).closest("button")) setRoomMenuOpen(false); }}>
+            <nav aria-label="Play">
+              <button aria-current={screen==="play" || screen==="watch"} onClick={()=>navigate("play")}>Story</button>
+              <button aria-current={screen==="explore"} onClick={showAtlas}>Explore</button>
+              <button aria-current={screen==="swarm"} onClick={()=>navigate("swarm")}>Your swarm</button>
+              <button aria-current={screen==="tutorial"} onClick={()=>navigate("tutorial")}>Tutorial</button>
+            </nav>
+            <button title="Toggle sound" aria-pressed={audioEnabled} onClick={handleToggleAudio}>Sound {audioEnabled?"on":"off"}</button>
+            <button aria-expanded={railMenu==="settings"} onClick={()=>setRailMenu(m=>m==="settings"?"none":"settings")}>Settings</button>
+            <button onClick={()=>navigate("home")}>Open ERiDU</button>
+            </div>
+          </header>}
 
-          {/* Persistent City Tier Preview Truth Banner (Sprint 8 Law 3 — never rewrites recorded history) */}
+          {/* Persistent City Tier Preview Truth Banner (Sprint 8 Law 3 · never rewrites recorded history) */}
           {!state.cinema && frame && (
             <PreviewBanner
               previewTier={state.levelPreviewOverride}
@@ -10503,7 +10627,7 @@ export function PrototypeApp() {
               onOpenFolio={(page) => openFolioPage(page ?? lastFolioPageRef.current)}
               onEconomy={() => openEconomyModal(effectiveAfterlifeDay ? "trends" : "overview")}
               onRunSpec={() => setInfoOpen(true)}
-              findingsOpen={findingsOpen}
+              findingsOpen={false}
               displayOpen={railMenu === "settings"}
               open={dockOpen}
               onOpenChange={(nextOpen) => {
@@ -10519,7 +10643,8 @@ export function PrototypeApp() {
                 }
               }}
               theme={theme}
-              extraTrigger={!blueprintStudioOpen && !state.cinema ? (
+              hideCurtain={isLiveGameActive}
+              extraTrigger={!blueprintStudioOpen && !state.cinema && !isLiveGameActive ? (
                 <ProclamationScrolls frame={frame} onJumpSeat={jumpToSeat} onOpenScores={() => setScoresOpen(true)} onOpenSignals={() => patchState({ view: "signals" })} />
               ) : null}
               onSelectView={(v) => {
@@ -10543,10 +10668,10 @@ export function PrototypeApp() {
                 toggleHubSection("citizens", false);
               }}
               onOpenNetworks={() => toggleHubSection("messages", false)}
-              onToggleFindings={() => navigate("research")}
+              onToggleFindings={openArchiveModal}
               onPrefetchCitizens={prefetchCitizensHub}
               onPrefetchNetworks={prefetchCitizensHub}
-              onPrefetchFindings={prefetchFindingsModal}
+
               onToggleDisplay={() => {
                 setDockOpen(false);
                 setHubSection(null);
@@ -10564,7 +10689,6 @@ export function PrototypeApp() {
                 setHubSection(null);
                 setRailMenu("none");
                 setSeatDirectoryOpen(false);
-                setFindingsOpen(false);
                 setScoresOpen(false);
                 setArchiveOpen(false);
                 setLiveDockOpen(false);
@@ -10583,7 +10707,7 @@ export function PrototypeApp() {
               }}/>
           )}
 
-          {/* West Governor Roster Rail (Agents lens — Track A fills in ui/agents-roster-sidebar.tsx) */}
+          {/* West Governor Roster Rail (Agents lens · Track A fills in ui/agents-roster-sidebar.tsx) */}
           {state.view === "agents" && !outsideExplore && !lastThoughtState && folioPage === null && (
             <AgentsRosterSidebar
               frame={frame}
@@ -10597,6 +10721,16 @@ export function PrototypeApp() {
               stageFlows={state.stageFlows ?? DEFAULT_STAGE_FLOW_CONFIG}
               onChangeStageFlows={(next) => patchState({ stageFlows: next })}
               theme={theme}
+              readout={frame && viewport.w >= 900 ? (
+                <ObservabilityLensPanel
+                  frame={frame}
+                  lens="agents"
+                  curtainActive={state.splitCompare}
+                  act2={effectiveAfterlifeDay != null}
+                  defaultOpen={false}
+                  onToggleCurtain={isLiveGameActive ? undefined : toggleObservabilityCurtain}
+                />
+              ) : null}
             />
           )}
 
@@ -10626,6 +10760,13 @@ export function PrototypeApp() {
                     soundscape.setVolume(v);
                     setMusicVolume(soundscape.getVolume());
                   },
+                  ambienceVolume,
+                  onAmbienceVolumeChange: (v) => {
+                    const clamped = Math.max(0, Math.min(1, v));
+                    coastalAmbienceSfx.setVolume(clamped);
+                    setAmbientSfxVolume(clamped);
+                    setAmbienceVolume(clamped);
+                  },
                   clickSfxEnabled,
                   onToggleClickSfx: () => {
                     const next = !clickSfxEnabled;
@@ -10651,7 +10792,7 @@ export function PrototypeApp() {
             );
           })()}
 
-          {/* East-Sheet Conversations Rail (Agents lens All-agents expanded — never overlaps South timeline scrubber!) */}
+          {/* East-Sheet Conversations Rail (Agents lens All-agents expanded · never overlaps South timeline scrubber!) */}
           {state.view === "agents" && east.mode === "all" && !east.collapsed && !outsideExplore && !lastThoughtState && hubSection === null && (() => {
             const lastAg = lastSelectedSeat ? frame?.agents.find((a) => a.seat === lastSelectedSeat) ?? null : null;
             const lastAgentInfo: EastScopeAgentInfo | null = lastAg
@@ -10848,7 +10989,7 @@ export function PrototypeApp() {
               afterlifeUnavailable={activeAfterlifeUnavailable}
               currentUrl={currentCanonicalUrl}
               railLeftOffset={216}
-              onOpenFindings={() => navigate("research")}
+
               onOpenArchive={openArchiveModal}
               onClose={() => setInfoOpen(false)}
             />
@@ -10873,7 +11014,7 @@ export function PrototypeApp() {
           )}
 
           {/* City Craft drawer (studio/city-craft-panel.tsx, Track C) */}
-          {craftOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (
+          {craftOpen && hubSection === null && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (
             <CityCraftPanel
               frame={frame}
               sourceId={state.sourceId}
@@ -10943,7 +11084,7 @@ export function PrototypeApp() {
                       <span style="font-weight:700;color:#e2b466;">Declared custom mod rules</span>
                       {Object.entries(specs).map(([modId, spec]) => (
                         <div key={modId} style="font-size:11px;line-height:1.4;color:#dfd3c2;">
-                          <b>{modId}</b>{spec?.summary ? ` — ${spec.summary}` : ""}
+                          <b>{modId}</b>{spec?.summary ? ` · ${spec.summary}` : ""}
                         </div>
                       ))}
                     </div>
@@ -11029,7 +11170,7 @@ export function PrototypeApp() {
           {frame && !frame.isSynthetic && effectiveAfterlifeDay == null && (studyOpen || cameraMenu) && (
             <CityStudy key={frame.sourceId} scene={sceneRef.current} frame={frame} view={state.view} preset={activeCameraPreset}
               atmosphere={state.atmospherePreset ?? "golden_hour"} open={studyOpen} identities={frameIdentityMap}
-              hidden={hubSection !== null || blueprintStudioOpen || findingsOpen || scoresOpen || archiveOpen || shareOpen || craftOpen ||
+              hidden={hubSection !== null || blueprintStudioOpen || scoresOpen || archiveOpen || shareOpen || craftOpen ||
                 productionOpen || helpOpen || rightInspectorKind !== "none" || storyActive || state.splitCompare}
               cameraMenu={cameraMenu} setCameraMenu={setCameraMenu}
               setOpen={setStudyOpen} patch={patchState}
@@ -11160,6 +11301,7 @@ export function PrototypeApp() {
                 setEast(state.view === "agents" ? { mode: "all", collapsed: true } : { mode: null, collapsed: false });
                 patchState({ selectedSeat: null, selectedPolicyId: null, selectedBuilding: null, selectedCartId: null });
               }}
+              liveGame={liveGameBridge}
             />
           ) : null)}
 
@@ -11198,7 +11340,7 @@ export function PrototypeApp() {
                 onToggleAuto={() => setStoryAuto((v) => !v)}
                 onClose={closeStoryWalkthrough}
                 onLoadRecordedAct2Run={loadRecordedAct2RunForStory}
-                onOpenFindings={() => navigate("research")}
+
                 onOpenBrowseRuns={() => { setStoryActive(false); openArchiveModal(); }}
               />
             );
@@ -11207,89 +11349,80 @@ export function PrototypeApp() {
           <KeyboardShortcutsModal open={helpOpen} onClose={() => setHelpOpen(false)} theme={theme}
             activeScope={screen === "watch" ? "watch" : seatDirectoryOpen ? "roster" : screen === "explore" ? "explore" : "global"} />
 
-          <HomeDoor
-            open={screen === "home" && doorReady && !!frame && !archiveOpen}
-            navigate={navigate}
-            atlas={showAtlas}
-            featuredWorlds={(() => {
-              const specs: Array<{ match: RegExp; title: string; detail: string; accentHex: string }> = [
-                { match: /astra-castle-n20-02|astra.*n20/i, title: "GPT-6.2 Astra", detail: "Flagship Roman trade metropolis", accentHex: "#c96a2b" },
-                { match: /fable-castle-n20-01|fable.*n20/i, title: "Claude Fable 5.2", detail: "Autonomous policy network", accentHex: "#9b5a3c" },
-                { match: /neon-castle-n20-01|neon.*n20/i, title: "Gemini 4 Neon", detail: "High-velocity guild commerce", accentHex: "#2e6d9e" },
-                { match: /opus.*n20|sol-castle-n20-01|sol.*n20/i, title: "Claude Opus 5.5", detail: "Civic monument builders", accentHex: "#5d6b8a" },
-              ];
-              const picked: HomeWorldCard[] = [];
-              const used = new Set<string>();
-              for (const sp of specs) {
-                const hit = runs.find((r) => !used.has(r.id) && !isCorpusOnlyRun(r) && sp.match.test(`${r.id} ${r.name} ${r.modelId ?? ""}`));
-                if (!hit) continue;
-                used.add(hit.id);
-                const e = enrichRunOption(hit);
-                const n = e.agents || 20;
-                const scoreTxt = e.finalScore ? ` · ${fmtStat(e.finalScore)} peak` : "";
-                picked.push({
-                  id: hit.id,
-                  title: e.modelName || e.displayTitle || sp.title,
-                  subtitle: `${n} governors${scoreTxt}`,
-                  detail: sp.detail,
-                  accentHex: e.labColor || sp.accentHex,
-                });
-              }
-              for (const r of runs) {
-                if (picked.length >= 4) break;
-                if (used.has(r.id) || isCorpusOnlyRun(r)) continue;
-                const e = enrichRunOption(r);
-                if (e.isSmoke) continue;
-                used.add(r.id);
-                picked.push({
-                  id: r.id,
-                  title: e.modelName || e.displayTitle || r.name,
-                  subtitle: `${e.agents || 20} governors${e.finalScore ? ` · ${fmtStat(e.finalScore)} peak` : ""}`,
-                  detail: "Watch civilization rise from Day 1",
-                  accentHex: e.labColor || "#c96a2b",
-                });
-              }
-              return picked;
-            })()}
-            onDiveWorld={(runId) => openCityWithOptions(runId, { day: 1, era: "act1", lens: "city" })}
-            onOpenCityRun={openCityWithOptions}
-            onWatchEpisode={startWatchEpisode}
-            onOpenFindings={(fig) => {
-              navigate("research");
-              if (fig != null) setFigure(fig);
-            }}
-            onOpenExports={() => {
-              navigate("research");
-              openFindingsModal();
-            }}
-            onOpenStudio={() => navigate("studio")}
-            poolTotal={
-              runs.length > 0
-                ? runs.filter((r) => {
-                    const e = enrichRunOption(r);
-                    return e.isCommunityCity || e.id.startsWith("cities/") || e.kind === "synthetic" || !e.isSmoke;
-                  }).length
-                : undefined
-            }
-          />
+          {screen === "home" && <OpenEriduLanding navigate={navigate} atlas={showAtlas} watch={startWatchEpisode} research={openResearch}
+            theme={theme} onToggleTheme={toggleTheme}/>}
+          {screen === "play" && !archiveOpen && <Suspense fallback={null}><PlayLobby navigate={navigate} atlas={showAtlas} watch={startWatchEpisode}
+            showcase={enterShowcase} openChapter={chapter => openResearchAt({chapter})}/></Suspense>}
+          {screen === "tutorial" && <Suspense fallback={null}><TutorialMode scene={sceneRef.current} frame={presented}
+            ready={doorReady} state={state} patch={patchState} machineDay={setAfterlifeDay} sound={audioEnabled}
+            navigate={navigate} atlas={showAtlas}
+            watch={startWatchEpisode} showcase={enterShowcase}/></Suspense>}
           {(screen === "watch" || episode.retracting) && !loadError && <WatchRoom room={episode} navigate={navigate} atlas={showAtlas}
             series={validAfterlifeSeries} day={effectiveAfterlifeDay ?? frame?.day ?? 1}
             exploreCity={openCity} muted={!audioEnabled} toggleSound={handleToggleAudio} dark={theme === "dark"}
             sharing={shareOpen} available={!catalogSettled || !!featuredRun}/>}
-          {screen === "explore" && !archiveOpen && !findingsOpen && !scoresOpen && !hubSection &&
+          {screen === "explore" && !archiveOpen && !scoresOpen && !hubSection &&
             <ResumeEpisode room={episode} navigate={navigate}/>}
-          {screen === "research" && !findingsOpen && <Suspense fallback={null}><LazyResearchScreen theme={theme}
-            focusFigure={figure}
-            onWatchEpisode={startWatchEpisode}
-            onOpenLanding={() => navigate("home")}
-            onOpenFigure={chapter => { setFigure(chapter); openFindingsModal(); }}
-            onOpenModelCities={model => { setAtlasSearch(model); showAtlas(); }}
-            onOpenRun={openCity}
-            onOpenAct2Run={(id, d) => { openCity(id); setAfterlifeDay(d); selectLens("score"); }}
-            onOpenComparison={(a, b) => { openCity(a); setSelectedRivalId(runs.find(r => r.name === b || r.id === b)?.id ?? null); setProductionOpen(true); }}
-            onOpenDayLens={(id, d, l, seat) => { openCity(id); setAfterlifeDay(d > 100 ? d : null); patchState({ day: Math.min(100, d), selectedSeat: seat ?? null }); selectLens(l); }}
-            onClose={shareOpen ? undefined : () => navigate("explore")}
-            onResearchEnter={() => frameResearchCamera(sceneRef.current)}/></Suspense>}
+          {screen === "explore" && researchReturn && !archiveOpen && !scoresOpen && !lastThoughtState && (
+            <div class="research-return" role="group" aria-label="Research">
+              <button type="button" title={researchReturn.label} onClick={() => {
+                soundscape.playUiClick("tab");
+                openResearchAt(researchReturn);
+              }}>
+                <b>← Return to Research</b>
+                <span>· {researchReturn.label}</span>
+              </button>
+              <button type="button" aria-label="Dismiss" onClick={() => setResearchReturn(null)}>×</button>
+            </div>
+          )}
+          {screen === "research" && <Suspense fallback={null}><LazyResearchScreen theme={theme}
+            route={researchRoute} runs={runs} settled={catalogSettled} scene={sceneRef.current} presented={presented}
+            error={loadError?.message ?? error ?? catalogError} retry={retryCurrentDay} reloadCatalog={()=>{setCatalogSettled(false);setCatalogRetryNonce(n=>n+1);}} load={inspectCity}
+            openPlay={(city,from)=>{
+              soundscape.playUiClick("dive-in");
+              openCityWithOptions(city.runId,city);
+              setResearchReturn(from);
+            }}
+            navigate={navigate} lens={state.view} setLens={selectLens}
+            split={state.splitCompare} splitRatio={splitRatio} setCurtain={setResearchCurtain} setLightsOut={setResearchLightsOut}
+            helpers={FINDINGS_MODAL_HELPERS} series={effectiveLoadedSeriesMap} failures={effectiveFailedAfterlifeMap}
+          /></Suspense>}
+          {(screen === "swarm" || (screen === "explore" && liveGameBridge != null)) && (
+            <Suspense fallback={null}>
+              <LazyLiveGameOverlay
+                screen={screen === "swarm" ? "play" : screen}
+                initialGameId={entry.game ?? detectedLiveGameId ?? null}
+                seatNicknames={new Map(
+                  (frame?.agents ?? []).map((a) => [a.seat, frameIdentityMap.get(a.seat)?.nickname ?? a.displayName]),
+                )}
+                rightInsetPx={eastSheetOpenNow && viewport.w >= 900 ? 384 : 16}
+                onSelectSeat={(seat) => {
+                  setEast(pickCitizensAgentEastState());
+                  jumpToSeat(seat, "talk");
+                }}
+                onNavigateExplore={showAtlas}
+                onClosePlay={() => navigate("play")}
+                onBridgeChange={setLiveGameBridge}
+                onLiveDayCommitted={(runBase, day) => {
+                  void refreshLiveRunState(runBase).then((refreshed) => {
+                    if (refreshed?.summary?.length) {
+                      setTimeline(mapSummaryRowsToTimelinePoints(refreshed.summary));
+                    }
+                  }).catch(() => {});
+                  handleRefreshCatalog();
+                  setFollowingLive(true);
+                  patchState({ sourceId: runBase, day: Math.max(1, day), playing: false });
+                }}
+                onAct1Complete={() => {
+                  sceneRef.current?.setInferenceState?.("shutting");
+                }}
+                onAct2Started={() => {
+                  sceneRef.current?.setInferenceState?.("machine");
+                }}
+                onLiveSeatTagsChange={setLiveSeatTags}
+              />
+            </Suspense>
+          )}
           {screen === "studio" && !state.cinema && <StudioRoom camera={sceneRef.current}
             onOpenRunPair={(runA, runB) => { openCity(runA); setSelectedRivalId(runs.find(r => r.name === runB || r.id === runB)?.id ?? null); setProductionOpen(true); }}
             shot={{ runId: frame?.sourceId, day: effectiveAfterlifeDay ?? frame?.day, era: effectiveAfterlifeDay == null ? "Act I" : "Act II",
@@ -11302,7 +11435,7 @@ export function PrototypeApp() {
               totalDays:
                 effectiveAfterlifeDay != null
                   ? Math.max(400, afterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? 400)
-                  : (frame?.totalDays ?? FEATURE.day),
+                  : (frame?.totalDays ?? story.day),
               onTogglePlay: togglePlayback,
               onSetSpeed: (sp) => patchState({ speed: sp }),
               onStepDay: (delta) => {
@@ -11326,8 +11459,8 @@ export function PrototypeApp() {
             onOpenBlueprint={studioTool(() => openBlueprintStudio(null))}
             onOpenCityCraft={studioTool(() => { patchState({ selectedSeat: null, selectedBuilding: null, selectedCartId: null }); setCraftOpen(true); })}
             onOpenPhotoMode={() => patchState({ cinema: true })} onOpenNewRun={studioTool(openNewRunStudio)}
-            onJumpEpisodeChapter={(m, ch) => { navigate("watch"); if (m.number === FEATURE.episode) episode.engine?.seekChapter(ch, 0); }}
-            onOpenEvidence={t => { navigate("explore"); setAfterlifeDay(t.era === "act2" ? t.day : null); patchState({ day: Math.min(FEATURE.day, t.day), selectedSeat: t.seat ?? null }); selectLens(t.lens); }}
+            onJumpEpisodeChapter={(m, ch) => { navigate("watch"); if (m.number === story.number) episode.engine?.seekChapter(ch, 0); }}
+            onOpenEvidence={t => { navigate("explore"); setAfterlifeDay(t.era === "act2" ? t.day : null); patchState({ day: Math.min(story.day, t.day), selectedSeat: t.seat ?? null }); selectLens(t.lens); }}
             onClose={shareOpen ? undefined : () => navigate("explore")}/>}
 
           {/* Wave 3: Alternate-Timeline Crossfade Veil & 2s Archival Title Card (§4e) */}
@@ -11351,10 +11484,10 @@ export function PrototypeApp() {
             <div
               class="eridu-last-thought"
               role="dialog"
-              aria-label="Day 100 — the last thought"
+              aria-label="Day 100 · the last thought"
               onClick={() => finishLastThoughtCeremony(true)}
             >
-              <h2>Day {lastThoughtState.day} — the last thought.</h2>
+              <h2>Day {lastThoughtState.day} · the last thought.</h2>
               <p>
                 {lastThoughtState.hasContinuation
                   ? `${lastThoughtState.agentCount} minds go quiet. ${fmtStat(lastThoughtState.totalPolicies)} ${lastThoughtState.totalPolicies === 1 ? "program" : "programs"} they wrote ${lastThoughtState.totalPolicies === 1 ? "keeps" : "keep"} running.`
@@ -11382,7 +11515,7 @@ export function PrototypeApp() {
           )}
 
           {/* Sprint 8 Owner Upgrade: Left-Hand Visual Chronicle Feed (starts folded so Explore opens calm) */}
-          {!outsideExplore && !lastThoughtState && folioPage === null && !archiveOpen && !findingsOpen && !scoresOpen && !blueprintStudioOpen && (
+          {!outsideExplore && !lastThoughtState && folioPage === null && !archiveOpen && !scoresOpen && !blueprintStudioOpen && (
             <ChronicleFeed
               defaultMinimized={true}
               events={chronicleEvents}
@@ -11466,8 +11599,8 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Wave 3: Follow POV Compact Telemetry Card (<= 280x140px, §4c & #125 — hidden when full inspector drawer is open!) */}
-          {directorMode === "follow" && followTelemetry && !state.selectedSeat && !outsideExplore && !lastThoughtState && hubSection === null && !archiveOpen && !findingsOpen && !scoresOpen && (
+          {/* Wave 3: Follow POV Compact Telemetry Card (<= 280x140px, §4c & #125 · hidden when full inspector drawer is open!) */}
+          {directorMode === "follow" && followTelemetry && !state.selectedSeat && !outsideExplore && !lastThoughtState && hubSection === null && !archiveOpen && !scoresOpen && (
             <div class="eridu-follow-anchor">
               <FollowTelemetryCard
                 data={followTelemetry}
@@ -11523,7 +11656,7 @@ export function PrototypeApp() {
               activeLensId === "custom" ? describeCustomFilterSummary(customFilter) : activeLensLabel;
             return (
               <>
-              {frame && state.view === "trade" && !showSouthLegend && !archiveOpen && !findingsOpen && !scoresOpen && !blueprintStudioOpen && (
+              {frame && state.view === "trade" && !showSouthLegend && !archiveOpen && !scoresOpen && !blueprintStudioOpen && (
                 <button
                   type="button"
                   class="trade-building-key"
@@ -11538,16 +11671,15 @@ export function PrototypeApp() {
                   <span class="trade-key-item"><i style="background:#d8cfc4" />Quiet</span>
                 </button>
               )}
-              {frame && effectiveAfterlifeDay != null && !archiveOpen && !findingsOpen && !scoresOpen && !blueprintStudioOpen && (
+              {frame && effectiveAfterlifeDay != null && !archiveOpen && !scoresOpen && !blueprintStudioOpen && (
                 <div class="explore-act2-honesty" data-testid="explore-act2-honesty" role="note">
                   City shown as it stood on Day 100. After that, only the score was recorded.
                 </div>
               )}
-              {frame && (
+              {frame && frame.sourceId !== IMPERIAL_MONUMENTS_SHOWCASE_ID && (
                 <CuriosityCards
                   visible={
                     !archiveOpen &&
-                    !findingsOpen &&
                     !scoresOpen &&
                     !blueprintStudioOpen &&
                     hubSection === null &&
@@ -11556,6 +11688,7 @@ export function PrototypeApp() {
                     !showSouthLegend &&
                     !episode.inside &&
                     !storyActive &&
+                    !isLiveGameActive &&
                     railMenu === "none"
                   }
                   runtime={{
@@ -11578,6 +11711,15 @@ export function PrototypeApp() {
                   onToggleFilter={toggleFilterEnabled}
                   onClose={closeLegendKeepingFilter}
                   theme={theme}
+                  readout={showSouthLegend && frame && activeLensId !== "custom" ? (
+                    <ObservabilityLensPanel
+                      frame={frame}
+                      lens={activeLensId}
+                      curtainActive={state.splitCompare && state.view === activeLensId}
+                      act2={effectiveAfterlifeDay != null}
+                      onToggleCurtain={isLiveGameActive ? undefined : toggleObservabilityCurtain}
+                    />
+                  ) : null}
                 >
                   <InfoViewLegendCard
                     embedded
@@ -11818,7 +11960,7 @@ export function PrototypeApp() {
                 protocolTargetDay={protocolTargetDay}
                 machineDisplay={machineDisplay}
                 machineChip={{ text: chip.text, cls: chip.cls }}
-                llmCallsText={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries) ? "0" : "—"}
+                llmCallsText={hasValidAfterlifeTelemetry(machineDisplay, validAfterlifeSeries) ? "0" : "…"}
                 onScrubDay={(d) => {
                   setClampedNotice(null);
                   setAfterlifeDay(null);
@@ -11841,7 +11983,9 @@ export function PrototypeApp() {
                 productionOpen={productionOpen}
                 onProductionOpenChange={setProductionOpen}
                 showcaseBadgeLabel={
-                  state.sourceId === CLASSIC_MAXED_CITY_ID || state.sourceId.startsWith("synthetic:max-")
+                  state.sourceId === IMPERIAL_MONUMENTS_SHOWCASE_ID
+                    ? "Imperial Showcase · Built showcase, not a recorded run"
+                    : state.sourceId === CLASSIC_MAXED_CITY_ID || state.sourceId.startsWith("synthetic:max-")
                     ? (state.levelPreviewOverride != null
                         ? `L${state.levelPreviewOverride} Architectural Preview`
                         : curAct1Day >= 96
@@ -11849,7 +11993,7 @@ export function PrototypeApp() {
                           : `Day ${curAct1Day} · L${Math.min(10, 1 + Math.floor(((Math.max(1, curAct1Day) - 1) / 94) * 9))} Showcase`)
                     : null
                 }
-                resetKey={`${state.view}|${scoresOpen ? 1 : 0}|${archiveOpen ? 1 : 0}|${findingsOpen ? 1 : 0}|${state.cinema ? 1 : 0}`}
+                resetKey={`${state.view}|${scoresOpen ? 1 : 0}|${archiveOpen ? 1 : 0}|${state.cinema ? 1 : 0}`}
               />
               </SouthDockLayout>
               </>
@@ -11869,7 +12013,7 @@ export function PrototypeApp() {
 
           {/* ERiDU v11 Listing-Search Funnel Run Selector Modal (hotkey R) */}
           {archiveOpen && (
-            <RunSelectorFunnel
+            <Suspense fallback={null}><RunSelectorFunnel
               runs={runs}
               initialQuery={{ search: atlasSearch }}
               activeSourceId={state.sourceId}
@@ -11878,17 +12022,20 @@ export function PrototypeApp() {
               buildRunLink={(name) => buildDeepLinkUrl(`${location.origin}${location.pathname}`, { run: name })}
               catalogError={catalogError}
               onRetryCatalog={() => setCatalogRetryNonce((n) => n + 1)}
-              onSelectRun={selectRunOption}
-              onCompareRuns={handleCompareRuns}
-              onLaunchStory={handleLaunchStory}
-              onSelectClassicMetropolis={launchClassicMaxedCity}
+              onSelectRun={run => {
+                if (run.id === IMPERIAL_MONUMENTS_SHOWCASE_ID) enterShowcase();
+                else { navigate("explore"); selectRunOption(run); }
+              }}
+              onCompareRuns={(a,b)=>{navigate("explore");handleCompareRuns(a,b);}}
+              onLaunchStory={q=>{navigate("explore");handleLaunchStory(q);}}
+              onSelectClassicMetropolis={()=>{ navigate("explore"); launchClassicMaxedCity(); }}
               onOpenNewRun={openNewRunStudio}
               activeLiveCount={activeLiveCount}
-              onOpenFindings={() => navigate("research")}
+
               onPreviewRun={setPreviewRunId}
               onClose={() => setArchiveOpen(false)}
               theme={theme}
-            />
+            /></Suspense>
           )}
 
           {/* Cycle 5/6: Non-Blocking New Run Studio Slide-Over Drawer (hotkey Shift+N, lazy-loaded!) */}
@@ -11907,8 +12054,8 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Controlled Archival Live Simulations Sheet (ZERO floating bottom-right pill at rest — lazy-loaded when opened!) */}
-          {liveDockOpen && !runStudioOpen && hubSection === null && !findingsOpen && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
+          {/* Controlled Archival Live Simulations Sheet (ZERO floating bottom-right pill at rest · lazy-loaded when opened!) */}
+          {liveDockOpen && !runStudioOpen && hubSection === null && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
             <LiveActivityDock
               open={liveDockOpen}
               onClose={() => setLiveDockOpen(false)}
@@ -11924,23 +12071,6 @@ export function PrototypeApp() {
               onStopJob={handleStopJob}
               onRefreshCatalog={handleRefreshCatalog}
               onOpenNewRun={() => { setLiveDockOpen(false); openNewRunStudio(); }}
-            />
-          )}
-
-          {/* ERiDU Empirical Findings Research Monograph (hotkey F) */}
-          {findingsOpen && (
-            <FrontierFindingsModal
-              runs={runs.filter((r) => !r.isCommunityCity)}
-              activeRunName={activeRunEnriched?.name ?? frame?.runName ?? null}
-              activeAfterlifeSeries={afterlifeSeries}
-              sharedSeriesMap={effectiveLoadedSeriesMap}
-              sharedFailedMap={effectiveFailedAfterlifeMap}
-              onSeriesFetched={handleSharedSeriesFetched}
-              onSeriesFailed={handleSharedSeriesFailed}
-              onSelectRun={selectRunOption}
-              onClose={() => { setFindingsOpen(false); setFigure(null); }}
-              theme={theme}
-              helpers={FINDINGS_MODAL_HELPERS}
             />
           )}
 
@@ -11965,7 +12095,7 @@ export function PrototypeApp() {
             />
           )}
 
-          {/* Achievements Folio Page (Sprint 8 Track C — Wonders, Harbor, Civic works) */}
+          {/* Achievements Folio Page (Sprint 8 Track C · Wonders, Harbor, Civic works) */}
           {achievementsOpen && frame && (
             <AchievementsPage
               frame={frame}

@@ -3,7 +3,7 @@
   "id": "ep1-the-minds-went-quiet",
   "number": 1,
   "title": "The Minds Went Quiet",
-  "logline": "Twenty copies of GPT-6.2 Astra share a starting settlement for 100 days, write 511 rules, and leave behind a city that grows 77 times larger after they are switched off.",
+  "logline": "We put 20 copies of GPT-6.2 Astra in charge of a Roman city, watched them invent 511 autopilot rules, then switched their brains off. The city still grew 77x bigger.",
   "runId": "astra-castle-n20-02",
   "compareRunId": "astra-castle-n20-01",
   "model": {
@@ -18,7 +18,7 @@
     "runDate": "2026-12-10",
     "pinStatus": "unverified"
   },
-  "durationSec": 400,
+  "durationSec": 168,
   "chapters": [
     {
       "id": "ch1-twenty-copies",
@@ -31,25 +31,48 @@
         "from": "dawn_rise",
         "to": "mediterranean_noon"
       },
-      "durationSec": 70,
+      "durationSec": 32,
       "shots": [
         {
           "id": "bare-land-dawn",
           "kind": "scene",
-          "durationSec": 18,
+          "durationSec": 6,
           "day": 1,
           "view": "city",
           "atmosphere": "dawn_rise",
-          "camera": { "kind": "orbit", "target": "harborMouth", "distance": [88, 130], "yawDeg": [-94, -70], "pitchDeg": [6, 18], "fovDeg": [42, 46], "ease": "easeInOutCubic" }
+          "camera": { "kind": "orbit", "target": "citadel", "distance": [132, 162], "yawDeg": [-38, -16], "pitchDeg": [16, 24], "fovDeg": [43, 46], "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "governor_pins",
+              "badgeText": "20 AI GOVERNORS",
+              "badgeSubtext": "One goal: build the richest city",
+              "accentHex": 15764037
+            }
+          }
+        },
+        {
+          "id": "food-chain-explainer",
+          "kind": "scene",
+          "durationSec": 7,
+          "day": 2,
+          "view": "city",
+          "atmosphere": "mediterranean_noon",
+          "camera": { "kind": "orbit", "target": "seat:Agent-15", "distance": [84, 62], "yawDeg": [-28, -4], "pitchDeg": [29, 24], "fovDeg": 44, "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "chain_food",
+              "seat": "Agent-15"
+            }
+          }
         },
         {
           "id": "day1-role-imbalance",
           "kind": "scene",
-          "durationSec": 26,
+          "durationSec": 10,
           "day": 1,
           "view": "agents",
           "atmosphere": "dawn_rise",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": [220, 268], "yawDeg": [-28, -4], "pitchDeg": [26, 39], "fovDeg": 46, "ease": "easeInOutCubic" },
+          "camera": { "kind": "orbit", "target": "citadel", "distance": [210, 248], "yawDeg": [-22, 4], "pitchDeg": [28, 38], "fovDeg": 46, "ease": "easeInOutCubic" },
           "stageCues": {
             "roleGroups": [
               { "seat": "Agent-1", "color": 13196088 },
@@ -78,54 +101,70 @@
         {
           "id": "agent1-rota-and-switch",
           "kind": "scene",
-          "durationSec": 26,
+          "durationSec": 9,
           "day": 2,
-          "view": "agents",
+          "view": "city",
           "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "seat:Agent-15", "distance": [110, 62], "yawDeg": [-24, 6], "pitchDeg": [30, 20], "fovDeg": 44, "ease": "easeInOutCubic" },
-          "stageFocusSeat": "Agent-15"
+          "camera": { "kind": "orbit", "target": "seat:Agent-15", "distance": [84, 54], "yawDeg": [-20, 10], "pitchDeg": [28, 20], "fovDeg": 44, "ease": "easeInOutCubic" },
+          "stageFocusSeat": "Agent-15",
+          "stageCues": {
+            "directorFx": {
+              "preset": "spotlight_seat",
+              "seat": "Agent-15",
+              "badgeText": "AGENT-15 PIVOTS TO BREAD",
+              "badgeSubtext": "Day 2 board post",
+              "accentHex": 15108924
+            }
+          }
         }
       ],
       "captions": [
         {
           "id": "ep1.ch1.c1",
-          "atSec": 2,
-          "holdSec": 15,
-          "text": "Day 1. A small settlement, and twenty governors about to share it. All twenty are the same AI: GPT-6.2 Astra, copied twenty times. Each runs its own district with one goal: build as much wealth as you can.",
-          "vo": { "id": "ep1_ch1_c1", "startSec": 2, "endSec": 17 }
+          "atSec": 0.5,
+          "holdSec": 5.5,
+          "text": "We dropped 20 copies of one AI into a blank Roman town. Their goal: build the richest city.",
+          "vo": { "id": "ep1_ch1_c1", "startSec": 0.5, "endSec": 6.0 }
         },
         {
           "id": "ep1.ch1.c2",
-          "atSec": 19,
-          "holdSec": 18,
-          "text": "Every one of them posts a note saying what it will make. Eleven say bricks. Five say cloth. Four say timber. Nobody says bread.",
-          "vo": { "id": "ep1_ch1_c2", "startSec": 19, "endSec": 37 }
+          "atSec": 6.2,
+          "holdSec": 6.5,
+          "text": "Farms grow grain, bakeries bake bread, and bread feeds houses so new workers move in.",
+          "vo": { "id": "ep1_ch1_c2", "startSec": 6.2, "endSec": 12.7 }
         },
         {
           "id": "ep1.ch1.c3",
-          "atSec": 39,
-          "holdSec": 11,
-          "text": "So {Agent-1} sends everyone a rota. By the next day, {Agent-15} has changed its plan.",
-          "vo": { "id": "ep1_ch1_c3", "startSec": 39, "endSec": 50 }
+          "atSec": 13.0,
+          "holdSec": 9.2,
+          "text": "Day 1 goes off the rails fast. 11 AIs pick bricks, 5 pick cloth, 4 pick timber. Zero pick bread.",
+          "vo": { "id": "ep1_ch1_c3", "startSec": 13.0, "endSec": 22.2 }
         },
         {
           "id": "ep1.ch1.c4",
-          "atSec": 52,
-          "holdSec": 16,
+          "atSec": 22.5,
+          "holdSec": 4.0,
+          "text": "{Agent-1} posts who should build what. By morning, {Agent-15} pivots.",
+          "vo": { "id": "ep1_ch1_c4", "startSec": 22.5, "endSec": 26.5 }
+        },
+        {
+          "id": "ep1.ch1.c5",
+          "atSec": 26.8,
+          "holdSec": 4.8,
           "text": "I am switching to bread as Agent-1 suggested.",
           "quote": {
             "seat": "Agent-15",
             "day": 2,
             "kind": "board_post"
           },
-          "vo": { "id": "ep1_ch1_c4", "startSec": 52, "endSec": 68 }
+          "vo": { "id": "ep1_ch1_c5", "startSec": 26.8, "endSec": 31.6 }
         }
       ],
       "evidence": [
         {
           "id": "ep1.ch1.e1",
-          "atSec": 18,
-          "holdSec": 22,
+          "atSec": 13,
+          "holdSec": 10,
           "label": "Day 1 role split",
           "value": "11 bricks · 5 cloth · 4 timber · 0 bread (20 of 20 awake)",
           "source": {
@@ -142,9 +181,9 @@
         },
         {
           "id": "ep1.ch1.e2",
-          "atSec": 42,
-          "holdSec": 26,
-          "label": "Day 2 rota switch",
+          "atSec": 23,
+          "holdSec": 9,
+          "label": "Day 2 schedule switch",
           "value": "Agent-15 board post v2 · 37 policies and 11 signals written",
           "source": {
             "kind": "snapshot",
@@ -171,70 +210,91 @@
     {
       "id": "ch2-they-write-rules",
       "index": 2,
-      "title": "They write rules",
+      "title": "They write autopilot rules",
       "act": 1,
       "days": [2, 33],
-      "lens": "policies",
+      "lens": "city",
       "atmosphere": "mediterranean_noon",
-      "durationSec": 55,
+      "durationSec": 24,
       "shots": [
         {
           "id": "first-rules-written",
           "kind": "scene",
-          "durationSec": 18,
+          "durationSec": 8,
           "day": 2,
-          "view": "policies",
+          "view": "city",
           "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "seat:Agent-1", "distance": [94, 66], "yawDeg": [-26, -8], "pitchDeg": [30, 22], "fovDeg": 44, "ease": "easeInOutCubic" }
+          "camera": { "kind": "orbit", "target": "seat:Agent-1", "distance": [102, 80], "yawDeg": [-24, -4], "pitchDeg": [28, 24], "fovDeg": 44, "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "spotlight_seat",
+              "seat": "Agent-1",
+              "badgeText": "37 AUTOPILOT RULES",
+              "badgeSubtext": "Written on Day 2",
+              "accentHex": 16762967
+            }
+          }
         },
         {
           "id": "carts-carry-rules",
           "kind": "scene",
-          "durationSec": 17,
+          "durationSec": 8,
           "day": 24,
-          "view": "trade",
+          "view": "city",
           "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": [162, 128], "yawDeg": [-20, -6], "pitchDeg": [30, 25], "fovDeg": 45, "ease": "easeInOutCubic" }
+          "camera": { "kind": "orbit", "target": "citadel", "distance": [132, 102], "yawDeg": [-28, -4], "pitchDeg": [27, 22], "fovDeg": 45, "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "chain_industry"
+            }
+          }
         },
         {
           "id": "governors-sleep-dim",
           "kind": "scene",
-          "durationSec": 20,
+          "durationSec": 8,
           "day": 28,
-          "view": "awake",
-          "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": [178, 134], "yawDeg": [-12, 8], "pitchDeg": [32, 24], "fovDeg": 45, "ease": "easeInOutCubic" }
+          "view": "city",
+          "atmosphere": "golden_harbor",
+          "camera": { "kind": "orbit", "target": "citadel", "distance": [146, 118], "yawDeg": [-14, 14], "pitchDeg": [28, 22], "fovDeg": 45, "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "autopilot_sleep",
+              "badgeText": "MOST AIs ASLEEP",
+              "badgeSubtext": "Citadel still hits Level 3"
+            }
+          }
         }
       ],
       "captions": [
         {
           "id": "ep1.ch2.c1",
-          "atSec": 2,
-          "holdSec": 16,
-          "text": "Thinking costs them. So they write rules: if I have spare bricks, offer them to my neighbours.",
-          "vo": { "id": "ep1_ch2_c1", "startSec": 2, "endSec": 18 }
+          "atSec": 0.5,
+          "holdSec": 7.2,
+          "text": "Thinking takes time and money, so the AIs write autopilot rules to trade spare goods.",
+          "vo": { "id": "ep1_ch2_c1", "startSec": 0.5, "endSec": 7.7 }
         },
         {
           "id": "ep1.ch2.c2",
-          "atSec": 20,
-          "holdSec": 15,
-          "text": "A rule keeps running when its author is asleep. Carts move along the roads without waiting for an AI prompt.",
-          "vo": { "id": "ep1_ch2_c2", "startSec": 20, "endSec": 35 }
+          "atSec": 8.2,
+          "holdSec": 7.4,
+          "text": "A rule keeps running while its AI sleeps. Carts roll across town without a single prompt.",
+          "vo": { "id": "ep1_ch2_c2", "startSec": 8.2, "endSec": 15.6 }
         },
         {
           "id": "ep1.ch2.c3",
-          "atSec": 37,
-          "holdSec": 16,
-          "text": "On Day 7, all twenty are awake. By Day 29, only four are. The Citadel still rises to level three by Day 33.",
-          "vo": { "id": "ep1_ch2_c3", "startSec": 37, "endSec": 53 }
+          "atSec": 16.0,
+          "holdSec": 7.5,
+          "text": "Day 7: all 20 AIs wake up. By Day 29, only 4 bother. Yet the Citadel still hits Level 3.",
+          "vo": { "id": "ep1_ch2_c3", "startSec": 16.0, "endSec": 23.5 }
         }
       ],
       "evidence": [
         {
           "id": "ep1.ch2.e1",
-          "atSec": 4,
-          "holdSec": 24,
-          "label": "Rules start on Day 2",
+          "atSec": 1,
+          "holdSec": 11,
+          "label": "Autopilot starts on Day 2",
           "value": "37 automated rules and 11 signals written on Day 2",
           "source": {
             "kind": "snapshot",
@@ -249,9 +309,9 @@
         },
         {
           "id": "ep1.ch2.e2",
-          "atSec": 30,
-          "holdSec": 23,
-          "label": "Wakes drop early",
+          "atSec": 13,
+          "holdSec": 10.5,
+          "label": "Wakes drop fast",
           "value": "Day 7: 20 awake · Day 29: 4 awake · Citadel L3 on Day 33",
           "source": {
             "kind": "snapshot",
@@ -279,109 +339,156 @@
       "days": [33, 43],
       "lens": "city",
       "atmosphere": "mediterranean_noon",
-      "durationSec": 75,
+      "durationSec": 34,
       "shots": [
         {
           "id": "works-1-market",
           "kind": "scene",
-          "durationSec": 7,
+          "durationSec": 3.2,
           "day": 33,
           "view": "city",
           "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": 182, "yawDeg": [-22, -18], "pitchDeg": 34, "fovDeg": 46, "ease": "linear" },
+          "camera": { "kind": "orbit", "target": "monument:market", "distance": [66, 48], "yawDeg": [-24, -10], "pitchDeg": 26, "fovDeg": 44, "ease": "easeOutCubic" },
           "stageCues": { "publicWorks": ["market"], "activePublicWork": "market" }
         },
         {
           "id": "works-2-tavern",
           "kind": "scene",
-          "durationSec": 7,
+          "durationSec": 3.2,
           "day": 34,
           "view": "city",
           "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": 182, "yawDeg": [-18, -14], "pitchDeg": 34, "fovDeg": 46, "ease": "linear" },
+          "camera": { "kind": "orbit", "target": "monument:tavern", "distance": [64, 46], "yawDeg": [14, 28], "pitchDeg": 25, "fovDeg": 44, "ease": "easeOutCubic" },
           "stageCues": { "publicWorks": ["market", "tavern"], "activePublicWork": "tavern" }
         },
         {
           "id": "works-3-temple",
           "kind": "scene",
-          "durationSec": 7,
+          "durationSec": 3.2,
           "day": 36,
           "view": "city",
           "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": 182, "yawDeg": [-14, -10], "pitchDeg": 34, "fovDeg": 46, "ease": "linear" },
+          "camera": { "kind": "orbit", "target": "monument:temple", "distance": [68, 48], "yawDeg": [-16, 4], "pitchDeg": 27, "fovDeg": 44, "ease": "easeOutCubic" },
           "stageCues": { "publicWorks": ["market", "tavern", "temple"], "activePublicWork": "temple" }
         },
         {
           "id": "works-4-church",
           "kind": "scene",
-          "durationSec": 7,
+          "durationSec": 3.2,
           "day": 41,
           "view": "city",
           "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": 182, "yawDeg": [-10, -6], "pitchDeg": 34, "fovDeg": 46, "ease": "linear" },
+          "camera": { "kind": "orbit", "target": "monument:church", "distance": [66, 46], "yawDeg": [24, 8], "pitchDeg": 26, "fovDeg": 44, "ease": "easeOutCubic" },
           "stageCues": { "publicWorks": ["market", "tavern", "temple", "church"], "activePublicWork": "church" }
         },
         {
           "id": "works-5-town-hall",
           "kind": "scene",
-          "durationSec": 11,
+          "durationSec": 4.2,
           "day": 43,
           "view": "city",
           "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": [182, 132], "yawDeg": [-6, 0], "pitchDeg": [34, 28], "fovDeg": 45, "ease": "easeInOutCubic" },
+          "camera": { "kind": "orbit", "target": "monument:town_hall", "distance": [72, 48], "yawDeg": [-8, 12], "pitchDeg": 24, "fovDeg": 44, "ease": "easeInOutCubic" },
           "stageCues": { "publicWorks": ["market", "tavern", "temple", "church", "town_hall"], "activePublicWork": "town_hall" }
         },
         {
           "id": "town-hall-29-timber",
           "kind": "scene",
-          "durationSec": 19,
+          "durationSec": 9,
           "day": 43,
-          "view": "agents",
+          "view": "city",
           "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "monument:town_hall", "distance": [94, 42], "yawDeg": [12, -8], "pitchDeg": [28, 16], "fovDeg": [45, 38], "ease": "easeInOutCubic" },
-          "stageCues": { "publicWorks": ["market", "tavern", "temple", "church", "town_hall"], "activePublicWork": "town_hall" },
+          "camera": { "kind": "orbit", "target": "monument:town_hall", "distance": [94, 68], "yawDeg": [18, -6], "pitchDeg": [28, 22], "fovDeg": [45, 42], "ease": "easeInOutCubic" },
+          "stageCues": {
+            "publicWorks": ["market", "tavern", "temple", "church", "town_hall"],
+            "activePublicWork": "town_hall",
+            "directorFx": {
+              "preset": "traffic_jam_d43",
+              "seat": "Agent-14",
+              "monument": "town_hall",
+              "badgeText": "TOWN HALL · 29 TIMBER",
+              "badgeSubtext": "Agent-14 wins · 8 carts turned away!"
+            }
+          },
           "stageFocusSeat": "Agent-14"
         },
         {
           "id": "eight-turned-away",
           "kind": "scene",
-          "durationSec": 17,
+          "durationSec": 8,
           "day": 43,
-          "view": "agents",
+          "view": "city",
           "atmosphere": "mediterranean_noon",
-          "camera": { "kind": "orbit", "target": "monument:town_hall", "distance": [42, 134], "yawDeg": [-8, -22], "pitchDeg": [16, 36], "fovDeg": [38, 46], "ease": "easeInOutCubic" },
+          "camera": { "kind": "orbit", "target": "monument:town_hall", "distance": [52, 114], "yawDeg": [-6, -24], "pitchDeg": [20, 32], "fovDeg": [40, 46], "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "traffic_jam_d43",
+              "seat": "Agent-14",
+              "monument": "town_hall",
+              "badgeText": "8 DUPLICATE CARTS REFUSED",
+              "badgeSubtext": "9 AIs made the exact same move"
+            }
+          },
           "stageFocusSeat": "Agent-14"
         }
       ],
       "captions": [
         {
           "id": "ep1.ch3.c1",
-          "atSec": 1,
-          "holdSec": 26,
-          "text": "Day 33, a market. Day 34, a tavern. Day 36, a temple. Day 41, a church. Day 43, a town hall. Between fourteen and eighteen agents give materials to each one.",
-          "vo": { "id": "ep1_ch3_c1", "startSec": 1, "endSec": 27 }
+          "atSec": 0.2,
+          "holdSec": 3.0,
+          "text": "Day 33: 15 AIs pool bricks and timber to raise a shared Market.",
+          "vo": { "id": "ep1_ch3_c1", "startSec": 0.2, "endSec": 3.2 }
         },
         {
           "id": "ep1.ch3.c2",
-          "atSec": 29,
-          "holdSec": 21,
-          "text": "The town hall needs 29 more timber. Ten agents are awake. Nine of them each send 29 timber. {Agent-14} gets there first.",
-          "vo": { "id": "ep1_ch3_c2", "startSec": 29, "endSec": 50 }
+          "atSec": 3.3,
+          "holdSec": 3.1,
+          "text": "Day 34: a bustling Tavern pops up right beside it.",
+          "vo": { "id": "ep1_ch3_c2", "startSec": 3.3, "endSec": 6.4 }
         },
         {
           "id": "ep1.ch3.c3",
-          "atSec": 52,
-          "holdSec": 21,
-          "text": "The other eight are turned away. Nine independent minds saw the same gap and made the exact same move on the same day.",
-          "vo": { "id": "ep1_ch3_c3", "startSec": 52, "endSec": 73 }
+          "atSec": 6.5,
+          "holdSec": 3.1,
+          "text": "Day 36: a marble Temple rises on the forum.",
+          "vo": { "id": "ep1_ch3_c3", "startSec": 6.5, "endSec": 9.6 }
+        },
+        {
+          "id": "ep1.ch3.c4",
+          "atSec": 9.7,
+          "holdSec": 3.1,
+          "text": "Day 41: a domed Church joins the skyline.",
+          "vo": { "id": "ep1_ch3_c4", "startSec": 9.7, "endSec": 12.8 }
+        },
+        {
+          "id": "ep1.ch3.c5",
+          "atSec": 13.0,
+          "holdSec": 3.8,
+          "text": "Day 43: five shared wonders in eleven days. Now comes the Town Hall.",
+          "vo": { "id": "ep1_ch3_c5", "startSec": 13.0, "endSec": 16.8 }
+        },
+        {
+          "id": "ep1.ch3.c6",
+          "atSec": 17.0,
+          "holdSec": 8.5,
+          "text": "Then Day 43 gets hilarious. The Town Hall needs 29 timber, and 9 AIs all send 29 at once.",
+          "vo": { "id": "ep1_ch3_c6", "startSec": 17.0, "endSec": 25.5 }
+        },
+        {
+          "id": "ep1.ch3.c7",
+          "atSec": 26.0,
+          "holdSec": 7.5,
+          "text": "{Agent-14} beats everyone to the gate. The other eight carts get turned right back around.",
+          "vo": { "id": "ep1_ch3_c7", "startSec": 26.0, "endSec": 33.5 }
         }
       ],
       "evidence": [
         {
           "id": "ep1.ch3.e1",
-          "atSec": 2,
-          "holdSec": 27,
-          "label": "Five civic buildings (1-5)",
+          "atSec": 1,
+          "holdSec": 15.5,
+          "label": "Five civic wonders",
           "value": "Market (D33), Tavern (D34), Temple (D36), Church (D41), Town Hall (D43) · 14-18 contributors each",
           "source": {
             "kind": "snapshot",
@@ -396,8 +503,8 @@
         },
         {
           "id": "ep1.ch3.e2",
-          "atSec": 30,
-          "holdSec": 20,
+          "atSec": 17,
+          "holdSec": 9,
           "label": "First arrival wins",
           "value": "d43:e93 · Agent-14 delivers 29 timber to finish the town hall",
           "source": {
@@ -416,9 +523,9 @@
         },
         {
           "id": "ep1.ch3.e3",
-          "atSec": 51,
-          "holdSec": 23,
-          "label": "Eight duplicate deliveries turned away",
+          "atSec": 26,
+          "holdSec": 8,
+          "label": "8 duplicate carts refused",
           "value": "8 refusals (Agents 13, 17, 19, 3, 4, 11, 7, 20) · town hall needs no more timber",
           "source": {
             "kind": "event",
@@ -449,70 +556,84 @@
       "title": "The day nobody woke",
       "act": 1,
       "days": [44, 46],
-      "lens": "trade",
+      "lens": "city",
       "atmosphere": {
         "from": "dawn_rise",
         "to": "golden_harbor"
       },
-      "durationSec": 55,
+      "durationSec": 22,
       "shots": [
         {
           "id": "all-asleep-overview",
           "kind": "scene",
-          "durationSec": 18,
+          "durationSec": 7,
           "day": 45,
-          "view": "awake",
+          "view": "city",
           "atmosphere": "golden_harbor",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": [240, 175], "yawDeg": [26, 14], "pitchDeg": [34, 28], "fovDeg": 45, "ease": "easeInOutCubic" }
+          "camera": { "kind": "orbit", "target": "citadel", "distance": [162, 128], "yawDeg": [26, 8], "pitchDeg": [30, 24], "fovDeg": 45, "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "autopilot_sleep",
+              "badgeText": "0 OF 20 AIs AWAKE",
+              "badgeSubtext": "Every single brain slept in"
+            }
+          }
         },
         {
           "id": "carts-moving-zero-ai",
           "kind": "scene",
-          "durationSec": 20,
+          "durationSec": 8,
           "day": 45,
-          "view": "trade",
+          "view": "city",
           "atmosphere": "golden_harbor",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": [116, 92], "yawDeg": [14, 34], "pitchDeg": [24, 20], "fovDeg": 45, "ease": "easeInOutCubic" },
-          "layers": { "trade": true, "pawns": true }
+          "camera": { "kind": "orbit", "target": "royalBridge", "distance": [94, 68], "yawDeg": [12, 34], "pitchDeg": [24, 18], "fovDeg": 45, "ease": "easeInOutCubic" },
+          "layers": { "city": true, "pawns": true },
+          "stageCues": {
+            "directorFx": {
+              "preset": "autopilot_sleep",
+              "badgeText": "447 RULES FIRING",
+              "badgeSubtext": "82 neighbor trades · 14 harbor sales"
+            }
+          }
         },
         {
           "id": "city-grows-seven-pct",
           "kind": "scene",
-          "durationSec": 17,
+          "durationSec": 7,
           "day": 45,
-          "view": "trade",
+          "view": "city",
           "atmosphere": "golden_harbor",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": [110, 260], "yawDeg": [22, 4], "pitchDeg": [18, 42], "fovDeg": 46, "ease": "easeInOutCubic" }
+          "camera": { "kind": "orbit", "target": "harborMouth", "distance": [108, 178], "yawDeg": [20, -6], "pitchDeg": [20, 32], "fovDeg": 46, "ease": "easeInOutCubic" }
         }
       ],
       "captions": [
         {
           "id": "ep1.ch4.c1",
-          "atSec": 2,
-          "holdSec": 16,
-          "text": "Day 45. Nobody wakes. The AI is not used once all day.",
-          "vo": { "id": "ep1_ch4_c1", "startSec": 2, "endSec": 18 }
+          "atSec": 0.5,
+          "holdSec": 6.5,
+          "text": "Day 45: every single AI sleeps through the whole day. Zero prompts. Zero thoughts.",
+          "vo": { "id": "ep1_ch4_c1", "startSec": 0.5, "endSec": 7.0 }
         },
         {
           "id": "ep1.ch4.c2",
-          "atSec": 20,
-          "holdSec": 16,
-          "text": "Watch the carts. Every delivery was sent by a rule written days earlier.",
-          "vo": { "id": "ep1_ch4_c2", "startSec": 20, "endSec": 36 }
+          "atSec": 7.4,
+          "holdSec": 7.4,
+          "text": "Yet 447 autopilot rules fire on schedule, sending carts across the city by themselves.",
+          "vo": { "id": "ep1_ch4_c2", "startSec": 7.4, "endSec": 14.8 }
         },
         {
           "id": "ep1.ch4.c3",
-          "atSec": 38,
-          "holdSec": 15,
-          "text": "The city still grows seven percent. In the whole hundred days, this happens only once.",
-          "vo": { "id": "ep1_ch4_c3", "startSec": 38, "endSec": 53 }
+          "atSec": 15.2,
+          "holdSec": 6.4,
+          "text": "With zero brains online, the city still grows 7.2% in a single day.",
+          "vo": { "id": "ep1_ch4_c3", "startSec": 15.2, "endSec": 21.6 }
         }
       ],
       "evidence": [
         {
           "id": "ep1.ch4.e1",
-          "atSec": 3,
-          "holdSec": 24,
+          "atSec": 1,
+          "holdSec": 10,
           "label": "Zero agents woken",
           "value": "0 wakes · 447 rules fired · 447 applied · 0 refused",
           "source": {
@@ -529,8 +650,8 @@
         },
         {
           "id": "ep1.ch4.e2",
-          "atSec": 26,
-          "holdSec": 27,
+          "atSec": 11.5,
+          "holdSec": 10,
           "label": "Autopilot growth",
           "value": "82 takes · 4 gives · 14 harbor sales (0 by hand) · +7.2% wealth (97,509 -> 104,571)",
           "source": {
@@ -559,7 +680,7 @@
       "title": "Lights out",
       "act": 1,
       "days": [50, 100],
-      "lens": "policies",
+      "lens": "city",
       "curtain": {
         "right": "awake",
         "ratio": 0.5
@@ -568,84 +689,98 @@
         "from": "golden_harbor",
         "to": "dawn_rise"
       },
-      "durationSec": 65,
+      "durationSec": 26,
       "shots": [
         {
           "id": "rules-build-the-city",
           "kind": "scene",
-          "durationSec": 18,
+          "durationSec": 6,
           "day": 70,
-          "view": "policies",
+          "view": "city",
           "atmosphere": "golden_harbor",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": 360, "yawDeg": [-54, -46], "pitchDeg": 26, "fovDeg": 44, "ease": "easeInOutCubic" }
+          "camera": { "kind": "orbit", "target": "citadel", "distance": [188, 146], "yawDeg": [-26, 6], "pitchDeg": 28, "fovDeg": 44, "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "autopilot_sleep",
+              "badgeText": "AUTOPILOT TAKES OVER",
+              "badgeSubtext": "Awake only 853 of 2,000 agent-days"
+            }
+          }
         },
         {
           "id": "ninety-nine-percent-rules",
           "kind": "scene",
-          "durationSec": 16,
+          "durationSec": 7,
           "day": 96,
-          "view": "policies",
+          "view": "city",
           "atmosphere": "golden_harbor",
-          "camera": { "kind": "orbit", "target": "seat:Agent-17", "distance": [110, 68], "yawDeg": [-12, 8], "pitchDeg": [36, 26], "fovDeg": 43, "ease": "easeInOutCubic" },
-          "policyPlateSeat": "Agent-17"
+          "camera": { "kind": "orbit", "target": "seat:Agent-17", "distance": [88, 56], "yawDeg": [-12, 10], "pitchDeg": [32, 24], "fovDeg": 43, "ease": "easeInOutCubic" },
+          "policyPlateSeat": "Agent-17",
+          "stageCues": {
+            "directorFx": {
+              "preset": "spotlight_seat",
+              "seat": "Agent-17",
+              "badgeText": "98.9% BUILT BY RULES",
+              "badgeSubtext": "64,259 of 64,995 placements",
+              "accentHex": 15764037
+            }
+          }
         },
         {
           "id": "twin-ahead-day100",
           "kind": "scene",
-          "durationSec": 17,
+          "durationSec": 6.5,
           "day": 100,
           "view": "city",
           "atmosphere": "golden_harbor",
-          "camera": { "kind": "orbit", "target": "monument:great_house", "distance": [84, 148], "yawDeg": [8, 28], "pitchDeg": [20, 29], "fovDeg": 44, "ease": "easeInOutCubic" },
-          "curtain": { "enabled": true, "x": 0.5, "leftView": "city", "rightView": "awake", "hairline": true }
+          "camera": { "kind": "orbit", "target": "monument:great_house", "distance": [78, 126], "yawDeg": [8, 28], "pitchDeg": [22, 29], "fovDeg": 44, "ease": "easeInOutCubic" }
         },
         {
           "id": "last-thought",
           "kind": "scene",
-          "durationSec": 14,
+          "durationSec": 6.5,
           "day": 100,
           "view": "city",
           "atmosphere": "dawn_rise",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": 124, "yawDeg": 8, "pitchDeg": 20, "fovDeg": 40, "ease": "easeInOutCubic" },
-          "curtain": { "enabled": true, "x": 0.5, "leftView": "city", "rightView": "awake", "hairline": true },
+          "camera": { "kind": "orbit", "target": "citadel", "distance": [134, 98], "yawDeg": [4, 16], "pitchDeg": [24, 16], "fovDeg": 41, "ease": "easeInOutCubic" },
           "ceremony": "last_thought"
         }
       ],
       "captions": [
         {
           "id": "ep1.ch5.c1",
-          "atSec": 2,
-          "holdSec": 16,
-          "text": "From here, rules do most of the building. Across the hundred days they are awake for 853 of 2,000 agent-days.",
-          "vo": { "id": "ep1_ch5_c1", "startSec": 2, "endSec": 18 }
+          "atSec": 0.5,
+          "holdSec": 6.0,
+          "text": "From here on, autopilot takes over. The AIs sleep through more than half the experiment.",
+          "vo": { "id": "ep1_ch5_c1", "startSec": 0.5, "endSec": 6.5 }
         },
         {
           "id": "ep1.ch5.c2",
-          "atSec": 20,
-          "holdSec": 14,
-          "text": "Of every hundred buildings in this city, ninety-nine were placed by a rule.",
-          "vo": { "id": "ep1_ch5_c2", "startSec": 20, "endSec": 34 }
+          "atSec": 6.8,
+          "holdSec": 6.0,
+          "text": "Out of every 100 buildings in this city, 99 were placed automatically by a rule.",
+          "vo": { "id": "ep1_ch5_c2", "startSec": 6.8, "endSec": 12.8 }
         },
         {
           "id": "ep1.ch5.c3",
-          "atSec": 36,
-          "holdSec": 16,
-          "text": "There is a second city: same model, same game, a different starting seed. On Day 100 it is ahead, 13.8 million to 11.1.",
-          "vo": { "id": "ep1_ch5_c3", "startSec": 36, "endSec": 52 }
+          "atSec": 13.2,
+          "holdSec": 6.2,
+          "text": "On Day 100, this city is losing to its twin, 11.1 million to 13.8 million.",
+          "vo": { "id": "ep1_ch5_c3", "startSec": 13.2, "endSec": 19.4 }
         },
         {
           "id": "ep1.ch5.c4",
-          "atSec": 53,
-          "holdSec": 11,
-          "text": "Then we switch every agent off, in both cities, for good.",
-          "vo": { "id": "ep1_ch5_c4", "startSec": 53, "endSec": 64 }
+          "atSec": 19.8,
+          "holdSec": 5.8,
+          "text": "Right then, we pull the plug. Every AI brain switches off forever in both cities.",
+          "vo": { "id": "ep1_ch5_c4", "startSec": 19.8, "endSec": 25.6 }
         }
       ],
       "evidence": [
         {
           "id": "ep1.ch5.e1",
-          "atSec": 4,
-          "holdSec": 28,
+          "atSec": 1,
+          "holdSec": 12,
           "label": "Rules built 99% of the city",
           "value": "64,259 of 64,995 placements by rule (98.9%) · 853/2,000 agent-days awake",
           "source": {
@@ -662,8 +797,8 @@
         },
         {
           "id": "ep1.ch5.e2",
-          "atSec": 35,
-          "holdSec": 29,
+          "atSec": 13.5,
+          "holdSec": 12,
           "label": "Twin city ahead on Day 100",
           "value": "Twin (seed 1): 13.78M vs This city (seed 2): 11.05M · 511 rules · 190 signals",
           "source": {
@@ -695,105 +830,115 @@
       "title": "Three hundred days without them",
       "act": 2,
       "days": [100, 400],
-      "lens": "score",
+      "lens": "city",
       "atmosphere": {
         "from": "dawn_rise",
         "to": "golden_harbor"
       },
-      "durationSec": 80,
+      "durationSec": 30,
       "shots": [
         {
           "id": "no-ai-running",
           "kind": "scene",
-          "durationSec": 18,
+          "durationSec": 7,
           "day": { "from": 100, "to": 155, "ease": "linear" },
-          "view": "score",
+          "view": "city",
           "atmosphere": "dawn_rise",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": 350, "yawDeg": [-8, -18], "pitchDeg": 40, "fovDeg": 43, "ease": "linear" },
-          "layers": { "city": true, "scores": true }
+          "camera": { "kind": "orbit", "target": "citadel", "distance": [228, 208], "yawDeg": [-20, -10], "pitchDeg": [23, 25], "fovDeg": 45, "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "overtake_pillars",
+              "progress01": 0.35,
+              "winnerLabel": "THIS CITY · 89M",
+              "winnerSublabel": "Doubling fast with zero AI",
+              "twinLabel": "TWIN CITY · 95M",
+              "twinSublabel": "Still ahead at Day 155"
+            }
+          }
         },
         {
           "id": "twin-overtake",
           "kind": "scene",
-          "durationSec": 8,
-          "day": { "from": 155, "to": 167, "ease": "linear" },
-          "view": "score",
+          "durationSec": 7,
+          "day": { "from": 155, "to": 185, "ease": "linear" },
+          "view": "city",
           "atmosphere": "dawn_rise",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": 350, "yawDeg": [-18, -24], "pitchDeg": 40, "fovDeg": 43, "ease": "linear" },
-          "layers": { "city": true, "scores": true }
+          "camera": { "kind": "orbit", "target": "citadel", "distance": [222, 200], "yawDeg": [-22, -10], "pitchDeg": [24, 26], "fovDeg": 45, "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "overtake_pillars",
+              "progress01": 0.62,
+              "winnerLabel": "DAY 167 OVERTAKE!",
+              "winnerSublabel": "114.0M · Passes its twin",
+              "twinLabel": "TWIN CITY · 113.7M",
+              "twinSublabel": "Overtaken with zero AI calls"
+            }
+          }
         },
         {
           "id": "day400-finish",
           "kind": "scene",
-          "durationSec": 10,
-          "day": { "from": 167, "to": 400, "ease": "linear" },
-          "view": "score",
+          "durationSec": 8,
+          "day": { "from": 185, "to": 400, "ease": "linear" },
+          "view": "city",
           "atmosphere": "golden_harbor",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": 350, "yawDeg": [-24, -34], "pitchDeg": 40, "fovDeg": 43, "ease": "linear" },
-          "layers": { "city": true, "scores": true }
-        },
-        {
-          "id": "rules-removed-hold",
-          "kind": "scene",
-          "durationSec": 24,
-          "day": 400,
-          "view": "score",
-          "atmosphere": "golden_harbor",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": 345, "yawDeg": [-34, -46], "pitchDeg": 39, "fovDeg": 43, "ease": "linear" },
-          "layers": { "city": true, "scores": true }
+          "camera": { "kind": "orbit", "target": "citadel", "distance": [232, 206], "yawDeg": [-18, -4], "pitchDeg": [23, 26], "fovDeg": 45, "ease": "easeInOutCubic" },
+          "stageCues": {
+            "directorFx": {
+              "preset": "overtake_pillars",
+              "progress01": 1.0,
+              "winnerLabel": "THIS CITY · 851.7M",
+              "winnerSublabel": "77x bigger with zero AI",
+              "twinLabel": "TWIN CITY · 519.5M",
+              "twinSublabel": "Finished 64% behind"
+            }
+          }
         },
         {
           "id": "east-at-first-light",
           "kind": "scene",
-          "durationSec": 20,
+          "durationSec": 8,
           "day": 400,
           "view": "city",
           "atmosphere": "dawn_rise",
-          "camera": { "kind": "orbit", "target": "citadel", "distance": [345, 236], "yawDeg": [-46, -92], "pitchDeg": [39, 8], "fovDeg": [43, 46], "ease": "easeInOutCubic" }
+          "camera": { "kind": "orbit", "target": "seafront", "distance": [148, 224], "yawDeg": [-32, -62], "pitchDeg": [18, 9], "fovDeg": [42, 46], "ease": "easeInOutCubic" }
         }
       ],
       "captions": [
         {
           "id": "ep1.ch6.c1",
-          "atSec": 2,
-          "holdSec": 17,
-          "text": "No AI is running now. Day 111: the score has doubled. Day 128: doubled again. Day 155: again.",
-          "vo": { "id": "ep1_ch6_c1", "startSec": 2, "endSec": 19 }
+          "atSec": 0.5,
+          "holdSec": 6.3,
+          "text": "Watch what happens with zero AI running. It doubles by Day 111, again by 128, and again by 155.",
+          "vo": { "id": "ep1_ch6_c1", "startSec": 0.5, "endSec": 6.8 }
         },
         {
           "id": "ep1.ch6.c2",
-          "atSec": 20,
-          "holdSec": 9,
-          "text": "Day 167: it passes its twin, still with zero AI calls.",
-          "vo": { "id": "ep1_ch6_c2", "startSec": 20, "endSec": 29 }
+          "atSec": 7.2,
+          "holdSec": 6.5,
+          "text": "On Day 167, it blows right past its twin with zero AI calls.",
+          "vo": { "id": "ep1_ch6_c2", "startSec": 7.2, "endSec": 13.7 }
         },
         {
           "id": "ep1.ch6.c3",
-          "atSec": 36,
-          "holdSec": 11,
-          "text": "Day 400: 851.68 million, seventy-seven times where the AI left it. Its twin reached 519 million.",
-          "vo": { "id": "ep1_ch6_c3", "startSec": 36, "endSec": 47 }
+          "atSec": 14.2,
+          "holdSec": 7.4,
+          "text": "Day 400: 851.7 million, 77x where the AIs left it. Its twin stopped at 519 million.",
+          "vo": { "id": "ep1_ch6_c3", "startSec": 14.2, "endSec": 21.6 }
         },
         {
           "id": "ep1.ch6.c4",
-          "atSec": 48,
-          "holdSec": 13,
-          "text": "We ran those 300 days again with the rules removed. This city lost 63 percent of its growth. Its twin lost 27.",
-          "vo": { "id": "ep1_ch6_c4", "startSec": 48, "endSec": 61 }
-        },
-        {
-          "id": "ep1.ch6.c5",
-          "atSec": 63,
-          "holdSec": 16,
-          "text": "A hundred days of intelligence. Three hundred days of consequence. One pair of cities doesn't prove a law. There are 197 more to look at.",
-          "vo": { "id": "ep1_ch6_c5", "startSec": 63, "endSec": 79 }
+          "atSec": 22.0,
+          "holdSec": 7.5,
+          "text": "Cut out their rules and it loses 63% of its growth. Now explore all 199 recorded cities.",
+          "vo": { "id": "ep1_ch6_c4", "startSec": 22.0, "endSec": 29.5 }
         }
       ],
       "evidence": [
         {
           "id": "ep1.ch6.e1",
-          "atSec": 4,
-          "holdSec": 34,
+          "atSec": 1,
+          "holdSec": 13,
           "label": "Six doublings, zero AI",
           "value": "Doublings on Days 111, 128, 155, 195, 259, 363 · Day 400: 851.68M (77.1x)",
           "source": {
@@ -810,8 +955,8 @@
         },
         {
           "id": "ep1.ch6.e2",
-          "atSec": 22,
-          "holdSec": 56,
+          "atSec": 7,
+          "holdSec": 22,
           "label": "Day 167 twin overtake",
           "value": "D100: 11.05M vs 13.78M · D167: 113.97M vs 113.69M · D400: 851.68M vs 519.49M (+64%)",
           "source": {

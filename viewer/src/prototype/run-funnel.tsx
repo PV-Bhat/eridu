@@ -1,4 +1,5 @@
 import { ScreenSwitcher, preloadStudioScreen } from "./platform/screen-switcher";
+import { ProjectEriduWordmark } from "./platform/brand-logos";
 import { VERSION } from "./platform/platform-manifest";
 import type { Navigate, Screen } from "./platform/screens";
 import { useEffect, useState } from "preact/hooks";
@@ -482,8 +483,14 @@ export function TopNavigationBar(props: TopNavigationBarProps) {
   const switchTheme = theme === "dark" ? "Use light theme" : "Use dark theme";
   return <>
     <header class={"rf-topnav platform-bar" + (idle ? " is-idle" : "")} data-theme={theme}>
-      <button class="platform-home" type="button" onClick={() => navigate("home")} aria-label="Open ERiDU">
-        <SunMark width={25} height={23}/><span>Open ERiDU</span>
+      <button
+        class="platform-home"
+        type="button"
+        onClick={() => navigate("home")}
+        aria-label="Project ERiDU · Return to Open ERiDU Lab"
+        title="Project ERiDU · Return to Open ERiDU Lab"
+      >
+        <ProjectEriduWordmark height={28} idPrefix="topbar" className="platform-project-logo" />
       </button>
       <ScreenSwitcher screen={screen} navigate={navigate}/>
       <div class="platform-controls">

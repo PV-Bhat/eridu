@@ -1136,6 +1136,7 @@ export interface CityMotionAndOverlays {
     frame: ResearchDayFrame,
     state: ObservatoryState,
     buildingAnchors?: readonly EconomicBuildingAnchor[],
+    resetTraffic?: boolean,
   ): void;
   updateOverlay(state: ObservatoryState, viewOverride?: InfoView): void;
   setOverlayVisible(visible: boolean): void;
@@ -1177,7 +1178,7 @@ export interface CityMotionAndOverlays {
     signalsEdgesDrawn: number;
   };
   getActiveCarts(): ActiveCartSnapshot[];
-  journeyTarget(id: string): { x: number; z: number; progress: number; queued: boolean } | null;
+  journeyTarget(id: string, out?: { x: number; z: number; progress: number; queued: boolean }): { x: number; z: number; progress: number; queued: boolean } | null;
   getActiveWalkers(): ActiveWalkerSnapshot[];
   getCompletedCartTrips(): number;
   getInstanceCount(): number;
@@ -6983,6 +6984,7 @@ interface LeveledCartPool {
     frame: ResearchDayFrame,
     state: ObservatoryState,
     buildingAnchors?: readonly EconomicBuildingAnchor[],
+    resetTraffic = false,
   ) {
     const graphChanged = graph !== lastGraphRef;
     lastGraphRef = graph;
@@ -7007,7 +7009,7 @@ interface LeveledCartPool {
     matsExt.setRoadAppearance?.(nextRoadAppearance);
     buildRoadNetwork(graph, frame);
     applyRoadAppearanceAndLodVisibility();
-    syncCartsForFrame(graph, frame);
+    syncCartsForFrame(graph, frame, resetTraffic);
     syncWalkersForFrame(graph, frame, buildingAnchors);
     updateOverlay(state);
   }
@@ -7710,11 +7712,20 @@ interface LeveledCartPool {
     return out;
   }
 
-  function journeyTarget(id: string) {
-    const actor = activeCarts.find(c => c.trip.id === id) ?? activeGiftRiders.find(c => c.trip.id === id);
+  function journeyTarget(id: string, out = { x: 0, z: 0, progress: 0, queued: false }) {
+    let actor: ActiveCart | ActiveGiftRider | undefined;
+    for (let i = 0; i < activeCarts.length; i++) {
+      if (activeCarts[i]!.trip.id === id) { actor = activeCarts[i]; break; }
+    }
+    if (!actor) for (let i = 0; i < activeGiftRiders.length; i++) {
+      if (activeGiftRiders[i]!.trip.id === id) { actor = activeGiftRiders[i]; break; }
+    }
     if (!actor || (!actor.visible && actor.spawnDelay <= 0)) return null;
-    const at = actor.visible ? { x: actor.worldX, z: actor.worldZ } : actor.path[0]!;
-    return { x: at.x, z: at.z, progress: actor.t, queued: !actor.visible };
+    out.x = actor.visible ? actor.worldX : actor.path[0]!.x;
+    out.z = actor.visible ? actor.worldZ : actor.path[0]!.z;
+    out.progress = actor.t;
+    out.queued = !actor.visible;
+    return out;
   }
 
   function getCompletedCartTrips(): number {

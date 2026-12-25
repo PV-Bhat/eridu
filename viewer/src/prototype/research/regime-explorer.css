@@ -55,7 +55,7 @@
   line-height: 1.38;
 }
 
-.re-close-btn {
+.re-panel button.re-close-btn {
   appearance: none;
   flex: none;
   display: inline-flex;
@@ -75,7 +75,7 @@
   transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
 }
 
-.re-close-btn:hover {
+.re-panel button.re-close-btn:hover {
   color: var(--ink);
   border-color: var(--border-strong);
   background: var(--bg);
@@ -121,7 +121,7 @@
   border-bottom: 1px solid var(--hairline);
 }
 
-.re-tab {
+.re-panel button.re-tab {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -140,12 +140,12 @@
   transition: border-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas);
 }
 
-.re-tab:hover {
+.re-panel button.re-tab:hover {
   border-color: var(--border-strong);
   color: var(--ink);
 }
 
-.re-tab.is-active {
+.re-panel button.re-tab.is-active {
   border-color: var(--lapis);
   color: var(--ink);
   box-shadow: inset 0 -2px 0 var(--dawn-orange);
@@ -184,7 +184,7 @@
   gap: 5px;
 }
 
-.re-chip-btn {
+.re-panel button.re-chip-btn {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -203,18 +203,18 @@
   transition: border-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
 }
 
-.re-chip-btn--mono {
+.re-panel button.re-chip-btn--mono {
   font-family: var(--font-mono);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
-.re-chip-btn:hover {
+.re-panel button.re-chip-btn:hover {
   border-color: var(--border-strong);
   color: var(--ink);
 }
 
-.re-chip-btn.is-active {
+.re-panel button.re-chip-btn.is-active {
   border-color: var(--lapis);
   background: color-mix(in srgb, var(--lapis) 10%, var(--surface));
   color: var(--ink);
@@ -247,7 +247,7 @@
   cursor: pointer;
 }
 
-.re-dir-btn {
+.re-panel button.re-dir-btn {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -264,7 +264,7 @@
   cursor: pointer;
 }
 
-.re-dir-btn:hover {
+.re-panel button.re-dir-btn:hover {
   border-color: var(--lapis);
   color: var(--lapis);
 }
@@ -288,7 +288,7 @@
   color: var(--muted-foreground);
 }
 
-.re-reset-btn {
+.re-panel button.re-reset-btn {
   appearance: none;
   min-height: 26px;
   padding: 0 9px;
@@ -303,7 +303,7 @@
   cursor: pointer;
 }
 
-.re-reset-btn:hover {
+.re-panel button.re-reset-btn:hover {
   border-color: var(--lapis);
 }
 
@@ -437,7 +437,7 @@
   text-align: right;
 }
 
-.re-open-act2 {
+.re-panel button.re-open-act2 {
   appearance: none;
   min-height: 26px;
   padding: 0 8px;
@@ -453,7 +453,7 @@
   transition: border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
 }
 
-.re-open-act2:hover {
+.re-panel button.re-open-act2:hover {
   border-color: var(--lapis);
   background: color-mix(in srgb, var(--lapis) 9%, var(--bg));
 }

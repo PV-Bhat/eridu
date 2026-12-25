@@ -1,16 +1,12 @@
 /**
- * Project ERiDU — Interactive 4-Layer Network Centrality Divergence Card
- * (`research/figures/layer-divergence-card.tsx`)
+ * Interactive four-layer coordination card (`research/figures/layer-divergence-card.tsx`)
  *
- * Visualizes corpus-wide structural decoupling across the four interaction layers
- * mined across all 52 N=10/N=20 runs (board record #461):
- *   - 88.9% (24/27): #1 Talk hub != #1 Automated Trade hub
- *   - 92.6% (25/27): #1 Talk hub != #1 Policy Web hub
- *   - 42.4% (42/99): All 4 layers have completely distinct #1 hubs (Days 5–60 deep scan)
+ * Leads with the corpus result that survived re-audit, the shift from talk to written policy, and
+ * states the negative control beside it: shuffled seats disagree on the top agent more often than
+ * the recorded cities do.
  *
- * Showcases two tie-free 4/4 distinct flagship days with an interactive 4-layer parallel-rank
- * SVG trajectory diagram, authentic per-agent house colour dots (`agent-palette.ts`), and
- * clickable "Inspect this day" doors:
+ * Two recorded days serve as examples, with a parallel-rank SVG diagram, per-agent house colour
+ * dots (`agent-palette.ts`), and clickable "Inspect this day" doors:
  *   - `astra-castle-n20-02` · Day 13 (Episode 1 flagship, accelerating 77.1×)
  *   - `astra-castle-n20-01` · Day 17 (Sibling run, 13.78M Day 100 peak)
  */
@@ -18,6 +14,7 @@
 import { useState } from "preact/hooks";
 import { agentSeatNumber, getAgentColorIdentity } from "../../agent-palette";
 import { CORPUS_FACTS } from "../../corpus-facts";
+import { COORDINATION_EVIDENCE } from "../../platform/headcount-bench-data";
 import "./research-figures.css";
 
 export type NetworkLayerId = "talk" | "policy_web" | "direct_trade" | "auto_trade";
@@ -76,23 +73,11 @@ export const LAYER_COLUMNS: ReadonlyArray<{
   { id: "auto_trade", label: "Auto trade", shortLabel: "Auto trade", lens: "trade", accentVar: "var(--dawn-orange)" },
 ] as const;
 
-/**
- * Verified corpus-wide 4-layer network divergence figures mined across all 52 N=10/N=20 runs
- * (`network_centrality_stats.json`, board record #461).
- */
+/** Corpus-wide evidence. Spearman medians cover the 52 runs with N=10 or N=20. */
 export const LAYER_DIVERGENCE_STATS = {
   runsAudited: CORPUS_FACTS.largeNetworkRunsAudited,
-  expandedRunsAll4Active: 16,
-  sampledRunDaysAll4Active: 27,
-  expandedRunDaysAll4Active: 99,
-  talkNeAutoPct: 92.9,
-  talkNeAutoFraction: "92/99",
-  talkNePolicyWebPct: 89.9,
-  talkNePolicyWebFraction: "89/99",
-  allFourDistinctPct: 42.4,
-  allFourDistinctFraction: "42/99",
-  threePlusDistinctPct: 86.9,
-  threePlusDistinctFraction: "86/99",
+  institutionalization: COORDINATION_EVIDENCE.institutions,
+  hubNullControl: COORDINATION_EVIDENCE.hubNull,
   spearmanMedians: [
     { pair: "Talk ↔ Auto trade", rho: "+0.031", n: 68 },
     { pair: "Talk ↔ Policy web", rho: "+0.084", n: 74 },
@@ -101,9 +86,7 @@ export const LAYER_DIVERGENCE_STATS = {
   ] as const,
 } as const;
 
-/**
- * Verified tie-free 4/4 distinct showcase days directly from `network_centrality_stats.json` (#461).
- */
+/** Two recorded days, from `network_centrality_stats.json`. Examples, not evidence for the corpus. */
 export const LAYER_SHOWCASE_DAYS: readonly LayerShowcaseDay[] = [
   {
     id: "astra-castle-n20-02-d13",
@@ -269,7 +252,8 @@ export function LayerDivergenceCard({
 
   const rankTicks = [1, 5, 10, 15, 20];
 
-  const svgAriaLabel = `Four-layer centrality rank trajectories for ${activeShowcase.runId} Day ${activeShowcase.day}. All four layers have distinct number-one hubs: Talk ${activeShowcase.hubs[0]?.seat}, Policy web ${activeShowcase.hubs[1]?.seat}, Direct trade ${activeShowcase.hubs[2]?.seat}, and Auto trade ${activeShowcase.hubs[3]?.seat}.`;
+  const { institutionalization, hubNullControl } = LAYER_DIVERGENCE_STATS;
+  const svgAriaLabel = `Rank of each layer's leading agent across four layers for ${activeShowcase.runId} Day ${activeShowcase.day}. Leading agents: Talk ${activeShowcase.hubs[0]?.seat}, Policy web ${activeShowcase.hubs[1]?.seat}, Direct trade ${activeShowcase.hubs[2]?.seat}, and Auto trade ${activeShowcase.hubs[3]?.seat}.`;
 
   return (
     <figure
@@ -280,42 +264,34 @@ export function LayerDivergenceCard({
       <header class="rf-head">
         <div class="rf-head-copy">
           <div class="rf-kicker">
-            <span class="rf-fig-num">Network divergence</span>
+            <span class="rf-fig-num">Coordination over time</span>
             <span class="rf-sep-dot" aria-hidden="true">·</span>
-            <span class="rf-pop-badge">
-              n={LAYER_DIVERGENCE_STATS.runsAudited} runs (N=10 &amp; N=20)
-            </span>
+            <span class="rf-pop-badge">n={institutionalization.runs} runs</span>
           </div>
-          <h3 class="rf-title">Who actually runs the city when talk goes quiet?</h3>
-          <p class="rf-subtitle">
-            Centrality splits cleanly across four layers. The loudest speaker rarely anchors the policy web or automated trade, and on Day 13 the top automated trader is asleep.
+          <h3 class="rf-title">Talk gives way to written rules</h3>
+          <p class="rf-subtitle" data-testid="divergence-null-control">
+            The top talker and top automatic trader differ on {hubNullControl.observedPct.toFixed(1)}% of active days,
+            but shuffled seats differ on {hubNullControl.shuffledPct.toFixed(1)}% (p ={" "}
+            {hubNullControl.pValue.toFixed(3)}, n = {hubNullControl.activeDays}). That gap is chance, not a finding.
           </p>
         </div>
       </header>
 
-      {/* Corpus-Wide Verified Headline Stat Strip (unified 99-run-day denominator across 16 large runs) */}
-      <div class="rf-kpi-strip" role="list" aria-label="Corpus-wide 4-layer network divergence statistics">
-        <div class="rf-kpi" role="listitem" data-testid="divergence-stat-talk-auto">
-          <span class="rf-kpi-val">{LAYER_DIVERGENCE_STATS.talkNeAutoPct}%</span>
-          <span class="rf-kpi-label">Talk #1 ≠ Auto trade #1</span>
-          <span class="rf-kpi-sub">{LAYER_DIVERGENCE_STATS.talkNeAutoFraction} active run-days (16 runs)</span>
-        </div>
-        <div class="rf-kpi" role="listitem" data-testid="divergence-stat-talk-pw">
-          <span class="rf-kpi-val">{LAYER_DIVERGENCE_STATS.talkNePolicyWebPct}%</span>
-          <span class="rf-kpi-label">Talk #1 ≠ Policy web #1</span>
-          <span class="rf-kpi-sub">{LAYER_DIVERGENCE_STATS.talkNePolicyWebFraction} active run-days (16 runs)</span>
-        </div>
-        <div class="rf-kpi" role="listitem" data-testid="divergence-stat-all4">
-          <span class="rf-kpi-val rf-kpi-val--dawn">{LAYER_DIVERGENCE_STATS.allFourDistinctPct}%</span>
-          <span class="rf-kpi-label">All 4 layers distinct #1 hubs</span>
-          <span class="rf-kpi-sub">{LAYER_DIVERGENCE_STATS.allFourDistinctFraction} active run-days (16 runs)</span>
-        </div>
+      <div class="rf-kpi-strip" role="list" aria-label="Share of coordination by channel, early to late">
+        {institutionalization.channels.map((channel) => (
+          <div key={channel.id} class="rf-kpi" role="listitem" data-testid={"institution-shift-" + channel.id}>
+            <span class={"rf-kpi-val" + (channel.to < channel.from ? " rf-kpi-val--dawn" : "")}>
+              {channel.from}% → {channel.to}%
+            </span>
+            <span class="rf-kpi-label">{channel.id}</span>
+          </div>
+        ))}
       </div>
 
       {/* Interactive Parallel-Rank Trajectory SVG */}
       <div class="rf-layers-diagram-wrap">
         <div class="rf-layers-diagram-head">
-          <div class="rf-segmented" role="tablist" aria-label="Select flagship divergence day">
+          <div class="rf-segmented" role="tablist" aria-label="Select an example day">
             {LAYER_SHOWCASE_DAYS.map((sc) => (
               <button
                 key={sc.id}
@@ -369,7 +345,7 @@ export function LayerDivergenceCard({
             );
           })}
 
-          {/* 4 trajectories for the four distinct #1 hub agents */}
+          {/* One trajectory for each layer's leading agent */}
           {activeShowcase.hubs.map((hub) => {
             const color = houseColorForSeat(hub.seat);
             const isDimmed = focusedSeat !== null && focusedSeat !== hub.seat;

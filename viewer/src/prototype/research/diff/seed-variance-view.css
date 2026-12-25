@@ -58,7 +58,7 @@
   line-height: 1.38;
 }
 
-.svm-close-btn {
+.svm-panel button.svm-close-btn {
   appearance: none;
   flex: none;
   display: inline-flex;
@@ -78,7 +78,7 @@
   transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
 }
 
-.svm-close-btn:hover {
+.svm-panel button.svm-close-btn:hover {
   color: var(--ink);
   border-color: var(--border-strong);
   background: var(--bg);
@@ -110,7 +110,7 @@
   gap: 4px;
 }
 
-.svm-tab {
+.svm-panel button.svm-tab {
   appearance: none;
   min-height: 28px;
   padding: 0 10px;
@@ -126,12 +126,12 @@
   transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
 }
 
-.svm-tab:hover {
+.svm-panel button.svm-tab:hover {
   color: var(--ink);
   border-color: var(--border-strong);
 }
 
-.svm-tab.is-active {
+.svm-panel button.svm-tab.is-active {
   color: var(--ink);
   border-color: var(--lapis);
   box-shadow: inset 0 -2px 0 var(--dawn-orange);
@@ -145,11 +145,12 @@
   background: var(--surface);
 }
 
-.svm-seg-btn {
+.svm-panel button.svm-seg-btn {
   appearance: none;
   min-height: 26px;
   padding: 0 9px;
   border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--muted-foreground);
   font-family: var(--font-sans);
@@ -159,11 +160,11 @@
   cursor: pointer;
 }
 
-.svm-seg-btn + .svm-seg-btn {
+.svm-panel button.svm-seg-btn + button.svm-seg-btn {
   border-left: 1px solid var(--hairline);
 }
 
-.svm-seg-btn.is-active {
+.svm-panel button.svm-seg-btn.is-active {
   background: var(--bg);
   color: var(--ink);
   font-weight: 600;

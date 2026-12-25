@@ -1,0 +1,39 @@
+# Headcount Bench by Open ERiDU
+
+> Open ERiDU is an open research lab. It builds Project ERiDU, an open 3D environment for studying agent swarm behavior, collective intelligence, swarm alignment, interpretability, observability and proliferation of authority as swarms scale. Headcount Bench is the empirical evaluation suite that runs inside Project ERiDU. It asks: can twenty AIs build a better city than one? It measures whether a team of AI agents outproduces the same number of agents working alone in one shared economy, over 100 active days and then 300 zero-AI continuation days. Release v12.9.0, figures as of 2026-12-23.
+
+## Scope
+
+- **304 audited trajectories:** 264 frontier runs of 100 days and 40 Stage B compact 9B runs.
+- **12 models, 4 labs:** OpenAI, Google DeepMind, Anthropic and Thinking Machines, plus the open-weight SmolSwarm-9B as the twelfth model.
+- **199 interactive 3D cities** in Project ERiDU. These are also the downloadable JSON corpus (`eridu-v11-corpus-2.0`, 9 models), with 179 recorded continuations.
+
+## Key Findings
+
+- **No N=20 average reaches solo parity (0 of 5).** Day 100 solo equivalents on matched seeds: GPT-6.2 Sol 16.8 of 20, Gemini 4 Hydrogen 15.7, Gemini 4 Neon 6.9, GPT-6.2 Astra 4.7, Claude Opus 5.5 1.4. One single Hydrogen city reached 22.0 of 20.
+- **Growth-rate retention (r_team / r_solo, Days 50 to 100):** Gemini 4 Hydrogen 0.93, Gemini 4 Helium 0.91, Claude Opus 5.5 0.64, Claude Opus 5.6 0.61.
+- **Richer soloists are not better teammates.** Solo wealth correlates negatively with retention (r = -0.4647). Claude Opus 5.6 earns 4.02M alone, 288x Claude Opus 5.5 (14K), yet retains less.
+- **Horizon crossover.** At Day 40, teams of 10 beat 1.0x solo parity: Sol 1.592x, Helium 1.353x, Hydrogen 1.114x. Helium is the only model above 1.0x under both wake (1.125x) and output-token (1.381x) normalization. By Day 100 every matched N=20 mean is below 20 of 20.
+- **The deadline constant.** With `days_left` set to 0, the accelerating cities that pass a strict gate (acceleration ratio of 1.3 or more) drop from 6 of 12 to 0 of 12, and Day 400 scores fall by 23.9% to 97.2% (median 57.0%). The guard `day < 99` equals `days_left > 1`. Neutralizing it in `opus56-solo` unlocks +94,015 buildings (36.24x).
+- **Opus 5.6 N=5 Shapley concentration.** 194.9M total (+150.54M software value), with 98.61% in 2 of 5 agents (Agent 4 65.87%, Agent 2 32.74%) through a +136.96M Guild Hall x Horizon interaction.
+- **The code-reuse wall.** Voluntary foreign policy imports: 0 of 3,485 across 18 unguided runs, with 0 inspections (guided runs: 70 of 164). Blind unadapted grafting destroys wealth in 61.5% of cases (16 of 26), helps in 0 of 26, median -1.69%.
+- **Temporal institutionalization (69 runs).** Direct Talk falls from 55% to 6% while Policy Web rises from 28% to 58% and AutoTrade from 17% to 39%.
+- **Compact 9B transfer (Stage B, 40 runs).** SmolSwarm-9B cuts output tokens by 42.7% (p = 0.00195) and lifts score per 1,000 output tokens 1.686x on 10 of 10 seeds, yet 36 of 40 compact runs still trail empty passive replies.
+- **The trailing twin wins.** `astra-castle-n20-02` overtakes `astra-castle-n20-01` on Day 167 (114.0M vs 113.7M) with zero AI calls and finishes Day 400 at 851.7M vs 519.5M (+332.2M, 77.07x since Day 100).
+
+## Pages
+
+- [Headcount Bench](https://openeridu.com/): Leaderboard, horizon crossover, strong vs weak models, coordination failures and the twin-city chart.
+- [Research](https://openeridu.com/?screen=research): Findings inspected inside recorded 3D cities.
+- [Data](https://openeridu.com/?screen=research&tab=data): CSV and JSON downloads and a BibTeX citation.
+- [Project ERiDU](https://openeridu.com/?screen=play): The open 3D environment. Six-chapter research documentary, including Alignment & Observability, plus episodes, tutorial, 199 recorded cities and your own local swarm.
+- [Episode 1: The Minds Went Quiet](https://openeridu.com/?screen=watch&ep=1): 2:48 interactive 3D documentary.
+- [Explore 199 cities](https://openeridu.com/?screen=explore): City, Agents, Trade, Policies, Signals, Awake and Score lenses.
+
+## Machine-Readable Data
+
+- [Full benchmark reference](https://openeridu.com/llms-full.txt): Definitions, tables, benchmark brief and limits.
+- [199-city corpus (JSON)](https://openeridu.com/corpus/eridu-all-runs-corpus.json)
+- [Day 100 to 400 twin-city series (JSON)](https://openeridu.com/corpus/landing-series.json)
+- [Episode 1 manifest (JSON)](https://openeridu.com/episodes/ep1.json)
+- [Source code](https://github.com/PV-Bhat/Eridu)

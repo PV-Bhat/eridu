@@ -3,6 +3,8 @@ import { useState, useEffect } from "preact/hooks";
 import type { MountedObservatoryScene } from "../scene";
 import type { StudioScreenProps } from "../studio/studio-screen";
 import { soundscape } from "../soundscape";
+import { coastalAmbienceSfx } from "../ambient-city-sfx";
+import { getAmbientSfxVolume, setAmbientSfxVolume } from "../audio/click-sfx";
 import { ScreenIcon } from "../assets/icons";
 import type { Navigate, Screen } from "./screens";
 
@@ -15,16 +17,10 @@ export function preloadStudioScreen(): void {
 
 const primaryTabs = [
   {
-    room: "research" as const,
-    label: "Findings",
-    title: "Findings & Episode 1 (G then R)",
-    isActive: (s: Screen) => s === "research" || s === "watch",
-  },
-  {
-    room: "explore" as const,
-    label: "Explore",
-    title: "Explore 3D Observatory (G then E)",
-    isActive: (s: Screen) => s === "explore",
+    room: "play" as const,
+    label: "Play",
+    title: "Play live city or explore worlds (G then E)",
+    isActive: (s: Screen) => s === "play" || s === "explore",
   },
 ] as const;
 
@@ -46,7 +42,7 @@ export function StudioRoom({ camera, shot, audio, ...tools }: StudioScreenProps 
   const [pose, setPose] = useState<number[]>([]);
   const [soundOn, setSoundOn] = useState<boolean>(() => soundscape.isEnabled());
   const [musicVolume, setMusicVolume] = useState<number>(() => soundscape.getVolume());
-  const [ambienceVolume, setAmbienceVolume] = useState<number>(0.45);
+  const [ambienceVolume, setAmbienceVolume] = useState<number>(() => getAmbientSfxVolume());
   useEffect(() => soundscape.subscribe((on) => setSoundOn(on)), []);
   useEffect(() => {
     if (!camera) return;
@@ -67,6 +63,7 @@ export function StudioRoom({ camera, shot, audio, ...tools }: StudioScreenProps 
     act: (shot?.era === "Act II" || shot?.era === "act2" ? "act2" : "act1") as "act1" | "act2",
     onToggleMute: () => {
       const next = soundscape.toggle();
+      coastalAmbienceSfx.setMuted(!next);
       setSoundOn(next);
     },
     onMusicVolumeChange: (v: number) => {
@@ -74,7 +71,10 @@ export function StudioRoom({ camera, shot, audio, ...tools }: StudioScreenProps 
       setMusicVolume(soundscape.getVolume());
     },
     onAmbienceVolumeChange: (v: number) => {
-      setAmbienceVolume(Math.max(0, Math.min(1, v)));
+      const clamped = Math.max(0, Math.min(1, v));
+      coastalAmbienceSfx.setVolume(clamped);
+      setAmbientSfxVolume(clamped);
+      setAmbienceVolume(clamped);
     },
   };
   const handleCaptureFrame = () => {

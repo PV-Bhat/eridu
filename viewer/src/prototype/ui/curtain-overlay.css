@@ -3,6 +3,14 @@
  * Pure CSS var(--curtain-pct) positioning · Zero blur · Zero pulse · 44px touch
  * ============================================================================ */
 
+/* The Lens / Folio / Curtain / Scrolls row (.eed-triggers) ends at 100px. The curtain chrome starts under it.
+   --curtain-row-end is the first free pixel below that chrome, shared with the legend cap and .research-return. */
+.obs-shell.split {
+  --curtain-bar-top: 106px;
+  --curtain-label-top: 106px;
+  --curtain-row-end: 148px;
+}
+
 .eridu-curtain-overlay {
   position: absolute;
   inset: 0;
@@ -104,8 +112,10 @@
 
 .eridu-curtain-label {
   position: absolute;
-  top: calc(var(--topnav-bottom, 58px) + 52px);
+  top: var(--curtain-label-top, 106px);
   padding: 4px 8px;
+  line-height: 1.2;
+  white-space: nowrap;
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-strong);
   background: var(--surface-translucent);
@@ -124,7 +134,7 @@
 }
 
 .eridu-curtain-label--left {
-  left: 68px;
+  left: 12px;
 }
 
 .eridu-curtain-label--right {
@@ -133,7 +143,7 @@
 
 .eridu-curtain-toolbar {
   position: absolute;
-  top: calc(var(--topnav-bottom, 58px) + 8px);
+  top: var(--curtain-bar-top, 106px);
   left: 50%;
   transform: translateX(-50%);
   max-width: calc(100vw - 140px);
@@ -216,7 +226,49 @@
   font-weight: 600;
 }
 
+/* The left pill already names the left side, so the toolbar drops its copy and leaves room for both pills. */
+@media (max-width: 1239px) {
+  .eridu-curtain-toolbar > :first-child,
+  .eridu-curtain-toolbar > :first-child + * {
+    display: none;
+  }
+}
+
+/* Too narrow for pills beside the toolbar: they take the row under it. */
+@media (max-width: 999px) {
+  .obs-shell.split {
+    --curtain-label-top: 146px;
+    --curtain-row-end: 178px;
+  }
+}
+
+@media (min-width: 900px) {
+  /* The Agents roster holds the left 276px from 116px down. */
+  .obs-shell.split:has(.ui-agents-roster) {
+    --curtain-label-top: 146px;
+    --curtain-row-end: 178px;
+  }
+  .obs-shell.split:has(.ui-agents-roster) .eridu-curtain-label--left {
+    left: 288px;
+  }
+  .obs-shell.split:has(.ui-agents-roster) .eridu-curtain-toolbar {
+    left: calc(50% + 138px);
+    max-width: calc(100vw - 324px);
+  }
+  /* A tall legend stops below the curtain chrome and scrolls inside. */
+  .obs-shell.split .eridu-south-legend.is-open,
+  .obs-shell.split .esl-inner {
+    max-height: calc(100dvh - var(--curtain-row-end) - 16px);
+  }
+}
+
 @media (pointer: coarse), (max-width: 640px) {
+  .obs-shell.split,
+  .obs-shell.split:has(.ui-agents-roster) {
+    --curtain-label-top: 172px;
+    --curtain-row-end: 204px;
+  }
+
   .eridu-curtain-grip {
     width: 24px;
     height: 48px;
@@ -229,14 +281,9 @@
   }
 
   .eridu-curtain-toolbar {
-    top: calc(var(--topnav-bottom, 58px) + 6px);
     max-width: calc(100vw - 24px);
     padding: 4px 6px;
     gap: 6px;
-  }
-
-  .eridu-curtain-label {
-    top: calc(var(--topnav-bottom, 58px) + 66px);
   }
 }
 

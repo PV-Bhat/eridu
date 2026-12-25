@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import indexHtmlRaw from "../../index.html?raw";
+import llmsRaw from "../../public/llms.txt?raw";
+import llmsFullRaw from "../../public/llms-full.txt?raw";
+import sitemapRaw from "../../public/sitemap.xml?raw";
+import landingRaw from "./platform/open-eridu-landing.tsx?raw";
+import explorerRaw from "./platform/headcount-explorer.tsx?raw";
+import benchDataRaw from "./platform/headcount-bench-data.ts?raw";
+import platformSeoRaw from "./platform-seo.ts?raw";
 import tokensCssRaw from "./ui/tokens.css?raw";
 import platformCssRaw from "./platform/platform.css?raw";
 import cardsCssRaw from "./cards/cards.css?raw";
@@ -38,7 +45,7 @@ const LOCAL_PATH_RE = /[A-Za-z]:\\Users\\|\/Users\/[A-Za-z0-9._-]+\//;
 
 describe("Sprint 7 Public Release Hygiene — Brand, Palette, Dawn Override, OG URLs & Assets", () => {
   it("enforces exact Open Eridu / Project ERiDU branding and zero retired coral #e8846b across Sprint 7 stylesheets", () => {
-    expect(PLATFORM_NAME).toBe("Open Eridu");
+    expect(PLATFORM_NAME).toBe("Open ERiDU");
     expect(EXPERIENCE_NAME).toBe("Project ERiDU");
     expect(DAWN_ORANGE_HEX.toLowerCase()).toBe("#f08a45");
     expect(CORPUS_FACTS.totalCompleteRuns).toBe(199);
@@ -67,6 +74,30 @@ describe("Sprint 7 Public Release Hygiene — Brand, Palette, Dawn Override, OG 
     expect(RETIRED_CORAL_RE.test(indexHtmlRaw), "Retired coral #e8846b found in index.html").toBe(false);
     expect(USER_DUSK_RE.test(indexHtmlRaw), "User-facing Dusk label found in index.html").toBe(false);
     expect(LOCAL_PATH_RE.test(indexHtmlRaw), "Local filesystem path leaked in index.html").toBe(false);
+  });
+
+  it("ships Headcount Bench without withdrawn claims, stale counts or em and en dashes", () => {
+    const publicCopy = {
+      "index.html": indexHtmlRaw,
+      "llms.txt": llmsRaw,
+      "llms-full.txt": llmsFullRaw,
+      "sitemap.xml": sitemapRaw,
+      "open-eridu-landing.tsx": landingRaw,
+      "headcount-explorer.tsx": explorerRaw,
+      "headcount-bench-data.ts": benchDataRaw,
+    };
+    for (const [name, text] of Object.entries({ ...publicCopy, "platform-seo.ts": platformSeoRaw })) {
+      expect(text, `Withdrawn claim or stale count in ${name}`).not.toMatch(/92\.9|3,244|70\.4|days_left (?:>|&gt;) 2/);
+    }
+    for (const [name, text] of Object.entries(publicCopy)) {
+      expect(text, `Em or en dash in ${name}`).not.toMatch(/[–—]/);
+    }
+    expect(sitemapRaw).not.toContain("talk-trade");
+    for (const text of [indexHtmlRaw, llmsRaw, llmsFullRaw]) {
+      for (const fact of ["Headcount Bench", "304", "264", "199", "0 of 3,485", "36 of 40", "Project ERiDU"]) {
+        expect(text).toContain(fact);
+      }
+    }
   });
 
   it("enforces absolute HTTPS og:image / twitter:image / canonical URLs across all 5 routes in platform-seo.ts", () => {

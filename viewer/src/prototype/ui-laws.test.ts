@@ -83,6 +83,7 @@ const CLEAN_CSS_FILES: string[] = [
   "cards/cards.css",
   "cyber-sumer-theme.css",
   "display-settings.css",
+  "observability/observability-lens-panel.css",
   "pace-plate.css",
   "research/diff/seed-variance-view.css",
   "research/economy-ledger/economy-ledger-view.css",

@@ -10,6 +10,7 @@ import { brandIntroFrame, brandOutroFrame, type BrandIntroFrame, type BrandOutro
 import type { StoryBeat } from "./story-beats";
 import type { SignalChannelId } from "./trade-pipelines";
 import type { AtmospherePreset, InfoView, PolicyMetric, StageFlowConfig } from "./types";
+import type { DirectorStageFxSpec } from "./tutorial/director-stage-fx";
 import type { CustomFilterPartial } from "./ui/custom-filter-model";
 
 export const STORYBOARD_SCHEMA_VERSION = 1 as const;
@@ -190,11 +191,12 @@ export interface StoryboardShot {
   policyPlateSeat?: string;
   /** Sprint 3: Optional normalized policy ID (e.g. `"p17"`) to highlight in the Circuit Plate/Tablet. */
   policyCircuitId?: string;
-  /** v12.8.0: Optional 3D episode stage cues (completed public-work highlight rings, Day-1 role-sort district rings). */
+  /** v12.8.0: Optional 3D episode stage cues (completed public-work highlight rings, Day-1 role-sort district rings, 3D animated director stage FX). */
   stageCues?: {
     publicWorks?: readonly string[];
     activePublicWork?: string | null;
     roleGroups?: ReadonlyArray<{ seat: string; color: number }> | null;
+    directorFx?: DirectorStageFxSpec | null;
   } | null;
 }
 

@@ -1,15 +1,9 @@
-/**
- * Real-audio sample player for building/entity click SFX and Caesar III voice lines.
- *
- * Uses generated audio assets only (zero synthesized Web Audio oscillators/beeps):
- *   - SFX clips:   `viewer/public/audio/sfx/<role>.mp3` (or `<role>_01.mp3`, `<role>_02.mp3`)
- *   - Voice clips: `viewer/public/audio/voices/<voiceKey>.mp3`
- *
- * Missing `.mp3` files fail silently via a cached HEAD-probe availability map
- * (zero console error spam) and respect the viewer's mute flag (`!state.soundFeedback`).
- */
+import { getSharedMixer, soundscape } from "../soundscape";
+import { cityEvent, fadeCity, playSample } from "./city-events";
+export { playUiClick, playLensSwitch, playCurtainWipe } from "../soundscape";
 
 export type ClickSfxRole =
+  | "horse" | "smith" | "mason" | "mill" | "tavern" | "coins" | "foundation"
   | "bakery"
   | "kiln"
   | "weavery"
@@ -146,29 +140,10 @@ const SFX_BASE = "/audio/sfx";
 const VOICE_BASE = "/audio/voices";
 
 let muted = true;
-let activeSfx: HTMLAudioElement | null = null;
+
 let activeVoice: HTMLAudioElement | null = null;
-let activeAmbient: HTMLAudioElement | null = null;
-let activeAmbientPan: StereoPannerNode | null = null;
-let activeAmbientGain: GainNode | null = null;
-let ambientFadeTimer: ReturnType<typeof setInterval> | null = null;
-let panCtx: AudioContext | null = null;
-const panNodes = new WeakMap<HTMLAudioElement, { source: MediaElementAudioSourceNode; pan: StereoPannerNode; gain: GainNode }>();
 const duckListeners = new Set<() => void>();
-
-// Looping density-reactive background bed elements (crossfaded silently via volume).
-const bedElements = new Map<AmbientBedRole, HTMLAudioElement>();
-const bedPendingLoad = new Set<AmbientBedRole>();
-const bedLastTarget = new Map<AmbientBedRole, number>();
-let bedDuckFactor = 1;
-let bedDuckTimer: ReturnType<typeof setInterval> | null = null;
-
-// Cached URL availability: `true` = exists, `false` = confirmed missing (404/network).
-const availability = new Map<string, boolean>();
-const audioCache = new Map<string, HTMLAudioElement>();
-const pendingProbes = new Map<string, Promise<boolean>>();
 const variantCursor = new Map<string, number>();
-
 export function registerAmbientDuckListener(cb: () => void): () => void {
   duckListeners.add(cb);
   return () => {
@@ -186,79 +161,29 @@ function notifyAmbientDuck(): void {
   }
 }
 
-function clearAmbientFade(): void {
-  if (ambientFadeTimer !== null) {
-    clearInterval(ambientFadeTimer);
-    ambientFadeTimer = null;
-  }
-}
 
-export function fadeOutAmbientSfx(fadeMs = 150): void {
-  clearAmbientFade();
-  const el = activeAmbient;
-  if (!el) return;
-  const gNode = activeAmbientGain;
-  const startVol = gNode ? gNode.gain.value : el.volume;
-  if (fadeMs <= 0 || startVol <= 0.005) {
-    stopEl(el);
-    if (activeAmbient === el) {
-      activeAmbient = null;
-      activeAmbientGain = null;
-      activeAmbientPan = null;
-    }
-    return;
-  }
-  const steps = 6;
-  let step = 0;
-  ambientFadeTimer = setInterval(() => {
-    step++;
-    const next = Math.max(0, startVol * (1 - step / steps));
-    try {
-      if (gNode) gNode.gain.value = next;
-      else el.volume = next;
-    } catch {
-      // Ignore volume assignment errors.
-    }
-    if (step >= steps) {
-      clearAmbientFade();
-      stopEl(el);
-      if (activeAmbient === el) {
-        activeAmbient = null;
-        activeAmbientGain = null;
-        activeAmbientPan = null;
-      }
-    }
-  }, Math.max(12, Math.round(fadeMs / steps)));
-}
-
-function stopEl(el: HTMLAudioElement | null): void {
-  if (!el) return;
-  try {
-    el.pause();
-    el.currentTime = 0;
-  } catch {
-    // Ignore media pause failures in headless environments.
-  }
-}
-
-export function setClickSfxMuted(next: boolean): void {
+export function fadeOutAmbientSfx(fadeMs = 150) { fadeCity(Math.max(0,fadeMs)/1000); }
+export function setClickSfxMuted(next: boolean) {
   muted = next;
-  if (muted) {
-    stopEl(activeSfx);
-    stopEl(activeVoice);
-    fadeOutAmbientSfx(0);
-    stopAmbientBeds();
-    activeSfx = null;
+  if (next) {
+    activeVoice?.pause();
     activeVoice = null;
+    fadeCity();
   }
 }
-
-export function isClickSfxMuted(): boolean {
-  return muted;
-}
+export function isClickSfxMuted() { return muted; }
+export function setAmbientSfxVolume(volume: number) { soundscape.setBusVolume("environment",volume); }
+export function getAmbientSfxVolume() { return soundscape.getBusVolume("environment"); }
 
 export function resolveClickSfxRole(rawRole: string | undefined | null): ClickSfxRole {
   const s = (rawRole ?? "").toLowerCase();
+  if (/horse|rider/.test(s)) return "horse";
+  if (/blacksmith|smith|forge|anvil/.test(s)) return "smith";
+  if (/mason|quarry|chisel/.test(s)) return "mason";
+  if (/windmill|mill/.test(s)) return "mill";
+  if (/tavern|amphora/.test(s)) return "tavern";
+  if (/coin|exchange/.test(s)) return "coins";
+  if (/foundation/.test(s)) return "foundation";
   if (!s) return "default";
   // Living entities checked BEFORE commodity words so "Grain Ship" / "Trade Ship" -> "ship".
   if (s.includes("ship") || s.includes("boat") || s.includes("galley") || s.includes("flagship")) return "ship";
@@ -315,7 +240,7 @@ export function resolveClickSfxRole(rawRole: string | undefined | null): ClickSf
   if (s.includes("insula") || /\bhousel[6-9]\b/.test(s) || s.includes("grand apartment") || s.includes("arcade house") || s.includes("noble house")) return "insula";
   if (s.includes("house") || s.includes("cottage") || s.includes("townhouse")) return "house";
   if (s.includes("grove") || s.includes("park") || s.includes("garden") || s.includes("orchard") || s.includes("cypress") || s.includes("bird")) return "ambient_birds_grove";
-  if (s.includes("canal") || s.includes("river")) return "ambient_canal_water";
+  if (s.includes("fountain") || s.includes("spring") || s.includes("basin") || s.includes("canal") || s.includes("river")) return "ambient_canal_water";
   if (s.includes("seafront") || s.includes("sea wave") || s.includes("waves") || s.includes("coast") || s.includes("beach")) return "ambient_sea_waves";
   if (s.includes("crowded") || s.includes("crowd") || s.includes("bustling street")) return "ambient_crowded_street";
   return "default";
@@ -323,53 +248,10 @@ export function resolveClickSfxRole(rawRole: string | undefined | null): ClickSf
 
 export const resolveBuildingSfxRole = resolveClickSfxRole;
 
-function probeUrl(url: string): Promise<boolean> {
-  const cached = availability.get(url);
-  if (cached !== undefined) return Promise.resolve(cached);
-  const existing = pendingProbes.get(url);
-  if (existing) return existing;
-  if (typeof fetch === "undefined") {
-    availability.set(url, false);
-    return Promise.resolve(false);
-  }
-  const p = fetch(url, { method: "HEAD" })
-    .then((res) => {
-      const ok = res.ok && !(res.headers.get("content-type") ?? "").toLowerCase().includes("text/html");
-      availability.set(url, ok);
-      pendingProbes.delete(url);
-      return ok;
-    })
-    .catch(() => {
-      availability.set(url, false);
-      pendingProbes.delete(url);
-      return false;
-    });
-  pendingProbes.set(url, p);
-  return p;
-}
-
-function getOrCreateAudio(url: string, volume: number): HTMLAudioElement | null {
-  if (typeof Audio === "undefined") return null;
-  let el = audioCache.get(url);
-  if (!el) {
-    el = new Audio(url);
-    el.loop = false;
-    el.preload = "auto";
-    audioCache.set(url, el);
-  }
-  el.loop = false;
-  el.volume = volume;
-  return el;
-}
-
-async function resolveFirstAvailable(candidates: readonly string[]): Promise<string | null> {
-  for (const url of candidates) {
-    if (await probeUrl(url)) return url;
-  }
-  return null;
-}
-
 export function buildSfxCandidateUrls(role: ClickSfxRole): string[] {
+  if (["horse","smith","mason","mill","tavern","coins","foundation"].includes(role)) {
+    return [1,2,3].map(n => SFX_BASE + "/" + role + "-" + n + ".mp3");
+  }
   if (role === "default") return [`${SFX_BASE}/walker.mp3`];
   if (role === "palatine_forum") return [`${SFX_BASE}/palatine_forum.mp3`, `${SFX_BASE}/wonder.mp3`];
   if (role === "grand_port") return [`${SFX_BASE}/grand_port.mp3`, `${SFX_BASE}/harbor.mp3`, `${SFX_BASE}/lighthouse.mp3`];
@@ -390,196 +272,50 @@ export function buildVoiceUrl(voiceKey: string): string | null {
   return `${VOICE_BASE}/${safeKey}.mp3`;
 }
 
-/** Play a real generated `.mp3` SFX clip for a building, walker, cart, ship, or wonder role. */
+
 export function playClickSfx(role: ClickSfxRole | string = "default"): void {
-  if (muted || typeof window === "undefined" || typeof Audio === "undefined") return;
+  if (muted) return;
+  const mixer = getSharedMixer();
+  if (!mixer) return;
   notifyAmbientDuck();
-  fadeOutAmbientSfx(150);
-  setAmbientBedDuck(0.22, 150);
-  const resolved: ClickSfxRole = ROLE_SET.has(role) ? (role as ClickSfxRole) : resolveClickSfxRole(role);
-  const candidates = buildSfxCandidateUrls(resolved);
-  void resolveFirstAvailable(candidates).then((url) => {
-    if (!url || muted) return;
-    stopEl(activeSfx);
-    const el = getOrCreateAudio(url, 0.65);
-    if (!el) return;
-    activeSfx = el;
-    el.currentTime = 0;
-    el.onended = () => {
-      if (activeSfx === el) activeSfx = null;
-    };
-    void el.play().catch(() => {});
-  });
+  fadeCity();
+  const resolved = ROLE_SET.has(role) ? role : resolveClickSfxRole(role);
+  playSample(mixer, resolved === "default" ? "walker" : resolved);
+}
+export const playBuildingClickSfx = playClickSfx;
+export const playEntityClickSfx = playClickSfx;
+
+export function playAmbientSfx(role: Exclude<ClickSfxRole,"default">, opts: { gain: number; pan: number }) {
+  if (muted || soundscape.getMode() === "episode" || !soundscape.getState().ambientActive) return false;
+  const mixer = getSharedMixer();
+  return !!mixer && cityEvent(mixer,[{role,...opts}]);
 }
 
-export function playBuildingClickSfx(role: string): void {
-  playClickSfx(role);
-}
-
-export function playEntityClickSfx(role: string): void {
-  playClickSfx(role);
-}
-
-function routeAmbientPan(el: HTMLAudioElement, gain: number, pan: number): boolean {
-  if (typeof window === "undefined") return false;
-  const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctor) return false;
-  try {
-    if (!panCtx || panCtx.state === "closed") panCtx = new Ctor();
-    if (typeof panCtx.createStereoPanner !== "function") return false;
-    if (panCtx.state === "suspended") void panCtx.resume().catch(() => {});
-    let nodes = panNodes.get(el);
-    if (!nodes) {
-      const source = panCtx.createMediaElementSource(el);
-      const pNode = panCtx.createStereoPanner();
-      const gNode = panCtx.createGain();
-      source.connect(pNode);
-      pNode.connect(gNode);
-      gNode.connect(panCtx.destination);
-      nodes = { source, pan: pNode, gain: gNode };
-      panNodes.set(el, nodes);
-    }
-    nodes.pan.pan.value = pan;
-    nodes.gain.gain.value = gain;
-    el.volume = 1;
-    activeAmbientPan = nodes.pan;
-    activeAmbientGain = nodes.gain;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Play one quiet spatial proximity ambient `.mp3` clip (max 1 active clip, optional StereoPannerNode pan).
- * Real audio only — silently skips if the role `.mp3` has not been generated yet.
- */
-export function playAmbientSfx(role: Exclude<ClickSfxRole, "default">, opts: { gain: number; pan: number }): void {
-  if (muted || typeof window === "undefined" || typeof Audio === "undefined") return;
-  const candidates = buildSfxCandidateUrls(role);
-  void resolveFirstAvailable(candidates).then((url) => {
-    if (!url || muted) return;
-    fadeOutAmbientSfx(120);
-    const el = getOrCreateAudio(url, opts.gain);
-    if (!el) return;
-    clearAmbientFade();
-    activeAmbient = el;
-    if (!routeAmbientPan(el, opts.gain, opts.pan)) {
-      activeAmbientGain = null;
-      activeAmbientPan = null;
-      el.volume = Math.max(0, Math.min(1, opts.gain));
-    } else if (activeAmbientPan) {
-      activeAmbientPan.pan.value = opts.pan;
-    }
-    el.currentTime = 0;
-    el.onended = () => {
-      if (activeAmbient === el) {
-        activeAmbient = null;
-        activeAmbientGain = null;
-        activeAmbientPan = null;
-      }
-    };
-    void el.play().catch(() => {});
-  });
-}
-
-/** Play a real generated Gemini TTS voice clip from `/audio/voices/<voiceKey>.mp3`. */
-export function playVoiceClip(voiceKey: string): void {
-  if (muted || !voiceKey || typeof window === "undefined" || typeof Audio === "undefined") return;
-  const url = buildVoiceUrl(voiceKey);
-  if (!url) return;
+export function playVoiceClip(key: string) {
+  if (muted || typeof Audio === "undefined") return;
+  const url = buildVoiceUrl(key);
+  const mixer = getSharedMixer();
+  if (!url || !mixer) return;
   notifyAmbientDuck();
-  fadeOutAmbientSfx(150);
-  setAmbientBedDuck(0.22, 150);
-  // Always cancel any prior speaking line immediately so voices never overlap.
-  stopEl(activeVoice);
-  activeVoice = null;
-  void probeUrl(url).then((exists) => {
-    if (!exists || muted) return;
-    const el = getOrCreateAudio(url, 0.78);
-    if (!el) return;
-    activeVoice = el;
-    el.currentTime = 0;
-    el.onended = () => {
-      if (activeVoice === el) activeVoice = null;
-    };
-    void el.play().catch(() => {});
-  });
+  fadeCity();
+  activeVoice?.pause();
+  const el = new Audio(url);
+  activeVoice = el;
+  el.loop = false;
+  el.volume = .78;
+  const input = mixer.ctx.createMediaElementSource(el);
+  input.connect(mixer.buses.interaction);
+  const release = () => {
+    input.disconnect();
+    if (activeVoice === el) activeVoice = null;
+  };
+  el.onended = el.onpause = el.onerror = release;
+  void el.play().catch(release);
 }
 
-function applyBedVolumes(): void {
-  for (const role of AMBIENT_BED_ROLES) {
-    const el = bedElements.get(role);
-    if (!el) continue;
-    const target = bedLastTarget.get(role) ?? 0;
-    const vol = muted ? 0 : Math.max(0, Math.min(1, target * bedDuckFactor));
-    try {
-      el.volume = vol;
-      if (vol <= 0.004) {
-        if (!el.paused) el.pause();
-      } else if (el.paused) {
-        void el.play().catch(() => {});
-      }
-    } catch {
-      // Ignore media playback errors in headless or restricted contexts.
-    }
-  }
+// Legacy density controls. Only finite events are admitted to the environment bus.
+export function setAmbientBedDuck(factor: number, rampMs = 150) {
+  if (factor < 1) fadeOutAmbientSfx(rampMs);
 }
-
-function clearBedDuckTimer(): void {
-  if (bedDuckTimer !== null) {
-    clearInterval(bedDuckTimer);
-    bedDuckTimer = null;
-  }
-}
-
-/** Smoothly ramp continuous ambient bed ducking multiplier (e.g. `0.22` over `150ms` on click, `1.0` after hold). */
-export function setAmbientBedDuck(targetFactor: number, rampMs = 150): void {
-  clearBedDuckTimer();
-  const clamped = Math.max(0, Math.min(1, Number.isFinite(targetFactor) ? targetFactor : 1));
-  if (rampMs <= 0 || Math.abs(clamped - bedDuckFactor) <= 0.005) {
-    bedDuckFactor = clamped;
-    applyBedVolumes();
-    return;
-  }
-  const start = bedDuckFactor;
-  const steps = 6;
-  let step = 0;
-  bedDuckTimer = setInterval(() => {
-    step++;
-    bedDuckFactor = start + (clamped - start) * (step / steps);
-    applyBedVolumes();
-    if (step >= steps) {
-      clearBedDuckTimer();
-      bedDuckFactor = clamped;
-      applyBedVolumes();
-    }
-  }, Math.max(12, Math.round(rampMs / steps)));
-}
-
-/**
- * Continuous looping background beds are disabled (owner playtest: 5s clip looping
- * creates an audible rhythmic buzz). Kept as a safe stop/no-op so all environmental
- * beds play strictly as calm, occasional one-shot swells via `spatial-ambient.ts`.
- */
-export function setAmbientBedGains(_gains: Readonly<Record<AmbientBedRole, number>>): void {
-  stopAmbientBeds();
-}
-
-/** Pause all looping ambient bed clips cleanly (mute, tab hidden, or dispose). */
-export function stopAmbientBeds(): void {
-  clearBedDuckTimer();
-  bedDuckFactor = 1;
-  for (const role of AMBIENT_BED_ROLES) {
-    bedLastTarget.set(role, 0);
-    const el = bedElements.get(role);
-    if (el) {
-      try {
-        el.volume = 0;
-        if (!el.paused) el.pause();
-      } catch {
-        // Ignore headless pause errors.
-      }
-    }
-  }
-}
+export function setAmbientBedGains(_gains: Readonly<Record<AmbientBedRole,number>>) {}
+export function stopAmbientBeds() { fadeCity(); }

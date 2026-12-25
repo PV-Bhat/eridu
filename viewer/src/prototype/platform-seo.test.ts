@@ -1,12 +1,24 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
+import indexHtml from "../../index.html?raw";
 import corpusJson from "../../public/corpus/eridu-all-runs-corpus.json";
 import ep1Json from "../../public/episodes/ep1.json";
 import ogHomeSvg from "../../public/brand/og/og-home.svg?raw";
 import ogEp1Svg from "../../public/brand/og/og-ep1.svg?raw";
 import ogResearchSvg from "../../public/brand/og/og-research.svg?raw";
 import ogExploreSvg from "../../public/brand/og/og-explore.svg?raw";
-import { computeCorpusFacts, formatAct2TradeNotice, type CorpusDocumentLike } from "./corpus-facts";
+import { computeCorpusFacts, type CorpusDocumentLike } from "./corpus-facts";
+import {
+  BENCHMARK_NAME,
+  BENCHMARK_QUESTION,
+  COORDINATION_EVIDENCE,
+  HEADCOUNT_MODELS,
+  HEADCOUNT_TOTALS,
+  HORIZON_CROSSOVER,
+  SCALING_PARADOX,
+  TWIN_CITIES,
+} from "./platform/headcount-bench-data";
+import { FINDINGS_CATALOG } from "./research/findings-catalog";
 import {
   ARCHIVAL_PARCHMENT_HEX,
   DAWN_ORANGE_HEX,
@@ -17,6 +29,7 @@ import {
   OG_IMAGE_HEIGHT,
   OG_IMAGE_WIDTH,
   PLATFORM_NAME,
+  PLATFORM_VERSION,
   applyPlatformSeoToDocument,
   formatIsoDuration,
   isAbsoluteHttpUrl,
@@ -289,8 +302,57 @@ describe("platform-seo absolute URL resolution", () => {
   });
 });
 
+const ACT2_NOTICE = "Days 101 to 400 record the score only.";
+
 describe("platform-seo all 5 Open Eridu routes", () => {
-  it("home (/ and ?screen=home) includes exact corpus counts, brand names, Dawn theme, and valid @graph JSON-LD", () => {
+  it("emits no withdrawn claim and no em or en dash on any route", () => {
+    const routes = [
+      ...["home", "play", "research", "explore", "watch&ep=1", "tutorial", "swarm", "studio"].map((s) => "?screen=" + s),
+      "?run=astra-castle-n20-02&day=167&lens=trade",
+      ...FINDINGS_CATALOG.map((f) => "?screen=research&finding=" + f.id),
+      ...[0, 1, 2, 3, 4, 5, 6].map((n) => "?screen=research&figure=" + n),
+    ];
+    for (const route of routes) {
+      const html = renderHeadTagsHtml(resolvePlatformSeoFromSearch(route));
+      expect(html, route).not.toMatch(/92\.9|3,244|top trader/);
+      expect(html, route).not.toMatch(/[–—]/);
+      expect(html, route).toContain(PLATFORM_NAME);
+    }
+    const withdrawn = resolvePlatformSeoFromSearch("?screen=research&finding=talk-trade");
+    expect(withdrawn.canonicalUrl).toBe(`${DEFAULT_SITE_URL}/?screen=research`);
+    expect(resolvePlatformSeoFromSearch("?screen=research&finding=imports").description).toContain("0 of 3,485");
+  });
+
+  it("names Headcount Bench on the pages that sell it", () => {
+    for (const screen of ["home", "play", "research", "explore", "tutorial", "swarm"]) {
+      expect(resolvePlatformSeoFromSearch("?screen=" + screen).description, screen).toContain(BENCHMARK_NAME);
+    }
+  });
+
+  it("keeps the static head of index.html in step with the live home metadata", () => {
+    const home = resolvePlatformSeo({ screen: "home" });
+    expect(indexHtml).toContain(`<title>${home.title}</title>`);
+    expect(indexHtml).toContain(`<meta name="description" content="${home.description}" />`);
+    // Social crawlers do not run JavaScript, so the static card has to be the live one.
+    const card = home.openGraph.image.replace(DEFAULT_SITE_URL, "%VITE_SITE_URL%");
+    expect(indexHtml).toContain(`<meta property="og:image" content="${card}" />`);
+    expect(indexHtml).toContain(`<meta name="twitter:image" content="${card}" />`);
+    expect(indexHtml).toContain(`<meta property="og:image:alt" content="${home.openGraph.imageAlt}" />`);
+    const source = /<script id="eridu-jsonld" type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(indexHtml)![1]!;
+    type Node = Record<string, unknown>;
+    const graph = (doc: Node) => doc["@graph"] as Node[];
+    const pick = (nodes: Node[], type: string) => nodes.find((n) => n["@type"] === type)!;
+    const fixed = graph(JSON.parse(source.replaceAll("%VITE_SITE_URL%", DEFAULT_SITE_URL)) as Node);
+    const live = graph(home.jsonLd);
+    expect(fixed.map((n) => n["@type"])).toEqual(live.map((n) => n["@type"]));
+    expect(pick(fixed, "FAQPage").mainEntity).toEqual(pick(live, "FAQPage").mainEntity);
+    for (const type of ["Organization", "WebSite", "SoftwareApplication", "ResearchProject", "Dataset"]) {
+      expect(pick(fixed, type).name, type).toEqual(pick(live, type).name);
+      expect(pick(fixed, type).description, type).toEqual(pick(live, type).description);
+    }
+  });
+
+  it("home (/ and ?screen=home) includes exact benchmark counts, brand names, Dawn theme, and valid @graph JSON-LD", () => {
     const corpusFacts = computeCorpusFacts(corpusJson as unknown as CorpusDocumentLike);
     const bare = resolvePlatformSeoFromSearch("/", { siteUrl: "https://openeridu.org" });
     const explicit = resolvePlatformSeoFromSearch("?screen=home", { siteUrl: "https://openeridu.org" });
@@ -298,11 +360,13 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     for (const meta of [bare, explicit]) {
       expect(meta.route).toBe("home");
       expect(meta.canonicalUrl).toBe("https://openeridu.org/");
-      expect(meta.title).toContain(EXPERIENCE_NAME);
+      expect(meta.title).toContain(BENCHMARK_NAME);
       expect(meta.title).toContain(PLATFORM_NAME);
-      expect(meta.description).toContain(`${corpusFacts.totalCompleteRuns}`);
-      expect(meta.description).toContain(`${corpusFacts.labCount} labs`);
-      expect(meta.description).toContain(`${corpusFacts.modelCount} frontier models`);
+      expect(JSON.stringify(meta.jsonLd)).toContain(EXPERIENCE_NAME);
+      expect(meta.description).toContain(`${HEADCOUNT_TOTALS.trajectories} audited trajectories`);
+      expect(meta.description).toContain(`${HEADCOUNT_TOTALS.models} models`);
+      expect(meta.description).toContain(`${HEADCOUNT_TOTALS.labs} labs`);
+      expect(meta.description).toContain(`${corpusFacts.totalCompleteRuns} cities`);
       expect(meta.themeColor).toBe("#121826");
       expect(meta.ogCard).toBe("home");
       expect(meta.openGraph.type).toBe("website");
@@ -316,6 +380,9 @@ describe("platform-seo all 5 Open Eridu routes", () => {
       expect(types).toContain("Organization");
       expect(types).toContain("WebSite");
       expect(types).toContain("SoftwareApplication");
+      expect(types).toContain("ResearchProject");
+      expect(types).toContain("Dataset");
+      expect(types).toContain("FAQPage");
 
       assertAllMetadataUrlsAbsolute(meta, "https://openeridu.org");
       assertBrandAndDawnCompliance(meta);
@@ -341,7 +408,7 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     expect(ep1.openGraph.type).toBe("video.episode");
     expect(ep1.title).toContain("The Minds Went Quiet");
     expect(ep1.jsonLd["@type"]).toEqual(["VideoObject", "Episode"]);
-    expect(ep1.jsonLd.duration).toBe("PT6M40S");
+    expect(ep1.jsonLd.duration).toBe(formatIsoDuration(ep1Json.durationSec));
     expect(ep1.jsonLd.episodeNumber).toBe(1);
     assertAllMetadataUrlsAbsolute(ep1, "https://openeridu.org");
     assertBrandAndDawnCompliance(ep1);
@@ -351,7 +418,7 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     expect(ch3.title).toContain("Five buildings in eleven days");
     expect(ch3.description).toContain("Five buildings in eleven days");
     expect(ch3.canonicalUrl).toBe("https://openeridu.org/?screen=watch&ep=1&ch=3&t=41");
-    expect(ch3.jsonLd.duration).toBe("PT6M40S");
+    expect(ch3.jsonLd.duration).toBe(formatIsoDuration(ep1Json.durationSec));
     assertAllMetadataUrlsAbsolute(ch3, "https://openeridu.org");
     assertBrandAndDawnCompliance(ch3);
 
@@ -414,7 +481,7 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     expect(legacy.title).toContain("astra-castle-n20-02");
     expect(legacy.title).toContain("Day 45");
     expect(legacy.title).toContain("Trade lens");
-    expect(legacy.description).not.toContain(formatAct2TradeNotice());
+    expect(legacy.description).not.toContain(ACT2_NOTICE);
     expect((legacy.jsonLd.mainEntity as Record<string, unknown>)["@type"]).toBe("Dataset");
     assertAllMetadataUrlsAbsolute(legacy, "https://openeridu.org");
     assertBrandAndDawnCompliance(legacy);
@@ -436,7 +503,7 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     expect(act2.description).toContain("20 agents");
     expect(act2.description).toContain("11.05M");
     expect(act2.description).toContain("77.1x Act II");
-    expect(act2.description).toContain(formatAct2TradeNotice());
+    expect(act2.description).toContain(ACT2_NOTICE);
     assertAllMetadataUrlsAbsolute(act2, "https://openeridu.org");
     assertBrandAndDawnCompliance(act2);
   });
@@ -463,6 +530,14 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     expect(fig4.title).toContain("What survives after intelligence disappears?");
     expect(fig4.canonicalUrl).toBe("https://openeridu.org/?screen=research&figure=4");
     assertBrandAndDawnCompliance(fig4);
+
+    const overtake = resolvePlatformSeoFromSearch("?screen=research&finding=overtake", {
+      siteUrl: "https://openeridu.com",
+    });
+    expect(overtake.title).toContain("The city that was behind won");
+    expect(overtake.canonicalUrl).toBe("https://openeridu.com/?screen=research&finding=overtake");
+    expect(JSON.stringify(overtake.jsonLd)).not.toContain("Open Eridu");
+    assertBrandAndDawnCompliance(overtake);
 
     const model = resolvePlatformSeoFromSearch("?screen=research&model=GPT-6.2+Astra", {
       siteUrl: "https://openeridu.org",
@@ -491,7 +566,7 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     const director = resolvePlatformSeoFromSearch("?screen=studio&tool=director", {
       siteUrl: "https://openeridu.org",
     });
-    expect(director.title).toContain("Director — Studio");
+    expect(director.title).toContain("Director · Studio");
     expect(director.canonicalUrl).toBe("https://openeridu.org/?screen=studio&tool=director");
     expect(director.description).toContain("Dawn lighting");
     assertAllMetadataUrlsAbsolute(director, "https://openeridu.org");
@@ -610,17 +685,55 @@ describe("OG SVG brand assets validation", () => {
   });
 
   it("OG SVG corpus stats and Episode 1 copy match grounded source facts", () => {
-    for (const { name, svg } of [
-      { name: "og-home.svg", svg: ogHomeSvg },
-      { name: "og-research.svg", svg: ogResearchSvg },
-      { name: "og-explore.svg", svg: ogExploreSvg },
-    ]) {
-      expect(svg, `${name} should contain 199`).toContain("199");
-      expect(svg, `${name} should contain 4 labs`).toMatch(/4\s*labs/i);
-      expect(svg, `${name} should contain 9 models`).toMatch(/9\s*models/i);
+    for (const { name, svg } of assets) {
+      expect(svg, `${name} must not carry a withdrawn claim`).not.toMatch(/(?:92\.9|88\.9|92\.6)%|3,244/);
+      expect(svg, `${name} must not contain an em or en dash`).not.toMatch(/[–—]/);
+      expect(svg, `${name} should name the release`).toContain(PLATFORM_VERSION);
+    }
+
+    // Headcount Bench cards count audited trajectories.
+    for (const svg of [ogHomeSvg, ogResearchSvg]) {
+      expect(svg).toContain(BENCHMARK_NAME);
+      expect(svg).toContain(`${HEADCOUNT_TOTALS.trajectories} audited trajectories`);
+      expect(svg).toContain(`${HEADCOUNT_TOTALS.models} models`);
+      expect(svg).toContain(`${HEADCOUNT_TOTALS.labs} labs`);
+      expect(svg).toContain(`${HEADCOUNT_TOTALS.matchedModelsAtParity} / ${HEADCOUNT_TOTALS.matchedModels}`);
+    }
+    expect(ogHomeSvg).toContain("Headcount Bench by Open ERiDU");
+    expect(ogHomeSvg).toContain(BENCHMARK_QUESTION);
+    expect(ogHomeSvg).toContain(`>${Math.max(...HEADCOUNT_MODELS.map((m) => m.retention ?? 0))}<`);
+    for (const { soloEquivalents } of HEADCOUNT_MODELS) {
+      if (soloEquivalents !== null) expect(ogHomeSvg).toContain(`>${soloEquivalents.toFixed(1)}<`);
+    }
+
+    const { reuse, institutions, deadline } = COORDINATION_EVIDENCE;
+    const aboveParity = HEADCOUNT_MODELS.filter((m) => (m.day40Synergy ?? 0) > HORIZON_CROSSOVER.parity).length;
+    expect(ogResearchSvg).toContain("Headcount Bench · Empirical Findings");
+    expect(ogResearchSvg).toContain(`Day 40: ${aboveParity} models above parity`);
+    expect(ogResearchSvg).toContain(`r = ${SCALING_PARADOX.correlation}`);
+    expect(ogResearchSvg).toContain(`${reuse.voluntaryImports} / ${reuse.voluntaryDenominator.toLocaleString("en-US")}`);
+    expect(ogResearchSvg).toContain(`across ${reuse.unguidedRuns} unguided runs`);
+    expect(ogResearchSvg).toContain(`across ${institutions.runs} runs`);
+    for (const { id, from, to } of institutions.channels.filter((c) => c.id !== "AutoTrade")) {
+      expect(ogResearchSvg).toContain(`${id} ${from}% → ${to}%`);
+    }
+    expect(ogResearchSvg).toContain(`${deadline.strictGate.recorded} / ${deadline.acceleratingCities} as recorded`);
+    expect(ogResearchSvg).toContain(`${deadline.strictGate.neutralized} / ${deadline.acceleratingCities} at days_left = 0`);
+    expect(ogResearchSvg).toContain(deadline.collapsePct.map((n) => `${Math.abs(n).toFixed(1)}%`).join(" to "));
+
+    // Project ERiDU cards count interactive cities.
+    const corpusFacts = computeCorpusFacts(corpusJson as unknown as CorpusDocumentLike);
+    expect(ogExploreSvg).toContain("Project ERiDU · 3D Civilization Observatory");
+    expect(ogExploreSvg).toContain(`${corpusFacts.totalCompleteRuns} interactive recorded cities`);
+    expect(ogExploreSvg).toContain(`${corpusFacts.modelCount} models · ${corpusFacts.labCount} labs`);
+    for (const lens of ["City", "Agents", "Trade", "Policies", "Signals", "Awake", "Score", "Curtain Split"]) {
+      expect(ogExploreSvg).toContain(`>${lens}</text>`);
     }
 
     expect(ogEp1Svg).toContain("The Minds Went Quiet");
-    expect(ogEp1Svg).toContain("77x after the minds went quiet");
+    expect(ogEp1Svg).toContain(`${TWIN_CITIES.multiple}x after the minds went quiet`);
+    expect(ogEp1Svg).toContain(`${TWIN_CITIES.day100M[0]}M → ${TWIN_CITIES.day400M[0]}M`);
+    expect(ogEp1Svg).toContain(`Day ${TWIN_CITIES.crossoverDay}: lead changes`);
+    expect(ogEp1Svg).toContain(`>${TWIN_CITIES.compiledRules}<`);
   });
 });

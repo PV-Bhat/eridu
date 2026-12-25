@@ -142,6 +142,8 @@ export interface SouthLegendDrawerProps {
   onToggleFilter: (next: boolean) => void;
   onClose: () => void;
   children: ComponentChildren;
+  /** Observability readout, placed above the lens legend and folded away with it. */
+  readout?: ComponentChildren;
   subtitle?: string;
   /** When Curtain Split is active, prefixes the legend title with `"Right: "`. */
   curtainActive?: boolean;
@@ -162,6 +164,7 @@ export function SouthLegendDrawer({
   onToggleFilter,
   onClose,
   children,
+  readout,
   subtitle,
   curtainActive = false,
   showFilterSwitch = true,
@@ -239,6 +242,7 @@ export function SouthLegendDrawer({
           </div>
         </header>
         <div class="esl-body">
+          {readout}
           {children}
         </div>
       </div>

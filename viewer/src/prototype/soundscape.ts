@@ -1,27 +1,6 @@
-/**
- * Project ERiDU — Procedural Dreamwave Soundscape Engine (100% Web Audio API)
- *
- * Emotional brief: "Nostalgia for a civilization that hasn't happened yet" —
- * warm, dreamy, low-pass filtered analog synthwave cinema score oriented around Dawn
- * (first light over a sunlit coastal civilization), paired with restrained archival cues.
- *
- * Architecture & guarantees:
- *   - 100% procedural Web Audio API (zero external MP3/CDN fetches, zero network calls).
- *   - Strictly muted by default (`isMuted() === true`); zero AudioContext created until
- *     the user explicitly unmutes (`setMuted(false)` / `M` key).
- *   - Completely SSR / Node / headless / Vitest safe: missing AudioContext or DOM globals
- *     degrade silently with zero errors while preserving full state transitions.
- *   - Modes:
- *       * "arrival" — soft sustained analog dawn pad rising smoothly from the horizon
- *       * "home"    — warm sunlit coastal harbor bed + slow breathing analog pad chords
- *       * "act1"    — nostalgic chord progression + muted 84 BPM analog bass pulse + shimmer
- *       * "act2"    — "The minds went quiet": bass & pulse recede into a sparse glowing
- *                     atmospheric chord bed while quiet clockwork escapement ticks continue
- *       * "episode" — spacious cinema documentary bed ducked to frame captions & cues
- *   - Atmosphere presets: Dawn Rise, Mediterranean Noon, Golden Harbor, Nordic Crisp,
- *     and Synthwave Dawn (with silent legacy `?sky=` alias resolution).
- */
-
+import { makeMixer, protectOutput, readMix, saveMix, type Mixer, type Channel } from "./audio/audio-mixer";
+import { cityEvent, coast, fadeCity, playSample, releaseCity, timing } from "./audio/city-events";
+import { foley, type Lens, type Direction, type ClickKind } from "./audio/documentary-sfx";
 import {
   makeSeededNoiseBuffer,
   scheduleDawnSting,
@@ -107,6 +86,14 @@ export interface EriduSoundscape {
 
 /** Unified controller interface supporting both Sprint 7 and legacy viewer call sites. */
 export interface SoundscapeController extends EriduSoundscape {
+  getBusVolume(bus: Channel): number;
+  setBusVolume(bus: Channel, value: number): void;
+  playLensSwitch(lens: Lens): void;
+  playCurtainWipe(direction: Direction): void;
+  playUiClick(kind?: ClickKind): void;
+  playFoundation(): void;
+  playPolicyConfirmation(): void;
+  playDayChange(): void;
   isEnabled(): boolean;
   setEnabled(enabled: boolean): void;
   toggle(): boolean;
@@ -118,6 +105,9 @@ export interface SoundscapeController extends EriduSoundscape {
   playCameraSwoop(): void;
   playBranchSwitch(): void;
   playUiTick(): void;
+  playDrawerFold(opening?: boolean): void;
+  playWaxSeal(): void;
+  playMonumentChime(monumentRole?: string): void;
   playDawnSting(opts?: DawnStingOptions): void;
   setEpisodeWorldScene(scene: EpisodeWorldBedScene, fadeSec?: number): void;
 }
@@ -353,11 +343,14 @@ type WorldBedKey = keyof typeof EPISODE_WORLD_BED_FILES;
 
 const EPISODE_WORLD_BED_MIX: Readonly<Record<EpisodeWorldBedScene, Readonly<Record<WorldBedKey, number>>>> = {
   off: { sea: 0, birds: 0, settlement: 0, street: 0 },
-  dawn: { sea: 0.24, birds: 0.16, settlement: 0.0, street: 0.0 },
-  settlement: { sea: 0.12, birds: 0.08, settlement: 0.22, street: 0.04 },
-  street: { sea: 0.06, birds: 0.04, settlement: 0.14, street: 0.24 },
-  sea_only: { sea: 0.26, birds: 0.0, settlement: 0.0, street: 0.0 },
+  dawn: { sea: 0.0, birds: 0.14, settlement: 0.0, street: 0.0 },
+  settlement: { sea: 0.0, birds: 0.09, settlement: 0.18, street: 0.0 },
+  street: { sea: 0.0, birds: 0.0, settlement: 0.13, street: 0.19 },
+  sea_only: { sea: .26, birds: 0, settlement: 0, street: 0 },
 };
+
+/** Strict owner sound design rule: non-looping 7–15s randomized cooldown between one-shot ambient events. */
+export const EPISODE_ONESHOT_COOLDOWN_MS = timing;
 
 /** Arrival rising dawn chords: luminous, unhurried anticipation from first light. */
 const ARRIVAL_DAWN_PROGRESSION: readonly ChordVoicing[] = [
@@ -464,10 +457,10 @@ function connectOptionalPan(
   source.connect(dest);
 }
 
-/** Generate a seamless warm brown/pink coastal breeze & water wash buffer (~3.5s loop). */
+/** Generate a seamless warm brown/pink coastal breeze & ocean swell buffer (~7.5s smooth crossfade, zero rhythmic buzz). */
 function createCoastalWashBuffer(ctx: AudioContext): AudioBuffer | null {
   try {
-    const raw = makeSeededNoiseBuffer(ctx, 3.5, 0x45a1d0);
+    const raw = makeSeededNoiseBuffer(ctx, 7.5, 0x45a1d0);
     const sampleRate = raw.sampleRate || 48000;
     const length = raw.length;
     const buffer = ctx.createBuffer(1, length, sampleRate);
@@ -476,13 +469,13 @@ function createCoastalWashBuffer(ctx: AudioContext): AudioBuffer | null {
 
     let last = 0;
     for (let i = 0; i < length; i++) {
-      last = (last + 0.025 * (src[i] ?? 0)) / 1.025;
-      data[i] = last * 2.15;
+      last = (last + 0.022 * (src[i] ?? 0)) / 1.022;
+      data[i] = last * 2.05;
     }
 
-    const fade = Math.min(Math.floor(sampleRate * 0.35), Math.floor(length / 4));
+    const fade = Math.min(Math.floor(sampleRate * 0.85), Math.floor(length / 4));
     for (let i = 0; i < fade; i++) {
-      const t = i / fade;
+      const t = 0.5 - 0.5 * Math.cos((Math.PI * i) / fade);
       const tailIdx = length - fade + i;
       data[tailIdx] = (data[tailIdx] ?? 0) * (1 - t) + (data[i] ?? 0) * t;
     }
@@ -509,11 +502,7 @@ interface SoundscapeAudioGraph {
   readonly delayFbL: GainNode | null;
   readonly delayFbR: GainNode | null;
   readonly delayNodes: AudioNode[];
-  readonly harborSource: AudioBufferSourceNode | null;
-  readonly harborLfo: OscillatorNode | null;
-  readonly harborLfoGain: GainNode | null;
-  readonly harborFilter: BiquadFilterNode | null;
-  readonly harborGain: GainNode | null;
+  readonly mixer: Mixer;
   readonly washBuffer: AudioBuffer | null;
 }
 
@@ -538,14 +527,29 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
   private listeners = new Set<(enabled: boolean) => void>();
   private visibilityBound = false;
   private episodeWorldScene: EpisodeWorldBedScene = "off";
-  private episodeBedGains: Partial<Record<WorldBedKey, GainNode>> = {};
-  private episodeBedBuffers: Partial<Record<WorldBedKey, AudioBuffer>> = {};
-  private episodeBedLoading = new Set<WorldBedKey>();
-  private episodeBedTimers: Partial<Record<WorldBedKey, ReturnType<typeof setTimeout>>> = {};
-  private episodeBedSources = new Set<AudioBufferSourceNode>();
-
+  private readonly levels = readMix();
+  private suspendTimer?: ReturnType<typeof setTimeout>;
+  private removeUnlock = () => {
+    if (typeof document === "undefined") return;
+    document.removeEventListener("pointerdown",this.unlock);
+    document.removeEventListener("keydown",this.unlock);
+  };
+  private unlock = () => {
+    if (this.muted || this.disposed || isTabHidden()) return;
+    if (this.ensureGraph()) {
+      this.removeUnlock();
+      this.syncScheduler();
+    }
+  };
   private readonly onVisibilityChange = () => {
-    this.syncAudioMix(0.45);
+    clearTimeout(this.suspendTimer);
+    const ctx = this.graph?.ctx;
+    if (isTabHidden()) {
+      this.suspendTimer = setTimeout(() => {
+        if (isTabHidden()) void ctx?.suspend?.().catch(() => {});
+      },180);
+    } else if (!this.muted) void ctx?.resume?.().catch(() => {});
+    this.syncAudioMix(.12);
     this.syncScheduler();
   };
 
@@ -554,8 +558,13 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       ? options.initialMode
       : "home";
     this.atmosphere = resolveSoundscapeAtmosphere(options.initialAtmosphere);
-    this.volume = clamp(options.initialVolume ?? 0.72, 0, 1);
     this.bpm = clamp(options.bpm ?? 84, 60, 130);
+    this.volume = this.levels.master = clamp(options.initialVolume ?? this.levels.master,0,1);
+    this.muted = this.levels.muted;
+    if (!this.muted && typeof document !== "undefined") {
+      document.addEventListener("pointerdown",this.unlock);
+      document.addEventListener("keydown",this.unlock);
+    }
     this.eighthSec = 60 / this.bpm / 2;
     this.schedulerIntervalMs = clamp(options.schedulerIntervalMs ?? 120, 25, 500);
     this.audioContextFactory = options.audioContextFactory;
@@ -608,7 +617,7 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       const now = ctx.currentTime;
       const masterGain = ctx.createGain();
       masterGain.gain.setValueAtTime(0.0001, now);
-      masterGain.connect(ctx.destination);
+      protectOutput(ctx, masterGain);
 
       // Cinema mastering bus glue compressor / limiter
       const limiter = ctx.createDynamicsCompressor();
@@ -662,13 +671,13 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
           dampL.connect(delayFbL);
           delayFbL.connect(dR);
           dampL.connect(delayWetL);
-          connectOptionalPan(ctx, delayWetL, limiter, -0.58, now);
+
 
           dR.connect(dampR);
           dampR.connect(delayFbR);
           delayFbR.connect(dL);
           dampR.connect(delayWetR);
-          connectOptionalPan(ctx, delayWetR, limiter, 0.58, now);
+
 
           delayNodes.push(dL, dR, dampL, dampR, delayFbL, delayFbR, delayWetL, delayWetR);
         } catch {
@@ -698,70 +707,35 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       padLfo.start(now);
 
       padBus.connect(padMasterFilter);
-      padMasterFilter.connect(limiter);
+
       padMasterFilter.connect(delaySend);
 
       // Warm muted analog bass bus (recedes completely in Act II)
       const bassBus = ctx.createGain();
       bassBus.gain.setValueAtTime(0.0001, now);
-      bassBus.connect(limiter);
+
 
       // Quiet Act II automated clockwork escapement bus
       const clockBus = ctx.createGain();
       clockBus.gain.setValueAtTime(0.0001, now);
-      clockBus.connect(limiter);
+
       clockBus.connect(delaySend);
 
       // Cue & milestone bus (warm musical stings & bronze chimes)
       const cueBus = ctx.createGain();
       cueBus.gain.setValueAtTime(0.95, now);
-      cueBus.connect(limiter);
-      cueBus.connect(delaySend);
-
-      // Soft coastal harbor water/breeze wash
-      const washBuffer = createCoastalWashBuffer(ctx);
-      let harborSource: AudioBufferSourceNode | null = null;
-      let harborLfo: OscillatorNode | null = null;
-      let harborLfoGain: GainNode | null = null;
-      let harborFilter: BiquadFilterNode | null = null;
-      let harborGain: GainNode | null = null;
-
-      if (washBuffer) {
-        try {
-          harborSource = ctx.createBufferSource();
-          harborSource.buffer = washBuffer;
-          harborSource.loop = true;
-
-          harborFilter = ctx.createBiquadFilter();
-          harborFilter.type = "lowpass";
-          harborFilter.frequency.setValueAtTime(340, now);
-          harborFilter.Q.setValueAtTime(0.7, now);
-
-          harborLfo = ctx.createOscillator();
-          harborLfo.type = "sine";
-          harborLfo.frequency.setValueAtTime(0.11, now); // ~9s coastal swell
-          harborLfoGain = ctx.createGain();
-          harborLfoGain.gain.setValueAtTime(110, now);
-          harborLfo.connect(harborLfoGain);
-          harborLfoGain.connect(harborFilter.frequency);
-
-          harborGain = ctx.createGain();
-          harborGain.gain.setValueAtTime(0.0001, now);
-
-          harborSource.connect(harborFilter);
-          harborFilter.connect(harborGain);
-          harborGain.connect(limiter);
-
-          harborSource.start(now);
-          harborLfo.start(now);
-        } catch {
-          harborSource = null;
-          harborLfo = null;
-          harborLfoGain = null;
-          harborFilter = null;
-          harborGain = null;
-        }
+      const mixer = makeMixer(ctx, limiter, this.levels);
+      cueBus.connect(mixer.buses.interaction);
+      padMasterFilter.connect(mixer.buses.music);
+      bassBus.connect(mixer.buses.music);
+      clockBus.connect(mixer.buses.music);
+      if (delayWetL && delayWetR) {
+        connectOptionalPan(ctx, delayWetL, mixer.buses.music, -.58, now);
+        connectOptionalPan(ctx, delayWetR, mixer.buses.music, .58, now);
       }
+      const washBuffer = createCoastalWashBuffer(ctx);
+      this.nextWorldCheck = now + 7 + Math.random()*8;
+      if (this.mode === "act1") foley(mixer,true).chronicle();
 
       this.graph = {
         ctx,
@@ -780,11 +754,7 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
         delayFbL,
         delayFbR,
         delayNodes,
-        harborSource,
-        harborLfo,
-        harborLfoGain,
-        harborFilter,
-        harborGain,
+        mixer,
         washBuffer,
       };
 
@@ -810,22 +780,19 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
     const audible = !this.muted && !this.disposed && !isTabHidden();
     const bedAudible = audible && this.ambientActive;
 
-    const targetMaster = audible ? Math.max(0.0001, this.volume * 0.72) : 0.0001;
+    const targetMaster = audible ? this.volume * .72 : 0;
     rampLinear(g.masterGain.gain, targetMaster, now, Math.min(fadeSec, 0.45));
 
     const targetPad = bedAudible ? profile.padGain : 0.0001;
     const targetCutoff = clamp(profile.padCutoffHz * atmo.cutoffScale, 280, 2600);
     const targetBass = bedAudible ? profile.bassGain * atmo.bassScale : 0.0001;
     const targetClock = bedAudible ? profile.clockGain : 0.0001;
-    const targetHarbor = bedAudible ? profile.harborGain * atmo.harborScale : 0.0001;
 
     rampLinear(g.padBus.gain, targetPad, now, fadeSec);
     rampExponential(g.padMasterFilter.frequency, targetCutoff, now, fadeSec);
     rampLinear(g.bassBus.gain, targetBass, now, fadeSec);
     rampLinear(g.clockBus.gain, targetClock, now, fadeSec);
-    if (g.harborGain) {
-      rampLinear(g.harborGain.gain, targetHarbor, now, fadeSec);
-    }
+
     const isEpisode = this.mode === "episode";
     if (g.delayWetL && g.delayWetR) {
       rampLinear(g.delayWetL.gain, isEpisode ? 0.0001 : 0.24 * atmo.delayWetScale, now, fadeSec);
@@ -835,7 +802,7 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       rampLinear(g.delayFbL.gain, isEpisode ? 0.0001 : atmo.delayFeedback, now, fadeSec);
       rampLinear(g.delayFbR.gain, isEpisode ? 0.0001 : Math.max(0.14, atmo.delayFeedback - 0.02), now, fadeSec);
     }
-    this.syncEpisodeWorldBeds(fadeSec);
+    if (!bedAudible) fadeCity(.15);
   }
 
   private syncScheduler(): void {
@@ -868,6 +835,7 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       this.syncScheduler();
       return;
     }
+    this.pumpWorld(g);
     const lookaheadSec = 0.28;
     const horizon = g.ctx.currentTime + lookaheadSec;
     // Guard against huge catch-up bursts after tab sleep
@@ -987,15 +955,16 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       const perVoiceGain = 1 / Math.max(1, freqs.length * 1.35);
       freqs.forEach((freq, idx) => {
         const pan = freqs.length > 1 ? ((idx / (freqs.length - 1)) * 2 - 1) * 0.52 : 0;
+        // Warm silky triangle + sine voicing across all modes (eliminates harsh sawtooth buzz)
         const layers: ReadonlyArray<{ type: OscillatorType; detune: number; weight: number }> =
           isSparseAct2
             ? [
-                { type: "triangle", detune: -5.0, weight: 0.75 },
-                { type: "sine", detune: 5.0, weight: 0.55 },
+                { type: "triangle", detune: -4.5, weight: 0.72 },
+                { type: "sine", detune: 4.5, weight: 0.58 },
               ]
             : [
-                { type: "sawtooth", detune: -6.0 + idx * 1.1, weight: 0.58 },
-                { type: "triangle", detune: 6.0 - idx * 0.9, weight: 0.65 },
+                { type: "triangle", detune: -5.2 + idx * 0.9, weight: 0.68 },
+                { type: "sine", detune: 5.2 - idx * 0.8, weight: 0.62 },
               ];
 
         for (const layer of layers) {
@@ -1016,7 +985,7 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
     }
   }
 
-  /** Deep, muted analog synthwave 8th-note bass pulse (warm low-pass pluck + sub-sine). */
+  /** Deep, muted analog warm 8th-note bass pulse (low-pass triangle + sub-sine, zero harsh sawtooth buzz). */
   private scheduleBassPulseNote(
     g: SoundscapeAudioGraph,
     freq: number,
@@ -1027,9 +996,9 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       const { ctx } = g;
       const dur = this.eighthSec * 0.92;
 
-      const saw = ctx.createOscillator();
-      saw.type = "sawtooth";
-      saw.frequency.setValueAtTime(freq, startTime);
+      const body = ctx.createOscillator();
+      body.type = "triangle";
+      body.frequency.setValueAtTime(freq, startTime);
 
       const sub = ctx.createOscillator();
       sub.type = "sine";
@@ -1037,29 +1006,29 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
 
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
-      filter.Q.setValueAtTime(1.15, startTime);
-      filter.frequency.setValueAtTime(380 * accent, startTime);
-      filter.frequency.exponentialRampToValueAtTime(110, startTime + dur);
+      filter.Q.setValueAtTime(0.95, startTime);
+      filter.frequency.setValueAtTime(340 * accent, startTime);
+      filter.frequency.exponentialRampToValueAtTime(105, startTime + dur);
 
-      const sawGain = ctx.createGain();
-      sawGain.gain.setValueAtTime(0.0001, startTime);
-      sawGain.gain.linearRampToValueAtTime(0.32 * accent, startTime + 0.015);
-      sawGain.gain.exponentialRampToValueAtTime(0.0001, startTime + dur);
+      const bodyGain = ctx.createGain();
+      bodyGain.gain.setValueAtTime(0.0001, startTime);
+      bodyGain.gain.linearRampToValueAtTime(0.28 * accent, startTime + 0.016);
+      bodyGain.gain.exponentialRampToValueAtTime(0.0001, startTime + dur);
 
       const subGain = ctx.createGain();
       subGain.gain.setValueAtTime(0.0001, startTime);
       subGain.gain.linearRampToValueAtTime(0.24 * accent, startTime + 0.018);
       subGain.gain.exponentialRampToValueAtTime(0.0001, startTime + dur);
 
-      saw.connect(filter);
-      filter.connect(sawGain);
-      sawGain.connect(g.bassBus);
+      body.connect(filter);
+      filter.connect(bodyGain);
+      bodyGain.connect(g.bassBus);
 
       sub.connect(subGain);
       subGain.connect(g.bassBus);
 
-      saw.start(startTime);
-      saw.stop(startTime + this.eighthSec);
+      body.start(startTime);
+      body.stop(startTime + this.eighthSec);
       sub.start(startTime);
       sub.stop(startTime + this.eighthSec);
     } catch {
@@ -1096,7 +1065,7 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       osc.connect(filter);
       filter.connect(gain);
       connectOptionalPan(ctx, gain, g.delaySend, pan, startTime);
-      connectOptionalPan(ctx, gain, g.limiter, pan * 0.65, startTime);
+      connectOptionalPan(ctx, gain, g.mixer.buses.music, pan * 0.65, startTime);
 
       osc.start(startTime);
       osc.stop(endTime + 0.04);
@@ -1208,6 +1177,7 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
     const prev = this.mode;
     this.mode = mode;
     if (prev !== mode && this.graph) {
+      if (prev === "episode" || mode === "episode") fadeCity(.2);
       // Smoothly crossfade mix parameters (e.g., receding bass pulse over 2.2s into Act II)
       const fadeSec = mode === "act2" ? 2.2 : mode === "arrival" ? 1.8 : 1.4;
       this.syncAudioMix(fadeSec);
@@ -1236,12 +1206,18 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
   setMuted(muted: boolean): void {
     if (this.disposed) return;
     const nextMuted = Boolean(muted);
-    if (this.muted === nextMuted) return;
-    this.muted = nextMuted;
+    if (this.muted === nextMuted) {
+      if (!nextMuted) this.unlock();
+      return;
+    }
+    this.muted = this.levels.muted = nextMuted;
+    saveMix(this.levels);
+    if (nextMuted) fadeCity(.15);
 
     if (!nextMuted) {
       const g = this.ensureGraph();
       if (g) {
+        this.removeUnlock();
         this.syncAudioMix(0.65);
         this.syncScheduler();
       }
@@ -1260,7 +1236,8 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
     if (this.disposed) return;
     const clamped = clamp(volume, 0, 1);
     if (this.volume === clamped) return;
-    this.volume = clamped;
+    this.volume = this.levels.master = clamped;
+    saveMix(this.levels);
     if (this.graph) {
       this.syncAudioMix(0.18);
     }
@@ -1346,47 +1323,10 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
         break;
       }
       case "shutoff": {
-        if (this.mode === "episode") {
-          // Lights-out is a gentle 4-second subtraction: street/settlement and pad fade until only sea remains, then one soft bell.
-          this.setEpisodeWorldScene("sea_only", 4.0);
-          rampLinear(g.padBus.gain, 0.0001, t, 3.8);
-          this.playBellNote(ctx, cueBus, 174.61, t + 4.05, 0.085, 3.2, 0.14);
-          break;
-        }
-        // Day 100 "The minds went quiet": warm descending analog sigh -> hushed breath -> deep bell -> 2 quiet ticks
-        try {
-          const sf = ctx.createBiquadFilter();
-          sf.type = "lowpass";
-          sf.frequency.setValueAtTime(980, t);
-          sf.frequency.exponentialRampToValueAtTime(160, t + 1.85);
-
-          const sg = ctx.createGain();
-          sg.gain.setValueAtTime(0.0001, t);
-          sg.gain.linearRampToValueAtTime(0.14, t + 0.14);
-          sg.gain.exponentialRampToValueAtTime(0.0001, t + 1.9);
-
-          sf.connect(sg);
-          sg.connect(cueBus);
-
-          for (const [startHz, endHz, type] of [
-            [164.81, 73.42, "sawtooth"],
-            [220.0, 110.0, "triangle"],
-          ] as const) {
-            const drone = ctx.createOscillator();
-            drone.type = type;
-            drone.frequency.setValueAtTime(startHz, t);
-            drone.frequency.exponentialRampToValueAtTime(endHz, t + 1.85);
-            drone.connect(sf);
-            drone.start(t);
-            drone.stop(t + 1.95);
-          }
-        } catch {
-          /* ignore */
-        }
-        // ~0.85s hush -> deep poignant low bell -> two quiet clockwork ticks
-        this.playBellNote(ctx, cueBus, 110.0, t + 2.75, 0.15, 3.1, 0.16);
-        this.playEscapementTick(ctx, cueBus, t + 3.45, 860, 0.042);
-        this.playEscapementTick(ctx, cueBus, t + 4.16, 740, 0.036);
+        if (this.mode === "episode") this.setEpisodeWorldScene("sea_only", .35);
+        fadeCity(.09);
+        foley(g.mixer).blackout();
+        this.nextWorldCheck = ctx.currentTime + 3.2;
         break;
       }
     }
@@ -1424,6 +1364,7 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
 
   subscribe(listener: (enabled: boolean) => void): () => void {
     this.listeners.add(listener);
+    if (!this.muted) listener(true);
     return () => {
       this.listeners.delete(listener);
     };
@@ -1463,16 +1404,16 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
         this.playBellNote(ctx, cueBus, 587.33, t + 0.065, 0.072, 1.35, 0.18);
         break;
       case "trade":
-        this.playBellNote(ctx, cueBus, 329.63, t, 0.082, 1.05, 0.2);
-        this.playBellNote(ctx, cueBus, 493.88, t + 0.06, 0.064, 1.15, 0.18);
+        playSample(g.mixer,"coins",.47);
         break;
       case "policy":
-        this.playEscapementTick(ctx, cueBus, t, 840);
-        this.playBellNote(ctx, cueBus, 523.25, t + 0.03, 0.06, 0.9, 0.18);
+        this.playPolicyConfirmation();
         break;
       case "crisis":
-        this.playBellNote(ctx, cueBus, 146.83, t, 0.14, 1.9, 0.16);
-        this.playBellNote(ctx, cueBus, 155.56, t + 0.04, 0.048, 1.4, 0.12);
+        // Stately solemn bronze cadence (G3 -> E3 -> D3, warm minor gravity with zero harsh semitone clash)
+        this.playBellNote(ctx, cueBus, 196.0, t, 0.095, 1.55, 0.14);
+        this.playBellNote(ctx, cueBus, 164.81, t + 0.14, 0.085, 1.65, 0.13);
+        this.playBellNote(ctx, cueBus, 146.83, t + 0.28, 0.105, 2.0, 0.12);
         break;
     }
   }
@@ -1482,6 +1423,9 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
     if (beat.kind === "seek_summary") return;
     if (!Number.isFinite(beat.salience) || beat.salience < 0.7) return;
     switch (beat.kind) {
+      case "building_placed": case "foundation": case "building_done": return this.playFoundation();
+      case "day_change": case "day_changed": return this.playDayChange();
+      case "trade": case "trade_done": return this.playMilestone("trade");
       case "castle_up":
         this.playMilestone("castle");
         break;
@@ -1562,10 +1506,95 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
   }
 
   playUiTick(): void {
+    this.playUiClick('tap');
+  }
+
+  /** Soft archival parchment fold + wooden latch sound for drawers and inspector panels. */
+  playDrawerFold(opening = true): void {
     if (this.muted || this.disposed || isTabHidden()) return;
     const g = this.ensureGraph();
     if (!g) return;
-    this.playEscapementTick(g.ctx, g.cueBus, g.ctx.currentTime + 0.005, 860);
+    try {
+      const { ctx, cueBus } = g;
+      const t = ctx.currentTime + 0.004;
+      if (g.washBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = g.washBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.Q.setValueAtTime(2.2, t);
+        bp.frequency.setValueAtTime(opening ? 920 : 1280, t);
+        bp.frequency.exponentialRampToValueAtTime(opening ? 1480 : 760, t + 0.14);
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.0001, t);
+        ng.gain.linearRampToValueAtTime(0.042, t + 0.03);
+        ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+        src.connect(bp);
+        bp.connect(ng);
+        ng.connect(cueBus);
+        src.start(t);
+        src.stop(t + 0.18);
+      }
+      this.playEscapementTick(ctx, cueBus, t + 0.02, opening ? 780 : 640, 0.028);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Warm wax-seal press thud + subtle archival bronze confirmation chime for Decree Desk submissions. */
+  playWaxSeal(): void {
+    if (this.muted || this.disposed || isTabHidden()) return;
+    const g = this.ensureGraph();
+    if (!g) return;
+    try {
+      const { ctx, cueBus } = g;
+      const t = ctx.currentTime + 0.005;
+      // Soft tactile wax stamp press body
+      const thud = ctx.createOscillator();
+      thud.type = "sine";
+      thud.frequency.setValueAtTime(165, t);
+      thud.frequency.exponentialRampToValueAtTime(68, t + 0.11);
+      const tg = ctx.createGain();
+      tg.gain.setValueAtTime(0.0001, t);
+      tg.gain.linearRampToValueAtTime(0.095, t + 0.012);
+      tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+      thud.connect(tg);
+      tg.connect(cueBus);
+      thud.start(t);
+      thud.stop(t + 0.15);
+      // Warm crimson-seal bronze chime fifth (D4 -> A4)
+      this.playBellNote(ctx, cueBus, 293.66, t + 0.06, 0.068, 1.35, 0.16);
+      this.playBellNote(ctx, cueBus, 440.0, t + 0.14, 0.052, 1.45, 0.14);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Distinct warm architectural resonance tailored to each major Roman/Mediterranean monument. */
+  playMonumentChime(monumentRole?: string): void {
+    if (this.muted || this.disposed || isTabHidden()) return;
+    const g = this.ensureGraph();
+    if (!g) return;
+    const { ctx, cueBus } = g;
+    const t = ctx.currentTime + 0.01;
+    const role = (monumentRole ?? "").toLowerCase();
+    const voicings: Record<string, readonly [number, number, number]> = {
+      colosseum: [220.0, 329.63, 440.0], // Heroic A fifth + octave
+      hippodrome: [261.63, 329.63, 523.25], // Bright civic C triad
+      palatine_forum: [293.66, 369.99, 440.0], // Stately D major marble chord
+      imperial_baths: [329.63, 440.0, 587.33], // Warm watery E-A-D pentatonic
+      grand_port: [174.61, 261.63, 349.23], // Deep harbor F fifth + octave
+      citadel: [196.0, 293.66, 440.0], // Sovereign G-D-A open fifths
+      temple: [349.23, 440.0, 659.25], // Serene Fmaj7 temple bell
+      theatre: [293.66, 440.0, 523.25], // Lyrical D-A-C warm chord
+      aqueduct: [392.0, 493.88, 587.33], // Cascading water-bell triad
+      lighthouse: [246.94, 369.99, 493.88], // Clear coastal beacon fifth
+    };
+    const key = Object.keys(voicings).find((k) => role.includes(k));
+    const notes = key ? voicings[key]! : [293.66, 440.0, 659.25];
+    notes.forEach((hz, idx) => {
+      this.playBellNote(ctx, cueBus, hz, t + idx * 0.075, 0.072 - idx * 0.012, 2.2 - idx * 0.15, 0.16);
+    });
   }
 
   playDawnSting(opts?: DawnStingOptions): void {
@@ -1580,118 +1609,55 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
   }
 
   setEpisodeWorldScene(scene: EpisodeWorldBedScene, fadeSec = 1.6): void {
+    if (scene !== this.episodeWorldScene && this.mode === "episode") fadeCity(Math.min(.6,fadeSec));
     this.episodeWorldScene = scene;
-    this.syncEpisodeWorldBeds(fadeSec);
+    this.nextWorldCheck = 0;
   }
 
-  private ensureEpisodeWorldBedLoaded(key: WorldBedKey): void {
-    if (this.disposed || this.episodeBedBuffers[key] || this.episodeBedLoading.has(key)) return;
-    if (typeof fetch !== "function" || typeof window === "undefined") return;
-    const g = this.graph;
-    if (!g) return;
-    this.episodeBedLoading.add(key);
-    const base = (import.meta.env?.BASE_URL ?? "/").replace(/\/+$/, "");
-    const url = `${base}${EPISODE_WORLD_BED_FILES[key]}`;
-    void fetch(url)
-      .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .then((buf) => (buf && this.graph && !this.disposed ? this.graph.ctx.decodeAudioData(buf.slice(0)) : null))
-      .then((decoded) => {
-        if (!decoded || this.disposed) return;
-        this.episodeBedBuffers[key] = decoded;
-        this.scheduleCrossfadedBedLoop(key);
-      })
-      .catch(() => {
-        /* ignore offline/headless audio fetch failure */
-      })
-      .finally(() => {
-        this.episodeBedLoading.delete(key);
-      });
+  private nextWorldCheck = 0;
+  private pumpWorld(g: SoundscapeAudioGraph) {
+    if (!g.ctx.decodeAudioData || g.ctx.currentTime < this.nextWorldCheck) return;
+    this.nextWorldCheck = g.ctx.currentTime + .45;
+    const episode = this.mode === "episode";
+    const mix = episode ? EPISODE_WORLD_BED_MIX[this.episodeWorldScene] : null;
+    const water = mix ? mix.sea : coast.enabled ? coast.water : MODE_PROFILES[this.mode].harborGain * 5;
+    const market = mix ? mix.street || mix.settlement : coast.market;
+    const events = [
+      { role: "quay", gain: water * ATMOSPHERE_TUNINGS[this.atmosphere].harborScale, pan: -.18 },
+      { role: "market", gain: market, pan: .14 },
+      { role: "grove", gain: mix?.birds ?? 0, pan: -.35 },
+      { role: "rigging", gain: episode ? 0 : coast.creak, pan: .25 },
+    ];
+    const start = Math.floor(Math.random()*events.length);
+    const choices = events.slice(start).concat(events.slice(0,start));
+    if (water > .05 && !episode && Math.random() < .02) choices.unshift({ role:"gull", gain:.065, pan:.42 });
+    cityEvent(g.mixer, choices);
   }
 
-  private scheduleCrossfadedBedLoop(key: WorldBedKey): void {
-    if (this.disposed || this.muted || !this.ambientActive || this.mode !== "episode" || isTabHidden()) return;
-    const g = this.graph;
-    const buf = this.episodeBedBuffers[key];
-    const bus = this.episodeBedGains[key];
-    if (!g || !buf || !bus) return;
-    const target = EPISODE_WORLD_BED_MIX[this.episodeWorldScene][key];
-    if (target <= 0.001) return;
-    if (this.episodeBedTimers[key] !== undefined) return;
-
-    const overlapSec = Math.min(1.0, Math.max(0.35, buf.duration * 0.2));
-    const stepMs = Math.max(400, Math.round((buf.duration - overlapSec) * 1000));
-
-    const playOne = () => {
-      if (this.disposed || this.muted || !this.ambientActive || this.mode !== "episode" || isTabHidden()) {
-        delete this.episodeBedTimers[key];
-        return;
-      }
-      const mixNow = EPISODE_WORLD_BED_MIX[this.episodeWorldScene][key];
-      if (mixNow <= 0.001 || !this.graph) {
-        delete this.episodeBedTimers[key];
-        return;
-      }
-      try {
-        const ctx = this.graph.ctx;
-        const now = ctx.currentTime + 0.02;
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        const env = ctx.createGain();
-        env.gain.setValueAtTime(0.0001, now);
-        env.gain.linearRampToValueAtTime(1.0, now + overlapSec);
-        env.gain.setValueAtTime(1.0, Math.max(now + overlapSec, now + buf.duration - overlapSec));
-        env.gain.linearRampToValueAtTime(0.0001, now + buf.duration);
-        src.connect(env);
-        env.connect(bus);
-        this.episodeBedSources.add(src);
-        src.onended = () => {
-          this.episodeBedSources.delete(src);
-          try {
-            src.disconnect();
-            env.disconnect();
-          } catch {
-            /* ignore */
-          }
-        };
-        src.start(now);
-        src.stop(now + buf.duration + 0.05);
-      } catch {
-        /* ignore */
-      }
-      this.episodeBedTimers[key] = setTimeout(playOne, stepMs);
-    };
-    playOne();
+  getMixer() {
+    if (this.disposed || this.muted || isTabHidden()) return;
+    if (!this.graph) this.unlock();
+    return this.graph?.mixer;
   }
-
-  private syncEpisodeWorldBeds(fadeSec = 1.6): void {
-    const g = this.graph;
-    if (!g) return;
-    const active = !this.muted && !this.disposed && this.ambientActive && this.mode === "episode" && !isTabHidden();
-    const mix = active ? EPISODE_WORLD_BED_MIX[this.episodeWorldScene] : EPISODE_WORLD_BED_MIX.off;
-    const now = g.ctx.currentTime;
-    const keys: WorldBedKey[] = ["sea", "birds", "settlement", "street"];
-    for (const key of keys) {
-      let bus = this.episodeBedGains[key];
-      if (!bus && mix[key] > 0.001) {
-        bus = g.ctx.createGain();
-        bus.gain.setValueAtTime(0.0001, now);
-        bus.connect(g.limiter);
-        this.episodeBedGains[key] = bus;
-      }
-      if (bus) {
-        rampLinear(bus.gain, Math.max(0.0001, mix[key]), now, Math.max(0.25, fadeSec));
-      }
-      if (mix[key] > 0.001) {
-        if (this.episodeBedBuffers[key]) {
-          this.scheduleCrossfadedBedLoop(key);
-        } else {
-          this.ensureEpisodeWorldBedLoaded(key);
-        }
-      } else if (this.episodeBedTimers[key] !== undefined) {
-        clearTimeout(this.episodeBedTimers[key]);
-        delete this.episodeBedTimers[key];
-      }
-    }
+  getBusVolume(bus: Channel) { return this.levels[bus]; }
+  setBusVolume(bus: Channel, value: number) {
+    if (this.disposed) return;
+    if (bus === "master") return this.setVolume(value);
+    this.levels[bus] = clamp(value,0,1);
+    saveMix(this.levels);
+    if (this.graph) rampLinear(this.graph.mixer.buses[bus].gain, this.levels[bus], this.graph.ctx.currentTime, .12);
+  }
+  playLensSwitch(lens: Lens) { const m = this.getMixer(); if (m) foley(m).lens(lens); }
+  playCurtainWipe(direction: Direction) { const m = this.getMixer(); if (m) foley(m).wipe(direction); }
+  playUiClick(kind: ClickKind = "tap") { const m = this.getMixer(); if (m) foley(m,true).click(kind); }
+  playFoundation() { const m = this.getMixer(); if (m) playSample(m,"foundation"); }
+  playDayChange() { const m = this.getMixer(); if (m) foley(m,true).chronicle(); }
+  playPolicyConfirmation() {
+    const m = this.getMixer();
+    if (!m) return;
+    const t = m.ctx.currentTime;
+    this.playEscapementTick(m.ctx,m.buses.interaction,t,840);
+    this.playBellNote(m.ctx,m.buses.interaction,523.25,t+.087,.055,.9,.18);
   }
 
   dispose(): void {
@@ -1704,28 +1670,9 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       clearInterval(this.schedulerTimer);
       this.schedulerTimer = null;
     }
-    for (const key of Object.keys(this.episodeBedTimers) as WorldBedKey[]) {
-      const tm = this.episodeBedTimers[key];
-      if (tm !== undefined) clearTimeout(tm);
-      delete this.episodeBedTimers[key];
-    }
-    for (const src of this.episodeBedSources) {
-      try {
-        src.stop();
-        src.disconnect();
-      } catch {
-        /* ignore */
-      }
-    }
-    this.episodeBedSources.clear();
-    for (const bus of Object.values(this.episodeBedGains)) {
-      try {
-        bus?.disconnect();
-      } catch {
-        /* ignore */
-      }
-    }
-    this.episodeBedGains = {};
+    clearTimeout(this.suspendTimer);
+    this.removeUnlock();
+    if (this.graph) releaseCity(this.graph.ctx);
 
     if (this.visibilityBound && typeof document !== "undefined") {
       try {
@@ -1744,16 +1691,7 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
       } catch {
         /* ignore */
       }
-      try {
-        g.harborSource?.stop();
-      } catch {
-        /* ignore */
-      }
-      try {
-        g.harborLfo?.stop();
-      } catch {
-        /* ignore */
-      }
+
       const nodes: Array<AudioNode | null> = [
         g.padLfo,
         g.padLfoGain,
@@ -1762,11 +1700,7 @@ class ProceduralDreamwaveSoundscape implements SoundscapeController {
         g.bassBus,
         g.clockBus,
         g.cueBus,
-        g.harborSource,
-        g.harborLfo,
-        g.harborLfoGain,
-        g.harborFilter,
-        g.harborGain,
+
         ...g.delayNodes,
         g.limiter,
         g.masterGain,
@@ -1793,4 +1727,9 @@ export function createEriduSoundscape(options: EriduSoundscapeOptions = {}): Sou
 }
 
 /** Shared muted-by-default singleton controller for Project ERiDU. */
-export const soundscape: SoundscapeController = createEriduSoundscape();
+const shared = new ProceduralDreamwaveSoundscape();
+export const soundscape: SoundscapeController = shared;
+export const getSharedMixer = () => shared.getMixer();
+export const playLensSwitch = (lens: Lens) => shared.playLensSwitch(lens);
+export const playCurtainWipe = (direction: Direction) => shared.playCurtainWipe(direction);
+export const playUiClick = (kind?: ClickKind) => shared.playUiClick(kind);

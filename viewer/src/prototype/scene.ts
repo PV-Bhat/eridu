@@ -1,3 +1,4 @@
+import { homeShot } from "./platform/home-shot";
 import { getAgentColorIdentity } from "./agent-palette";
 import { formatCitadelNameplate } from "./ui/monument-provenance";
 import {
@@ -43,8 +44,10 @@ import { screenFromSearch, seatInFrame } from "./platform/screens";
 import { BRAND_LOGO_VIEWBOX, FIRST_LIGHT_WASH_SEC } from "./brand-intro";
 import type { DawnLutId } from "./lut/dawn-luts";
 import { createHarborShipsSystem } from "./harbor-ships";
-import { playClickSfx, playVoiceClip, resolveClickSfxRole } from "./audio/click-sfx";
+import { MONUMENT_SFX_ROLES, playClickSfx, playVoiceClip, resolveClickSfxRole } from "./audio/click-sfx";
 import { createSpatialAmbientScheduler, type SpatialEmitterInput } from "./audio/spatial-ambient";
+import { coastalAmbienceSfx, type CoastalAmbienceZone } from "./ambient-city-sfx";
+import { soundscape } from "./soundscape";
 import { resolveLivingDialogue, type PickedLivingEntity } from "./walker-dialogue";
 import { WONDERS, type PlacedWonderInfo } from "./ui/achievements/milestones";
 import { createRiverfront, harborTradeStageFromCount, settlementStage } from "./riverfront";
@@ -68,6 +71,7 @@ import {
 } from "./motion";
 export { detectCivicCompletionEvents, type CivicCompletionEvent, type CivicCompletionKind };
 import { createStageController, type StagePassSnapshot } from "./stage/stage-controller";
+import { createDirectorStageFx, type DirectorStageFxSpec } from "./tutorial/director-stage-fx";
 import { finishRunSwitch, getArrivalEvents, onArrivalComplete, onArrivalReveal } from "../arrival";
 import { createGpuBudgetMonitor } from "./perf/gpu-budget-monitor";
 import {
@@ -171,6 +175,24 @@ export interface DirectShotOptions {
   orbitDegPerSec?: number;
 }
 
+/** undefined means a different role. A missing store must never select a nearby house. */
+export function storageSite(query: string, buildings: readonly SelectedBuilding[], seat?: string | null, x = 0, z = 0) {
+  const role = query.toLowerCase().split(/[^a-z0-9]+/).find(w => w === "warehouse" || w === "granary");
+  if (!role) return undefined;
+  let best: SelectedBuilding | null = null, distance = Infinity;
+  for (const b of buildings) {
+    if (!b.id.endsWith("-" + role) || (seat && seat !== b.seat)) continue;
+    const d = Math.hypot(b.worldPos[0] - x, b.worldPos[2] - z);
+    if (d < distance) { best = b; distance = d; }
+  }
+  return best;
+}
+
+export type GuideTarget = {kind:"castle"} | {kind:"villa"; seat:string}
+  | {kind:"building"; id:string} | {kind:"cart"; id:string};
+export interface GuidePoint { x: number; y: number; visible: boolean }
+export type GuideAnchor = WorldAnchor & { frontYawDeg: number };
+
 export interface WorldAnchor {
   pos: [number, number, number];
   radius: number;
@@ -180,6 +202,7 @@ export interface EpisodeStageCues {
   publicWorks?: readonly string[];
   activePublicWork?: string | null;
   roleGroups?: ReadonlyArray<{ seat: string; color: number }> | null;
+  directorFx?: DirectorStageFxSpec | null;
 }
 
 export type InferenceStateMode = "live" | "shutting" | "machine";
@@ -315,6 +338,10 @@ export interface MountedObservatoryScene {
   /** Run the visual clock independently of simulation playback. */
   setAmbientMotion(on: boolean): void;
   setEpisodeStageCues(cues: EpisodeStageCues | null, act2Day?: number | null): void;
+  /** Animated 3D Director Stage FX layer (resource flow ribbons, autopilot gears, Zzz, spotlights, comparison pillars). */
+  setDirectorStageFx?(spec: DirectorStageFxSpec | null): void;
+  /** Resolve a real building anchor by role and optional preferred seat for tight tutorial/episode cuts. */
+  getEconomicBuildingAnchor?(query: { roles: readonly string[]; seat?: string | null }): WorldAnchor | null;
   updateState(state: ObservatoryState): void;
   setFrame(frame: ResearchDayFrame, opts?: { mode?: "preview" | "commit" }): void;
   prepareFrame(next:ResearchDayFrame,imminent?:boolean):Promise<void>;
@@ -323,6 +350,9 @@ export interface MountedObservatoryScene {
   watchJourney(id: string, report: (progress: number | null, queued: boolean) => void): boolean;
   stopJourney(): void;
   focusBuilding(worldPos: readonly [number, number, number], radius?: number): void;
+  getGuideAnchor(t: GuideTarget): GuideAnchor | null;
+  trackGuide(t: GuideTarget, cb: (p: GuidePoint | null) => void): () => void;
+  selectGuide(t: GuideTarget): boolean;
   locateSite(query: LocateSiteQuery): LocateSiteResult | null;
   /** Opt-in documentary Auto-camera (defaults off; yields immediately on any manual user camera input). */
   setAutoCamera(enabled: boolean, opts?: { feedDriven?: boolean }): void;
@@ -1203,9 +1233,8 @@ export function mountObservatoryScene(
     return "light";
   };
   let activePlateTheme: "light" | "dark" = readShellPlateTheme();
-  const homeSky = (): "synthwave_dawn" | "mediterranean_noon" | null => shellElForAtmosphere?.dataset.screen === "home"
-    ? activePlateTheme === "dark" ? "synthwave_dawn" : "mediterranean_noon"
-    : null;
+  const homeSky = (): "synthwave_dawn" | null =>
+    shellElForAtmosphere?.dataset.screen === "home" ? "synthwave_dawn" : null;
   let landingSky = homeSky();
   const applyPlateThemeEverywhere = (nextTheme: "light" | "dark", markDirty = true) => {
     activePlateTheme = nextTheme;
@@ -1717,6 +1746,9 @@ export function mountObservatoryScene(
     let stillAnimating = false;
     if (inferenceMode === "shutting") {
       inferenceClockSec += dtSec;
+      if (shellElForAtmosphere?.dataset.screen === "tutorial") {
+        mats.setWindowPower?.(1 - Math.min(1, inferenceClockSec / inferenceDurationSec));
+      }
       const stateArr = mindStateAttr.array as Float32Array;
       const fadeSpan = 0.34;
       let anyLit = false;
@@ -2556,6 +2588,7 @@ export function mountObservatoryScene(
   }
 
   function directShot(opts: DirectShotOptions): Promise<void> {
+    cancelLensPitchTween(true);
     // Home's ambient drift also starts on reveal. Give the first composition its full six seconds.
     if (dawnCut && opts.orbitDegPerSec && screenFromSearch(location.search) === "home") return Promise.resolve();
     stopJourney(false);
@@ -2596,6 +2629,7 @@ export function mountObservatoryScene(
       yaw = desiredYaw = endYaw;
       shotOrbitRadPerSec = orbitRadPerSec;
       syncCameraFromSpherical();
+      markFrameDirty();
       return Promise.resolve();
     }
 
@@ -2684,6 +2718,7 @@ export function mountObservatoryScene(
 
   function setInferenceState(mode: InferenceStateMode, opts?: InferenceStateOptions) {
     inferenceMode = mode;
+    mats.setWindowPower?.(mode === "machine" && shellElForAtmosphere?.dataset.screen === "tutorial" ? 0 : 1);
     ceremonyPaused = false;
     const durMs = Math.max(400, Number.isFinite(opts?.durationMs) ? opts!.durationMs! : 3000);
     inferenceDurationSec = durMs / 1000;
@@ -2802,6 +2837,51 @@ export function mountObservatoryScene(
   episodeRings.name = "EpisodeStageRings";
   episodeRings.renderOrder = 30;
   scene.add(episodeRings);
+
+  const directorStageFx = createDirectorStageFx({
+    getFrame: () => frame,
+    getEconomicBuildingAnchors: () => arch.getEconomicBuildingAnchors(),
+    getSeatAnchor: (seat) => getSeatAnchor(seat),
+    getCastleAnchor: () => getCastleAnchor(),
+    getMonumentAnchor: (name) => getMonumentAnchor(name),
+    getHarborAnchor: () => {
+      const berth = arch.getHarborBerthAnchor();
+      return berth ? { pos: [berth.x, 1, berth.z], radius: 14 } : resolveAnchor("harborMouth");
+    },
+    resolveSeatInFrame: (seat) => seatInFrame(frame, seat) ?? seat,
+  });
+  scene.add(directorStageFx.group);
+
+  let explicitDirectorFx: DirectorStageFxSpec | null = null;
+  function syncDirectorStageFx() {
+    directorStageFx.setSpec(explicitDirectorFx ?? episodeCues?.directorFx ?? null);
+    markFrameDirty();
+  }
+  function setDirectorStageFx(spec: DirectorStageFxSpec | null) {
+    explicitDirectorFx = spec;
+    syncDirectorStageFx();
+  }
+  function getEconomicBuildingAnchor(query: { roles: readonly string[]; seat?: string | null }): WorldAnchor | null {
+    const anchors = arch.getEconomicBuildingAnchors();
+    if (!anchors.length) return null;
+    const roleSet = new Set(query.roles);
+    const preferredSeat = query.seat ? (seatInFrame(frame, query.seat) ?? query.seat) : null;
+    let best: (typeof anchors)[number] | null = null;
+    let bestScore = Infinity;
+    for (const a of anchors) {
+      if (!a.role || !roleSet.has(a.role)) continue;
+      let sc = 0;
+      if (preferredSeat && a.seat !== preferredSeat) sc += 250;
+      if (a.working <= 0) sc += 40;
+      sc += Math.hypot(a.x, a.z) * 0.2;
+      if (sc < bestScore) {
+        bestScore = sc;
+        best = a;
+      }
+    }
+    if (!best) return null;
+    return { pos: [best.x, 2, best.z], radius: Math.max(4, Math.max(best.halfW, best.halfD)) };
+  }
   const episodeRingGeo = new RingGeometry(0.84, 1, 64).rotateX(-Math.PI / 2);
   const episodeRingMaterials = new Map<number, MeshBasicMaterial>();
   let episodeCues: EpisodeStageCues | null = null;
@@ -2904,6 +2984,7 @@ export function mountObservatoryScene(
       overlaysDirty = true;
     }
     syncEpisodeRings();
+    syncDirectorStageFx();
   }
 
   // Rolling frame-time stats for 60 FPS flight proof (§5)
@@ -3609,6 +3690,136 @@ export function mountObservatoryScene(
     markFrameDirty();
   }
 
+  function selectCartHit(pickedCart: string, pickedCartHit?: import("./motion").PickedCartInfo | null) {
+    const trip = frame?.carts.find((c) => c.id === pickedCart);
+    const vehicleLabel = pickedCartHit?.label || (trip?.cartLevel ? (trip.cartLevel <= 2 ? "Handcart" : trip.cartLevel <= 4 ? "Ox Cart" : trip.cartLevel <= 6 ? "Wagon" : trip.cartLevel <= 8 ? "Trade Convoy" : "Imperial Caravan") : "Trade Convoy");
+    const isChariot = pickedCartHit?.role === "charioteer";
+    const resolvedTripId = isChariot ? null : pickedCart;
+    const cartEntity: PickedLivingEntity = {
+      id: pickedCart,
+      kind: "cart",
+      role: isChariot ? "Charioteer" : vehicleLabel,
+      label: vehicleLabel,
+      cargoGood: pickedCartHit?.cargoGood ?? trip?.good,
+      agentSeat: pickedCartHit?.agentSeat ?? trip?.fromSeat,
+      targetRole: pickedCartHit?.targetRole ?? trip?.toKind ?? trip?.toSeat,
+      tripId: resolvedTripId,
+    };
+    const dlg = resolveLivingDialogue(cartEntity, frame);
+    playClickSfx("cart");
+    playVoiceClip(dlg.voiceKey);
+    callbacks.onSelectBuilding?.(null);
+    if (callbacks.onSelectShipment) {
+      callbacks.onSelectShipment(resolvedTripId, cartEntity);
+    } else {
+      callbacks.onSelectLiving?.(cartEntity);
+      if (resolvedTripId) callbacks.onSelectCart?.(resolvedTripId);
+    }
+    markFrameDirty();
+  }
+
+  function selectBuildingHit(pickedBuilding: SelectedBuilding) {
+    if (callbacks.onSelectShipment) callbacks.onSelectShipment(null, null);
+    else callbacks.onSelectLiving?.(null);
+    if (pickedBuilding.id.endsWith("-charter-board") && pickedBuilding.seat) {
+      playClickSfx("guild_hall");
+      arch.setSelectedBuilding(null);
+      callbacks.onSelectBuilding?.(null);
+      if (callbacks.onOpenPolicies) callbacks.onOpenPolicies(pickedBuilding.seat);
+      else callbacks.onSelectSeat?.(pickedBuilding.seat);
+      markFrameDirty();
+      return;
+    }
+    const clickedRole = resolveClickSfxRole(pickedBuilding.roleTierTitle || pickedBuilding.displayName || pickedBuilding.kind);
+    playClickSfx(clickedRole);
+    if (clickedRole === "citadel" || (MONUMENT_SFX_ROLES as readonly string[]).includes(clickedRole)) {
+      soundscape.playMonumentChime(clickedRole);
+    }
+    if (pickedBuilding.id.startsWith("agent-pawn-") && pickedBuilding.seat) {
+      arch.setSelectedBuilding(null);
+      callbacks.onSelectBuilding?.(null);
+      callbacks.onSelectSeat?.(pickedBuilding.seat);
+      markFrameDirty();
+      return;
+    }
+    arch.setSelectedBuilding(pickedBuilding);
+    callbacks.onSelectBuilding?.(pickedBuilding);
+    markFrameDirty();
+  }
+
+  function guideBuilding(t: Exclude<GuideTarget, {kind:"cart"}>) {
+    const buildings = arch.getClickableBuildings();
+    if (t.kind === "building") return buildings.find(b => b.id === t.id);
+    if (t.kind === "castle") return buildings.find(b => b.kind === "castle");
+    const node = graph?.nodes[graph.byId.get(t.seat) ?? -1];
+    let best: SelectedBuilding | undefined, nearest = Infinity;
+    for (const b of buildings) {
+      if (b.seat !== t.seat || b.role !== "guild hall" || b.id.endsWith("-warehouse")) continue;
+      const d = node ? Math.hypot(b.worldPos[0] - node.x, b.worldPos[2] - node.z) : 0;
+      if (d < nearest) { best = b; nearest = d; }
+    }
+    return best;
+  }
+
+  function getGuideAnchor(t: GuideTarget): GuideAnchor | null {
+    if (t.kind === "cart") {
+      const at = motion.journeyTarget(t.id);
+      return at && { pos: [at.x, 1, at.z], radius: 2, frontYawDeg: 0 };
+    }
+    const b = guideBuilding(t);
+    const seat = t.kind === "villa" ? t.seat : b?.seat;
+    const node = seat ? graph?.nodes[graph.byId.get(seat) ?? -1] : graph?.nodes[0];
+    const anchor = b ? { pos: b.worldPos, radius: b.footprintRadius }
+      : t.kind === "villa" ? getSeatAnchor(t.seat) : t.kind === "castle" ? getCastleAnchor() : null;
+    return anchor && { ...anchor, frontYawDeg: (node?.rotY ?? b?.footprintYaw ?? 0) * 180 / Math.PI };
+  }
+
+  function selectGuide(t: GuideTarget): boolean {
+    if (t.kind === "cart") {
+      if (!motion.journeyTarget(t.id)) return false;
+      callbacks.onVessel?.(null);
+      selectCartHit(t.id);
+    } else {
+      const b = guideBuilding(t);
+      callbacks.onVessel?.(null);
+      if (b) selectBuildingHit(b);
+      else if (t.kind === "villa" && getSeatAnchor(t.seat)) {
+        callbacks.onSelectBuilding?.(null);
+        callbacks.onSelectSeat?.(t.seat);
+      } else return false;
+    }
+    return true;
+  }
+
+  // Cache fixed anchors per frame and reuse the cart, vector and callback buffers.
+  const guideVector = new Vector3();
+  const guides: Array<() => void> = [];
+  function trackGuide(t: GuideTarget, cb: (p: GuidePoint | null) => void) {
+    const point = { x: 0, y: 0, visible: false };
+    const cart = { x: 0, z: 0, progress: 0, queued: false };
+    let source: ResearchDayFrame | null | undefined;
+    let anchor: GuideAnchor | null = null;
+    function project() {
+      if (t.kind === "cart") {
+        if (!motion.journeyTarget(t.id, cart)) return cb(null);
+        guideVector.set(cart.x, 1, cart.z);
+      } else {
+        if (source !== frame) { source = frame; anchor = getGuideAnchor(t); }
+        if (!anchor) return cb(null);
+        guideVector.fromArray(anchor.pos);
+      }
+      guideVector.project(camera);
+      const sign = guideVector.z > 1 ? -1 : 1;
+      point.x = (1 + sign * guideVector.x) * cachedCssW / 2;
+      point.y = (1 - sign * guideVector.y) * cachedCssH / 2;
+      point.visible = Math.abs(guideVector.z) <= 1 && Math.abs(guideVector.x) <= 1 && Math.abs(guideVector.y) <= 1;
+      cb(point);
+    }
+    guides.push(project);
+    markFrameDirty();
+    return () => { const i = guides.indexOf(project); if (i >= 0) guides.splice(i, 1); };
+  }
+
   function locateSite(query: LocateSiteQuery): LocateSiteResult | null {
     const norm = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
     const rawLabel = (query.label ?? "").trim();
@@ -3636,6 +3847,13 @@ export function mountObservatoryScene(
       return { pos, radius: effectiveRadius, label, highlighted: Boolean(resolvedHit) };
     };
 
+    const storage = storageSite(rawRole || rawLabel, clickables, query.seat, refX, refZ);
+    if (storage !== undefined) return storage && flyAndReturn(storage.worldPos,
+      Math.max(8, storage.footprintRadius), storage.displayName, storage);
+    const terms = (value?: string | null) => new Set([norm(value), ...(value ?? "").toLowerCase().split(/[^a-z0-9]+/)]);
+    const requested = new Set([...terms(rawLabel), ...terms(rawRole)]);
+    const matches = (word: string) => requested.has(word);
+
     // 1. Order-of-Magnitude Wonders (8 canonical landmarks)
     const WONDER_ALIASES: Readonly<Record<string, readonly string[]>> = {
       bridgeheadArch: ["bridgeheadarch", "triumphalarch", "arch", "bridgehead", "gateway"],
@@ -3652,8 +3870,7 @@ export function mountObservatoryScene(
       const aliases = WONDER_ALIASES[w.key] ?? [norm(w.key), norm(w.name)];
       const matchesWonder =
         (wantKey && (wantKey === norm(w.key) || aliases.includes(wantKey))) ||
-        (wantLabel && aliases.some((a) => wantLabel === a || wantLabel.includes(a) || a.includes(wantLabel))) ||
-        (wantRole && aliases.some((a) => wantRole === a || wantRole.includes(a)));
+        aliases.some(matches);
       if (!matchesWonder) continue;
       const placed = placedWonders.find((p) => p.key === w.key);
       if (placed) {
@@ -3675,7 +3892,7 @@ export function mountObservatoryScene(
     // 2. Sovereign Citadel / Castle
     const CITADEL_KEYS = ["citadel", "castle", "sovereigncitadel", "capitol", "palace", "keep"];
     if (
-      CITADEL_KEYS.some((k) => wantLabel === k || wantLabel.includes(k) || wantRole === k || wantRole.includes(k))
+      CITADEL_KEYS.some(matches)
     ) {
       const castleBldg = clickables.find((b) => b.kind === "castle") ?? null;
       const anchor = getCastleAnchor();
@@ -3690,7 +3907,7 @@ export function mountObservatoryScene(
     // 3. Harbor / River Port / Quays / Pharos
     const HARBOR_KEYS = ["harbor", "harbour", "port", "quay", "quays", "dock", "docks", "wharf", "pharos", "lighthouse", "riverfront"];
     if (
-      HARBOR_KEYS.some((k) => wantLabel === k || wantLabel.includes(k) || wantRole === k || wantRole.includes(k))
+      HARBOR_KEYS.some(matches)
     ) {
       const harborBldg = clickables.find((b) => b.kind === "harbor") ?? null;
       const hp = getHarborWorldPos();
@@ -3722,7 +3939,7 @@ export function mountObservatoryScene(
     if (wantLabel) wantTerms.add(wantLabel);
     if (wantRole) wantTerms.add(wantRole);
     for (const [canonicalRole, syns] of Object.entries(ROLE_SYNONYMS)) {
-      if (syns.some((s) => wantLabel.includes(s) || wantRole.includes(s))) {
+      if (syns.some(matches)) {
         wantTerms.add(norm(canonicalRole));
         for (const s of syns) wantTerms.add(s);
       }
@@ -3733,17 +3950,15 @@ export function mountObservatoryScene(
       let bestScore = -Infinity;
       for (let i = 0; i < clickables.length; i++) {
         const b = clickables[i]!;
-        const bRole = norm(b.role);
-        const bName = norm(b.displayName);
-        const bMon = norm(b.monumentName);
-        const bId = norm(b.id);
+        const role = terms(b.role), name = terms(b.displayName);
+        const monument = terms(b.monumentName), id = terms(b.id);
         let matchWeight = 0;
         for (const t of wantTerms) {
-          if (!t || t.length < 3) continue;
-          if (bMon && (bMon === t || bMon.includes(t) || t.includes(bMon))) matchWeight = Math.max(matchWeight, 120);
-          else if (bRole && (bRole === t || bRole.includes(t))) matchWeight = Math.max(matchWeight, 100);
-          else if (bName && (bName === t || bName.includes(t))) matchWeight = Math.max(matchWeight, 85);
-          else if (bId && bId.includes(t)) matchWeight = Math.max(matchWeight, 65);
+          if (t.length < 3) continue;
+          if (monument.has(t)) matchWeight = Math.max(matchWeight, 120);
+          else if (role.has(t)) matchWeight = Math.max(matchWeight, 100);
+          else if (name.has(t)) matchWeight = Math.max(matchWeight, 85);
+          else if (id.has(t)) matchWeight = Math.max(matchWeight, 65);
         }
         if (matchWeight <= 0) continue;
         const seatBonus = query.seat && b.seat === query.seat ? 40 : 0;
@@ -3771,16 +3986,8 @@ export function mountObservatoryScene(
       let bestEconScore = -Infinity;
       for (let i = 0; i < econ.length; i++) {
         const a = econ[i]!;
-        const aRole = norm(a.role);
-        const aMon = norm(a.monumentName);
-        let matched = false;
-        for (const t of wantTerms) {
-          if (!t || t.length < 3) continue;
-          if ((aMon && (aMon.includes(t) || t.includes(aMon))) || (aRole && (aRole === t || aRole.includes(t)))) {
-            matched = true;
-            break;
-          }
-        }
+        const aliases = new Set([...terms(a.role), ...terms(a.monumentName)]);
+        const matched = [...wantTerms].some(t => t.length >= 3 && aliases.has(t));
         if (!matched) continue;
         const seatBonus = query.seat && a.seat === query.seat ? 40 : 0;
         const d = Math.sqrt(dist2ToRef(a.x, a.z));
@@ -3794,14 +4001,14 @@ export function mountObservatoryScene(
         const rad = Math.max(10, Math.hypot(bestEcon.halfW || 4, bestEcon.halfD || 4) * 2.2);
         return flyAndReturn([bestEcon.x, 2.5, bestEcon.z], rad, bestEcon.monumentName || rawLabel || "Site", null);
       }
-      if (wantLabel.includes("market") || wantLabel.includes("bazaar") || wantLabel.includes("stall")) {
+      if (["market", "bazaar", "stall"].some(matches)) {
         const markets = arch.getDecorAnchors().markets;
         if (markets.length > 0) {
           const nearest = [...markets].sort((a, b) => dist2ToRef(a.x, a.z) - dist2ToRef(b.x, b.z))[0]!;
           return flyAndReturn([nearest.x, nearest.y, nearest.z], 10, "Market", null);
         }
       }
-      if (wantLabel.includes("fountain") || wantLabel.includes("plaza") || wantLabel.includes("square")) {
+      if (["fountain", "plaza", "square"].some(matches)) {
         const fountains = arch.getDecorAnchors().fountains;
         if (fountains.length > 0) {
           const nearest = [...fountains].sort((a, b) => dist2ToRef(a.x, a.z) - dist2ToRef(b.x, b.z))[0]!;
@@ -4246,60 +4453,10 @@ export function mountObservatoryScene(
         return;
       }
       if (pick?.kind === "cart") {
-        const { id: pickedCart, cart: pickedCartHit } = pick;
-        const trip = frame?.carts.find((c) => c.id === pickedCart);
-        const vehicleLabel = pickedCartHit?.label || (trip?.cartLevel ? (trip.cartLevel <= 2 ? "Handcart" : trip.cartLevel <= 4 ? "Ox Cart" : trip.cartLevel <= 6 ? "Wagon" : trip.cartLevel <= 8 ? "Trade Convoy" : "Imperial Caravan") : "Trade Convoy");
-        const isChariot = pickedCartHit?.role === "charioteer";
-        const resolvedTripId = isChariot ? null : pickedCart;
-        const cartEntity: PickedLivingEntity = {
-          id: pickedCart,
-          kind: "cart",
-          role: isChariot ? "Charioteer" : vehicleLabel,
-          label: vehicleLabel,
-          cargoGood: pickedCartHit?.cargoGood ?? trip?.good,
-          agentSeat: pickedCartHit?.agentSeat ?? trip?.fromSeat,
-          targetRole: pickedCartHit?.targetRole ?? trip?.toKind ?? trip?.toSeat,
-          tripId: resolvedTripId,
-        };
-        const dlg = resolveLivingDialogue(cartEntity, frame);
-        playClickSfx("cart");
-        playVoiceClip(dlg.voiceKey);
-        callbacks.onSelectBuilding?.(null);
-        if (callbacks.onSelectShipment) {
-          callbacks.onSelectShipment(resolvedTripId, cartEntity);
-        } else {
-          callbacks.onSelectLiving?.(cartEntity);
-          if (resolvedTripId) callbacks.onSelectCart?.(resolvedTripId);
-        }
-        markFrameDirty();
-        return;
+        return selectCartHit(pick.id, pick.cart);
       }
       const pickedBuilding = arch.pickBuilding(_raycaster.ray);
-      if (pickedBuilding) {
-        if (callbacks.onSelectShipment) callbacks.onSelectShipment(null, null);
-        else callbacks.onSelectLiving?.(null);
-        if (pickedBuilding.id.endsWith("-charter-board") && pickedBuilding.seat) {
-          playClickSfx("guild_hall");
-          arch.setSelectedBuilding(null);
-          callbacks.onSelectBuilding?.(null);
-          if (callbacks.onOpenPolicies) callbacks.onOpenPolicies(pickedBuilding.seat);
-          else callbacks.onSelectSeat?.(pickedBuilding.seat);
-          markFrameDirty();
-          return;
-        }
-        playClickSfx(resolveClickSfxRole(pickedBuilding.roleTierTitle || pickedBuilding.displayName || pickedBuilding.kind));
-        if (pickedBuilding.id.startsWith("agent-pawn-") && pickedBuilding.seat) {
-          arch.setSelectedBuilding(null);
-          callbacks.onSelectBuilding?.(null);
-          callbacks.onSelectSeat?.(pickedBuilding.seat);
-          markFrameDirty();
-          return;
-        }
-        arch.setSelectedBuilding(pickedBuilding);
-        callbacks.onSelectBuilding?.(pickedBuilding);
-        markFrameDirty();
-        return;
-      }
+      if (pickedBuilding) return selectBuildingHit(pickedBuilding);
       if (_raycaster.ray.intersectPlane(_groundPlane, _hit)) {
         const picked = pickHexIdAt(graph, _hit.x, _hit.z);
         arch.setSelectedBuilding(null);
@@ -4851,7 +5008,17 @@ export function mountObservatoryScene(
 
   function emitProjectedLabels() {
     if (!callbacks.onLabels) return;
-    if (galleryMode || !graph || !frame || !state.showLabels || state.cinema || hideHudMode || episodeCues?.roleGroups?.length) {
+    if (
+      galleryMode ||
+      !graph ||
+      !frame ||
+      !state.showLabels ||
+      state.cinema ||
+      hideHudMode ||
+      landingSky !== null ||
+      shellElForAtmosphere?.dataset.screen === "home" ||
+      episodeCues?.roleGroups?.length
+    ) {
       callbacks.onLabels([]);
       return;
     }
@@ -5734,7 +5901,7 @@ export function mountObservatoryScene(
             stageController.applyCurtainRightPass(rightView);
             syncFogDistance();
             for (const actor of actors) actor.sync(true);
-            motion.setOverlayVisible(true);
+            motion.setOverlayVisible(landingSky === null && shellElForAtmosphere?.dataset.screen !== "home");
             renderer.info.reset();
             drawLens(() => lighting.renderToCurtainTarget?.("lens"));
             rightCalls = renderer.info.render.calls;
@@ -5772,7 +5939,7 @@ export function mountObservatoryScene(
         hideStageTraffic ||
           ((state.view === "signals" || state.view === "policies") && !(state.showTrafficInAnalysis ?? false)),
       );
-      motion.setOverlayVisible(true);
+      motion.setOverlayVisible(landingSky === null && shellElForAtmosphere?.dataset.screen !== "home");
       syncFogDistance();
       // Accumulate real draw calls & triangles across ALL EffectComposer passes (RenderPass + Bloom + OutputPass) instead of only the final quad (Opus P2!)
       const prevAutoReset = renderer.info.autoReset;
@@ -6067,8 +6234,10 @@ export function mountObservatoryScene(
     const worldAnimating = forceAnimate || state.playing || ambientMotion || ceremonyKeepRolling;
     const machineAmbience = ambientMotion && !forceAnimate && !state.playing && inferenceMode === "machine";
     const trafficAnimating = worldAnimating && !machineAmbience;
+    const directorFxActive = directorStageFx.isActive();
     const shouldRender =
       worldAnimating ||
+      directorFxActive ||
       journey !== null ||
       cameraMoving ||
       lensPitchMoving ||
@@ -6085,15 +6254,19 @@ export function mountObservatoryScene(
       if (worldAnimating) {
         animSec += dt * (machineAmbience ? 0.45 : machineAnimSpeedMult);
         if (episodeCues?.publicWorks?.length) pulseEpisodeRings(animSec);
+        if (directorFxActive) directorStageFx.animate(animSec);
         mats.updateMaterials(animSec);
         arch.animate(animSec);
         if (arch.consumeShadowRefresh()) shadowDirty = true;
         living.animate(animSec);
         lighting.updateSkyDrift(animSec);
-      } else if (hasActiveRise) {
+      } else if (hasActiveRise || directorFxActive) {
         animSec += dt;
-        arch.animate(animSec);
-        if (arch.consumeShadowRefresh()) shadowDirty = true;
+        if (directorFxActive) directorStageFx.animate(animSec);
+        if (hasActiveRise) {
+          arch.animate(animSec);
+          if (arch.consumeShadowRefresh()) shadowDirty = true;
+        }
       }
       const targetCadence = actorCadence(state.speed);
       cadence = dt > 0 ? cadence + (targetCadence - cadence) * (1 - Math.exp(-dt * 9)) : targetCadence;
@@ -6125,9 +6298,18 @@ export function mountObservatoryScene(
             _ambientEmitters.push({ role: "harbor", x: berth.x, z: berth.z, active: true });
             _ambientEmitters.push({ role: "fish_market", x: berth.bankX, z: berth.z - 8, active: true });
           }
+          for (const actor of motion.getActiveCarts()) {
+            _ambientEmitters.push({ role: actor.kind, x: actor.worldX, z: actor.worldZ });
+          }
+          for (let id = 0; id < harborShips.getActiveShipCount(); id++) {
+            const ship = harborShips.observe(id);
+            if (ship) _ambientEmitters.push({ role: "ship", x: ship.x, z: ship.z });
+          }
           spatialAmbient.scanEmitters(_ambientEmitters, true, nowMs);
         }
         let treeDistanceM: number | undefined;
+        let fountainDistanceM: number | undefined;
+        let monumentDistanceM: number | undefined;
         let nearbyBldgs = 0;
         for (let i = 0; i < _ambientEmitters.length; i++) {
           const em = _ambientEmitters[i]!;
@@ -6135,8 +6317,14 @@ export function mountObservatoryScene(
           const dz = em.z - target.z;
           const d = Math.hypot(dx, dz);
           if (d <= 48) nearbyBldgs++;
-          if (/(farm|orchard|woodlot|lumber|garden|park|grove|flax|baths)/i.test(em.role)) {
+          if (/(farm|orchard|woodlot|lumber|garden|park|grove|flax)/i.test(em.role)) {
             if (treeDistanceM === undefined || d < treeDistanceM) treeDistanceM = d;
+          }
+          if (/(fountain|baths|aqueduct|cistern|spring|plaza|forum)/i.test(em.role)) {
+            if (fountainDistanceM === undefined || d < fountainDistanceM) fountainDistanceM = d;
+          }
+          if (/(colosseum|hippodrome|circus|temple|theatre|baths|palatine|grandport|citadel|castle|lighthouse)/i.test(em.role)) {
+            if (monumentDistanceM === undefined || d < monumentDistanceM) monumentDistanceM = d;
           }
         }
         const [cMinZ, cMaxZ] = plan.canalRange;
@@ -6154,6 +6342,22 @@ export function mountObservatoryScene(
             Math.min(1, motion.getActiveCartCount() / 18) * 0.25 +
             Math.min(1, motion.getActiveWalkersCount() / 60) * 0.20,
         );
+        const acousticZone: CoastalAmbienceZone =
+          seaDistanceM !== undefined && seaDistanceM < 46
+            ? "harbor"
+            : monumentDistanceM !== undefined && monumentDistanceM < 34
+              ? "monument"
+              : fountainDistanceM !== undefined && fountainDistanceM < 24
+                ? "fountain"
+                : streetActivity >= 0.58 || nearbyBldgs >= 16
+                  ? "city_core"
+                  : nearbyBldgs >= 5
+                    ? "residential"
+                    : "farmland";
+        coastalAmbienceSfx.updateScene({
+          cameraAltitude: camera.position.y,
+          zone: acousticZone,
+        });
         spatialAmbient.tick({
           nowMs,
           targetX: target.x,
@@ -6163,6 +6367,7 @@ export function mountObservatoryScene(
           projectScreenX: projectAmbientScreenX,
           treeDistanceM,
           canalDistanceM,
+          fountainDistanceM,
           seaDistanceM,
           streetActivity,
           day: frame?.day ?? 1,
@@ -6199,6 +6404,7 @@ export function mountObservatoryScene(
 
   function presentFrame(forceLabels: boolean, ts = 0, isCameraMoving = false) {
     renderFrame();
+    for (let i = 0; i < guides.length; i++) guides[i]!();
     // Even after a long compositor stall, present one clear, aligned frame
     // before starting either the camera or the six-second lighting transition.
     if (dawnCut?.start === null) startDawnCrane();
@@ -7243,6 +7449,9 @@ export function mountObservatoryScene(
       ? false
       : arch.rebuild(graph, nextFrame, state.view, state.policyMetric);
     if (episodeCues) syncEpisodeRings();
+    if (directorStageFx.isActive() || explicitDirectorFx || episodeCues?.directorFx) {
+      directorStageFx.rebuild();
+    }
     if (!skipArchPreview && nextStructSig.length > 0) {
       lastStructureSig = nextStructSig;
     }
@@ -7285,7 +7494,8 @@ export function mountObservatoryScene(
       recordScrubBuild(lastBuildMs);
       return;
     }
-    motion.rebuild(graph, nextFrame, state, arch.getEconomicBuildingAnchors());
+    // Tutorial checkpoints need this day’s trips, even when only two days apart.
+    motion.rebuild(graph, nextFrame, state, arch.getEconomicBuildingAnchors(), shellElForAtmosphere?.dataset.screen === "tutorial");
     districtStudy.rebuild(nextFrame,graph);
     syncRoadsToMotion();
     // Only rebuild living-city VFX anchors when structural architecture or run actually changes (ZERO day-to-day smoke/lantern pop!)
@@ -7403,7 +7613,9 @@ export function mountObservatoryScene(
       } else if (restorePose && initialPose) {
         setCameraPose([initialPose[0]!,initialPose[1]!,initialPose[2]!],[initialPose[3]!,initialPose[4]!,initialPose[5]!]);
       } else if (isFirstSetFrame && initialHome && state.view === "city" && !state.splitCompare) {
-        if (landingSky || search.has("sky") || valley) applyCameraPreset("seafront", true);
+        if (landingSky && !valley && !search.has("sky")) {
+          void directShot(homeShot(getCastleAnchor()?.pos, innerWidth < 768));
+        } else if (search.has("sky") || valley) applyCameraPreset("seafront", true);
         else beginDawnMatchCut();
       } else if (showsColumns(state)) {
         frameColumns();
@@ -7841,11 +8053,14 @@ export function mountObservatoryScene(
     getLivingCityStats: () => ({ ...living.getStats() }) as Record<string, unknown>,
     directShot,
     onUserCameraInput,
+    getGuideAnchor, trackGuide, selectGuide,
     getSeatAnchor,
     getCastleAnchor,
     getMonumentAnchor,
     setAmbientMotion,
     setEpisodeStageCues,
+    setDirectorStageFx,
+    getEconomicBuildingAnchor,
     setInferenceState,
     flourish,
     triggerPolicyFirePulse: (
@@ -8054,6 +8269,9 @@ export function mountObservatoryScene(
     galleryGeoToDispose?.dispose();
     scene.remove(directorGroup);
     setEpisodeStageCues(null);
+    setDirectorStageFx(null);
+    scene.remove(directorStageFx.group);
+    directorStageFx.dispose();
     scene.remove(episodeRings);
     episodeRingGeo.dispose();
     mindQuadGeo.dispose();
@@ -8142,11 +8360,14 @@ export function mountObservatoryScene(
     getLivingCityStats: () => living.getStats(),
     directShot,
     onUserCameraInput,
+    getGuideAnchor, trackGuide, selectGuide,
     getSeatAnchor,
     getCastleAnchor,
     getMonumentAnchor,
     setAmbientMotion,
     setEpisodeStageCues,
+    setDirectorStageFx,
+    getEconomicBuildingAnchor,
     setInferenceState,
     flourish,
     triggerPolicyFirePulse: protoApi.triggerPolicyFirePulse,

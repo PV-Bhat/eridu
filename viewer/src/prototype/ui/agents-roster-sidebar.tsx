@@ -7,6 +7,7 @@
  * disclosure housing `StageFlowToggles`.
  */
 
+import type { ComponentChildren } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import type { AgentDistrictData, ResearchDayFrame, StageFlowConfig } from "../types";
 import { getAgentColorIdentity } from "../agent-palette";
@@ -63,6 +64,8 @@ export interface AgentsRosterSidebarProps {
   stageFlows: StageFlowConfig;
   onChangeStageFlows: (next: StageFlowConfig) => void;
   theme: "light" | "dark";
+  /** Observability readout. The south legend drawer stays closed on this lens at desktop widths. */
+  readout?: ComponentChildren;
 }
 
 export function AgentsRosterSidebar({
@@ -74,6 +77,7 @@ export function AgentsRosterSidebar({
   stageFlows,
   onChangeStageFlows,
   theme,
+  readout,
 }: AgentsRosterSidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -127,6 +131,7 @@ export function AgentsRosterSidebar({
 
       {!collapsed && (
         <>
+          {readout}
           <div class="uar-list" role="listbox" aria-label="Governors ranked by wealth">
             {cards.map((card) => {
               const isSelected = card.agent.seat === selectedSeat;

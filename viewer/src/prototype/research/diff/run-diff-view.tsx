@@ -58,13 +58,13 @@ function detectDarkTheme(propTheme?: "light" | "dark"): boolean {
 }
 
 function fmtSignedDiff(diff: number): string {
-  if (!Number.isFinite(diff)) return "—";
+  if (!Number.isFinite(diff)) return "n/a";
   if (diff === 0) return "0";
   return `${diff > 0 ? "+" : "-"}${formatDiffScore(Math.abs(diff))}`;
 }
 
 function fmtSignedCredits(diff: number | null): string {
-  if (diff === null || !Number.isFinite(diff)) return "—";
+  if (diff === null || !Number.isFinite(diff)) return "n/a";
   const sign = diff > 0 ? "+" : "";
   return `${sign}${diff.toFixed(1)} cr`;
 }
@@ -297,7 +297,7 @@ function TrajectoryDiffChart({
         tabIndex={0}
         data-marker-kind="quiet"
         data-marker-day="100"
-        aria-label={`Day 100 — Minds go quiet. ${runA.runId}: ${formatDiffScore(analysis.day100.scoreA)}, ${runB.runId}: ${formatDiffScore(analysis.day100.scoreB)}. Click to step inside Day 100.`}
+        aria-label={`Day 100: Minds go quiet. ${runA.runId}: ${formatDiffScore(analysis.day100.scoreA)}, ${runB.runId}: ${formatDiffScore(analysis.day100.scoreB)}. Click to step inside Day 100.`}
         onClick={() => onOpenComparison(runA.runId, runB.runId, 100)}
         onKeyDown={(e) => handleMarkerKeyDown(e as unknown as KeyboardEvent, 100)}
       >
@@ -1116,12 +1116,12 @@ export function RunDiffView({
                   <td class="rdv-mono">
                     {analysis.runA.computeSurplusPerAgent !== null
                       ? `${analysis.runA.computeSurplusPerAgent.toFixed(1)} cr`
-                      : "—"}
+                      : "n/a"}
                   </td>
                   <td class="rdv-mono">
                     {analysis.runB.computeSurplusPerAgent !== null
                       ? `${analysis.runB.computeSurplusPerAgent.toFixed(1)} cr`
-                      : "—"}
+                      : "n/a"}
                   </td>
                   <td class="rdv-mono is-right">
                     {fmtSignedCredits(

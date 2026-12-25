@@ -1,5 +1,4 @@
-import "./arrival.css";
-import { beginArrival } from "./arrival";
+import { beginGameArrival } from "./arrival";
 import { PROJECT_ERIDU_VERSION } from "./prototype/brand-intro";
 
 const params = new URLSearchParams(location.search);
@@ -28,6 +27,13 @@ async function importWithRetry<T>(loader: () => Promise<T>, retries = 1): Promis
 }
 
 function showBootRetry(message: string): void {
+  if (document.documentElement.dataset.boot !== "game") {
+    const retry = document.createElement("button");
+    retry.textContent = message + ". Try again";
+    retry.onclick = () => location.reload();
+    document.querySelector(".lab-actions")?.append(retry);
+    return;
+  }
   panel.hidden = false;
   panel.removeAttribute("data-leaving");
   const statusEl = panel.querySelector(".arrival-status") ?? panel.querySelector(".reading span");
@@ -42,8 +48,8 @@ function showBootRetry(message: string): void {
   reading.appendChild(retry);
 }
 
-if (Number.isFinite(previewPct) && previewPct >= 0 && previewPct <= 100) {
-  beginArrival();
+if (document.documentElement.dataset.boot === "game" && Number.isFinite(previewPct) && previewPct >= 0 && previewPct <= 100) {
+  beginGameArrival();
   const frac = previewPct / 100;
   const title =
     previewPct >= 100
@@ -63,45 +69,11 @@ if (Number.isFinite(previewPct) && previewPct >= 0 && previewPct <= 100) {
           : `Project ERiDU · ${PROJECT_ERIDU_VERSION}`;
   window.__ERIDU_ARRIVAL__?.preview(frac, title, detail);
 } else {
-  if (classic || params.has("gallery")) panel.hidden = true;
-  else beginArrival();
-
-  // Zero third-party font requests on boot (Sprint 7 §6): no external Google Fonts <link> injection
-  // so arrival paints immediately with zero mid-load font swap reflow jitter.
-
-  // Parallelize main + prototype shell chunks WITHOUT pulling 1.4 MB of Three.js/scene ahead of shellPaint (Gate G-P4).
-  // Sprint 6 Round 2 (P5): Prefetch `./prototype/scene` one rAF after shell paint so the scene chunk downloads & parses
-  // in parallel with the catalog fetch instead of waiting on `PrototypeApp` mount + `runs.json`.
+  if (classic || params.has("gallery")) document.querySelector(".lab-static")?.remove();
+  if (document.documentElement.dataset.boot === "game") beginGameArrival();
   if (!classic && !params.has("gallery")) {
-    void importWithRetry(() => import("./prototype")).catch(() => {
-      /* main.tsx will surface any prototype load error */
-    });
-    const scheduleScenePrefetch = () => {
-      void importWithRetry(() => import("./prototype/scene"))
-        .then(() => {
-          try {
-            if (
-              typeof performance !== "undefined" &&
-              typeof performance.mark === "function" &&
-              (performance.getEntriesByName?.("eridu:sceneChunkLoaded", "mark").length ?? 0) === 0
-            ) {
-              performance.mark("eridu:sceneChunkLoaded");
-            }
-          } catch {
-            /* ignore */
-          }
-        })
-        .catch(() => {
-          /* PrototypeApp will surface any scene load error */
-        });
-    };
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(scheduleScenePrefetch);
-    } else {
-      setTimeout(scheduleScenePrefetch, 0);
-    }
+    void importWithRetry(() => import("./prototype")).catch(() => {});
   }
-
   void importWithRetry(() => import("./main")).catch((error) => {
     console.error("Could not start ERiDU", error);
     showBootRetry("Couldn’t open the viewer");

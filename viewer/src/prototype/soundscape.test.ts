@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import {
+  EPISODE_ONESHOT_COOLDOWN_MS,
   SOUNDSCAPE_ATMOSPHERE_IDS,
   SOUNDSCAPE_CUES,
   SOUNDSCAPE_MODES,
@@ -134,6 +135,8 @@ class MockAudioBuffer {
 class MockAudioBufferSourceNode extends MockAudioNode {
   buffer: MockAudioBuffer | null = null;
   loop = false;
+  playbackRate = new MockAudioParam(1);
+  onended?: () => void;
   startedAt: number | null = null;
   stoppedAt: number | null = null;
 
@@ -490,5 +493,160 @@ describe("Project ERiDU procedural dreamwave soundscape", () => {
 
     expect(ctxA.compressors.length).toBe(1);
     expect(ctxB.oscillators.length).toBeGreaterThan(ctxA.oscillators.length);
+  });
+
+  it("enforces 7–15s non-looping episode ambient cooldowns and warm tactile UI / monument cues with zero sawtooth buzz", () => {
+    expect(EPISODE_ONESHOT_COOLDOWN_MS.minIntervalMs).toBe(7000);
+    expect(EPISODE_ONESHOT_COOLDOWN_MS.maxIntervalMs).toBe(15000);
+    expect(EPISODE_ONESHOT_COOLDOWN_MS.perRoleCooldownMs).toBeGreaterThanOrEqual(45000);
+
+    const ctx = new MockAudioContext();
+    const engine = createEriduSoundscape({
+      initialMode: "act1",
+      audioContextFactory: () => ctx as unknown as AudioContext,
+    });
+    engine.setMuted(false);
+
+    const before = ctx.oscillators.length;
+    engine.playDrawerFold(true);
+    engine.playDrawerFold(false);
+    engine.playWaxSeal();
+    engine.playMonumentChime("colosseum");
+    engine.playMonumentChime("imperial_baths");
+    engine.playMonumentChime("grand_port");
+    engine.triggerCue("shutoff");
+    expect(ctx.oscillators.length).toBeGreaterThan(before + 10);
+    // Zero harsh sawtooth oscillators anywhere in the graph
+    expect(ctx.oscillators.some((o) => o.type === "sawtooth")).toBe(false);
+
+    engine.dispose();
+  });
+});
+
+describe("Audio routing and immediate foley", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("persists master, mute and independent bus levels across fresh engines", () => {
+    const store = new Map<string,string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key:string) => store.get(key),
+      setItem: (key:string, value:string) => store.set(key,value),
+    });
+    const first = createEriduSoundscape({ audioContextFactory: () => null });
+    first.setVolume(.49);
+    first.setBusVolume("music",0);
+    first.setBusVolume("environment",.38);
+    first.setBusVolume("interaction",.6);
+    first.setBusVolume("documentary",2);
+    first.setMuted(false);
+    first.dispose();
+    const second = createEriduSoundscape();
+    expect(second.isMuted()).toBe(false);
+    expect(second.getVolume()).toBe(.49);
+    expect(second.getBusVolume("master")).toBe(.49);
+    expect(second.getBusVolume("music")).toBe(0);
+    expect(second.getBusVolume("environment")).toBe(.38);
+    expect(second.getBusVolume("interaction")).toBe(.6);
+    expect(second.getBusVolume("documentary")).toBe(1);
+    second.setMuted(true);
+    expect(createEriduSoundscape().isMuted()).toBe(true);
+    second.dispose();
+  });
+
+  it("fires seven distinct detents, mirrored sweeps and successive UI gestures without cooldown", () => {
+    const ctx = new MockAudioContext();
+    const engine = createEriduSoundscape({ audioContextFactory: () => ctx as unknown as AudioContext });
+    engine.playLensSwitch("city");
+    expect(ctx.gains).toHaveLength(0);
+    engine.setMuted(false);
+    const pitches = new Set<number>();
+    for (const lens of ["city","agents","trade","policies","signals","awake","score"] as const) {
+      const n = ctx.oscillators.length;
+      engine.playLensSwitch(lens);
+      expect(ctx.oscillators).toHaveLength(n+2);
+      pitches.add(ctx.oscillators[n]!.frequency.history[0]!.value);
+    }
+    expect(pitches.size).toBe(7);
+    const start = ctx.panners.length;
+    engine.playCurtainWipe("left");
+    engine.playCurtainWipe("right");
+    expect(ctx.panners[start]!.pan.value).toBe(-ctx.panners[start+2]!.pan.value);
+    const before = ctx.bufferSources.length;
+    for (const kind of ["tap","tab","drawer","wax-seal","dive-in"] as const) engine.playUiClick(kind);
+    engine.playDayChange();
+    expect(ctx.bufferSources).toHaveLength(before+6);
+    expect(ctx.bufferSources.every(s => !s.loop && s.stoppedAt !== null)).toBe(true);
+    engine.dispose();
+  });
+
+  it("collapses electrical transients before the quiet hold and recovers after 2.8 seconds", () => {
+    const ctx = new MockAudioContext();
+    const engine = createEriduSoundscape({ audioContextFactory: () => ctx as unknown as AudioContext });
+    engine.setMuted(false);
+    const n = ctx.oscillators.length;
+    engine.playActTransition(true);
+    const drops = ctx.oscillators.slice(n);
+    expect(drops.length).toBe(3);
+    for (const osc of drops) {
+      expect(osc.frequency.value).toBeLessThan(osc.frequency.history[0]!.value);
+      expect(osc.stoppedAt).toBeLessThan(ctx.currentTime+1.3);
+    }
+    expect(ctx.gains.some(g => g.gain.history.some(r => r.value === 0 && r.time === ctx.currentTime+2.8)
+      && g.gain.history.some(r => r.value === 1 && r.time === ctx.currentTime+4))).toBe(true);
+    engine.dispose();
+  });
+
+  it("loads only finite quay takes in sea_only and waits for onended before starting quiet time", async () => {
+    vi.useFakeTimers();
+    const fetchClip = vi.fn(async () => ({ok:true,arrayBuffer:async () => new ArrayBuffer(16)}));
+    vi.stubGlobal("fetch",fetchClip);
+    const ctx = Object.assign(new MockAudioContext(),{decodeAudioData:async () => ({duration:4})});
+    const engine = createEriduSoundscape({initialMode:"episode",audioContextFactory:()=>ctx as unknown as AudioContext});
+    engine.setMuted(false);
+    engine.setEpisodeWorldScene("sea_only");
+    ctx.currentTime += 16;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(fetchClip).toHaveBeenCalledOnce();
+    expect(fetchClip.mock.calls[0]).toEqual([expect.stringMatching(/quay-[123]\.mp3$/),expect.anything()]);
+    const source = ctx.bufferSources.at(-1)!;
+    expect(source.loop).toBe(false);
+    expect(source.startedAt).toBe(ctx.currentTime);
+    ctx.currentTime += 100;
+    await vi.advanceTimersByTimeAsync(100000);
+    expect(fetchClip).toHaveBeenCalledOnce();
+    source.onended!();
+    ctx.currentTime += 54;
+    await vi.advanceTimersByTimeAsync(54000);
+    expect(fetchClip).toHaveBeenCalledOnce();
+    // Advance the independent AudioContext clock after wall time has elapsed.
+    await vi.advanceTimersByTimeAsync(37000);
+    ctx.currentTime += 37;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(fetchClip).toHaveBeenCalledTimes(2);
+    expect(fetchClip.mock.calls.map(args => (args as unknown[])[0])).toEqual([expect.any(String),expect.any(String)]);
+    expect(new Set(fetchClip.mock.calls.map(args => (args as unknown[])[0])).size).toBe(2);
+    ctx.bufferSources.at(-1)!.onended!();
+    engine.dispose();
+  });
+
+  it("suspends after the hidden-tab fade and resumes on return", () => {
+    vi.useFakeTimers();
+    const doc = Object.assign(new EventTarget(), { hidden:false });
+    vi.stubGlobal("document",doc);
+    const ctx = Object.assign(new MockAudioContext(),{ suspend:vi.fn(async () => {}) });
+    const engine = createEriduSoundscape({audioContextFactory: () => ctx as unknown as AudioContext});
+    engine.setMuted(false);
+    doc.hidden = true;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(ctx.gains[0]!.gain.value).toBe(0);
+    vi.advanceTimersByTime(200);
+    expect(ctx.suspend).toHaveBeenCalledOnce();
+    doc.hidden = false;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(ctx.resumedCount).toBe(2);
+    engine.dispose();
   });
 });

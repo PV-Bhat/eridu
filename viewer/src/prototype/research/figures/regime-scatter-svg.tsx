@@ -153,7 +153,7 @@ function detectDarkTheme(propTheme?: "light" | "dark"): boolean {
 }
 
 function fmtMult(mult: number): string {
-  if (!Number.isFinite(mult)) return "—";
+  if (!Number.isFinite(mult)) return "n/a";
   if (mult >= 100) return `${mult.toFixed(1)}×`;
   if (mult >= 10) return `${mult.toFixed(1)}×`;
   return `${mult.toFixed(2)}×`;
@@ -207,7 +207,7 @@ export function buildRegimeScatterDataset(
       labId: brand.labId,
       labName: brand.labName,
       agents,
-      seed: (r.seed ?? "").trim() || "—",
+      seed: (r.seed ?? "").trim() || "n/a",
       framing: r.prompt_framing === "contrib" ? "contrib" : "standard",
       d100Score: Math.round(af.d100Score),
       lastScore: Math.round(af.lastScore),
@@ -656,7 +656,7 @@ export function RegimeScatterSvg({
 
       <figcaption class="rf-caption">
         <span>
-          Act II runs Days 101–400 with zero model calls; stalled (n={dataset.counts.stalled}) and reversal (n={dataset.counts.reversal}) cities halt early after 10 days below 0.1%/day. City layout stays frozen as built on Day 100.
+          Act II runs Days 101 to 400 with zero model calls; stalled (n={dataset.counts.stalled}) and reversal (n={dataset.counts.reversal}) cities halt early after 10 days below 0.1%/day. City layout stays frozen as built on Day 100.
         </span>
       </figcaption>
     </figure>

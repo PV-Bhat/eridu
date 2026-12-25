@@ -336,7 +336,7 @@ function detectDarkTheme(propTheme?: "light" | "dark"): boolean {
 }
 
 function fmtMult(mult: number): string {
-  if (!Number.isFinite(mult)) return "—";
+  if (!Number.isFinite(mult)) return "n/a";
   if (mult >= 10) return `${mult.toFixed(1)}×`;
   return `${mult.toFixed(2)}×`;
 }
@@ -418,7 +418,7 @@ export function buildSleepEconomyDataset(
       labName: brand.labName,
       shape: brand.markerShape,
       agents,
-      seed: (r.seed ?? "").trim() || "—",
+      seed: (r.seed ?? "").trim() || "n/a",
       framing: r.prompt_framing === "contrib" ? "contrib" : "standard",
       totalWakes: recordedWakes,
       maxAgentDays,
@@ -730,7 +730,7 @@ export function SleepEconomyChart({
     dataset.topAmortized?.runId ?? "none"
   } (${dataset.topAmortized?.totalWakes ?? 0} wakes, ${
     dataset.topAmortized ? fmtStat(dataset.topAmortized.lastScore) : "0"
-  }, ${dataset.topAmortized ? fmtMult(dataset.topAmortized.multiple) : "—"}). Select any dot to open its city.`;
+  }, ${dataset.topAmortized ? fmtMult(dataset.topAmortized.multiple) : "n/a"}). Select any dot to open its city.`;
 
   const tooltipLeftPct = activePoint ? Math.min(72, Math.max(4, (activePoint.x / W) * 100)) : 50;
   const tooltipAlignRight = activePoint ? activePoint.x > W * 0.6 : false;
@@ -1097,7 +1097,7 @@ export function SleepEconomyChart({
 
       <figcaption class="rf-caption">
         <span>
-          Act I wake counts are committed model calls across Days 1–100; Act II runs Days 101–400 with zero model calls (city layout frozen as built on Day 100).
+          Act I wake counts are committed model calls across Days 1 to 100; Act II runs Days 101 to 400 with zero model calls (city layout frozen as built on Day 100).
         </span>
       </figcaption>
     </figure>

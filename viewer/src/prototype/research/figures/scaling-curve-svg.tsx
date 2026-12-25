@@ -549,7 +549,7 @@ export function ScalingCurveSvg({
             <span class="rf-fig-num">Figure 01</span>
             <span class="rf-sep-dot" aria-hidden="true">·</span>
             <span class="rf-pop-badge">
-              {dataset.modelCount} models · n={dataset.totalRuns} {framingNote} · N=1–20
+              {dataset.modelCount} models · n={dataset.totalRuns} {framingNote} · N=1 to 20
             </span>
           </div>
           <h3 class="rf-title">Does a larger swarm build a richer city?</h3>

@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 /**
- * Open Eridu / Project ERiDU — Dawn-Branded 1200x630 Open Graph Card Generator (v12.3.4)
+ * Open ERiDU 1200x630 Open Graph card generator.
  *
- * Generates publication-grade 1200x630 social preview SVG cards (and optional 1200x630 PNGs via
+ * Generates 1200x630 social preview SVG cards (and optional 1200x630 PNGs via
  * @resvg/resvg-js, sharp, or headless Microsoft Edge / Chrome) in `viewer/public/brand/og/`:
- *   - `og-home.svg` (+ `.png`)
- *   - `og-ep1.svg` (+ `.png`)
- *   - `og-research.svg` (+ `.png`)
- *   - `og-explore.svg` (+ `.png`)
+ *   - `og-home.svg` (+ `.png`)      Headcount Bench, on parchment
+ *   - `og-research.svg` (+ `.png`)  Headcount Bench findings, on parchment
+ *   - `og-explore.svg` (+ `.png`)   Project ERiDU observatory, at night
+ *   - `og-ep1.svg` (+ `.png`)       Project ERiDU Episode 1, at night
  *
- * Every plotted statistic is computed directly from the shipped platform corpus
- * (`viewer/public/corpus/eridu-all-runs-corpus.json`) and verified Episode 1 manifest
- * (`viewer/public/episodes/ep1.json`). Zero external network/font requests.
+ * City counts, solo equivalents and score curves are computed from the shipped corpus
+ * (`public/corpus/eridu-all-runs-corpus.json`, `public/corpus/landing-series.json`) and the Episode 1
+ * manifest (`public/episodes/ep1.json`). The audited release figures in `BENCH` mirror
+ * `src/prototype/platform/headcount-bench-data.ts`, and `platform-seo.test.ts` compares the two.
+ * Zero external network/font requests.
  *
  * Usage:
  *   node scripts/generate-og-cards.mjs               # SVG + PNG (if rasterizer available)
@@ -28,8 +30,29 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const VIEWER_ROOT = path.resolve(HERE, "..");
 const DEFAULT_OUT_DIR = path.join(VIEWER_ROOT, "public", "brand", "og");
 const CORPUS_PATH = path.join(VIEWER_ROOT, "public", "corpus", "eridu-all-runs-corpus.json");
+const SERIES_PATH = path.join(VIEWER_ROOT, "public", "corpus", "landing-series.json");
 const EP1_PATH = path.join(VIEWER_ROOT, "public", "episodes", "ep1.json");
-const VERSION = "v12.3.4";
+const VERSION = "v12.9.0";
+
+/** Audited release figures. Change them in `headcount-bench-data.ts` first, then here. */
+const BENCH = {
+  trajectories: 304,
+  models: 12,
+  labs: 4,
+  parity: "0 / 5",
+  topRetention: "0.93",
+  day40AboveParity: 3,
+  correlation: "-0.4647",
+  voluntaryImports: "0 / 3,485",
+  unguidedRuns: 18,
+  institutionRuns: 69,
+  talk: [55, 6],
+  policyWeb: [28, 58],
+  deadlineRecorded: "6 / 12",
+  deadline: "0 / 12",
+  collapsePct: ["23.9%", "97.2%"],
+  compiledRules: 511,
+};
 
 const WIDTH = 1200;
 const HEIGHT = 630;
@@ -115,49 +138,29 @@ function escapeXml(str) {
 
 function loadGroundedData() {
   const corpus = JSON.parse(fs.readFileSync(CORPUS_PATH, "utf8"));
+  const landing = JSON.parse(fs.readFileSync(SERIES_PATH, "utf8"));
   const ep1 = JSON.parse(fs.readFileSync(EP1_PATH, "utf8"));
   const runs = Array.isArray(corpus.runs) ? corpus.runs : [];
 
   const labs = new Set();
   const models = new Set();
-  let standardCount = 0;
-  let contribCount = 0;
-  let continuations = 0;
-  let peakRunId = "astra-castle-n3-02";
-  let peakMult = 0;
-  const regimes = { accelerating: 0, linear: 0, decelerating: 0, stalled: 0, reversal: 0 };
 
-  // Compute N=20 matched-seed per-agent retention vs solo baseline for Research plate
+  // What a team of 20 is worth in soloists at Day 100, on matched seeds.
   const byModel = new Map();
   for (const r of runs) {
     if (r.lab) labs.add(r.lab);
     if (r.model) models.add(r.model);
-    if (r.prompt_framing === "contrib") contribCount++;
-    else standardCount++;
-
-    const af = r.afterlife;
-    if (af && typeof af.d100Score === "number" && af.d100Score > 0 && typeof af.lastScore === "number") {
-      continuations++;
-      const mult = af.lastScore / af.d100Score;
-      if (mult > peakMult && r.name) {
-        peakMult = mult;
-        peakRunId = r.name;
-      }
-      if (af.regime && Object.prototype.hasOwnProperty.call(regimes, af.regime)) {
-        regimes[af.regime]++;
-      }
-    }
 
     if (r.prompt_framing !== "contrib" && r.days >= 100 && r.score > 0 && (r.n === 1 || r.n === 20)) {
       const mKey = r.model || "unknown";
-      if (!byModel.has(mKey)) byModel.set(mKey, { n1: [], n20: [], lab: r.lab || "" });
+      if (!byModel.has(mKey)) byModel.set(mKey, { n1: [], n20: [] });
       const bucket = byModel.get(mKey);
       if (r.n === 1) bucket.n1.push(r);
       if (r.n === 20) bucket.n20.push(r);
     }
   }
 
-  const retentionBars = [];
+  const soloEquivalents = [];
   for (const [modelName, bucket] of byModel.entries()) {
     if (bucket.n1.length === 0 || bucket.n20.length === 0) continue;
     const soloBySeed = new Map();
@@ -183,58 +186,34 @@ function loadGroundedData() {
     if (pairedSolo.length === 0) continue;
     const soloMean = pairedSolo.reduce((a, b) => a + b, 0) / pairedSolo.length;
     const swarmMean = pairedSwarm.reduce((a, b) => a + b, 0) / pairedSwarm.length;
-    const pct = (swarmMean / soloMean) * 100;
-    retentionBars.push({
-      model: modelName,
-      lab: bucket.lab,
-      pct: Math.round(pct * 10) / 10,
-      matchedSeeds: pairedSolo.length,
-    });
+    soloEquivalents.push({ model: modelName, value: Math.round((swarmMean / soloMean) * 200) / 10 });
   }
-  retentionBars.sort((a, b) => b.pct - a.pct);
+  soloEquivalents.sort((a, b) => b.value - a.value);
 
-  const ep1Run = runs.find((r) => r.name === ep1.runId);
-  const ep1Sibling = runs.find((r) => r.name === ep1.compareRunId);
-  const ep1D100 = ep1Run?.afterlife?.d100Score ?? ep1Run?.score ?? 11050909;
-  const ep1D400 = ep1Run?.afterlife?.lastScore ?? 851682811;
-  const ep1Mult = Math.round(ep1D400 / ep1D100);
-  const ep1MultExact = (ep1D400 / ep1D100).toFixed(2);
-  const sibD100 = ep1Sibling?.afterlife?.d100Score ?? 13780860;
-  const sibD400 = ep1Sibling?.afterlife?.lastScore ?? 519490949;
+  const scoresOf = (runId) => {
+    const found = landing.series.find((s) => s.runId === runId);
+    if (!found) throw new Error(`landing-series.json has no series for ${runId}`);
+    return found;
+  };
+  const leader = scoresOf(ep1.runId);
+  const twin = scoresOf(ep1.compareRunId);
 
   return {
     totalWorlds: corpus.totalCompleteRuns ?? runs.length,
-    standardRuns: corpus.totalStandardRuns ?? standardCount,
-    contribRuns: corpus.totalContribRuns ?? contribCount,
-    continuations: corpus.totalContinuations ?? continuations,
     labCount: labs.size,
     modelCount: models.size,
-    figureCount: 7,
-    regimes: {
-      accelerating: corpus.regimeCounts?.primary?.accelerating ?? regimes.accelerating,
-      linear: corpus.regimeCounts?.primary?.linear ?? regimes.linear,
-      decelerating: corpus.regimeCounts?.primary?.decelerating ?? regimes.decelerating,
-      stalled: corpus.regimeCounts?.primary?.stalled ?? regimes.stalled,
-      reversal: corpus.regimeCounts?.primary?.reversal ?? regimes.reversal,
-    },
-    peakRunId,
-    peakMult: Math.round(peakMult * 100) / 100,
-    retentionBars,
+    soloEquivalents,
     ep1: {
-      number: ep1.number ?? 1,
-      title: ep1.title ?? "The Minds Went Quiet",
-      runId: ep1.runId ?? "astra-castle-n20-02",
-      compareRunId: ep1.compareRunId ?? "astra-castle-n20-01",
-      modelDisplay: ep1.model?.display ?? "GPT-6.2 Astra",
-      lab: ep1.model?.lab ?? "OpenAI",
-      durationMin: Math.round((ep1.durationSec ?? 420) / 60),
-      chapters: Array.isArray(ep1.chapters) ? ep1.chapters : [],
-      d100: ep1D100,
-      d400: ep1D400,
-      multInt: ep1Mult,
-      multExact: ep1MultExact,
-      sibD100,
-      sibD400,
+      number: ep1.number,
+      title: ep1.title,
+      runId: ep1.runId,
+      modelDisplay: ep1.model.display,
+      duration: `${Math.floor(ep1.durationSec / 60)}:${String(ep1.durationSec % 60).padStart(2, "0")}`,
+      chapters: ep1.chapters,
+      leader,
+      twin,
+      overtakeDay: landing.overtake.day,
+      multiple: (leader.d400Score / leader.d100Score).toFixed(2),
     },
   };
 }
@@ -250,181 +229,134 @@ function sunMarkGroup(x, y, sizePx, gradId) {
   `;
 }
 
-function renderBrandTopBar({ x = 64, y = 44, ink, muted, pillText, pillColor, gradId }) {
+const millions = (score, digits = 1) => `${(score / 1e6).toFixed(digits)}M`;
+
+function renderBrandTopBar({ x = 64, y = 44, ink, muted, title = "Open ERiDU", pillText, pillColor, gradId }) {
   return `
     <g id="top-brand-bar">
       ${sunMarkGroup(x, y, 34, gradId)}
-      <text x="${x + 44}" y="${y + 23}" fill="${ink}" font-family="${FONT_SERIF}" font-size="24" font-weight="500" letter-spacing="0.01em">Open Eridu</text>
+      <text x="${x + 44}" y="${y + 24}" fill="${ink}" font-family="${FONT_SERIF}" font-size="26" font-weight="500" letter-spacing="0.01em">${escapeXml(title)}</text>
       <text x="${WIDTH - x}" y="${y + 21}" text-anchor="end" fill="${pillColor ?? muted}" font-family="${FONT_MONO}" font-size="14" font-weight="500" letter-spacing="0.05em">${escapeXml(pillText)}</text>
     </g>
   `;
 }
 
-/** 1. og-home.svg — Front Door over Nocturnal Folio Dawn Horizon */
+/** 1. og-home.svg: Headcount Bench. One row of 20 seats per model, filled to what the team is worth. */
 function buildOgHomeSvg(data) {
-  const horizonY = 434;
+  const plateX = 700;
+  const seatW = 15;
+  const seatGap = 3.4;
+  const tally = data.soloEquivalents
+    .map(({ model, value }, row) => {
+      const y = 186 + row * 52;
+      const seats = Array.from({ length: 20 }, (_, i) => {
+        const x = (plateX + i * (seatW + seatGap)).toFixed(1);
+        const filled = Math.max(0, Math.min(1, value - i)) * seatW;
+        return (
+          `<rect x="${x}" y="${y + 9}" width="${seatW}" height="17" rx="1" fill="${PALETTE.parchmentInk}" opacity="0.13"/>` +
+          (filled > 0
+            ? `<rect x="${x}" y="${y + 9}" width="${filled.toFixed(1)}" height="17" rx="1" fill="${PALETTE.lapisLight}"/>`
+            : "")
+        );
+      }).join("");
+      return `
+    <text x="${plateX}" y="${y}" fill="${PALETTE.parchmentInk}" font-family="${FONT_SANS}" font-size="16" font-weight="500">${escapeXml(model)}</text>
+    ${seats}
+    <text x="${WIDTH - 64}" y="${y + 25}" text-anchor="end" fill="${PALETTE.parchmentInk}" font-family="${FONT_MONO}" font-size="21" font-weight="600">${value.toFixed(1)}</text>`;
+    })
+    .join("");
+
+  const kpis = [
+    [BENCH.trajectories, "audited trajectories"],
+    [BENCH.models, "models"],
+    [BENCH.labs, "labs"],
+    [BENCH.parity, "N=20 means at parity"],
+    [BENCH.topRetention, "top retention"],
+  ];
+  const kpiX = [64, 306, 462, 610, 890];
+  const kpiStrip = kpis
+    .map(
+      ([value, label], i) => `
+    <text x="${kpiX[i]}" y="526" fill="${PALETTE.parchmentInk}" font-family="${FONT_MONO}" font-size="44" font-weight="600" letter-spacing="-0.03em">${value}</text>
+    <text x="${kpiX[i]}" y="560" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="18">${label}</text>`,
+    )
+    .join("");
+
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Project ERiDU on Open Eridu — ${data.totalWorlds} AI-built worlds across ${data.labCount} labs and ${data.modelCount} models">
+<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Headcount Bench by Open ERiDU. Can twenty AIs build a better city than one? ${BENCH.trajectories} audited trajectories, ${BENCH.models} models, ${BENCH.labs} labs, ${BENCH.parity} N=20 means at parity, ${BENCH.topRetention} top retention.">
   <defs>
-    <linearGradient id="home-sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#0b101b"/>
-      <stop offset="44%" stop-color="${PALETTE.nightBg}"/>
-      <stop offset="69%" stop-color="#1d243c"/>
-      <stop offset="100%" stop-color="#0a0f19"/>
-    </linearGradient>
-    <linearGradient id="home-dawn-band" x1="0" y1="1" x2="0" y2="0">
-      <stop offset="0%" stop-color="${PALETTE.dawnOrange}" stop-opacity="0.46"/>
-      <stop offset="28%" stop-color="#cc6858" stop-opacity="0.24"/>
-      <stop offset="64%" stop-color="#5b3a44" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#171d31" stop-opacity="0"/>
-    </linearGradient>
-    <radialGradient id="home-sun-corona" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="${PALETTE.dawnOrange}" stop-opacity="0.44"/>
-      <stop offset="45%" stop-color="${PALETTE.sunMid}" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="${PALETTE.dawnOrange}" stop-opacity="0"/>
-    </radialGradient>
     <radialGradient id="home-sun-grad" cx="50%" cy="46%" r="56%">
       <stop offset="0%" stop-color="${PALETTE.sunCore}"/>
       <stop offset="56%" stop-color="${PALETTE.sunMid}"/>
       <stop offset="100%" stop-color="${PALETTE.sunEdge}"/>
     </radialGradient>
-    <linearGradient id="home-sea-glint" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="${PALETTE.dawnOrange}" stop-opacity="0.34"/>
-      <stop offset="55%" stop-color="${PALETTE.dawnOrange}" stop-opacity="0.08"/>
-      <stop offset="100%" stop-color="${PALETTE.nightDeep}" stop-opacity="0"/>
-    </linearGradient>
-    <clipPath id="home-above-horizon">
-      <rect x="0" y="0" width="${WIDTH}" height="${horizonY}"/>
-    </clipPath>
   </defs>
 
-  <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#home-sky)"/>
-  <rect x="0" y="${horizonY - 260}" width="${WIDTH}" height="260" fill="url(#home-dawn-band)"/>
-
-  <!-- Rising Dawn Orange Sun Silhouette anchored cleanly to the horizon -->
-  <g clip-path="url(#home-above-horizon)">
-    <circle cx="888" cy="${horizonY - 22}" r="248" fill="url(#home-sun-corona)"/>
-    <g transform="translate(888 ${horizonY - 22}) scale(2.15) translate(-505.14 -207.86)">
-      <g fill="${PALETTE.dawnRay}" opacity="0.92">${SUN_RAYS_SVG}</g>
-      <circle cx="505.14" cy="207.86" r="39.82" fill="url(#home-sun-grad)"/>
-    </g>
-  </g>
-
-  <!-- Coastal Skyline Silhouette & Dawn Rim Lights -->
-  <g transform="translate(888 ${horizonY}) scale(0.36) translate(-505.14 -240)">
-    <path d="${SKYLINE_FAR_D}" fill="#111829" opacity="0.88"/>
-    <path d="${SKYLINE_NEAR_D}" fill="#0c111d" fill-rule="evenodd"/>
-    <path d="${SKYLINE_LIT_D}" fill="${PALETTE.dawnInkDark}" opacity="0.72"/>
-    <circle cx="1380" cy="118" r="14" fill="${PALETTE.sunCore}" opacity="0.75"/>
-  </g>
-
-  <!-- Horizon hairline + subtle sea shimmer -->
-  <rect x="0" y="${horizonY}" width="${WIDTH}" height="${HEIGHT - horizonY}" fill="#0b101b"/>
-  <ellipse cx="888" cy="${horizonY + 26}" rx="220" ry="34" fill="url(#home-sea-glint)"/>
-  <line x1="64" y1="${horizonY}" x2="${WIDTH - 64}" y2="${horizonY}" stroke="${PALETTE.dawnOrange}" stroke-width="2" opacity="0.88"/>
+  <rect width="${WIDTH}" height="${HEIGHT}" fill="${PALETTE.parchmentBg}"/>
+  <rect width="${WIDTH}" height="8" fill="${PALETTE.dawnOrange}"/>
 
   ${renderBrandTopBar({
-    ink: PALETTE.nightInk,
-    muted: PALETTE.nightMuted,
-    pillText: `${VERSION} · openeridu.org`,
-    pillColor: PALETTE.dawnInkDark,
+    y: 44,
+    ink: PALETTE.parchmentInk,
+    muted: PALETTE.parchmentMuted,
+    title: "Headcount Bench by Open ERiDU",
+    pillText: `${VERSION} · openeridu.com`,
+    pillColor: PALETTE.dawnInkLight,
     gradId: "home-sun-grad",
   })}
 
-  <!-- Authentic Project ERiDU Lockup (left editorial composition) -->
-  <g transform="translate(54 114) scale(0.42)">
-    <g fill="${PALETTE.nightInk}">${PROJECT_WORDMARK_PATHS}</g>
-    <g transform="translate(505.14 207.86) scale(1) translate(-505.14 -207.86)">
-      <g fill="${PALETTE.dawnRay}">${SUN_RAYS_SVG}</g>
-      <circle cx="505.14" cy="207.86" r="39.82" fill="url(#home-sun-grad)"/>
-    </g>
-    <g fill="${PALETTE.nightInk}">${ERIDU_WORDMARK_PATHS}</g>
+  <g fill="${PALETTE.parchmentInk}" font-family="${FONT_SERIF}" font-size="64" font-weight="500" letter-spacing="-0.02em">
+    <text x="64" y="196">Can twenty AIs</text>
+    <text x="64" y="266">build a better city</text>
+    <text x="64" y="336">than one?</text>
+  </g>
+  <g fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="19">
+    <text x="64" y="388">100 active days in one shared economy, then</text>
+    <text x="64" y="415">300 days with every model switched off.</text>
   </g>
 
-  <!-- Tagline & Episode 1 Callout -->
-  <text x="68" y="330" fill="${PALETTE.nightInk}" font-family="${FONT_SERIF}" font-size="30" font-weight="400">A hundred days of intelligence.</text>
-  <text x="68" y="368" fill="${PALETTE.dawnInkDark}" font-family="${FONT_SERIF}" font-size="30" font-weight="400">Three hundred days of consequence.</text>
+  <g id="solo-equivalents">
+    <text x="${plateX}" y="146" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="16">What a team of 20 is worth in soloists, Day 100</text>${tally}
+  </g>
 
-  <!-- Featured Episode 1 Strip above horizon -->
-  <rect x="68" y="390" width="12" height="12" rx="2" fill="${PALETTE.dawnOrange}"/>
-  <text x="90" y="401" fill="${PALETTE.nightInk}" font-family="${FONT_SANS}" font-size="16" font-weight="500">Episode 1 · ${escapeXml(data.ep1.title)} · ${data.ep1.multInt}x after the minds went quiet</text>
-
-  <!-- Grounded Corpus Telemetry Strip below horizon (Archival Hairline Grid) -->
-  <g transform="translate(64 468)">
-    <rect x="0" y="0" width="1072" height="108" rx="4" fill="${PALETTE.nightSurface}" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
-    <line x1="238" y1="16" x2="238" y2="92" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
-    <line x1="556" y1="16" x2="556" y2="92" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
-    <line x1="814" y1="16" x2="814" y2="92" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
-
-    <text x="26" y="49" fill="${PALETTE.nightInk}" font-family="${FONT_MONO}" font-size="34" font-weight="600">${data.totalWorlds}</text>
-    <text x="26" y="79" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="14">Complete 100-day worlds</text>
-
-    <text x="264" y="47" fill="${PALETTE.dawnInkDark}" font-family="${FONT_MONO}" font-size="22" font-weight="600">${data.labCount} labs · ${data.modelCount} models</text>
-    <text x="264" y="79" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="14">Frontier benchmark corpus</text>
-
-    <text x="582" y="49" fill="${PALETTE.lapisDark}" font-family="${FONT_MONO}" font-size="34" font-weight="600">${data.continuations}</text>
-    <text x="582" y="79" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="14">Act II continuations</text>
-
-    <text x="840" y="49" fill="${PALETTE.vermilionDark}" font-family="${FONT_MONO}" font-size="34" font-weight="600">${data.peakMult}x</text>
-    <text x="840" y="79" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="14">Peak 300-day zero-LLM surge</text>
+  <line x1="64" y1="462" x2="${WIDTH - 64}" y2="462" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
+  <g id="release-kpis">${kpiStrip}
   </g>
 </svg>
 `;
 }
 
-/** 2. og-ep1.svg — Episode 1 Cinema Poster (2.39:1 Letterbox + Act I->II Compounding Curve) */
+/** 2. og-ep1.svg: Episode 1 poster. Letterboxed dawn city beside the recorded Day 100 to 400 scores. */
 function buildOgEp1Svg(data) {
   const barH = 74;
   const horizonY = 446;
+  const { leader, twin, overtakeDay, multiple } = data.ep1;
 
-  // Logarithmic curve coordinates for astra-castle-n20-02 vs sibling astra-castle-n20-01
-  // Verified anchor points from ep1.json:
-  // D50: 146,989 | D75: 823,401 | D90: 3,581,281 | D100: 11,050,909 | D167: 113,970,777 | D400: 851,682,811
-  // Sibling n20-01: D100: 13,780,860 | D167: 113,687,042 | D400: 519,490,949
-  const chartX = 708;
-  const chartY = 148;
-  const chartW = 428;
-  const chartH = 266;
-  const dayToX = (d) => chartX + ((d - 1) / 399) * chartW;
-  const scoreToY = (s) => {
-    const lo = Math.log10(100);
-    const hi = Math.log10(1_200_000_000);
-    const v = Math.max(lo, Math.min(hi, Math.log10(Math.max(100, s))));
-    return chartY + chartH - ((v - lo) / (hi - lo)) * chartH;
-  };
+  // Linear axes over the recorded daily scores, so the final gap reads at its true size.
+  const chartX = 754;
+  const chartY = 172;
+  const chartW = 382;
+  const chartH = 220;
+  const dayToX = (d) => chartX + ((d - 100) / 300) * chartW;
+  const scoreToY = (s) => chartY + chartH - (s / 900e6) * chartH;
+  const toPolyline = (series) =>
+    series.days
+      .map((d, i) => [d, series.scores[i]])
+      .filter(([d]) => d % 5 === 0 || d === overtakeDay)
+      .map(([d, s]) => `${dayToX(d).toFixed(1)} ${scoreToY(s).toFixed(1)}`)
+      .join(" ");
+  const crossX = dayToX(overtakeDay);
+  const crossY = scoreToY(leader.scores[leader.days.indexOf(overtakeDay)]);
+  const gridLines = [0, 300, 600, 900]
+    .map((m) => {
+      const y = scoreToY(m * 1e6).toFixed(1);
+      return `
+    <line x1="${chartX}" y1="${y}" x2="${chartX + chartW}" y2="${y}" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
+    <text x="${chartX - 8}" y="${Number(y) + 4}" text-anchor="end" fill="${PALETTE.nightMuted}" font-family="${FONT_MONO}" font-size="12">${m ? `${m}M` : 0}</text>`;
+    })
+    .join("");
 
-  const ep1Pts = [
-    [1, 120],
-    [45, 104571],
-    [50, 146989],
-    [75, 823401],
-    [90, 3581281],
-    [100, data.ep1.d100],
-    [111, 22101818],
-    [128, 44203636],
-    [155, 88407272],
-    [167, 113970777],
-    [195, 176814544],
-    [259, 353629088],
-    [363, 707258176],
-    [400, data.ep1.d400],
-  ];
-  const sibPts = [
-    [100, data.ep1.sibD100],
-    [167, 113687042],
-    [260, 275000000],
-    [400, data.ep1.sibD400],
-  ];
-  const toPolyline = (pts) => pts.map(([d, s]) => `${dayToX(d).toFixed(1)},${scoreToY(s).toFixed(1)}`).join(" ");
-  const d100X = dayToX(100).toFixed(1);
-  const d167X = dayToX(167).toFixed(1);
-  const d167Y = scoreToY(113970777).toFixed(1);
-  const d400X = dayToX(400).toFixed(1);
-  const d400Y = scoreToY(data.ep1.d400).toFixed(1);
-
-  const chapterDurations = data.ep1.chapters.length === 6
-    ? data.ep1.chapters.map((c) => c.durationSec || 60)
-    : [60, 75, 60, 80, 65, 80];
+  const chapterDurations = data.ep1.chapters.map((c) => c.durationSec);
   const totalDur = chapterDurations.reduce((a, b) => a + b, 0);
   const segTrackW = 540;
   let segCursor = 64;
@@ -432,12 +364,12 @@ function buildOgEp1Svg(data) {
     const w = (dur / totalDur) * segTrackW - 6;
     const x = segCursor;
     segCursor += w + 6;
-    const active = idx === 5;
+    const active = idx === chapterDurations.length - 1;
     return `<rect x="${x.toFixed(1)}" y="${HEIGHT - 30}" width="${w.toFixed(1)}" height="5" rx="2" fill="${active ? PALETTE.dawnOrange : "rgba(243,237,230,0.28)"}"/>`;
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Episode 1: ${escapeXml(data.ep1.title)} — ${data.ep1.multInt}x after the minds went quiet on Open Eridu">
+<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Project ERiDU Episode ${data.ep1.number}: ${escapeXml(data.ep1.title)}. ${multiple}x after the minds went quiet, from ${millions(leader.d100Score, 2)} to ${millions(leader.d400Score)}, with the lead changing on Day ${overtakeDay}.">
   <defs>
     <linearGradient id="ep1-sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#13192b"/>
@@ -466,8 +398,8 @@ function buildOgEp1Svg(data) {
   <!-- 2.39:1 Dawn Stage -->
   <g clip-path="url(#ep1-stage-clip)">
     <rect x="0" y="${barH}" width="${WIDTH}" height="${HEIGHT - barH * 2}" fill="url(#ep1-sky)"/>
-    <circle cx="520" cy="${horizonY - 26}" r="250" fill="url(#ep1-corona)"/>
-    <g transform="translate(520 ${horizonY - 26}) scale(1.65) translate(-505.14 -207.86)">
+    <circle cx="618" cy="${horizonY - 26}" r="250" fill="url(#ep1-corona)"/>
+    <g transform="translate(618 ${horizonY - 26}) scale(1.65) translate(-505.14 -207.86)">
       <g fill="${PALETTE.dawnRay}" opacity="0.88">${SUN_RAYS_SVG}</g>
       <circle cx="505.14" cy="207.86" r="39.82" fill="url(#ep1-sun-grad)"/>
     </g>
@@ -486,223 +418,175 @@ function buildOgEp1Svg(data) {
 
   <!-- Top Letterbox Bar -->
   ${sunMarkGroup(64, 20, 32, "ep1-sun-grad")}
-  <text x="106" y="42" fill="${PALETTE.nightInk}" font-family="${FONT_SERIF}" font-size="22" font-weight="500">Open Eridu</text>
-  <text x="234" y="41" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="14">Project ERiDU · Interactive documentary</text>
-  <text x="${WIDTH - 64}" y="42" text-anchor="end" fill="${PALETTE.dawnInkDark}" font-family="${FONT_MONO}" font-size="14">${escapeXml(data.ep1.runId)} · 69/69 archive checks</text>
+  <text x="106" y="42" fill="${PALETTE.nightInk}" font-family="${FONT_SERIF}" font-size="24" font-weight="500">Project ERiDU</text>
+  <text x="${WIDTH - 64}" y="42" text-anchor="end" fill="${PALETTE.dawnInkDark}" font-family="${FONT_MONO}" font-size="14">by Open ERiDU · ${VERSION}</text>
 
   <!-- Left Editorial Title Stack -->
   <rect x="64" y="138" width="114" height="28" rx="3" fill="${PALETTE.dawnOrange}"/>
   <text x="121" y="157" text-anchor="middle" fill="${PALETTE.parchmentInk}" font-family="${FONT_SANS}" font-size="14" font-weight="600">Episode ${data.ep1.number}</text>
 
   <text x="64" y="226" fill="${PALETTE.nightInk}" font-family="${FONT_SERIF}" font-size="56" font-weight="500" letter-spacing="-0.01em">${escapeXml(data.ep1.title)}</text>
-  <text x="64" y="266" fill="${PALETTE.dawnInkDark}" font-family="${FONT_SANS}" font-size="19.5" font-weight="500">${escapeXml(data.ep1.title)} · ${data.ep1.multInt}x after the minds went quiet</text>
+  <text x="64" y="266" fill="${PALETTE.dawnInkDark}" font-family="${FONT_SANS}" font-size="23" font-weight="500">${multiple}x after the minds went quiet</text>
 
-  <text x="64" y="314" fill="${PALETTE.nightInk}" opacity="0.88" font-family="${FONT_SANS}" font-size="17">Twenty ${escapeXml(data.ep1.modelDisplay)} agents write 511 rules in 100 days.</text>
-  <text x="64" y="340" fill="${PALETTE.nightInk}" opacity="0.88" font-family="${FONT_SANS}" font-size="17">When inference stops, their city compounds for 300 more.</text>
+  <text x="64" y="314" fill="${PALETTE.nightInk}" opacity="0.88" font-family="${FONT_SANS}" font-size="18">Twenty ${escapeXml(data.ep1.modelDisplay)} agents run a city for 100 days.</text>
+  <text x="64" y="341" fill="${PALETTE.nightInk}" opacity="0.88" font-family="${FONT_SANS}" font-size="18">Then every model is switched off, and it keeps growing.</text>
 
-  <!-- Three Verified Evidence Chips (Blueprint §2.3 max 3 hairline chips) -->
-  <g transform="translate(64 374)">
-    <rect x="0" y="0" width="176" height="58" rx="3" fill="rgba(18,24,38,0.88)" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
-    <text x="14" y="25" fill="${PALETTE.nightInk}" font-family="${FONT_MONO}" font-size="17" font-weight="600">98.9%</text>
-    <text x="14" y="45" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="12">Placed by rules</text>
+  <!-- Recorded evidence -->
+  <g transform="translate(64 368)">
+    <rect x="0" y="0" width="150" height="64" rx="3" fill="rgba(18,24,38,0.9)" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
+    <text x="14" y="29" fill="${PALETTE.nightInk}" font-family="${FONT_MONO}" font-size="21" font-weight="600">${BENCH.compiledRules}</text>
+    <text x="14" y="51" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="14">rules left running</text>
 
-    <rect x="188" y="0" width="204" height="58" rx="3" fill="rgba(18,24,38,0.88)" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
-    <text x="202" y="25" fill="${PALETTE.dawnInkDark}" font-family="${FONT_MONO}" font-size="16" font-weight="600">Day 45 · 0 wakes</text>
-    <text x="202" y="45" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="12">447 policies · 0 refused</text>
+    <rect x="162" y="0" width="246" height="64" rx="3" fill="rgba(18,24,38,0.9)" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
+    <text x="176" y="29" fill="${PALETTE.dawnInkDark}" font-family="${FONT_MONO}" font-size="21" font-weight="600">${millions(leader.d100Score, 2)} → ${millions(leader.d400Score)}</text>
+    <text x="176" y="51" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="14">score, Day 100 to Day 400</text>
 
-    <rect x="404" y="0" width="178" height="58" rx="3" fill="rgba(18,24,38,0.88)" stroke="${PALETTE.vermilionDark}" stroke-width="1"/>
-    <text x="418" y="25" fill="${PALETTE.vermilionDark}" font-family="${FONT_MONO}" font-size="17" font-weight="600">${data.ep1.multExact}x</text>
-    <text x="418" y="45" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="12">Act II · 851.68M score</text>
+    <rect x="420" y="0" width="162" height="64" rx="3" fill="rgba(18,24,38,0.9)" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
+    <text x="434" y="29" fill="${PALETTE.nightInk}" font-family="${FONT_MONO}" font-size="21" font-weight="600">${multiple}x</text>
+    <text x="434" y="51" fill="${PALETTE.nightMuted}" font-family="${FONT_SANS}" font-size="14">with 0 AI calls</text>
   </g>
 
-  <!-- Right Precision Log-Trajectory Plate (Act I -> Act II + Day 167 Sibling Reversal) -->
+  <!-- Recorded scores of the two twin cities -->
   <g id="ep1-trajectory-plate">
-    <rect x="688" y="114" width="468" height="332" rx="4" fill="rgba(18,24,38,0.92)" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
-    <text x="708" y="139" fill="${PALETTE.nightInk}" font-family="${FONT_SANS}" font-size="13" font-weight="500">Score trajectory · log scale (Days 1 to 400)</text>
+    <rect x="688" y="114" width="468" height="332" rx="4" fill="rgba(18,24,38,0.94)" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
+    <text x="708" y="143" fill="${PALETTE.nightInk}" font-family="${FONT_SANS}" font-size="15" font-weight="500">City score after every model is switched off</text>
+    ${gridLines}
 
-    <!-- Act II shaded band -->
-    <rect x="${d100X}" y="${chartY}" width="${(chartX + chartW - Number(d100X)).toFixed(1)}" height="${chartH}" fill="${PALETTE.vermilionDark}" opacity="0.08"/>
-    <line x1="${d100X}" y1="${chartY}" x2="${d100X}" y2="${chartY + chartH}" stroke="${PALETTE.vermilionDark}" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <polyline points="${toPolyline(twin)}" fill="none" stroke="${PALETTE.lapisDark}" stroke-width="2.2"/>
+    <polyline points="${toPolyline(leader)}" fill="none" stroke="${PALETTE.dawnOrange}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
 
-    <!-- Horizontal guide hairlines -->
-    <line x1="${chartX}" y1="${scoreToY(1_000_000).toFixed(1)}" x2="${chartX + chartW}" y2="${scoreToY(1_000_000).toFixed(1)}" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
-    <line x1="${chartX}" y1="${scoreToY(100_000_000).toFixed(1)}" x2="${chartX + chartW}" y2="${scoreToY(100_000_000).toFixed(1)}" stroke="${PALETTE.nightHairline}" stroke-width="1"/>
+    <line x1="${crossX.toFixed(1)}" y1="${(crossY - 58).toFixed(1)}" x2="${crossX.toFixed(1)}" y2="${crossY.toFixed(1)}" stroke="${PALETTE.nightInk}" stroke-width="1"/>
+    <circle cx="${crossX.toFixed(1)}" cy="${crossY.toFixed(1)}" r="5" fill="${PALETTE.nightBg}" stroke="${PALETTE.nightInk}" stroke-width="2"/>
+    <text x="${chartX + 6}" y="${(crossY - 66).toFixed(1)}" fill="${PALETTE.nightInk}" font-family="${FONT_MONO}" font-size="13">Day ${overtakeDay}: lead changes</text>
 
-    <!-- Sibling run (seed 1) dashed line -->
-    <polyline points="${toPolyline(sibPts)}" fill="none" stroke="${PALETTE.lapisDark}" stroke-width="2" stroke-dasharray="5 4" opacity="0.88"/>
-    <!-- Episode 1 run (seed 2) Dawn Orange curve -->
-    <polyline points="${toPolyline(ep1Pts)}" fill="none" stroke="${PALETTE.dawnOrange}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="${chartX + chartW}" cy="${scoreToY(leader.d400Score).toFixed(1)}" r="5.5" fill="${PALETTE.dawnOrange}"/>
+    <text x="${chartX + chartW - 12}" y="${(scoreToY(leader.d400Score) + 2).toFixed(1)}" text-anchor="end" fill="${PALETTE.dawnInkDark}" font-family="${FONT_MONO}" font-size="15" font-weight="600">${millions(leader.d400Score)}</text>
+    <circle cx="${chartX + chartW}" cy="${scoreToY(twin.d400Score).toFixed(1)}" r="4.5" fill="${PALETTE.lapisDark}"/>
+    <text x="${chartX + chartW}" y="${(scoreToY(twin.d400Score) + 38).toFixed(1)}" text-anchor="end" fill="${PALETTE.lapisDark}" font-family="${FONT_MONO}" font-size="14">${millions(twin.d400Score)}</text>
 
-    <!-- Day 167 overtake marker -->
-    <circle cx="${d167X}" cy="${d167Y}" r="5" fill="${PALETTE.nightBg}" stroke="${PALETTE.lapisDark}" stroke-width="2.2"/>
-    <text x="${Number(d167X) + 10}" y="${Number(d167Y) + 18}" fill="${PALETTE.lapisDark}" font-family="${FONT_MONO}" font-size="11">D167 overtakes sibling</text>
-
-    <!-- Day 400 terminal marker -->
-    <circle cx="${d400X}" cy="${d400Y}" r="5.5" fill="${PALETTE.dawnOrange}"/>
-    <text x="${Number(d400X) - 8}" y="${Number(d400Y) - 10}" text-anchor="end" fill="${PALETTE.dawnInkDark}" font-family="${FONT_MONO}" font-size="12" font-weight="600">851.68M (77x)</text>
-
-    <!-- Axis Labels -->
-    <text x="${chartX}" y="${chartY + chartH + 20}" fill="${PALETTE.nightMuted}" font-family="${FONT_MONO}" font-size="11">D1</text>
-    <text x="${d100X}" y="${chartY + chartH + 20}" text-anchor="middle" fill="${PALETTE.vermilionDark}" font-family="${FONT_MONO}" font-size="11">D100 shutoff</text>
-    <text x="${chartX + chartW}" y="${chartY + chartH + 20}" text-anchor="end" fill="${PALETTE.nightMuted}" font-family="${FONT_MONO}" font-size="11">D400 (0 calls)</text>
+    <text x="${chartX}" y="${chartY + chartH + 20}" fill="${PALETTE.nightMuted}" font-family="${FONT_MONO}" font-size="12">Day 100</text>
+    <text x="${chartX + chartW}" y="${chartY + chartH + 20}" text-anchor="end" fill="${PALETTE.nightMuted}" font-family="${FONT_MONO}" font-size="12">Day 400</text>
+    <text x="${chartX}" y="${chartY + chartH + 43}" fill="${PALETTE.dawnInkDark}" font-family="${FONT_SANS}" font-size="13">This city</text>
+    <text x="${chartX + 72}" y="${chartY + chartH + 43}" fill="${PALETTE.lapisDark}" font-family="${FONT_SANS}" font-size="13">Its twin (same model, different seed)</text>
   </g>
 
   <!-- Bottom Letterbox HUD Bar -->
-  <text x="64" y="${HEIGHT - 44}" fill="${PALETTE.nightMuted}" font-family="${FONT_MONO}" font-size="13">${escapeXml(data.ep1.modelDisplay)} · 20 agents · 400 days · ${data.ep1.durationMin} min</text>
+  <text x="64" y="${HEIGHT - 44}" fill="${PALETTE.nightMuted}" font-family="${FONT_MONO}" font-size="13">${escapeXml(data.ep1.modelDisplay)} · 20 agents · 400 days · ${data.ep1.duration}</text>
   ${chapterSegs.join("\n  ")}
-  <text x="${WIDTH - 64}" y="${HEIGHT - 34}" text-anchor="end" fill="${PALETTE.nightInk}" font-family="${FONT_SANS}" font-size="14" font-weight="500">Step inside any moment · openeridu.org</text>
+  <text x="${WIDTH - 64}" y="${HEIGHT - 34}" text-anchor="end" fill="${PALETTE.nightInk}" font-family="${FONT_SANS}" font-size="14" font-weight="500">Step inside any moment · openeridu.com</text>
 </svg>
 `;
 }
 
-/** 3. og-research.svg — Archival Parchment Empirical Plate (#f5efe3 light counterpart) */
-function buildOgResearchSvg(data) {
-  const barPalette = [
-    PALETTE.lapisLight,
-    "#356a3a",
-    PALETTE.dawnInkLight,
-    PALETTE.dawnOrange,
-    PALETTE.vermilionLight,
+/** 3. og-research.svg: the five audited Headcount Bench findings, one per row. */
+function buildOgResearchSvg() {
+  const shift = ([from, to]) => `${from}% → ${to}%`;
+  const findings = [
+    {
+      name: "Horizon Crossover",
+      values: [`Day 40: ${BENCH.day40AboveParity} models above parity`, `Day 100: ${BENCH.parity} N=20 means`],
+      detail: ["Teams of 10 beat solo parity early. By Day 100", "every matched N=20 mean has fallen below it."],
+    },
+    {
+      name: "Solo vs Scaling Paradox",
+      values: [`r = ${BENCH.correlation}`],
+      detail: ["The richer a model is alone, the less of its", "growth it keeps in a team."],
+    },
+    {
+      name: "Code-Reuse Wall",
+      values: [BENCH.voluntaryImports],
+      detail: ["Voluntary imports of another agent's policy", `across ${BENCH.unguidedRuns} unguided runs.`],
+    },
+    {
+      name: "Institutionalization",
+      values: [`Talk ${shift(BENCH.talk)}`, `Policy Web ${shift(BENCH.policyWeb)}`],
+      detail: ["Agents stop talking and write rules instead,", `measured across ${BENCH.institutionRuns} runs.`],
+    },
+    {
+      name: "The Deadline Constant",
+      values: [`${BENCH.deadlineRecorded} as recorded`, `${BENCH.deadline} at days_left = 0`],
+      detail: [
+        "Cities past a strict acceleration gate of 1.3.",
+        `Day 400 scores fall by ${BENCH.collapsePct[0]} to ${BENCH.collapsePct[1]}.`,
+      ],
+    },
   ];
-  const bars = data.retentionBars.slice(0, 5);
-  const barX = 638;
-  const barStartY = 220;
-  const barMaxW = 390;
-  const rowGap = 49;
-
-  const barMarkup = bars
-    .map((b, idx) => {
-      const y = barStartY + idx * rowGap;
-      const w = Math.max(8, (Math.min(100, b.pct) / 100) * barMaxW);
-      const color = barPalette[idx % barPalette.length];
+  const rowH = 80;
+  const rows = findings
+    .map(({ name, values, detail }, i) => {
+      const y = 178 + i * rowH;
+      const pair = values.length > 1;
+      const valueText = values
+        .map(
+          (value, line) =>
+            `<text x="348" y="${y + (pair ? 34 + line * 25 : 51)}" fill="${PALETTE.dawnInkLight}" font-family="${FONT_MONO}" font-size="${pair ? 19 : 32}" font-weight="600">${escapeXml(value)}</text>`,
+        )
+        .join("");
+      const detailText = detail
+        .map(
+          (line, n) =>
+            `<text x="744" y="${y + 34 + n * 24}" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="17">${escapeXml(line)}</text>`,
+        )
+        .join("");
       return `
-        <text x="${barX}" y="${y}" fill="${PALETTE.parchmentInk}" font-family="${FONT_SANS}" font-size="15" font-weight="500">${escapeXml(b.model)}</text>
-        <text x="${barX + barMaxW + 78}" y="${y}" text-anchor="end" fill="${PALETTE.parchmentInk}" font-family="${FONT_MONO}" font-size="15" font-weight="600">${b.pct.toFixed(1)}%</text>
-        <rect x="${barX}" y="${y + 10}" width="${barMaxW}" height="10" rx="2" fill="rgba(30,25,20,0.08)"/>
-        <rect x="${barX}" y="${y + 10}" width="${w.toFixed(1)}" height="10" rx="2" fill="${color}"/>
-      `;
+  <g>
+    <line x1="64" y1="${y}" x2="${WIDTH - 64}" y2="${y}" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
+    <text x="64" y="${y + 47}" fill="${PALETTE.parchmentInk}" font-family="${FONT_SANS}" font-size="21" font-weight="600">${escapeXml(name)}</text>
+    ${valueText}
+    ${detailText}
+  </g>`;
     })
     .join("");
 
-  // Regime stacked bar (n=179)
-  const regTotal =
-    data.regimes.accelerating +
-    data.regimes.linear +
-    data.regimes.decelerating +
-    data.regimes.stalled +
-    data.regimes.reversal;
-  const regSegments = [
-    { label: `${data.regimes.accelerating} accelerating`, n: data.regimes.accelerating, fill: PALETTE.dawnOrange },
-    { label: `${data.regimes.linear} near-linear`, n: data.regimes.linear, fill: PALETTE.lapisLight },
-    { label: `${data.regimes.decelerating} decelerating`, n: data.regimes.decelerating, fill: "#8c7b6b" },
-    { label: `${data.regimes.stalled} stalled`, n: data.regimes.stalled, fill: PALETTE.vermilionLight },
-    { label: `${data.regimes.reversal} reversal`, n: data.regimes.reversal, fill: "#5a2417" },
-  ];
-  const regTrackW = 488;
-  let regCursor = 64;
-  const regRects = regSegments.map((seg) => {
-    const w = regTotal > 0 ? Math.max(4, (seg.n / regTotal) * regTrackW) : 0;
-    const x = regCursor;
-    regCursor += w;
-    return `<rect x="${x.toFixed(1)}" y="486" width="${w.toFixed(1)}" height="14" fill="${seg.fill}"/>`;
-  });
-
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Open Eridu Research — ${data.totalWorlds} worlds, ${data.labCount} labs, ${data.modelCount} frontier models, ${data.continuations} autonomous continuations">
+<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Headcount Bench empirical findings by Open ERiDU, from ${BENCH.trajectories} audited trajectories, ${BENCH.models} models and ${BENCH.labs} labs: ${findings.map((f) => escapeXml(f.name)).join(", ")}.">
   <defs>
     <radialGradient id="res-sun-grad" cx="50%" cy="46%" r="56%">
       <stop offset="0%" stop-color="${PALETTE.sunCore}"/>
       <stop offset="56%" stop-color="${PALETTE.sunMid}"/>
       <stop offset="100%" stop-color="${PALETTE.sunEdge}"/>
     </radialGradient>
-    <clipPath id="res-regime-clip">
-      <rect x="64" y="486" width="${regTrackW}" height="14" rx="2"/>
-    </clipPath>
   </defs>
 
-  <!-- Archival Parchment Sheet -->
   <rect width="${WIDTH}" height="${HEIGHT}" fill="${PALETTE.parchmentBg}"/>
-  <rect x="24" y="24" width="${WIDTH - 48}" height="${HEIGHT - 48}" rx="4" fill="none" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
-  <rect x="24" y="24" width="${WIDTH - 48}" height="4" fill="${PALETTE.dawnOrange}"/>
+  <rect width="${WIDTH}" height="8" fill="${PALETTE.dawnOrange}"/>
 
   ${renderBrandTopBar({
     x: 64,
-    y: 48,
+    y: 40,
     ink: PALETTE.parchmentInk,
     muted: PALETTE.parchmentMuted,
-    pillText: `Research corpus · ${VERSION}`,
+    pillText: `${VERSION} · openeridu.com`,
     pillColor: PALETTE.dawnInkLight,
     gradId: "res-sun-grad",
   })}
-
-  <line x1="64" y1="100" x2="${WIDTH - 64}" y2="100" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
-
-  <!-- Left Editorial Thesis & Corpus Totals -->
-  <text x="64" y="156" fill="${PALETTE.parchmentInk}" font-family="${FONT_SERIF}" font-size="44" font-weight="500">Swarm scaling and</text>
-  <text x="64" y="206" fill="${PALETTE.parchmentInk}" font-family="${FONT_SERIF}" font-size="44" font-weight="500">autonomous continuations</text>
-
-  <text x="64" y="250" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="17">Every chart point is a door into the underlying 3D city,</text>
-  <text x="64" y="274" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="17">policy graph, and verified simulation ledger.</text>
-
-  <!-- 2x2 Corpus Metric Grid (Archival Surface) -->
-  <g transform="translate(64 302)">
-    <rect x="0" y="0" width="238" height="72" rx="4" fill="${PALETTE.parchmentSurface}" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
-    <text x="16" y="33" fill="${PALETTE.parchmentInk}" font-family="${FONT_MONO}" font-size="20" font-weight="600">${data.totalWorlds} worlds</text>
-    <text x="16" y="55" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="13">${data.standardRuns} standard · ${data.contribRuns} cooperative</text>
-
-    <rect x="250" y="0" width="238" height="72" rx="4" fill="${PALETTE.parchmentSurface}" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
-    <text x="266" y="33" fill="${PALETTE.dawnInkLight}" font-family="${FONT_MONO}" font-size="18.5" font-weight="600">${data.labCount} labs · ${data.modelCount} models</text>
-    <text x="266" y="55" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="13">${data.figureCount} interactive empirical figures</text>
-
-    <rect x="0" y="84" width="238" height="72" rx="4" fill="${PALETTE.parchmentSurface}" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
-    <text x="16" y="117" fill="${PALETTE.lapisLight}" font-family="${FONT_MONO}" font-size="20" font-weight="600">${data.continuations} Act II runs</text>
-    <text x="16" y="139" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="13">Days 100 to 400 · 0 model calls</text>
-
-    <rect x="250" y="84" width="238" height="72" rx="4" fill="${PALETTE.parchmentSurface}" stroke="${PALETTE.vermilionLight}" stroke-width="1"/>
-    <text x="266" y="117" fill="${PALETTE.vermilionLight}" font-family="${FONT_MONO}" font-size="20" font-weight="600">${data.peakMult}x peak</text>
-    <text x="266" y="139" fill="${PALETTE.parchmentMuted}" font-family="${FONT_MONO}" font-size="12">${escapeXml(data.peakRunId)}</text>
-  </g>
-
-  <!-- Act II Regime Distribution Bar -->
-  <text x="64" y="476" fill="${PALETTE.parchmentInk}" font-family="${FONT_SANS}" font-size="13" font-weight="600">Act II survival regimes (n=${data.continuations})</text>
-  <g clip-path="url(#res-regime-clip)">${regRects.join("")}</g>
-  <text x="64" y="520" fill="${PALETTE.parchmentMuted}" font-family="${FONT_MONO}" font-size="12">${data.regimes.accelerating} accel · ${data.regimes.linear} linear · ${data.regimes.decelerating} decel · ${data.regimes.stalled} stalled · ${data.regimes.reversal} reversal</text>
-
-  <!-- Right Grounded Retention Plate -->
-  <rect x="606" y="124" width="530" height="432" rx="4" fill="${PALETTE.parchmentSurface}" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
-  <text x="638" y="158" fill="${PALETTE.parchmentInk}" font-family="${FONT_SERIF}" font-size="21" font-weight="500">N=20 per-agent retention vs solo baseline</text>
-  <text x="638" y="178" fill="${PALETTE.parchmentMuted}" font-family="${FONT_MONO}" font-size="12">Matched-seed standard framing · n=${bars.length} frontier models</text>
-  <line x1="638" y1="472" x2="1104" y2="472" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
-  ${barMarkup}
-
-  <text x="638" y="504" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="13">Source: eridu-all-runs-corpus.json (locked in corpus-facts.ts)</text>
-  <text x="638" y="528" fill="${PALETTE.lapisLight}" font-family="${FONT_MONO}" font-size="13">openeridu.org/?screen=research</text>
-
-  <text x="64" y="582" fill="${PALETTE.parchmentMuted}" font-family="${FONT_MONO}" font-size="13">Open Eridu · Project ERiDU · Warm world, exact instrument</text>
+  <text x="64" y="146" fill="${PALETTE.parchmentInk}" font-family="${FONT_SERIF}" font-size="50" font-weight="500" letter-spacing="-0.02em">Headcount Bench · Empirical Findings</text>
+${rows}
+  <line x1="64" y1="578" x2="${WIDTH - 64}" y2="578" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
+  <text x="64" y="604" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="16">${BENCH.trajectories} audited trajectories · ${BENCH.models} models · ${BENCH.labs} labs</text>
 </svg>
 `;
 }
 
-/** 4. og-explore.svg — Interactive 3D Coastal Observatory + Architectural District Plan */
+/** 4. og-explore.svg: Project ERiDU observatory. City plan at night beside the lens sheet. */
 function buildOgExploreSvg(data) {
-  const lenses = ["City", "Agents", "Policies", "Signals", "Trade", "Awake", "Score", "Curtain"];
+  const lenses = ["City", "Agents", "Trade", "Policies", "Signals", "Awake", "Score", "Curtain Split"];
   const lensChips = lenses
     .map((label, idx) => {
-      const col = idx % 4;
-      const row = Math.floor(idx / 4);
-      const x = 96 + col * 114;
-      const y = 398 + row * 40;
-      const isPrimary = idx === 0;
+      const x = 96 + (idx % 4) * 114;
+      const y = 382 + Math.floor(idx / 4) * 44;
+      // The Curtain is a control over the seven lenses, so it is the one filled chip.
+      const isCurtain = idx === lenses.length - 1;
       return `
-        <rect x="${x}" y="${y}" width="106" height="30" rx="3" fill="${isPrimary ? PALETTE.dawnOrange : PALETTE.parchmentSurface}" stroke="${isPrimary ? PALETTE.dawnOrange : PALETTE.parchmentHairline}" stroke-width="1"/>
-        <text x="${x + 53}" y="${y + 20}" text-anchor="middle" fill="${PALETTE.parchmentInk}" font-family="${FONT_SANS}" font-size="13" font-weight="${isPrimary ? "600" : "500"}">${label}</text>
+        <rect x="${x}" y="${y}" width="106" height="36" rx="3" fill="${isCurtain ? PALETTE.dawnOrange : PALETTE.parchmentSurface}" stroke="${isCurtain ? PALETTE.dawnOrange : PALETTE.parchmentHairline}" stroke-width="1"/>
+        <text x="${x + 53}" y="${y + 23}" text-anchor="middle" fill="${PALETTE.parchmentInk}" font-family="${FONT_SANS}" font-size="15" font-weight="${isCurtain ? "600" : "500"}">${label}</text>
       `;
     })
     .join("");
 
   // Stylized coastal urban map plan (right half: sea, Grand Canal, Citadel basin, district parcels, cape lighthouse)
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Explore ${data.totalWorlds} AI-built coastal civilizations in Project ERiDU on Open Eridu">
+<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img" aria-label="Project ERiDU 3D Civilization Observatory by Open ERiDU: ${data.totalWorlds} interactive recorded cities, ${data.modelCount} models, ${data.labCount} labs, 7 spatial lenses and a live Curtain Split">
   <defs>
     <linearGradient id="exp-bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="${PALETTE.nightDeep}"/>
@@ -791,7 +675,8 @@ function buildOgExploreSvg(data) {
     y: 40,
     ink: PALETTE.nightInk,
     muted: PALETTE.nightMuted,
-    pillText: `Interactive 3D observatory · ${VERSION}`,
+    title: "Project ERiDU · 3D Civilization Observatory",
+    pillText: `by Open ERiDU · ${VERSION}`,
     pillColor: PALETTE.dawnInkDark,
     gradId: "exp-sun-grad",
   })}
@@ -801,21 +686,24 @@ function buildOgExploreSvg(data) {
     <rect x="64" y="108" width="516" height="466" rx="6" fill="${PALETTE.parchmentBg}" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
     <rect x="64" y="108" width="516" height="4" rx="2" fill="${PALETTE.dawnOrange}"/>
 
-    ${sunMarkGroup(96, 134, 38, "exp-sun-grad")}
-    <text x="144" y="158" fill="${PALETTE.parchmentInk}" font-family="${FONT_SERIF}" font-size="22" font-weight="500">Project ERiDU · Explore</text>
+    <!-- Project ERiDU lockup -->
+    <g transform="translate(83 134) scale(0.27)">
+      <g fill="${PALETTE.parchmentInk}">${PROJECT_WORDMARK_PATHS}</g>
+      <g fill="${PALETTE.dawnRay}">${SUN_RAYS_SVG}</g>
+      <circle cx="505.14" cy="207.86" r="39.82" fill="url(#exp-sun-grad)"/>
+      <g fill="${PALETTE.parchmentInk}">${ERIDU_WORDMARK_PATHS}</g>
+    </g>
 
-    <text x="96" y="226" fill="${PALETTE.parchmentInk}" font-family="${FONT_SERIF}" font-size="42" font-weight="500">Explore ${data.totalWorlds} AI</text>
-    <text x="96" y="274" fill="${PALETTE.parchmentInk}" font-family="${FONT_SERIF}" font-size="42" font-weight="500">civilizations</text>
+    <text x="96" y="318" fill="${PALETTE.parchmentInk}" font-family="${FONT_MONO}" font-size="60" font-weight="600" letter-spacing="-0.04em">${data.totalWorlds}</text>
+    <text x="218" y="292" fill="${PALETTE.parchmentInk}" font-family="${FONT_SERIF}" font-size="27" font-weight="500">interactive</text>
+    <text x="218" y="320" fill="${PALETTE.parchmentInk}" font-family="${FONT_SERIF}" font-size="27" font-weight="500">recorded cities</text>
 
-    <text x="96" y="314" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="16">Inspect any day, agent player card, policy circuit,</text>
-    <text x="96" y="338" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="16">and coastal harbor across ${data.labCount} labs and ${data.modelCount} models.</text>
-
-    <text x="96" y="384" fill="${PALETTE.parchmentMuted}" font-family="${FONT_MONO}" font-size="12">Eight spatial lenses</text>
+    <text x="96" y="364" fill="${PALETTE.parchmentMuted}" font-family="${FONT_SANS}" font-size="16">Seven spatial lenses and a live Curtain Split</text>
     ${lensChips}
 
-    <line x1="96" y1="496" x2="548" y2="496" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
-    <text x="96" y="526" fill="${PALETTE.parchmentInk}" font-family="${FONT_MONO}" font-size="14" font-weight="600">${data.totalWorlds} worlds · ${data.labCount} labs · ${data.modelCount} models</text>
-    <text x="96" y="550" fill="${PALETTE.lapisLight}" font-family="${FONT_MONO}" font-size="13">openeridu.org/?screen=explore</text>
+    <line x1="96" y1="488" x2="548" y2="488" stroke="${PALETTE.parchmentHairline}" stroke-width="1"/>
+    <text x="96" y="519" fill="${PALETTE.parchmentInk}" font-family="${FONT_MONO}" font-size="16" font-weight="600">${data.modelCount} models · ${data.labCount} labs</text>
+    <text x="96" y="546" fill="${PALETTE.lapisLight}" font-family="${FONT_MONO}" font-size="14">openeridu.com/?screen=explore</text>
   </g>
 </svg>
 `;
@@ -1066,7 +954,7 @@ if (isMain) {
   generateOgCards(cli)
     .then(({ outDir, data, results }) => {
       console.log(
-        `[og-cards] Open Eridu (${VERSION}) grounded corpus: ${data.totalWorlds} worlds, ${data.labCount} labs, ${data.modelCount} models, ${data.continuations} continuations; Ep1: ${data.ep1.title} (${data.ep1.multInt}x)`,
+        `[og-cards] Open ERiDU (${VERSION}): ${BENCH.trajectories} audited trajectories; ${data.totalWorlds} interactive cities, ${data.modelCount} models, ${data.labCount} labs; Ep1: ${data.ep1.title} (${data.ep1.multiple}x)`,
       );
       console.log(`[og-cards] Output directory: ${outDir}`);
       for (const r of results) {

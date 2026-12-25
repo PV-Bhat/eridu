@@ -61,7 +61,7 @@
   line-height: 1.38;
 }
 
-.rdv-close-btn {
+.rdv-card button.rdv-close-btn {
   appearance: none;
   flex: none;
   display: inline-flex;
@@ -81,7 +81,7 @@
   transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas), background-color 120ms var(--ease-atlas);
 }
 
-.rdv-close-btn:hover {
+.rdv-card button.rdv-close-btn:hover {
   color: var(--ink);
   border-color: var(--border-strong);
   background: var(--bg);
@@ -104,7 +104,7 @@
   gap: 6px;
 }
 
-.rdv-preset-tab {
+.rdv-card button.rdv-preset-tab {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -123,12 +123,12 @@
   transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
 }
 
-.rdv-preset-tab:hover {
+.rdv-card button.rdv-preset-tab:hover {
   color: var(--ink);
   border-color: var(--border-strong);
 }
 
-.rdv-preset-tab.is-active {
+.rdv-card button.rdv-preset-tab.is-active {
   color: var(--ink);
   border-color: var(--lapis);
   box-shadow: inset 0 -2px 0 var(--dawn-orange);
@@ -208,7 +208,7 @@
   outline: none;
 }
 
-.rdv-swap-btn {
+.rdv-card button.rdv-swap-btn {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -225,7 +225,7 @@
   transition: color 120ms var(--ease-atlas), border-color 120ms var(--ease-atlas);
 }
 
-.rdv-swap-btn:hover {
+.rdv-card button.rdv-swap-btn:hover {
   color: var(--lapis);
   border-color: var(--border-strong);
 }
@@ -306,7 +306,7 @@
 }
 
 /* The ONE Dawn Orange primary fill button per screen (DESIGN.md: dark ink on Dawn Orange in both themes) */
-.rdv-primary-cta {
+.rdv-card button.rdv-primary-cta {
   appearance: none;
   display: inline-flex;
   flex-direction: column;
@@ -329,7 +329,7 @@
   transition: filter 120ms var(--ease-atlas);
 }
 
-.rdv-primary-cta:hover {
+.rdv-card button.rdv-primary-cta:hover {
   filter: brightness(1.06);
 }
 
@@ -410,11 +410,12 @@
   background: var(--surface);
 }
 
-.rdv-scale-btn {
+.rdv-card button.rdv-scale-btn {
   appearance: none;
   min-height: 24px;
   padding: 0 9px;
   border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--muted-foreground);
   font-family: var(--font-sans);
@@ -424,11 +425,11 @@
   cursor: pointer;
 }
 
-.rdv-scale-btn + .rdv-scale-btn {
+.rdv-card button.rdv-scale-btn + button.rdv-scale-btn {
   border-left: 1px solid var(--hairline);
 }
 
-.rdv-scale-btn.is-active {
+.rdv-card button.rdv-scale-btn.is-active {
   background: var(--bg);
   color: var(--ink);
   font-weight: 600;
@@ -611,7 +612,7 @@
   gap: 6px;
 }
 
-.rdv-milestone-btn {
+.rdv-card button.rdv-milestone-btn {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -630,16 +631,16 @@
   transition: border-color 120ms var(--ease-atlas), color 120ms var(--ease-atlas);
 }
 
-.rdv-milestone-btn:hover {
+.rdv-card button.rdv-milestone-btn:hover {
   border-color: var(--lapis);
   color: var(--lapis);
 }
 
-.rdv-milestone-btn--act2 {
+.rdv-card button.rdv-milestone-btn--act2 {
   border-color: color-mix(in srgb, var(--vermilion) 45%, var(--hairline));
 }
 
-.rdv-milestone-btn--act2:hover {
+.rdv-card button.rdv-milestone-btn--act2:hover {
   border-color: var(--vermilion);
   color: var(--vermilion);
 }
@@ -727,7 +728,7 @@
   text-align: right;
 }
 
-.rdv-row-door {
+.rdv-card button.rdv-row-door {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -743,18 +744,55 @@
   cursor: pointer;
 }
 
-.rdv-row-door:hover {
+.rdv-card button.rdv-row-door:hover {
   color: var(--lapis);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.rdv-row-door--act2 {
+.rdv-card button.rdv-row-door--act2 {
   color: var(--vermilion);
 }
 
-.rdv-row-door--act2:hover {
+.rdv-card button.rdv-row-door--act2:hover {
   color: var(--vermilion);
+}
+
+/* Research notebook 50% pane layout — avoid clipping select labels & verdict stats */
+.research-desk .rdv-selectors {
+  grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.research-desk .rdv-select-field {
+  padding: 0 7px;
+  gap: 5px;
+}
+
+.research-desk .rdv-select {
+  font-size: 10.5px;
+}
+
+.research-desk .rdv-card button.rdv-swap-btn {
+  width: 30px;
+}
+
+.research-desk .rdv-verdict {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.research-desk .rdv-verdict-action {
+  grid-column: 1 / -1;
+  border-left: 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.research-desk .rdv-card button.rdv-primary-cta {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .rdv-cell-sub {
@@ -779,28 +817,40 @@
 /* ───────────────────── Narrow Viewports ───────────────────── */
 
 @media (max-width: 679px) {
-  .rdv-selectors {
+  .rdv-selectors,
+  .research-desk .rdv-selectors {
     grid-template-columns: 1fr;
   }
 
-  .rdv-swap-btn {
+  .rdv-swap-btn,
+  .research-desk .rdv-card button.rdv-swap-btn {
     width: 100%;
     height: 36px;
   }
 
-  .rdv-verdict {
+  .research-desk .rdv-select {
+    font-size: 11.5px;
+  }
+
+  .rdv-verdict,
+  .research-desk .rdv-verdict {
     grid-template-columns: 1fr;
   }
 
   .rdv-verdict-cell + .rdv-verdict-cell,
-  .rdv-verdict-action {
+  .rdv-verdict-action,
+  .research-desk .rdv-verdict-cell + .rdv-verdict-cell,
+  .research-desk .rdv-verdict-action {
     border-left: 0;
     border-top: 1px solid var(--hairline);
   }
 
-  .rdv-primary-cta {
+  .rdv-card button.rdv-primary-cta,
+  .research-desk .rdv-card button.rdv-primary-cta {
     width: 100%;
     min-height: 44px;
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .rdv-preset-tab,

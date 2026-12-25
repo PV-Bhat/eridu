@@ -10,7 +10,16 @@ import { EastScopeBar } from "../east-scope";
 import { createLazyModal } from "../kit/lazy-modal";
 import { TabsList, TabsTrigger } from "../primitives";
 import { LevelProgressionTrack } from "./level-track";
+import { lazy, Suspense } from "preact/compat";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { LiveGameSnapshot } from "../../live/live-client";
+
+const LazyDecreeDesk = lazy(() =>
+  import("../../live/decree-desk").then((m) => ({ default: m.DecreeDesk })),
+);
+const LazyDecreeHistoryList = lazy(() =>
+  import("../../live/decree-desk").then((m) => ({ default: m.DecreeHistoryList })),
+);
 
 import type { AgentWakeTracePanel as AgentWakeTracePanelType } from "../../wake-trace";
 const AgentWakeTracePanel = createLazyModal<Parameters<typeof AgentWakeTracePanelType>[0]>(
@@ -158,6 +167,7 @@ export function AgentInspectorDrawer({
   onSwitchToAllAgents,
   onCollapse,
   onClose,
+  liveGame = null,
 }: {
   agent: AgentDistrictData;
   frame: ResearchDayFrame;
@@ -184,6 +194,11 @@ export function AgentInspectorDrawer({
   onCollapse?: () => void;
   onClose: () => void;
   act2: boolean;
+  liveGame?: {
+    game: LiveGameSnapshot;
+    sessionToken: string | null;
+    onDecreeChanged: () => void;
+  } | null;
 }) {
   const [folioTab, setFolioTab] = useState<EastFolioTab>(() => mapLegacyCardTabToFolio(initialTab));
   const [rawActionsOpen, setRawActionsOpen] = useState<boolean>(() => initialTab === "actions");
@@ -311,6 +326,21 @@ export function AgentInspectorDrawer({
         }}
         onFolio={() => setExpanded((v) => !v)} />
 
+      {liveGame && (
+        <Suspense fallback={null}>
+          <LazyDecreeDesk
+            seat={agent.seat}
+            nickname={agentIdentity?.nickname ?? agent.displayName}
+            game={liveGame.game}
+            sessionToken={liveGame.sessionToken}
+            seatNicknames={
+              new Map(frame.agents.map((a) => [a.seat, identityMap.get(a.seat)?.nickname ?? a.displayName]))
+            }
+            onDecreeChanged={liveGame.onDecreeChanged}
+          />
+        </Suspense>
+      )}
+
       {/* 4. Crisp 4-Tab Underline Navigation (shadcn TabsList — ZERO bordered pill boxes) */}
       <TabsList label="Citizen folio sections" className="ef-tabs">
         <TabsTrigger active={folioTab === "activity"} onClick={() => setFolioTab("activity")}>
@@ -423,6 +453,17 @@ export function AgentInspectorDrawer({
       {/* TAB 2: MESSAGES (Pinned Public Board Statement + Day-Grouped Messages) */}
       {folioTab === "messages" && (
         <section class="obs-rpg-body talk-tab" aria-label="Citizen Messages and Board">
+          {liveGame && (
+            <Suspense fallback={null}>
+              <LazyDecreeHistoryList
+                seat={agent.seat}
+                gameId={liveGame.game.game_id}
+                sessionToken={liveGame.sessionToken}
+                decrees={liveGame.game.decrees}
+                onChanged={liveGame.onDecreeChanged}
+              />
+            </Suspense>
+          )}
           {boardPost && boardPost.text.trim() && (
             <div
               ref={boardPostRef}

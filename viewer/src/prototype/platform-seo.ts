@@ -1,5 +1,6 @@
+import { PROJECT_ERIDU_VERSION } from "./brand-intro";
 /**
- * Open Eridu / Project ERiDU — Standalone Website Metadata, Open Graph & JSON-LD Resolver (v12.8.0)
+ * Open Eridu / Project ERiDU · Standalone Website Metadata, Open Graph & JSON-LD Resolver (v12.9.0)
  *
  * Pure, DOM-optional metadata engine resolving exact `<title>`, `<meta name="description">`,
  * Open Graph (`og:*`), Twitter Card (`twitter:*`), canonical `<link>`, and Schema.org JSON-LD
@@ -14,18 +15,29 @@
  * canonical link, OG image URL, Twitter image URL, and JSON-LD reference to an absolute HTTP(S) URL.
  *
  * Brand & creative compliance (Owner Dawn Override #423 + Blueprint §0):
- *   - Platform: `Open Eridu` · Experience: `Project ERiDU` (never merged spellings)
+ *   - Lab: `Open ERiDU` · Open 3D environment: `Project ERiDU` · Evaluation suite: `Headcount Bench` (never merged spellings)
+ *   - Emitted copy never contains em or en dashes
  *   - Lighting & copy: strictly Dawn (never Dusk)
  *   - Palette: Dawn Orange `#f08a45`, Archival Parchment `#f5efe3`, Nocturnal Folio `#121826`
  */
 
 import { CORPUS_FACTS, formatAct2TradeNotice, type CorpusFacts } from "./corpus-facts";
+import {
+  BENCHMARK_DATA_DATE,
+  BENCHMARK_NAME,
+  BENCHMARK_QUESTION,
+  COORDINATION_EVIDENCE,
+  HEADCOUNT_TOTALS,
+  RESEARCH_FIELDS,
+  headcountFaq,
+} from "./platform/headcount-bench-data";
+import { getFindingById } from "./research/findings-catalog";
 import { buildShareLinkUrl, parseShareLinkUrl, type ShareLinkState, type ShareScreenId } from "./share-link";
 import type { InfoView } from "./types";
 
-export const PLATFORM_NAME = "Open Eridu" as const;
+export const PLATFORM_NAME = "Open ERiDU" as const;
 export const EXPERIENCE_NAME = "Project ERiDU" as const;
-export const PLATFORM_VERSION = "v12.8.0" as const;
+export const PLATFORM_VERSION = PROJECT_ERIDU_VERSION;
 export const DEFAULT_SITE_URL = "https://openeridu.com" as const;
 export const PLATFORM_TAGLINE = "A hundred days of intelligence. Three hundred days of consequence." as const;
 
@@ -113,6 +125,8 @@ export interface PlatformSeoRouteInput {
   runMeta?: ExploreRunSeoMeta;
   /** Optional Research figure chapter index (0..6). */
   figure?: number | null;
+  /** Optional Research finding identifier (e.g. `overtake`). */
+  finding?: string | null;
   /** Optional Research model filter (e.g. `GPT-6.2 Astra`). */
   model?: string | null;
   /** Optional Studio tool identifier. */
@@ -128,7 +142,7 @@ export interface PlatformSeoOptions {
   corpus?: CorpusFacts;
   /** Optional live episode catalog overrides (merges on top of built-in Episode 1/2/3 entries). */
   episodes?: Readonly<Record<number, EpisodeSeoEntry>>;
-  /** Optional release version string (defaults to `v12.8.0`). */
+  /** Optional release version string (defaults to `v12.9.0`). */
   version?: string;
 }
 
@@ -274,14 +288,14 @@ export const EPISODE_SEO_CATALOG: Readonly<Record<number, EpisodeSeoEntry>> = {
     lab: "OpenAI",
     agentCount: 20,
     totalDays: 400,
-    durationSec: 400,
+    durationSec: 168,
     ogCard: "ep1",
     ogImageAlt:
-      "Episode 1: The Minds Went Quiet — Dawn Orange rising sun over coastal Project ERiDU civilization on Open Eridu",
+      "Episode 1: The Minds Went Quiet · Dawn Orange rising sun over coastal Project ERiDU civilization on Open ERiDU",
     status: "playable",
     chapters: [
       { index: 1, id: "ch1-twenty-copies", title: "Twenty copies", act: 1, days: [1, 2] },
-      { index: 2, id: "ch2-they-write-rules", title: "They write rules", act: 1, days: [7, 29] },
+      { index: 2, id: "ch2-they-write-rules", title: "They write autopilot rules", act: 1, days: [7, 29] },
       { index: 3, id: "ch3-five-buildings-eleven-days", title: "Five buildings in eleven days", act: 1, days: [33, 43] },
       { index: 4, id: "ch4-the-day-nobody-woke", title: "The day nobody woke", act: 1, days: [44, 46] },
       { index: 5, id: "ch5-lights-out", title: "Lights out", act: 1, days: [96, 100] },
@@ -304,7 +318,7 @@ export const EPISODE_SEO_CATALOG: Readonly<Record<number, EpisodeSeoEntry>> = {
     durationSec: 360,
     ogCard: "ep1",
     ogImageAlt:
-      "Episode 2: The City That Slept — 189.33x autonomous Act II continuation in Project ERiDU on Open Eridu",
+      "Episode 2: The City That Slept · 189.33x autonomous Act II continuation in Project ERiDU on Open ERiDU",
     status: "verified_script",
   },
   3: {
@@ -323,7 +337,7 @@ export const EPISODE_SEO_CATALOG: Readonly<Record<number, EpisodeSeoEntry>> = {
     durationSec: 360,
     ogCard: "research",
     ogImageAlt:
-      "Episode 3: When the Machine Stops — Act II stall and reversal analysis in Project ERiDU on Open Eridu",
+      "Episode 3: When the Machine Stops · Act II stall and reversal analysis in Project ERiDU on Open ERiDU",
     status: "verified_script",
   },
 };
@@ -333,6 +347,18 @@ const OG_CARD_STEMS: Readonly<Record<OgCardKey, string>> = {
   ep1: "og-ep1",
   research: "og-research",
   explore: "og-explore",
+};
+
+/** Findings that failed re-audit. Their URLs carry no claim and canonicalize to the Research index. */
+const WITHDRAWN_FINDING_IDS: ReadonlySet<string> = new Set(["talk-trade"]);
+
+/** Descriptions for findings whose catalog metric predates the current audited count. */
+const FINDING_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  imports:
+    `Voluntary foreign policy imports: ${COORDINATION_EVIDENCE.reuse.voluntaryImports} of ` +
+    `${COORDINATION_EVIDENCE.reuse.voluntaryDenominator.toLocaleString("en-US")} across ` +
+    `${COORDINATION_EVIDENCE.reuse.unguidedRuns} unguided runs, with ${COORDINATION_EVIDENCE.reuse.inspections} inspections. ` +
+    `Blind grafting destroyed wealth in ${COORDINATION_EVIDENCE.reuse.graftNegativePct}% of cases. ${BENCHMARK_NAME} by ${PLATFORM_NAME}.`,
 };
 
 const VALID_LENSES = new Set<string>(Object.keys(LENS_LABELS));
@@ -557,8 +583,8 @@ export function resolvePlatformSeo(
     const ogImage = resolveOgCardUrl(siteUrl, ep.ogCard, imageFormat);
     const chapterPrefix = chapter ? `Ch. ${chapter.index}: ${chapter.title} · ` : chNum ? `Ch. ${chNum} · ` : "";
     const title = chapter
-      ? `Episode ${ep.number}, Ch. ${chapter.index}: ${chapter.title} — ${ep.title} | ${EXPERIENCE_NAME}`
-      : `Episode ${ep.number}: ${ep.title} — ${EXPERIENCE_NAME} | ${PLATFORM_NAME}`;
+      ? `Episode ${ep.number}, Ch. ${chapter.index}: ${chapter.title} · ${ep.title} | ${EXPERIENCE_NAME}`
+      : `Episode ${ep.number}: ${ep.title} · ${EXPERIENCE_NAME} | ${PLATFORM_NAME}`;
     const ogTitle = chapter
       ? `Episode ${ep.number} · ${chapter.title} (${ep.title}) | ${EXPERIENCE_NAME}`
       : `Episode ${ep.number}: ${ep.title} · ${ep.subtitle} | ${EXPERIENCE_NAME}`;
@@ -606,7 +632,7 @@ export function resolvePlatformSeo(
       title,
       description,
       themeColor: DAWN_THEME_COLOR,
-      robots: "index, follow",
+      robots: "index, follow, max-image-preview:large, max-snippet:-1",
       ogCard: ep.ogCard,
       openGraph: {
         siteName: PLATFORM_NAME,
@@ -684,7 +710,7 @@ export function resolvePlatformSeo(
     }
 
     const headPart = titleSegments.join(" · ");
-    const title = `${headPart} — ${EXPERIENCE_NAME} | ${PLATFORM_NAME}`;
+    const title = `${headPart} · ${EXPERIENCE_NAME} | ${PLATFORM_NAME}`;
     const ogTitle = `${headPart} | ${PLATFORM_NAME}`;
 
     const descParts: string[] = [];
@@ -704,14 +730,14 @@ export function resolvePlatformSeo(
       descParts.push(`Inspect civilization ${run}${factsParen}${dayClause}${lensClause} in interactive 3D on ${PLATFORM_NAME}.`);
     } else {
       descParts.push(
-        `Explore ${corpus.totalCompleteRuns} complete AI-built civilizations across ${corpus.modelCount} frontier models and ${corpus.labCount} labs in interactive 3D on ${PLATFORM_NAME}.`,
+        `Explore ${corpus.totalCompleteRuns} complete AI-built civilizations across ${corpus.modelCount} frontier models and ${corpus.labCount} labs in interactive 3D: the recorded worlds behind ${BENCHMARK_NAME} by ${PLATFORM_NAME}.`,
       );
     }
     if (lens) {
       descParts.push(`${LENS_DESCRIPTIONS[lens]}.`);
     }
     if (era === "act2" || (day !== null && day > 100)) {
-      descParts.push(formatAct2TradeNotice());
+      descParts.push(formatAct2TradeNotice().replace(/\s*[–—]\s*/g, " to "));
     }
     const description = descParts.join(" ");
 
@@ -737,7 +763,7 @@ export function resolvePlatformSeo(
             mainEntity: {
               "@type": "Dataset",
               identifier: run,
-              name: `${run} — ${EXPERIENCE_NAME} Civilization Replay`,
+              name: `${run} · ${EXPERIENCE_NAME} Civilization Replay`,
               description,
               url: canonicalUrl,
               temporalCoverage: day !== null ? `Day ${day}` : "Day 1/Day 400",
@@ -755,7 +781,7 @@ export function resolvePlatformSeo(
       title,
       description,
       themeColor: DAWN_THEME_COLOR,
-      robots: "index, follow",
+      robots: "index, follow, max-image-preview:large, max-snippet:-1",
       ogCard: "explore",
       openGraph: {
         siteName: PLATFORM_NAME,
@@ -788,40 +814,50 @@ export function resolvePlatformSeo(
         ? input.figure
         : null;
     const figure = figureIdx !== null ? RESEARCH_FIGURES[figureIdx] : undefined;
+    const catalogFinding = typeof input.finding === "string" ? getFindingById(input.finding) : undefined;
+    const finding = catalogFinding && !WITHDRAWN_FINDING_IDS.has(catalogFinding.id) ? catalogFinding : undefined;
     const modelFilter =
       typeof input.model === "string" && SAFE_MODEL_FILTER_RE.test(input.model.trim()) ? input.model.trim() : null;
 
     const extraParams: Record<string, string> = {};
+    if (finding) extraParams.finding = finding.id;
     if (figure) extraParams.figure = String(figure.index);
     if (modelFilter) extraParams.model = modelFilter;
 
     const canonicalUrl = buildCanonicalUrl(siteUrl, { screen: "research" }, extraParams);
     const ogImage = resolveOgCardUrl(siteUrl, "research", imageFormat);
 
-    const title = figure
-      ? `Figure ${figure.num}: ${figure.question} — Research | ${PLATFORM_NAME}`
-      : modelFilter
-        ? `${modelFilter} Model Card — Research | ${PLATFORM_NAME}`
-        : `Research: ${corpus.totalCompleteRuns} Worlds & ${corpus.totalContinuations} Continuations | ${PLATFORM_NAME}`;
+    const title = finding
+      ? `${finding.claim} · Research | ${PLATFORM_NAME}`
+      : figure
+        ? `Figure ${figure.num}: ${figure.question} · Research | ${PLATFORM_NAME}`
+        : modelFilter
+          ? `${modelFilter} Model Card · Research | ${PLATFORM_NAME}`
+          : `${BENCHMARK_NAME} Research: findings, charts and data | ${PLATFORM_NAME}`;
 
-    const ogTitle = figure
-      ? `Figure ${figure.num}: ${figure.question} | ${PLATFORM_NAME}`
-      : modelFilter
-        ? `${modelFilter} Benchmark Card | ${PLATFORM_NAME}`
-        : `Swarm Scaling and Autonomous Continuations | ${PLATFORM_NAME}`;
+    const ogTitle = finding
+      ? `${finding.claim} | ${PLATFORM_NAME}`
+      : figure
+        ? `Figure ${figure.num}: ${figure.question} | ${PLATFORM_NAME}`
+        : modelFilter
+          ? `${modelFilter} Benchmark Card | ${PLATFORM_NAME}`
+          : `${BENCHMARK_NAME} Research | ${PLATFORM_NAME}`;
 
-    const description = figure
-      ? `${figure.question} (${figure.populationNote}). Inspect grounded empirical data across ${corpus.totalCompleteRuns} complete worlds, ${corpus.modelCount} frontier models, and ${corpus.labCount} labs on ${PLATFORM_NAME}.`
-      : modelFilter
-        ? `Grounded ${modelFilter} benchmark profile on ${PLATFORM_NAME}: Day 100 peak score, N=20 per-agent retention vs solo baseline, and Act II survival regimes across ${corpus.totalCompleteRuns} worlds.`
-        : `${corpus.totalCompleteRuns} complete 100-day worlds (${corpus.totalStandardRuns} standard, ${corpus.totalContribRuns} cooperative), ${corpus.totalContinuations} autonomous 300-day continuations, ${corpus.modelCount} frontier models across ${corpus.labCount} labs, and ${corpus.figureCount} interactive empirical figures. Peak Act II continuation: ${corpus.peakContinuation.multiple}x.`;
+    const description = finding
+      ? (FINDING_DESCRIPTIONS[finding.id] ??
+        `${finding.claim} (${finding.metric.label}: ${finding.metric.value} in ${finding.runId}, Day ${finding.day}). Grounded in ${corpus.totalCompleteRuns} recorded multi-agent worlds on ${PLATFORM_NAME}.`)
+      : figure
+        ? `${figure.question} (${figure.populationNote}). Inspect grounded empirical data across ${corpus.totalCompleteRuns} complete worlds, ${corpus.modelCount} frontier models, and ${corpus.labCount} labs on ${PLATFORM_NAME}.`
+        : modelFilter
+          ? `Grounded ${modelFilter} benchmark profile on ${PLATFORM_NAME}: Day 100 peak score, N=20 per-agent retention vs solo baseline, and Act II survival regimes across ${corpus.totalCompleteRuns} worlds.`
+          : `Inspect ${BENCHMARK_NAME} in 3D: ${corpus.totalCompleteRuns} complete 100-day worlds, ${corpus.totalContinuations} zero-AI continuations, ${corpus.modelCount} frontier models across ${corpus.labCount} labs, and ${corpus.figureCount} interactive empirical figures. Peak continuation: ${corpus.peakContinuation.multiple}x.`;
 
-    const ogImageAlt = `${PLATFORM_NAME} Research corpus: ${corpus.totalCompleteRuns} worlds, ${corpus.labCount} labs, ${corpus.modelCount} frontier models, and ${corpus.totalContinuations} autonomous continuations`;
+    const ogImageAlt = `${BENCHMARK_NAME} empirical findings by ${PLATFORM_NAME}: horizon crossover, solo vs scaling paradox, code-reuse wall, institutionalization and the deadline constant`;
 
     const jsonLd: Record<string, unknown> = {
       "@context": "https://schema.org",
       "@type": "Dataset",
-      name: `${PLATFORM_NAME} Multi-Agent Civilization Corpus (${version})`,
+      name: `${BENCHMARK_NAME} corpus (${version})`,
       description,
       url: canonicalUrl,
       image: ogImage,
@@ -838,10 +874,14 @@ export function resolvePlatformSeo(
         "Policy automation share and refusal rate",
       ],
       keywords: [
-        "Open Eridu",
-        "Project ERiDU",
+        BENCHMARK_NAME,
+        PLATFORM_NAME,
+        EXPERIENCE_NAME,
         "multi-agent systems",
         "collective intelligence",
+        "swarm alignment",
+        "interpretability",
+        "swarm observability",
         "autonomous continuation",
         "AI benchmark",
       ],
@@ -861,7 +901,7 @@ export function resolvePlatformSeo(
       title,
       description,
       themeColor: DAWN_THEME_COLOR,
-      robots: "index, follow",
+      robots: "index, follow, max-image-preview:large, max-snippet:-1",
       ogCard: "research",
       openGraph: {
         siteName: PLATFORM_NAME,
@@ -887,7 +927,71 @@ export function resolvePlatformSeo(
     });
   }
 
-  // ------------------------------------------------------------------------- 4. STUDIO
+  // ------------------------------------------------------------------------- 4. PLAY
+  if (route === "play" || route === "tutorial" || route === "swarm") {
+    const canonicalUrl = buildCanonicalUrl(siteUrl, { screen: route });
+    const ogImage = resolveOgCardUrl(siteUrl, "explore", imageFormat);
+    const heading =
+      route === "tutorial"
+        ? `${EXPERIENCE_NAME} Tutorial: how an AI city works`
+        : route === "swarm"
+          ? `Run your own AI swarm in ${EXPERIENCE_NAME}`
+          : `Play ${EXPERIENCE_NAME}: the 3D AI civilization observatory`;
+    const title = `${heading} | ${PLATFORM_NAME}`;
+    const ogTitle = title;
+    const description =
+      route === "tutorial"
+        ? `Learn how AI agents build, trade and write policies in six interactive 3D steps, using a recorded ${BENCHMARK_NAME} city.`
+        : route === "swarm"
+          ? `Run a live ${EXPERIENCE_NAME} city on your own machine with your own AI agents, on the same economy ${BENCHMARK_NAME} measures.`
+          : `Study agent swarm behavior, alignment and observability inside ${corpus.totalCompleteRuns} recorded AI cities in 3D, watch the documentary or start your own swarm. ${BENCHMARK_NAME} runs inside ${EXPERIENCE_NAME}.`;
+    const ogImageAlt = `${EXPERIENCE_NAME}, the interactive 3D civilization observatory by ${PLATFORM_NAME}`;
+    const jsonLd: Record<string, unknown> = {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      name: `${EXPERIENCE_NAME} Play`,
+      applicationCategory: "SimulationApplication",
+      operatingSystem: "WebGL / Modern Browser",
+      softwareVersion: version,
+      description,
+      url: canonicalUrl,
+      image: ogImage,
+      publisher,
+    };
+    return finalizeMetadata({
+      route,
+      siteUrl,
+      canonicalUrl,
+      title,
+      description,
+      themeColor: DAWN_THEME_COLOR,
+      robots: "index, follow, max-image-preview:large, max-snippet:-1",
+      ogCard: "explore",
+      openGraph: {
+        siteName: PLATFORM_NAME,
+        type: "website",
+        url: canonicalUrl,
+        title: ogTitle,
+        description,
+        image: ogImage,
+        imageAlt: ogImageAlt,
+        imageWidth: OG_IMAGE_WIDTH,
+        imageHeight: OG_IMAGE_HEIGHT,
+        imageType,
+        locale: "en_US",
+      },
+      twitter: {
+        card: "summary_large_image",
+        title: ogTitle,
+        description,
+        image: ogImage,
+        imageAlt: ogImageAlt,
+      },
+      jsonLd,
+    });
+  }
+
+  // ------------------------------------------------------------------------- 5. STUDIO
   if (route === "studio") {
     const tool = normalizeStudioTool(input.tool);
     const toolInfo = tool ? STUDIO_TOOLS[tool] : null;
@@ -899,8 +1003,8 @@ export function resolvePlatformSeo(
     const ogImage = resolveOgCardUrl(siteUrl, "explore", imageFormat);
 
     const title = toolInfo
-      ? `${toolInfo.label} — Studio | ${EXPERIENCE_NAME} on ${PLATFORM_NAME}`
-      : `Studio — Director, Blueprints & 4K Capture | ${EXPERIENCE_NAME}`;
+      ? `${toolInfo.label} · Studio | ${EXPERIENCE_NAME} on ${PLATFORM_NAME}`
+      : `Studio · Director, Blueprints & 4K Capture | ${EXPERIENCE_NAME} on ${PLATFORM_NAME}`;
     const ogTitle = toolInfo
       ? `${toolInfo.label} | ${EXPERIENCE_NAME} Studio`
       : `${EXPERIENCE_NAME} Studio | ${PLATFORM_NAME}`;
@@ -930,7 +1034,7 @@ export function resolvePlatformSeo(
       title,
       description,
       themeColor: DAWN_THEME_COLOR,
-      robots: "index, follow",
+      robots: "index, follow, max-image-preview:large, max-snippet:-1",
       ogCard: "explore",
       openGraph: {
         siteName: PLATFORM_NAME,
@@ -956,47 +1060,92 @@ export function resolvePlatformSeo(
     });
   }
 
-  // ------------------------------------------------------------------------- 5. HOME
+  // HOME
   const canonicalUrl = `${siteUrl}/`;
   const ogImage = resolveOgCardUrl(siteUrl, "home", imageFormat);
-  const title = `${EXPERIENCE_NAME} (${version}) — ${PLATFORM_NAME}`;
-  const ogTitle = `${EXPERIENCE_NAME} — ${PLATFORM_NAME}`;
+  const title = `${BENCHMARK_NAME} by ${PLATFORM_NAME}: multi-agent AI benchmark`;
+  const ogTitle = title;
+  const totals = HEADCOUNT_TOTALS;
   const description =
-    `${PLATFORM_TAGLINE} Explore ${corpus.totalCompleteRuns} AI-built civilizations across ` +
-    `${corpus.modelCount} frontier models and ${corpus.labCount} labs, watch Episode 1 (The Minds Went Quiet), ` +
-    `and inspect every policy, trade route, and autonomous continuation on ${PLATFORM_NAME}.`;
-  const ogImageAlt = `${EXPERIENCE_NAME} on ${PLATFORM_NAME} — Dawn rising over ${corpus.totalCompleteRuns} AI-built coastal civilizations`;
+    `${PLATFORM_NAME} studies agent swarm behavior, alignment and observability. ${BENCHMARK_NAME}: ` +
+    `${totals.trajectories} audited trajectories, ${totals.models} models, ${totals.labs} labs and ` +
+    `${corpus.totalCompleteRuns} cities to explore in ${EXPERIENCE_NAME}.`;
+  const ogImageAlt = `${BENCHMARK_NAME} by ${PLATFORM_NAME}: what a team of 20 AI agents is worth in soloists, for ${totals.matchedModels} models`;
 
+  const orgId = `${siteUrl}/#organization`;
   const jsonLd: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@graph": [
-      publisher,
+      {
+        ...publisher,
+        "@id": orgId,
+        description:
+          `Open research lab building ${EXPERIENCE_NAME}, an open 3D environment for studying ${RESEARCH_FIELDS} as swarms scale.`,
+      },
       {
         "@type": "WebSite",
+        "@id": `${siteUrl}/#website`,
         name: PLATFORM_NAME,
-        alternateName: EXPERIENCE_NAME,
+        alternateName: [BENCHMARK_NAME, EXPERIENCE_NAME],
         url: canonicalUrl,
-        description,
-        publisher: {
-          "@type": "Organization",
-          name: PLATFORM_NAME,
-          url: canonicalUrl,
-        },
+        description: `Home of ${PLATFORM_NAME}, the open research lab behind ${EXPERIENCE_NAME}, a 3D environment for studying agent swarms, and ${BENCHMARK_NAME}, its empirical evaluation suite.`,
+        publisher: { "@id": orgId },
       },
       {
         "@type": "SoftwareApplication",
+        "@id": `${siteUrl}/#software`,
         name: EXPERIENCE_NAME,
         applicationCategory: "EducationalApplication",
         operatingSystem: "WebGL / Modern Browser",
         softwareVersion: version,
-        url: canonicalUrl,
+        url: resolveAbsoluteUrl(siteUrl, "/?screen=play"),
         image: ogImage,
-        description,
-        author: {
-          "@type": "Organization",
-          name: PLATFORM_NAME,
-          url: canonicalUrl,
-        },
+        description: `Open 3D environment for studying ${RESEARCH_FIELDS} as swarms scale, with ${corpus.totalCompleteRuns} recorded AI cities. ${BENCHMARK_NAME} runs inside it.`,
+        author: { "@id": orgId },
+      },
+      {
+        "@type": "ResearchProject",
+        "@id": `${siteUrl}/#research`,
+        name: BENCHMARK_NAME,
+        alternateName: BENCHMARK_QUESTION,
+        url: resolveAbsoluteUrl(siteUrl, "/?screen=research"),
+        description: `Empirical evaluation suite running inside ${EXPERIENCE_NAME}: ${totals.trajectories} audited trajectories (${totals.frontierRuns} frontier, ${totals.compactRuns} compact 9B) across ${totals.models} models and ${totals.labs} labs, over ${totals.activeDays} active days and ${totals.continuationDays} zero-AI continuation days.`,
+        founder: { "@id": orgId },
+      },
+      {
+        "@type": "Dataset",
+        "@id": `${siteUrl}/#dataset`,
+        name: `${BENCHMARK_NAME} corpus (${version})`,
+        url: resolveAbsoluteUrl(siteUrl, "/?screen=research&tab=data"),
+        version: corpus.schemaVersion,
+        dateModified: BENCHMARK_DATA_DATE,
+        size: `${corpus.totalCompleteRuns} complete 100-day worlds, ${corpus.totalContinuations} autonomous 300-day continuations`,
+        measurementTechnique:
+          "Deterministic multi-agent economy: 100 days with active LLM agents, then 300 days on agent-written rules with zero LLM calls.",
+        description: `The downloadable ${BENCHMARK_NAME} corpus: ${corpus.totalCompleteRuns} complete 100-day AI-built cities (${corpus.totalStandardRuns} standard, ${corpus.totalContribRuns} cooperative) and ${corpus.totalContinuations} zero-AI continuations of 300 days, across ${corpus.modelCount} frontier models and ${corpus.labCount} labs.`,
+        creator: { "@id": orgId },
+        distribution: [
+          {
+            "@type": "DataDownload",
+            encodingFormat: "application/json",
+            contentUrl: resolveAbsoluteUrl(siteUrl, "/corpus/eridu-all-runs-corpus.json"),
+          },
+          {
+            "@type": "DataDownload",
+            encodingFormat: "application/json",
+            contentUrl: resolveAbsoluteUrl(siteUrl, "/corpus/landing-series.json"),
+          },
+        ],
+      },
+      {
+        "@type": "FAQPage",
+        "@id": `${siteUrl}/#faq`,
+        url: canonicalUrl,
+        mainEntity: headcountFaq(siteUrl, version).map(({ question, answer }) => ({
+          "@type": "Question",
+          name: question,
+          acceptedAnswer: { "@type": "Answer", text: answer },
+        })),
       },
     ],
   };
@@ -1008,7 +1157,7 @@ export function resolvePlatformSeo(
     title,
     description,
     themeColor: DAWN_THEME_COLOR,
-    robots: "index, follow",
+    robots: "index, follow, max-image-preview:large, max-snippet:-1",
     ogCard: "home",
     openGraph: {
       siteName: PLATFORM_NAME,
@@ -1053,6 +1202,7 @@ export function resolvePlatformSeoFromSearch(
 
   const rawFig = sp.get("figure");
   const figNum = rawFig !== null && /^\d+$/.test(rawFig.trim()) ? Number(rawFig.trim()) : null;
+  const finding = sp.get("finding");
   const model = sp.get("model");
   const tool = sp.get("tool");
 
@@ -1079,6 +1229,7 @@ export function resolvePlatformSeoFromSearch(
       sky: parsed.sky,
       from: parsed.from,
       figure: figNum,
+      finding,
       model,
       tool,
       runMeta: options.runMeta,

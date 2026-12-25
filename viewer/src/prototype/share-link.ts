@@ -1,5 +1,5 @@
 /**
- * Canonical Share & Cite Deep-Link Builder / Parser — Project ERiDU (v12.1.0)
+ * Canonical Share & Cite Deep-Link Builder / Parser · Project ERiDU (v12.9.0)
  *
  * Preserves camera pose (`pose`), followed seat (`follow`), chronicle/reel caption ID (`beat`),
  * episode playback coordinates (`ep`, `ch`, `t`, `from`), curtain split (`curtain`),
@@ -7,10 +7,13 @@
  * Captions travel strictly as ID tokens (`beat`), never free text.
  */
 
-export type ShareScreenId = "home" | "watch" | "explore" | "research" | "studio";
+export type ShareScreenId = "home" | "play" | "tutorial" | "swarm" | "watch" | "explore" | "research" | "studio";
 
 export interface ShareLinkState {
   screen?: ShareScreenId;
+  finding?: string;
+  step?: number;
+  game?: string | null;
   run?: string | null;
   day?: number | null;
   era?: "act1" | "act2";
@@ -27,7 +30,7 @@ export interface ShareLinkState {
   figure?: number | null;
 }
 
-const VALID_SCREENS = new Set<ShareScreenId>(["home", "watch", "explore", "research", "studio"]);
+const VALID_SCREENS = new Set<ShareScreenId>(["home", "play", "tutorial", "swarm", "watch", "explore", "research", "studio"]);
 /** Safe ID token for `beat`, `from`, `follow`, `curtain` (never allows free-text prose). */
 const SAFE_TOKEN_RE = /^[a-zA-Z0-9._:@/+,-]{1,120}$/;
 
@@ -74,6 +77,13 @@ export function buildShareLinkUrl(baseHref: string, state: ShareLinkState): stri
 
   if (state.screen && VALID_SCREENS.has(state.screen)) {
     sp.set("screen", state.screen);
+    if (state.screen === "research" && state.finding && /^[a-z0-9-]+$/.test(state.finding)) sp.set("finding",state.finding);
+    if (state.screen === "tutorial" && state.step && Number.isInteger(state.step) && state.step >= 1 && state.step <= 6) sp.set("step",String(state.step));
+  }
+
+  const game = cleanToken(state.game);
+  if (game) {
+    sp.set("game", game);
   }
 
   const run = typeof state.run === "string" ? state.run.trim() : "";
@@ -178,7 +188,12 @@ export function parseShareLinkUrl(search: string): ShareLinkState {
     out.run = run;
   }
 
-  const ep = parseIntParam(sp.get("ep"));
+  const game = cleanToken(sp.get("game"));
+  if (game) {
+    out.game = game;
+  }
+
+  const ep = parseIntParam(sp.get("ep")?.replace(/^ep/i,"") ?? null);
   if (ep !== null) out.ep = ep;
 
   const ch = parseIntParam(sp.get("ch"));
@@ -187,7 +202,9 @@ export function parseShareLinkUrl(search: string): ShareLinkState {
   const t = parseSecParam(sp.get("t"));
   if (t !== null) out.t = t;
 
-  if (hasValidScreen) {
+  if (game && (!hasValidScreen || rawScreen === "play")) {
+    out.screen = "swarm";
+  } else if (hasValidScreen) {
     out.screen = rawScreen;
   } else if (out.run) {
     // Blueprint §1.1: Any URL with `run=` and no `screen=` opens Explore
@@ -196,6 +213,9 @@ export function parseShareLinkUrl(search: string): ShareLinkState {
     out.screen = "watch";
   }
 
+  const finding = sp.get("finding");
+  if (out.screen === "research" && finding && /^[a-z0-9-]+$/.test(finding)) out.finding = finding;
+  if (out.screen === "tutorial" && /^[1-6]$/.test(sp.get("step") ?? "")) out.step = Number(sp.get("step"));
   const day = parseIntParam(sp.get("day"));
   if (day !== null) out.day = day;
 

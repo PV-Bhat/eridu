@@ -170,7 +170,7 @@ function normalizeFraming(raw?: string): PromptFraming {
 
 function normalizeSeed(seed?: string | null): string {
   const s = (seed ?? "").trim();
-  if (!s) return "—";
+  if (!s) return "n/a";
   if (/^\d+$/.test(s)) return String(Number(s));
   return s;
 }
@@ -384,7 +384,7 @@ export function computeSeedVarianceCell(
     }
   }
 
-  const distinctSeeds = new Set(valued.map((r) => r.seed).filter((s) => s !== "—")).size;
+  const distinctSeeds = new Set(valued.map((r) => r.seed).filter((s) => s !== "n/a")).size;
   const sample = valued[0]!;
 
   return {
@@ -572,7 +572,7 @@ export function buildSeedVarianceMatrix(
 
 /** Format a cell value cleanly for the active metric (`189.33×` for multiples, compact score for Day 100 / Act II final). */
 export function formatVarianceValue(val: number | null, metric: SeedVarianceMetric): string {
-  if (val === null || !Number.isFinite(val)) return "—";
+  if (val === null || !Number.isFinite(val)) return "n/a";
   if (metric === "act2Multiple") return `${val.toFixed(2)}×`;
   const abs = Math.abs(val);
   const sign = val < 0 ? "-" : "";
@@ -583,12 +583,12 @@ export function formatVarianceValue(val: number | null, metric: SeedVarianceMetr
 }
 
 export function formatCvPercent(cv: number | null): string {
-  if (cv === null || !Number.isFinite(cv)) return "—";
+  if (cv === null || !Number.isFinite(cv)) return "n/a";
   return `${(cv * 100).toFixed(1)}%`;
 }
 
 export function formatSpreadRatio(ratio: number | null): string {
-  if (ratio === null || !Number.isFinite(ratio)) return "—";
+  if (ratio === null || !Number.isFinite(ratio)) return "n/a";
   if (ratio >= 100) return `${ratio.toFixed(1)}×`;
   return `${ratio.toFixed(2)}×`;
 }

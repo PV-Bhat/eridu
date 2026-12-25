@@ -302,11 +302,20 @@ export function buildSoundtrackPlan(manifest, options = {}) {
   const bpm = clamp(options.bpm ?? DEFAULT_BPM, 60, 130);
   const seed = (options.seed ?? DEFAULT_SEED) >>> 0;
 
-  // Locate Day 100 shutoff boundary (end of last Act 1 chapter / start of first Act 2 chapter)
+  // Locate Day 100 shutoff boundary (adapts cleanly to both 400s and shorter ~140-170s pacing)
   const firstAct2 = chapters.find((c) => c.act === 2);
-  const shutoffAtSec = firstAct2 ? firstAct2.startSec - 8.0 : manifestDurationSec * 0.79;
+  const lastAct1 = firstAct2
+    ? chapters[Math.max(0, chapters.indexOf(firstAct2) - 1)]
+    : chapters[chapters.length - 1];
+  const lastAct1Dur = lastAct1?.durationSec ?? 65;
+  const shutoffLead = lastAct1Dur >= 30 ? 8.0 : Math.min(6.0, lastAct1Dur * 0.35);
+  const shutoffAtSec = firstAct2
+    ? Math.max((lastAct1?.startSec ?? 0) + 1.5, firstAct2.startSec - shutoffLead)
+    : manifestDurationSec * 0.79;
   const act2StartSec = firstAct2 ? firstAct2.startSec : manifestDurationSec * 0.81;
-  const endCardStartSec = Math.max(act2StartSec + 10, manifestDurationSec - 16);
+  const act2Dur = Math.max(1, manifestDurationSec - act2StartSec);
+  const endCardLead = act2Dur >= 40 ? 16 : Math.max(6, Math.round(act2Dur * 0.35));
+  const endCardStartSec = Math.max(act2StartSec + Math.min(10, act2Dur * 0.45), manifestDurationSec - endCardLead);
 
   const cues = [
     { kind: "dawn_swell", atSec: 0, label: "Dawn Rise analog pad swell" },
@@ -367,69 +376,73 @@ function evaluateTimelineProfile(plan, tSec) {
   const globalFadeOut = 1 - smoothstep(totalEnd - 3.6, totalEnd - 0.08, tSec);
   const masterEnv = globalFadeIn * globalFadeOut;
 
-  // Ch 1: Dawn Rise swell (0..14s) -> soft bass entry (14..60s)
+  // Ch 1: Dawn Rise swell -> soft bass entry (scales proportionally for snappy shorter chapters)
   if (tSec < ch1End) {
-    const rise = smoothstep(0, 14, tSec);
-    const bassIn = smoothstep(13.5, 22, tSec);
+    const riseEnd = Math.min(14, ch1End * 0.38);
+    const bassStart = Math.min(13.5, ch1End * 0.36);
+    const bassEnd = Math.min(22, ch1End * 0.62);
+    const rise = smoothstep(0, riseEnd, tSec);
+    const bassIn = smoothstep(bassStart, bassEnd, tSec);
     return {
       masterEnv,
       padGain: lerp(0.14, 0.34, rise),
-      padCutoffHz: lerp(210, 1260, rise),
-      bassGain: lerp(0.0, 0.22, bassIn),
-      shimmerGain: lerp(0.03, 0.12, smoothstep(8, 28, tSec)),
+      padCutoffHz: lerp(240, 1180, rise),
+      bassGain: lerp(0.0, 0.21, bassIn),
+      shimmerGain: lerp(0.03, 0.12, smoothstep(riseEnd * 0.5, Math.min(28, ch1End * 0.75), tSec)),
       clockGain: 0.0,
       airGain: lerp(0.025, 0.055, rise),
       section: "act1",
-      padTriangleMix: lerp(0.45, 0.35, rise),
+      padTriangleMix: lerp(0.68, 0.62, rise),
     };
   }
 
-  // Ch 2: The last 29 timber (60..135s) — warm sunlit coastal dreamwave
+  // Ch 2 — warm sunlit coastal dreamwave (silky triangle-forward voicing)
   if (tSec < ch2End) {
     return {
       masterEnv,
       padGain: 0.35,
-      padCutoffHz: 1240,
-      bassGain: 0.25,
+      padCutoffHz: 1160,
+      bassGain: 0.24,
       shimmerGain: 0.14,
       clockGain: 0.0,
       airGain: 0.055,
       section: "act1",
-      padTriangleMix: 0.35,
+      padTriangleMix: 0.62,
     };
   }
 
-  // Ch 3: The day nobody woke (135..195s) — hushed, shimmering automated movement
+  // Ch 3 — hushed, shimmering automated movement
   if (tSec < ch3End) {
-    const blendIn = smoothstep(ch2End, ch2End + 4, tSec);
-    const blendOut = 1 - smoothstep(ch3End - 4, ch3End, tSec);
+    const blendSpan = Math.min(4, Math.max(1.2, (ch3End - ch2End) * 0.2));
+    const blendIn = smoothstep(ch2End, ch2End + blendSpan, tSec);
+    const blendOut = 1 - smoothstep(ch3End - blendSpan, ch3End, tSec);
     const hushed = blendIn * blendOut;
     return {
       masterEnv,
       padGain: lerp(0.35, 0.3, hushed),
-      padCutoffHz: lerp(1240, 960, hushed),
-      bassGain: lerp(0.25, 0.15, hushed),
+      padCutoffHz: lerp(1160, 920, hushed),
+      bassGain: lerp(0.24, 0.15, hushed),
       shimmerGain: lerp(0.14, 0.19, hushed),
       clockGain: lerp(0.0, 0.045, hushed),
       airGain: 0.052,
       section: "act1",
-      padTriangleMix: lerp(0.35, 0.5, hushed),
+      padTriangleMix: lerp(0.62, 0.72, hushed),
     };
   }
 
-  // Ch 4: The rules start building (195..275s) — Golden Harbor expansive growth
+  // Ch 4 — Golden Harbor expansive growth
   if (tSec < ch4End) {
     const swell = smoothstep(ch3End, ch4End, tSec);
     return {
       masterEnv,
       padGain: lerp(0.34, 0.38, swell),
-      padCutoffHz: lerp(1180, 1420, swell),
-      bassGain: lerp(0.24, 0.28, swell),
+      padCutoffHz: lerp(1120, 1340, swell),
+      bassGain: lerp(0.23, 0.26, swell),
       shimmerGain: 0.16,
       clockGain: 0.0,
       airGain: 0.058,
       section: "act1",
-      padTriangleMix: 0.34,
+      padTriangleMix: 0.62,
     };
   }
 
@@ -734,18 +747,15 @@ export function renderSoundtrackBuffer(plan) {
         }
       }
 
-      // Day 100 descending analog sigh (332.0..334.4s)
+      // Day 100 serene descending warm fifth sigh (A3 -> D3, E3 -> A2 — poetic & calm, never glitchy)
       const sighDt = tSec - shutoffSighAt;
       if (sighDt >= 0 && sighDt < 2.4) {
         const frac = sighDt / 2.4;
-        const env = smoothstep(0, 0.14, sighDt) * Math.exp(-sighDt / 0.85);
-        // Smooth exponential pitch glide E3 -> D2
-        const f1 = 164.81 * Math.pow(73.42 / 164.81, frac);
-        const f2 = 220.0 * Math.pow(110.0 / 220.0, frac);
-        const phase1 = TWO_PI * 164.81 * ((Math.pow(73.42 / 164.81, frac) - 1) / Math.log(73.42 / 164.81)) * 2.4;
-        const phase2 = TWO_PI * 220.0 * ((Math.pow(110.0 / 220.0, frac) - 1) / Math.log(110.0 / 220.0)) * 2.4;
-        const sigh = 0.6 * Math.sin(phase1) + 0.4 * Math.sin(phase2) + 0.12 * Math.sin(TWO_PI * f1 * sighDt * 0.5) * (1 - frac);
-        cueSample += sigh * env * 0.24 * (1 - 0.15 * (f2 / 220.0));
+        const env = smoothstep(0, 0.2, sighDt) * Math.exp(-sighDt / 0.92);
+        const phase1 = TWO_PI * 220.0 * ((Math.pow(146.83 / 220.0, frac) - 1) / Math.log(146.83 / 220.0)) * 2.4;
+        const phase2 = TWO_PI * 164.81 * ((Math.pow(110.0 / 164.81, frac) - 1) / Math.log(110.0 / 164.81)) * 2.4;
+        const sigh = 0.58 * Math.sin(phase1) + 0.42 * Math.sin(phase2);
+        cueSample += sigh * env * 0.2;
       }
 
       // Deep resonant Last Thought bronze-analog bell (335.6..339.8s)

@@ -4,13 +4,9 @@ import { pixelRatio } from "./graphics";
 import { PEAK_HOLD_SEC, VEIL_REVEAL_SEC, brandIntroFrame } from "./brand-intro";
 import {
   _resetArrivalForTests,
-  arrivalProgress,
-  arrivalTrack,
-  beginArrival,
   computeArrivalTrackProgress,
-  computeGlideTarget,
-  finishArrival,
   getArrivalEvents,
+  arrivalTrack,
 } from "../arrival";
 import { clearAfterlifeCache, listAvailableRuns, loadRunAfterlifeResult } from "./run-adapter";
 import { buildFusedFilmicLutOutputFragmentShader, computeSkyHorizonLinear } from "./materials";
@@ -72,7 +68,7 @@ describe("Blueprint §1.3 Navy pre-dawn arrival guard & monotonic progress", () 
     expect(end.veil).toBeCloseTo(0, 5);
   });
 
-  it("computes monotonic weighted progress via arrivalTrack and never glides past the next ceiling (Sprint 6 §3)", () => {
+  it("keeps loader telemetry independent of game entry", () => {
     expect(
       computeArrivalTrackProgress({ catalog: 0, data: 0, scene: 0, city: 0, shaders: 0, firstFrame: 0 }),
     ).toBeCloseTo(0.06, 5);
@@ -83,120 +79,8 @@ describe("Blueprint §1.3 Navy pre-dawn arrival guard & monotonic progress", () 
       computeArrivalTrackProgress({ catalog: 1, data: 0.5, scene: 0.5, city: 0, shaders: 0, firstFrame: 0 }),
     ).toBeCloseTo(0.06 + 0.04 + 0.07 + 0.12, 5);
 
-    for (const p of [0.05, 0.12, 0.25, 0.5, 0.7, 0.85, 0.96]) {
-      const { target, ceiling } = computeGlideTarget(p);
-      expect(target).toBeGreaterThanOrEqual(p);
-      expect(target).toBeLessThanOrEqual(ceiling);
-      expect(target).toBeLessThanOrEqual(0.96);
-    }
-
-    const styles = new Map<string, string>();
-    const panel = {
-      hidden: true,
-      dataset: {} as Record<string, string>,
-      style: { setProperty: (k: string, v: string) => styles.set(k, v) },
-      setAttribute: vi.fn(),
-      removeAttribute: vi.fn(),
-      querySelector: () => null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    };
-    const origDoc = globalThis.document;
-    const origLoc = globalThis.location;
-    Object.defineProperty(globalThis, "location", { value: { search: "" }, configurable: true });
-    Object.defineProperty(globalThis, "document", {
-      value: { getElementById: (id: string) => (id === "arrival" ? panel : null) },
-      configurable: true,
-    });
-    try {
-      beginArrival();
-      arrivalTrack("catalog", 1, "astra-castle-n20-01");
-      expect(styles.get("--arrival-progress")).toBe("0.1000");
-      arrivalTrack("data", 0.5, "astra-castle-n20-01");
-      expect(styles.get("--arrival-progress")).toBe("0.1700");
-      // Out-of-order / regressive track update stays monotonic
-      arrivalTrack("data", 0.1, "stale");
-      expect(styles.get("--arrival-progress")).toBe("0.1700");
-      arrivalTrack("shaders", 0.5, "42 / 84");
-      expect(panel.dataset.shaderProgress).toBe("42 / 84");
-    } finally {
-      Object.defineProperty(globalThis, "document", { value: origDoc, configurable: true });
-      Object.defineProperty(globalThis, "location", { value: origLoc, configurable: true });
-    }
-  });
-
-  it("enforces module-level once-per-load guard on beginArrival() and uses run-switch hairline on re-entry", () => {
-    const attrs = new Map<string, string>();
-    const styles = new Map<string, string>();
-    const panel = {
-      hidden: true,
-      dataset: {} as Record<string, string>,
-      style: {
-        setProperty: (k: string, v: string) => styles.set(k, v),
-      },
-      setAttribute: (k: string, v: string) => attrs.set(k, v),
-      removeAttribute: (k: string) => attrs.delete(k),
-      querySelector: () => null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    };
-    const bodyChildren: Array<Record<string, unknown>> = [];
-    const origDoc = globalThis.document;
-    const origLoc = globalThis.location;
-    Object.defineProperty(globalThis, "location", {
-      value: { search: "" },
-      configurable: true,
-    });
-    Object.defineProperty(globalThis, "document", {
-      value: {
-        getElementById: (id: string) => (id === "arrival" ? panel : null),
-        createElement: (tag: string) => ({
-          tagName: tag.toUpperCase(),
-          id: "",
-          className: "",
-          isConnected: true,
-          dataset: {} as Record<string, string>,
-          style: { setProperty: vi.fn() },
-          setAttribute: vi.fn(),
-          appendChild: vi.fn(),
-          remove: vi.fn(),
-        }),
-        body: {
-          appendChild: (el: Record<string, unknown>) => bodyChildren.push(el),
-        },
-      },
-      configurable: true,
-    });
-
-    try {
-      beginArrival();
-      expect(panel.hidden).toBe(false);
-      arrivalProgress(0.45, "Raising the city", "geometry built");
-      expect(styles.get("--arrival-progress")).toBe("0.4500");
-      // Monotonic guard: lower value is ignored
-      arrivalProgress(0.20, "Stale", "ignored");
-      expect(styles.get("--arrival-progress")).toBe("0.4500");
-
-      finishArrival(true);
-      expect(panel.hidden).toBe(true);
-
-      // Second call (e.g. run switch) must NOT re-open the full-screen veil!
-      beginArrival();
-      expect(panel.hidden).toBe(true);
-      expect(bodyChildren.some((el) => el.id === "eridu-run-switch-bar")).toBe(true);
-      const events = getArrivalEvents();
-      expect(events.map((e) => e.kind)).toEqual(["begin", "finish", "run_switch_begin"]);
-      finishArrival(true);
-      expect(getArrivalEvents().map((e) => e.kind)).toEqual([
-        "begin",
-        "finish",
-        "run_switch_begin",
-        "run_switch_finish",
-      ]);
-    } finally {
-      Object.defineProperty(globalThis, "document", { value: origDoc, configurable: true });
-      Object.defineProperty(globalThis, "location", { value: origLoc, configurable: true });
-    }
+    arrivalTrack("catalog",1);
+    expect(getArrivalEvents()).toEqual([]);
   });
 });
 

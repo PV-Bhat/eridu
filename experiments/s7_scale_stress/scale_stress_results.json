@@ -1,0 +1,2272 @@
+{
+  "schema_version": "s7-scale-stress-1.0",
+  "base_seed": 7000,
+  "cohorts_tested": [
+    20,
+    50,
+    100,
+    140
+  ],
+  "horizon_days": 100,
+  "faststart_key_days": [
+    1,
+    2,
+    24,
+    28,
+    33,
+    34,
+    36,
+    41,
+    43,
+    45,
+    50,
+    70,
+    75,
+    85,
+    90,
+    96,
+    99,
+    100
+  ],
+  "benchmark_wall_ms": 113236.21,
+  "empirical_n20_reference": {
+    "source_run": "astra-castle-n20-02",
+    "faststart_pack": "ep1-faststart.epack",
+    "faststart_key_frames": 18,
+    "faststart_raw_bytes": 23905482,
+    "faststart_gzip_bytes": 2305426,
+    "faststart_gzip_ratio": 10.37,
+    "full_100d_gzip_bytes": 12039206,
+    "day100_buildings": 65075,
+    "day100_policies": 511,
+    "day100_signals": 190,
+    "day100_ast_nodes": 88579,
+    "day100_carts": 83,
+    "day100_signal_edges": 51
+  },
+  "calibration_check": {
+    "reference_run": "astra-castle-n20-02",
+    "reference_pack": "ep1-faststart.epack",
+    "n20_buildings_sim": 65075,
+    "n20_buildings_empirical": 65075,
+    "n20_buildings_delta_pct": 0.0,
+    "n20_policies_sim": 511,
+    "n20_policies_empirical": 511,
+    "n20_faststart_raw_bytes_sim": 15486754,
+    "n20_faststart_raw_bytes_empirical": 23905482,
+    "n20_faststart_gzip_bytes_sim": 1833077,
+    "n20_faststart_gzip_bytes_empirical": 2305426,
+    "n20_faststart_gzip_ratio_sim": 8.449,
+    "n20_faststart_gzip_ratio_empirical": 10.37
+  },
+  "cohorts": [
+    {
+      "n_seats": 20,
+      "cohort_seed": 2222383217,
+      "is_large_city_mode": false,
+      "coastal_geometry_rho38": {
+        "n_seats": 20,
+        "rho": 38.0,
+        "R": 363.606798,
+        "R_rounded": 364,
+        "seafront_z": 152.715,
+        "canal_head_z": -109.082,
+        "east_coast_x": 532.689,
+        "seafront_half_width": 329.982,
+        "canal_half_width": 13.683,
+        "harbor_width": 41.05,
+        "harbor_depth": 36.361,
+        "pier_count": 4,
+        "lighthouse_tier": 3,
+        "camera_max_dist": 1320.0,
+        "land_area_sq_u": 287733.8,
+        "est_city_blocks": 304
+      },
+      "coastal_geometry_day100_sprawl": {
+        "n_seats": 20,
+        "rho": 38.0,
+        "R": 363.606798,
+        "R_rounded": 364,
+        "seafront_z": 152.715,
+        "canal_head_z": -109.082,
+        "east_coast_x": 532.689,
+        "seafront_half_width": 329.982,
+        "canal_half_width": 13.683,
+        "harbor_width": 41.05,
+        "harbor_depth": 36.361,
+        "pier_count": 4,
+        "lighthouse_tier": 3,
+        "camera_max_dist": 1320.0,
+        "land_area_sq_u": 287733.8,
+        "est_city_blocks": 304
+      },
+      "building_growth": {
+        "day1_buildings": 134,
+        "day50_buildings": 610,
+        "day100_buildings": 65075,
+        "day100_buildings_per_agent": 3253.75,
+        "day100_l4_houses": 16008,
+        "day100_guild_halls": 2473,
+        "day100_workers": 234270,
+        "day100_score": 11062750,
+        "milestones": [
+          {
+            "day": 1,
+            "total_buildings": 134,
+            "buildings_per_agent": 6.7,
+            "houses": 42,
+            "l4_houses": 0,
+            "guild_halls": 2,
+            "workers": 348,
+            "score": 14740
+          },
+          {
+            "day": 10,
+            "total_buildings": 168,
+            "buildings_per_agent": 8.4,
+            "houses": 51,
+            "l4_houses": 0,
+            "guild_halls": 20,
+            "workers": 452,
+            "score": 19396
+          },
+          {
+            "day": 24,
+            "total_buildings": 185,
+            "buildings_per_agent": 9.25,
+            "houses": 55,
+            "l4_houses": 0,
+            "guild_halls": 20,
+            "workers": 524,
+            "score": 22929
+          },
+          {
+            "day": 36,
+            "total_buildings": 318,
+            "buildings_per_agent": 15.9,
+            "houses": 93,
+            "l4_houses": 2,
+            "guild_halls": 20,
+            "workers": 939,
+            "score": 41725
+          },
+          {
+            "day": 50,
+            "total_buildings": 610,
+            "buildings_per_agent": 30.5,
+            "houses": 174,
+            "l4_houses": 43,
+            "guild_halls": 20,
+            "workers": 1888,
+            "score": 85215
+          },
+          {
+            "day": 70,
+            "total_buildings": 3787,
+            "buildings_per_agent": 189.35,
+            "houses": 1042,
+            "l4_houses": 550,
+            "guild_halls": 118,
+            "workers": 12486,
+            "score": 574935
+          },
+          {
+            "day": 85,
+            "total_buildings": 17718,
+            "buildings_per_agent": 885.9,
+            "houses": 4741,
+            "l4_houses": 3487,
+            "guild_halls": 612,
+            "workers": 61100,
+            "score": 2850987
+          },
+          {
+            "day": 90,
+            "total_buildings": 31118,
+            "buildings_per_agent": 1555.9,
+            "houses": 8248,
+            "l4_houses": 6642,
+            "guild_halls": 1110,
+            "workers": 108882,
+            "score": 5101466
+          },
+          {
+            "day": 96,
+            "total_buildings": 54314,
+            "buildings_per_agent": 2715.7,
+            "houses": 14231,
+            "l4_houses": 12659,
+            "guild_halls": 2013,
+            "workers": 193336,
+            "score": 9101710
+          },
+          {
+            "day": 100,
+            "total_buildings": 65075,
+            "buildings_per_agent": 3253.75,
+            "houses": 16920,
+            "l4_houses": 16008,
+            "guild_halls": 2473,
+            "workers": 234270,
+            "score": 11062750
+          }
+        ]
+      },
+      "policy_and_ast_profile": {
+        "stress_mode_peak_policies": 569,
+        "stress_mode_peak_firings": 466,
+        "stress_mode_day100_policies": 511,
+        "stress_mode_day100_signals": 190,
+        "stress_mode_day100_ast_nodes": 88403,
+        "mean_firing_density": 0.758,
+        "mean_refusal_density": 0.0613,
+        "canonical_shared_seat_budget": 6500,
+        "canonical_shared_day100_policies_cap": 511,
+        "canonical_budget_utilization_under_stress": 0.68,
+        "stress_exceeds_canonical_130k_cap": false
+      },
+      "multilayer_graphs": {
+        "peak_trade_carts": 110,
+        "day100_trade_carts": 87,
+        "day100_unique_trade_corridors": 87,
+        "peak_signal_edges": 78,
+        "day100_signal_edges": 59,
+        "day100_broken_signal_edges": 1,
+        "peak_comm_ribbons": 98,
+        "day100_comm_ribbons": 6,
+        "day100_queued_inbox_envelopes": 16,
+        "day100_board_posts_active": 20
+      },
+      "payload_and_memory": {
+        "faststart_18f": {
+          "raw_json_bytes": 15486754,
+          "gzip_bytes": 1833077,
+          "gzip_ratio": 8.449,
+          "raw_mib": 14.769,
+          "gzip_mib": 1.748,
+          "raw_sha256": "76419f8665cb64adbbcd8e3f723adf86f6c1adf42a4027371aa957098a14f4e3",
+          "gzip_sha256": "1074d3527ae72139bc8b63b7f01d14e045c129f1d8278ec7fbc7b6b753e74498",
+          "exceeds_static_epack_budget_3_5mb": false
+        },
+        "peak_single_day_frame": {
+          "day": 36,
+          "raw_json_bytes": 1021517,
+          "gzip_bytes": 120443,
+          "gzip_ratio": 8.481,
+          "raw_mib": 0.974,
+          "gzip_kib": 117.6
+        },
+        "day100_byte_breakdown": {
+          "agents_policies_bytes": 818361,
+          "agents_non_policy_bytes": 66996,
+          "carts_bytes": 15007,
+          "signal_edges_bytes": 8679,
+          "board_posts_bytes": 3306,
+          "frame_total_bytes": 913306,
+          "policy_share_pct": 89.6
+        },
+        "full_100d_monolithic_projection": {
+          "horizon_scale_factor": 5.495,
+          "raw_json_bytes": 85097337,
+          "gzip_bytes": 9502337,
+          "raw_mib": 81.16,
+          "gzip_mib": 9.06
+        },
+        "epack_v2_interned_projection": {
+          "faststart_18f_raw_bytes": 3552715,
+          "faststart_18f_gzip_bytes": 494723,
+          "faststart_18f_gzip_mib": 0.472,
+          "fits_3_5mb_budget": true
+        },
+        "timings_ms": {
+          "json_serialize_ms": 365.54,
+          "gzip_compress_ms": 524.28,
+          "gzip_decompress_ms": 95.86,
+          "json_parse_ms": 480.9
+        },
+        "memory_projections_mib": {
+          "python_tracemalloc_peak_mib": 70.93,
+          "v8_resident_18f_mib": 47.26,
+          "v8_peak_decode_18f_mib": 78.55,
+          "v8_resident_100d_monolithic_mib": 259.7,
+          "v8_peak_decode_100d_monolithic_mib": 431.07,
+          "v8_stream_lru8_mib": 24.94,
+          "webgl_gpu_vram_mib": 70.52,
+          "cpu_visibility_backup_mib": 0.398
+        }
+      },
+      "instance_buffer_audit": {
+        "buffers": {
+          "architecture.MAX_AGENTS": {
+            "source": "architecture.ts:114",
+            "category": "district_core",
+            "demand": 20,
+            "capacity": 140,
+            "headroom": 120,
+            "utilization_pct": 14.29,
+            "status": "ok"
+          },
+          "scene.MAX_MIND_LIGHTS": {
+            "source": "scene.ts:1250",
+            "category": "ceremony_vfx",
+            "demand": 20,
+            "capacity": 128,
+            "headroom": 108,
+            "utilization_pct": 15.62,
+            "status": "ok"
+          },
+          "architecture.guildPlazaMesh": {
+            "source": "architecture.ts:3194",
+            "category": "district_core",
+            "demand": 21,
+            "capacity": 144,
+            "headroom": 123,
+            "utilization_pct": 14.58,
+            "status": "ok"
+          },
+          "architecture.MAX_BLOCKS": {
+            "source": "architecture.ts:3277",
+            "category": "urban_blocks",
+            "demand": 304,
+            "capacity": 2240,
+            "headroom": 1936,
+            "utilization_pct": 13.57,
+            "status": "ok"
+          },
+          "architecture.compoundPlinthMesh": {
+            "source": "architecture.ts:3803",
+            "category": "urban_blocks",
+            "demand": 344,
+            "capacity": 3920,
+            "headroom": 3576,
+            "utilization_pct": 8.78,
+            "status": "ok"
+          },
+          "architecture.houseL4": {
+            "source": "architecture.ts:3600",
+            "category": "buildings",
+            "demand": 540,
+            "capacity": 4480,
+            "headroom": 3940,
+            "utilization_pct": 12.05,
+            "status": "ok"
+          },
+          "architecture.decorStreetLamp": {
+            "source": "architecture.ts:3729",
+            "category": "street_decor",
+            "demand": 130,
+            "capacity": 512,
+            "headroom": 382,
+            "utilization_pct": 25.39,
+            "status": "ok"
+          },
+          "architecture.citadelApronInst": {
+            "source": "architecture.ts:4867",
+            "category": "landmarks",
+            "demand": 26,
+            "capacity": 128,
+            "headroom": 102,
+            "utilization_pct": 20.31,
+            "status": "ok"
+          },
+          "motion.MAX_CARTS": {
+            "source": "motion.ts:138",
+            "category": "trade_motion",
+            "demand": 110,
+            "capacity": 92,
+            "headroom": -18,
+            "utilization_pct": 119.57,
+            "status": "overflow"
+          },
+          "motion.MAX_GIFT_RIDERS": {
+            "source": "motion.ts:139",
+            "category": "trade_motion",
+            "demand": 23,
+            "capacity": 36,
+            "headroom": 13,
+            "utilization_pct": 63.89,
+            "status": "ok"
+          },
+          "motion.MAX_WALKERS": {
+            "source": "motion.ts:140",
+            "category": "street_life",
+            "demand": 40,
+            "capacity": 160,
+            "headroom": 120,
+            "utilization_pct": 25.0,
+            "status": "ok"
+          },
+          "motion.MAX_COVERAGE": {
+            "source": "motion.ts:144",
+            "category": "signals_overlay",
+            "demand": 20,
+            "capacity": 140,
+            "headroom": 120,
+            "utilization_pct": 14.29,
+            "status": "ok"
+          },
+          "motion.MAX_SIGNAL_MARKERS": {
+            "source": "motion.ts:1635",
+            "category": "signals_overlay",
+            "demand": 78,
+            "capacity": 160,
+            "headroom": 82,
+            "utilization_pct": 48.75,
+            "status": "ok"
+          },
+          "motion.MAX_SIGNAL_PACKETS": {
+            "source": "motion.ts:1669",
+            "category": "signals_overlay",
+            "demand": 109,
+            "capacity": 240,
+            "headroom": 131,
+            "utilization_pct": 45.42,
+            "status": "ok"
+          },
+          "motion.MAX_CONDUIT_SEGS": {
+            "source": "motion.ts:1730",
+            "category": "signals_overlay",
+            "demand": 187,
+            "capacity": 360,
+            "headroom": 173,
+            "utilization_pct": 51.94,
+            "status": "ok"
+          },
+          "motion.MAX_CONDUIT_PULSES": {
+            "source": "motion.ts:1731",
+            "category": "signals_overlay",
+            "demand": 218,
+            "capacity": 420,
+            "headroom": 202,
+            "utilization_pct": 51.9,
+            "status": "ok"
+          },
+          "trade_pipelines.MAX_PIPELINE_CHEVRONS": {
+            "source": "trade-pipelines.ts:61",
+            "category": "trade_pipelines",
+            "demand": 572,
+            "capacity": 1400,
+            "headroom": 828,
+            "utilization_pct": 40.86,
+            "status": "ok"
+          },
+          "message_ribbons.MAX_RIBBONS": {
+            "source": "stage/message-ribbons.ts:62",
+            "category": "comms_overlay",
+            "demand": 98,
+            "capacity": 512,
+            "headroom": 414,
+            "utilization_pct": 19.14,
+            "status": "ok"
+          },
+          "message_ribbons.MAX_ENVELOPES": {
+            "source": "stage/message-ribbons.ts:63",
+            "category": "comms_overlay",
+            "demand": 52,
+            "capacity": 512,
+            "headroom": 460,
+            "utilization_pct": 10.16,
+            "status": "ok"
+          },
+          "message_ribbons.MAX_VOICE_RINGS": {
+            "source": "stage/message-ribbons.ts:64",
+            "category": "comms_overlay",
+            "demand": 30,
+            "capacity": 256,
+            "headroom": 226,
+            "utilization_pct": 11.72,
+            "status": "ok"
+          },
+          "message_ribbons.MAX_STELES": {
+            "source": "stage/message-ribbons.ts:65",
+            "category": "comms_overlay",
+            "demand": 20,
+            "capacity": 160,
+            "headroom": 140,
+            "utilization_pct": 12.5,
+            "status": "ok"
+          },
+          "me_dials.ME_DIALS_MAX_AGENTS": {
+            "source": "policy/me-dials-3d.ts:24",
+            "category": "policy_dials",
+            "demand": 20,
+            "capacity": 160,
+            "headroom": 140,
+            "utilization_pct": 12.5,
+            "status": "ok"
+          },
+          "me_dials.ME_DIALS_MAX_PIPS": {
+            "source": "policy/me-dials-3d.ts:26",
+            "category": "policy_dials",
+            "demand": 240,
+            "capacity": 1920,
+            "headroom": 1680,
+            "utilization_pct": 12.5,
+            "status": "ok"
+          },
+          "agent_tokens.MAX_AGENT_SEAT_SLOTS": {
+            "source": "stage/seat-texture.ts:37",
+            "category": "agent_tokens",
+            "demand": 20,
+            "capacity": 254,
+            "headroom": 234,
+            "utilization_pct": 7.87,
+            "status": "ok"
+          },
+          "living_city.MAX_LANTERNS": {
+            "source": "living-city.ts:1032",
+            "category": "living_vfx",
+            "demand": 360,
+            "capacity": 1600,
+            "headroom": 1240,
+            "utilization_pct": 22.5,
+            "status": "ok"
+          },
+          "groves.tree_canopy": {
+            "source": "groves.ts:202",
+            "category": "foliage",
+            "demand": 240,
+            "capacity": 1536,
+            "headroom": 1296,
+            "utilization_pct": 15.62,
+            "status": "ok"
+          },
+          "gpu_budget.maxDrawCalls": {
+            "source": "perf/gpu-budget-monitor.ts:52",
+            "category": "gpu_budget",
+            "demand": 164,
+            "capacity": 320,
+            "headroom": 156,
+            "utilization_pct": 51.25,
+            "status": "ok"
+          },
+          "gpu_budget.maxTriangles": {
+            "source": "perf/gpu-budget-monitor.ts:53",
+            "category": "gpu_budget",
+            "demand": 1193800,
+            "capacity": 1500000,
+            "headroom": 306200,
+            "utilization_pct": 79.59,
+            "status": "ok"
+          },
+          "bundle_budget.maxAllowedEpackBytes": {
+            "source": "perf/bundle-budget.test.ts:28",
+            "category": "payload_budget",
+            "demand": 1833077,
+            "capacity": 3500000,
+            "headroom": 1666923,
+            "utilization_pct": 52.37,
+            "status": "ok"
+          }
+        },
+        "overflow_count": 1,
+        "tight_count": 0,
+        "overflow_names": [
+          "motion.MAX_CARTS"
+        ],
+        "tight_names": [],
+        "peak_building_instances": {
+          "guild_center": 20,
+          "citadels": 22,
+          "megacomplexes": 307,
+          "compounds": 698,
+          "house_singles": 540,
+          "workshop_extractor_singles": 1159,
+          "plinths": 344,
+          "total_building_instances": 2746
+        }
+      },
+      "recommended_lod_culling": {
+        "n_seats": 20,
+        "coastal_R": 363.61,
+        "camera_max_dist": 1320.0,
+        "street_full_max_alt_u": 92,
+        "district_clean_max_alt_u": 165,
+        "wide_landmarks_max_alt_u": 380,
+        "macro_regional_min_alt_u": 380,
+        "city_view_unlock_macro_alt_u": null,
+        "micro_decor_cull_alt_u": 118,
+        "medium_decor_cull_alt_u": 185,
+        "walker_cull_alt_u": 112,
+        "agent_token_lod_switch_alt_u": 260,
+        "street_detail_radius_u": 92,
+        "shadow_cast_radius_u": 360,
+        "viewport_top_k_carts": 92,
+        "viewport_top_k_signal_routes": 80,
+        "viewport_top_k_comm_ribbons": 128,
+        "recommended_payload_delivery": "faststart_epack_v1",
+        "post_opt_draw_calls_est": 164,
+        "post_opt_triangles_est": 1193800,
+        "meets_gpu_budget_after_opt": true
+      }
+    },
+    {
+      "n_seats": 50,
+      "cohort_seed": 1635287127,
+      "is_large_city_mode": true,
+      "coastal_geometry_rho38": {
+        "n_seats": 50,
+        "rho": 38.0,
+        "R": 493.553391,
+        "R_rounded": 494,
+        "seafront_z": 207.292,
+        "canal_head_z": -148.066,
+        "east_coast_x": 701.619,
+        "seafront_half_width": 447.912,
+        "canal_half_width": 15.243,
+        "harbor_width": 45.728,
+        "harbor_depth": 49.355,
+        "pier_count": 7,
+        "lighthouse_tier": 3,
+        "camera_max_dist": 1678.082,
+        "land_area_sq_u": 532512.8,
+        "est_city_blocks": 577
+      },
+      "coastal_geometry_day100_sprawl": {
+        "n_seats": 50,
+        "rho": 49.695,
+        "R": 505.248391,
+        "R_rounded": 505,
+        "seafront_z": 212.204,
+        "canal_head_z": -151.575,
+        "east_coast_x": 716.823,
+        "seafront_half_width": 458.525,
+        "canal_half_width": 15.243,
+        "harbor_width": 45.728,
+        "harbor_depth": 50.525,
+        "pier_count": 7,
+        "lighthouse_tier": 3,
+        "camera_max_dist": 1717.845,
+        "land_area_sq_u": 558310.9,
+        "est_city_blocks": 605
+      },
+      "building_growth": {
+        "day1_buildings": 335,
+        "day50_buildings": 1443,
+        "day100_buildings": 143328,
+        "day100_buildings_per_agent": 2866.56,
+        "day100_l4_houses": 35259,
+        "day100_guild_halls": 5446,
+        "day100_workers": 515981,
+        "day100_score": 24365760,
+        "milestones": [
+          {
+            "day": 1,
+            "total_buildings": 335,
+            "buildings_per_agent": 6.7,
+            "houses": 104,
+            "l4_houses": 0,
+            "guild_halls": 5,
+            "workers": 871,
+            "score": 36850
+          },
+          {
+            "day": 10,
+            "total_buildings": 417,
+            "buildings_per_agent": 8.34,
+            "houses": 127,
+            "l4_houses": 0,
+            "guild_halls": 50,
+            "workers": 1122,
+            "score": 48145
+          },
+          {
+            "day": 24,
+            "total_buildings": 452,
+            "buildings_per_agent": 9.04,
+            "houses": 135,
+            "l4_houses": 0,
+            "guild_halls": 50,
+            "workers": 1280,
+            "score": 56021
+          },
+          {
+            "day": 36,
+            "total_buildings": 766,
+            "buildings_per_agent": 15.32,
+            "houses": 224,
+            "l4_houses": 5,
+            "guild_halls": 50,
+            "workers": 2262,
+            "score": 100508
+          },
+          {
+            "day": 50,
+            "total_buildings": 1443,
+            "buildings_per_agent": 28.86,
+            "houses": 412,
+            "l4_houses": 102,
+            "guild_halls": 50,
+            "workers": 4466,
+            "score": 201583
+          },
+          {
+            "day": 70,
+            "total_buildings": 8715,
+            "buildings_per_agent": 174.3,
+            "houses": 2398,
+            "l4_houses": 1267,
+            "guild_halls": 270,
+            "workers": 28733,
+            "score": 1323095
+          },
+          {
+            "day": 85,
+            "total_buildings": 39880,
+            "buildings_per_agent": 797.6,
+            "houses": 10671,
+            "l4_houses": 7849,
+            "guild_halls": 1376,
+            "workers": 137526,
+            "score": 6417055
+          },
+          {
+            "day": 90,
+            "total_buildings": 69508,
+            "buildings_per_agent": 1390.16,
+            "houses": 18423,
+            "l4_houses": 14835,
+            "guild_halls": 2480,
+            "workers": 243208,
+            "score": 11395099
+          },
+          {
+            "day": 96,
+            "total_buildings": 120195,
+            "buildings_per_agent": 2403.9,
+            "houses": 31494,
+            "l4_houses": 28014,
+            "guild_halls": 4456,
+            "workers": 427846,
+            "score": 20141768
+          },
+          {
+            "day": 100,
+            "total_buildings": 143328,
+            "buildings_per_agent": 2866.56,
+            "houses": 37265,
+            "l4_houses": 35259,
+            "guild_halls": 5446,
+            "workers": 515981,
+            "score": 24365760
+          }
+        ]
+      },
+      "policy_and_ast_profile": {
+        "stress_mode_peak_policies": 1371,
+        "stress_mode_peak_firings": 1141,
+        "stress_mode_day100_policies": 1232,
+        "stress_mode_day100_signals": 458,
+        "stress_mode_day100_ast_nodes": 213136,
+        "mean_firing_density": 0.76,
+        "mean_refusal_density": 0.1137,
+        "canonical_shared_seat_budget": 2600,
+        "canonical_shared_day100_policies_cap": 541,
+        "canonical_budget_utilization_under_stress": 1.6395,
+        "stress_exceeds_canonical_130k_cap": true
+      },
+      "multilayer_graphs": {
+        "peak_trade_carts": 260,
+        "day100_trade_carts": 206,
+        "day100_unique_trade_corridors": 206,
+        "peak_signal_edges": 195,
+        "day100_signal_edges": 148,
+        "day100_broken_signal_edges": 5,
+        "peak_comm_ribbons": 746,
+        "day100_comm_ribbons": 15,
+        "day100_queued_inbox_envelopes": 51,
+        "day100_board_posts_active": 50
+      },
+      "payload_and_memory": {
+        "faststart_18f": {
+          "raw_json_bytes": 37319130,
+          "gzip_bytes": 4387317,
+          "gzip_ratio": 8.506,
+          "raw_mib": 35.59,
+          "gzip_mib": 4.184,
+          "raw_sha256": "657924fcad130c1741f2edd6f754ef19d9b487aacec59bc6e91b546e84949a6e",
+          "gzip_sha256": "1752a1123a096ec8d35eb620b514ffbe82cce28b89adebe97021a8261c84554b",
+          "exceeds_static_epack_budget_3_5mb": true
+        },
+        "peak_single_day_frame": {
+          "day": 36,
+          "raw_json_bytes": 2458241,
+          "gzip_bytes": 286425,
+          "gzip_ratio": 8.582,
+          "raw_mib": 2.344,
+          "gzip_kib": 279.7
+        },
+        "day100_byte_breakdown": {
+          "agents_policies_bytes": 1972737,
+          "agents_non_policy_bytes": 163431,
+          "carts_bytes": 35469,
+          "signal_edges_bytes": 21820,
+          "board_posts_bytes": 8265,
+          "frame_total_bytes": 2202686,
+          "policy_share_pct": 89.56
+        },
+        "full_100d_monolithic_projection": {
+          "horizon_scale_factor": 5.495,
+          "raw_json_bytes": 205079267,
+          "gzip_bytes": 22744867,
+          "raw_mib": 195.58,
+          "gzip_mib": 21.69
+        },
+        "epack_v2_interned_projection": {
+          "faststart_18f_raw_bytes": 8575173,
+          "faststart_18f_gzip_bytes": 1186019,
+          "faststart_18f_gzip_mib": 1.131,
+          "fits_3_5mb_budget": true
+        },
+        "timings_ms": {
+          "json_serialize_ms": 851.5,
+          "gzip_compress_ms": 1080.18,
+          "gzip_decompress_ms": 142.55,
+          "json_parse_ms": 1340.62
+        },
+        "memory_projections_mib": {
+          "python_tracemalloc_peak_mib": 170.84,
+          "v8_resident_18f_mib": 113.89,
+          "v8_peak_decode_18f_mib": 189.25,
+          "v8_resident_100d_monolithic_mib": 625.85,
+          "v8_peak_decode_100d_monolithic_mib": 1038.7,
+          "v8_stream_lru8_mib": 60.02,
+          "webgl_gpu_vram_mib": 75.73,
+          "cpu_visibility_backup_mib": 0.339
+        }
+      },
+      "instance_buffer_audit": {
+        "buffers": {
+          "architecture.MAX_AGENTS": {
+            "source": "architecture.ts:114",
+            "category": "district_core",
+            "demand": 50,
+            "capacity": 140,
+            "headroom": 90,
+            "utilization_pct": 35.71,
+            "status": "ok"
+          },
+          "scene.MAX_MIND_LIGHTS": {
+            "source": "scene.ts:1250",
+            "category": "ceremony_vfx",
+            "demand": 50,
+            "capacity": 128,
+            "headroom": 78,
+            "utilization_pct": 39.06,
+            "status": "ok"
+          },
+          "architecture.guildPlazaMesh": {
+            "source": "architecture.ts:3194",
+            "category": "district_core",
+            "demand": 51,
+            "capacity": 144,
+            "headroom": 93,
+            "utilization_pct": 35.42,
+            "status": "ok"
+          },
+          "architecture.MAX_BLOCKS": {
+            "source": "architecture.ts:3277",
+            "category": "urban_blocks",
+            "demand": 577,
+            "capacity": 2240,
+            "headroom": 1663,
+            "utilization_pct": 25.76,
+            "status": "ok"
+          },
+          "architecture.compoundPlinthMesh": {
+            "source": "architecture.ts:3803",
+            "category": "urban_blocks",
+            "demand": 569,
+            "capacity": 3920,
+            "headroom": 3351,
+            "utilization_pct": 14.52,
+            "status": "ok"
+          },
+          "architecture.houseL4": {
+            "source": "architecture.ts:3600",
+            "category": "buildings",
+            "demand": 300,
+            "capacity": 4480,
+            "headroom": 4180,
+            "utilization_pct": 6.7,
+            "status": "ok"
+          },
+          "architecture.decorStreetLamp": {
+            "source": "architecture.ts:3729",
+            "category": "street_decor",
+            "demand": 325,
+            "capacity": 512,
+            "headroom": 187,
+            "utilization_pct": 63.48,
+            "status": "ok"
+          },
+          "architecture.citadelApronInst": {
+            "source": "architecture.ts:4867",
+            "category": "landmarks",
+            "demand": 60,
+            "capacity": 128,
+            "headroom": 68,
+            "utilization_pct": 46.88,
+            "status": "ok"
+          },
+          "motion.MAX_CARTS": {
+            "source": "motion.ts:138",
+            "category": "trade_motion",
+            "demand": 260,
+            "capacity": 92,
+            "headroom": -168,
+            "utilization_pct": 282.61,
+            "status": "overflow"
+          },
+          "motion.MAX_GIFT_RIDERS": {
+            "source": "motion.ts:139",
+            "category": "trade_motion",
+            "demand": 45,
+            "capacity": 36,
+            "headroom": -9,
+            "utilization_pct": 125.0,
+            "status": "overflow"
+          },
+          "motion.MAX_WALKERS": {
+            "source": "motion.ts:140",
+            "category": "street_life",
+            "demand": 100,
+            "capacity": 160,
+            "headroom": 60,
+            "utilization_pct": 62.5,
+            "status": "ok"
+          },
+          "motion.MAX_COVERAGE": {
+            "source": "motion.ts:144",
+            "category": "signals_overlay",
+            "demand": 50,
+            "capacity": 140,
+            "headroom": 90,
+            "utilization_pct": 35.71,
+            "status": "ok"
+          },
+          "motion.MAX_SIGNAL_MARKERS": {
+            "source": "motion.ts:1635",
+            "category": "signals_overlay",
+            "demand": 195,
+            "capacity": 160,
+            "headroom": -35,
+            "utilization_pct": 121.88,
+            "status": "overflow"
+          },
+          "motion.MAX_SIGNAL_PACKETS": {
+            "source": "motion.ts:1669",
+            "category": "signals_overlay",
+            "demand": 273,
+            "capacity": 240,
+            "headroom": -33,
+            "utilization_pct": 113.75,
+            "status": "overflow"
+          },
+          "motion.MAX_CONDUIT_SEGS": {
+            "source": "motion.ts:1730",
+            "category": "signals_overlay",
+            "demand": 468,
+            "capacity": 360,
+            "headroom": -108,
+            "utilization_pct": 130.0,
+            "status": "overflow"
+          },
+          "motion.MAX_CONDUIT_PULSES": {
+            "source": "motion.ts:1731",
+            "category": "signals_overlay",
+            "demand": 546,
+            "capacity": 420,
+            "headroom": -126,
+            "utilization_pct": 130.0,
+            "status": "overflow"
+          },
+          "trade_pipelines.MAX_PIPELINE_CHEVRONS": {
+            "source": "trade-pipelines.ts:61",
+            "category": "trade_pipelines",
+            "demand": 1352,
+            "capacity": 1400,
+            "headroom": 48,
+            "utilization_pct": 96.57,
+            "status": "tight"
+          },
+          "message_ribbons.MAX_RIBBONS": {
+            "source": "stage/message-ribbons.ts:62",
+            "category": "comms_overlay",
+            "demand": 746,
+            "capacity": 512,
+            "headroom": -234,
+            "utilization_pct": 145.7,
+            "status": "overflow"
+          },
+          "message_ribbons.MAX_ENVELOPES": {
+            "source": "stage/message-ribbons.ts:63",
+            "category": "comms_overlay",
+            "demand": 66,
+            "capacity": 512,
+            "headroom": 446,
+            "utilization_pct": 12.89,
+            "status": "ok"
+          },
+          "message_ribbons.MAX_VOICE_RINGS": {
+            "source": "stage/message-ribbons.ts:64",
+            "category": "comms_overlay",
+            "demand": 101,
+            "capacity": 256,
+            "headroom": 155,
+            "utilization_pct": 39.45,
+            "status": "ok"
+          },
+          "message_ribbons.MAX_STELES": {
+            "source": "stage/message-ribbons.ts:65",
+            "category": "comms_overlay",
+            "demand": 50,
+            "capacity": 160,
+            "headroom": 110,
+            "utilization_pct": 31.25,
+            "status": "ok"
+          },
+          "me_dials.ME_DIALS_MAX_AGENTS": {
+            "source": "policy/me-dials-3d.ts:24",
+            "category": "policy_dials",
+            "demand": 50,
+            "capacity": 160,
+            "headroom": 110,
+            "utilization_pct": 31.25,
+            "status": "ok"
+          },
+          "me_dials.ME_DIALS_MAX_PIPS": {
+            "source": "policy/me-dials-3d.ts:26",
+            "category": "policy_dials",
+            "demand": 600,
+            "capacity": 1920,
+            "headroom": 1320,
+            "utilization_pct": 31.25,
+            "status": "ok"
+          },
+          "agent_tokens.MAX_AGENT_SEAT_SLOTS": {
+            "source": "stage/seat-texture.ts:37",
+            "category": "agent_tokens",
+            "demand": 50,
+            "capacity": 254,
+            "headroom": 204,
+            "utilization_pct": 19.69,
+            "status": "ok"
+          },
+          "living_city.MAX_LANTERNS": {
+            "source": "living-city.ts:1032",
+            "category": "living_vfx",
+            "demand": 900,
+            "capacity": 1600,
+            "headroom": 700,
+            "utilization_pct": 56.25,
+            "status": "ok"
+          },
+          "groves.tree_canopy": {
+            "source": "groves.ts:202",
+            "category": "foliage",
+            "demand": 600,
+            "capacity": 1536,
+            "headroom": 936,
+            "utilization_pct": 39.06,
+            "status": "ok"
+          },
+          "gpu_budget.maxDrawCalls": {
+            "source": "perf/gpu-budget-monitor.ts:52",
+            "category": "gpu_budget",
+            "demand": 230,
+            "capacity": 320,
+            "headroom": 90,
+            "utilization_pct": 71.88,
+            "status": "ok"
+          },
+          "gpu_budget.maxTriangles": {
+            "source": "perf/gpu-budget-monitor.ts:53",
+            "category": "gpu_budget",
+            "demand": 1015370,
+            "capacity": 1500000,
+            "headroom": 484630,
+            "utilization_pct": 67.69,
+            "status": "ok"
+          },
+          "bundle_budget.maxAllowedEpackBytes": {
+            "source": "perf/bundle-budget.test.ts:28",
+            "category": "payload_budget",
+            "demand": 4387317,
+            "capacity": 3500000,
+            "headroom": -887317,
+            "utilization_pct": 125.35,
+            "status": "overflow"
+          }
+        },
+        "overflow_count": 8,
+        "tight_count": 1,
+        "overflow_names": [
+          "motion.MAX_CARTS",
+          "motion.MAX_GIFT_RIDERS",
+          "motion.MAX_SIGNAL_MARKERS",
+          "motion.MAX_SIGNAL_PACKETS",
+          "motion.MAX_CONDUIT_SEGS",
+          "motion.MAX_CONDUIT_PULSES",
+          "message_ribbons.MAX_RIBBONS",
+          "bundle_budget.maxAllowedEpackBytes"
+        ],
+        "tight_names": [
+          "trade_pipelines.MAX_PIPELINE_CHEVRONS"
+        ],
+        "peak_building_instances": {
+          "guild_center": 50,
+          "citadels": 50,
+          "megacomplexes": 491,
+          "compounds": 550,
+          "house_singles": 300,
+          "workshop_extractor_singles": 900,
+          "plinths": 569,
+          "total_building_instances": 2341
+        }
+      },
+      "recommended_lod_culling": {
+        "n_seats": 50,
+        "coastal_R": 493.55,
+        "camera_max_dist": 1678.08,
+        "street_full_max_alt_u": 78,
+        "district_clean_max_alt_u": 147,
+        "wide_landmarks_max_alt_u": 355,
+        "macro_regional_min_alt_u": 355,
+        "city_view_unlock_macro_alt_u": 355,
+        "micro_decor_cull_alt_u": 98,
+        "medium_decor_cull_alt_u": 161,
+        "walker_cull_alt_u": 91,
+        "agent_token_lod_switch_alt_u": 227,
+        "street_detail_radius_u": 80,
+        "shadow_cast_radius_u": 408,
+        "viewport_top_k_carts": 92,
+        "viewport_top_k_signal_routes": 120,
+        "viewport_top_k_comm_ribbons": 192,
+        "recommended_payload_delivery": "chunked_per_day_plus_policy_intern_v2",
+        "post_opt_draw_calls_est": 215,
+        "post_opt_triangles_est": 820000,
+        "meets_gpu_budget_after_opt": true
+      }
+    },
+    {
+      "n_seats": 100,
+      "cohort_seed": 1243930930,
+      "is_large_city_mode": true,
+      "coastal_geometry_rho38": {
+        "n_seats": 100,
+        "rho": 38.0,
+        "R": 640.0,
+        "R_rounded": 640,
+        "seafront_z": 268.8,
+        "canal_head_z": -192.0,
+        "east_coast_x": 892.0,
+        "seafront_half_width": 580.815,
+        "canal_half_width": 17.0,
+        "harbor_width": 51.0,
+        "harbor_depth": 64.0,
+        "pier_count": 10,
+        "lighthouse_tier": 3,
+        "camera_max_dist": 2176.0,
+        "land_area_sq_u": 897958.2,
+        "est_city_blocks": 973
+      },
+      "coastal_geometry_day100_sprawl": {
+        "n_seats": 100,
+        "rho": 62.875,
+        "R": 664.875,
+        "R_rounded": 665,
+        "seafront_z": 279.248,
+        "canal_head_z": -199.463,
+        "east_coast_x": 924.337,
+        "seafront_half_width": 603.39,
+        "canal_half_width": 17.0,
+        "harbor_width": 51.0,
+        "harbor_depth": 66.487,
+        "pier_count": 10,
+        "lighthouse_tier": 3,
+        "camera_max_dist": 2260.575,
+        "land_area_sq_u": 969749.5,
+        "est_city_blocks": 1051
+      },
+      "building_growth": {
+        "day1_buildings": 670,
+        "day50_buildings": 2776,
+        "day100_buildings": 260496,
+        "day100_buildings_per_agent": 2604.96,
+        "day100_l4_houses": 64082,
+        "day100_guild_halls": 9899,
+        "day100_workers": 937786,
+        "day100_score": 44284320,
+        "milestones": [
+          {
+            "day": 1,
+            "total_buildings": 670,
+            "buildings_per_agent": 6.7,
+            "houses": 208,
+            "l4_houses": 0,
+            "guild_halls": 10,
+            "workers": 1742,
+            "score": 73700
+          },
+          {
+            "day": 10,
+            "total_buildings": 829,
+            "buildings_per_agent": 8.29,
+            "houses": 253,
+            "l4_houses": 0,
+            "guild_halls": 100,
+            "workers": 2231,
+            "score": 95712
+          },
+          {
+            "day": 24,
+            "total_buildings": 890,
+            "buildings_per_agent": 8.9,
+            "houses": 266,
+            "l4_houses": 0,
+            "guild_halls": 100,
+            "workers": 2521,
+            "score": 110306
+          },
+          {
+            "day": 36,
+            "total_buildings": 1493,
+            "buildings_per_agent": 14.93,
+            "houses": 436,
+            "l4_houses": 11,
+            "guild_halls": 100,
+            "workers": 4410,
+            "score": 195900
+          },
+          {
+            "day": 50,
+            "total_buildings": 2776,
+            "buildings_per_agent": 27.76,
+            "houses": 792,
+            "l4_houses": 196,
+            "guild_halls": 100,
+            "workers": 8592,
+            "score": 387799
+          },
+          {
+            "day": 70,
+            "total_buildings": 16413,
+            "buildings_per_agent": 164.13,
+            "houses": 4516,
+            "l4_houses": 2386,
+            "guild_halls": 509,
+            "workers": 54113,
+            "score": 2491792
+          },
+          {
+            "day": 85,
+            "total_buildings": 73795,
+            "buildings_per_agent": 737.95,
+            "houses": 19746,
+            "l4_houses": 14525,
+            "guild_halls": 2547,
+            "workers": 254481,
+            "score": 11874286
+          },
+          {
+            "day": 90,
+            "total_buildings": 127819,
+            "buildings_per_agent": 1278.19,
+            "houses": 33878,
+            "l4_houses": 27281,
+            "guild_halls": 4560,
+            "workers": 447237,
+            "score": 20954569
+          },
+          {
+            "day": 96,
+            "total_buildings": 219321,
+            "buildings_per_agent": 2193.21,
+            "houses": 57467,
+            "l4_houses": 51117,
+            "guild_halls": 8130,
+            "workers": 780694,
+            "score": 36752883
+          },
+          {
+            "day": 100,
+            "total_buildings": 260496,
+            "buildings_per_agent": 2604.96,
+            "houses": 67729,
+            "l4_houses": 64082,
+            "guild_halls": 9899,
+            "workers": 937786,
+            "score": 44284320
+          }
+        ]
+      },
+      "policy_and_ast_profile": {
+        "stress_mode_peak_policies": 2668,
+        "stress_mode_peak_firings": 2220,
+        "stress_mode_day100_policies": 2396,
+        "stress_mode_day100_signals": 891,
+        "stress_mode_day100_ast_nodes": 414508,
+        "mean_firing_density": 0.7562,
+        "mean_refusal_density": 0.1456,
+        "canonical_shared_seat_budget": 1300,
+        "canonical_shared_day100_policies_cap": 541,
+        "canonical_budget_utilization_under_stress": 3.1885,
+        "stress_exceeds_canonical_130k_cap": true
+      },
+      "multilayer_graphs": {
+        "peak_trade_carts": 499,
+        "day100_trade_carts": 395,
+        "day100_unique_trade_corridors": 395,
+        "peak_signal_edges": 390,
+        "day100_signal_edges": 295,
+        "day100_broken_signal_edges": 11,
+        "peak_comm_ribbons": 2316,
+        "day100_comm_ribbons": 18,
+        "day100_queued_inbox_envelopes": 81,
+        "day100_board_posts_active": 100
+      },
+      "payload_and_memory": {
+        "faststart_18f": {
+          "raw_json_bytes": 72630289,
+          "gzip_bytes": 8527579,
+          "gzip_ratio": 8.517,
+          "raw_mib": 69.266,
+          "gzip_mib": 8.133,
+          "raw_sha256": "895ea42a0408e56e94b0d7a8735cf6b4d0f676270c5a3cb4bf0f5e0ae792f41e",
+          "gzip_sha256": "48e51cb5345d8f25f8f3a288600ce100c984d1febaede555e0b46c4d981da2c7",
+          "exceeds_static_epack_budget_3_5mb": true
+        },
+        "peak_single_day_frame": {
+          "day": 36,
+          "raw_json_bytes": 4791194,
+          "gzip_bytes": 556584,
+          "gzip_ratio": 8.608,
+          "raw_mib": 4.569,
+          "gzip_kib": 543.5
+        },
+        "day100_byte_breakdown": {
+          "agents_policies_bytes": 3831766,
+          "agents_non_policy_bytes": 326241,
+          "carts_bytes": 68046,
+          "signal_edges_bytes": 43468,
+          "board_posts_bytes": 16534,
+          "frame_total_bytes": 4287027,
+          "policy_share_pct": 89.38
+        },
+        "full_100d_monolithic_projection": {
+          "horizon_scale_factor": 5.495,
+          "raw_json_bytes": 399122701,
+          "gzip_bytes": 44208781,
+          "raw_mib": 380.63,
+          "gzip_mib": 42.16
+        },
+        "epack_v2_interned_projection": {
+          "faststart_18f_raw_bytes": 16801400,
+          "faststart_18f_gzip_bytes": 2320783,
+          "faststart_18f_gzip_mib": 2.213,
+          "fits_3_5mb_budget": true
+        },
+        "timings_ms": {
+          "json_serialize_ms": 1729.14,
+          "gzip_compress_ms": 2020.7,
+          "gzip_decompress_ms": 322.57,
+          "json_parse_ms": 1598.49
+        },
+        "memory_projections_mib": {
+          "python_tracemalloc_peak_mib": 332.31,
+          "v8_resident_18f_mib": 221.65,
+          "v8_peak_decode_18f_mib": 368.31,
+          "v8_resident_100d_monolithic_mib": 1218.03,
+          "v8_peak_decode_100d_monolithic_mib": 2021.45,
+          "v8_stream_lru8_mib": 116.97,
+          "webgl_gpu_vram_mib": 83.89,
+          "cpu_visibility_backup_mib": 0.675
+        }
+      },
+      "instance_buffer_audit": {
+        "buffers": {
+          "architecture.MAX_AGENTS": {
+            "source": "architecture.ts:114",
+            "category": "district_core",
+            "demand": 100,
+            "capacity": 140,
+            "headroom": 40,
+            "utilization_pct": 71.43,
+            "status": "ok"
+          },
+          "scene.MAX_MIND_LIGHTS": {
+            "source": "scene.ts:1250",
+            "category": "ceremony_vfx",
+            "demand": 100,
+            "capacity": 128,
+            "headroom": 28,
+            "utilization_pct": 78.12,
+            "status": "ok"
+          },
+          "architecture.guildPlazaMesh": {
+            "source": "architecture.ts:3194",
+            "category": "district_core",
+            "demand": 101,
+            "capacity": 144,
+            "headroom": 43,
+            "utilization_pct": 70.14,
+            "status": "ok"
+          },
+          "architecture.MAX_BLOCKS": {
+            "source": "architecture.ts:3277",
+            "category": "urban_blocks",
+            "demand": 973,
+            "capacity": 2240,
+            "headroom": 1267,
+            "utilization_pct": 43.44,
+            "status": "ok"
+          },
+          "architecture.compoundPlinthMesh": {
+            "source": "architecture.ts:3803",
+            "category": "urban_blocks",
+            "demand": 1095,
+            "capacity": 3920,
+            "headroom": 2825,
+            "utilization_pct": 27.93,
+            "status": "ok"
+          },
+          "architecture.houseL4": {
+            "source": "architecture.ts:3600",
+            "category": "buildings",
+            "demand": 600,
+            "capacity": 4480,
+            "headroom": 3880,
+            "utilization_pct": 13.39,
+            "status": "ok"
+          },
+          "architecture.decorStreetLamp": {
+            "source": "architecture.ts:3729",
+            "category": "street_decor",
+            "demand": 650,
+            "capacity": 512,
+            "headroom": -138,
+            "utilization_pct": 126.95,
+            "status": "overflow"
+          },
+          "architecture.citadelApronInst": {
+            "source": "architecture.ts:4867",
+            "category": "landmarks",
+            "demand": 112,
+            "capacity": 128,
+            "headroom": 16,
+            "utilization_pct": 87.5,
+            "status": "tight"
+          },
+          "motion.MAX_CARTS": {
+            "source": "motion.ts:138",
+            "category": "trade_motion",
+            "demand": 499,
+            "capacity": 92,
+            "headroom": -407,
+            "utilization_pct": 542.39,
+            "status": "overflow"
+          },
+          "motion.MAX_GIFT_RIDERS": {
+            "source": "motion.ts:139",
+            "category": "trade_motion",
+            "demand": 84,
+            "capacity": 36,
+            "headroom": -48,
+            "utilization_pct": 233.33,
+            "status": "overflow"
+          },
+          "motion.MAX_WALKERS": {
+            "source": "motion.ts:140",
+            "category": "street_life",
+            "demand": 200,
+            "capacity": 160,
+            "headroom": -40,
+            "utilization_pct": 125.0,
+            "status": "overflow"
+          },
+          "motion.MAX_COVERAGE": {
+            "source": "motion.ts:144",
+            "category": "signals_overlay",
+            "demand": 100,
+            "capacity": 140,
+            "headroom": 40,
+            "utilization_pct": 71.43,
+            "status": "ok"
+          },
+          "motion.MAX_SIGNAL_MARKERS": {
+            "source": "motion.ts:1635",
+            "category": "signals_overlay",
+            "demand": 390,
+            "capacity": 160,
+            "headroom": -230,
+            "utilization_pct": 243.75,
+            "status": "overflow"
+          },
+          "motion.MAX_SIGNAL_PACKETS": {
+            "source": "motion.ts:1669",
+            "category": "signals_overlay",
+            "demand": 546,
+            "capacity": 240,
+            "headroom": -306,
+            "utilization_pct": 227.5,
+            "status": "overflow"
+          },
+          "motion.MAX_CONDUIT_SEGS": {
+            "source": "motion.ts:1730",
+            "category": "signals_overlay",
+            "demand": 936,
+            "capacity": 360,
+            "headroom": -576,
+            "utilization_pct": 260.0,
+            "status": "overflow"
+          },
+          "motion.MAX_CONDUIT_PULSES": {
+            "source": "motion.ts:1731",
+            "category": "signals_overlay",
+            "demand": 1092,
+            "capacity": 420,
+            "headroom": -672,
+            "utilization_pct": 260.0,
+            "status": "overflow"
+          },
+          "trade_pipelines.MAX_PIPELINE_CHEVRONS": {
+            "source": "trade-pipelines.ts:61",
+            "category": "trade_pipelines",
+            "demand": 2595,
+            "capacity": 1400,
+            "headroom": -1195,
+            "utilization_pct": 185.36,
+            "status": "overflow"
+          },
+          "message_ribbons.MAX_RIBBONS": {
+            "source": "stage/message-ribbons.ts:62",
+            "category": "comms_overlay",
+            "demand": 2316,
+            "capacity": 512,
+            "headroom": -1804,
+            "utilization_pct": 452.34,
+            "status": "overflow"
+          },
+          "message_ribbons.MAX_ENVELOPES": {
+            "source": "stage/message-ribbons.ts:63",
+            "category": "comms_overlay",
+            "demand": 167,
+            "capacity": 512,
+            "headroom": 345,
+            "utilization_pct": 32.62,
+            "status": "ok"
+          },
+          "message_ribbons.MAX_VOICE_RINGS": {
+            "source": "stage/message-ribbons.ts:64",
+            "category": "comms_overlay",
+            "demand": 178,
+            "capacity": 256,
+            "headroom": 78,
+            "utilization_pct": 69.53,
+            "status": "ok"
+          },
+          "message_ribbons.MAX_STELES": {
+            "source": "stage/message-ribbons.ts:65",
+            "category": "comms_overlay",
+            "demand": 100,
+            "capacity": 160,
+            "headroom": 60,
+            "utilization_pct": 62.5,
+            "status": "ok"
+          },
+          "me_dials.ME_DIALS_MAX_AGENTS": {
+            "source": "policy/me-dials-3d.ts:24",
+            "category": "policy_dials",
+            "demand": 100,
+            "capacity": 160,
+            "headroom": 60,
+            "utilization_pct": 62.5,
+            "status": "ok"
+          },
+          "me_dials.ME_DIALS_MAX_PIPS": {
+            "source": "policy/me-dials-3d.ts:26",
+            "category": "policy_dials",
+            "demand": 1200,
+            "capacity": 1920,
+            "headroom": 720,
+            "utilization_pct": 62.5,
+            "status": "ok"
+          },
+          "agent_tokens.MAX_AGENT_SEAT_SLOTS": {
+            "source": "stage/seat-texture.ts:37",
+            "category": "agent_tokens",
+            "demand": 100,
+            "capacity": 254,
+            "headroom": 154,
+            "utilization_pct": 39.37,
+            "status": "ok"
+          },
+          "living_city.MAX_LANTERNS": {
+            "source": "living-city.ts:1032",
+            "category": "living_vfx",
+            "demand": 1800,
+            "capacity": 1600,
+            "headroom": -200,
+            "utilization_pct": 112.5,
+            "status": "overflow"
+          },
+          "groves.tree_canopy": {
+            "source": "groves.ts:202",
+            "category": "foliage",
+            "demand": 1200,
+            "capacity": 1536,
+            "headroom": 336,
+            "utilization_pct": 78.12,
+            "status": "ok"
+          },
+          "gpu_budget.maxDrawCalls": {
+            "source": "perf/gpu-budget-monitor.ts:52",
+            "category": "gpu_budget",
+            "demand": 302,
+            "capacity": 320,
+            "headroom": 18,
+            "utilization_pct": 94.38,
+            "status": "tight"
+          },
+          "gpu_budget.maxTriangles": {
+            "source": "perf/gpu-budget-monitor.ts:53",
+            "category": "gpu_budget",
+            "demand": 1792850,
+            "capacity": 1500000,
+            "headroom": -292850,
+            "utilization_pct": 119.52,
+            "status": "overflow"
+          },
+          "bundle_budget.maxAllowedEpackBytes": {
+            "source": "perf/bundle-budget.test.ts:28",
+            "category": "payload_budget",
+            "demand": 8527579,
+            "capacity": 3500000,
+            "headroom": -5027579,
+            "utilization_pct": 243.65,
+            "status": "overflow"
+          }
+        },
+        "overflow_count": 13,
+        "tight_count": 2,
+        "overflow_names": [
+          "architecture.decorStreetLamp",
+          "motion.MAX_CARTS",
+          "motion.MAX_GIFT_RIDERS",
+          "motion.MAX_WALKERS",
+          "motion.MAX_SIGNAL_MARKERS",
+          "motion.MAX_SIGNAL_PACKETS",
+          "motion.MAX_CONDUIT_SEGS",
+          "motion.MAX_CONDUIT_PULSES",
+          "trade_pipelines.MAX_PIPELINE_CHEVRONS",
+          "message_ribbons.MAX_RIBBONS",
+          "living_city.MAX_LANTERNS",
+          "gpu_budget.maxTriangles",
+          "bundle_budget.maxAllowedEpackBytes"
+        ],
+        "tight_names": [
+          "architecture.citadelApronInst",
+          "gpu_budget.maxDrawCalls"
+        ],
+        "peak_building_instances": {
+          "guild_center": 100,
+          "citadels": 92,
+          "megacomplexes": 965,
+          "compounds": 1100,
+          "house_singles": 600,
+          "workshop_extractor_singles": 1800,
+          "plinths": 1095,
+          "total_building_instances": 4657
+        }
+      },
+      "recommended_lod_culling": {
+        "n_seats": 100,
+        "coastal_R": 640.0,
+        "camera_max_dist": 2176.0,
+        "street_full_max_alt_u": 69,
+        "district_clean_max_alt_u": 135,
+        "wide_landmarks_max_alt_u": 461,
+        "macro_regional_min_alt_u": 461,
+        "city_view_unlock_macro_alt_u": 461,
+        "micro_decor_cull_alt_u": 86,
+        "medium_decor_cull_alt_u": 145,
+        "walker_cull_alt_u": 78,
+        "agent_token_lod_switch_alt_u": 204,
+        "street_detail_radius_u": 72,
+        "shadow_cast_radius_u": 452,
+        "viewport_top_k_carts": 128,
+        "viewport_top_k_signal_routes": 140,
+        "viewport_top_k_comm_ribbons": 256,
+        "recommended_payload_delivery": "chunked_per_day_plus_policy_intern_v2",
+        "post_opt_draw_calls_est": 245,
+        "post_opt_triangles_est": 980000,
+        "meets_gpu_budget_after_opt": true
+      }
+    },
+    {
+      "n_seats": 140,
+      "cohort_seed": 2742355776,
+      "is_large_city_mode": true,
+      "coastal_geometry_rho38": {
+        "n_seats": 140,
+        "rho": 38.0,
+        "R": 731.607978,
+        "R_rounded": 732,
+        "seafront_z": 307.275,
+        "canal_head_z": -219.482,
+        "east_coast_x": 1011.09,
+        "seafront_half_width": 663.952,
+        "canal_half_width": 18.0,
+        "harbor_width": 54.0,
+        "harbor_depth": 73.161,
+        "pier_count": 10,
+        "lighthouse_tier": 3,
+        "camera_max_dist": 2487.467,
+        "land_area_sq_u": 1174928.8,
+        "est_city_blocks": 1274
+      },
+      "coastal_geometry_day100_sprawl": {
+        "n_seats": 140,
+        "rho": 71.12,
+        "R": 764.727978,
+        "R_rounded": 765,
+        "seafront_z": 321.186,
+        "canal_head_z": -229.418,
+        "east_coast_x": 1054.146,
+        "seafront_half_width": 694.009,
+        "canal_half_width": 18.0,
+        "harbor_width": 54.0,
+        "harbor_depth": 76.473,
+        "pier_count": 10,
+        "lighthouse_tier": 3,
+        "camera_max_dist": 2600.075,
+        "land_area_sq_u": 1284612.5,
+        "est_city_blocks": 1392
+      },
+      "building_growth": {
+        "day1_buildings": 938,
+        "day50_buildings": 3816,
+        "day100_buildings": 348156,
+        "day100_buildings_per_agent": 2486.83,
+        "day100_l4_houses": 85646,
+        "day100_guild_halls": 13230,
+        "day100_workers": 1253362,
+        "day100_score": 59186520,
+        "milestones": [
+          {
+            "day": 1,
+            "total_buildings": 938,
+            "buildings_per_agent": 6.7,
+            "houses": 291,
+            "l4_houses": 0,
+            "guild_halls": 14,
+            "workers": 2439,
+            "score": 103180
+          },
+          {
+            "day": 10,
+            "total_buildings": 1158,
+            "buildings_per_agent": 8.27,
+            "houses": 354,
+            "l4_houses": 0,
+            "guild_halls": 140,
+            "workers": 3116,
+            "score": 133696
+          },
+          {
+            "day": 24,
+            "total_buildings": 1237,
+            "buildings_per_agent": 8.84,
+            "houses": 369,
+            "l4_houses": 0,
+            "guild_halls": 140,
+            "workers": 3504,
+            "score": 153313
+          },
+          {
+            "day": 36,
+            "total_buildings": 2065,
+            "buildings_per_agent": 14.75,
+            "houses": 604,
+            "l4_houses": 15,
+            "guild_halls": 140,
+            "workers": 6099,
+            "score": 270953
+          },
+          {
+            "day": 50,
+            "total_buildings": 3816,
+            "buildings_per_agent": 27.26,
+            "houses": 1089,
+            "l4_houses": 270,
+            "guild_halls": 140,
+            "workers": 11810,
+            "score": 533084
+          },
+          {
+            "day": 70,
+            "total_buildings": 22335,
+            "buildings_per_agent": 159.54,
+            "houses": 6146,
+            "l4_houses": 3246,
+            "guild_halls": 693,
+            "workers": 73638,
+            "score": 3390859
+          },
+          {
+            "day": 85,
+            "total_buildings": 99542,
+            "buildings_per_agent": 711.01,
+            "houses": 26635,
+            "l4_houses": 19592,
+            "guild_halls": 3436,
+            "workers": 343269,
+            "score": 16017213
+          },
+          {
+            "day": 90,
+            "total_buildings": 171868,
+            "buildings_per_agent": 1227.63,
+            "houses": 45554,
+            "l4_houses": 36683,
+            "guild_halls": 6132,
+            "workers": 601364,
+            "score": 28175936
+          },
+          {
+            "day": 96,
+            "total_buildings": 293732,
+            "buildings_per_agent": 2098.09,
+            "houses": 76964,
+            "l4_houses": 68461,
+            "guild_halls": 10889,
+            "workers": 1045567,
+            "score": 49222362
+          },
+          {
+            "day": 100,
+            "total_buildings": 348156,
+            "buildings_per_agent": 2486.83,
+            "houses": 90521,
+            "l4_houses": 85646,
+            "guild_halls": 13230,
+            "workers": 1253362,
+            "score": 59186520
+          }
+        ]
+      },
+      "policy_and_ast_profile": {
+        "stress_mode_peak_policies": 3685,
+        "stress_mode_peak_firings": 3075,
+        "stress_mode_day100_policies": 3309,
+        "stress_mode_day100_signals": 1231,
+        "stress_mode_day100_ast_nodes": 572457,
+        "mean_firing_density": 0.7623,
+        "mean_refusal_density": 0.1638,
+        "canonical_shared_seat_budget": 928,
+        "canonical_shared_day100_policies_cap": 541,
+        "canonical_budget_utilization_under_stress": 4.4035,
+        "stress_exceeds_canonical_130k_cap": true
+      },
+      "multilayer_graphs": {
+        "peak_trade_carts": 685,
+        "day100_trade_carts": 542,
+        "day100_unique_trade_corridors": 498,
+        "peak_signal_edges": 546,
+        "day100_signal_edges": 413,
+        "day100_broken_signal_edges": 21,
+        "peak_comm_ribbons": 3410,
+        "day100_comm_ribbons": 157,
+        "day100_queued_inbox_envelopes": 107,
+        "day100_board_posts_active": 140
+      },
+      "payload_and_memory": {
+        "faststart_18f": {
+          "raw_json_bytes": 100396495,
+          "gzip_bytes": 11777847,
+          "gzip_ratio": 8.524,
+          "raw_mib": 95.746,
+          "gzip_mib": 11.232,
+          "raw_sha256": "706e6c1da8e61412ea8125dda025c0cae516fddead84fdf28eb98c02362b4967",
+          "gzip_sha256": "9371334dcccd4e7cb9a47d9a37681f5e04b2b91edf61e4d08b2ebc3d6fc327a9",
+          "exceeds_static_epack_budget_3_5mb": true
+        },
+        "peak_single_day_frame": {
+          "day": 36,
+          "raw_json_bytes": 6614802,
+          "gzip_bytes": 768488,
+          "gzip_ratio": 8.608,
+          "raw_mib": 6.308,
+          "gzip_kib": 750.5
+        },
+        "day100_byte_breakdown": {
+          "agents_policies_bytes": 5275292,
+          "agents_non_policy_bytes": 454339,
+          "carts_bytes": 93403,
+          "signal_edges_bytes": 60893,
+          "board_posts_bytes": 23145,
+          "frame_total_bytes": 5908046,
+          "policy_share_pct": 89.29
+        },
+        "full_100d_monolithic_projection": {
+          "horizon_scale_factor": 5.495,
+          "raw_json_bytes": 551701295,
+          "gzip_bytes": 61058411,
+          "raw_mib": 526.14,
+          "gzip_mib": 58.23
+        },
+        "epack_v2_interned_projection": {
+          "faststart_18f_raw_bytes": 23302662,
+          "faststart_18f_gzip_bytes": 3216133,
+          "faststart_18f_gzip_mib": 3.067,
+          "fits_3_5mb_budget": true
+        },
+        "timings_ms": {
+          "json_serialize_ms": 1896.21,
+          "gzip_compress_ms": 2575.85,
+          "gzip_decompress_ms": 373.95,
+          "json_parse_ms": 2677.34
+        },
+        "memory_projections_mib": {
+          "python_tracemalloc_peak_mib": 459.21,
+          "v8_resident_18f_mib": 306.39,
+          "v8_peak_decode_18f_mib": 509.11,
+          "v8_resident_100d_monolithic_mib": 1683.66,
+          "v8_peak_decode_100d_monolithic_mib": 2794.18,
+          "v8_stream_lru8_mib": 161.49,
+          "webgl_gpu_vram_mib": 90.09,
+          "cpu_visibility_backup_mib": 0.944
+        }
+      },
+      "instance_buffer_audit": {
+        "buffers": {
+          "architecture.MAX_AGENTS": {
+            "source": "architecture.ts:114",
+            "category": "district_core",
+            "demand": 140,
+            "capacity": 140,
+            "headroom": 0,
+            "utilization_pct": 100.0,
+            "status": "tight"
+          },
+          "scene.MAX_MIND_LIGHTS": {
+            "source": "scene.ts:1250",
+            "category": "ceremony_vfx",
+            "demand": 140,
+            "capacity": 128,
+            "headroom": -12,
+            "utilization_pct": 109.38,
+            "status": "overflow"
+          },
+          "architecture.guildPlazaMesh": {
+            "source": "architecture.ts:3194",
+            "category": "district_core",
+            "demand": 141,
+            "capacity": 144,
+            "headroom": 3,
+            "utilization_pct": 97.92,
+            "status": "tight"
+          },
+          "architecture.MAX_BLOCKS": {
+            "source": "architecture.ts:3277",
+            "category": "urban_blocks",
+            "demand": 1274,
+            "capacity": 2240,
+            "headroom": 966,
+            "utilization_pct": 56.88,
+            "status": "ok"
+          },
+          "architecture.compoundPlinthMesh": {
+            "source": "architecture.ts:3803",
+            "category": "urban_blocks",
+            "demand": 1499,
+            "capacity": 3920,
+            "headroom": 2421,
+            "utilization_pct": 38.24,
+            "status": "ok"
+          },
+          "architecture.houseL4": {
+            "source": "architecture.ts:3600",
+            "category": "buildings",
+            "demand": 840,
+            "capacity": 4480,
+            "headroom": 3640,
+            "utilization_pct": 18.75,
+            "status": "ok"
+          },
+          "architecture.decorStreetLamp": {
+            "source": "architecture.ts:3729",
+            "category": "street_decor",
+            "demand": 910,
+            "capacity": 512,
+            "headroom": -398,
+            "utilization_pct": 177.73,
+            "status": "overflow"
+          },
+          "architecture.citadelApronInst": {
+            "source": "architecture.ts:4867",
+            "category": "landmarks",
+            "demand": 149,
+            "capacity": 128,
+            "headroom": -21,
+            "utilization_pct": 116.41,
+            "status": "overflow"
+          },
+          "motion.MAX_CARTS": {
+            "source": "motion.ts:138",
+            "category": "trade_motion",
+            "demand": 685,
+            "capacity": 92,
+            "headroom": -593,
+            "utilization_pct": 744.57,
+            "status": "overflow"
+          },
+          "motion.MAX_GIFT_RIDERS": {
+            "source": "motion.ts:139",
+            "category": "trade_motion",
+            "demand": 109,
+            "capacity": 36,
+            "headroom": -73,
+            "utilization_pct": 302.78,
+            "status": "overflow"
+          },
+          "motion.MAX_WALKERS": {
+            "source": "motion.ts:140",
+            "category": "street_life",
+            "demand": 280,
+            "capacity": 160,
+            "headroom": -120,
+            "utilization_pct": 175.0,
+            "status": "overflow"
+          },
+          "motion.MAX_COVERAGE": {
+            "source": "motion.ts:144",
+            "category": "signals_overlay",
+            "demand": 140,
+            "capacity": 140,
+            "headroom": 0,
+            "utilization_pct": 100.0,
+            "status": "tight"
+          },
+          "motion.MAX_SIGNAL_MARKERS": {
+            "source": "motion.ts:1635",
+            "category": "signals_overlay",
+            "demand": 546,
+            "capacity": 160,
+            "headroom": -386,
+            "utilization_pct": 341.25,
+            "status": "overflow"
+          },
+          "motion.MAX_SIGNAL_PACKETS": {
+            "source": "motion.ts:1669",
+            "category": "signals_overlay",
+            "demand": 764,
+            "capacity": 240,
+            "headroom": -524,
+            "utilization_pct": 318.33,
+            "status": "overflow"
+          },
+          "motion.MAX_CONDUIT_SEGS": {
+            "source": "motion.ts:1730",
+            "category": "signals_overlay",
+            "demand": 1310,
+            "capacity": 360,
+            "headroom": -950,
+            "utilization_pct": 363.89,
+            "status": "overflow"
+          },
+          "motion.MAX_CONDUIT_PULSES": {
+            "source": "motion.ts:1731",
+            "category": "signals_overlay",
+            "demand": 1529,
+            "capacity": 420,
+            "headroom": -1109,
+            "utilization_pct": 364.05,
+            "status": "overflow"
+          },
+          "trade_pipelines.MAX_PIPELINE_CHEVRONS": {
+            "source": "trade-pipelines.ts:61",
+            "category": "trade_pipelines",
+            "demand": 3266,
+            "capacity": 1400,
+            "headroom": -1866,
+            "utilization_pct": 233.29,
+            "status": "overflow"
+          },
+          "message_ribbons.MAX_RIBBONS": {
+            "source": "stage/message-ribbons.ts:62",
+            "category": "comms_overlay",
+            "demand": 3410,
+            "capacity": 512,
+            "headroom": -2898,
+            "utilization_pct": 666.02,
+            "status": "overflow"
+          },
+          "message_ribbons.MAX_ENVELOPES": {
+            "source": "stage/message-ribbons.ts:63",
+            "category": "comms_overlay",
+            "demand": 246,
+            "capacity": 512,
+            "headroom": 266,
+            "utilization_pct": 48.05,
+            "status": "ok"
+          },
+          "message_ribbons.MAX_VOICE_RINGS": {
+            "source": "stage/message-ribbons.ts:64",
+            "category": "comms_overlay",
+            "demand": 218,
+            "capacity": 256,
+            "headroom": 38,
+            "utilization_pct": 85.16,
+            "status": "tight"
+          },
+          "message_ribbons.MAX_STELES": {
+            "source": "stage/message-ribbons.ts:65",
+            "category": "comms_overlay",
+            "demand": 140,
+            "capacity": 160,
+            "headroom": 20,
+            "utilization_pct": 87.5,
+            "status": "tight"
+          },
+          "me_dials.ME_DIALS_MAX_AGENTS": {
+            "source": "policy/me-dials-3d.ts:24",
+            "category": "policy_dials",
+            "demand": 140,
+            "capacity": 160,
+            "headroom": 20,
+            "utilization_pct": 87.5,
+            "status": "tight"
+          },
+          "me_dials.ME_DIALS_MAX_PIPS": {
+            "source": "policy/me-dials-3d.ts:26",
+            "category": "policy_dials",
+            "demand": 1680,
+            "capacity": 1920,
+            "headroom": 240,
+            "utilization_pct": 87.5,
+            "status": "tight"
+          },
+          "agent_tokens.MAX_AGENT_SEAT_SLOTS": {
+            "source": "stage/seat-texture.ts:37",
+            "category": "agent_tokens",
+            "demand": 140,
+            "capacity": 254,
+            "headroom": 114,
+            "utilization_pct": 55.12,
+            "status": "ok"
+          },
+          "living_city.MAX_LANTERNS": {
+            "source": "living-city.ts:1032",
+            "category": "living_vfx",
+            "demand": 2520,
+            "capacity": 1600,
+            "headroom": -920,
+            "utilization_pct": 157.5,
+            "status": "overflow"
+          },
+          "groves.tree_canopy": {
+            "source": "groves.ts:202",
+            "category": "foliage",
+            "demand": 1680,
+            "capacity": 1536,
+            "headroom": -144,
+            "utilization_pct": 109.38,
+            "status": "overflow"
+          },
+          "gpu_budget.maxDrawCalls": {
+            "source": "perf/gpu-budget-monitor.ts:52",
+            "category": "gpu_budget",
+            "demand": 360,
+            "capacity": 320,
+            "headroom": -40,
+            "utilization_pct": 112.5,
+            "status": "overflow"
+          },
+          "gpu_budget.maxTriangles": {
+            "source": "perf/gpu-budget-monitor.ts:53",
+            "category": "gpu_budget",
+            "demand": 2402170,
+            "capacity": 1500000,
+            "headroom": -902170,
+            "utilization_pct": 160.14,
+            "status": "overflow"
+          },
+          "bundle_budget.maxAllowedEpackBytes": {
+            "source": "perf/bundle-budget.test.ts:28",
+            "category": "payload_budget",
+            "demand": 11777847,
+            "capacity": 3500000,
+            "headroom": -8277847,
+            "utilization_pct": 336.51,
+            "status": "overflow"
+          }
+        },
+        "overflow_count": 17,
+        "tight_count": 7,
+        "overflow_names": [
+          "scene.MAX_MIND_LIGHTS",
+          "architecture.decorStreetLamp",
+          "architecture.citadelApronInst",
+          "motion.MAX_CARTS",
+          "motion.MAX_GIFT_RIDERS",
+          "motion.MAX_WALKERS",
+          "motion.MAX_SIGNAL_MARKERS",
+          "motion.MAX_SIGNAL_PACKETS",
+          "motion.MAX_CONDUIT_SEGS",
+          "motion.MAX_CONDUIT_PULSES",
+          "trade_pipelines.MAX_PIPELINE_CHEVRONS",
+          "message_ribbons.MAX_RIBBONS",
+          "living_city.MAX_LANTERNS",
+          "groves.tree_canopy",
+          "gpu_budget.maxDrawCalls",
+          "gpu_budget.maxTriangles",
+          "bundle_budget.maxAllowedEpackBytes"
+        ],
+        "tight_names": [
+          "architecture.MAX_AGENTS",
+          "architecture.guildPlazaMesh",
+          "motion.MAX_COVERAGE",
+          "message_ribbons.MAX_VOICE_RINGS",
+          "message_ribbons.MAX_STELES",
+          "me_dials.ME_DIALS_MAX_AGENTS",
+          "me_dials.ME_DIALS_MAX_PIPS"
+        ],
+        "peak_building_instances": {
+          "guild_center": 140,
+          "citadels": 121,
+          "megacomplexes": 1348,
+          "compounds": 1540,
+          "house_singles": 840,
+          "workshop_extractor_singles": 2520,
+          "plinths": 1499,
+          "total_building_instances": 6509
+        }
+      },
+      "recommended_lod_culling": {
+        "n_seats": 140,
+        "coastal_R": 731.61,
+        "camera_max_dist": 2487.47,
+        "street_full_max_alt_u": 65,
+        "district_clean_max_alt_u": 129,
+        "wide_landmarks_max_alt_u": 527,
+        "macro_regional_min_alt_u": 527,
+        "city_view_unlock_macro_alt_u": 527,
+        "micro_decor_cull_alt_u": 80,
+        "medium_decor_cull_alt_u": 138,
+        "walker_cull_alt_u": 72,
+        "agent_token_lod_switch_alt_u": 194,
+        "street_detail_radius_u": 69,
+        "shadow_cast_radius_u": 479,
+        "viewport_top_k_carts": 128,
+        "viewport_top_k_signal_routes": 140,
+        "viewport_top_k_comm_ribbons": 256,
+        "recommended_payload_delivery": "chunked_per_day_plus_policy_intern_v2",
+        "post_opt_draw_calls_est": 285,
+        "post_opt_triangles_est": 1240000,
+        "meets_gpu_budget_after_opt": true
+      }
+    }
+  ]
+}

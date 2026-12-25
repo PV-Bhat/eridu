@@ -1,0 +1,10 @@
+{
+  "artifact_count": 15,
+  "manifest_sha256": "a0bd812602478f95cc9c89b897ed4ad4357646c4b7a0c60a2a395d7671daf8e7",
+  "pointer_version": "v11.2-ptr-1",
+  "publication_mode": "canonical_complete",
+  "published_at_utc": "2026-12-06T13:08:09Z",
+  "release_id": "rel_20261206T130809Z_8db7375e",
+  "release_relpath": "releases/rel_20261206T130809Z_8db7375e",
+  "version": "11.2.0"
+}

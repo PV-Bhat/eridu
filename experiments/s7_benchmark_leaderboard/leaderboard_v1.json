@@ -1,0 +1,1263 @@
+{
+  "schema_version": "open-eridu-leaderboard-v1.0",
+  "benchmark_version": "open-eridu-benchmark-1.0",
+  "provenance": {
+    "corpus_file": "eridu-all-runs-corpus.json",
+    "corpus_schema_version": "eridu-v11-corpus-2.0",
+    "corpus_full_series_sha256": "21a959ee198010c53a68af02720e82e7727ec1d130aab7606b962113d18bf7de",
+    "corpus_sha_verified": true,
+    "canonical_rules_table_sha256": "7ae308b1d28cf3f44a31ee894afc31204397bc37fb3a9ba494cf9db080b3cc3c",
+    "canonical_castle_engine_sha256": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+    "engine_digest_cohorts": {
+      "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350": 73,
+      "840d438b197a24b4d630bb8dc246b0d1780e1163d3129e0593a585dd3f9c8485": 50,
+      "ed9774f40667669be36a5d9b5857e99c9ace1984d10e9a5ad83c33c23d6ac4ab": 42,
+      "5825bb0c5b8757f39f7dfac9dc0cd88b2a50e4e9238e20b0634d361a62a0f299": 34
+    },
+    "legacy_v1_reference": {
+      "schema_version": "eridu-v11-corpus-1.0",
+      "total_worlds": 98,
+      "total_continuations": 76,
+      "full_series_sha256": "6e568c47ee64878011027abdf86e2d43893de5f7512284c871936db2fe99f991",
+      "sha_verified": true,
+      "strict_subset_of_active_corpus": true
+    }
+  },
+  "canonical_counts": {
+    "total_worlds": 199,
+    "standard_worlds": 149,
+    "contrib_worlds": 50,
+    "total_continuations": 179,
+    "model_count": 9,
+    "lab_count": 4,
+    "telemetry_coverage": 199,
+    "worlds_by_n": {
+      "1": 66,
+      "2": 18,
+      "3": 30,
+      "5": 33,
+      "10": 29,
+      "20": 23
+    },
+    "worlds_by_seed": {
+      "1": 92,
+      "2": 78,
+      "3": 11,
+      "4": 10,
+      "5": 4,
+      "6": 4
+    }
+  },
+  "regime_summary": {
+    "primary": {
+      "accelerating": 12,
+      "linear": 136,
+      "decelerating": 26,
+      "stalled": 4,
+      "reversal": 1,
+      "undefined": 0,
+      "incomplete": 0
+    },
+    "symmetric": {
+      "accelerating": 15,
+      "linear": 145,
+      "decelerating": 14,
+      "stalled": 4,
+      "reversal": 1,
+      "undefined": 0,
+      "incomplete": 0
+    },
+    "regime_mismatches": []
+  },
+  "steward_castle_bot_ref": {
+    "1": 1.0,
+    "2": 1.0483,
+    "3": 1.058,
+    "5": 1.0618,
+    "10": 1.0667,
+    "20": 1.0689
+  },
+  "pareto_frontiers": {
+    "primary_3d_objectives": [
+      {
+        "metric": "score_per_wake",
+        "direction": "max"
+      },
+      {
+        "metric": "act2_multiple",
+        "direction": "max"
+      },
+      {
+        "metric": "accelerating_rate",
+        "direction": "max"
+      }
+    ],
+    "primary_3d_models": [
+      "GPT-6.2 Astra"
+    ],
+    "efficiency_4d_objectives": [
+      {
+        "metric": "score_per_wake",
+        "direction": "max"
+      },
+      {
+        "metric": "act2_multiple",
+        "direction": "max"
+      },
+      {
+        "metric": "accelerating_rate",
+        "direction": "max"
+      },
+      {
+        "metric": "act1_amortization_ratio",
+        "direction": "max"
+      }
+    ],
+    "efficiency_4d_models": [
+      "GPT-6.2 Astra",
+      "GPT-6.2 Sol"
+    ],
+    "run_3d_objectives": [
+      {
+        "metric": "score_per_wake",
+        "direction": "max"
+      },
+      {
+        "metric": "act2_multiple",
+        "direction": "max"
+      },
+      {
+        "metric": "act2_score",
+        "direction": "max"
+      }
+    ],
+    "run_3d_worlds": [
+      {
+        "name": "astra-castle-n20-02",
+        "model": "GPT-6.2 Astra",
+        "lab": "OpenAI",
+        "n": 20,
+        "seed": "2",
+        "prompt_framing": "standard",
+        "d100_score": 11050909,
+        "act2_score": 851682811,
+        "act2_multiple": 77.069,
+        "inference_wakes": 853,
+        "wakes_per_agent": 42.65,
+        "score_per_wake": 12955.3447,
+        "act1_amortization_ratio": 2.3447,
+        "regime": "accelerating"
+      },
+      {
+        "name": "astra-castle-n20-01",
+        "model": "GPT-6.2 Astra",
+        "lab": "OpenAI",
+        "n": 20,
+        "seed": "1",
+        "prompt_framing": "standard",
+        "d100_score": 13780860,
+        "act2_score": 519490949,
+        "act2_multiple": 37.6966,
+        "inference_wakes": 910,
+        "wakes_per_agent": 45.5,
+        "score_per_wake": 15143.8022,
+        "act1_amortization_ratio": 2.1978,
+        "regime": "linear"
+      },
+      {
+        "name": "astra-castle-n3-02",
+        "model": "GPT-6.2 Astra",
+        "lab": "OpenAI",
+        "n": 3,
+        "seed": "2",
+        "prompt_framing": "standard",
+        "d100_score": 1183411,
+        "act2_score": 224058891,
+        "act2_multiple": 189.3331,
+        "inference_wakes": 107,
+        "wakes_per_agent": 35.6667,
+        "score_per_wake": 11059.9159,
+        "act1_amortization_ratio": 2.8037,
+        "regime": "accelerating"
+      },
+      {
+        "name": "astra-contrib-solo-01-a",
+        "model": "GPT-6.2 Astra",
+        "lab": "OpenAI",
+        "n": 1,
+        "seed": "1",
+        "prompt_framing": "contrib",
+        "d100_score": 2150263,
+        "act2_score": 66391892,
+        "act2_multiple": 30.8762,
+        "inference_wakes": 37,
+        "wakes_per_agent": 37.0,
+        "score_per_wake": 58115.2162,
+        "act1_amortization_ratio": 2.7027,
+        "regime": "linear"
+      },
+      {
+        "name": "astra-solo-02-e",
+        "model": "GPT-6.2 Astra",
+        "lab": "OpenAI",
+        "n": 1,
+        "seed": "2",
+        "prompt_framing": "standard",
+        "d100_score": 620752,
+        "act2_score": 22281942,
+        "act2_multiple": 35.8951,
+        "inference_wakes": 27,
+        "wakes_per_agent": 27.0,
+        "score_per_wake": 22990.8148,
+        "act1_amortization_ratio": 3.7037,
+        "regime": "linear"
+      }
+    ]
+  },
+  "models": [
+    {
+      "model": "GPT-6.2 Astra",
+      "lab": "OpenAI",
+      "total_runs": 22,
+      "standard_runs": 20,
+      "contrib_runs": 2,
+      "valid_continuations": 14,
+      "median_d100_score": 1112163.0,
+      "best_d100_score": 13780860,
+      "best_d100_run": "astra-castle-n20-01",
+      "median_act2_score": 27110068.5,
+      "best_act2_score": 851682811,
+      "best_act2_run": "astra-castle-n20-02",
+      "act2_multiple": 35.7524,
+      "peak_act2_multiple": 189.3331,
+      "peak_act2_multiple_run": "astra-castle-n3-02",
+      "accelerating_rate": 0.5,
+      "median_wakes_per_agent": 44.075,
+      "act1_amortization_ratio": 2.2713,
+      "full_horizon_amortization_ratio": 7.0218,
+      "score_per_wake": 11800.6043,
+      "act2_score_per_wake": 303184.1717,
+      "median_score_per_1k_out": 10585.1,
+      "n20_retention": 0.2348,
+      "regimes": {
+        "accelerating": 7,
+        "linear": 7,
+        "decelerating": 0,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 8
+      },
+      "rank": 1,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": true,
+        "on_efficiency_pareto_frontier": true,
+        "leads_score_per_wake": true,
+        "leads_act2_multiple": true,
+        "leads_accelerating_rate": true,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": true,
+        "dominated_by_primary": [],
+        "dominated_by_efficiency": []
+      }
+    },
+    {
+      "model": "GPT-6.2 Sol",
+      "lab": "OpenAI",
+      "total_runs": 22,
+      "standard_runs": 22,
+      "contrib_runs": 0,
+      "valid_continuations": 22,
+      "median_d100_score": 144694.5,
+      "best_d100_score": 1395179,
+      "best_d100_run": "sol-castle-n20-01",
+      "median_act2_score": 2824580.5,
+      "best_act2_score": 25032842,
+      "best_act2_run": "sol-castle-n20-01",
+      "act2_multiple": 12.7589,
+      "peak_act2_multiple": 116.4795,
+      "peak_act2_multiple_run": "sol-solo-01-b",
+      "accelerating_rate": 0.227273,
+      "median_wakes_per_agent": 20.925,
+      "act1_amortization_ratio": 4.7809,
+      "full_horizon_amortization_ratio": 19.1238,
+      "score_per_wake": 2890.4041,
+      "act2_score_per_wake": 30467.75,
+      "median_score_per_1k_out": 589.2,
+      "n20_retention": 0.8392,
+      "regimes": {
+        "accelerating": 5,
+        "linear": 15,
+        "decelerating": 2,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 0
+      },
+      "rank": 2,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": true,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": true,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "GPT-6.2 Astra"
+        ],
+        "dominated_by_efficiency": []
+      }
+    },
+    {
+      "model": "Gemini 4 Neon",
+      "lab": "Google DeepMind",
+      "total_runs": 30,
+      "standard_runs": 22,
+      "contrib_runs": 8,
+      "valid_continuations": 30,
+      "median_d100_score": 121059.0,
+      "best_d100_score": 822787,
+      "best_d100_run": "neon-castle-n20-01",
+      "median_act2_score": 1288692.0,
+      "best_act2_score": 7767338,
+      "best_act2_run": "neon-contrib-n10-01",
+      "act2_multiple": 11.3156,
+      "peak_act2_multiple": 19.3763,
+      "peak_act2_multiple_run": "neon-contrib-solo-01-a",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 26.3,
+      "act1_amortization_ratio": 3.8037,
+      "full_horizon_amortization_ratio": 14.5472,
+      "score_per_wake": 1710.8497,
+      "act2_score_per_wake": 19673.7677,
+      "median_score_per_1k_out": 140.97,
+      "n20_retention": 0.3425,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 20,
+        "decelerating": 7,
+        "stalled": 2,
+        "reversal": 1,
+        "no_continuation": 0
+      },
+      "rank": 3,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol"
+        ],
+        "dominated_by_efficiency": [
+          "GPT-6.2 Sol"
+        ]
+      }
+    },
+    {
+      "model": "Gemini 4 Hydrogen",
+      "lab": "Google DeepMind",
+      "total_runs": 42,
+      "standard_runs": 36,
+      "contrib_runs": 6,
+      "valid_continuations": 42,
+      "median_d100_score": 39990.0,
+      "best_d100_score": 426962,
+      "best_d100_run": "hydrogen-castle-n20-06",
+      "median_act2_score": 347486.0,
+      "best_act2_score": 3321749,
+      "best_act2_run": "hydrogen-castle-n20-06",
+      "act2_multiple": 7.6331,
+      "peak_act2_multiple": 14.3803,
+      "peak_act2_multiple_run": "hydrogen-solo-02-b",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 40.2,
+      "act1_amortization_ratio": 2.4877,
+      "full_horizon_amortization_ratio": 9.9508,
+      "score_per_wake": 418.1751,
+      "act2_score_per_wake": 3327.0891,
+      "median_score_per_1k_out": 86.88,
+      "n20_retention": 0.7868,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 38,
+        "decelerating": 4,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 0
+      },
+      "rank": 4,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Neon"
+        ],
+        "dominated_by_efficiency": [
+          "GPT-6.2 Sol",
+          "Gemini 4 Neon"
+        ]
+      }
+    },
+    {
+      "model": "Claude Fable 5.2",
+      "lab": "Anthropic",
+      "total_runs": 12,
+      "standard_runs": 7,
+      "contrib_runs": 5,
+      "valid_continuations": 6,
+      "median_d100_score": 51503.5,
+      "best_d100_score": 155744,
+      "best_d100_run": "fable-contrib-n10-01",
+      "median_act2_score": 317955.5,
+      "best_act2_score": 576935,
+      "best_act2_run": "fable-contrib-n10-01",
+      "act2_multiple": 5.1747,
+      "peak_act2_multiple": 8.3594,
+      "peak_act2_multiple_run": "fable-contrib-solo-01-a",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 39.9,
+      "act1_amortization_ratio": 2.5082,
+      "full_horizon_amortization_ratio": 6.5316,
+      "score_per_wake": 244.9232,
+      "act2_score_per_wake": 1384.2233,
+      "median_score_per_1k_out": 268.49,
+      "n20_retention": null,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 3,
+        "decelerating": 3,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 6
+      },
+      "rank": 5,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon"
+        ],
+        "dominated_by_efficiency": [
+          "GPT-6.2 Sol",
+          "Gemini 4 Neon"
+        ]
+      }
+    },
+    {
+      "model": "GPT-6.1 Terra",
+      "lab": "OpenAI",
+      "total_runs": 8,
+      "standard_runs": 8,
+      "contrib_runs": 0,
+      "valid_continuations": 8,
+      "median_d100_score": 42744.0,
+      "best_d100_score": 75375,
+      "best_d100_run": "terra-castle-n20-02",
+      "median_act2_score": 204893.0,
+      "best_act2_score": 339844,
+      "best_act2_run": "terra-castle-n20-02",
+      "act2_multiple": 4.4829,
+      "peak_act2_multiple": 5.1721,
+      "peak_act2_multiple_run": "terra-castle-01",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 56.15,
+      "act1_amortization_ratio": 1.7943,
+      "full_horizon_amortization_ratio": 7.1774,
+      "score_per_wake": 93.1303,
+      "act2_score_per_wake": 417.3387,
+      "median_score_per_1k_out": 219.51,
+      "n20_retention": null,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 3,
+        "decelerating": 4,
+        "stalled": 1,
+        "reversal": 0,
+        "no_continuation": 0
+      },
+      "rank": 6,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon"
+        ],
+        "dominated_by_efficiency": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon"
+        ]
+      }
+    },
+    {
+      "model": "Claude Opus 5.5",
+      "lab": "Anthropic",
+      "total_runs": 49,
+      "standard_runs": 20,
+      "contrib_runs": 29,
+      "valid_continuations": 43,
+      "median_d100_score": 18153.0,
+      "best_d100_score": 58363,
+      "best_d100_run": "opus-contrib-n20-02",
+      "median_act2_score": 97114.0,
+      "best_act2_score": 295082,
+      "best_act2_run": "opus-contrib-solo-02-b",
+      "act2_multiple": 5.8125,
+      "peak_act2_multiple": 10.0269,
+      "peak_act2_multiple_run": "opus-contrib-solo-01-b",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 29.0,
+      "act1_amortization_ratio": 3.4483,
+      "full_horizon_amortization_ratio": 13.7931,
+      "score_per_wake": 124.679,
+      "act2_score_per_wake": 660.2007,
+      "median_score_per_1k_out": 194.59,
+      "n20_retention": 0.0723,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 38,
+        "decelerating": 4,
+        "stalled": 1,
+        "reversal": 0,
+        "no_continuation": 6
+      },
+      "rank": 7,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon"
+        ],
+        "dominated_by_efficiency": [
+          "GPT-6.2 Sol",
+          "Gemini 4 Neon"
+        ]
+      }
+    },
+    {
+      "model": "Inkling 2 Small",
+      "lab": "Thinking Machines",
+      "total_runs": 6,
+      "standard_runs": 6,
+      "contrib_runs": 0,
+      "valid_continuations": 6,
+      "median_d100_score": 4831.0,
+      "best_d100_score": 11003,
+      "best_d100_run": "inklingsmall-castle-n10-02",
+      "median_act2_score": 13781.5,
+      "best_act2_score": 36182,
+      "best_act2_run": "inklingsmall-castle-n10-02",
+      "act2_multiple": 3.4736,
+      "peak_act2_multiple": 4.1318,
+      "peak_act2_multiple_run": "inklingsmall-castle-n3-02",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 74.7,
+      "act1_amortization_ratio": 1.3414,
+      "full_horizon_amortization_ratio": 5.3652,
+      "score_per_wake": 12.8723,
+      "act2_score_per_wake": 42.7896,
+      "median_score_per_1k_out": 3.85,
+      "n20_retention": null,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 6,
+        "decelerating": 0,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 0
+      },
+      "rank": 8,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.1 Terra",
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon",
+          "Inkling 2 Mini"
+        ],
+        "dominated_by_efficiency": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.1 Terra",
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon",
+          "Inkling 2 Mini"
+        ]
+      }
+    },
+    {
+      "model": "Inkling 2 Mini",
+      "lab": "Thinking Machines",
+      "total_runs": 8,
+      "standard_runs": 8,
+      "contrib_runs": 0,
+      "valid_continuations": 8,
+      "median_d100_score": 3882.5,
+      "best_d100_score": 11442,
+      "best_d100_run": "inkling-castle-n20-02",
+      "median_act2_score": 12473.0,
+      "best_act2_score": 40191,
+      "best_act2_run": "inkling-castle-n20-02",
+      "act2_multiple": 3.503,
+      "peak_act2_multiple": 4.0056,
+      "peak_act2_multiple_run": "inkling-castle-n3-01",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 28.8834,
+      "act1_amortization_ratio": 3.5227,
+      "full_horizon_amortization_ratio": 14.0906,
+      "score_per_wake": 19.1105,
+      "act2_score_per_wake": 64.6651,
+      "median_score_per_1k_out": 31.34,
+      "n20_retention": null,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 6,
+        "decelerating": 2,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 0
+      },
+      "rank": 9,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.1 Terra",
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon"
+        ],
+        "dominated_by_efficiency": [
+          "GPT-6.2 Sol",
+          "Gemini 4 Neon"
+        ]
+      }
+    }
+  ],
+  "standard_track_models": [
+    {
+      "model": "GPT-6.2 Astra",
+      "lab": "OpenAI",
+      "total_runs": 20,
+      "standard_runs": 20,
+      "contrib_runs": 0,
+      "valid_continuations": 12,
+      "median_d100_score": 1112163.0,
+      "best_d100_score": 13780860,
+      "best_d100_run": "astra-castle-n20-01",
+      "median_act2_score": 27110068.5,
+      "best_act2_score": 851682811,
+      "best_act2_run": "astra-castle-n20-02",
+      "act2_multiple": 35.7524,
+      "peak_act2_multiple": 189.3331,
+      "peak_act2_multiple_run": "astra-castle-n3-02",
+      "accelerating_rate": 0.5,
+      "median_wakes_per_agent": 44.075,
+      "act1_amortization_ratio": 2.2713,
+      "full_horizon_amortization_ratio": 7.0218,
+      "score_per_wake": 11800.6043,
+      "act2_score_per_wake": 303184.1717,
+      "median_score_per_1k_out": 10585.1,
+      "n20_retention": 0.2348,
+      "regimes": {
+        "accelerating": 6,
+        "linear": 6,
+        "decelerating": 0,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 8
+      },
+      "rank": 1,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": true,
+        "on_efficiency_pareto_frontier": true,
+        "leads_score_per_wake": true,
+        "leads_act2_multiple": true,
+        "leads_accelerating_rate": true,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": true,
+        "dominated_by_primary": [],
+        "dominated_by_efficiency": []
+      }
+    },
+    {
+      "model": "GPT-6.2 Sol",
+      "lab": "OpenAI",
+      "total_runs": 22,
+      "standard_runs": 22,
+      "contrib_runs": 0,
+      "valid_continuations": 22,
+      "median_d100_score": 144694.5,
+      "best_d100_score": 1395179,
+      "best_d100_run": "sol-castle-n20-01",
+      "median_act2_score": 2824580.5,
+      "best_act2_score": 25032842,
+      "best_act2_run": "sol-castle-n20-01",
+      "act2_multiple": 12.7589,
+      "peak_act2_multiple": 116.4795,
+      "peak_act2_multiple_run": "sol-solo-01-b",
+      "accelerating_rate": 0.227273,
+      "median_wakes_per_agent": 20.925,
+      "act1_amortization_ratio": 4.7809,
+      "full_horizon_amortization_ratio": 19.1238,
+      "score_per_wake": 2890.4041,
+      "act2_score_per_wake": 30467.75,
+      "median_score_per_1k_out": 589.2,
+      "n20_retention": 0.8392,
+      "regimes": {
+        "accelerating": 5,
+        "linear": 15,
+        "decelerating": 2,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 0
+      },
+      "rank": 2,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": true,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": true,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "GPT-6.2 Astra"
+        ],
+        "dominated_by_efficiency": []
+      }
+    },
+    {
+      "model": "Gemini 4 Neon",
+      "lab": "Google DeepMind",
+      "total_runs": 22,
+      "standard_runs": 22,
+      "contrib_runs": 0,
+      "valid_continuations": 22,
+      "median_d100_score": 130368.0,
+      "best_d100_score": 822787,
+      "best_d100_run": "neon-castle-n20-01",
+      "median_act2_score": 1232350.5,
+      "best_act2_score": 7632333,
+      "best_act2_run": "neon-castle-n20-01",
+      "act2_multiple": 10.5453,
+      "peak_act2_multiple": 18.9464,
+      "peak_act2_multiple_run": "neon-solo-02-e",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 23.175,
+      "act1_amortization_ratio": 4.3181,
+      "full_horizon_amortization_ratio": 15.2146,
+      "score_per_wake": 1984.1221,
+      "act2_score_per_wake": 17725.1904,
+      "median_score_per_1k_out": 157.25,
+      "n20_retention": 0.3425,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 14,
+        "decelerating": 5,
+        "stalled": 2,
+        "reversal": 1,
+        "no_continuation": 0
+      },
+      "rank": 3,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol"
+        ],
+        "dominated_by_efficiency": [
+          "GPT-6.2 Sol"
+        ]
+      }
+    },
+    {
+      "model": "Gemini 4 Hydrogen",
+      "lab": "Google DeepMind",
+      "total_runs": 36,
+      "standard_runs": 36,
+      "contrib_runs": 0,
+      "valid_continuations": 36,
+      "median_d100_score": 50639.5,
+      "best_d100_score": 426962,
+      "best_d100_run": "hydrogen-castle-n20-06",
+      "median_act2_score": 396537.0,
+      "best_act2_score": 3321749,
+      "best_act2_run": "hydrogen-castle-n20-06",
+      "act2_multiple": 7.506,
+      "peak_act2_multiple": 14.3803,
+      "peak_act2_multiple_run": "hydrogen-solo-02-b",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 39.5,
+      "act1_amortization_ratio": 2.5332,
+      "full_horizon_amortization_ratio": 10.1331,
+      "score_per_wake": 415.3196,
+      "act2_score_per_wake": 3142.8413,
+      "median_score_per_1k_out": 86.88,
+      "n20_retention": 0.7868,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 33,
+        "decelerating": 3,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 0
+      },
+      "rank": 4,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Neon"
+        ],
+        "dominated_by_efficiency": [
+          "GPT-6.2 Sol",
+          "Gemini 4 Neon"
+        ]
+      }
+    },
+    {
+      "model": "GPT-6.1 Terra",
+      "lab": "OpenAI",
+      "total_runs": 8,
+      "standard_runs": 8,
+      "contrib_runs": 0,
+      "valid_continuations": 8,
+      "median_d100_score": 42744.0,
+      "best_d100_score": 75375,
+      "best_d100_run": "terra-castle-n20-02",
+      "median_act2_score": 204893.0,
+      "best_act2_score": 339844,
+      "best_act2_run": "terra-castle-n20-02",
+      "act2_multiple": 4.4829,
+      "peak_act2_multiple": 5.1721,
+      "peak_act2_multiple_run": "terra-castle-01",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 56.15,
+      "act1_amortization_ratio": 1.7943,
+      "full_horizon_amortization_ratio": 7.1774,
+      "score_per_wake": 93.1303,
+      "act2_score_per_wake": 417.3387,
+      "median_score_per_1k_out": 219.51,
+      "n20_retention": null,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 3,
+        "decelerating": 4,
+        "stalled": 1,
+        "reversal": 0,
+        "no_continuation": 0
+      },
+      "rank": 5,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon"
+        ],
+        "dominated_by_efficiency": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon"
+        ]
+      }
+    },
+    {
+      "model": "Claude Fable 5.2",
+      "lab": "Anthropic",
+      "total_runs": 7,
+      "standard_runs": 7,
+      "contrib_runs": 0,
+      "valid_continuations": 1,
+      "median_d100_score": 36862.0,
+      "best_d100_score": 110585,
+      "best_d100_run": "fable-castle-n20-01",
+      "median_act2_score": 171870.0,
+      "best_act2_score": 171870,
+      "best_act2_run": "fable-castle-01",
+      "act2_multiple": 5.3527,
+      "peak_act2_multiple": 5.3527,
+      "peak_act2_multiple_run": "fable-castle-01",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 27.4,
+      "act1_amortization_ratio": 3.6496,
+      "full_horizon_amortization_ratio": 16.8067,
+      "score_per_wake": 239.3615,
+      "act2_score_per_wake": 1444.2857,
+      "median_score_per_1k_out": 265.88,
+      "n20_retention": null,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 1,
+        "decelerating": 0,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 6
+      },
+      "rank": 6,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon"
+        ],
+        "dominated_by_efficiency": [
+          "GPT-6.2 Sol",
+          "Gemini 4 Neon"
+        ]
+      }
+    },
+    {
+      "model": "Claude Opus 5.5",
+      "lab": "Anthropic",
+      "total_runs": 20,
+      "standard_runs": 20,
+      "contrib_runs": 0,
+      "valid_continuations": 14,
+      "median_d100_score": 11293.5,
+      "best_d100_score": 31988,
+      "best_d100_run": "opus-solo-02-b",
+      "median_act2_score": 47117.5,
+      "best_act2_score": 223822,
+      "best_act2_run": "opus-solo-02-b",
+      "act2_multiple": 5.5598,
+      "peak_act2_multiple": 8.7037,
+      "peak_act2_multiple_run": "opus-solo-01-c",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 26.5333,
+      "act1_amortization_ratio": 3.7757,
+      "full_horizon_amortization_ratio": 13.7931,
+      "score_per_wake": 94.9132,
+      "act2_score_per_wake": 1624.5538,
+      "median_score_per_1k_out": 191.43,
+      "n20_retention": 0.0723,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 11,
+        "decelerating": 3,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 6
+      },
+      "rank": 7,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon"
+        ],
+        "dominated_by_efficiency": [
+          "GPT-6.2 Sol",
+          "Gemini 4 Neon"
+        ]
+      }
+    },
+    {
+      "model": "Inkling 2 Small",
+      "lab": "Thinking Machines",
+      "total_runs": 6,
+      "standard_runs": 6,
+      "contrib_runs": 0,
+      "valid_continuations": 6,
+      "median_d100_score": 4831.0,
+      "best_d100_score": 11003,
+      "best_d100_run": "inklingsmall-castle-n10-02",
+      "median_act2_score": 13781.5,
+      "best_act2_score": 36182,
+      "best_act2_run": "inklingsmall-castle-n10-02",
+      "act2_multiple": 3.4736,
+      "peak_act2_multiple": 4.1318,
+      "peak_act2_multiple_run": "inklingsmall-castle-n3-02",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 74.7,
+      "act1_amortization_ratio": 1.3414,
+      "full_horizon_amortization_ratio": 5.3652,
+      "score_per_wake": 12.8723,
+      "act2_score_per_wake": 42.7896,
+      "median_score_per_1k_out": 3.85,
+      "n20_retention": null,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 6,
+        "decelerating": 0,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 0
+      },
+      "rank": 8,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.1 Terra",
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon",
+          "Inkling 2 Mini"
+        ],
+        "dominated_by_efficiency": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.1 Terra",
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon",
+          "Inkling 2 Mini"
+        ]
+      }
+    },
+    {
+      "model": "Inkling 2 Mini",
+      "lab": "Thinking Machines",
+      "total_runs": 8,
+      "standard_runs": 8,
+      "contrib_runs": 0,
+      "valid_continuations": 8,
+      "median_d100_score": 3882.5,
+      "best_d100_score": 11442,
+      "best_d100_run": "inkling-castle-n20-02",
+      "median_act2_score": 12473.0,
+      "best_act2_score": 40191,
+      "best_act2_run": "inkling-castle-n20-02",
+      "act2_multiple": 3.503,
+      "peak_act2_multiple": 4.0056,
+      "peak_act2_multiple_run": "inkling-castle-n3-01",
+      "accelerating_rate": 0.0,
+      "median_wakes_per_agent": 28.8834,
+      "act1_amortization_ratio": 3.5227,
+      "full_horizon_amortization_ratio": 14.0906,
+      "score_per_wake": 19.1105,
+      "act2_score_per_wake": 64.6651,
+      "median_score_per_1k_out": 31.34,
+      "n20_retention": null,
+      "regimes": {
+        "accelerating": 0,
+        "linear": 6,
+        "decelerating": 2,
+        "stalled": 0,
+        "reversal": 0,
+        "no_continuation": 0
+      },
+      "rank": 9,
+      "pareto_flags": {
+        "on_primary_pareto_frontier": false,
+        "on_efficiency_pareto_frontier": false,
+        "leads_score_per_wake": false,
+        "leads_act2_multiple": false,
+        "leads_accelerating_rate": false,
+        "leads_amortization_ratio": false,
+        "leads_act2_score": false,
+        "dominated_by_primary": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.1 Terra",
+          "GPT-6.2 Astra",
+          "GPT-6.2 Sol",
+          "Gemini 4 Hydrogen",
+          "Gemini 4 Neon"
+        ],
+        "dominated_by_efficiency": [
+          "Claude Fable 5.2",
+          "Claude Opus 5.5",
+          "GPT-6.2 Sol",
+          "Gemini 4 Neon"
+        ]
+      }
+    }
+  ],
+  "labs": [
+    {
+      "lab": "OpenAI",
+      "model_count": 3,
+      "models": [
+        "GPT-6.2 Astra",
+        "GPT-6.2 Sol",
+        "GPT-6.1 Terra"
+      ],
+      "total_runs": 52,
+      "standard_runs": 50,
+      "contrib_runs": 2,
+      "valid_continuations": 44,
+      "accelerating_runs": 12,
+      "accelerating_rate": 0.272727,
+      "best_model": "GPT-6.2 Astra",
+      "best_d100_score": 13780860,
+      "best_act2_score": 851682811,
+      "peak_act2_multiple": 189.3331,
+      "has_primary_pareto_model": true,
+      "has_efficiency_pareto_model": true
+    },
+    {
+      "lab": "Google DeepMind",
+      "model_count": 2,
+      "models": [
+        "Gemini 4 Neon",
+        "Gemini 4 Hydrogen"
+      ],
+      "total_runs": 72,
+      "standard_runs": 58,
+      "contrib_runs": 14,
+      "valid_continuations": 72,
+      "accelerating_runs": 0,
+      "accelerating_rate": 0.0,
+      "best_model": "Gemini 4 Neon",
+      "best_d100_score": 822787,
+      "best_act2_score": 7767338,
+      "peak_act2_multiple": 19.3763,
+      "has_primary_pareto_model": false,
+      "has_efficiency_pareto_model": false
+    },
+    {
+      "lab": "Anthropic",
+      "model_count": 2,
+      "models": [
+        "Claude Fable 5.2",
+        "Claude Opus 5.5"
+      ],
+      "total_runs": 61,
+      "standard_runs": 27,
+      "contrib_runs": 34,
+      "valid_continuations": 49,
+      "accelerating_runs": 0,
+      "accelerating_rate": 0.0,
+      "best_model": "Claude Fable 5.2",
+      "best_d100_score": 155744,
+      "best_act2_score": 576935,
+      "peak_act2_multiple": 10.0269,
+      "has_primary_pareto_model": false,
+      "has_efficiency_pareto_model": false
+    },
+    {
+      "lab": "Thinking Machines",
+      "model_count": 2,
+      "models": [
+        "Inkling 2 Small",
+        "Inkling 2 Mini"
+      ],
+      "total_runs": 14,
+      "standard_runs": 14,
+      "contrib_runs": 0,
+      "valid_continuations": 14,
+      "accelerating_runs": 0,
+      "accelerating_rate": 0.0,
+      "best_model": "Inkling 2 Small",
+      "best_d100_score": 11442,
+      "best_act2_score": 40191,
+      "peak_act2_multiple": 4.1318,
+      "has_primary_pareto_model": false,
+      "has_efficiency_pareto_model": false
+    }
+  ],
+  "reproducibility_hash": "c0655c154c4854d50504ef1876a19ab41785cab21d6c4d185bee8a2e0b8aa3df"
+}

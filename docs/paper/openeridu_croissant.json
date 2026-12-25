@@ -1,0 +1,411 @@
+{
+  "@context": {
+    "@language": "en",
+    "@vocab": "https://schema.org/",
+    "citeAs": "cr:citeAs",
+    "column": "cr:column",
+    "conformsTo": "dct:conformsTo",
+    "cr": "http://mlcommons.org/croissant/",
+    "data": {"@id": "cr:data", "@type": "@json"},
+    "dataType": {"@id": "cr:dataType", "@type": "@vocab"},
+    "dct": "http://purl.org/dc/terms/",
+    "examples": {"@id": "cr:examples", "@type": "@json"},
+    "extract": "cr:extract",
+    "field": "cr:field",
+    "fileObject": "cr:fileObject",
+    "fileProperty": "cr:fileProperty",
+    "fileSet": "cr:fileSet",
+    "format": "cr:format",
+    "includes": "cr:includes",
+    "isLiveDataset": "cr:isLiveDataset",
+    "jsonPath": "cr:jsonPath",
+    "key": "cr:key",
+    "md5": "cr:md5",
+    "parentField": "cr:parentField",
+    "path": "cr:path",
+    "rai": "http://mlcommons.org/croissant/RAI/",
+    "recordSet": "cr:recordSet",
+    "references": "cr:references",
+    "regex": "cr:regex",
+    "repeated": "cr:repeated",
+    "replace": "cr:replace",
+    "sc": "https://schema.org/",
+    "separator": "cr:separator",
+    "source": "cr:source",
+    "subField": "cr:subField",
+    "transform": "cr:transform"
+  },
+  "@type": "sc:Dataset",
+  "conformsTo": "http://mlcommons.org/croissant/1.0",
+  "name": "OpenERiDU-HeadcountBench",
+  "alternateName": ["OpenERiDU", "Headcount Bench"],
+  "description": "OpenERiDU is a deterministic multi-agent economy with exact integer accounting, and Headcount Bench is the evaluation protocol built on it. The corpus has 304 complete 100-day trajectories: 264 frontier runs (12 requested model variants, 4 laboratories, team sizes 1, 2, 3, 5, 10, and 20) and 40 paired Stage B compact-model runs (Qwen3.5-9B and SmolSwarm-9B, 10 seeds, team sizes 1 and 4). The two cohorts are never pooled. Of the 264 frontier runs, 199 can be explored as interactive 3D worlds in the OpenERiDU Observatory; they are a subset, not additional data, and are marked by the field in_viewer_199. After Day 100 all inference ends and agent-written policies can be replayed without a model to Day 400 under several horizon conditions. Accounting is checked to zero residual: recomputed scores agree with the engine journal on 264 of 264 frontier runs, and program-added wealth equals the sum of its building, coin, and inventory parts in 52 of 52 audited replay pairs.",
+  "url": "https://openeridu.invalid/ARCHIVE-LINK-TO-BE-INSERTED-AT-SUBMISSION",
+  "license": "https://opensource.org/licenses/MIT",
+  "version": "11.2.0",
+  "datePublished": "2026-12-23",
+  "inLanguage": "en",
+  "isLiveDataset": false,
+  "creator": {
+    "@type": "sc:Organization",
+    "name": "Open ERiDU Contributors"
+  },
+  "keywords": [
+    "multi-agent systems",
+    "large language models",
+    "benchmark",
+    "collective scaling",
+    "counterfactual replay",
+    "economic simulation",
+    "program synthesis",
+    "Shapley value"
+  ],
+  "citeAs": "@article{openeridu2026, author = {{Open ERiDU Contributors}}, title = {When the Minds Go Quiet: Horizon-Dependent Collective Scaling and Counterfactual Institutional Persistence in Multi-Agent LLM Economies}, year = {2026}, month = dec, note = {Open ERiDU / Project ERiDU v11.2, MIT License}}",
+  "rai:dataCollection": "Frontier trajectories were produced from late November to December 23, 2026 by calling hosted models once per agent wake inside the frozen ERiDU engine. OpenAI models ran through the Codex command-line client, Anthropic models through the Claude command-line client, Google DeepMind models through the agy command-line client, and Thinking Machines models through an OpenAI-compatible HTTP interface. Stage B models were served with vLLM 0.35.0 in unquantized BF16. Every wake, action, policy firing, and state transition is written to a SQLite journal by the engine.",
+  "rai:dataCollectionType": "Simulation",
+  "rai:dataPreprocessingProtocol": "Derived tables are computed offline from the journals by the scripts in research-runs/eridu-scientific-release, with no inference. Score recomputation matches the engine journal on 264 of 264 frontier runs. Act II replays match 31 of 31 cached intact and 31 of 31 cached program-deleted results to the integer. The split of program-added wealth into building book value, net coin, and inventory holds exactly in 52 of 52 audited pairs, 3 of which reached a wall-clock limit before Day 400. Wakes are committed wake_resolved events, not accepted attempts.",
+  "rai:dataLimitations": "Replication is uneven: Claude Opus 5.6 has one seed and one run per team size, and most standard team cells have two seeds. Client software is confounded with laboratory. The frontier analyses are exploratory; only Stage B used a paired confirmatory design. The run neon-gen1-n10-s101 carries library-reuse guidance although its framing label is standard. Inventory is valued at fixed reference prices. Hosted models may change or be withdrawn, so Act I trajectories cannot be regenerated exactly.",
+  "rai:dataBiases": "Coverage differs by model: 56 of 264 frontier runs come from one model and 2 from another. Cohorts must not be pooled without accounting for model, framing, and seed. Reported model differences concern this environment and one configuration per model, and are not general rankings.",
+  "rai:dataUseCases": "Studying how multi-agent team performance changes with team size and horizon; counterfactual analysis of agent-written programs after inference ends; credit assignment by exact state cloning; auditing evaluation protocols against passive and scripted baselines. Not intended for ranking models by raw wealth or for predicting real economic behavior.",
+  "rai:personalSensitiveInformation": "None. All agents are language models and all economic activity is simulated. No human participants, personal data, or real funds are involved.",
+  "rai:dataSocialImpact": "Better measurement of unattended agent programs supports oversight. The same measurements could be used to optimize autonomous systems for persistence with less supervision; the release is limited to a closed game economy.",
+  "rai:dataReleaseMaintenancePlan": "The files described here are the frozen Scientific Release of December 23, 2026. Runs completed later are not part of this record and will be released under a new version. Relative file locations are resolved from docs/paper in the repository and will be replaced by absolute archive locations when the archive is deposited. Redistribution of hosted-model outputs is subject to each provider's terms.",
+  "distribution": [
+    {
+      "@type": "cr:FileObject",
+      "@id": "manifest.json",
+      "name": "manifest.json",
+      "description": "Frozen inventory of 280 run directories with category, model, framing, team size, seed, and scores.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/manifest.json",
+      "contentSize": "255086 B",
+      "encodingFormat": "application/json",
+      "sha256": "5e3c0ed1624c23231e879ccd041ead4909b834729c34c7fa7401a48ff72e6bed"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "endpoint_dictionary.md",
+      "name": "endpoint_dictionary.md",
+      "description": "Frozen definitions of cohorts, endpoints, replay conditions, and reporting rules.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/endpoint_dictionary.md",
+      "contentSize": "10501 B",
+      "encodingFormat": "text/markdown",
+      "sha256": "0c480953e1e83830e35c32dfb85a945d1056b3a0ba611782592047a9f7bc5a9c"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "claims_ledger.csv",
+      "name": "claims_ledger.csv",
+      "description": "Status (survived, revised, demoted, or falsified) and evidence path for the 20 audited claims.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/claims_ledger.csv",
+      "contentSize": "10390 B",
+      "encodingFormat": "text/csv",
+      "sha256": "5d2aa815d0a5a25d6c71620beb542fe09e4da27ff994eda68146d2817e9c62cd"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "errata_ledger.csv",
+      "name": "errata_ledger.csv",
+      "description": "Fourteen corrections to earlier drafts and reports, with severity and evidence.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/ledger/errata_ledger.csv",
+      "contentSize": "7685 B",
+      "encodingFormat": "text/csv",
+      "sha256": "ebf727a720f5d193017e609c898a07cc3d4f2c6af9bf1dd7f5cc4b3635ee0950"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "master_corpus_264.csv",
+      "name": "master_corpus_264.csv",
+      "description": "One row per complete 100-day frontier run, with provenance hashes and score reconciliation.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/ledger/master_corpus_264.csv",
+      "contentSize": "91909 B",
+      "encodingFormat": "text/csv",
+      "sha256": "6558fb59b52611eeb2ceb21402eb0965e34b9d324e39be6ed36fdbc15fbc63a0"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "resource_ledger.csv",
+      "name": "resource_ledger.csv",
+      "description": "Wakes, tokens, and client backend for each frontier run.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/ledger/resource_ledger.csv",
+      "contentSize": "45913 B",
+      "encodingFormat": "text/csv",
+      "sha256": "ba67c5a00aec05b42f98ca70886aea9c7c1bf4383c1e5a27abd42a482517bc66"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "stage_b_audit.csv",
+      "name": "stage_b_audit.csv",
+      "description": "One row per Stage B compact-model run, with passive-floor and corrected accounting endpoints.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/ledger/stage_b_audit.csv",
+      "contentSize": "11985 B",
+      "encodingFormat": "text/csv",
+      "sha256": "3d5f561a33059d128a79a0b2e768a79894cf3be0f97ac49196c8d1831196a66b"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "growth_retention_runs.csv",
+      "name": "growth_retention_runs.csv",
+      "description": "Growth rates over Days 50 to 100 and first Guild Hall day for 262 frontier runs.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/census/growth_retention_runs.csv",
+      "contentSize": "25149 B",
+      "encodingFormat": "text/csv",
+      "sha256": "0b50b1b93fceacdd632017f12378908bf9fd227119a78ef4fb7083a67237170a"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "s_by_day_all_models.csv",
+      "name": "s_by_day_all_models.csv",
+      "description": "Parity of team to solo score for every day, model, framing, and team size, including the scripted bot.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/census/s_by_day_all_models.csv",
+      "contentSize": "556401 B",
+      "encodingFormat": "text/csv",
+      "sha256": "1912316ba1c33b629841476676b32bed5c8ffbbfc5384217839e8bde0ff1928d"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "horizon_counterfactuals.csv",
+      "name": "horizon_counterfactuals.csv",
+      "description": "Act II replays of 32 runs under four horizon conditions (128 branches).",
+      "contentUrl": "../../research-runs/eridu-scientific-release/clockwork/horizon_counterfactuals.csv",
+      "contentSize": "21901 B",
+      "encodingFormat": "text/csv",
+      "sha256": "0f3ca240ef334c3bf430bef9a1d050b6f08ab15fca68116d75efdd1f0fab904b"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "act2_3way_decomposition.csv",
+      "name": "act2_3way_decomposition.csv",
+      "description": "Intact and program-deleted replays of 52 runs with the exact building, coin, and inventory split.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/clockwork/act2_3way_decomposition.csv",
+      "contentSize": "17962 B",
+      "encodingFormat": "text/csv",
+      "sha256": "f6e3cb4590948940c7408325c9c774b03daa414e0606629367df6c105e4c551b"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "opus56_n5_shapley.csv",
+      "name": "opus56_n5_shapley.csv",
+      "description": "Exact seat Shapley values for opus56-castle-n5-01 over 32 program coalitions.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/clockwork/opus56_n5_shapley.csv",
+      "contentSize": "681 B",
+      "encodingFormat": "text/csv",
+      "sha256": "6f93dc88b92653c6d7965ff5bf89ff5031bea7afe1c0fe94495aaacd9b98a2c7"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "reuse_exposure_audit.csv",
+      "name": "reuse_exposure_audit.csv",
+      "description": "Published library entries, exposed wakes, inspections, and imports for the 20 runs with library activity.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/switchboard/reuse_exposure_audit.csv",
+      "contentSize": "1647 B",
+      "encodingFormat": "text/csv",
+      "sha256": "9715f3a2fe3d47b4d4f591e41060b412606d66ebe2d487aeb1bd3b9fa3231733"
+    },
+    {
+      "@type": "cr:FileObject",
+      "@id": "h9_graft_value.csv",
+      "name": "h9_graft_value.csv",
+      "description": "Day-400 effect of installing each of 26 published rules in its non-importing peers.",
+      "contentUrl": "../../research-runs/eridu-scientific-release/switchboard/h9_graft_value.csv",
+      "contentSize": "3572 B",
+      "encodingFormat": "text/csv",
+      "sha256": "3ec581a321624a6aebc6695eef361e15023f9a9c6b978e75843b534019a123db"
+    },
+    {
+      "@type": "cr:FileSet",
+      "@id": "frontier-journals",
+      "name": "frontier-journals",
+      "description": "Engine journals of the frontier trajectories. The pattern can also match smoke, incomplete, or later runs; the 264 trajectories of this release are those whose directory name is a run_id in master_corpus_264.csv.",
+      "encodingFormat": "application/vnd.sqlite3",
+      "includes": "../../runs/*/run.sqlite"
+    },
+    {
+      "@type": "cr:FileSet",
+      "@id": "frontier-daily-summaries",
+      "name": "frontier-daily-summaries",
+      "description": "Per-day aggregates exported from each frontier journal. Select runs with master_corpus_264.csv.",
+      "encodingFormat": "application/json",
+      "includes": "../../runs/*/export/observer/aggregates/daily_summary.json"
+    },
+    {
+      "@type": "cr:FileSet",
+      "@id": "stage-b-run-reports",
+      "name": "stage-b-run-reports",
+      "description": "Verified reports for the 40 Stage B compact-model runs, one file per run.",
+      "encodingFormat": "application/json",
+      "includes": "../../runs/stage_b_policyonly/verified_runs/smol-*.json"
+    }
+  ],
+  "recordSet": [
+    {
+      "@type": "cr:RecordSet",
+      "@id": "frontier_runs",
+      "name": "frontier_runs",
+      "description": "The 264 complete 100-day frontier runs.",
+      "key": {"@id": "frontier_runs/run_id"},
+      "field": [
+        {"@type": "cr:Field", "@id": "frontier_runs/run_id", "name": "run_id", "description": "Run identifier and directory name.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "run_id"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/model_requested", "name": "model_requested", "description": "Model identifier and effort requested from the client.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "model_requested"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/model_family", "name": "model_family", "description": "Model name used in the paper.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "model_family"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/framing", "name": "framing", "description": "Prompt framing label. neon-gen1-n10-s101 is labeled standard here but has its own system prompt hash.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "framing"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/n_agents", "name": "n_agents", "description": "Number of seats.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "n_agents"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/seed", "name": "seed", "description": "World seed.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "seed"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/rules_sha256", "name": "rules_sha256", "description": "Fingerprint of the engine rules recorded by the run.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "rules_sha256"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/system_sha256", "name": "system_sha256", "description": "Hash of the system prompt, used to identify the framing.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "system_sha256"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/in_viewer_199", "name": "in_viewer_199", "description": "True for the 199 runs that can be explored as interactive 3D worlds.", "dataType": "sc:Boolean", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "in_viewer_199"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/score_exact_match", "name": "score_exact_match", "description": "True when the score agrees across the manifest, the journal, and the exported summaries.", "dataType": "sc:Boolean", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "score_exact_match"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/d100_score", "name": "d100_score", "description": "Total settlement wealth at Day 100, net of starting wealth.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "d100_score"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/d100_ex_inv", "name": "d100_ex_inv", "description": "Day-100 score without the value of unsold inventory.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "d100_ex_inv"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/d100_buildings", "name": "d100_buildings", "description": "Buildings at Day 100.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "d100_buildings"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/committed_wakes", "name": "committed_wakes", "description": "Committed agent wakes over 100 days.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "committed_wakes"}}},
+        {"@type": "cr:Field", "@id": "frontier_runs/wake_util_pct", "name": "wake_util_pct", "description": "Percentage of agent-days on which the agent was awake.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "master_corpus_264.csv"}, "extract": {"column": "wake_util_pct"}}}
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "frontier_resources",
+      "name": "frontier_resources",
+      "description": "Client backend, tokens, and efficiency for each frontier run.",
+      "key": {"@id": "frontier_resources/run_id"},
+      "field": [
+        {"@type": "cr:Field", "@id": "frontier_resources/run_id", "name": "run_id", "description": "Run identifier.", "dataType": "sc:Text", "references": {"field": {"@id": "frontier_runs/run_id"}}, "source": {"fileObject": {"@id": "resource_ledger.csv"}, "extract": {"column": "run_id"}}},
+        {"@type": "cr:Field", "@id": "frontier_resources/backend", "name": "backend", "description": "Client used for inference: claude, codex, agy, or openai (OpenAI-compatible HTTP).", "dataType": "sc:Text", "source": {"fileObject": {"@id": "resource_ledger.csv"}, "extract": {"column": "backend"}}},
+        {"@type": "cr:Field", "@id": "frontier_resources/output_tokens", "name": "output_tokens", "description": "Output tokens over all committed wakes.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "resource_ledger.csv"}, "extract": {"column": "output_tokens"}}},
+        {"@type": "cr:Field", "@id": "frontier_resources/reasoning_tokens", "name": "reasoning_tokens", "description": "Reasoning tokens where the provider reports them; 0 otherwise.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "resource_ledger.csv"}, "extract": {"column": "reasoning_tokens"}}},
+        {"@type": "cr:Field", "@id": "frontier_resources/w_eff_low", "name": "w_eff_low", "description": "Lower bound on newly generated tokens.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "resource_ledger.csv"}, "extract": {"column": "W_eff_low"}}},
+        {"@type": "cr:Field", "@id": "frontier_resources/w_eff_high", "name": "w_eff_high", "description": "Upper bound on newly generated tokens.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "resource_ledger.csv"}, "extract": {"column": "W_eff_high"}}},
+        {"@type": "cr:Field", "@id": "frontier_resources/score_per_wake", "name": "score_per_wake", "description": "Day-100 score per committed wake.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "resource_ledger.csv"}, "extract": {"column": "score_per_wake"}}}
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "stage_b_runs",
+      "name": "stage_b_runs",
+      "description": "The 40 paired compact-model runs. Never pool with frontier_runs.",
+      "key": {"@id": "stage_b_runs/run_id"},
+      "field": [
+        {"@type": "cr:Field", "@id": "stage_b_runs/run_id", "name": "run_id", "description": "Run identifier.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "run_id"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/arm", "name": "arm", "description": "Model arm: the Qwen3.5-9B base model or the self-distilled SmolSwarm-9B.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "arm"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/n_agents", "name": "n_agents", "description": "Number of seats (1 or 4).", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "N"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/seed", "name": "seed", "description": "World seed, 311 to 320, paired across arms.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "seed"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/d100_total", "name": "d100_total", "description": "Day-100 score.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "d100_total"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/passive_d100", "name": "passive_d100", "description": "Day-100 score of agents that return empty replies (606 at one seat, 2424 at four).", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "passive_d100"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/underperforms_passive_d100", "name": "underperforms_passive_d100", "description": "True when the run scores below the passive floor at Day 100.", "dataType": "sc:Boolean", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "underperforms_passive_d100"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/x_100_legacy", "name": "x_100_legacy", "description": "Preregistered non-inventory measure X, biased by -86 per seat.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "d100_ex_inv_legacy_X"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/delta_k_100", "name": "delta_k_100", "description": "Corrected non-inventory change, X plus 86 per seat.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "d100_delta_k_corrected"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/output_tokens", "name": "output_tokens", "description": "Output tokens over the run.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "output_tokens_all"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/program_edit_rejections", "name": "program_edit_rejections", "description": "Rejected E-10 program edits.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "e10_edit_rejections"}}},
+        {"@type": "cr:Field", "@id": "stage_b_runs/d400_intact_total", "name": "d400_intact_total", "description": "Day-400 score with saved programs kept.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "stage_b_audit.csv"}, "extract": {"column": "d400_intact_total"}}}
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "growth_rates",
+      "name": "growth_rates",
+      "description": "Run-level growth rates behind the retention statistic.",
+      "key": {"@id": "growth_rates/run_id"},
+      "field": [
+        {"@type": "cr:Field", "@id": "growth_rates/run_id", "name": "run_id", "description": "Run identifier.", "dataType": "sc:Text", "references": {"field": {"@id": "frontier_runs/run_id"}}, "source": {"fileObject": {"@id": "growth_retention_runs.csv"}, "extract": {"column": "run_id"}}},
+        {"@type": "cr:Field", "@id": "growth_rates/r_end_50_100", "name": "r_end_50_100", "description": "Daily log growth rate from Day 50 to Day 100; empty when a score is not positive.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "growth_retention_runs.csv"}, "extract": {"column": "r_end_50_100"}}},
+        {"@type": "cr:Field", "@id": "growth_rates/r_ols_50_100", "name": "r_ols_50_100", "description": "Slope of log score on day over the same window.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "growth_retention_runs.csv"}, "extract": {"column": "r_ols_50_100"}}},
+        {"@type": "cr:Field", "@id": "growth_rates/t_gh1", "name": "t_gh1", "description": "First day with a Guild Hall; empty if none was built.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "growth_retention_runs.csv"}, "extract": {"column": "t_gh1"}}},
+        {"@type": "cr:Field", "@id": "growth_rates/gh_by_d60_per_agent", "name": "gh_by_d60_per_agent", "description": "Guild Halls built per agent by Day 60.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "growth_retention_runs.csv"}, "extract": {"column": "gh_by_d60_per_agent"}}}
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "parity_by_day",
+      "name": "parity_by_day",
+      "description": "Horizon-indexed parity S(N,t) for each model, framing, team size, and day.",
+      "field": [
+        {"@type": "cr:Field", "@id": "parity_by_day/model_family", "name": "model_family", "description": "Model name, or the scripted bot.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "s_by_day_all_models.csv"}, "extract": {"column": "model_family"}}},
+        {"@type": "cr:Field", "@id": "parity_by_day/framing", "name": "framing", "description": "Prompt framing.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "s_by_day_all_models.csv"}, "extract": {"column": "framing"}}},
+        {"@type": "cr:Field", "@id": "parity_by_day/n_agents", "name": "n_agents", "description": "Team size.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "s_by_day_all_models.csv"}, "extract": {"column": "n_agents"}}},
+        {"@type": "cr:Field", "@id": "parity_by_day/day", "name": "day", "description": "Simulation day, 1 to 100.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "s_by_day_all_models.csv"}, "extract": {"column": "day"}}},
+        {"@type": "cr:Field", "@id": "parity_by_day/s_ratio", "name": "s_ratio", "description": "Team score divided by team size times matched solo score.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "s_by_day_all_models.csv"}, "extract": {"column": "s_ratio"}}},
+        {"@type": "cr:Field", "@id": "parity_by_day/ci_lo_95", "name": "ci_lo_95", "description": "Lower solo-conditional 95% bound; empty when unavailable.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "s_by_day_all_models.csv"}, "extract": {"column": "ci_lo_95"}}},
+        {"@type": "cr:Field", "@id": "parity_by_day/ci_hi_95", "name": "ci_hi_95", "description": "Upper solo-conditional 95% bound; empty when unavailable.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "s_by_day_all_models.csv"}, "extract": {"column": "ci_hi_95"}}},
+        {"@type": "cr:Field", "@id": "parity_by_day/is_control", "name": "is_control", "description": "True for the scripted bot.", "dataType": "sc:Boolean", "source": {"fileObject": {"@id": "s_by_day_all_models.csv"}, "extract": {"column": "is_control"}}}
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "horizon_branches",
+      "name": "horizon_branches",
+      "description": "Act II replay branches: 32 runs under four horizon conditions.",
+      "key": [{"@id": "horizon_branches/run_id"}, {"@id": "horizon_branches/mode"}],
+      "field": [
+        {"@type": "cr:Field", "@id": "horizon_branches/run_id", "name": "run_id", "description": "Run identifier.", "dataType": "sc:Text", "references": {"field": {"@id": "frontier_runs/run_id"}}, "source": {"fileObject": {"@id": "horizon_counterfactuals.csv"}, "extract": {"column": "run_id"}}},
+        {"@type": "cr:Field", "@id": "horizon_branches/mode", "name": "mode", "description": "shipped_d400, true_horizon, rolling_30d, or guard_neutralized.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "horizon_counterfactuals.csv"}, "extract": {"column": "mode"}}},
+        {"@type": "cr:Field", "@id": "horizon_branches/final_day", "name": "final_day", "description": "Last completed day; below 400 when the branch reached the wall-clock limit.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "horizon_counterfactuals.csv"}, "extract": {"column": "final_day"}}},
+        {"@type": "cr:Field", "@id": "horizon_branches/timed_out", "name": "timed_out", "description": "True when the branch reached the wall-clock limit.", "dataType": "sc:Boolean", "source": {"fileObject": {"@id": "horizon_counterfactuals.csv"}, "extract": {"column": "timed_out"}}},
+        {"@type": "cr:Field", "@id": "horizon_branches/d400_score", "name": "d400_score", "description": "Score at the last completed day.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "horizon_counterfactuals.csv"}, "extract": {"column": "d400_score"}}},
+        {"@type": "cr:Field", "@id": "horizon_branches/act2_buildings_added", "name": "act2_buildings_added", "description": "Buildings added after Day 100.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "horizon_counterfactuals.csv"}, "extract": {"column": "act2_buildings_added"}}},
+        {"@type": "cr:Field", "@id": "horizon_branches/act2_multiple", "name": "act2_multiple", "description": "Final score divided by Day-100 score.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "horizon_counterfactuals.csv"}, "extract": {"column": "act2_multiple"}}},
+        {"@type": "cr:Field", "@id": "horizon_branches/accel_ratio", "name": "accel_ratio", "description": "Growth over Days 250 to 400 divided by growth over Days 100 to 250; empty when the branch timed out.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "horizon_counterfactuals.csv"}, "extract": {"column": "accel_ratio"}}},
+        {"@type": "cr:Field", "@id": "horizon_branches/pct_delta_vs_shipped", "name": "pct_delta_vs_shipped", "description": "Percentage change in final score against shipped_d400.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "horizon_counterfactuals.csv"}, "extract": {"column": "pct_delta_vs_shipped"}}}
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "program_added_wealth",
+      "name": "program_added_wealth",
+      "description": "Intact against program-deleted replays, with the exact three-way split.",
+      "key": {"@id": "program_added_wealth/run_id"},
+      "field": [
+        {"@type": "cr:Field", "@id": "program_added_wealth/run_id", "name": "run_id", "description": "Run identifier.", "dataType": "sc:Text", "references": {"field": {"@id": "frontier_runs/run_id"}}, "source": {"fileObject": {"@id": "act2_3way_decomposition.csv"}, "extract": {"column": "run_id"}}},
+        {"@type": "cr:Field", "@id": "program_added_wealth/timed_out", "name": "timed_out", "description": "True for the 3 pairs that stopped before Day 400.", "dataType": "sc:Boolean", "source": {"fileObject": {"@id": "act2_3way_decomposition.csv"}, "extract": {"column": "timed_out"}}},
+        {"@type": "cr:Field", "@id": "program_added_wealth/delta_s_prog", "name": "delta_s_prog", "description": "Final score with programs kept minus final score with programs deleted.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "act2_3way_decomposition.csv"}, "extract": {"column": "delta_s_prog"}}},
+        {"@type": "cr:Field", "@id": "program_added_wealth/delta_building_bv", "name": "delta_building_bv", "description": "Part of delta_s_prog that is building book value.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "act2_3way_decomposition.csv"}, "extract": {"column": "delta_building_bv"}}},
+        {"@type": "cr:Field", "@id": "program_added_wealth/delta_net_coin", "name": "delta_net_coin", "description": "Part of delta_s_prog that is net coin.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "act2_3way_decomposition.csv"}, "extract": {"column": "delta_net_coin"}}},
+        {"@type": "cr:Field", "@id": "program_added_wealth/delta_inv_val", "name": "delta_inv_val", "description": "Part of delta_s_prog that is inventory at reference prices.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "act2_3way_decomposition.csv"}, "extract": {"column": "delta_inv_val"}}},
+        {"@type": "cr:Field", "@id": "program_added_wealth/delta_buildings_count", "name": "delta_buildings_count", "description": "Buildings added by programs.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "act2_3way_decomposition.csv"}, "extract": {"column": "delta_buildings_count"}}},
+        {"@type": "cr:Field", "@id": "program_added_wealth/accounting_identity_ok", "name": "accounting_identity_ok", "description": "True when the three parts sum exactly to delta_s_prog.", "dataType": "sc:Boolean", "source": {"fileObject": {"@id": "act2_3way_decomposition.csv"}, "extract": {"column": "accounting_identity_ok"}}},
+        {"@type": "cr:Field", "@id": "program_added_wealth/iva_gain", "name": "iva_gain", "description": "Share of post-inference gain due to programs (primary share in the paper).", "dataType": "sc:Float", "source": {"fileObject": {"@id": "act2_3way_decomposition.csv"}, "extract": {"column": "iva_gain"}}}
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "seat_shapley",
+      "name": "seat_shapley",
+      "description": "Exact Shapley value of each seat's programs in opus56-castle-n5-01.",
+      "key": {"@id": "seat_shapley/seat"},
+      "field": [
+        {"@type": "cr:Field", "@id": "seat_shapley/seat", "name": "seat", "description": "Seat name.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "opus56_n5_shapley.csv"}, "extract": {"column": "seat"}}},
+        {"@type": "cr:Field", "@id": "seat_shapley/shapley_total", "name": "shapley_total", "description": "Shapley value in Day-400 score.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "opus56_n5_shapley.csv"}, "extract": {"column": "shapley_total"}}},
+        {"@type": "cr:Field", "@id": "seat_shapley/shapley_total_share_pct", "name": "shapley_total_share_pct", "description": "Share of program-added wealth, in percent.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "opus56_n5_shapley.csv"}, "extract": {"column": "shapley_total_share_pct"}}},
+        {"@type": "cr:Field", "@id": "seat_shapley/loo_delta_total", "name": "loo_delta_total", "description": "Loss in Day-400 score when only this seat's programs are removed.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "opus56_n5_shapley.csv"}, "extract": {"column": "loo_delta_total"}}}
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "library_exposure",
+      "name": "library_exposure",
+      "description": "Peer-code exposure and import counts for the 20 runs with library activity.",
+      "key": {"@id": "library_exposure/run_id"},
+      "field": [
+        {"@type": "cr:Field", "@id": "library_exposure/run_id", "name": "run_id", "description": "Run identifier.", "dataType": "sc:Text", "references": {"field": {"@id": "frontier_runs/run_id"}}, "source": {"fileObject": {"@id": "reuse_exposure_audit.csv"}, "extract": {"column": "run_id"}}},
+        {"@type": "cr:Field", "@id": "library_exposure/is_guided", "name": "is_guided", "description": "1 for the two runs whose prompt asked for library reuse, 0 otherwise.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "reuse_exposure_audit.csv"}, "extract": {"column": "is_guided"}}},
+        {"@type": "cr:Field", "@id": "library_exposure/published_entries", "name": "published_entries", "description": "Policies published to the shared library.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "reuse_exposure_audit.csv"}, "extract": {"column": "published_entries"}}},
+        {"@type": "cr:Field", "@id": "library_exposure/exposed_wakes", "name": "exposed_wakes", "description": "Accepted wakes whose prompt showed peer entries.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "reuse_exposure_audit.csv"}, "extract": {"column": "exposed_wakes"}}},
+        {"@type": "cr:Field", "@id": "library_exposure/inspect_events", "name": "inspect_events", "description": "Library inspections.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "reuse_exposure_audit.csv"}, "extract": {"column": "inspect_events"}}},
+        {"@type": "cr:Field", "@id": "library_exposure/foreign_imports", "name": "foreign_imports", "description": "Imports of a peer's policy.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "reuse_exposure_audit.csv"}, "extract": {"column": "foreign_imports"}}}
+      ]
+    },
+    {
+      "@type": "cr:RecordSet",
+      "@id": "rule_grafts",
+      "name": "rule_grafts",
+      "description": "Counterfactual installation of published rules in non-importing seats, replayed from Day 100 to Day 400.",
+      "key": [{"@id": "rule_grafts/run_id"}, {"@id": "rule_grafts/entry"}],
+      "field": [
+        {"@type": "cr:Field", "@id": "rule_grafts/run_id", "name": "run_id", "description": "Host run.", "dataType": "sc:Text", "references": {"field": {"@id": "frontier_runs/run_id"}}, "source": {"fileObject": {"@id": "h9_graft_value.csv"}, "extract": {"column": "run_id"}}},
+        {"@type": "cr:Field", "@id": "rule_grafts/entry", "name": "entry", "description": "Library entry, as author and policy identifier.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "h9_graft_value.csv"}, "extract": {"column": "entry"}}},
+        {"@type": "cr:Field", "@id": "rule_grafts/peers_grafted", "name": "peers_grafted", "description": "Number of seats that received the rule.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "h9_graft_value.csv"}, "extract": {"column": "peers_grafted"}}},
+        {"@type": "cr:Field", "@id": "rule_grafts/delta_v", "name": "delta_v", "description": "Change in Day-400 score.", "dataType": "sc:Integer", "source": {"fileObject": {"@id": "h9_graft_value.csv"}, "extract": {"column": "delta_v"}}},
+        {"@type": "cr:Field", "@id": "rule_grafts/delta_v_pct", "name": "delta_v_pct", "description": "Change as a fraction of the untouched Day-400 score.", "dataType": "sc:Float", "source": {"fileObject": {"@id": "h9_graft_value.csv"}, "extract": {"column": "delta_v_pct"}}},
+        {"@type": "cr:Field", "@id": "rule_grafts/outcome", "name": "outcome", "description": "Neutral within 1%, or negative below -1%. No rule is positive above 1%.", "dataType": "sc:Text", "source": {"fileObject": {"@id": "h9_graft_value.csv"}, "extract": {"column": "outcome"}}}
+      ]
+    }
+  ]
+}

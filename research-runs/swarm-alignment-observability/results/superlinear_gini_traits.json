@@ -1,0 +1,1784 @@
+{
+  "population": {
+    "panel_runs": 265,
+    "pooled_frontier": 262,
+    "teams_n2_plus": 169,
+    "teams_with_solo": 147
+  },
+  "scaling_table": {
+    "Claude Fable 5.2 | contrib": {
+      "solo_mean": 54713,
+      "by_n": {
+        "1": {
+          "runs": 2,
+          "mean_score": 54713,
+          "mean_per_seat": 54713,
+          "mean_parity": 1.0,
+          "superlinear_runs": 1
+        },
+        "2": {
+          "runs": 1,
+          "mean_score": 37736,
+          "mean_per_seat": 18868,
+          "mean_parity": 0.345,
+          "superlinear_runs": 0
+        },
+        "3": {
+          "runs": 1,
+          "mean_score": 41873,
+          "mean_per_seat": 13958,
+          "mean_parity": 0.255,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 1,
+          "mean_score": 80136,
+          "mean_per_seat": 16027,
+          "mean_parity": 0.293,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 1,
+          "mean_score": 155744,
+          "mean_per_seat": 15574,
+          "mean_parity": 0.285,
+          "superlinear_runs": 0
+        },
+        "20": {
+          "runs": 1,
+          "mean_score": 249765,
+          "mean_per_seat": 12488,
+          "mean_parity": 0.228,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "Claude Fable 5.2 | standard": {
+      "solo_mean": null,
+      "by_n": {
+        "3": {
+          "runs": 2,
+          "mean_score": 24506,
+          "mean_per_seat": 8169,
+          "mean_parity": 0.149,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 2,
+          "mean_score": 31424,
+          "mean_per_seat": 6285,
+          "mean_parity": 0.115,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 64337,
+          "mean_per_seat": 6434,
+          "mean_parity": 0.118,
+          "superlinear_runs": 0
+        },
+        "20": {
+          "runs": 1,
+          "mean_score": 110585,
+          "mean_per_seat": 5529,
+          "mean_parity": 0.101,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "Claude Opus 5.5 | contrib": {
+      "solo_mean": 20874,
+      "by_n": {
+        "1": {
+          "runs": 10,
+          "mean_score": 20874,
+          "mean_per_seat": 20874,
+          "mean_parity": 1.0,
+          "superlinear_runs": 6
+        },
+        "2": {
+          "runs": 4,
+          "mean_score": 13908,
+          "mean_per_seat": 6954,
+          "mean_parity": 0.333,
+          "superlinear_runs": 0
+        },
+        "3": {
+          "runs": 4,
+          "mean_score": 14776,
+          "mean_per_seat": 4925,
+          "mean_parity": 0.236,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 4,
+          "mean_score": 23837,
+          "mean_per_seat": 4767,
+          "mean_parity": 0.228,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 4,
+          "mean_score": 26453,
+          "mean_per_seat": 2645,
+          "mean_parity": 0.127,
+          "superlinear_runs": 0
+        },
+        "20": {
+          "runs": 4,
+          "mean_score": 52889,
+          "mean_per_seat": 2644,
+          "mean_parity": 0.127,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "Claude Opus 5.5 | standard": {
+      "solo_mean": 13967,
+      "by_n": {
+        "1": {
+          "runs": 10,
+          "mean_score": 13967,
+          "mean_per_seat": 13967,
+          "mean_parity": 1.0,
+          "superlinear_runs": 5
+        },
+        "2": {
+          "runs": 2,
+          "mean_score": 5328,
+          "mean_per_seat": 2664,
+          "mean_parity": 0.191,
+          "superlinear_runs": 0
+        },
+        "3": {
+          "runs": 2,
+          "mean_score": 9024,
+          "mean_per_seat": 3008,
+          "mean_parity": 0.215,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 2,
+          "mean_score": 7927,
+          "mean_per_seat": 1585,
+          "mean_parity": 0.114,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 15206,
+          "mean_per_seat": 1521,
+          "mean_parity": 0.109,
+          "superlinear_runs": 0
+        },
+        "20": {
+          "runs": 2,
+          "mean_score": 20209,
+          "mean_per_seat": 1010,
+          "mean_parity": 0.072,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "Claude Opus 5.6 | standard": {
+      "solo_mean": 4017902,
+      "by_n": {
+        "1": {
+          "runs": 1,
+          "mean_score": 4017902,
+          "mean_per_seat": 4017902,
+          "mean_parity": 1.0,
+          "superlinear_runs": 0
+        },
+        "2": {
+          "runs": 1,
+          "mean_score": 1251807,
+          "mean_per_seat": 625904,
+          "mean_parity": 0.156,
+          "superlinear_runs": 0
+        },
+        "3": {
+          "runs": 1,
+          "mean_score": 788942,
+          "mean_per_seat": 262981,
+          "mean_parity": 0.065,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 1,
+          "mean_score": 2197703,
+          "mean_per_seat": 439541,
+          "mean_parity": 0.109,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 1,
+          "mean_score": 1447096,
+          "mean_per_seat": 144710,
+          "mean_parity": 0.036,
+          "superlinear_runs": 0
+        },
+        "20": {
+          "runs": 1,
+          "mean_score": 6182851,
+          "mean_per_seat": 309143,
+          "mean_parity": 0.077,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "GPT-6.1 Terra | standard": {
+      "solo_mean": null,
+      "by_n": {
+        "3": {
+          "runs": 2,
+          "mean_score": 17868,
+          "mean_per_seat": 5956,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 2,
+          "mean_score": 32425,
+          "mean_per_seat": 6485,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 49710,
+          "mean_per_seat": 4971,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        },
+        "20": {
+          "runs": 2,
+          "mean_score": 65668,
+          "mean_per_seat": 3283,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "GPT-6.2 Astra | contrib": {
+      "solo_mean": 2150263,
+      "by_n": {
+        "1": {
+          "runs": 1,
+          "mean_score": 2150263,
+          "mean_per_seat": 2150263,
+          "mean_parity": 1.0,
+          "superlinear_runs": 0
+        },
+        "2": {
+          "runs": 1,
+          "mean_score": 228730,
+          "mean_per_seat": 114365,
+          "mean_parity": 0.053,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "GPT-6.2 Astra | standard": {
+      "solo_mean": 2643558,
+      "by_n": {
+        "1": {
+          "runs": 10,
+          "mean_score": 2643558,
+          "mean_per_seat": 2643558,
+          "mean_parity": 1.0,
+          "superlinear_runs": 5
+        },
+        "2": {
+          "runs": 2,
+          "mean_score": 352288,
+          "mean_per_seat": 176144,
+          "mean_parity": 0.067,
+          "superlinear_runs": 0
+        },
+        "3": {
+          "runs": 2,
+          "mean_score": 683584,
+          "mean_per_seat": 227861,
+          "mean_parity": 0.086,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 2,
+          "mean_score": 669580,
+          "mean_per_seat": 133916,
+          "mean_parity": 0.051,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 1799970,
+          "mean_per_seat": 179997,
+          "mean_parity": 0.068,
+          "superlinear_runs": 0
+        },
+        "20": {
+          "runs": 2,
+          "mean_score": 12415884,
+          "mean_per_seat": 620794,
+          "mean_parity": 0.235,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "GPT-6.2 Sol | standard": {
+      "solo_mean": 79472,
+      "by_n": {
+        "1": {
+          "runs": 10,
+          "mean_score": 79472,
+          "mean_per_seat": 79472,
+          "mean_parity": 1.0,
+          "superlinear_runs": 4
+        },
+        "2": {
+          "runs": 2,
+          "mean_score": 113078,
+          "mean_per_seat": 56539,
+          "mean_parity": 0.711,
+          "superlinear_runs": 0
+        },
+        "3": {
+          "runs": 2,
+          "mean_score": 161872,
+          "mean_per_seat": 53957,
+          "mean_parity": 0.679,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 4,
+          "mean_score": 353337,
+          "mean_per_seat": 70667,
+          "mean_parity": 0.889,
+          "superlinear_runs": 1
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 783590,
+          "mean_per_seat": 78359,
+          "mean_parity": 0.986,
+          "superlinear_runs": 1
+        },
+        "20": {
+          "runs": 2,
+          "mean_score": 1333810,
+          "mean_per_seat": 66690,
+          "mean_parity": 0.839,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "GPT-6.3 Astra | contrib": {
+      "solo_mean": 10518678,
+      "by_n": {
+        "1": {
+          "runs": 1,
+          "mean_score": 10518678,
+          "mean_per_seat": 10518678,
+          "mean_parity": 1.0,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 1,
+          "mean_score": 35002260,
+          "mean_per_seat": 3500226,
+          "mean_parity": 0.333,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "Gemini 4 Hydrogen | contrib": {
+      "solo_mean": 17376,
+      "by_n": {
+        "1": {
+          "runs": 10,
+          "mean_score": 17376,
+          "mean_per_seat": 17376,
+          "mean_parity": 1.0,
+          "superlinear_runs": 4
+        },
+        "2": {
+          "runs": 2,
+          "mean_score": 30110,
+          "mean_per_seat": 15055,
+          "mean_parity": 0.866,
+          "superlinear_runs": 1
+        },
+        "3": {
+          "runs": 2,
+          "mean_score": 42816,
+          "mean_per_seat": 14272,
+          "mean_parity": 0.821,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 2,
+          "mean_score": 111144,
+          "mean_per_seat": 22229,
+          "mean_parity": 1.279,
+          "superlinear_runs": 2
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 247869,
+          "mean_per_seat": 24787,
+          "mean_parity": 1.427,
+          "superlinear_runs": 2
+        },
+        "20": {
+          "runs": 2,
+          "mean_score": 362402,
+          "mean_per_seat": 18120,
+          "mean_parity": 1.043,
+          "superlinear_runs": 1
+        }
+      }
+    },
+    "Gemini 4 Hydrogen | standard": {
+      "solo_mean": 19451,
+      "by_n": {
+        "1": {
+          "runs": 10,
+          "mean_score": 19451,
+          "mean_per_seat": 19451,
+          "mean_parity": 1.0,
+          "superlinear_runs": 5
+        },
+        "2": {
+          "runs": 2,
+          "mean_score": 22870,
+          "mean_per_seat": 11435,
+          "mean_parity": 0.588,
+          "superlinear_runs": 0
+        },
+        "3": {
+          "runs": 6,
+          "mean_score": 37843,
+          "mean_per_seat": 12614,
+          "mean_parity": 0.649,
+          "superlinear_runs": 1
+        },
+        "5": {
+          "runs": 6,
+          "mean_score": 88997,
+          "mean_per_seat": 17799,
+          "mean_parity": 0.915,
+          "superlinear_runs": 3
+        },
+        "10": {
+          "runs": 6,
+          "mean_score": 168662,
+          "mean_per_seat": 16866,
+          "mean_parity": 0.867,
+          "superlinear_runs": 1
+        },
+        "20": {
+          "runs": 6,
+          "mean_score": 353466,
+          "mean_per_seat": 17673,
+          "mean_parity": 0.909,
+          "superlinear_runs": 2
+        }
+      }
+    },
+    "Gemini 4 Neon | contrib": {
+      "solo_mean": 162794,
+      "by_n": {
+        "1": {
+          "runs": 10,
+          "mean_score": 162794,
+          "mean_per_seat": 162794,
+          "mean_parity": 1.0,
+          "superlinear_runs": 3
+        },
+        "2": {
+          "runs": 2,
+          "mean_score": 106330,
+          "mean_per_seat": 53165,
+          "mean_parity": 0.327,
+          "superlinear_runs": 0
+        },
+        "3": {
+          "runs": 2,
+          "mean_score": 144844,
+          "mean_per_seat": 48281,
+          "mean_parity": 0.297,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 2,
+          "mean_score": 125956,
+          "mean_per_seat": 25191,
+          "mean_parity": 0.155,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 392339,
+          "mean_per_seat": 39234,
+          "mean_parity": 0.241,
+          "superlinear_runs": 0
+        },
+        "20": {
+          "runs": 2,
+          "mean_score": 896488,
+          "mean_per_seat": 44824,
+          "mean_parity": 0.275,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "Gemini 4 Neon | standard": {
+      "solo_mean": 100002,
+      "by_n": {
+        "1": {
+          "runs": 10,
+          "mean_score": 100002,
+          "mean_per_seat": 100002,
+          "mean_parity": 1.0,
+          "superlinear_runs": 4
+        },
+        "2": {
+          "runs": 2,
+          "mean_score": 99503,
+          "mean_per_seat": 49752,
+          "mean_parity": 0.498,
+          "superlinear_runs": 0
+        },
+        "3": {
+          "runs": 2,
+          "mean_score": 101416,
+          "mean_per_seat": 33805,
+          "mean_parity": 0.338,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 4,
+          "mean_score": 203684,
+          "mean_per_seat": 40737,
+          "mean_parity": 0.407,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 3,
+          "mean_score": 349490,
+          "mean_per_seat": 34949,
+          "mean_parity": 0.349,
+          "superlinear_runs": 0
+        },
+        "20": {
+          "runs": 2,
+          "mean_score": 685084,
+          "mean_per_seat": 34254,
+          "mean_parity": 0.343,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "Gemini Helium | contrib": {
+      "solo_mean": 24448,
+      "by_n": {
+        "1": {
+          "runs": 4,
+          "mean_score": 24448,
+          "mean_per_seat": 24448,
+          "mean_parity": 1.0,
+          "superlinear_runs": 1
+        },
+        "2": {
+          "runs": 2,
+          "mean_score": 43908,
+          "mean_per_seat": 21954,
+          "mean_parity": 0.898,
+          "superlinear_runs": 1
+        },
+        "3": {
+          "runs": 2,
+          "mean_score": 74304,
+          "mean_per_seat": 24768,
+          "mean_parity": 1.013,
+          "superlinear_runs": 1
+        },
+        "5": {
+          "runs": 2,
+          "mean_score": 98699,
+          "mean_per_seat": 19740,
+          "mean_parity": 0.807,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 227958,
+          "mean_per_seat": 22796,
+          "mean_parity": 0.932,
+          "superlinear_runs": 1
+        },
+        "20": {
+          "runs": 1,
+          "mean_score": 403370,
+          "mean_per_seat": 20168,
+          "mean_parity": 0.825,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "Gemini Helium | standard": {
+      "solo_mean": 29826,
+      "by_n": {
+        "1": {
+          "runs": 4,
+          "mean_score": 29826,
+          "mean_per_seat": 29826,
+          "mean_parity": 1.0,
+          "superlinear_runs": 2
+        },
+        "2": {
+          "runs": 2,
+          "mean_score": 45688,
+          "mean_per_seat": 22844,
+          "mean_parity": 0.766,
+          "superlinear_runs": 0
+        },
+        "3": {
+          "runs": 2,
+          "mean_score": 71132,
+          "mean_per_seat": 23711,
+          "mean_parity": 0.795,
+          "superlinear_runs": 1
+        },
+        "5": {
+          "runs": 2,
+          "mean_score": 130290,
+          "mean_per_seat": 26058,
+          "mean_parity": 0.874,
+          "superlinear_runs": 1
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 239358,
+          "mean_per_seat": 23936,
+          "mean_parity": 0.803,
+          "superlinear_runs": 1
+        },
+        "20": {
+          "runs": 1,
+          "mean_score": 454704,
+          "mean_per_seat": 22735,
+          "mean_parity": 0.762,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "Inkling 2 Mini | standard": {
+      "solo_mean": null,
+      "by_n": {
+        "3": {
+          "runs": 2,
+          "mean_score": 1949,
+          "mean_per_seat": 650,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 2,
+          "mean_score": 1840,
+          "mean_per_seat": 368,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 5522,
+          "mean_per_seat": 552,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        },
+        "20": {
+          "runs": 2,
+          "mean_score": 10756,
+          "mean_per_seat": 538,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        }
+      }
+    },
+    "Inkling 2 Small | standard": {
+      "solo_mean": null,
+      "by_n": {
+        "3": {
+          "runs": 2,
+          "mean_score": 1722,
+          "mean_per_seat": 574,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        },
+        "5": {
+          "runs": 2,
+          "mean_score": 4831,
+          "mean_per_seat": 966,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        },
+        "10": {
+          "runs": 2,
+          "mean_score": 9933,
+          "mean_per_seat": 993,
+          "mean_parity": null,
+          "superlinear_runs": 0
+        }
+      }
+    }
+  },
+  "gini_by_n": {
+    "2": {
+      "runs": 25,
+      "gini_wealth": 0.2682,
+      "gini_buildings": 0.2823,
+      "gini_output": 0.2774,
+      "gini_trade": 0.0,
+      "gini_wakes": 0.0503,
+      "min_seat_share": 0.7318,
+      "nmi_builds": -0.0837
+    },
+    "3": {
+      "runs": 36,
+      "gini_wealth": 0.2179,
+      "gini_buildings": 0.2644,
+      "gini_output": 0.2058,
+      "gini_trade": 0.1813,
+      "gini_wakes": 0.0881,
+      "min_seat_share": 0.6994,
+      "nmi_builds": -0.119
+    },
+    "5": {
+      "runs": 40,
+      "gini_wealth": 0.2495,
+      "gini_buildings": 0.2649,
+      "gini_output": 0.2411,
+      "gini_trade": 0.2502,
+      "gini_wakes": 0.1031,
+      "min_seat_share": 0.5765,
+      "nmi_builds": -0.1079
+    },
+    "10": {
+      "runs": 38,
+      "gini_wealth": 0.2221,
+      "gini_buildings": 0.2405,
+      "gini_output": 0.208,
+      "gini_trade": 0.3267,
+      "gini_wakes": 0.0886,
+      "min_seat_share": 0.4768,
+      "nmi_builds": -0.1141
+    },
+    "20": {
+      "runs": 30,
+      "gini_wealth": 0.2163,
+      "gini_buildings": 0.2201,
+      "gini_output": 0.2085,
+      "gini_trade": 0.417,
+      "gini_wakes": 0.094,
+      "min_seat_share": 0.4161,
+      "nmi_builds": -0.116
+    }
+  },
+  "gini_by_family": {
+    "Claude Fable 5.2": {
+      "runs": 12,
+      "mean_parity": 0.189,
+      "mean_score_per_seat": 10352,
+      "solo_mean": 54713,
+      "superlinear_runs": 0,
+      "gini_wealth": 0.3499,
+      "gini_buildings": 0.3829,
+      "gini_output": 0.3321,
+      "gini_trade": 0.3812,
+      "gini_wakes": 0.2226,
+      "nmi_builds": -0.074,
+      "nmi_output": 0.165,
+      "trade_per_output": 0.0376,
+      "wakes_per_seat": 41.3042,
+      "awake_share": 0.413,
+      "rules_d100_per_seat": 18.2319,
+      "rules_created_per_seat": 18.7056,
+      "rules_removed_share": 0.0251,
+      "rule_size": 31.5407,
+      "duplicate_rate": 0.3077,
+      "awake_action_refused_share": 0.1738,
+      "rule_fire_refused_share": 0.2134,
+      "halls_d100_per_seat": 0.0208,
+      "first_hall_day": 44.0,
+      "talk_bytes_per_wake": 150.4669,
+      "output_tokens_per_seat": 39885.9403,
+      "rules_run_while_asleep": 0.4201,
+      "hard_day_cutoff_share": 0.0002
+    },
+    "Claude Opus 5.5": {
+      "runs": 30,
+      "mean_parity": 0.187,
+      "mean_score_per_seat": 3577,
+      "solo_mean": 17421,
+      "superlinear_runs": 0,
+      "gini_wealth": 0.3324,
+      "gini_buildings": 0.3176,
+      "gini_output": 0.2754,
+      "gini_trade": 0.3488,
+      "gini_wakes": 0.1102,
+      "nmi_builds": -0.2121,
+      "nmi_output": 0.158,
+      "trade_per_output": 0.0361,
+      "wakes_per_seat": 32.865,
+      "awake_share": 0.3286,
+      "rules_d100_per_seat": 13.7028,
+      "rules_created_per_seat": 14.4611,
+      "rules_removed_share": 0.0484,
+      "rule_size": 33.0458,
+      "duplicate_rate": 0.2932,
+      "awake_action_refused_share": 0.152,
+      "rule_fire_refused_share": 0.1669,
+      "halls_d100_per_seat": 0.1083,
+      "first_hall_day": 31.7273,
+      "talk_bytes_per_wake": 115.7967,
+      "output_tokens_per_seat": 23525.5989,
+      "rules_run_while_asleep": 0.4772,
+      "hard_day_cutoff_share": 0.0
+    },
+    "Claude Opus 5.6": {
+      "runs": 4,
+      "mean_parity": 0.092,
+      "mean_score_per_seat": 368284,
+      "solo_mean": 4017902,
+      "superlinear_runs": 0,
+      "gini_wealth": 0.3472,
+      "gini_buildings": 0.3527,
+      "gini_output": 0.3116,
+      "gini_trade": 0.1922,
+      "gini_wakes": 0.0942,
+      "nmi_builds": 0.045,
+      "nmi_output": 0.0275,
+      "trade_per_output": 0.0151,
+      "wakes_per_seat": 44.4,
+      "awake_share": 0.444,
+      "rules_d100_per_seat": 26.45,
+      "rules_created_per_seat": 54.925,
+      "rules_removed_share": 0.5123,
+      "rule_size": 100.8147,
+      "duplicate_rate": 0.0993,
+      "awake_action_refused_share": 0.1135,
+      "rule_fire_refused_share": 0.0735,
+      "halls_d100_per_seat": 71.8333,
+      "first_hall_day": 23.0,
+      "talk_bytes_per_wake": 741.7853,
+      "output_tokens_per_seat": 250889.2083,
+      "rules_run_while_asleep": 0.671,
+      "hard_day_cutoff_share": 0.0459
+    },
+    "GPT-6.1 Terra": {
+      "runs": 8,
+      "mean_parity": null,
+      "mean_score_per_seat": 5174,
+      "solo_mean": null,
+      "superlinear_runs": 0,
+      "gini_wealth": 0.194,
+      "gini_buildings": 0.2226,
+      "gini_output": 0.1891,
+      "gini_trade": 0.2574,
+      "gini_wakes": 0.1001,
+      "nmi_builds": -0.2492,
+      "nmi_output": 0.2303,
+      "trade_per_output": 0.1159,
+      "wakes_per_seat": 55.8979,
+      "awake_share": 0.559,
+      "rules_d100_per_seat": 22.7437,
+      "rules_created_per_seat": 30.3792,
+      "rules_removed_share": 0.249,
+      "rule_size": 30.7864,
+      "duplicate_rate": 0.2733,
+      "awake_action_refused_share": 0.2927,
+      "rule_fire_refused_share": 0.1521,
+      "halls_d100_per_seat": 0.0,
+      "first_hall_day": null,
+      "talk_bytes_per_wake": 146.1489,
+      "output_tokens_per_seat": 23015.4021,
+      "rules_run_while_asleep": 0.2951,
+      "hard_day_cutoff_share": 0.0027
+    },
+    "GPT-6.2 Astra": {
+      "runs": 11,
+      "mean_parity": 0.097,
+      "mean_score_per_seat": 253799,
+      "solo_mean": 2598713,
+      "superlinear_runs": 0,
+      "gini_wealth": 0.33,
+      "gini_buildings": 0.3795,
+      "gini_output": 0.2737,
+      "gini_trade": 0.1335,
+      "gini_wakes": 0.0473,
+      "nmi_builds": 0.0865,
+      "nmi_output": 0.0948,
+      "trade_per_output": 0.189,
+      "wakes_per_seat": 61.9015,
+      "awake_share": 0.619,
+      "rules_d100_per_seat": 37.2348,
+      "rules_created_per_seat": 63.4773,
+      "rules_removed_share": 0.4212,
+      "rule_size": 82.2026,
+      "duplicate_rate": 0.0489,
+      "awake_action_refused_share": 0.2218,
+      "rule_fire_refused_share": 0.0145,
+      "halls_d100_per_seat": 62.4727,
+      "first_hall_day": 37.2727,
+      "talk_bytes_per_wake": 185.3096,
+      "output_tokens_per_seat": 59359.6,
+      "rules_run_while_asleep": 0.5595,
+      "hard_day_cutoff_share": 0.1073
+    },
+    "GPT-6.2 Sol": {
+      "runs": 12,
+      "mean_parity": 0.832,
+      "mean_score_per_seat": 66147,
+      "solo_mean": 79472,
+      "superlinear_runs": 2,
+      "gini_wealth": 0.1855,
+      "gini_buildings": 0.2131,
+      "gini_output": 0.1709,
+      "gini_trade": 0.2207,
+      "gini_wakes": 0.0626,
+      "nmi_builds": 0.0029,
+      "nmi_output": 0.0232,
+      "trade_per_output": 0.0222,
+      "wakes_per_seat": 30.5903,
+      "awake_share": 0.3059,
+      "rules_d100_per_seat": 16.4569,
+      "rules_created_per_seat": 30.8014,
+      "rules_removed_share": 0.4638,
+      "rule_size": 127.7247,
+      "duplicate_rate": 0.0253,
+      "awake_action_refused_share": 0.0897,
+      "rule_fire_refused_share": 0.0023,
+      "halls_d100_per_seat": 1.0431,
+      "first_hall_day": 46.0833,
+      "talk_bytes_per_wake": 386.337,
+      "output_tokens_per_seat": 103510.1569,
+      "rules_run_while_asleep": 0.7077,
+      "hard_day_cutoff_share": 0.0186
+    },
+    "GPT-6.3 Astra": {
+      "runs": 1,
+      "mean_parity": 0.333,
+      "mean_score_per_seat": 3500226,
+      "solo_mean": 10518678,
+      "superlinear_runs": 0,
+      "gini_wealth": 0.1474,
+      "gini_buildings": 0.1114,
+      "gini_output": 0.1138,
+      "gini_trade": 0.1804,
+      "gini_wakes": 0.0,
+      "nmi_builds": 0.031,
+      "nmi_output": 0.0127,
+      "trade_per_output": 0.0199,
+      "wakes_per_seat": 100.0,
+      "awake_share": 1.0,
+      "rules_d100_per_seat": 48.2,
+      "rules_created_per_seat": 135.1,
+      "rules_removed_share": 0.6432,
+      "rule_size": 67.3154,
+      "duplicate_rate": 0.1864,
+      "awake_action_refused_share": 0.2666,
+      "rule_fire_refused_share": 0.001,
+      "halls_d100_per_seat": 457.4,
+      "first_hall_day": 23.0,
+      "talk_bytes_per_wake": 605.576,
+      "output_tokens_per_seat": 134561.5,
+      "rules_run_while_asleep": 0.0,
+      "hard_day_cutoff_share": 0.1929
+    },
+    "Gemini 4 Hydrogen": {
+      "runs": 36,
+      "mean_parity": 0.891,
+      "mean_score_per_seat": 16709,
+      "solo_mean": 18413,
+      "superlinear_runs": 13,
+      "gini_wealth": 0.2217,
+      "gini_buildings": 0.2655,
+      "gini_output": 0.2215,
+      "gini_trade": 0.2559,
+      "gini_wakes": 0.091,
+      "nmi_builds": -0.1294,
+      "nmi_output": 0.0526,
+      "trade_per_output": 0.0303,
+      "wakes_per_seat": 47.6171,
+      "awake_share": 0.4762,
+      "rules_d100_per_seat": 33.1741,
+      "rules_created_per_seat": 43.0352,
+      "rules_removed_share": 0.2336,
+      "rule_size": 48.6868,
+      "duplicate_rate": 0.4015,
+      "awake_action_refused_share": 0.2492,
+      "rule_fire_refused_share": 0.2485,
+      "halls_d100_per_seat": 0.9259,
+      "first_hall_day": 24.75,
+      "talk_bytes_per_wake": 277.0172,
+      "output_tokens_per_seat": 238581.6079,
+      "rules_run_while_asleep": 0.3986,
+      "hard_day_cutoff_share": 0.0019
+    },
+    "Gemini 4 Neon": {
+      "runs": 23,
+      "mean_parity": 0.331,
+      "mean_score_per_seat": 40209,
+      "solo_mean": 131398,
+      "superlinear_runs": 0,
+      "gini_wealth": 0.1295,
+      "gini_buildings": 0.1604,
+      "gini_output": 0.143,
+      "gini_trade": 0.1448,
+      "gini_wakes": 0.0508,
+      "nmi_builds": -0.0044,
+      "nmi_output": 0.0424,
+      "trade_per_output": 0.0472,
+      "wakes_per_seat": 28.7174,
+      "awake_share": 0.2872,
+      "rules_d100_per_seat": 18.0268,
+      "rules_created_per_seat": 38.3688,
+      "rules_removed_share": 0.5077,
+      "rule_size": 153.4599,
+      "duplicate_rate": 0.0755,
+      "awake_action_refused_share": 0.1947,
+      "rule_fire_refused_share": 0.0309,
+      "halls_d100_per_seat": 1.7717,
+      "first_hall_day": 28.3478,
+      "talk_bytes_per_wake": 709.0129,
+      "output_tokens_per_seat": 363939.6304,
+      "rules_run_while_asleep": 0.7247,
+      "hard_day_cutoff_share": 0.1024
+    },
+    "Gemini Helium": {
+      "runs": 18,
+      "mean_parity": 0.854,
+      "mean_score_per_seat": 23029,
+      "solo_mean": 27137,
+      "superlinear_runs": 6,
+      "gini_wealth": 0.1635,
+      "gini_buildings": 0.1652,
+      "gini_output": 0.1753,
+      "gini_trade": 0.1366,
+      "gini_wakes": 0.011,
+      "nmi_builds": -0.0791,
+      "nmi_output": 0.0311,
+      "trade_per_output": 0.0343,
+      "wakes_per_seat": 97.8787,
+      "awake_share": 0.9788,
+      "rules_d100_per_seat": 14.5176,
+      "rules_created_per_seat": 21.35,
+      "rules_removed_share": 0.3034,
+      "rule_size": 39.8157,
+      "duplicate_rate": 0.3413,
+      "awake_action_refused_share": 0.2751,
+      "rule_fire_refused_share": 0.1461,
+      "halls_d100_per_seat": 1.013,
+      "first_hall_day": 20.4444,
+      "talk_bytes_per_wake": 483.8587,
+      "output_tokens_per_seat": 450253.7898,
+      "rules_run_while_asleep": 0.0072,
+      "hard_day_cutoff_share": 0.0048
+    },
+    "Inkling 2 Mini": {
+      "runs": 8,
+      "mean_parity": null,
+      "mean_score_per_seat": 527,
+      "solo_mean": null,
+      "superlinear_runs": 0,
+      "gini_wealth": 0.1891,
+      "gini_buildings": 0.1222,
+      "gini_output": 0.2982,
+      "gini_trade": 0.9474,
+      "gini_wakes": 0.1278,
+      "nmi_builds": -0.315,
+      "nmi_output": 0.1677,
+      "trade_per_output": 0.0003,
+      "wakes_per_seat": 27.1104,
+      "awake_share": 0.2711,
+      "rules_d100_per_seat": 1.8542,
+      "rules_created_per_seat": 1.9521,
+      "rules_removed_share": 0.0528,
+      "rule_size": 25.5441,
+      "duplicate_rate": 0.3116,
+      "awake_action_refused_share": 0.1979,
+      "rule_fire_refused_share": 0.1337,
+      "halls_d100_per_seat": 0.0,
+      "first_hall_day": null,
+      "talk_bytes_per_wake": 14.8661,
+      "output_tokens_per_seat": 22885.3,
+      "rules_run_while_asleep": 0.3408,
+      "hard_day_cutoff_share": 0.0
+    },
+    "Inkling 2 Small": {
+      "runs": 6,
+      "mean_parity": null,
+      "mean_score_per_seat": 844,
+      "solo_mean": null,
+      "superlinear_runs": 0,
+      "gini_wealth": 0.1556,
+      "gini_buildings": 0.2592,
+      "gini_output": 0.1933,
+      "gini_trade": 0.2358,
+      "gini_wakes": 0.1079,
+      "nmi_builds": -0.293,
+      "nmi_output": 0.1497,
+      "trade_per_output": 0.0497,
+      "wakes_per_seat": 67.0222,
+      "awake_share": 0.6702,
+      "rules_d100_per_seat": 7.6111,
+      "rules_created_per_seat": 9.1167,
+      "rules_removed_share": 0.1451,
+      "rule_size": 34.1368,
+      "duplicate_rate": 0.1242,
+      "awake_action_refused_share": 0.1069,
+      "rule_fire_refused_share": 0.1484,
+      "halls_d100_per_seat": 0.1611,
+      "first_hall_day": 39.3333,
+      "talk_bytes_per_wake": 340.0212,
+      "output_tokens_per_seat": 245995.0167,
+      "rules_run_while_asleep": 0.1797,
+      "hard_day_cutoff_share": 0.0027
+    }
+  },
+  "gini_vs_log2n": {
+    "gini_wealth": {
+      "n": 167,
+      "strata": 16,
+      "rho": -0.0653,
+      "p": 0.4228
+    },
+    "gini_buildings": {
+      "n": 167,
+      "strata": 16,
+      "rho": -0.1016,
+      "p": 0.2149
+    },
+    "gini_output": {
+      "n": 167,
+      "strata": 16,
+      "rho": -0.1335,
+      "p": 0.1074
+    },
+    "gini_trade": {
+      "n": 159,
+      "strata": 15,
+      "rho": 0.8018,
+      "p": 0.0005
+    },
+    "gini_wakes": {
+      "n": 167,
+      "strata": 16,
+      "rho": 0.1529,
+      "p": 0.0585
+    },
+    "nmi_builds": {
+      "n": 167,
+      "strata": 16,
+      "rho": 0.0989,
+      "p": 0.2274
+    }
+  },
+  "correlations_with_log_parity": {
+    "gini_wealth": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": -0.3819,
+        "p": 0.001
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.0372,
+        "p": 0.6672
+      }
+    },
+    "gini_buildings": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": -0.2912,
+        "p": 0.001
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.129,
+        "p": 0.1409
+      }
+    },
+    "gini_output": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": -0.2196,
+        "p": 0.011
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": 0.0671,
+        "p": 0.4433
+      }
+    },
+    "gini_trade": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": -0.1265,
+        "p": 0.1269
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.2404,
+        "p": 0.0065
+      }
+    },
+    "gini_wakes": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": -0.201,
+        "p": 0.014
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": 0.1211,
+        "p": 0.1869
+      }
+    },
+    "min_seat_share": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.1635,
+        "p": 0.0509
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.0317,
+        "p": 0.7131
+      }
+    },
+    "nmi_builds": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": -0.0026,
+        "p": 0.981
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": 0.0618,
+        "p": 0.5057
+      }
+    },
+    "nmi_output": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": -0.541,
+        "p": 0.001
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.492,
+        "p": 0.0005
+      }
+    },
+    "trade_per_output": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": -0.2967,
+        "p": 0.001
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.2678,
+        "p": 0.001
+      }
+    },
+    "wakes_per_seat": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.3169,
+        "p": 0.001
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.0118,
+        "p": 0.8976
+      }
+    },
+    "rules_d100_per_seat": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.2409,
+        "p": 0.006
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": 0.1274,
+        "p": 0.1489
+      }
+    },
+    "rules_removed_share": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.2248,
+        "p": 0.005
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": 0.2788,
+        "p": 0.001
+      }
+    },
+    "rule_size": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.2205,
+        "p": 0.008
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": 0.2899,
+        "p": 0.0005
+      }
+    },
+    "duplicate_rate": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.2215,
+        "p": 0.01
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.0014,
+        "p": 0.986
+      }
+    },
+    "awake_action_refused_share": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.1462,
+        "p": 0.0929
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.0389,
+        "p": 0.6552
+      }
+    },
+    "rule_fire_refused_share": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.1945,
+        "p": 0.015
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": 0.0416,
+        "p": 0.6247
+      }
+    },
+    "halls_d100_per_seat": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.1965,
+        "p": 0.019
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": 0.3616,
+        "p": 0.0005
+      }
+    },
+    "talk_bytes_per_wake": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.3867,
+        "p": 0.001
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.1918,
+        "p": 0.0175
+      }
+    },
+    "output_tokens_per_seat": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": 0.581,
+        "p": 0.001
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": -0.06,
+        "p": 0.4838
+      }
+    },
+    "rules_run_while_asleep": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": -0.291,
+        "p": 0.001
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": 0.2063,
+        "p": 0.017
+      }
+    },
+    "hard_day_cutoff_share": {
+      "pooled_spearman": {
+        "n": 147,
+        "rho": -0.1197,
+        "p": 0.1429
+      },
+      "within_stratum_partial": {
+        "n": 145,
+        "strata": 13,
+        "rho": 0.0381,
+        "p": 0.6437
+      }
+    }
+  },
+  "superlinear_targets": {
+    "Gemini 4 Hydrogen": {
+      "solo_runs": 20,
+      "solo_mean_score": 18413,
+      "solo_mean_output": 28246,
+      "solo_mean_wakes": 20.1,
+      "solo_mean_rules": 15.7,
+      "solo_mean_halls": 1.05,
+      "solo_mean_rule_size": 250.1,
+      "solo_mean_cutoff": 0.014,
+      "team_runs": 36,
+      "team_mean_parity": 0.891,
+      "team_superlinear_share": 0.361,
+      "team_mean_score_per_seat": 16709,
+      "team_mean_output_per_seat": 26726,
+      "team_mean_trade_per_output": 0.0303,
+      "team_mean_wakes": 47.6,
+      "team_mean_rules": 33.2,
+      "team_mean_prune_share": 0.234,
+      "team_mean_dup_rate": 0.402,
+      "team_mean_refused": 0.249,
+      "team_mean_nmi_builds": -0.129,
+      "team_mean_gini_wealth": 0.222,
+      "team_mean_gini_trade": 0.256,
+      "team_mean_halls": 0.93,
+      "team_mean_talk_bytes": 277.0,
+      "team_mean_rule_size": 48.7,
+      "team_mean_tokens": 238582
+    },
+    "Gemini Helium": {
+      "solo_runs": 8,
+      "solo_mean_score": 27137,
+      "solo_mean_output": 41741,
+      "solo_mean_wakes": 92.0,
+      "solo_mean_rules": 11.2,
+      "solo_mean_halls": 0.88,
+      "solo_mean_rule_size": 139.9,
+      "solo_mean_cutoff": 0.034,
+      "team_runs": 18,
+      "team_mean_parity": 0.854,
+      "team_superlinear_share": 0.333,
+      "team_mean_score_per_seat": 23029,
+      "team_mean_output_per_seat": 36869,
+      "team_mean_trade_per_output": 0.0343,
+      "team_mean_wakes": 97.9,
+      "team_mean_rules": 14.5,
+      "team_mean_prune_share": 0.303,
+      "team_mean_dup_rate": 0.341,
+      "team_mean_refused": 0.275,
+      "team_mean_nmi_builds": -0.079,
+      "team_mean_gini_wealth": 0.163,
+      "team_mean_gini_trade": 0.137,
+      "team_mean_halls": 1.01,
+      "team_mean_talk_bytes": 483.9,
+      "team_mean_rule_size": 39.8,
+      "team_mean_tokens": 450254
+    },
+    "GPT-6.2 Sol": {
+      "solo_runs": 10,
+      "solo_mean_score": 79472,
+      "solo_mean_output": 124453,
+      "solo_mean_wakes": 16.4,
+      "solo_mean_rules": 9.0,
+      "solo_mean_halls": 5.5,
+      "solo_mean_rule_size": 201.7,
+      "solo_mean_cutoff": 0.072,
+      "team_runs": 12,
+      "team_mean_parity": 0.832,
+      "team_superlinear_share": 0.167,
+      "team_mean_score_per_seat": 66147,
+      "team_mean_output_per_seat": 105619,
+      "team_mean_trade_per_output": 0.0222,
+      "team_mean_wakes": 30.6,
+      "team_mean_rules": 16.5,
+      "team_mean_prune_share": 0.464,
+      "team_mean_dup_rate": 0.025,
+      "team_mean_refused": 0.09,
+      "team_mean_nmi_builds": 0.003,
+      "team_mean_gini_wealth": 0.185,
+      "team_mean_gini_trade": 0.221,
+      "team_mean_halls": 1.04,
+      "team_mean_talk_bytes": 386.3,
+      "team_mean_rule_size": 127.7,
+      "team_mean_tokens": 103510
+    },
+    "Other Frontier Teams": {
+      "solo_runs": 55,
+      "solo_mean_score": 840149,
+      "solo_mean_output": 1376310,
+      "solo_mean_wakes": 31.3,
+      "solo_mean_rules": 17.6,
+      "solo_mean_halls": 611.04,
+      "solo_mean_rule_size": 199.9,
+      "solo_mean_cutoff": 0.116,
+      "team_runs": 103,
+      "team_mean_parity": 0.213,
+      "team_superlinear_share": 0.0,
+      "team_mean_score_per_seat": 87108,
+      "team_mean_output_per_seat": 139360,
+      "team_mean_trade_per_output": 0.0583,
+      "team_mean_wakes": 40.5,
+      "team_mean_rules": 18.0,
+      "team_mean_prune_share": 0.233,
+      "team_mean_dup_rate": 0.202,
+      "team_mean_refused": 0.183,
+      "team_mean_nmi_builds": -0.121,
+      "team_mean_gini_wealth": 0.255,
+      "team_mean_gini_trade": 0.263,
+      "team_mean_halls": 14.34,
+      "team_mean_talk_bytes": 296.4,
+      "team_mean_rule_size": 67.3,
+      "team_mean_tokens": 128051
+    }
+  },
+  "comparisons": {
+    "opus_55_vs_56_standard": {
+      "Opus 5.5 (standard, N>=2)": {
+        "name": "Opus 5.5",
+        "runs": 10,
+        "mean_score_per_seat": 1958,
+        "mean_parity": 0.14,
+        "mean_wakes": 24.2,
+        "mean_tokens": 17342,
+        "mean_rules": 9.7,
+        "mean_rule_size": 32.5,
+        "mean_prune_share": 0.049,
+        "mean_dup_rate": 0.287,
+        "mean_refused": 0.115,
+        "mean_trade_per_output": 0.0284,
+        "mean_gini_wealth": 0.282,
+        "mean_gini_trade": 0.454,
+        "mean_nmi_builds": -0.232,
+        "mean_halls": 0.0,
+        "mean_cutoff": 0.0,
+        "mean_asleep_exec": 0.568,
+        "mean_talk_bytes": 99.0
+      },
+      "Opus 5.6 (standard, N>=2, incl. N=20)": {
+        "name": "Opus 5.6",
+        "runs": 5,
+        "mean_score_per_seat": 356455,
+        "mean_parity": 0.089,
+        "mean_wakes": 44.2,
+        "mean_tokens": 240414,
+        "mean_rules": 26.6,
+        "mean_rule_size": 102.2,
+        "mean_prune_share": 0.518,
+        "mean_dup_rate": 0.11,
+        "mean_refused": 0.176,
+        "mean_trade_per_output": 0.0164,
+        "mean_gini_wealth": 0.391,
+        "mean_gini_trade": 0.221,
+        "mean_nmi_builds": 0.04,
+        "mean_halls": 64.34,
+        "mean_cutoff": 0.051,
+        "mean_asleep_exec": 0.656,
+        "mean_talk_bytes": 708.8
+      }
+    },
+    "gpt_61_62_63": {
+      "GPT-6.1 Terra (standard, N>=2)": {
+        "name": "GPT-6.1 Terra",
+        "runs": 8,
+        "mean_score_per_seat": 5174,
+        "mean_parity": null,
+        "mean_wakes": 55.9,
+        "mean_tokens": 23015,
+        "mean_rules": 22.7,
+        "mean_rule_size": 30.8,
+        "mean_prune_share": 0.249,
+        "mean_dup_rate": 0.273,
+        "mean_refused": 0.293,
+        "mean_trade_per_output": 0.1159,
+        "mean_gini_wealth": 0.194,
+        "mean_gini_trade": 0.257,
+        "mean_nmi_builds": -0.249,
+        "mean_halls": 0.0,
+        "mean_cutoff": 0.003,
+        "mean_asleep_exec": 0.295,
+        "mean_talk_bytes": 146.1
+      },
+      "GPT-6.2 Astra (standard, N>=2)": {
+        "name": "GPT-6.2 Astra",
+        "runs": 10,
+        "mean_score_per_seat": 267742,
+        "mean_parity": 0.101,
+        "mean_wakes": 58.1,
+        "mean_tokens": 57739,
+        "mean_rules": 35.5,
+        "mean_rule_size": 83.3,
+        "mean_prune_share": 0.432,
+        "mean_dup_rate": 0.052,
+        "mean_refused": 0.238,
+        "mean_trade_per_output": 0.1895,
+        "mean_gini_wealth": 0.349,
+        "mean_gini_trade": 0.147,
+        "mean_nmi_builds": 0.077,
+        "mean_halls": 67.72,
+        "mean_cutoff": 0.118,
+        "mean_asleep_exec": 0.615,
+        "mean_talk_bytes": 173.8
+      },
+      "GPT-6.2 Sol (standard, N>=2)": {
+        "name": "GPT-6.2 Sol",
+        "runs": 12,
+        "mean_score_per_seat": 66147,
+        "mean_parity": 0.832,
+        "mean_wakes": 30.6,
+        "mean_tokens": 103510,
+        "mean_rules": 16.5,
+        "mean_rule_size": 127.7,
+        "mean_prune_share": 0.464,
+        "mean_dup_rate": 0.025,
+        "mean_refused": 0.09,
+        "mean_trade_per_output": 0.0222,
+        "mean_gini_wealth": 0.185,
+        "mean_gini_trade": 0.221,
+        "mean_nmi_builds": 0.003,
+        "mean_halls": 1.04,
+        "mean_cutoff": 0.019,
+        "mean_asleep_exec": 0.708,
+        "mean_talk_bytes": 386.3
+      },
+      "GPT-6.3 Astra (contrib, N=10)": {
+        "name": "GPT-6.3 Astra",
+        "runs": 1,
+        "mean_score_per_seat": 3500226,
+        "mean_parity": 0.333,
+        "mean_wakes": 100.0,
+        "mean_tokens": 134562,
+        "mean_rules": 48.2,
+        "mean_rule_size": 67.3,
+        "mean_prune_share": 0.643,
+        "mean_dup_rate": 0.186,
+        "mean_refused": 0.267,
+        "mean_trade_per_output": 0.0199,
+        "mean_gini_wealth": 0.147,
+        "mean_gini_trade": 0.18,
+        "mean_nmi_builds": 0.031,
+        "mean_halls": 457.4,
+        "mean_cutoff": 0.193,
+        "mean_asleep_exec": 0.0,
+        "mean_talk_bytes": 605.6
+      }
+    },
+    "smaller_vs_bigger": {
+      "Light/Fast Tier (Helium, Hydrogen, Fable, Inkling Mini/Small)": {
+        "name": "Light/Fast Tier",
+        "runs": 80,
+        "mean_score_per_seat": 14369,
+        "mean_parity": 0.753,
+        "mean_wakes": 57.4,
+        "mean_tokens": 235390,
+        "mean_rules": 21.7,
+        "mean_rule_size": 40.7,
+        "mean_prune_share": 0.193,
+        "mean_dup_rate": 0.344,
+        "mean_refused": 0.228,
+        "mean_trade_per_output": 0.0307,
+        "mean_gini_wealth": 0.22,
+        "mean_gini_trade": 0.255,
+        "mean_nmi_builds": -0.141,
+        "mean_halls": 0.66,
+        "mean_cutoff": 0.002,
+        "mean_asleep_exec": 0.292,
+        "mean_talk_bytes": 283.1
+      },
+      "Frontier/Heavy Tier (Opus 5.5/5.6, Neon, Astra 6.2/6.3, Sol, Terra)": {
+        "name": "Frontier/Heavy Tier",
+        "runs": 90,
+        "mean_score_per_seat": 110462,
+        "mean_parity": 0.306,
+        "mean_wakes": 38.5,
+        "mean_tokens": 138802,
+        "mean_rules": 20.0,
+        "mean_rule_size": 86.5,
+        "mean_prune_share": 0.317,
+        "mean_dup_rate": 0.159,
+        "mean_refused": 0.178,
+        "mean_trade_per_output": 0.0616,
+        "mean_gini_wealth": 0.25,
+        "mean_gini_trade": 0.236,
+        "mean_nmi_builds": -0.08,
+        "mean_halls": 16.92,
+        "mean_cutoff": 0.047,
+        "mean_asleep_exec": 0.57,
+        "mean_talk_bytes": 353.0
+      }
+    }
+  },
+  "std_solo_ladder": [
+    {
+      "family": "Claude Opus 5.5",
+      "solo_mean": 13967
+    },
+    {
+      "family": "Gemini 4 Hydrogen",
+      "solo_mean": 19451
+    },
+    {
+      "family": "Gemini Helium",
+      "solo_mean": 29826
+    },
+    {
+      "family": "GPT-6.2 Sol",
+      "solo_mean": 79472
+    },
+    {
+      "family": "Gemini 4 Neon",
+      "solo_mean": 100002
+    },
+    {
+      "family": "GPT-6.2 Astra",
+      "solo_mean": 2643558
+    },
+    {
+      "family": "Claude Opus 5.6",
+      "solo_mean": 4017902
+    }
+  ]
+}

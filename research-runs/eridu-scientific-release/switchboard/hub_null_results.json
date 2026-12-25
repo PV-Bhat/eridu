@@ -1,0 +1,800 @@
+{
+  "n_large_runs_total": 69,
+  "n_large_runs_viewer199": 52,
+  "n_large_runs_new": 17,
+  "awake_stratum_counts": {
+    "sleeping_lt60": 60,
+    "always_awake_ge80": 7,
+    "mixed_60_80": 2
+  },
+  "awake_stratum_examples": {
+    "sleeping_lt60": [
+      "astra-castle-n10-01",
+      "astra-castle-n10-02",
+      "astra-castle-n20-01",
+      "astra-castle-n20-02",
+      "fable-castle-n10-01"
+    ],
+    "always_awake_ge80": [
+      "astra63-contrib-n10-01",
+      "helium-castle-n10-01",
+      "helium-castle-n10-02",
+      "helium-castle-n20-01",
+      "helium-contrib-n10-01"
+    ],
+    "mixed_60_80": [
+      "fable-contrib-n10-01",
+      "inklingsmall-castle-n10-02"
+    ]
+  },
+  "reconciliation": {
+    "hist52_sampled11_all4_run_days": 26,
+    "hist17_d5_60_all4_run_days_event_only": 96,
+    "hist52_d5_60_all4_run_days_event_only": 114,
+    "exp69_sampled11_all4_run_days": 35,
+    "exp69_all100_all4_run_days": 237,
+    "note": "OPEN_ERIDU_PAPER_DRAFT.md cited 99 from an earlier snapshot/event parse; analyze_s7_quarterly_findings.py reproduces 96 on the 17 flagship runs; exact pure-event count on the same 17 flagships is printed above."
+  },
+  "slices": {
+    "hist52_sampled11_all4": {
+      "label": "Historical 52 runs, 11 sample days, all-4 active",
+      "n_run_days": 26,
+      "n_runs": 12,
+      "n_all4_active": 26,
+      "pct_unique_tie_free_all4": 0.2692,
+      "obs_all4_distinct_mean": 0.4455,
+      "uniform_all4_distinct_mean": 0.6411,
+      "pairs": {
+        "talk_vs_at": {
+          "n_run_days": 26,
+          "n_runs": 12,
+          "obs_mismatch_mean": 0.8269,
+          "uniform_null_mean": 0.9308,
+          "perm_null_mean": 0.9312,
+          "perm_null_ci95": [
+            0.8462,
+            1.0
+          ],
+          "p_obs_ge_null": 0.985,
+          "p_obs_le_null": 0.023,
+          "diff_vs_perm_null": -0.1043,
+          "median_rho": 0.0404
+        },
+        "talk_vs_pw": {
+          "n_run_days": 26,
+          "n_runs": 12,
+          "obs_mismatch_mean": 0.8846,
+          "uniform_null_mean": 0.9308,
+          "perm_null_mean": 0.9331,
+          "perm_null_ci95": [
+            0.8365,
+            1.0
+          ],
+          "p_obs_ge_null": 0.885,
+          "p_obs_le_null": 0.144,
+          "diff_vs_perm_null": -0.0485,
+          "median_rho": 0.0724
+        },
+        "dt_vs_at": {
+          "n_run_days": 26,
+          "n_runs": 12,
+          "obs_mismatch_mean": 0.8846,
+          "uniform_null_mean": 0.9308,
+          "perm_null_mean": 0.9309,
+          "perm_null_ci95": [
+            0.8462,
+            1.0
+          ],
+          "p_obs_ge_null": 0.898,
+          "p_obs_le_null": 0.174,
+          "diff_vs_perm_null": -0.0463,
+          "median_rho": -0.1123
+        },
+        "pw_vs_at": {
+          "n_run_days": 26,
+          "n_runs": 12,
+          "obs_mismatch_mean": 0.7308,
+          "uniform_null_mean": 0.9308,
+          "perm_null_mean": 0.9308,
+          "perm_null_ci95": [
+            0.8269,
+            1.0
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.2,
+          "median_rho": 0.6494
+        },
+        "talk_vs_dt": {
+          "n_run_days": 26,
+          "n_runs": 12,
+          "obs_mismatch_mean": 0.8622,
+          "uniform_null_mean": 0.9308,
+          "perm_null_mean": 0.9306,
+          "perm_null_ci95": [
+            0.8365,
+            1.0
+          ],
+          "p_obs_ge_null": 0.935,
+          "p_obs_le_null": 0.067,
+          "diff_vs_perm_null": -0.0684,
+          "median_rho": 0.2634
+        }
+      }
+    },
+    "hist17_d5_60_all4": {
+      "label": "Historical 17 flagships, Days 5-60, all-4 active",
+      "n_run_days": 96,
+      "n_runs": 11,
+      "n_all4_active": 96,
+      "pct_unique_tie_free_all4": 0.3125,
+      "obs_all4_distinct_mean": 0.4123,
+      "uniform_all4_distinct_mean": 0.6177,
+      "pairs": {
+        "talk_vs_at": {
+          "n_run_days": 96,
+          "n_runs": 11,
+          "obs_mismatch_mean": 0.8941,
+          "uniform_null_mean": 0.9255,
+          "perm_null_mean": 0.9257,
+          "perm_null_ci95": [
+            0.8737,
+            0.967
+          ],
+          "p_obs_ge_null": 0.916,
+          "p_obs_le_null": 0.086,
+          "diff_vs_perm_null": -0.0316,
+          "median_rho": 0.032
+        },
+        "talk_vs_pw": {
+          "n_run_days": 96,
+          "n_runs": 11,
+          "obs_mismatch_mean": 0.8608,
+          "uniform_null_mean": 0.9255,
+          "perm_null_mean": 0.9257,
+          "perm_null_ci95": [
+            0.8813,
+            0.9634
+          ],
+          "p_obs_ge_null": 0.998,
+          "p_obs_le_null": 0.002,
+          "diff_vs_perm_null": -0.0649,
+          "median_rho": 0.0631
+        },
+        "dt_vs_at": {
+          "n_run_days": 96,
+          "n_runs": 11,
+          "obs_mismatch_mean": 0.9375,
+          "uniform_null_mean": 0.9255,
+          "perm_null_mean": 0.9258,
+          "perm_null_ci95": [
+            0.875,
+            0.9714
+          ],
+          "p_obs_ge_null": 0.349,
+          "p_obs_le_null": 0.677,
+          "diff_vs_perm_null": 0.0117,
+          "median_rho": -0.096
+        },
+        "pw_vs_at": {
+          "n_run_days": 96,
+          "n_runs": 11,
+          "obs_mismatch_mean": 0.7418,
+          "uniform_null_mean": 0.9255,
+          "perm_null_mean": 0.9252,
+          "perm_null_ci95": [
+            0.8776,
+            0.971
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.1834,
+          "median_rho": 0.659
+        },
+        "talk_vs_dt": {
+          "n_run_days": 96,
+          "n_runs": 11,
+          "obs_mismatch_mean": 0.7873,
+          "uniform_null_mean": 0.9255,
+          "perm_null_mean": 0.9252,
+          "perm_null_ci95": [
+            0.8793,
+            0.9653
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.1379,
+          "median_rho": 0.223
+        }
+      }
+    },
+    "exp69_sampled11_all4": {
+      "label": "Expanded 69 runs, 11 sample days, all-4 active",
+      "n_run_days": 35,
+      "n_runs": 17,
+      "n_all4_active": 35,
+      "pct_unique_tie_free_all4": 0.2857,
+      "obs_all4_distinct_mean": 0.4095,
+      "uniform_all4_distinct_mean": 0.6377,
+      "pairs": {
+        "talk_vs_at": {
+          "n_run_days": 35,
+          "n_runs": 17,
+          "obs_mismatch_mean": 0.8571,
+          "uniform_null_mean": 0.93,
+          "perm_null_mean": 0.9316,
+          "perm_null_ci95": [
+            0.8524,
+            0.9905
+          ],
+          "p_obs_ge_null": 0.972,
+          "p_obs_le_null": 0.035,
+          "diff_vs_perm_null": -0.0745,
+          "median_rho": 0.0176
+        },
+        "talk_vs_pw": {
+          "n_run_days": 35,
+          "n_runs": 17,
+          "obs_mismatch_mean": 0.9071,
+          "uniform_null_mean": 0.93,
+          "perm_null_mean": 0.9311,
+          "perm_null_ci95": [
+            0.8571,
+            0.9881
+          ],
+          "p_obs_ge_null": 0.778,
+          "p_obs_le_null": 0.252,
+          "diff_vs_perm_null": -0.024,
+          "median_rho": 0.0826
+        },
+        "dt_vs_at": {
+          "n_run_days": 35,
+          "n_runs": 17,
+          "obs_mismatch_mean": 0.9143,
+          "uniform_null_mean": 0.93,
+          "perm_null_mean": 0.9293,
+          "perm_null_ci95": [
+            0.8429,
+            1.0
+          ],
+          "p_obs_ge_null": 0.726,
+          "p_obs_le_null": 0.377,
+          "diff_vs_perm_null": -0.015,
+          "median_rho": -0.0738
+        },
+        "pw_vs_at": {
+          "n_run_days": 35,
+          "n_runs": 17,
+          "obs_mismatch_mean": 0.7286,
+          "uniform_null_mean": 0.93,
+          "perm_null_mean": 0.9305,
+          "perm_null_ci95": [
+            0.8429,
+            1.0
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.2019,
+          "median_rho": 0.6426
+        },
+        "talk_vs_dt": {
+          "n_run_days": 35,
+          "n_runs": 17,
+          "obs_mismatch_mean": 0.8452,
+          "uniform_null_mean": 0.93,
+          "perm_null_mean": 0.9304,
+          "perm_null_ci95": [
+            0.8476,
+            0.9857
+          ],
+          "p_obs_ge_null": 0.98,
+          "p_obs_le_null": 0.021,
+          "diff_vs_perm_null": -0.0852,
+          "median_rho": 0.2462
+        }
+      }
+    },
+    "exp69_all100_all4": {
+      "label": "Expanded 69 runs, ALL Days 1-100, all-4 active",
+      "n_run_days": 237,
+      "n_runs": 35,
+      "n_all4_active": 237,
+      "pct_unique_tie_free_all4": 0.4641,
+      "obs_all4_distinct_mean": 0.3513,
+      "uniform_all4_distinct_mean": 0.6224,
+      "pairs": {
+        "talk_vs_at": {
+          "n_run_days": 237,
+          "n_runs": 35,
+          "obs_mismatch_mean": 0.8502,
+          "uniform_null_mean": 0.9266,
+          "perm_null_mean": 0.9265,
+          "perm_null_ci95": [
+            0.8984,
+            0.9553
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.0763,
+          "median_rho": 0.0588
+        },
+        "talk_vs_pw": {
+          "n_run_days": 237,
+          "n_runs": 35,
+          "obs_mismatch_mean": 0.8139,
+          "uniform_null_mean": 0.9266,
+          "perm_null_mean": 0.927,
+          "perm_null_ci95": [
+            0.8964,
+            0.954
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.1132,
+          "median_rho": 0.092
+        },
+        "dt_vs_at": {
+          "n_run_days": 237,
+          "n_runs": 35,
+          "obs_mismatch_mean": 0.9058,
+          "uniform_null_mean": 0.9266,
+          "perm_null_mean": 0.9271,
+          "perm_null_ci95": [
+            0.8966,
+            0.9573
+          ],
+          "p_obs_ge_null": 0.898,
+          "p_obs_le_null": 0.102,
+          "diff_vs_perm_null": -0.0214,
+          "median_rho": -0.0417
+        },
+        "pw_vs_at": {
+          "n_run_days": 237,
+          "n_runs": 35,
+          "obs_mismatch_mean": 0.7221,
+          "uniform_null_mean": 0.9266,
+          "perm_null_mean": 0.9267,
+          "perm_null_ci95": [
+            0.8953,
+            0.9559
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.2046,
+          "median_rho": 0.6747
+        },
+        "talk_vs_dt": {
+          "n_run_days": 237,
+          "n_runs": 35,
+          "obs_mismatch_mean": 0.7806,
+          "uniform_null_mean": 0.9266,
+          "perm_null_mean": 0.9268,
+          "perm_null_ci95": [
+            0.8954,
+            0.9534
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.1462,
+          "median_rho": 0.2566
+        }
+      }
+    },
+    "strat_sleeping_lt60": {
+      "label": "Sleeping (<60% awake), all-4 active",
+      "n_run_days": 194,
+      "n_runs": 30,
+      "n_all4_active": 194,
+      "pct_unique_tie_free_all4": 0.4227,
+      "obs_all4_distinct_mean": 0.3647,
+      "uniform_all4_distinct_mean": 0.6452,
+      "pairs": {
+        "talk_vs_at": {
+          "n_run_days": 194,
+          "n_runs": 30,
+          "obs_mismatch_mean": 0.8548,
+          "uniform_null_mean": 0.9317,
+          "perm_null_mean": 0.9319,
+          "perm_null_ci95": [
+            0.9001,
+            0.9609
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.077,
+          "median_rho": 0.078
+        },
+        "talk_vs_pw": {
+          "n_run_days": 194,
+          "n_runs": 30,
+          "obs_mismatch_mean": 0.8555,
+          "uniform_null_mean": 0.9317,
+          "perm_null_mean": 0.9317,
+          "perm_null_ci95": [
+            0.9011,
+            0.9614
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.0762,
+          "median_rho": 0.0831
+        },
+        "dt_vs_at": {
+          "n_run_days": 194,
+          "n_runs": 30,
+          "obs_mismatch_mean": 0.9107,
+          "uniform_null_mean": 0.9317,
+          "perm_null_mean": 0.9316,
+          "perm_null_ci95": [
+            0.8971,
+            0.9628
+          ],
+          "p_obs_ge_null": 0.894,
+          "p_obs_le_null": 0.107,
+          "diff_vs_perm_null": -0.021,
+          "median_rho": -0.0374
+        },
+        "pw_vs_at": {
+          "n_run_days": 194,
+          "n_runs": 30,
+          "obs_mismatch_mean": 0.7069,
+          "uniform_null_mean": 0.9317,
+          "perm_null_mean": 0.932,
+          "perm_null_ci95": [
+            0.8969,
+            0.9633
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.2252,
+          "median_rho": 0.6995
+        },
+        "talk_vs_dt": {
+          "n_run_days": 194,
+          "n_runs": 30,
+          "obs_mismatch_mean": 0.7616,
+          "uniform_null_mean": 0.9317,
+          "perm_null_mean": 0.9325,
+          "perm_null_ci95": [
+            0.8993,
+            0.9605
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.1709,
+          "median_rho": 0.2675
+        }
+      }
+    },
+    "strat_mixed_60_80": {
+      "label": "Mixed (60-80% awake), all-4 active",
+      "n_run_days": 1,
+      "n_runs": 1,
+      "n_all4_active": 1,
+      "pct_unique_tie_free_all4": 1.0,
+      "obs_all4_distinct_mean": 0.0,
+      "uniform_all4_distinct_mean": 0.504,
+      "pairs": {
+        "talk_vs_at": {
+          "n_run_days": 1,
+          "n_runs": 1,
+          "obs_mismatch_mean": 0.0,
+          "uniform_null_mean": 0.9,
+          "perm_null_mean": 0.887,
+          "perm_null_ci95": [
+            0.0,
+            1.0
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.113,
+          "diff_vs_perm_null": -0.887,
+          "median_rho": 0.5214
+        },
+        "talk_vs_pw": {
+          "n_run_days": 1,
+          "n_runs": 1,
+          "obs_mismatch_mean": 1.0,
+          "uniform_null_mean": 0.9,
+          "perm_null_mean": 0.893,
+          "perm_null_ci95": [
+            0.0,
+            1.0
+          ],
+          "p_obs_ge_null": 0.893,
+          "p_obs_le_null": 1.0,
+          "diff_vs_perm_null": 0.107,
+          "median_rho": 0.3356
+        },
+        "dt_vs_at": {
+          "n_run_days": 1,
+          "n_runs": 1,
+          "obs_mismatch_mean": 1.0,
+          "uniform_null_mean": 0.9,
+          "perm_null_mean": 0.878,
+          "perm_null_ci95": [
+            0.0,
+            1.0
+          ],
+          "p_obs_ge_null": 0.878,
+          "p_obs_le_null": 1.0,
+          "diff_vs_perm_null": 0.122,
+          "median_rho": -0.08
+        },
+        "pw_vs_at": {
+          "n_run_days": 1,
+          "n_runs": 1,
+          "obs_mismatch_mean": 1.0,
+          "uniform_null_mean": 0.9,
+          "perm_null_mean": 0.902,
+          "perm_null_ci95": [
+            0.0,
+            1.0
+          ],
+          "p_obs_ge_null": 0.902,
+          "p_obs_le_null": 1.0,
+          "diff_vs_perm_null": 0.098,
+          "median_rho": 0.7799
+        },
+        "talk_vs_dt": {
+          "n_run_days": 1,
+          "n_runs": 1,
+          "obs_mismatch_mean": 1.0,
+          "uniform_null_mean": 0.9,
+          "perm_null_mean": 0.896,
+          "perm_null_ci95": [
+            0.0,
+            1.0
+          ],
+          "p_obs_ge_null": 0.896,
+          "p_obs_le_null": 1.0,
+          "diff_vs_perm_null": 0.104,
+          "median_rho": 0.3458
+        }
+      }
+    },
+    "strat_always_awake_ge80": {
+      "label": "Always-awake (>=80% awake), all-4 active",
+      "n_run_days": 42,
+      "n_runs": 4,
+      "n_all4_active": 42,
+      "pct_unique_tie_free_all4": 0.6429,
+      "obs_all4_distinct_mean": 0.2976,
+      "uniform_all4_distinct_mean": 0.5199,
+      "pairs": {
+        "talk_vs_at": {
+          "n_run_days": 42,
+          "n_runs": 4,
+          "obs_mismatch_mean": 0.8492,
+          "uniform_null_mean": 0.9036,
+          "perm_null_mean": 0.905,
+          "perm_null_ci95": [
+            0.8175,
+            0.9762
+          ],
+          "p_obs_ge_null": 0.911,
+          "p_obs_le_null": 0.091,
+          "diff_vs_perm_null": -0.0558,
+          "median_rho": 0.0282
+        },
+        "talk_vs_pw": {
+          "n_run_days": 42,
+          "n_runs": 4,
+          "obs_mismatch_mean": 0.6171,
+          "uniform_null_mean": 0.9036,
+          "perm_null_mean": 0.9058,
+          "perm_null_ci95": [
+            0.8175,
+            0.9762
+          ],
+          "p_obs_ge_null": 1.0,
+          "p_obs_le_null": 0.0,
+          "diff_vs_perm_null": -0.2887,
+          "median_rho": 0.1761
+        },
+        "dt_vs_at": {
+          "n_run_days": 42,
+          "n_runs": 4,
+          "obs_mismatch_mean": 0.881,
+          "uniform_null_mean": 0.9036,
+          "perm_null_mean": 0.9018,
+          "perm_null_ci95": [
+            0.8095,
+            0.9762
+          ],
+          "p_obs_ge_null": 0.746,
+          "p_obs_le_null": 0.35,
+          "diff_vs_perm_null": -0.0208,
+          "median_rho": -0.0435
+        },
+        "pw_vs_at": {
+          "n_run_days": 42,
+          "n_runs": 4,
+          "obs_mismatch_mean": 0.7857,
+          "uniform_null_mean": 0.9036,
+          "perm_null_mean": 0.9042,
+          "perm_null_ci95": [
+            0.8095,
+            0.9762
+          ],
+          "p_obs_ge_null": 0.994,
+          "p_obs_le_null": 0.009,
+          "diff_vs_perm_null": -0.1185,
+          "median_rho": 0.3526
+        },
+        "talk_vs_dt": {
+          "n_run_days": 42,
+          "n_runs": 4,
+          "obs_mismatch_mean": 0.8631,
+          "uniform_null_mean": 0.9036,
+          "perm_null_mean": 0.9026,
+          "perm_null_ci95": [
+            0.8155,
+            0.9742
+          ],
+          "p_obs_ge_null": 0.835,
+          "p_obs_le_null": 0.171,
+          "diff_vs_perm_null": -0.0395,
+          "median_rho": 0.2267
+        }
+      }
+    }
+  },
+  "day_to_day_hub_churn": {
+    "talk": {
+      "n_transitions": 1133,
+      "next_active_day_hub_churn": 0.6469,
+      "next_active_day_median_rho": 0.5456
+    },
+    "pw": {
+      "n_transitions": 3186,
+      "next_active_day_hub_churn": 0.5077,
+      "next_active_day_median_rho": 0.6816
+    },
+    "dt": {
+      "n_transitions": 1864,
+      "next_active_day_hub_churn": 0.8772,
+      "next_active_day_median_rho": 0.1281
+    },
+    "at": {
+      "n_transitions": 2205,
+      "next_active_day_hub_churn": 0.7812,
+      "next_active_day_median_rho": 0.3407
+    }
+  },
+  "cumulative_100d": {
+    "split_half_spearman_brown_median": {
+      "talk": 0.8961,
+      "pw": 0.9744,
+      "dt": 0.6694,
+      "at": 0.8573
+    },
+    "split_half_n": {
+      "talk": 66,
+      "pw": 61,
+      "dt": 65,
+      "at": 63
+    },
+    "cross_layer_rho_median": {
+      "talk_vs_at": 0.1915,
+      "talk_vs_pw": 0.1969,
+      "talk_vs_dt": 0.3683,
+      "dt_vs_at": 0.363,
+      "pw_vs_at": 0.6772,
+      "pw_vs_dt": 0.2364
+    },
+    "cross_layer_rho_disatt_median": {
+      "talk_vs_at": 0.2125,
+      "talk_vs_pw": 0.2211,
+      "talk_vs_dt": 0.6452,
+      "dt_vs_at": 0.5844,
+      "pw_vs_at": 0.7441,
+      "pw_vs_dt": 0.3637
+    },
+    "cross_layer_rho_n": {
+      "talk_vs_at": 62,
+      "talk_vs_pw": 60,
+      "talk_vs_dt": 65,
+      "dt_vs_at": 63,
+      "pw_vs_at": 61,
+      "pw_vs_dt": 61
+    },
+    "cross_layer_hub_mismatch_mean": {
+      "talk_vs_at": 0.7984,
+      "talk_vs_pw": 0.8583,
+      "talk_vs_dt": 0.8038,
+      "dt_vs_at": 0.7381,
+      "pw_vs_at": 0.6885,
+      "pw_vs_dt": 0.8525
+    }
+  },
+  "institutionalization_curve_69runs": [
+    {
+      "day": 10,
+      "n_runs": 69,
+      "pct_talk_active": 0.5507,
+      "pct_pw_active": 0.2754,
+      "pct_dt_active": 0.3913,
+      "pct_at_active": 0.1739
+    },
+    {
+      "day": 15,
+      "n_runs": 69,
+      "pct_talk_active": 0.4058,
+      "pct_pw_active": 0.3478,
+      "pct_dt_active": 0.4348,
+      "pct_at_active": 0.2319
+    },
+    {
+      "day": 20,
+      "n_runs": 69,
+      "pct_talk_active": 0.4928,
+      "pct_pw_active": 0.3478,
+      "pct_dt_active": 0.3478,
+      "pct_at_active": 0.2464
+    },
+    {
+      "day": 25,
+      "n_runs": 69,
+      "pct_talk_active": 0.3043,
+      "pct_pw_active": 0.3913,
+      "pct_dt_active": 0.3333,
+      "pct_at_active": 0.3188
+    },
+    {
+      "day": 30,
+      "n_runs": 69,
+      "pct_talk_active": 0.1014,
+      "pct_pw_active": 0.4928,
+      "pct_dt_active": 0.1884,
+      "pct_at_active": 0.3333
+    },
+    {
+      "day": 35,
+      "n_runs": 69,
+      "pct_talk_active": 0.1014,
+      "pct_pw_active": 0.4203,
+      "pct_dt_active": 0.3768,
+      "pct_at_active": 0.3043
+    },
+    {
+      "day": 40,
+      "n_runs": 69,
+      "pct_talk_active": 0.2029,
+      "pct_pw_active": 0.5362,
+      "pct_dt_active": 0.3913,
+      "pct_at_active": 0.4058
+    },
+    {
+      "day": 50,
+      "n_runs": 69,
+      "pct_talk_active": 0.1884,
+      "pct_pw_active": 0.5507,
+      "pct_dt_active": 0.3913,
+      "pct_at_active": 0.4058
+    },
+    {
+      "day": 60,
+      "n_runs": 69,
+      "pct_talk_active": 0.1159,
+      "pct_pw_active": 0.5942,
+      "pct_dt_active": 0.3623,
+      "pct_at_active": 0.4783
+    },
+    {
+      "day": 75,
+      "n_runs": 69,
+      "pct_talk_active": 0.087,
+      "pct_pw_active": 0.6087,
+      "pct_dt_active": 0.3768,
+      "pct_at_active": 0.4493
+    },
+    {
+      "day": 90,
+      "n_runs": 69,
+      "pct_talk_active": 0.058,
+      "pct_pw_active": 0.5797,
+      "pct_dt_active": 0.3913,
+      "pct_at_active": 0.3913
+    }
+  ]
+}

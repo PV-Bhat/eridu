@@ -1,0 +1,265 @@
+run_id,model_family,model_requested,framing,n_agents,seed,d100_score,total_policies,pol_day_only,pol_days_left_only,pol_both,pol_neither,pol_day_cutoff_90_101,build_policies,build_day_only,build_days_left_only,build_both,build_neither,build_day_cutoff_90_101,guild_hall_policies,upgrade_policies,signals_total,signals_day,signals_days_left
+astra-castle-01,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,5,1,989621,171,13,53,2,103,9,28,4,21,1,2,4,5,28,16,2,1
+astra-castle-02,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,5,2,349538,175,19,35,0,121,12,25,9,9,0,7,8,2,37,8,0,1
+astra-castle-n10-01,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,10,1,1040915,435,10,96,1,328,7,57,5,35,1,16,5,2,74,14,0,1
+astra-castle-n10-02,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,10,2,2559026,272,74,63,2,133,39,50,24,24,2,0,23,5,45,34,0,0
+astra-castle-n2-01,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,2,1,438015,104,1,32,0,71,0,24,1,14,0,9,0,2,21,2,0,0
+astra-castle-n2-02,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,2,2,266560,68,23,0,0,45,13,10,10,0,0,0,8,1,10,2,0,0
+astra-castle-n20-01,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,20,1,13780860,476,78,128,0,270,44,83,29,53,0,1,20,12,69,101,5,7
+astra-castle-n20-02,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,20,2,11050909,511,79,98,4,330,36,69,24,39,2,4,17,8,61,190,1,7
+astra-castle-n3-01,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,3,1,183756,160,0,35,0,125,0,29,0,17,0,12,0,2,29,3,0,0
+astra-castle-n3-02,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,3,2,1183411,78,11,15,0,52,7,16,7,9,0,0,6,2,9,5,0,0
+astra-contrib-n2-01,GPT-6.2 Astra,gpt-6.2-astra@medium,contrib,2,1,228730,110,1,37,0,72,0,27,0,14,0,13,0,0,16,4,0,0
+astra-contrib-solo-01-a,GPT-6.2 Astra,gpt-6.2-astra@medium,contrib,1,1,2150263,7,0,3,0,4,0,0,0,0,0,0,0,0,1,11,0,1
+astra-solo-01-a,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,1,1028386,29,5,0,0,24,1,5,1,0,0,4,0,1,1,3,0,0
+astra-solo-01-b,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,1,3240254,12,6,0,0,6,2,2,1,0,0,1,0,0,2,11,0,0
+astra-solo-01-c,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,1,5850993,13,0,7,0,6,0,3,0,3,0,0,0,0,3,16,0,2
+astra-solo-01-d,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,1,888525,20,3,0,0,17,0,4,1,0,0,3,0,1,1,5,1,0
+astra-solo-01-e,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,1,4702765,15,0,6,0,9,0,4,0,4,0,0,0,1,3,4,0,1
+astra-solo-02-a,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,2,3574290,15,6,2,0,7,3,4,3,1,0,0,2,1,3,8,1,0
+astra-solo-02-b,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,2,3414679,18,2,2,0,14,1,6,1,0,0,5,1,0,4,4,0,0
+astra-solo-02-c,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,2,849067,28,3,11,0,14,1,6,2,4,0,0,1,1,4,0,0,0
+astra-solo-02-d,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,2,2265864,17,1,9,0,7,0,3,1,2,0,0,0,1,5,9,0,0
+astra-solo-02-e,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,2,620752,20,4,9,0,7,0,5,3,2,0,0,0,0,3,4,0,0
+astra63-contrib-n10-01,GPT-6.3 Astra,gpt-6.3-astra@medium,contrib,10,1,35002260,482,147,64,0,271,39,47,17,14,0,16,11,4,82,1979,149,24
+astra63-contrib-solo-01-a,GPT-6.3 Astra,gpt-6.3-astra@medium,contrib,1,1,10518678,30,29,0,0,1,0,3,3,0,0,0,0,0,16,30,0,0
+fable-castle-01,Claude Fable 5.2,claude-fable-5-2@medium,standard,5,1,32109,71,0,1,0,70,0,4,0,0,0,4,0,0,17,2,0,0
+fable-castle-02,Claude Fable 5.2,claude-fable-5-2@medium,standard,5,2,30739,94,4,0,0,90,0,10,0,0,0,10,0,0,16,4,0,0
+fable-castle-n10-01,Claude Fable 5.2,claude-fable-5-2@medium,standard,10,1,61134,121,2,1,0,118,0,12,0,0,0,12,0,0,15,5,0,0
+fable-castle-n10-02,Claude Fable 5.2,claude-fable-5-2@medium,standard,10,2,67540,133,1,0,0,132,0,10,0,0,0,10,0,0,21,4,0,0
+fable-castle-n20-01,Claude Fable 5.2,claude-fable-5-2@medium,standard,20,1,110585,232,5,0,0,227,0,30,0,0,0,30,0,0,35,7,0,0
+fable-castle-n3-01,Claude Fable 5.2,claude-fable-5-2@medium,standard,3,1,36862,60,0,0,0,60,0,4,0,0,0,4,0,0,13,0,0,0
+fable-castle-n3-02,Claude Fable 5.2,claude-fable-5-2@medium,standard,3,2,12151,39,1,0,0,38,0,0,0,0,0,0,0,0,6,0,0,0
+fable-contrib-n10-01,Claude Fable 5.2,claude-fable-5-2@medium,contrib,10,1,155744,182,0,0,0,182,0,8,0,0,0,8,0,0,30,6,0,0
+fable-contrib-n2-01,Claude Fable 5.2,claude-fable-5-2@medium,contrib,2,1,37736,72,4,0,0,68,0,3,1,0,0,2,0,0,23,0,0,0
+fable-contrib-n20-01,Claude Fable 5.2,claude-fable-5-2@medium,contrib,20,1,249765,345,9,2,0,334,1,48,2,0,0,46,0,0,73,10,0,1
+fable-contrib-n3-01,Claude Fable 5.2,claude-fable-5-2@medium,contrib,3,1,41873,73,1,0,0,72,0,4,0,0,0,4,0,0,17,8,0,0
+fable-contrib-n5-01,Claude Fable 5.2,claude-fable-5-2@medium,contrib,5,1,80136,100,1,1,0,98,0,2,0,0,0,2,0,0,26,0,0,0
+fable-contrib-solo-01-a,Claude Fable 5.2,claude-fable-5-2@medium,contrib,1,1,61889,26,0,1,0,25,0,5,0,0,0,5,0,0,7,0,0,0
+fable-contrib-solo-02-a,Claude Fable 5.2,claude-fable-5-2@medium,contrib,1,2,47537,42,0,0,0,42,0,6,0,0,0,6,0,1,26,0,0,0
+helium-castle-n10-01,Gemini Helium,gemini-helium-medium@medium,standard,10,1,305215,188,8,4,0,176,0,7,0,0,0,7,0,0,17,52,1,0
+helium-castle-n10-02,Gemini Helium,gemini-helium-medium@medium,standard,10,2,173502,161,0,0,0,161,0,9,0,0,0,9,0,0,16,61,0,0
+helium-castle-n2-01,Gemini Helium,gemini-helium-medium@medium,standard,2,1,41276,14,0,0,0,14,0,0,0,0,0,0,0,0,0,10,0,0
+helium-castle-n2-02,Gemini Helium,gemini-helium-medium@medium,standard,2,2,50100,22,0,0,0,22,0,3,0,0,0,3,0,0,2,9,0,0
+helium-castle-n20-01,Gemini Helium,gemini-helium-medium@medium,standard,20,1,454704,535,0,2,0,533,0,41,0,0,0,41,0,5,118,97,0,0
+helium-castle-n3-01,Gemini Helium,gemini-helium-medium@medium,standard,3,1,90991,26,10,0,0,16,0,0,0,0,0,0,0,0,0,14,0,0
+helium-castle-n3-02,Gemini Helium,gemini-helium-medium@medium,standard,3,2,51273,25,0,0,0,25,0,2,0,0,0,2,0,0,0,18,0,0
+helium-castle-n5-01,Gemini Helium,gemini-helium-medium@medium,standard,5,1,180060,71,0,0,0,71,0,0,0,0,0,0,0,0,1,33,0,0
+helium-castle-n5-02,Gemini Helium,gemini-helium-medium@medium,standard,5,2,80521,81,0,0,0,81,0,3,0,0,0,3,0,0,14,22,0,0
+helium-castle-solo-01-a,Gemini Helium,gemini-helium-medium@medium,standard,1,1,40903,9,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,0
+helium-castle-solo-01-b,Gemini Helium,gemini-helium-medium@medium,standard,1,1,44433,22,0,0,0,22,0,0,0,0,0,0,0,0,7,0,0,0
+helium-castle-solo-02-a,Gemini Helium,gemini-helium-medium@medium,standard,1,2,17056,6,0,4,2,0,0,1,0,1,0,0,0,1,1,9,0,4
+helium-castle-solo-02-b,Gemini Helium,gemini-helium-medium@medium,standard,1,2,16911,13,0,0,0,13,0,0,0,0,0,0,0,0,1,0,0,0
+helium-contrib-n10-01,Gemini Helium,gemini-helium-medium@medium,contrib,10,1,183999,233,2,5,0,226,0,8,0,0,0,8,0,1,30,81,0,0
+helium-contrib-n10-02,Gemini Helium,gemini-helium-medium@medium,contrib,10,2,271918,219,0,0,0,219,0,13,0,0,0,13,0,0,30,90,0,0
+helium-contrib-n2-01,Gemini Helium,gemini-helium-medium@medium,contrib,2,1,38219,14,1,0,0,13,0,0,0,0,0,0,0,0,0,9,0,0
+helium-contrib-n2-02,Gemini Helium,gemini-helium-medium@medium,contrib,2,2,49598,21,0,0,0,21,0,0,0,0,0,0,0,0,0,14,0,0
+helium-contrib-n20-01,Gemini Helium,gemini-helium-medium@medium,contrib,20,1,403370,482,6,0,0,476,0,46,0,0,0,46,0,6,128,141,0,0
+helium-contrib-n3-01,Gemini Helium,gemini-helium-medium@medium,contrib,3,1,61582,38,0,0,0,38,0,0,0,0,0,0,0,0,1,22,0,0
+helium-contrib-n3-02,Gemini Helium,gemini-helium-medium@medium,contrib,3,2,87027,36,0,0,0,36,0,1,0,0,0,1,0,0,0,27,0,0
+helium-contrib-n5-01,Gemini Helium,gemini-helium-medium@medium,contrib,5,1,107790,53,10,0,0,43,0,1,0,0,0,1,0,0,0,38,0,0
+helium-contrib-n5-02,Gemini Helium,gemini-helium-medium@medium,contrib,5,2,89608,61,0,0,0,61,0,0,0,0,0,0,0,0,0,43,0,0
+helium-contrib-solo-01-a,Gemini Helium,gemini-helium-medium@medium,contrib,1,1,50034,11,3,0,0,8,0,0,0,0,0,0,0,0,0,0,0,0
+helium-contrib-solo-01-b,Gemini Helium,gemini-helium-medium@medium,contrib,1,1,20437,13,0,0,0,13,0,1,0,0,0,1,0,0,1,6,0,0
+helium-contrib-solo-02-a,Gemini Helium,gemini-helium-medium@medium,contrib,1,2,17606,8,0,0,0,8,0,0,0,0,0,0,0,0,0,1,0,0
+helium-contrib-solo-02-b,Gemini Helium,gemini-helium-medium@medium,contrib,1,2,9716,8,0,0,0,8,0,0,0,0,0,0,0,0,0,1,0,0
+hydrogen-castle-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,1,117512,138,1,0,0,137,0,18,0,0,0,18,0,2,37,16,0,0
+hydrogen-castle-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,2,28591,54,1,0,0,53,1,2,0,0,0,2,0,1,4,26,0,0
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,1,136092,331,0,0,0,331,0,37,0,0,0,37,0,5,146,69,0,0
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,2,222431,236,2,0,0,234,0,45,0,0,0,45,0,3,80,42,0,0
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,3,182861,350,0,0,0,350,0,44,0,0,0,44,0,4,137,61,0,0
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,4,176759,267,3,0,0,264,0,29,0,0,0,29,0,3,107,63,0,0
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,5,144031,233,1,0,0,232,0,31,0,0,0,31,0,3,95,44,0,0
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,6,149796,327,0,1,0,326,0,38,0,0,0,38,0,5,118,71,0,0
+hydrogen-castle-n2-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,2,1,23811,108,0,0,0,108,0,3,0,0,0,3,0,1,18,17,0,0
+hydrogen-castle-n2-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,2,2,21930,74,1,0,0,73,0,5,0,0,0,5,0,0,25,5,0,0
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,1,363950,541,8,1,0,532,0,67,1,0,0,66,0,6,203,130,0,0
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,2,248245,487,1,0,0,486,0,47,0,0,0,47,0,6,197,111,0,0
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,3,412950,541,11,0,0,530,6,80,4,0,0,76,4,8,222,116,0,0
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,4,354204,610,0,0,0,610,0,91,0,0,0,91,0,11,257,114,0,0
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,5,314487,726,8,0,0,718,0,91,0,0,0,91,0,10,297,96,0,0
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,6,426962,587,0,0,0,587,0,84,0,0,0,84,0,7,215,103,0,0
+hydrogen-castle-n3-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,1,41017,39,0,0,0,39,0,0,0,0,0,0,0,0,4,10,0,0
+hydrogen-castle-n3-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,2,25840,86,0,0,0,86,0,4,0,0,0,4,0,1,18,16,0,0
+hydrogen-castle-n3-03,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,3,28224,84,2,0,0,82,0,6,0,0,0,6,0,1,27,20,0,0
+hydrogen-castle-n3-04,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,4,22040,100,1,1,0,98,0,6,0,0,0,6,0,2,19,6,0,0
+hydrogen-castle-n3-05,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,5,70973,81,0,0,0,81,0,14,0,0,0,14,0,0,26,7,0,0
+hydrogen-castle-n3-06,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,6,38963,115,0,0,0,115,0,5,0,0,0,5,0,0,36,11,0,0
+hydrogen-castle-n5-03,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,3,78060,115,0,0,0,115,0,12,0,0,0,12,0,1,43,22,0,0
+hydrogen-castle-n5-04,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,4,60262,127,0,0,0,127,0,11,0,0,0,11,0,1,43,29,0,0
+hydrogen-castle-n5-05,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,5,147080,138,0,0,0,138,0,16,0,0,0,16,0,1,57,19,0,0
+hydrogen-castle-n5-06,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,6,102476,174,0,0,0,174,0,25,0,0,0,25,0,1,67,27,0,0
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,10,1,316611,436,6,0,0,430,0,72,0,0,0,72,0,9,101,78,0,0
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,10,2,179127,308,1,1,0,306,0,47,0,1,0,46,0,5,66,102,0,0
+hydrogen-contrib-n2-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,2,1,36837,111,8,0,0,103,0,4,0,0,0,4,0,0,30,10,0,0
+hydrogen-contrib-n2-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,2,2,23383,67,0,0,0,67,0,9,0,0,0,9,0,0,30,16,0,0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,20,1,304206,546,13,0,0,533,0,68,0,0,0,68,0,9,159,204,0,0
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,20,2,420599,786,0,23,0,763,0,144,0,7,0,137,0,9,275,215,0,0
+hydrogen-contrib-n3-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,3,1,37875,132,0,2,0,130,0,12,0,1,0,11,0,2,30,28,0,0
+hydrogen-contrib-n3-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,3,2,47757,205,12,0,0,193,0,24,0,0,0,24,0,2,66,15,0,0
+hydrogen-contrib-n5-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,5,1,94379,255,0,0,0,255,0,34,0,0,0,34,0,5,76,67,0,0
+hydrogen-contrib-n5-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,5,2,127910,217,0,0,0,217,0,37,0,0,0,37,0,3,67,36,0,0
+hydrogen-contrib-solo-01-a,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,1,20512,31,0,1,0,30,0,8,0,0,0,8,0,1,6,11,0,0
+hydrogen-contrib-solo-01-b,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,1,4048,6,0,0,0,6,0,1,0,0,0,1,0,0,1,3,0,0
+hydrogen-contrib-solo-01-c,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,1,19429,12,0,0,0,12,0,1,0,0,0,1,0,0,1,8,0,0
+hydrogen-contrib-solo-01-d,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,1,8634,8,0,0,0,8,0,1,0,0,0,1,0,1,1,5,0,0
+hydrogen-contrib-solo-01-e,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,1,17259,58,6,0,0,52,4,13,2,0,0,11,1,1,24,21,0,0
+hydrogen-contrib-solo-02-a,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,2,14634,10,0,0,0,10,0,1,0,0,0,1,0,1,1,8,0,0
+hydrogen-contrib-solo-02-b,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,2,14418,30,0,0,0,30,0,5,0,0,0,5,0,1,6,9,0,0
+hydrogen-contrib-solo-02-c,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,2,14947,17,0,0,0,17,0,3,0,0,0,3,0,0,2,8,0,0
+hydrogen-contrib-solo-02-d,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,2,29681,11,0,0,0,11,0,4,0,0,0,4,0,1,3,5,0,0
+hydrogen-contrib-solo-02-e,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,2,30194,6,1,0,0,5,1,1,0,0,0,1,0,0,1,2,0,0
+hydrogen-solo-01-a,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,1,12116,9,0,0,0,9,0,1,0,0,0,1,0,0,1,4,0,0
+hydrogen-solo-01-b,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,1,21875,10,0,0,0,10,0,1,0,0,0,1,0,0,1,6,0,0
+hydrogen-solo-01-c,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,1,35377,19,0,3,0,16,0,1,0,1,0,0,0,0,2,0,0,0
+hydrogen-solo-01-d,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,1,22169,8,0,0,0,8,0,1,0,0,0,1,0,0,1,4,0,0
+hydrogen-solo-01-e,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,1,21469,6,0,1,0,5,0,1,0,0,0,1,0,0,1,10,0,0
+hydrogen-solo-02-a,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,2,13748,6,1,0,0,5,0,1,0,0,0,1,0,0,1,8,0,0
+hydrogen-solo-02-b,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,2,11377,19,1,0,0,18,0,2,0,0,0,2,0,0,3,1,0,0
+hydrogen-solo-02-c,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,2,18473,16,0,0,0,16,0,6,0,0,0,6,0,1,1,3,0,0
+hydrogen-solo-02-d,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,2,15417,27,0,0,0,27,0,3,0,0,0,3,0,1,12,3,0,0
+hydrogen-solo-02-e,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,2,22491,5,0,0,0,5,0,1,0,0,0,1,0,1,1,5,0,0
+inkling-castle-n10-01,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,10,1,5570,15,0,0,0,15,0,0,0,0,0,0,0,0,0,8,0,0
+inkling-castle-n10-02,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,10,2,5475,16,0,0,0,16,0,2,0,0,0,2,0,0,0,5,0,0
+inkling-castle-n20-01,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,20,1,10069,29,0,0,0,29,0,0,0,0,0,0,0,0,0,10,0,0
+inkling-castle-n20-02,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,20,2,11442,35,0,0,0,35,0,2,0,0,0,2,0,0,0,17,0,0
+inkling-castle-n3-01,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,3,1,1608,4,0,0,0,4,0,0,0,0,0,0,0,0,0,4,0,0
+inkling-castle-n3-02,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,3,2,2290,9,0,0,0,9,0,2,0,0,0,2,0,0,0,5,0,0
+inkling-castle-n5-01,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,5,1,1631,11,0,0,0,11,0,1,0,0,0,1,0,0,0,2,0,0
+inkling-castle-n5-02,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,5,2,2049,10,0,0,0,10,0,0,0,0,0,0,0,0,0,3,0,0
+inklingsmall-castle-n10-01,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,10,1,8863,67,0,0,0,67,0,0,0,0,0,0,0,0,0,3,0,0
+inklingsmall-castle-n10-02,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,10,2,11003,61,1,0,0,60,0,1,0,0,0,1,0,0,0,3,0,0
+inklingsmall-castle-n3-01,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,3,1,848,24,0,0,0,24,0,0,0,0,0,0,0,0,0,4,0,0
+inklingsmall-castle-n3-02,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,3,2,2595,32,0,0,0,32,0,2,0,0,0,2,0,1,0,1,0,0
+inklingsmall-castle-n5-01,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,5,1,4377,31,0,0,0,31,0,0,0,0,0,0,0,0,0,2,0,0
+inklingsmall-castle-n5-02,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,5,2,5285,40,0,0,0,40,0,3,0,0,0,3,0,1,0,6,0,0
+neon-castle-01,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,5,1,158130,67,8,13,2,44,8,2,1,1,0,0,1,0,6,87,2,1
+neon-castle-02,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,5,2,175652,85,4,23,0,58,0,3,0,3,0,0,0,0,3,99,0,0
+neon-castle-03,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,5,3,267059,107,11,26,0,70,6,5,1,4,0,0,1,1,10,92,0,1
+neon-castle-04,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,5,4,213895,87,3,32,0,52,0,7,0,7,0,0,0,1,11,90,1,0
+neon-castle-n10-01,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,10,1,464526,178,15,11,0,152,9,14,7,7,0,0,7,0,14,167,3,1
+neon-castle-n10-02,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,10,2,351301,160,3,23,0,134,0,9,0,9,0,0,0,0,11,168,0,0
+neon-castle-n2-01,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,2,1,101769,37,13,0,0,24,10,4,4,0,0,0,3,1,7,23,0,0
+neon-castle-n2-02,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,2,2,97237,45,2,0,0,43,0,1,0,0,0,1,0,0,16,15,0,0
+neon-castle-n20-01,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,20,1,822787,236,31,29,0,176,22,25,12,13,0,0,12,0,28,328,4,0
+neon-castle-n20-02,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,20,2,547380,311,16,61,0,234,14,34,4,19,0,11,4,2,49,344,5,4
+neon-castle-n3-01,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,3,1,109146,52,6,14,0,32,2,2,1,1,0,0,1,0,3,44,0,0
+neon-castle-n3-02,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,3,2,93686,59,6,18,1,34,6,7,3,4,0,0,3,1,10,46,0,0
+neon-contrib-n10-01,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,10,1,485636,218,10,120,0,88,7,23,1,22,0,0,1,5,28,194,2,14
+neon-contrib-n10-02,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,10,2,299042,264,76,19,2,167,43,33,25,3,0,5,21,0,53,186,3,0
+neon-contrib-n2-01,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,2,1,97005,28,0,4,0,24,0,1,0,1,0,0,0,0,2,25,0,0
+neon-contrib-n2-02,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,2,2,115655,26,12,0,0,14,5,1,1,0,0,0,1,0,1,27,0,0
+neon-contrib-n20-01,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,20,1,911764,370,21,101,0,248,6,31,2,27,0,2,2,2,42,351,0,0
+neon-contrib-n20-02,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,20,2,881213,528,107,96,0,325,84,67,49,16,0,2,47,7,98,368,0,0
+neon-contrib-n3-01,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,3,1,121428,46,3,15,0,28,0,5,0,5,0,0,0,0,6,45,0,0
+neon-contrib-n3-02,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,3,2,168259,43,1,19,0,23,0,3,0,3,0,0,0,0,3,45,0,5
+neon-contrib-n5-01,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,5,1,120690,111,20,6,0,85,16,11,11,0,0,0,10,0,19,103,0,0
+neon-contrib-n5-02,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,5,2,131221,107,26,8,0,73,5,4,1,3,0,0,1,0,5,105,0,0
+neon-contrib-solo-01-a,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,1,126949,5,0,5,0,0,0,1,0,1,0,0,0,0,1,15,0,0
+neon-contrib-solo-01-b,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,1,230520,7,5,0,0,2,4,3,3,0,0,0,3,1,2,1,0,0
+neon-contrib-solo-01-c,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,1,232972,7,2,3,1,1,0,3,0,3,0,0,0,0,2,12,0,0
+neon-contrib-solo-01-d,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,1,129990,5,0,4,1,0,0,1,0,1,0,0,0,0,1,15,0,0
+neon-contrib-solo-01-e,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,1,148463,5,0,1,1,3,0,1,0,0,1,0,0,0,1,1,0,0
+neon-contrib-solo-02-a,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,2,69110,7,0,4,0,3,0,3,0,3,0,0,0,1,2,1,0,0
+neon-contrib-solo-02-b,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,2,319101,5,5,0,0,0,2,1,1,0,0,0,1,1,1,2,0,0
+neon-contrib-solo-02-c,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,2,149373,9,0,5,0,4,0,1,0,1,0,0,0,1,1,12,0,0
+neon-contrib-solo-02-d,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,2,125002,7,0,3,0,4,0,2,0,2,0,0,0,1,2,15,0,0
+neon-contrib-solo-02-e,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,2,96463,5,0,1,0,4,0,1,0,1,0,0,0,0,1,2,1,0
+neon-gen1-n10-s101,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,10,101,232643,129,2,4,0,123,0,31,0,4,0,27,0,9,27,108,0,0
+neon-gen2-n10-s101,Gemini 4 Neon,gemini-4-neon-medium@medium,special_gen2,10,101,144125,85,0,14,0,71,0,11,0,9,0,2,0,10,11,109,0,0
+neon-solo-01-a,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,1,118412,11,0,1,0,10,0,3,0,1,0,2,0,1,3,3,0,0
+neon-solo-01-b,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,1,142324,5,0,5,0,0,0,2,0,2,0,0,0,0,2,1,0,0
+neon-solo-01-c,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,1,91535,5,0,4,0,1,0,1,0,1,0,0,0,0,1,1,0,0
+neon-solo-01-e,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,1,50345,4,3,0,0,1,1,1,1,0,0,0,1,1,1,20,0,0
+neon-solo-01-f,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,1,29629,8,1,5,0,2,0,4,0,3,0,1,0,1,3,7,0,0
+neon-solo-02-a,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,2,238181,4,0,4,0,0,0,0,0,0,0,0,0,0,0,5,0,4
+neon-solo-02-b,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,2,75287,8,5,0,0,3,1,1,1,0,0,0,1,0,1,2,0,0
+neon-solo-02-c,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,2,172839,12,4,0,0,8,2,1,1,0,0,0,0,0,1,3,0,0
+neon-solo-02-d,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,2,36064,6,0,0,0,6,0,0,0,0,0,0,0,0,0,0,0,0
+neon-solo-02-e,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,2,45402,7,0,6,0,1,0,1,0,1,0,0,0,0,1,10,0,0
+opus-castle-01,Claude Opus 5.5,claude-opus-5-5@medium,standard,5,1,9502,39,0,0,0,39,0,5,0,0,0,5,0,0,2,1,0,0
+opus-castle-02,Claude Opus 5.5,claude-opus-5-5@medium,standard,5,2,6352,39,0,1,0,38,0,2,0,0,0,2,0,0,7,2,0,0
+opus-castle-n10-01,Claude Opus 5.5,claude-opus-5-5@medium,standard,10,1,16920,64,0,0,0,64,0,3,0,0,0,3,0,0,3,0,0,0
+opus-castle-n10-02,Claude Opus 5.5,claude-opus-5-5@medium,standard,10,2,13491,54,0,0,0,54,0,1,0,0,0,1,0,0,2,2,0,0
+opus-castle-n2-01,Claude Opus 5.5,claude-opus-5-5@medium,standard,2,1,6609,31,3,0,0,28,0,2,0,0,0,2,0,0,3,0,0,0
+opus-castle-n2-02,Claude Opus 5.5,claude-opus-5-5@medium,standard,2,2,4047,20,0,0,0,20,0,0,0,0,0,0,0,0,0,0,0,0
+opus-castle-n20-01,Claude Opus 5.5,claude-opus-5-5@medium,standard,20,1,22265,106,0,0,0,106,0,3,0,0,0,3,0,0,4,2,0,0
+opus-castle-n20-02,Claude Opus 5.5,claude-opus-5-5@medium,standard,20,2,18153,132,1,0,0,131,0,8,0,0,0,8,0,0,0,3,0,0
+opus-castle-n3-01,Claude Opus 5.5,claude-opus-5-5@medium,standard,3,1,7910,49,0,1,0,48,0,4,0,0,0,4,0,0,4,0,0,0
+opus-castle-n3-02,Claude Opus 5.5,claude-opus-5-5@medium,standard,3,2,10138,48,0,0,0,48,0,5,0,0,0,5,0,0,4,0,0,0
+opus-contrib-n10-01,Claude Opus 5.5,claude-opus-5-5@medium,contrib,10,1,32210,110,0,0,0,110,0,4,0,0,0,4,0,1,12,1,0,0
+opus-contrib-n10-02,Claude Opus 5.5,claude-opus-5-5@medium,contrib,10,2,25884,120,0,0,0,120,0,5,0,0,0,5,0,0,16,4,0,0
+opus-contrib-n10-03,Claude Opus 5.5,claude-opus-5-5@medium,contrib,10,3,23673,80,0,0,0,80,0,2,0,0,0,2,0,0,7,6,0,0
+opus-contrib-n10-04,Claude Opus 5.5,claude-opus-5-5@medium,contrib,10,4,24044,98,0,0,0,98,0,5,0,0,0,5,0,0,6,5,0,0
+opus-contrib-n2-01,Claude Opus 5.5,claude-opus-5-5@medium,contrib,2,1,19453,67,0,0,0,67,0,6,0,0,0,6,0,0,13,4,0,0
+opus-contrib-n2-02,Claude Opus 5.5,claude-opus-5-5@medium,contrib,2,2,10099,46,2,0,0,44,0,2,0,0,0,2,0,1,8,0,0,0
+opus-contrib-n2-03,Claude Opus 5.5,claude-opus-5-5@medium,contrib,2,3,9890,27,0,0,0,27,0,3,0,0,0,3,0,1,2,0,0,0
+opus-contrib-n2-04,Claude Opus 5.5,claude-opus-5-5@medium,contrib,2,4,16191,55,0,1,0,54,0,5,0,0,0,5,0,1,8,1,0,0
+opus-contrib-n20-01,Claude Opus 5.5,claude-opus-5-5@medium,contrib,20,1,47940,194,0,0,0,194,0,15,0,0,0,15,0,0,15,22,0,0
+opus-contrib-n20-02,Claude Opus 5.5,claude-opus-5-5@medium,contrib,20,2,58363,200,0,0,0,200,0,8,0,0,0,8,0,0,10,18,0,0
+opus-contrib-n20-03,Claude Opus 5.5,claude-opus-5-5@medium,contrib,20,3,57965,191,0,1,0,190,0,3,0,0,0,3,0,0,20,20,0,0
+opus-contrib-n20-04,Claude Opus 5.5,claude-opus-5-5@medium,contrib,20,4,47287,216,0,0,0,216,0,11,0,0,0,11,0,0,13,19,0,0
+opus-contrib-n3-01,Claude Opus 5.5,claude-opus-5-5@medium,contrib,3,1,9666,40,0,0,0,40,0,3,0,0,0,3,0,0,3,1,0,0
+opus-contrib-n3-02,Claude Opus 5.5,claude-opus-5-5@medium,contrib,3,2,15664,57,0,0,0,57,0,4,0,0,0,4,0,1,5,3,0,0
+opus-contrib-n3-03,Claude Opus 5.5,claude-opus-5-5@medium,contrib,3,3,12924,49,0,0,0,49,0,1,0,0,0,1,0,0,3,5,0,0
+opus-contrib-n3-04,Claude Opus 5.5,claude-opus-5-5@medium,contrib,3,4,20848,73,0,0,0,73,0,6,0,0,0,6,0,2,12,3,0,0
+opus-contrib-n5-01,Claude Opus 5.5,claude-opus-5-5@medium,contrib,5,1,13968,58,0,0,0,58,0,4,0,0,0,4,0,0,7,3,0,0
+opus-contrib-n5-02,Claude Opus 5.5,claude-opus-5-5@medium,contrib,5,2,25634,90,0,0,0,90,0,7,0,0,0,7,0,0,9,4,0,0
+opus-contrib-n5-03,Claude Opus 5.5,claude-opus-5-5@medium,contrib,5,3,30193,90,0,1,0,89,0,0,0,0,0,0,0,0,9,5,0,0
+opus-contrib-n5-04,Claude Opus 5.5,claude-opus-5-5@medium,contrib,5,4,25552,75,0,2,0,73,0,6,0,1,0,5,0,1,8,3,0,0
+opus-contrib-solo-01-a,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,1,27936,34,0,0,0,34,0,10,0,0,0,10,0,1,12,6,0,0
+opus-contrib-solo-01-b,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,1,24380,27,0,0,0,27,0,4,0,0,0,4,0,1,12,3,0,0
+opus-contrib-solo-01-c,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,1,21808,27,0,0,0,27,0,5,0,0,0,5,0,0,9,1,0,0
+opus-contrib-solo-01-d,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,1,19579,42,0,0,0,42,0,8,0,0,0,8,0,1,14,4,0,0
+opus-contrib-solo-01-e,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,1,28872,40,0,0,0,40,0,9,0,0,0,9,0,2,11,1,0,0
+opus-contrib-solo-02-a,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,2,6677,12,0,0,0,12,0,0,0,0,0,0,0,0,0,0,0,0
+opus-contrib-solo-02-b,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,2,36560,32,0,0,0,32,0,7,0,0,0,7,0,0,19,0,0,0
+opus-contrib-solo-02-c,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,2,24081,21,0,0,0,21,0,5,0,0,0,5,0,1,3,3,0,0
+opus-contrib-solo-02-d,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,2,9402,16,0,0,0,16,0,2,0,0,0,2,0,0,4,0,0,0
+opus-contrib-solo-02-e,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,2,9447,16,0,0,0,16,0,0,0,0,0,0,0,0,0,0,0,0
+opus-solo-01-a,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,1,6671,11,0,0,0,11,0,0,0,0,0,0,0,0,3,0,0,0
+opus-solo-01-b,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,1,2315,14,0,0,0,14,0,3,0,0,0,3,0,1,0,0,0,0
+opus-solo-01-c,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,1,24948,38,0,1,0,37,0,7,0,0,0,7,0,1,11,1,0,0
+opus-solo-01-d,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,1,14227,23,0,1,0,22,0,5,0,0,0,5,0,1,5,0,0,0
+opus-solo-01-e,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,1,12449,32,1,2,0,29,0,5,0,0,0,5,0,1,12,0,0,0
+opus-solo-02-a,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,2,19172,35,1,0,0,34,1,7,0,0,0,7,0,1,13,0,0,0
+opus-solo-02-b,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,2,31988,37,0,0,0,37,0,10,0,0,0,10,0,1,10,0,0,0
+opus-solo-02-c,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,2,15089,19,0,0,0,19,0,3,0,0,0,3,0,1,3,0,0,0
+opus-solo-02-d,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,2,9410,42,0,0,0,42,0,3,0,0,0,3,0,0,5,1,0,0
+opus-solo-02-e,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,2,3400,8,0,0,0,8,0,2,0,0,0,2,0,0,0,0,0,0
+opus56-castle-n10-01,Claude Opus 5.6,claude-opus-5-6@medium,standard,10,1,1447096,276,32,36,0,208,21,73,10,26,0,37,10,12,80,190,3,2
+opus56-castle-n2-01,Claude Opus 5.6,claude-opus-5-6@medium,standard,2,1,1251807,48,0,17,0,31,0,16,0,8,0,8,0,2,15,70,0,3
+opus56-castle-n3-01,Claude Opus 5.6,claude-opus-5-6@medium,standard,3,1,788942,81,1,22,0,58,0,18,1,11,0,6,0,1,19,60,1,2
+opus56-castle-n5-01,Claude Opus 5.6,claude-opus-5-6@medium,standard,5,1,2197703,136,14,30,1,91,9,31,5,14,0,12,5,4,31,128,1,3
+opus56-castle-solo-01-a,Claude Opus 5.6,claude-opus-5-6@medium,standard,1,1,4017902,20,17,0,0,3,13,12,12,0,0,0,11,1,11,28,0,0
+sol-castle-01,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,5,1,280253,85,12,51,2,20,0,10,0,10,0,0,0,0,18,8,0,0
+sol-castle-02,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,5,2,333043,80,24,40,8,8,1,11,3,8,0,0,1,0,14,27,3,1
+sol-castle-03,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,5,3,268945,68,13,35,1,19,2,10,0,10,0,0,0,0,15,22,0,1
+sol-castle-04,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,5,4,531107,78,16,47,3,12,0,14,1,11,2,0,0,2,16,23,0,3
+sol-castle-n10-01,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,10,1,852924,162,32,80,7,43,7,19,4,15,0,0,4,0,26,28,1,1
+sol-castle-n10-02,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,10,2,714256,180,27,101,5,47,0,24,0,22,2,0,0,1,33,32,0,1
+sol-castle-n2-01,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,2,1,143516,35,0,24,0,11,0,3,0,3,0,0,0,0,6,1,0,0
+sol-castle-n2-02,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,2,2,82639,22,3,12,2,5,0,4,0,4,0,0,0,0,8,7,0,0
+sol-castle-n20-01,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,20,1,1395179,281,58,147,25,51,4,50,2,44,3,1,1,4,61,78,13,4
+sol-castle-n20-02,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,20,2,1272440,264,32,151,9,72,0,41,1,39,1,0,0,0,54,41,0,4
+sol-castle-n3-01,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,3,1,132439,66,4,26,1,35,0,7,0,7,0,0,0,0,8,5,0,0
+sol-castle-n3-02,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,3,2,191305,70,7,44,2,17,0,15,0,14,1,0,0,1,17,14,0,0
+sol-policyonly-n5-01,GPT-6.2 Sol,gpt-6.2-sol@medium,policyonly,5,1,324946,91,17,47,3,24,1,13,3,10,0,0,0,1,15,30,0,2
+sol-solo-01-a,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,1,145873,8,2,5,1,0,0,4,0,4,0,0,0,1,4,2,0,0
+sol-solo-01-b,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,1,102469,8,1,6,1,0,1,2,0,2,0,0,0,0,3,12,0,0
+sol-solo-01-c,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,1,47635,11,0,10,0,1,0,2,0,2,0,0,0,0,2,0,0,0
+sol-solo-01-d,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,1,38035,6,0,6,0,0,0,1,0,1,0,0,0,0,1,0,0,0
+sol-solo-01-e,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,1,26141,13,0,12,0,1,0,1,0,1,0,0,0,0,3,3,0,0
+sol-solo-02-a,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,2,115597,7,0,4,3,0,0,2,0,2,0,0,0,0,2,0,0,0
+sol-solo-02-b,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,2,52833,8,1,5,2,0,0,3,1,1,1,0,0,1,3,19,0,1
+sol-solo-02-c,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,2,54162,10,2,8,0,0,0,2,0,2,0,0,0,0,2,1,0,0
+sol-solo-02-d,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,2,49419,9,4,4,1,0,0,0,0,0,0,0,0,0,2,9,0,0
+sol-solo-02-e,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,2,162561,10,4,4,2,0,0,4,0,4,0,0,0,1,4,7,1,0
+terra-castle-01,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,5,1,40219,117,2,29,0,86,0,6,0,4,0,2,0,0,29,2,0,0
+terra-castle-02,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,5,2,24631,127,9,25,0,93,2,8,1,4,0,3,1,0,26,0,0,0
+terra-castle-n10-01,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,10,1,45269,222,0,43,0,179,0,10,0,4,0,6,0,0,45,2,0,0
+terra-castle-n10-02,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,10,2,54152,243,1,42,0,200,0,21,0,13,0,8,0,0,38,2,0,0
+terra-castle-n20-01,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,20,1,55960,489,5,31,0,453,3,24,1,2,0,21,1,0,58,2,0,0
+terra-castle-n20-02,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,20,2,75375,404,4,49,0,351,0,28,1,9,0,18,0,0,58,1,0,0
+terra-castle-n3-01,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,3,1,11213,52,2,4,0,46,0,1,0,0,0,1,0,0,8,1,0,0
+terra-castle-n3-02,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,3,2,24522,74,0,0,0,74,0,2,0,0,0,2,0,0,15,0,0,0

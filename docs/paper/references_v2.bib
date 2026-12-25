@@ -1,0 +1,680 @@
+% Open Eridu Paper Bibliography, v2 (58 unique entries)
+% Built from docs/paper/references.bib (43 entries) and
+% research-runs/eridu-scientific-release/compass/{bib_audit.csv, verified_additions.bib}.
+%   37 entries retained as VERIFIED_PRIMARY
+%    2 entries replaced per REVISED_FIX: he2026mosaic, xu2026mpt_preprint
+%    4 entries removed per UNVERIFIED_DROP
+%   21 verified additions merged: 19 as new entries; 2 describe works that were
+%      already present under another key and are folded into that key, so that no
+%      work is listed twice:
+%        pal2026swarmworld_ref    -> pal2026swarmworld
+%        kim2025scaling_preprint  -> kim2026scaling
+% ASCII hyphens only (no U+2013/U+2014 dashes).
+
+% =============================================================================
+% Open Eridu Software Reference (Anonymized Collective Authorship)
+% =============================================================================
+
+@software{openeridu2026,
+  author       = {{Open Eridu Contributors}},
+  title        = {{Open Eridu}: An Open Model Organism, Benchmark, and 3D Observatory for Swarm Scaling Synergy},
+  version      = {11.2},
+  year         = {2026},
+  month        = dec,
+  license      = {MIT},
+  note         = {Scientific Release of December 23, 2026: frozen deterministic engine (v11.1 rules), benchmark corpus, and counterfactual replay tools}
+}
+
+% =============================================================================
+% Tier-0 Priority Research Corpus (PR-001 through PR-012)
+% =============================================================================
+
+% PR-001
+@misc{yarats2026hydra,
+  author       = {Yarats, Denis and {Perplexity Frontier Research} and {River AI}},
+  title        = {Hydra: Scaling Multi-Agent Reinforcement Learning for Research ({Hydra 1 Flash})},
+  year         = {2026},
+  month        = dec,
+  howpublished = {Hugging Face and GitHub Release},
+  url          = {https://huggingface.co/perplexity-ai/hydra-1-flash},
+  note         = {MIT-licensed rank-32 LoRA adapter on GLM-5.3-Flash trained with asynchronous CISPO MARL; open-source Rust harness at https://github.com/perplexityai/hydra}
+}
+
+% PR-001 (companion benchmark)
+@article{polshkov2026wandr,
+  author        = {Polshkov, Vitaliy and Pitera, Marcin and Yang, Jeremy and Priemko, Kirill and Gaiduk, Maksim and Nikolenko, Aleksandr and Bykov, Denis and Southern, Clare and Yarats, Denis and Ma, Jerry},
+  title         = {{WANDR}: Wide {AN}d Deep Research},
+  year          = {2026},
+  eprint        = {2608.14747},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2608.14747}
+}
+
+% PR-002
+@misc{du2026agenticsociology,
+  author       = {Du, Hongyi and You, Jiaxuan},
+  title        = {Agentic Sociology: Relations and Institutions for Productive Agent Systems},
+  year         = {2026},
+  month        = oct,
+  doi          = {10.5281/zenodo.24875903},
+  url          = {https://www.hongyidu.ai/agentic-sociology/en},
+  note         = {Position paper, University of Illinois Urbana-Champaign; research portal updated December 2026, includes OrgBench preview}
+}
+
+% PR-002 (companion paper)
+@article{du2026relic,
+  author        = {Du, Hongyi and You, Jiaxuan},
+  title         = {{RELIC}: From Multi-Agent Collaboration to Persistent Organizational Capability},
+  year          = {2026},
+  eprint        = {2609.32965},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2609.32965},
+  note          = {University of Illinois Urbana-Champaign}
+}
+
+% PR-003
+@techreport{zhou2026autoresearch,
+  author      = {Zhou, Yufa and Zhang, Zeyi and Chen, Hao Mark and Li, Yu and Shi, Zhiyi and Chan, Kwan Kin and Mao, Yu and Zhang, Anru R.},
+  title       = {Scaling Laws for Autoresearch Agents},
+  institution = {Nonlinearity and Duke University},
+  year        = {2026},
+  month       = dec,
+  doi         = {10.5281/zenodo.25282241},
+  url         = {https://nonlinearity.net/autoresearch-scaling/},
+  note        = {Code and harness at https://github.com/MasterZhou1/autoresearch-scaling}
+}
+
+% PR-004
+@misc{wang2026anthropic_scaling,
+  author       = {Wang, Zhengdong and Favaro, Marina and Clark, Jack},
+  title        = {Evidence from Scaling Agents at {Anthropic}},
+  year         = {2026},
+  month        = dec,
+  howpublished = {The Anthropic Institute},
+  url          = {https://www.anthropic.com/institute/scaling-agents},
+  note         = {Published December 15, 2026}
+}
+
+% PR-005
+@article{artiles2026textcraft,
+  author        = {Artiles, Alejandro H. and Sinha, Amit and Weiss, Martin and Goyal, Anirudh and Rahaman, Nasim},
+  title         = {{TextCraft}: A Text-Native Strategy Benchmark and Training Ground for Language Models},
+  year          = {2026},
+  month         = nov,
+  eprint        = {2611.41328},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2611.41328},
+  note          = {Tiptree Systems, Max Planck Institute, McGill University, and Mila; leaderboard and replays at https://textcraft-rts.com}
+}
+
+% PR-006
+@misc{letta2026horizontal,
+  author       = {{Letta}},
+  title        = {Swarms as Horizontal Context Scaling},
+  year         = {2026},
+  month        = dec,
+  howpublished = {Letta Research Blog},
+  url          = {https://www.letta.com/},
+  note         = {Published December 16, 2026}
+}
+
+% PR-007
+@article{wang2026como,
+  author        = {Wang, Xuefei and Yue, Yisong},
+  title         = {How to Train Your Swarm: Counterfactual Credit for Scalable Communication},
+  year          = {2026},
+  month         = dec,
+  eprint        = {2612.10834},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2612.10834},
+  note          = {CoMO; California Institute of Technology (Caltech)}
+}
+
+% PR-008
+@article{cekinmez2026constructionbench,
+  author        = {Cekinmez, Jasin and Wu, Addison J. and Griffiths, Thomas L. and Liu, Zhuang and Narasimhan, Karthik},
+  title         = {{ConstructionBench}: How Does Collaborative Visual Construction Scale?},
+  year          = {2026},
+  month         = dec,
+  eprint        = {2612.22831},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2612.22831},
+  note          = {Equal contribution by first two authors; Princeton University, December 15, 2026}
+}
+
+% PR-009
+@misc{rao2026judgment_sail,
+  author       = {Rao, Abhijay and Anand, Kavin},
+  title        = {Agent Swarms for Production Issue Detection},
+  year         = {2026},
+  month        = dec,
+  howpublished = {Judgment Labs and Sail Research Technical Article},
+  url          = {https://judgmentlabs.ai},
+  note         = {Joint technical report by Judgment Labs and Sail Research}
+}
+
+% PR-010
+@misc{vonwerra2026antbench,
+  author       = {von Werra, Leandro and {HuggingFaceSwarms}},
+  title        = {{AntBench}},
+  year         = {2026},
+  month        = dec,
+  howpublished = {Hugging Face Datasets},
+  url          = {https://huggingface.co/datasets/HuggingFaceSwarms/antbench},
+  note         = {Released December 16, 2026}
+}
+
+% PR-011
+@article{xu2026mpt_preprint,
+  author        = {Xu, Guowei and Qi, Zhenting and Kiruga, Amani and Lakkaraju, Himabindu and Du, Yilun},
+  title         = {Learning Self-Orchestration in Decentralized Agent Swarms},
+  year          = {2026},
+  month         = oct,
+  eprint        = {2610.22322},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2610.22322},
+  note          = {Market-Based Post-Training (MPT); arXiv preprint}
+}
+
+% PR-012
+@misc{tunstall2026smolswarm,
+  author       = {Tunstall, Lewis and Ben Allal, Loubna and Beeching, Edward and Pati{\~n}o, Carlos Miguel and Dirhoussi, Amine and von Werra, Leandro},
+  title        = {{SmolSwarm}: Learning to Collaborate Through Self-Distillation},
+  year         = {2026},
+  month        = dec,
+  howpublished = {Hugging Face Blog},
+  url          = {https://huggingface.co/blog/smolswarm},
+  note         = {Published December 17, 2026}
+}
+
+% =============================================================================
+% Core 2024-2026 Multi-Agent Scaling, Stigmergy, Post-Training & Governance
+% =============================================================================
+
+@article{kim2026scaling,
+  author        = {Kim, Yubin and Gu, Ken and Park, Chanwoo and Park, Chunjong and Schmidgall, Samuel and Heydari, A. Ali and Yan, Yao and Zhang, Zhihan and Zhuang, Yuchen and Liu, Yun and Malhotra, Mark and Liang, Paul Pu and Park, Hae Won and Yang, Yuzhe and Xu, Xuhai and Du, Yilun and Patel, Shwetak and Althoff, Tim and McDuff, Daniel and Liu, Xin},
+  title         = {Capable Language Models Can Outgrow the Benefits of Collaboration},
+  journal       = {Nature Machine Intelligence},
+  volume        = {8},
+  number        = {7},
+  pages         = {1157--1172},
+  year          = {2026},
+  doi           = {10.1038/s42256-026-01268-y},
+  eprint        = {2512.08296},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2512.08296},
+  note          = {arXiv preprint titled ``Towards a Science of Scaling Agent Systems''}
+}
+
+@article{bertalanic2026ringelmann,
+  author        = {Bertalani{\v{c}}, Bla{\v{z}} and Fortuna, Carolina},
+  title         = {The {Ringelmann} Effect in Multi-Agent {LLM} Systems: A Scaling Law for Effective Team Size},
+  year          = {2026},
+  month         = jun,
+  eprint        = {2606.02646},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2606.02646},
+  note          = {Jo{\v{z}}ef Stefan Institute}
+}
+
+@article{fortuna2026scaling,
+  author        = {Fortuna, Carolina and Bertalani{\v{c}}, Bla{\v{z}}},
+  title         = {Multi-Agent Scaling Across Disjunctive and Compensatory Tasks},
+  year          = {2026},
+  month         = sep,
+  eprint        = {2609.31563},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2609.31563},
+  note          = {Jo{\v{z}}ef Stefan Institute}
+}
+
+@article{pal2026swarmworld,
+  author        = {Pal, Subhadeep and Wang, Fiona Y. and Buehler, Markus J.},
+  title         = {{SwarmWorld}: Stigmergic Technological Evolution in Societies of Language-Model Agents},
+  year          = {2026},
+  month         = aug,
+  eprint        = {2608.26081},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2608.26081},
+  note          = {Massachusetts Institute of Technology (MIT)}
+}
+
+@article{qi2026scalemas,
+  author        = {Qi, Zhenting and Zhao, Zhuokai and Shao, Rulin and Oktar, Kerem and Yao, Zhiyuan and Lakkaraju, Himabindu and Yih, Wen-tau and Ni, Ansong and Paranjape, Bhargavi and Du, Yilun},
+  title         = {Scaling Multi-Agent Intelligence with Substrate-Centric Coordination},
+  year          = {2026},
+  month         = oct,
+  eprint        = {2610.16120},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2610.16120},
+  note          = {ScaleMAS; FAIR at Meta, Harvard University, and Kempner Institute}
+}
+
+@article{zhu2026natureswarm,
+  author        = {Zhu, Kunlun and Du, Hongyi and Lu, Junyu and Wang, Zhenhailong and Qian, Cheng and Zhou, Zhongzhu and Venu, Malavika and Tang, Xiangru and Li, Xiaomin and Lu, Pan and Zhu, Shang and You, Jiaxuan and Zou, James and Ji, Heng and Robinson, Gene},
+  title         = {{NatureSwarm}: Nature-Inspired Coordination for Large-Scale {LLM} Multi-Agent Systems},
+  year          = {2026},
+  month         = dec,
+  eprint        = {2612.06455},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2612.06455}
+}
+
+@inproceedings{subramaniam2025multiagent,
+  author        = {Subramaniam, Vighnesh and Du, Yilun and Tenenbaum, Joshua B. and Torralba, Antonio and Li, Shuang and Mordatch, Igor},
+  title         = {Multiagent Finetuning: Self Improvement with Diverse Reasoning Chains},
+  booktitle     = {International Conference on Learning Representations (ICLR)},
+  year          = {2025},
+  eprint        = {2501.05707},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2501.05707}
+}
+
+@article{li2026cso,
+  author        = {Li, Mukai and Zeng, Qingcheng and Fang, Tianqing and Liang, Zhenwen and Song, Linfeng and Liu, Qi and Mi, Haitao and Yu, Dong},
+  title         = {Verified Critical Step Optimization for {LLM} Agents},
+  year          = {2026},
+  month         = feb,
+  eprint        = {2602.03412},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2602.03412}
+}
+
+@article{chen2026trace,
+  author        = {Chen, Yan-Jun and Sun, Yi-Rong and Wang, Han-Lin and Wang, Jing-Han and Zhang, Xin-Ming and Shen, Xiao-Yu and Li, Wen-Jie and Zhang, Wei},
+  title         = {The Trace Is the State: Exact Credit Assignment for {LLM} Agent Teams},
+  year          = {2026},
+  month         = mar,
+  eprint        = {2603.06859},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2603.06859}
+}
+
+@article{li2026ccpo,
+  author        = {Li, Zhongyi and Tian, Wan and Chen, Jinju and Zhang, Huiming and Liu, Yang and Ban, Yikun and Zhuang, Fuzhen},
+  title         = {Counterfactual Credit Policy Optimization for Multi-Agent Collaboration},
+  year          = {2026},
+  month         = mar,
+  eprint        = {2603.21563},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2603.21563}
+}
+
+@article{jha2026s3,
+  author        = {Jha, Kunal and Faria, Gon{\c{c}}alo and Li, Shuyue Stella and Geng, Scott and Brahman, Faeze and Smith, Noah A. and Tsvetkov, Yulia and Kleiman-Weiner, Max and Jaques, Natasha},
+  title         = {$s^3$: Simple Scaling of Swarms via Cooperative Multi-Agent {RL}},
+  year          = {2026},
+  month         = nov,
+  eprint        = {2611.08615},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2611.08615},
+  note          = {University of Washington and Allen Institute for AI}
+}
+
+@article{he2026rci,
+  author        = {He, Lixuan and Cai, Shengqu and Wu, Fang and Zheng, Shikang and Jiang, Liwei and Li, Manling and Ma, Yi and Fei-Fei, Li and Guibas, Leonidas and Wetzstein, Gordon and Choi, Yejin and Hong, Yining},
+  title         = {Recursive Collective Intelligence: Emergence on an Equal-Budget Ladder in Multi-Agent {LLM} Systems},
+  year          = {2026},
+  month         = nov,
+  eprint        = {2611.32606},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2611.32606}
+}
+
+@article{vattikonda2026ata,
+  author        = {Vattikonda, Dheeraj and Noukhovitch, Michael and Wu, Haolun and Shi, Quan and Courville, Aaron and Pal, Christopher and Reddy, Siva and Charlin, Laurent and Barres, Victor and Penaloza, Emiliano},
+  title         = {{A$\tau$A}: A Benchmark for Multi-Agent Interaction in Agentic Economies},
+  year          = {2026},
+  month         = dec,
+  eprint        = {2612.19026},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2612.19026}
+}
+
+@inproceedings{he2026mosaic,
+  author    = {He, Bowei and Ding, Meng and Zhang, Weixu and Liu, Xunzhuo and Chen, Huamin and Liu, Steve},
+  title     = {{MOSAIC}: Scaling Long-Horizon Language Agents via Multi-Scale Adaptive Inference Control},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2026}
+}
+
+@article{lanctot2019openspiel,
+  author        = {Lanctot, Marc and Lockhart, Edward and Lespiau, Jean-Baptiste and Zambaldi, Vinicius and Upadhyay, Satyaki and P{\'e}rolat, Julien and Srinivasan, Sriram and Timbers, Finbarr and Tuyls, Karl and Omidshafiei, Shayegan and Hennes, Daniel and Morrill, Dustin and Muller, Paul and Ewalds, Timo and Faulkner, Ryan and Kram{\'a}r, J{\'a}nos and De Vylder, Bart and Saeta, Brennan and Bradbury, James and Ding, David and Borgeaud, Sebastian and Lai, Matthew and Schrittwieser, Julian and Anthony, Thomas and Hughes, Edward and Danihelka, Ivo and Ryan-Davis, Jonah},
+  title         = {{OpenSpiel}: A Framework for Reinforcement Learning in Games},
+  year          = {2019},
+  eprint        = {1908.09453},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/1908.09453}
+}
+
+@article{li2026marl_discovery,
+  author        = {Li, Zun and Schultz, John and Hennes, Daniel and Lanctot, Marc},
+  title         = {Discovering Multiagent Learning Algorithms with Large Language Models},
+  year          = {2026},
+  month         = feb,
+  eprint        = {2602.16928},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2602.16928},
+  note          = {Google DeepMind}
+}
+
+@inproceedings{sorensen2024pluralistic,
+  author        = {Sorensen, Taylor and Moore, Jared and Fisher, Jillian R. and Gordon, Mitchell L. and Mireshghallah, Niloofar and Rytting, Christopher Michael and Ye, Andre and Jiang, Liwei and Lu, Ximing and Dziri, Nouha and Althoff, Tim and Choi, Yejin},
+  title         = {A Roadmap to Pluralistic Alignment},
+  booktitle     = {Proceedings of the 41st International Conference on Machine Learning (ICML)},
+  year          = {2024},
+  eprint        = {2402.05070},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2402.05070}
+}
+
+% =============================================================================
+% Classical Foundations
+% =============================================================================
+
+@article{coase1937nature,
+  author  = {Coase, Ronald H.},
+  title   = {The Nature of the Firm},
+  journal = {Economica},
+  series  = {New Series},
+  volume  = {4},
+  number  = {16},
+  pages   = {386--405},
+  year    = {1937}
+}
+
+@article{hayek1945knowledge,
+  author  = {Hayek, Friedrich A.},
+  title   = {The Use of Knowledge in Society},
+  journal = {American Economic Review},
+  volume  = {35},
+  number  = {4},
+  pages   = {519--530},
+  year    = {1945}
+}
+
+@article{ringelmann1913,
+  author  = {Ringelmann, Maximilien},
+  title   = {Recherches sur les moteurs anim{\'e}s: Travail de l'homme},
+  journal = {Annales de l'Institut National Agronomique},
+  series  = {2nd series},
+  volume  = {12},
+  pages   = {1--40},
+  year    = {1913}
+}
+
+@book{minsky1986society,
+  author    = {Minsky, Marvin},
+  title     = {The Society of Mind},
+  publisher = {Simon and Schuster},
+  address   = {New York},
+  year      = {1986}
+}
+
+@book{ostrom1990governing,
+  author    = {Ostrom, Elinor},
+  title     = {Governing the Commons: The Evolution of Institutions for Collective Action},
+  publisher = {Cambridge University Press},
+  address   = {Cambridge},
+  year      = {1990}
+}
+
+@article{ostrom2010beyond,
+  author  = {Ostrom, Elinor},
+  title   = {Beyond Markets and States: Polycentric Governance of Complex Economic Systems},
+  journal = {American Economic Review},
+  volume  = {100},
+  number  = {3},
+  pages   = {641--672},
+  year    = {2010}
+}
+
+@misc{wilensky1999netlogo,
+  author       = {Wilensky, Uri},
+  title        = {{NetLogo}},
+  year         = {1999},
+  howpublished = {Center for Connected Learning and Computer-Based Modeling, Northwestern University, Evanston, IL},
+  url          = {http://ccl.northwestern.edu/netlogo/}
+}
+
+% =============================================================================
+% Verified Additions (compass/verified_additions.bib): Contemporary Benchmarks
+% =============================================================================
+
+@article{hopkins2025factorio,
+  author        = {Hopkins, Jack and Bakler, Mart and Khan, Akbir},
+  title         = {Factorio Learning Environment},
+  year          = {2025},
+  month         = mar,
+  eprint        = {2503.09617},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2503.09617}
+}
+
+@article{sugiura2026coffeebench,
+  author        = {Sugiura, Issa and Hattori, Daichi and Araragi, Kazuo and Ogawa, Keita and Onose, Shota and Makino, Taro and Usuki, Teppei and Ishida, Takashi},
+  title         = {{CoffeeBench}: Benchmarking Long-Horizon {LLM} Agents in Heterogeneous Multi-Agent Economies},
+  year          = {2026},
+  month         = jun,
+  eprint        = {2606.16613},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2606.16613},
+  note          = {Sakana AI and KPMG AZSA LLC}
+}
+
+@article{khatua2026cooperbench,
+  author        = {Khatua, Arpandeep and Zhu, Hao and Tran, Peter and Prabhudesai, Arya and Sadrieh, Frederic and Lieberwirth, Johann K. and Yu, Xinkai and Fu, Yicheng and Ryan, Michael J. and Pei, Jiaxin and Yang, Diyi},
+  title         = {{CooperBench}: Why Coding Agents Cannot be Your Teammates Yet},
+  year          = {2026},
+  month         = jan,
+  eprint        = {2601.13295},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.SE},
+  url           = {https://arxiv.org/abs/2601.13295},
+  note          = {Stanford University and SAP Labs US}
+}
+
+@article{shi2026decentralized,
+  author        = {Shi, Haizhou and Bansal, Srijan and Liu, Zeyu and Pandit, Shrey and Zhao, Yiran and Li, Yang and Wang, Jiayu and Joty, Shafiq and Yavuz, Semih},
+  title         = {Decentralized Agent Swarms: How Do Agents Communicate and Coordinate?},
+  year          = {2026},
+  month         = dec,
+  eprint        = {2612.31265},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2612.31265},
+  note          = {Salesforce AI Research}
+}
+
+@inproceedings{schaeffer2023mirage,
+  author        = {Schaeffer, Rylan and Miranda, Brando and Koyejo, Sanmi},
+  title         = {Are Emergent Abilities of Large Language Models a Mirage?},
+  booktitle     = {Advances in Neural Information Processing Systems (NeurIPS)},
+  volume        = {36},
+  year          = {2023},
+  eprint        = {2304.15004},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2304.15004},
+  note          = {Oral presentation}
+}
+
+@article{tran2026equalbudget,
+  author        = {Tran, Dat and Kiela, Douwe},
+  title         = {Single-Agent {LLMs} Outperform Multi-Agent Systems on Multi-Hop Reasoning Under Equal Thinking Token Budgets},
+  year          = {2026},
+  month         = apr,
+  eprint        = {2604.02460},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2604.02460},
+  note          = {Stanford University}
+}
+
+@article{burnell2026agi_cognitive,
+  author        = {Burnell, Ryan and Yamamori, Yumeya and Firat, Orhan and Olszewska, Kate and Hughes-Fitt, Steph and Kelly, Oran and Galatzer-Levy, Isaac R. and Morris, Meredith Ringel and Dafoe, Allan and Snyder, Alison M. and Goodman, Noah D. and Botvinick, Matthew and Legg, Shane},
+  title         = {Measuring Progress Toward {AGI}: A Cognitive Framework},
+  year          = {2026},
+  month         = may,
+  eprint        = {2605.28405},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2605.28405},
+  note          = {Google DeepMind}
+}
+
+% =============================================================================
+% Verified Additions: Multi-Agent RL, Governance, Collective Intelligence, Failure
+% =============================================================================
+
+@inproceedings{foerster2018coma,
+  author    = {Foerster, Jakob N. and Farquhar, Gregory and Afouras, Triantafyllos and Nardelli, Nantas and Whiteson, Shimon},
+  title     = {Counterfactual Multi-Agent Policy Gradients},
+  booktitle = {Proceedings of the 32nd AAAI Conference on Artificial Intelligence (AAAI)},
+  pages     = {2974--2982},
+  year      = {2018},
+  url       = {https://ojs.aaai.org/index.php/AAAI/article/view/11794}
+}
+
+@article{wolpert2001optimal,
+  author  = {Wolpert, David H. and Tumer, Kagan},
+  title   = {Optimal Payoff Functions for Members of Collectives},
+  journal = {Advances in Complex Systems},
+  volume  = {4},
+  number  = {2--3},
+  pages   = {265--279},
+  year    = {2001}
+}
+
+@article{zheng2022aieconomist,
+  author  = {Zheng, Stephan and Trott, Alexander and Srinivasa, Sunil and Parkes, David C. and Socher, Richard},
+  title   = {The {AI} Economist: Taxation Policy Design via Two-Level Deep Multiagent Reinforcement Learning},
+  journal = {Science Advances},
+  volume  = {8},
+  number  = {18},
+  pages   = {eabk2607},
+  year    = {2022},
+  doi     = {10.1126/sciadv.abk2607}
+}
+
+@article{agapiou2022meltingpot,
+  author        = {Agapiou, John P. and Vezhnevets, Alexander Sasha and Du{\'e}{\~n}ez-Guzm{\'a}n, Edgar A. and Matyas, Jayd and Mao, Yiran and Sunehag, Peter and K{\"o}ster, Raphael and Madhushani, Udari and Kopparapu, Kavya and Comanescu, Ramona and Strouse, DJ and Johanson, Michael B. and Singh, Sukhdeep and Haas, Julia and Mordatch, Igor and Mobbs, Dean and Leibo, Joel Z.},
+  title         = {Melting Pot 2.0},
+  year          = {2022},
+  eprint        = {2211.13746},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2211.13746},
+  note          = {Google DeepMind}
+}
+
+@inproceedings{piatti2024govsim,
+  author        = {Piatti, Giorgio and Jin, Zhijing and Kleiman-Weiner, Max and Sch{\"o}lkopf, Bernhard and Sachan, Mrinmaya and Mihalcea, Rada},
+  title         = {Cooperate or Collapse: Emergence of Sustainable Cooperation in a Society of {LLM} Agents},
+  booktitle     = {Advances in Neural Information Processing Systems (NeurIPS)},
+  volume        = {37},
+  year          = {2024},
+  eprint        = {2404.16698},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2404.16698},
+  note          = {GovSim}
+}
+
+@inproceedings{cemri2025mast,
+  author        = {Cemri, Mert and Pan, Melissa Z. and Yang, Shuyi and Agrawal, Lakshya A. and Chopra, Bhavya and Tiwari, Rishabh and Keutzer, Kurt and Parameswaran, Aditya and Klein, Dan and Ramchandran, Kannan and Zaharia, Matei and Gonzalez, Joseph E. and Stoica, Ion},
+  title         = {Why Do Multi-Agent {LLM} Systems Fail?},
+  booktitle     = {Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track},
+  year          = {2025},
+  eprint        = {2503.13657},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.MA},
+  url           = {https://arxiv.org/abs/2503.13657},
+  note          = {MAST taxonomy and dataset; UC Berkeley}
+}
+
+@article{wang2023voyager,
+  author        = {Wang, Guanzhi and Xie, Yuqi and Jiang, Yunfan and Mandlekar, Ajay and Xiao, Chaowei and Zhu, Yuke and Fan, Linxi and Anandkumar, Anima},
+  title         = {Voyager: An Open-Ended Embodied Agent with Large Language Models},
+  year          = {2023},
+  eprint        = {2305.16291},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2305.16291}
+}
+
+% =============================================================================
+% Verified Additions: Software Engineering, Institutional Economics, Networks
+% =============================================================================
+
+@book{brooks1975mythical,
+  author    = {Brooks, Frederick P.},
+  title     = {The Mythical Man-Month: Essays on Software Engineering},
+  publisher = {Addison-Wesley},
+  address   = {Reading, MA},
+  year      = {1975}
+}
+
+@article{conway1968committees,
+  author  = {Conway, Melvin E.},
+  title   = {How Do Committees Invent?},
+  journal = {Datamation},
+  volume  = {14},
+  number  = {4},
+  pages   = {28--31},
+  year    = {1968}
+}
+
+@book{north1990institutions,
+  author    = {North, Douglass C.},
+  title     = {Institutions, Institutional Change and Economic Performance},
+  publisher = {Cambridge University Press},
+  address   = {Cambridge},
+  year      = {1990}
+}
+
+@article{woolley2010collective,
+  author  = {Woolley, Anita Williams and Chabris, Christopher F. and Pentland, Alex and Hashmi, Nada and Malone, Thomas W.},
+  title   = {Evidence for a Collective Intelligence Factor in the Performance of Human Groups},
+  journal = {Science},
+  volume  = {330},
+  number  = {6004},
+  pages   = {686--688},
+  year    = {2010},
+  doi     = {10.1126/science.1193147}
+}
+
+@article{kivela2014multilayer,
+  author  = {Kivel{\"a}, Mikko and Arenas, Alex and Barthelemy, Marc and Gleeson, James P. and Moreno, Yamir and Porter, Mason A.},
+  title   = {Multilayer Networks},
+  journal = {Journal of Complex Networks},
+  volume  = {2},
+  number  = {3},
+  pages   = {203--271},
+  year    = {2014},
+  doi     = {10.1093/comnet/cnu016}
+}

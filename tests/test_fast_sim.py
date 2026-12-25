@@ -165,3 +165,44 @@ def test_cross_seat_signals_while_loops_and_selectors_bit_exact():
 
     _assert_states_identical(st_f, st_c, sc_f, sc_c, stats_f, stats_c, "Cross-seat signals + loops")
     assert json.dumps(stats_f["events"], sort_keys=True) == json.dumps(stats_c["events"], sort_keys=True)
+
+
+def test_external_mark_shown_heavy_dm_inbox_parity():
+    """Regression test for `inbox_waiting` drift when callers invoke `eridu.engine.mark_shown` directly.
+
+    Sends direct messages exceeding `R.PENDING_INBOX` across consecutive days while marking them
+    shown via `eridu.engine.mark_shown(opened, ...)` (mirroring journal replay harnesses).
+    Without `sync_inbox_waiting`, `FastEngine` spuriously refuses later DMs as 'inbox full'.
+    """
+    seats = ["Agent-1", "Agent-2", "Agent-3"]
+    sw = dict(PRESETS["castle"])
+    init = E.new_state(seats, 101, days=15, switches=sw)
+    st_c = json.loads(json.dumps(init))
+    eng_f = FastEngine(json.loads(json.dumps(init)), collect_events=True)
+
+    for day in range(1, 16):
+        op_c = E.open_day(st_c)
+        op_f = eng_f.open_day()
+
+        # Mark all due queued messages as shown via canonical `E.mark_shown` on BOTH engines
+        for s in seats:
+            due_ids = [
+                mid for mid, m in op_c["messages"].items()
+                if m["delivery"].get(s) == "queued"
+                and (m["due"] == day if m["broadcast"] else m["due"] <= day)
+            ]
+            if due_ids:
+                shown = {"messages": due_ids, "posts": []}
+                E.mark_shown(op_c, s, day, shown)
+                E.mark_shown(op_f, s, day, shown)
+
+        # Agent-1 and Agent-3 flood Agent-2 with direct messages every day (> PENDING_INBOX cumulatively)
+        replies = {
+            "Agent-1": {"send": [{"to": "Agent-2", "text": f"d{day} msg a"}, {"to": "Agent-2", "text": f"d{day} msg b"}]},
+            "Agent-2": {"actions": [["build", "house"]] if day == 1 else []},
+            "Agent-3": {"send": [{"to": "Agent-2", "text": f"d{day} msg c"}, {"to": "Agent-2", "text": f"d{day} msg d"}]},
+        }
+        st_c, ev_c = E.resolve_day(op_c, replies)
+        st_f, ev_f = eng_f.resolve_day(replies)
+        assert json.dumps(st_f, sort_keys=True) == json.dumps(st_c, sort_keys=True), f"Day {day} state diverged"
+        assert json.dumps(ev_f, sort_keys=True) == json.dumps(ev_c, sort_keys=True), f"Day {day} events diverged"

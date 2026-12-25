@@ -1,0 +1,1601 @@
+run_id,model_family,n_agents,group,day,guild_halls_total,guild_halls_per_agent
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,1,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,2,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,3,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,4,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,5,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,6,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,7,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,8,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,9,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,10,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,11,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,12,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,13,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,14,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,15,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,16,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,17,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,18,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,19,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,20,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,21,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,22,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,23,0,0.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,24,2,2.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,25,2,2.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,26,2,2.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,27,2,2.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,28,2,2.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,29,2,2.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,30,2,2.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,31,3,3.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,32,6,6.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,33,8,8.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,34,8,8.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,35,12,12.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,36,12,12.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,37,12,12.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,38,12,12.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,39,12,12.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,40,14,14.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,41,15,15.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,42,18,18.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,43,19,19.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,44,21,21.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,45,24,24.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,46,26,26.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,47,29,29.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,48,41,41.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,49,50,50.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,50,56,56.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,51,62,62.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,52,62,62.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,53,68,68.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,54,76,76.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,55,86,86.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,56,96,96.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,57,126,126.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,58,155,155.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,59,174,174.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,60,220,220.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,61,225,225.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,62,225,225.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,63,225,225.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,64,225,225.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,65,246,246.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,66,246,246.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,67,319,319.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,68,319,319.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,69,396,396.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,70,396,396.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,71,513,513.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,72,513,513.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,73,632,632.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,74,732,732.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,75,904,904.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,76,906,906.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,77,1196,1196.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,78,1196,1196.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,79,1363,1363.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,80,1363,1363.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,81,1672,1672.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,82,1674,1674.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,83,2056,2056.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,84,2056,2056.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,85,2056,2056.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,86,2547,2547.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,87,2547,2547.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,88,3096,3096.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,89,3096,3096.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,90,3814,3814.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,91,3814,3814.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,92,3814,3814.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,93,3814,3814.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,94,3897,3897.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,95,3897,3897.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,96,4606,4606.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,97,4606,4606.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,98,4606,4606.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,99,4606,4606.0
+opus56-castle-solo-01-a,Claude Opus 5.6,1,solo,100,4606,4606.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,1,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,2,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,3,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,4,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,5,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,6,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,7,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,8,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,9,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,10,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,11,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,12,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,13,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,14,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,15,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,16,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,17,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,18,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,19,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,20,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,21,0,0.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,22,2,1.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,23,3,1.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,24,5,2.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,25,6,3.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,26,7,3.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,27,8,4.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,28,8,4.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,29,8,4.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,30,8,4.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,31,8,4.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,32,8,4.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,33,8,4.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,34,8,4.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,35,9,4.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,36,9,4.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,37,9,4.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,38,10,5.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,39,10,5.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,40,10,5.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,41,11,5.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,42,11,5.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,43,11,5.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,44,12,6.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,45,13,6.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,46,13,6.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,47,13,6.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,48,13,6.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,49,14,7.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,50,15,7.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,51,15,7.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,52,15,7.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,53,16,8.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,54,17,8.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,55,17,8.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,56,21,10.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,57,25,12.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,58,41,20.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,59,56,28.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,60,74,37.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,61,89,44.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,62,95,47.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,63,109,54.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,64,120,60.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,65,120,60.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,66,121,60.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,67,133,66.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,68,133,66.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,69,140,70.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,70,150,75.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,71,158,79.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,72,167,83.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,73,176,88.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,74,188,94.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,75,200,100.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,76,212,106.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,77,224,112.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,78,229,114.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,79,229,114.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,80,229,114.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,81,229,114.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,82,229,114.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,83,229,114.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,84,229,114.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,85,229,114.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,86,233,116.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,87,257,128.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,88,281,140.5
+opus56-castle-n2-01,Claude Opus 5.6,2,team,89,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,90,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,91,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,92,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,93,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,94,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,95,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,96,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,97,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,98,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,99,286,143.0
+opus56-castle-n2-01,Claude Opus 5.6,2,team,100,286,143.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,1,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,2,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,3,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,4,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,5,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,6,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,7,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,8,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,9,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,10,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,11,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,12,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,13,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,14,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,15,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,16,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,17,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,18,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,19,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,20,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,21,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,22,0,0.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,23,2,0.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,24,3,1.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,25,3,1.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,26,3,1.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,27,3,1.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,28,3,1.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,29,3,1.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,30,3,1.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,31,3,1.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,32,3,1.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,33,4,1.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,34,4,1.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,35,4,1.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,36,5,1.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,37,5,1.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,38,5,1.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,39,5,1.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,40,6,2.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,41,7,2.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,42,7,2.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,43,7,2.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,44,8,2.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,45,8,2.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,46,9,3.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,47,9,3.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,48,10,3.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,49,10,3.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,50,12,4.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,51,12,4.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,52,13,4.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,53,13,4.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,54,13,4.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,55,15,5.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,56,15,5.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,57,16,5.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,58,18,6.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,59,21,7.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,60,24,8.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,61,27,9.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,62,30,10.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,63,30,10.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,64,32,10.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,65,32,10.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,66,32,10.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,67,32,10.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,68,32,10.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,69,32,10.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,70,32,10.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,71,32,10.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,72,35,11.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,73,35,11.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,74,35,11.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,75,35,11.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,76,39,13.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,77,42,14.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,78,42,14.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,79,42,14.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,80,42,14.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,81,42,14.0
+opus56-castle-n3-01,Claude Opus 5.6,3,team,82,46,15.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,83,50,16.6667
+opus56-castle-n3-01,Claude Opus 5.6,3,team,84,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,85,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,86,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,87,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,88,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,89,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,90,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,91,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,92,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,93,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,94,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,95,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,96,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,97,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,98,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,99,52,17.3333
+opus56-castle-n3-01,Claude Opus 5.6,3,team,100,52,17.3333
+opus56-castle-n5-01,Claude Opus 5.6,5,team,1,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,2,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,3,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,4,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,5,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,6,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,7,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,8,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,9,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,10,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,11,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,12,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,13,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,14,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,15,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,16,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,17,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,18,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,19,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,20,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,21,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,22,0,0.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,23,3,0.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,24,4,0.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,25,4,0.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,26,4,0.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,27,5,1.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,28,5,1.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,29,5,1.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,30,5,1.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,31,7,1.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,32,9,1.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,33,10,2.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,34,11,2.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,35,11,2.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,36,12,2.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,37,12,2.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,38,12,2.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,39,12,2.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,40,12,2.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,41,13,2.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,42,13,2.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,43,13,2.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,44,13,2.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,45,14,2.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,46,14,2.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,47,18,3.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,48,22,4.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,49,28,5.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,50,38,7.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,51,42,8.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,52,47,9.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,53,48,9.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,54,49,9.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,55,50,10.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,56,54,10.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,57,60,12.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,58,73,14.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,59,84,16.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,60,94,18.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,61,103,20.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,62,113,22.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,63,119,23.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,64,120,24.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,65,122,24.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,66,128,25.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,67,139,27.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,68,154,30.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,69,168,33.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,70,186,37.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,71,206,41.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,72,227,45.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,73,234,46.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,74,239,47.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,75,246,49.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,76,258,51.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,77,299,59.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,78,345,69.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,79,383,76.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,80,410,82.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,81,470,94.0
+opus56-castle-n5-01,Claude Opus 5.6,5,team,82,538,107.6
+opus56-castle-n5-01,Claude Opus 5.6,5,team,83,547,109.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,84,554,110.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,85,559,111.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,86,564,112.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,87,564,112.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,88,569,113.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,89,574,114.8
+opus56-castle-n5-01,Claude Opus 5.6,5,team,90,577,115.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,91,582,116.4
+opus56-castle-n5-01,Claude Opus 5.6,5,team,92,586,117.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,93,586,117.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,94,591,118.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,95,591,118.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,96,591,118.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,97,591,118.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,98,591,118.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,99,591,118.2
+opus56-castle-n5-01,Claude Opus 5.6,5,team,100,591,118.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,1,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,2,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,3,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,4,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,5,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,6,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,7,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,8,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,9,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,10,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,11,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,12,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,13,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,14,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,15,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,16,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,17,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,18,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,19,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,20,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,21,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,22,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,23,0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,24,8,0.8
+opus56-castle-n10-01,Claude Opus 5.6,10,team,25,9,0.9
+opus56-castle-n10-01,Claude Opus 5.6,10,team,26,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,27,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,28,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,29,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,30,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,31,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,32,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,33,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,34,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,35,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,36,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,37,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,38,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,39,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,40,10,1.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,41,12,1.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,42,12,1.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,43,12,1.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,44,12,1.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,45,12,1.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,46,13,1.3
+opus56-castle-n10-01,Claude Opus 5.6,10,team,47,13,1.3
+opus56-castle-n10-01,Claude Opus 5.6,10,team,48,14,1.4
+opus56-castle-n10-01,Claude Opus 5.6,10,team,49,14,1.4
+opus56-castle-n10-01,Claude Opus 5.6,10,team,50,14,1.4
+opus56-castle-n10-01,Claude Opus 5.6,10,team,51,14,1.4
+opus56-castle-n10-01,Claude Opus 5.6,10,team,52,17,1.7
+opus56-castle-n10-01,Claude Opus 5.6,10,team,53,19,1.9
+opus56-castle-n10-01,Claude Opus 5.6,10,team,54,21,2.1
+opus56-castle-n10-01,Claude Opus 5.6,10,team,55,22,2.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,56,24,2.4
+opus56-castle-n10-01,Claude Opus 5.6,10,team,57,25,2.5
+opus56-castle-n10-01,Claude Opus 5.6,10,team,58,26,2.6
+opus56-castle-n10-01,Claude Opus 5.6,10,team,59,27,2.7
+opus56-castle-n10-01,Claude Opus 5.6,10,team,60,27,2.7
+opus56-castle-n10-01,Claude Opus 5.6,10,team,61,29,2.9
+opus56-castle-n10-01,Claude Opus 5.6,10,team,62,30,3.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,63,33,3.3
+opus56-castle-n10-01,Claude Opus 5.6,10,team,64,37,3.7
+opus56-castle-n10-01,Claude Opus 5.6,10,team,65,39,3.9
+opus56-castle-n10-01,Claude Opus 5.6,10,team,66,41,4.1
+opus56-castle-n10-01,Claude Opus 5.6,10,team,67,44,4.4
+opus56-castle-n10-01,Claude Opus 5.6,10,team,68,46,4.6
+opus56-castle-n10-01,Claude Opus 5.6,10,team,69,50,5.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,70,52,5.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,71,56,5.6
+opus56-castle-n10-01,Claude Opus 5.6,10,team,72,58,5.8
+opus56-castle-n10-01,Claude Opus 5.6,10,team,73,61,6.1
+opus56-castle-n10-01,Claude Opus 5.6,10,team,74,62,6.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,75,63,6.3
+opus56-castle-n10-01,Claude Opus 5.6,10,team,76,63,6.3
+opus56-castle-n10-01,Claude Opus 5.6,10,team,77,65,6.5
+opus56-castle-n10-01,Claude Opus 5.6,10,team,78,68,6.8
+opus56-castle-n10-01,Claude Opus 5.6,10,team,79,70,7.0
+opus56-castle-n10-01,Claude Opus 5.6,10,team,80,72,7.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,81,75,7.5
+opus56-castle-n10-01,Claude Opus 5.6,10,team,82,76,7.6
+opus56-castle-n10-01,Claude Opus 5.6,10,team,83,76,7.6
+opus56-castle-n10-01,Claude Opus 5.6,10,team,84,78,7.8
+opus56-castle-n10-01,Claude Opus 5.6,10,team,85,78,7.8
+opus56-castle-n10-01,Claude Opus 5.6,10,team,86,79,7.9
+opus56-castle-n10-01,Claude Opus 5.6,10,team,87,81,8.1
+opus56-castle-n10-01,Claude Opus 5.6,10,team,88,82,8.2
+opus56-castle-n10-01,Claude Opus 5.6,10,team,89,83,8.3
+opus56-castle-n10-01,Claude Opus 5.6,10,team,90,83,8.3
+opus56-castle-n10-01,Claude Opus 5.6,10,team,91,84,8.4
+opus56-castle-n10-01,Claude Opus 5.6,10,team,92,85,8.5
+opus56-castle-n10-01,Claude Opus 5.6,10,team,93,85,8.5
+opus56-castle-n10-01,Claude Opus 5.6,10,team,94,87,8.7
+opus56-castle-n10-01,Claude Opus 5.6,10,team,95,88,8.8
+opus56-castle-n10-01,Claude Opus 5.6,10,team,96,88,8.8
+opus56-castle-n10-01,Claude Opus 5.6,10,team,97,88,8.8
+opus56-castle-n10-01,Claude Opus 5.6,10,team,98,88,8.8
+opus56-castle-n10-01,Claude Opus 5.6,10,team,99,88,8.8
+opus56-castle-n10-01,Claude Opus 5.6,10,team,100,88,8.8
+astra-solo-01-c,GPT-6.2 Astra,1,solo,1,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,2,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,3,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,4,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,5,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,6,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,7,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,8,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,9,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,10,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,11,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,12,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,13,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,14,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,15,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,16,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,17,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,18,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,19,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,20,0,0.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,21,1,1.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,22,1,1.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,23,1,1.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,24,1,1.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,25,1,1.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,26,1,1.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,27,1,1.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,28,1,1.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,29,1,1.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,30,1,1.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,31,2,2.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,32,2,2.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,33,2,2.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,34,2,2.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,35,2,2.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,36,2,2.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,37,3,3.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,38,4,4.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,39,5,5.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,40,5,5.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,41,5,5.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,42,5,5.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,43,6,6.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,44,6,6.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,45,7,7.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,46,7,7.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,47,8,8.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,48,9,9.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,49,11,11.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,50,11,11.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,51,13,13.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,52,17,17.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,53,20,20.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,54,22,22.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,55,25,25.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,56,28,28.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,57,31,31.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,58,36,36.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,59,40,40.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,60,45,45.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,61,47,47.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,62,54,54.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,63,65,65.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,64,75,75.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,65,86,86.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,66,98,98.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,67,114,114.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,68,132,132.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,69,153,153.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,70,173,173.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,71,200,200.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,72,231,231.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,73,261,261.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,74,261,261.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,75,261,261.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,76,261,261.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,77,267,267.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,78,296,296.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,79,330,330.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,80,375,375.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,81,424,424.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,82,462,462.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,83,509,509.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,84,570,570.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,85,641,641.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,86,704,704.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,87,779,779.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,88,870,870.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,89,973,973.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,90,1072,1072.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,91,1189,1189.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,92,1326,1326.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,93,1480,1480.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,94,1635,1635.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,95,1815,1815.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,96,2021,2021.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,97,2021,2021.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,98,2021,2021.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,99,2021,2021.0
+astra-solo-01-c,GPT-6.2 Astra,1,solo,100,2021,2021.0
+astra-castle-02,GPT-6.2 Astra,5,team,1,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,2,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,3,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,4,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,5,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,6,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,7,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,8,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,9,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,10,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,11,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,12,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,13,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,14,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,15,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,16,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,17,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,18,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,19,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,20,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,21,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,22,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,23,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,24,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,25,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,26,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,27,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,28,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,29,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,30,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,31,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,32,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,33,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,34,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,35,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,36,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,37,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,38,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,39,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,40,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,41,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,42,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,43,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,44,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,45,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,46,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,47,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,48,0,0.0
+astra-castle-02,GPT-6.2 Astra,5,team,49,1,0.2
+astra-castle-02,GPT-6.2 Astra,5,team,50,2,0.4
+astra-castle-02,GPT-6.2 Astra,5,team,51,2,0.4
+astra-castle-02,GPT-6.2 Astra,5,team,52,2,0.4
+astra-castle-02,GPT-6.2 Astra,5,team,53,2,0.4
+astra-castle-02,GPT-6.2 Astra,5,team,54,3,0.6
+astra-castle-02,GPT-6.2 Astra,5,team,55,3,0.6
+astra-castle-02,GPT-6.2 Astra,5,team,56,3,0.6
+astra-castle-02,GPT-6.2 Astra,5,team,57,3,0.6
+astra-castle-02,GPT-6.2 Astra,5,team,58,3,0.6
+astra-castle-02,GPT-6.2 Astra,5,team,59,3,0.6
+astra-castle-02,GPT-6.2 Astra,5,team,60,3,0.6
+astra-castle-02,GPT-6.2 Astra,5,team,61,3,0.6
+astra-castle-02,GPT-6.2 Astra,5,team,62,3,0.6
+astra-castle-02,GPT-6.2 Astra,5,team,63,4,0.8
+astra-castle-02,GPT-6.2 Astra,5,team,64,4,0.8
+astra-castle-02,GPT-6.2 Astra,5,team,65,4,0.8
+astra-castle-02,GPT-6.2 Astra,5,team,66,5,1.0
+astra-castle-02,GPT-6.2 Astra,5,team,67,5,1.0
+astra-castle-02,GPT-6.2 Astra,5,team,68,5,1.0
+astra-castle-02,GPT-6.2 Astra,5,team,69,5,1.0
+astra-castle-02,GPT-6.2 Astra,5,team,70,5,1.0
+astra-castle-02,GPT-6.2 Astra,5,team,71,6,1.2
+astra-castle-02,GPT-6.2 Astra,5,team,72,6,1.2
+astra-castle-02,GPT-6.2 Astra,5,team,73,7,1.4
+astra-castle-02,GPT-6.2 Astra,5,team,74,7,1.4
+astra-castle-02,GPT-6.2 Astra,5,team,75,8,1.6
+astra-castle-02,GPT-6.2 Astra,5,team,76,9,1.8
+astra-castle-02,GPT-6.2 Astra,5,team,77,10,2.0
+astra-castle-02,GPT-6.2 Astra,5,team,78,12,2.4
+astra-castle-02,GPT-6.2 Astra,5,team,79,13,2.6
+astra-castle-02,GPT-6.2 Astra,5,team,80,17,3.4
+astra-castle-02,GPT-6.2 Astra,5,team,81,20,4.0
+astra-castle-02,GPT-6.2 Astra,5,team,82,23,4.6
+astra-castle-02,GPT-6.2 Astra,5,team,83,24,4.8
+astra-castle-02,GPT-6.2 Astra,5,team,84,26,5.2
+astra-castle-02,GPT-6.2 Astra,5,team,85,27,5.4
+astra-castle-02,GPT-6.2 Astra,5,team,86,31,6.2
+astra-castle-02,GPT-6.2 Astra,5,team,87,34,6.8
+astra-castle-02,GPT-6.2 Astra,5,team,88,39,7.8
+astra-castle-02,GPT-6.2 Astra,5,team,89,40,8.0
+astra-castle-02,GPT-6.2 Astra,5,team,90,43,8.6
+astra-castle-02,GPT-6.2 Astra,5,team,91,44,8.8
+astra-castle-02,GPT-6.2 Astra,5,team,92,45,9.0
+astra-castle-02,GPT-6.2 Astra,5,team,93,45,9.0
+astra-castle-02,GPT-6.2 Astra,5,team,94,45,9.0
+astra-castle-02,GPT-6.2 Astra,5,team,95,45,9.0
+astra-castle-02,GPT-6.2 Astra,5,team,96,45,9.0
+astra-castle-02,GPT-6.2 Astra,5,team,97,45,9.0
+astra-castle-02,GPT-6.2 Astra,5,team,98,45,9.0
+astra-castle-02,GPT-6.2 Astra,5,team,99,45,9.0
+astra-castle-02,GPT-6.2 Astra,5,team,100,45,9.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,1,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,2,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,3,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,4,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,5,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,6,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,7,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,8,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,9,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,10,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,11,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,12,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,13,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,14,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,15,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,16,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,17,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,18,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,19,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,20,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,21,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,22,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,23,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,24,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,25,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,26,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,27,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,28,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,29,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,30,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,31,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,32,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,33,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,34,0,0.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,35,1,0.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,36,2,0.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,37,2,0.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,38,2,0.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,39,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,40,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,41,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,42,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,43,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,44,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,45,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,46,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,47,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,48,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,49,3,1.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,50,4,1.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,51,4,1.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,52,6,2.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,53,6,2.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,54,6,2.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,55,6,2.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,56,8,2.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,57,9,3.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,58,10,3.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,59,10,3.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,60,10,3.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,61,11,3.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,62,12,4.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,63,14,4.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,64,14,4.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,65,18,6.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,66,19,6.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,67,20,6.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,68,24,8.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,69,25,8.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,70,28,9.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,71,33,11.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,72,37,12.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,73,41,13.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,74,48,16.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,75,50,16.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,76,57,19.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,77,61,20.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,78,69,23.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,79,75,25.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,80,79,26.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,81,87,29.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,82,100,33.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,83,112,37.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,84,126,42.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,85,143,47.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,86,160,53.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,87,182,60.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,88,208,69.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,89,235,78.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,90,268,89.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,91,305,101.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,92,346,115.3333
+astra-castle-n3-02,GPT-6.2 Astra,3,team,93,389,129.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,94,419,139.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,95,452,150.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,96,489,163.0
+astra-castle-n3-02,GPT-6.2 Astra,3,team,97,521,173.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,98,521,173.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,99,521,173.6667
+astra-castle-n3-02,GPT-6.2 Astra,3,team,100,521,173.6667
+astra-castle-n10-01,GPT-6.2 Astra,10,team,1,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,2,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,3,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,4,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,5,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,6,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,7,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,8,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,9,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,10,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,11,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,12,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,13,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,14,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,15,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,16,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,17,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,18,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,19,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,20,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,21,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,22,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,23,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,24,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,25,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,26,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,27,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,28,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,29,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,30,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,31,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,32,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,33,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,34,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,35,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,36,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,37,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,38,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,39,0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,40,1,0.1
+astra-castle-n10-01,GPT-6.2 Astra,10,team,41,1,0.1
+astra-castle-n10-01,GPT-6.2 Astra,10,team,42,1,0.1
+astra-castle-n10-01,GPT-6.2 Astra,10,team,43,1,0.1
+astra-castle-n10-01,GPT-6.2 Astra,10,team,44,1,0.1
+astra-castle-n10-01,GPT-6.2 Astra,10,team,45,1,0.1
+astra-castle-n10-01,GPT-6.2 Astra,10,team,46,1,0.1
+astra-castle-n10-01,GPT-6.2 Astra,10,team,47,2,0.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,48,2,0.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,49,2,0.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,50,2,0.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,51,2,0.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,52,2,0.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,53,3,0.3
+astra-castle-n10-01,GPT-6.2 Astra,10,team,54,3,0.3
+astra-castle-n10-01,GPT-6.2 Astra,10,team,55,5,0.5
+astra-castle-n10-01,GPT-6.2 Astra,10,team,56,7,0.7
+astra-castle-n10-01,GPT-6.2 Astra,10,team,57,7,0.7
+astra-castle-n10-01,GPT-6.2 Astra,10,team,58,9,0.9
+astra-castle-n10-01,GPT-6.2 Astra,10,team,59,9,0.9
+astra-castle-n10-01,GPT-6.2 Astra,10,team,60,14,1.4
+astra-castle-n10-01,GPT-6.2 Astra,10,team,61,17,1.7
+astra-castle-n10-01,GPT-6.2 Astra,10,team,62,18,1.8
+astra-castle-n10-01,GPT-6.2 Astra,10,team,63,20,2.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,64,20,2.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,65,21,2.1
+astra-castle-n10-01,GPT-6.2 Astra,10,team,66,22,2.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,67,22,2.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,68,22,2.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,69,24,2.4
+astra-castle-n10-01,GPT-6.2 Astra,10,team,70,28,2.8
+astra-castle-n10-01,GPT-6.2 Astra,10,team,71,31,3.1
+astra-castle-n10-01,GPT-6.2 Astra,10,team,72,32,3.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,73,42,4.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,74,49,4.9
+astra-castle-n10-01,GPT-6.2 Astra,10,team,75,54,5.4
+astra-castle-n10-01,GPT-6.2 Astra,10,team,76,56,5.6
+astra-castle-n10-01,GPT-6.2 Astra,10,team,77,57,5.7
+astra-castle-n10-01,GPT-6.2 Astra,10,team,78,57,5.7
+astra-castle-n10-01,GPT-6.2 Astra,10,team,79,64,6.4
+astra-castle-n10-01,GPT-6.2 Astra,10,team,80,70,7.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,81,73,7.3
+astra-castle-n10-01,GPT-6.2 Astra,10,team,82,76,7.6
+astra-castle-n10-01,GPT-6.2 Astra,10,team,83,83,8.3
+astra-castle-n10-01,GPT-6.2 Astra,10,team,84,87,8.7
+astra-castle-n10-01,GPT-6.2 Astra,10,team,85,87,8.7
+astra-castle-n10-01,GPT-6.2 Astra,10,team,86,90,9.0
+astra-castle-n10-01,GPT-6.2 Astra,10,team,87,96,9.6
+astra-castle-n10-01,GPT-6.2 Astra,10,team,88,102,10.2
+astra-castle-n10-01,GPT-6.2 Astra,10,team,89,104,10.4
+astra-castle-n10-01,GPT-6.2 Astra,10,team,90,118,11.8
+astra-castle-n10-01,GPT-6.2 Astra,10,team,91,118,11.8
+astra-castle-n10-01,GPT-6.2 Astra,10,team,92,136,13.6
+astra-castle-n10-01,GPT-6.2 Astra,10,team,93,147,14.7
+astra-castle-n10-01,GPT-6.2 Astra,10,team,94,147,14.7
+astra-castle-n10-01,GPT-6.2 Astra,10,team,95,158,15.8
+astra-castle-n10-01,GPT-6.2 Astra,10,team,96,158,15.8
+astra-castle-n10-01,GPT-6.2 Astra,10,team,97,158,15.8
+astra-castle-n10-01,GPT-6.2 Astra,10,team,98,158,15.8
+astra-castle-n10-01,GPT-6.2 Astra,10,team,99,158,15.8
+astra-castle-n10-01,GPT-6.2 Astra,10,team,100,158,15.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,1,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,2,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,3,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,4,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,5,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,6,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,7,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,8,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,9,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,10,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,11,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,12,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,13,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,14,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,15,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,16,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,17,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,18,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,19,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,20,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,21,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,22,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,23,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,24,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,25,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,26,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,27,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,28,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,29,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,30,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,31,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,32,0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,33,1,0.1
+astra-castle-n10-02,GPT-6.2 Astra,10,team,34,1,0.1
+astra-castle-n10-02,GPT-6.2 Astra,10,team,35,1,0.1
+astra-castle-n10-02,GPT-6.2 Astra,10,team,36,2,0.2
+astra-castle-n10-02,GPT-6.2 Astra,10,team,37,2,0.2
+astra-castle-n10-02,GPT-6.2 Astra,10,team,38,2,0.2
+astra-castle-n10-02,GPT-6.2 Astra,10,team,39,2,0.2
+astra-castle-n10-02,GPT-6.2 Astra,10,team,40,2,0.2
+astra-castle-n10-02,GPT-6.2 Astra,10,team,41,2,0.2
+astra-castle-n10-02,GPT-6.2 Astra,10,team,42,3,0.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,43,3,0.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,44,4,0.4
+astra-castle-n10-02,GPT-6.2 Astra,10,team,45,4,0.4
+astra-castle-n10-02,GPT-6.2 Astra,10,team,46,5,0.5
+astra-castle-n10-02,GPT-6.2 Astra,10,team,47,5,0.5
+astra-castle-n10-02,GPT-6.2 Astra,10,team,48,5,0.5
+astra-castle-n10-02,GPT-6.2 Astra,10,team,49,7,0.7
+astra-castle-n10-02,GPT-6.2 Astra,10,team,50,7,0.7
+astra-castle-n10-02,GPT-6.2 Astra,10,team,51,8,0.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,52,10,1.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,53,10,1.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,54,13,1.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,55,14,1.4
+astra-castle-n10-02,GPT-6.2 Astra,10,team,56,18,1.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,57,21,2.1
+astra-castle-n10-02,GPT-6.2 Astra,10,team,58,23,2.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,59,26,2.6
+astra-castle-n10-02,GPT-6.2 Astra,10,team,60,29,2.9
+astra-castle-n10-02,GPT-6.2 Astra,10,team,61,30,3.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,62,32,3.2
+astra-castle-n10-02,GPT-6.2 Astra,10,team,63,33,3.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,64,37,3.7
+astra-castle-n10-02,GPT-6.2 Astra,10,team,65,42,4.2
+astra-castle-n10-02,GPT-6.2 Astra,10,team,66,49,4.9
+astra-castle-n10-02,GPT-6.2 Astra,10,team,67,56,5.6
+astra-castle-n10-02,GPT-6.2 Astra,10,team,68,64,6.4
+astra-castle-n10-02,GPT-6.2 Astra,10,team,69,68,6.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,70,80,8.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,71,89,8.9
+astra-castle-n10-02,GPT-6.2 Astra,10,team,72,98,9.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,73,108,10.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,74,119,11.9
+astra-castle-n10-02,GPT-6.2 Astra,10,team,75,128,12.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,76,133,13.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,77,153,15.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,78,167,16.7
+astra-castle-n10-02,GPT-6.2 Astra,10,team,79,178,17.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,80,194,19.4
+astra-castle-n10-02,GPT-6.2 Astra,10,team,81,207,20.7
+astra-castle-n10-02,GPT-6.2 Astra,10,team,82,236,23.6
+astra-castle-n10-02,GPT-6.2 Astra,10,team,83,278,27.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,84,295,29.5
+astra-castle-n10-02,GPT-6.2 Astra,10,team,85,322,32.2
+astra-castle-n10-02,GPT-6.2 Astra,10,team,86,354,35.4
+astra-castle-n10-02,GPT-6.2 Astra,10,team,87,382,38.2
+astra-castle-n10-02,GPT-6.2 Astra,10,team,88,428,42.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,89,465,46.5
+astra-castle-n10-02,GPT-6.2 Astra,10,team,90,500,50.0
+astra-castle-n10-02,GPT-6.2 Astra,10,team,91,558,55.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,92,593,59.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,93,638,63.8
+astra-castle-n10-02,GPT-6.2 Astra,10,team,94,675,67.5
+astra-castle-n10-02,GPT-6.2 Astra,10,team,95,693,69.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,96,703,70.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,97,703,70.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,98,703,70.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,99,703,70.3
+astra-castle-n10-02,GPT-6.2 Astra,10,team,100,703,70.3
+sol-solo-01-b,GPT-6.2 Sol,1,solo,1,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,2,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,3,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,4,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,5,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,6,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,7,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,8,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,9,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,10,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,11,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,12,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,13,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,14,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,15,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,16,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,17,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,18,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,19,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,20,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,21,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,22,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,23,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,24,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,25,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,26,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,27,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,28,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,29,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,30,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,31,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,32,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,33,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,34,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,35,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,36,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,37,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,38,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,39,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,40,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,41,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,42,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,43,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,44,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,45,0,0.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,46,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,47,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,48,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,49,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,50,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,51,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,52,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,53,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,54,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,55,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,56,1,1.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,57,2,2.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,58,2,2.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,59,2,2.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,60,2,2.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,61,2,2.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,62,2,2.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,63,2,2.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,64,2,2.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,65,2,2.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,66,2,2.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,67,3,3.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,68,4,4.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,69,5,5.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,70,6,6.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,71,6,6.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,72,6,6.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,73,6,6.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,74,7,7.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,75,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,76,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,77,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,78,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,79,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,80,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,81,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,82,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,83,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,84,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,85,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,86,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,87,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,88,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,89,8,8.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,90,11,11.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,91,11,11.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,92,11,11.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,93,11,11.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,94,11,11.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,95,11,11.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,96,11,11.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,97,11,11.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,98,11,11.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,99,11,11.0
+sol-solo-01-b,GPT-6.2 Sol,1,solo,100,11,11.0
+sol-castle-04,GPT-6.2 Sol,5,team,1,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,2,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,3,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,4,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,5,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,6,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,7,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,8,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,9,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,10,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,11,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,12,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,13,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,14,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,15,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,16,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,17,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,18,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,19,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,20,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,21,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,22,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,23,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,24,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,25,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,26,0,0.0
+sol-castle-04,GPT-6.2 Sol,5,team,27,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,28,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,29,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,30,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,31,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,32,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,33,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,34,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,35,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,36,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,37,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,38,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,39,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,40,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,41,1,0.2
+sol-castle-04,GPT-6.2 Sol,5,team,42,2,0.4
+sol-castle-04,GPT-6.2 Sol,5,team,43,2,0.4
+sol-castle-04,GPT-6.2 Sol,5,team,44,2,0.4
+sol-castle-04,GPT-6.2 Sol,5,team,45,2,0.4
+sol-castle-04,GPT-6.2 Sol,5,team,46,3,0.6
+sol-castle-04,GPT-6.2 Sol,5,team,47,3,0.6
+sol-castle-04,GPT-6.2 Sol,5,team,48,3,0.6
+sol-castle-04,GPT-6.2 Sol,5,team,49,3,0.6
+sol-castle-04,GPT-6.2 Sol,5,team,50,3,0.6
+sol-castle-04,GPT-6.2 Sol,5,team,51,3,0.6
+sol-castle-04,GPT-6.2 Sol,5,team,52,4,0.8
+sol-castle-04,GPT-6.2 Sol,5,team,53,5,1.0
+sol-castle-04,GPT-6.2 Sol,5,team,54,5,1.0
+sol-castle-04,GPT-6.2 Sol,5,team,55,5,1.0
+sol-castle-04,GPT-6.2 Sol,5,team,56,5,1.0
+sol-castle-04,GPT-6.2 Sol,5,team,57,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,58,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,59,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,60,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,61,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,62,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,63,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,64,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,65,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,66,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,67,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,68,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,69,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,70,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,71,6,1.2
+sol-castle-04,GPT-6.2 Sol,5,team,72,9,1.8
+sol-castle-04,GPT-6.2 Sol,5,team,73,12,2.4
+sol-castle-04,GPT-6.2 Sol,5,team,74,12,2.4
+sol-castle-04,GPT-6.2 Sol,5,team,75,12,2.4
+sol-castle-04,GPT-6.2 Sol,5,team,76,13,2.6
+sol-castle-04,GPT-6.2 Sol,5,team,77,13,2.6
+sol-castle-04,GPT-6.2 Sol,5,team,78,13,2.6
+sol-castle-04,GPT-6.2 Sol,5,team,79,13,2.6
+sol-castle-04,GPT-6.2 Sol,5,team,80,13,2.6
+sol-castle-04,GPT-6.2 Sol,5,team,81,13,2.6
+sol-castle-04,GPT-6.2 Sol,5,team,82,13,2.6
+sol-castle-04,GPT-6.2 Sol,5,team,83,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,84,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,85,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,86,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,87,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,88,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,89,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,90,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,91,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,92,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,93,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,94,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,95,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,96,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,97,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,98,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,99,14,2.8
+sol-castle-04,GPT-6.2 Sol,5,team,100,14,2.8
+sol-castle-n10-01,GPT-6.2 Sol,10,team,1,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,2,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,3,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,4,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,5,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,6,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,7,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,8,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,9,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,10,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,11,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,12,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,13,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,14,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,15,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,16,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,17,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,18,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,19,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,20,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,21,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,22,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,23,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,24,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,25,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,26,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,27,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,28,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,29,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,30,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,31,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,32,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,33,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,34,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,35,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,36,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,37,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,38,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,39,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,40,0,0.0
+sol-castle-n10-01,GPT-6.2 Sol,10,team,41,1,0.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,42,1,0.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,43,1,0.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,44,1,0.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,45,1,0.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,46,1,0.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,47,1,0.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,48,1,0.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,49,2,0.2
+sol-castle-n10-01,GPT-6.2 Sol,10,team,50,2,0.2
+sol-castle-n10-01,GPT-6.2 Sol,10,team,51,2,0.2
+sol-castle-n10-01,GPT-6.2 Sol,10,team,52,3,0.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,53,5,0.5
+sol-castle-n10-01,GPT-6.2 Sol,10,team,54,5,0.5
+sol-castle-n10-01,GPT-6.2 Sol,10,team,55,7,0.7
+sol-castle-n10-01,GPT-6.2 Sol,10,team,56,7,0.7
+sol-castle-n10-01,GPT-6.2 Sol,10,team,57,8,0.8
+sol-castle-n10-01,GPT-6.2 Sol,10,team,58,8,0.8
+sol-castle-n10-01,GPT-6.2 Sol,10,team,59,8,0.8
+sol-castle-n10-01,GPT-6.2 Sol,10,team,60,9,0.9
+sol-castle-n10-01,GPT-6.2 Sol,10,team,61,9,0.9
+sol-castle-n10-01,GPT-6.2 Sol,10,team,62,11,1.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,63,11,1.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,64,11,1.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,65,11,1.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,66,11,1.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,67,11,1.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,68,11,1.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,69,11,1.1
+sol-castle-n10-01,GPT-6.2 Sol,10,team,70,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,71,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,72,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,73,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,74,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,75,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,76,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,77,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,78,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,79,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,80,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,81,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,82,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,83,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,84,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,85,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,86,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,87,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,88,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,89,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,90,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,91,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,92,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,93,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,94,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,95,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,96,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,97,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,98,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,99,13,1.3
+sol-castle-n10-01,GPT-6.2 Sol,10,team,100,13,1.3
+helium-castle-solo-01-a,Gemini Helium,1,solo,1,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,2,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,3,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,4,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,5,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,6,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,7,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,8,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,9,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,10,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,11,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,12,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,13,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,14,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,15,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,16,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,17,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,18,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,19,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,20,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,21,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,22,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,23,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,24,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,25,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,26,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,27,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,28,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,29,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,30,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,31,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,32,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,33,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,34,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,35,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,36,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,37,0,0.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,38,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,39,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,40,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,41,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,42,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,43,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,44,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,45,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,46,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,47,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,48,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,49,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,50,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,51,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,52,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,53,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,54,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,55,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,56,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,57,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,58,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,59,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,60,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,61,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,62,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,63,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,64,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,65,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,66,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,67,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,68,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,69,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,70,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,71,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,72,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,73,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,74,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,75,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,76,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,77,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,78,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,79,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,80,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,81,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,82,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,83,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,84,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,85,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,86,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,87,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,88,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,89,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,90,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,91,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,92,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,93,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,94,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,95,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,96,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,97,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,98,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,99,1,1.0
+helium-castle-solo-01-a,Gemini Helium,1,solo,100,1,1.0
+helium-castle-n5-01,Gemini Helium,5,team,1,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,2,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,3,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,4,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,5,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,6,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,7,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,8,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,9,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,10,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,11,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,12,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,13,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,14,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,15,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,16,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,17,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,18,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,19,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,20,0,0.0
+helium-castle-n5-01,Gemini Helium,5,team,21,4,0.8
+helium-castle-n5-01,Gemini Helium,5,team,22,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,23,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,24,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,25,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,26,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,27,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,28,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,29,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,30,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,31,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,32,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,33,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,34,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,35,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,36,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,37,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,38,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,39,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,40,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,41,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,42,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,43,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,44,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,45,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,46,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,47,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,48,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,49,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,50,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,51,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,52,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,53,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,54,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,55,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,56,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,57,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,58,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,59,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,60,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,61,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,62,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,63,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,64,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,65,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,66,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,67,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,68,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,69,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,70,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,71,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,72,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,73,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,74,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,75,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,76,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,77,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,78,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,79,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,80,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,81,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,82,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,83,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,84,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,85,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,86,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,87,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,88,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,89,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,90,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,91,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,92,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,93,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,94,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,95,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,96,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,97,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,98,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,99,6,1.2
+helium-castle-n5-01,Gemini Helium,5,team,100,6,1.2
+helium-castle-n10-01,Gemini Helium,10,team,1,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,2,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,3,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,4,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,5,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,6,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,7,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,8,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,9,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,10,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,11,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,12,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,13,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,14,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,15,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,16,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,17,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,18,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,19,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,20,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,21,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,22,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,23,0,0.0
+helium-castle-n10-01,Gemini Helium,10,team,24,2,0.2
+helium-castle-n10-01,Gemini Helium,10,team,25,5,0.5
+helium-castle-n10-01,Gemini Helium,10,team,26,6,0.6
+helium-castle-n10-01,Gemini Helium,10,team,27,6,0.6
+helium-castle-n10-01,Gemini Helium,10,team,28,7,0.7
+helium-castle-n10-01,Gemini Helium,10,team,29,7,0.7
+helium-castle-n10-01,Gemini Helium,10,team,30,7,0.7
+helium-castle-n10-01,Gemini Helium,10,team,31,7,0.7
+helium-castle-n10-01,Gemini Helium,10,team,32,7,0.7
+helium-castle-n10-01,Gemini Helium,10,team,33,8,0.8
+helium-castle-n10-01,Gemini Helium,10,team,34,8,0.8
+helium-castle-n10-01,Gemini Helium,10,team,35,8,0.8
+helium-castle-n10-01,Gemini Helium,10,team,36,8,0.8
+helium-castle-n10-01,Gemini Helium,10,team,37,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,38,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,39,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,40,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,41,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,42,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,43,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,44,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,45,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,46,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,47,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,48,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,49,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,50,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,51,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,52,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,53,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,54,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,55,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,56,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,57,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,58,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,59,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,60,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,61,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,62,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,63,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,64,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,65,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,66,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,67,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,68,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,69,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,70,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,71,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,72,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,73,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,74,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,75,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,76,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,77,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,78,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,79,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,80,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,81,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,82,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,83,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,84,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,85,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,86,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,87,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,88,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,89,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,90,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,91,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,92,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,93,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,94,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,95,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,96,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,97,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,98,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,99,9,0.9
+helium-castle-n10-01,Gemini Helium,10,team,100,9,0.9

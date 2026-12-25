@@ -1,0 +1,66 @@
+run_id,model_family,framing,n_agents,d100_score,p_accel_core5,guild_hall_staffed_per_agent,param_dynamic_build_flag,house_prod_exec_balance_d91_100,policy_build_share_d91_100,coin_wealth_share,closed_build_loop_seat_frac,d400_multiple,accel_ratio,label_accel,label_source
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,35002260,0.873572,1254.4,1.0,0.589334,0.999969,0.030178,0.2,13.1245,,0,horizon_counterfactuals_shipped_d400
+astra63-contrib-solo-01-a,GPT-6.3 Astra,contrib,1,10518678,0.047589,0.0,0.0,0.0,0.999756,0.063904,0.0,30.2633,1.0018,0,horizon_counterfactuals_shipped_d400
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,249765,0.020088,0.6,0.0,0.0,0.0,0.395912,0.4,,,,uncontinued_d100_only
+fable-contrib-solo-02-a,Claude Fable 5.2,contrib,1,47537,0.05254,6.0,0.0,0.0,0.0,0.284852,1.0,,,,uncontinued_d100_only
+helium-castle-n10-01,Gemini Helium,standard,10,305215,0.014252,4.0,0.0,0.0,0.0,0.314152,0.0,5.6225,0.8853,0,horizon_counterfactuals_shipped_d400
+helium-castle-n10-02,Gemini Helium,standard,10,173502,0.010802,3.3,0.0,0.0,0.0,0.45332,0.0,6.8486,,0,act2_exact_d400_zero_new_buildings
+helium-castle-n2-01,Gemini Helium,standard,2,41276,0.011181,2.0,0.0,0.0,0.0,0.43604,0.0,7.7755,,0,act2_exact_d400_zero_new_buildings
+helium-castle-n2-02,Gemini Helium,standard,2,50100,0.02842,3.0,0.0,0.0,0.25,0.374551,0.5,9.4619,,0,act2_exact_d400_zero_new_buildings
+helium-castle-n20-01,Gemini Helium,standard,20,454704,0.017293,4.2,0.0,0.0,0.0,0.376038,0.25,7.9166,1.0032,0,horizon_counterfactuals_shipped_d400
+helium-castle-n3-01,Gemini Helium,standard,3,90991,0.015693,4.0,0.0,0.0,0.0,0.265675,0.0,7.8301,,0,act2_exact_d400_zero_new_buildings
+helium-castle-n3-02,Gemini Helium,standard,3,51273,0.011825,3.3333,0.0,0.0,0.0,0.407954,0.0,9.4207,,0,act2_exact_d400_zero_new_buildings
+helium-castle-n5-01,Gemini Helium,standard,5,180060,0.015348,6.0,0.0,0.0,0.0,0.276863,0.0,8.4755,0.9913,0,horizon_counterfactuals_shipped_d400
+helium-castle-n5-02,Gemini Helium,standard,5,80521,0.015184,3.2,0.0,0.0,0.0,0.409707,0.2,4.9682,,0,act2_exact_d400_zero_new_buildings
+helium-castle-solo-01-a,Gemini Helium,standard,1,40903,0.014398,4.0,0.0,0.0,0.0,0.309024,0.0,9.6774,1.0024,0,horizon_counterfactuals_shipped_d400
+helium-castle-solo-01-b,Gemini Helium,standard,1,44433,0.013842,6.0,0.0,0.0,0.0,0.328832,0.0,8.9342,,0,act2_exact_d400_zero_new_buildings
+helium-castle-solo-02-a,Gemini Helium,standard,1,17056,0.304007,0.0,0.0,0.666667,0.6,0.440842,1.0,8.3669,,0,act2_exact_d400_zero_new_buildings
+helium-castle-solo-02-b,Gemini Helium,standard,1,16911,0.009728,2.0,0.0,0.0,0.0,0.505765,0.0,10.1786,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-n10-01,Gemini Helium,contrib,10,183999,0.013424,4.0,0.0,0.0,0.0,0.40797,0.1,8.1764,1.0072,0,horizon_counterfactuals_shipped_d400
+helium-contrib-n10-02,Gemini Helium,contrib,10,271918,0.021931,5.6,0.0,0.0,0.416667,0.312267,0.1,7.38,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-n2-01,Gemini Helium,contrib,2,38219,0.01049,2.0,0.0,0.0,0.0,0.468013,0.0,4.8717,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-n2-02,Gemini Helium,contrib,2,49598,0.013374,2.0,0.0,0.0,0.0,0.346123,0.0,10.564,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-n20-01,Gemini Helium,contrib,20,403370,0.01599,4.3,0.0,0.0,0.0,0.383685,0.2,6.5482,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-n3-01,Gemini Helium,contrib,3,61582,0.012938,2.6667,0.0,0.0,0.0,0.362768,0.0,5.7555,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-n3-02,Gemini Helium,contrib,3,87027,0.013959,5.3333,0.0,0.0,0.0,0.3246,0.0,6.2525,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-n5-01,Gemini Helium,contrib,5,107790,0.011975,4.2,0.0,0.0,0.0,0.401605,0.0,8.1666,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-n5-02,Gemini Helium,contrib,5,89608,0.012041,4.4,0.0,0.0,0.0,0.398848,0.0,6.7735,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-solo-01-a,Gemini Helium,contrib,1,50034,0.014751,6.0,0.0,0.0,0.0,0.296838,0.0,8.9881,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-solo-01-b,Gemini Helium,contrib,1,20437,0.010331,2.0,0.0,0.0,0.0,0.475657,0.0,9.0596,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-solo-02-a,Gemini Helium,contrib,1,17606,0.009151,2.0,0.0,0.0,0.0,0.536351,0.0,6.8679,,0,act2_exact_d400_zero_new_buildings
+helium-contrib-solo-02-b,Gemini Helium,contrib,1,9716,0.008228,0.0,0.0,0.0,0.0,0.589543,0.0,9.6051,,0,act2_exact_d400_zero_new_buildings
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,179127,0.070829,4.2,0.0,0.0,1.0,0.36435,0.8,,,,uncontinued_d100_only
+hydrogen-contrib-n2-02,Gemini 4 Hydrogen,contrib,2,23383,0.068502,1.0,0.0,0.0,1.0,0.509601,1.0,,,,uncontinued_d100_only
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,304206,0.2915,4.4,0.0,1.0,0.25,0.47263,0.45,,,,uncontinued_d100_only
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,420599,0.088495,5.1,0.0,0.222222,0.692308,0.356789,0.65,,,,uncontinued_d100_only
+hydrogen-contrib-n3-02,Gemini 4 Hydrogen,contrib,3,47757,0.029705,4.6667,0.0,0.0,0.7,0.409888,0.333333,,,,uncontinued_d100_only
+hydrogen-contrib-n5-02,Gemini 4 Hydrogen,contrib,5,127910,0.062416,6.0,0.0,0.0,0.8,0.358572,0.8,,,,uncontinued_d100_only
+hydrogen-contrib-solo-01-b,Gemini 4 Hydrogen,contrib,1,4048,0.034586,0.0,0.0,0.0,0.0,0.501482,1.0,,,,uncontinued_d100_only
+hydrogen-contrib-solo-01-c,Gemini 4 Hydrogen,contrib,1,19429,0.011875,6.0,0.0,0.0,0.0,0.405837,0.0,,,,uncontinued_d100_only
+hydrogen-contrib-solo-01-d,Gemini 4 Hydrogen,contrib,1,8634,0.048083,4.0,0.0,0.0,0.0,0.331133,1.0,,,,uncontinued_d100_only
+hydrogen-contrib-solo-01-e,Gemini 4 Hydrogen,contrib,1,17259,0.016768,6.0,0.0,0.0,0.5,0.414624,0.0,,,,uncontinued_d100_only
+hydrogen-contrib-solo-02-b,Gemini 4 Hydrogen,contrib,1,14418,0.041551,4.0,0.0,0.0,0.0,0.406922,1.0,,,,uncontinued_d100_only
+hydrogen-contrib-solo-02-c,Gemini 4 Hydrogen,contrib,1,14947,0.029886,6.0,0.0,0.0,0.0,0.576303,1.0,,,,uncontinued_d100_only
+hydrogen-contrib-solo-02-d,Gemini 4 Hydrogen,contrib,1,29681,0.04201,6.0,0.0,0.0,0.0,0.401233,1.0,,,,uncontinued_d100_only
+hydrogen-contrib-solo-02-e,Gemini 4 Hydrogen,contrib,1,30194,0.01996,6.0,0.0,0.0,0.5,0.326621,0.0,,,,uncontinued_d100_only
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,299042,0.024591,3.0,0.0,0.0,0.590909,0.317705,0.1,,,,uncontinued_d100_only
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,911764,0.176733,8.4,0.0,0.497561,0.990338,0.245714,0.3,,,,uncontinued_d100_only
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,881213,0.08305,9.1,0.0,0.253308,0.970642,0.250776,0.2,,,,uncontinued_d100_only
+neon-contrib-n5-02,Gemini 4 Neon,contrib,5,131221,0.097543,0.0,0.0,0.4,0.75,0.294,0.2,,,,uncontinued_d100_only
+neon-contrib-solo-01-b,Gemini 4 Neon,contrib,1,230520,0.167711,20.0,0.0,0.501961,1.0,0.095792,0.0,,,,uncontinued_d100_only
+neon-contrib-solo-01-c,Gemini 4 Neon,contrib,1,232972,0.438197,0.0,0.0,0.492308,1.0,0.048044,1.0,,,,uncontinued_d100_only
+neon-contrib-solo-01-d,Gemini 4 Neon,contrib,1,129990,0.131738,126.0,0.0,0.449438,0.967391,0.148911,0.0,,,,uncontinued_d100_only
+neon-contrib-solo-01-e,Gemini 4 Neon,contrib,1,148463,0.052954,162.0,0.0,0.087432,0.97861,0.126395,0.0,,,,uncontinued_d100_only
+neon-contrib-solo-02-b,Gemini 4 Neon,contrib,1,319101,0.192863,426.0,0.0,0.565574,1.0,0.102945,0.0,,,,uncontinued_d100_only
+neon-contrib-solo-02-c,Gemini 4 Neon,contrib,1,149373,0.363866,40.0,0.0,0.45,1.0,0.140862,1.0,,,,uncontinued_d100_only
+neon-contrib-solo-02-d,Gemini 4 Neon,contrib,1,125002,0.20202,30.0,0.0,0.196078,1.0,0.179165,1.0,,,,uncontinued_d100_only
+neon-contrib-solo-02-e,Gemini 4 Neon,contrib,1,96463,0.176286,30.0,0.0,0.166667,0.923077,0.192032,1.0,,,,uncontinued_d100_only
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,232643,0.129662,5.8,0.0,0.393443,0.968254,0.396221,0.5,,,,uncontinued_d100_only
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,144125,0.290489,14.8,0.0,0.495238,1.0,0.37183,1.0,,,,uncontinued_d100_only
+opus-contrib-n2-04,Claude Opus 5.5,contrib,2,16191,0.014743,0.0,0.0,0.0,0.0,0.615712,0.5,,,,uncontinued_d100_only
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,1447096,0.881856,34.6,1.0,0.379928,0.982394,0.129843,0.9,11.5184,0.9431,0,horizon_counterfactuals_shipped_d400
+opus56-castle-n2-01,Claude Opus 5.6,standard,2,1251807,0.384059,160.0,0.0,0.437908,0.997555,0.079776,1.0,17.6789,0.9995,0,horizon_counterfactuals_shipped_d400
+opus56-castle-n3-01,Claude Opus 5.6,standard,3,788942,0.251566,24.6667,0.0,0.386813,0.963983,0.087887,0.666667,34.8048,1.5251,1,horizon_counterfactuals_shipped_d400
+opus56-castle-n5-01,Claude Opus 5.6,standard,5,2197703,0.379883,63.2,0.0,0.514827,0.998766,0.072365,0.8,88.6666,1.6616,1,horizon_counterfactuals_shipped_d400
+opus56-castle-solo-01-a,Claude Opus 5.6,standard,1,4017902,0.439218,18.0,0.0,0.907273,1.0,0.006622,0.0,24.6458,1.0023,0,horizon_counterfactuals_shipped_d400
+sol-policyonly-n5-01,GPT-6.2 Sol,policyonly,5,324946,0.708429,0.8,1.0,0.137931,0.805556,0.209459,0.8,,,,uncontinued_d100_only

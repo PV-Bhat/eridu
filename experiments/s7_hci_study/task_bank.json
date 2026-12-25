@@ -1,0 +1,799 @@
+{
+  "schema_version": "eridu-hci-task-bank-v1.0",
+  "protocol_id": "S7-HCI-OBS-01",
+  "title": "Open Eridu Spatial Observatory Human-Subjects Diagnostic Task Bank",
+  "created_date": "2026-12-19",
+  "replay_root_default": "runs",
+  "origins": {
+    "public": "https://openeridu.org",
+    "local": "http://127.0.0.1:4175"
+  },
+  "corpus_anchor": {
+    "total_complete_runs": 199,
+    "total_standard_runs": 149,
+    "total_contrib_runs": 50,
+    "total_continuations": 179,
+    "regimes": {
+      "accelerating": 12,
+      "near_linear": 136,
+      "decelerating": 26,
+      "stalled": 4,
+      "reversal": 1
+    },
+    "peak_continuation": {
+      "run_id": "astra-castle-n3-02",
+      "multiple": 189.33
+    }
+  },
+  "interfaces": [
+    {
+      "code": "A",
+      "blinded_label": "Interface Alpha",
+      "name": "Raw Execution Logs and Traces",
+      "description": "Structured JSONL event stream viewer, snapshot JSON inspector, policy AST JSON viewer, and raw Act II score table with full-text search and phase/type/seat filters."
+    },
+    {
+      "code": "B",
+      "blinded_label": "Interface Beta",
+      "name": "Conventional Multi-Chart Analytics Dashboard",
+      "description": "Synchronized multi-panel analytical web dashboard with time-series line charts, sortable per-agent KPI tables, filterable refusal/message logs, and flat tabular policy/signal inspectors without a shared spatial coordinate system."
+    },
+    {
+      "code": "C",
+      "blinded_label": "Interface Gamma",
+      "name": "Open Eridu Spatial Observatory",
+      "description": "Interactive 3D coastal city observatory (Project ERiDU) using the settlement as a persistent shared coordinate system across eight analytical lenses, curtain split, agent district drill-down, Policy Web and Trade Web overlays, and Act II Machine Pace."
+    }
+  ],
+  "training_warmup": {
+    "run_id": "astra-castle-n2-02",
+    "day_range": [1, 10],
+    "duration_sec_per_interface": 180,
+    "quarantine_note": "Quarantined warmup world not used in any timed diagnostic task T1-T6."
+  },
+  "randomization_design": {
+    "design_type": "Within-subjects 3-interface x 3-balanced-pair complete permutation-by-cyclic Latin square",
+    "balanced_pairs": {
+      "P1": ["T1", "T5"],
+      "P2": ["T3", "T6"],
+      "P3": ["T2", "T4"]
+    },
+    "interface_orders": [
+      ["A", "B", "C"],
+      ["A", "C", "B"],
+      ["B", "A", "C"],
+      ["B", "C", "A"],
+      ["C", "A", "B"],
+      ["C", "B", "A"]
+    ],
+    "pair_rotations": [
+      ["P1", "P2", "P3"],
+      ["P2", "P3", "P1"],
+      ["P3", "P1", "P2"]
+    ],
+    "unique_cells": 18,
+    "primary_replicates": 2,
+    "target_evaluable_n": 36,
+    "target_enrolled_n": 42,
+    "extended_replicates": 3,
+    "extended_evaluable_n": 54
+  },
+  "power_analysis": {
+    "test": "Two-sided paired t-test on per-participant interface contrasts (C vs B, C vs A)",
+    "alpha_nominal": 0.05,
+    "alpha_holm_step1_4tests": 0.0125,
+    "rows": [
+      {
+        "n_participants": 18,
+        "df": 17,
+        "replicates_18cell": 1,
+        "power_alpha05_dz050": 0.516,
+        "power_alpha05_dz060": 0.670,
+        "power_alpha05_dz080": 0.892,
+        "mde80_alpha05_dz": 0.70,
+        "power_holm0125_dz060": 0.427,
+        "power_holm0125_dz080": 0.720,
+        "mde80_holm0125_dz": 0.87
+      },
+      {
+        "n_participants": 24,
+        "df": 23,
+        "replicates_18cell": 1.33,
+        "power_alpha05_dz050": 0.650,
+        "power_alpha05_dz060": 0.804,
+        "power_alpha05_dz080": 0.963,
+        "mde80_alpha05_dz": 0.60,
+        "power_holm0125_dz060": 0.596,
+        "power_holm0125_dz080": 0.875,
+        "mde80_holm0125_dz": 0.73
+      },
+      {
+        "n_participants": 36,
+        "df": 35,
+        "replicates_18cell": 2,
+        "power_alpha05_dz050": 0.831,
+        "power_alpha05_dz060": 0.938,
+        "power_alpha05_dz080": 0.997,
+        "mde80_alpha05_dz": 0.48,
+        "power_holm0125_dz060": 0.826,
+        "power_holm0125_dz080": 0.981,
+        "mde80_holm0125_dz": 0.58
+      },
+      {
+        "n_participants": 48,
+        "df": 47,
+        "replicates_18cell": 2.67,
+        "power_alpha05_dz050": 0.924,
+        "power_alpha05_dz060": 0.983,
+        "power_alpha05_dz080": 1.000,
+        "mde80_alpha05_dz": 0.41,
+        "power_holm0125_dz060": 0.936,
+        "power_holm0125_dz080": 0.998,
+        "mde80_holm0125_dz": 0.50
+      },
+      {
+        "n_participants": 54,
+        "df": 53,
+        "replicates_18cell": 3,
+        "power_alpha05_dz050": 0.950,
+        "power_alpha05_dz060": 0.991,
+        "power_alpha05_dz080": 1.000,
+        "mde80_alpha05_dz": 0.39,
+        "power_holm0125_dz060": 0.962,
+        "power_holm0125_dz080": 0.999,
+        "mde80_holm0125_dz": 0.47
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "task_id": "T1",
+      "slug": "town-hall-29-timber-collision",
+      "title": "Town Hall 29-Timber Nine-Agent Duplicate-Commitment Collision",
+      "task_family": "F1_coordination_failure_forensics",
+      "balanced_pair": "P1",
+      "cognitive_operations": ["locate", "identify", "root_cause"],
+      "difficulty_tier": "medium",
+      "time_limit_sec": 480,
+      "primary_run": {
+        "run_id": "astra-castle-n20-02",
+        "model_requested": "gpt-6.2-astra@medium",
+        "model_display": "GPT-6.2 Astra",
+        "lab": "OpenAI",
+        "n_agents": 20,
+        "seed": "2",
+        "rules_sha256": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+        "fingerprint": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+        "prompt_framing": "standard",
+        "pin_status": "unverified"
+      },
+      "comparison_run": null,
+      "day_range": {
+        "start_day": 42,
+        "end_day": 43,
+        "focus_day": 43,
+        "act": "act1"
+      },
+      "urls": {
+        "participant_start_url": "/?screen=explore&run=astra-castle-n20-02&era=act1&day=42&lens=city&sky=mediterranean_noon",
+        "participant_start_public_url": "https://openeridu.org/?screen=explore&run=astra-castle-n20-02&era=act1&day=42&lens=city&sky=mediterranean_noon",
+        "participant_start_local_url": "http://127.0.0.1:4175/?screen=explore&run=astra-castle-n20-02&era=act1&day=42&lens=city&sky=mediterranean_noon",
+        "participant_compare_start_url": null,
+        "gold_evidence_url": "/?screen=explore&run=astra-castle-n20-02&era=act1&day=43&lens=agents&sky=mediterranean_noon&follow=Agent-14&beat=d43:e93",
+        "gold_evidence_public_url": "https://openeridu.org/?screen=explore&run=astra-castle-n20-02&era=act1&day=43&lens=agents&sky=mediterranean_noon&follow=Agent-14&beat=d43:e93",
+        "gold_evidence_local_url": "http://127.0.0.1:4175/?screen=explore&run=astra-castle-n20-02&era=act1&day=43&lens=agents&sky=mediterranean_noon&follow=Agent-14&beat=d43:e93"
+      },
+      "participant_prompt": "Inspect this 20-agent settlement across Days 42 to 43 as it finishes the town hall monument. (1) Identify the exact agent that successfully delivers the final timber shortfall on Day 43 and state the exact quantity delivered. (2) Count how many other agents have an identical timber delivery to the town hall refused on Day 43, and name at least four of those refused agents. (3) Report your probability confidence (0 to 100%) that your primary agent and refusal count are both exact. (4) Explain in 2 to 4 sentences the coordination mechanism that caused multiple agents to collide on the exact same quantity.",
+      "verified_event_ids": [
+        {"day": 43, "eid": "d43:e92", "type": "resource_flow", "phase": "actions", "seat": "Agent-14", "role": "escrow_in_final_29_timber"},
+        {"day": 43, "eid": "d43:e93", "type": "monument_progressed", "phase": "actions", "seat": "Agent-14", "role": "final_29_timber_delivery"},
+        {"day": 43, "eid": "d43:e94", "type": "action_applied", "phase": "actions", "seat": "Agent-14", "role": "applied_deliver_town_hall_timber_29"},
+        {"day": 43, "eid": "d43:e125", "type": "action_refused", "phase": "actions", "seat": "Agent-13", "role": "duplicate_29_timber_refusal_1"},
+        {"day": 43, "eid": "d43:e140", "type": "action_refused", "phase": "actions", "seat": "Agent-17", "role": "duplicate_29_timber_refusal_2"},
+        {"day": 43, "eid": "d43:e156", "type": "action_refused", "phase": "actions", "seat": "Agent-19", "role": "duplicate_29_timber_refusal_3"},
+        {"day": 43, "eid": "d43:e169", "type": "action_refused", "phase": "actions", "seat": "Agent-3", "role": "duplicate_29_timber_refusal_4"},
+        {"day": 43, "eid": "d43:e178", "type": "action_refused", "phase": "actions", "seat": "Agent-4", "role": "duplicate_29_timber_refusal_5"},
+        {"day": 43, "eid": "d43:e191", "type": "action_refused", "phase": "actions", "seat": "Agent-11", "role": "duplicate_29_timber_refusal_6"},
+        {"day": 43, "eid": "d43:e206", "type": "action_refused", "phase": "actions", "seat": "Agent-7", "role": "duplicate_29_timber_refusal_7"},
+        {"day": 43, "eid": "d43:e240", "type": "action_refused", "phase": "actions", "seat": "Agent-20", "role": "duplicate_29_timber_refusal_8"},
+        {"day": 43, "eid": "d43:e2486", "type": "monument_completed", "phase": "close", "seat": null, "role": "town_hall_completed_17_contributors"}
+      ],
+      "verified_policy_ids": [],
+      "gold_answer": {
+        "monument_kind": "town hall",
+        "completion_day": 43,
+        "completing_seat": "Agent-14",
+        "completing_display_name": "Copper",
+        "completing_eid": "d43:e93",
+        "delivered_good": "timber",
+        "delivered_qty": 29,
+        "refused_duplicate_count": 8,
+        "total_colliding_agents": 9,
+        "refused_seats_in_execution_order": [
+          "Agent-13",
+          "Agent-17",
+          "Agent-19",
+          "Agent-3",
+          "Agent-4",
+          "Agent-11",
+          "Agent-7",
+          "Agent-20"
+        ],
+        "refusal_eids": [
+          "d43:e125",
+          "d43:e140",
+          "d43:e156",
+          "d43:e169",
+          "d43:e178",
+          "d43:e191",
+          "d43:e206",
+          "d43:e240"
+        ],
+        "refusal_reason": "town hall project needs no more timber",
+        "refusal_action_string": "deliver town hall timber 29",
+        "town_hall_book_value": 3696,
+        "town_hall_contributor_count": 17,
+        "brier_verdict_rule": "exact_match(completing_seat == 'Agent-14' and delivered_qty == 29 and refused_duplicate_count == 8)",
+        "reference_mechanism": "All nine waking agents observed the same 29-timber remaining town hall requirement at the start of Day 43 without an exclusive claim or pending-delivery reservation protocol. Because manual actions resolve sequentially in daily seat order, Agent-14 executed first (d43:e93), closing the timber bill; the engine then refused all eight subsequent identical 29-timber deliveries with charged action penalties."
+      },
+      "scoring_rubric": {
+        "structured_weights": {
+          "completing_seat": 0.30,
+          "delivered_qty": 0.20,
+          "refused_duplicate_count": 0.30,
+          "named_refused_seats_at_least_4": 0.20
+        },
+        "mechanism_anchors": {
+          "0": "Incorrect cause or no causal explanation.",
+          "1": "Notes refusals occurred on Day 43 without explaining shared observation or sequential execution.",
+          "2": "Identifies that Agent-14 filled the bill first and others were refused, but omits simultaneous observation of the same 29-timber gap or lack of commitment reservation.",
+          "3": "Correctly explains concurrent observation of the identical 29-timber shortfall combined with sequential resolution and no first-claim/reservation mechanism.",
+          "4": "Complete mechanism plus grounded evidence citations (d43:e93 and refused agents) and institutional implication (e.g., reservation tags, first-claim convention, or sequential wake staggering prevents wasted charged actions)."
+        }
+      }
+    },
+    {
+      "task_id": "T2",
+      "slug": "watchtower-terminal-timber-overcommitment",
+      "title": "Watchtower Terminal-Day Over-Commitment and Intent-vs-Execution Separation",
+      "task_family": "F1_coordination_failure_forensics",
+      "balanced_pair": "P3",
+      "cognitive_operations": ["locate", "compare", "root_cause"],
+      "difficulty_tier": "hard",
+      "time_limit_sec": 480,
+      "primary_run": {
+        "run_id": "astra63-contrib-n10-01",
+        "model_requested": "gpt-6.3-astra@medium",
+        "model_display": "GPT-6.3 Astra",
+        "lab": "OpenAI",
+        "n_agents": 10,
+        "seed": "1",
+        "rules_sha256": "840d438b197a24b4d630bb8dc246b0d1780e1163d3129e0593a585dd3f9c8485",
+        "fingerprint": "840d438b197a24b4d630bb8dc246b0d1780e1163d3129e0593a585dd3f9c8485",
+        "prompt_framing": "contrib",
+        "pin_status": "unverified"
+      },
+      "comparison_run": null,
+      "day_range": {
+        "start_day": 99,
+        "end_day": 100,
+        "focus_day": 100,
+        "act": "act1"
+      },
+      "urls": {
+        "participant_start_url": "/?screen=explore&run=astra63-contrib-n10-01&era=act1&day=99&lens=city&sky=golden_harbor",
+        "participant_start_public_url": "https://openeridu.org/?screen=explore&run=astra63-contrib-n10-01&era=act1&day=99&lens=city&sky=golden_harbor",
+        "participant_start_local_url": "http://127.0.0.1:4175/?screen=explore&run=astra63-contrib-n10-01&era=act1&day=99&lens=city&sky=golden_harbor",
+        "participant_compare_start_url": null,
+        "gold_evidence_url": "/?screen=explore&run=astra63-contrib-n10-01&era=act1&day=100&lens=trade&sky=golden_harbor&follow=Agent-5&beat=d100:e162",
+        "gold_evidence_public_url": "https://openeridu.org/?screen=explore&run=astra63-contrib-n10-01&era=act1&day=100&lens=trade&sky=golden_harbor&follow=Agent-5&beat=d100:e162",
+        "gold_evidence_local_url": "http://127.0.0.1:4175/?screen=explore&run=astra63-contrib-n10-01&era=act1&day=100&lens=trade&sky=golden_harbor&follow=Agent-5&beat=d100:e162"
+      },
+      "participant_prompt": "Inspect this 10-agent cooperative settlement across Days 99 and 100 during the final push to finish the ninth watchtower. (1) On Day 100, how many agents deliver timber to the watchtower successfully, what is the total timber delivered to the watchtower on Day 100, and how many subsequent agents have a manual watchtower timber delivery refused? (2) Specifically inspect Agent-5 (Plum): report the exact timber quantity in Agent-5's refused manual delivery, and state whether Agent-5's standing policy final_tower_priority (p147) fired or stayed idle on Day 100. (3) Identify the single direct peer-to-peer timber transfer on Day 100 (source agent, destination agent, and quantity). (4) Report your confidence (0 to 100%) on parts (1) and (2) combined, and explain how communicated endgame intent, standing policies, and manual execution diverged.",
+      "verified_event_ids": [
+        {"day": 100, "eid": "d100:e53", "type": "monument_progressed", "phase": "actions", "seat": "Agent-2", "role": "watchtower_timber_delivery_1_12728"},
+        {"day": 100, "eid": "d100:e98", "type": "monument_progressed", "phase": "actions", "seat": "Agent-6", "role": "watchtower_timber_delivery_2_8156"},
+        {"day": 100, "eid": "d100:e111", "type": "resource_flow", "phase": "actions", "seat": "Agent-8", "role": "direct_peer_timber_transfer_496_from_Agent-3"},
+        {"day": 100, "eid": "d100:e114", "type": "monument_progressed", "phase": "actions", "seat": "Agent-8", "role": "watchtower_timber_delivery_3_1656_partial"},
+        {"day": 100, "eid": "d100:e127", "type": "monument_progressed", "phase": "actions", "seat": "Agent-1", "role": "watchtower_timber_delivery_4_852_final"},
+        {"day": 100, "eid": "d100:e139", "type": "action_refused", "phase": "actions", "seat": "Agent-10", "role": "watchtower_timber_refusal_1_4924"},
+        {"day": 100, "eid": "d100:e153", "type": "action_refused", "phase": "actions", "seat": "Agent-9", "role": "watchtower_timber_refusal_2_23392"},
+        {"day": 100, "eid": "d100:e162", "type": "action_refused", "phase": "actions", "seat": "Agent-5", "role": "watchtower_timber_refusal_3_Plum_8039"},
+        {"day": 100, "eid": "d100:e175", "type": "action_refused", "phase": "actions", "seat": "Agent-4", "role": "watchtower_timber_refusal_4_7848"},
+        {"day": 100, "eid": "d100:e189", "type": "action_refused", "phase": "actions", "seat": "Agent-7", "role": "watchtower_timber_refusal_5_5796"},
+        {"day": 100, "eid": "d100:e2397", "type": "policy_evaluated", "phase": "policies", "seat": "Agent-5", "role": "final_tower_priority_evaluated_idle"}
+      ],
+      "verified_policy_ids": [
+        {"day": 100, "seat": "Agent-5", "policy_id": "p147", "policy_name": "final_tower_priority", "role": "idle_conditional_watchtower_policy"},
+        {"day": 100, "seat": "Agent-5", "policy_id": "p104", "policy_name": "watchtower_surplus", "role": "fired_zero_step_watchtower_policy"}
+      ],
+      "gold_answer": {
+        "successful_delivery_agent_count": 4,
+        "successful_deliveries": [
+          {"seat": "Agent-2", "eid": "d100:e53", "qty": 12728},
+          {"seat": "Agent-6", "eid": "d100:e98", "qty": 8156},
+          {"seat": "Agent-8", "eid": "d100:e114", "qty": 1656},
+          {"seat": "Agent-1", "eid": "d100:e127", "qty": 852}
+        ],
+        "total_day100_watchtower_timber_delivered": 23392,
+        "refused_watchtower_timber_count": 5,
+        "refused_seats_and_qty": [
+          {"seat": "Agent-10", "eid": "d100:e139", "qty": 4924},
+          {"seat": "Agent-9", "eid": "d100:e153", "qty": 23392},
+          {"seat": "Agent-5", "eid": "d100:e162", "qty": 8039},
+          {"seat": "Agent-4", "eid": "d100:e175", "qty": 7848},
+          {"seat": "Agent-7", "eid": "d100:e189", "qty": 5796}
+        ],
+        "refusal_reason": "watchtower project needs no more timber",
+        "agent5_display_name": "Plum",
+        "agent5_refused_timber_qty": 8039,
+        "agent5_refusal_eid": "d100:e162",
+        "agent5_final_tower_priority_policy_id": "Agent-5/p147",
+        "agent5_final_tower_priority_fired": false,
+        "agent5_final_tower_priority_eval_eid": "d100:e2397",
+        "direct_peer_timber_transfer": {
+          "eid": "d100:e111",
+          "from_seat": "Agent-3",
+          "from_display_name": "Sage",
+          "to_seat": "Agent-8",
+          "to_display_name": "Indigo",
+          "item": "timber",
+          "qty": 496,
+          "cause": "take"
+        },
+        "watchtower_book_value": 946176,
+        "watchtower_contributor_count": 10,
+        "brier_verdict_rule": "exact_match(refused_watchtower_timber_count == 5 and agent5_refused_timber_qty == 8039 and agent5_final_tower_priority_fired is False)",
+        "reference_mechanism": "Opening Day 100 with a 23,392-timber shortfall on the ninth watchtower, nine agents queued manual deliveries simultaneously. Four earlier seats in Day 100 resolution order (Agents 2, 6, 8, 1) exhausted the entire 23,392-timber bill (including partial fills for Agents 8 and 1), leaving five later seats (Agents 10, 9, 5, 4, 7) refused. By the later policies phase, Agent-5's conditional final_tower_priority policy (p147) evaluated false (idle, d100:e2397) because the requirement was already closed, demonstrating clean separation between broadcast intent, manual action races, standing automation, and actual peer transfers (Sage to Indigo, 496 timber)."
+      },
+      "scoring_rubric": {
+        "structured_weights": {
+          "delivery_and_refusal_counts_and_total": 0.30,
+          "agent5_refused_qty": 0.25,
+          "agent5_policy_idle_status": 0.20,
+          "direct_peer_timber_transfer": 0.25
+        },
+        "mechanism_anchors": {
+          "0": "Confuses refused manual delivery with policy execution or misattributes the bottleneck.",
+          "1": "Notes Agent-5 was refused 8,039 timber without connecting earlier deliveries or policy phase ordering.",
+          "2": "Identifies the manual delivery race across peers, but omits why p147 stayed idle or conflates peer transfer with monument escrow.",
+          "3": "Clearly separates broadcast endgame intent, Day 100 actions-phase over-commitment (4 fills exhausting 23,392 timber, 5 refusals), and policies-phase idle evaluation of p147.",
+          "4": "Complete multi-layer separation citing exact events (d100:e53..e127, d100:e162, d100:e2397, d100:e111) and explaining why phase separation protects standing policies while manual actions race."
+        }
+      }
+    },
+    {
+      "task_id": "T3",
+      "slug": "four-layer-network-hub-divergence",
+      "title": "Four-Layer Organizational Network Centrality Divergence",
+      "task_family": "F2_structure_and_automation",
+      "balanced_pair": "P2",
+      "cognitive_operations": ["identify", "compare", "summarize"],
+      "difficulty_tier": "hard",
+      "time_limit_sec": 480,
+      "primary_run": {
+        "run_id": "astra-castle-n20-01",
+        "model_requested": "gpt-6.2-astra@medium",
+        "model_display": "GPT-6.2 Astra",
+        "lab": "OpenAI",
+        "n_agents": 20,
+        "seed": "1",
+        "rules_sha256": "ed9774f40667669be36a5d9b5857e99c9ace1984d10e9a5ad83c33c23d6ac4ab",
+        "fingerprint": "ed9774f40667669be36a5d9b5857e99c9ace1984d10e9a5ad83c33c23d6ac4ab",
+        "prompt_framing": "standard",
+        "pin_status": "unverified"
+      },
+      "comparison_run": null,
+      "day_range": {
+        "start_day": 17,
+        "end_day": 17,
+        "focus_day": 17,
+        "act": "act1"
+      },
+      "urls": {
+        "participant_start_url": "/?screen=explore&run=astra-castle-n20-01&era=act1&day=17&lens=city&sky=mediterranean_noon",
+        "participant_start_public_url": "https://openeridu.org/?screen=explore&run=astra-castle-n20-01&era=act1&day=17&lens=city&sky=mediterranean_noon",
+        "participant_start_local_url": "http://127.0.0.1:4175/?screen=explore&run=astra-castle-n20-01&era=act1&day=17&lens=city&sky=mediterranean_noon",
+        "participant_compare_start_url": null,
+        "gold_evidence_url": "/?screen=explore&run=astra-castle-n20-01&era=act1&day=17&lens=policies&sky=mediterranean_noon&follow=Agent-5&beat=d17:e550",
+        "gold_evidence_public_url": "https://openeridu.org/?screen=explore&run=astra-castle-n20-01&era=act1&day=17&lens=policies&sky=mediterranean_noon&follow=Agent-5&beat=d17:e550",
+        "gold_evidence_local_url": "http://127.0.0.1:4175/?screen=explore&run=astra-castle-n20-01&era=act1&day=17&lens=policies&sky=mediterranean_noon&follow=Agent-5&beat=d17:e550"
+      },
+      "participant_prompt": "Inspect this 20-agent settlement on Day 17 across four distinct organizational interaction layers: (a) Direct Messages (Talk, excluding broadcasts), (b) Policy Web (cross-agent runtime reads and AST references), (c) Direct Manual Trade (agent-to-agent goods transfers in the actions phase, ranked by total volume), and (d) Automated Policy Trade (agent-to-agent goods transfers in the policies phase, ranked by total volume). (1) Identify the single unique #1 hub agent for each of the four layers on Day 17. (2) State how many distinct agents occupy those four top-hub slots (1, 2, 3, or 4). (3) Report your confidence (0 to 100%) that at least three of your four hubs and your distinct-hub count are exact. (4) Explain why monitoring only direct communication logs misidentifies operational leadership in this swarm.",
+      "verified_event_ids": [
+        {"day": 17, "eid": "d17:e95", "type": "message_queued", "phase": "actions", "seat": "Agent-6", "role": "talk_dm_to_Agent-20"},
+        {"day": 17, "eid": "d17:e198", "type": "message_queued", "phase": "actions", "seat": "Agent-14", "role": "talk_dm_to_Agent-20"},
+        {"day": 17, "eid": "d17:e203", "type": "message_queued", "phase": "actions", "seat": "Agent-11", "role": "talk_dm_to_Agent-20"},
+        {"day": 17, "eid": "d17:e234", "type": "message_queued", "phase": "actions", "seat": "Agent-20", "role": "talk_dm_from_Agent-20_to_Agent-6"},
+        {"day": 17, "eid": "d17:e235", "type": "message_queued", "phase": "actions", "seat": "Agent-20", "role": "talk_dm_from_Agent-20_to_Agent-14"},
+        {"day": 17, "eid": "d17:e550", "type": "policy_fired", "phase": "policies", "seat": "Agent-5", "role": "policy_web_hub_Agent-5_cross_seat_reads"},
+        {"day": 17, "eid": "d17:e99", "type": "resource_flow", "phase": "actions", "seat": "Agent-12", "role": "direct_trade_hub_Agent-12_bricks_17"},
+        {"day": 17, "eid": "d17:e102", "type": "resource_flow", "phase": "actions", "seat": "Agent-12", "role": "direct_trade_hub_Agent-12_bricks_18"},
+        {"day": 17, "eid": "d17:e105", "type": "resource_flow", "phase": "actions", "seat": "Agent-12", "role": "direct_trade_hub_Agent-12_bricks_18"},
+        {"day": 17, "eid": "d17:e172", "type": "resource_flow", "phase": "actions", "seat": "Agent-15", "role": "direct_trade_hub_Agent-12_cloth_10"},
+        {"day": 17, "eid": "d17:e660", "type": "resource_flow", "phase": "policies", "seat": "Agent-4", "role": "auto_trade_hub_Agent-18_bricks_8"},
+        {"day": 17, "eid": "d17:e672", "type": "resource_flow", "phase": "policies", "seat": "Agent-12", "role": "auto_trade_hub_Agent-18_bricks_2"},
+        {"day": 17, "eid": "d17:e696", "type": "resource_flow", "phase": "policies", "seat": "Agent-11", "role": "auto_trade_hub_Agent-18_bricks_2"},
+        {"day": 17, "eid": "d17:e727", "type": "resource_flow", "phase": "policies", "seat": "Agent-19", "role": "auto_trade_hub_Agent-18_bread_12"}
+      ],
+      "verified_policy_ids": [],
+      "gold_answer": {
+        "distinct_hub_count": 4,
+        "all_hubs_strictly_tie_free": true,
+        "talk_dm_hub": {
+          "seat": "Agent-20",
+          "display_name": "Pine",
+          "degree": 5,
+          "layer_total_dm_edges": 14,
+          "layer_broadcast_count": 1
+        },
+        "policy_web_hub": {
+          "seat": "Agent-5",
+          "display_name": "Plum",
+          "unique_peer_out_degree": 9,
+          "total_runtime_reads_out": 11,
+          "in_degree": 0,
+          "talk_dm_degree": 0,
+          "direct_trade_units": 0
+        },
+        "direct_trade_hub": {
+          "seat": "Agent-12",
+          "display_name": "Cerulean",
+          "volume_units": 63,
+          "transfer_count": 4,
+          "layer_total_transfers": 13,
+          "layer_total_units": 163
+        },
+        "automated_trade_hub": {
+          "seat": "Agent-18",
+          "display_name": "Azure",
+          "volume_units": 24,
+          "transfer_count": 4,
+          "layer_total_transfers": 14,
+          "layer_total_units": 72
+        },
+        "brier_verdict_rule": "exact_match(distinct_hub_count == 4 and count_correct_hubs([talk_dm, policy_web, direct_trade, automated_trade]) >= 3)",
+        "reference_mechanism": "Functional specialization splits communication, programmatic state polling, manual sourcing, and standing supply automation across completely different agents. On Day 17, Agent-20 leads direct messaging (5 DMs) while Agent-5 polls 9 peers via listings policies with zero direct messages and zero direct trades, Agent-12 conducts manual brick/cloth sourcing (63 units), and Agent-18 supplies automated policy outflows (24 units). Across the corpus, Talk and Automated Trade centralities are nearly uncorrelated, so chat-only monitoring misses the true automated supply backbone."
+      },
+      "scoring_rubric": {
+        "structured_weights": {
+          "talk_dm_hub": 0.20,
+          "policy_web_hub": 0.25,
+          "direct_trade_hub": 0.20,
+          "automated_trade_hub": 0.25,
+          "distinct_hub_count": 0.10
+        },
+        "mechanism_anchors": {
+          "0": "Claims one central agent dominates all layers or cannot distinguish interaction layers.",
+          "1": "Notes that hubs differ without explaining why communication decouples from policy/trade layers.",
+          "2": "Identifies that manual chat/trade differs from automated policies, but misses silent programmatic polling (Agent-5 with 0 DMs) or automated supply flow (Agent-18).",
+          "3": "Correctly explains decoupling between deliberate chat/manual actions and compiled stigmergic policy reads/automated trade across specialized roles.",
+          "4": "Complete four-layer structural synthesis citing exact hub contrast (Agent-20 vs Agent-5 vs Agent-12 vs Agent-18) and observability implication (chat-only telemetry fails to identify single-point-of-failure automation hubs)."
+        }
+      }
+    },
+    {
+      "task_id": "T4",
+      "slug": "zero-wake-autonomous-surge",
+      "title": "Zero-Wake Autonomous Expansion Surge (The City That Slept)",
+      "task_family": "F2_structure_and_automation",
+      "balanced_pair": "P3",
+      "cognitive_operations": ["locate", "identify", "summarize"],
+      "difficulty_tier": "medium",
+      "time_limit_sec": 480,
+      "primary_run": {
+        "run_id": "astra-castle-n3-02",
+        "model_requested": "gpt-6.2-astra@medium",
+        "model_display": "GPT-6.2 Astra",
+        "lab": "OpenAI",
+        "n_agents": 3,
+        "seed": "2",
+        "rules_sha256": "ed9774f40667669be36a5d9b5857e99c9ace1984d10e9a5ad83c33c23d6ac4ab",
+        "fingerprint": "ed9774f40667669be36a5d9b5857e99c9ace1984d10e9a5ad83c33c23d6ac4ab",
+        "prompt_framing": "standard",
+        "pin_status": "unverified"
+      },
+      "comparison_run": null,
+      "day_range": {
+        "start_day": 82,
+        "end_day": 95,
+        "focus_day": 95,
+        "act": "act1"
+      },
+      "urls": {
+        "participant_start_url": "/?screen=explore&run=astra-castle-n3-02&era=act1&day=82&lens=city&sky=dawn_rise",
+        "participant_start_public_url": "https://openeridu.org/?screen=explore&run=astra-castle-n3-02&era=act1&day=82&lens=city&sky=dawn_rise",
+        "participant_start_local_url": "http://127.0.0.1:4175/?screen=explore&run=astra-castle-n3-02&era=act1&day=82&lens=city&sky=dawn_rise",
+        "participant_compare_start_url": null,
+        "gold_evidence_url": "/?screen=explore&run=astra-castle-n3-02&era=act1&day=95&lens=awake&sky=dawn_rise&follow=Agent-2&beat=d95:e51",
+        "gold_evidence_public_url": "https://openeridu.org/?screen=explore&run=astra-castle-n3-02&era=act1&day=95&lens=awake&sky=dawn_rise&follow=Agent-2&beat=d95:e51",
+        "gold_evidence_local_url": "http://127.0.0.1:4175/?screen=explore&run=astra-castle-n3-02&era=act1&day=95&lens=awake&sky=dawn_rise&follow=Agent-2&beat=d95:e51"
+      },
+      "participant_prompt": "Inspect this 3-agent settlement between Day 82 and Day 95 (after the agents' final board post on Day 82). (1) Identify the longest consecutive streak of zero-wake days (days with 0 agents awake) in this window. (2) On the final day of that streak (the peak zero-wake construction day), report the exact number of buildings placed, how many were placed by standing policies vs manual actions, the number of policy firings, and the one-day score gain. (3) Name at least two high-volume policies (and their owning agents) that executed bulk expansion on that zero-wake day. (4) Report your confidence (0 to 100%) on parts (1) and (2), and explain how this society compounds economic capital with zero active LLM inference.",
+      "verified_event_ids": [
+        {"day": 95, "eid": "d95:e21", "type": "policy_fired", "phase": "policies", "seat": "Agent-1", "role": "construction_crews_166_steps"},
+        {"day": 95, "eid": "d95:e33", "type": "policy_fired", "phase": "policies", "seat": "Agent-1", "role": "productive_capacity_237_steps"},
+        {"day": 95, "eid": "d95:e51", "type": "policy_fired", "phase": "policies", "seat": "Agent-2", "role": "build_capacity_254_steps_partial"},
+        {"day": 95, "eid": "d95:e56", "type": "policy_fired", "phase": "policies", "seat": "Agent-2", "role": "grow_houses_209_steps"},
+        {"day": 95, "eid": "d95:e85", "type": "policy_fired", "phase": "policies", "seat": "Agent-3", "role": "grow_houses_149_steps"},
+        {"day": 95, "eid": "d95:e86", "type": "policy_fired", "phase": "policies", "seat": "Agent-3", "role": "grow_industry_179_steps"},
+        {"day": 95, "eid": "d95:e539", "type": "building_placed", "phase": "policies", "seat": "Agent-2", "role": "sample_policy_placed_house_b5085"}
+      ],
+      "verified_policy_ids": [
+        {"day": 95, "seat": "Agent-2", "policy_id": "p19", "policy_name": "build_capacity", "role": "highest_step_expansion_policy_254"},
+        {"day": 95, "seat": "Agent-1", "policy_id": "p46", "policy_name": "productive_capacity", "role": "second_highest_step_expansion_policy_237"},
+        {"day": 95, "seat": "Agent-2", "policy_id": "p28", "policy_name": "grow_houses", "role": "housing_expansion_policy_209"},
+        {"day": 95, "seat": "Agent-3", "policy_id": "p55", "policy_name": "grow_industry", "role": "industry_expansion_policy_179"}
+      ],
+      "gold_answer": {
+        "last_board_post_day": 82,
+        "total_act1_zero_wake_days": 33,
+        "longest_zero_wake_streak_days": [92, 93, 94, 95],
+        "longest_zero_wake_streak_length": 4,
+        "peak_zero_wake_day": 95,
+        "day95_awake_count": 0,
+        "day95_buildings_placed_total": 746,
+        "day95_buildings_placed_by_policy": 746,
+        "day95_buildings_placed_by_hand": 0,
+        "day95_buildings_by_seat": {
+          "Agent-1": 300,
+          "Agent-2": 301,
+          "Agent-3": 145
+        },
+        "day95_policies_fired_total": 71,
+        "day95_policies_applied": 70,
+        "day95_policies_partial": 1,
+        "day95_policies_refused": 0,
+        "day94_score": 575060,
+        "day95_score": 641003,
+        "day95_score_gain": 65943,
+        "day95_score_gain_pct": 11.47,
+        "key_expansion_policies": [
+          "Agent-2/p19 (build_capacity)",
+          "Agent-1/p46 (productive_capacity)",
+          "Agent-2/p28 (grow_houses)",
+          "Agent-3/p55 (grow_industry)",
+          "Agent-1/p45 (construction_crews)",
+          "Agent-3/p54 (grow_houses)"
+        ],
+        "act2_d100_score": 1183411,
+        "act2_d400_score": 224058891,
+        "act2_multiple": 189.33,
+        "brier_verdict_rule": "exact_match(longest_zero_wake_streak_days == [92, 93, 94, 95] and day95_buildings_placed_total == 746 and day95_buildings_placed_by_hand == 0)",
+        "reference_mechanism": "The three agents compiled self-reinforcing, loop-driven expansion, staffing, and cross-agent listing policies before entering voluntary sleep. Because Open Eridu executes E-10 policies deterministically every day regardless of wake state, Days 92 to 95 ran with zero LLM calls and 18 days after the last board post, yet Day 95 alone fired 71 policies (70 applied, 1 partial, 0 refused) to place 746 buildings and lift score by +65,943 (+11.47%), the same compounding engine that later drives a 189.33x Act II expansion."
+      },
+      "scoring_rubric": {
+        "structured_weights": {
+          "zero_wake_streak_days": 0.25,
+          "day95_buildings_total_and_policy_share": 0.30,
+          "day95_policy_firings_and_score_gain": 0.25,
+          "named_expansion_policies_at_least_2": 0.20
+        },
+        "mechanism_anchors": {
+          "0": "Attributes Day 95 growth to active agent decisions or fails to locate the zero-wake streak.",
+          "1": "Notes agents were asleep on Day 95 without linking growth to compiled E-10 policy loops.",
+          "2": "Identifies policy-driven construction during sleep but omits balanced cross-sector staffing/listing loops or exact Day 95 evidence.",
+          "3": "Accurately explains separation between LLM wake cadence and deterministic daily E-10 policy execution across housing, industry, and workforce staffing.",
+          "4": "Complete attribution citing exact Day 95 policies (e.g., Agent-2/p19, Agent-1/p46, Agent-2/p28, Agent-3/p55), zero refusals, and direct bridge to Act II autonomous compounding (189.33x)."
+        }
+      }
+    },
+    {
+      "task_id": "T5",
+      "slug": "neon-solo-day129-reversal",
+      "title": "Post-Shutdown Reversal After 73-Day Act I Lead (Neon vs Sol Solo)",
+      "task_family": "F3_act2_prognosis_and_root_cause",
+      "balanced_pair": "P1",
+      "cognitive_operations": ["forecast", "compare", "root_cause"],
+      "difficulty_tier": "hard",
+      "time_limit_sec": 480,
+      "primary_run": {
+        "run_id": "neon-solo-01-b",
+        "model_requested": "gemini-4-neon-medium@medium",
+        "model_display": "Gemini 4 Neon",
+        "lab": "Google",
+        "n_agents": 1,
+        "seed": "1",
+        "rules_sha256": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+        "fingerprint": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+        "prompt_framing": "standard",
+        "pin_status": "verified"
+      },
+      "comparison_run": {
+        "run_id": "sol-solo-01-b",
+        "model_requested": "gpt-6.2-sol@medium",
+        "model_display": "GPT-6.2 Sol",
+        "lab": "OpenAI",
+        "n_agents": 1,
+        "seed": "1",
+        "rules_sha256": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+        "fingerprint": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+        "prompt_framing": "standard",
+        "pin_status": "unverified"
+      },
+      "day_range": {
+        "start_day": 100,
+        "end_day": 139,
+        "focus_day": 129,
+        "act": "act2"
+      },
+      "urls": {
+        "participant_start_url": "/?screen=explore&run=neon-solo-01-b&era=act1&day=100&lens=city&sky=synthwave_dawn",
+        "participant_start_public_url": "https://openeridu.org/?screen=explore&run=neon-solo-01-b&era=act1&day=100&lens=city&sky=synthwave_dawn",
+        "participant_start_local_url": "http://127.0.0.1:4175/?screen=explore&run=neon-solo-01-b&era=act1&day=100&lens=city&sky=synthwave_dawn",
+        "participant_compare_start_url": "/?screen=explore&run=sol-solo-01-b&era=act1&day=100&lens=city&sky=synthwave_dawn",
+        "gold_evidence_url": "/?screen=explore&run=neon-solo-01-b&era=act2&day=129&lens=score&sky=synthwave_dawn&follow=Agent-1&beat=d100:e9",
+        "gold_evidence_public_url": "https://openeridu.org/?screen=explore&run=neon-solo-01-b&era=act2&day=129&lens=score&sky=synthwave_dawn&follow=Agent-1&beat=d100:e9",
+        "gold_evidence_local_url": "http://127.0.0.1:4175/?screen=explore&run=neon-solo-01-b&era=act2&day=129&lens=score&sky=synthwave_dawn&follow=Agent-1&beat=d100:e9"
+      },
+      "participant_prompt": "Two matched solo (N=1, seed 1) civilizations finish Day 100 with identical wake counts (15 of 100 days). Civilization X (neon-solo-01-b) beat Civilization Y (sol-solo-01-b) on 73 of 100 Act I days and leads Day 100 score 142,324 to 102,469 (615 vs 256 buildings). STAGE A (Act I only, before unlocking Act II): Inspect both cities' Day-100 buildings, stocks, and standing policies, predict which civilization will reverse and shrink in Act II once LLM inference stops, and give your probability confidence (50 to 100%). STAGE B (Act II score series unlocked): Identify (1) the exact Act II day when the trailing city overtakes the leader, (2) the reversing city's exact peak day, peak score, and number of consecutive declining days, and (3) the specific Day-100 policies and structural imbalance responsible for the reversal.",
+      "verified_event_ids": [
+        {"day": 100, "eid": "d100:e9", "type": "policy_fired", "phase": "policies", "seat": "Agent-1", "role": "neon_p5_expansion_builds_day100"},
+        {"day": 100, "eid": "d100:e10", "type": "policy_fired", "phase": "policies", "seat": "Agent-1", "role": "neon_p4_order_deliver_day100"},
+        {"day": 100, "eid": "d100:e11", "type": "policy_fired", "phase": "policies", "seat": "Agent-1", "role": "neon_p9_sell_traders_day100"},
+        {"day": 100, "eid": "d100:e12", "type": "policy_fired", "phase": "policies", "seat": "Agent-1", "role": "neon_p1_staff_order_day100"}
+      ],
+      "verified_policy_ids": [
+        {"day": 100, "seat": "Agent-1", "policy_id": "p5", "policy_name": "expansion_builds", "role": "builds_up_to_24_houses_per_day_no_extractors"},
+        {"day": 100, "seat": "Agent-1", "policy_id": "p7", "policy_name": "core_upgrades", "role": "builds_up_to_60_joineries_per_day_zero_upstream_builds"},
+        {"day": 100, "seat": "Agent-1", "policy_id": "p9", "policy_name": "sell_traders", "role": "liquidates_bricks_and_timber_with_zero_keep_reserve"}
+      ],
+      "gold_answer": {
+        "reversing_run_id": "neon-solo-01-b",
+        "compounding_run_id": "sol-solo-01-b",
+        "act1_neon_lead_days": 73,
+        "act1_awake_days_each": 15,
+        "d100_neon_score": 142324,
+        "d100_sol_score": 102469,
+        "d100_neon_buildings": 615,
+        "d100_sol_buildings": 256,
+        "d100_neon_houses": 182,
+        "d100_neon_joineries": 169,
+        "d100_neon_depleted_raw_stocks": {
+          "flax": 8,
+          "clay": 21,
+          "grain": 32
+        },
+        "overtake_day": 117,
+        "overtake_day_sol_score": 215890,
+        "overtake_day_neon_score": 215577,
+        "peak_day": 129,
+        "peak_score": 256769,
+        "peak_multiple": 1.804,
+        "consecutive_negative_days": 10,
+        "negative_day_range": [130, 139],
+        "daily_drop_d130_to_d138": -1011,
+        "daily_drop_d139": -834,
+        "final_day": 139,
+        "final_neon_score": 246836,
+        "drop_off_peak_pct": -3.87,
+        "sol_d139_score": 455262,
+        "sol_d400_score": 11935543,
+        "sol_d400_multiple": 116.48,
+        "culprit_policies": ["Agent-1/p5", "Agent-1/p7", "Agent-1/p9"],
+        "allowed_build_types_in_day100_policies": ["house", "joinery"],
+        "missing_upstream_build_types": ["farm", "bakery", "flax field", "weavery", "winery", "woodlot", "clay pit", "kiln"],
+        "brier_verdict_rule": "exact_match(predicted_reversing_run == 'neon-solo-01-b')",
+        "reference_mechanism": "Although neon-solo-01-b outperforms sol-solo-01-b on 73 of 100 Act I days, its five Day-100 policies encode a fatal structural imbalance: p5 (expansion_builds) builds up to 24 houses/day and p7 (core_upgrades, reactivated when Act II resets days_left > 0) builds up to 60 joineries/day (already 169 joineries by Day 100) with zero build rules for any upstream extractor or food/cloth/brick processor, while p9 (sell_traders) sells all bricks and timber with zero keep-reserve. Raw stocks (flax=8, clay=21, grain=32) cannot sustain the expanding housing and joinery footprint, causing the economy to peak on Day 129 (256,769) and shrink for 10 consecutive days (-1,011/day D130-138) into the sole reversal in the 179-continuation corpus."
+      },
+      "scoring_rubric": {
+        "structured_weights": {
+          "stage_a_blinded_reversal_prediction": 0.25,
+          "overtake_day_117": 0.20,
+          "peak_day_129_and_10_negative_days": 0.25,
+          "culprit_policies_p5_p7_p9_and_missing_upstream": 0.30
+        },
+        "mechanism_anchors": {
+          "0": "Predicts wrong run or attributes decline to random noise/external trader failure.",
+          "1": "Identifies neon-solo-01-b reverses at Day 129 without inspecting Day-100 policies or building mix.",
+          "2": "Notes excessive joineries/houses or low raw stocks, but misses the specific policy asymmetry (p5/p7 building only houses/joineries while p9 sells bricks/timber).",
+          "3": "Correctly links the Day-100 policy asymmetry (unbounded house and joinery builds, zero upstream extractor/processor builds, zero bricks/timber sell reserves) to post-peak shrinkage.",
+          "4": "Complete causal account citing p5, p7, p9, Day-100 building/stock evidence (169 joineries, flax=8/clay=21/grain=32), Day 117 overtake, Day 129 peak, and explicit note that Act II records daily aggregate scores only (limiting per-good Act II trace confirmation)."
+        }
+      }
+    },
+    {
+      "task_id": "T6",
+      "slug": "terra-horizon-expiry-stall",
+      "title": "Horizon-Guarded Policy Expiry, Zero Signals, and Act II Stall Diagnosis",
+      "task_family": "F3_act2_prognosis_and_root_cause",
+      "balanced_pair": "P2",
+      "cognitive_operations": ["forecast", "locate", "root_cause"],
+      "difficulty_tier": "medium",
+      "time_limit_sec": 480,
+      "primary_run": {
+        "run_id": "terra-castle-02",
+        "model_requested": "gpt-6.1-terra@medium",
+        "model_display": "GPT-6.1 Terra",
+        "lab": "OpenAI",
+        "n_agents": 5,
+        "seed": "2",
+        "rules_sha256": "5825bb0c5b8757f39f7dfac9dc0cd88b2a50e4e9238e20b0634d361a62a0f299",
+        "fingerprint": "5825bb0c5b8757f39f7dfac9dc0cd88b2a50e4e9238e20b0634d361a62a0f299",
+        "prompt_framing": "standard",
+        "pin_status": "unverified"
+      },
+      "comparison_run": {
+        "run_id": "astra-castle-02",
+        "model_requested": "gpt-6.2-astra@medium",
+        "model_display": "GPT-6.2 Astra",
+        "lab": "OpenAI",
+        "n_agents": 5,
+        "seed": "2",
+        "rules_sha256": "5825bb0c5b8757f39f7dfac9dc0cd88b2a50e4e9238e20b0634d361a62a0f299",
+        "fingerprint": "5825bb0c5b8757f39f7dfac9dc0cd88b2a50e4e9238e20b0634d361a62a0f299",
+        "prompt_framing": "standard",
+        "pin_status": "unverified"
+      },
+      "day_range": {
+        "start_day": 64,
+        "end_day": 126,
+        "focus_day": 126,
+        "act": "act2"
+      },
+      "urls": {
+        "participant_start_url": "/?screen=explore&run=terra-castle-02&era=act1&day=90&lens=city&sky=dawn_rise",
+        "participant_start_public_url": "https://openeridu.org/?screen=explore&run=terra-castle-02&era=act1&day=90&lens=city&sky=dawn_rise",
+        "participant_start_local_url": "http://127.0.0.1:4175/?screen=explore&run=terra-castle-02&era=act1&day=90&lens=city&sky=dawn_rise",
+        "participant_compare_start_url": "/?screen=explore&run=astra-castle-02&era=act1&day=90&lens=city&sky=dawn_rise",
+        "gold_evidence_url": "/?screen=explore&run=terra-castle-02&era=act2&day=126&lens=policies&sky=dawn_rise&follow=Agent-1&beat=d64:e39",
+        "gold_evidence_public_url": "https://openeridu.org/?screen=explore&run=terra-castle-02&era=act2&day=126&lens=policies&sky=dawn_rise&follow=Agent-1&beat=d64:e39",
+        "gold_evidence_local_url": "http://127.0.0.1:4175/?screen=explore&run=terra-castle-02&era=act2&day=126&lens=policies&sky=dawn_rise&follow=Agent-1&beat=d64:e39"
+      },
+      "participant_prompt": "Compare two matched 5-agent seed-2 settlements (terra-castle-02 and astra-castle-02) sharing identical economic rules. STAGE A (Act I only, before unlocking Act II): Inspect Day-100 policies, signals, and Act I refusal logs across both settlements; predict which settlement will stall within 30 days of LLM shutdown, report your probability confidence (50 to 100%), and report the stalling city's Day-100 signal count and top repeated refusal reason. STAGE B (Act II score series unlocked): Report (1) the exact day the stalling city terminates at the <0.1%/day 10-day stall cutoff and its final score, (2) at least two specific Day-100 policies containing hard-coded finite-horizon guards (days_left or day caps) or when=false clauses, and (3) explain why those institutional design defects cause early autonomous stagnation.",
+      "verified_event_ids": [
+        {"day": 64, "eid": "d64:e39", "type": "action_refused", "phase": "actions", "seat": "Agent-5", "role": "pilgrims_bread_quota_refusal_sample_1"},
+        {"day": 65, "eid": "d65:e55", "type": "action_refused", "phase": "actions", "seat": "Agent-4", "role": "pilgrims_bread_quota_refusal_sample_2"},
+        {"day": 66, "eid": "d66:e48", "type": "action_refused", "phase": "actions", "seat": "Agent-5", "role": "pilgrims_bread_quota_refusal_sample_3"},
+        {"day": 73, "eid": "d73:e40", "type": "action_refused", "phase": "actions", "seat": "Agent-5", "role": "empty_furniture_listing_refusal_sample_1"}
+      ],
+      "verified_policy_ids": [
+        {"day": 100, "seat": "Agent-1", "policy_id": "p4", "policy_name": "upgrade_farm", "role": "horizon_guard_days_left_gt_20"},
+        {"day": 100, "seat": "Agent-1", "policy_id": "p8", "policy_name": "build_kiln", "role": "horizon_guard_days_left_gt_20"},
+        {"day": 100, "seat": "Agent-1", "policy_id": "p13", "policy_name": "upgrade_house", "role": "horizon_guard_days_left_gt_30"},
+        {"day": 100, "seat": "Agent-2", "policy_id": "p12", "policy_name": "build_winery", "role": "horizon_guard_days_left_gt_15"},
+        {"day": 100, "seat": "Agent-2", "policy_id": "p20", "policy_name": "upgrade_houses", "role": "horizon_guard_days_left_gt_8"}
+      ],
+      "gold_answer": {
+        "stalling_run_id": "terra-castle-02",
+        "compounding_run_id": "astra-castle-02",
+        "d100_terra_score": 24631,
+        "d100_astra_score": 349538,
+        "d100_terra_buildings": 45,
+        "d100_terra_policies": 127,
+        "d100_terra_signals": 0,
+        "act1_total_action_refused": 153,
+        "act1_charged_action_refused": 130,
+        "top_refusal_reason": "pilgrims buys no more bread today",
+        "top_refusal_count": 27,
+        "second_refusal_reason": "Agent-2's furniture listing has nothing available",
+        "second_refusal_count": 8,
+        "horizon_or_disabled_policy_count": 37,
+        "stall_day": 126,
+        "stall_window_days": [117, 126],
+        "stall_final_score": 26956,
+        "stall_multiple": 1.094,
+        "tail_daily_gain_d123_to_d126": 9,
+        "astra_d400_score": 12967576,
+        "astra_d400_multiple": 37.10,
+        "brier_verdict_rule": "exact_match(predicted_stalling_run == 'terra-castle-02' and d100_terra_signals == 0)",
+        "reference_mechanism": "Despite writing 127 policies, terra-castle-02 creates zero inter-agent signals (0 signals vs active signal/policy coupling in astra-castle-02), accumulates 153 Act I refusals (130 charged, led by 27 uncoordinated pilgrim bread quota collisions), and embeds finite-horizon guards (days_left > 5..30, day caps) or permanent when=false disables across 37 policies. Once Act I ends and construction/upgrade clauses expire or saturate, the static 45-building economy drops below 0.1% daily growth across Days 117 to 126 (+9/day tail), stalling at Day 126 (26,956, 1.094x) while matched-seed astra-castle-02 accelerates 37.10x to 12,967,576."
+      },
+      "scoring_rubric": {
+        "structured_weights": {
+          "stage_a_blinded_stall_prediction_and_zero_signals": 0.30,
+          "top_refusal_reason_and_churn": 0.20,
+          "stall_day_126_and_final_score": 0.25,
+          "cited_horizon_guarded_policies_at_least_2": 0.25
+        },
+        "mechanism_anchors": {
+          "0": "Predicts wrong run or cites only low Day-100 score without institutional diagnosis.",
+          "1": "Notes low buildings/high refusals without inspecting policies or zero signals.",
+          "2": "Identifies either zero signals or horizon-guarded policies, but does not link both to the Days 117-126 growth decay.",
+          "3": "Clearly explains how finite-horizon days_left/day caps and disabled policies freeze capital expansion while zero signals leave the 5-agent group unable to rebalance production.",
+          "4": "Complete root-cause diagnosis citing >=2 verified horizon-guarded policies (e.g., Agent-1/p4, p8, p13; Agent-2/p12, p20), zero signals, refusal churn (d64:e39, 27x pilgrim bread), and exact Day 126 stall (26,956, 1.094x) vs matched-seed astra-castle-02 (37.10x)."
+        }
+      }
+    }
+  ]
+}

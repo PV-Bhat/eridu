@@ -1,0 +1,128 @@
+{
+  "run_id": "opus56-castle-n5-01",
+  "arms": {
+    "intact": {
+      "arm": "intact",
+      "zero_hall_actions": false,
+      "mode": "shipped_d400",
+      "score_total": 194862849,
+      "score_ex_inv": 26979453,
+      "building_bv": 5436470,
+      "buildings_count": 44628,
+      "net_coin": 21543718,
+      "inv_val": 167883396,
+      "timed_out": false,
+      "elapsed_s": 17.318
+    },
+    "no_extra_guild_hall": {
+      "arm": "no_extra_guild_hall",
+      "zero_hall_actions": true,
+      "mode": "shipped_d400",
+      "score_total": 45567746,
+      "score_ex_inv": 7257976,
+      "building_bv": 1239425,
+      "buildings_count": 8994,
+      "net_coin": 6019286,
+      "inv_val": 38309770,
+      "timed_out": false,
+      "elapsed_s": 6.276
+    },
+    "true_horizon_dl0": {
+      "arm": "true_horizon_dl0",
+      "zero_hall_actions": false,
+      "mode": "true_horizon",
+      "score_total": 57693580,
+      "score_ex_inv": 8581242,
+      "building_bv": 1522638,
+      "buildings_count": 11387,
+      "net_coin": 7059339,
+      "inv_val": 49112338,
+      "timed_out": false,
+      "elapsed_s": 7.067
+    },
+    "both_no_gh_and_dl0": {
+      "arm": "both_no_gh_and_dl0",
+      "zero_hall_actions": true,
+      "mode": "true_horizon",
+      "score_total": 45360795,
+      "score_ex_inv": 6974195,
+      "building_bv": 1208880,
+      "buildings_count": 8191,
+      "net_coin": 5766050,
+      "inv_val": 38386600,
+      "timed_out": false,
+      "elapsed_s": 5.862
+    },
+    "full_deletion": {
+      "arm": "full_deletion",
+      "zero_hall_actions": false,
+      "mode": "deleted",
+      "score_total": 44320563,
+      "score_ex_inv": 6270451,
+      "building_bv": 1161559,
+      "buildings_count": 7905,
+      "net_coin": 5109627,
+      "inv_val": 38050112,
+      "timed_out": false,
+      "elapsed_s": 2.773
+    }
+  },
+  "main_effect_guild_hall_at_dl0": 12332785,
+  "main_effect_horizon_at_no_gh": 206951,
+  "effect_guild_hall_at_shipped": 149295103,
+  "effect_horizon_at_full_gh": 137169269,
+  "additive_interaction_GH_x_Horizon": 136962318,
+  "shapley_efficiency_check": {
+    "sum_phi_total": 150542285.99,
+    "v_full_minus_v_empty": 150542286
+  },
+  "pairwise_epistasis": {
+    "Agent-1__x__Agent-2": {
+      "I_total": 5355197,
+      "I_ex_inv": 742768
+    },
+    "Agent-1__x__Agent-3": {
+      "I_total": 2322925,
+      "I_ex_inv": 167364
+    },
+    "Agent-1__x__Agent-4": {
+      "I_total": 1606818,
+      "I_ex_inv": 745736
+    },
+    "Agent-1__x__Agent-5": {
+      "I_total": -2108506,
+      "I_ex_inv": -231013
+    },
+    "Agent-2__x__Agent-3": {
+      "I_total": 946103,
+      "I_ex_inv": 129256
+    },
+    "Agent-2__x__Agent-4": {
+      "I_total": 4761974,
+      "I_ex_inv": 227336
+    },
+    "Agent-2__x__Agent-5": {
+      "I_total": 618314,
+      "I_ex_inv": 182590
+    },
+    "Agent-3__x__Agent-4": {
+      "I_total": -5254525,
+      "I_ex_inv": -636114
+    },
+    "Agent-3__x__Agent-5": {
+      "I_total": -332002,
+      "I_ex_inv": 65925
+    },
+    "Agent-4__x__Agent-5": {
+      "I_total": -10847630,
+      "I_ex_inv": -1372911
+    }
+  },
+  "top_epistasis_pair": [
+    "Agent-4__x__Agent-5",
+    {
+      "I_total": -10847630,
+      "I_ex_inv": -1372911
+    }
+  ]
+}

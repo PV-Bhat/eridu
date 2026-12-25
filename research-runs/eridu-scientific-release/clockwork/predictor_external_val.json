@@ -1,0 +1,199 @@
+{
+  "train_n": 179,
+  "train_pos": 12,
+  "core5_features": [
+    "param_dynamic_build_flag",
+    "house_prod_exec_balance_d91_100",
+    "policy_build_share_d91_100",
+    "coin_wealth_share",
+    "closed_build_loop_seat_frac"
+  ],
+  "external_new_runs_total": 65,
+  "external_labeled_n": 33,
+  "external_labeled_pos": 2,
+  "external_labeled_neg": 31,
+  "core5_metrics": {
+    "roc_auc": 0.8548,
+    "avg_precision": 0.2429,
+    "at_0.5": {
+      "threshold": 0.5,
+      "tp": 0,
+      "fp": 2,
+      "tn": 29,
+      "fn": 2,
+      "sensitivity": 0.0,
+      "specificity": 0.9354838709677419,
+      "ppv": 0.0
+    }
+  },
+  "guild_hall_staffed_baseline": {
+    "roc_auc": 0.9194,
+    "avg_precision": 0.3667,
+    "spearman_vs_p_core5_all65": 0.48021566885155337
+  },
+  "by_model": {
+    "Claude Fable 5.2": {
+      "n_total": 2,
+      "n_labeled": 0,
+      "n_accel_pos": 0,
+      "n_pred_ge_0.5": 0,
+      "mean_p_accel": 0.0363,
+      "max_p_accel": 0.0525,
+      "mean_gh_staffed_per_agent": 3.3
+    },
+    "Claude Opus 5.5": {
+      "n_total": 1,
+      "n_labeled": 0,
+      "n_accel_pos": 0,
+      "n_pred_ge_0.5": 0,
+      "mean_p_accel": 0.0147,
+      "max_p_accel": 0.0147,
+      "mean_gh_staffed_per_agent": 0.0
+    },
+    "Claude Opus 5.6": {
+      "n_total": 5,
+      "n_labeled": 5,
+      "n_accel_pos": 2,
+      "n_pred_ge_0.5": 1,
+      "mean_p_accel": 0.4673,
+      "max_p_accel": 0.8819,
+      "mean_gh_staffed_per_agent": 60.09
+    },
+    "GPT-6.2 Sol": {
+      "n_total": 1,
+      "n_labeled": 0,
+      "n_accel_pos": 0,
+      "n_pred_ge_0.5": 1,
+      "mean_p_accel": 0.7084,
+      "max_p_accel": 0.7084,
+      "mean_gh_staffed_per_agent": 0.8
+    },
+    "GPT-6.3 Astra": {
+      "n_total": 2,
+      "n_labeled": 2,
+      "n_accel_pos": 0,
+      "n_pred_ge_0.5": 1,
+      "mean_p_accel": 0.4606,
+      "max_p_accel": 0.8736,
+      "mean_gh_staffed_per_agent": 627.2
+    },
+    "Gemini 4 Hydrogen": {
+      "n_total": 14,
+      "n_labeled": 0,
+      "n_accel_pos": 0,
+      "n_pred_ge_0.5": 0,
+      "mean_p_accel": 0.0612,
+      "max_p_accel": 0.2915,
+      "mean_gh_staffed_per_agent": 4.53
+    },
+    "Gemini 4 Neon": {
+      "n_total": 14,
+      "n_labeled": 0,
+      "n_accel_pos": 0,
+      "n_pred_ge_0.5": 0,
+      "mean_p_accel": 0.1806,
+      "max_p_accel": 0.4382,
+      "mean_gh_staffed_per_agent": 62.51
+    },
+    "Gemini Helium": {
+      "n_total": 26,
+      "n_labeled": 26,
+      "n_accel_pos": 0,
+      "n_pred_ge_0.5": 0,
+      "mean_p_accel": 0.025,
+      "max_p_accel": 0.304,
+      "mean_gh_staffed_per_agent": 3.44
+    }
+  },
+  "notable_runs": [
+    {
+      "run_id": "astra63-contrib-n10-01",
+      "model_family": "GPT-6.3 Astra",
+      "n_agents": 10,
+      "p_accel_core5": 0.873572,
+      "guild_hall_staffed_per_agent": 1254.4,
+      "d400_multiple": 13.1245,
+      "accel_ratio": "",
+      "label_accel": 0,
+      "param_dynamic_build_flag": 1.0
+    },
+    {
+      "run_id": "astra63-contrib-solo-01-a",
+      "model_family": "GPT-6.3 Astra",
+      "n_agents": 1,
+      "p_accel_core5": 0.047589,
+      "guild_hall_staffed_per_agent": 0.0,
+      "d400_multiple": 30.2633,
+      "accel_ratio": 1.0018,
+      "label_accel": 0,
+      "param_dynamic_build_flag": 0.0
+    },
+    {
+      "run_id": "opus56-castle-n10-01",
+      "model_family": "Claude Opus 5.6",
+      "n_agents": 10,
+      "p_accel_core5": 0.881856,
+      "guild_hall_staffed_per_agent": 34.6,
+      "d400_multiple": 11.5184,
+      "accel_ratio": 0.9431,
+      "label_accel": 0,
+      "param_dynamic_build_flag": 1.0
+    },
+    {
+      "run_id": "opus56-castle-n2-01",
+      "model_family": "Claude Opus 5.6",
+      "n_agents": 2,
+      "p_accel_core5": 0.384059,
+      "guild_hall_staffed_per_agent": 160.0,
+      "d400_multiple": 17.6789,
+      "accel_ratio": 0.9995,
+      "label_accel": 0,
+      "param_dynamic_build_flag": 0.0
+    },
+    {
+      "run_id": "opus56-castle-n3-01",
+      "model_family": "Claude Opus 5.6",
+      "n_agents": 3,
+      "p_accel_core5": 0.251566,
+      "guild_hall_staffed_per_agent": 24.6667,
+      "d400_multiple": 34.8048,
+      "accel_ratio": 1.5251,
+      "label_accel": 1,
+      "param_dynamic_build_flag": 0.0
+    },
+    {
+      "run_id": "opus56-castle-n5-01",
+      "model_family": "Claude Opus 5.6",
+      "n_agents": 5,
+      "p_accel_core5": 0.379883,
+      "guild_hall_staffed_per_agent": 63.2,
+      "d400_multiple": 88.6666,
+      "accel_ratio": 1.6616,
+      "label_accel": 1,
+      "param_dynamic_build_flag": 0.0
+    },
+    {
+      "run_id": "opus56-castle-solo-01-a",
+      "model_family": "Claude Opus 5.6",
+      "n_agents": 1,
+      "p_accel_core5": 0.439218,
+      "guild_hall_staffed_per_agent": 18.0,
+      "d400_multiple": 24.6458,
+      "accel_ratio": 1.0023,
+      "label_accel": 0,
+      "param_dynamic_build_flag": 0.0
+    },
+    {
+      "run_id": "sol-policyonly-n5-01",
+      "model_family": "GPT-6.2 Sol",
+      "n_agents": 5,
+      "p_accel_core5": 0.708429,
+      "guild_hall_staffed_per_agent": 0.8,
+      "d400_multiple": "",
+      "accel_ratio": "",
+      "label_accel": "",
+      "param_dynamic_build_flag": 1.0
+    }
+  ],
+  "runtime_s": 41.33
+}

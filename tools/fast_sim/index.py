@@ -476,6 +476,23 @@ class BuildingIndex:
             items.sort(key=_bnum)
         return items
 
+    def sync_inbox_waiting(self, state: dict) -> None:
+        """Reconcile `inbox_waiting` with `state['messages']` over `active_messages`.
+
+        Protects bit-exact parity if a caller mutates message delivery status via canonical
+        `eridu.engine.mark_shown(opened, ...)` instead of `FastEngine.mark_shown(...)`.
+        """
+        msgs = state["messages"]
+        iw = self.inbox_waiting
+        for s in self.seats:
+            iw[s] = 0
+        for mid in self.active_messages:
+            m = msgs[mid]
+            if not m["broadcast"]:
+                for r, st in m["delivery"].items():
+                    if st == "queued":
+                        iw[r] = iw.get(r, 0) + 1
+
     def snapshot(self) -> IndexSnapshot:
         return IndexSnapshot(
             dict(self.count_lvl),

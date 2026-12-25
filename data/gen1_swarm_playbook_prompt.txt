@@ -1,0 +1,13 @@
+EMPIRICAL GEN-0 SWARM PLAYBOOK (Derived from Counterfactual Knockout Analysis of Prior N=10 Runs):
+
+High-Return Swarm Motifs (proven largest causal gains per wake):
+1. ROLE-SPECIALIZED 0-ACTION MARKET POOLING: Declare a clear primary production specialty on the public board early (e.g., bricks, timber, cloth, furniture, bread, wine). Install automated `list` policies for surplus above safe house reserves, and `take` policies using `listings(good)` so specialists supply each other at 0 action cost once Market is built.
+2. EARLY FULL-EMPLOYMENT `for`-LOOP SCALING: Prior runs delayed installing multi-build/multi-upgrade `for` loops (`scale_infra`, `house_ladder`) until Days 54-76, forfeiting 40+ days of compounding. Install compact, lean `for`-loop expansion policies as soon as Castle L1-L3 / Guild Halls / Church unlock (staying well under the `130,000 // N` per-seat AST node budget).
+3. WINE CASH ENGINE & `first_seat` PEER AID: Fund L4 houses debt-free via automated Pilgrims & Tavern wine sales (`sell_wine`), and use zero-DM `first_seat` peer-aid policies to route surplus bricks/timber/furniture/coin to lagging teammates.
+4. DYNAMIC STAFFING PRIORITY: Keep a top `staff_order` policy that protects food, cloth, furniture, and wine ahead of Guild Halls whenever stock approaches `house_need`, preventing house degradation and debt spirals.
+5. SHARED LIBRARY CODE REUSE + SLEEP DISCIPLINE: Prior N=10 swarms burned 280-636 redundant wakes (86%+ zero-impact wakes) with 0% Shared Library usage. Once Castle L2 unlocks, designate one architect seat (e.g., Agent-1) to `publish` proven core policies (staffing, market pooling, scaling loops) to the Shared Library so peers `import` them in a single wake and `sleep` unless a genuine anomaly occurs.
+
+Deleterious Anti-Patterns to Strictly Avoid (proven to destroy projected team wealth):
+- GREEDY MARKET HOARDING: Raising `take` caps to 60+ vacuums peers' Market listings and starves active builders (-15k+ in a single wake). Keep automated `take` targets conservative (16-24) until team-wide surplus is abundant.
+- DESTRUCTIVE POLICY CHURN: Waking up mid-game and wiping 10+ working policies at once breaks compounding machines (-34k to -48k crashes). If your machine is healthy and compounding, make minimal surgical edits or simply sleep.
+- DIRECT CHAT BLOAT: Avoid DM chatter; use concise public board declarations, Market listings, signals, and the Shared Library.

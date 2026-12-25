@@ -1,0 +1,500 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openeridu.org/schemas/leaderboard-submission-v1.0.schema.json",
+  "title": "Open Eridu Civilization Benchmark v1.0 Public Lab Submission",
+  "description": "Formal JSON Schema (Draft 2020-12) for submitting multi-agent civilization benchmark results to the Open Eridu v1.0 public leaderboard.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "benchmark_version",
+    "submission_id",
+    "submitted_at",
+    "lab",
+    "model",
+    "protocol",
+    "reproducibility",
+    "runs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "open-eridu-leaderboard-submission-1.0",
+      "description": "Submission envelope schema version."
+    },
+    "benchmark_version": {
+      "type": "string",
+      "const": "open-eridu-benchmark-1.0",
+      "description": "Target Open Eridu benchmark protocol version."
+    },
+    "submission_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$",
+      "description": "Unique lowercase slug identifying this submission."
+    },
+    "submitted_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$",
+      "description": "UTC RFC 3339 timestamp of submission generation."
+    },
+    "lab": {
+      "$ref": "#/$defs/LabInfo"
+    },
+    "model": {
+      "$ref": "#/$defs/ModelInfo"
+    },
+    "protocol": {
+      "$ref": "#/$defs/ProtocolInfo"
+    },
+    "reproducibility": {
+      "$ref": "#/$defs/ReproducibilityManifest"
+    },
+    "runs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "$ref": "#/$defs/RunRecord"
+      },
+      "description": "Complete 100-day Act I runs with optional deterministic Day 101 to 400 Act II continuations."
+    },
+    "summary_metrics": {
+      "$ref": "#/$defs/SummaryMetrics",
+      "description": "Optional precomputed aggregate metrics cross-checked by the leaderboard validator."
+    }
+  },
+  "$defs": {
+    "Sha256Hex": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "Lowercase 64-character hexadecimal SHA-256 digest."
+    },
+    "PromptFraming": {
+      "type": "string",
+      "enum": [
+        "standard",
+        "contrib"
+      ],
+      "description": "Benchmark prompt framing track: standard collective wealth or cooperative contribution."
+    },
+    "AfterlifeRegime": {
+      "type": "string",
+      "enum": [
+        "accelerating",
+        "linear",
+        "decelerating",
+        "stalled",
+        "reversal",
+        "undefined",
+        "incomplete"
+      ],
+      "description": "Deterministic Act II trajectory regime classification."
+    },
+    "LabInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public research organization or laboratory display name."
+        },
+        "organization_url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://[^\\s]+$",
+          "description": "Optional public HTTPS URL for the submitting organization."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional public release notes or model card reference."
+        }
+      }
+    },
+    "ModelInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "display_name",
+        "raw_model_id",
+        "pin_status"
+      ],
+      "properties": {
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Human-readable model name displayed on the leaderboard."
+        },
+        "raw_model_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Exact transport model identifier and effort tag (e.g., model-name@medium)."
+        },
+        "pin_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 160,
+          "description": "Pinned provider model snapshot ID or open-weight commit hash."
+        },
+        "pin_status": {
+          "type": "string",
+          "enum": [
+            "verified",
+            "unverified",
+            "local_weights"
+          ],
+          "description": "Model identity pin status from preflight probe or local weight revision."
+        },
+        "parameter_class": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "frontier_api",
+            "open_weight_large",
+            "open_weight_compact",
+            "other",
+            null
+          ],
+          "description": "Optional deployment class."
+        },
+        "reasoning_effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32,
+          "description": "Optional reasoning effort setting used during Act I wakes."
+        }
+      }
+    },
+    "ProtocolInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preset",
+        "act1_days",
+        "act2_target_day",
+        "prompt_framing",
+        "rules_sha256",
+        "verification_tier"
+      ],
+      "properties": {
+        "preset": {
+          "type": "string",
+          "const": "castle",
+          "description": "Mandatory E-11 deterministic simulation preset."
+        },
+        "act1_days": {
+          "type": "integer",
+          "const": 100,
+          "description": "Length of Act I active LLM inference phase in simulation days."
+        },
+        "act2_target_day": {
+          "type": "integer",
+          "const": 400,
+          "description": "Target terminal day of zero-inference Act II autonomous continuation."
+        },
+        "prompt_framing": {
+          "$ref": "#/$defs/PromptFraming"
+        },
+        "rules_sha256": {
+          "$ref": "#/$defs/Sha256Hex",
+          "description": "Engine fingerprint SHA-256 pinned in the run journals."
+        },
+        "engine_commit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{7,40}$",
+          "description": "Optional git commit hash of the Open Eridu engine used."
+        },
+        "verification_tier": {
+          "type": "string",
+          "enum": [
+            "verified_audit",
+            "self_reported"
+          ],
+          "description": "Evidence provenance tier: independently audited journals or self-reported submission."
+        }
+      }
+    },
+    "ReproducibilityManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "full_series_sha256",
+        "observer_export_included"
+      ],
+      "properties": {
+        "full_series_sha256": {
+          "$ref": "#/$defs/Sha256Hex",
+          "description": "Canonical SHA-256 over all sorted RUN and AF series lines in this submission."
+        },
+        "rules_table_sha256": {
+          "$ref": "#/$defs/Sha256Hex",
+          "description": "Optional SHA-256 of eridu.rules.tables() matching eridu.rules.fingerprint()."
+        },
+        "observer_export_included": {
+          "type": "boolean",
+          "description": "Whether full observer archive bundles accompany this submission."
+        },
+        "audit_replay_zero_diff": {
+          "type": "boolean",
+          "description": "Must be true if verification_tier is verified_audit."
+        }
+      }
+    },
+    "DayScorePoint": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 400
+        },
+        {
+          "type": "integer"
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "One daily [day, score] continuation point."
+    },
+    "AfterlifeContinuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "to",
+        "lastDay",
+        "d100Score",
+        "lastScore",
+        "accelRatio",
+        "regime",
+        "stallVerified",
+        "series"
+      ],
+      "properties": {
+        "to": {
+          "type": "integer",
+          "const": 400
+        },
+        "lastDay": {
+          "type": "integer",
+          "minimum": 101,
+          "maximum": 400
+        },
+        "d100Score": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lastScore": {
+          "type": "integer"
+        },
+        "accelRatio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "regime": {
+          "$ref": "#/$defs/AfterlifeRegime"
+        },
+        "stallVerified": {
+          "type": "boolean"
+        },
+        "series": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 301,
+          "items": {
+            "$ref": "#/$defs/DayScorePoint"
+          }
+        },
+        "zero_policy_iva": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Optional causal Institutional Value-Added from zero-policy Day 101 to 400 counterfactual."
+        }
+      }
+    },
+    "RunRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "n",
+        "seed",
+        "days",
+        "committed_days",
+        "d100_score",
+        "inference_wakes",
+        "prompt_framing",
+        "rules_sha256",
+        "afterlife"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{1,95}$",
+          "description": "Unique run identifier within the submission."
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Number of homogeneous agents (seats) in the civilization."
+        },
+        "seed": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Deterministic world seed string."
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 400,
+          "description": "Configured Act I horizon in days (100 for standard benchmark)."
+        },
+        "committed_days": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 400,
+          "description": "Completed committed Act I days (must be >= 100)."
+        },
+        "d100_score": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Settlement economic score at Day 100 close."
+        },
+        "inference_wakes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Total accepted Act I LLM wakes across all N seats (from compute_summary.json)."
+        },
+        "compute_surplus": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Optional unspent Act I compute credits recorded on the manifest."
+        },
+        "input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Optional total Act I input tokens across all seats."
+        },
+        "output_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Optional total Act I output tokens across all seats."
+        },
+        "prompt_framing": {
+          "$ref": "#/$defs/PromptFraming"
+        },
+        "rules_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "pin_status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32
+        },
+        "pin_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 160
+        },
+        "afterlife": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/AfterlifeContinuation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Deterministic zero-inference Act II trajectory (Days 100 to 400), or null if administratively censored."
+        }
+      }
+    },
+    "SummaryMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "total_runs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "valid_continuations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "median_d100_score": {
+          "type": "number"
+        },
+        "median_act2_score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "median_act2_multiple": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "accelerating_rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "median_wakes_per_agent": {
+          "type": "number",
+          "minimum": 0.0
+        },
+        "median_act1_amortization_ratio": {
+          "type": "number",
+          "minimum": 0.0
+        },
+        "median_score_per_wake": {
+          "type": "number",
+          "minimum": 0.0
+        }
+      }
+    }
+  }
+}

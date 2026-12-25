@@ -1,0 +1,267 @@
+{
+  "D100_all_264": {
+    "n_models": 12,
+    "n_runs": 264,
+    "model_counts": {
+      "Claude Fable 5.2": 14,
+      "Claude Opus 5.5": 50,
+      "Claude Opus 5.6": 5,
+      "GPT-6.1 Terra": 8,
+      "GPT-6.2 Astra": 22,
+      "GPT-6.2 Sol": 23,
+      "GPT-6.3 Astra": 2,
+      "Gemini 4 Hydrogen": 56,
+      "Gemini 4 Neon": 44,
+      "Gemini Helium": 26,
+      "Inkling 2 Mini": 8,
+      "Inkling 2 Small": 6
+    },
+    "medians_alpha_100": {
+      "GPT-6.3 Astra": 22760469.0,
+      "Claude Opus 5.6": 1447096.0,
+      "GPT-6.2 Astra": 1112163.0,
+      "GPT-6.2 Sol": 145873.0,
+      "Gemini 4 Neon": 143224.5,
+      "Gemini Helium": 56427.5,
+      "Claude Fable 5.2": 54335.5,
+      "GPT-6.1 Terra": 42744.0,
+      "Gemini 4 Hydrogen": 37356.0,
+      "Claude Opus 5.5": 17536.5,
+      "Inkling 2 Small": 4831.0,
+      "Inkling 2 Mini": 3882.5
+    },
+    "medians_alpha_000": {
+      "GPT-6.3 Astra": 12907369.0,
+      "Claude Opus 5.6": 956485.0,
+      "GPT-6.2 Astra": 767607.0,
+      "GPT-6.2 Sol": 98934.0,
+      "Gemini 4 Neon": 83828.5,
+      "Gemini Helium": 42573.5,
+      "Claude Fable 5.2": 27327.5,
+      "GPT-6.1 Terra": 35033.0,
+      "Gemini 4 Hydrogen": 28107.0,
+      "Claude Opus 5.5": 11866.0,
+      "Inkling 2 Small": 4178.0,
+      "Inkling 2 Mini": -116.0
+    },
+    "model_median_inv_share_pct": {
+      "GPT-6.3 Astra": 44.83,
+      "Claude Opus 5.6": 38.01,
+      "GPT-6.2 Astra": 35.95,
+      "GPT-6.2 Sol": 30.28,
+      "Gemini 4 Neon": 37.06,
+      "Gemini Helium": 30.86,
+      "Claude Fable 5.2": 36.19,
+      "GPT-6.1 Terra": 12.06,
+      "Gemini 4 Hydrogen": 34.27,
+      "Claude Opus 5.5": 23.26,
+      "Inkling 2 Small": 25.03,
+      "Inkling 2 Mini": 102.84
+    },
+    "model_rank_spearman_vs_100": {
+      "alpha_000": {
+        "rho_vs_100": 0.979021,
+        "p": 0.0
+      },
+      "alpha_025": {
+        "rho_vs_100": 0.993007,
+        "p": 0.0
+      },
+      "alpha_050": {
+        "rho_vs_100": 1.0,
+        "p": 0.0
+      },
+      "alpha_075": {
+        "rho_vs_100": 1.0,
+        "p": 0.0
+      },
+      "alpha_100": {
+        "rho_vs_100": 1.0,
+        "p": 0.0
+      }
+    },
+    "run_level_spearman_vs_100": {
+      "alpha_000": 0.99263,
+      "alpha_025": 0.996665,
+      "alpha_050": 0.998758,
+      "alpha_075": 0.999594,
+      "alpha_100": 1.0
+    },
+    "rank_order_alpha_100": [
+      "GPT-6.3 Astra",
+      "Claude Opus 5.6",
+      "GPT-6.2 Astra",
+      "GPT-6.2 Sol",
+      "Gemini 4 Neon",
+      "Gemini Helium",
+      "Claude Fable 5.2",
+      "GPT-6.1 Terra",
+      "Gemini 4 Hydrogen",
+      "Claude Opus 5.5",
+      "Inkling 2 Small",
+      "Inkling 2 Mini"
+    ],
+    "rank_order_alpha_000": [
+      "GPT-6.3 Astra",
+      "Claude Opus 5.6",
+      "GPT-6.2 Astra",
+      "GPT-6.2 Sol",
+      "Gemini 4 Neon",
+      "Gemini Helium",
+      "GPT-6.1 Terra",
+      "Gemini 4 Hydrogen",
+      "Claude Fable 5.2",
+      "Claude Opus 5.5",
+      "Inkling 2 Small",
+      "Inkling 2 Mini"
+    ],
+    "rank_swaps_0_vs_100": [
+      [
+        7,
+        "Claude Fable 5.2",
+        "GPT-6.1 Terra"
+      ],
+      [
+        8,
+        "GPT-6.1 Terra",
+        "Gemini 4 Hydrogen"
+      ],
+      [
+        9,
+        "Gemini 4 Hydrogen",
+        "Claude Fable 5.2"
+      ]
+    ]
+  },
+  "D100_standard_only": {
+    "n_models": 11,
+    "n_runs": 168,
+    "model_counts": {
+      "Claude Fable 5.2": 7,
+      "Claude Opus 5.5": 20,
+      "Claude Opus 5.6": 5,
+      "GPT-6.1 Terra": 8,
+      "GPT-6.2 Astra": 20,
+      "GPT-6.2 Sol": 22,
+      "Gemini 4 Hydrogen": 36,
+      "Gemini 4 Neon": 23,
+      "Gemini Helium": 13,
+      "Inkling 2 Mini": 8,
+      "Inkling 2 Small": 6
+    },
+    "medians_alpha_100": {
+      "Claude Opus 5.6": 1447096.0,
+      "GPT-6.2 Astra": 1112163.0,
+      "GPT-6.2 Sol": 144694.5,
+      "Gemini 4 Neon": 142324.0,
+      "Gemini Helium": 51273.0,
+      "Gemini 4 Hydrogen": 50639.5,
+      "GPT-6.1 Terra": 42744.0,
+      "Claude Fable 5.2": 36862.0,
+      "Claude Opus 5.5": 11293.5,
+      "Inkling 2 Small": 4831.0,
+      "Inkling 2 Mini": 3882.5
+    },
+    "medians_alpha_000": {
+      "Claude Opus 5.6": 956485.0,
+      "GPT-6.2 Astra": 767607.0,
+      "GPT-6.2 Sol": 86227.5,
+      "Gemini 4 Neon": 84819.0,
+      "Gemini Helium": 35793.0,
+      "Gemini 4 Hydrogen": 36007.0,
+      "GPT-6.1 Terra": 35033.0,
+      "Claude Fable 5.2": 22788.0,
+      "Claude Opus 5.5": 8586.0,
+      "Inkling 2 Small": 4178.0,
+      "Inkling 2 Mini": -116.0
+    },
+    "model_median_inv_share_pct": {
+      "Claude Opus 5.6": 38.01,
+      "GPT-6.2 Astra": 35.95,
+      "GPT-6.2 Sol": 30.39,
+      "Gemini 4 Neon": 35.44,
+      "Gemini Helium": 31.19,
+      "Gemini 4 Hydrogen": 34.27,
+      "GPT-6.1 Terra": 12.06,
+      "Claude Fable 5.2": 30.62,
+      "Claude Opus 5.5": 24.2,
+      "Inkling 2 Small": 25.03,
+      "Inkling 2 Mini": 102.84
+    },
+    "model_rank_spearman_vs_100": {
+      "alpha_000": {
+        "rho_vs_100": 0.990909,
+        "p": 0.0
+      },
+      "alpha_025": {
+        "rho_vs_100": 0.990909,
+        "p": 0.0
+      },
+      "alpha_050": {
+        "rho_vs_100": 0.990909,
+        "p": 0.0
+      },
+      "alpha_075": {
+        "rho_vs_100": 0.990909,
+        "p": 0.0
+      },
+      "alpha_100": {
+        "rho_vs_100": 1.0,
+        "p": 0.0
+      }
+    },
+    "run_level_spearman_vs_100": {
+      "alpha_000": 0.994473,
+      "alpha_025": 0.997469,
+      "alpha_050": 0.998904,
+      "alpha_075": 0.999636,
+      "alpha_100": 1.0
+    },
+    "rank_order_alpha_100": [
+      "Claude Opus 5.6",
+      "GPT-6.2 Astra",
+      "GPT-6.2 Sol",
+      "Gemini 4 Neon",
+      "Gemini Helium",
+      "Gemini 4 Hydrogen",
+      "GPT-6.1 Terra",
+      "Claude Fable 5.2",
+      "Claude Opus 5.5",
+      "Inkling 2 Small",
+      "Inkling 2 Mini"
+    ],
+    "rank_order_alpha_000": [
+      "Claude Opus 5.6",
+      "GPT-6.2 Astra",
+      "GPT-6.2 Sol",
+      "Gemini 4 Neon",
+      "Gemini 4 Hydrogen",
+      "Gemini Helium",
+      "GPT-6.1 Terra",
+      "Claude Fable 5.2",
+      "Claude Opus 5.5",
+      "Inkling 2 Small",
+      "Inkling 2 Mini"
+    ],
+    "rank_swaps_0_vs_100": [
+      [
+        5,
+        "Gemini Helium",
+        "Gemini 4 Hydrogen"
+      ],
+      [
+        6,
+        "Gemini 4 Hydrogen",
+        "Gemini Helium"
+      ]
+    ]
+  },
+  "D400_intact_recoverable": {
+    "n_models": 2,
+    "models": [
+      "Claude Opus 5.6",
+      "Gemini Helium"
+    ],
+    "note": "too few models for Spearman"
+  }
+}

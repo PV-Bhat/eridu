@@ -1,0 +1,23 @@
+{
+  "n_model_framings": 10,
+  "models_included": [
+    "Claude Opus 5.5 (contrib)",
+    "Claude Opus 5.5 (standard)",
+    "GPT-6.2 Astra (standard)",
+    "GPT-6.2 Sol (standard)",
+    "Gemini 4 Hydrogen (contrib)",
+    "Gemini 4 Hydrogen (standard)",
+    "Gemini 4 Neon (contrib)",
+    "Gemini 4 Neon (standard)",
+    "Gemini Helium (contrib)",
+    "Gemini Helium (standard)"
+  ],
+  "n_splits": 2000,
+  "pearson_r_raw_log_solo_vs_log_s10": -0.4957,
+  "pearson_r_split_bank_mean": -0.4647,
+  "pearson_r_split_bank_ci95": [
+    -0.4909,
+    -0.4117
+  ],
+  "interpretation": "Compares unsplit correlation (which shares solo bank in x and y denominator) vs disjoint split-solo-bank correlation (eliminates mechanical denominator coupling)."
+}

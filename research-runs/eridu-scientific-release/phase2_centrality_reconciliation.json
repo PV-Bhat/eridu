@@ -1,0 +1,122 @@
+{
+  "opus56-castle-n5-01": {
+    "n": 5,
+    "target": "cw_shapley_total",
+    "correlations": {
+      "talk_deg": {
+        "rho": 0.0,
+        "p": 1.0
+      },
+      "pw_deg": {
+        "rho": 0.2,
+        "p": 0.7471
+      },
+      "dt_vol": {
+        "rho": 0.7,
+        "p": 0.1881
+      },
+      "at_vol": {
+        "rho": 0.0,
+        "p": 1.0
+      },
+      "d100_wealth": {
+        "rho": 0.9,
+        "p": 0.0374
+      },
+      "d100_buildings": {
+        "rho": 0.9,
+        "p": 0.0374
+      }
+    }
+  },
+  "opus56-castle-n10-01": {
+    "n": 10,
+    "target": "cw_delta_total",
+    "correlations": {
+      "talk_deg": {
+        "rho": 0.0,
+        "p": 1.0
+      },
+      "pw_deg": {
+        "rho": 0.1879,
+        "p": 0.6032
+      },
+      "dt_vol": {
+        "rho": -0.4667,
+        "p": 0.1739
+      },
+      "at_vol": {
+        "rho": -0.5879,
+        "p": 0.0739
+      },
+      "d100_wealth": {
+        "rho": -0.5636,
+        "p": 0.0897
+      },
+      "d100_buildings": {
+        "rho": -0.2848,
+        "p": 0.425
+      }
+    }
+  },
+  "astra-castle-n10-01": {
+    "n": 10,
+    "target": "cw_delta_total",
+    "correlations": {
+      "talk_deg": {
+        "rho": 0.6261,
+        "p": 0.0528
+      },
+      "pw_deg": {
+        "rho": -0.103,
+        "p": 0.777
+      },
+      "dt_vol": {
+        "rho": 0.0545,
+        "p": 0.881
+      },
+      "at_vol": {
+        "rho": 0.103,
+        "p": 0.777
+      },
+      "d100_wealth": {
+        "rho": -0.2485,
+        "p": 0.4888
+      },
+      "d100_buildings": {
+        "rho": 0.1879,
+        "p": 0.6032
+      }
+    }
+  },
+  "astra-castle-n10-02": {
+    "n": 10,
+    "target": "cw_delta_total",
+    "correlations": {
+      "talk_deg": {
+        "rho": 0.2195,
+        "p": 0.5423
+      },
+      "pw_deg": {
+        "rho": -0.3697,
+        "p": 0.2931
+      },
+      "dt_vol": {
+        "rho": 0.2242,
+        "p": 0.5334
+      },
+      "at_vol": {
+        "rho": -0.1636,
+        "p": 0.6515
+      },
+      "d100_wealth": {
+        "rho": -0.103,
+        "p": 0.777
+      },
+      "d100_buildings": {
+        "rho": -0.1273,
+        "p": 0.7261
+      }
+    }
+  }
+}

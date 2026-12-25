@@ -1409,6 +1409,8 @@ class FastEngine:
 
     def resolve_day(self, replies: dict, on_phase=None, failed=(), lookups=None):
         state = self.state
+        if self.index.active_messages:
+            self.index.sync_inbox_waiting(state)
         seen = on_phase or (lambda name, st: None)
         today = state.pop("today")
         d = FastDay(state, collect_events=self.collect_events)

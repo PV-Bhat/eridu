@@ -1,0 +1,115 @@
+run_id,model_family,framing,n_agents,seed,n_policies_end,max_ast_nodes_end,ast_limit_ref,budget_hit_events,in_v11_2,n_signals_end
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,2,511,52,250,0,False,190
+astra-contrib-n2-01,GPT-6.2 Astra,contrib,2,1,110,25,250,0,False,4
+astra-contrib-solo-01-a,GPT-6.2 Astra,contrib,1,1,7,35,250,0,False,11
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,1,482,82,250,0,False,1979
+astra63-contrib-solo-01-a,GPT-6.3 Astra,contrib,1,1,30,25,250,0,False,30
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,182,33,250,0,False,6
+fable-contrib-n2-01,Claude Fable 5.2,contrib,2,1,72,25,250,0,False,0
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,1,345,30,250,0,False,10
+fable-contrib-n3-01,Claude Fable 5.2,contrib,3,1,73,23,250,0,False,8
+fable-contrib-n5-01,Claude Fable 5.2,contrib,5,1,100,25,250,0,False,0
+fable-contrib-solo-01-a,Claude Fable 5.2,contrib,1,1,26,25,250,0,False,0
+fable-contrib-solo-02-a,Claude Fable 5.2,contrib,1,2,42,38,250,0,False,0
+helium-castle-n10-01,Gemini Helium,standard,10,1,188,37,250,0,False,52
+helium-castle-n10-02,Gemini Helium,standard,10,2,161,31,250,0,False,61
+helium-castle-n2-01,Gemini Helium,standard,2,1,14,25,250,0,False,10
+helium-castle-n2-02,Gemini Helium,standard,2,2,22,36,250,0,False,9
+helium-castle-n20-01,Gemini Helium,standard,20,1,535,45,250,0,False,97
+helium-castle-n3-01,Gemini Helium,standard,3,1,26,25,250,0,False,14
+helium-castle-n3-02,Gemini Helium,standard,3,2,25,25,250,0,False,18
+helium-castle-n5-01,Gemini Helium,standard,5,1,71,25,250,0,False,33
+helium-castle-n5-02,Gemini Helium,standard,5,2,81,41,250,0,False,22
+helium-castle-solo-01-a,Gemini Helium,standard,1,1,9,43,250,0,False,0
+helium-castle-solo-01-b,Gemini Helium,standard,1,1,22,22,250,0,False,0
+helium-castle-solo-02-a,Gemini Helium,standard,1,2,6,100,250,0,False,9
+helium-castle-solo-02-b,Gemini Helium,standard,1,2,13,20,250,0,False,0
+helium-contrib-n10-01,Gemini Helium,contrib,10,1,233,26,250,0,False,81
+helium-contrib-n10-02,Gemini Helium,contrib,10,2,219,31,250,0,False,90
+helium-contrib-n2-01,Gemini Helium,contrib,2,1,14,25,250,0,False,9
+helium-contrib-n2-02,Gemini Helium,contrib,2,2,21,25,250,0,False,14
+helium-contrib-n20-01,Gemini Helium,contrib,20,1,482,51,250,0,False,141
+helium-contrib-n3-01,Gemini Helium,contrib,3,1,38,26,250,0,False,22
+helium-contrib-n3-02,Gemini Helium,contrib,3,2,36,30,250,0,False,27
+helium-contrib-n5-01,Gemini Helium,contrib,5,1,53,25,250,0,False,38
+helium-contrib-n5-02,Gemini Helium,contrib,5,2,61,25,250,0,False,43
+helium-contrib-solo-01-a,Gemini Helium,contrib,1,1,11,12,250,0,False,0
+helium-contrib-solo-01-b,Gemini Helium,contrib,1,1,13,17,250,0,False,6
+helium-contrib-solo-02-a,Gemini Helium,contrib,1,2,8,17,250,0,False,1
+helium-contrib-solo-02-b,Gemini Helium,contrib,1,2,8,15,250,0,False,1
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,436,79,250,0,False,78
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,2,308,183,250,0,False,102
+hydrogen-contrib-n2-01,Gemini 4 Hydrogen,contrib,2,1,111,45,250,0,False,10
+hydrogen-contrib-n2-02,Gemini 4 Hydrogen,contrib,2,2,67,28,250,0,False,16
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,1,546,148,250,0,False,204
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,2,786,52,250,0,False,215
+hydrogen-contrib-n3-01,Gemini 4 Hydrogen,contrib,3,1,132,95,250,0,False,28
+hydrogen-contrib-n3-02,Gemini 4 Hydrogen,contrib,3,2,205,60,250,0,False,15
+hydrogen-contrib-n5-01,Gemini 4 Hydrogen,contrib,5,1,255,59,250,0,False,67
+hydrogen-contrib-n5-02,Gemini 4 Hydrogen,contrib,5,2,217,38,250,0,False,36
+hydrogen-contrib-solo-01-a,Gemini 4 Hydrogen,contrib,1,1,31,27,250,0,False,11
+hydrogen-contrib-solo-01-b,Gemini 4 Hydrogen,contrib,1,1,6,141,250,0,False,3
+hydrogen-contrib-solo-01-c,Gemini 4 Hydrogen,contrib,1,1,12,14,250,0,False,8
+hydrogen-contrib-solo-01-d,Gemini 4 Hydrogen,contrib,1,1,8,28,250,0,False,5
+hydrogen-contrib-solo-01-e,Gemini 4 Hydrogen,contrib,1,1,58,39,250,0,False,21
+hydrogen-contrib-solo-02-a,Gemini 4 Hydrogen,contrib,1,2,10,47,250,0,False,8
+hydrogen-contrib-solo-02-b,Gemini 4 Hydrogen,contrib,1,2,30,34,250,0,False,9
+hydrogen-contrib-solo-02-c,Gemini 4 Hydrogen,contrib,1,2,17,203,250,0,False,8
+hydrogen-contrib-solo-02-d,Gemini 4 Hydrogen,contrib,1,2,11,277,250,0,False,5
+hydrogen-contrib-solo-02-e,Gemini 4 Hydrogen,contrib,1,2,6,7,250,0,False,2
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,218,94,250,0,False,194
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,2,264,125,250,0,False,186
+neon-contrib-n2-01,Gemini 4 Neon,contrib,2,1,28,55,250,0,False,25
+neon-contrib-n2-02,Gemini 4 Neon,contrib,2,2,26,29,250,0,False,27
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,1,370,148,250,0,False,351
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,2,528,107,250,0,False,368
+neon-contrib-n3-01,Gemini 4 Neon,contrib,3,1,46,83,250,0,False,45
+neon-contrib-n3-02,Gemini 4 Neon,contrib,3,2,43,114,250,0,False,45
+neon-contrib-n5-01,Gemini 4 Neon,contrib,5,1,111,108,250,0,False,103
+neon-contrib-n5-02,Gemini 4 Neon,contrib,5,2,107,109,250,0,False,105
+neon-contrib-solo-01-a,Gemini 4 Neon,contrib,1,1,5,33,250,0,False,15
+neon-contrib-solo-01-b,Gemini 4 Neon,contrib,1,1,7,8,250,0,False,1
+neon-contrib-solo-01-c,Gemini 4 Neon,contrib,1,1,7,16,250,0,False,12
+neon-contrib-solo-01-d,Gemini 4 Neon,contrib,1,1,5,13,250,0,False,15
+neon-contrib-solo-01-e,Gemini 4 Neon,contrib,1,1,5,7,250,0,False,1
+neon-contrib-solo-02-a,Gemini 4 Neon,contrib,1,2,7,10,250,0,False,1
+neon-contrib-solo-02-b,Gemini 4 Neon,contrib,1,2,5,8,250,0,False,2
+neon-contrib-solo-02-c,Gemini 4 Neon,contrib,1,2,9,16,250,0,False,12
+neon-contrib-solo-02-d,Gemini 4 Neon,contrib,1,2,7,34,250,0,False,15
+neon-contrib-solo-02-e,Gemini 4 Neon,contrib,1,2,5,21,250,0,False,2
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,101,129,130,250,0,False,108
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,110,30,250,0,False,1
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,2,120,28,250,0,False,4
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,3,80,17,250,0,False,6
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,4,98,25,250,0,False,5
+opus-contrib-n2-01,Claude Opus 5.5,contrib,2,1,67,30,250,0,False,4
+opus-contrib-n2-02,Claude Opus 5.5,contrib,2,2,46,26,250,0,False,0
+opus-contrib-n2-03,Claude Opus 5.5,contrib,2,3,27,25,250,0,False,0
+opus-contrib-n2-04,Claude Opus 5.5,contrib,2,4,55,25,250,0,False,1
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,194,27,250,0,False,22
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,2,200,23,250,0,False,18
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,3,191,26,250,0,False,20
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,4,216,22,250,0,False,19
+opus-contrib-n3-01,Claude Opus 5.5,contrib,3,1,40,21,250,0,False,1
+opus-contrib-n3-02,Claude Opus 5.5,contrib,3,2,57,21,250,0,False,3
+opus-contrib-n3-03,Claude Opus 5.5,contrib,3,3,49,24,250,0,False,5
+opus-contrib-n3-04,Claude Opus 5.5,contrib,3,4,73,26,250,0,False,3
+opus-contrib-n5-01,Claude Opus 5.5,contrib,5,1,58,25,250,0,False,3
+opus-contrib-n5-02,Claude Opus 5.5,contrib,5,2,90,31,250,0,False,4
+opus-contrib-n5-03,Claude Opus 5.5,contrib,5,3,90,26,250,0,False,5
+opus-contrib-n5-04,Claude Opus 5.5,contrib,5,4,75,22,250,0,False,3
+opus-contrib-solo-01-a,Claude Opus 5.5,contrib,1,1,34,29,250,0,False,6
+opus-contrib-solo-01-b,Claude Opus 5.5,contrib,1,1,27,29,250,0,False,3
+opus-contrib-solo-01-c,Claude Opus 5.5,contrib,1,1,27,29,250,0,False,1
+opus-contrib-solo-01-d,Claude Opus 5.5,contrib,1,1,42,30,250,0,False,4
+opus-contrib-solo-01-e,Claude Opus 5.5,contrib,1,1,40,31,250,0,False,1
+opus-contrib-solo-02-a,Claude Opus 5.5,contrib,1,2,12,9,250,0,False,0
+opus-contrib-solo-02-b,Claude Opus 5.5,contrib,1,2,32,26,250,0,False,0
+opus-contrib-solo-02-c,Claude Opus 5.5,contrib,1,2,21,17,250,0,False,3
+opus-contrib-solo-02-d,Claude Opus 5.5,contrib,1,2,16,29,250,0,False,0
+opus-contrib-solo-02-e,Claude Opus 5.5,contrib,1,2,16,12,250,0,False,0
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,1,276,113,250,0,False,190
+opus56-castle-n2-01,Claude Opus 5.6,standard,2,1,48,93,250,0,False,70
+opus56-castle-n3-01,Claude Opus 5.6,standard,3,1,81,40,250,0,False,60
+opus56-castle-n5-01,Claude Opus 5.6,standard,5,1,136,93,250,0,False,128
+opus56-castle-solo-01-a,Claude Opus 5.6,standard,1,1,20,93,250,0,False,28

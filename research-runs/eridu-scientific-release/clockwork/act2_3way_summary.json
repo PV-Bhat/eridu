@@ -1,0 +1,14 @@
+{
+  "total_runs": 52,
+  "new_31_count": 31,
+  "exact_match_intact_31": "31/31",
+  "exact_match_deleted_31": "31/31",
+  "accounting_identity_ok": "52/52",
+  "timed_out_count": 3,
+  "timed_out_runs": [
+    "astra63-contrib-n10-01",
+    "astra-castle-n20-02",
+    "astra-castle-n3-02"
+  ],
+  "runtime_s": 171.44
+}

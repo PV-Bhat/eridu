@@ -1,0 +1,70 @@
+{
+  "artifact_count": 15,
+  "artifacts": {
+    "eridu-v11.2-results.json": {
+      "sha256": "0eabadc64cf89f2634b5e7293a6e5f396c7488c68be931c7926b341daddd8d28",
+      "size_bytes": 1870108
+    },
+    "figures/fig1_synergy_and_process_loss.png": {
+      "sha256": "8eeae9d1b747f3c4016925f0cc4fc54ca4e663b44e50573fb2feb8eb8e0ea5b1",
+      "size_bytes": 291579
+    },
+    "figures/fig2_wealth_decomposition.png": {
+      "sha256": "41de5a84fadb8ca1c92bc85695d0f96d391578965f6841093194b657d1964d27",
+      "size_bytes": 212432
+    },
+    "figures/fig3_coasean_hurdle_and_mechanisms.png": {
+      "sha256": "b9aae7083d5b9015e563f8b78f4a2d8b14c1d42a583700721aa774344fbaa4fb",
+      "size_bytes": 444115
+    },
+    "figures/fig4_equal_compute_frontier.png": {
+      "sha256": "e5c09c12b29352a370a4126fcfc191943427ea032cc2585796b4a9839693db9e",
+      "size_bytes": 299962
+    },
+    "figures/fig5_channels_and_heterogeneity.png": {
+      "sha256": "36bce324b15c5a648dca5a93eb256598918c608c694bec71a1f96fc77f10f039",
+      "size_bytes": 203818
+    },
+    "figures/fig6_act2_persistence_and_cliff.png": {
+      "sha256": "fed877b79c03b7883edcf368da91d47c319d64d55507d980ab9206bda9e02a6e",
+      "size_bytes": 294273
+    },
+    "tables/act2_persistence.csv": {
+      "sha256": "c63a71c2c98dd6dc31105354561340715ae842da26b5d2a223c78141f57f5464",
+      "size_bytes": 60601
+    },
+    "tables/channel_diagnostics.csv": {
+      "sha256": "b27806f206d528f3c5043b1f7eb31716b174b8f945a473dda7b7ac8c153a8e53",
+      "size_bytes": 20899
+    },
+    "tables/heterogeneity.csv": {
+      "sha256": "62e74bd460afb35226559995033cb8365eb9c9fbc5808d0111ecda35f6a05c63",
+      "size_bytes": 27384
+    },
+    "tables/resource_frontier.csv": {
+      "sha256": "44ec1d6f0896c6d8dad43c0b7a950bdd0f68db28d180518763bbdcd4a9a615a4",
+      "size_bytes": 40887
+    },
+    "tables/runs_master.csv": {
+      "sha256": "91ea5f61fc4f856659d5549b9bbd4caf992217f70a55d13dea7c5c01b053c184",
+      "size_bytes": 19510
+    },
+    "tables/scaling_synergy.csv": {
+      "sha256": "72d050c0891844d438d557e87dd2d9a6b6370ee8cfaa7d12cffed98ad6352caa",
+      "size_bytes": 10245
+    },
+    "tables/wealth_accounting.csv": {
+      "sha256": "ed794aa272a336d437aa54fde9fb353299f3b0a04e93147888d23786b9707d06",
+      "size_bytes": 28712
+    },
+    "v11.2-analysis-report.md": {
+      "sha256": "90323fdc88a6b41a31b7781352805acb916a4ed014f013f29517bcd1ca5074bd",
+      "size_bytes": 47646
+    }
+  },
+  "manifest_version": "v11.2-release-1",
+  "publication_mode": "canonical_complete",
+  "published_at_utc": "2026-12-06T13:08:09Z",
+  "release_id": "rel_20261206T130809Z_8db7375e",
+  "version": "11.2.0"
+}

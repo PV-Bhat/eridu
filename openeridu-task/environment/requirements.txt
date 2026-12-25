@@ -1,0 +1,14 @@
+# Versions from the repository's uv.lock. The engine's journal fingerprint includes the tiktoken version.
+tiktoken==0.14.0
+regex==2026.12.19
+requests==2.34.2
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.22
+urllib3==2.8.1
+# the verifier
+pytest==9.1.1
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+pygments==2.21.0

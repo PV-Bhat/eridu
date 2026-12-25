@@ -15,10 +15,12 @@ accelerated simulator (`tools/fast_sim`) to run two exact causal assays in secon
        - `dV_proj(w)`   = V_H(day intact) - V_H(day with w knocked out)  [immediate machine effect]
        - `dV_actual(w)` = FinalScore(intact) - FinalScore(w knocked out, rest replayed)  [epistatic effect]
 
-     Classifies every wake into:
-       - EXON        : high-return functional wake (causally lifts projected/final swarm wealth)
-       - SILENT      : junk DNA (burned LLM tokens for negligible causal impact)
-       - DELETERIOUS : harmful mutation (deleting this single wake makes the swarm richer!)
+     Classifies every wake using scale-invariant relative `|dV_proj| / V` thresholds
+     (avoiding any `N`-scaled absolute floor) and emits continuous relative percentiles:
+       - EXON           : `dV_proj / V >= +3.0%` (high-return functional wake)
+       - DELETERIOUS    : `dV_proj / V <= -1.5%` (harmful mutation; deleting it lifts wealth)
+       - SILENT         : `|dV_proj| / V <= 0.5%` (low-impact wake; `<= 1` coin dust floor only when `V == 0`)
+       - MODERATE_OTHER : intermediate impact (`0.5% < |dV_proj| / V < 3.0%` positive or `< 1.5%` negative)
 
   3. Motif / Gene-Segment Edge Isolation:
      Groups contiguous/adjacent high-return exons into `[start_day .. end_day]` segments,
@@ -191,7 +193,7 @@ def replay_baseline(db_path: Path) -> dict:
             seat_tokens[seat] = toks
             seat_shown[seat] = showns
             if showns:
-                E.mark_shown(opened, seat, day, showns[-1])
+                eng.mark_shown(seat, day, showns[-1])
             if linfo:
                 lookups[seat] = linfo
             replies[seat] = rep
@@ -331,7 +333,7 @@ def knockout_wake(
     opened = eng.open_day()
     for s, showns in rec["shown"].items():
         if showns and s in opened["today"]["awake"]:
-            E.mark_shown(opened, s, day, showns[-1])
+            eng.mark_shown(s, day, showns[-1])
 
     ko_replies = dict(rec["replies"])
     ko_replies[seat] = {}  # CRISPR knockout: seat stays passive/no-op on this wake
@@ -447,6 +449,141 @@ def isolate_motif_segments(
     return segments
 
 
+def _percentile(sorted_vals: list[float], q: float) -> float | None:
+    """Linear-interpolated percentile `q` in `[0, 100]` over a pre-sorted list."""
+    if not sorted_vals:
+        return None
+    if len(sorted_vals) == 1:
+        return float(sorted_vals[0])
+    pos = (q / 100.0) * (len(sorted_vals) - 1)
+    lo = int(pos)
+    hi = min(lo + 1, len(sorted_vals) - 1)
+    frac = pos - lo
+    return float(sorted_vals[lo] + frac * (sorted_vals[hi] - sorted_vals[lo]))
+
+
+def _classify_relative_knockouts(
+    wake_knockouts: list[dict],
+    replay_score: int,
+    *,
+    exon_rel: float = 0.03,
+    del_rel: float = -0.015,
+    silent_rel: float = 0.005,
+) -> tuple[dict, float]:
+    """Classify knockouts using purely scale-invariant relative `|dV_proj| / V` thresholds.
+
+    Uses a `<= 1` coin dust floor ONLY for `V <= 0` protection (never an `N`-scaled floor).
+    Returns `(classification_dict, exon_thresh_coins)` and annotates each wake dict in place
+    with `dV_proj_rel_pct` and `category`.
+    """
+    v_ref = replay_score if replay_score > 0 else 0
+    if v_ref > 0:
+        exon_thresh = max(1.0, exon_rel * v_ref)
+        del_thresh = -max(1.0, abs(del_rel) * v_ref)
+        silent_band = max(1.0, silent_rel * v_ref)
+    else:
+        exon_thresh = 2.0
+        del_thresh = -2.0
+        silent_band = 1.0
+
+    n_exons = 0
+    n_del = 0
+    n_silent = 0
+    n_mod = 0
+
+    abs_rel_pcts: list[float] = []
+    signed_rel_pcts: list[float] = []
+    c_lt_0_1 = 0
+    c_0_1_to_1 = 0
+    c_1_to_5 = 0
+    c_ge_5 = 0
+    c_gt_0_5 = 0
+
+    for w in wake_knockouts:
+        dv = w["dV_proj"]
+        if v_ref > 0:
+            rel = dv / v_ref
+            rel_pct = 100.0 * rel
+            abs_rel = abs(rel)
+            abs_pct = abs(rel_pct)
+        else:
+            rel_pct = 0.0 if abs(dv) <= 1 else (100.0 if dv > 0 else -100.0)
+            abs_rel = 0.0 if abs(dv) <= 1 else 1.0
+            abs_pct = abs(rel_pct)
+
+        if dv >= exon_thresh:
+            cat = "exon"
+            n_exons += 1
+        elif dv <= del_thresh:
+            cat = "deleterious"
+            n_del += 1
+        elif abs(dv) <= silent_band:
+            cat = "silent"
+            n_silent += 1
+        else:
+            cat = "moderate_other"
+            n_mod += 1
+
+        w["dV_proj_rel_pct"] = round(rel_pct, 4)
+        w["category"] = cat
+
+        abs_rel_pcts.append(abs_pct)
+        signed_rel_pcts.append(rel_pct)
+        if abs_rel < 0.001:
+            c_lt_0_1 += 1
+        elif abs_rel < 0.01:
+            c_0_1_to_1 += 1
+        elif abs_rel < 0.05:
+            c_1_to_5 += 1
+        else:
+            c_ge_5 += 1
+        if abs_rel > silent_rel and (v_ref > 0 or abs(dv) > 1):
+            c_gt_0_5 += 1
+
+    abs_sorted = sorted(abs_rel_pcts)
+    k = len(wake_knockouts)
+    pct_of = (lambda c: round(100.0 * c / k, 2)) if k > 0 else (lambda c: 0.0)
+
+    rel_summary = {
+        "reference_score": v_ref,
+        "median_abs_pct": round(_percentile(abs_sorted, 50.0), 4) if k else None,
+        "p25_abs_pct": round(_percentile(abs_sorted, 25.0), 4) if k else None,
+        "p75_abs_pct": round(_percentile(abs_sorted, 75.0), 4) if k else None,
+        "p90_abs_pct": round(_percentile(abs_sorted, 90.0), 4) if k else None,
+        "max_pos_pct": round(max(signed_rel_pcts), 4) if k else None,
+        "min_neg_pct": round(min(signed_rel_pcts), 4) if k else None,
+        "pct_lt_0_1": pct_of(c_lt_0_1),
+        "pct_ge_0_1": pct_of(k - c_lt_0_1),
+        "pct_0_1_to_1": pct_of(c_0_1_to_1),
+        "pct_gt_0_5": pct_of(c_gt_0_5),
+        "pct_1_to_5": pct_of(c_1_to_5),
+        "pct_ge_5": pct_of(c_ge_5),
+        "counts": {
+            "lt_0_1": c_lt_0_1,
+            "0_1_to_1": c_0_1_to_1,
+            "gt_0_5": c_gt_0_5,
+            "1_to_5": c_1_to_5,
+            "ge_5": c_ge_5,
+        },
+    }
+
+    cls = {
+        "threshold_mode": "scale_invariant_relative",
+        "exon_rel_pct": round(100.0 * exon_rel, 3),
+        "deleterious_rel_pct": round(100.0 * del_rel, 3),
+        "silent_rel_pct": round(100.0 * silent_rel, 3),
+        "exon_threshold": round(exon_thresh, 2),
+        "deleterious_threshold": round(del_thresh, 2),
+        "silent_threshold": round(silent_band, 2),
+        "exons": n_exons,
+        "silent": n_silent,
+        "deleterious": n_del,
+        "moderate_other": n_mod,
+        "relative_percentiles": rel_summary,
+    }
+    return cls, exon_thresh
+
+
 def analyze_run(
     run_dir: Path,
     *,
@@ -517,14 +654,10 @@ def analyze_run(
             "note": note,
         })
 
-    # Adaptive exon / deleterious thresholds based on pure immediate causal lift `dV_proj`
-    exon_thresh = max(1000 * n_seats, int(0.03 * max(1, base["replay_score"])))
-    del_thresh = -max(500 * n_seats, int(0.015 * max(1, base["replay_score"])))
-    silent_band = max(250 * n_seats, int(0.005 * max(1, base["replay_score"])))
-
-    n_exons = sum(1 for w in wake_knockouts if w["dV_proj"] >= exon_thresh)
-    n_del = sum(1 for w in wake_knockouts if w["dV_proj"] <= del_thresh)
-    n_silent = sum(1 for w in wake_knockouts if abs(w["dV_proj"]) <= silent_band)
+    # Purely scale-invariant relative `|dV_proj| / V` classification (no `N`-scaled absolute floor)
+    classification, exon_thresh = _classify_relative_knockouts(
+        wake_knockouts, base["replay_score"]
+    )
 
     # Identify stall days where awake agents failed to lift V_H
     stall_days = [
@@ -548,13 +681,7 @@ def analyze_run(
         "total_wakes": total_wakes,
         "active_wakes": len(active_wakes),
         "knockouts_run": len(wake_knockouts),
-        "classification": {
-            "exon_threshold": exon_thresh,
-            "exons": n_exons,
-            "silent": n_silent,
-            "deleterious": n_del,
-            "moderate_other": len(wake_knockouts) - n_exons - n_silent - n_del,
-        },
+        "classification": classification,
         "heartbeat": heartbeat,
         "stall_days": stall_days,
         "wake_knockouts": wake_knockouts,
@@ -573,9 +700,18 @@ def print_report(rep: dict, top_k: int = 8) -> None:
     )
     print(
         f"  Wakes: total={rep['total_wakes']} active={rep['active_wakes']} (knocked out={rep['knockouts_run']}) | "
-        f"EXONS={cls['exons']}  SILENT(junk)={cls['silent']}  DELETERIOUS={cls['deleterious']}  "
-        f"stall_days={len(rep['stall_days'])}"
+        f"EXONS(>={cls.get('exon_rel_pct', 3.0)}%V)={cls['exons']}  "
+        f"SILENT(<={cls.get('silent_rel_pct', 0.5)}%V)={cls['silent']}  "
+        f"DELETERIOUS(<={cls.get('deleterious_rel_pct', -1.5)}%V)={cls['deleterious']}  "
+        f"MODERATE={cls['moderate_other']}  stall_days={len(rep['stall_days'])}"
     )
+    rp = cls.get("relative_percentiles") or {}
+    if rp.get("median_abs_pct") is not None:
+        print(
+            f"  Relative |dV_proj|/V: median={rp['median_abs_pct']:.3f}%  p90={rp['p90_abs_pct']:.3f}% | "
+            f">0.5%V={rp['pct_gt_0_5']:.1f}%  1-5%V={rp['pct_1_to_5']:.1f}%  >=5%V={rp['pct_ge_5']:.1f}%  "
+            f"(>=0.1%V={rp['pct_ge_0_1']:.1f}%)"
+        )
 
     # Key heartbeat inflection days
     hb_moves = [h for h in rep["heartbeat"] if h["day"] >= 1 and abs(h["dV_day"]) > 0]

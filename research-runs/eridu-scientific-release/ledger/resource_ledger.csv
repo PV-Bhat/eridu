@@ -1,0 +1,265 @@
+run_id,model_family,model_requested,framing,n_agents,seed,backend,transport,committed_wakes,missing_usage_wakes,input_uncached,input_cached,cache_creation_tokens,output_tokens,reasoning_tokens,agy_thinking_present,W_eff_low,W_eff_high,cost_usd,d100_score,score_per_wake,score_per_1k_W_low,score_per_1k_W_high,wake_util_pct
+astra-castle-01,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,5,1,codex,ok,333,0,6405064,2558080,0,325259,0,False,325259,325259,,989621,2971.83,3042.56,3042.56,66.6
+astra-castle-02,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,5,2,codex,ok,294,0,5734559,2056448,0,257015,0,False,257015,257015,,349538,1188.9,1359.99,1359.99,58.8
+astra-castle-n10-01,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,10,1,codex,ok,539,0,10525778,4326784,0,469527,0,False,469527,469527,,1040915,1931.2,2216.94,2216.94,53.9
+astra-castle-n10-02,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,10,2,codex,ok,423,0,8409206,2938880,0,501951,0,False,501951,501951,,2559026,6049.71,5098.16,5098.16,42.3
+astra-castle-n2-01,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,2,1,codex,ok,180,0,3659883,1354752,0,132965,0,False,132965,132965,,438015,2433.42,3294.21,3294.21,90.0
+astra-castle-n2-02,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,2,2,codex,ok,139,0,2646297,996352,0,134007,0,False,134007,134007,,266560,1917.7,1989.15,1989.15,69.5
+astra-castle-n20-01,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,20,1,codex,ok,910,0,18151520,7710976,0,1201794,0,False,1201794,1201794,,13780860,15143.8,11466.91,11466.91,45.5
+astra-castle-n20-02,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,20,2,codex,ok,853,0,17629104,6992128,0,1101056,0,False,1101056,1101056,,11050909,12955.34,10036.65,10036.65,42.65
+astra-castle-n3-01,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,3,1,codex,ok,228,0,4022800,2009728,0,155791,0,False,155791,155791,,183756,805.95,1179.5,1179.5,76.0
+astra-castle-n3-02,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,3,2,codex,ok,107,0,2089406,702464,0,189677,0,False,189677,189677,,1183411,11059.92,6239.09,6239.09,35.667
+astra-contrib-n2-01,GPT-6.2 Astra,gpt-6.2-astra@medium,contrib,2,1,codex,ok,200,0,3987411,1743360,0,151137,0,False,151137,151137,,228730,1143.65,1513.4,1513.4,100.0
+astra-contrib-solo-01-a,GPT-6.2 Astra,gpt-6.2-astra@medium,contrib,1,1,codex,ok,37,0,791123,170240,0,107368,0,False,107368,107368,,2150263,58115.22,20027.04,20027.04,37.0
+astra-solo-01-a,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,1,codex,ok,82,0,1656012,596736,0,67104,0,False,67104,67104,,1028386,12541.29,15325.26,15325.26,82.0
+astra-solo-01-b,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,1,codex,ok,29,0,567675,162176,0,66766,0,False,66766,66766,,3240254,111732.9,48531.5,48531.5,29.0
+astra-solo-01-c,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,1,codex,ok,27,0,504791,194304,0,77897,0,False,77897,77897,,5850993,216703.44,75111.92,75111.92,27.0
+astra-solo-01-d,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,1,codex,ok,88,0,1817514,632704,0,79806,0,False,79806,79806,,888525,10096.88,11133.56,11133.56,88.0
+astra-solo-01-e,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,1,codex,ok,23,0,423083,169344,0,58181,0,False,58181,58181,,4702765,204468.04,80829.91,80829.91,23.0
+astra-solo-02-a,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,2,codex,ok,25,0,429489,185472,0,63089,0,False,63089,63089,,3574290,142971.6,56654.73,56654.73,25.0
+astra-solo-02-b,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,2,codex,ok,27,0,464447,206592,0,61529,0,False,61529,61529,,3414679,126469.59,55497.07,55497.07,27.0
+astra-solo-02-c,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,2,codex,ok,89,0,1779744,555520,0,71894,0,False,71894,71894,,849067,9540.08,11809.98,11809.98,89.0
+astra-solo-02-d,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,2,codex,ok,31,0,591832,218624,0,79047,0,False,79047,79047,,2265864,73092.39,28664.77,28664.77,31.0
+astra-solo-02-e,GPT-6.2 Astra,gpt-6.2-astra@medium,standard,1,2,codex,ok,27,0,500610,197120,0,79881,0,False,79881,79881,,620752,22990.81,7770.96,7770.96,27.0
+astra63-contrib-n10-01,GPT-6.3 Astra,gpt-6.3-astra@medium,contrib,10,1,codex,ok,1000,0,37011375,6360049,0,1345615,0,False,1345615,1345615,,35002260,35002.26,26012.09,26012.09,100.0
+astra63-contrib-solo-01-a,GPT-6.3 Astra,gpt-6.3-astra@medium,contrib,1,1,codex,ok,63,0,1397023,141824,0,240947,0,False,240947,240947,,10518678,166963.14,43655.57,43655.57,63.0
+fable-castle-01,Claude Fable 5.2,claude-fable-5-2@medium,standard,5,1,claude,ok,119,0,238,1649694,511923,129184,0,False,129184,129184,13.69,32109,269.82,248.55,248.55,23.8
+fable-castle-02,Claude Fable 5.2,claude-fable-5-2@medium,standard,5,2,claude,ok,194,0,388,2807374,882499,187269,0,False,187269,187269,22.1753,30739,158.45,164.14,164.14,38.8
+fable-castle-n10-01,Claude Fable 5.2,claude-fable-5-2@medium,standard,10,1,claude,ok,274,0,548,3965054,1046068,229928,0,False,229928,229928,26.7316,61134,223.12,265.88,265.88,27.4
+fable-castle-n10-02,Claude Fable 5.2,claude-fable-5-2@medium,standard,10,2,claude,ok,274,0,548,3878228,1246717,249137,0,False,249137,249137,30.693,67540,246.5,271.1,271.1,27.4
+fable-castle-n20-01,Claude Fable 5.2,claude-fable-5-2@medium,standard,20,1,claude,ok,462,0,924,6685602,1931788,406595,0,False,406595,406595,48.5169,110585,239.36,271.98,271.98,23.1
+fable-castle-n3-01,Claude Fable 5.2,claude-fable-5-2@medium,standard,3,1,claude,ok,123,0,246,1736520,559500,114019,0,False,114019,114019,13.862,36862,299.69,323.3,323.3,41.0
+fable-castle-n3-02,Claude Fable 5.2,claude-fable-5-2@medium,standard,3,2,claude,ok,79,0,158,1143209,257646,74381,0,False,74381,74381,7.3275,12151,153.81,163.36,163.36,26.333
+fable-contrib-n10-01,Claude Fable 5.2,claude-fable-5-2@medium,contrib,10,1,claude,ok,636,0,1272,9333376,2992808,509781,0,False,509781,509781,70.153,155744,244.88,305.51,305.51,63.6
+fable-contrib-n2-01,Claude Fable 5.2,claude-fable-5-2@medium,contrib,2,1,claude,ok,121,0,242,1757392,516490,159717,0,False,159717,159717,15.0059,37736,311.87,236.27,236.27,60.5
+fable-contrib-n20-01,Claude Fable 5.2,claude-fable-5-2@medium,contrib,20,1,claude,ok,1021,0,2042,14989520,5204557,891450,0,False,891450,891450,121.9452,249765,244.63,280.18,280.18,51.05
+fable-contrib-n3-01,Claude Fable 5.2,claude-fable-5-2@medium,contrib,3,1,claude,ok,185,0,376,2735385,862999,167710,0,False,167710,167710,21.0665,41873,226.34,249.68,249.68,61.667
+fable-contrib-n5-01,Claude Fable 5.2,claude-fable-5-2@medium,contrib,5,1,claude,ok,255,0,512,3736304,1144916,264960,0,False,264960,264960,29.6684,80136,314.26,302.45,302.45,51.0
+fable-contrib-solo-01-a,Claude Fable 5.2,claude-fable-5-2@medium,contrib,1,1,claude,ok,74,0,148,1078064,338589,105583,0,False,105583,105583,9.8575,61889,836.34,586.16,586.16,74.0
+fable-contrib-solo-02-a,Claude Fable 5.2,claude-fable-5-2@medium,contrib,1,2,claude,ok,57,0,114,827008,358284,83402,0,False,83402,83402,9.2349,47537,833.98,569.97,569.97,57.0
+helium-castle-n10-01,Gemini Helium,gemini-helium-medium@medium,standard,10,1,agy,ok,990,0,28065617,0,0,3972372,3494289,True,3972372,7466661,,305215,308.3,76.83,40.88,99.0
+helium-castle-n10-02,Gemini Helium,gemini-helium-medium@medium,standard,10,2,agy,ok,978,0,27704159,0,0,3924036,3448911,True,3924036,7372947,,173502,177.4,44.22,23.53,97.8
+helium-castle-n2-01,Gemini Helium,gemini-helium-medium@medium,standard,2,1,agy,ok,188,0,4412821,8466,0,737009,658902,True,737009,1395911,,41276,219.55,56.0,29.57,94.0
+helium-castle-n2-02,Gemini Helium,gemini-helium-medium@medium,standard,2,2,agy,ok,200,0,5179889,0,0,978920,885788,True,978920,1864708,,50100,250.5,51.18,26.87,100.0
+helium-castle-n20-01,Gemini Helium,gemini-helium-medium@medium,standard,20,1,agy,ok,1820,0,54653557,0,0,7378317,6517876,True,7378317,13896193,,454704,249.84,61.63,32.72,91.0
+helium-castle-n3-01,Gemini Helium,gemini-helium-medium@medium,standard,3,1,agy,ok,272,0,6841262,53501,0,1186256,1046406,True,1186256,2232662,,90991,334.53,76.7,40.75,90.667
+helium-castle-n3-02,Gemini Helium,gemini-helium-medium@medium,standard,3,2,agy,ok,279,0,7306505,0,0,1271417,1125299,True,1271417,2396716,,51273,183.77,40.33,21.39,93.0
+helium-castle-n5-01,Gemini Helium,gemini-helium-medium@medium,standard,5,1,agy,ok,497,0,13696668,0,0,2310081,2039597,True,2310081,4349678,,180060,362.29,77.95,41.4,99.4
+helium-castle-n5-02,Gemini Helium,gemini-helium-medium@medium,standard,5,2,agy,ok,498,0,13459705,0,0,2267161,1988103,True,2267161,4255264,,80521,161.69,35.52,18.92,99.6
+helium-castle-solo-01-a,Gemini Helium,gemini-helium-medium@medium,standard,1,1,agy,ok,95,0,2208570,8305,0,400567,377820,True,400567,778387,,40903,430.56,102.11,52.55,95.0
+helium-castle-solo-01-b,Gemini Helium,gemini-helium-medium@medium,standard,1,1,agy,ok,85,0,2178790,0,0,398436,374258,True,398436,772694,,44433,522.74,111.52,57.5,85.0
+helium-castle-solo-02-a,Gemini Helium,gemini-helium-medium@medium,standard,1,2,agy,ok,81,0,2676971,0,0,502693,459697,True,502693,962390,,17056,210.57,33.93,17.72,81.0
+helium-castle-solo-02-b,Gemini Helium,gemini-helium-medium@medium,standard,1,2,agy,ok,90,0,2359894,0,0,449646,421934,True,449646,871580,,16911,187.9,37.61,19.4,90.0
+helium-contrib-n10-01,Gemini Helium,gemini-helium-medium@medium,contrib,10,1,agy,ok,998,0,29540426,11531,0,4591333,4026843,True,4591333,8618176,,183999,184.37,40.08,21.35,99.8
+helium-contrib-n10-02,Gemini Helium,gemini-helium-medium@medium,contrib,10,2,agy,ok,997,0,30063086,0,0,4321379,3782134,True,4321379,8103513,,271918,272.74,62.92,33.56,99.7
+helium-contrib-n2-01,Gemini Helium,gemini-helium-medium@medium,contrib,2,1,agy,ok,200,0,4752600,8303,0,971870,866407,True,971870,1838277,,38219,191.09,39.33,20.79,100.0
+helium-contrib-n2-02,Gemini Helium,gemini-helium-medium@medium,contrib,2,2,agy,ok,200,0,5336416,0,0,1094996,987252,True,1094996,2082248,,49598,247.99,45.3,23.82,100.0
+helium-contrib-n20-01,Gemini Helium,gemini-helium-medium@medium,contrib,20,1,agy,ok,1957,0,61328424,42215,0,7784112,6775709,True,7784112,14559821,,403370,206.12,51.82,27.7,97.85
+helium-contrib-n3-01,Gemini Helium,gemini-helium-medium@medium,contrib,3,1,agy,ok,300,0,8004828,28441,0,1489539,1304227,True,1489539,2793766,,61582,205.27,41.34,22.04,100.0
+helium-contrib-n3-02,Gemini Helium,gemini-helium-medium@medium,contrib,3,2,agy,ok,300,0,8148241,0,0,1577419,1394650,True,1577419,2972069,,87027,290.09,55.17,29.28,100.0
+helium-contrib-n5-01,Gemini Helium,gemini-helium-medium@medium,contrib,5,1,agy,ok,500,0,14309794,0,0,2605409,2274631,True,2605409,4880040,,107790,215.58,41.37,22.09,100.0
+helium-contrib-n5-02,Gemini Helium,gemini-helium-medium@medium,contrib,5,2,agy,ok,500,0,13909510,0,0,2480317,2194326,True,2480317,4674643,,89608,179.22,36.13,19.17,100.0
+helium-contrib-solo-01-a,Gemini Helium,gemini-helium-medium@medium,contrib,1,1,agy,ok,100,0,2315497,0,0,436810,408662,True,436810,845472,,50034,500.34,114.54,59.18,100.0
+helium-contrib-solo-01-b,Gemini Helium,gemini-helium-medium@medium,contrib,1,1,agy,ok,90,0,2333656,0,0,415401,384913,True,415401,800314,,20437,227.08,49.2,25.54,90.0
+helium-contrib-solo-02-a,Gemini Helium,gemini-helium-medium@medium,contrib,1,2,agy,ok,99,0,2522667,0,0,372067,347706,True,372067,719773,,17606,177.84,47.32,24.46,99.0
+helium-contrib-solo-02-b,Gemini Helium,gemini-helium-medium@medium,contrib,1,2,agy,ok,96,0,2424660,0,0,423955,397228,True,423955,821183,,9716,101.21,22.92,11.83,96.0
+hydrogen-castle-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,1,agy,ok,222,0,5721451,128657,0,1363032,1206798,True,1363032,2569830,,117512,529.33,86.21,45.73,44.4
+hydrogen-castle-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,2,agy,ok,256,0,6324326,64326,0,912854,821711,True,912854,1734565,,28591,111.68,31.32,16.48,51.2
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,1,agy,ok,437,0,11683053,107681,0,2008219,1798360,True,2008219,3806579,,136092,311.42,67.77,35.75,43.7
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,2,agy,ok,349,0,9040166,0,0,1505699,1330227,True,1505699,2835926,,222431,637.34,147.73,78.43,34.9
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,3,agy,ok,405,0,10683679,98678,0,1909669,1708739,True,1909669,3618408,,182861,451.51,95.76,50.54,40.5
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,4,agy,ok,491,0,12959754,224295,0,2194032,1947413,True,2194032,4141445,,176759,360.0,80.56,42.68,49.1
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,5,agy,ok,385,0,9825712,134590,0,1755476,1584324,True,1755476,3339800,,144031,374.11,82.05,43.13,38.5
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,10,6,agy,ok,380,0,10130913,125595,0,1617659,1433093,True,1617659,3050752,,149796,394.2,92.6,49.1,38.0
+hydrogen-castle-n2-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,2,1,agy,ok,102,0,2604437,8958,0,640293,590939,True,640293,1231232,,23811,233.44,37.19,19.34,51.0
+hydrogen-castle-n2-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,2,2,agy,ok,123,0,3168839,0,0,779909,718141,True,779909,1498050,,21930,178.29,28.12,14.64,61.5
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,1,agy,ok,570,0,15806426,242264,0,2760713,2406897,True,2760713,5167610,,363950,638.51,131.83,70.43,28.5
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,2,agy,ok,676,0,18273852,242242,0,3032167,2694324,True,3032167,5726491,,248245,367.23,81.87,43.35,33.8
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,3,agy,ok,734,0,20306088,251432,0,3259690,2883236,True,3259690,6142926,,412950,562.6,126.68,67.22,36.7
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,4,agy,ok,686,0,19067242,125588,0,2771850,2452728,True,2771850,5224578,,354204,516.33,127.79,67.8,34.3
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,5,agy,ok,616,0,16737482,179423,0,2838310,2525207,True,2838310,5363517,,314487,510.53,110.8,58.63,30.8
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,20,6,agy,ok,684,0,18927781,260188,0,3254718,2871880,True,3254718,6126598,,426962,624.21,131.18,69.69,34.2
+hydrogen-castle-n3-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,1,agy,ok,204,0,4957070,35892,0,875106,794628,True,875106,1669734,,41017,201.06,46.87,24.56,68.0
+hydrogen-castle-n3-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,2,agy,ok,158,0,3970222,8957,0,692645,628229,True,692645,1320874,,25840,163.54,37.31,19.56,52.667
+hydrogen-castle-n3-03,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,3,agy,ok,166,0,4146538,80754,0,947344,861329,True,947344,1808673,,28224,170.02,29.79,15.6,55.333
+hydrogen-castle-n3-04,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,4,agy,ok,165,0,4154579,89679,0,876084,782313,True,876084,1658397,,22040,133.58,25.16,13.29,55.0
+hydrogen-castle-n3-05,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,5,agy,ok,193,0,4681334,89762,0,842809,760780,True,842809,1603589,,70973,367.74,84.21,44.26,64.333
+hydrogen-castle-n3-06,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,3,6,agy,ok,168,0,4096556,89704,0,932813,849667,True,932813,1782480,,38963,231.92,41.77,21.86,56.0
+hydrogen-castle-n5-03,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,3,agy,ok,240,0,5941142,125529,0,992363,896315,True,992363,1888678,,78060,325.25,78.66,41.33,48.0
+hydrogen-castle-n5-04,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,4,agy,ok,263,0,6531433,116645,0,956098,859899,True,956098,1815997,,60262,229.13,63.03,33.18,52.6
+hydrogen-castle-n5-05,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,5,agy,ok,336,0,8310765,206413,0,1680145,1542369,True,1680145,3222514,,147080,437.74,87.54,45.64,67.2
+hydrogen-castle-n5-06,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,5,6,agy,ok,264,0,6594127,161514,0,1016786,911751,True,1016786,1928537,,102476,388.17,100.78,53.14,52.8
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,10,1,agy,ok,399,0,11774629,17934,0,2544877,2217145,True,2544877,4762022,,316611,793.51,124.41,66.49,39.9
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,10,2,agy,ok,488,0,13844468,89595,0,2294020,2015224,True,2294020,4309244,,179127,367.06,78.08,41.57,48.8
+hydrogen-contrib-n2-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,2,1,agy,ok,104,0,2708055,0,0,693318,632291,True,693318,1325609,,36837,354.2,53.13,27.79,52.0
+hydrogen-contrib-n2-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,2,2,agy,ok,87,0,2380875,8969,0,475228,415731,True,475228,890959,,23383,268.77,49.2,26.24,43.5
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,20,1,agy,ok,888,0,26839162,55907,0,4325482,3793519,True,4325482,8119001,,304206,342.57,70.33,37.47,44.4
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,20,2,agy,ok,737,0,22163976,8964,0,3907967,3395792,True,3907967,7303759,,420599,570.69,107.63,57.59,36.85
+hydrogen-contrib-n3-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,3,1,agy,ok,152,0,4011926,9195,0,825049,739764,True,825049,1564813,,37875,249.18,45.91,24.2,50.667
+hydrogen-contrib-n3-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,3,2,agy,ok,191,0,5252209,0,0,1222854,1105845,True,1222854,2328699,,47757,250.04,39.05,20.51,63.667
+hydrogen-contrib-n5-01,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,5,1,agy,ok,236,0,6967921,8966,0,1524347,1361937,True,1524347,2886284,,94379,399.91,61.91,32.7,47.2
+hydrogen-contrib-n5-02,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,5,2,agy,ok,321,0,8854667,26897,0,1550138,1378342,True,1550138,2928480,,127910,398.47,82.52,43.68,64.2
+hydrogen-contrib-solo-01-a,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,1,agy,ok,26,0,686259,0,0,205087,173071,True,205087,378158,,20512,788.92,100.02,54.24,26.0
+hydrogen-contrib-solo-01-b,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,1,agy,ok,14,0,373648,0,0,99766,78317,True,99766,178083,,4048,289.14,40.57,22.73,14.0
+hydrogen-contrib-solo-01-c,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,1,agy,ok,18,0,476603,0,0,154322,118201,True,154322,272523,,19429,1079.39,125.9,71.29,18.0
+hydrogen-contrib-solo-01-d,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,1,agy,ok,20,0,497019,8946,0,118762,97082,True,118762,215844,,8634,431.7,72.7,40.0,20.0
+hydrogen-contrib-solo-01-e,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,1,agy,ok,22,0,604929,0,0,187261,166917,True,187261,354178,,17259,784.5,92.17,48.73,22.0
+hydrogen-contrib-solo-02-a,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,2,agy,ok,16,0,443847,0,0,140229,107712,True,140229,247941,,14634,914.62,104.36,59.02,16.0
+hydrogen-contrib-solo-02-b,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,2,agy,ok,19,0,508677,0,0,139788,114017,True,139788,253805,,14418,758.84,103.14,56.81,19.0
+hydrogen-contrib-solo-02-c,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,2,agy,ok,19,0,517009,0,0,153866,122299,True,153866,276165,,14947,786.68,97.14,54.12,19.0
+hydrogen-contrib-solo-02-d,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,2,agy,ok,16,0,420596,0,0,123904,94916,True,123904,218820,,29681,1855.06,239.55,135.64,16.0
+hydrogen-contrib-solo-02-e,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,contrib,1,2,agy,ok,14,0,365844,23854,0,141882,108794,True,141882,250676,,30194,2156.71,212.81,120.45,14.0
+hydrogen-solo-01-a,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,1,agy,ok,22,0,578243,0,0,179034,141735,True,179034,320769,,12116,550.73,67.67,37.77,22.0
+hydrogen-solo-01-b,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,1,agy,ok,15,0,371549,0,0,96681,79816,True,96681,176497,,21875,1458.33,226.26,123.94,15.0
+hydrogen-solo-01-c,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,1,agy,ok,44,0,1042986,0,0,252419,228464,True,252419,480883,,35377,804.02,140.15,73.57,44.0
+hydrogen-solo-01-d,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,1,agy,ok,20,0,492352,0,0,161509,139391,True,161509,300900,,22169,1108.45,137.26,73.68,20.0
+hydrogen-solo-01-e,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,1,agy,ok,15,0,405265,0,0,183898,147237,True,183898,331135,,21469,1431.27,116.74,64.83,15.0
+hydrogen-solo-02-a,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,2,agy,ok,14,0,349049,0,0,108216,85784,True,108216,194000,,13748,982.0,127.04,70.87,14.0
+hydrogen-solo-02-b,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,2,agy,ok,30,0,794989,8953,0,239717,207857,True,239717,447574,,11377,379.23,47.46,25.42,30.0
+hydrogen-solo-02-c,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,2,agy,ok,16,0,397352,0,0,99432,86180,True,99432,185612,,18473,1154.56,185.79,99.52,16.0
+hydrogen-solo-02-d,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,2,agy,ok,19,0,474156,0,0,124881,110696,True,124881,235577,,15417,811.42,123.45,65.44,19.0
+hydrogen-solo-02-e,Gemini 4 Hydrogen,gemini-4-hydrogen-medium@medium,standard,1,2,agy,ok,23,0,579737,0,0,160289,134400,True,160289,294689,,22491,977.87,140.32,76.32,23.0
+inkling-castle-n10-01,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,10,1,openai,ok,212,0,3043893,0,0,142659,128209,False,142659,270868,0.1085,5570,26.27,39.04,20.56,21.2
+inkling-castle-n10-02,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,10,2,openai,ok,227,0,3402089,0,0,142581,127626,False,142581,270207,0.1136,5475,24.12,38.4,20.26,22.7
+inkling-castle-n20-01,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,20,1,openai,ok,449,0,6293837,0,0,227480,199956,False,227480,427436,0.2051,10069,22.43,44.26,23.56,22.45
+inkling-castle-n20-02,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,20,2,openai,ok,396,0,5617376,0,0,209504,182992,False,209504,392496,0.1906,11442,28.89,54.61,29.15,19.8
+inkling-castle-n3-01,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,3,1,openai,ok,85,0,1310871,0,0,66243,60077,False,66243,126320,0.0482,1608,18.92,24.27,12.73,28.333
+inkling-castle-n3-02,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,3,2,openai,ok,117,0,2227055,0,0,151518,140355,False,151518,291873,0.0911,2290,19.57,15.11,7.85,39.0
+inkling-castle-n5-01,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,5,1,openai,ok,161,0,2767084,0,0,141661,126356,False,141661,268017,0.0994,1631,10.13,11.51,6.09,32.2
+inkling-castle-n5-02,Inkling 2 Mini,oai:thinkingmachines/inkling-2-mini@medium,standard,5,2,openai,ok,156,0,2444841,0,0,158950,146034,False,158950,304984,0.1024,2049,13.13,12.89,6.72,31.2
+inklingsmall-castle-n10-01,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,10,1,openai,ok,551,0,8957818,0,0,1842379,1662061,False,1842379,3504440,2.402,8863,16.09,4.81,2.53,55.1
+inklingsmall-castle-n10-02,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,10,2,openai,ok,765,0,12212466,0,0,2808854,2533131,False,2808854,5341985,3.5842,11003,14.38,3.92,2.06,76.5
+inklingsmall-castle-n3-01,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,3,1,openai,ok,168,0,2823785,0,0,679856,618851,False,679856,1298707,0.8446,848,5.05,1.25,0.65,56.0
+inklingsmall-castle-n3-02,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,3,2,openai,ok,229,0,3803809,0,0,856888,779564,False,856888,1636452,1.0782,2595,11.33,3.03,1.59,76.333
+inklingsmall-castle-n5-01,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,5,1,openai,ok,322,0,5198399,0,0,1102691,1000289,False,1102691,2102980,1.4099,4377,13.59,3.97,2.08,64.4
+inklingsmall-castle-n5-02,Inkling 2 Small,oai:thinkingmachines/inkling-2-small@medium,standard,5,2,openai,ok,369,0,5781864,0,0,1390303,1273348,False,1390303,2663651,1.7428,5285,14.32,3.8,1.98,73.8
+neon-castle-01,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,5,1,agy,ok,126,0,2731716,874199,0,1752101,1440233,True,1752101,3192334,,158130,1255.0,90.25,49.53,25.2
+neon-castle-02,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,5,2,agy,ok,135,0,3207667,728461,0,1782870,1451226,True,1782870,3234096,,175652,1301.13,98.52,54.31,27.0
+neon-castle-03,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,5,3,agy,ok,133,0,3799668,86232,0,1808758,1459805,True,1808758,3268563,,267059,2007.96,147.65,81.71,26.6
+neon-castle-04,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,5,4,agy,ok,137,0,3549626,391806,0,1902667,1582436,True,1902667,3485103,,213895,1561.28,112.42,61.37,27.4
+neon-castle-n10-01,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,10,1,agy,ok,218,0,5394503,989315,0,2230678,1781066,True,2230678,4011744,,464526,2130.85,208.24,115.79,21.8
+neon-castle-n10-02,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,10,2,agy,ok,230,0,5620458,1244478,0,2571470,2090622,True,2571470,4662092,,351301,1527.4,136.61,75.35,23.0
+neon-castle-n2-01,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,2,1,agy,ok,79,0,1830918,515214,0,961019,851133,True,961019,1812152,,101769,1288.22,105.9,56.16,39.5
+neon-castle-n2-02,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,2,2,agy,ok,181,0,4233861,438729,0,1259084,1145314,True,1259084,2404398,,97237,537.22,77.23,40.44,90.5
+neon-castle-n20-01,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,20,1,agy,ok,375,0,9473974,1986373,0,4656940,3613865,True,4656940,8270805,,822787,2194.1,176.68,99.48,18.75
+neon-castle-n20-02,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,20,2,agy,ok,451,0,12646757,753488,0,4518455,3637428,True,4518455,8155883,,547380,1213.7,121.14,67.11,22.55
+neon-castle-n3-01,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,3,1,agy,ok,72,0,1866897,474614,0,1038429,857143,True,1038429,1895572,,109146,1515.92,105.11,57.58,24.0
+neon-castle-n3-02,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,3,2,agy,ok,83,0,2145582,526520,0,1246972,1048032,True,1246972,2295004,,93686,1128.75,75.13,40.82,27.667
+neon-contrib-n10-01,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,10,1,agy,ok,280,0,6704519,2057487,0,4139584,3301222,True,4139584,7440806,,485636,1734.41,117.32,65.27,28.0
+neon-contrib-n10-02,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,10,2,agy,ok,331,0,10245485,0,0,4284635,3482305,True,4284635,7766940,,299042,903.45,69.79,38.5,33.1
+neon-contrib-n2-01,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,2,1,agy,ok,61,0,1700804,488917,0,906071,790926,True,906071,1696997,,97005,1590.25,107.06,57.16,30.5
+neon-contrib-n2-02,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,2,2,agy,ok,47,0,1528830,509971,0,820172,688427,True,820172,1508599,,115655,2460.74,141.01,76.66,23.5
+neon-contrib-n20-01,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,20,1,agy,ok,452,0,12976536,1497968,0,6349799,4841270,True,6349799,11191069,,911764,2017.18,143.59,81.47,22.6
+neon-contrib-n20-02,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,20,2,agy,ok,476,0,15530657,0,0,6514598,5072035,True,6514598,11586633,,881213,1851.29,135.27,76.05,23.8
+neon-contrib-n3-01,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,3,1,agy,ok,74,0,1982086,645779,0,1199951,1009283,True,1199951,2209234,,121428,1640.92,101.19,54.96,24.667
+neon-contrib-n3-02,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,3,2,agy,ok,68,0,2498311,428229,0,1181859,964237,True,1181859,2146096,,168259,2474.4,142.37,78.4,22.667
+neon-contrib-n5-01,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,5,1,agy,ok,156,0,3598180,1160729,0,2021977,1697048,True,2021977,3719025,,120690,773.65,59.69,32.45,31.2
+neon-contrib-n5-02,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,5,2,agy,ok,158,0,4850193,0,0,2179752,1834608,True,2179752,4014360,,131221,830.51,60.2,32.69,31.6
+neon-contrib-solo-01-a,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,1,agy,ok,12,0,300057,25404,0,257633,205682,True,257633,463315,,126949,10579.08,492.75,274.0,12.0
+neon-contrib-solo-01-b,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,1,agy,ok,14,0,363320,0,0,246584,198500,True,246584,445084,,230520,16465.71,934.85,517.92,14.0
+neon-contrib-solo-01-c,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,1,agy,ok,14,0,382355,0,0,482923,435683,True,482923,918606,,232972,16640.86,482.42,253.61,14.0
+neon-contrib-solo-01-d,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,1,agy,ok,15,0,412025,0,0,245116,196327,True,245116,441443,,129990,8666.0,530.32,294.47,15.0
+neon-contrib-solo-01-e,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,1,agy,ok,19,0,483462,0,0,353602,298648,True,353602,652250,,148463,7813.84,419.86,227.62,19.0
+neon-contrib-solo-02-a,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,2,agy,ok,13,0,290310,44062,0,210405,174878,True,210405,385283,,69110,5316.15,328.46,179.37,13.0
+neon-contrib-solo-02-b,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,2,agy,ok,16,0,403264,0,0,391432,331061,True,391432,722493,,319101,19943.81,815.21,441.67,16.0
+neon-contrib-solo-02-c,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,2,agy,ok,20,0,496135,0,0,264642,228862,True,264642,493504,,149373,7468.65,564.43,302.68,20.0
+neon-contrib-solo-02-d,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,2,agy,ok,13,0,335513,0,0,174750,142940,True,174750,317690,,125002,9615.54,715.32,393.47,13.0
+neon-contrib-solo-02-e,Gemini 4 Neon,gemini-4-neon-medium@medium,contrib,1,2,agy,ok,13,0,324570,0,0,177140,146466,True,177140,323606,,96463,7420.23,544.56,298.09,13.0
+neon-gen1-n10-s101,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,10,101,agy,ok,149,0,4629064,0,0,1274502,1009428,True,1274502,2283930,,232643,1561.36,182.54,101.86,14.9
+neon-gen2-n10-s101,Gemini 4 Neon,gemini-4-neon-medium@medium,special_gen2,10,101,agy,ok,132,0,4138888,0,0,1032303,772019,True,1032303,1804322,,144125,1091.86,139.62,79.88,13.2
+neon-solo-01-a,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,1,agy,ok,12,0,267726,42154,0,153775,125008,True,153775,278783,,118412,9867.67,770.03,424.75,12.0
+neon-solo-01-b,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,1,agy,ok,15,0,296171,109678,0,304424,235292,True,304424,539716,,142324,9488.27,467.52,263.7,15.0
+neon-solo-01-c,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,1,agy,ok,16,0,295125,126304,0,305938,246146,True,305938,552084,,91535,5720.94,299.19,165.8,16.0
+neon-solo-01-e,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,1,agy,ok,13,0,267002,67697,0,176990,139913,True,176990,316903,,50345,3872.69,284.45,158.87,13.0
+neon-solo-01-f,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,1,agy,ok,15,0,280764,93080,0,177575,149105,True,177575,326680,,29629,1975.27,166.85,90.7,15.0
+neon-solo-02-a,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,2,agy,ok,45,0,780874,312324,0,485708,444826,True,485708,930534,,238181,5292.91,490.38,255.96,45.0
+neon-solo-02-b,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,2,agy,ok,16,0,281739,118193,0,283547,238774,True,283547,522321,,75287,4705.44,265.52,144.14,16.0
+neon-solo-02-c,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,2,agy,ok,20,0,333596,135180,0,354164,318320,True,354164,672484,,172839,8641.95,488.02,257.02,20.0
+neon-solo-02-d,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,2,agy,ok,91,0,1969543,108799,0,255893,234231,True,255893,490124,,36064,396.31,140.93,73.58,91.0
+neon-solo-02-e,Gemini 4 Neon,gemini-4-neon-medium@medium,standard,1,2,agy,ok,14,0,273209,84550,0,225138,187086,True,225138,412224,,45402,3243.0,201.66,110.14,14.0
+opus-castle-01,Claude Opus 5.5,claude-opus-5-5@medium,standard,5,1,claude,ok,121,0,242,1678636,456406,64328,0,False,64328,64328,5.2745,9502,78.53,147.71,147.71,24.2
+opus-castle-02,Claude Opus 5.5,claude-opus-5-5@medium,standard,5,2,claude,ok,127,0,254,1765462,479064,67284,0,False,67284,67284,5.5323,6352,50.02,94.41,94.41,25.4
+opus-castle-n10-01,Claude Opus 5.5,claude-opus-5-5@medium,standard,10,1,claude,ok,179,0,358,2590309,569009,89869,0,False,89869,89869,6.8689,16920,94.53,188.27,188.27,17.9
+opus-castle-n10-02,Claude Opus 5.5,claude-opus-5-5@medium,standard,10,2,claude,ok,161,0,322,2329831,481350,63788,0,False,63788,63788,5.5938,13491,83.8,211.5,211.5,16.1
+opus-castle-n2-01,Claude Opus 5.5,claude-opus-5-5@medium,standard,2,1,claude,ok,73,0,146,1027441,263588,85732,0,False,85732,85732,4.0294,6609,90.53,77.09,77.09,36.5
+opus-castle-n2-02,Claude Opus 5.5,claude-opus-5-5@medium,standard,2,2,claude,ok,68,0,136,984028,185605,50384,0,False,50384,50384,2.6899,4047,59.51,80.32,80.32,34.0
+opus-castle-n20-01,Claude Opus 5.5,claude-opus-5-5@medium,standard,20,1,claude,ok,284,0,568,4022938,980283,135178,0,False,135178,135178,11.3527,22265,78.4,164.71,164.71,14.2
+opus-castle-n20-02,Claude Opus 5.5,claude-opus-5-5@medium,standard,20,2,claude,ok,287,0,574,4153177,906079,138289,0,False,138289,138289,10.8473,18153,63.25,131.27,131.27,14.35
+opus-castle-n3-01,Claude Opus 5.5,claude-opus-5-5@medium,standard,3,1,claude,ok,82,0,166,1201093,293313,75072,0,False,75072,75072,4.0888,7910,96.46,105.37,105.37,27.333
+opus-castle-n3-02,Claude Opus 5.5,claude-opus-5-5@medium,standard,3,2,claude,ok,97,0,194,1403687,330502,74919,0,False,74919,74919,4.4239,10138,104.52,135.32,135.32,32.333
+opus-contrib-n10-01,Claude Opus 5.5,claude-opus-5-5@medium,contrib,10,1,claude,ok,299,0,598,4415632,1025808,174904,0,False,174904,174904,12.5901,32210,107.73,184.16,184.16,29.9
+opus-contrib-n10-02,Claude Opus 5.5,claude-opus-5-5@medium,contrib,10,2,claude,ok,263,0,526,3883984,986817,204274,0,False,204274,204274,12.7589,25884,98.42,126.71,126.71,26.3
+opus-contrib-n10-03,Claude Opus 5.5,claude-opus-5-5@medium,contrib,10,3,claude,ok,242,0,484,3573856,802008,136550,0,False,136550,136550,9.8638,23673,97.82,173.37,173.37,24.2
+opus-contrib-n10-04,Claude Opus 5.5,claude-opus-5-5@medium,contrib,10,4,claude,ok,284,0,568,4194112,1000481,151414,0,False,151414,151414,11.8732,24044,84.66,158.8,158.8,28.4
+opus-contrib-n2-01,Claude Opus 5.5,claude-opus-5-5@medium,contrib,2,1,claude,ok,89,0,178,1314352,394396,108053,0,False,108053,108053,5.5798,19453,218.57,180.03,180.03,44.5
+opus-contrib-n2-02,Claude Opus 5.5,claude-opus-5-5@medium,contrib,2,2,claude,ok,81,0,162,1196208,289500,63032,0,False,63032,63032,3.8165,10099,124.68,160.22,160.22,40.5
+opus-contrib-n2-03,Claude Opus 5.5,claude-opus-5-5@medium,contrib,2,3,claude,ok,117,0,234,1727856,333515,50181,0,False,50181,50181,4.0182,9890,84.53,197.09,197.09,58.5
+opus-contrib-n2-04,Claude Opus 5.5,claude-opus-5-5@medium,contrib,2,4,claude,ok,125,0,250,1831232,516758,116590,0,False,116590,116590,6.8331,16191,129.53,138.87,138.87,62.5
+opus-contrib-n20-01,Claude Opus 5.5,claude-opus-5-5@medium,contrib,20,1,claude,ok,500,0,1000,7384000,2128960,284169,0,False,284169,284169,24.1959,47940,95.88,168.7,168.7,25.0
+opus-contrib-n20-02,Claude Opus 5.5,claude-opus-5-5@medium,contrib,20,2,claude,ok,411,0,822,6069648,1623537,271274,0,False,271274,271274,19.631,58363,142.0,215.14,215.14,20.55
+opus-contrib-n20-03,Claude Opus 5.5,claude-opus-5-5@medium,contrib,20,3,claude,ok,436,0,872,6438848,1826086,271227,0,False,271227,271227,21.3245,57965,132.95,213.71,213.71,21.8
+opus-contrib-n20-04,Claude Opus 5.5,claude-opus-5-5@medium,contrib,20,4,claude,ok,443,0,886,6527456,1884840,280931,0,False,280931,280931,22.0064,47287,106.74,168.32,168.32,22.15
+opus-contrib-n3-01,Claude Opus 5.5,claude-opus-5-5@medium,contrib,3,1,claude,ok,120,0,240,1775145,376706,74745,0,False,74745,74745,4.8645,9666,80.55,129.32,129.32,40.0
+opus-contrib-n3-02,Claude Opus 5.5,claude-opus-5-5@medium,contrib,3,2,claude,ok,143,0,286,2111824,498950,90900,0,False,90900,90900,6.2331,15664,109.54,172.32,172.32,47.667
+opus-contrib-n3-03,Claude Opus 5.5,claude-opus-5-5@medium,contrib,3,3,claude,ok,108,0,216,1594944,385371,87435,0,False,87435,87435,5.1515,12924,119.67,147.81,147.81,36.0
+opus-contrib-n3-04,Claude Opus 5.5,claude-opus-5-5@medium,contrib,3,4,claude,ok,140,0,280,2067520,546559,137330,0,False,137330,137330,7.5337,20848,148.91,151.81,151.81,46.667
+opus-contrib-n5-01,Claude Opus 5.5,claude-opus-5-5@medium,contrib,5,1,claude,ok,261,0,522,3859803,864827,134855,0,False,134855,134855,10.3898,13968,53.52,103.58,103.58,52.2
+opus-contrib-n5-02,Claude Opus 5.5,claude-opus-5-5@medium,contrib,5,2,claude,ok,266,0,532,3928288,986564,188534,0,False,188534,188534,12.451,25634,96.37,135.96,135.96,53.2
+opus-contrib-n5-03,Claude Opus 5.5,claude-opus-5-5@medium,contrib,5,3,claude,ok,182,0,364,2687776,665921,130339,0,False,130339,130339,8.4732,30193,165.9,231.65,231.65,36.4
+opus-contrib-n5-04,Claude Opus 5.5,claude-opus-5-5@medium,contrib,5,4,claude,ok,136,0,272,2008448,478809,102235,0,False,102235,102235,6.2779,25552,187.88,249.93,249.93,27.2
+opus-contrib-solo-01-a,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,1,claude,ok,24,0,48,339664,141699,55177,0,False,55177,55177,2.3053,27936,1164.0,506.3,506.3,24.0
+opus-contrib-solo-01-b,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,1,claude,ok,30,0,60,429265,129444,70919,0,False,70919,70919,2.54,24380,812.67,343.77,343.77,30.0
+opus-contrib-solo-01-c,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,1,claude,ok,30,0,60,443040,164770,88975,0,False,88975,88975,3.1865,21808,726.93,245.1,245.1,30.0
+opus-contrib-solo-01-d,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,1,claude,ok,28,0,56,414497,160263,62647,0,False,62647,62647,2.6182,19579,699.25,312.53,312.53,28.0
+opus-contrib-solo-01-e,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,1,claude,ok,23,0,46,340657,159758,76047,0,False,76047,76047,2.8673,28872,1255.3,379.66,379.66,23.0
+opus-contrib-solo-02-a,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,2,claude,ok,42,0,84,605488,130710,21475,0,False,21475,21475,1.5966,6677,158.98,310.92,310.92,42.0
+opus-contrib-solo-02-b,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,2,claude,ok,27,0,54,399744,143194,67398,0,False,67398,67398,2.5737,36560,1354.07,542.45,542.45,27.0
+opus-contrib-solo-02-c,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,2,claude,ok,27,0,54,384976,166744,71187,0,False,71187,71187,2.8349,24081,891.89,338.28,338.28,27.0
+opus-contrib-solo-02-d,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,2,claude,ok,50,0,100,738400,170057,31082,0,False,31082,31082,2.1302,9402,188.04,302.49,302.49,50.0
+opus-contrib-solo-02-e,Claude Opus 5.5,claude-opus-5-5@medium,contrib,1,2,claude,ok,32,0,64,473584,96255,28205,0,False,28205,28205,1.4291,9447,295.22,334.94,334.94,32.0
+opus-solo-01-a,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,1,claude,ok,25,0,50,361775,75710,19467,0,False,19467,19467,1.0676,6671,266.84,342.68,342.68,25.0
+opus-solo-01-b,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,1,claude,ok,32,0,64,464065,88970,15220,0,False,15220,15220,1.1092,2315,72.34,152.1,152.1,32.0
+opus-solo-01-c,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,1,claude,ok,31,0,62,449594,161904,64639,0,False,64639,64639,2.6782,24948,804.77,385.96,385.96,31.0
+opus-solo-01-d,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,1,claude,ok,29,0,58,420652,134402,52950,0,False,52950,52950,2.2186,14227,490.59,268.69,268.69,29.0
+opus-solo-01-e,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,1,claude,ok,29,0,58,420652,164667,53597,0,False,53597,53597,2.4736,12449,429.28,232.27,232.27,29.0
+opus-solo-02-a,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,2,claude,ok,20,0,40,289420,114569,41416,0,False,41416,41416,1.8029,19172,958.6,462.91,462.91,20.0
+opus-solo-02-b,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,2,claude,ok,23,0,46,333841,140082,46625,0,False,46625,46625,2.1201,31988,1390.78,686.07,686.07,23.0
+opus-solo-02-c,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,2,claude,ok,22,0,44,319370,95061,59544,0,False,59544,59544,2.0154,15089,685.86,253.41,253.41,22.0
+opus-solo-02-d,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,2,claude,ok,29,0,58,420667,128916,48359,0,False,48359,48359,2.0829,9410,324.48,194.59,194.59,29.0
+opus-solo-02-e,Claude Opus 5.5,claude-opus-5-5@medium,standard,1,2,claude,ok,44,0,88,637732,124203,15770,0,False,15770,15770,1.4369,3400,77.27,215.6,215.6,44.0
+opus56-castle-n10-01,Claude Opus 5.6,claude-opus-5-6@medium,standard,10,1,claude,ok,420,0,840,6077820,6643793,1954035,0,False,1954035,1954035,93.45,1447096,3445.47,740.57,740.57,42.0
+opus56-castle-n2-01,Claude Opus 5.6,claude-opus-5-6@medium,standard,2,1,claude,ok,80,0,162,1157680,1007581,568700,0,False,568700,568700,19.6668,1251807,15647.59,2201.17,2201.17,40.0
+opus56-castle-n3-01,Claude Opus 5.6,claude-opus-5-6@medium,standard,3,1,claude,ok,147,0,304,2284005,1869096,808885,0,False,808885,808885,31.5885,788942,5366.95,975.35,975.35,49.0
+opus56-castle-n5-01,Claude Opus 5.6,claude-opus-5-6@medium,standard,5,1,claude,ok,233,0,468,3386214,3154185,1270875,0,False,1270875,1270875,51.3301,2197703,9432.2,1729.28,1729.28,46.6
+opus56-castle-solo-01-a,Claude Opus 5.6,claude-opus-5-6@medium,standard,1,1,claude,ok,41,0,82,578840,423052,306796,0,False,306796,306796,9.6364,4017902,97997.61,13096.33,13096.33,41.0
+sol-castle-01,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,5,1,codex,ok,163,0,3323828,988928,0,532199,0,False,532199,532199,,280253,1719.34,526.59,526.59,32.6
+sol-castle-02,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,5,2,codex,ok,150,0,3245880,909440,0,517554,0,False,517554,517554,,333043,2220.29,643.49,643.49,30.0
+sol-castle-03,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,5,3,codex,ok,141,0,2916940,846080,0,482321,0,False,482321,482321,,268945,1907.41,557.61,557.61,28.2
+sol-castle-04,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,5,4,codex,ok,144,0,2661550,1172992,0,520343,0,False,520343,520343,,531107,3688.24,1020.69,1020.69,28.8
+sol-castle-n10-01,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,10,1,codex,ok,247,0,4757296,2116480,0,888798,0,False,888798,888798,,852924,3453.13,959.64,959.64,24.7
+sol-castle-n10-02,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,10,2,codex,ok,251,0,4832196,2008064,0,815138,0,False,815138,815138,,714256,2845.64,876.24,876.24,25.1
+sol-castle-n2-01,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,2,1,codex,ok,85,0,1613997,623360,0,283299,0,False,283299,283299,,143516,1688.42,506.59,506.59,42.5
+sol-castle-n2-02,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,2,2,codex,ok,80,0,1478609,535168,0,258483,0,False,258483,258483,,82639,1032.99,319.71,319.71,40.0
+sol-castle-n20-01,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,20,1,codex,ok,410,0,7903550,3576576,0,1501169,0,False,1501169,1501169,,1395179,3402.88,929.4,929.4,20.5
+sol-castle-n20-02,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,20,2,codex,ok,427,0,8034180,3691648,0,1545582,0,False,1545582,1545582,,1272440,2979.95,823.28,823.28,21.35
+sol-castle-n3-01,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,3,1,codex,ok,115,0,2273051,773888,0,377802,0,False,377802,377802,,132439,1151.64,350.55,350.55,38.333
+sol-castle-n3-02,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,3,2,codex,ok,105,0,2217660,720128,0,336247,0,False,336247,336247,,191305,1821.95,568.94,568.94,35.0
+sol-policyonly-n5-01,GPT-6.2 Sol,gpt-6.2-sol@medium,policyonly,5,1,codex,ok,132,0,3014669,580352,0,474260,0,False,474260,474260,,324946,2461.71,685.16,685.16,26.4
+sol-solo-01-a,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,1,codex,ok,15,0,284183,101632,0,93218,0,False,93218,93218,,145873,9724.87,1564.86,1564.86,15.0
+sol-solo-01-b,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,1,codex,ok,15,0,265534,123520,0,95475,0,False,95475,95475,,102469,6831.27,1073.25,1073.25,15.0
+sol-solo-01-c,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,1,codex,ok,19,0,367648,114432,0,125382,0,False,125382,125382,,47635,2507.11,379.92,379.92,19.0
+sol-solo-01-d,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,1,codex,ok,18,0,371228,86144,0,106203,0,False,106203,106203,,38035,2113.06,358.13,358.13,18.0
+sol-solo-01-e,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,1,codex,ok,14,0,244952,105344,0,77437,0,False,77437,77437,,26141,1867.21,337.58,337.58,14.0
+sol-solo-02-a,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,2,codex,ok,14,0,268578,84480,0,112072,0,False,112072,112072,,115597,8256.93,1031.45,1031.45,14.0
+sol-solo-02-b,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,2,codex,ok,18,0,377663,111744,0,96434,0,False,96434,96434,,52833,2935.17,547.87,547.87,18.0
+sol-solo-02-c,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,2,codex,ok,17,0,331123,111744,0,93996,0,False,93996,93996,,54162,3186.0,576.22,576.22,17.0
+sol-solo-02-d,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,2,codex,ok,16,0,275057,120832,0,82067,0,False,82067,82067,,49419,3088.69,602.18,602.18,16.0
+sol-solo-02-e,GPT-6.2 Sol,gpt-6.2-sol@medium,standard,1,2,codex,ok,18,0,389107,89856,0,129669,0,False,129669,129669,,162561,9031.17,1253.66,1253.66,18.0
+terra-castle-01,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,5,1,codex,ok,391,0,5106256,3642112,0,143452,0,False,143452,143452,,40219,102.86,280.37,280.37,78.2
+terra-castle-02,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,5,2,codex,ok,317,0,4132589,2963072,0,129334,0,False,129334,129334,,24631,77.7,190.44,190.44,63.4
+terra-castle-n10-01,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,10,1,codex,ok,513,0,6630507,4823680,0,201809,0,False,201809,201809,,45269,88.24,224.32,224.32,51.3
+terra-castle-n10-02,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,10,2,codex,ok,448,0,5787358,4238080,0,193970,0,False,193970,193970,,54152,120.88,279.18,279.18,44.8
+terra-castle-n20-01,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,20,1,codex,ok,774,0,10158772,7321856,0,349679,0,False,349679,349679,,55960,72.3,160.03,160.03,38.7
+terra-castle-n20-02,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,20,2,codex,ok,769,0,9902738,7274496,0,351070,0,False,351070,351070,,75375,98.02,214.7,214.7,38.45
+terra-castle-n3-01,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,3,1,codex,ok,182,0,2292169,1714432,0,74009,0,False,74009,74009,,11213,61.61,151.51,151.51,60.667
+terra-castle-n3-02,GPT-6.1 Terra,gpt-6.1-terra@medium,standard,3,2,codex,ok,215,0,2777952,2010496,0,90843,0,False,90843,90843,,24522,114.06,269.94,269.94,71.667

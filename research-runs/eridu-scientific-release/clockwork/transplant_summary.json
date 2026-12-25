@@ -1,0 +1,29 @@
+{
+  "matrix_shape": "5 targets x 5 treatments",
+  "placebo_exact_zero_drift": true,
+  "guild_hall_only_mults": {
+    "helium-castle-n5-01": 0.8517,
+    "hydrogen-castle-01": 0.5324,
+    "neon-castle-01": 1.0008,
+    "opus-castle-01": 0.9703,
+    "sol-castle-01": 0.8124
+  },
+  "guild_hall_plus_house_mults": {
+    "helium-castle-n5-01": 0.8619,
+    "hydrogen-castle-01": 0.8403,
+    "neon-castle-01": 1.0323,
+    "opus-castle-01": 1.3907,
+    "sol-castle-01": 0.7552
+  },
+  "dynamic_expand_loop_mults": {
+    "helium-castle-n5-01": 0.9562,
+    "hydrogen-castle-01": 0.5549,
+    "neon-castle-01": 1.2383,
+    "opus-castle-01": 1.3908,
+    "sol-castle-01": 0.8406
+  },
+  "H5_guild_hall_only_ge_1.1x": "0/5",
+  "H5_dynamic_loop_ge_1.1x": "2/5",
+  "H5_status": "FALSIFIED",
+  "runtime_s": 9.33
+}

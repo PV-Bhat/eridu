@@ -1,0 +1,21 @@
+{
+  "n_runs": 262,
+  "n_model_framings": 18,
+  "predictors": {
+    "log1p_gh60_per_agent": {
+      "beta": 0.012442,
+      "se": 0.000897,
+      "t": 13.86
+    },
+    "log_v60_per_agent": {
+      "beta": 0.001087,
+      "se": 0.000964,
+      "t": 1.13
+    },
+    "log_n": {
+      "beta": -0.001403,
+      "se": 0.000391,
+      "t": -3.58
+    }
+  }
+}

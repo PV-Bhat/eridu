@@ -20,6 +20,13 @@ tools/astra63_contrib_scaling.py
 tools/run_contrib_with_*.py
 data/sft_*.jsonl
 data/evolve_n*/evolved_library.json
+research-runs/authority-and-hierarchies/runs/
+research-runs/authority-and-hierarchies/runs_*/
+research-runs/swarm-alignment-observability/live/
+research-runs/swarm-alignment-observability/runs_*/
+research-runs/swarm-alignment-observability/results/otel_opus56_n20_01.json
+research-runs/swarm-alignment-observability/results/sample_opus_n10_otel.json
+
 
 
 

@@ -8,7 +8,7 @@ medium effort, headless (start this with tools/hidden_launch.py).
     python claude_grid.py 2      window 2: waits for the 5-hour reset at 02:50 UTC, then its steps
     python claude_grid.py 2 --now   phase 2 at once (phase 1 used 34% of the 5-hour window, 5% of the week)
     python claude_grid.py 3 --now; then 4   wave 3 (owner 2026-12-01 ~00:10: "Yes, add wave 3 if it fits before the reset"):
-        Sebastian Loeschcke's isolated cities with Opus (5 one-agent cities on seed 1, 5 on seed 2, to compare with
+        Isolated-cities control with Opus (5 one-agent cities on seed 1, 5 on seed 2, to compare with
         opus-castle-01/02, one 5-agent city each), then fable-castle-n10-02 and fable-castle-n20-01.
 
 With one seat a failed wake cannot abort a day (the runner aborts at 2 failed seats), so a usage limit would let a

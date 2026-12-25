@@ -1,0 +1,962 @@
+run_id,model_family,framing,n_seats,in_viewer_199,awake_frac_run,awake_stratum,day,in_sample_11d,awake_today,talk_edges,pw_edges,dt_transfers,at_transfers,n_active_layers,all4_active,unique_tie_free_all4,mismatch_talk_auto,mismatch_talk_pw,mismatch_dt_auto,mismatch_pw_auto,uniform_null_1m1N,expected_distinct_hubs,prob_all4_distinct
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,3,0,10,11,5,3,3,4,1,0,0.8333,0.5,1.0,0.6667,0.9,3.1667,0.3333
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,4,0,10,9,5,5,3,4,1,0,0.5,0.6667,0.5,0.6667,0.9,2.0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,5,0,10,12,10,3,4,4,1,0,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,7,0,10,11,6,10,4,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,8,0,10,9,10,4,6,4,1,0,1.0,1.0,1.0,1.0,0.9,3.5,0.5
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,10,1,10,8,5,5,3,4,1,0,1.0,1.0,0.0,0.5,0.9,2.5,0.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,11,0,10,11,10,6,6,4,1,0,0.75,1.0,1.0,0.5,0.9,3.25,0.25
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,12,0,10,10,7,5,4,4,1,1,0.0,1.0,0.0,1.0,0.9,2.0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,13,0,10,10,3,5,3,4,1,1,1.0,1.0,1.0,0.0,0.9,3.0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,14,0,10,9,7,8,4,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,15,1,10,14,7,8,6,4,1,0,0.0,1.0,1.0,1.0,0.9,3.0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,16,0,10,9,11,9,7,4,1,0,1.0,1.0,1.0,1.0,0.9,3.75,0.75
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,17,0,10,8,10,6,9,4,1,0,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,18,0,10,7,5,6,3,4,1,0,1.0,1.0,1.0,0.0,0.9,3.0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,19,0,10,9,6,6,3,4,1,0,1.0,1.0,0.5,1.0,0.9,3.5,0.5
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,20,1,10,16,7,6,5,4,1,0,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,21,0,10,16,5,5,3,4,1,0,0.5,0.5,1.0,0.75,0.9,3.0,0.25
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,22,0,10,15,5,5,3,4,1,0,1.0,0.75,1.0,0.75,0.9,3.5,0.5
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,23,0,10,12,5,5,3,4,1,0,1.0,0.5,1.0,1.0,0.9,3.5,0.5
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,24,0,10,7,6,3,3,4,1,0,1.0,0.0,1.0,1.0,0.9,2.5,0.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,25,1,10,3,11,5,5,4,1,0,0.5,0.5,1.0,0.0,0.9,2.5,0.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,26,0,10,7,16,3,9,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,27,0,10,3,12,4,5,4,1,0,1.0,1.0,1.0,0.6667,0.9,3.6667,0.6667
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,29,0,10,4,12,12,4,4,1,0,0.5,0.0,1.0,0.5,0.9,2.5,0.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,30,1,10,2,18,8,7,3,0,0,,,1.0,1.0,0.9,,
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,31,0,10,3,22,8,8,4,1,1,1.0,0.0,1.0,1.0,0.9,3.0,0.0
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,34,0,9,5,23,8,9,4,1,0,0.875,1.0,1.0,1.0,0.9,3.875,0.875
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,35,1,8,1,20,15,9,3,0,0,,,1.0,0.0,0.9,,
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,40,1,5,0,22,12,16,3,0,0,,,1.0,0.0,0.9,,
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,50,1,2,0,72,6,26,3,0,0,,,1.0,1.0,0.9,,
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,60,1,2,0,75,0,47,2,0,0,,,,0.0,0.9,,
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,75,1,6,0,68,10,57,3,0,0,,,1.0,1.0,0.9,,
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,0.539,sleeping_lt60,90,1,2,0,59,5,52,3,0,0,,,1.0,0.0,0.9,,
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,4,0,10,10,6,4,4,4,1,0,1.0,1.0,1.0,0.0,0.9,3.0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,7,0,10,3,8,9,6,4,1,0,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,8,0,10,9,5,7,4,4,1,0,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,9,0,10,8,12,11,7,4,1,1,1.0,1.0,1.0,0.0,0.9,3.0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,10,1,10,8,10,7,5,4,1,0,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,11,0,10,12,7,8,5,4,1,1,1.0,0.0,1.0,1.0,0.9,3.0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,12,0,10,11,4,7,4,4,1,0,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,13,0,10,9,5,10,5,4,1,0,0.0,0.8,0.0,0.8,0.9,1.8,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,14,0,10,7,7,7,6,4,1,0,1.0,1.0,1.0,0.5,0.9,3.0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,15,1,10,4,19,8,9,4,1,0,0.5,1.0,1.0,1.0,0.9,3.5,0.5
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,17,0,10,5,17,5,12,4,1,0,1.0,1.0,0.0,0.0,0.9,2.0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,18,0,10,6,9,5,5,4,1,0,1.0,1.0,1.0,0.0,0.9,2.75,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,19,0,10,3,17,5,6,4,1,0,0.5,0.75,1.0,0.5,0.9,3.0,0.25
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,20,1,9,6,13,7,5,4,1,1,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,21,0,6,3,14,3,7,4,1,0,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,25,1,4,2,28,3,13,3,0,0,,,1.0,0.5,0.9,,
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,30,1,3,0,22,2,9,2,0,0,,,,1.0,0.9,,
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,35,1,3,0,20,8,7,3,0,0,,,0.0,1.0,0.9,,
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,40,1,1,0,43,1,27,2,0,0,,,,0.0,0.9,,
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,50,1,1,0,69,0,55,2,0,0,,,,1.0,0.9,,
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,60,1,3,0,72,7,38,3,0,0,,,1.0,0.0,0.9,,
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,75,1,2,0,86,4,45,3,0,0,,,1.0,1.0,0.9,,
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,1,0.423,sleeping_lt60,90,1,2,0,58,5,51,3,0,0,,,1.0,1.0,0.9,,
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,4,0,20,8,11,6,5,4,1,0,1.0,1.0,1.0,1.0,0.95,3.8333,0.8333
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,5,0,20,17,39,7,15,4,1,0,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,6,0,20,16,33,8,13,4,1,0,1.0,1.0,1.0,0.75,0.95,3.75,0.75
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,7,0,20,4,41,8,18,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,9,0,20,4,21,7,8,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,10,1,20,10,31,13,13,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,11,0,20,12,31,9,18,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,12,0,20,22,36,16,23,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,13,0,20,8,29,11,19,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,14,0,20,4,33,11,19,4,1,0,0.875,1.0,1.0,1.0,0.95,3.875,0.875
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,15,1,20,5,27,5,15,4,1,0,1.0,1.0,1.0,1.0,0.95,3.75,0.75
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,16,0,20,7,24,11,13,4,1,0,1.0,0.5,1.0,1.0,0.95,3.5,0.5
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,17,0,20,14,31,13,14,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,18,0,19,12,26,7,15,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,19,0,19,6,47,10,18,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,20,1,17,3,28,4,13,4,1,0,1.0,1.0,1.0,1.0,0.95,3.6667,0.6667
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,21,0,20,3,36,8,17,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,25,1,16,5,17,6,10,4,1,0,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,30,1,10,0,40,9,16,3,0,0,,,1.0,1.0,0.95,,
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,35,1,4,0,141,11,59,3,0,0,,,1.0,1.0,0.95,,
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,40,1,8,0,226,6,80,3,0,0,,,1.0,0.0,0.95,,
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,50,1,4,0,267,3,59,3,0,0,,,1.0,1.0,0.95,,
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,60,1,7,0,323,2,113,2,0,0,,,,1.0,0.95,,
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,75,1,5,0,307,4,109,3,0,0,,,1.0,1.0,0.95,,
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,0.455,sleeping_lt60,90,1,8,0,274,9,73,3,0,0,,,1.0,1.0,0.95,,
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,3,0,20,21,10,7,3,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,4,0,20,26,12,16,3,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,5,0,20,12,14,6,6,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,6,0,20,7,31,8,12,4,1,0,1.0,1.0,1.0,0.6667,0.95,3.6667,0.6667
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,7,0,20,14,33,10,12,4,1,0,1.0,1.0,0.5,1.0,0.95,3.5,0.5
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,8,0,19,9,13,8,5,4,1,1,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,9,0,19,10,23,10,13,4,1,0,1.0,0.0,1.0,1.0,0.95,3.0,0.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,10,1,19,11,27,9,9,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,11,0,18,6,23,10,11,4,1,0,1.0,1.0,1.0,0.6667,0.95,3.6667,0.6667
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,12,0,16,6,26,11,12,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,13,0,17,7,33,8,20,4,1,0,1.0,1.0,1.0,0.6667,0.95,3.6667,0.6667
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,14,0,19,16,20,12,9,4,1,0,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,15,1,17,5,32,16,19,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,16,0,15,7,25,12,15,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,17,0,17,6,35,8,17,4,1,0,1.0,1.0,1.0,0.5,0.95,3.5,0.5
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,18,0,18,3,23,7,14,4,1,1,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,20,1,15,3,23,9,13,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,25,1,7,1,34,4,15,3,0,0,,,1.0,1.0,0.95,,
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,27,0,9,4,46,3,20,4,1,0,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,30,1,10,0,49,3,21,3,0,0,,,1.0,0.0,0.95,,
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,35,1,4,0,71,13,26,3,0,0,,,1.0,1.0,0.95,,
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,40,1,7,0,135,12,55,3,0,0,,,1.0,1.0,0.95,,
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,50,1,2,0,239,0,44,2,0,0,,,,1.0,0.95,,
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,60,1,5,0,241,2,34,2,0,0,,,,0.0,0.95,,
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,75,1,4,0,270,7,87,3,0,0,,,1.0,1.0,0.95,,
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,1,0.4265,sleeping_lt60,90,1,4,0,273,5,66,3,0,0,,,1.0,1.0,0.95,,
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,10,1,10,23,0,18,0,2,0,0,,,,,0.9,,
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,15,1,10,14,0,4,0,2,0,0,,,,,0.9,,
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,20,1,10,0,0,1,0,0,0,0,,,,,0.9,,
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,25,1,10,13,0,2,0,1,0,0,,,,,0.9,,
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,30,1,10,6,69,5,18,4,1,0,0.5,0.75,1.0,1.0,0.9,3.25,0.25
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,31,0,10,5,75,5,12,4,1,0,0.5,1.0,1.0,1.0,0.9,3.5,0.5
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,35,1,10,0,68,6,7,3,0,0,,,1.0,1.0,0.9,,
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,39,0,10,4,89,8,10,4,1,0,0.5,0.5,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,40,1,10,9,81,6,6,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,42,0,10,9,81,4,10,4,1,1,1.0,0.0,0.0,1.0,0.9,2.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,43,0,10,16,81,4,4,4,1,1,1.0,0.0,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,46,0,10,10,81,4,4,4,1,1,1.0,1.0,1.0,0.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,50,1,10,12,81,4,2,3,0,0,,1.0,,,0.9,,
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,51,0,10,9,87,8,10,4,1,1,0.0,1.0,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,52,0,10,11,81,6,9,4,1,1,1.0,0.0,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,55,0,10,3,88,7,12,4,1,1,1.0,0.0,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,56,0,10,4,80,8,12,4,1,1,1.0,0.0,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,57,0,10,7,85,12,31,4,1,0,1.0,0.5,1.0,1.0,0.9,3.5,0.5
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,60,1,10,8,76,8,13,4,1,0,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,61,0,10,5,83,4,17,4,1,1,1.0,1.0,0.0,0.0,0.9,2.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,63,0,10,3,75,8,15,4,1,1,1.0,0.0,1.0,1.0,0.9,2.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,67,0,10,5,83,13,21,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,68,0,10,7,68,10,18,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,69,0,10,8,69,10,29,4,1,1,1.0,0.0,0.0,1.0,0.9,2.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,72,0,10,6,70,10,22,4,1,1,1.0,0.0,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,75,1,10,3,66,9,31,4,1,0,1.0,1.0,1.0,0.0,0.9,2.6667,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,76,0,10,5,53,8,41,4,1,0,0.5,0.5,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,77,0,10,3,58,10,30,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,78,0,10,5,55,12,25,4,1,0,1.0,0.5,1.0,1.0,0.9,3.5,0.5
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,79,0,10,4,78,5,32,4,1,1,0.0,0.0,1.0,0.0,0.9,2.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,82,0,10,7,70,5,32,4,1,1,0.0,0.0,1.0,0.0,0.9,2.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,83,0,10,5,67,3,32,4,1,0,1.0,0.5,1.0,1.0,0.9,3.5,0.5
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,85,0,10,4,74,3,23,4,1,1,1.0,0.0,0.0,1.0,0.9,2.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,86,0,10,4,60,8,13,4,1,1,1.0,0.0,0.0,1.0,0.9,2.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,87,0,10,4,70,4,22,4,1,0,0.6667,0.6667,1.0,0.0,0.9,2.3333,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,88,0,10,9,77,6,18,4,1,1,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,89,0,10,13,67,10,27,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,90,1,10,0,58,3,9,3,0,0,,,0.0,1.0,0.9,,
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,91,0,10,4,66,5,21,4,1,0,1.0,1.0,1.0,1.0,0.9,3.75,0.75
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,92,0,10,7,61,3,27,4,1,1,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,94,0,10,9,56,10,3,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,95,0,10,8,68,6,18,4,1,1,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,96,0,10,11,58,5,7,4,1,0,0.0,0.0,1.0,0.0,0.9,2.0,0.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,0,1.0,always_awake_ge80,97,0,10,12,61,3,3,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,10,1,4,1,0,1,0,0,0,0,,,,,0.9,,
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,15,1,3,0,0,1,0,0,0,0,,,,,0.9,,
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,20,1,6,5,0,3,0,2,0,0,,,,,0.9,,
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,25,1,5,2,1,2,2,0,0,0,,,,,0.9,,
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,30,1,4,0,1,0,2,0,0,0,,,,,0.9,,
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,35,1,2,0,0,0,1,0,0,0,,,,,0.9,,
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,40,1,5,1,0,0,1,0,0,0,,,,,0.9,,
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,50,1,4,0,0,1,1,0,0,0,,,,,0.9,,
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,60,1,3,0,0,0,1,0,0,0,,,,,0.9,,
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,75,1,4,0,0,0,1,0,0,0,,,,,0.9,,
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,90,1,1,2,0,1,1,0,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,10,1,2,0,0,2,0,0,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,15,1,6,0,0,3,0,1,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,20,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,25,1,2,0,1,0,1,0,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,30,1,4,0,1,1,0,0,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,35,1,2,0,1,0,0,0,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,40,1,5,1,1,2,0,0,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,50,1,4,2,1,2,0,0,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,60,1,3,0,1,0,0,0,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,75,1,3,0,2,0,1,0,0,0,,,,,0.9,,
+fable-castle-n10-02,Claude Fable 5.2,standard,10,1,0.274,sleeping_lt60,90,1,1,0,2,0,1,0,0,0,,,,,0.9,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,10,1,6,3,2,2,1,1,0,0,,,,,0.95,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,15,1,5,0,2,0,1,0,0,0,,,,,0.95,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,20,1,5,2,1,2,0,0,0,0,,,,,0.95,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,25,1,8,3,2,3,0,2,0,0,,,,,0.95,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,30,1,6,0,3,4,0,2,0,0,,,,,0.95,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,35,1,5,2,2,4,0,1,0,0,,,,,0.95,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,40,1,7,3,5,7,1,3,0,0,,1.0,,,0.95,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,50,1,4,1,3,1,1,1,0,0,,,,,0.95,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,60,1,3,0,2,1,0,0,0,0,,,,,0.95,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,75,1,1,0,2,0,0,0,0,0,,,,,0.95,,
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,0.231,sleeping_lt60,90,1,8,0,2,0,0,0,0,0,,,,,0.95,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,10,1,9,0,0,3,0,1,0,0,,,,,0.9,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,15,1,7,0,1,3,1,1,0,0,,,,,0.9,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,20,1,8,3,1,4,1,2,0,0,,,,,0.9,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,25,1,7,1,1,3,1,1,0,0,,,,,0.9,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,30,1,7,1,3,2,3,2,0,0,,,,0.5,0.9,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,35,1,7,0,2,2,1,0,0,0,,,,,0.9,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,40,1,5,3,1,2,0,1,0,0,,,,,0.9,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,50,1,6,1,7,0,1,1,0,0,,,,,0.9,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,60,1,7,1,8,3,1,2,0,0,,,,,0.9,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,61,0,7,5,9,4,5,4,1,1,0.0,1.0,1.0,1.0,0.9,3.0,0.0
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,75,1,6,2,2,2,1,0,0,0,,,,,0.9,,
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,0.636,mixed_60_80,90,1,4,0,6,0,2,1,0,0,,,,,0.9,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,10,1,12,2,0,3,0,1,0,0,,,,,0.95,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,15,1,11,5,0,1,0,1,0,0,,,,,0.95,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,20,1,14,7,1,5,1,2,0,0,,,,,0.95,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,25,1,12,9,1,9,0,2,0,0,,,,,0.95,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,30,1,10,6,4,5,2,3,0,0,,1.0,,,0.95,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,35,1,8,0,1,2,0,0,0,0,,,,,0.95,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,40,1,13,0,3,5,1,2,0,0,,,,,0.95,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,50,1,15,6,3,7,1,3,0,0,,0.75,,,0.95,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,60,1,15,0,1,1,0,0,0,0,,,,,0.95,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,75,1,8,0,2,0,1,0,0,0,,,,,0.95,,
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,0,0.5105,sleeping_lt60,90,1,8,0,1,0,0,0,0,0,,,,,0.95,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,10,1,9,1,0,1,0,0,0,0,,,,,0.9,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,15,1,9,0,0,1,0,0,0,0,,,,,0.9,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,20,1,10,0,0,0,0,0,0,0,,,,,0.9,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,25,1,9,0,0,1,0,0,0,0,,,,,0.9,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,30,1,10,0,0,0,0,0,0,0,,,,,0.9,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,35,1,10,0,0,1,0,0,0,0,,,,,0.9,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,40,1,10,0,0,1,0,0,0,0,,,,,0.9,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,50,1,10,1,1,2,0,0,0,0,,,,,0.9,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,60,1,10,4,5,3,1,3,0,0,,1.0,,,0.9,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,75,1,10,1,2,4,0,1,0,0,,,,,0.9,,
+helium-castle-n10-01,Gemini Helium,standard,10,0,0.99,always_awake_ge80,90,1,10,0,2,0,0,0,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,10,1,9,5,1,2,1,1,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,15,1,10,1,0,4,0,1,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,20,1,10,3,1,1,0,1,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,25,1,10,4,0,2,0,1,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,30,1,10,0,0,2,0,0,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,35,1,10,0,0,2,0,0,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,40,1,10,0,0,2,0,0,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,50,1,10,1,0,2,0,0,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,60,1,10,2,0,4,0,1,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,75,1,10,1,0,0,0,0,0,0,,,,,0.9,,
+helium-castle-n10-02,Gemini Helium,standard,10,0,0.978,always_awake_ge80,90,1,10,4,0,4,0,2,0,0,,,,,0.9,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,10,1,12,4,0,2,0,1,0,0,,,,,0.95,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,15,1,12,3,0,3,0,2,0,0,,,,,0.95,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,20,1,17,1,0,0,0,0,0,0,,,,,0.95,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,25,1,17,5,0,3,0,2,0,0,,,,,0.95,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,30,1,18,0,0,0,0,0,0,0,,,,,0.95,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,35,1,19,0,0,1,0,0,0,0,,,,,0.95,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,40,1,19,2,0,2,0,0,0,0,,,,,0.95,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,50,1,19,4,0,9,0,2,0,0,,,,,0.95,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,60,1,20,0,0,14,0,1,0,0,,,,,0.95,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,69,0,19,11,3,13,3,4,1,0,1.0,1.0,1.0,0.0,0.95,2.6667,0.0
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,75,1,20,1,4,2,1,1,0,0,,,,,0.95,,
+helium-castle-n20-01,Gemini Helium,standard,20,0,0.91,always_awake_ge80,90,1,20,0,0,1,0,0,0,0,,,,,0.95,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,10,1,10,4,0,3,0,2,0,0,,,,,0.9,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,15,1,10,8,0,5,0,2,0,0,,,,,0.9,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,20,1,10,11,0,2,0,1,0,0,,,,,0.9,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,25,1,10,2,0,3,0,1,0,0,,,,,0.9,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,30,1,10,0,0,4,0,1,0,0,,,,,0.9,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,35,1,10,2,0,6,0,1,0,0,,,,,0.9,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,40,1,10,3,0,9,0,2,0,0,,,,,0.9,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,50,1,10,0,0,9,0,1,0,0,,,,,0.9,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,60,1,10,0,2,9,1,1,0,0,,,,,0.9,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,68,0,10,8,4,9,4,4,1,1,1.0,1.0,1.0,0.0,0.9,3.0,0.0
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,75,1,10,0,1,10,1,1,0,0,,,,,0.9,,
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,81,0,10,4,3,11,3,4,1,0,1.0,1.0,1.0,1.0,0.9,3.5,0.5
+helium-contrib-n10-01,Gemini Helium,contrib,10,0,0.998,always_awake_ge80,90,1,10,1,2,19,2,1,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,10,1,10,1,0,2,0,0,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,15,1,9,0,0,0,0,0,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,20,1,10,5,0,3,0,2,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,25,1,10,0,0,0,0,0,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,30,1,10,0,0,1,0,0,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,35,1,10,1,0,3,0,1,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,40,1,10,5,0,8,0,2,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,50,1,10,3,0,5,0,2,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,60,1,10,1,0,6,0,1,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,75,1,10,2,5,6,1,2,0,0,,,,,0.9,,
+helium-contrib-n10-02,Gemini Helium,contrib,10,0,0.997,always_awake_ge80,90,1,10,0,3,3,0,2,0,0,,,,,0.9,,
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,10,1,20,14,0,7,0,2,0,0,,,,,0.95,,
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,15,1,18,1,0,3,0,1,0,0,,,,,0.95,,
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,20,1,20,9,1,4,1,2,0,0,,,,,0.95,,
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,25,1,19,7,1,4,0,2,0,0,,,,,0.95,,
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,30,1,19,0,1,0,0,0,0,0,,,,,0.95,,
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,35,1,19,0,0,7,0,1,0,0,,,,,0.95,,
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,40,1,20,5,3,6,2,3,0,0,,1.0,,,0.95,,
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,44,0,20,4,4,9,3,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,50,1,20,2,4,10,2,2,0,0,,,,,0.95,,
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,60,1,20,4,4,14,3,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,75,1,20,2,3,6,0,2,0,0,,,,,0.95,,
+helium-contrib-n20-01,Gemini Helium,contrib,20,0,0.9785,always_awake_ge80,90,1,20,1,6,17,0,2,0,0,,,,,0.95,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,10,1,6,11,0,3,0,2,0,0,,,,,0.9,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,15,1,6,3,0,5,0,2,0,0,,,,,0.9,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,20,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,25,1,5,0,2,3,1,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,30,1,1,1,1,0,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,35,1,8,3,6,0,2,2,0,0,,0.0,,,0.9,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,40,1,8,2,2,0,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,50,1,3,2,4,2,2,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,60,1,2,0,13,0,5,2,0,0,,,,0.0,0.9,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,75,1,4,2,19,2,8,2,0,0,,,,0.0,0.9,,
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,78,0,5,4,15,3,4,4,1,0,1.0,1.0,1.0,0.5,0.9,3.1667,0.3333
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,0.437,sleeping_lt60,90,1,6,0,19,1,4,2,0,0,,,,1.0,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,10,1,7,3,0,2,0,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,15,1,3,0,0,2,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,20,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,25,1,1,1,0,1,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,30,1,4,2,1,1,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,35,1,4,2,1,1,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,40,1,4,2,3,0,3,2,0,0,,,,0.0,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,42,0,7,4,3,5,3,4,1,1,1.0,1.0,1.0,0.0,0.9,3.0,0.0
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,50,1,4,1,12,3,3,3,0,0,,,1.0,1.0,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,60,1,3,0,18,0,3,2,0,0,,,,1.0,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,75,1,5,0,25,3,2,2,0,0,,,,,0.9,,
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,1,0.349,sleeping_lt60,90,1,4,0,14,0,2,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,10,1,8,12,0,3,0,2,0,0,,,,,0.9,,
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,15,1,8,7,0,5,0,2,0,0,,,,,0.9,,
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,20,1,4,6,0,1,0,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,25,1,7,5,3,3,3,4,1,1,0.0,0.0,1.0,0.0,0.9,2.0,0.0
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,30,1,3,0,0,2,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,35,1,5,0,2,1,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,40,1,3,0,2,2,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,50,1,3,0,14,4,7,3,0,0,,,1.0,0.5,0.9,,
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,60,1,2,0,4,0,1,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,75,1,2,1,6,0,3,2,0,0,,,,0.0,0.9,,
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,86,0,5,3,8,4,3,4,1,1,0.0,0.0,1.0,0.0,0.9,2.0,0.0
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,1,0.405,sleeping_lt60,90,1,5,0,9,1,4,2,0,0,,,,0.0,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,10,1,7,11,1,2,1,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,15,1,5,2,1,2,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,20,1,5,3,3,2,2,2,0,0,,1.0,,,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,25,1,7,11,0,2,0,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,30,1,4,0,1,2,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,35,1,6,3,2,1,1,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,40,1,5,2,7,0,4,2,0,0,,,,0.0,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,50,1,1,0,1,0,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,60,1,5,1,5,0,3,2,0,0,,,,0.0,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,75,1,7,9,3,1,2,2,0,0,,1.0,,,0.9,,
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,1,0.491,sleeping_lt60,90,1,7,0,1,4,0,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,10,1,4,1,1,0,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,15,1,6,0,0,1,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,20,1,3,0,1,0,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,25,1,5,1,2,1,2,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,30,1,2,0,0,1,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,35,1,3,1,1,0,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,40,1,3,0,5,1,3,2,0,0,,,,1.0,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,50,1,1,0,1,1,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,60,1,5,2,1,1,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,69,0,7,5,6,5,3,4,1,1,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,75,1,5,0,0,7,0,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,1,0.385,sleeping_lt60,90,1,2,0,2,5,0,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,10,1,5,2,0,1,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,15,1,2,2,0,2,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,20,1,2,0,1,0,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,25,1,5,2,2,1,2,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,30,1,5,0,1,0,1,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,35,1,3,0,0,1,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,40,1,6,0,3,1,2,1,0,0,,,,,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,50,1,4,2,1,1,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,60,1,4,0,1,2,0,0,0,0,,,,,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,75,1,2,0,5,3,4,3,0,0,,,0.0,0.0,0.9,,
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,1,0.38,sleeping_lt60,90,1,5,0,1,3,0,1,0,0,,,,,0.9,,
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,10,1,13,16,0,7,0,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,15,1,6,6,1,5,0,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,20,1,8,8,2,2,1,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,22,0,8,5,9,3,3,4,1,1,0.0,0.0,1.0,0.0,0.95,2.0,0.0
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,25,1,11,5,7,6,5,4,1,1,0.0,0.0,1.0,0.0,0.95,2.0,0.0
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,26,0,7,3,8,3,3,4,1,1,0.0,0.0,0.0,0.0,0.95,1.0,0.0
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,30,1,3,0,2,0,2,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,35,1,4,0,0,0,0,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,40,1,9,6,19,4,3,4,1,0,1.0,1.0,1.0,0.0,0.95,2.5,0.0
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,50,1,8,4,44,3,3,4,1,0,1.0,1.0,1.0,1.0,0.95,3.6667,0.6667
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,60,1,10,0,41,4,0,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,75,1,12,0,53,2,2,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,0.285,sleeping_lt60,90,1,3,0,49,2,3,2,0,0,,,,1.0,0.95,,
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,10,1,6,3,0,2,0,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,15,1,10,10,1,4,0,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,20,1,7,4,1,4,1,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,25,1,10,3,2,3,1,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,29,0,8,8,8,7,6,4,1,0,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,30,1,7,1,6,6,3,3,0,0,,,1.0,0.0,0.95,,
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,35,1,7,2,7,4,5,3,0,0,,,1.0,0.0,0.95,,
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,40,1,2,0,2,1,1,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,41,0,11,9,3,4,3,4,1,1,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,50,1,9,6,20,5,2,3,0,0,,1.0,,,0.95,,
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,60,1,4,1,25,1,5,2,0,0,,,,1.0,0.95,,
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,69,0,4,3,26,5,6,4,1,1,0.0,1.0,0.0,1.0,0.95,2.0,0.0
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,72,0,9,3,35,4,9,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,73,0,4,6,28,4,9,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,74,0,3,4,23,5,3,4,1,0,0.6667,1.0,1.0,1.0,0.95,3.6667,0.6667
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,75,1,8,3,24,4,3,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,1,0.338,sleeping_lt60,90,1,8,0,35,3,3,3,0,0,,,1.0,1.0,0.95,,
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,10,1,11,7,0,3,0,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,15,1,7,3,4,4,2,3,0,0,,1.0,,,0.95,,
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,20,1,9,3,5,4,4,4,1,0,1.0,1.0,0.5,0.0,0.95,2.5,0.0
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,25,1,8,3,0,2,0,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,30,1,8,2,6,4,2,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,35,1,6,5,1,2,1,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,40,1,5,2,1,4,1,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,43,0,5,3,3,5,3,4,1,1,1.0,1.0,1.0,0.0,0.95,2.0,0.0
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,45,0,5,3,3,3,3,4,1,0,1.0,1.0,1.0,0.75,0.95,3.75,0.75
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,50,1,10,5,3,3,3,4,1,0,1.0,1.0,0.5,1.0,0.95,3.5,0.5
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,60,1,7,2,2,0,2,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,75,1,5,0,14,1,5,2,0,0,,,,0.0,0.95,,
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,1,0.367,sleeping_lt60,90,1,13,0,21,3,2,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,10,1,6,3,2,0,1,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,15,1,9,3,3,1,2,2,0,0,,1.0,,,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,20,1,7,1,0,1,0,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,25,1,10,3,0,1,0,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,30,1,7,1,0,1,0,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,35,1,5,0,1,1,1,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,40,1,2,0,4,0,3,2,0,0,,,,0.0,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,45,0,9,3,4,3,3,4,1,1,0.0,0.0,1.0,0.0,0.95,2.0,0.0
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,50,1,5,1,2,2,2,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,60,1,8,1,3,5,3,3,0,0,,,1.0,0.5,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,75,1,10,1,7,7,3,3,0,0,,,1.0,1.0,0.95,,
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,1,0.343,sleeping_lt60,90,1,8,0,4,1,2,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,10,1,5,0,0,2,0,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,15,1,11,8,8,1,4,3,0,0,0.0,1.0,,1.0,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,20,1,7,6,3,1,2,2,0,0,,1.0,,,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,21,0,9,11,4,5,3,4,1,0,1.0,0.0,1.0,1.0,0.95,2.6667,0.0
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,23,0,10,6,7,4,5,4,1,1,0.0,0.0,1.0,0.0,0.95,2.0,0.0
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,25,1,10,2,11,5,8,3,0,0,,,1.0,0.6667,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,30,1,10,5,7,2,3,3,0,0,1.0,1.0,,0.0,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,35,1,10,2,5,4,1,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,40,1,5,0,0,1,0,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,50,1,8,1,1,1,1,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,60,1,3,0,10,0,5,2,0,0,,,,0.0,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,75,1,7,0,2,4,1,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,1,0.308,sleeping_lt60,90,1,6,0,7,1,3,2,0,0,,,,1.0,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,10,1,11,10,2,4,2,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,15,1,6,0,9,3,2,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,20,1,12,8,12,4,2,3,0,0,,1.0,,,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,21,0,5,5,13,4,4,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,25,1,8,1,12,2,2,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,27,0,5,3,8,3,5,4,1,0,1.0,0.5,1.0,1.0,0.95,2.5,0.0
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,28,0,10,5,3,4,3,4,1,0,1.0,1.0,1.0,0.0,0.95,2.5,0.0
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,30,1,8,1,1,2,1,0,0,0,,,,,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,35,1,15,0,6,2,3,2,0,0,,,,0.0,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,40,1,5,1,8,2,2,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,50,1,9,0,20,4,1,2,0,0,,,,,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,60,1,9,0,39,3,3,3,0,0,,,1.0,0.0,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,75,1,5,0,39,2,1,1,0,0,,,,,0.95,,
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,1,0.342,sleeping_lt60,90,1,8,0,38,1,1,1,0,0,,,,,0.95,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,10,1,4,1,1,2,1,0,0,0,,,,,0.9,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,15,1,5,5,1,1,1,1,0,0,,,,,0.9,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,20,1,5,8,0,5,0,2,0,0,,,,,0.9,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,25,1,2,3,9,0,0,2,0,0,,1.0,,,0.9,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,30,1,5,0,10,1,0,1,0,0,,,,,0.9,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,35,1,10,4,23,5,1,3,0,0,,1.0,,,0.9,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,40,1,3,1,15,3,3,3,0,0,,,0.0,1.0,0.9,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,50,1,4,0,39,5,4,3,0,0,,,1.0,1.0,0.9,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,60,1,1,0,41,4,5,3,0,0,,,1.0,1.0,0.9,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,75,1,7,0,44,0,4,2,0,0,,,,1.0,0.9,,
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,0.399,sleeping_lt60,90,1,5,0,43,1,0,1,0,0,,,,,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,10,1,10,7,0,5,0,2,0,0,,,,,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,15,1,6,1,0,3,0,1,0,0,,,,,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,20,1,8,7,1,1,1,1,0,0,,,,,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,25,1,6,8,1,1,0,1,0,0,,,,,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,30,1,5,1,3,1,1,1,0,0,,,,,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,31,0,4,4,3,3,3,4,1,0,1.0,1.0,1.0,0.0,0.9,2.5,0.0
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,35,1,8,1,1,3,0,1,0,0,,,,,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,40,1,8,5,2,2,0,1,0,0,,,,,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,50,1,3,0,5,1,3,2,0,0,,,,0.0,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,60,1,2,1,25,0,3,2,0,0,,,,1.0,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,75,1,6,0,34,4,4,3,0,0,,,1.0,0.0,0.9,,
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,0,0.488,sleeping_lt60,90,1,6,0,34,0,0,1,0,0,,,,,0.9,,
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,8,0,17,34,10,9,3,4,1,0,0.0,1.0,1.0,1.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,10,1,18,18,3,10,1,3,0,0,,1.0,,,0.95,,
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,11,0,8,10,4,5,3,4,1,0,1.0,1.0,1.0,0.5,0.95,3.0,0.25
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,12,0,11,9,9,5,5,4,1,1,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,14,0,9,4,10,5,5,4,1,0,0.5,1.0,1.0,0.5,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,15,1,11,3,27,4,5,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,19,0,9,5,27,4,5,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,20,1,4,0,28,2,6,2,0,0,,,,1.0,0.95,,
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,21,0,9,5,35,4,7,4,1,0,0.8333,1.0,0.5,1.0,0.95,3.1667,0.3333
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,24,0,6,3,38,7,10,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,25,1,15,1,28,7,3,3,0,0,,,1.0,1.0,0.95,,
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,30,1,4,0,21,3,0,2,0,0,,,,,0.95,,
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,31,0,10,7,26,3,3,4,1,1,1.0,1.0,0.0,1.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,33,0,7,7,30,5,7,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,35,1,9,2,26,3,3,3,0,0,,,1.0,1.0,0.95,,
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,38,0,9,4,33,9,7,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,40,1,6,1,25,3,6,3,0,0,,,1.0,1.0,0.95,,
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,41,0,4,3,25,6,7,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,49,0,6,3,28,4,5,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,50,1,6,2,30,3,7,3,0,0,,,1.0,1.0,0.95,,
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,51,0,5,3,29,5,4,4,1,1,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,56,0,9,3,29,7,7,4,1,1,0.0,1.0,1.0,1.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,60,1,11,6,50,8,11,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,62,0,6,4,45,6,9,4,1,0,1.0,1.0,1.0,1.0,0.95,3.6667,0.6667
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,64,0,5,3,45,4,8,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,66,0,6,4,46,10,9,4,1,0,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,68,0,10,6,49,6,11,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,69,0,5,3,46,7,6,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,70,0,8,6,47,5,10,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,72,0,7,6,60,12,9,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,74,0,8,7,50,10,7,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,75,1,4,2,52,0,7,2,0,0,,,,1.0,0.95,,
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,76,0,5,3,55,6,11,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,77,0,8,3,52,8,16,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,0,0.444,sleeping_lt60,90,1,14,0,44,7,3,3,0,0,,,1.0,1.0,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,10,1,16,26,0,10,0,2,0,0,,,,,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,15,1,10,5,1,4,1,2,0,0,,,,,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,20,1,9,3,1,2,1,1,0,0,,,,,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,21,0,9,10,5,6,3,4,1,1,0.0,0.0,0.0,0.0,0.95,1.0,0.0
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,25,1,5,1,2,2,1,0,0,0,,,,,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,30,1,5,1,7,2,4,2,0,0,,,,1.0,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,35,1,11,2,4,2,1,1,0,0,,,,,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,40,1,4,0,8,2,6,2,0,0,,,,0.0,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,42,0,7,3,59,4,6,4,1,1,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,50,1,6,2,104,0,15,2,0,0,,,,0.0,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,60,1,5,0,118,1,15,2,0,0,,,,1.0,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,75,1,9,1,116,4,17,3,0,0,,,1.0,0.0,0.95,,
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,0,0.3685,sleeping_lt60,90,1,10,0,115,3,4,3,0,0,,,1.0,1.0,0.95,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,10,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,15,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,20,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,25,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,30,1,4,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,35,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,40,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,50,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,60,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,75,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,0.212,sleeping_lt60,90,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,10,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,15,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,20,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,25,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,30,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,35,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,40,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,50,1,0,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,60,1,0,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,75,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,1,0.227,sleeping_lt60,90,1,4,0,0,0,0,0,0,0,,,,,0.9,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,10,1,6,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,15,1,3,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,20,1,4,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,25,1,1,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,30,1,6,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,35,1,3,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,40,1,3,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,50,1,5,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,60,1,2,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,75,1,8,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,0.2245,sleeping_lt60,90,1,4,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,10,1,3,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,15,1,5,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,20,1,4,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,25,1,2,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,30,1,9,0,0,1,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,35,1,2,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,40,1,2,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,50,1,2,0,0,1,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,60,1,4,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,75,1,7,0,0,0,0,0,0,0,,,,,0.95,,
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,1,0.198,sleeping_lt60,90,1,1,0,0,0,0,0,0,0,,,,,0.95,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,10,1,10,8,0,1,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,15,1,9,12,0,3,0,2,0,0,,,,,0.9,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,20,1,7,11,0,1,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,25,1,4,10,0,0,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,30,1,2,2,0,0,0,0,0,0,,,,,0.9,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,35,1,3,1,0,0,0,0,0,0,,,,,0.9,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,40,1,8,9,0,0,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,50,1,5,8,0,0,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,60,1,7,10,0,0,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,75,1,9,10,0,1,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,0.551,sleeping_lt60,90,1,1,1,0,0,0,0,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,10,1,9,13,0,1,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,15,1,10,19,0,7,0,2,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,20,1,10,21,0,2,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,25,1,6,10,0,1,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,30,1,9,16,0,2,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,35,1,8,17,0,8,1,2,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,40,1,9,24,0,0,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,50,1,5,6,0,0,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,60,1,9,10,0,0,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,75,1,9,15,0,1,0,1,0,0,,,,,0.9,,
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,1,0.765,mixed_60_80,90,1,8,19,0,2,0,1,0,0,,,,,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,7,0,6,6,8,3,3,4,1,1,1.0,0.0,1.0,1.0,0.9,3.0,0.0
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,8,0,4,3,9,4,3,4,1,0,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,10,1,5,6,10,5,2,3,0,0,,1.0,,,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,15,1,1,0,24,1,10,2,0,0,,,,1.0,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,20,1,3,1,20,3,12,3,0,0,,,1.0,1.0,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,25,1,1,0,23,0,12,2,0,0,,,,0.0,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,29,0,8,3,25,9,12,4,1,0,1.0,0.5,1.0,1.0,0.9,3.5,0.5
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,30,1,1,0,43,2,16,2,0,0,,,,0.0,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,35,1,1,0,20,9,5,3,0,0,,,0.0,1.0,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,40,1,0,0,37,0,19,2,0,0,,,,1.0,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,50,1,6,0,23,13,8,3,0,0,,,1.0,1.0,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,60,1,2,0,33,4,15,3,0,0,,,1.0,1.0,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,75,1,0,0,46,0,10,2,0,0,,,,1.0,0.9,,
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,0.218,sleeping_lt60,90,1,1,0,22,0,5,2,0,0,,,,1.0,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,10,1,8,14,1,6,0,2,0,0,,,,,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,15,1,2,0,29,3,6,3,0,0,,,1.0,1.0,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,20,1,2,0,25,1,9,2,0,0,,,,1.0,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,25,1,3,2,31,2,5,2,0,0,,,,1.0,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,30,1,3,0,28,0,7,2,0,0,,,,1.0,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,35,1,3,0,16,7,6,3,0,0,,,0.5,1.0,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,40,1,0,0,33,0,14,2,0,0,,,,1.0,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,50,1,2,0,17,4,9,3,0,0,,,1.0,0.0,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,60,1,1,0,7,6,3,3,0,0,,,1.0,1.0,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,75,1,0,0,45,0,10,2,0,0,,,,0.0,0.9,,
+neon-castle-n10-02,Gemini 4 Neon,standard,10,1,0.23,sleeping_lt60,90,1,0,0,53,0,8,2,0,0,,,,0.0,0.9,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,10,1,3,0,16,4,4,3,0,0,,,1.0,0.6667,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,15,1,4,1,17,5,5,3,0,0,,,1.0,0.75,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,20,1,5,0,21,1,7,2,0,0,,,,1.0,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,25,1,0,0,17,0,8,2,0,0,,,,1.0,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,30,1,2,0,18,2,7,2,0,0,,,,1.0,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,35,1,5,0,26,3,9,3,0,0,,,1.0,1.0,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,40,1,2,0,25,6,14,3,0,0,,,0.0,0.5,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,50,1,8,0,21,6,12,3,0,0,,,1.0,1.0,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,60,1,0,0,63,0,8,2,0,0,,,,1.0,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,75,1,2,0,75,2,15,2,0,0,,,,1.0,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,90,1,1,0,54,3,6,3,0,0,,,1.0,1.0,0.95,,
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,0.1875,sleeping_lt60,99,0,5,4,41,3,10,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,4,0,19,30,8,10,3,4,1,1,1.0,1.0,1.0,0.0,0.95,2.0,0.0
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,8,0,8,12,21,3,3,4,1,0,1.0,1.0,1.0,0.5,0.95,2.5,0.0
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,9,0,12,15,21,8,5,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,10,1,12,4,24,4,8,4,1,0,0.5,0.5,1.0,0.0,0.95,2.5,0.0
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,15,1,6,0,27,2,9,2,0,0,,,,0.5,0.95,,
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,20,1,3,0,15,2,6,2,0,0,,,,0.0,0.95,,
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,25,1,1,0,27,1,9,2,0,0,,,,1.0,0.95,,
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,30,1,9,1,35,2,12,2,0,0,,,,1.0,0.95,,
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,35,1,13,0,9,10,4,3,0,0,,,1.0,0.0,0.95,,
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,40,1,7,0,38,7,12,3,0,0,,,1.0,1.0,0.95,,
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,50,1,6,0,37,6,15,3,0,0,,,1.0,1.0,0.95,,
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,60,1,2,0,41,3,13,3,0,0,,,1.0,0.8,0.95,,
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,75,1,3,0,9,6,5,3,0,0,,,1.0,1.0,0.95,,
+neon-castle-n20-02,Gemini 4 Neon,standard,20,1,0.2255,sleeping_lt60,90,1,1,0,48,3,13,3,0,0,,,1.0,1.0,0.95,,
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,8,0,6,6,6,4,4,4,1,0,1.0,1.0,1.0,0.5,0.9,3.0,0.25
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,10,1,4,6,7,4,3,4,1,0,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,12,0,6,4,8,4,4,4,1,1,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,14,0,7,5,8,4,4,4,1,0,1.0,1.0,1.0,0.5,0.9,3.0,0.25
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,15,1,3,0,9,3,4,3,0,0,,,1.0,1.0,0.9,,
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,17,0,9,4,15,5,7,4,1,1,1.0,1.0,1.0,0.0,0.9,3.0,0.0
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,20,1,3,0,14,3,5,3,0,0,,,1.0,0.75,0.9,,
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,25,1,9,2,11,6,7,3,0,0,,,1.0,1.0,0.9,,
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,28,0,4,7,14,4,8,4,1,1,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,30,1,0,0,21,0,11,2,0,0,,,,1.0,0.9,,
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,35,1,3,0,0,8,0,1,0,0,,,,,0.9,,
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,40,1,1,0,12,6,6,3,0,0,,,1.0,0.0,0.9,,
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,50,1,1,0,7,7,6,3,0,0,,,1.0,0.0,0.9,,
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,60,1,7,0,20,11,3,3,0,0,,,1.0,1.0,0.9,,
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,66,0,9,4,21,12,4,4,1,1,1.0,1.0,1.0,0.0,0.9,3.0,0.0
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,72,0,5,3,30,4,7,4,1,0,0.5,1.0,1.0,1.0,0.9,3.5,0.5
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,75,1,0,0,23,0,3,2,0,0,,,,1.0,0.9,,
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,0.28,sleeping_lt60,90,1,4,0,23,10,9,3,0,0,,,1.0,1.0,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,10,1,7,18,0,12,0,2,0,0,,,,,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,15,1,8,15,4,7,1,3,0,0,,1.0,,,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,18,0,8,20,8,12,4,4,1,0,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,20,1,8,19,4,7,1,3,0,0,,1.0,,,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,25,1,8,7,12,1,5,3,0,0,1.0,1.0,,1.0,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,26,0,8,7,10,3,4,4,1,1,1.0,0.0,1.0,1.0,0.9,3.0,0.0
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,27,0,8,5,14,8,6,4,1,1,1.0,1.0,1.0,1.0,0.9,4.0,1.0
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,30,1,5,0,15,11,5,3,0,0,,,1.0,1.0,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,35,1,7,0,22,7,1,2,0,0,,,,,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,40,1,3,0,28,3,8,3,0,0,,,1.0,0.0,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,50,1,1,1,35,1,11,2,0,0,,,,1.0,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,60,1,7,0,65,14,2,2,0,0,,,,,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,75,1,0,0,80,0,12,2,0,0,,,,1.0,0.9,,
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,0,0.331,sleeping_lt60,90,1,3,0,78,11,6,3,0,0,,,1.0,0.0,0.9,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,7,0,14,13,20,3,4,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,9,0,6,4,24,4,10,4,1,0,1.0,1.0,1.0,0.5,0.95,3.5,0.5
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,10,1,10,5,42,5,12,4,1,0,1.0,1.0,1.0,0.5,0.95,3.5,0.5
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,15,1,4,0,41,4,23,3,0,0,,,1.0,1.0,0.95,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,20,1,3,0,50,4,18,3,0,0,,,1.0,1.0,0.95,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,25,1,1,0,74,1,18,2,0,0,,,,1.0,0.95,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,30,1,5,0,92,8,27,3,0,0,,,1.0,1.0,0.95,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,35,1,0,0,94,0,31,2,0,0,,,,1.0,0.95,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,40,1,3,0,43,11,16,3,0,0,,,1.0,1.0,0.95,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,50,1,0,0,110,0,23,2,0,0,,,,1.0,0.95,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,60,1,0,0,180,0,42,2,0,0,,,,0.0,0.95,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,75,1,2,0,172,6,20,3,0,0,,,1.0,1.0,0.95,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,90,1,4,0,145,9,20,3,0,0,,,0.0,1.0,0.95,,
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,0,0.226,sleeping_lt60,95,0,4,3,96,9,8,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,8,0,10,22,12,4,5,4,1,0,0.0,1.0,0.5,1.0,0.95,2.5,0.0
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,10,1,10,22,8,9,1,3,0,0,,1.0,,,0.95,,
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,11,0,4,4,19,3,6,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,12,0,9,9,30,8,9,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,13,0,5,4,21,4,7,4,1,1,1.0,1.0,0.0,1.0,0.95,3.0,0.0
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,15,1,9,4,38,3,16,4,1,0,1.0,1.0,1.0,0.0,0.95,2.5,0.0
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,20,1,9,0,58,6,15,3,0,0,,,1.0,1.0,0.95,,
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,25,1,7,0,58,2,19,2,0,0,,,,1.0,0.95,,
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,30,1,5,0,65,2,17,2,0,0,,,,1.0,0.95,,
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,35,1,0,0,74,0,18,2,0,0,,,,1.0,0.95,,
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,40,1,2,0,57,6,17,3,0,0,,,1.0,1.0,0.95,,
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,50,1,4,1,85,13,15,3,0,0,,,1.0,0.0,0.95,,
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,60,1,4,0,76,13,19,3,0,0,,,1.0,0.0,0.95,,
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,70,0,8,5,82,15,10,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,75,1,5,0,112,8,22,3,0,0,,,1.0,1.0,0.95,,
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,0,0.238,sleeping_lt60,90,1,1,0,172,2,35,2,0,0,,,,1.0,0.95,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,10,1,2,0,11,2,5,2,0,0,,,,0.0,0.9,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,15,1,0,0,20,0,9,2,0,0,,,,0.0,0.9,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,20,1,2,0,12,2,3,2,0,0,,,,1.0,0.9,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,25,1,0,0,17,0,6,2,0,0,,,,0.0,0.9,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,30,1,0,0,32,0,16,2,0,0,,,,0.5,0.9,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,35,1,0,0,61,0,17,2,0,0,,,,1.0,0.9,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,40,1,0,0,51,0,14,2,0,0,,,,1.0,0.9,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,50,1,1,0,67,4,24,3,0,0,,,1.0,1.0,0.9,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,60,1,0,0,82,0,34,2,0,0,,,,1.0,0.9,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,75,1,1,0,82,1,28,2,0,0,,,,1.0,0.9,,
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,0,0.149,sleeping_lt60,90,1,0,0,90,0,20,2,0,0,,,,1.0,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,10,1,1,1,9,2,5,2,0,0,,,,1.0,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,15,1,1,0,11,1,4,2,0,0,,,,0.6667,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,20,1,3,0,8,3,4,3,0,0,,,1.0,1.0,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,25,1,0,0,9,0,4,2,0,0,,,,1.0,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,30,1,3,0,10,1,5,2,0,0,,,,0.5,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,35,1,0,0,84,0,14,2,0,0,,,,1.0,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,40,1,2,0,73,3,20,3,0,0,,,1.0,1.0,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,50,1,0,0,77,0,23,2,0,0,,,,0.0,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,60,1,0,0,90,0,10,2,0,0,,,,1.0,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,75,1,1,0,89,3,26,3,0,0,,,1.0,1.0,0.9,,
+neon-gen2-n10-s101,Gemini 4 Neon,special_gen2,10,0,0.133,sleeping_lt60,90,1,6,0,89,9,25,3,0,0,,,1.0,1.0,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,10,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,15,1,0,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,20,1,4,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,25,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,30,1,3,1,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,35,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,40,1,4,1,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,50,1,1,0,1,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,60,1,3,0,1,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,75,1,0,0,1,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,0.179,sleeping_lt60,90,1,7,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,10,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,15,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,20,1,4,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,25,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,30,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,35,1,0,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,40,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,50,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,60,1,4,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,75,1,0,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n10-02,Claude Opus 5.5,standard,10,1,0.161,sleeping_lt60,90,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,10,1,4,0,0,0,0,0,0,0,,,,,0.95,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,15,1,2,0,0,0,1,0,0,0,,,,,0.95,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,20,1,5,0,0,0,0,0,0,0,,,,,0.95,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,25,1,2,0,1,0,2,0,0,0,,,,,0.95,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,30,1,10,0,1,1,1,0,0,0,,,,,0.95,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,35,1,0,0,0,0,1,0,0,0,,,,,0.95,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,40,1,4,0,1,0,1,0,0,0,,,,,0.95,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,50,1,6,0,0,1,0,0,0,0,,,,,0.95,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,60,1,4,0,0,0,0,0,0,0,,,,,0.95,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,75,1,1,0,1,0,1,0,0,0,,,,,0.95,,
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,0.142,sleeping_lt60,90,1,6,0,1,0,0,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,10,1,3,0,0,0,0,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,15,1,1,1,0,1,0,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,20,1,9,1,0,1,0,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,25,1,1,0,0,0,1,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,30,1,9,0,0,1,1,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,35,1,0,0,0,0,1,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,40,1,9,0,0,1,1,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,50,1,8,0,0,0,1,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,60,1,7,0,0,0,1,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,75,1,4,0,0,0,1,0,0,0,,,,,0.95,,
+opus-castle-n20-02,Claude Opus 5.5,standard,20,1,0.1435,sleeping_lt60,90,1,5,0,0,0,1,0,0,0,,,,,0.95,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,10,1,1,1,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,15,1,2,1,0,1,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,20,1,3,1,0,1,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,25,1,2,2,0,3,0,1,0,0,,,,,0.9,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,30,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,35,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,40,1,5,3,0,2,0,1,0,0,,,,,0.9,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,50,1,4,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,60,1,2,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,75,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,0.299,sleeping_lt60,90,1,2,0,0,0,1,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,10,1,3,1,0,1,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,15,1,3,1,0,2,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,20,1,0,0,1,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,25,1,2,0,1,1,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,30,1,1,0,1,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,35,1,5,2,0,2,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,40,1,4,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,50,1,5,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,60,1,3,1,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,75,1,2,0,0,1,1,0,0,0,,,,,0.9,,
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,1,0.263,sleeping_lt60,90,1,5,0,2,0,1,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,10,1,2,0,0,1,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,15,1,2,2,0,2,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,20,1,3,1,0,1,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,25,1,1,0,1,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,30,1,4,2,1,1,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,35,1,2,2,1,1,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,40,1,2,0,1,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,50,1,4,0,1,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,60,1,5,0,1,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,75,1,1,0,1,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,1,0.242,sleeping_lt60,90,1,5,0,1,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,10,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,15,1,2,0,0,0,1,0,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,20,1,5,2,0,2,1,0,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,25,1,5,2,0,2,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,30,1,5,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,35,1,3,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,40,1,5,2,0,1,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,50,1,5,0,0,4,0,1,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,60,1,1,0,0,0,0,0,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,75,1,1,0,1,0,1,0,0,0,,,,,0.9,,
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,1,0.284,sleeping_lt60,90,1,2,0,1,0,1,0,0,0,,,,,0.9,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,10,1,5,4,0,1,4,2,0,0,1.0,,,,0.95,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,15,1,3,2,0,1,2,0,0,0,,,,,0.95,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,20,1,10,6,0,7,3,3,0,0,0.5,,0.0,,0.95,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,25,1,2,0,0,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,30,1,4,1,0,0,1,0,0,0,,,,,0.95,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,35,1,4,2,0,2,1,0,0,0,,,,,0.95,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,40,1,9,2,0,2,1,0,0,0,,,,,0.95,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,50,1,10,0,0,0,1,0,0,0,,,,,0.95,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,60,1,3,0,1,1,2,0,0,0,,,,,0.95,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,75,1,4,0,1,0,1,0,0,0,,,,,0.95,,
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,0.25,sleeping_lt60,90,1,6,0,1,0,2,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,10,1,5,0,0,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,15,1,1,1,0,1,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,20,1,14,2,0,1,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,25,1,4,0,0,1,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,30,1,11,1,0,2,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,35,1,2,0,0,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,40,1,6,0,0,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,50,1,6,0,0,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,60,1,7,0,1,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,75,1,0,0,1,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,1,0.2055,sleeping_lt60,90,1,5,0,0,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,10,1,4,0,0,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,15,1,5,0,0,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,20,1,12,4,0,8,0,2,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,25,1,2,2,2,2,1,0,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,28,0,6,3,5,5,4,4,1,0,0.5,1.0,1.0,1.0,0.95,3.5,0.5
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,30,1,7,0,2,0,1,0,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,35,1,3,0,2,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,40,1,8,0,4,0,2,1,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,50,1,4,0,4,1,2,1,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,60,1,4,0,2,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,75,1,1,0,2,0,1,0,0,0,,,,,0.95,,
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,1,0.218,sleeping_lt60,90,1,10,0,3,0,1,1,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,10,1,5,1,0,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,15,1,1,0,0,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,20,1,7,3,0,3,0,2,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,25,1,4,1,0,3,0,1,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,30,1,7,1,0,1,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,35,1,3,0,1,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,40,1,4,0,1,0,0,0,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,50,1,7,0,2,0,1,0,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,60,1,5,0,3,0,1,1,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,75,1,2,0,5,0,2,1,0,0,,,,,0.95,,
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,1,0.2215,sleeping_lt60,90,1,11,0,3,2,2,1,0,0,,,,,0.95,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,10,1,4,1,14,1,3,2,0,0,,,,1.0,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,15,1,2,0,10,1,3,2,0,0,,,,1.0,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,20,1,6,0,18,1,2,1,0,0,,,,,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,25,1,6,0,20,1,1,1,0,0,,,,,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,30,1,5,0,30,0,1,1,0,0,,,,,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,35,1,7,0,32,2,3,2,0,0,,,,1.0,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,40,1,6,0,30,7,3,3,0,0,,,1.0,1.0,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,50,1,3,1,30,5,3,3,0,0,,,1.0,1.0,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,60,1,5,2,33,5,4,3,0,0,,,1.0,1.0,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,75,1,3,0,35,6,5,3,0,0,,,1.0,1.0,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,77,0,1,3,39,5,9,4,1,1,1.0,1.0,1.0,1.0,0.9,3.0,0.0
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,90,1,1,0,39,2,13,2,0,0,,,,1.0,0.9,,
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,0,0.42,sleeping_lt60,93,0,3,4,32,5,11,4,1,0,1.0,1.0,1.0,1.0,0.9,3.5,0.5
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,10,1,2,2,4,1,1,1,0,0,,,,,0.9,,
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,15,1,1,0,6,1,1,1,0,0,,,,,0.9,,
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,20,1,1,0,5,1,1,1,0,0,,,,,0.9,,
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,25,1,0,0,5,0,2,1,0,0,,,,,0.9,,
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,30,1,0,0,10,0,5,2,0,0,,,,0.5,0.9,,
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,35,1,4,0,18,8,6,3,0,0,,,1.0,0.0,0.9,,
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,40,1,5,0,18,5,3,3,0,0,,,1.0,1.0,0.9,,
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,50,1,1,0,40,0,5,2,0,0,,,,0.0,0.9,,
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,60,1,1,0,43,0,11,2,0,0,,,,0.0,0.9,,
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,75,1,0,0,46,0,2,1,0,0,,,,,0.9,,
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,0.247,sleeping_lt60,90,1,2,0,46,0,1,1,0,0,,,,,0.9,,
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,10,1,3,5,4,0,1,2,0,0,,0.5,,,0.9,,
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,15,1,4,3,4,2,1,2,0,0,,1.0,,,0.9,,
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,20,1,2,3,6,1,1,2,0,0,,0.5,,,0.9,,
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,25,1,2,1,10,2,6,2,0,0,,,,0.0,0.9,,
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,30,1,3,2,15,1,3,2,0,0,,,,1.0,0.9,,
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,35,1,3,0,22,0,9,2,0,0,,,,1.0,0.9,,
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,40,1,0,0,28,0,5,2,0,0,,,,1.0,0.9,,
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,49,0,1,3,39,3,4,4,1,1,0.0,1.0,0.0,1.0,0.9,2.0,0.0
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,50,1,5,4,30,3,5,4,1,1,1.0,1.0,0.0,1.0,0.9,3.0,0.0
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,60,1,2,1,46,3,3,3,0,0,,,1.0,1.0,0.9,,
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,75,1,2,2,51,0,8,2,0,0,,,,1.0,0.9,,
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,1,0.251,sleeping_lt60,90,1,1,0,60,0,26,2,0,0,,,,1.0,0.9,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,10,1,5,0,5,1,0,1,0,0,,,,,0.95,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,15,1,5,5,4,2,0,2,0,0,,0.8333,,,0.95,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,20,1,3,5,5,2,0,2,0,0,,1.0,,,0.95,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,25,1,3,0,13,0,3,2,0,0,,,,1.0,0.95,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,30,1,5,0,12,2,1,1,0,0,,,,,0.95,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,35,1,5,1,24,1,4,2,0,0,,,,0.5,0.95,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,40,1,11,1,38,3,3,3,0,0,,,0.0,0.5,0.95,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,50,1,4,0,92,0,16,2,0,0,,,,1.0,0.95,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,60,1,5,2,99,0,15,2,0,0,,,,1.0,0.95,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,75,1,2,0,101,0,7,2,0,0,,,,1.0,0.95,,
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,0.205,sleeping_lt60,90,1,5,0,81,4,22,3,0,0,,,1.0,1.0,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,10,1,5,3,3,0,0,2,0,0,,0.0,,,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,15,1,7,5,4,2,1,2,0,0,,1.0,,,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,20,1,6,5,15,1,4,3,0,0,1.0,1.0,,1.0,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,25,1,7,0,17,3,8,3,0,0,,,1.0,0.0,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,30,1,6,1,16,2,5,2,0,0,,,,0.0,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,35,1,5,0,14,4,3,3,0,0,,,1.0,1.0,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,40,1,10,0,33,4,14,3,0,0,,,1.0,1.0,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,50,1,4,0,48,3,4,3,0,0,,,1.0,1.0,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,60,1,7,0,82,1,14,2,0,0,,,,0.0,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,75,1,4,0,107,0,7,2,0,0,,,,0.0,0.95,,
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,1,0.2135,sleeping_lt60,90,1,3,0,87,7,15,3,0,0,,,1.0,1.0,0.95,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,10,1,5,4,0,2,1,1,0,0,,,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,15,1,7,12,0,1,0,1,0,0,,,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,20,1,5,8,0,1,0,1,0,0,,,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,25,1,5,7,2,4,0,2,0,0,,,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,30,1,8,4,4,0,1,2,0,0,,1.0,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,35,1,4,4,3,2,2,2,0,0,,1.0,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,40,1,6,7,2,2,1,1,0,0,,,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,41,0,4,8,3,5,3,4,1,0,1.0,1.0,0.5,0.5,0.9,2.5,0.0
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,50,1,6,9,1,2,0,1,0,0,,,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,54,0,4,3,12,5,3,4,1,1,1.0,0.0,1.0,1.0,0.9,2.0,0.0
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,55,0,4,7,12,5,3,4,1,1,1.0,0.0,1.0,1.0,0.9,2.0,0.0
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,60,1,6,1,3,3,1,2,0,0,,,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,66,0,5,9,4,5,4,4,1,1,1.0,1.0,1.0,0.0,0.9,3.0,0.0
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,75,1,6,6,4,5,2,3,0,0,,1.0,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,76,0,4,3,4,3,3,4,1,0,1.0,1.0,1.0,0.6667,0.9,2.6667,0.0
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,90,1,7,5,2,2,0,1,0,0,,,,,0.9,,
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,0.513,sleeping_lt60,92,0,4,4,3,3,3,4,1,0,0.6667,0.6667,0.0,0.0,0.9,1.6667,0.0
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,10,1,5,7,1,3,1,2,0,0,,,,,0.9,,
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,15,1,5,2,0,0,0,0,0,0,,,,,0.9,,
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,20,1,7,6,0,1,0,1,0,0,,,,,0.9,,
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,25,1,2,2,4,1,3,2,0,0,,,,0.5,0.9,,
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,30,1,6,8,4,3,2,3,0,0,,0.0,,,0.9,,
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,35,1,5,2,3,3,2,2,0,0,,,,,0.9,,
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,40,1,4,5,3,5,1,3,0,0,,1.0,,,0.9,,
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,50,1,2,1,4,2,3,2,0,0,,,,0.0,0.9,,
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,60,1,8,4,3,6,1,3,0,0,,1.0,,,0.9,,
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,75,1,6,1,3,6,0,2,0,0,,,,,0.9,,
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,1,0.448,sleeping_lt60,90,1,9,2,4,7,2,2,0,0,,,,,0.9,,
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,10,1,5,5,6,4,2,3,0,0,,0.0,,,0.95,,
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,15,1,9,9,1,7,0,2,0,0,,,,,0.95,,
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,20,1,9,3,2,4,0,2,0,0,,,,,0.95,,
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,25,1,7,0,2,4,1,1,0,0,,,,,0.95,,
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,30,1,2,0,4,2,0,1,0,0,,,,,0.95,,
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,35,1,12,8,2,4,1,2,0,0,,,,,0.95,,
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,40,1,14,4,3,5,2,3,0,0,,1.0,,,0.95,,
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,41,0,6,5,4,4,5,4,1,0,0.0,0.5,1.0,0.5,0.95,2.5,0.0
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,50,1,10,4,2,2,1,1,0,0,,,,,0.95,,
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,60,1,18,3,4,3,3,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,75,1,16,2,13,5,4,3,0,0,,,1.0,1.0,0.95,,
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,80,0,14,6,7,5,3,4,1,1,1.0,1.0,1.0,0.0,0.95,2.0,0.0
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,82,0,9,3,8,4,3,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,83,0,8,5,19,10,4,4,1,1,1.0,0.0,1.0,1.0,0.95,3.0,0.0
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,84,0,8,3,11,4,3,4,1,0,1.0,1.0,1.0,0.0,0.95,2.5,0.0
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,89,0,6,6,26,5,5,4,1,1,0.0,0.0,1.0,0.0,0.95,2.0,0.0
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,90,1,12,4,6,3,6,4,1,0,1.0,1.0,1.0,0.5,0.95,3.5,0.5
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,91,0,7,7,5,8,3,4,1,1,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,92,0,8,3,16,7,6,4,1,1,0.0,1.0,1.0,1.0,0.95,3.0,0.0
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,0.387,sleeping_lt60,94,0,7,3,13,5,3,4,1,0,1.0,1.0,0.6667,0.6667,0.95,2.6667,0.0
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,10,1,6,4,0,1,0,1,0,0,,,,,0.95,,
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,15,1,8,3,0,4,0,2,0,0,,,,,0.95,,
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,20,1,9,10,2,12,0,2,0,0,,,,,0.95,,
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,25,1,11,9,8,4,2,3,0,0,,1.0,,,0.95,,
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,26,0,6,3,8,3,3,4,1,0,0.8333,1.0,1.0,1.0,0.95,3.6667,0.6667
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,30,1,9,7,6,2,4,3,0,0,1.0,0.5,,1.0,0.95,,
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,33,0,7,3,5,4,3,4,1,0,1.0,0.8333,1.0,1.0,0.95,3.6667,0.6667
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,35,1,10,2,4,6,1,2,0,0,,,,,0.95,,
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,40,1,11,1,3,3,0,2,0,0,,,,,0.95,,
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,50,1,13,7,4,2,1,2,0,0,,0.9167,,,0.95,,
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,57,0,7,6,13,7,5,4,1,0,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,58,0,10,9,9,4,4,4,1,0,1.0,1.0,1.0,1.0,0.95,3.0,0.0
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,60,1,4,1,7,1,3,2,0,0,,,,0.0,0.95,,
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,66,0,7,3,8,3,4,4,1,1,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,68,0,8,4,7,6,7,4,1,1,1.0,1.0,1.0,0.0,0.95,3.0,0.0
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,69,0,6,3,14,4,12,4,1,0,0.5,0.5,1.0,0.0,0.95,2.5,0.0
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,70,0,8,5,10,8,8,4,1,0,1.0,1.0,1.0,1.0,0.95,4.0,1.0
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,71,0,7,4,16,5,11,4,1,0,0.0,0.5,0.0,0.5,0.95,1.5,0.0
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,75,1,17,2,10,5,5,3,0,0,,,1.0,1.0,0.95,,
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,76,0,3,3,11,3,7,4,1,1,0.0,0.0,1.0,0.0,0.95,2.0,0.0
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,1,0.3845,sleeping_lt60,90,1,12,1,2,4,1,1,0,0,,,,,0.95,,

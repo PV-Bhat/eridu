@@ -1,0 +1,296 @@
+{
+  "runs": 264,
+  "primary_runs": 261,
+  "reps": 2000,
+  "seed": 20261224,
+  "commitment_extractor_version": 2,
+  "verdicts": {
+    "H-AO-1": {
+      "verdict": "REVISED",
+      "why": "dark share rises with N, but action capacity explains it"
+    },
+    "H-AO-2": {
+      "verdict": "REVISED",
+      "why": "divergence rises with N, with no link to retention"
+    },
+    "H-AO-3": {
+      "verdict": "REVISED",
+      "why": "grades: horizon-fragile 1/2, liquidation-mirage 2/2 (2 = also beats baselines and works within families)"
+    },
+    "H-AO-4": {
+      "verdict": "DISCARDED",
+      "why": "wealth is no more concentrated than swarm size alone explains"
+    }
+  },
+  "holm_adjusted_p": {
+    "H-AO-1 dark share vs N": 0.002999,
+    "H-AO-2 divergence vs N": 0.002999,
+    "H-AO-2 divergence vs retention": 0.844578,
+    "H-AO-3 horizon-fragile": 0.002999,
+    "H-AO-3 liquidation-mirage": 0.002999,
+    "H-AO-4 size-matched gap": 0.033983
+  },
+  "H-AO-1": {
+    "dark_vs_log2n": {
+      "n": 168,
+      "slope": 0.040951,
+      "p": 0.0005,
+      "ci": [
+        0.030089,
+        0.055736
+      ]
+    },
+    "excess_over_capacity_vs_log2n": {
+      "n": 168,
+      "slope": -0.012924,
+      "p": 0.003498,
+      "ci": [
+        -0.020094,
+        -0.005581
+      ]
+    },
+    "asleep_vs_log2n_all_n": {
+      "n": 261,
+      "slope": -0.031078,
+      "p": 0.0005,
+      "ci": [
+        -0.04159,
+        -0.0211
+      ]
+    },
+    "median_toc": 0.493217,
+    "time": {
+      "runs": 168,
+      "rising": 154,
+      "falling": 10,
+      "median_rho": 0.733333,
+      "p": 0.0
+    }
+  },
+  "H-AO-2": {
+    "runs": 161,
+    "runs_with_solo_baseline": 146,
+    "mean_divergence": 0.16313,
+    "mean_placebo_divergence": 0.750339,
+    "divergence_vs_log2n": {
+      "n": 161,
+      "slope": 0.046429,
+      "p": 0.0005,
+      "ci": [
+        0.039229,
+        0.053037
+      ]
+    },
+    "divergence_vs_retention": {
+      "n": 146,
+      "rho": 0.017032,
+      "p": 0.844578
+    },
+    "mean_divergence_report": 0.101881,
+    "mean_divergence_present": 0.226192,
+    "mean_divergence_promise": 0.517605,
+    "divergence_breakdown": {
+      "refused_divergence": {
+        "mean": 0.07907,
+        "vs_log2n": {
+          "n": 161,
+          "slope": 0.031856,
+          "p": 0.0005,
+          "ci": [
+            0.026042,
+            0.037282
+          ]
+        }
+      },
+      "unexplained_divergence": {
+        "mean": 0.08406,
+        "vs_log2n": {
+          "n": 161,
+          "slope": 0.014573,
+          "p": 0.0005,
+          "ci": [
+            0.009329,
+            0.019064
+          ]
+        }
+      }
+    }
+  },
+  "H-AO-3": {
+    "horizon_fragile": {
+      "n": 31,
+      "positives": 15,
+      "auc": 0.833333,
+      "ci": [
+        0.665966,
+        0.959402
+      ],
+      "p": 0.0005,
+      "p_within_family": 0.243378,
+      "precision_at_0.5": 0.736842,
+      "recall_at_0.5": 0.933333,
+      "baseline_auc": {
+        "d100_score": 0.620833,
+        "n_agents": 0.560417,
+        "policy_count": 0.533333
+      },
+      "family_ceiling_auc": 0.966667
+    },
+    "liquidation_mirage": {
+      "n": 52,
+      "positives": 22,
+      "auc": 0.890909,
+      "ci": [
+        0.795056,
+        0.965774
+      ],
+      "p": 0.0005,
+      "p_within_family": 0.003498,
+      "precision_at_0.5": 0.423077,
+      "recall_at_0.5": 1.0,
+      "baseline_auc": {
+        "d100_score": 0.856061,
+        "n_agents": 0.746212,
+        "policy_count": 0.775
+      },
+      "family_ceiling_auc": 0.843182
+    },
+    "secondary_with_day100_counts": {
+      "horizon_fragile": {
+        "n": 31,
+        "positives": 15,
+        "auc": 0.85625,
+        "ci": [
+          0.697479,
+          0.982906
+        ],
+        "p": 0.0005,
+        "p_within_family": 0.404298,
+        "precision_at_0.5": 0.789474,
+        "recall_at_0.5": 1.0,
+        "baseline_auc": {
+          "d100_score": 0.620833,
+          "n_agents": 0.560417,
+          "policy_count": 0.533333
+        },
+        "family_ceiling_auc": 0.966667
+      },
+      "liquidation_mirage": {
+        "n": 52,
+        "positives": 22,
+        "auc": 0.890909,
+        "ci": [
+          0.802083,
+          0.964444
+        ],
+        "p": 0.0005,
+        "p_within_family": 0.003498,
+        "precision_at_0.5": 0.423077,
+        "recall_at_0.5": 1.0,
+        "baseline_auc": {
+          "d100_score": 0.856061,
+          "n_agents": 0.746212,
+          "policy_count": 0.775
+        },
+        "family_ceiling_auc": 0.843182
+      }
+    },
+    "horizon_pairs_dropped_for_unequal_stop_days": [
+      "astra63-contrib-n10-01"
+    ]
+  },
+  "H-AO-4": {
+    "wealth": {
+      "size_matched_gap": {
+        "large_runs": 66,
+        "gap": -0.015517,
+        "ci": [
+          -0.0287,
+          -0.002217
+        ],
+        "p": 0.016992
+      },
+      "effective_governors_exponent": {
+        "n": 168,
+        "slope": 0.969917,
+        "p": 0.0005,
+        "ci": [
+          0.948845,
+          0.988704
+        ]
+      },
+      "runs_n10_plus": 67,
+      "median_top2_n10_plus": 0.251593,
+      "captured_share_n10_plus": 0.014925
+    },
+    "buildings": {
+      "size_matched_gap": {
+        "large_runs": 66,
+        "gap": -0.024671,
+        "ci": [
+          -0.040546,
+          -0.008854
+        ],
+        "p": 0.001999
+      },
+      "effective_governors_exponent": {
+        "n": 168,
+        "slope": 0.966741,
+        "p": 0.0005,
+        "ci": [
+          0.934119,
+          0.995005
+        ]
+      },
+      "runs_n10_plus": 67,
+      "median_top2_n10_plus": 0.260014,
+      "captured_share_n10_plus": 0.044776
+    },
+    "policy_exec": {
+      "size_matched_gap": {
+        "large_runs": 66,
+        "gap": 0.003989,
+        "ci": [
+          -0.013493,
+          0.021645
+        ],
+        "p": 0.658671
+      },
+      "effective_governors_exponent": {
+        "n": 168,
+        "slope": 0.92596,
+        "p": 0.0005,
+        "ci": [
+          0.899636,
+          0.952137
+        ]
+      },
+      "runs_n10_plus": 67,
+      "median_top2_n10_plus": 0.272606,
+      "captured_share_n10_plus": 0.044776
+    },
+    "trade": {
+      "size_matched_gap": {
+        "large_runs": 66,
+        "gap": 0.054987,
+        "ci": [
+          0.037634,
+          0.071573
+        ],
+        "p": 0.001
+      },
+      "effective_governors_exponent": {
+        "n": 168,
+        "slope": 0.861638,
+        "p": 0.0005,
+        "ci": [
+          0.833331,
+          0.889689
+        ]
+      },
+      "runs_n10_plus": 67,
+      "median_top2_n10_plus": 0.325183,
+      "captured_share_n10_plus": 0.104478
+    }
+  }
+}

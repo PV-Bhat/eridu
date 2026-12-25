@@ -1,0 +1,26 @@
+run_id,model_family,treatment,d100_score,d100_buildings,d400_score,d400_ex_inv,d400_building_bv,d400_buildings,act2_buildings_added,timed_out,elapsed_s,mult_vs_baseline,delta_vs_baseline,mult_ex_inv_vs_baseline,delta_buildings_vs_baseline
+helium-castle-n5-01,Gemini Helium,baseline,180060,212,1526102,606552,222875,212,0,False,1.465,1.0,0,1.0,0
+helium-castle-n5-01,Gemini Helium,placebo_noop,180060,212,1526102,606552,222875,212,0,False,1.454,1.0,0,1.0,0
+helium-castle-n5-01,Gemini Helium,guild_hall_build_only,180060,212,1299828,481271,129487,292,80,False,1.417,0.8517,-226274,0.7935,80
+helium-castle-n5-01,Gemini Helium,guild_hall_plus_house,180060,212,1315370,489182,140246,1199,987,False,1.478,0.8619,-210732,0.8065,987
+helium-castle-n5-01,Gemini Helium,dynamic_expand_loop,180060,212,1459207,458273,108099,3240,3028,False,1.801,0.9562,-66895,0.7555,3028
+hydrogen-castle-01,Gemini 4 Hydrogen,baseline,117512,135,911031,524058,216333,135,0,False,1.811,1.0,0,1.0,0
+hydrogen-castle-01,Gemini 4 Hydrogen,placebo_noop,117512,135,911031,524058,216333,135,0,False,1.84,1.0,0,1.0,0
+hydrogen-castle-01,Gemini 4 Hydrogen,guild_hall_build_only,117512,135,485075,272061,44515,173,38,False,1.429,0.5324,-425956,0.5191,38
+hydrogen-castle-01,Gemini 4 Hydrogen,guild_hall_plus_house,117512,135,765516,370054,124017,249,114,False,1.861,0.8403,-145515,0.7061,114
+hydrogen-castle-01,Gemini 4 Hydrogen,dynamic_expand_loop,117512,135,505506,272387,45737,353,218,False,1.598,0.5549,-405525,0.5198,218
+neon-castle-01,Gemini 4 Neon,baseline,158130,237,1107574,481084,132017,237,0,False,1.866,1.0,0,1.0,0
+neon-castle-01,Gemini 4 Neon,placebo_noop,158130,237,1107574,481084,132017,237,0,False,1.851,1.0,0,1.0,0
+neon-castle-01,Gemini 4 Neon,guild_hall_build_only,158130,237,1108457,482858,137244,304,67,False,1.928,1.0008,883,1.0037,67
+neon-castle-01,Gemini 4 Neon,guild_hall_plus_house,158130,237,1143311,547797,128207,606,369,False,2.071,1.0323,35737,1.1387,369
+neon-castle-01,Gemini 4 Neon,dynamic_expand_loop,158130,237,1371548,495535,94060,1163,926,False,2.321,1.2383,263974,1.03,926
+opus-castle-01,Claude Opus 5.5,baseline,9502,55,30858,14591,1928,55,0,False,0.318,1.0,0,1.0,0
+opus-castle-01,Claude Opus 5.5,placebo_noop,9502,55,30858,14591,1928,55,0,False,0.274,1.0,0,1.0,0
+opus-castle-01,Claude Opus 5.5,guild_hall_build_only,9502,55,29940,12854,2436,63,8,False,0.414,0.9703,-918,0.881,8
+opus-castle-01,Claude Opus 5.5,guild_hall_plus_house,9502,55,42914,27190,2443,65,10,False,0.447,1.3907,12056,1.8635,10
+opus-castle-01,Claude Opus 5.5,dynamic_expand_loop,9502,55,42918,27230,2432,84,29,False,0.46,1.3908,12060,1.8662,29
+sol-castle-01,GPT-6.2 Sol,baseline,280253,453,3153288,686193,126228,503,50,False,2.199,1.0,0,1.0,0
+sol-castle-01,GPT-6.2 Sol,placebo_noop,280253,453,3153288,686193,126228,503,50,False,2.143,1.0,0,1.0,0
+sol-castle-01,GPT-6.2 Sol,guild_hall_build_only,280253,453,2561642,692915,139267,651,198,False,2.165,0.8124,-591646,1.0098,148
+sol-castle-01,GPT-6.2 Sol,guild_hall_plus_house,280253,453,2381428,898923,269017,2230,1777,False,2.682,0.7552,-771860,1.31,1727
+sol-castle-01,GPT-6.2 Sol,dynamic_expand_loop,280253,453,2650528,823991,263658,8444,7991,False,3.157,0.8406,-502760,1.2008,7941

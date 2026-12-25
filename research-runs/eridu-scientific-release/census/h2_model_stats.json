@@ -1,0 +1,8 @@
+{
+  "n_runs": 233,
+  "n_model_framings": 14,
+  "beta_log_n": -0.004394,
+  "se_log_n": 0.000522,
+  "t_log_n": -8.414,
+  "concordance_note": "Negative beta_logN confirms sub-unit growth-rate retention across models."
+}

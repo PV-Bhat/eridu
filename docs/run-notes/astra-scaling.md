@@ -207,7 +207,7 @@ group size. Open question for a mechanism dig: what n3-02's and n10-02's program
 **Seed 1 so far, score per agent (before n20-01):** 61k (3 agents), 198k (5), 104k (10). On seed 1 Astra peaks at 5 agents; seed 2 at
 5 agents scored 70k per agent, so the shape needs the second seed.
 
-**Head start or faster compounding? (2026-11-30, from Sebastian Loeschcke's review.)** He asked if n20-01 leads
+**Head start or faster compounding? (2026-11-30, from external review.)** The reviewer asked if n20-01 leads
 because it took off earlier, not because it compounds faster. Computed from the day snapshots:
 
 | Game | 10k per agent | 30k per agent | 100k per agent | Score x, day 80-100 | Buildings x, day 80-100 |
@@ -231,7 +231,7 @@ same machine, larger; no building type appears or dominates only at 20 agents. T
 inside the rules (the audit replays actions against the engine rules; it does not judge whether a rule is sound). A
 trace of where the wealth enters (production, trader sales, market trades) is still to do.
 
-**Isolated-cities smoke test (2026-11-30, bots, no model calls).** Sebastian proposed N single-agent cities summed
+**Isolated-cities smoke test (2026-11-30, bots, no model calls).** The reviewer proposed N single-agent cities summed
 against one shared N-agent city. Owner: "Yes, smoke test". Launcher `docs/run-notes/launchers/bot_scale.py` (the
 StewardCastle reference bot, castle preset, 100 days, audit after each game):
 

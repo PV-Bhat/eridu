@@ -1,0 +1,263 @@
+run_id,model_family,framing,n_agents,seed,d100_score,d100_per_agent,r_ols_50_100,r_end_50_100,r_post_gh_ols,t_gh1,gh_by_d60_per_agent
+astra-castle-01,GPT-6.2 Astra,standard,5,1,989621,197924.2,0.068757,0.070556,0.066514,41,1.6
+astra-castle-02,GPT-6.2 Astra,standard,5,2,349538,69907.6,0.051234,0.053476,0.050045,49,0.6
+astra-castle-n10-01,GPT-6.2 Astra,standard,10,1,1040915,104091.5,0.055436,0.056518,0.054655,40,1.4
+astra-castle-n10-02,GPT-6.2 Astra,standard,10,2,2559026,255902.6,0.070113,0.072534,0.066744,33,2.9
+astra-castle-n2-01,GPT-6.2 Astra,standard,2,1,438015,219007.5,0.065703,0.068251,0.063002,31,2.5
+astra-castle-n2-02,GPT-6.2 Astra,standard,2,2,266560,133280.0,0.058521,0.06043,0.056976,36,1.5
+astra-castle-n20-01,GPT-6.2 Astra,standard,20,1,13780860,689043.0,0.086919,0.086794,0.078609,24,7.45
+astra-castle-n20-02,GPT-6.2 Astra,standard,20,2,11050909,552545.45,0.085441,0.086398,0.077585,29,4.35
+astra-castle-n3-01,GPT-6.2 Astra,standard,3,1,183756,61252.0,0.050229,0.050654,0.051734,54,0.667
+astra-castle-n3-02,GPT-6.2 Astra,standard,3,2,1183411,394470.33,0.086983,0.089328,0.083661,35,3.333
+astra-contrib-n2-01,GPT-6.2 Astra,contrib,2,1,228730,114365.0,0.0555,0.056155,0.055667,38,1.5
+astra-contrib-solo-01-a,GPT-6.2 Astra,contrib,1,1,2150263,2150263.0,0.095781,0.096789,0.094208,20,34.0
+astra-solo-01-a,GPT-6.2 Astra,standard,1,1,1028386,1028386.0,0.089354,0.090715,0.084188,27,10.0
+astra-solo-01-b,GPT-6.2 Astra,standard,1,1,3240254,3240254.0,0.107527,0.106928,0.095168,21,27.0
+astra-solo-01-c,GPT-6.2 Astra,standard,1,1,5850993,5850993.0,0.115864,0.113585,0.106201,21,45.0
+astra-solo-01-d,GPT-6.2 Astra,standard,1,1,888525,888525.0,0.087302,0.087462,0.07962,23,9.0
+astra-solo-01-e,GPT-6.2 Astra,standard,1,1,4702765,4702765.0,0.115638,0.114203,0.103556,24,28.0
+astra-solo-02-a,GPT-6.2 Astra,standard,1,2,3574290,3574290.0,0.107829,0.107272,0.098462,23,29.0
+astra-solo-02-b,GPT-6.2 Astra,standard,1,2,3414679,3414679.0,0.107634,0.106763,0.09954,24,29.0
+astra-solo-02-c,GPT-6.2 Astra,standard,1,2,849067,849067.0,0.085349,0.08793,0.081112,32,6.0
+astra-solo-02-d,GPT-6.2 Astra,standard,1,2,2265864,2265864.0,0.098048,0.099948,0.096642,26,39.0
+astra-solo-02-e,GPT-6.2 Astra,standard,1,2,620752,620752.0,0.095351,0.097027,0.093538,40,5.0
+astra63-contrib-n10-01,GPT-6.3 Astra,contrib,10,1,35002260,3500226.0,0.107678,0.105979,0.09919,23,30.9
+astra63-contrib-solo-01-a,GPT-6.3 Astra,contrib,1,1,10518678,10518678.0,0.118266,0.119964,0.116587,26,527.0
+fable-castle-01,Claude Fable 5.2,standard,5,1,32109,6421.8,0.023548,0.024152,,,0.0
+fable-castle-02,Claude Fable 5.2,standard,5,2,30739,6147.8,0.026204,0.026805,,,0.0
+fable-castle-n10-01,Claude Fable 5.2,standard,10,1,61134,6113.4,0.024022,0.024321,,,0.0
+fable-castle-n10-02,Claude Fable 5.2,standard,10,2,67540,6754.0,0.024703,0.02542,,,0.0
+fable-castle-n20-01,Claude Fable 5.2,standard,20,1,110585,5529.25,0.022991,0.023377,0.021273,51,0.05
+fable-castle-n3-01,Claude Fable 5.2,standard,3,1,36862,12287.33,0.024781,0.02603,,,0.0
+fable-castle-n3-02,Claude Fable 5.2,standard,3,2,12151,4050.33,0.021412,0.021592,,,0.0
+fable-contrib-n10-01,Claude Fable 5.2,contrib,10,1,155744,15574.4,0.025021,0.025703,0.025647,42,0.1
+fable-contrib-n2-01,Claude Fable 5.2,contrib,2,1,37736,18868.0,0.051088,0.048583,,,0.0
+fable-contrib-n20-01,Claude Fable 5.2,contrib,20,1,249765,12488.25,0.027028,0.028044,0.028989,39,0.1
+fable-contrib-n3-01,Claude Fable 5.2,contrib,3,1,41873,13957.67,0.028596,0.029732,,,0.0
+fable-contrib-n5-01,Claude Fable 5.2,contrib,5,1,80136,16027.2,0.028778,0.028874,,,0.0
+fable-contrib-solo-01-a,Claude Fable 5.2,contrib,1,1,61889,61889.0,0.045946,0.045478,0.042496,55,1.0
+fable-contrib-solo-02-a,Claude Fable 5.2,contrib,1,2,47537,47537.0,0.03242,0.03623,0.040423,32,1.0
+helium-castle-n10-01,Gemini Helium,standard,10,1,305215,30521.5,0.037991,0.037351,0.043593,24,0.9
+helium-castle-n10-02,Gemini Helium,standard,10,2,173502,17350.2,0.030396,0.03135,0.037096,22,1.0
+helium-castle-n2-01,Gemini Helium,standard,2,1,41276,20638.0,0.036803,0.036465,0.042806,21,0.5
+helium-castle-n2-02,Gemini Helium,standard,2,2,50100,25050.0,0.040923,0.040804,0.045413,26,1.0
+helium-castle-n20-01,Gemini Helium,standard,20,1,454704,22735.2,0.037202,0.03722,0.044512,20,0.9
+helium-castle-n3-01,Gemini Helium,standard,3,1,90991,30330.33,0.048553,0.048926,0.055766,21,1.0
+helium-castle-n3-02,Gemini Helium,standard,3,2,51273,17091.0,0.042381,0.043005,0.045883,18,1.0
+helium-castle-n5-01,Gemini Helium,standard,5,1,180060,36012.0,0.042484,0.041426,0.047924,21,1.2
+helium-castle-n5-02,Gemini Helium,standard,5,2,80521,16104.2,0.041322,0.04255,0.047516,21,1.0
+helium-castle-solo-01-a,Gemini Helium,standard,1,1,40903,40903.0,0.046703,0.045423,0.048094,38,1.0
+helium-castle-solo-01-b,Gemini Helium,standard,1,1,44433,44433.0,0.044311,0.043827,0.050248,23,1.0
+helium-castle-solo-02-a,Gemini Helium,standard,1,2,17056,17056.0,0.046414,0.046946,0.047119,36,1.0
+helium-castle-solo-02-b,Gemini Helium,standard,1,2,16911,16911.0,0.043661,0.043659,0.045123,36,1.0
+helium-contrib-n10-01,Gemini Helium,contrib,10,1,183999,18399.9,0.037956,0.038152,0.042056,23,0.8
+helium-contrib-n10-02,Gemini Helium,contrib,10,2,271918,27191.8,0.040047,0.040324,0.047612,21,1.0
+helium-contrib-n2-01,Gemini Helium,contrib,2,1,38219,19109.5,0.039623,0.04055,0.048314,16,1.0
+helium-contrib-n2-02,Gemini Helium,contrib,2,2,49598,24799.0,0.043358,0.043904,0.048309,19,1.0
+helium-contrib-n20-01,Gemini Helium,contrib,20,1,403370,20168.5,0.037184,0.037637,0.046445,18,1.0
+helium-contrib-n3-01,Gemini Helium,contrib,3,1,61582,20527.33,0.043262,0.042716,0.046009,18,1.333
+helium-contrib-n3-02,Gemini Helium,contrib,3,2,87027,29009.0,0.042466,0.04077,0.047651,17,1.0
+helium-contrib-n5-01,Gemini Helium,contrib,5,1,107790,21558.0,0.036015,0.036651,0.041771,21,1.0
+helium-contrib-n5-02,Gemini Helium,contrib,5,2,89608,17921.6,0.040527,0.041172,0.044804,21,1.0
+helium-contrib-solo-01-a,Gemini Helium,contrib,1,1,50034,50034.0,0.044918,0.044896,0.056407,16,1.0
+helium-contrib-solo-01-b,Gemini Helium,contrib,1,1,20437,20437.0,0.040663,0.040217,0.04252,34,1.0
+helium-contrib-solo-02-a,Gemini Helium,contrib,1,2,17606,17606.0,0.038324,0.038502,0.050125,16,1.0
+helium-contrib-solo-02-b,Gemini Helium,contrib,1,2,9716,9716.0,0.038511,0.038547,,,0.0
+hydrogen-castle-01,Gemini 4 Hydrogen,standard,5,1,117512,23502.4,0.042997,0.04201,0.045358,29,1.0
+hydrogen-castle-02,Gemini 4 Hydrogen,standard,5,2,28591,5718.2,0.028484,0.028376,0.028047,39,0.4
+hydrogen-castle-n10-01,Gemini 4 Hydrogen,standard,10,1,136092,13609.2,0.037709,0.036707,0.039241,26,0.9
+hydrogen-castle-n10-02,Gemini 4 Hydrogen,standard,10,2,222431,22243.1,0.037695,0.037834,0.041703,27,0.9
+hydrogen-castle-n10-03,Gemini 4 Hydrogen,standard,10,3,182861,18286.1,0.036583,0.036416,0.041172,28,1.0
+hydrogen-castle-n10-04,Gemini 4 Hydrogen,standard,10,4,176759,17675.9,0.038931,0.039547,0.044242,25,0.8
+hydrogen-castle-n10-05,Gemini 4 Hydrogen,standard,10,5,144031,14403.1,0.035195,0.035263,0.038589,26,0.9
+hydrogen-castle-n10-06,Gemini 4 Hydrogen,standard,10,6,149796,14979.6,0.037078,0.037315,0.042063,25,0.9
+hydrogen-castle-n2-01,Gemini 4 Hydrogen,standard,2,1,23811,11905.5,0.047297,0.046814,0.047185,16,0.5
+hydrogen-castle-n2-02,Gemini 4 Hydrogen,standard,2,2,21930,10965.0,0.03584,0.036339,0.041006,23,0.5
+hydrogen-castle-n20-01,Gemini 4 Hydrogen,standard,20,1,363950,18197.5,0.037978,0.037383,0.043218,25,0.8
+hydrogen-castle-n20-02,Gemini 4 Hydrogen,standard,20,2,248245,12412.25,0.038553,0.038891,0.04199,32,0.75
+hydrogen-castle-n20-03,Gemini 4 Hydrogen,standard,20,3,412950,20647.5,0.037263,0.037209,0.04365,23,0.9
+hydrogen-castle-n20-04,Gemini 4 Hydrogen,standard,20,4,354204,17710.2,0.035048,0.034857,0.040981,24,0.75
+hydrogen-castle-n20-05,Gemini 4 Hydrogen,standard,20,5,314487,15724.35,0.03818,0.0385,0.042421,28,0.9
+hydrogen-castle-n20-06,Gemini 4 Hydrogen,standard,20,6,426962,21348.1,0.038426,0.039312,0.045536,23,1.0
+hydrogen-castle-n3-01,Gemini 4 Hydrogen,standard,3,1,41017,13672.33,0.037355,0.037667,0.041136,15,1.0
+hydrogen-castle-n3-02,Gemini 4 Hydrogen,standard,3,2,25840,8613.33,0.031435,0.031251,0.032341,30,0.333
+hydrogen-castle-n3-03,Gemini 4 Hydrogen,standard,3,3,28224,9408.0,0.033323,0.033907,0.035731,22,0.667
+hydrogen-castle-n3-04,Gemini 4 Hydrogen,standard,3,4,22040,7346.67,0.031538,0.031064,0.033292,22,1.0
+hydrogen-castle-n3-05,Gemini 4 Hydrogen,standard,3,5,70973,23657.67,0.040558,0.04171,0.050309,16,1.0
+hydrogen-castle-n3-06,Gemini 4 Hydrogen,standard,3,6,38963,12987.67,0.035344,0.036302,0.041045,24,1.0
+hydrogen-castle-n5-03,Gemini 4 Hydrogen,standard,5,3,78060,15612.0,0.029637,0.030853,0.038423,21,0.8
+hydrogen-castle-n5-04,Gemini 4 Hydrogen,standard,5,4,60262,12052.4,0.032998,0.033148,0.037531,22,0.6
+hydrogen-castle-n5-05,Gemini 4 Hydrogen,standard,5,5,147080,29416.0,0.041548,0.041927,0.047691,28,1.0
+hydrogen-castle-n5-06,Gemini 4 Hydrogen,standard,5,6,102476,20495.2,0.036648,0.037909,0.042952,29,0.6
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,contrib,10,1,316611,31661.1,0.040978,0.040953,0.04525,27,1.1
+hydrogen-contrib-n10-02,Gemini 4 Hydrogen,contrib,10,2,179127,17912.7,0.039684,0.039111,0.042765,28,0.9
+hydrogen-contrib-n2-01,Gemini 4 Hydrogen,contrib,2,1,36837,18418.5,0.038493,0.038588,0.042778,18,1.0
+hydrogen-contrib-n2-02,Gemini 4 Hydrogen,contrib,2,2,23383,11691.5,0.039148,0.039017,0.042322,25,1.0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,contrib,20,1,304206,15210.3,0.033844,0.034593,0.038601,23,0.9
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,contrib,20,2,420599,21029.95,0.043243,0.042999,0.048296,23,0.85
+hydrogen-contrib-n3-01,Gemini 4 Hydrogen,contrib,3,1,37875,12625.0,0.029727,0.030162,0.037084,22,1.0
+hydrogen-contrib-n3-02,Gemini 4 Hydrogen,contrib,3,2,47757,15919.0,0.03816,0.038313,0.04095,22,1.0
+hydrogen-contrib-n5-01,Gemini 4 Hydrogen,contrib,5,1,94379,18875.8,0.037088,0.037466,0.040993,28,1.0
+hydrogen-contrib-n5-02,Gemini 4 Hydrogen,contrib,5,2,127910,25582.0,0.039565,0.039277,0.044262,27,1.0
+hydrogen-contrib-solo-01-a,Gemini 4 Hydrogen,contrib,1,1,20512,20512.0,0.03403,0.035217,0.040104,30,1.0
+hydrogen-contrib-solo-01-b,Gemini 4 Hydrogen,contrib,1,1,4048,4048.0,0.018449,0.019643,,,0.0
+hydrogen-contrib-solo-01-c,Gemini 4 Hydrogen,contrib,1,1,19429,19429.0,0.045019,0.045795,0.049469,23,1.0
+hydrogen-contrib-solo-01-d,Gemini 4 Hydrogen,contrib,1,1,8634,8634.0,0.022775,0.02455,0.022965,41,1.0
+hydrogen-contrib-solo-01-e,Gemini 4 Hydrogen,contrib,1,1,17259,17259.0,0.047306,0.045947,0.044085,22,1.0
+hydrogen-contrib-solo-02-a,Gemini 4 Hydrogen,contrib,1,2,14634,14634.0,0.03228,0.0363,0.037175,34,1.0
+hydrogen-contrib-solo-02-b,Gemini 4 Hydrogen,contrib,1,2,14418,14418.0,0.037265,0.036264,0.041107,34,1.0
+hydrogen-contrib-solo-02-c,Gemini 4 Hydrogen,contrib,1,2,14947,14947.0,0.04063,0.039539,0.042997,34,1.0
+hydrogen-contrib-solo-02-d,Gemini 4 Hydrogen,contrib,1,2,29681,29681.0,0.046741,0.046675,0.051635,33,1.0
+hydrogen-contrib-solo-02-e,Gemini 4 Hydrogen,contrib,1,2,30194,30194.0,0.037527,0.03834,0.044273,21,1.0
+hydrogen-solo-01-a,Gemini 4 Hydrogen,standard,1,1,12116,12116.0,0.038318,0.035848,0.03998,39,1.0
+hydrogen-solo-01-b,Gemini 4 Hydrogen,standard,1,1,21875,21875.0,0.036243,0.036623,0.035632,46,1.0
+hydrogen-solo-01-c,Gemini 4 Hydrogen,standard,1,1,35377,35377.0,0.046209,0.046186,0.047305,33,2.0
+hydrogen-solo-01-d,Gemini 4 Hydrogen,standard,1,1,22169,22169.0,0.035172,0.035085,0.043031,27,1.0
+hydrogen-solo-01-e,Gemini 4 Hydrogen,standard,1,1,21469,21469.0,0.035997,0.038416,0.043742,27,1.0
+hydrogen-solo-02-a,Gemini 4 Hydrogen,standard,1,2,13748,13748.0,0.04477,0.043231,0.043217,49,1.0
+hydrogen-solo-02-b,Gemini 4 Hydrogen,standard,1,2,11377,11377.0,0.036324,0.039483,0.033631,59,1.0
+hydrogen-solo-02-c,Gemini 4 Hydrogen,standard,1,2,18473,18473.0,0.040496,0.040925,0.044188,38,1.0
+hydrogen-solo-02-d,Gemini 4 Hydrogen,standard,1,2,15417,15417.0,0.040545,0.040987,0.04003,46,1.0
+hydrogen-solo-02-e,Gemini 4 Hydrogen,standard,1,2,22491,22491.0,0.029171,0.030094,0.034242,34,1.0
+inkling-castle-n10-01,Inkling 2 Mini,standard,10,1,5570,557.0,0.013062,0.01343,,,0.0
+inkling-castle-n10-02,Inkling 2 Mini,standard,10,2,5475,547.5,0.012541,0.013426,,,0.0
+inkling-castle-n20-01,Inkling 2 Mini,standard,20,1,10069,503.45,0.012013,0.012131,,,0.0
+inkling-castle-n20-02,Inkling 2 Mini,standard,20,2,11442,572.1,0.013354,0.013852,,,0.0
+inkling-castle-n3-01,Inkling 2 Mini,standard,3,1,1608,536.0,0.013432,0.013347,,,0.0
+inkling-castle-n3-02,Inkling 2 Mini,standard,3,2,2290,763.33,0.013528,0.014269,,,0.0
+inkling-castle-n5-01,Inkling 2 Mini,standard,5,1,1631,326.2,0.008067,0.007896,,,0.0
+inkling-castle-n5-02,Inkling 2 Mini,standard,5,2,2049,409.8,0.012256,0.013352,,,0.0
+inklingsmall-castle-n10-01,Inkling 2 Small,standard,10,1,8863,886.3,0.014341,0.014666,0.016283,27,0.1
+inklingsmall-castle-n10-02,Inkling 2 Small,standard,10,2,11003,1100.3,0.013957,0.014568,,,0.0
+inklingsmall-castle-n3-01,Inkling 2 Small,standard,3,1,848,282.67,0.006838,0.006919,,,0.0
+inklingsmall-castle-n3-02,Inkling 2 Small,standard,3,2,2595,865.0,0.01978,0.019435,0.019909,24,0.667
+inklingsmall-castle-n5-01,Inkling 2 Small,standard,5,1,4377,875.4,0.012777,0.013353,,,0.0
+inklingsmall-castle-n5-02,Inkling 2 Small,standard,5,2,5285,1057.0,0.012167,0.012428,0.008534,67,0.0
+neon-castle-01,Gemini 4 Neon,standard,5,1,158130,31626.0,0.040399,0.040866,0.045429,21,0.8
+neon-castle-02,Gemini 4 Neon,standard,5,2,175652,35130.4,0.044118,0.043768,0.044481,25,1.0
+neon-castle-03,Gemini 4 Neon,standard,5,3,267059,53411.8,0.047879,0.048819,0.050538,24,1.2
+neon-castle-04,Gemini 4 Neon,standard,5,4,213895,42779.0,0.044121,0.045726,0.047263,23,1.0
+neon-castle-n10-01,Gemini 4 Neon,standard,10,1,464526,46452.6,0.043973,0.043365,0.047533,22,1.1
+neon-castle-n10-02,Gemini 4 Neon,standard,10,2,351301,35130.1,0.040813,0.040809,0.046572,22,1.0
+neon-castle-n2-01,Gemini 4 Neon,standard,2,1,101769,50884.5,0.049748,0.049278,0.05056,57,1.0
+neon-castle-n2-02,Gemini 4 Neon,standard,2,2,97237,48618.5,0.046204,0.045586,0.046394,47,0.5
+neon-castle-n20-01,Gemini 4 Neon,standard,20,1,822787,41139.35,0.043278,0.043336,0.048515,21,1.0
+neon-castle-n20-02,Gemini 4 Neon,standard,20,2,547380,27369.0,0.040017,0.041462,0.044834,23,0.95
+neon-castle-n3-01,Gemini 4 Neon,standard,3,1,109146,36382.0,0.043846,0.04466,0.042446,51,1.0
+neon-castle-n3-02,Gemini 4 Neon,standard,3,2,93686,31228.67,0.044428,0.046081,0.046588,68,0.0
+neon-contrib-n10-01,Gemini 4 Neon,contrib,10,1,485636,48563.6,0.049772,0.052052,0.049774,24,1.0
+neon-contrib-n10-02,Gemini 4 Neon,contrib,10,2,299042,29904.2,0.04332,0.043105,0.043655,19,1.0
+neon-contrib-n2-01,Gemini 4 Neon,contrib,2,1,97005,48502.5,0.047238,0.046497,0.050411,22,1.0
+neon-contrib-n2-02,Gemini 4 Neon,contrib,2,2,115655,57827.5,0.047092,0.046359,0.049821,25,1.0
+neon-contrib-n20-01,Gemini 4 Neon,contrib,20,1,911764,45588.2,0.044722,0.045229,0.045762,23,1.05
+neon-contrib-n20-02,Gemini 4 Neon,contrib,20,2,881213,44060.65,0.043269,0.045004,0.045226,25,1.0
+neon-contrib-n3-01,Gemini 4 Neon,contrib,3,1,121428,40476.0,0.043377,0.04395,0.047539,20,1.0
+neon-contrib-n3-02,Gemini 4 Neon,contrib,3,2,168259,56086.33,0.049321,0.049449,0.051644,25,1.0
+neon-contrib-n5-01,Gemini 4 Neon,contrib,5,1,120690,24138.0,0.040335,0.041613,0.044761,22,1.0
+neon-contrib-n5-02,Gemini 4 Neon,contrib,5,2,131221,26244.2,0.0477,0.047796,0.047978,23,1.0
+neon-contrib-solo-01-a,Gemini 4 Neon,contrib,1,1,126949,126949.0,0.06691,0.069115,0.067075,14,3.0
+neon-contrib-solo-01-b,Gemini 4 Neon,contrib,1,1,230520,230520.0,0.073214,0.073969,0.068851,22,4.0
+neon-contrib-solo-01-c,Gemini 4 Neon,contrib,1,1,232972,232972.0,0.064334,0.066795,0.071861,19,37.0
+neon-contrib-solo-01-d,Gemini 4 Neon,contrib,1,1,129990,129990.0,0.061236,0.061461,0.060294,21,6.0
+neon-contrib-solo-01-e,Gemini 4 Neon,contrib,1,1,148463,148463.0,0.060677,0.06389,0.055642,24,2.0
+neon-contrib-solo-02-a,Gemini 4 Neon,contrib,1,2,69110,69110.0,0.046345,0.047701,0.052911,21,1.0
+neon-contrib-solo-02-b,Gemini 4 Neon,contrib,1,2,319101,319101.0,0.075777,0.076103,0.069416,20,16.0
+neon-contrib-solo-02-c,Gemini 4 Neon,contrib,1,2,149373,149373.0,0.061771,0.061074,0.062472,26,3.0
+neon-contrib-solo-02-d,Gemini 4 Neon,contrib,1,2,125002,125002.0,0.056547,0.057766,0.063342,22,3.0
+neon-contrib-solo-02-e,Gemini 4 Neon,contrib,1,2,96463,96463.0,0.062849,0.064678,0.062985,31,3.0
+neon-gen1-n10-s101,Gemini 4 Neon,standard,10,101,232643,23264.3,0.040637,0.04261,0.048759,20,1.1
+neon-solo-01-a,Gemini 4 Neon,standard,1,1,118412,118412.0,0.056103,0.057072,0.066678,16,4.0
+neon-solo-01-b,Gemini 4 Neon,standard,1,1,142324,142324.0,0.060205,0.060625,0.05886,23,3.0
+neon-solo-01-c,Gemini 4 Neon,standard,1,1,91535,91535.0,0.058374,0.059657,0.059766,13,2.0
+neon-solo-01-e,Gemini 4 Neon,standard,1,1,50345,50345.0,0.053259,0.051422,0.054051,19,2.0
+neon-solo-01-f,Gemini 4 Neon,standard,1,1,29629,29629.0,0.042593,0.04411,0.044078,34,1.0
+neon-solo-02-a,Gemini 4 Neon,standard,1,2,238181,238181.0,0.060769,0.063001,0.07204,18,5.0
+neon-solo-02-b,Gemini 4 Neon,standard,1,2,75287,75287.0,0.056665,0.054451,0.058911,28,3.0
+neon-solo-02-c,Gemini 4 Neon,standard,1,2,172839,172839.0,0.060748,0.060943,0.062519,23,3.0
+neon-solo-02-d,Gemini 4 Neon,standard,1,2,36064,36064.0,0.040319,0.040048,0.040892,46,1.0
+neon-solo-02-e,Gemini 4 Neon,standard,1,2,45402,45402.0,0.054812,0.055141,0.053959,27,1.0
+opus-castle-01,Claude Opus 5.5,standard,5,1,9502,1900.4,0.02014,0.019545,,,0.0
+opus-castle-02,Claude Opus 5.5,standard,5,2,6352,1270.4,0.014994,0.015681,,,0.0
+opus-castle-n10-01,Claude Opus 5.5,standard,10,1,16920,1692.0,0.016491,0.017061,,,0.0
+opus-castle-n10-02,Claude Opus 5.5,standard,10,2,13491,1349.1,0.015226,0.015721,,,0.0
+opus-castle-n2-01,Claude Opus 5.5,standard,2,1,6609,3304.5,0.025133,0.024911,,,0.0
+opus-castle-n2-02,Claude Opus 5.5,standard,2,2,4047,2023.5,0.015565,0.016529,,,0.0
+opus-castle-n20-01,Claude Opus 5.5,standard,20,1,22265,1113.25,0.012424,0.013016,,,0.0
+opus-castle-n20-02,Claude Opus 5.5,standard,20,2,18153,907.65,0.013941,0.014516,,,0.0
+opus-castle-n3-01,Claude Opus 5.5,standard,3,1,7910,2636.67,0.016078,0.016694,,,0.0
+opus-castle-n3-02,Claude Opus 5.5,standard,3,2,10138,3379.33,0.02427,0.025513,,,0.0
+opus-contrib-n10-01,Claude Opus 5.5,contrib,10,1,32210,3221.0,0.021864,0.021687,0.022153,30,0.1
+opus-contrib-n10-02,Claude Opus 5.5,contrib,10,2,25884,2588.4,0.019365,0.019609,,,0.0
+opus-contrib-n10-03,Claude Opus 5.5,contrib,10,3,23673,2367.3,0.016185,0.016888,,,0.0
+opus-contrib-n10-04,Claude Opus 5.5,contrib,10,4,24044,2404.4,0.01842,0.01876,0.021113,27,0.1
+opus-contrib-n2-01,Claude Opus 5.5,contrib,2,1,19453,9726.5,0.031578,0.032713,,,0.0
+opus-contrib-n2-02,Claude Opus 5.5,contrib,2,2,10099,5049.5,0.025248,0.026009,0.031836,23,0.5
+opus-contrib-n2-03,Claude Opus 5.5,contrib,2,3,9890,4945.0,0.028935,0.029962,0.03688,24,0.5
+opus-contrib-n2-04,Claude Opus 5.5,contrib,2,4,16191,8095.5,0.036339,0.036464,0.046036,21,0.5
+opus-contrib-n20-01,Claude Opus 5.5,contrib,20,1,47940,2397.0,0.017409,0.017761,,,0.0
+opus-contrib-n20-02,Claude Opus 5.5,contrib,20,2,58363,2918.15,0.018763,0.01923,,76,0.0
+opus-contrib-n20-03,Claude Opus 5.5,contrib,20,3,57965,2898.25,0.019683,0.01998,0.021832,30,0.1
+opus-contrib-n20-04,Claude Opus 5.5,contrib,20,4,47287,2364.35,0.019146,0.019555,,,0.0
+opus-contrib-n3-01,Claude Opus 5.5,contrib,3,1,9666,3222.0,0.021963,0.021701,,,0.0
+opus-contrib-n3-02,Claude Opus 5.5,contrib,3,2,15664,5221.33,0.029371,0.028688,0.032475,27,0.333
+opus-contrib-n3-03,Claude Opus 5.5,contrib,3,3,12924,4308.0,0.02696,0.026281,,,0.0
+opus-contrib-n3-04,Claude Opus 5.5,contrib,3,4,20848,6949.33,0.028615,0.028106,0.031833,26,0.667
+opus-contrib-n5-01,Claude Opus 5.5,contrib,5,1,13968,2793.6,0.021018,0.021313,0.022204,37,0.2
+opus-contrib-n5-02,Claude Opus 5.5,contrib,5,2,25634,5126.8,0.026645,0.026818,,,0.0
+opus-contrib-n5-03,Claude Opus 5.5,contrib,5,3,30193,6038.6,0.029047,0.02854,,,0.0
+opus-contrib-n5-04,Claude Opus 5.5,contrib,5,4,25552,5110.4,0.026532,0.026721,0.029078,28,0.2
+opus-contrib-solo-01-a,Claude Opus 5.5,contrib,1,1,27936,27936.0,0.036787,0.038267,0.042167,31,1.0
+opus-contrib-solo-01-b,Claude Opus 5.5,contrib,1,1,24380,24380.0,0.042864,0.042293,0.047643,26,1.0
+opus-contrib-solo-01-c,Claude Opus 5.5,contrib,1,1,21808,21808.0,0.037943,0.038729,0.033039,58,1.0
+opus-contrib-solo-01-d,Claude Opus 5.5,contrib,1,1,19579,19579.0,0.041276,0.039192,0.042702,45,1.0
+opus-contrib-solo-01-e,Claude Opus 5.5,contrib,1,1,28872,28872.0,0.03842,0.039067,0.044414,28,1.0
+opus-contrib-solo-02-a,Claude Opus 5.5,contrib,1,2,6677,6677.0,0.024215,0.023951,0.03145,25,1.0
+opus-contrib-solo-02-b,Claude Opus 5.5,contrib,1,2,36560,36560.0,0.04303,0.042733,0.039925,54,1.0
+opus-contrib-solo-02-c,Claude Opus 5.5,contrib,1,2,24081,24081.0,0.033925,0.035065,0.03879,31,1.0
+opus-contrib-solo-02-d,Claude Opus 5.5,contrib,1,2,9402,9402.0,0.033278,0.031534,0.032765,21,1.0
+opus-contrib-solo-02-e,Claude Opus 5.5,contrib,1,2,9447,9447.0,0.028989,0.029726,,,0.0
+opus-solo-01-a,Claude Opus 5.5,standard,1,1,6671,6671.0,0.020723,0.02196,,,0.0
+opus-solo-01-b,Claude Opus 5.5,standard,1,1,2315,2315.0,0.017339,0.017814,0.01743,42,1.0
+opus-solo-01-c,Claude Opus 5.5,standard,1,1,24948,24948.0,0.041377,0.040379,0.042502,46,1.0
+opus-solo-01-d,Claude Opus 5.5,standard,1,1,14227,14227.0,0.025972,0.02685,0.029421,34,1.0
+opus-solo-01-e,Claude Opus 5.5,standard,1,1,12449,12449.0,0.030633,0.032203,0.037144,28,1.0
+opus-solo-02-a,Claude Opus 5.5,standard,1,2,19172,19172.0,0.026837,0.028414,0.035421,30,1.0
+opus-solo-02-b,Claude Opus 5.5,standard,1,2,31988,31988.0,0.038566,0.037686,0.041659,35,1.0
+opus-solo-02-c,Claude Opus 5.5,standard,1,2,15089,15089.0,0.028546,0.028528,0.032006,28,1.0
+opus-solo-02-d,Claude Opus 5.5,standard,1,2,9410,9410.0,0.030933,0.030803,,,0.0
+opus-solo-02-e,Claude Opus 5.5,standard,1,2,3400,3400.0,0.023707,0.024138,,,0.0
+opus56-castle-n10-01,Claude Opus 5.6,standard,10,1,1447096,144709.6,0.051422,0.051594,0.056941,24,2.7
+opus56-castle-n2-01,Claude Opus 5.6,standard,2,1,1251807,625903.5,0.072992,0.07143,0.072362,22,37.0
+opus56-castle-n3-01,Claude Opus 5.6,standard,3,1,788942,262980.67,0.062206,0.062269,0.067897,23,8.0
+opus56-castle-n5-01,Claude Opus 5.6,standard,5,1,2197703,439540.6,0.069769,0.07034,0.070886,23,18.8
+opus56-castle-solo-01-a,Claude Opus 5.6,standard,1,1,4017902,4017902.0,0.104367,0.101114,0.104279,24,220.0
+sol-castle-01,GPT-6.2 Sol,standard,5,1,280253,56050.6,0.047164,0.047814,0.043965,56,0.2
+sol-castle-02,GPT-6.2 Sol,standard,5,2,333043,66608.6,0.041988,0.042741,0.04078,48,0.6
+sol-castle-03,GPT-6.2 Sol,standard,5,3,268945,53789.0,0.043394,0.044067,0.045626,38,0.2
+sol-castle-04,GPT-6.2 Sol,standard,5,4,531107,106221.4,0.05156,0.05181,0.055958,27,1.2
+sol-castle-n10-01,GPT-6.2 Sol,standard,10,1,852924,85292.4,0.04572,0.04578,0.046796,41,0.9
+sol-castle-n10-02,GPT-6.2 Sol,standard,10,2,714256,71425.6,0.046355,0.046553,0.046809,43,0.7
+sol-castle-n2-01,GPT-6.2 Sol,standard,2,1,143516,71758.0,0.047675,0.047848,0.050841,29,1.0
+sol-castle-n2-02,GPT-6.2 Sol,standard,2,2,82639,41319.5,0.042042,0.042963,0.036112,69,0.0
+sol-castle-n20-01,GPT-6.2 Sol,standard,20,1,1395179,69758.95,0.046885,0.047366,0.046589,45,0.2
+sol-castle-n20-02,GPT-6.2 Sol,standard,20,2,1272440,63622.0,0.042842,0.043255,0.041248,50,0.1
+sol-castle-n3-01,GPT-6.2 Sol,standard,3,1,132439,44146.33,0.044938,0.045654,0.040755,67,0.0
+sol-castle-n3-02,GPT-6.2 Sol,standard,3,2,191305,63768.33,0.042492,0.043707,0.043953,40,0.333
+sol-solo-01-a,GPT-6.2 Sol,standard,1,1,145873,145873.0,0.051345,0.052453,0.055308,23,3.0
+sol-solo-01-b,GPT-6.2 Sol,standard,1,1,102469,102469.0,0.052259,0.053168,0.052187,46,2.0
+sol-solo-01-c,GPT-6.2 Sol,standard,1,1,47635,47635.0,0.055828,0.057025,0.054336,54,1.0
+sol-solo-01-d,GPT-6.2 Sol,standard,1,1,38035,38035.0,0.046697,0.049526,0.045071,63,0.0
+sol-solo-01-e,GPT-6.2 Sol,standard,1,1,26141,26141.0,0.050592,0.050327,0.048187,49,1.0
+sol-solo-02-a,GPT-6.2 Sol,standard,1,2,115597,115597.0,0.06148,0.062382,0.061262,35,2.0
+sol-solo-02-b,GPT-6.2 Sol,standard,1,2,52833,52833.0,0.054126,0.054575,0.055461,38,1.0
+sol-solo-02-c,GPT-6.2 Sol,standard,1,2,54162,54162.0,0.051987,0.052089,0.050242,53,1.0
+sol-solo-02-d,GPT-6.2 Sol,standard,1,2,49419,49419.0,0.045491,0.047512,0.043668,64,0.0
+sol-solo-02-e,GPT-6.2 Sol,standard,1,2,162561,162561.0,0.063343,0.063971,0.066212,31,3.0
+terra-castle-01,GPT-6.1 Terra,standard,5,1,40219,8043.8,0.028136,0.028935,,,0.0
+terra-castle-02,GPT-6.1 Terra,standard,5,2,24631,4926.2,0.024771,0.024265,,,0.0
+terra-castle-n10-01,GPT-6.1 Terra,standard,10,1,45269,4526.9,0.024277,0.024194,,,0.0
+terra-castle-n10-02,GPT-6.1 Terra,standard,10,2,54152,5415.2,0.028218,0.028824,,,0.0
+terra-castle-n20-01,GPT-6.1 Terra,standard,20,1,55960,2798.0,0.018605,0.019209,,,0.0
+terra-castle-n20-02,GPT-6.1 Terra,standard,20,2,75375,3768.75,0.027398,0.026861,,,0.0
+terra-castle-n3-01,GPT-6.1 Terra,standard,3,1,11213,3737.67,0.021875,0.021437,,,0.0
+terra-castle-n3-02,GPT-6.1 Terra,standard,3,2,24522,8174.0,0.025077,0.026344,,,0.0

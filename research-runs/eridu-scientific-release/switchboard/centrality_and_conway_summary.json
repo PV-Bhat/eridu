@@ -1,0 +1,52 @@
+{
+  "spearman_vs_loso_d400": {
+    "opus56-castle-n5-01": {
+      "talk_deg": 0.3,
+      "pw_deg": 0.6,
+      "dt_vol": 0.0,
+      "at_vol": 0.3,
+      "d100_wealth": 0.3,
+      "d100_buildings": 0.3
+    },
+    "opus56-castle-n10-01": {
+      "talk_deg": 0.1841,
+      "pw_deg": 0.3091,
+      "dt_vol": -0.6364,
+      "at_vol": -0.8061,
+      "d100_wealth": -0.2242,
+      "d100_buildings": 0.0182
+    },
+    "astra-castle-n10-01": {
+      "talk_deg": 0.6261,
+      "pw_deg": -0.103,
+      "dt_vol": 0.0545,
+      "at_vol": 0.103,
+      "d100_wealth": -0.2485,
+      "d100_buildings": 0.1879
+    },
+    "astra-castle-n10-02": {
+      "talk_deg": -0.2988,
+      "pw_deg": -0.2848,
+      "dt_vol": 0.7939,
+      "at_vol": -0.3697,
+      "d100_wealth": -0.0788,
+      "d100_buildings": -0.0545
+    }
+  },
+  "conways_law_mantel": {
+    "late_pw_edges": {
+      "n_runs": 54,
+      "obs_cosine_mean": 0.3162,
+      "null_cosine_mean": 0.2834,
+      "diff_vs_null": 0.0327,
+      "frac_runs_p_lt_005": 0.1852
+    },
+    "late_at_edges": {
+      "n_runs": 54,
+      "obs_cosine_mean": 0.2836,
+      "null_cosine_mean": 0.2432,
+      "diff_vs_null": 0.0404,
+      "frac_runs_p_lt_005": 0.1481
+    }
+  }
+}

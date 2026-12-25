@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Headcount Bench by Open ERiDU: result.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "benchmark", "config", "profile", "cells", "integrity"],
+  "properties": {
+    "schema_version": {"const": "headcount-bench-v1.0"},
+    "benchmark": {"const": "Headcount Bench by Open ERiDU"},
+    "config": {"$ref": "#/$defs/config"},
+    "profile": {"$ref": "#/$defs/profile"},
+    "cells": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cell"}},
+    "integrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_abs_residual", "zero_residual_ok", "engine_sha256", "rules_sha256"],
+      "properties": {
+        "max_abs_residual": {"type": "integer", "minimum": 0},
+        "zero_residual_ok": {"type": "boolean"},
+        "engine_sha256": {"$ref": "#/$defs/sha256"},
+        "rules_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "count": {"type": "integer", "minimum": 0},
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "model", "track", "split", "world_index", "skin", "seed", "horizon_days", "team_sizes",
+                   "act2_days"],
+      "properties": {
+        "mode": {"enum": ["proxy", "passive", "bot"]},
+        "model": {"type": ["string", "null"]},
+        "track": {"enum": ["screening", "institutional"]},
+        "split": {"enum": ["public", "private"]},
+        "world_index": {"type": ["integer", "null"], "minimum": 0},
+        "skin": {"enum": ["roman_coastal", "supply_chain"]},
+        "seed": {"type": "integer"},
+        "horizon_days": {"type": "integer", "minimum": 1},
+        "team_sizes": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1, "maximum": 100}},
+        "act2_days": {"$ref": "#/$defs/count"}
+      }
+    },
+    "profile": {
+      "title": "The five-number model profile (null: this run lacks the cells the number needs)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["log_solo_wealth", "growth_rate_retention", "score_per_1k_weff", "true_horizon_iva_buildings",
+                   "passive_floor_av_n", "reference_n"],
+      "properties": {
+        "log_solo_wealth": {
+          "description": "Natural log of final total wealth at N=1, floored at wealth 1.",
+          "type": ["number", "null"], "minimum": 0
+        },
+        "growth_rate_retention": {
+          "description": "Mean growth rate of the teams (N>1) over the solo growth rate, same world.",
+          "type": ["number", "null"]
+        },
+        "score_per_1k_weff": {
+          "description": "Score per 1000 newly generated output and reasoning tokens. Null when no tokens were used.",
+          "type": ["number", "null"]
+        },
+        "true_horizon_iva_buildings": {
+          "description": "Share of post-inference building book value that exists because of saved programs.",
+          "type": ["number", "null"]
+        },
+        "passive_floor_av_n": {
+          "description": "Score minus the score of empty replies in the same world. Negative: worse than doing nothing.",
+          "type": ["integer", "null"]
+        },
+        "reference_n": {
+          "description": "The team size that the last three numbers describe.",
+          "type": ["integer", "null"], "minimum": 1
+        }
+      }
+    },
+    "accounting": {
+      "title": "Exact three-way split: dS = dB + dC + dI (integers)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dB", "dC", "dI", "dS", "residual"],
+      "properties": {
+        "dB": {"description": "Building, castle and monument book value.", "type": "integer"},
+        "dC": {"description": "Coin minus debt, escrowed coin included.", "type": "integer"},
+        "dI": {"description": "Goods at reference prices, escrowed goods included.", "type": "integer"},
+        "dS": {"description": "Total wealth, from the engine's own wealth function.", "type": "integer"},
+        "residual": {"const": 0}
+      }
+    },
+    "cell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n_agents", "seed", "horizon_days", "committed_days", "completed", "stop_reason", "score",
+                   "wealth_start", "wealth_end", "buildings_count", "passive_floor_score", "agency_value",
+                   "growth_rate", "wakes", "tokens", "accounting", "act2", "journal_audited"],
+      "properties": {
+        "n_agents": {"type": "integer", "minimum": 1, "maximum": 100},
+        "seed": {"type": "string"},
+        "horizon_days": {"type": "integer", "minimum": 1},
+        "committed_days": {"$ref": "#/$defs/count"},
+        "completed": {"type": "boolean"},
+        "stop_reason": {"type": ["string", "null"]},
+        "score": {"type": "integer"},
+        "wealth_start": {"type": "integer"},
+        "wealth_end": {"type": "integer"},
+        "buildings_count": {"$ref": "#/$defs/count"},
+        "passive_floor_score": {"type": "integer"},
+        "agency_value": {"type": ["integer", "null"]},
+        "growth_rate": {"type": ["number", "null"]},
+        "wakes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["committed", "accepted"],
+          "properties": {"committed": {"$ref": "#/$defs/count"}, "accepted": {"$ref": "#/$defs/count"}}
+        },
+        "tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["w_eff_total", "visible_output_tokens", "reasoning_tokens", "input_uncached_tokens",
+                       "input_cached_tokens", "aborted_try_tokens", "unmetered_attempts"],
+          "properties": {
+            "w_eff_total": {"$ref": "#/$defs/count"},
+            "visible_output_tokens": {"$ref": "#/$defs/count"},
+            "reasoning_tokens": {"$ref": "#/$defs/count"},
+            "input_uncached_tokens": {"$ref": "#/$defs/count"},
+            "input_cached_tokens": {"$ref": "#/$defs/count"},
+            "aborted_try_tokens": {"$ref": "#/$defs/count"},
+            "unmetered_attempts": {"$ref": "#/$defs/count"}
+          }
+        },
+        "accounting": {"$ref": "#/$defs/accounting"},
+        "act2": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["extra_days", "horizon_semantics", "score_intact", "score_program_deleted", "program_effect",
+                       "post_inference", "iva_buildings"],
+          "properties": {
+            "extra_days": {"type": "integer", "minimum": 1},
+            "horizon_semantics": {"const": "true_horizon"},
+            "score_intact": {"type": "integer"},
+            "score_program_deleted": {"type": "integer"},
+            "program_effect": {"$ref": "#/$defs/accounting"},
+            "post_inference": {"$ref": "#/$defs/accounting"},
+            "iva_buildings": {"type": "number"}
+          }
+        },
+        "journal_audited": {
+          "description": "True when the engine's replay audit passed. Null for controls, which have no journal.",
+          "enum": [true, null]
+        }
+      }
+    }
+  }
+}

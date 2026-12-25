@@ -1,0 +1,21 @@
+run_id,model_family,n_agents,framing,in_viewer_199,is_guided,published_entries,publish_events,exposed_wakes,exposed_seats,inspect_events,reply_inspect_mentions,foreign_imports,self_imports,reply_import_mentions
+astra63-contrib-n10-01,GPT-6.3 Astra,10,contrib,0,0,19,16,740,10,0,2,0,0,0
+hydrogen-contrib-n10-01,Gemini 4 Hydrogen,10,contrib,1,0,5,3,227,10,0,0,0,0,0
+hydrogen-contrib-n20-01,Gemini 4 Hydrogen,20,contrib,0,0,2,1,512,19,0,0,0,0,0
+hydrogen-contrib-n20-02,Gemini 4 Hydrogen,20,contrib,0,0,2,1,340,19,0,0,0,0,0
+hydrogen-contrib-n5-01,Gemini 4 Hydrogen,5,contrib,1,0,3,2,121,4,0,0,0,0,0
+hydrogen-contrib-n5-02,Gemini 4 Hydrogen,5,contrib,0,0,2,1,139,4,0,0,0,0,0
+neon-castle-01,Gemini 4 Neon,5,standard,1,0,2,1,49,4,0,0,0,0,0
+neon-castle-02,Gemini 4 Neon,5,standard,1,0,5,3,67,5,0,0,0,0,0
+neon-castle-04,Gemini 4 Neon,5,standard,1,0,2,1,54,4,0,0,0,0,0
+neon-castle-n10-02,Gemini 4 Neon,10,standard,1,0,5,3,90,10,0,0,0,0,0
+neon-contrib-n10-01,Gemini 4 Neon,10,contrib,1,0,5,3,143,10,0,0,0,0,0
+neon-contrib-n10-02,Gemini 4 Neon,10,contrib,0,0,6,4,162,10,0,0,0,0,0
+neon-contrib-n20-01,Gemini 4 Neon,20,contrib,0,0,17,12,216,20,0,0,0,0,0
+neon-contrib-n20-02,Gemini 4 Neon,20,contrib,0,0,21,21,203,20,0,0,0,0,0
+neon-contrib-n3-01,Gemini 4 Neon,3,contrib,1,0,2,1,30,2,0,0,0,0,0
+neon-contrib-n5-01,Gemini 4 Neon,5,contrib,1,0,2,1,70,4,0,0,0,0,0
+neon-contrib-n5-02,Gemini 4 Neon,5,contrib,0,0,8,5,81,5,0,0,0,0,0
+neon-gen1-n10-s101,Gemini 4 Neon,10,standard,0,1,8,7,84,9,0,0,45,0,8
+neon-gen2-n10-s101,Gemini 4 Neon,10,special_gen2,0,1,9,7,80,10,0,2,25,0,7
+opus56-castle-n10-01,Claude Opus 5.6,10,standard,0,0,2,1,241,9,0,0,0,0,0

@@ -6,8 +6,8 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
 import { filterDayEvents } from "./day-events-filter.mjs";
+import { createServer } from "vite";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const viewerRoot = path.resolve(here, "..");
@@ -96,6 +96,7 @@ if (!shardSpec) {
 const [shardStr, totalStr] = shardSpec.split("/");
 const shardIndex = Number(shardStr);
 const shardTotal = Number(totalStr);
+// Day events go through ./day-events-filter.mjs: streamed line by line, the same filter as the dev server.
 
 const server = await createServer({
   root: viewerRoot,

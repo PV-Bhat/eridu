@@ -1,13 +1,20 @@
 """Apply each rule mutant to a scratch copy of the repository and run the tests: every mutant must be killed (C4).
 
-Usage: python tools/mutants.py [name-substring]
+Usage: python tools/mutants.py [name-substring] [--jobs N]
 Each mutant is (name, file, old text, new text). The old text must occur exactly once.
+
+Only what the suite reads is copied (COPY_DIRS and COPY_FILES: about 2 MB, not the whole working tree with its
+viewer, docs and archives). With --jobs N, N scratch copies each run a share of the mutants at once; every copy
+holds one mutant at a time, so the verdicts are the same as a serial run.
 """
 
+import argparse
+import queue
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -332,42 +339,92 @@ MUTANTS = [
 ]
 
 
-def run(only=None):
+# What the suites import or read: the engine, the tests, tools/run_game.py and tools/schema_types.py, the event
+# schema (eridu/contract.py) and the generated viewer types that test_observer checks against it.
+COPY_DIRS = ["eridu", "tests", "tools", "schemas"]
+COPY_FILES = ["pyproject.toml", "viewer/src/events.gen.ts"]
+IGNORE = shutil.ignore_patterns("__pycache__", "fixtures", "*.pyc")
+
+
+def scratch_copy(dest, root=ROOT):
+    """Copy only the parts of the repository the mutant suites need into `dest`."""
+    for d in COPY_DIRS:
+        if (root / d).is_dir():
+            shutil.copytree(root / d, dest / d, ignore=IGNORE)
+    for f in COPY_FILES:
+        if (root / f).is_file():
+            (dest / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / f, dest / f)
+    return dest
+
+
+def pytest(copy, suite, *extra):
+    return subprocess.run([sys.executable, "-m", "pytest", "-q", *extra, "-p", "no:cacheprovider", *suite],
+                          cwd=copy, capture_output=True, text=True)
+
+
+def try_mutant(copy, suite, name, rel, old, new):
+    """(verdict, survived) for one mutant applied to `copy`; the file is restored afterwards."""
+    path = copy / rel
+    text = path.read_text(encoding="utf-8")
+    if text.count(old) != 1:
+        return f"BROKEN MUTANT {name}: its text occurs {text.count(old)} times", True
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    try:
+        r = pytest(copy, suite, "-x")
+    finally:
+        path.write_text(text, encoding="utf-8")
+    if r.returncode not in (0, 1):                  # pytest: 1 = tests failed; 2+ = could not run
+        return f"BROKEN   {name}: the tests could not run (exit {r.returncode})", True
+    killed = r.returncode == 1
+    return f"{'killed  ' if killed else 'SURVIVED'} {name}", not killed
+
+
+def run(only=None, jobs=1):
     suite = ["tests/test_machine_settle.py"] if only == "settle:" else [*TESTS, "tests/test_machine_settle.py"]
-    survived = []
+    todo = [m for m in MUTANTS if not only or only in m[0]]
+    jobs = max(1, min(jobs, len(todo) or 1))
+    survived = set()
     with tempfile.TemporaryDirectory() as tmp:
-        copy = Path(tmp) / "repo"
-        shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "runs", "__pycache__", "node_modules",
-                                                                   "reference", "fixtures", "assets"))
-        base = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *suite],
-                              cwd=copy, capture_output=True, text=True)
+        copies = [scratch_copy(Path(tmp) / f"repo{i}") for i in range(jobs)]
+        base = pytest(copies[0], suite)
         if base.returncode != 0:
             print(base.stdout[-2000:], base.stderr[-2000:])
             raise SystemExit("the unmutated tests do not pass, so no mutant result means anything")
-        for name, rel, old, new in MUTANTS:
-            if only and only not in name:
-                continue
-            path = copy / rel
-            text = path.read_text(encoding="utf-8")
-            if text.count(old) != 1:
-                print(f"BROKEN MUTANT {name}: its text occurs {text.count(old)} times")
-                survived.append(name)
-                continue
-            path.write_text(text.replace(old, new), encoding="utf-8")
-            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *suite],
-                               cwd=copy, capture_output=True, text=True)
-            path.write_text(text, encoding="utf-8")
-            if r.returncode not in (0, 1):                  # pytest: 1 = tests failed; 2+ = could not run
-                print(f"BROKEN   {name}: the tests could not run (exit {r.returncode})")
-                survived.append(name)
-                continue
-            killed = r.returncode == 1
-            print(f"{'killed  ' if killed else 'SURVIVED'} {name}")
-            if not killed:
-                survived.append(name)
-    print(f"\n{len(survived)} survived" + (f": {survived}" if survived else ""))
-    return survived
+        work = queue.Queue()
+        for m in todo:
+            work.put(m)
+        lock = threading.Lock()
+
+        def worker(copy):
+            while True:
+                try:
+                    m = work.get_nowait()
+                except queue.Empty:
+                    return
+                line, bad = try_mutant(copy, suite, *m)
+                with lock:
+                    print(line, flush=True)
+                    if bad:
+                        survived.add(m[0])
+
+        threads = [threading.Thread(target=worker, args=(c,)) for c in copies]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    ordered = [m[0] for m in todo if m[0] in survived]          # report in MUTANTS order, whatever finished first
+    print(f"\n{len(ordered)} survived" + (f": {ordered}" if ordered else ""))
+    return ordered
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("only", nargs="?", default=None, help="run only the mutants whose name contains this text")
+    ap.add_argument("--jobs", type=int, default=1, help="scratch copies testing mutants at once (default 1)")
+    args = ap.parse_args(argv)
+    return 1 if run(args.only, args.jobs) else 0
 
 
 if __name__ == "__main__":
-    sys.exit(1 if run(sys.argv[1] if len(sys.argv) > 1 else None) else 0)
+    sys.exit(main())

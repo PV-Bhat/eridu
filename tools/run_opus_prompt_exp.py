@@ -178,6 +178,9 @@ def _read_quota_state(quota_state_path: Path | None, max_age_sec: float = 180.0)
         return None
     try:
         data = json.loads(quota_state_path.read_text(encoding="utf-8"))
+        # The monitor polls less often when far from the limit and says how long its reading stays good; without
+        # that, a runner would treat a 3-minute-old reading as stale and spawn its own `claude /usage`.
+        max_age_sec = max(max_age_sec, float(data.get("fresh_for_sec") or 0))
         if time.time() - float(data.get("checked_ts", 0)) <= max_age_sec:
             return data
     except Exception:

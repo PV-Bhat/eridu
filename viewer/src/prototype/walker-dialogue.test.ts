@@ -162,16 +162,16 @@ describe("Caesar III living dialogue & WORLD_NAMES", () => {
     expect(sawRepublic).toBe(true);
     expect(sawCharters).toBe(true);
 
-    // 2. Wonders (Owner's final ladder: 1K -> 10B)
+    // 2. Wonders, at the tiers calibrated to the recorded runs (`monument-tiers.ts`)
     const wonderChecks: Array<[number, string]> = [
-      [1_000, "wonder_arch"],
-      [10_000, "wonder_temple"],
-      [100_000, "wonder_theatre"],
-      [1_000_000, "wonder_baths"],
-      [10_000_000, "wonder_colosseum"],
-      [100_000_000, "wonder_forum"],
-      [1_000_000_000, "wonder_grand_port"],
-      [10_000_000_000, "wonder_hippodrome"],
+      [5_000, "wonder_arch"],
+      [15_000, "wonder_temple"],
+      [50_000, "wonder_theatre"],
+      [150_000, "wonder_baths"],
+      [500_000, "wonder_colosseum"],
+      [2_000_000, "wonder_forum"],
+      [5_000_000, "wonder_grand_port"],
+      [350_022_600, "wonder_hippodrome"],
     ];
     for (const [score, expectedKey] of wonderChecks) {
       const wf = makeFrame({ score });
@@ -293,7 +293,7 @@ describe("Caesar III living dialogue & WORLD_NAMES", () => {
     expect(kinds.has("dispute")).toBe(true);
     expect(kinds.has("wonder")).toBe(true);
     expect(kinds.has("house")).toBe(true);
-    expect(procs.find((p) => p.kind === "wonder")?.body).toContain("Colosseum");
+    expect(procs.find((p) => p.kind === "wonder")?.body).toContain("Grand Port");
 
     const silentFrame = makeFrame({
       score: 1_500_000,
@@ -301,7 +301,7 @@ describe("Caesar III living dialogue & WORLD_NAMES", () => {
     });
     const silentProcs = deriveProclamations(silentFrame);
     expect(silentProcs.some((p) => p.kind === "silent")).toBe(true);
-    expect(silentProcs.find((p) => p.kind === "wonder")?.body).toContain("Imperial Baths");
+    expect(silentProcs.find((p) => p.kind === "wonder")?.body).toContain("Colosseum");
 
     // Raw Agent-X / S0X names MUST resolve to poetic color identities in quotes & proclamations
     const rawIdFrame = makeFrame({

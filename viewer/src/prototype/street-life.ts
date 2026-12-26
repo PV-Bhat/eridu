@@ -1,6 +1,6 @@
 import { getActiveWorldPlan } from "./world-plan";
 import {
-  Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Vector3, PlaneGeometry, ShaderMaterial, type BufferGeometry, type Ray,
+  Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshLambertMaterial, type MeshStandardMaterial, Vector3, PlaneGeometry, ShaderMaterial, type BufferGeometry, type Ray,
 } from "three";
 import { parcelSeed, type Point } from "./masonry";
 import { Sculpture } from "./assets/kit/convoys";
@@ -413,8 +413,10 @@ export function buildSculptedCourierGeometry(): {
 
   const finalize = (rig: Rig): BufferGeometry => {
     const g = rig.geometry();
-    g.deleteAttribute("limb");
     const count = g.getAttribute("position").count;
+    if (!g.getAttribute("limb")) {
+      g.setAttribute("limb", new Float32BufferAttribute(new Float32Array(count), 1));
+    }
     if (!g.getAttribute("uv")) {
       g.setAttribute("uv", new Float32BufferAttribute(new Float32Array(count * 2), 2));
     }
@@ -719,19 +721,15 @@ function specialist(role: MonumentWalkerRole, far: boolean) {
   return m.geometry();
 }
 
-const gait = `
+const gaitCore = `
   attribute float limb;
   vec2 pivot(vec2 p,float a,float y) {
     float c=cos(a), s=sin(a);
     return mat2(c,s,-s,c)*(p-vec2(y,0.))+vec2(y,0.);
   }
-  vec3 pose(vec3 p) {
-    // Per-instance distance keeps the footfall rate locked to travel.
-    float phase=instanceColor.r;
-    float speed=instanceColor.g;
+  vec3 poseGait(vec3 p, float phase, float speed, bool applyBodySway) {
     float joint=abs(limb), side=sign(limb);
     float wave=sin(phase)*side, swing=cos(phase)*side;
-    float bounce=(1.+cos(phase*2.))*.019*speed;
     if(joint==1. || joint==2.) {
       if(joint==2.)p.yz=pivot(p.yz,.76*max(.0,swing)*speed,.354);
       p.yz=pivot(p.yz,-.435*wave*speed,.732);
@@ -739,18 +737,49 @@ const gait = `
       if(joint==4.)p.yz=pivot(p.yz,-.31-.16*swing*speed,.926);
       p.yz=pivot(p.yz,.392*wave*speed,1.225);
     } else if(joint>=5. && joint<=8.) {
-      // Diagonal pairs trot together. The hock folds in the swing phase.
+      // Horse diagonal trot. Front (5/6) & rear (7/8); hock folds in swing phase.
       float end=joint>6.?-1.:1.;
       if(joint==6.||joint==8.)p.yz=pivot(p.yz,.67*max(0.,end*swing)*speed,.45);
       p.yz=pivot(p.yz,-.42*wave*end*speed,1.02);
+    } else if(joint>=11. && joint<=14.) {
+      // Ox heavy alternating gait. Front (11/12) & rear (13/14); pivot at shoulder/hip y=0.73.
+      float end=joint>12.?-1.:1.;
+      if(joint==12.||joint==14.)p.yz=pivot(p.yz,.48*max(0.,end*swing)*speed,.34);
+      p.yz=pivot(p.yz,-.34*wave*end*speed,.73);
     } else if(joint==10.) {
       p.yz=pivot(p.yz,.088*sin(phase*2.)*speed,1.2);
     }
-    p.y+=bounce;
-    p.x+=sin(phase)*.025*speed*smoothstep(.55,1.55,p.y);
+    if(applyBodySway) {
+      float bounce=(1.+cos(phase*2.))*.019*speed;
+      p.y+=bounce;
+      p.x+=sin(phase)*.025*speed*smoothstep(.55,1.55,p.y);
+    }
     return p;
   }
 `;
+
+const gait = gaitCore + `
+  vec3 pose(vec3 p) {
+    // Per-instance distance keeps the footfall rate locked to travel.
+    return poseGait(p, instanceColor.r, instanceColor.g, true);
+  }
+`;
+
+/** Attach GPU draft-animal & mounted-courier leg articulation using dedicated `aGait` (`vec2`: phase, speed),
+ *  preserving `instanceColor` tinting and full PBR lighting on `MeshStandardMaterial`. */
+export function applyDraftGaitShader<T extends MeshStandardMaterial>(mat: T): T {
+  mat.customProgramCacheKey = () => "eridu-draft-gait-v1";
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      `attribute vec2 aGait;\n` +
+      gaitCore +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "vec3 transformed = poseGait(position, aGait.x, aGait.y, false);",
+      );
+  };
+  return mat;
+}
 
 export const sharedSunDirUniform = { value: new Vector3(-0.74, 0.31, 0.59).normalize() };
 export function syncPorterSunDir(dir: Vector3): void {
@@ -1008,17 +1037,20 @@ export function createPorters(sunDirUniform: { value: Vector3 } = sharedSunDirUn
           const heading = quayLaneX(z + 0.35, side, laneOff, bridges) - quayLaneX(z - 0.35, side, laneOff, bridges);
           yaw = Math.atan2(heading, 0.7) + (dirSign < 0 ? Math.PI : 0);
         }
-        person(x, 0.19, z, yaw, role, travel, role === 3 ? 0.92 : 1.0);
+        person(x, 0.19, z, yaw, role, travel, role === 3 ? 0.92 : 1.0, undefined, true, {
+          homeRole: side < 0 ? "West Quay" : "East Quay",
+          targetRole: "Harbor Promenade",
+        });
       }
     };
 
     const stageBase = [4, 8, 13, 18][Math.max(0, Math.min(3, Math.floor(stage)))] ?? 12;
     const baseCount = stageBase + Math.min(4, Math.floor(Math.max(0, loads) / 3));
-    // West Bank: one uninterrupted continuous closed promenade circuit
+    // Strictly human walkers on riverfront embankments and harbor piers/quays (ZERO horses or carts on harbor walkways!).
     const world=getActiveWorldPlan(), coast=world.kind==="coastal";
     const low=coast ? world.canalRange[0]+2*world.canalHalfWidth(0)+2 : -46;
     const high=coast ? world.seafrontZ-2 : 46;
-    emitBankLoop(-1, low, high, baseCount, 11, stage >= 2);
+    emitBankLoop(-1, low, high, baseCount, 11, false);
     // East Bank: two clean closed promenade circuits flanking the Harbor plaza (never crossing/vanishing inside berth!)
     const harborClear = 8.6;
     const northMax = Math.min(high-2, berth.z - harborClear);
@@ -1028,13 +1060,14 @@ export function createPorters(sunDirUniform: { value: Vector3 } = sharedSunDirUn
     const totalEast = Math.max(1, northSpan + southSpan);
     const northCount = northSpan >= 12 ? Math.max(2, Math.round(baseCount * (northSpan / totalEast))) : 0;
     const southCount = southSpan >= 12 ? Math.max(2, baseCount - northCount) : 0;
-    emitBankLoop(1, low, northMax, northCount, 29, stage >= 2 && northCount >= southCount);
-    emitBankLoop(1, southMin, high, southCount, 47, stage >= 2 && southCount > northCount);
+    emitBankLoop(1, low, northMax, northCount, 29, false);
+    emitBankLoop(1, southMin, high, southCount, 47, false);
     // Dockside trade-loading crew on staggered continuous loops flanking the Harbor berth
     // (avoids twin identical Patricians stalling at zero velocity on short sway turns).
     if (stage >= 1 && loads > 0) {
       const dockCrew = stage >= 3 ? 4 : 2;
       const bridges = graph!.bridges;
+      const dockGoods = ["grain", "clay", "timber", null] as const;
       for (let i = 0; i < dockCrew; i++) {
         const flank = i % 2 === 0 ? -1 : 1;
         const span = 4.6 + Math.floor(i / 2) * 1.1;
@@ -1048,7 +1081,12 @@ export function createPorters(sunDirUniform: { value: Vector3 } = sharedSunDirUn
         const x = quayLaneX(z, 1, laneOff, bridges);
         const yaw = goingNorth ? 0 : Math.PI;
         const role = i === 0 ? 3 : i === 1 ? 1 : i === 2 ? 3 : 0;
-        person(x, 0.19, z, yaw, role, travel, 0.92);
+        person(x, 0.19, z, yaw, role, travel, 0.92, undefined, true, {
+          id: `harbor-dock-${i}`,
+          homeRole: "Harbor Berth",
+          targetRole: goingNorth ? "Warehouse" : "Pier Quay",
+          cargoGood: dockGoods[i] ?? null,
+        });
       }
     }
     finish();

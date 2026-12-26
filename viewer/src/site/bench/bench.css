@@ -1,0 +1,692 @@
+/* The leaderboard and its charts (`src/prototype/platform/headcount-explorer.tsx`), and the parity chart. */
+.bench {
+  --hb-muted: var(--muted-ink);
+  --hb-rule: var(--rule);
+  --hb-rule-strong: var(--rule-strong);
+  --hb-empty: color-mix(in srgb, var(--ink) 13%, transparent);
+  --hb-mark: var(--lapis);
+}
+/* Only where figures stand in a column: in Inter, tabular figures also widen the hyphen of "GPT-6.2". */
+.bench :is(.parity b, .hb-table td b, .hb-bars dd, .hb-mini td) {
+  font-variant-numeric: tabular-nums;
+}
+/* The bars slide to their next value. */
+@property --part {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+.bench :is(p, dl, dd, ul, figure) {
+  margin: 0;
+  padding: 0;
+}
+.bench .lead {
+  margin-top: 16px;
+}
+.bench ul {
+  list-style: none;
+}
+.bench button {
+  padding: 0;
+  border: 0;
+  background: none;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.bench :is(h3, h4) {
+  margin: 0 0 18px;
+  text-wrap: balance;
+  font: 500 clamp(22px, 2vw, 27px) / 1.2 var(--serif);
+}
+.bench h4 {
+  margin: 0;
+  font-size: 20px;
+}
+.bench h2 {
+  margin-bottom: 20px;
+}
+.parity li {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 48px 142px;
+  gap: 16px;
+  align-items: center;
+  min-height: 46px;
+  border-top: 1px solid var(--hb-rule);
+}
+.parity ul {
+  min-height: 322px;
+}
+.parity b {
+  font-size: 17px;
+  font-weight: 600;
+  text-align: right;
+}
+.parity small {
+  color: var(--hb-muted);
+  font-size: 13.5px;
+  text-align: right;
+}
+.parity li:first-child {
+  border-top-color: var(--hb-rule-strong);
+}
+.parity li:last-child {
+  border-bottom: 1px solid var(--hb-rule);
+}
+.hb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.bench .hb-link {
+  min-height: 44px;
+  color: var(--dawn-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bench .hb-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.hb-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.hb-logo {
+  flex: none;
+  object-fit: contain;
+}
+.hb-logo[data-lab="openai"] {
+  filter: brightness(0);
+}
+[data-theme="dark"] .hb-logo[data-lab="openai"] {
+  filter: brightness(0) invert(1);
+}
+.hb-logo-blank {
+  flex: none;
+}
+.hb-tally {
+  display: grid;
+  grid-template-columns: repeat(var(--heads), minmax(0, 1fr));
+  gap: 3px;
+}
+.hb-tally i {
+  height: 18px;
+  border-radius: 2px;
+  transition: --part 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+  background: linear-gradient(90deg, var(--hb-mark) var(--part), var(--hb-empty) var(--part));
+}
+.hb-tabs {
+  display: flex;
+  gap: clamp(18px, 2.6vw, 36px);
+  border-bottom: 1px solid var(--hb-rule);
+}
+.bench .hb-tabs button {
+  min-height: 48px;
+  color: var(--hb-muted);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+}
+.bench .hb-tabs button:hover {
+  box-shadow: inset 0 -2px var(--hb-rule-strong);
+  color: var(--ink);
+}
+.bench .hb-tabs button[aria-selected="true"] {
+  box-shadow: inset 0 -2px var(--dawn-orange);
+  color: var(--ink);
+}
+.hb-panel {
+  padding-top: 28px;
+}
+.hb-controls,
+.hb-filter,
+.hb-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hb-controls {
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.bench :is(.hb-filter, .hb-keys) button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--hb-rule);
+  border-radius: 6px;
+  font-size: 13.5px;
+}
+.bench :is(.hb-filter, .hb-keys) button:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+/* One choice out of a few: the options share one frame. */
+.hb-filter {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--hb-rule);
+  border-radius: 8px;
+}
+.bench .hb-filter button {
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  color: var(--hb-muted);
+  font-weight: 500;
+}
+.bench .hb-filter button:hover {
+  color: var(--ink);
+}
+.bench .hb-filter button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.bench .hb-keys button[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+.hb-sort {
+  display: none;
+}
+.hb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.hb-table :is(th, td) {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--hb-rule);
+  color: inherit;
+  text-align: left;
+  vertical-align: middle;
+}
+.hb-table :is(th, td):first-child {
+  padding-left: 0;
+}
+.hb-table :is(th, td):last-child {
+  padding-right: 0;
+  text-align: right;
+}
+.hb-table thead th {
+  color: var(--hb-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  vertical-align: bottom;
+}
+.bench .hb-table thead button {
+  min-height: 44px;
+  font-size: 13.5px;
+  text-align: left;
+}
+.hb-table thead :is(th:not([aria-sort="none"]) button, button:hover) {
+  color: var(--ink);
+}
+.hb-table thead th {
+  border-bottom-color: var(--hb-rule-strong);
+}
+.hb-table small {
+  display: block;
+  color: var(--hb-muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.hb-table tbody th {
+  width: 25%;
+  font-weight: 500;
+}
+.hb-table tbody th small {
+  max-width: 34ch;
+  margin: 4px 0 0 29px;
+}
+.hb-table tbody tr {
+  transition: background-color 0.15s;
+}
+.hb-table tbody tr:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.hb-table td b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.hb-table .hb-lab {
+  color: var(--hb-muted);
+}
+.hb-table td[data-sorted="true"] {
+  background: color-mix(in srgb, var(--dawn-orange) 8%, transparent);
+}
+.hb-none {
+  color: var(--hb-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.hb-meter {
+  position: relative;
+  display: block;
+  max-width: 132px;
+  height: 6px;
+  margin-top: 7px;
+  border-radius: 1px;
+  background: var(--hb-empty);
+}
+.hb-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--hb-mark);
+}
+.hb-meter:after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: calc(var(--parity) - 2px);
+  width: 2px;
+  background: var(--dawn-ink);
+}
+.bench .hb-note {
+  min-height: 3em;
+  max-width: 110ch;
+  text-wrap: pretty;
+  margin-top: 16px;
+  color: var(--hb-muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.hb-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: clamp(28px, 4vw, 56px);
+}
+.hb-split > div {
+  min-width: 0;
+}
+.hb-chart {
+  margin-top: 18px;
+}
+.hb-chart svg {
+  display: block;
+}
+.hb-chart text {
+  fill: var(--ink);
+  stroke: var(--bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font:
+    500 13px Inter,
+  sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.hb-chart text.hb-head {
+  font-weight: 600;
+}
+.hb-chart text.hb-quiet {
+  fill: var(--hb-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.hb-chart text.hb-parity-label {
+  fill: var(--dawn-ink);
+  font-size: 12px;
+}
+.hb-above {
+  fill: color-mix(in srgb, var(--lapis) 8%, transparent);
+}
+.hb-axis {
+  fill: none;
+  stroke: var(--hb-rule);
+}
+.hb-parity {
+  fill: none;
+  stroke: var(--dawn-ink);
+  stroke-width: 1.5;
+}
+.hb-series {
+  transition: opacity 160ms;
+}
+.hb-series[data-muted="true"] {
+  opacity: 0.22;
+}
+.hb-series circle {
+  fill: var(--hb-mark);
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+.hb-series .hb-edge {
+  fill: var(--hb-mark);
+}
+.hb-series .hb-join {
+  fill: none;
+  stroke: var(--hb-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.hb-series .hb-rug {
+  fill: none;
+  stroke: var(--hb-mark);
+  stroke-width: 2;
+}
+.hb-series[data-active="true"] :is(circle, .hb-edge) {
+  fill: var(--dawn-ink);
+}
+.hb-series[data-active="true"] :is(.hb-join, .hb-rug) {
+  stroke: var(--dawn-ink);
+}
+.hb-aside {
+  align-self: start;
+  padding-left: clamp(20px, 2.4vw, 32px);
+  border-left: 1px solid var(--hb-rule);
+}
+.hb-aside h4 {
+  margin-bottom: 22px;
+}
+.hb-aside p {
+  color: var(--hb-muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.hb-bars > div {
+  margin-bottom: 18px;
+}
+.hb-bars > div dt {
+  float: left;
+  font-size: 14px;
+}
+.hb-bars dd b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.6;
+  text-align: right;
+}
+.hb-bars .hb-meter {
+  max-width: none;
+}
+.hb-figure {
+  display: block;
+  margin: 10px 0 16px;
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.hb-mini {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.hb-mini :is(th, td) {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--hb-rule);
+  color: inherit;
+  font-weight: 500;
+  text-align: right;
+}
+.hb-mini th:first-child {
+  text-align: left;
+}
+.hb-mini thead th {
+  color: var(--hb-muted);
+  font-weight: 400;
+}
+.hb-findings {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 16px;
+}
+.hb-finding {
+  display: flex;
+  flex-direction: column;
+  grid-column: span 2;
+  padding: 24px 24px 12px;
+  border: 1px solid var(--hb-rule);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.hb-finding[data-wide="true"] {
+  grid-column: span 3;
+}
+.hb-finding p {
+  margin-top: 14px;
+  color: var(--hb-muted);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+.hb-finding .hb-figure + p {
+  margin-top: 0;
+}
+/* The limits of each card stand on one line at the foot of the row. */
+.bench .hb-finding .hb-note {
+  min-height: 0;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.hb-finding .hb-note p {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+}
+.hb-finding summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.hb-finding summary:hover {
+  color: var(--ink);
+}
+.hb-finding summary::before {
+  content: "+";
+  width: 18px;
+}
+.hb-finding details[open] summary::before {
+  content: "\2212";
+}
+.hb-finding .hb-tally {
+  margin-top: 14px;
+}
+.hb-finding .hb-figure + .hb-tally {
+  margin-top: 0;
+}
+.hb-finding code {
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+}
+.hb-shift > div {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-height: 32px;
+  font-size: 13.5px;
+}
+.hb-shift dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  gap: 12px;
+  align-items: center;
+}
+.hb-shift b {
+  font-weight: 500;
+  text-align: right;
+}
+.hb-range {
+  position: relative;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--hb-empty);
+}
+.hb-range i {
+  position: absolute;
+  inset-block: 0;
+  background: var(--hb-mark);
+}
+.hb-range[data-falling="true"] i {
+  background: var(--dawn-ink);
+}
+@media (max-width: 1000px) {
+  .hb-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hb-aside {
+    padding: 24px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--hb-rule);
+  }
+  .hb-finding {
+    grid-column: span 3;
+  }
+  .hb-finding:last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 900px) {
+  .hb-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 18px;
+    border-bottom: 0;
+  }
+  .bench .hb-tabs button {
+    display: flex;
+    align-items: end;
+    padding: 8px 0 10px;
+    border-bottom: 1px solid var(--hb-rule);
+    line-height: 1.35;
+  }
+  .hb-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--hb-muted);
+    font-size: 13.5px;
+  }
+  .hb-sort select {
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--hb-rule);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .bench :is(.hb-filter, .hb-keys) button {
+    min-height: 44px;
+  }
+  .hb-table,
+.hb-table tbody {
+    display: block;
+  }
+  .hb-table thead {
+    display: none;
+  }
+  .hb-table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 20px;
+    align-items: start;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--hb-rule);
+  }
+  .hb-table tbody :is(th, td),
+.hb-table tbody :is(th, td):last-child {
+    order: 3;
+    width: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .hb-table tbody th {
+    order: 1;
+    grid-column: 1 / -1;
+  }
+  .hb-table tbody .hb-lab,
+  .hb-table tbody tr .hb-inspect:last-child {
+    order: 2;
+    align-self: center;
+  }
+  .hb-table tbody tr .hb-inspect:last-child {
+    text-align: right;
+  }
+  .hb-table td[data-sorted="true"] {
+    background: none;
+  }
+  .hb-table td[data-label]:before {
+    content: attr(data-label);
+    display: block;
+    color: var(--hb-muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  .hb-table .hb-meter {
+    max-width: none;
+  }
+  .hb-table tbody th small {
+    max-width: 60ch;
+    text-wrap: pretty;
+  }
+}
+/* Some labels need two lines here. All of them keep that room, so that the two values of a row stay level. */
+@media (max-width: 480px) {
+  .hb-table td[data-label]:before {
+    align-content: end;
+    min-height: 2.8em;
+  }
+}
+@media (max-width: 680px) {
+  .hb-tally {
+    gap: 2px;
+  }
+  .hb-chart text {
+    font-size: 12px;
+  }
+  .hb-chart text.hb-quiet,
+.hb-chart text.hb-parity-label {
+    font-size: 11px;
+  }
+  .hb-finding,
+.hb-finding[data-wide="true"] {
+    grid-column: 1 / -1;
+    padding: 20px;
+  }
+}
+@media (max-width: 680px) {
+  .parity li {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px 12px;
+    padding: 12px 0;
+  }
+  .parity li .hb-tally {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  /* Both choices fill the column, so that no option falls to a row of its own. */
+  .parity .hb-filter {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    width: 100%;
+  }
+  .parity .hb-filter button {
+    padding: 0;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .hb-explorer .hb-filter {
+    gap: 6px;
+    padding: 0;
+    border: 0;
+  }
+  .hb-explorer .hb-filter button {
+    border: 1px solid var(--hb-rule);
+    border-radius: 6px;
+  }
+}

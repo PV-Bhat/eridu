@@ -130,7 +130,7 @@ export function TwinOvertakeScrubber({
       <div class="mystery-curve-foot">
         <small>Day 100 (AI unplugged)</small>
         <small>Day 167 overtake</small>
-        <small>Day 400 (77x!)</small>
+        <small>Day 400 (851.7M)</small>
       </div>
     </div>
   );

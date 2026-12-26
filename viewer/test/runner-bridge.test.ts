@@ -271,7 +271,7 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
         JSON.stringify({ type: "action_refused", day: 12, seat: "Agent-2", data: { action: "buy", reason: "no_coin" } }),
       ].join("\n") + "\n",
     );
-  });
+  }, 60_000); // It imports vite.config.ts, which is slow while the full suite runs.
 
   afterAll(() => {
     if (tmpDir && fsMod) {

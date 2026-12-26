@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "project-eridu"
-version = "12.0.0"
-description = "Project ERiDU v12 — Multi-Agent Civilization Benchmark & Open Eridu 3D Observatory"
+version = "12.9.0"
+description = "Project ERiDU v12.9.0 - Multi-Agent Civilization Benchmark, Live Instrument & Open ERiDU 3D Observatory"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12"
@@ -21,8 +21,11 @@ keywords = [
   "threejs",
 ]
 dependencies = [
-  "tiktoken>=0.7.0",
+  "tiktoken==0.14.0",
 ]
+
+[project.scripts]
+eridu = "eridu_live.__main__:main"
 
 [project.optional-dependencies]
 dev = [
@@ -44,7 +47,7 @@ analysis = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["eridu*", "openeridu*", "tools*"]
+include = ["eridu*", "eridu_live*", "openeridu*", "tools*"]
 namespaces = true
 
 [tool.pytest.ini_options]

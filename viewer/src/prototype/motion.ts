@@ -38,7 +38,7 @@ import { distantModel } from "./city-visibility";
 import { FOOTWAY, followFootway } from "./bridge-section";
 import { makeFreight, makeDistantCourier, makeRailMetal, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
 import { defaults } from "./score-columns";
-import { createMonumentWalkers, createPorters, MONUMENT_WALKERS, WALKER_ROLE_NAMES, type MonumentWalkerRole, type PickedWalkerInfo } from "./street-life";
+import { applyDraftGaitShader, createMonumentWalkers, createPorters, MONUMENT_WALKERS, WALKER_ROLE_NAMES, type MonumentWalkerRole, type PickedWalkerInfo } from "./street-life";
 import { buildClassicRomanConvoy, buildRomanChariot } from "./assets/kit/convoys";
 import { continuesJourney } from "./playback";
 import { buildLeveledCartSet, type LeveledCartSet } from "./assets/leveled-carts";
@@ -102,6 +102,15 @@ import {
   type WalkerMissionKind,
 } from "./types";
 
+/**
+ * Trade from a wide overview: corridors 15% wider above `TRADE_OVERVIEW_ON` units of camera altitude, back below
+ * `TRADE_OVERVIEW_OFF`, and greyed at most as at `TRADE_DECLUTTER_CEILING` (33% instead of 42%).
+ */
+const TRADE_OVERVIEW_WIDTH = 1.15;
+const TRADE_OVERVIEW_ON = 260;
+const TRADE_OVERVIEW_OFF = 220;
+const TRADE_DECLUTTER_CEILING = 313;
+
 export interface StageFlowOpacities {
   messagesBoard: number;
   sleepWake: number;
@@ -125,7 +134,8 @@ export function stageFlowOpacitiesFromConfig(flows: StageFlowConfig): StageFlowO
   };
 }
 
-function commodityHexFor(good: string, fallback = 0xf59e0b): number {
+/** The color of a good on its trade corridor. Research reads the same table for the key under its city. */
+export function commodityHexFor(good: string, fallback = 0xf59e0b): number {
   const key = good.toLowerCase();
   if (COMMODITY_HEX[key] !== undefined) return COMMODITY_HEX[key]!;
   const css = GOOD_COLOR[good];
@@ -1532,6 +1542,7 @@ interface LeveledCartPool {
     metal: InstancedMesh;
     mount: Matrix4;
     emissive: InstancedMesh | null;
+    gait: InstancedBufferAttribute;
     steampunkBody: BufferGeometry;
     steampunkMetal: BufferGeometry;
     steampunkMount: Matrix4;
@@ -1555,18 +1566,18 @@ interface LeveledCartPool {
   const isClassicStyle = () => activeRoadAppearance !== "lapis_tramway";
   // Clean matte vertex-color materials for Classic Roman convoys & mounted couriers (#935 #1):
   // zero brick/ashlar PBR mortar maps bleeding onto oxen, horses, linen canopies, crates, or cloaks!
-  const classicCartBodyMat = new MeshStandardMaterial({
+  const classicCartBodyMat = applyDraftGaitShader(new MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
     roughness: 0.84,
     metalness: 0.04,
-  });
-  const classicRiderRoofMat = new MeshStandardMaterial({
+  }));
+  const classicRiderRoofMat = applyDraftGaitShader(new MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
     roughness: 0.82,
     metalness: 0.02,
-  });
+  }));
   const loads = new Map<Freight,InstancedMesh>();
   const loadMatrix = new Matrix4();
   // The imperial wagon has an exposed rear chest. Smaller Roman carts already
@@ -1592,6 +1603,9 @@ interface LeveledCartPool {
     const asset = leveledCartSet.get(lvl);
     const rc = romanConvoys[lvl - 1]!;
     // Boot directly with Classic Roman convoy meshes (zero Steampunk steam-locomotive flash before first setRoadAppearance!).
+    const bodyGait = new InstancedBufferAttribute(new Float32Array(MAX_CARTS * 2), 2);
+    bodyGait.setUsage(DynamicDrawUsage);
+    rc.body.setAttribute("aGait", bodyGait);
     const body = new InstancedMesh(rc.body, classicCartBodyMat, MAX_CARTS);
     body.name = `LeveledCartL${lvl}Body`;
     body.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -1639,14 +1653,15 @@ interface LeveledCartPool {
       metal,
       mount: initMount,
       emissive,
+      gait: bodyGait,
       steampunkBody: asset.body,
       steampunkMetal: asset.metal,
       steampunkMount: stMount,
     });
   }
 
-  // 1-draw-call distance-synced spinning spoked wheels across ALL visible leveled carts!
-  const MAX_WHEEL_SPOKES = MAX_CARTS * 8;
+  // 1-draw-call distance-synced spinning spoked wheels across ALL visible leveled carts AND racing chariots!
+  const MAX_WHEEL_SPOKES = MAX_CARTS * 8 + 4 * 2;
   const wheelSpokeGeo = makeWheel();
   const wheelSpokeMat = new MeshStandardMaterial({
     vertexColors: true,
@@ -1713,10 +1728,20 @@ interface LeveledCartPool {
 
   // Horseback Gift Courier Pool (`walkerHorseRider` — fast mounted peer-to-peer gift riders tinted per sender + fluttering pennant!)
   const riderBundle = assetsAny?.walkerHorseRider ?? assets?.agentMeeple;
-  let giftRiderPool: { body: InstancedMesh; roof: InstancedMesh | null; isDedicated: boolean } | null = null;
+  let giftRiderPool: { body: InstancedMesh; roof: InstancedMesh | null; gait: InstancedBufferAttribute; isDedicated: boolean } | null = null;
   if (riderBundle) {
+    const riderGait = new InstancedBufferAttribute(new Float32Array(MAX_GIFT_RIDERS * 2), 2);
+    riderGait.setUsage(DynamicDrawUsage);
+    if (!riderBundle.body.getAttribute("limb")) {
+      riderBundle.body.setAttribute("limb", new BufferAttribute(new Float32Array(riderBundle.body.getAttribute("position").count), 1));
+    }
+    riderBundle.body.setAttribute("aGait", riderGait);
     const rBody = new InstancedMesh(riderBundle.body, classicCartBodyMat, MAX_GIFT_RIDERS);
-    if(assetsAny?.walkerHorseRider)distantModel(rBody,makeDistantCourier());
+    if (assetsAny?.walkerHorseRider) {
+      const distantCourierGeo = makeDistantCourier();
+      distantCourierGeo.setAttribute("aGait", riderGait);
+      distantModel(rBody, distantCourierGeo);
+    }
     rBody.name="LeveledCart · courier";
     rBody.instanceMatrix.setUsage(DynamicDrawUsage);
     rBody.castShadow = false;
@@ -1730,6 +1755,10 @@ interface LeveledCartPool {
     group.add(rBody);
     let rRoof: InstancedMesh | null = null;
     if (riderBundle.roof) {
+      if (!riderBundle.roof.getAttribute("limb")) {
+        riderBundle.roof.setAttribute("limb", new BufferAttribute(new Float32Array(riderBundle.roof.getAttribute("position").count), 1));
+      }
+      riderBundle.roof.setAttribute("aGait", riderGait);
       rRoof = new InstancedMesh(riderBundle.roof, classicRiderRoofMat, MAX_GIFT_RIDERS);
       rRoof.name="LeveledCart · pennant";
       rRoof.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -1740,7 +1769,7 @@ interface LeveledCartPool {
       rRoof.frustumCulled = false;
       group.add(rRoof);
     }
-    giftRiderPool = { body: rBody, roof: rRoof, isDedicated: Boolean(assetsAny?.walkerHorseRider) };
+    giftRiderPool = { body: rBody, roof: rRoof, gait: riderGait, isDedicated: Boolean(assetsAny?.walkerHorseRider) };
   }
 
   // Fluttering silk courier pennant pool (1 draw call tinted per sender agent!)
@@ -2014,7 +2043,10 @@ interface LeveledCartPool {
   }
   // Set E R2 (#952): 2-Wheeled Racing Chariot circling Hippodrome (if unlocked) or Citadel Forum!
   const MAX_CHARIOTS = 4;
-  const romanChariot = buildRomanChariot();
+  const romanChariot = buildRomanChariot("rolling");
+  const chariotGait = new InstancedBufferAttribute(new Float32Array(MAX_CHARIOTS * 2), 2);
+  chariotGait.setUsage(DynamicDrawUsage);
+  romanChariot.body.setAttribute("aGait", chariotGait);
   const chariotBodyMesh = new InstancedMesh(romanChariot.body, classicCartBodyMat, MAX_CHARIOTS);
   chariotBodyMesh.name = "RomanRacingChariotsBody";
   chariotBodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -2422,6 +2454,13 @@ interface LeveledCartPool {
   let selectedCartId: string | null = null;
   let simClock = 0;
   let currentAltitude = 140;
+  /** The camera is in a wide overview of the city, where the corridors of Trade draw a little bolder. */
+  let tradeOverview = false;
+  /**
+   * The altitude that softens background corridors. In Trade every corridor is the subject, so they keep two thirds of
+   * their color at any height (the renderer greys them by up to 42% above 360 units, here by at most 33%).
+   */
+  const declutterAltitude = (altitude: number) => (conduitView === "trade" ? Math.min(altitude, TRADE_DECLUTTER_CEILING) : altitude);
   let lastWalkerMaskKey = "";
   let analysisHideTraffic = false;
   let lastVisVehicles: boolean | null = null;
@@ -4637,6 +4676,10 @@ interface LeveledCartPool {
       }
       pool.body.setColorAt(idx, _convoyBodyCol);
       pool.metal.setColorAt(idx, _convoyMetalCol);
+      if (classic) {
+        const gaitFreq = c.cartLevel <= 6 ? 2.4 : 3.0;
+        pool.gait.setXY(idx, c.distTraveled * gaitFreq + c.runtimeId * 1.7, moveWeight);
+      }
       if (!classic && convoySpec.escortLantern && showLanterns && lanternIdx < MAX_CARTS) {
         const lamp = convoyLights[lvlIdx] ?? _fallbackLampOffset;
         const pulse = sc * convoySpec.lanternScale * (0.94 + 0.08 * Math.sin(simClock * 2.8 + c.runtimeId * 1.3));
@@ -4735,6 +4778,32 @@ interface LeveledCartPool {
     }
 
     const classicNow = isClassicStyle();
+    // Append distance-synced spinning spoked wheels for visible 2-wheeled Racing Chariots!
+    if (showWheels && classicNow && chariotBodyMesh.visible && chariotStates.length > 0 && romanChariot.wheelAxles.length > 0) {
+      const chSc = 0.95;
+      const ax = romanChariot.wheelAxles[0]!;
+      const spRad = ax.radius * chSc;
+      const spThick = (ax.thick + 0.044) * chSc;
+      const ts = chariotTrackSite;
+      const avgR = ts ? (ts.rx + ts.rz) * 0.5 : 1;
+      const chDist = monumentClockSec * 0.42 * avgR;
+      for (let ci = 0; ci < chariotStates.length && wheelIdx + 1 < MAX_WHEEL_SPOKES; ci++) {
+        const ch = chariotStates[ci]!;
+        if (!ch.visible) continue;
+        const spinRad = (chDist + ci * 1.7) / spRad;
+        _wheelSpinQuat.setFromAxisAngle(_cartXAxis, spinRad);
+        _wheelQuat.setFromAxisAngle(_up, ch.yaw).multiply(_wheelSpinQuat);
+        for (const side of [-1, 1] as const) {
+          _wheelOffset.set(side * ax.halfTrack * chSc, 0, ax.z * chSc).applyAxisAngle(_up, ch.yaw);
+          _pos.set(ch.x + _wheelOffset.x, ch.y + spRad, ch.z + _wheelOffset.z);
+          _scale.set(spThick, spRad, spRad);
+          _mat4.compose(_pos, _wheelQuat, _scale);
+          wheelSpokeMesh.setMatrixAt(wheelIdx, _mat4);
+          wheelSpokeMesh.setColorAt(wheelIdx, _white);
+          wheelIdx++;
+        }
+      }
+    }
     for(const load of loads.values()){
       load.visible = vehiclesVisible() && load.count > 0;
       if (load.visible) load.instanceMatrix.needsUpdate=true;
@@ -4778,6 +4847,7 @@ interface LeveledCartPool {
       if (cnt > 0 || prevCnt > 0) {
         pool.body.instanceMatrix.needsUpdate = true;
         pool.metal.instanceMatrix.needsUpdate = true;
+        if (classicNow) pool.gait.needsUpdate = true;
         if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
         if (pool.metal.instanceColor) pool.metal.instanceColor.needsUpdate = true;
         if (pool.emissive) {
@@ -4826,6 +4896,7 @@ interface LeveledCartPool {
       _mat4.compose(_pos, _quat, _scale);
 
       giftRiderPool.body.setMatrixAt(cnt, _mat4);
+      giftRiderPool.gait.setXY(cnt, r.distTraveled * 3.2 + r.runtimeId * 1.9, moveWeight);
       if (giftRiderPool.roof) {
         giftRiderPool.roof.setMatrixAt(cnt, _mat4);
         if (updateRoofColors) {
@@ -4864,6 +4935,7 @@ interface LeveledCartPool {
     giftRiderPool.body.visible = showRiderVehicles && cnt > 0;
     if (cnt > 0 || prevCnt > 0) {
       giftRiderPool.body.instanceMatrix.needsUpdate = true;
+      giftRiderPool.gait.needsUpdate = true;
     }
     if (giftRiderPool.roof) {
       giftRiderPool.roof.count = cnt;
@@ -4946,11 +5018,14 @@ interface LeveledCartPool {
         _mat4.compose(_pos, _quat, _scale);
         chariotBodyMesh.setMatrixAt(cCnt, _mat4);
         chariotMetalMesh.setMatrixAt(cCnt, _mat4);
+        const chDist = monumentClockSec * 0.42 * ((ts.rx + ts.rz) * 0.5);
+        chariotGait.setXY(cCnt, chDist * 2.8 + ci * 1.7, 1.0);
         chariotStates.push({ id: `chariot-${ci}`, x: wx, y: wy, z: wz, yaw, siteName: ts.name, visible: true });
         cCnt++;
       }
       chariotBodyMesh.instanceMatrix.needsUpdate = true;
       chariotMetalMesh.instanceMatrix.needsUpdate = true;
+      chariotGait.needsUpdate = true;
     }
     chariotBodyMesh.count = cCnt;
     chariotMetalMesh.count = cCnt;
@@ -6458,7 +6533,7 @@ interface LeveledCartPool {
       }
       const computedPipes = tradePipelines.rebuild(graph, policyTradeInputs, roadElevationAt);
       tradePipelines.setFocusFilter?.(null);
-      tradePipelines.setOverviewDeclutter?.(currentAltitude);
+      tradePipelines.setOverviewDeclutter?.(declutterAltitude(currentAltitude));
       for (let i = 0; i < computedPipes.length; i++) {
         const pipe = computedPipes[i]!;
         const meta = policyTradeMeta.get(pipe.id);
@@ -6613,7 +6688,8 @@ interface LeveledCartPool {
       signalBerthBollardMesh.visible = showSigMeshes && signalBerthBollardMesh.count > 0;
       signalSquarePacketMesh.visible = showSigMeshes && signalSquarePacketMesh.count > 0;
     } else {
-      tradePipelines.setFlowOpacity?.(conduitView === "trade" ? 0.20 : 1);
+      // Trade is about these corridors, so each good keeps its full color on its road.
+      tradePipelines.setFlowOpacity?.(1);
       vectorSegMat.opacity = 0.84;
       vectorArrowMat.opacity = 0.96;
     }
@@ -6640,8 +6716,9 @@ interface LeveledCartPool {
       syncGiftRiderMeshes();
       syncContactShadows();
     }
-    // Only the rendered strip narrows. Pipeline pick geometry keeps its full road tolerance.
-    tradePipelines.setWidthScale?.(view === "trade" ? 0.52 : activeRenderTier === "cinema_4k" ? 2 : 1);
+    // Only the rendered strip narrows. Pipeline pick geometry keeps its full road tolerance. From a wide overview the
+    // corridors of Trade widen by 15%, so the color of every good still reads across a whole city of twenty agents.
+    tradePipelines.setWidthScale?.(view === "trade" ? 0.8 * (tradeOverview ? TRADE_OVERVIEW_WIDTH : 1) : activeRenderTier === "cinema_4k" ? 2 : 1);
     const segs: OverlaySegment[] = [];
     const arrows: OverlayArrow[] = [];
     animatedArrowTracks.length = 0;
@@ -6943,7 +7020,7 @@ interface LeveledCartPool {
       const computedPipes = tradePipelines.rebuild(cachedGraph, tradeInputs, roadElevationAt);
       const focusSeat = activeFollowFocusSeat ?? state.selectedSeat ?? null;
       tradePipelines.setFocusFilter?.(focusSeat ? { seat: focusSeat } : null);
-      tradePipelines.setOverviewDeclutter?.(currentAltitude);
+      tradePipelines.setOverviewDeclutter?.(declutterAltitude(currentAltitude));
       for (let i = 0; i < computedPipes.length; i++) {
         const pipe = computedPipes[i]!;
         const meta = tradeMetaById.get(pipe.id);
@@ -7119,7 +7196,13 @@ interface LeveledCartPool {
     const walkerCullAlt = 112;
     const prevShowWalkers = currentAltitude < walkerCullAlt;
     currentAltitude = altitude;
-    tradePipelines.setOverviewDeclutter?.(altitude);
+    tradePipelines.setOverviewDeclutter?.(declutterAltitude(altitude));
+    // The overview width of Trade switches with a margin, so a camera resting at the threshold never rebuilds each frame.
+    const overview = tradeOverview ? altitude > TRADE_OVERVIEW_OFF : altitude >= TRADE_OVERVIEW_ON;
+    if (overview !== tradeOverview) {
+      tradeOverview = overview;
+      if (conduitView === "trade" && lastOverlayState) updateOverlay(lastOverlayState, conduitView);
+    }
     // Keep unified local/junction streets cohesive under boxy silhouette buildings through Region zoom (`< 340u`),
     // dropping only sub-pixel 3D curbs & dirt lanes above `165u`, keeping gleaming brass rails visible to `235u`, and switching to connected `macroRoads` at `>= 340u`!
     const useMacroRoads = altitude >= 340;

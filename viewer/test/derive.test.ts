@@ -2036,7 +2036,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     });
     const archInvalid = resolveArchiveRunDisplay(astraCatalog, direct401);
     expect(archInvalid.isValid).toBe(false);
-    expect(archInvalid.scoreText).toBe("—");
+    expect(archInvalid.scoreText).toBe("…");
     expect(archInvalid.badgeLabel).toBe("Invalid");
 
     const raw525: Record<string, number> = {};
@@ -2159,7 +2159,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const failedMap = new Map([[astraRun.name, "HTTP 500 loading continuation"]]);
     const archFailed = resolveArchiveRunDisplay(astraRun, null, failedMap.get(astraRun.name));
     expect(archFailed.loadFailed).toBe(true);
-    expect(archFailed.scoreText).toBe("—");
+    expect(archFailed.scoreText).toBe("…");
     expect(archFailed.badgeLabel).toBe("Load failed");
     const fig3Failed = computeFig3RegimeData([astraRun], undefined, failedMap);
     expect(fig3Failed.plotted).toHaveLength(0);
@@ -2188,7 +2188,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     });
     expect(provUnverifiedD68).toContain("Observed Day 68 Score: 614,498");
     expect(provUnverifiedD68).toContain(`Afterlife D400: ${b1.lastScore.toLocaleString("en-US")} (Near-Linear)`);
-    expect(provUnverifiedD68).toContain("(Day 100 baseline unverified — catalog unavailable)");
+    expect(provUnverifiedD68).toContain("(Day 100 baseline unverified · catalog unavailable)");
     expect(provUnverifiedD68).not.toContain("Invalid");
   });
 
@@ -2405,8 +2405,8 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const missInfo: UnavailableContinuationInfo = { kind: "missing", message: "HTTP 404" };
 
     for (const [info, expCode, expBadge, expFig3Badge, expProv] of [
-      [errInfo, "load_error", "Load failed", "Load failed", "Afterlife: Unavailable (Load failed — endpoint withheld)"],
-      [missInfo, "missing_artifact", "Missing", "Missing (404)", "Afterlife: Missing (HTTP 404 — endpoint withheld)"],
+      [errInfo, "load_error", "Load failed", "Load failed", "Afterlife: Unavailable (Load failed · endpoint withheld)"],
+      [missInfo, "missing_artifact", "Missing", "Missing (404)", "Afterlife: Missing (HTTP 404 · endpoint withheld)"],
     ] as const) {
       const failMap = new Map<string, UnavailableContinuationInfo>([[astra519.name, info]]);
       const pub = resolvePublishedContinuationSummary(astra519, null, info);
@@ -2416,7 +2416,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
 
       const arch = resolveArchiveRunDisplay(astra519, null, info);
       expect(arch.score).toBeNull();
-      expect(arch.scoreText).toBe("—");
+      expect(arch.scoreText).toBe("…");
       expect(arch.badgeLabel).toBe(expBadge);
 
       const fig3 = computeFig3RegimeData([astra519], undefined, failMap);
@@ -2641,7 +2641,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       failedMapAfterSwitch.get(astraN3Run.name),
     );
     expect(archN3AfterSwitch.loadFailed).toBe(true);
-    expect(archN3AfterSwitch.scoreText).toBe("—");
+    expect(archN3AfterSwitch.scoreText).toBe("…");
     expect(archN3AfterSwitch.badgeLabel).toBe("Missing");
 
     const fig3AfterSwitch = computeFig3RegimeData([astraN3Run, astraN20Run], loadedMapAfterSwitch, failedMapAfterSwitch);
@@ -2673,7 +2673,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       afterlifeSeries: loadedMapAfterSwitch.get(astraN3Run.name) ?? null,
       afterlifeUnavailable: failedMapAfterSwitch.get(astraN3Run.name) ?? null,
     });
-    expect(provN3AfterSwitch).toContain("Afterlife: Missing (HTTP 404 — endpoint withheld)");
+    expect(provN3AfterSwitch).toContain("Afterlife: Missing (HTTP 404 · endpoint withheld)");
     expect(provN3AfterSwitch).not.toContain("224,058,891");
 
     // Step C: Retry succeeds (`status === "ok"`) -> clears persisted failure and restores 224M Accelerating!
@@ -3204,12 +3204,12 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
   it("Timeline playback speeds scale strictly across 1x/2x/4x/8x and runsCatalogSignature prevents spurious poll resets", () => {
     const rate = (spec: { ms: number; step: number }) => (spec.step * 1000) / spec.ms;
 
-    // Act I (100-day run): strictly monotonic ~1 -> ~2 -> ~4 -> ~8+ days/sec
+    // Act I (100-day run): a calm 8 seconds for each day at 1x, then strictly faster up to a timelapse at 8x
     const a1 = act1PlaybackStepSpec(1, 100);
     const a2 = act1PlaybackStepSpec(2, 100);
     const a4 = act1PlaybackStepSpec(4, 100);
     const a8 = act1PlaybackStepSpec(8, 100);
-    expect(rate(a1)).toBeCloseTo(1.0, 2);
+    expect(rate(a1)).toBeCloseTo(1 / 8, 5);
     expect(rate(a2)).toBeGreaterThan(rate(a1) * 1.8);
     expect(rate(a4)).toBeGreaterThan(rate(a2) * 1.8);
     expect(rate(a8)).toBeGreaterThan(rate(a4) * 1.9);

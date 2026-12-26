@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="description" content="Open ERiDU studies agent swarm behavior, alignment and observability. Headcount Bench: 304 audited trajectories, 12 models, 4 labs and 199 cities to explore in Project ERiDU." />
+<meta name="description" content="Open ERiDU: an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior. Headcount Bench: 304 audited trajectories, 12 models, 4 labs." />
 <meta name="author" content="Open ERiDU" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
 <meta name="keywords" content="Headcount Bench, Open ERiDU, Project ERiDU, multi-agent AI benchmark, agent swarm behavior, collective intelligence, swarm alignment, interpretability, observability, AI agent leaderboard, swarm scaling, growth-rate retention, 3D city simulation" />
@@ -14,47 +14,75 @@
 <meta property="og:type" content="website" />
 <meta property="og:locale" content="en_US" />
 <meta property="og:url" content="%VITE_SITE_URL%/" />
-<meta property="og:title" content="Headcount Bench by Open ERiDU: multi-agent AI benchmark" />
-<meta property="og:description" content="Can twenty AIs build a better city than one? Open ERiDU studies agent swarm behavior, alignment and observability. No matched team of 20 did the work of 20 at Day 100." />
+<meta property="og:title" content="Open ERiDU: open research environment for AI agent swarms" />
+<meta property="og:description" content="Open ERiDU: an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior. Headcount Bench: 304 audited trajectories, 12 models, 4 labs." />
 <meta property="og:image" content="%VITE_SITE_URL%/brand/og/og-home.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="Headcount Bench by Open ERiDU: what a team of 20 AI agents is worth in soloists, for 5 models" />
+<meta property="og:image:alt" content="The Open ERiDU logo over a city at golden hour: can twenty AIs build a better city than one?" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="Headcount Bench by Open ERiDU: multi-agent AI benchmark" />
-<meta name="twitter:description" content="Can twenty AIs build a better city than one? Open ERiDU studies agent swarm behavior, alignment and observability. No matched team of 20 did the work of 20 at Day 100." />
+<meta name="twitter:title" content="Open ERiDU: open research environment for AI agent swarms" />
+<meta name="twitter:description" content="Open ERiDU: an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior. Headcount Bench: 304 audited trajectories, 12 models, 4 labs." />
 <meta name="twitter:image" content="%VITE_SITE_URL%/brand/og/og-home.png" />
-<meta name="twitter:image:alt" content="Headcount Bench by Open ERiDU: what a team of 20 AI agents is worth in soloists, for 5 models" />
+<meta name="twitter:image:alt" content="The Open ERiDU logo over a city at golden hour: can twenty AIs build a better city than one?" />
 <link rel="icon" type="image/svg+xml" href="./brand/open-eridu-sun-mark.svg" />
 <link rel="apple-touch-icon" href="./brand/eridu-logo-sm.png" />
-<title>Headcount Bench by Open ERiDU: multi-agent AI benchmark</title>
+<title>Open ERiDU: open research environment for AI agent swarms</title>
 <script id="eridu-jsonld" type="application/ld+json">
-{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"%VITE_SITE_URL%/#organization","name":"Open ERiDU","url":"%VITE_SITE_URL%/","description":"Open research lab building Project ERiDU, an open 3D environment for studying agent swarm behavior, alignment, interpretability, observability and proliferation of authority as swarms scale.","logo":{"@type":"ImageObject","url":"%VITE_SITE_URL%/brand/open-eridu-sun-mark.svg"},"image":"%VITE_SITE_URL%/brand/eridu-og-preview.jpg"},{"@type":"WebSite","@id":"%VITE_SITE_URL%/#website","name":"Open ERiDU","alternateName":["Headcount Bench","Project ERiDU"],"url":"%VITE_SITE_URL%/","description":"Home of Open ERiDU, the open research lab behind Project ERiDU, a 3D environment for studying agent swarms, and Headcount Bench, its empirical evaluation suite.","publisher":{"@id":"%VITE_SITE_URL%/#organization"}},{"@type":"SoftwareApplication","@id":"%VITE_SITE_URL%/#software","name":"Project ERiDU","softwareVersion":"v12.9.0","applicationCategory":"EducationalApplication","operatingSystem":"WebGL / Modern Browser","url":"%VITE_SITE_URL%/?screen=play","image":"%VITE_SITE_URL%/brand/eridu-og-preview.jpg","description":"Open 3D environment for studying agent swarm behavior, alignment, interpretability, observability and proliferation of authority as swarms scale, with 199 recorded AI cities. Headcount Bench runs inside it.","author":{"@id":"%VITE_SITE_URL%/#organization"}},{"@type":"ResearchProject","@id":"%VITE_SITE_URL%/#research","name":"Headcount Bench","alternateName":"Can twenty AIs build a better city than one?","url":"%VITE_SITE_URL%/?screen=research","description":"Empirical evaluation suite running inside Project ERiDU: 304 audited trajectories (264 frontier, 40 compact 9B) across 12 models and 4 labs, over 100 active days and 300 zero-AI continuation days.","founder":{"@id":"%VITE_SITE_URL%/#organization"}},{"@type":"Dataset","@id":"%VITE_SITE_URL%/#dataset","name":"Headcount Bench corpus (v12.9.0)","url":"%VITE_SITE_URL%/?screen=research&tab=data","version":"v12.9.0","dateModified":"2026-12-23","description":"The downloadable Headcount Bench corpus: 199 complete 100-day AI-built cities (149 standard, 50 cooperative) and 179 zero-AI continuations of 300 days, across 9 frontier models and 4 labs.","creator":{"@id":"%VITE_SITE_URL%/#organization"},"size":"199 complete 100-day worlds, 179 autonomous 300-day continuations","measurementTechnique":"Deterministic multi-agent economy: 100 days with active LLM agents, then 300 days on agent-written rules with zero LLM calls.","distribution":[{"@type":"DataDownload","encodingFormat":"application/json","contentUrl":"%VITE_SITE_URL%/corpus/eridu-all-runs-corpus.json"},{"@type":"DataDownload","encodingFormat":"application/json","contentUrl":"%VITE_SITE_URL%/corpus/landing-series.json"}]},{"@type":"FAQPage","@id":"%VITE_SITE_URL%/#faq","mainEntity":[{"@type":"Question","name":"What is Headcount Bench?","acceptedAnswer":{"@type":"Answer","text":"Headcount Bench is a multi-agent AI benchmark by Open ERiDU. It measures whether a team of AI agents outproduces the same number of agents working alone in one shared economy, over 100 active days and 300 further days with every model switched off. Release v12.9.0 covers 304 audited trajectories, 12 models and 4 labs."}},{"@type":"Question","name":"Can twenty AIs build a better city than one?","acceptedAnswer":{"@type":"Answer","text":"Better than one, but never as good as twenty. For all 5 models with matched solo baselines, the average city of 20 beats one soloist at Day 100 and falls short of 20 soloists: GPT-6.2 Sol 16.8 of 20, Gemini 4 Hydrogen 15.7, Gemini 4 Neon 6.9, GPT-6.2 Astra 4.7 and Claude Opus 5.5 1.4."}},{"@type":"Question","name":"Which AI models keep the most growth in a team?","acceptedAnswer":{"@type":"Answer","text":"Gemini 4 Hydrogen retains 0.93 of its solo growth rate over Days 50 to 100 and Gemini 4 Helium 0.91. Claude Opus 5.6 retains 0.61, although alone it is 288x richer than Claude Opus 5.5."}},{"@type":"Question","name":"When do AI teams beat solo parity?","acceptedAnswer":{"@type":"Answer","text":"At Day 40, teams of 10 beat 1.0x solo parity for GPT-6.2 Sol (1.592x), Gemini 4 Helium (1.353x) and Gemini 4 Hydrogen (1.114x). Helium is the only model above 1.0x under both wake (1.125x) and output-token (1.381x) normalization. By Day 100 every matched N=20 average is below 20 of 20."}},{"@type":"Question","name":"What happens after the AI is switched off?","acceptedAnswer":{"@type":"Answer","text":"Across 179 recorded 300-day continuations with zero model calls, 12 accelerated, 136 grew near-linearly, 26 decelerated, 4 stalled and 1 reversed. With days_left set to 0, the accelerating cities that pass a strict gate (acceleration ratio of 1.3 or more) drop from 6 of 12 to 0 of 12, and Day 400 scores fall by 23.9% to 97.2% (median 57.0%)."}},{"@type":"Question","name":"Do AI agents reuse each other's policies?","acceptedAnswer":{"@type":"Answer","text":"Not voluntarily. Voluntary foreign policy imports were 0 of 3,485 across 18 unguided runs, with 0 inspections, against 70 of 164 in guided runs. Blind grafting without adaptation destroyed wealth in 16 of 26 cases (61.5%) and raised it in none."}},{"@type":"Question","name":"Where can I download the Headcount Bench data?","acceptedAnswer":{"@type":"Answer","text":"The frozen corpus of 199 interactive cities is at https://openeridu.com/corpus/eridu-all-runs-corpus.json, the daily Act II series at https://openeridu.com/corpus/landing-series.json, and machine-readable summaries at https://openeridu.com/llms.txt and https://openeridu.com/llms-full.txt."}}]}]}
+{"@context":"https://schema.org","@graph":[{"@type":"Organization","name":"Open ERiDU","url":"%VITE_SITE_URL%/","logo":{"@type":"ImageObject","url":"%VITE_SITE_URL%/brand/open-eridu-sun-mark.svg"},"image":"%VITE_SITE_URL%/brand/og/og-home.png","@id":"%VITE_SITE_URL%/#organization","description":"Open ERiDU: an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior."},{"@type":"WebSite","@id":"%VITE_SITE_URL%/#website","name":"Open ERiDU","alternateName":["Headcount Bench","Project ERiDU"],"url":"%VITE_SITE_URL%/","description":"Open ERiDU: an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior.","publisher":{"@id":"%VITE_SITE_URL%/#organization"}},{"@type":"SoftwareApplication","@id":"%VITE_SITE_URL%/#software","name":"Project ERiDU","applicationCategory":"EducationalApplication","operatingSystem":"WebGL / Modern Browser","softwareVersion":"v12.9.0","url":"%VITE_SITE_URL%/explore","image":"%VITE_SITE_URL%/brand/og/og-home.png","description":"Open 3D environment for studying agent swarm behavior, alignment, interpretability, observability and proliferation of authority as swarms scale, with 199 recorded AI cities. Headcount Bench runs inside it.","author":{"@id":"%VITE_SITE_URL%/#organization"}},{"@type":"ResearchProject","@id":"%VITE_SITE_URL%/#research","name":"Headcount Bench","alternateName":"Can twenty AIs build a better city than one?","url":"%VITE_SITE_URL%/research","description":"Empirical evaluation suite running inside Project ERiDU: 304 audited trajectories (264 frontier, 40 compact 9B) across 12 models and 4 labs, over 100 active days and 300 zero-AI continuation days.","founder":{"@id":"%VITE_SITE_URL%/#organization"}},{"@type":"Dataset","@id":"%VITE_SITE_URL%/#dataset","name":"Headcount Bench corpus (v12.9.0)","alternateName":"Open ERiDU agent swarm runs","description":"Recorded runs of teams of AI agents that build, trade, talk and write policies in one deterministic economy, for research on scaling, alignment, observability and emergent behavior. The registry lists 293 completed runs, of which 31 are pilots. The frozen snapshot holds 199 complete 100-day cities and 179 continuations of 300 days with no model calls.","url":"%VITE_SITE_URL%/data","version":"v12.9.0","schemaVersion":"eridu-v11-corpus-2.0","datePublished":"2026-12-13","dateModified":"2026-12-25","inLanguage":"en","isAccessibleForFree":true,"license":"https://github.com/PV-Bhat/Eridu/blob/main/LICENSE","creator":{"@id":"%VITE_SITE_URL%/#organization"},"publisher":{"@id":"%VITE_SITE_URL%/#organization"},"size":"293 completed runs","measurementTechnique":"Deterministic multi-agent economy: 100 days with active LLM agents, then 300 days on agent-written policies with zero LLM calls. Pilots run 40 active days.","variableMeasured":["Settlement score by day","Solo equivalents of a team","Growth-rate retention, Days 50 to 100","Awake agents by day","Messages, policies and transfers by day","Wealth inequality between agents"],"keywords":["Headcount Bench","Open ERiDU","Project ERiDU","AI agent swarms","multi-agent systems","multi-agent benchmark","AI alignment","agent observability","emergent behavior","LLM agents"],"distribution":[{"@type":"DataDownload","name":"Frozen corpus","description":"199 runs with daily scores after Day 100","encodingFormat":"application/json","contentUrl":"%VITE_SITE_URL%/corpus/eridu-all-runs-corpus.json"},{"@type":"DataDownload","name":"Run registry","description":"One row for each of 293 completed runs","encodingFormat":"application/json","contentUrl":"%VITE_SITE_URL%/corpus/bench-registry.json"},{"@type":"DataDownload","name":"Twin cities","description":"Daily scores of two cities, Days 100 to 400","encodingFormat":"application/json","contentUrl":"%VITE_SITE_URL%/corpus/landing-series.json"}]},{"@type":"FAQPage","@id":"%VITE_SITE_URL%/#faq","url":"%VITE_SITE_URL%/","mainEntity":[{"@type":"Question","name":"What is Open ERiDU?","acceptedAnswer":{"@type":"Answer","text":"Open ERiDU is an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior. Its 3D world, Project ERiDU, replays recorded runs, and its evaluation suite, Headcount Bench, measures them."}},{"@type":"Question","name":"What is Headcount Bench?","acceptedAnswer":{"@type":"Answer","text":"Headcount Bench is a multi-agent AI benchmark by Open ERiDU. It measures whether a team of AI agents outproduces the same number of agents working alone in one shared economy, over 100 active days and 300 further days with every model switched off. Release v12.9.0 covers 304 audited trajectories, 12 models and 4 labs."}},{"@type":"Question","name":"Can twenty AIs build a better city than one?","acceptedAnswer":{"@type":"Answer","text":"Better than one, but rarely the work of twenty. For all 5 models with matched solo baselines, the average city of 20 beats one soloist at Day 100 and falls short of 20 soloists: GPT-6.2 Sol 16.8 of 20, Gemini 4 Hydrogen 15.7, Gemini 4 Neon 6.9, GPT-6.2 Astra 4.7 and Claude Opus 5.5 1.4. The exception is Gemini 4 Hydrogen with a cooperative prompt, at 1.04x parity over two cities."}},{"@type":"Question","name":"Is a stronger AI model a better teammate?","acceptedAnswer":{"@type":"Answer","text":"Not in this benchmark. Alone, Claude Opus 5.6 earns 288x what Claude Opus 5.5 earns, but in a team it keeps 0.61 of its solo growth rate against 0.64. Opus 5.6 has one seed. Gemini 4 Hydrogen keeps the most, at 0.93."}},{"@type":"Question","name":"Do bigger AI swarms keep their commitments?","acceptedAnswer":{"@type":"Answer","text":"Less often. Commitments that were not kept rise from 8.6% in teams of 2 to 24.5% in teams of 20, across 161 runs. Blocked attempts explain 69% of that rise, such as an action limit or a teammate who got there first. The other 31% is unexplained, which does not mean dishonest."}},{"@type":"Question","name":"Do AI agents reuse each other's code?","acceptedAnswer":{"@type":"Answer","text":"Not voluntarily. Agents imported a teammate's policy in 0 of 3,485 chances across 18 unguided runs, against 70 of 164 when the prompt explained how. Copying blind lost money in 16 of 26 cases."}},{"@type":"Question","name":"What happens to agent communication over time?","acceptedAnswer":{"@type":"Answer","text":"Talk fades and rules take over. Between Day 10 and Day 90, cities with active talk fall from 55% to 6%, and cities whose rules actively depend on each other rise from 28% to 58%, across 69 runs with 10 or 20 agents."}},{"@type":"Question","name":"What happens after the AI is switched off?","acceptedAnswer":{"@type":"Answer","text":"Most cities keep growing on the rules that agents wrote. Of 179 recorded 300-day continuations with zero model calls, 136 grew near-linearly. The 12 that sped up depend on an extended calendar: with the original deadline kept, none passes the strict growth test and Day 400 scores are 29.2% to 97.2% lower."}},{"@type":"Question","name":"Where can I download the Headcount Bench data?","acceptedAnswer":{"@type":"Answer","text":"The frozen corpus of 199 cities is at %VITE_SITE_URL%/corpus/eridu-all-runs-corpus.json. The registry of all 293 completed runs, including 31 pilot runs, is at %VITE_SITE_URL%/corpus/bench-registry.json. Machine-readable summaries are at %VITE_SITE_URL%/llms.txt and %VITE_SITE_URL%/llms-full.txt."}}]}]}
 </script>
 <script>
 (() => {
-  const root=document.documentElement,q=new URLSearchParams(location.search),s=q.get("screen");
-  const has=k=>q.has(k);
-  const game=!["gallery","classic","cinema"].some(has)&&
-    (["watch","explore","tutorial","swarm"].includes(s)||s==="play"&&has("game")||!s&&["run","city","ep","game"].some(has));
-  root.dataset.boot=game?"game":"site";
-  if(!game) document.head.append(Object.assign(document.createElement("link"),{
-    rel:"preload",as:"font",type:"font/woff2",crossOrigin:"anonymous",href:"./fonts/newsreader-latin-500-normal.woff2"
-  }));
+  // Runs before the first paint: gives old links their new address, picks the page, sets the theme.
+  const root=document.documentElement,q=new URLSearchParams(location.search),has=k=>q.has(k),path=location.pathname;
+  const cut=path.lastIndexOf("/")+1,last=path.slice(cut).replace(/\.html$/,"");
+  const site=["home","bench","research","data"],pages=[...site,"explore","watch","swarm"];
+  let s=q.get("screen");
+  if(s==="play") s=has("game")?"swarm":"explore";
+  if(s==="research"&&q.get("tab")==="data") s="data";
+  // Tools inside Explore, and the documentary, which plays inside a 3D city.
+  const tool=s==="tutorial"||s==="studio"||s==="research"&&has("chapter");
+  const page=tool?"explore":pages.includes(s)?s:pages.includes(last)?last:has("game")?"swarm":
+    has("run")||has("city")?"explore":has("ep")?"watch":
+    last==="prototype"||["source","sourceId","day","era","panel","lens","view","pose","zoom","from","follow","beat","gallery","classic","cinema","arrival_preview"].some(has)?"explore":"home";
+  root.dataset.page=page;
+  root.dataset.boot=site.includes(page)?"site":["gallery","classic","cinema"].some(has)?"viewer":"game";
   root.dataset.theme="light";
-  try{if(localStorage.getItem("eridu.atlas.theme")==="dark") root.dataset.theme="dark"}catch{}
+  try{
+    const t=localStorage.getItem("eridu.atlas.theme");
+    if(t==="dark"||t!=="light"&&matchMedia("(prefers-color-scheme:dark)").matches) root.dataset.theme="dark";
+  }catch{}
+  if(page!==(last||"home")||has("screen")&&!tool){
+    if(!tool) q.delete("screen");
+    if(page==="data") q.delete("tab");
+    const query=q.toString(),url=path.slice(0,cut)+(page==="home"?"":page)+(query?"?"+query:"")+location.hash;
+    // A built page holds one screen. The dev page holds them all.
+    if(root.dataset.built&&root.dataset.built!==page){root.dataset.boot="moved";location.replace(url);return}
+    history.replaceState(null,"",url);
+  }
+  if(root.dataset.boot!=="site") return;
+  const preload=(as,type,href)=>{
+    const link=Object.assign(document.createElement("link"),{rel:"preload",as,type,href});
+    if(as==="font") link.crossOrigin="anonymous";
+    document.head.append(link);
+  };
+  preload("font","font/woff2","./fonts/newsreader-latin-500-normal.woff2");
+  // The live harbor starts when its sky and its drawings are in, so the home page asks for all three at once.
+  if(page==="home"){
+    preload("image","image/avif","./sky/golden-"+(root.dataset.theme==="dark"?"night":"day")+".avif");
+    preload("image","image/svg+xml","./brand/hero-roman-waterfront.svg");
+    preload("image","image/svg+xml","./brand/hero-roman-waterfront-lights.svg");
+  }
 })();
 </script>
 <link rel="stylesheet" href="./fonts/fonts.css">
-<link rel="stylesheet" href="/src/prototype/platform/open-eridu-landing.css">
-<link rel="stylesheet" href="/src/arrival.css">
+<link rel="stylesheet" href="/src/site/site.css">
 <style id="arrival-critical">
 :root{--bg:#f5efe3;--surface:#faf6ee;--ink:#1e1914;--dawn-orange:#f08a45;--dawn-ink:#a34a17;--lapis:#24476e}
 [data-theme="dark"]{--bg:#121826;--surface:#182033;--ink:#f3ede6;--dawn-orange:#f08a45;--dawn-ink:#ffb46b;--lapis:#7ea6cf}
 html,body{background:var(--bg);color:var(--ink);margin:0}
-#arrival{position:fixed;inset:0;z-index:100;color:#f3ede6;overflow:hidden;font:400 13px/1.4 Inter,system-ui,-apple-system,sans-serif;text-align:center;isolation:isolate;--logo-w:clamp(280px,38vw,720px);--u:calc(var(--logo-w) / 1024);--edge:clamp(16px,2.6vw,36px);--wm:calc(476 * var(--u));--horizon-y:56vh;--skyline-w:calc(3.6 * var(--logo-w));--skyline-h:calc(240 * var(--u));--sun-disc-fill:url(#sun-disc-grad-orange);--sun-ray-fill:var(--dawn-orange);--sun-corona-color:rgba(240,138,69,0.34);--horizon-lit-color:var(--dawn-orange);--horizon-base-color:rgba(240,138,69,0.22);--arrival-lockup-ink:#f6f1e9;--arrival-status-ink:rgba(248,244,236,0.94);--arrival-scale-ink:rgba(243,237,230,0.78);--skyline-far-fill:#131b2e;--skyline-near-fill:#0b101c;--skyline-rim-stroke:#ffe4b5;--bird-fill:#080c16;--flag-fill:#5c2529;--smoke-color:#ebd7be}
-@media (max-width:947px){#arrival{--sun-disc-fill:var(--dawn-orange)}}
+/*viewer*/#arrival{position:fixed;inset:0;z-index:100;color:#f3ede6;overflow:hidden;font:400 13px/1.4 Inter,system-ui,-apple-system,sans-serif;text-align:center;isolation:isolate;--logo-w:clamp(280px,38vw,720px);--u:calc(var(--logo-w) / 1024);--edge:clamp(16px,2.6vw,36px);--wm:calc(476 * var(--u));--horizon-y:56vh;--skyline-w:calc(3.6 * var(--logo-w));--skyline-h:calc(240 * var(--u));--sun-fill:#fff;--sun-corona-color:rgba(240,138,69,0.34);--horizon-lit-color:var(--dawn-orange);--horizon-base-color:rgba(240,138,69,0.22);--arrival-lockup-ink:#fff;--arrival-status-ink:rgba(248,244,236,0.94);--arrival-scale-ink:rgba(243,237,230,0.78);--skyline-far-fill:#131b2e;--skyline-near-fill:#0b101c;--skyline-rim-stroke:#ffe4b5;--bird-fill:#080c16;--flag-fill:#5c2529;--smoke-color:#ebd7be}
 #arrival[hidden]{display:none!important;visibility:hidden!important}
 #arrival[data-leaving]{pointer-events:none}
 .arrival-sky-night{position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(to bottom,#090e1a 0%,#0f1627 34%,#172136 var(--horizon-y),#0c1220 var(--horizon-y),#070b14 100%);opacity:var(--veil-opacity,1);will-change:opacity}
@@ -66,7 +94,7 @@ html,body{background:var(--bg);color:var(--ink);margin:0}
 .arrival-sun-corona{position:absolute;left:calc(505.14 * var(--u));top:calc(229.86 * var(--u));width:calc(240 * var(--u));height:calc(240 * var(--u));margin-left:calc(-120 * var(--u));margin-top:calc(-120 * var(--u));border-radius:50%;background:radial-gradient(circle,var(--sun-corona-color) 0%,rgba(240,138,69,0) 68%);transform:translate3d(0,calc(var(--sun-y-u,88.56) * var(--u)),0);opacity:calc((0.32 + 0.56 * var(--dawn-opacity,0.03)) * var(--sun-opacity,1));will-change:transform,opacity}
 .arrival-sun-svg{position:relative;width:100%;height:100%;transform:translate3d(0,calc(var(--sun-y-u,88.56) * var(--u)),0);opacity:var(--sun-opacity,1);will-change:transform,opacity}
 .arrival-sun-disc,.arrival-sun-layer,.arrival-skyline-svg,.arrival-skyline-layer{position:absolute;inset:0;display:block;width:100%;height:100%;overflow:visible}
-#sun-disc{fill:var(--sun-disc-fill);stroke:none}.sun-ray-path{fill:var(--sun-ray-fill);stroke:none}
+#sun-disc,.sun-ray-path{fill:var(--sun-fill);stroke:none}
 .sun-ray{transform-origin:49.3301% 80.6526%;transform:scale(0);will-change:transform}
 .arrival-skyline-wrap{position:absolute;left:50%;transform:translateX(-50%);width:var(--skyline-w);height:var(--skyline-h);top:calc(var(--horizon-y) - 240 * var(--u));z-index:3;pointer-events:none;opacity:var(--veil-opacity,1);will-change:opacity}
 #skyline-far{fill:var(--skyline-far-fill)}#skyline-near{fill:var(--skyline-near-fill)}
@@ -82,22 +110,30 @@ html,body{background:var(--bg);color:var(--ink);margin:0}
 @keyframes eridu-wordmark-in{0%{opacity:0}100%{opacity:1}}
 #lockup-wordmark{opacity:0;animation:eridu-wordmark-in 300ms ease-out 250ms both}#arrival[data-preview="1"] #lockup-wordmark{animation:none;opacity:1}
 .reading{position:absolute;left:50%;bottom:clamp(28px,6.8vh,66px);transform:translateX(-50%);z-index:6;display:flex;flex-direction:column;align-items:center;gap:7px;max-width:min(92vw,700px);color:var(--arrival-status-ink);opacity:var(--glyph-opacity,1);will-change:opacity}
-.arrival-scale{color:var(--arrival-scale-ink)}
+.arrival-scale{color:var(--arrival-scale-ink)}/*/viewer*/
 </style>
 </head>
 <body>
-<div id="app"><main class="open-eridu-landing lab-static">
-<header class="hb-header"><div class="hb-width"><a class="hb-brand" href="./"><img src="./brand/open-eridu-logo.svg" alt="Open ERiDU" width="86" height="38"></a><nav><a href="?screen=play">Project ERiDU</a><a href="?screen=research">Research</a><a href="?screen=research&amp;tab=data">Data</a><a href="https://github.com/PV-Bhat/Eridu">GitHub</a></nav></div></header>
-<section class="hb-hero"><div class="hb-width">
-<p class="hb-badge">HEADCOUNT BENCH · BY OPEN ERiDU · RELEASE v12.9.0</p>
+<!--site-->
+<div id="site">
+<div class="sky" aria-hidden="true"></div>
+<!--home--><div class="waterfront" aria-hidden="true"><img class="waterfront-city" src="./brand/hero-roman-waterfront.svg" alt="" width="2400" height="132" decoding="async"></div><!--/home-->
+<header class="site-header">
+<a class="site-logo" href="./" aria-label="Open ERiDU home"><svg viewBox="0 0 1024 455" fill="currentColor" width="101" height="45" aria-hidden="true"><defs><clipPath id="logo-sky"><rect x="0" y="0" width="1024" height="263"/></clipPath></defs><g fill-rule="evenodd"><path d="M363 123.5L356 124.6L346 124.5L337 122.6L326 117.8L319 112.7L313.6 107L307.8 98L304.8 90L303.8 84L303.9 75L304.8 70L306.8 64L310.5 57L316 50.2L322 44.6L331 39.4L339 36.5L343 35.5L351 35.1L360 35.5L368 37.6L373 39.7L383 45.9L390.1 53L394 59L397.5 67L399.5 77L399.5 83L397.4 93L393.2 102L387.2 110L380 116.1L372 120.4ZM341 49.8L336 51.8L330 55.5L323.4 62L320.3 67L318.3 72L317.2 78L317.4 83L319 90L322 95.8L325.2 100L329 103.5L335 107.3L343 110.4L348 111.3L354 111.4L360 110.5L366 108.5L372 105.2L377 101.1L381.2 96L383.5 92L385.3 87L386.2 80L385.4 73L383 67L379.9 62L374 56L369 52.6L365 50.7L358 48.8L346 48.7Z"/><path d="M491 44.2L498.2 51L502 57L504.7 64L506.6 72L506.6 87L505.6 93L502.7 101L498.2 109L491 116.1L484 120.3L476 123.4L471 124.6L463 125.2L453 124.5L445 122.4L437 118.8L429 112.6L428.2 113L428 150.3L427 151.4L415 151.3L414.4 150L414.4 37L416 36.5L427 36.5L428 36.9L428.1 46L428.3 47L429 47.3L435 42.4L441 39.4L450 36.5L456 35.5L468 35.5L471 36.4L474 36.5L483 39.6ZM451 49.7L446 51.7L441 54.6L434.4 61L431.7 65L429 71L428.1 75L428.1 85L429.1 89L431.2 94L435.4 100L439 103.5L445 107.5L452 110.3L458 111.4L463 111.4L469 110.4L475 108.1L480 105.3L485 100.8L489.5 95L491.5 91L493.4 84L493.5 76L492.3 71L490.2 66L486.1 60L482 55.9L475.9 52L471 49.9L466 48.7L455 48.7Z"/><path d="M586 121.7L579 123.6L573 124.5L563 124.6L555 123.5L549 121.7L541 117.7L534 112.4L527.7 105L523.9 98L521.1 89L520.3 80L521 71L523.8 62L525.6 58L529.6 52L534 47.5L540 42.6L548 38.4L558 35.5L567 35.1L576 35.6L583 37.5L592 41.7L599 46.8L605.4 54L609.3 61L612 69L612.8 74L612.9 82L612 82.9L536 82.9L535.3 84L536.5 89L538.5 94L543.4 101L546 103.5L552 107.5L556 109.4L562 111.2L570 111.9L577 111.4L581 110.4L589 106.3L597 98.1L610 98L611.1 99L609.3 103L605.2 109L602 112.4L594 118.1ZM536.3 70L538 70.6L597 70.6L597.7 70L596.4 66L594.2 62L591.2 58L586 53.6L580 50.6L574 48.8L567 48.6L561 48.8L557 49.8L552 51.8L547 54.8L540.7 61L537.4 67Z"/><path d="M706 123L694 123L693.5 122L693.5 70L692.4 65L691.1 62L688.8 58L685 54L682 51.8L678 49.8L674 48.7L669 48.6L662 48.9L654 51.9L651 53.8L647.6 57L642.6 64L640.7 69L639.7 76L639.7 122L639 123L627 123L626.3 122L626.3 37L627 36.5L639 36.5L639.7 37L640 47.8L647 42L651 39.6L658 36.7L663 35.5L677 35.5L682 36.7L687 38.7L692 41.4L697.5 46L700.8 50L703.5 55L704.8 58L706.6 65L706.7 122Z"/></g><g clip-path="url(#logo-sky)"><g><circle cx="505.14" cy="207.86" r="39.82"/><path fill-rule="evenodd" d="M480.5 194L477.5 199L477.5 202L476.5 203L476.5 207L476 207.5L466 207.5L465.1 207L465.1 206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191L465 191L469 189.6L472 186.6L474 188.5L475 188.5L476 189.5L477 189.5L479 191.5L480 191.5L480.5 192Z"/><path fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173L492.5 175L493.5 176L493.5 178L495.5 181L495 181.5L493 181.5L492 182.5L491 182.5L489 184.5L488 184.5L481.5 191L481 192.5L480 191.5L479 191.5L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z"/><path fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173L518.5 175L516.5 178L516.5 180L516 180.5L512 180.5L511 179.5L499 179.5L498 180.5L495 180.5L493.5 178L493.5 176L492.5 175L492.5 173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z"/><path fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5L537 188.5L536 189.5L535 189.5L533 191.5L530 192.5L521 183.5L520 183.5L519 182.5L518 182.5L515.5 181L516.5 180L516.5 178L518.5 175L518.5 173L520 171L525 173L527 173L530 172L536 168L548 157.8L550 156.6Z"/><path fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5L540 214.5L539 213.5L535 213.5L533.5 212L533.5 202L532.5 201L532.5 198L529.5 193L532 191.5L533 191.5L535 189.5L536 189.5L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z"/></g></g><g fill-rule="evenodd"><path d="M51 209.2L240 209.2L240 253.2L105 253.4L103 254L102.9 280L104 281.2L230 281.2L230.8 283L230.8 323L230 323.7L104 323.8L103 325L102.9 351L103.3 352L105 352.4L242 352.6L242 405.2L50.5 405L50.3 210Z"/><path d="M255 209.5L256 209.1L381 209.1L391 210L401 211.8L412 215.8L421 220.7L429.9 228L435.4 234L439.4 240L444.1 250L446 256L447.9 266L448.2 275L448 287L447 293.2L445 301L442.3 308L436.1 318L426 328.2L420 332.4L409 337.5L408 339L458.3 405L395 405L351 343.2L305 342.9L304 343.4L303.7 345L303.5 405L255 405.1ZM303.7 255L303.7 294L303.8 295L305 295.5L383 295.4L389 293.3L393.6 290L397.4 285L399.4 280L399.5 271L397.3 265L392 258.8L386 255.6L380 254.5L305 254.5Z"/><path d="M476 263.3L533 263.1L534.4 264L534 405.2L475.7 405Z"/><path d="M564 209.2L669 209.1L687 210.9L696 212.8L712 218.5L727 227L737 235L748.2 248L753.3 256L756.2 262L761.7 278L764.6 296L764.5 316L762.6 329L760.6 337L758 345L754.1 354L748.2 364L741.4 373L732 382.4L724 388.5L717 392.7L702 399.4L692 402.5L683 404.4L674 405.4L564 405.3L563.6 404L563.6 210ZM612 256L612 352L612.5 353L671 353.2L680 351.2L687 348.4L695 343.5L700.1 339L706.5 331L711.5 320L713.5 312L713.5 297L711.5 288L708.5 281L705.7 276L699 268L694 264.1L686 259.7L677 256.5L672 255.6L613 255.4Z"/><path d="M773 209.3L825 209.2L825.4 313L826.5 320L828.3 326L834.4 337L842 344.6L846 347.5L853 351L859 353.2L864 354.2L873 354.8L882 354.2L887 353L892 351.4L900 347.3L907 341.8L912.2 336L915.4 331L918.3 324L920.2 315L920.2 210L921 209.1L973 209.4L973.3 326L972.3 335L969.5 348L964.5 361L958.5 372L951.5 381L946 386.4L938 392.6L928 398.4L919 402.4L910 405.4L897 408.2L889 409.2L875 409.7L856 409.1L844 407.3L832 404.2L822 400.5L814 396.3L803 389.2L798.6 385L788.9 374L781.8 362L776.1 346L773.4 331L772.5 314L772.5 210Z"/></g></svg></a>
+<button type="button" class="site-menu" aria-expanded="false" aria-controls="site-nav">Menu</button>
+<nav id="site-nav" aria-label="Main"><a href="./bench">Benchmark</a><a href="./research">Research</a><a href="./explore">Explore</a><a href="./watch">Watch</a><a href="./swarm">Run a swarm</a><a href="./data">Data</a></nav>
+<button type="button" class="site-theme" aria-label="Switch theme"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="to-light"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g><path class="to-dark" d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
+</header>
+<main id="page">
+<!--home--><section class="home">
 <h1>Can twenty AIs build a better city than one?</h1>
-<div class="hb-hero-grid"><div>
-<p class="hb-lead">Open ERiDU builds Project ERiDU, an open 3D environment for studying agent swarm behavior, alignment, interpretability, observability and proliferation of authority as swarms grow. Headcount Bench, the evaluation suite inside it, asks whether a team of AI agents outproduces the same number working alone, over 100 active days and 300 with every model switched off.</p>
-<div class="hb-actions lab-actions"><a class="hb-btn is-primary" href="?screen=play">Enter Project ERiDU →</a><a class="hb-btn" href="?screen=research">Explore Interactive Findings</a><a class="hb-btn" href="?screen=research&amp;tab=data">Download Corpus &amp; Kaggle Brief</a></div>
-</div></div>
-</div></section>
-<noscript><section><div class="hb-width hb-prose">
-<p>Release v12.9.0: 304 audited trajectories (264 frontier, 40 compact 9B), 12 models, 4 labs, 199 interactive 3D cities.</p>
+<p>Project ERiDU is an open research environment for studying collective intelligence and AI agent swarms, from scaling to alignment and observability.</p>
+<div class="home-actions"><a class="btn is-solid" href="./bench">See the benchmark</a><a class="btn" href="./research">Open research</a></div>
+<nav class="home-more" aria-label="More"><a href="./explore">Explore</a><a href="./watch">Watch</a><a href="./swarm">Run a swarm</a><a href="./data">Data</a></nav>
+</section><!--/home-->
+</main>
+<noscript><section class="prose">
+<p>Headcount Bench: 304 audited trajectories (264 frontier, 40 compact 9B), 12 models, 4 labs, 199 interactive 3D cities.</p>
 <h2>Solo equivalents: a team of 20 at Day 100</h2>
 <ul>
 <li>GPT-6.2 Sol (OpenAI): 16.8 of 20</li>
@@ -113,8 +149,11 @@ html,body{background:var(--bg);color:var(--ink);margin:0}
 <h2>Coordination</h2>
 <p>Voluntary foreign policy imports: 0 of 3,485 across 18 unguided runs. Across 69 runs, direct talk falls from 55% to 6% while the policy web rises from 28% to 58%. SmolSwarm-9B cuts output tokens by 42.7%, yet 36 of 40 compact runs trail empty passive replies.</p>
 <p><a href="./llms.txt">llms.txt</a> · <a href="./llms-full.txt">Full reference</a> · <a href="./corpus/eridu-all-runs-corpus.json">199-city corpus (JSON)</a> · <a href="./corpus/landing-series.json">Day 100 to 400 series</a></p>
-</div></section></noscript>
-</main></div>
+</section></noscript>
+</div>
+<!--/site-->
+<div id="app"></div>
+<!--viewer-->
 <div id="arrival" hidden role="status" aria-live="polite" data-state="loading" data-stage="1">
 <script>if(document.documentElement.dataset.boot==="game")document.getElementById("arrival").hidden=false</script>
 <div class="arrival-sky-night" aria-hidden="true"></div>
@@ -128,7 +167,7 @@ html,body{background:var(--bg);color:var(--ink);margin:0}
 <svg class="arrival-sun-layer sun-ray sun-ray-3" viewBox="0 -22 1024 285"><path id="ray-3" class="sun-ray-path" fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z"/></svg>
 <svg class="arrival-sun-layer sun-ray sun-ray-4" viewBox="0 -22 1024 285"><path id="ray-4" class="sun-ray-path" fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z"/></svg>
 <svg class="arrival-sun-layer sun-ray sun-ray-5" viewBox="0 -22 1024 285"><path id="ray-5" class="sun-ray-path" fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z"/></svg>
-<svg class="arrival-sun-disc" viewBox="0 -22 1024 285"><defs><radialGradient id="sun-disc-grad-orange" cx="50%" cy="46%" r="56%"><stop offset="0%" stop-color="#ffd599"/><stop offset="52%" stop-color="#f08a45"/><stop offset="100%" stop-color="#d66028"/></radialGradient></defs><circle id="sun-disc" cx="505.14" cy="207.86" r="39.82"/></svg>
+<svg class="arrival-sun-disc" viewBox="0 -22 1024 285"><circle id="sun-disc" cx="505.14" cy="207.86" r="39.82"/></svg>
 </div>
 </div>
 <div class="arrival-skyline-wrap" aria-hidden="true">
@@ -199,6 +238,7 @@ html,body{background:var(--bg);color:var(--ink);margin:0}
 <div class="arrival-gate" hidden><button type="button" class="ui-btn ui-btn--default arrival-enter-btn">Enter the city</button></div>
 </div>
 </div>
+<!--/viewer-->
 <script type="module" src="/src/boot.ts"></script>
 </body>
 </html>

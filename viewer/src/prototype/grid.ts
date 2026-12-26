@@ -2185,11 +2185,11 @@ export function findSeatRoadPath(
   const nodePath = findUnifiedRoadNodePath(graph, startRoadId, goalRoadId);
   if (nodePath.length === 0) return [];
 
-  // Start & end STRICTLY on road curb nodes (NEVER push `(node.x, node.z)` inside Guild Halls, Apex Ziggurats, Castle walls, or Harbor warehouse!)
+  // Start & end STRICTLY on road curb nodes (NEVER spur off-road into Guild Halls, Castle walls, Harbor piers, or quays!)
   const raw: Point2D[] = [];
   if (fromId === "harbor") {
     const hStart = graph.roadNodes[startRoadId];
-    if (hStart) raw.push({ x: hStart.x - 0.9, z: hStart.z });
+    if (hStart) raw.push({ x: hStart.x, z: hStart.z });
   }
 
   for (const nid of nodePath) {
@@ -2203,7 +2203,7 @@ export function findSeatRoadPath(
   if (toId === "harbor") {
     const hRoad = graph.roadNodes[goalRoadId];
     if (hRoad) {
-      const hx = hRoad.x - 0.9;
+      const hx = hRoad.x;
       const hz = hRoad.z;
       const last = raw[raw.length - 1];
       if (!last || Math.hypot(hx - last.x, hz - last.z) > 0.3) {

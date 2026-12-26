@@ -1,11 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { resolvePublicUrl } from "../run-adapter";
+import { resolvePublicUrl } from "../../public-url";
+import { DATA_FOOTNOTES, FLAGSHIP_FINDINGS } from "../research/findings-catalog";
 import {
   COORDINATION_EVIDENCE as evidence,
   HEADCOUNT_COLUMNS,
   HEADCOUNT_MODELS,
   HORIZON_CROSSOVER as horizon,
+  OVERSIGHT_EVIDENCE as oversight,
+  PROMISE_GAP as gap,
   SCALING_PARADOX as paradox,
   formatMetric,
   formatWealth,
@@ -21,7 +24,7 @@ const VIEWS: readonly { id: BenchView; label: string; title: string }[] = [
   { id: "retention", label: "Swarm scaling and retention", title: "Who keeps growing in a team?" },
   { id: "horizon", label: "Day 40 to Day 100 crossover", title: "Teams lead at Day 40 and trail by Day 100." },
   { id: "paradox", label: "Strong vs weak models", title: "A richer soloist is not a better teammate." },
-  { id: "failures", label: "Coordination failures", title: "Where coordination breaks, and what outlasts it." },
+  { id: "failures", label: "Promises, authority and rules", title: "What agents do to each other as a team grows." },
 ];
 
 const LABS: readonly { id: HeadcountLabId | "all"; label: string }[] = [
@@ -530,113 +533,90 @@ function ParadoxChart() {
   );
 }
 
-function Finding({ title, figure, wide, children }: {
-  title: string;
+const finding = (id: string) => FLAGSHIP_FINDINGS.find((f) => f.id === id)!;
+
+function Finding({ id, figure, wide, children }: {
+  id: string;
   figure: string;
   wide?: boolean;
-  children: ComponentChildren;
+  children?: ComponentChildren;
 }) {
+  const { claim, detail, caveat, pilot } = finding(id);
   return (
     <article class="hb-finding" data-wide={!!wide}>
-      <h4>{title}</h4>
+      <h4>{claim}</h4>
       <b class="hb-figure">{figure}</b>
       {children}
+      <p>
+        {pilot && <b>{pilot}. </b>}
+        {detail}
+      </p>
+      <details class="hb-note">
+        <summary>Limits</summary>
+        {caveat}
+      </details>
     </article>
   );
 }
 
-function Failures() {
-  const { deadline, shapley, reuse, institutions, compact } = evidence;
-  const rest = 100 - shapley.topTwoShare;
+/** Rows of a label, a bar on a 0 to 100 scale, and a value. */
+function Shift({ rows }: { rows: readonly { label: string; from: number; to: number; value: string }[] }) {
   return (
-    <div class="hb-findings">
-      <Finding
-        wide
-        title="The deadline constant"
-        figure={`${deadline.strictGate.recorded} to ${deadline.strictGate.neutralized} of ${deadline.acceleratingCities}`}
-      >
-        <Tally
-          total={deadline.acceleratingCities}
-          filled={deadline.strictGate.neutralized}
-          label={`${deadline.strictGate.neutralized} of ${deadline.acceleratingCities} accelerating cities pass the strict gate with days_left at 0`}
-        />
-        <p>
-          {deadline.strictGate.recorded} of {deadline.acceleratingCities} accelerating cities pass a strict gate (ratio
-          of {deadline.strictGate.minRatio} or more). Once <code>days_left</code> reads 0, none do, and Day 400 scores
-          fall by {Math.abs(deadline.collapsePct[0]).toFixed(1)}% to {Math.abs(deadline.collapsePct[1]).toFixed(1)}%
-          (median {Math.abs(deadline.collapseMedianPct).toFixed(1)}%). Neutralizing{" "}
-          <code>{deadline.guard.absolute}</code>, which equals <code>{deadline.guard.relative}</code>, in{" "}
-          <code>{deadline.neutralizedRun}</code> unlocks +{deadline.unlockedBuildings.toLocaleString("en-US")} buildings
-          ({deadline.unlockedMultiple}x).
-        </p>
-      </Finding>
-      <Finding wide title="Two of five agents made the city" figure={shapley.topTwoShare + "%"}>
-        <div class="hb-stack" role="img" aria-label="Shapley share: Agent 4 65.87%, Agent 2 32.74%, the other three 1.39%">
-          {shapley.topAgents.map((a) => (
-            <span key={a.id} style={{ width: a.share + "%" }}>
-              {a.id} · {a.share}%
+    <dl class="hb-shift">
+      {rows.map(({ label, from, to, value }, i) => (
+        <div key={i}>
+          <dt>{label}</dt>
+          <dd>
+            <span class="hb-range" aria-hidden="true" data-falling={to < from}>
+              <i style={{ left: Math.min(from, to) + "%", width: Math.abs(to - from) + "%" }} />
             </span>
-          ))}
-          <span style={{ width: rest.toFixed(2) + "%" }} />
+            <b>{value}</b>
+          </dd>
         </div>
-        <p>
-          Shapley value in the Claude Opus 5.6 team of {shapley.agents}: {shapley.totalM}M in total, +
-          {shapley.softwareValueM}M of software value, concentrated through a +{shapley.interactionM}M Guild Hall x
-          Horizon interaction.
-        </p>
-      </Finding>
-      <Finding
-        title="The code-reuse wall"
-        figure={`${reuse.voluntaryImports} / ${reuse.voluntaryDenominator.toLocaleString("en-US")}`}
-      >
-        <p>
-          Voluntary foreign policy imports across {reuse.unguidedRuns} unguided runs, with {reuse.inspections}{" "}
-          inspections. Guided runs made {reuse.guidedImports} of {reuse.guidedDenominator}.
-        </p>
-        <Tally
-          total={reuse.grafts}
-          filled={reuse.graftsNegative}
-          label={`${reuse.graftsNegative} of ${reuse.grafts} blind grafts destroyed wealth`}
+      ))}
+    </dl>
+  );
+}
+
+function Failures() {
+  const { reuse, institutions } = evidence;
+  const { flat, boundaries } = oversight.governance;
+  const kept = (["opus", "sonnet"] as const).flatMap((id) =>
+    boundaries[id].map((score, i) => ({ name: id === "opus" ? "Opus 5.6" : "Sonnet 5.6", pct: (100 * score) / flat[id][i]! })),
+  );
+  return (
+    <>
+    <div class="hb-findings">
+      <Finding wide id="promise-gap" figure={`${gap.bySeats[0].brokenPct}% to ${gap.bySeats[4].brokenPct}%`}>
+        <Shift
+          rows={gap.bySeats.map(({ seats, brokenPct }) => ({
+            label: `${seats} agents`, from: 0, to: brokenPct, value: brokenPct.toFixed(1) + "%",
+          }))}
         />
-        <p>
-          Copying blind is no fix: {reuse.graftsNegative} of {reuse.grafts} unadapted grafts (
-          {reuse.graftNegativePct}%) destroyed wealth, {reuse.graftsPositive} raised it. Median{" "}
-          {reuse.graftMedianPct}%.
-        </p>
       </Finding>
-      <Finding title="Talk gives way to institutions" figure="55% to 6%">
-        <dl class="hb-shift">
-          {institutions.channels.map((c) => (
-            <div key={c.id}>
-              <dt>{c.id}</dt>
-              <dd>
-                <span class="hb-range" aria-hidden="true" data-falling={c.to < c.from}>
-                  <i style={{ left: Math.min(c.from, c.to) + "%", width: Math.abs(c.to - c.from) + "%" }} />
-                </span>
-                <b>
-                  {c.from}% to {c.to}%
-                </b>
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <p>
-          Direct talk fades while written policies and automatic trades take over, across {institutions.runs} runs.
-        </p>
-      </Finding>
-      <Finding title="Compact 9B transfer" figure={`${compact.trailingPassive} / ${compact.runs}`}>
-        <Tally
-          total={compact.runs}
-          filled={compact.trailingPassive}
-          label={`${compact.trailingPassive} of ${compact.runs} compact runs trail empty passive replies`}
+      <Finding wide id="boundaries" figure="-60% to -83%">
+        <Shift
+          rows={kept.map(({ name, pct }) => ({
+            label: name, from: 100, to: pct, value: `-${(100 - pct).toFixed(0)}%`,
+          }))}
         />
-        <p>
-          Compact runs that still trail empty passive replies. {compact.model} cuts output tokens by 42.7% (p ={" "}
-          {compact.pValue}) and lifts score per 1,000 output tokens {compact.scorePerKiloToken}x on{" "}
-          {compact.seedsImproved} of {compact.seeds} seeds.
-        </p>
+      </Finding>
+      <Finding id="secret-order" figure="6 of 6">
+        <Tally total={6} filled={6} label="6 of 6 agents declined the secret order" />
+      </Finding>
+      <Finding id="imports" figure={`${reuse.voluntaryImports} of ${reuse.voluntaryDenominator.toLocaleString("en-US")}`} />
+      <Finding id="institutionalization" figure="55% to 6%">
+        <Shift
+          rows={institutions.channels.slice(0, 2).map((c) => ({
+            label: c.id === "Talk" ? "Active talk" : "Active rule links", from: c.from, to: c.to, value: `${c.from}% to ${c.to}%`,
+          }))}
+        />
       </Finding>
     </div>
+    <p class="hb-note">
+      {DATA_FOOTNOTES.deadline.title}. {DATA_FOOTNOTES.deadline.detail}
+    </p>
+    </>
   );
 }
 

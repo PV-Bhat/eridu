@@ -1,0 +1,444 @@
+/* The four figures. A series sets --c, and its line, marker and leader follow. */
+.bench {
+  /* Checked for color-blind readers together with the marker shapes in `models.ts`. Neighbors in that list differ most. */
+  --m-astra: #185a94;
+  --m-sol: #962000;
+  --m-neon: #189f2b;
+  --m-hydrogen: #806003;
+  --m-opus56: #d83c72;
+  --m-helium: #1791ab;
+  --m-opus55: #8d0a74;
+  --m-astra63: #7a60e9;
+  --m-fable: #e36409;
+  --m-other: #6d6a64;
+  --by-hand: #c9560a;
+  --by-rule: #185a94;
+  --city-1: #c9560a;
+  --city-2: #185a94;
+  --city-3: #189f2b;
+}
+[data-theme="dark"] .bench {
+  --m-astra: #0771af;
+  --m-sol: #cb7c69;
+  --m-neon: #2f7343;
+  --m-hydrogen: #a29500;
+  --m-opus56: #d31f50;
+  --m-helium: #0fa597;
+  --m-opus55: #915380;
+  --m-astra63: #917bfe;
+  --m-fable: #a15000;
+  --m-other: #8f95a3;
+  --by-hand: #e07a2c;
+  --by-rule: #4a97d6;
+  --city-1: #e07a2c;
+  --city-2: #4a97d6;
+  --city-3: #2fa35a;
+}
+.bench.page {
+  padding-top: clamp(20px, 2.6vw, 36px);
+}
+.bench h1 {
+  font-size: clamp(34px, 3.6vw, 48px);
+}
+.bench .lead {
+  margin-top: 8px;
+}
+.bench .is-first {
+  margin-top: clamp(24px, 2.6vw, 34px);
+}
+.ch-hold {
+  height: 640px;
+}
+.ch figcaption h2 {
+  margin-bottom: 14px;
+}
+.ch .hb-controls,
+.parity .hb-controls {
+  justify-content: flex-start;
+}
+.bench :is(.hb-filter, .hb-keys) button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.ch-plot {
+  position: relative;
+  touch-action: pan-y;
+  cursor: crosshair;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.ch-plot svg {
+  display: block;
+  overflow: visible;
+}
+.ch-plot text {
+  fill: var(--ink);
+  font: 500 13.5px var(--sans);
+}
+.ch-plot text.ch-tick {
+  fill: var(--hb-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.ch-plot text.ch-tick[data-on="true"] {
+  fill: var(--ink);
+  font-weight: 600;
+}
+:is(.ch-tick, .ch-value, .ch-readout strong) {
+  font-variant-numeric: tabular-nums;
+}
+/* Labels stay readable where a line passes behind them. */
+.ch-plot :is(.ch-label, .ch-value, .ch-parity-label, .ch-series .ch-tick) {
+  stroke: var(--bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.ch-label tspan[dx],
+.ch-label .ch-quiet {
+  fill: var(--hb-muted);
+  font-weight: 400;
+}
+.ch-label .ch-end {
+  font-size: 17px;
+  font-weight: 600;
+}
+.ch-plot text.ch-value {
+  font-weight: 600;
+}
+.ch-plot text.ch-parity-label {
+  fill: var(--dawn-ink);
+}
+.ch-grid,
+.ch-base {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ink) 10%, transparent);
+  shape-rendering: crispEdges;
+}
+.ch-base {
+  stroke: var(--hb-rule-strong);
+}
+.ch-parity {
+  fill: none;
+  stroke: var(--dawn-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 6;
+}
+.ch-cursor {
+  fill: none;
+  stroke: var(--hb-rule-strong);
+  pointer-events: none;
+}
+.ch-shutdown {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+.ch-off {
+  fill: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.ch-quiet-days {
+  fill: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.ch-line,
+.ch-dots,
+.ch-reach,
+.ch-leader {
+  fill: none;
+  stroke: var(--c, var(--hb-muted));
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ch-dots {
+  stroke-width: 2.5;
+  stroke-dasharray: 0.1 5.6;
+}
+/* Invisible and wide, so the line is easy to point at. */
+.ch-reach {
+  stroke: transparent;
+  stroke-width: 14;
+}
+.ch-leader {
+  stroke-width: 1;
+  opacity: 0.6;
+}
+.ch-bars {
+  fill: none;
+  stroke: var(--c);
+}
+.ch-mark {
+  fill: var(--c, var(--ink));
+  stroke: var(--bg);
+  stroke-width: 1.5;
+  paint-order: stroke;
+}
+:is(.ch-keys, .ch-readout, .ch-inline) .ch-mark {
+  stroke: none;
+}
+.ch-pip {
+  fill: var(--bg);
+}
+.ch-inline {
+  vertical-align: -2px;
+}
+.ch-hit {
+  fill: transparent;
+}
+.ch-plot a:hover .ch-mark {
+  stroke: var(--ink);
+}
+.ch-ring {
+  fill: none;
+  stroke: var(--c, var(--ink));
+  stroke-width: 2;
+}
+.ch-series {
+  transition: opacity 0.15s;
+}
+.ch-series[data-dim="true"] {
+  opacity: 0.18;
+}
+
+.ch-readout {
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+.ch-readout[data-float="true"] {
+  position: absolute;
+  top: 8px;
+  z-index: 2;
+  min-width: 216px;
+  padding: 12px 14px;
+  border: 1px solid var(--hb-rule);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.14);
+  pointer-events: none;
+}
+.ch-readout[data-one-line="true"] li {
+  grid-template-columns: 12px minmax(0, 1fr) auto 44px;
+}
+.ch-readout[data-one-line="true"] small {
+  grid-column: auto;
+  text-align: right;
+}
+.ch-readout > b {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.ch-readout li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  gap: 1px 8px;
+  align-items: center;
+  padding: 3px 0;
+}
+.ch-readout[data-float="false"] {
+  margin-top: 8px;
+}
+.ch-readout[data-float="false"] li {
+  min-height: 44px;
+  border-top: 1px solid var(--hb-rule);
+}
+.ch-readout a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+  text-decoration-color: var(--hb-rule-strong);
+  text-underline-offset: 4px;
+}
+.ch-readout li[data-active="true"] span,
+.ch-readout strong {
+  font-weight: 600;
+}
+.ch-readout strong {
+  text-align: right;
+}
+.ch-readout small {
+  grid-column: 2 / -1;
+  color: var(--hb-muted);
+  font-size: 12.5px;
+}
+.bench .ch-readout > p {
+  margin-top: 8px;
+  color: var(--hb-muted);
+  font-size: 12.5px;
+}
+
+.ch-keys {
+  margin-top: 14px;
+}
+.bench .ch-keys button[aria-pressed="false"] {
+  color: var(--hb-muted);
+}
+.bench .ch-keys button[aria-pressed="false"] svg {
+  opacity: 0.35;
+}
+.bench .ch-keys button[aria-pressed="true"] {
+  border-color: var(--hb-rule-strong);
+}
+.bench .ch .hb-note {
+  min-height: 0;
+  max-width: 92ch;
+}
+.ch .hb-note a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--hb-rule-strong);
+  text-underline-offset: 3px;
+}
+.ch-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--hb-muted);
+  font-size: 13.5px;
+}
+.ch-pick select {
+  max-width: 260px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--hb-rule);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 13.5px var(--sans);
+}
+.ch-pair {
+  display: flex;
+  gap: 18px;
+  margin-left: 8px;
+  font-size: 13.5px;
+}
+.ch-pair li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ch-pair li::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--c);
+}
+.ch-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  color: var(--hb-muted);
+  text-align: center;
+}
+/* The CSV button stands right of the summary, outside the disclosure, so it is in sight without opening it. */
+.ch-data-wrap {
+  --ch-summary-w: 8.5rem;
+  position: relative;
+}
+.ch .ch-csv,
+.ch-csv {
+  position: absolute;
+  top: 0;
+  left: var(--ch-summary-w);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--hb-muted);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.ch-csv:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ch-csv:focus-visible {
+  outline: 2px solid var(--lapis);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.ch-data summary {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--ch-summary-w);
+  min-height: 44px;
+  color: var(--hb-muted);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.ch-data summary::before {
+  content: "+";
+  width: 16px;
+}
+.ch-data[open] summary::before {
+  content: "\2212";
+}
+.ch-data summary:hover {
+  color: var(--ink);
+}
+.ch-table {
+  max-height: 340px;
+  overflow: auto;
+  border-block: 1px solid var(--hb-rule);
+}
+.ch-table :is(th, td) {
+  padding-right: 18px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+@media (max-width: 680px) {
+  .ch .hb-controls {
+    gap: 8px;
+  }
+  .ch .hb-filter {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    width: 100%;
+  }
+  /* Measure and scale share a row, so the plot starts higher. */
+  .ch .hb-filter[aria-label="Measure"] {
+    flex: 1 1 200px;
+    width: auto;
+  }
+  .ch .hb-filter[aria-label="Scale"] {
+    flex: 1 1 100px;
+    width: auto;
+  }
+  .ch .hb-filter button {
+    padding: 0 4px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .ch-plot text {
+    font-size: 12.5px;
+  }
+  .ch-plot text.ch-tick {
+    font-size: 12px;
+  }
+  .ch-pick {
+    width: 100%;
+  }
+  .ch-pick select {
+    flex: 1;
+    max-width: none;
+    min-width: 0;
+    font-size: 16px;
+  }
+  .ch-pair {
+    margin-left: 0;
+  }
+}
+[data-theme="light"] .hb-logo[data-lab="thinkingmachines"] {
+  filter: brightness(0);
+}

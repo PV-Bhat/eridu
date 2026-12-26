@@ -5,8 +5,8 @@ import type { StudioScreenProps } from "../studio/studio-screen";
 import { soundscape } from "../soundscape";
 import { coastalAmbienceSfx } from "../ambient-city-sfx";
 import { getAmbientSfxVolume, setAmbientSfxVolume } from "../audio/click-sfx";
-import { ScreenIcon } from "../assets/icons";
-import type { Navigate, Screen } from "./screens";
+import { NAV, screenHref } from "../../site/routes";
+import { inCity, type Navigate, type Screen } from "./screens";
 
 const loadStudioScreen = () => import("../studio/studio-screen");
 const LazyStudioScreen = lazy(() => loadStudioScreen().then((m) => ({ default: m.StudioScreen })));
@@ -15,23 +15,16 @@ export function preloadStudioScreen(): void {
   void loadStudioScreen();
 }
 
-const primaryTabs = [
-  {
-    room: "play" as const,
-    label: "Play",
-    title: "Play live city or explore worlds (G then E)",
-    isActive: (s: Screen) => s === "play" || s === "explore",
-  },
-] as const;
-
+/** The six buttons that every screen has. A light page is its own bundle, so its button is a plain link. */
 export function ScreenSwitcher({ screen, navigate }: { screen: Screen; navigate: Navigate }) {
-  return <nav class="room-switcher" aria-label="Primary sections">
-    {primaryTabs.map(tab => <button key={tab.room} type="button" data-room={tab.room}
-      aria-current={tab.isActive(screen) ? "page" : undefined}
-      title={tab.title}
-      onClick={() => navigate(tab.room)}>
-      <ScreenIcon screen={tab.room} size={21}/>{tab.label}
-    </button>)}
+  return <nav aria-label="Main">
+    {NAV.map(({ screen: target, label }) => <a key={target} href={screenHref(target)}
+      aria-current={target === screen ? "page" : undefined}
+      onClick={e => {
+        if (!inCity(target) || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        navigate(target);
+      }}>{label}</a>)}
   </nav>;
 }
 

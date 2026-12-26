@@ -318,32 +318,32 @@ describe("Sprint 8 Track C — Achievements, Economy, Reconciled Citadel & 3D Po
     expect(plates).toHaveLength(WONDERS.length);
     const unlockedPlates = plates.filter((p) => p.getAttribute("data-wonder-state") === "unlocked");
     const lockedPlates = plates.filter((p) => p.getAttribute("data-wonder-state") === "locked");
-    expect(unlockedPlates).toHaveLength(5);
-    expect(lockedPlates).toHaveLength(3);
+    expect(unlockedPlates).toHaveLength(7);
+    expect(lockedPlates).toHaveLength(1);
 
     const text = container.textContent;
-    expect(text).toContain("5 of 8");
+    expect(text).toContain("7 of 8");
     expect(text).toContain("reached day 93");
-    expect(text).toContain("Needs 100M score");
+    expect(text).toContain("Needs 350M score");
     expect(text).toContain("Now 11.1M");
-    expect(text).toContain("88.9M to go");
-    expect(text).toContain("Appears at 250 buildings");
+    expect(text).toContain("339M to go");
+    expect(text).toContain("Appears when the bridgehead has room");
     expect(text).toContain("Stage 3 of 6");
     expect(text).toContain("1 cargo load landed");
     expect(text).toContain("5 built · 4 types");
 
-    // Toggle in-plate Preview model on the first locked Wonder (Palatine Forum)
+    // Toggle in-plate Preview model on the only locked Wonder (Hippodrome)
     const previewBtns = container.querySelectorAll(
       (el) => el.tagName === "BUTTON" && el.textContent.trim() === "Preview model",
     );
-    expect(previewBtns).toHaveLength(3);
+    expect(previewBtns).toHaveLength(1);
     act(() => {
       previewBtns[0]!.click();
     });
-    const palatine = container.querySelectorAll(
-      (el) => el.getAttribute("data-wonder-key") === "wonderPalatineForum",
+    const hippodrome = container.querySelectorAll(
+      (el) => el.getAttribute("data-wonder-key") === "wonderCircusMaximus",
     )[0]!;
-    expect(palatine.getAttribute("data-wonder-state")).toBe("preview");
+    expect(hippodrome.getAttribute("data-wonder-state")).toBe("preview");
 
     // Locate button on Colosseum passes real world position
     const locateBtns = container.querySelectorAll(
@@ -396,7 +396,7 @@ describe("Sprint 8 Track C — Achievements, Economy, Reconciled Citadel & 3D Po
     const text = container.textContent;
     expect(text).toContain(`Level 3 of ${MAX_BUILDING_LEVEL}`);
     expect(text).toContain("Drawn at city tier 12 for a score of 11.1M");
-    expect(text).toContain("5 of 8 · next Palatine Forum at 100M");
+    expect(text).toContain("7 of 8 · next Hippodrome at 350M");
     expect(text).toContain("Contributions · day 100");
     expect(text).toContain("Sage");
     expect(text).toContain("Open achievements");

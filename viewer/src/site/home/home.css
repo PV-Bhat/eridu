@@ -1,0 +1,251 @@
+@import "./walk.css";
+
+:root {
+  --home-min: 600px;
+  --header-h: 88px;
+  /* Screen pixels for one pixel of the social card. `harborScale` in `walk-path.ts` has the same rule. */
+  --harbor-k: max(min(var(--sky-h) / 630, 100vw / 1200), 100vw / 2400);
+  /* The top of the skyline: the waterline less the lantern on the dome (`SKYLINE` in `walk-path.ts`). */
+  --harbor-top: calc(var(--sky-h) * 0.785 - var(--harbor-k) * 112);
+  --mark-h: clamp(88px, min(23svh, 16vw), 216px);
+}
+@media (orientation: portrait) {
+  :root {
+    --harbor-k: min(var(--sky-h) / 630, 100vw / 560);
+  }
+}
+@media (max-width: 900px) {
+  :root {
+    --header-h: 60px;
+    --mark-h: clamp(84px, min(27vw, 15svh), 150px);
+  }
+}
+
+[data-page="home"] .site-header {
+  color: #fff;
+}
+@media (min-width: 901px) {
+  [data-page="home"] .site-header {
+    height: 88px;
+  }
+  [data-page="home"] .site-logo svg {
+    width: 135px;
+    height: 60px;
+  }
+}
+[data-page="home"] .site-logo {
+  transition: opacity 0.35s ease;
+}
+
+/*
+ * The harbor: a layer as tall as the sky that stays behind the whole page. `waterfront.ts` puts its live canvas here.
+ * Before that, and without WebGL, the drawing stands on the waterline over a painted sea.
+ */
+.waterfront {
+  position: sticky;
+  top: 0;
+  height: var(--sky-h);
+  margin-bottom: calc(-1 * var(--sky-h));
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
+}
+html:not([data-page="home"]) .waterfront {
+  display: none;
+}
+.waterfront::before {
+  content: "";
+  position: absolute;
+  inset: 78.5% 0 0;
+  background: linear-gradient(#6a3f48, #33263e 45%, #121826);
+}
+[data-theme="dark"] .waterfront::before {
+  background: linear-gradient(#3a2a44, #1c1a33 45%, #0b0f1d);
+}
+.waterfront::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #080a20;
+  opacity: calc(var(--night, 0) * 0.6);
+}
+/* `waterfront.ts` sets the same box in pixels, so the drawing and the canvas meet exactly. */
+.waterfront-city,
+.waterfront-mirror {
+  position: absolute;
+  top: calc(var(--sky-h) * 0.785 - var(--harbor-k) * 128);
+  left: calc(50% - var(--harbor-k) * 1200);
+  width: calc(var(--harbor-k) * 2400);
+  max-width: none;
+  height: auto;
+}
+.waterfront-mirror {
+  transform-origin: 50% 96.97%;
+  transform: scaleY(-0.72);
+  opacity: 0.3;
+  filter: blur(1px);
+}
+.waterfront-gl {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.waterfront[data-gl="on"] .waterfront-gl {
+  opacity: 1;
+}
+.waterfront[data-gl="on"] :is(.waterfront-city, .waterfront-mirror) {
+  visibility: hidden;
+  transition: visibility 0s 0.25s;
+}
+/* The sky photo with its horizon on the waterline and its sun behind the bridge, as the canvas places it. */
+[data-page="home"] .sky::before,
+[data-page="home"] .sky::after {
+  --photo-w: max(100vw, var(--sky-h) * 1.6152);
+  inset: 0;
+  transform: none;
+  background-size: var(--photo-w) auto;
+  background-position:
+    clamp(100vw - var(--photo-w), 50vw + 70 * var(--harbor-k) - 0.575 * var(--photo-w), 0px)
+    calc(var(--sky-h) * 0.785 - 0.486 * var(--photo-w));
+}
+
+/* The hero: the mark, the question and the two ways in, in the sky above the skyline. */
+.home {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  min-height: calc(var(--sky-h) - var(--header-h));
+  padding: 8px var(--page-edge) calc(var(--sky-h) - var(--harbor-top) + clamp(10px, 2.6svh, 30px));
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 1px 14px rgb(24 16 52 / 0.32);
+}
+html:not([data-page="home"]) .home {
+  display: none;
+}
+.home-mark {
+  display: block;
+  width: auto;
+  height: var(--mark-h);
+  /* The drawing has air above "open" and below "ERiDU". */
+  margin: calc(var(--mark-h) * -0.07) 0 calc(var(--mark-h) * -0.09);
+  filter: brightness(0) invert(1) drop-shadow(0 2px 14px rgb(24 16 52 / 0.28));
+}
+.home h1 {
+  max-width: 100%;
+  margin: clamp(10px, 2.4svh, 26px) 0 0;
+  font: 500 clamp(30px, min(3.7vw, 5.8svh), 56px) / 1.04 var(--serif);
+  font-kerning: normal;
+  letter-spacing: -0.026em;
+  text-wrap: balance;
+}
+.home p {
+  max-width: 62ch;
+  margin: clamp(8px, 1.8svh, 18px) 0 0;
+  color: rgb(255 242 228 / 0.94);
+  font-size: clamp(15px, min(1.3vw, 2.1svh), 19px);
+  line-height: 1.5;
+  letter-spacing: -0.006em;
+  text-wrap: balance;
+}
+.home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: clamp(14px, 2.8svh, 30px);
+  text-shadow: none;
+}
+/* On the picture the pair is white, in both themes. */
+.home .btn {
+  border-color: rgb(255 255 255 / 0.55);
+  background: rgb(18 22 52 / 0.42);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.home .btn:hover {
+  border-color: rgb(255 255 255 / 0.85);
+  background: rgb(18 22 52 / 0.62);
+}
+.home .btn.is-solid {
+  border-color: #fff;
+  background: #fff;
+  color: #16204a;
+}
+.home .btn.is-solid:hover {
+  background: #fff1dc;
+}
+
+/* The way down, on the water. */
+.home-down {
+  position: absolute;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-left: -24px;
+  color: #fff4e2;
+  filter: drop-shadow(0 0 1.5px rgb(13 15 38 / 0.6)) drop-shadow(0 1px 6px rgb(13 15 38 / 0.75));
+}
+.home-down svg {
+  animation: home-down 3.2s ease-in-out infinite;
+}
+@keyframes home-down {
+  50% {
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-page="home"] {
+    scroll-behavior: smooth;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-down svg {
+    animation: none;
+  }
+}
+
+/* The menu needs a script. Without one, these links stand in for it on a phone. */
+.home-more {
+  display: none;
+}
+@media (max-width: 900px) {
+  .home h1 {
+    font-size: clamp(30px, 8.2vw, 44px);
+    letter-spacing: -0.024em;
+  }
+}
+@media (max-width: 900px) and (scripting: none) {
+  .home-more {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 8px;
+    margin-top: 20px;
+    font-weight: 500;
+  }
+  .home-more a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 6px;
+    background: rgb(20 18 42 / 0.66);
+  }
+}
+@media (max-width: 480px) {
+  .home-actions {
+    align-self: stretch;
+    display: grid;
+  }
+}

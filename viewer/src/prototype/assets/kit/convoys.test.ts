@@ -1,12 +1,12 @@
 import {
-  BufferGeometry, DoubleSide, InstancedMesh, Mesh, MeshBasicMaterial, PerspectiveCamera, Ray,
+  BufferGeometry, DoubleSide, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Ray,
   Raycaster, Vector3,
 } from "three";
 import { describe, expect, it } from "vitest";
 import { cityVisibility } from "../../city-visibility";
-import { buildCityRoadGraph } from "../../grid";
-import { createMonumentWalkers, createPorters, MONUMENT_WALKER_ROLES, WALKER_ROLE_NAMES } from "../../street-life";
-import { makeWheel } from "../freight";
+import { findSeatRoadPath, buildCityRoadGraph } from "../../grid";
+import { applyDraftGaitShader, buildSculptedCourierGeometry, createMonumentWalkers, createPorters, MONUMENT_WALKER_ROLES, WALKER_ROLE_NAMES } from "../../street-life";
+import { makeDistantCourier, makeWheel } from "../freight";
 import { buildClassicRomanConvoy, buildRomanChariot } from "./convoys";
 
 function checkSurface(g: BufferGeometry) {
@@ -178,15 +178,23 @@ describe("Roman street rigs", () => {
       expect(meshes.map(m => m.name)).toEqual(roles.map(([role]) => "Promenade crew · " + role));
       expect(crowd.group.children).toHaveLength(7);
       expect(new Set(meshes.map(m => m.material)).size).toBe(1);
-      for (const mesh of meshes) {
+      // Strictly human walkers on harbor quays/embankments: ZERO horseback riders!
+      expect(meshes[4]!.count).toBe(0);
+      const crowdTris = meshes.reduce((sum, m) => sum + m.count * m.geometry.getAttribute("position").count / 3, 0);
+      expect(crowdTris).toBeLessThanOrEqual(22_000);
+      for (const [i, mesh] of meshes.entries()) {
+        if (i === 4) {
+          expect(mesh.visible).toBe(false);
+          continue;
+        }
         expect(mesh.isInstancedMesh && mesh.visible && mesh.count > 0).toBe(true);
         expect(mesh.instanceMatrix.array.every(Number.isFinite)).toBe(true);
       }
-      const before = meshes.map(mesh => mesh.instanceColor!.getX(0));
+      const before = meshes.filter((_, i) => i !== 4).map(mesh => mesh.instanceColor!.getX(0));
       crowd.animate(1);
-      expect(meshes.map(mesh => mesh.instanceColor!.getX(0))).toEqual(before);
+      expect(meshes.filter((_, i) => i !== 4).map(mesh => mesh.instanceColor!.getX(0))).toEqual(before);
       crowd.animate(1.5);
-      meshes.forEach((mesh, i) => expect(mesh.instanceColor!.getX(0)).toBeGreaterThan(before[i]!));
+      meshes.filter((_, i) => i !== 4).forEach((mesh, i) => expect(mesh.instanceColor!.getX(0)).toBeGreaterThan(before[i]!));
     } finally {
       crowd.dispose();
     }
@@ -205,7 +213,7 @@ describe("Roman street rigs", () => {
       const checkRig = (far: boolean) => {
         const tris = checkSurface(mesh.geometry);
         expect(tris).toBeGreaterThanOrEqual(far ? 85 : role === "rider" ? 600 : 260);
-        expect(tris).toBeLessThanOrEqual(far ? 130 : role === "rider" ? 680 : 440);
+        expect(tris).toBeLessThanOrEqual(far ? (role === "rider" ? 200 : 130) : role === "rider" ? 1040 : 440);
         const limb = mesh.geometry.getAttribute("limb");
         const joints = new Set(limb.array);
         for (const joint of joints) expect(Number.isInteger(joint) && Math.abs(joint) <= 10).toBe(true);
@@ -238,6 +246,109 @@ describe("Roman street rigs", () => {
       crowd.begin();
       crowd.person(0, 0, 0, 0, index, 3, 1, 13);
       expect(mesh.instanceColor!.getX(0)).toBeGreaterThan(phase);
+    } finally {
+      crowd.dispose();
+    }
+  });
+});
+
+describe("Articulated draft rigs, rolling chariot wheels, and harbor road invariants", () => {
+  it("tags all 4 articulated leg chains on every ox convoy (L3-L6), horse convoy (L7-L10), courier, and racing biga", () => {
+    const oxJoints = [-14, -13, -12, -11, 11, 12, 13, 14];
+    const horseJoints = [-8, -7, -6, -5, 5, 6, 7, 8];
+
+    for (const lvl of [3, 4, 5, 6]) {
+      const c = buildClassicRomanConvoy(lvl, "rolling");
+      try {
+        const joints = new Set(c.body.getAttribute("limb").array);
+        for (const id of oxJoints) expect(joints.has(id), `L${lvl} ox missing joint ${id}`).toBe(true);
+      } finally {
+        c.body.dispose();
+        c.metal.dispose();
+      }
+    }
+
+    for (const lvl of [7, 8, 9, 10]) {
+      const c = buildClassicRomanConvoy(lvl, "rolling");
+      try {
+        const joints = new Set(c.body.getAttribute("limb").array);
+        for (const id of horseJoints) expect(joints.has(id), `L${lvl} horse missing joint ${id}`).toBe(true);
+      } finally {
+        c.body.dispose();
+        c.metal.dispose();
+      }
+    }
+
+    const courier = buildSculptedCourierGeometry();
+    const distant = makeDistantCourier();
+    try {
+      const joints = new Set(courier.body.getAttribute("limb").array);
+      for (const id of [...horseJoints, 9, 10]) expect(joints.has(id), `courier missing joint ${id}`).toBe(true);
+      expect(courier.roof.hasAttribute("limb")).toBe(true);
+      expect(distant.hasAttribute("limb")).toBe(true);
+    } finally {
+      courier.body.dispose();
+      courier.roof.dispose();
+      distant.dispose();
+    }
+
+    const biga = buildRomanChariot("rolling");
+    try {
+      expect(biga.wheelAxles).toHaveLength(1);
+      expect(biga.wheelAxles[0]!.radius).toBeGreaterThan(0);
+      const joints = new Set(biga.body.getAttribute("limb").array);
+      for (const id of horseJoints) expect(joints.has(id), `chariot horse missing joint ${id}`).toBe(true);
+    } finally {
+      biga.body.dispose();
+      biga.metal.dispose();
+    }
+
+    const draftMat = applyDraftGaitShader(new MeshStandardMaterial());
+    try {
+      const shader = { vertexShader: "#include <begin_vertex>" };
+      draftMat.onBeforeCompile(shader as never, null as never);
+      expect(shader.vertexShader).toContain("attribute vec2 aGait;");
+      expect(shader.vertexShader).toContain("poseGait(position, aGait.x, aGait.y, false)");
+    } finally {
+      draftMat.dispose();
+    }
+  });
+
+  it("keeps harbor cart endpoints strictly on road nodes and exposes rich dockside human walkers for picking", () => {
+    const city = buildCityRoadGraph(Array.from({ length: 20 }, (_, i) => "S" + i), 42);
+    const hRoad = city.roadNodes[city.harborVertexId]!;
+    const outPath = findSeatRoadPath(city, "harbor", "S0", 0);
+    const inPath = findSeatRoadPath(city, "S0", "harbor", 0);
+    expect(outPath.length).toBeGreaterThanOrEqual(2);
+    expect(inPath.length).toBeGreaterThanOrEqual(2);
+    expect(Math.hypot(outPath[0]!.x - hRoad.x, outPath[0]!.z - hRoad.z)).toBeLessThan(0.5);
+    expect(Math.hypot(inPath.at(-1)!.x - hRoad.x, inPath.at(-1)!.z - hRoad.z)).toBeLessThan(0.5);
+
+    const crowd = createPorters();
+    try {
+      crowd.sync(city, 3, 12, { ...city.harborPos, bankX: 0, pierX: 0, channelX: 0, side: 1, yaw: 0 });
+      crowd.animate(2);
+      const riderMesh = crowd.group.getObjectByName("Promenade crew · rider") as InstancedMesh;
+      expect(riderMesh.count).toBe(0);
+      expect(riderMesh.visible).toBe(false);
+
+      // Verify clicking a dockside porter returns rich harbor metadata
+      crowd.begin();
+      crowd.person(5, 0.19, 10, 0, 3, 2, 0.92, 0, true, {
+        id: "harbor-dock-0",
+        homeRole: "Harbor Berth",
+        targetRole: "Warehouse",
+        cargoGood: "grain",
+      });
+      crowd.finish();
+      const hit = crowd.pickWalkerAt(new Ray(new Vector3(5, 1.0, 14), new Vector3(0, 0, -1)))?.hit;
+      expect(hit).toMatchObject({
+        id: "harbor-dock-0",
+        role: "porter",
+        homeRole: "Harbor Berth",
+        targetRole: "Warehouse",
+        cargoGood: "grain",
+      });
     } finally {
       crowd.dispose();
     }

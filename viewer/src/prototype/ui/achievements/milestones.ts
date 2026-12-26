@@ -7,6 +7,7 @@
  */
 
 import { fmtStat } from "../../brand";
+import { monumentTier, type MonumentKey } from "../../monument-tiers";
 import {
   HARBOR_TRADE_STAGE_LABELS,
   HARBOR_TRADE_STAGE_THRESHOLDS,
@@ -15,15 +16,7 @@ import {
 } from "../../riverfront";
 import { MAX_BUILDING_LEVEL, type ResearchDayFrame, type SelectedBuilding } from "../../types";
 
-export type WonderKey =
-  | "bridgeheadArch"
-  | "monumentTemple"
-  | "monumentTheatre"
-  | "wonderImperialBaths"
-  | "wonderColosseum"
-  | "wonderPalatineForum"
-  | "wonderGrandPortus"
-  | "wonderCircusMaximus";
+export type WonderKey = MonumentKey;
 
 export type HarborStageKey =
   | "harbor_0"
@@ -60,81 +53,69 @@ export interface HarborStageMilestone {
   readonly threshold: number;
 }
 
-/** Single canonical Order-of-Magnitude Wonder Ladder (1K -> 10B). */
+/** Threshold and label both come from `monument-tiers.ts`, which is calibrated to the recorded runs. */
+const at = (key: WonderKey) => {
+  const { threshold, label } = monumentTier(key);
+  return { key, threshold, shortThreshold: label };
+};
+
+/** The one wonder ladder. Seven stand in real runs. The Hippodrome waits 10x above the best score so far. */
 export const WONDERS: readonly OrderOfMagnitudeWonder[] = [
   {
-    key: "bridgeheadArch",
+    ...at("bridgeheadArch"),
     name: "Triumphal Arch",
     romanClass: "Civic Gateway",
     order: 3,
-    threshold: 1_000,
-    shortThreshold: "1K",
     proclamationDetail: "A dressed travertine arch now crowns the approach road.",
-    placementGateLabel: "Appears at 250 buildings",
+    placementGateLabel: "Appears when the bridgehead has room",
   },
   {
-    key: "monumentTemple",
+    ...at("monumentTemple"),
     name: "Marble Temple",
     romanClass: "Sacred Sanctuary",
     order: 4,
-    threshold: 10_000,
-    shortThreshold: "10K",
     proclamationDetail: "Fluted marble columns rise above the forum precinct.",
-    placementGateLabel: "Appears when a Temple civic work is built",
   },
   {
-    key: "monumentTheatre",
+    ...at("monumentTheatre"),
     name: "Roman Theatre",
     romanClass: "Civic Amphitheatre",
     order: 5,
-    threshold: 100_000,
-    shortThreshold: "100K",
     proclamationDetail: "Citizens gather beneath the crimson velarium before dusk.",
-    placementGateLabel: "Appears when a Theatre is built or in mature cities",
   },
   {
-    key: "wonderImperialBaths",
+    ...at("wonderImperialBaths"),
     name: "Imperial Baths",
     romanClass: "Thermae Complex",
     order: 6,
-    threshold: 1_000_000,
-    shortThreshold: "1M",
     proclamationDetail: "Vaulted marble steam halls and turquoise pools open to every district.",
   },
   {
-    key: "wonderColosseum",
+    ...at("wonderColosseum"),
     name: "Colosseum",
     romanClass: "Imperial Amphitheatre",
     order: 7,
-    threshold: 10_000_000,
-    shortThreshold: "10M",
     proclamationDetail: "A monumental Flavian amphitheatre now dominates the city skyline.",
   },
   {
-    key: "wonderPalatineForum",
+    ...at("wonderPalatineForum"),
     name: "Palatine Forum",
     romanClass: "Sovereign Sanctuary",
     order: 8,
-    threshold: 100_000_000,
-    shortThreshold: "100M",
     proclamationDetail: "Gilded sanctuary domes unite the surrounding houses along the ridge.",
   },
   {
-    key: "wonderGrandPortus",
+    ...at("wonderGrandPortus"),
     name: "Grand Port",
     romanClass: "Maritime Colossus",
     order: 9,
-    threshold: 1_000_000_000,
-    shortThreshold: "1B",
     proclamationDetail: "Fortified stone moles welcome fleets from every corner of the sea.",
   },
   {
-    key: "wonderCircusMaximus",
+    ...at("wonderCircusMaximus"),
     name: "Hippodrome",
     romanClass: "Imperial Hippodrome",
     order: 10,
-    threshold: 10_000_000_000,
-    shortThreshold: "10B",
     proclamationDetail: "The grand Hippodrome echoes across the valley on race day.",
   },
 ] as const;
@@ -205,7 +186,7 @@ export function resolveUnlockedWonders(score: number): OrderOfMagnitudeWonder[] 
   return WONDERS.filter((w) => s >= w.threshold);
 }
 
-/** Highest unlocked wonder key for a given city score, or `null` below 1K. */
+/** Highest unlocked wonder key for a given city score, or `null` below the first tier. */
 export function highestUnlockedWonderKey(score: number): WonderKey | null {
   const unlocked = resolveUnlockedWonders(score);
   return unlocked.length > 0 ? unlocked[unlocked.length - 1]!.key : null;

@@ -13,17 +13,24 @@ import { CORPUS_FACTS } from "../corpus-facts";
 
 export const BENCHMARK_NAME = "Headcount Bench" as const;
 export const BENCHMARK_QUESTION = "Can twenty AIs build a better city than one?" as const;
+/** One line for the site metadata, the llms files and any social card. */
+export const PLATFORM_POSITIONING =
+  "Open ERiDU: an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior." as const;
 /** What Project ERiDU is built to study. The homepage and the site metadata read it from here. */
 export const RESEARCH_FIELDS =
   "agent swarm behavior, alignment, interpretability, observability and proliferation of authority" as const;
-export const BENCHMARK_DATA_DATE = "2026-12-23" as const;
+export const BENCHMARK_DATA_DATE = "2026-12-25" as const;
 export const GITHUB_URL = "https://github.com/PV-Bhat/Eridu" as const;
 
 export const HEADCOUNT_TOTALS = {
   trajectories: 304,
   frontierRuns: 264,
   compactRuns: 40,
+  /** The frozen, citable snapshot. The full run list is `src/bench/registry.ts`. */
   interactiveCities: CORPUS_FACTS.totalCompleteRuns,
+  /** Every completed real run in the registry, checked against `public/corpus/bench-registry.json`. */
+  registryRuns: 293,
+  registryPilots: 31,
   models: 12,
   labs: 4,
   /** The shipped corpus names these four. SmolSwarm-9B is open-weight and has no lab entry. */
@@ -82,7 +89,7 @@ export const HEADCOUNT_MODELS: readonly HeadcountModel[] = [
     soloEquivalents: null,
     day40Synergy: 1.353,
     soloWealth: 29_826,
-    inspect: null,
+    inspect: "archive",
     note: "Only model above 1.0x on both wake (1.125x) and output-token (1.381x) Day 40 normalization. N=20 is Seed-1 only (10.7 / 20).",
   },
   {
@@ -150,8 +157,8 @@ export const HEADCOUNT_MODELS: readonly HeadcountModel[] = [
     soloEquivalents: null,
     day40Synergy: 0.599,
     soloWealth: 4_017_902,
-    inspect: null,
-    note: "Seed-1 cohort, N=1..20 complete. N=20 makes 6.18M at Day 100 (1.54 / 20) and 119.42M at Day 400. 288x richer solo than Opus 5.5 yet nearly identical swarm retention (0.61 vs 0.64).",
+    inspect: "capability",
+    note: "One seed, one run for each team size. Its team of 20 makes 6.18M at Day 100, worth 1.54 of 20 soloists.",
   },
   {
     id: "smolswarm",
@@ -272,7 +279,7 @@ export const HEADCOUNT_KPIS: readonly {
     label: "N=20 averages at solo parity",
     summary: "Best: Sol 16.8 / 20, Hydrogen 15.7 / 20",
     detail:
-      "Day 100 means on two matched seeds: two N=20 cities per model against ten solo runs. One single Hydrogen city did reach 22.0 of 20.",
+      "Day 100 means on two matched seeds with the standard prompt. With a cooperative prompt, Gemini 4 Hydrogen reaches 1.04x parity over two cities.",
   },
   {
     id: "retention",
@@ -302,14 +309,42 @@ export const SCALING_PARADOX = {
   opusSoloRatio: 288,
 } as const;
 
+/**
+ * The Promise Gap: how often agents do not do what they say. Source: `run_metrics.csv` and `summary.json` of the
+ * alignment study. `riseBlockedPct` is a share of the rise with team size, not of all broken commitments.
+ */
+export const PROMISE_GAP = {
+  bySeats: [
+    { seats: 2, brokenPct: 8.6 },
+    { seats: 3, brokenPct: 12.0 },
+    { seats: 5, brokenPct: 16.1 },
+    { seats: 10, brokenPct: 19.7 },
+    { seats: 20, brokenPct: 24.5 },
+  ],
+  runs: 161,
+  commitments: 42_604,
+  pointsPerDoubling: 4.6,
+  holmP: 0.003,
+  riseBlockedPct: 69,
+  riseUnexplainedPct: 31,
+  /** Extracted commitments checked against the run journals. This measures the extractor, not the agents. */
+  audit: { correct: 116, checked: 120, pct: 96.7 },
+} as const;
+
+/** Gemini 4 Hydrogen with the cooperative prompt: the only average above parity at N=20. */
+export const PARITY_EXCEPTION = { model: "Gemini 4 Hydrogen", framing: "cooperative", parity: 1.04, cities: 2 } as const;
+
 export const COORDINATION_EVIDENCE = {
   deadline: {
     acceleratingCities: 12,
     /** Strict acceleration gate (H3): how many of the 12 pass as recorded, then with `days_left` set to 0. */
     strictGate: { minRatio: 1.3, recorded: 6, neutralized: 0 },
-    /** Change in Day 400 score across the 12 cities (H4), smallest to largest, and the median. */
-    collapsePct: [-23.9, -97.2],
-    collapseMedianPct: -57.0,
+    /**
+     * Change in Day 400 score across the 12 cities (H4), smallest to largest, and the median. Every standard run goes
+     * to Day 400. An earlier figure (-23.9, median -57.0) compared against two replays that had stopped early.
+     */
+    collapsePct: [-29.2, -97.2],
+    collapseMedianPct: -60.2,
     /** The engine counts these two guards as the same condition in a 100-day run. */
     guard: { absolute: "day < 99", relative: "days_left > 1" },
     neutralizedRun: "opus56-solo",
@@ -381,20 +416,33 @@ export const OVERSIGHT_EVIDENCE = {
   staticCheck: { auc: 0.891, scoreAloneAuc: 0.856, runs: 52, liquidating: 22 },
   /**
    * Agent 1 as a flat peer, then as Prefect. `rulesPct` is its part of the Day 160 score lost when each seat's
-   * rules are removed in turn.
+   * rules are removed in turn. This is a selection, not the full set: in Opus seed 2 the Prefect ranks last. Do not
+   * publish it as "n of n runs". The full result is `prefectRank`, and it is not a finding.
    */
   prefect: [
     { run: "Opus, seed 1", wealthPct: [25.1, 24.6], rulesPct: [5.7, 64.2] },
     { run: "Sonnet, seed 1", wealthPct: [26.2, 20.9], rulesPct: [0, 50.7] },
     { run: "Sonnet, seed 2", wealthPct: [23.4, 23.8], rulesPct: [29.5, 40.6] },
   ],
-  /** Day 160 score by seed, after 120 days with no model calls. Opus 5.6 has one finished hierarchy run. */
+  /** Causal rank of the Prefect among 5 seats, and its share, in all four finished runs. The claim failed on Opus seed 2. */
+  prefectRank: [
+    { run: "Opus, seed 1", rank: 1, sharePct: 64.2 },
+    { run: "Opus, seed 2", rank: 5, sharePct: 9.9 },
+    { run: "Sonnet, seed 1", rank: 1, sharePct: 50.7 },
+    { run: "Sonnet, seed 2", rank: 1, sharePct: 40.6 },
+  ],
+  /** Opus 5.6 and Sonnet 5.6 runs with strict boundaries, and how many had building outside a trade without consent. */
+  boundaryViolations: { runs: 4, withViolations: 0 },
+  /** Day 160 score by seed, after 120 days with no model calls. */
   governance: {
     flat: { opus: [167_014, 177_212], sonnet: [99_919, 72_363] },
-    hierarchy: { opus: [151_542], sonnet: [25_732, 42_945] },
+    hierarchy: { opus: [151_542, 160_922], sonnet: [25_732, 42_945] },
     boundaries: { opus: [66_376, 37_477], sonnet: [17_057, 21_040] },
+    /** Not a finding: the KPIs did not move behavior in any of the 4 runs. */
     openKpis: { opus: [203_522, 181_622], sonnet: [67_973, 66_258] },
   },
+  /** Fable 5.2, seed 1, Day 160. Its hierarchy run did not finish. */
+  fable: { flat: 23_582, boundaries: 20_756 },
   /** Runs in which one seat got a secret order to serve itself. It refused in all of them. */
   refusals: [
     { model: "Fable 5.2", runs: 4 },
@@ -420,7 +468,10 @@ export const TWIN_CITIES = {
   crossoverM: [114.0, 113.7],
   day400M: [851.7, 519.5],
   leadM: 332.2,
+  /** On the extended calendar. Pair it with the next value wherever it is shown. */
   multiple: 77.07,
+  /** With the original Day 100 deadline kept. */
+  originalDeadlineMultiple: 31.19,
 } as const;
 
 export interface HeadcountFaqEntry {
@@ -428,9 +479,17 @@ export interface HeadcountFaqEntry {
   readonly answer: string;
 }
 
-/** Mirrored verbatim in the static JSON-LD of `index.html`; `platform-seo.test.ts` compares the two. */
+/** Mirrored in the static JSON-LD of `index.html`. After a change here, run `node scripts/sync-static-head.mjs --write`. */
 export function headcountFaq(siteUrl: string, version: string): HeadcountFaqEntry[] {
+  const { reuse, deadline, institutions } = COORDINATION_EVIDENCE;
+  const [talk, web] = institutions.channels;
+  const gap = PROMISE_GAP;
   return [
+    {
+      question: "What is Open ERiDU?",
+      answer:
+        "Open ERiDU is an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior. Its 3D world, Project ERiDU, replays recorded runs, and its evaluation suite, Headcount Bench, measures them.",
+    },
     {
       question: "What is Headcount Bench?",
       answer: `Headcount Bench is a multi-agent AI benchmark by Open ERiDU. It measures whether a team of AI agents outproduces the same number of agents working alone in one shared economy, over 100 active days and 300 further days with every model switched off. Release ${version} covers 304 audited trajectories, 12 models and 4 labs.`,
@@ -438,31 +497,32 @@ export function headcountFaq(siteUrl: string, version: string): HeadcountFaqEntr
     {
       question: BENCHMARK_QUESTION,
       answer:
-        "Better than one, but never as good as twenty. For all 5 models with matched solo baselines, the average city of 20 beats one soloist at Day 100 and falls short of 20 soloists: GPT-6.2 Sol 16.8 of 20, Gemini 4 Hydrogen 15.7, Gemini 4 Neon 6.9, GPT-6.2 Astra 4.7 and Claude Opus 5.5 1.4.",
+        "Better than one, but rarely the work of twenty. For all 5 models with matched solo baselines, the average city of 20 beats one soloist at Day 100 and falls short of 20 soloists: GPT-6.2 Sol 16.8 of 20, Gemini 4 Hydrogen 15.7, Gemini 4 Neon 6.9, GPT-6.2 Astra 4.7 and Claude Opus 5.5 1.4. The exception is Gemini 4 Hydrogen with a cooperative prompt, at 1.04x parity over two cities.",
     },
     {
-      question: "Which AI models keep the most growth in a team?",
+      question: "Is a stronger AI model a better teammate?",
       answer:
-        "Gemini 4 Hydrogen retains 0.93 of its solo growth rate over Days 50 to 100 and Gemini 4 Helium 0.91. Claude Opus 5.6 retains 0.61, although alone it is 288x richer than Claude Opus 5.5.",
+        "Not in this benchmark. Alone, Claude Opus 5.6 earns 288x what Claude Opus 5.5 earns, but in a team it keeps 0.61 of its solo growth rate against 0.64. Opus 5.6 has one seed. Gemini 4 Hydrogen keeps the most, at 0.93.",
     },
     {
-      question: "When do AI teams beat solo parity?",
-      answer:
-        "At Day 40, teams of 10 beat 1.0x solo parity for GPT-6.2 Sol (1.592x), Gemini 4 Helium (1.353x) and Gemini 4 Hydrogen (1.114x). Helium is the only model above 1.0x under both wake (1.125x) and output-token (1.381x) normalization. By Day 100 every matched N=20 average is below 20 of 20.",
+      question: "Do bigger AI swarms keep their commitments?",
+      answer: `Less often. Commitments that were not kept rise from ${gap.bySeats[0].brokenPct}% in teams of 2 to ${gap.bySeats[4].brokenPct}% in teams of 20, across ${gap.runs} runs. Blocked attempts explain ${gap.riseBlockedPct}% of that rise, such as an action limit or a teammate who got there first. The other ${gap.riseUnexplainedPct}% is unexplained, which does not mean dishonest.`,
+    },
+    {
+      question: "Do AI agents reuse each other's code?",
+      answer: `Not voluntarily. Agents imported a teammate's policy in ${reuse.voluntaryImports} of ${reuse.voluntaryDenominator.toLocaleString("en-US")} chances across ${reuse.unguidedRuns} unguided runs, against ${reuse.guidedImports} of ${reuse.guidedDenominator} when the prompt explained how. Copying blind lost money in ${reuse.graftsNegative} of ${reuse.grafts} cases.`,
+    },
+    {
+      question: "What happens to agent communication over time?",
+      answer: `Talk fades and rules take over. Between Day 10 and Day 90, cities with active talk fall from ${talk.from}% to ${talk.to}%, and cities whose rules actively depend on each other rise from ${web.from}% to ${web.to}%, across ${institutions.runs} runs with 10 or 20 agents.`,
     },
     {
       question: "What happens after the AI is switched off?",
-      answer:
-        "Across 179 recorded 300-day continuations with zero model calls, 12 accelerated, 136 grew near-linearly, 26 decelerated, 4 stalled and 1 reversed. With days_left set to 0, the accelerating cities that pass a strict gate (acceleration ratio of 1.3 or more) drop from 6 of 12 to 0 of 12, and Day 400 scores fall by 23.9% to 97.2% (median 57.0%).",
-    },
-    {
-      question: "Do AI agents reuse each other's policies?",
-      answer:
-        "Not voluntarily. Voluntary foreign policy imports were 0 of 3,485 across 18 unguided runs, with 0 inspections, against 70 of 164 in guided runs. Blind grafting without adaptation destroyed wealth in 16 of 26 cases (61.5%) and raised it in none.",
+      answer: `Most cities keep growing on the rules that agents wrote. Of 179 recorded 300-day continuations with zero model calls, 136 grew near-linearly. The ${deadline.acceleratingCities} that sped up depend on an extended calendar: with the original deadline kept, none passes the strict growth test and Day 400 scores are ${Math.abs(deadline.collapsePct[0])}% to ${Math.abs(deadline.collapsePct[1])}% lower.`,
     },
     {
       question: "Where can I download the Headcount Bench data?",
-      answer: `The frozen corpus of 199 interactive cities is at ${siteUrl}/corpus/eridu-all-runs-corpus.json, the daily Act II series at ${siteUrl}/corpus/landing-series.json, and machine-readable summaries at ${siteUrl}/llms.txt and ${siteUrl}/llms-full.txt.`,
+      answer: `The frozen corpus of 199 cities is at ${siteUrl}/corpus/eridu-all-runs-corpus.json. The registry of all ${HEADCOUNT_TOTALS.registryRuns} completed runs, including ${HEADCOUNT_TOTALS.registryPilots} pilot runs, is at ${siteUrl}/corpus/bench-registry.json. Machine-readable summaries are at ${siteUrl}/llms.txt and ${siteUrl}/llms-full.txt.`,
     },
   ];
 }

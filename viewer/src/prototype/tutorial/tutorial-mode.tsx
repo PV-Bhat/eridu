@@ -199,7 +199,7 @@ export default function TutorialMode({
           preset: "overtake_pillars",
           progress01: 1,
           winnerLabel: "THIS CITY · 851.7M",
-          winnerSublabel: "77x bigger with zero AI",
+          winnerSublabel: "Still growing with zero AI",
           twinLabel: "TWIN CITY · 519.5M",
           twinSublabel: "Overtaken on Day 167",
         });
@@ -301,7 +301,7 @@ export default function TutorialMode({
       const p = Math.min(1, elapsed / durationMs);
       setBeatProgress01(p);
 
-      // On Beat 6, automatically pull the Lights-Out plug halfway through so the viewer sees BOTH autopilot Zzz AND the 77x surge!
+      // On Beat 6, automatically pull the Lights-Out plug halfway through so the viewer sees BOTH autopilot Zzz AND the surge after it!
       if (activeBeat.step === 6 && !tut.lightsOutTriggered && !triggeredHalfwayLightsOut && p >= 0.46) {
         triggeredHalfwayLightsOut = true;
         if (sound) soundscape.triggerCue("shutoff");
@@ -512,7 +512,7 @@ export default function TutorialMode({
         </h2>
         <p>
           {beat.step === 6 && tut.lightsOutTriggered
-            ? "Every AI stayed off for 300 straight days. Their autopilot rules blew past the twin city on Day 167 and grew 77x bigger!"
+            ? "Every AI stayed off for 300 straight days. Their autopilot rules blew past the twin city on Day 167 and finished 332.2M ahead!"
             : beat.line}
         </p>
 

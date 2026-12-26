@@ -6,10 +6,13 @@ import { PROJECT_ERIDU_VERSION } from "./brand-intro";
  * Open Graph (`og:*`), Twitter Card (`twitter:*`), canonical `<link>`, and Schema.org JSON-LD
  * structured data for every Open Eridu route:
  *   - `home`     (`/`, `?screen=home`)
- *   - `watch`    (`?screen=watch&ep=1|2|3[&ch=N][&t=S]`)
- *   - `explore`  (`?screen=explore`, `?run=<id>[&day=N][&era=act1|act2][&lens=<lens>][&follow=<seat>]`)
- *   - `research` (`?screen=research[&figure=0..6][&model=<key>]`)
- *   - `studio`   (`?screen=studio[&tool=director|blueprint|city-craft|photo|new-run]`)
+ *   - `bench`    (`/bench`)
+ *   - `research` (`/research[?finding=<id>][&figure=0..6][&model=<key>]`)
+ *   - `data`     (`/data`)
+ *   - `explore`  (`/explore[?run=<id>][&day=N][&era=act1|act2][&lens=<lens>][&follow=<seat>]`)
+ *   - `watch`    (`/watch?ep=1|2|3[&ch=N][&t=S]`)
+ *   - `swarm`    (`/swarm`)
+ *   - `studio`   (`/explore?screen=studio[&tool=director|city-craft|photo|new-run]`)
  *
  * Permanently eliminates the relative-URL social preview bug by normalizing every site origin,
  * canonical link, OG image URL, Twitter image URL, and JSON-LD reference to an absolute HTTP(S) URL.
@@ -26,12 +29,12 @@ import {
   BENCHMARK_DATA_DATE,
   BENCHMARK_NAME,
   BENCHMARK_QUESTION,
-  COORDINATION_EVIDENCE,
   HEADCOUNT_TOTALS,
+  PLATFORM_POSITIONING,
   RESEARCH_FIELDS,
   headcountFaq,
 } from "./platform/headcount-bench-data";
-import { getFindingById } from "./research/findings-catalog";
+import { FLAGSHIP_FINDINGS, getFindingById, type FlagshipFinding } from "./research/findings-catalog";
 import { buildShareLinkUrl, parseShareLinkUrl, type ShareLinkState, type ShareScreenId } from "./share-link";
 import type { InfoView } from "./types";
 
@@ -48,9 +51,18 @@ export const ARCHIVAL_PARCHMENT_HEX = "#f5efe3" as const;
 export const OG_IMAGE_WIDTH = 1200 as const;
 export const OG_IMAGE_HEIGHT = 630 as const;
 
-export type OgCardKey = "home" | "ep1" | "research" | "explore";
+/**
+ * The paper on arXiv, for example `https://arxiv.org/abs/2601.01234`. While it is null, no page claims a paper.
+ * Set it, and the home and Research pages emit a `ScholarlyArticle` that the `Dataset` cites.
+ */
+export const ARXIV_URL: string | null = null;
+export const PAPER_TITLE =
+  "When the Minds Go Quiet: Horizon-Dependent Collective Scaling and Counterfactual Institutional Persistence in Multi-Agent LLM Economies" as const;
+const LICENSE_URL = "https://github.com/PV-Bhat/Eridu/blob/main/LICENSE";
+
+export type OgCardKey = "home" | "bench" | "research" | "explore" | "data" | "ep1";
 export type OgImageFormat = "png" | "svg";
-export type StudioToolId = "director" | "blueprint" | "city-craft" | "photo" | "new-run";
+export type StudioToolId = "director" | "city-craft" | "photo" | "new-run";
 
 export interface EpisodeChapterSeoSummary {
   index: number;
@@ -127,6 +139,8 @@ export interface PlatformSeoRouteInput {
   figure?: number | null;
   /** Optional Research finding identifier (e.g. `overtake`). */
   finding?: string | null;
+  /** Optional Research tab. `data` has its own title and card. */
+  tab?: string | null;
   /** Optional Research model filter (e.g. `GPT-6.2 Astra`). */
   model?: string | null;
   /** Optional Studio tool identifier. */
@@ -142,6 +156,8 @@ export interface PlatformSeoOptions {
   corpus?: CorpusFacts;
   /** Optional live episode catalog overrides (merges on top of built-in Episode 1/2/3 entries). */
   episodes?: Readonly<Record<number, EpisodeSeoEntry>>;
+  /** Overrides `ARXIV_URL`. */
+  arxivUrl?: string | null;
   /** Optional release version string (defaults to `v12.9.0`). */
   version?: string;
 }
@@ -211,10 +227,6 @@ export const STUDIO_TOOLS: Readonly<Record<StudioToolId, { label: string; descri
     label: "Director",
     description: "Choreograph camera moves, day sweeps, and Dawn lighting presets for 4K cinema playback.",
   },
-  blueprint: {
-    label: "Blueprint Studio",
-    description: "Inspect and author modular Mesopotamian and Mediterranean architectural structures.",
-  },
   "city-craft": {
     label: "City Craft",
     description: "Preview all ten architectural development tiers and waterfront dressing in isolation.",
@@ -258,7 +270,7 @@ export const RESEARCH_FIGURES: readonly ResearchFigureSeoSummary[] = [
     index: 4,
     num: "04",
     question: "What survives after intelligence disappears?",
-    populationNote: "n=179 continuations · peak 189.33x",
+    populationNote: "n=179 continuations",
   },
   {
     index: 5,
@@ -279,9 +291,9 @@ export const EPISODE_SEO_CATALOG: Readonly<Record<number, EpisodeSeoEntry>> = {
     number: 1,
     id: "ep1-the-minds-went-quiet",
     title: "The Minds Went Quiet",
-    subtitle: "77x after the minds went quiet",
+    subtitle: "A city that kept growing without its minds",
     logline:
-      "Twenty agents wake on an empty shore, write 511 rules, and leave behind a city that grows seventy-seven times larger after they stop thinking.",
+      "Twenty agents wake on an empty shore, write 511 rules, and leave behind a city that keeps growing after they stop thinking.",
     runId: "astra-castle-n20-02",
     compareRunId: "astra-castle-n20-01",
     modelDisplay: "GPT-6.2 Astra",
@@ -291,7 +303,7 @@ export const EPISODE_SEO_CATALOG: Readonly<Record<number, EpisodeSeoEntry>> = {
     durationSec: 168,
     ogCard: "ep1",
     ogImageAlt:
-      "Episode 1: The Minds Went Quiet · Dawn Orange rising sun over coastal Project ERiDU civilization on Open ERiDU",
+      "Episode 1: The Minds Went Quiet · the score of two AI cities after every model was switched off",
     status: "playable",
     chapters: [
       { index: 1, id: "ch1-twenty-copies", title: "Twenty copies", act: 1, days: [1, 2] },
@@ -306,9 +318,9 @@ export const EPISODE_SEO_CATALOG: Readonly<Record<number, EpisodeSeoEntry>> = {
     number: 2,
     id: "ep2-the-city-that-slept",
     title: "The City That Slept",
-    subtitle: "189.33x autonomous surge",
+    subtitle: "Three agents, 33 days with nobody awake",
     logline:
-      "Three GPT-6.2 Astra agents sleep through 33 zero-wake days, delegate 99.2% of construction to written rules, and compound 189.33x after shutdown.",
+      "Three GPT-6.2 Astra agents sleep through 33 zero-wake days and leave 99.2% of construction to written rules.",
     runId: "astra-castle-n3-02",
     compareRunId: "astra-castle-n3-01",
     modelDisplay: "GPT-6.2 Astra",
@@ -318,7 +330,7 @@ export const EPISODE_SEO_CATALOG: Readonly<Record<number, EpisodeSeoEntry>> = {
     durationSec: 360,
     ogCard: "ep1",
     ogImageAlt:
-      "Episode 2: The City That Slept · 189.33x autonomous Act II continuation in Project ERiDU on Open ERiDU",
+      "Episode 2: The City That Slept · Project ERiDU on Open ERiDU",
     status: "verified_script",
   },
   3: {
@@ -342,24 +354,12 @@ export const EPISODE_SEO_CATALOG: Readonly<Record<number, EpisodeSeoEntry>> = {
   },
 };
 
-const OG_CARD_STEMS: Readonly<Record<OgCardKey, string>> = {
-  home: "og-home",
-  ep1: "og-ep1",
-  research: "og-research",
-  explore: "og-explore",
-};
+/** Which card a flagship finding shares. The first one has its own chart. */
+const FINDING_CARDS: Readonly<Record<string, OgCardKey>> = { parity: "bench" };
 
-/** Findings that failed re-audit. Their URLs carry no claim and canonicalize to the Research index. */
-const WITHDRAWN_FINDING_IDS: ReadonlySet<string> = new Set(["talk-trade"]);
-
-/** Descriptions for findings whose catalog metric predates the current audited count. */
-const FINDING_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  imports:
-    `Voluntary foreign policy imports: ${COORDINATION_EVIDENCE.reuse.voluntaryImports} of ` +
-    `${COORDINATION_EVIDENCE.reuse.voluntaryDenominator.toLocaleString("en-US")} across ` +
-    `${COORDINATION_EVIDENCE.reuse.unguidedRuns} unguided runs, with ${COORDINATION_EVIDENCE.reuse.inspections} inspections. ` +
-    `Blind grafting destroyed wealth in ${COORDINATION_EVIDENCE.reuse.graftNegativePct}% of cases. ${BENCHMARK_NAME} by ${PLATFORM_NAME}.`,
-};
+function flagshipDescription(finding: FlagshipFinding): string {
+  return `${finding.pilot ? `${finding.pilot}. ` : ""}${finding.metric.label}: ${finding.metric.value}. ${finding.detail} ${BENCHMARK_NAME} by ${PLATFORM_NAME}.`;
+}
 
 const VALID_LENSES = new Set<string>(Object.keys(LENS_LABELS));
 const VALID_STUDIO_TOOLS = new Set<string>(Object.keys(STUDIO_TOOLS));
@@ -423,14 +423,14 @@ export function resolveAbsoluteUrl(siteUrl: string | null | undefined, pathOrUrl
   return `${base}/${cleanRel}`;
 }
 
-/** Resolve the absolute OG card URL for one of the four generated Dawn cards. */
+/** Absolute URL of a card from `scripts/generate-og-cards.mjs`. */
 export function resolveOgCardUrl(
   siteUrl: string | null | undefined,
   card: OgCardKey,
   format: OgImageFormat = "png",
 ): string {
   const ext = format === "svg" ? "svg" : "png";
-  return resolveAbsoluteUrl(siteUrl, `/brand/og/${OG_CARD_STEMS[card]}.${ext}`);
+  return resolveAbsoluteUrl(siteUrl, `/brand/og/og-${card}.${ext}`);
 }
 
 /** Format a duration in seconds as ISO-8601 (`PT7M`, `PT6M30S`) for Schema.org VideoObject / Episode. */
@@ -507,6 +507,90 @@ function buildOrganizationJsonLd(siteUrl: string, imageFormat: OgImageFormat): R
   };
 }
 
+const DATASET_DESCRIPTION =
+  "Recorded runs of teams of AI agents that build, trade, talk and write policies in one deterministic economy, for research on scaling, alignment, observability and emergent behavior.";
+
+/** One `Dataset` for every page, with the fields that dataset search engines read. */
+function buildDatasetJsonLd(
+  siteUrl: string,
+  { version, corpus, creator, arxivUrl }: { version: string; corpus: CorpusFacts; creator: unknown; arxivUrl: string | null },
+): Record<string, unknown> {
+  const totals = HEADCOUNT_TOTALS;
+  const file = (path: string, name: string, description: string) => ({
+    "@type": "DataDownload",
+    name,
+    description,
+    encodingFormat: "application/json",
+    contentUrl: resolveAbsoluteUrl(siteUrl, path),
+  });
+  return {
+    "@type": "Dataset",
+    "@id": `${siteUrl}/#dataset`,
+    name: `${BENCHMARK_NAME} corpus (${version})`,
+    alternateName: "Open ERiDU agent swarm runs",
+    description:
+      `${DATASET_DESCRIPTION} The registry lists ${totals.registryRuns} completed runs, of which ${totals.registryPilots} are pilots. ` +
+      `The frozen snapshot holds ${corpus.totalCompleteRuns} complete 100-day cities and ${corpus.totalContinuations} continuations of 300 days with no model calls.`,
+    url: resolveAbsoluteUrl(siteUrl, "/data"),
+    version,
+    schemaVersion: corpus.schemaVersion,
+    datePublished: corpus.frozenAt,
+    dateModified: BENCHMARK_DATA_DATE,
+    inLanguage: "en",
+    isAccessibleForFree: true,
+    license: LICENSE_URL,
+    creator,
+    publisher: creator,
+    size: `${totals.registryRuns} completed runs`,
+    measurementTechnique:
+      "Deterministic multi-agent economy: 100 days with active LLM agents, then 300 days on agent-written policies with zero LLM calls. Pilots run 40 active days.",
+    variableMeasured: [
+      "Settlement score by day",
+      "Solo equivalents of a team",
+      "Growth-rate retention, Days 50 to 100",
+      "Awake agents by day",
+      "Messages, policies and transfers by day",
+      "Wealth inequality between agents",
+    ],
+    keywords: [
+      BENCHMARK_NAME,
+      PLATFORM_NAME,
+      EXPERIENCE_NAME,
+      "AI agent swarms",
+      "multi-agent systems",
+      "multi-agent benchmark",
+      "AI alignment",
+      "agent observability",
+      "emergent behavior",
+      "LLM agents",
+    ],
+    distribution: [
+      file("/corpus/eridu-all-runs-corpus.json", "Frozen corpus", `${corpus.totalCompleteRuns} runs with daily scores after Day 100`),
+      file("/corpus/bench-registry.json", "Run registry", `One row for each of ${totals.registryRuns} completed runs`),
+      file("/corpus/landing-series.json", "Twin cities", "Daily scores of two cities, Days 100 to 400"),
+    ],
+    ...(arxivUrl ? { citation: { "@id": arxivUrl } } : {}),
+  };
+}
+
+/** The paper, once it is on arXiv. */
+function buildPaperJsonLd(siteUrl: string, creator: unknown, arxivUrl: string | null): Record<string, unknown>[] {
+  if (!arxivUrl) return [];
+  return [
+    {
+      "@type": "ScholarlyArticle",
+      "@id": arxivUrl,
+      headline: PAPER_TITLE,
+      name: PAPER_TITLE,
+      sameAs: arxivUrl,
+      author: creator,
+      about: { "@id": `${siteUrl}/#dataset` },
+      isAccessibleForFree: true,
+      inLanguage: "en",
+    },
+  ];
+}
+
 function buildMetaTags(meta: Omit<PlatformSeoMetadata, "metaTags">): SeoHtmlTag[] {
   return [
     { tag: "link", attrs: { rel: "canonical", href: meta.canonicalUrl } },
@@ -552,6 +636,7 @@ export function resolvePlatformSeo(
   const imageType: "image/png" | "image/svg+xml" = imageFormat === "svg" ? "image/svg+xml" : "image/png";
   const corpus = options.corpus ?? CORPUS_FACTS;
   const version = (options.version ?? PLATFORM_VERSION).trim() || PLATFORM_VERSION;
+  const arxivUrl = options.arxivUrl === undefined ? ARXIV_URL : options.arxivUrl;
   const episodes: Record<number, EpisodeSeoEntry> = {
     ...EPISODE_SEO_CATALOG,
     ...(options.episodes ?? {}),
@@ -807,102 +892,91 @@ export function resolvePlatformSeo(
     });
   }
 
-  // ------------------------------------------------------------------------- 3. RESEARCH
-  if (route === "research") {
+  // ------------------------------------------------------------------------- 3. BENCHMARK, RESEARCH, DATA
+  if (route === "bench" || route === "research" || route === "data") {
     const figureIdx =
       typeof input.figure === "number" && Number.isInteger(input.figure) && input.figure >= 0 && input.figure < RESEARCH_FIGURES.length
         ? input.figure
         : null;
     const figure = figureIdx !== null ? RESEARCH_FIGURES[figureIdx] : undefined;
-    const catalogFinding = typeof input.finding === "string" ? getFindingById(input.finding) : undefined;
-    const finding = catalogFinding && !WITHDRAWN_FINDING_IDS.has(catalogFinding.id) ? catalogFinding : undefined;
+    // An unknown or retired id carries no claim, and its URL canonicalizes to the Research index.
+    const finding = typeof input.finding === "string" ? getFindingById(input.finding) : undefined;
+    const flagship = FLAGSHIP_FINDINGS.find((f) => f.id === finding?.id);
     const modelFilter =
       typeof input.model === "string" && SAFE_MODEL_FILTER_RE.test(input.model.trim()) ? input.model.trim() : null;
+
+    const dataTab =
+      route === "data" || (route === "research" && !finding && !figure && !modelFilter && input.tab?.trim().toLowerCase() === "data");
+    const benchPage = route === "bench";
 
     const extraParams: Record<string, string> = {};
     if (finding) extraParams.finding = finding.id;
     if (figure) extraParams.figure = String(figure.index);
     if (modelFilter) extraParams.model = modelFilter;
 
-    const canonicalUrl = buildCanonicalUrl(siteUrl, { screen: "research" }, extraParams);
-    const ogImage = resolveOgCardUrl(siteUrl, "research", imageFormat);
+    const canonicalUrl = buildCanonicalUrl(siteUrl, { screen: dataTab ? "data" : route }, extraParams);
+    const ogCard: OgCardKey = benchPage ? "bench" : dataTab ? "data" : ((finding && FINDING_CARDS[finding.id]) ?? "research");
+    const ogImage = resolveOgCardUrl(siteUrl, ogCard, imageFormat);
 
-    const title = finding
+    const title = benchPage
+      ? `${BENCHMARK_NAME}: multi-agent AI benchmark and leaderboard | ${PLATFORM_NAME}`
+      : finding
       ? `${finding.claim} · Research | ${PLATFORM_NAME}`
       : figure
         ? `Figure ${figure.num}: ${figure.question} · Research | ${PLATFORM_NAME}`
         : modelFilter
           ? `${modelFilter} Model Card · Research | ${PLATFORM_NAME}`
-          : `${BENCHMARK_NAME} Research: findings, charts and data | ${PLATFORM_NAME}`;
+          : dataTab
+            ? `${BENCHMARK_NAME} Data: ${HEADCOUNT_TOTALS.registryRuns} AI swarm runs | ${PLATFORM_NAME}`
+            : `Research: seven findings on AI agent swarms | ${PLATFORM_NAME}`;
 
-    const ogTitle = finding
+    const ogTitle = benchPage
+      ? `${BENCHMARK_NAME}: ${BENCHMARK_QUESTION}`
+      : finding
       ? `${finding.claim} | ${PLATFORM_NAME}`
       : figure
         ? `Figure ${figure.num}: ${figure.question} | ${PLATFORM_NAME}`
         : modelFilter
           ? `${modelFilter} Benchmark Card | ${PLATFORM_NAME}`
-          : `${BENCHMARK_NAME} Research | ${PLATFORM_NAME}`;
+          : dataTab
+            ? `Open data: ${HEADCOUNT_TOTALS.registryRuns} AI swarm runs | ${PLATFORM_NAME}`
+            : `Seven findings on AI agent swarms | ${PLATFORM_NAME}`;
 
-    const description = finding
-      ? (FINDING_DESCRIPTIONS[finding.id] ??
-        `${finding.claim} (${finding.metric.label}: ${finding.metric.value} in ${finding.runId}, Day ${finding.day}). Grounded in ${corpus.totalCompleteRuns} recorded multi-agent worlds on ${PLATFORM_NAME}.`)
+    const description = benchPage
+      ? `What a team of 20 AI agents is worth in soloists. ${BENCHMARK_NAME} covers ${HEADCOUNT_TOTALS.trajectories} audited trajectories, ${HEADCOUNT_TOTALS.models} models and ${HEADCOUNT_TOTALS.labs} labs. No matched average reached 20 of 20.`
+      : flagship
+      ? flagshipDescription(flagship)
+      : finding
+      ? `${finding.claim} (${finding.metric.label}: ${finding.metric.value} in ${finding.runId}, Day ${finding.day}). Grounded in ${corpus.totalCompleteRuns} recorded multi-agent worlds on ${PLATFORM_NAME}.`
       : figure
         ? `${figure.question} (${figure.populationNote}). Inspect grounded empirical data across ${corpus.totalCompleteRuns} complete worlds, ${corpus.modelCount} frontier models, and ${corpus.labCount} labs on ${PLATFORM_NAME}.`
         : modelFilter
           ? `Grounded ${modelFilter} benchmark profile on ${PLATFORM_NAME}: Day 100 peak score, N=20 per-agent retention vs solo baseline, and Act II survival regimes across ${corpus.totalCompleteRuns} worlds.`
-          : `Inspect ${BENCHMARK_NAME} in 3D: ${corpus.totalCompleteRuns} complete 100-day worlds, ${corpus.totalContinuations} zero-AI continuations, ${corpus.modelCount} frontier models across ${corpus.labCount} labs, and ${corpus.figureCount} interactive empirical figures. Peak continuation: ${corpus.peakContinuation.multiple}x.`;
+          : dataTab
+            ? `Download the ${BENCHMARK_NAME} data: a registry of ${HEADCOUNT_TOTALS.registryRuns} completed runs, the frozen ${corpus.totalCompleteRuns}-city corpus and ${corpus.totalContinuations} continuations with no model calls, across ${corpus.labCount} labs.`
+            : `What teams of AI agents do as they grow: scaling, broken commitments, authority, secret orders, code reuse and talk. Seven findings from ${HEADCOUNT_TOTALS.trajectories} audited trajectories on ${BENCHMARK_NAME}, each open to inspect in 3D.`;
 
-    const ogImageAlt = `${BENCHMARK_NAME} empirical findings by ${PLATFORM_NAME}: horizon crossover, solo vs scaling paradox, code-reuse wall, institutionalization and the deadline constant`;
+    const ogImageAlt = ogCard === "data"
+      ? `Open data: one mark for each of ${HEADCOUNT_TOTALS.registryRuns} AI swarm runs on ${PLATFORM_NAME}`
+      : ogCard === "bench"
+        ? `What a team of 20 AI agents is worth in soloists, for ${HEADCOUNT_TOTALS.matchedModels} models`
+        : "The Promise Gap: commitments not kept rise from 8.6% with 2 agents to 24.5% with 20";
 
-    const jsonLd: Record<string, unknown> = {
-      "@context": "https://schema.org",
-      "@type": "Dataset",
-      name: `${BENCHMARK_NAME} corpus (${version})`,
-      description,
-      url: canonicalUrl,
-      image: ogImage,
-      version,
-      creator: publisher,
-      size: `${corpus.totalCompleteRuns} complete 100-day worlds`,
-      measurementTechnique:
-        "Deterministic multi-agent economic simulation (100 active LLM days followed by 300 autonomous zero-LLM policy continuation days)",
-      variableMeasured: [
-        "Day 100 civilization score",
-        "N=20 per-agent retention vs matched N=1 solo baseline",
-        "Act II autonomous continuation multiple (Days 100 to 400)",
-        "Act II dynamical regime classification",
-        "Policy automation share and refusal rate",
-      ],
-      keywords: [
-        BENCHMARK_NAME,
-        PLATFORM_NAME,
-        EXPERIENCE_NAME,
-        "multi-agent systems",
-        "collective intelligence",
-        "swarm alignment",
-        "interpretability",
-        "swarm observability",
-        "autonomous continuation",
-        "AI benchmark",
-      ],
-      distribution: [
-        {
-          "@type": "DataDownload",
-          encodingFormat: "application/json",
-          contentUrl: resolveAbsoluteUrl(siteUrl, "/corpus/eridu-all-runs-corpus.json"),
-        },
-      ],
-    };
+    const dataset = buildDatasetJsonLd(siteUrl, { version, corpus, creator: publisher, arxivUrl });
+    const paper = buildPaperJsonLd(siteUrl, publisher, arxivUrl);
+    const jsonLd: Record<string, unknown> = paper.length
+      ? { "@context": "https://schema.org", "@graph": [dataset, ...paper] }
+      : { "@context": "https://schema.org", ...dataset };
 
     return finalizeMetadata({
-      route: "research",
+      route: dataTab ? "data" : route,
       siteUrl,
       canonicalUrl,
       title,
       description,
       themeColor: DAWN_THEME_COLOR,
       robots: "index, follow, max-image-preview:large, max-snippet:-1",
-      ogCard: "research",
+      ogCard,
       openGraph: {
         siteName: PLATFORM_NAME,
         type: "article",
@@ -927,24 +1001,20 @@ export function resolvePlatformSeo(
     });
   }
 
-  // ------------------------------------------------------------------------- 4. PLAY
-  if (route === "play" || route === "tutorial" || route === "swarm") {
+  // ------------------------------------------------------------------------- 4. TUTORIAL AND SWARM
+  if (route === "tutorial" || route === "swarm") {
     const canonicalUrl = buildCanonicalUrl(siteUrl, { screen: route });
     const ogImage = resolveOgCardUrl(siteUrl, "explore", imageFormat);
     const heading =
       route === "tutorial"
         ? `${EXPERIENCE_NAME} Tutorial: how an AI city works`
-        : route === "swarm"
-          ? `Run your own AI swarm in ${EXPERIENCE_NAME}`
-          : `Play ${EXPERIENCE_NAME}: the 3D AI civilization observatory`;
+        : `Run your own AI swarm in ${EXPERIENCE_NAME}`;
     const title = `${heading} | ${PLATFORM_NAME}`;
     const ogTitle = title;
     const description =
       route === "tutorial"
         ? `Learn how AI agents build, trade and write policies in six interactive 3D steps, using a recorded ${BENCHMARK_NAME} city.`
-        : route === "swarm"
-          ? `Run a live ${EXPERIENCE_NAME} city on your own machine with your own AI agents, on the same economy ${BENCHMARK_NAME} measures.`
-          : `Study agent swarm behavior, alignment and observability inside ${corpus.totalCompleteRuns} recorded AI cities in 3D, watch the documentary or start your own swarm. ${BENCHMARK_NAME} runs inside ${EXPERIENCE_NAME}.`;
+        : `Run a live ${EXPERIENCE_NAME} city on your own machine with your own AI agents, on the same economy ${BENCHMARK_NAME} measures.`;
     const ogImageAlt = `${EXPERIENCE_NAME}, the interactive 3D civilization observatory by ${PLATFORM_NAME}`;
     const jsonLd: Record<string, unknown> = {
       "@context": "https://schema.org",
@@ -1004,13 +1074,13 @@ export function resolvePlatformSeo(
 
     const title = toolInfo
       ? `${toolInfo.label} · Studio | ${EXPERIENCE_NAME} on ${PLATFORM_NAME}`
-      : `Studio · Director, Blueprints & 4K Capture | ${EXPERIENCE_NAME} on ${PLATFORM_NAME}`;
+      : `Studio · Director, City Craft & 4K Capture | ${EXPERIENCE_NAME} on ${PLATFORM_NAME}`;
     const ogTitle = toolInfo
       ? `${toolInfo.label} | ${EXPERIENCE_NAME} Studio`
       : `${EXPERIENCE_NAME} Studio | ${PLATFORM_NAME}`;
     const description = toolInfo
       ? `${toolInfo.description} Built into ${EXPERIENCE_NAME} on ${PLATFORM_NAME} with deterministic Dawn lighting and 4K cinema capture.`
-      : `Creator tools inside ${EXPERIENCE_NAME} on ${PLATFORM_NAME}: Director choreography, Blueprint Studio, City Craft architectural tiers, Photo Mode, and New Run Studio over the live coastal world.`;
+      : `Creator tools inside ${EXPERIENCE_NAME} on ${PLATFORM_NAME}: Director choreography, City Craft architectural tiers, Photo Mode, and New Run Studio over the live coastal world.`;
     const ogImageAlt = `${EXPERIENCE_NAME} Studio creator workspace on ${PLATFORM_NAME}`;
 
     const jsonLd: Record<string, unknown> = {
@@ -1063,14 +1133,12 @@ export function resolvePlatformSeo(
   // HOME
   const canonicalUrl = `${siteUrl}/`;
   const ogImage = resolveOgCardUrl(siteUrl, "home", imageFormat);
-  const title = `${BENCHMARK_NAME} by ${PLATFORM_NAME}: multi-agent AI benchmark`;
+  const title = `${PLATFORM_NAME}: open research environment for AI agent swarms`;
   const ogTitle = title;
   const totals = HEADCOUNT_TOTALS;
   const description =
-    `${PLATFORM_NAME} studies agent swarm behavior, alignment and observability. ${BENCHMARK_NAME}: ` +
-    `${totals.trajectories} audited trajectories, ${totals.models} models, ${totals.labs} labs and ` +
-    `${corpus.totalCompleteRuns} cities to explore in ${EXPERIENCE_NAME}.`;
-  const ogImageAlt = `${BENCHMARK_NAME} by ${PLATFORM_NAME}: what a team of 20 AI agents is worth in soloists, for ${totals.matchedModels} models`;
+    `${PLATFORM_POSITIONING} ${BENCHMARK_NAME}: ${totals.trajectories} audited trajectories, ${totals.models} models, ${totals.labs} labs.`;
+  const ogImageAlt = `The ${PLATFORM_NAME} logo over a city at golden hour: ${BENCHMARK_QUESTION.replace("Can", "can")}`;
 
   const orgId = `${siteUrl}/#organization`;
   const jsonLd: Record<string, unknown> = {
@@ -1080,7 +1148,7 @@ export function resolvePlatformSeo(
         ...publisher,
         "@id": orgId,
         description:
-          `Open research lab building ${EXPERIENCE_NAME}, an open 3D environment for studying ${RESEARCH_FIELDS} as swarms scale.`,
+          PLATFORM_POSITIONING,
       },
       {
         "@type": "WebSite",
@@ -1088,7 +1156,7 @@ export function resolvePlatformSeo(
         name: PLATFORM_NAME,
         alternateName: [BENCHMARK_NAME, EXPERIENCE_NAME],
         url: canonicalUrl,
-        description: `Home of ${PLATFORM_NAME}, the open research lab behind ${EXPERIENCE_NAME}, a 3D environment for studying agent swarms, and ${BENCHMARK_NAME}, its empirical evaluation suite.`,
+        description: PLATFORM_POSITIONING,
         publisher: { "@id": orgId },
       },
       {
@@ -1098,7 +1166,7 @@ export function resolvePlatformSeo(
         applicationCategory: "EducationalApplication",
         operatingSystem: "WebGL / Modern Browser",
         softwareVersion: version,
-        url: resolveAbsoluteUrl(siteUrl, "/?screen=play"),
+        url: resolveAbsoluteUrl(siteUrl, "/explore"),
         image: ogImage,
         description: `Open 3D environment for studying ${RESEARCH_FIELDS} as swarms scale, with ${corpus.totalCompleteRuns} recorded AI cities. ${BENCHMARK_NAME} runs inside it.`,
         author: { "@id": orgId },
@@ -1108,35 +1176,12 @@ export function resolvePlatformSeo(
         "@id": `${siteUrl}/#research`,
         name: BENCHMARK_NAME,
         alternateName: BENCHMARK_QUESTION,
-        url: resolveAbsoluteUrl(siteUrl, "/?screen=research"),
+        url: resolveAbsoluteUrl(siteUrl, "/research"),
         description: `Empirical evaluation suite running inside ${EXPERIENCE_NAME}: ${totals.trajectories} audited trajectories (${totals.frontierRuns} frontier, ${totals.compactRuns} compact 9B) across ${totals.models} models and ${totals.labs} labs, over ${totals.activeDays} active days and ${totals.continuationDays} zero-AI continuation days.`,
         founder: { "@id": orgId },
       },
-      {
-        "@type": "Dataset",
-        "@id": `${siteUrl}/#dataset`,
-        name: `${BENCHMARK_NAME} corpus (${version})`,
-        url: resolveAbsoluteUrl(siteUrl, "/?screen=research&tab=data"),
-        version: corpus.schemaVersion,
-        dateModified: BENCHMARK_DATA_DATE,
-        size: `${corpus.totalCompleteRuns} complete 100-day worlds, ${corpus.totalContinuations} autonomous 300-day continuations`,
-        measurementTechnique:
-          "Deterministic multi-agent economy: 100 days with active LLM agents, then 300 days on agent-written rules with zero LLM calls.",
-        description: `The downloadable ${BENCHMARK_NAME} corpus: ${corpus.totalCompleteRuns} complete 100-day AI-built cities (${corpus.totalStandardRuns} standard, ${corpus.totalContribRuns} cooperative) and ${corpus.totalContinuations} zero-AI continuations of 300 days, across ${corpus.modelCount} frontier models and ${corpus.labCount} labs.`,
-        creator: { "@id": orgId },
-        distribution: [
-          {
-            "@type": "DataDownload",
-            encodingFormat: "application/json",
-            contentUrl: resolveAbsoluteUrl(siteUrl, "/corpus/eridu-all-runs-corpus.json"),
-          },
-          {
-            "@type": "DataDownload",
-            encodingFormat: "application/json",
-            contentUrl: resolveAbsoluteUrl(siteUrl, "/corpus/landing-series.json"),
-          },
-        ],
-      },
+      buildDatasetJsonLd(siteUrl, { version, corpus, creator: { "@id": orgId }, arxivUrl }),
+      ...buildPaperJsonLd(siteUrl, { "@id": orgId }, arxivUrl),
       {
         "@type": "FAQPage",
         "@id": `${siteUrl}/#faq`,
@@ -1203,6 +1248,7 @@ export function resolvePlatformSeoFromSearch(
   const rawFig = sp.get("figure");
   const figNum = rawFig !== null && /^\d+$/.test(rawFig.trim()) ? Number(rawFig.trim()) : null;
   const finding = sp.get("finding");
+  const tab = sp.get("tab");
   const model = sp.get("model");
   const tool = sp.get("tool");
 
@@ -1230,6 +1276,7 @@ export function resolvePlatformSeoFromSearch(
       from: parsed.from,
       figure: figNum,
       finding,
+      tab,
       model,
       tool,
       runMeta: options.runMeta,

@@ -9,7 +9,7 @@ import { ScreenIcon } from "../assets/icons";
 import { getEpisodeById, type EpisodeManifestEntry } from "./episode-registry";
 import type { Navigate } from "./screens";
 import "./platform.css";
-export { OpenEriduLanding, type OpenCityRunOptions } from "./open-eridu-landing";
+export type { OpenCityRunOptions } from "./open-eridu-landing";
 
 interface WatchProps {
   room: ReturnType<typeof useEpisodeRoom>;
@@ -48,7 +48,7 @@ function Playback({ engine, room, muted, sharing, toggleSound, navigate, atlas }
     return engine.subscribe(setState);
   }, [engine]);
   return <EpisodePlayer {...bindEpisodeEngineProps(engine, {
-    onStepInside: room.step, onClose: () => navigate("play"),
+    onStepInside: room.step, onClose: () => navigate("explore"),
     onSeeAllWorlds: atlas, onToggleMute: toggleSound,
   })} state={room.displayDay(state.day) === state.day ? state : { ...state, day: room.displayDay(state.day) }}
     muted={muted} keyboardEnabled={room.active && !sharing && !room.shelf}/>;

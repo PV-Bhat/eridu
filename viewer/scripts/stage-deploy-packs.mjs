@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const MIN_REQUIRED_PACKS = 199;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const viewerDir = path.resolve(here, "..");
-const distDir = path.join(viewerDir, "dist");
+const distDir = path.resolve(process.env.ERIDU_DIST_DIR || path.join(viewerDir, "dist"));
 
 const candidates = [
   process.env.ERIDU_PACKS_SOURCE,
@@ -63,7 +63,19 @@ if (!Array.isArray(runsParsed) || runsParsed.length < MIN_REQUIRED_PACKS) {
   process.exit(1);
 }
 
-fs.writeFileSync(path.join(distDir, "runs.json"), runsRaw, "utf8");
+// Runs that finished after the frozen corpus. `npm run bench:add` writes them, and the build copies them to dist/runs.
+const extraPath = path.join(viewerDir, "public", "runs", "index.json");
+const extra = fs.existsSync(extraPath) ? JSON.parse(fs.readFileSync(extraPath, "utf8")) : [];
+if (!extra.length) console.warn("[stage-deploy-packs] No runs in public/runs/index.json. Run `npm run bench:add -- --all`.");
+const missing = extra.filter((run) => !fs.existsSync(path.join(distDir, run.pack)));
+if (missing.length) {
+  console.error(`[stage-deploy-packs] ${missing.length} packs are not in ${distDir}, first ${missing[0].pack}. Build first.`);
+  process.exit(1);
+}
+const names = new Set(extra.map((run) => run.name));
+const merged = [...runsParsed.filter((run) => !names.has(run.name)), ...extra];
+
+fs.writeFileSync(path.join(distDir, "runs.json"), JSON.stringify(merged), "utf8");
 console.log(
-  `[stage-deploy-packs] Staged ${copied} .epack files and runs.json (${runsParsed.length} runs) from ${sourceRoot} into ${distDir}`,
+  `[stage-deploy-packs] Staged ${copied} .epack files from ${sourceRoot} and runs.json with ${merged.length} runs (${extra.length} from public/runs) into ${distDir}`,
 );

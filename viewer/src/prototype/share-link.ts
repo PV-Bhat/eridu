@@ -5,9 +5,12 @@
  * episode playback coordinates (`ep`, `ch`, `t`, `from`), curtain split (`curtain`),
  * platform screen (`screen`), and legacy `?run=` / `?city=` / `?era=` / `?act=` / `?view=` links.
  * Captions travel strictly as ID tokens (`beat`), never free text.
+ *
+ * Every screen has a path (`/explore?run=...`). Old `?screen=` links still parse.
  */
+import { SCREEN_PATHS, isRouted, splitPath } from "../site/routes";
 
-export type ShareScreenId = "home" | "play" | "tutorial" | "swarm" | "watch" | "explore" | "research" | "studio";
+export type ShareScreenId = "home" | "bench" | "research" | "data" | "explore" | "watch" | "swarm" | "tutorial" | "studio";
 
 export interface ShareLinkState {
   screen?: ShareScreenId;
@@ -30,7 +33,9 @@ export interface ShareLinkState {
   figure?: number | null;
 }
 
-const VALID_SCREENS = new Set<ShareScreenId>(["home", "play", "tutorial", "swarm", "watch", "explore", "research", "studio"]);
+const VALID_SCREENS = new Set<ShareScreenId>([
+  "home", "bench", "research", "data", "explore", "watch", "swarm", "tutorial", "studio",
+]);
 /** Safe ID token for `beat`, `from`, `follow`, `curtain` (never allows free-text prose). */
 const SAFE_TOKEN_RE = /^[a-zA-Z0-9._:@/+,-]{1,120}$/;
 
@@ -70,13 +75,14 @@ function parseSecParam(raw: string | null): number | null {
 
 /**
  * Build a canonical shareable URL preserving all ShareLinkState parameters.
- * Strips stale query/hash from `baseHref` while keeping origin + pathname intact.
+ * Strips stale query/hash from `baseHref` and puts the path of the screen next to its last segment.
  */
 export function buildShareLinkUrl(baseHref: string, state: ShareLinkState): string {
   const sp = new URLSearchParams();
 
   if (state.screen && VALID_SCREENS.has(state.screen)) {
-    sp.set("screen", state.screen);
+    // Tutorial and Studio are tools inside Explore.
+    if (!isRouted(state.screen)) sp.set("screen", state.screen);
     if (state.screen === "research" && state.finding && /^[a-z0-9-]+$/.test(state.finding)) sp.set("finding",state.finding);
     if (state.screen === "tutorial" && state.step && Number.isInteger(state.step) && state.step >= 1 && state.step <= 6) sp.set("step",String(state.step));
   }
@@ -157,13 +163,16 @@ export function buildShareLinkUrl(baseHref: string, state: ShareLinkState): stri
   }
 
   // Strip any existing query/hash from baseHref cleanly
-  const cleanBase = baseHref.split("#")[0]!.split("?")[0]!;
+  const base = baseHref.split("#")[0]!.split("?")[0]!;
+  const screen = state.screen && VALID_SCREENS.has(state.screen) ? state.screen : null;
+  const { root } = splitPath(/^https?:\/\/[^/]+$/i.test(base) ? base + "/" : base);
+  const cleanBase = screen === null ? base : root + SCREEN_PATHS[isRouted(screen) ? screen : "explore"];
   const qs = sp.toString();
   return qs ? `${cleanBase}?${qs}` : cleanBase;
 }
 
 /**
- * Parse a query string (or full URL) into a normalized `ShareLinkState`.
+ * Parse a query string, a path with a query, or a full URL into a normalized `ShareLinkState`.
  * Backward-compatible with legacy `?run=`, `?city=`, `?era=machine`, `?act=2`, `?view=`, `?agent=`, `?seat=`, `?split=1`.
  * Bare URLs have `screen: undefined` (opening Home); legacy `?run=` URLs without `screen=` resolve to `screen: "explore"`.
  */
@@ -177,10 +186,17 @@ export function parseShareLinkUrl(search: string): ShareLinkState {
   if (hashIdx >= 0) {
     query = query.slice(0, hashIdx);
   }
+  // A bare query such as `run=a` has no path. `/explore` and `https://host/explore` have one.
+  const path = (qIdx >= 0 ? search.slice(0, qIdx) : /^(?:\/|https?:)/i.test(search) ? search.split("#")[0]! : "");
+  if (path && qIdx < 0) query = "";
   const sp = new URLSearchParams(query);
   const out: ShareLinkState = {};
 
-  const rawScreen = (sp.get("screen") ?? "").trim().toLowerCase() as ShareScreenId;
+  const asked = (sp.get("screen") ?? "").trim().toLowerCase();
+  // Two addresses that moved: the Play lobby is now Explore, and the Data tab of Research is now its own screen.
+  const rawScreen = (asked === "play" ? "explore"
+    : asked === "research" && sp.get("tab") === "data" ? "data"
+    : asked || splitPath(path).screen || "") as ShareScreenId;
   const hasValidScreen = VALID_SCREENS.has(rawScreen);
 
   const run = (sp.get("run") ?? sp.get("city") ?? "").trim();
@@ -202,7 +218,7 @@ export function parseShareLinkUrl(search: string): ShareLinkState {
   const t = parseSecParam(sp.get("t"));
   if (t !== null) out.t = t;
 
-  if (game && (!hasValidScreen || rawScreen === "play")) {
+  if (game && (!hasValidScreen || asked === "play")) {
     out.screen = "swarm";
   } else if (hasValidScreen) {
     out.screen = rawScreen;

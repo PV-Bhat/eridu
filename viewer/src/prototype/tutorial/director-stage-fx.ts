@@ -9,7 +9,7 @@
  *   3. Brain-Off / Autopilot Theatre Props: rising "Zzz" markers above sleeping governor villas
  *      paired with spinning golden brass clockwork gear rings above autonomous hubs.
  *   4. Dramatic Volumetric Spotlight Beams & Day-43 "8 Turned Away" Red Bounce Rings.
- *   5. Rising 3D Hologram Comparison Pillars (1 AI vs 20 AIs & 11M -> 851.7M / 77x twin overtake).
+ *   5. Rising 3D Hologram Comparison Pillars (1 AI vs 20 AIs & 11M -> 851.7M twin overtake).
  *
  * Strictly zero overhead when inactive (`isActive() === false`). Fully disposable.
  */
@@ -1017,7 +1017,7 @@ export function createDirectorStageFx(ctx: DirectorStageFxContext): DirectorStag
           10.5,
           0xf08a45,
           currentSpec.winnerLabel ?? "THIS CITY · 851.7M",
-          currentSpec.winnerSublabel ?? "77x bigger with zero AI",
+          currentSpec.winnerSublabel ?? "Still growing with zero AI",
           false,
           0,
         );

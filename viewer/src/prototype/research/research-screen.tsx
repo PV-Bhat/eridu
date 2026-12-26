@@ -647,7 +647,7 @@ export function ResearchScreen(props: Props) {
           <OpenEriduWordmark height={36} />
         </button>
         <span aria-current="page">Research</span>
-        <button onClick={() => navigate("play")}>Open Play</button>
+        <button onClick={() => navigate("explore")}>Explore</button>
         <small>{VERSION}</small>
       </header>
       <main class="notebook">

@@ -34,7 +34,7 @@ export const EPISODE_REGISTRY: readonly EpisodeManifestEntry[] = [
     number: 1,
     title: "The Minds Went Quiet",
     logline:
-      "We put 20 copies of GPT-6.2 Astra in charge of a Roman city, watched them invent 511 autopilot rules, then switched their brains off. The city still grew 77x bigger.",
+      "We put 20 copies of GPT-6.2 Astra in charge of a Roman city, watched them invent 511 autopilot rules, then switched their brains off. The city kept growing.",
     runId: "astra-castle-n20-02",
     compareRunId: "astra-castle-n20-01",
     model: {
@@ -61,7 +61,7 @@ export const EPISODE_REGISTRY: readonly EpisodeManifestEntry[] = [
     number: 2,
     title: "The City That Slept",
     logline:
-      "Three agents spend most of Act I asleep, stop posting on Day 82, place 746 buildings on Day 95 with nobody awake, and leave behind a city that climbs 189x after Day 100.",
+      "Three agents spend most of Act I asleep, stop posting on Day 82, place 746 buildings on Day 95 with nobody awake, and leave behind a city that keeps growing after Day 100.",
     runId: "astra-castle-n3-02",
     compareRunId: "astra-castle-n3-01",
     model: {
@@ -86,7 +86,7 @@ export const EPISODE_REGISTRY: readonly EpisodeManifestEntry[] = [
     number: 3,
     title: "When the Machine Stops",
     logline:
-      "Two solo minds wake fifteen times on the same shore with zero refusals. Neon leads for seventy-three days, then hits the only Act II reversal in 199 worlds while Sol climbs 116x.",
+      "Two solo minds wake fifteen times on the same shore with zero refusals. Neon leads for seventy-three days, then hits the only Act II reversal in 199 worlds while Sol keeps climbing.",
     runId: "neon-solo-01-b",
     compareRunId: "sol-solo-01-b",
     model: {

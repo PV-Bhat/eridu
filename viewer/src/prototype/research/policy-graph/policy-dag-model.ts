@@ -2331,7 +2331,7 @@ export const SHOWCASE_POLICY_PRESETS: Readonly<Record<ShowcasePresetId, PolicyPr
       timber: 4680,
     },
     summaryNote:
-      "Only accelerating 20-agent Astra continuation: overtakes its sibling on Day 167 and climbs 77x via signal-paced relative-horizon builders (day < days).",
+      "Only accelerating 20-agent Astra continuation: overtakes its sibling on Day 167 through signal-paced relative-horizon builders (day < days).",
     signals: [
       {
         id: "s4",

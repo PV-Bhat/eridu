@@ -49,7 +49,8 @@ import { GOOD_COLOR } from "../icons";
 import { COMMODITY_COLORS } from "./brand";
 import {
   atmosphereLut, atmospherePalette, CLOUD_FIELD_URL, createCinematicLensShaderConfig,
-  createFilmicLutShaderConfig, resolveAtmospherePreset, type AtmosphereId, type AtmospherePreset,
+  createFilmicLutShaderConfig, resolveAtmospherePreset, SKY_PHOTO_LOOKS, SKY_PHOTO_URLS,
+  type AtmosphereId, type AtmospherePreset,
 } from "./living-city";
 import { createDawnLutDataTexture, type DawnLutId } from "./lut/dawn-luts";
 import {
@@ -1950,6 +1951,132 @@ function createCloudField() {
   };
   return { uniforms, ready, users: 0, updateWater: (_progress: number) => {} };
 }
+
+type SkyPhotoName = keyof typeof SKY_PHOTO_URLS;
+
+/** The decoded sky photos, shared by every renderer of the page, so a second city never downloads them again. */
+const skyPhotoBitmaps = new Map<SkyPhotoName, Promise<ImageBitmap | null>>();
+
+function skyPhotoBitmap(name: SkyPhotoName): Promise<ImageBitmap | null> {
+  let pending = skyPhotoBitmaps.get(name);
+  if (!pending) {
+    pending = (async () => {
+      if (typeof createImageBitmap !== "function") return null;
+      for (const url of SKY_PHOTO_URLS[name]) {
+        try {
+          // Rows from the top, so the shader reads the photo with flipY off.
+          return await new ImageBitmapLoader().setOptions({ premultiplyAlpha: "none", imageOrientation: "from-image" }).loadAsync(url);
+        } catch {
+          // A browser without AVIF goes on to the WebP.
+        }
+      }
+      return null;
+    })();
+    skyPhotoBitmaps.set(name, pending);
+    // A failed photo may be asked for again by the next city.
+    void pending.then((bitmap) => {
+      if (!bitmap) skyPhotoBitmaps.delete(name);
+    });
+  }
+  return pending;
+}
+
+function createSkyPhotoTexture(): Texture {
+  const texture = new Texture();
+  texture.colorSpace = SRGBColorSpace;
+  texture.flipY = false;
+  texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.generateMipmaps = true;
+  return texture;
+}
+
+/**
+ * The photographic sky dome: the golden-hour and nightfall photos of the page sky, wrapped around the hemisphere.
+ *
+ * One photo width spans 90 degrees of azimuth and is mirrored on each side, so 360 degrees close seamlessly (two mirrored
+ * pairs). The sun column of the photo turns with the sun of the look. Elevation is eased so the horizon keeps the scale of
+ * the photo and the zenith fades into the blurred top of the photo, without a pinch. Clouds drift as two half-cycle copies
+ * that cross-fade, stopping at the horizon. `uSkyPhotoTint` keeps the clouds of the photo in the colors of the look.
+ */
+export const SKY_PHOTO_GLSL = `
+      uniform sampler2D uSkyDay, uSkyNight;
+      uniform vec2 uSkyPhotoReady;
+      uniform float uSkyPhoto, uSkyPhotoNight, uSkyPhotoTint, uSkyStars;
+
+      const float SKY_PHOTO_HORIZON = 0.864;
+      const float SKY_PHOTO_SUN = 0.575;
+      const float SKY_PHOTO_SPAN = 1.5707963;
+
+      float skyLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+      // u across the photo (mirrored), v from its top, and how high the ray stands (0 horizon, 1 zenith).
+      vec3 skyPhotoUv(vec3 dir) {
+        float sunAz = atan(uSunDir.x + 1e-6, -uSunDir.z);
+        // The nudge keeps atan defined straight overhead, where the zenith fade takes over anyway.
+        float u = SKY_PHOTO_SUN + (atan(dir.x + 1e-6, -dir.z) - sunAz) / SKY_PHOTO_SPAN;
+        float el = clamp(asin(clamp(dir.y, 0.0, 1.0)) / 1.57079633, 0.0, 1.0);
+        float t = 1.0 - pow(max(1.0 - el, 1e-5), 1.6);
+        return vec3(u, SKY_PHOTO_HORIZON * (1.0 - t), el);
+      }
+
+      vec2 skyPhotoFold(float u, float v) { return vec2(1.0 - abs(1.0 - mod(u, 2.0)), v); }
+
+      vec3 skyPhotoSample(sampler2D photo, vec3 p, float a, float drift) {
+        vec2 A = skyPhotoFold(p.x - drift * (a - 0.5), p.y);
+        vec2 B = skyPhotoFold(p.x - drift * (fract(a + 0.5) - 0.5), p.y);
+        return mix(texture2D(photo, A).rgb, texture2D(photo, B).rgb, abs(1.0 - 2.0 * a));
+      }
+
+      // The photographic sky toward dir, given the procedural gradient of the look for its tint.
+      vec3 skyPhoto(vec3 dir, vec3 grad, out float presence) {
+        float night = uSkyPhotoNight * uSkyPhotoReady.y;
+        presence = mix(uSkyPhotoReady.x, 1.0, night);
+        if (presence < 0.001) return grad;
+        vec3 p = skyPhotoUv(dir);
+        float drift = 0.035 * smoothstep(0.05, 0.6, 1.0 - p.y / SKY_PHOTO_HORIZON);
+        float a = fract(uTime / 48.0);
+        vec2 at = skyPhotoFold(p.x, p.y);
+        vec3 photo = vec3(0.0);
+        vec3 ref = vec3(0.0);
+        vec3 top = vec3(0.0);
+        if (night < 0.999) {
+          photo = skyPhotoSample(uSkyDay, p, a, drift);
+          ref = texture2D(uSkyDay, at, 5.0).rgb;
+          top = texture2D(uSkyDay, vec2(0.5, 0.03), 8.0).rgb;
+        }
+        if (night > 0.001) {
+          photo = mix(photo, skyPhotoSample(uSkyNight, p, a, drift), night);
+          ref = mix(ref, texture2D(uSkyNight, at, 5.0).rgb, night);
+          top = mix(top, texture2D(uSkyNight, vec2(0.5, 0.03), 8.0).rgb, night);
+        }
+        // The zenith fades into the blurred top of the photo, so the azimuth never pinches into a star of streaks.
+        float zenith = smoothstep(0.7, 0.97, p.z);
+        photo = mix(photo, top, zenith);
+        ref = mix(ref, top, zenith);
+        // The look keeps its colors and takes the light and shade of the clouds.
+        float shade = clamp(skyLuma(photo) / max(skyLuma(ref), 0.004), 0.25, 3.0);
+        return mix(photo, grad * shade, uSkyPhotoTint);
+      }
+
+      // Crisp twinkling stars in the clear dark sky, one chance per cell of a grid on the sphere.
+      float skyHash(vec3 c) { return fract(sin(dot(c, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      // pixel: the width of a pixel in cells, measured by the caller outside any branch.
+      vec3 skyStarLight(vec3 dir, vec3 sky, float pixel) {
+        vec3 cell = floor(dir * 90.0);
+        float h = skyHash(cell);
+        if (h < 0.955) return vec3(0.0);
+        vec3 jitter = vec3(skyHash(cell + 17.0), skyHash(cell + 43.0), skyHash(cell + 71.0)) * 0.4 + 0.3;
+        float d = length(dir - normalize((cell + jitter) / 90.0)) * 90.0;
+        float size = max(0.085, 1.2 * pixel) * (1.0 + 1.4 * step(0.992, h));
+        float point = 1.0 - smoothstep(0.0, size, d);
+        float twinkle = 0.62 + 0.38 * sin(uTime * (0.7 + 2.4 * skyHash(cell + 5.0)) + h * 91.0);
+        float clear = 1.0 - smoothstep(0.035, 0.16, skyLuma(sky));
+        float magnitude = 0.35 + 0.65 * skyHash(cell + 29.0) + 1.2 * step(0.992, h);
+        return vec3(0.84, 0.89, 1.0) * point * twinkle * clear * magnitude * smoothstep(0.06, 0.32, dir.y);
+      }
+`;
 
 // One texture and clock per renderer, shared even when materials boot before lighting.
 const fields = new WeakMap<WebGLRenderer, ReturnType<typeof createCloudField>>();
@@ -6483,6 +6610,9 @@ export function createLightingAndPost(
   const field = acquireField(renderer);
   const clouds = field.uniforms;
   const initial = atmospherePalette();
+  const initialPhotoLook = SKY_PHOTO_LOOKS[resolveAtmospherePreset()];
+  const skyDayTexture = createSkyPhotoTexture();
+  const skyNightTexture = createSkyPhotoTexture();
   const skyGeo = new SphereGeometry(1, 32, 20);
   const skyMat = new ShaderMaterial({
     side: BackSide, depthWrite: false, fog: false, toneMapped: true,
@@ -6499,6 +6629,14 @@ export function createLightingAndPost(
       uSkyCityMode: { value: 1 },
       uAirColor: { value: new Color(initial.horizon) },
       uHaze: { value: 0.5 },
+      // The photographic sky. Each photo counts in `uSkyPhotoReady` once it is on the GPU, so nothing samples an empty one.
+      uSkyDay: { value: skyDayTexture },
+      uSkyNight: { value: skyNightTexture },
+      uSkyPhotoReady: { value: new Vector2(0, 0) },
+      uSkyPhoto: { value: 1 },
+      uSkyPhotoNight: { value: initialPhotoLook.night },
+      uSkyPhotoTint: { value: initialPhotoLook.tint },
+      uSkyStars: { value: initialPhotoLook.stars },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -6509,7 +6647,7 @@ export function createLightingAndPost(
         gl_Position = clip.xyww;
       }
     `,
-    fragmentShader: CLOUD_FIELD_GLSL.replaceAll("uCloudTime", "uTime") + `
+    fragmentShader: CLOUD_FIELD_GLSL.replaceAll("uCloudTime", "uTime") + SKY_PHOTO_GLSL + `
       uniform vec3 uZenithColor, uHorizonColor, uGroundColor, uSunColor, uAirColor;
       uniform vec3 uDiscTop, uDiscBottom;
       uniform float uDiscScale;
@@ -6584,25 +6722,37 @@ export function createLightingAndPost(
                                      - 0.35 * smoothstep(20.0, 40.0, elevation));
         float r = length(dir - uSunDir) / (2.0 * sin(radius * 0.5));
         float aa = clamp(fwidth(r) * 0.5, 0.001, 0.25);
+        // Derivatives before any branch: the width of a pixel in cells of the star grid.
+        float starPixel = length(fwidth(dir)) * 90.0;
         vec3 sky = mix(uAirColor, uGroundColor, pow(clamp(-y * 2.4, 0.0, 1.0), 0.62));
         if (y > 0.0) {
-          sky = mix(uHorizonColor, uZenithColor, pow(y, 0.52));
-          sky = mix(uAirColor, sky, smoothstep(0.0, 0.035 + 0.045 * uHaze, y));
+          vec3 grad = mix(uHorizonColor, uZenithColor, pow(y, 0.52));
+          // The real sky photo over the gradient of the look. A lens plate (uSkyCityMode 0) fades it with the rest.
+          float presence = 0.0;
+          vec3 photoSky = grad;
+          if (uSkyPhoto * uSkyCityMode > 0.001) photoSky = skyPhoto(dir, grad, presence);
+          float photoW = uSkyPhoto * uSkyCityMode * presence;
+          sky = mix(grad, photoSky, photoW);
+          // Over the photo the band is wider, so the sea fog melts into its dark horizon rows without a blue seam.
+          sky = mix(uAirColor, sky, smoothstep(0.0, mix(0.035 + 0.045 * uHaze, 0.08 + 0.05 * uHaze, photoW), y));
           vec2 horizontal = dir.xz / max(0.001, length(dir.xz));
           float az = max(0.0, dot(horizontal, uSunDir.xz / max(0.001, length(uSunDir.xz))));
           float belt = pow(az, 6.0) * exp(-y * y * 42.0) * (1.0 - smoothstep(0.0, 46.0, elevation));
           const float g = 0.76;
           float mie = (1.0 - g*g) / (12.56637 * pow(1.0 + g*g - 2.0*g*cosine, 1.5));
-          sky += uSkyCityMode * uSunColor * (0.60 * mie + 0.58 * belt) * smoothstep(0.0, 0.018, y);
+          // The photo has its own glow and its own clouds over the sun, so the drawn sun stays soft over it.
+          sky += uSkyCityMode * uSunColor * (0.60 * mie + 0.58 * belt) * smoothstep(0.0, 0.018, y) * (1.0 - 0.55 * photoW);
           float limb = sqrt(max(0.0, 1.0 - r*r));
           float v = clamp(0.5 + 0.5 * (y - uSunDir.y) / (radius * max(0.1, length(uSunDir.xz))), 0.0, 1.0);
           vec3 disc = mix(uDiscBottom, uDiscTop, v);
           float innerCorona = exp(-max(0.0, r - 0.85) * 1.45) * 2.15;
           float outerCorona = exp(-r * 0.58) * 0.52;
-          sky += disc * (innerCorona + outerCorona) * smoothstep(0.0, 0.025, y) * uSkyCityMode;
-          sky += disc * (20.0 + 18.0 * limb) * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, r)) * uSkyCityMode;
+          sky += disc * (innerCorona + outerCorona) * smoothstep(0.0, 0.025, y) * uSkyCityMode * (1.0 - 0.45 * photoW);
+          sky += disc * (20.0 + 18.0 * limb) * (1.0 - smoothstep(1.0 - aa, 1.0 + aa, r)) * uSkyCityMode * (1.0 - 0.85 * photoW);
+          if (uSkyStars > 0.001) sky += skyStarLight(dir, sky, starPixel) * uSkyStars;
 
-          float visibility = uSkyCityMode * uCloudEnabled * (1.0 - smoothstep(650.0, 850.0, cameraPosition.y));
+          // The photo already holds the clouds. Under a full photo the cloud march below never runs.
+          float visibility = uSkyCityMode * uCloudEnabled * (1.0 - photoW) * (1.0 - smoothstep(650.0, 850.0, cameraPosition.y));
           if (visibility > 0.0 && y > 0.015) {
             vec2 along = normalize(uCloudWind + vec2(0.0001, 0.0));
             vec2 high = cameraPosition.xz + dir.xz * ((2400.0 - cameraPosition.y) / max(y, 0.10))
@@ -6630,6 +6780,17 @@ export function createLightingAndPost(
   // Let opaque depth reject the procedural sky behind roofs and terrain.
   skyDome.renderOrder = 100;
   scene.add(skyDome);
+  // Both photos are small (under 40 KB each) and decode off the main thread. The sky stays procedural until each lands.
+  let skyPhotosDisposed = false;
+  const skyPhotoReady = skyMat.uniforms.uSkyPhotoReady!.value as Vector2;
+  ([["day", skyDayTexture], ["night", skyNightTexture]] as const).forEach(([name, texture], i) => {
+    void skyPhotoBitmap(name).then((bitmap) => {
+      if (!bitmap || skyPhotosDisposed) return;
+      texture.image = bitmap;
+      texture.needsUpdate = true;
+      skyPhotoReady.setComponent(i, 1);
+    });
+  });
 
   const gl = renderer.getContext();
   const dbgExt = gl.getExtension("WEBGL_debug_renderer_info");
@@ -7093,7 +7254,7 @@ export function createLightingAndPost(
   const selectLook = (preset: AtmospherePreset, durationMs?: number) => {
     const id = resolveAtmospherePreset(preset);
     if (selected === id && !(transition && durationMs === 0)) return;
-    const pal = atmospherePalette(id), cfg = atmosphereLut(id);
+    const pal = atmospherePalette(id), cfg = atmosphereLut(id), photoLook = SKY_PHOTO_LOOKS[id];
     const start = performance.now();
     const animate = durationMs !== 0 && selected !== undefined && frame0Audited &&
       !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -7113,6 +7274,10 @@ export function createLightingAndPost(
       [clouds.uCloudCoverage, pal.cloudCoverage], [clouds.uCirrus, pal.cirrus],
       [skyMat.uniforms.uDiscScale!, 1],
       [skyMat.uniforms.uHaze!, pal.fogDensity / 0.0006],
+      // The sky photo cross-fades with the look: golden hour, nightfall, or the clouds of the photo in the colors of noon.
+      [skyMat.uniforms.uSkyPhotoNight!, photoLook.night],
+      [skyMat.uniforms.uSkyPhotoTint!, photoLook.tint],
+      [skyMat.uniforms.uSkyStars!, photoLook.stars],
     ] as const;
     const values = scalars.map(([u]) => Number(u.value));
     const step = (now: number) => {
@@ -7294,6 +7459,7 @@ export function createLightingAndPost(
           uCloudEnabled: { value: 0 }, uTime: { value: 0 }, uCloudSteps: { value: clouds.uCloudSteps.value },
           uCloudCoverage: { value: 0 }, uCirrus: { value: 0 },
           uHaze: { value: 0.5 },
+          uSkyPhotoNight: { value: 0 }, uSkyPhotoTint: { value: 0 }, uSkyStars: { value: 0 },
         },
       });
       skyBakeEnvScene = new Scene();
@@ -7327,6 +7493,11 @@ export function createLightingAndPost(
     u.uCloudCoverage!.value = pal.cloudCoverage;
     u.uCirrus!.value = pal.cirrus;
     u.uHaze!.value = pal.fogDensity / 0.0006;
+    // Reflections see the same photo sky as the eye, without the stars.
+    const photoLook = SKY_PHOTO_LOOKS[id];
+    u.uSkyPhotoNight!.value = photoLook.night;
+    u.uSkyPhotoTint!.value = photoLook.tint;
+    u.uSkyStars!.value = 0;
   };
 
   /** P0-4: Idempotent throwaway 16px bake invoked post-reveal to pre-compile sky-bake & PMREM programs. */
@@ -7817,6 +7988,10 @@ export function createLightingAndPost(
     scene.remove(skyDome);
     skyGeo.dispose();
     skyMat.dispose();
+    // The decoded photos stay with the page for the next city. Only this renderer's copies on the GPU go.
+    skyPhotosDisposed = true;
+    skyDayTexture.dispose();
+    skyNightTexture.dispose();
     releaseField(renderer);
     identity.dispose();
     for (const texture of dawnLuts.values()) texture.dispose();

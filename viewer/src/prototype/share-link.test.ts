@@ -74,7 +74,7 @@ describe("share-link round-trip (v12.1.0)", () => {
       ch: 3,
       t: 41,
     });
-    expect(url).toBe(`${BASE}?screen=watch&ep=1&ch=3&t=41`);
+    expect(url).toBe(`${BASE}watch?ep=1&ch=3&t=41`);
     expect(parseShareLinkUrl(url)).toEqual({
       screen: "watch",
       ep: 1,

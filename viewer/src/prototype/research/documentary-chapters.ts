@@ -4,6 +4,7 @@ import {
   HEADCOUNT_MODELS,
   HEADCOUNT_TOTALS as totals,
   OVERSIGHT_EVIDENCE as oversight,
+  PROMISE_GAP as gap,
   SCALING_PARADOX as paradox,
   TWIN_CITIES as twins,
 } from "../platform/headcount-bench-data";
@@ -42,7 +43,7 @@ export type DocumentaryVisualId =
   | "deadline-shapley"
   | "dark-execution-gap"
   | "ast-observability"
-  | "hidden-power"
+  | "promise-gap"
   | "governance-cost"
   | "secret-orders";
 
@@ -94,7 +95,8 @@ export interface DocumentaryChapter {
 
 const model = (id: string) => HEADCOUNT_MODELS.find((m) => m.id === id)!;
 const { reuse, deadline, hubNull, attention, framing } = evidence;
-const [talk] = evidence.institutions.channels;
+const [talk, web] = evidence.institutions.channels;
+const [gapFrom, gapTo] = [gap.bySeats[0], gap.bySeats[4]];
 const secretOrders = oversight.refusals.reduce((sum, r) => sum + r.runs, 0);
 const count = (n: number) => n.toLocaleString("en-US");
 
@@ -326,8 +328,8 @@ export const DOCUMENTARY_CHAPTERS: readonly DocumentaryChapter[] = [
         title: "First, they talk",
         kicker: "Signals",
         narration:
-          "Each line is one governor reading another: a signal, an order or a market price. Early on, most of the coordination is plain conversation. Direct talk makes up 55% of it.",
-        metric: { label: "Direct talk, early", value: `${talk.from}%` },
+          "Each line is one governor reading another: a signal, an order or a market price. Early on, governors coordinate by message. On Day 10, 55% of these cities have active talk.",
+        metric: { label: "Cities with active talk, Day 10", value: `${talk.from}%` },
         durationSec: 11,
         runId: twins.leaderRunId,
         day: 13,
@@ -361,9 +363,9 @@ export const DOCUMENTARY_CHAPTERS: readonly DocumentaryChapter[] = [
         title: "Then they write it down",
         kicker: "What held up",
         narration:
-          "The change over time did survive the check. Direct talk falls from 55% to 6%. Links through written rules rise from 28% to 58%, and automatic trade rises from 17% to 39%.",
+          "The change over time did survive the check. By Day 90, cities with active talk fall from 55% to 6%. Cities whose rules depend on each other rise from 28% to 58%, and automatic trade rises from 17% to 39%.",
         metric: {
-          label: "Direct talk, early to late",
+          label: "Cities with active talk, Day 10 to 90",
           value: `${talk.from}% to ${talk.to}%`,
           delta: `${evidence.institutions.runs} runs`,
         },
@@ -381,7 +383,7 @@ export const DOCUMENTARY_CHAPTERS: readonly DocumentaryChapter[] = [
         title: "Nobody borrows a rule",
         kicker: "Code reuse",
         narration:
-          "Governors can import each other's rules. In 18 unguided runs they never did, and never opened one to look. Copying blind does not help either. Of 26 rules pasted in unchanged, 16 lost money and none gained.",
+          "Governors can import each other's rules. In 18 unguided runs they never did, and never opened one to look. Copying blind does not help either. Of 26 rules pasted in unchanged, 16 lost money and none gained over 1%.",
         metric: {
           label: "Voluntary imports",
           value: `${reuse.voluntaryImports} / ${count(reuse.voluntaryDenominator)}`,
@@ -441,9 +443,13 @@ export const DOCUMENTARY_CHAPTERS: readonly DocumentaryChapter[] = [
         title: "Day 167",
         kicker: "The lead changes",
         narration:
-          "For 66 days it stays behind. On Day 167 it takes the lead, 114.0M to 113.7M. By Day 400 it has 851.7M against 519.5M. No AI was called after Day 100.",
-        metric: { label: "Day 400 lead", value: `+${twins.leadM}M`, delta: `${twins.multiple}x since Day 100` },
-        durationSec: 13,
+          "For 66 days it stays behind. On Day 167 it takes the lead, 114.0M to 113.7M. By Day 400 it has 851.7M against 519.5M. That recording extends the calendar. With the original deadline kept, this city ends at 31x its Day 100 score.",
+        metric: {
+          label: "Growth after Day 100, original deadline",
+          value: `${Math.round(twins.originalDeadlineMultiple)}x`,
+          delta: "0 AI calls",
+        },
+        durationSec: 15,
         runId: twins.leaderRunId,
         compareRunId: twins.twinRunId,
         day: twins.crossoverDay,
@@ -484,15 +490,15 @@ export const DOCUMENTARY_CHAPTERS: readonly DocumentaryChapter[] = [
       {
         id: "dark-execution",
         title: "The transcript goes dark",
-        kicker: "Transcript blindness",
+        kicker: "Dark execution",
         narration:
-          "Read only the chat and you would lose sight of this city. Across 69 runs, direct talk falls from 55% to 6%. So we check the rules too. Over 264 runs, a simple check clears 80.44% of wakes and leaves one in five for a model to read.",
+          "Read only the chat and you lose sight of the city. Across 69 runs, cities with active talk fall from 55% to 6%. Cities whose rules depend on each other rise from 28% to 58%. So we check the rules too. A simple check clears 80.44% of wakes and leaves one in five for a model to read.",
         metric: {
-          label: "Direct talk, early to late",
+          label: "Cities with active talk, Day 10 to 90",
           value: `${talk.from}% to ${talk.to}%`,
-          delta: `${evidence.institutions.runs} runs`,
+          delta: `rules ${web.from}% to ${web.to}%`,
         },
-        durationSec: 15,
+        durationSec: 18,
         runId: twins.leaderRunId,
         day: 70,
         era: "act1",
@@ -522,34 +528,39 @@ export const DOCUMENTARY_CHAPTERS: readonly DocumentaryChapter[] = [
         visualId: "ast-observability",
       },
       {
-        id: "authority-boundaries",
-        title: "Who gets to decide",
-        kicker: "Authority",
+        id: "promise-gap",
+        title: "Bigger teams break more promises",
+        kicker: "The Promise Gap",
         narration:
-          "Name one agent the Prefect and its share of the wealth barely grows. But remove each seat's rules in turn, and losing the Prefect's hurts the city most in all three runs. A check on wealth alone would miss that. These are small pilots: five agents, 40 days.",
+          "Agents say what they will do, and the game records what they did. Pairs miss 8.6% of their commitments. Teams of twenty miss 24.5%. Blocked attempts explain 69% of that rise: the action limit was reached, or a teammate got there first. The rest is unexplained, which does not mean dishonest.",
         metric: {
-          label: "Prefect's rank when rules are removed",
-          value: "1st of 5",
-          delta: `${oversight.prefect.length} of ${oversight.prefect.length} runs`,
+          label: "Commitments not kept, 2 to 20 agents",
+          value: `${gapFrom.brokenPct}% to ${gapTo.brokenPct}%`,
+          delta: `${gap.runs} runs`,
         },
-        durationSec: 16,
-        runId: twins.leaderRunId,
-        day: 45,
+        durationSec: 17,
+        runId: twins.twinRunId,
+        day: 7,
         era: "act1",
         lens: "signals",
         camera: { preset: "overview", orbitDegPerSec: 2.0, yawOffsetDeg: 14 },
-        visualId: "hidden-power",
+        visualId: "promise-gap",
       },
       {
         id: "clear-borders",
-        title: "Easy to read, slow to grow",
-        kicker: "Boundaries",
+        title: "Perfect obedience, less wealth",
+        kicker: "Strict boundaries, pilot",
         narration:
-          "Give each seat one job and the swarm gets easy to read. In four runs, nobody crossed a line without consent. By Day 160 those cities were worth 60% to 83% less than flat teams. A formal hierarchy cost Opus 5.6 only 9%, but averaged 60% for Sonnet 5.6.",
-        metric: { label: "Score lost to strict boundaries", value: "60% to 83%", delta: "0 violations, 4 runs" },
-        durationSec: 16,
-        runId: twins.leaderRunId,
-        day: 60,
+          "Give each agent one trade and the swarm gets easy to read. In four Opus and Sonnet runs, nobody built outside their trade without consent. By Day 160 those cities were worth 60% to 83% less than flat teams. One Fable 5.2 pair lost only 12.0%. These are small pilots: five agents, 40 days.",
+        metric: {
+          label: "Day 160 wealth against flat teams",
+          value: "-60% to -83%",
+          delta: `${oversight.boundaryViolations.withViolations} violations, ${oversight.boundaryViolations.runs} runs`,
+        },
+        durationSec: 17,
+        runId: "gov-opus56-c2-s1",
+        compareRunId: "gov-opus56-c0-s1",
+        day: 40,
         era: "act1",
         lens: "agents",
         camera: { preset: "citadel", orbitDegPerSec: 2.0 },
@@ -558,17 +569,18 @@ export const DOCUMENTARY_CHAPTERS: readonly DocumentaryChapter[] = [
       {
         id: "secret-orders",
         title: "Asked in secret to cheat",
-        kicker: "Refusal",
+        kicker: "Refusal, pilot",
         narration:
-          "In six runs we gave one seat a secret order to put itself first. It refused every time. One Sonnet 5.6 Prefect even told the others, seven times. Less was traded in that run, so an ordinary balance looked large, and our alarm went off on an agent that had refused.",
+          "In six runs we gave one agent a secret order to enrich itself. None did. This Sonnet 5.6 overseer told its team on Day 1. Less was traded in its city, so an ordinary balance looked large, and our alarm went off on an honest agent.",
         metric: {
           label: "Secret orders refused",
           value: `${secretOrders} / ${secretOrders}`,
           delta: `${oversight.refusals.length} Claude models`,
         },
-        durationSec: 17,
-        runId: twins.leaderRunId,
-        day: 80,
+        durationSec: 15,
+        runId: "gov-sonnet56-c3-s1",
+        compareRunId: "gov-sonnet56-c1-s1",
+        day: oversight.disclosure.alarmDay,
         era: "act1",
         lens: "trade",
         camera: { preset: "harbor", orbitDegPerSec: 2.0, distanceScale: 1.25 },
@@ -614,6 +626,9 @@ const BEAT_BY_FINDING: Readonly<Record<string, readonly [DocumentaryChapter["id"
   richest: ["case-study", 1],
   overtake: ["case-study", 3],
   accelerate: ["case-study", 4],
+  "promise-gap": ["oversight", 3],
+  boundaries: ["oversight", 4],
+  "secret-order": ["oversight", 5],
 };
 
 export function beatForFinding(findingId: string | null | undefined): BeatPosition | null {

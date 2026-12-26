@@ -79,7 +79,6 @@ export function BuildingInspectorCard({
   onJumpSeat,
   onInspectPolicy,
   onOpenSettlementInfo,
-  onOpenBlueprintStudio,
   onOpenAchievements,
   onOpenCityCraft,
   onClose,
@@ -94,7 +93,6 @@ export function BuildingInspectorCard({
   onJumpSeat: (seat: string, tab?: CharacterCardTab) => void;
   onInspectPolicy: (seat: string, policyId: string) => void;
   onOpenSettlementInfo: () => void;
-  onOpenBlueprintStudio?: (blueprintId?: string | null) => void;
   onOpenAchievements?: () => void;
   onOpenCityCraft?: () => void;
   onClose: () => void;
@@ -230,15 +228,6 @@ export function BuildingInspectorCard({
           </button>
         )}
       </div>
-    ) : building.kind === "skyscraper" && onOpenBlueprintStudio ? (
-      <button
-        type="button"
-        class="ui-btn ui-btn--warm ui-btn--sm"
-        style="width:100%"
-        onClick={() => onOpenBlueprintStudio(bp?.spec.id ?? tw?.blueprintId ?? null)}
-      >
-        Open in Blueprint Studio
-      </button>
     ) : ownerAgent ? (
       (() => {
         const ownerIdent = getAgentColorIdentity(ownerAgent.seat, ownerAgent.index);

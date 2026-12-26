@@ -8,6 +8,21 @@ type Section = [x: number, y: number, z: number, width: number, depth?: number];
 // the same sculpted ring share normals, even where two moving limbs meet.
 export class Sculpture extends Masonry {
   private readonly smooth = new Map<Point, number[]>();
+  private readonly limbs: number[] = [];
+
+  bindLimb(joint = 0) {
+    const count = this.positions.length / 3;
+    while (this.limbs.length < count) this.limbs.push(joint);
+  }
+
+  /** Split leg vertices into upper (hip/shoulder) and lower (knee/hock/hoof) joints for articulated gait. */
+  bindDraftLeg(upper: number, lower: number, hingeY: number) {
+    const count = this.positions.length / 3;
+    while (this.limbs.length < count) {
+      const y = this.positions[3 * this.limbs.length + 1]!;
+      this.limbs.push(y > hingeY ? upper : lower);
+    }
+  }
 
   private surface(rings: Point[][], colors: number | number[], closed = true) {
     const face = (a: Point, b: Point, c: Point, tint: number) => {
@@ -77,6 +92,7 @@ export class Sculpture extends Masonry {
   }
 
   geometry() {
+    this.bindLimb(0);
     const g = super.geometry(), normal = g.getAttribute("normal");
     const sum = new Vector3(), face = new Vector3();
     for (const ids of this.smooth.values()) {
@@ -85,6 +101,7 @@ export class Sculpture extends Masonry {
       sum.normalize();
       for (const i of ids) normal.setXYZ(i, sum.x, sum.y, sum.z);
     }
+    g.setAttribute("limb", new BufferAttribute(new Float32Array(this.limbs), 1));
     g.computeBoundingBox();
     g.computeBoundingSphere();
     return g;
@@ -215,7 +232,10 @@ function ox(b: Sculpture, x: number, z: number, coat: number) {
   for (const s of sides) {
     for (const end of sides) {
       const u = x + s*.152, v = z + end*.325, lead = s*end*.083;
+      const upper = s * (end > 0 ? 11 : 13);
+      b.bindLimb(0);
       b.oxLeg(u,v,lead,coat);
+      b.bindDraftLeg(upper, upper + s, .34);
     }
     b.horn(x,z,s);
     const facet = (a: Point, c: Point, d: Point, color: number) =>
@@ -260,7 +280,10 @@ function bayHorse(b: Sculpture, metal: Sculpture, x: number, z: number, coat: nu
       const leg: Section[] = [[u,0,v+lead+.039,.062,.087], [u,.102,v+lead,.041,.049]];
       if (!compact) leg.push([u,.166,v+lead-.018,.048,.054]);
       leg.push([u,.474,hock,.041,.052], [u,1.008,v-end*.061,.112,.148]);
+      const upper = s * (end > 0 ? 5 : 7);
+      b.bindLimb(0);
       b.loft(compact ? 3 : 4, leg, compact ? [hoof,darkBay,coat] : [hoof,darkBay,darkBay,coat]);
+      b.bindDraftLeg(upper, upper + s, .45);
     }
     b.rod([x+s*.066,1.671,z+.64], [x+s*.105,1.864,z+.61], .047,0,coat,compact ? 3 : 5);
     const eye: Point = [x+s*.137,1.618,z+.716];
@@ -495,9 +518,12 @@ function imperialCoach(b: Sculpture, metal: Sculpture) {
 }
 
 type Convoy = { body: BufferGeometry; metal: BufferGeometry; mountY: number };
+type RollingChariot = Convoy & { wheelAxles: Axle[] };
 /** Local +Z is the direction of travel. The axle sits behind the driver so
  * his weight bears on the pole, between the two wheel hubs. */
-export function buildRomanChariot(): Convoy {
+export function buildRomanChariot(): Convoy;
+export function buildRomanChariot(wheels: "rolling"): RollingChariot;
+export function buildRomanChariot(wheels: "attached" | "rolling" = "attached"): Convoy | RollingChariot {
   const b = new Sculpture(), metal = new Sculpture(), mountY = .489;
   const axle = { z: -.925, halfTrack: .551, radius: .417, thick: .064 };
   metal.rod([-.57,.417,axle.z],[.57,.417,axle.z],.059,.059,iron,5);
@@ -515,7 +541,7 @@ export function buildRomanChariot(): Convoy {
     b.panel(rail(i,1),rail(i+1,1),rail(i+1,0),rail(i,0),walnut);
   }
   for (const s of sides) {
-    spokedWheel(b,metal,axle,s);
+    if (wheels === "attached") spokedWheel(b,metal,axle,s);
     bayHorse(b,metal,s*.34,.881,s>0 ? 0x9f5730 : 0x824227);
     b.rod([s*.418,.601,-.699],[s*.612,1.055,1.189],.027,.019,leather,3);
     b.rod([s*.161,1.421,-.279],[s*.438,1.388,1.805],.011,.009,darkBay,3);
@@ -544,7 +570,8 @@ export function buildRomanChariot(): Convoy {
   b.rod([.161,1.421,-.279],[.309,2.073,-.451],.018,.011,walnut,3);
   b.rod([.309,2.073,-.451],[.398,2.177,-.912],.013,.008,leather,3);
   b.rod([.398,2.177,-.912],[.427,1.963,-1.207],.009,0,leather,3);
-  return { body: finish(b), metal: finish(metal), mountY };
+  const chariot = { body: finish(b), metal: finish(metal), mountY };
+  return wheels === "rolling" ? { ...chariot, wheelAxles: [axle] } : chariot;
 }
 
 type RollingConvoy = Convoy & { wheelAxles: Axle[]; cargoY: number; cargoZ: number };

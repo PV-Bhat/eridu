@@ -6,7 +6,7 @@
  *   1. Per-chunk raw, gzip-9, and brotli-9 sizes against explicit regression budgets
  *   2. Three.js & vendor code-splitting verification (`vendor-three`, `vendor-ui`, `shared-engine`, `scene`)
  *   3. Zero giant `.epack` files accidentally copied into `dist/packs/` (or > 3.5 MB anywhere in `dist/`)
- *   4. `dist/index.html` Arrival inline critical CSS/shell, `scene-*.js` modulepreload, absolute HTTPS OG/Twitter tags,
+ *   4. `dist/explore.html` Arrival inline critical CSS/shell, `scene-*.js` modulepreload, absolute HTTPS OG/Twitter tags,
  *      zero unresolved `%VITE_SITE_URL%`, zero third-party CDN requests, zero brand/Dusk regressions
  *   5. Clean JSON and Markdown budget table reports
  *
@@ -31,12 +31,13 @@ export const DEFAULT_BUDGETS = Object.freeze({
   sceneGzipKB: 260,
   maxSingleJsGzipKB: 320,
   maxSingleJsRawKB: 1200, // mirrors vite.config.ts chunkSizeWarningLimit: 1200
-  homeBootJsGzipKB: 700, // dist/index.html <script type="module"> + <link rel="modulepreload"> JS only
+  homeBootJsGzipKB: 700, // dist/explore.html <script type="module"> + <link rel="modulepreload"> JS only
   mainThreadJsGzipKB: 1400, // all non-worker JS chunks (group !== "worker") — Opus v12.3.4 freeze budget
   workerJsGzipKB: 220, // async off-thread Web Workers (day/roads/courts)
   totalJsGzipKB: 1600, // all JS incl. off-thread workers
   totalJsBrotliKB: 1450, // all JS brotli-9 incl. off-thread workers
   totalCssGzipKB: 150,
+  maxRunPackBytes: 25 * 1024 * 1024, // the Cloudflare static asset limit
   maxAllowedEpackBytes: 3_500_000, // permits compact progressive fast-start (~2.31 MB), blocks 12+ MB full packs
 });
 
@@ -123,12 +124,12 @@ export function auditHtmlDocument(html) {
   );
   const hasScenePreload = modulePreloads.some((href) => /(?:^|\/)assets\/scene-[^/]+\.js$/i.test(href));
 
-  if (!hasArrivalStyle) failures.push("Missing inline <style id=\"arrival-critical\"> in dist/index.html");
-  if (!hasArrivalShell) failures.push("Missing <div id=\"arrival\"> boot shell in dist/index.html");
+  if (!hasArrivalStyle) failures.push("Missing inline <style id=\"arrival-critical\"> in dist/explore.html");
+  if (!hasArrivalShell) failures.push("Missing <div id=\"arrival\"> boot shell in dist/explore.html");
   if (!hasScenePreload) failures.push("Missing <link rel=\"modulepreload\"> for critical scene-*.js chunk");
   if (homeBootForbiddenChunks.length > 0) {
     failures.push(
-      `Home boot preloads forbidden lazy screen chunk(s) in dist/index.html: ${homeBootForbiddenChunks.join(", ")}`,
+      `Explore preloads forbidden lazy screen chunk(s) in dist/explore.html: ${homeBootForbiddenChunks.join(", ")}`,
     );
   }
 
@@ -162,15 +163,15 @@ export function auditHtmlDocument(html) {
     }
   }
   if (thirdPartyAssets.length > 0) {
-    failures.push(`Third-party external script/link asset(s) in dist/index.html: ${thirdPartyAssets.join(", ")}`);
+    failures.push(`Third-party external script/link asset(s) in dist/explore.html: ${thirdPartyAssets.join(", ")}`);
   }
 
   // Brand & Dawn override check on built HTML
   if (/\b(?:OpenERiDU|OpenEridu)\b/.test(html)) {
-    failures.push("Merged brand typo (OpenERiDU/OpenEridu) present in dist/index.html");
+    failures.push("Merged brand typo (OpenERiDU/OpenEridu) present in dist/explore.html");
   }
   if (/\b(?:Synthwave\s+Dusk|Cyber(?:-Sumer)?\s+Dusk)\b/i.test(html)) {
-    failures.push("User-facing Dusk label present in dist/index.html");
+    failures.push("User-facing Dusk label present in dist/explore.html");
   }
 
   return {
@@ -237,7 +238,7 @@ export function auditBundleSnapshot({ chunks, epacks, indexHtml, budgets = DEFAU
           homeBootForbiddenChunks: [],
           ogTags: {},
           thirdPartyAssets: [],
-          failures: ["Missing dist/index.html"],
+          failures: ["Missing dist/explore.html"],
         };
   for (const f of htmlAudit.failures) {
     failures.push(f);
@@ -274,7 +275,7 @@ export function auditBundleSnapshot({ chunks, epacks, indexHtml, budgets = DEFAU
   const totalJsBrotliBudgetPass = totalJsBrotliKB <= budgets.totalJsBrotliKB;
 
   if (!homeBootBudgetPass) {
-    failures.push(`Home boot JS gzip ${homeBootJsGzipKB} KB exceeds budget ${budgets.homeBootJsGzipKB} KB`);
+    failures.push(`Explore boot JS gzip ${homeBootJsGzipKB} KB exceeds budget ${budgets.homeBootJsGzipKB} KB`);
   }
   if (!mainThreadBudgetPass) {
     failures.push(`Main-thread JS gzip ${mainThreadJsGzipKB} KB exceeds budget ${budgets.mainThreadJsGzipKB} KB`);
@@ -305,6 +306,9 @@ export function auditBundleSnapshot({ chunks, epacks, indexHtml, budgets = DEFAU
   const badEpacks = [];
   for (const ep of epacks) {
     const norm = ep.file.replace(/\\/g, "/");
+    if (/^runs\/packs\/[^/]+\.epack$/i.test(norm) && ep.bytes <= budgets.maxRunPackBytes) {
+      continue; // Published on purpose by `npm run bench:add`. The page loads one only when a visitor opens that run.
+    }
     if (/(?:^|\/)packs\/.+\.epack$/i.test(norm)) {
       badEpacks.push({ ...ep, reason: "Accidental .epack inside dist/packs/" });
       failures.push(`Forbidden .epack in dist/packs/: ${norm} (${roundKB(ep.bytes)} KB)`);
@@ -459,7 +463,8 @@ export function auditDistDirectory(distDir, budgets = DEFAULT_BUDGETS) {
     }
   }
 
-  const indexPath = path.join(absDist, "index.html");
+  // The light pages have their own gate, `check-site-bundle.mjs`. This audit reads a page of the 3D viewer.
+  const indexPath = path.join(absDist, "explore.html");
   const indexHtml = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, "utf8") : null;
   const result = auditBundleSnapshot({ chunks, epacks, indexHtml, budgets });
   return {
@@ -474,7 +479,7 @@ export function formatBudgetMarkdown(report) {
   lines.push("# Open Eridu Production Bundle Budget Audit");
   lines.push("");
   lines.push(`- **Status:** ${report.pass ? "PASS" : "FAIL"}`);
-  lines.push(`- **Tier 1 — Home Boot JS (index.html entry + modulepreload):** ${report.totals.homeBootJsChunkCount} chunks (${report.totals.homeBootJsRawKB} KB raw / ${report.totals.homeBootJsGzipKB} KB gzip / ${report.totals.homeBootJsBrotliKB} KB brotli; budget <= ${report.budgets.homeBootJsGzipKB} KB gzip; zero research-screen/studio-screen)`);
+  lines.push(`- **Tier 1: Explore Boot JS (explore.html entry + modulepreload):** ${report.totals.homeBootJsChunkCount} chunks (${report.totals.homeBootJsRawKB} KB raw / ${report.totals.homeBootJsGzipKB} KB gzip / ${report.totals.homeBootJsBrotliKB} KB brotli; budget <= ${report.budgets.homeBootJsGzipKB} KB gzip; zero research-screen/studio-screen)`);
   lines.push(`- **Tier 2 — Main-Thread JS (non-worker):** ${report.totals.mainThreadJsChunkCount} chunks (${report.totals.mainThreadJsRawKB} KB raw / ${report.totals.mainThreadJsGzipKB} KB gzip / ${report.totals.mainThreadJsBrotliKB} KB brotli; budget <= ${report.budgets.mainThreadJsGzipKB} KB gzip)`);
   lines.push(`- **Tier 3 — Off-Thread Worker JS:** ${report.totals.workerJsChunkCount} chunks (${report.totals.workerJsRawKB} KB raw / ${report.totals.workerJsGzipKB} KB gzip / ${report.totals.workerJsBrotliKB} KB brotli; budget <= ${report.budgets.workerJsGzipKB} KB gzip)`);
   lines.push(`- **Total JS (incl. workers):** ${report.totals.jsChunkCount} chunks (${report.totals.totalJsRawKB} KB raw / ${report.totals.totalJsGzipKB} KB gzip / ${report.totals.totalJsBrotliKB} KB brotli; budget <= ${report.budgets.totalJsGzipKB} KB gzip / <= ${report.budgets.totalJsBrotliKB} KB brotli)`);
@@ -486,7 +491,7 @@ export function formatBudgetMarkdown(report) {
   lines.push("| Tier | Chunks | Raw KB | Gzip KB | Brotli KB | Budget | Status |");
   lines.push("|---|---:|---:|---:|---:|---:|---|");
   lines.push(
-    `| Home Boot (index.html) | ${report.tiers.homeBoot.chunkCount} | ${report.tiers.homeBoot.rawKB.toFixed(1)} | ${report.tiers.homeBoot.gzipKB.toFixed(1)} | ${report.tiers.homeBoot.brotliKB.toFixed(1)} | <= ${report.tiers.homeBoot.budgetGzipKB} KB gz | ${report.tiers.homeBoot.pass ? "PASS" : "FAIL"} |`,
+    `| Explore Boot (explore.html) | ${report.tiers.homeBoot.chunkCount} | ${report.tiers.homeBoot.rawKB.toFixed(1)} | ${report.tiers.homeBoot.gzipKB.toFixed(1)} | ${report.tiers.homeBoot.brotliKB.toFixed(1)} | <= ${report.tiers.homeBoot.budgetGzipKB} KB gz | ${report.tiers.homeBoot.pass ? "PASS" : "FAIL"} |`,
   );
   lines.push(
     `| Main-Thread (non-worker) | ${report.tiers.mainThread.chunkCount} | ${report.tiers.mainThread.rawKB.toFixed(1)} | ${report.tiers.mainThread.gzipKB.toFixed(1)} | ${report.tiers.mainThread.brotliKB.toFixed(1)} | <= ${report.tiers.mainThread.budgetGzipKB} KB gz | ${report.tiers.mainThread.pass ? "PASS" : "FAIL"} |`,

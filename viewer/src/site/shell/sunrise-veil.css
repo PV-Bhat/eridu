@@ -1,0 +1,88 @@
+/*
+ * The small sunrise over a 3D city that is still loading (`sunrise-veil.ts`). Hidden by default. The page shows it with
+ * `data-on` (or its own state): it fades in only after 150 ms, so a fast city never flashes it, and fades out as the
+ * first frame paints.
+ */
+.sunrise-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  overflow: hidden;
+  background:
+    radial-gradient(58% 44% at 50% 64%, rgb(255 168 96 / 0.24), rgb(255 168 96 / 0) 72%),
+    linear-gradient(180deg, #0a102c 0%, #181c46 56%, #3b2b50 100%);
+  color: rgb(255 244 228 / 0.9);
+  font: 500 13px/1.25 var(--sans, system-ui, sans-serif);
+  letter-spacing: 0.02em;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.6s ease,
+    visibility 0s linear 0.6s;
+}
+.sunrise-veil[data-on="true"] {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.45s ease 0.15s,
+    visibility 0s linear 0.15s;
+}
+.sunrise-veil .sv-mark {
+  width: min(180px, 46%);
+  height: auto;
+  overflow: visible;
+}
+.sunrise-veil .sv-status {
+  max-width: calc(100% - 48px);
+  padding: 6px 14px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 999px;
+  background: rgb(8 10 28 / 0.42);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The sun breathes a little higher and the corona warms with it. */
+.sunrise-veil :is(.sv-sun, .sv-rays, .sv-corona) {
+  transform-box: view-box;
+  animation: sv-rise 2.8s ease-in-out infinite alternate;
+}
+.sunrise-veil .sv-corona {
+  animation-name: sv-glow;
+}
+.sunrise-veil:not([data-on="true"]) * {
+  animation-play-state: paused;
+}
+@keyframes sv-rise {
+  from {
+    transform: translateY(3px);
+  }
+  to {
+    transform: translateY(-1px);
+  }
+}
+@keyframes sv-glow {
+  from {
+    opacity: 0.75;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sunrise-veil,
+  .sunrise-veil[data-on="true"] {
+    transition-duration: 0s;
+  }
+  .sunrise-veil * {
+    animation: none !important;
+  }
+}

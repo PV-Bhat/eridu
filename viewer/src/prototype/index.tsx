@@ -24,18 +24,19 @@ import { ExpandingDock } from "./ui/expanding-dock";
 import { publishSafeArea } from "./ui/safe-area";
 import { RosterGallery } from "./cards/roster-gallery";
 import { FocusedPlayerCard } from "./cards/player-card";
-import { OpenEriduLanding, WatchRoom, ResumeEpisode, type OpenCityRunOptions } from "./platform/home-door";
+import { WatchRoom, ResumeEpisode, type OpenCityRunOptions } from "./platform/home-door";
 import { CuriosityCards, type CuriosityQuest } from "./ui/curiosity-cards";
-import { StudioRoom } from "./platform/screen-switcher";
+import { ScreenSwitcher, StudioRoom, preloadStudioScreen } from "./platform/screen-switcher";
+import { isRouted, screenHref } from "../site/routes";
 import { lazy, Suspense } from "preact/compat";
 import { DEFAULT_EPISODE, getEpisodeById, type EpisodeManifestEntry } from "./platform/episode-registry";
-import { ProjectEriduWordmark } from "./platform/brand-logos";
+import { OpenEriduWordmark } from "./platform/brand-logos";
 import type { FindingBinding } from "./research/findings-catalog";
 import type { ResearchReturn, ResearchRoute } from "./research/research-screen";
 import { VERSION, heroRun, loadPlatformDay } from "./platform/platform-manifest";
-import { inCity, platformOf, platformUrl, screenFromSearch, seatInFrame, useEpisodeRoom, useHomeCamera, usePlatformSeoSync, useRoomKeys, useSharedBeat, type Screen } from "./platform/screens";
+import { inCity, platformOf, platformUrl, safeReturnPath, screenFromSearch, seatInFrame, useEpisodeRoom, usePlatformSeoSync, useRoomKeys, useSharedBeat, type Screen } from "./platform/screens";
 import { KeyboardShortcutsModal } from "./a11y/keyboard-shortcuts-modal";
-import { parseShareLinkUrl } from "./share-link";
+import { buildShareLinkUrl, parseShareLinkUrl } from "./share-link";
 import {
   EastScopeBar,
   EastTab,
@@ -80,7 +81,7 @@ import type { ActiveTitleCard } from "./storyboard";
 import type { CinemaBrandOverlayState, CinemaRuntimeBridge, EriduCinemaApi } from "./cinema-api";
 import type { CinemaBrandOverlay as CinemaBrandOverlayType } from "./cinema-brand-overlay";
 import { arrivalTrack, beginGameArrival, beginRunSwitch, cancelGameArrival, isArriving, finishArrival, onArrivalComplete, onArrivalReveal, type ArrivalTrack } from "../arrival";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { GOOD_COLOR } from "../icons";
 import { agentName } from "../names";
 import {
@@ -166,7 +167,6 @@ if (typeof window !== "undefined") {
 }
 import { buildAgentIdentityMap, getAgentColorIdentity, type AgentColorIdentity } from "./agent-palette";
 import type { CivilizationHub as CivilizationHubType, HubSection } from "./civilization-hub";
-import type { BlueprintStudioModal as BlueprintStudioModalType } from "./blueprint-studio";
 import type {
   LiveActivityDock as LiveActivityDockType,
   NewRunStudio as NewRunStudioType,
@@ -203,7 +203,6 @@ const prefetchCitizensHub = () => {
 const loadResearchScreen = () => import("./research/research-screen");
 const LazyResearchScreen = lazy(() => loadResearchScreen().then((m) => ({ default: m.ResearchScreen })));
 const RunSelectorFunnel = lazy(() => import("./ui/run-selector-modal").then(m=>({default:m.RunSelectorFunnelImpl})));
-const PlayLobby = lazy(() => import("./platform/play-lobby"));
 const TutorialMode = lazy(() => import("./tutorial/tutorial-mode"));
 
 const CivilizationHubWithWake = createLazyModal<
@@ -224,11 +223,6 @@ const CivilizationHubWithWake = createLazyModal<
       ([m]) => m.CivilizationHub as unknown as (props: Parameters<typeof CivilizationHubType>[0]) => ReturnType<typeof CivilizationHubType>,
     ),
   "Citizens",
-);
-
-const BlueprintStudioModal = createLazyModal<Parameters<typeof BlueprintStudioModalType>[0]>(
-  () => import("./blueprint-studio").then((m) => m.BlueprintStudioModal),
-  "Blueprint Studio",
 );
 
 const NewRunStudio = createLazyModal<Parameters<typeof NewRunStudioType>[0]>(
@@ -291,6 +285,7 @@ function loadRunStudioModule() {
 import {
 
   ClassicTempleIcon,
+  ThemeIcon,
   getLiveRunMeta,
   findSiblingBranch,
   type StrategicGapStory,
@@ -357,7 +352,7 @@ const CurtainOverlay = createLazyModal<Parameters<typeof CurtainOverlayType>[0]>
   () => import("./ui/curtain-overlay").then((m) => m.CurtainOverlay),
   "Curtain Split",
 );
-import { presets, restoreDisplay, storeDisplay } from "./graphics";
+import { restoreDisplay, storeDisplay } from "./graphics";
 
 /** Pure deterministic broadcast title card overlay for 4K Storyboard renders (zero CSS transitions; zero blur; opacity driven by f(t)). */
 function CinemaTitleLayer({ cards }: { cards: readonly ActiveTitleCard[] }) {
@@ -4892,7 +4887,6 @@ function ProjectedOverlaysHost(props: {
 }
 
 export function PrototypeApp() {
-  useLayoutEffect(() => { document.querySelector(".lab-static")?.remove(); }, []);
   const initMetaRef = useRef<ReturnType<typeof initialPanelAndEraFromSearch> | null>(null);
   if (!initMetaRef.current) initMetaRef.current = initialPanelAndEraFromSearch(location.search);
   const [roomMenuOpen, setRoomMenuOpen] = useState(false);
@@ -4919,6 +4913,7 @@ export function PrototypeApp() {
   });
   const researchRequest = useRef<ResearchRoute | null>(null);
   const [researchReturn,setResearchReturn] = useState<ResearchReturn | null>(null);
+  const [returnTo, setReturnTo] = useState(() => safeReturnPath(location.search));
   const researchLightsOut = useRef(false);
   const [liveGameBridge, setLiveGameBridge] = useState<LiveGameBridge | null>(null);
   const outsideExplore = screen !== "explore" && !(screen === "swarm" && liveGameBridge);
@@ -4928,26 +4923,20 @@ export function PrototypeApp() {
     (liveGameBridge && liveGameBridge.game.state !== "STOPPED") ||
       (screen === "swarm" && detectedLiveGameId != null),
   );
-  const [entry] = useState(() => ({ ...parseShareLinkUrl(location.search), inspect: new URLSearchParams(location.search).has("agent") }));
+  const [entry] = useState(() => ({ ...parseShareLinkUrl(location.pathname + location.search), inspect: new URLSearchParams(location.search).has("agent") }));
   const [state,setState]=useState<ObservatoryState>(() => {
     const initial = restoreDisplay(initialObservatoryStateFromSearch(location.search), location.search);
     initial.soundFeedback = soundscape.isEnabled();
-    if (!["home","play","tutorial","watch","research","swarm"].includes(screen)) return initial;
+    if (!["tutorial","watch","research","swarm"].includes(screen)) return initial;
     return {
       ...initial,
-      ...(screen === "home"
-        ? {
-            graphics: { ...presets.balanced.graphics },
-            renderDistance: presets.balanced.renderDistance,
-          }
-        : {}),
       sourceId: "auto",
       day: screen === "watch" || screen === "tutorial" ? 1 : story.day,
       view: screen === "watch" && entry.pose ? initial.view : "city",
       playing: false,
       splitCompare: false,
       selectedSeat: null,
-      atmospherePreset: screen === "home" || screen === "play" ? "synthwave_dawn" : "dawn_rise",
+      atmospherePreset: "dawn_rise",
       livingCity: true,
     };
   });
@@ -5042,8 +5031,6 @@ export function PrototypeApp() {
   const [storyActive, setStoryActive] = useState(sharedStory >= 0);
   const [storyBeatIdx, setStoryBeatIdx] = useState(Math.max(0, sharedStory));
   const [storyAuto, setStoryAuto] = useState(false);
-  const [blueprintStudioOpen, setBlueprintStudioOpen] = useState(false);
-  const [blueprintStudioInitialId, setBlueprintStudioInitialId] = useState<string | null>(null);
   const [runStudioOpen, setRunStudioOpen] = useState(false);
   const [liveDockOpen, setLiveDockOpen] = useState(false);
   const [dockExpanded, setDockExpanded] = useState(false);
@@ -5223,13 +5210,8 @@ export function PrototypeApp() {
     }
   }, []);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
-    try {
-      const saved = window.localStorage.getItem("eridu.atlas.theme");
-      if (saved === "light" || saved === "dark") return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return "light";
+    // The script in index.html has already read the saved choice or the system theme.
+    return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
   });
   const toggleTheme = useCallback(() => {
     setTheme((t) => {
@@ -5253,13 +5235,16 @@ export function PrototypeApp() {
   const [sharedAfterlifeByRun, setSharedAfterlifeByRun] = useState<Record<string, AfterlifeSeries>>({});
   const [failedAfterlifeByRun, setFailedAfterlifeByRun] = useState<Record<string, UnavailableContinuationInfo>>({});
   const afterlifeSeries = afterlifeLoad.status === "ok" ? afterlifeLoad.series : null;
-  const [afterlifeDay, setAfterlifeDay] = useState<number | null>(() => screen === "home" || screen === "watch" ? null : initMetaRef.current?.machineDay ?? null);
+  const [afterlifeDay, setAfterlifeDay] = useState<number | null>(() => screen === "watch" ? null : initMetaRef.current?.machineDay ?? null);
   const [clampedNotice, setClampedNotice] = useState<string | null>(null);
   const [corpusNotice, setCorpusNotice] = useState<string | null>(null);
   const [endOfRun, setEndOfRun] = useState(false);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const isScrubbingRef = useRef(false);
   isScrubbingRef.current = isScrubbing;
+  /** How far through the Act I day the visitor scrubbed (timeline lane or intraday clock). Any other change of day starts at dawn. */
+  const [intraday, setIntraday] = useState<{ sourceId: string; day: number; frac: number } | null>(null);
+  const dayFrac = intraday && afterlifeDay == null && intraday.sourceId === state.sourceId && intraday.day === state.day ? intraday.frac : 0;
   const lastAct1AdvanceTsRef = useRef(0);
   const afterlifeSeriesRef = useRef<AfterlifeSeries | null>(afterlifeSeries);
   afterlifeSeriesRef.current = afterlifeSeries;
@@ -5402,7 +5387,6 @@ export function PrototypeApp() {
     setScoresOpen(true);
     setArchiveOpen(false);
     setInfoOpen(false);
-    setBlueprintStudioOpen(false);
     setShareOpen(false);
     setCraftOpen(false);
     setHubSection(null);
@@ -5414,23 +5398,6 @@ export function PrototypeApp() {
 
   const openArchiveModal = useCallback(() => {
     setArchiveOpen(true);
-    setScoresOpen(false);
-    setInfoOpen(false);
-    setBlueprintStudioOpen(false);
-    setShareOpen(false);
-    setCraftOpen(false);
-    setHubSection(null);
-    setAchievementsOpen(false);
-    setRailMenu("none");
-    setDockOpen(false);
-    setSeatDirectoryOpen(false);
-  }, []);
-
-  const openBlueprintStudio = useCallback((blueprintId?: string | null) => {
-    setBlueprintStudioInitialId(blueprintId ?? null);
-    setBlueprintStudioOpen(true);
-    setRunStudioOpen(false);
-    setArchiveOpen(false);
     setScoresOpen(false);
     setInfoOpen(false);
     setShareOpen(false);
@@ -5447,7 +5414,6 @@ export function PrototypeApp() {
     setArchiveOpen(false);
     setScoresOpen(false);
     setInfoOpen(false);
-    setBlueprintStudioOpen(false);
     setShareOpen(false);
     setCraftOpen(false);
     setHubSection(null);
@@ -5462,7 +5428,6 @@ export function PrototypeApp() {
     setScoresOpen(false);
     setArchiveOpen(false);
     setInfoOpen(false);
-    setBlueprintStudioOpen(false);
     setShareOpen(false);
     setCraftOpen(false);
     setLeftDrawer("none");
@@ -5490,7 +5455,6 @@ export function PrototypeApp() {
     setRailMenu("none");
     setArchiveOpen(false);
     setInfoOpen(false);
-    setBlueprintStudioOpen(false);
     setShareOpen(false);
     setCraftOpen(false);
     setLeftDrawer("none");
@@ -5516,9 +5480,13 @@ export function PrototypeApp() {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<MountedObservatoryScene | null>(null);
+  // A jump to another day starts it at dawn. The scene learns the new fraction without moving the walkers.
+  useEffect(() => {
+    sceneRef.current?.setDayProgress?.(dayFrac);
+  }, [dayFrac]);
   const [weather, setWeather] = useState<{ clouds?: number; haze?: number }>({});
   useEffect(() => {
-    const authored = ["watch","home","play","tutorial"].includes(screen);
+    const authored = ["watch","tutorial"].includes(screen);
     sceneRef.current?.setCloudCoverage(authored ? undefined : weather.clouds);
     sceneRef.current?.setHaze(authored ? undefined : weather.haze);
   }, [weather, screen, doorReady]);
@@ -5744,7 +5712,7 @@ export function PrototypeApp() {
         const current = roomRef.current;
         if (current === "research" || (stateRef.current.sourceId !== "auto" && current === "tutorial")) return;
         const hero = heroRun(list, current === "watch" ? story : DEFAULT_EPISODE);
-        const featured = ["home","play","watch","tutorial","swarm"].includes(current);
+        const featured = ["watch","tutorial","swarm"].includes(current);
         if (featured && !(current === "swarm" && stateRef.current.sourceId !== "auto")) {
           resolved = {sourceId:hero?.id ?? DEFAULT_EPISODE.runId,defaultDay:current === "watch" || current === "tutorial" ? 1 : story.day};
         }
@@ -6015,12 +5983,7 @@ export function PrototypeApp() {
     let cancelled = false;
     let frameKickRaf = 0;
 
-    const waitForIdle = new Promise<void>(resolve => {
-      if (document.documentElement.dataset.boot === "game" || !["home","play"].includes(roomRef.current)) resolve();
-      else if (window.requestIdleCallback) window.requestIdleCallback(() => resolve(), {timeout:1200});
-      else setTimeout(resolve, 120);
-    });
-    void waitForIdle.then(() => import("./scene"))
+    void import("./scene")
       .then(({ mountObservatoryScene }) => {
         if (typeof performance !== "undefined" && typeof performance.mark === "function") {
           try {
@@ -6126,7 +6089,6 @@ export function PrototypeApp() {
           },
           onSelectSeat: (seat) => {
             if (seat) {
-              setScreen(room => room === "home" ? "explore" : room);
               const v = stateRef.current.view;
               setCharacterInitialTab(v === "policies" ? "policies" : v === "agents" ? "talk" : "trace");
               setStudyOpen(false);
@@ -6154,7 +6116,7 @@ export function PrototypeApp() {
               patchState({ selectedCartId: null, selectedSeat: null, selectedPolicyId: null, selectedBuilding: null });
             }
           },
-          onOpenPolicies: (seat) => { setScreen(r => r === "home" ? "explore" : r); setCharacterInitialTab("policies"); setStudyOpen(false); setEast(prev => selectAgentEastState(prev)); patchState({ view: "policies", selectedSeat: seat, selectedCartId: null, selectedBuilding: null }); },
+          onOpenPolicies: (seat) => { setCharacterInitialTab("policies"); setStudyOpen(false); setEast(prev => selectAgentEastState(prev)); patchState({ view: "policies", selectedSeat: seat, selectedCartId: null, selectedBuilding: null }); },
           onVessel: v => {
             setVessel(v);
             if (v) {
@@ -6405,7 +6367,7 @@ export function PrototypeApp() {
   // or once the scene has presented behind the opaque homepage.
   useEffect(() => {
     const sc = sceneRef.current;
-    sc?.setPausedRender?.(scoresOpen || archiveOpen || (screen === "home" && !!presented));
+    sc?.setPausedRender?.(scoresOpen || archiveOpen);
     return () => sc?.setPausedRender?.(false);
   }, [screen, sceneRequested, doorReady, !!presented, scoresOpen, archiveOpen]);
 
@@ -6491,8 +6453,7 @@ export function PrototypeApp() {
   });
   const beat = reelCaption?.id ?? (storyActive ? STORY_BEAT_IDS[storyBeatIdx] : chronicleVisible[0]?.beat.id);
   const currentCanonicalUrl = useMemo(() => {
-    if (screen === "home") return location.origin + location.pathname;
-    if (screen === "play" || screen === "studio") return location.origin + location.pathname + "?screen=" + screen;
+    if (screen === "studio") return location.origin + screenHref("explore") + "?screen=studio";
     if (screen === "tutorial" || screen === "research" || screen === "swarm") return location.href;
     if (!frame || !state.sourceId || state.sourceId === "auto") return `${location.origin}${location.pathname}${location.search}`;
     const keepProto = new URLSearchParams(location.search).has("prototype");
@@ -8240,7 +8201,7 @@ export function PrototypeApp() {
 
   // Cities: Skylines + Observatory keyboard shortcuts (modal-safe: disables background hotkeys while any dialog is open!)
   useEffect(() => {
-    const anyModalOpen = archiveOpen || scoresOpen || achievementsOpen || infoOpen || blueprintStudioOpen || shareOpen;
+    const anyModalOpen = archiveOpen || scoresOpen || achievementsOpen || infoOpen || shareOpen;
     const onKey = (e: KeyboardEvent) => {
       if (isArriving()) return;
       if (lastThoughtActiveRef.current) {
@@ -8258,12 +8219,11 @@ export function PrototypeApp() {
         if (achievementsOpen) { e.preventDefault(); setAchievementsOpen(false); return; }
         if (infoOpen) { e.preventDefault(); setInfoOpen(false); return; }
         if (helpOpen) { e.preventDefault(); setHelpOpen(false); return; }
-        if (blueprintStudioOpen) { e.preventDefault(); setBlueprintStudioOpen(false); return; }
         if (shareOpen) { e.preventDefault(); setShareOpen(false); return; }
         if (craftOpen) { e.preventDefault(); setCraftOpen(false); return; }
         if (runStudioOpen) { e.preventDefault(); setRunStudioOpen(false); return; }
         if (screen === "watch" && episode.active) return;
-        if (outsideExplore) { if (screen !== "home") { e.preventDefault(); navigate(screen === "play" || screen === "research" ? "home" : "play"); } return; }
+        if (outsideExplore) { e.preventDefault(); navigate("explore"); return; }
         if (chronicleLogOpen) { e.preventDefault(); setChronicleLogOpen(false); return; }
         if (storyActive) { e.preventDefault(); setStoryActive(false); return; }
         if (hubSection !== null) { e.preventDefault(); setHubSection(null); return; }
@@ -8337,7 +8297,7 @@ export function PrototypeApp() {
       const rawTarget = e.target instanceof Element ? e.target : document.body;
       const inEditable = Boolean(rawTarget.closest("input, select, textarea, [contenteditable=true]"));
       // Plain H hides/restores UI chrome in BOTH Explore and Studio (matching "Press H to restore UI").
-      if (!anyModalOpen && !inEditable && screen !== "watch" && screen !== "home" && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "h") {
+      if (!anyModalOpen && !inEditable && screen !== "watch" && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "h") {
         e.preventDefault();
         setState((prev) => ({ ...prev, cinema: !prev.cinema }));
         return;
@@ -8510,7 +8470,6 @@ export function PrototypeApp() {
     scoresOpen,
     infoOpen,
     helpOpen,
-    blueprintStudioOpen,
     runStudioOpen,
     shareOpen,
     craftOpen,
@@ -8793,7 +8752,6 @@ export function PrototypeApp() {
       setRunStudioOpen(false);
       setArchiveOpen(false);
       setScoresOpen(false);
-      setBlueprintStudioOpen(false);
       setHubSection(null);
       setCorpusNotice(null);
       setAfterlifeDay(null);
@@ -8863,7 +8821,6 @@ export function PrototypeApp() {
       setRunStudioOpen(false);
       setArchiveOpen(false);
       setScoresOpen(false);
-      setBlueprintStudioOpen(false);
       setHubSection(null);
       setCorpusNotice(null);
       setFollowingLive(false);
@@ -8939,7 +8896,7 @@ export function PrototypeApp() {
 
   // Lightweight catalog & jobs poller (3.5s) · active ONLY while jobs/live runs exist or Studio/Browse is open
   const shouldPollCatalog =
-    screen !== "tutorial" && screen !== "research" && screen !== "home" && (
+    screen !== "tutorial" && screen !== "research" && (
     activeLiveJobCount > 0 ||
     liveCatalogRuns.length > 0 ||
     runStudioOpen ||
@@ -9114,7 +9071,7 @@ export function PrototypeApp() {
   // Lazily load verified machine_only.json continuation for the active run with explicit ok/missing/error state.
   // Hoist `wantAfterlife` so returning Act II -> Act I (when `afterlifeLastDay` is already truthy) NEVER re-fetches a failed continuation until explicit Retry!
   const wantAfterlife = Boolean(
-    screen !== "tutorial" && screen !== "home" && screen !== "play" &&
+    screen !== "tutorial" &&
     activeRunEnriched?.kind === "real" && (activeRunEnriched.afterlifeLastDay || afterlifeDay != null),
   );
   const activeCatalogAdvertisedAfterlife = isCatalogAdvertisedContinuation(activeRunEnriched);
@@ -9755,7 +9712,7 @@ export function PrototypeApp() {
   const hudSafeOpts = {
     hasLegend: state.view !== "city" && !state.splitCompare && leftDrawer === "none" && railMenu === "none" && hubSection === null,
     hasInspector: !!(studyOpen || cameraMenu || runStudioOpen || liveDockOpen || dockExpanded || selectedCartResolved || state.selectedBuilding || selectedAgent),
-    hasModal: scoresOpen || archiveOpen || blueprintStudioOpen || shareOpen || hubSection !== null,
+    hasModal: scoresOpen || archiveOpen || shareOpen || hubSection !== null,
     leftRailWidth: railWidth + 26,
     hasSideDrawer: leftDrawer !== "none" || railMenu !== "none",
     splitDividerX,
@@ -10101,12 +10058,19 @@ export function PrototypeApp() {
     if (presented && presented.sourceId === state.sourceId && presented.day === state.day) finishArrival();
   }, [screen,presented,state.sourceId,state.day]);
   const navigate = (next: Screen, selectedStory = story) => {
+    // The light pages are their own bundle. The documentary is the one part of Research that plays inside a city.
+    if (isRouted(next) && !inCity(next) && !(next === "research" && researchRequest.current)) {
+      location.assign(screenHref(next));
+      return;
+    }
     if (inCity(next) && !inCity(roomRef.current) && roomRef.current !== "research" &&
         !["gallery","classic","cinema"].some(key=>new URLSearchParams(location.search).has(key))) {
       beginGameArrival(true);
       setDoorReady(false);
     }
-    if (next !== screen) history.replaceState(null,"",location.pathname + (next === "home" ? "" : "?screen="+next));
+    if (next !== screen) history.replaceState(null,"",next === "research"
+      ? screenHref("explore") + "?screen=research&chapter=" + (researchRequest.current?.chapter ?? "intro")
+      : buildShareLinkUrl(location.pathname, { screen: next }));
     if (screen === next && next === "tutorial") return;
     if (screen === next && next === "watch") { episode.context.openShelf(); return; }
     if (screen === "research" && next !== "research") {
@@ -10132,7 +10096,6 @@ export function PrototypeApp() {
     setInfoOpen(false);
     setShareOpen(false);
     setCraftOpen(false);
-    setBlueprintStudioOpen(false);
     setRunStudioOpen(false);
     setLiveDockOpen(false);
     setStudyOpen(false);
@@ -10145,7 +10108,7 @@ export function PrototypeApp() {
     stopWelcomeTour();
     setProductionOpen(false);
     setVessel(null);
-    if (["home","watch","play","tutorial","swarm"].includes(next)) {
+    if (["watch","tutorial","swarm"].includes(next)) {
       setAfterlifeDay(null);
       setSkylineActive(false);
       setFollowingLive(false);
@@ -10155,7 +10118,7 @@ export function PrototypeApp() {
       const day = next === "watch" ? Math.min(episode.displayDay(episode.engine?.getState().day ?? 1),target.day)
         : next === "tutorial" ? 1 : target.day;
       patchState({ view:"city", playing:false, selectedSeat:null, selectedPolicyId:null, selectedBuilding:null,
-        selectedCartId:null, splitCompare:false, atmospherePreset:next === "play" || next === "home" ? "synthwave_dawn" : "dawn_rise",
+        selectedCartId:null, splitCompare:false, atmospherePreset:"dawn_rise",
         livingCity:true, levelPreviewOverride:null, sourceId:heroRun(runs,target)?.id ?? (catalogSettled ? target.runId : "auto"), day });
     } else if (next === "research") {
       setAfterlifeDay(null);
@@ -10163,7 +10126,7 @@ export function PrototypeApp() {
     }
     // Studio preserves live playback and normal speed so users can pan and watch the city develop.
   };
-  const showAtlas = () => { if (!inCity(screen)) navigate("play"); setAtlasSearch(""); openArchiveModal(); };
+  const showAtlas = () => { if (screen !== "explore") navigate("explore"); setAtlasSearch(""); openArchiveModal(); };
   const enterShowcase = () => {
     navigate("explore");
     setAfterlifeDay(null);
@@ -10180,8 +10143,6 @@ export function PrototypeApp() {
     researchRequest.current = route;
     navigate("research");
   };
-  // Homepage links open the documentary on the matching beat. Findings it does not cover open in the list.
-  const openResearch = (finding?: string, tab = "documentary") => openResearchAt({finding,tab});
   function setResearchCurtain(curtain: { ratio: number; view: InfoView } | null) {
     if (!curtain && !stateRef.current.splitCompare) return;
     sceneRef.current?.setCurtainSplit(!!curtain, curtain?.ratio ?? 0.5, curtain?.view);
@@ -10275,13 +10236,10 @@ export function PrototypeApp() {
     }
   };
   const studioTool = (open: () => void) => () => { navigate("explore"); open(); };
-  useHomeCamera((screen === "home" || screen === "play") && !!presented && !!sceneRef.current, sceneRef, canvasRef,
-    () => navigate("explore"), frame?.sourceId);
-
   useRoomKeys(navigate, () => {
     if (screen !== "explore") navigate("explore");
     toggleHubSection("citizens");
-  }, !doorReady || !!lastThoughtState || state.cinema || cinemaRenderActive || archiveOpen || shareOpen || scoresOpen || blueprintStudioOpen);
+  }, !doorReady || !!lastThoughtState || state.cinema || cinemaRenderActive || archiveOpen || shareOpen || scoresOpen);
   usePlatformSeoSync({ screen, ep: episode.link.ep, ch: episode.link.ch, t: episode.link.t, run: frame?.runName ?? null,
     day: effectiveAfterlifeDay ?? frame?.day ?? null, era: effectiveAfterlifeDay != null ? "act2" : "act1", lens: state.view,
     follow: state.selectedSeat, curtain: state.splitCompare ? state.view : null, sky: state.atmospherePreset, from: episode.link.from, figure });
@@ -10532,7 +10490,7 @@ export function PrototypeApp() {
       </div>
 
       {/* Honest Error Recovery Card (NEVER silently replaces a broken real run with synthetic!) */}
-      {loadError && screen !== "research" && screen !== "home" && (
+      {loadError && screen !== "research" && (
         <div class="obs-error-card" role="alert">
           <h3>Could not load recorded simulation</h3>
           <p>
@@ -10549,7 +10507,7 @@ export function PrototypeApp() {
           </div>
         </div>
       )}
-      {error && screen !== "research" && screen !== "home" && !loadError && <div class="obs-error" role="alert">{error}</div>}
+      {error && screen !== "research" && !loadError && <div class="obs-error" role="alert">{error}</div>}
 
       {/* Photo / Showcase Mode: Whisper-subtle restore badge + Capture PNG (unmounted in offline 4K cinema mode!) */}
       {state.cinema && !cinemaRenderActive && (
@@ -10581,7 +10539,7 @@ export function PrototypeApp() {
       {/* Minimal Game-UI HUD Overlay (cleanly UNMOUNTED during 4K cinema renders · Opus R1 §4.3!) */}
       {!state.cinema && !cinemaRenderActive && (
         <div class="obs-hud" data-citadel-level={frame ? resolveRecordedCastleLevel(frame, state.levelPreviewOverride) : undefined}>
-          {!lastThoughtState && platformOf(screen) === "play" && <header class="room-bar" ref={roomBar}
+          {!lastThoughtState && platformOf(screen) !== "research" && <header class="room-bar" ref={roomBar}
             onKeyDown={e => {
               if (roomMenuOpen && e.key === "Escape") {
                 e.stopPropagation();
@@ -10590,20 +10548,20 @@ export function PrototypeApp() {
               }
             }}
             onFocusOut={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setRoomMenuOpen(false); }}>
-            <button aria-label="Project ERiDU lobby" onClick={()=>{setRoomMenuOpen(false);navigate("play")}}><ProjectEriduWordmark height={36}/></button>
+            <a class="room-logo" href={screenHref("home")} aria-label="Open ERiDU home"><OpenEriduWordmark height={36} idPrefix="room"/></a>
             <button class="room-menu-toggle" aria-expanded={roomMenuOpen} aria-controls="room-actions"
               onClick={() => setRoomMenuOpen(!roomMenuOpen)}>{roomMenuOpen ? "Close" : "Menu"}</button>
             <div class="room-actions" id="room-actions" data-open={roomMenuOpen}
-              onClick={e => { if ((e.target as Element).closest("button")) setRoomMenuOpen(false); }}>
-            <nav aria-label="Play">
-              <button aria-current={screen==="play" || screen==="watch"} onClick={()=>navigate("play")}>Story</button>
-              <button aria-current={screen==="explore"} onClick={showAtlas}>Explore</button>
-              <button aria-current={screen==="swarm"} onClick={()=>navigate("swarm")}>Your swarm</button>
+              onClick={e => { if ((e.target as Element).closest("a, button")) setRoomMenuOpen(false); }}>
+            <ScreenSwitcher screen={screen} navigate={navigate}/>
+            {(screen === "explore" || screen === "tutorial" || screen === "studio") && presented && <div class="room-tools">
               <button aria-current={screen==="tutorial"} onClick={()=>navigate("tutorial")}>Tutorial</button>
-            </nav>
+              <button aria-current={screen==="studio"} onPointerEnter={preloadStudioScreen} onFocus={preloadStudioScreen}
+                onClick={()=>navigate("studio")}>Studio</button>
+            </div>}
             <button title="Toggle sound" aria-pressed={audioEnabled} onClick={handleToggleAudio}>Sound {audioEnabled?"on":"off"}</button>
             <button aria-expanded={railMenu==="settings"} onClick={()=>setRailMenu(m=>m==="settings"?"none":"settings")}>Settings</button>
-            <button onClick={()=>navigate("home")}>Open ERiDU</button>
+            <button class="room-theme" onClick={toggleTheme} aria-label={theme==="dark"?"Use light theme":"Use dark theme"} title={theme==="dark"?"Use light theme":"Use dark theme"}><ThemeIcon isDark={theme==="dark"}/></button>
             </div>
           </header>}
 
@@ -10644,7 +10602,7 @@ export function PrototypeApp() {
               }}
               theme={theme}
               hideCurtain={isLiveGameActive}
-              extraTrigger={!blueprintStudioOpen && !state.cinema && !isLiveGameActive ? (
+              extraTrigger={!state.cinema && !isLiveGameActive ? (
                 <ProclamationScrolls frame={frame} onJumpSeat={jumpToSeat} onOpenScores={() => setScoresOpen(true)} onOpenSignals={() => patchState({ view: "signals" })} />
               ) : null}
               onSelectView={(v) => {
@@ -11014,7 +10972,7 @@ export function PrototypeApp() {
           )}
 
           {/* City Craft drawer (studio/city-craft-panel.tsx, Track C) */}
-          {craftOpen && hubSection === null && !scoresOpen && !archiveOpen && !blueprintStudioOpen && rightInspectorKind === "none" && frame && (
+          {craftOpen && hubSection === null && !scoresOpen && !archiveOpen && rightInspectorKind === "none" && frame && (
             <CityCraftPanel
               frame={frame}
               sourceId={state.sourceId}
@@ -11170,7 +11128,7 @@ export function PrototypeApp() {
           {frame && !frame.isSynthetic && effectiveAfterlifeDay == null && (studyOpen || cameraMenu) && (
             <CityStudy key={frame.sourceId} scene={sceneRef.current} frame={frame} view={state.view} preset={activeCameraPreset}
               atmosphere={state.atmospherePreset ?? "golden_hour"} open={studyOpen} identities={frameIdentityMap}
-              hidden={hubSection !== null || blueprintStudioOpen || scoresOpen || archiveOpen || shareOpen || craftOpen ||
+              hidden={hubSection !== null || scoresOpen || archiveOpen || shareOpen || craftOpen ||
                 productionOpen || helpOpen || rightInspectorKind !== "none" || storyActive || state.splitCompare}
               cameraMenu={cameraMenu} setCameraMenu={setCameraMenu}
               setOpen={setStudyOpen} patch={patchState}
@@ -11180,7 +11138,7 @@ export function PrototypeApp() {
             />
           )}
           {/* Right Contextual Inspector (hidden while full-screen Folio is open!) */}
-          {!outsideExplore && folioPage === null && !blueprintStudioOpen && ((livingEntity || selectedCartResolved) && frame ? (
+          {!outsideExplore && folioPage === null && ((livingEntity || selectedCartResolved) && frame ? (
             <ShipmentInspectorHost
               livingEntity={livingEntity}
               cart={selectedCartResolved?.cart ?? null}
@@ -11245,7 +11203,6 @@ export function PrototypeApp() {
               onJumpSeat={jumpToSeat}
               onInspectPolicy={inspectPolicy}
               onOpenSettlementInfo={() => setInfoOpen(true)}
-              onOpenBlueprintStudio={openBlueprintStudio}
               onOpenAchievements={() => openFolioPage("achievements")}
               onOpenCityCraft={() => { patchState({ selectedBuilding: null }); setCraftOpen(true); }}
               onClose={() => patchState({ selectedBuilding: null })}
@@ -11349,10 +11306,6 @@ export function PrototypeApp() {
           <KeyboardShortcutsModal open={helpOpen} onClose={() => setHelpOpen(false)} theme={theme}
             activeScope={screen === "watch" ? "watch" : seatDirectoryOpen ? "roster" : screen === "explore" ? "explore" : "global"} />
 
-          {screen === "home" && <OpenEriduLanding navigate={navigate} atlas={showAtlas} watch={startWatchEpisode} research={openResearch}
-            theme={theme} onToggleTheme={toggleTheme}/>}
-          {screen === "play" && !archiveOpen && <Suspense fallback={null}><PlayLobby navigate={navigate} atlas={showAtlas} watch={startWatchEpisode}
-            showcase={enterShowcase} openChapter={chapter => openResearchAt({chapter})}/></Suspense>}
           {screen === "tutorial" && <Suspense fallback={null}><TutorialMode scene={sceneRef.current} frame={presented}
             ready={doorReady} state={state} patch={patchState} machineDay={setAfterlifeDay} sound={audioEnabled}
             navigate={navigate} atlas={showAtlas}
@@ -11363,6 +11316,12 @@ export function PrototypeApp() {
             sharing={shareOpen} available={!catalogSettled || !!featuredRun}/>}
           {screen === "explore" && !archiveOpen && !scoresOpen && !hubSection &&
             <ResumeEpisode room={episode} navigate={navigate}/>}
+          {screen === "explore" && returnTo && !researchReturn && !archiveOpen && !scoresOpen && !lastThoughtState && (
+            <div class="research-return" role="group" aria-label="Research">
+              <a href={returnTo}><b>← Back to Research</b></a>
+              <button type="button" aria-label="Dismiss" onClick={() => setReturnTo(null)}>×</button>
+            </div>
+          )}
           {screen === "explore" && researchReturn && !archiveOpen && !scoresOpen && !lastThoughtState && (
             <div class="research-return" role="group" aria-label="Research">
               <button type="button" title={researchReturn.label} onClick={() => {
@@ -11401,7 +11360,7 @@ export function PrototypeApp() {
                   jumpToSeat(seat, "talk");
                 }}
                 onNavigateExplore={showAtlas}
-                onClosePlay={() => navigate("play")}
+                onClosePlay={() => navigate("explore")}
                 onBridgeChange={setLiveGameBridge}
                 onLiveDayCommitted={(runBase, day) => {
                   void refreshLiveRunState(runBase).then((refreshed) => {
@@ -11456,7 +11415,6 @@ export function PrototypeApp() {
             onToggleCleanFrame={() => patchState({ cinema: true })}
             onReturnToExplore={() => navigate("explore")}
             onOpenDirector={studioTool(() => { setModeClean("director"); if (!state.playing) togglePlayback(); })}
-            onOpenBlueprint={studioTool(() => openBlueprintStudio(null))}
             onOpenCityCraft={studioTool(() => { patchState({ selectedSeat: null, selectedBuilding: null, selectedCartId: null }); setCraftOpen(true); })}
             onOpenPhotoMode={() => patchState({ cinema: true })} onOpenNewRun={studioTool(openNewRunStudio)}
             onJumpEpisodeChapter={(m, ch) => { navigate("watch"); if (m.number === story.number) episode.engine?.seekChapter(ch, 0); }}
@@ -11515,7 +11473,7 @@ export function PrototypeApp() {
           )}
 
           {/* Sprint 8 Owner Upgrade: Left-Hand Visual Chronicle Feed (starts folded so Explore opens calm) */}
-          {!outsideExplore && !lastThoughtState && folioPage === null && !archiveOpen && !scoresOpen && !blueprintStudioOpen && (
+          {!outsideExplore && !lastThoughtState && folioPage === null && !archiveOpen && !scoresOpen && (
             <ChronicleFeed
               defaultMinimized={true}
               events={chronicleEvents}
@@ -11616,6 +11574,8 @@ export function PrototypeApp() {
             const safeTotal = Math.max(1, frame?.totalDays ?? state.day);
             // Use authoritative requested `state.day` (clamped) for the timeline head so scrubbing uncached days NEVER snaps back while loading!
             const curAct1Day = Math.max(1, Math.min(safeTotal, state.day));
+            // The intraday clock sweeps once per day across the same beat the playback timer uses.
+            const dayBeat = effectiveAfterlifeDay != null ? act2PlaybackStepSpec(state.speed) : act1PlaybackStepSpec(state.speed, safeTotal);
             const canAct2 = !afterlifeInvalid && !activeAfterlifeUnavailable;
             const maxAfter = canAct2 ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay ?? safeTotal) : safeTotal;
             const continuation = resolveDeckContinuation({
@@ -11656,7 +11616,7 @@ export function PrototypeApp() {
               activeLensId === "custom" ? describeCustomFilterSummary(customFilter) : activeLensLabel;
             return (
               <>
-              {frame && state.view === "trade" && !showSouthLegend && !archiveOpen && !scoresOpen && !blueprintStudioOpen && (
+              {frame && state.view === "trade" && !showSouthLegend && !archiveOpen && !scoresOpen && (
                 <button
                   type="button"
                   class="trade-building-key"
@@ -11671,7 +11631,7 @@ export function PrototypeApp() {
                   <span class="trade-key-item"><i style="background:#d8cfc4" />Quiet</span>
                 </button>
               )}
-              {frame && effectiveAfterlifeDay != null && !archiveOpen && !scoresOpen && !blueprintStudioOpen && (
+              {frame && effectiveAfterlifeDay != null && !archiveOpen && !scoresOpen && (
                 <div class="explore-act2-honesty" data-testid="explore-act2-honesty" role="note">
                   City shown as it stood on Day 100. After that, only the score was recorded.
                 </div>
@@ -11681,7 +11641,6 @@ export function PrototypeApp() {
                   visible={
                     !archiveOpen &&
                     !scoresOpen &&
-                    !blueprintStudioOpen &&
                     hubSection === null &&
                     !seatDirectoryOpen &&
                     !productionOpen &&
@@ -11830,6 +11789,22 @@ export function PrototypeApp() {
                     : curAct1Day >= Math.max(1, (canAct2 ? (validAfterlifeSeries?.lastDay ?? activeRunEnriched?.afterlifeLastDay) : null) ?? safeTotal))
                 }
                 loadFailed={Boolean(loadError && !frame)}
+                currentDayFrac={dayFrac}
+                dayBeatMs={dayBeat.ms}
+                dayBeatDays={dayBeat.step}
+                onScrubTime={(t, phase) => {
+                  const day = Math.floor(t);
+                  const frac = Math.max(0, Math.min(1, t - day));
+                  // Walkers, carts and boats follow the time of day; buildings and scores wait for the whole day.
+                  sceneRef.current?.setDayProgress?.(frac, { scrub: true });
+                  if (phase === "up" || phase === "key") setIntraday({ sourceId: state.sourceId, day, frac });
+                }}
+                onDayProgress={(t, settled) => {
+                  const day = Math.floor(t);
+                  const frac = Math.max(0, Math.min(1, t - day));
+                  sceneRef.current?.setDayProgress?.(frac);
+                  if (settled && day === stateRef.current.day) setIntraday({ sourceId: stateRef.current.sourceId, day, frac });
+                }}
                 onTogglePlay={() => {
                   if (transportDisabled || (afterlifeDay != null && (afterlifeInvalid || Boolean(activeAfterlifeUnavailable)))) return;
                   togglePlayback();
@@ -12000,17 +11975,6 @@ export function PrototypeApp() {
             );
           })()}
 
-          {/* Blueprint Studio */}
-          {blueprintStudioOpen && frame && (
-            <BlueprintStudioModal
-              frame={frame}
-              initialBlueprintId={blueprintStudioInitialId}
-              activeStyle={state.architecturalStyle ?? DEFAULT_ARCHITECTURAL_STYLE}
-              theme={theme}
-              onClose={() => setBlueprintStudioOpen(false)}
-            />
-          )}
-
           {/* ERiDU v11 Listing-Search Funnel Run Selector Modal (hotkey R) */}
           {archiveOpen && (
             <Suspense fallback={null}><RunSelectorFunnel
@@ -12055,7 +12019,7 @@ export function PrototypeApp() {
           )}
 
           {/* Controlled Archival Live Simulations Sheet (ZERO floating bottom-right pill at rest · lazy-loaded when opened!) */}
-          {liveDockOpen && !runStudioOpen && hubSection === null && !scoresOpen && !archiveOpen && !blueprintStudioOpen && (
+          {liveDockOpen && !runStudioOpen && hubSection === null && !scoresOpen && !archiveOpen && (
             <LiveActivityDock
               open={liveDockOpen}
               onClose={() => setLiveDockOpen(false)}

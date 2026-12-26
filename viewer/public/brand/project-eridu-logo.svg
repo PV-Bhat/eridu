@@ -1,13 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -22 1024 496" fill="currentColor" role="img" aria-label="Project ERiDU v12.9.0">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -22 1024 496" fill="currentColor" role="img" aria-label="Project ERiDU">
   <defs>
     <clipPath id="above-horizon">
       <rect x="0" y="-22" width="1024" height="285"/>
     </clipPath>
-    <radialGradient id="project-eridu-sun-grad" cx="50%" cy="46%" r="56%">
-      <stop offset="0%" stop-color="#ffd9a3"/>
-      <stop offset="56%" stop-color="#f39a4e"/>
-      <stop offset="100%" stop-color="#e0703a"/>
-    </radialGradient>
   </defs>
   <g id="project" fill-rule="evenodd" opacity="0.72" transform="translate(224.3 9.3) scale(0.84)">
     <path id="project-p" d="M51 14H64.4V26.1A46 44.5 0 1 1 64.4 88.9V129H51ZM64.4 57.5A32.6 31.1 0 1 0 129.6 57.5A32.6 31.1 0 1 0 64.4 57.5Z"/>
@@ -18,25 +13,16 @@
     <path id="project-c" d="M550.3 36H533.6A32.6 31.1 0 1 0 533.6 79H550.3A46 44.5 0 1 1 550.3 36Z"/>
     <path id="project-t" d="M576 -10H589.4V14H610V27H589.4V75A13.6 13.6 0 0 0 603 88.6H614V102H603A27 27 0 0 1 576 75V27H562V14H576Z"/>
   </g>
-  <g id="version-stamp" data-version="v12" data-full-version="v12.9.0" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.62">
-    <path id="ver-v" d="M446.1 449L453.1 467L460.1 449"/>
-    <path id="ver-1" d="M468.1 447L474.1 442V467"/>
-    <path id="ver-2" d="M486.1 448A8 7.5 0 1 1 500.1 453L486.1 467H501.1"/>
-    <circle id="ver-d1" cx="509.1" cy="466" r="1.9" fill="currentColor" stroke="none"/>
-    <path id="ver-9" d="M519.1 465C524.1 469 533.1 465 533.1 453C533.1 445 528.1 442 524.1 442C519.1 442 517.1 446 517.1 450C517.1 455 521.1 457.5 526.1 457.5C530.1 457.5 533.1 455 533.1 451"/>
-    <circle id="ver-d2" cx="541.1" cy="466" r="1.9" fill="currentColor" stroke="none"/>
-    <ellipse id="ver-0" cx="557.1" cy="454.5" rx="8" ry="12.5"/>
-  </g>
   <g id="sunburst-clipped" clip-path="url(#above-horizon)">
     <g id="sunburst" data-cx="505.14" data-cy="207.86" data-r="39.82" data-horizon="263">
-      <g fill="#e87a3d">
+      <g>
         <path id="ray-1" data-angle="-165" fill-rule="evenodd" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z"/>
         <path id="ray-2" data-angle="-131" fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z"/>
         <path id="ray-3" data-angle="-90" fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z"/>
         <path id="ray-4" data-angle="-48" fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z"/>
         <path id="ray-5" data-angle="-15" fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z"/>
       </g>
-      <circle id="sun-disc" cx="505.14" cy="207.86" r="39.82" fill="url(#project-eridu-sun-grad)"/>
+      <circle id="sun-disc" cx="505.14" cy="207.86" r="39.82"/>
     </g>
   </g>
   <g id="eridu-wordmark" fill-rule="evenodd">

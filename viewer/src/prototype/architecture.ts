@@ -1,4 +1,5 @@
 import { getAgentColorIdentity } from "./agent-palette";
+import { monumentTier } from "./monument-tiers";
 import { ORDER_OF_MAGNITUDE_WONDERS, type PlacedWonderInfo } from "./ui/achievements/milestones";
 import { TEX_LAYER } from "./assets/builder";
 import { buildRomanTheatre, buildTriumphalArch, pastureEdge } from "./assets/extractors";
@@ -7034,6 +7035,9 @@ export function createCityArchitecture(
     const placedWonderSites: Array<{ x: number; z: number; r: number }> = [];
     if (!useStyledMode) {
       const extR = Math.max(54, Math.min(actualUrbanR, (graph.cityExtentRadius || 90) * 0.88));
+      const hasCivicTemple = [...frame.castle.monumentsBuilt, ...frame.castle.monumentsInProgress].some(
+        (name) => monumentKey(name) === "monumentTemple",
+      );
       const wonderSlots: ReadonlyArray<{
         key: (typeof ORDER_OF_MAGNITUDE_WONDERS)[number]["key"];
         fallbackKey: string;
@@ -7045,6 +7049,10 @@ export function createCityArchitecture(
         nomW: number;
         nomD: number;
       }> = [
+        // The agents' own Temple stands at the Citadel. Without one, the score tier raises it at the city edge.
+        ...(hasCivicTemple
+          ? []
+          : [{ key: "monumentTemple" as const, fallbackKey: "monumentTemple", ox: extR * 0.12, oz: -extR * 0.6, ry: 0, scale: 1.5, pad: 6, nomW: 6.6, nomD: 6.6 }]),
         { key: "wonderImperialBaths", fallbackKey: "monumentTemple", ox: -extR * 0.58, oz: extR * 0.34, ry: Math.PI * 0.45, scale: 1.70, pad: 10.5, nomW: 16.4, nomD: 14.8 },
         { key: "wonderColosseum", fallbackKey: "monumentTheatre", ox: extR * 0.62, oz: extR * 0.44, ry: -Math.PI * 0.35, scale: 2.20, pad: 13.0, nomW: 16.0, nomD: 13.6 },
         { key: "wonderPalatineForum", fallbackKey: "monumentChurch", ox: -extR * 0.58, oz: -extR * 0.52, ry: 0.0, scale: 1.75, pad: 11.0, nomW: 16.8, nomD: 15.6 },
@@ -8520,7 +8528,7 @@ export function createCityArchitecture(
     const forum = graph.castleForum;
     const cityScore = Number.isFinite(frame.score) ? Math.max(0, frame.score) : 0;
     const theatre =
-      (cityScore >= 100_000 || (frame.agentCount >= 20 && frame.day >= frame.totalDays)) &&
+      cityScore >= monumentTier("monumentTheatre").threshold &&
       ![...frame.castle.monumentsBuilt,...frame.castle.monumentsInProgress].some(name => monumentKey(name) === "monumentTheatre");
     builtForumTheatre = theatre;
     const theatreX = forum.cx + 18.2;
@@ -8553,7 +8561,7 @@ export function createCityArchitecture(
       });
     }
 
-    // 3d-w. Order-of-Magnitude Roman Wonder Ladder (`10^6` Colosseum -> `10^10` Grand Portus)
+    // 3d-w. Score-tier Roman wonders. Thresholds come from `monument-tiers.ts`.
     // Sites are precomputed above before countryside placement so farms & orchards stay clear of Wonder steps.
     for (const pw of plannedWonders) {
       const wPool = pools.get(pw.key) ?? pools.get(pw.fallbackKey);
@@ -11067,7 +11075,7 @@ export function createCityArchitecture(
     // Keep the riverfront quay promenade band (`outward < 5.48 + 4.8m`) 100% owned by `riverfront.ts`
     // so NO fountain, park, gazebo, stall, or tree ever collides with the waterfront retaining wall,
     // parapet coping, cypresses, planters, or terracotta amphorae (`#1019 #3`).
-    if (!isLargeCity && frame.totalBuildings >= 250) {
+    if (!isLargeCity && wonderCityScore >= monumentTier("bridgeheadArch").threshold) {
       const archPool = pools.get("bridgeheadArch");
       if (archPool) {
         const bridgeZ = graph.bridges[0]?.z ?? 18.0;

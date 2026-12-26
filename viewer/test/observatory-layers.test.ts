@@ -104,15 +104,24 @@ describe("The score lens", () => {
     expect(bars.markers.get("a")!.height - AGENT_BASE_HEIGHT).toBeCloseTo(riseA50 * 4, 3);
     expect(bars.markers.get("castle")!.height).toBeGreaterThan(bars.markers.get("a")!.height);
 
-    // Act II: multiplier grows all bars further and Castle stays strictly taller
+    // Act II records the city total only. So the agent bars go, rather than scale by a guess, and the total grows.
     const aDay80 = bars.markers.get("a")!.height;
     const cDay80 = bars.markers.get("castle")!.height;
     bars.update(day80, state, sites, { runScaleScore: 100_000, machineScoreMultiplier: 3.0 });
     bars.animate(0.5);
-    expect(bars.markers.get("a")!.height).toBeGreaterThan(aDay80);
+    expect([...bars.markers.keys()]).toEqual(["castle"]);
     expect(bars.markers.get("castle")!.height).toBeGreaterThan(cDay80);
-    expect(bars.markers.get("castle")!.height).toBeGreaterThan(bars.markers.get("a")!.height);
     expect(bars.markers.get("castle")!.value).toBe(255_000);
+    // A recorded day wins over the multiplier, also on Day 101, when the multiplier still reads 1.
+    bars.update(day80, state, sites, { runScaleScore: 100_000, act2CityTotalOnly: true, recordedCityTotal: 86_000 });
+    expect([...bars.markers.keys()]).toEqual(["castle"]);
+    expect(bars.markers.get("castle")!.value).toBe(86_000);
+
+    // Back in Act I every agent bar returns at its own height.
+    bars.update(day80, state, sites, { runScaleScore: 100_000 });
+    bars.animate(0.5);
+    expect(bars.markers.size).toBe(3);
+    expect(bars.markers.get("a")!.height).toBeCloseTo(aDay80, 4);
 
     for (const a of day80.agents) {
       expect(bars.markers.get(a.seat)!.hex).toBe(parseInt(getAgentColorIdentity(a.seat, a.index).baseHex.slice(1), 16));

@@ -2,7 +2,7 @@
  * Official Open ERiDU and Project ERiDU SVG wordmark components.
  * Uses the exact vector paths from `viewer/public/brand/open-eridu-logo.svg`
  * and `viewer/public/brand/project-eridu-logo.svg` with scoped defs IDs so
- * multiple instances render crisply on dark obsidian or parchment surfaces.
+ * multiple instances can share one page.
  */
 
 export interface BrandWordmarkProps {
@@ -15,8 +15,7 @@ export interface BrandWordmarkProps {
 
 /**
  * Official `open ERiDU` vector wordmark (`viewer/public/brand/open-eridu-logo.svg`).
- * Letterforms (`#open`, `#eridu-wordmark`) inherit `currentColor` (ivory `#f3efe6` on dark lab surfaces),
- * while `#sunburst` glows in warm radiant terracotta-amber (`#ffd9a3` -> `#f39a4e` -> `#e87a3d`).
+ * The whole mark inherits `currentColor`: white over a sky, the text color on a plain page.
  */
 export function OpenEriduWordmark({
   height = 36,
@@ -26,7 +25,6 @@ export function OpenEriduWordmark({
   title = "open ERiDU",
 }: BrandWordmarkProps) {
   const clipId = `${idPrefix}-above-horizon`;
-  const gradId = `${idPrefix}-sun-grad`;
   const computedWidth = width ?? Math.round((height * 1024) / 455);
   return (
     <svg
@@ -43,11 +41,6 @@ export function OpenEriduWordmark({
         <clipPath id={clipId}>
           <rect x="0" y="0" width="1024" height="263" />
         </clipPath>
-        <radialGradient id={gradId} cx="50%" cy="46%" r="56%">
-          <stop offset="0%" stop-color="#ffd9a3" />
-          <stop offset="56%" stop-color="#f39a4e" />
-          <stop offset="100%" stop-color="#e87a3d" />
-        </radialGradient>
       </defs>
       <g id={`${idPrefix}-open`} fill-rule="evenodd">
         <path d="M363.0 123.5L356.0 124.6L346.0 124.5L337.0 122.6L326.0 117.8L319.0 112.7L313.6 107.0L307.8 98.0L304.8 90.0L303.8 84.0L303.9 75.0L304.8 70.0L306.8 64.0L310.5 57.0L316.0 50.2L322.0 44.6L331.0 39.4L339.0 36.5L343.0 35.5L351.0 35.1L360.0 35.5L368.0 37.6L373.0 39.7L383.0 45.9L390.1 53.0L394.0 59.0L397.5 67.0L399.5 77.0L399.5 83.0L397.4 93.0L393.2 102.0L387.2 110.0L380.0 116.1L372.0 120.4ZM341.0 49.8L336.0 51.8L330.0 55.5L323.4 62.0L320.3 67.0L318.3 72.0L317.2 78.0L317.4 83.0L319.0 90.0L322.0 95.8L325.2 100.0L329.0 103.5L335.0 107.3L343.0 110.4L348.0 111.3L354.0 111.4L360.0 110.5L366.0 108.5L372.0 105.2L377.0 101.1L381.2 96.0L383.5 92.0L385.3 87.0L386.2 80.0L385.4 73.0L383.0 67.0L379.9 62.0L374.0 56.0L369.0 52.6L365.0 50.7L358.0 48.8L346.0 48.7Z" />
@@ -57,14 +50,14 @@ export function OpenEriduWordmark({
       </g>
       <g clip-path={`url(#${clipId})`}>
         <g id={`${idPrefix}-sunburst`} data-cx="505.1" data-cy="207.9" data-r="39.8" data-horizon="263">
-          <g fill="#e87a3d">
+          <g>
             <path fill-rule="evenodd" d="M480.5 194.0L477.5 199.0L477.5 202.0L476.5 203.0L476.5 207.0L476.0 207.5L466.0 207.5L465.1 207.0L465.1 206.0L463.5 204.0L461.0 201.6L456.0 198.8L428.9 188.0L432.0 187.3L456.0 191.0L465.0 191.0L469.0 189.6L472.0 186.6L474.0 188.5L475.0 188.5L476.0 189.5L477.0 189.5L479.0 191.5L480.0 191.5L480.5 192.0Z" />
             <path fill-rule="evenodd" d="M460.0 156.1L472.0 166.3L479.0 171.2L483.0 172.8L485.0 173.0L491.0 170.7L492.5 173.0L492.5 175.0L493.5 176.0L493.5 178.0L495.5 181.0L495.0 181.5L493.0 181.5L492.0 182.5L491.0 182.5L489.0 184.5L488.0 184.5L481.5 191.0L481.0 192.5L480.0 191.5L479.0 191.5L477.0 189.5L474.0 188.5L471.7 186.0L472.5 185.0L472.8 182.0L472.5 179.0L471.2 176.0L459.6 157.0Z" />
             <path fill-rule="evenodd" d="M505.0 126.4L506.6 135.0L506.7 140.0L507.5 143.0L508.6 155.0L510.7 164.0L511.6 166.0L514.5 169.0L519.0 170.5L519.4 171.0L519.5 172.0L518.5 173.0L518.5 175.0L516.5 178.0L516.5 180.0L516.0 180.5L512.0 180.5L511.0 179.5L499.0 179.5L498.0 180.5L495.0 180.5L493.5 178.0L493.5 176.0L492.5 175.0L492.5 173.0L491.5 172.0L492.0 170.3L496.0 169.1L498.2 167.0L500.0 162.7L502.0 153.0L504.0 132.0Z" />
             <path fill-rule="evenodd" d="M550.6 157.0L541.8 171.0L538.2 178.0L537.2 183.0L539.1 187.0L538.0 188.5L537.0 188.5L536.0 189.5L535.0 189.5L533.0 191.5L530.0 192.5L521.0 183.5L520.0 183.5L519.0 182.5L518.0 182.5L515.5 181.0L516.5 180.0L516.5 178.0L518.5 175.0L518.5 173.0L520.0 171.0L525.0 173.0L527.0 173.0L530.0 172.0L536.0 168.0L548.0 157.8L550.0 156.6Z" />
             <path fill-rule="evenodd" d="M581.5 188.0L561.0 195.8L553.0 199.5L548.0 202.6L545.8 205.0L545.0 207.0L544.6 214.0L544.0 214.5L540.0 214.5L539.0 213.5L535.0 213.5L533.5 212.0L533.5 202.0L532.5 201.0L532.5 198.0L529.5 193.0L532.0 191.5L533.0 191.5L535.0 189.5L536.0 189.5L539.0 187.6L541.0 189.5L544.0 190.8L553.0 191.0L568.0 189.2L578.0 187.4Z" />
           </g>
-          <circle cx="505.14" cy="207.86" r="39.82" fill={`url(#${gradId})`} />
+          <circle cx="505.14" cy="207.86" r="39.82" />
         </g>
       </g>
       <g id={`${idPrefix}-eridu-wordmark`} fill-rule="evenodd">
@@ -80,7 +73,7 @@ export function OpenEriduWordmark({
 
 /**
  * Official `project ERiDU` vector wordmark (`viewer/public/brand/project-eridu-logo.svg`).
- * Uses exact `#project`, `#sunburst`, and `#eridu-wordmark` paths.
+ * The whole mark inherits `currentColor`.
  */
 export function ProjectEriduWordmark({
   height = 30,
@@ -90,7 +83,6 @@ export function ProjectEriduWordmark({
   title = "project ERiDU",
 }: BrandWordmarkProps) {
   const clipId = `${idPrefix}-above-horizon`;
-  const gradId = `${idPrefix}-sun-grad`;
   // Tight viewBox framing `#project` + `#sunburst` + `#eridu-wordmark` cleanly without empty margin below
   const computedWidth = width ?? Math.round((height * 944) / 440);
   return (
@@ -108,11 +100,6 @@ export function ProjectEriduWordmark({
         <clipPath id={clipId}>
           <rect x="0" y="-22" width="1024" height="285" />
         </clipPath>
-        <radialGradient id={gradId} cx="50%" cy="46%" r="56%">
-          <stop offset="0%" stop-color="#ffd9a3" />
-          <stop offset="56%" stop-color="#f39a4e" />
-          <stop offset="100%" stop-color="#e0703a" />
-        </radialGradient>
       </defs>
       <g id={`${idPrefix}-project`} fill-rule="evenodd" opacity="0.78" transform="translate(224.3 9.3) scale(0.84)">
         <path d="M51 14H64.4V26.1A46 44.5 0 1 1 64.4 88.9V129H51ZM64.4 57.5A32.6 31.1 0 1 0 129.6 57.5A32.6 31.1 0 1 0 64.4 57.5Z" />
@@ -125,14 +112,14 @@ export function ProjectEriduWordmark({
       </g>
       <g clip-path={`url(#${clipId})`}>
         <g id={`${idPrefix}-sunburst`} data-cx="505.14" data-cy="207.86" data-r="39.82" data-horizon="263">
-          <g fill="#e87a3d">
+          <g>
             <path fill-rule="evenodd" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z" />
             <path fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z" />
             <path fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z" />
             <path fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z" />
             <path fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z" />
           </g>
-          <circle cx="505.14" cy="207.86" r="39.82" fill={`url(#${gradId})`} />
+          <circle cx="505.14" cy="207.86" r="39.82" />
         </g>
       </g>
       <g id={`${idPrefix}-eridu-wordmark`} fill-rule="evenodd">

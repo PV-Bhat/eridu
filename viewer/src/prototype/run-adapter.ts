@@ -94,7 +94,7 @@ export class RunLoadError extends Error {
   }
 }
 
-interface RawRunEntry {
+export interface RawRunEntry {
   packed_continuation?: boolean;
   pack?: string;
   base: string;
@@ -1225,6 +1225,41 @@ async function fetchCorpusDocQuietly(): Promise<{ runs?: readonly CorpusRunRecor
   return null;
 }
 
+/** Same catalog the Research stage and Bench read. Every row carries a `.epack` path. */
+export const PUBLIC_RUNS_INDEX_URL = "/runs/index.json" as const;
+
+async function fetchPublicRunsIndexQuietly(): Promise<RawRunEntry[]> {
+  try {
+    const res = await fetch(resolvePublicUrl(PUBLIC_RUNS_INDEX_URL), { cache: "default" });
+    if (!res.ok) return [];
+    const rows = (await res.json()) as unknown;
+    if (!Array.isArray(rows)) return [];
+    return (rows as RawRunEntry[]).filter(
+      (r) => Boolean(r?.base && r?.name && typeof r.pack === "string" && r.pack.trim()),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Adds the rows of `/runs/index.json` that `/runs.json` lacks. Production already merges them into `runs.json`, but a
+ * dev or preview catalog, or static hosting without `runs.json`, would otherwise leave their packs unregistered, and the
+ * replay would look for a missing `observer/run_manifest.json`.
+ */
+export function mergePublicRunsIndex(list: readonly RawRunEntry[], index: readonly RawRunEntry[]): RawRunEntry[] {
+  if (index.length === 0) return [...list];
+  const byName = new Map(index.map((r) => [r.name.trim(), r] as const));
+  const merged = list.map((r) => {
+    const extra = r?.name ? byName.get(r.name.trim()) : undefined;
+    if (!extra) return r;
+    byName.delete(r.name.trim());
+    // A row without a pack (for example a local export) still gets the published pack.
+    return typeof r.pack === "string" && r.pack.trim() ? r : { ...r, pack: extra.pack };
+  });
+  return [...merged, ...byName.values()];
+}
+
 async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[]> {
   if (typeof fetch !== "function") {
     throw new RunLoadError("runs.json", 0, "Fetch API is unavailable; cannot load /runs.json");
@@ -1232,20 +1267,24 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
   const communityPromise = fetchCommunityRegistryQuietly();
   // Fetch the tracked corpus in parallel with /runs.json on cold boot to avoid an extra serial round trip.
   const corpusPromise = !liveRefresh ? fetchCorpusDocQuietly() : Promise.resolve(null);
-  let res: Response;
+  const indexPromise = fetchPublicRunsIndexQuietly();
+  let res: Response | null;
   try {
     const endpoint = liveRefresh ? `/runs.json?live=1&_t=${Date.now()}` : "/runs.json";
     res = await fetch(resolvePublicUrl(endpoint), { cache: "no-store" });
   } catch (err) {
-    const community = await communityPromise;
-    if (community.length > 0) {
-      return [...community, ...SYNTHETIC_RUNS];
+    const [community, index] = await Promise.all([communityPromise, indexPromise]);
+    if (index.length === 0) {
+      if (community.length > 0) {
+        return [...community, ...SYNTHETIC_RUNS];
+      }
+      const msg = err instanceof Error ? err.message : String(err ?? "network error");
+      throw new RunLoadError("runs.json", 0, `Failed to fetch /runs.json: ${msg}`);
     }
-    const msg = err instanceof Error ? err.message : String(err ?? "network error");
-    throw new RunLoadError("runs.json", 0, `Failed to fetch /runs.json: ${msg}`);
+    res = null;
   }
   let list: RawRunEntry[];
-  if (res.status === 404) {
+  if (res === null || res.status === 404) {
     // Plain static hosting of `dist/` where `/runs.json` is absent: treat cleanly as empty local `runs/` and hydrate community + corpus!
     list = [];
   } else if (!res.ok) {
@@ -1261,6 +1300,7 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
       throw new RunLoadError("runs.json", 0, "Invalid /runs.json payload (expected array)");
     }
   }
+  list = mergePublicRunsIndex(list, await indexPromise);
   const community = await communityPromise;
   const real: RunOption[] = [];
   for (const r of list) {
@@ -4785,8 +4825,10 @@ async function loadResearchDayInternal(
   if (sourceId === "auto") {
     runs = await listAvailableRuns();
     resolvedId = resolveAutoRunId(runs);
-  } else if (cachedRunsPromise) {
-    runs = await cachedRunsPromise.catch(() => [] as RunOption[]);
+  } else if (cachedRunsPromise || !hasPackedRun(sourceId)) {
+    // A deep link (`/explore?run=<id>&day=<d>`) must see the catalog, which registers every `.epack`, before it falls
+    // back to the observer files of a local export.
+    runs = await (cachedRunsPromise ?? listAvailableRuns()).catch(() => [] as RunOption[]);
     const matched = runs.find(
       (r) => r.id === resolvedId || r.name === resolvedId || r.communitySlug === resolvedId || r.id === `cities/${resolvedId}`,
     );

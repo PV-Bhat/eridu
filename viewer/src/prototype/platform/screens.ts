@@ -1,4 +1,3 @@
-import { homeShot } from "./home-shot";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { MountedObservatoryScene } from "../scene";
 import type { AfterlifeSeries, AtmospherePreset, ObservatoryState, ResearchDayFrame, RunOption } from "../types";
@@ -14,13 +13,12 @@ import { fetchEpisode, loadPlatformDay, onPlatformDayProgress } from "./platform
 import { applyPlatformSeoToDocument, DEFAULT_SITE_URL, PLATFORM_VERSION, resolvePlatformSeo, type PlatformSeoRouteInput } from "../platform-seo";
 
 export type Screen = ShareScreenId;
-export const platformOf = (s: Screen): "site" | "research" | "play" =>
-  s === "home" ? "site" : s === "research" ? "research" : "play";
+export const platformOf = (s: Screen): "research" | "play" => s === "research" ? "research" : "play";
 export const inCity = (s: Screen) => ["watch","tutorial","explore","swarm"].includes(s);
 export type Navigate = (screen: Screen) => void;
 
-export function screenFromSearch(search: string): Screen {
-  const route = parseShareLinkUrl(search);
+export function screenFromSearch(search: string, pathname = globalThis.location?.pathname ?? "/"): Screen {
+  const route = parseShareLinkUrl(pathname + search);
   const params = new URLSearchParams(search);
 
   if (route.screen) return route.screen;
@@ -28,11 +26,21 @@ export function screenFromSearch(search: string): Screen {
     "gallery", "classic", "cinema", "arrival_preview"].some(key => params.has(key)) ? "explore" : "home";
 }
 
+/** `?returnTo=` may only name a page on this site. */
+export function safeReturnPath(search: string): string | null {
+  const raw = new URLSearchParams(search).get("returnTo");
+  if (!raw?.startsWith("/")) return null;
+  const url = new URL(raw, "https://site.invalid");
+  return url.host === "site.invalid" ? url.pathname + url.search + url.hash : null;
+}
+
 // Preserve the existing viewer parameters (community city, filters, skyline, comparison).
 // The canonical builder validates tokens and rounds chapter-local time only at the URL boundary.
 export function platformUrl(url: URL, screen: Screen, fields: ShareLinkState) {
   const built = buildShareLinkUrl(url.pathname, { ...fields, screen });
-  new URL(built, url.origin).searchParams.forEach((value, key) => url.searchParams.set(key, value));
+  const target = new URL(built, url.origin);
+  target.searchParams.forEach((value, key) => url.searchParams.set(key, value));
+  url.pathname = target.pathname;
   return url.href;
 }
 
@@ -173,7 +181,7 @@ export function useEpisodeRoom(options: EpisodeRoomOptions) {
   current.current = options;
   const { story, screen, frame, scene, canvas, ready, sharing, sparse } = options;
   const watching = screen === "watch";
-  const [route] = useState(() => parseShareLinkUrl(location.search));
+  const [route] = useState(() => parseShareLinkUrl(location.pathname + location.search));
   const [engine, setEngine] = useState<EpisodeEngine | null>(null);
   const [fetchingEpisode, setFetchingEpisode] = useState(false);
   const [dayLoadFraction, setDayLoadFraction] = useState<number | null>(null);
@@ -436,78 +444,6 @@ export function useRoomKeys(navigate: Navigate, citizens: () => void, blocked: b
       window.removeEventListener("blur", cancel);
     };
   }, [blocked]);
-}
-
-export function useHomeCamera(active: boolean, scene: { current: MountedObservatoryScene | null },
-  canvas: { current: HTMLCanvasElement | null }, enter: () => void, source?: string) {
-  const onEnter = useRef(enter);
-  onEnter.current = enter;
-  useEffect(() => {
-    const el = canvas.current;
-    if (!active || !el) return;
-    let start: PointerEvent | undefined;
-    let interval = 0;
-    let touched = false;
-    function stop() {
-      touched = true;
-      window.clearInterval(interval);
-    }
-    const insideLanding = (e: Event) => e.target instanceof Element && e.target.closest(".home-door, .open-eridu-landing");
-    function down(e: PointerEvent) {
-      if (insideLanding(e)) return;
-      stop();
-      start = e;
-    }
-    function move(e: PointerEvent) {
-      if (start && e.pointerId === start.pointerId && Math.hypot(e.clientX-start.clientX, e.clientY-start.clientY) > 3) {
-        start = undefined;
-        onEnter.current();
-      }
-    }
-    function release() { start = undefined; }
-    function wheel(e: WheelEvent) {
-      if (insideLanding(e)) return;
-      stop();
-      onEnter.current();
-    }
-    el.addEventListener("pointerdown", down);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", release);
-    window.addEventListener("pointercancel", release);
-    el.addEventListener("wheel", wheel, { passive: true });
-
-    const camera = scene.current;
-    const portraitQuery = matchMedia("(max-width: 767px)");
-    let resize: (() => void) | undefined;
-    camera?.setAmbientMotion(true);
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (camera?.directShot && source && !new URLSearchParams(location.search).has("pose")) {
-      const c = camera.getCastleAnchor?.()?.pos ?? [0, 0, 0];
-      let i = 0;
-      const compose = () => {
-        void camera.directShot?.(homeShot(c, portraitQuery.matches, i++));
-      };
-      compose();
-      resize = () => { if (!touched) { i = 0; compose(); } };
-      portraitQuery.addEventListener("change", resize);
-      if (!reduced) interval = window.setInterval(compose, 13000);
-    }
-    return () => {
-      if (resize) portraitQuery.removeEventListener("change", resize);
-      camera?.setAmbientMotion(false);
-      el.removeEventListener("pointerdown", down);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", release);
-      window.removeEventListener("pointercancel", release);
-      el.removeEventListener("wheel", wheel);
-      window.clearInterval(interval);
-      // Manual input cancels the scene shot and owns the camera from that point.
-      if (interval && !touched && camera) {
-        const p = camera.getCameraPose();
-        camera.setCameraPose([p[0]!, p[1]!, p[2]!], [p[3]!, p[4]!, p[5]!]);
-      }
-    };
-  }, [active, source, scene, canvas]);
 }
 
 export function usePlatformSeoSync(input: PlatformSeoRouteInput): void {

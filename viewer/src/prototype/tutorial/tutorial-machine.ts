@@ -139,7 +139,7 @@ export const TOUR_BEATS: readonly TourBeat[] = [
     step: 6,
     kicker: "06 · The plot twist",
     title: "They wrote autopilot rules, then we pulled the plug.",
-    line: "Thinking takes time and money, so the AIs wrote tiny autopilot rules ('send spare bricks to neighbors') and went to sleep. On Day 100 we turned EVERY brain off forever, and the city STILL grew 77x bigger!",
+    line: "Thinking takes time and money, so the AIs wrote tiny autopilot rules ('send spare bricks to neighbors') and went to sleep. On Day 100 we turned EVERY brain off forever, and the city STILL grew from 11.1M to 851.7M!",
     day: 45,
     durationSec: 11,
     view: "city",
@@ -149,7 +149,7 @@ export const TOUR_BEATS: readonly TourBeat[] = [
       badgeText: "AUTOPILOT ACTIVE",
       badgeSubtext: "0 AIs awake · 447 rules firing",
     },
-    statPill: "11.1M → 851.7M (77x with 0 AI)",
+    statPill: "11.1M → 851.7M with 0 AI",
   },
 ] as const;
 
@@ -202,10 +202,10 @@ export const MYSTERIES: readonly MysteryCase[] = [
     badge: "Mystery 03 · Days 100 to 400",
     title: "The Comeback After Lights-Out",
     hook: "Two identical AI teams played the same game. The losing team beat its twin 67 days AFTER we unplugged both brains.",
-    revealHeadline: "Better autopilot rules compounded 77x with zero AI running.",
+    revealHeadline: "Better autopilot rules kept compounding with zero AI running.",
     revealBody:
       "On Day 100, this city was trailing its twin 11.1M to 13.8M when we shut off every AI brain. Sixty-seven days later, its cleaner rule network blew past its twin on Day 167 and finished at 851.7M vs 519.5M. Remove the rules and it loses 63% of its growth.",
-    proofLine: "Day 167 overtake · Day 400: 851.7M (77.1x) vs Twin 519.5M",
+    proofLine: "Day 167 overtake · Day 400: 851.7M vs Twin 519.5M",
     day: 100,
     act2Day: 167,
     view: "city",

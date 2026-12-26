@@ -237,7 +237,7 @@ const HEALTHY_CHUNKS: readonly ChunkSample[] = [
 ];
 
 describe("Sprint 7 Production Bundle Budget & Regression Guard", () => {
-  it("locks Vite config code-splitting groups, critical scene preload plugin, and HTTPS SITE_URL replacement", () => {
+  it("locks Vite config code-splitting groups, one HTML file per screen, and HTTPS SITE_URL replacement", () => {
     expect(viteConfigRaw).toContain('name: "vendor-three"');
     expect(viteConfigRaw).toContain('name: "vendor-charts"');
     expect(viteConfigRaw).toContain('name: "vendor-ui"');
@@ -247,8 +247,7 @@ describe("Sprint 7 Production Bundle Budget & Regression Guard", () => {
     expect(viteConfigRaw).toContain('name: "blueprint-compiler"');
     expect(viteConfigRaw).toContain('name: "findings-modal"');
     expect(viteConfigRaw).toContain('name: "shared-engine"');
-    expect(viteConfigRaw).toContain('name: "eridu-modulepreload"');
-    expect(viteConfigRaw).toContain("scene-.+\\.js");
+    expect(viteConfigRaw).toContain("writeRoutePages(");
     expect(viteConfigRaw).toContain("chunkSizeWarningLimit: 1200");
     expect(viteConfigRaw).toContain("%VITE_SITE_URL%");
     expect(viteConfigRaw).toMatch(/VITE_SITE_URL[^;\n]*https:\/\//);

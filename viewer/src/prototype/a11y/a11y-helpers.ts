@@ -770,9 +770,9 @@ export const ERIDU_SHORTCUTS: readonly EriduShortcut[] = Object.freeze([
     keys: ["g", "s"],
     keyJoin: "sequence",
     label: "Go to Studio",
-    description: "Open Director, Blueprint Studio, City Craft, and Photo mode",
+    description: "Open Director, City Craft, and Photo mode",
     scope: "global",
-    keywords: ["room", "screen", "director", "blueprint", "craft", "photo", "creator", "gs"],
+    keywords: ["room", "screen", "director", "craft", "photo", "creator", "gs"],
   },
   {
     id: "nav.roster",

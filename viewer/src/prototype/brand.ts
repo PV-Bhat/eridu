@@ -567,6 +567,19 @@ const GEMINI_4_HYDROGEN: ExactModelEntry = {
   defaultRawId: "gemini-4-hydrogen",
 };
 
+const GEMINI_4_HELIUM: ExactModelEntry = {
+  labId: "google",
+  labName: "Google DeepMind",
+  labShort: "DeepMind",
+  modelName: "Gemini 4 Helium",
+  modelShort: "Helium",
+  logoUrl: "/brand/models/gemini-color.svg",
+  accentHex: "#60a5fa",
+  seriesHex: "#22d3ee",
+  markerShape: "square",
+  dashArray: "2 3",
+  defaultRawId: "gemini-helium",
+};
 const CLAUDE_OPUS_5_5: ExactModelEntry = {
   labId: "anthropic",
   labName: "Anthropic",
@@ -581,6 +594,32 @@ const CLAUDE_OPUS_5_5: ExactModelEntry = {
   defaultRawId: "claude-opus-5-5",
 };
 
+const CLAUDE_OPUS_5_6: ExactModelEntry = {
+  labId: "anthropic",
+  labName: "Anthropic",
+  labShort: "Anthropic",
+  modelName: "Claude Opus 5.6",
+  modelShort: "Opus 5.6",
+  logoUrl: "/brand/models/claude-color.svg",
+  accentHex: "#e0815e",
+  seriesHex: "#f43f5e",
+  markerShape: "diamond",
+  dashArray: "",
+  defaultRawId: "claude-opus-5-6",
+};
+const CLAUDE_SONNET_5_6: ExactModelEntry = {
+  labId: "anthropic",
+  labName: "Anthropic",
+  labShort: "Anthropic",
+  modelName: "Claude Sonnet 5.6",
+  modelShort: "Sonnet 5.6",
+  logoUrl: "/brand/models/claude-color.svg",
+  accentHex: "#e0815e",
+  seriesHex: "#fdba74",
+  markerShape: "circle",
+  dashArray: "2 3",
+  defaultRawId: "claude-sonnet-5-6",
+};
 const CLAUDE_FABLE_5_2: ExactModelEntry = {
   labId: "anthropic",
   labName: "Anthropic",
@@ -643,6 +682,13 @@ const EXACT_MODEL_TABLE: Readonly<Record<string, ExactModelEntry>> = {
   "gemini-4-hydrogen-high": GEMINI_4_HYDROGEN,
   "gemini-4-hydrogen-low": GEMINI_4_HYDROGEN,
   "gemini 4 hydrogen": GEMINI_4_HYDROGEN,
+  "gemini-helium": GEMINI_4_HELIUM,
+  "gemini-helium-medium": GEMINI_4_HELIUM,
+  "gemini 4 helium": GEMINI_4_HELIUM,
+  "claude-opus-5-6": CLAUDE_OPUS_5_6,
+  "claude opus 5.6": CLAUDE_OPUS_5_6,
+  "claude-sonnet-5-6": CLAUDE_SONNET_5_6,
+  "claude sonnet 5.6": CLAUDE_SONNET_5_6,
   "claude-opus-5-5": CLAUDE_OPUS_5_5,
   "claude-opus-5.5": CLAUDE_OPUS_5_5,
   "claude opus 5.5": CLAUDE_OPUS_5_5,

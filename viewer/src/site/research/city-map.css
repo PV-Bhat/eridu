@@ -1,0 +1,192 @@
+/* The drawn plan that stands in for the 3D city when it cannot be shown. */
+.rv-map {
+  --rv-sea: #bcd0d3;
+  --rv-land: #e9dfc9;
+  --rv-ground: #f6efe0;
+  --rv-stone: #8b7b63;
+  --rv-homes: #b9573a;
+  --rv-fields: #7e8b5a;
+  --rv-shops: #24476e;
+  --rv-hand: #24476e;
+  --rv-rule-sent: #b3570f;
+  --rv-link: #356a3a;
+  --rv-direct: #0a5a54;
+  --rv-red: #b3261e;
+  --rv-text: #1e1914;
+  --rv-halo: #f6efe0;
+  --rv-bed: rgb(255 250 240 / 0.75);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--rv-land);
+}
+.rv-map svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: visible;
+  width: 100%;
+  height: 100%;
+}
+.rv-map text {
+  fill: var(--rv-text);
+  stroke: var(--rv-halo);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font: 600 14px Inter, sans-serif;
+  text-anchor: middle;
+}
+.rv-lens {
+  animation: rv-in 0.35s;
+}
+@keyframes rv-in {
+  from { opacity: 0; }
+}
+
+.rv-sea { fill: var(--rv-sea); }
+.rv-land { fill: var(--rv-land); }
+.rv-mole,
+.rv-wall {
+  fill: none;
+  stroke: var(--rv-stone);
+  stroke-width: 2.5;
+}
+.rv-mole { stroke-width: 6; }
+.rv-ground {
+  fill: var(--rv-ground);
+  stroke: color-mix(in srgb, var(--rv-stone) 45%, transparent);
+}
+.rv-plots path { transition: fill 0.3s, opacity 0.3s; }
+.rv-plots [data-zone="workshops"] { fill: var(--rv-shops); }
+.rv-plots [data-zone="homes"] { fill: var(--rv-homes); }
+.rv-plots [data-zone="fields"] { fill: var(--rv-fields); }
+.rv-plots[data-plain="true"] path {
+  fill: var(--rv-stone);
+  opacity: 0.3;
+}
+.rv-citadel :is(rect, path) {
+  fill: var(--rv-ground);
+  stroke: var(--rv-text);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.rv-tint {
+  stroke: none;
+  transition: opacity 0.4s, fill 0.4s;
+}
+.rv-fired { fill: var(--rv-link); }
+.rv-lit { fill: #f2b13c; opacity: 0.62; }
+.rv-asleep { fill: #4c5768; opacity: 0.62; }
+
+.rv-arcs path {
+  fill: none;
+  stroke-linecap: round;
+}
+.rv-arcs > g { transition: opacity 0.25s; }
+.rv-arcs > [data-off="true"] { opacity: 0.12; }
+.rv-arc-bed { stroke: var(--rv-bed); }
+.rv-arc {
+  stroke: var(--rv-hand);
+  stroke-dasharray: 9 7;
+  animation: rv-flow 1.6s linear infinite;
+}
+@keyframes rv-flow {
+  to { stroke-dashoffset: -16; }
+}
+.rv-arcs > [data-faint="true"] { opacity: 0.4; }
+.rv-arcs > [data-faint="true"] .rv-arc-bed { display: none; }
+.rv-arcs > [data-faint="true"] .rv-arc {
+  stroke-width: 1;
+  stroke-dasharray: none;
+  animation: none;
+}
+.rv-arcs [data-tag="true"] .rv-arc { stroke: var(--rv-rule-sent); }
+.rv-arcs[data-kind="links"] .rv-arc { stroke: var(--rv-link); }
+.rv-arcs[data-kind="links"] [data-tag="true"] .rv-arc {
+  stroke: var(--rv-red);
+  stroke-dasharray: 2 7;
+}
+.rv-arcs[data-kind="direct"] .rv-arc { stroke: var(--rv-direct); }
+
+.rv-rise {
+  transform-origin: 0 0;
+  transition: transform 0.4s;
+}
+.rv-column path {
+  stroke: rgb(255 250 240 / 0.85);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.rv-column .rv-side { filter: brightness(0.72); }
+
+.rv-seat { cursor: pointer; }
+.rv-seat:focus { outline: none; }
+.rv-hit { fill: transparent; }
+.rv-disc {
+  stroke: #fffaf0;
+  stroke-width: 1.8;
+  transition: stroke-width 0.15s;
+}
+.rv-seat:is(:hover, :focus-visible, [aria-pressed="true"]) .rv-disc {
+  stroke: var(--rv-text);
+  stroke-width: 3.5;
+}
+.rv-map .rv-number {
+  stroke: none;
+  font-size: 12px;
+}
+.rv-map .rv-tag { font-size: 13px; }
+.rv-ran,
+.rv-called {
+  fill: none;
+  stroke: var(--rv-rule-sent);
+  stroke-width: 2.6;
+}
+.rv-called {
+  stroke: var(--rv-direct);
+  stroke-dasharray: 5 4;
+}
+.rv-flag path {
+  fill: #f2c14e;
+  stroke: #1e1914;
+  stroke-width: 1.2;
+}
+.rv-blocked circle { fill: #b3261e; }
+.rv-map :is(.rv-flag, .rv-blocked) text {
+  stroke: none;
+  fill: #1e1914;
+  font-size: 11px;
+}
+.rv-map .rv-blocked text { fill: #fff; }
+.rv-place { pointer-events: none; }
+[data-theme="dark"] .rv-map {
+  --rv-sea: #17263a;
+  --rv-land: #232c3b;
+  --rv-ground: #2d3747;
+  --rv-stone: #93a0b2;
+  --rv-homes: #e08a63;
+  --rv-fields: #a3b374;
+  --rv-shops: #8fb4dd;
+  --rv-hand: #8fc0f2;
+  --rv-rule-sent: #ffb165;
+  --rv-link: #8fd08a;
+  --rv-direct: #6fdccd;
+  --rv-red: #ff8d7d;
+  --rv-bed: rgb(12 17 27 / 0.7);
+  --rv-text: #f3ede6;
+  --rv-halo: #1a2230;
+}
+@media (max-width: 680px) {
+  /* The plan is under half its drawn size here, so its marks and words grow. */
+  .rv-mark { transform: scale(1.75); }
+  .rv-map .rv-place text { font-size: 29px; }
+  .rv-map .rv-tag { font-size: 14.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rv-map * {
+    animation: none;
+    transition: none;
+  }
+}

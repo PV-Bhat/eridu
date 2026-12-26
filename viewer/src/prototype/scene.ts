@@ -425,6 +425,8 @@ export interface MountedObservatoryScene {
   getRenderTier(): RenderTier;
   /** Deterministic offline 4K cinema clock control. */
   setClockMode(mode: ClockMode, opts?: { timeSec?: number }): void;
+  /** The fraction of the shown day (`0..1`) from the intraday clock. `scrub` moves walkers, carts and boats by the change. */
+  setDayProgress?(frac: number, opts?: { scrub?: boolean }): void;
   advanceFixedStep(dtSec: number): CinemaStepResult;
   setCinemaClock(paused: boolean, timeSec?: number): void;
   stepCinemaFrame(dtSec: number): CinemaStepResult;
@@ -4129,7 +4131,12 @@ export function mountObservatoryScene(
     const leftCity = state.splitCompare && clientX - rect.left < getCurtainSplitPx();
     const view = leftCity ? "city" : state.splitCompare && state.view === "city" ? "policies" : state.view;
     if (!state.splitCompare || leftCity || !hideCurtainTraffic(view)) {
-      const walker = motion.pickWalkerAt?.(ray)?.hit;
+      const roadWalker = motion.pickWalkerAt?.(ray) ?? null;
+      const quayWalker = riverfront.pickWalkerAt?.(ray) ?? null;
+      const walkerHit = roadWalker && quayWalker
+        ? (roadWalker.dist <= quayWalker.dist ? roadWalker : quayWalker)
+        : (roadWalker ?? quayWalker);
+      const walker = walkerHit?.hit;
       const cart = motion.pickCartAt?.(ray)?.hit;
       // Walker capsules can overlap the middle of a cart on narrow roads.
       // In an overlap, prefer the body whose center is closest to the pointer.
@@ -5260,6 +5267,12 @@ export function mountObservatoryScene(
   let animSec = 0;
   let quayTime = 0;
   let citizenTime = 0;
+  /** Seconds of walker, quay and harbor motion that one whole recorded day spans while scrubbing within it. */
+  const INTRADAY_ACTOR_SEC = 36;
+  /** The fraction of the shown day, `0..1`, from the intraday clock. */
+  let dayProgress = 0;
+  /** Actor motion from an intraday scrub, applied once on the next step. */
+  let pendingScrubActorDt = 0;
   let cadence = 1;
   let fpsAccum = 0;
   let fpsFrames = 0;
@@ -6273,10 +6286,16 @@ export function mountObservatoryScene(
       const actorDt = dt * cadence * machineAnimSpeedMult;
       if (trafficAnimating || journey) quayTime += actorDt;
       if (trafficAnimating) citizenTime += actorDt;
-      if (actorsDirty || trafficAnimating || journey) {
+      // An intraday scrub moves the actors once by the scrubbed distance, even while the days are paused.
+      const scrubDt = trafficAnimating ? 0 : pendingScrubActorDt;
+      pendingScrubActorDt = 0;
+      const scrubbed = scrubDt !== 0;
+      if (actorsDirty || trafficAnimating || journey || scrubbed) {
         if (livingCityOn && !galleryMode && !frame?.isSynthetic) riverfront.animate(quayTime);
-        harborShips.animate(quayTime, actorDt, !trafficAnimating && journey?.ship == null, mats.uniforms.uTime.value);
-        agentChars.animate(citizenTime, actorDt, !trafficAnimating);
+        // Boats only sail forward, so a backward scrub leaves them where they are.
+        const shipDt = scrubbed ? Math.max(0, scrubDt) : actorDt;
+        harborShips.animate(quayTime, shipDt, !trafficAnimating && shipDt <= 0 && journey?.ship == null, mats.uniforms.uTime.value);
+        agentChars.animate(citizenTime, scrubbed ? Math.abs(scrubDt) : actorDt, !trafficAnimating && !scrubbed);
       }
       if (state.view === "city" && spatialAmbient.hasUserGesture() && !spatialAmbient.isMuted()) {
         const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -6810,6 +6829,28 @@ export function mountObservatoryScene(
     if (clockMode === "wall") {
       lastTs = performance.now();
     }
+    markFrameDirty();
+  }
+
+  /**
+   * The fraction of the shown day (`0..1`). A scrub moves the walkers, carts and boats by the distance between the old and
+   * new fraction, so dragging from 42.0 to 42.9 visibly moves the city. Playback only records it: the wall clock already
+   * animates the actors while the days play. Discrete state (buildings, scores) stays on the integer day.
+   */
+  function setDayProgress(frac: number, opts?: { scrub?: boolean }) {
+    const next = Number.isFinite(frac) ? clamp(frac, 0, 1) : 0;
+    let delta = next - dayProgress;
+    dayProgress = next;
+    if (!opts?.scrub || disposed || clockMode !== "wall") return;
+    // Spinning past midnight in either direction is a short step, not a whole day backwards.
+    if (delta > 0.5) delta -= 1;
+    else if (delta < -0.5) delta += 1;
+    if (Math.abs(delta) < 1e-4) return;
+    const step = delta * INTRADAY_ACTOR_SEC;
+    quayTime = Math.max(0, quayTime + step);
+    citizenTime = Math.max(0, citizenTime + step);
+    pendingScrubActorDt += step;
+    actorsDirty = true;
     markFrameDirty();
   }
 
@@ -8082,6 +8123,7 @@ export function mountObservatoryScene(
     setRenderTier,
     getRenderTier,
     setClockMode,
+    setDayProgress,
     advanceFixedStep,
     setCinemaClock,
     stepCinemaFrame,
@@ -8375,6 +8417,7 @@ export function mountObservatoryScene(
     setRenderTier,
     getRenderTier,
     setClockMode,
+    setDayProgress,
     advanceFixedStep,
     setCinemaClock,
     stepCinemaFrame,

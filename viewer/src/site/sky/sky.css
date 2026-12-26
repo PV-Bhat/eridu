@@ -1,0 +1,64 @@
+/*
+ * One graded photo per theme (scripts/build-golden-sky.py). The browser loads only the one in use.
+ * It stays behind the page while the visitor scrolls: `home/walk.ts` puts the city in front of it.
+ */
+:root {
+  --sky-h: max(100svh, var(--home-min));
+}
+.sky {
+  position: sticky;
+  top: 0;
+  height: var(--sky-h);
+  margin-bottom: calc(-1 * var(--sky-h));
+  overflow: hidden;
+  background: linear-gradient(#12265a, #3c5890 50%, #d58a55 75%, #f0a950 86%, #5a3c50 93%, #1d2348);
+}
+[data-theme="dark"] .sky {
+  background: linear-gradient(#060a1a, #1c1f42 52%, #643645 76%, #ad6233 86%, #231c30 93%, #090c1b);
+}
+html:not([data-page="home"]) .sky {
+  display: none;
+}
+/*
+ * The photo itself never moves, so the horizon stands still. A second copy holds only the clouds overhead and drifts.
+ * With WebGL, `sky.ts` covers both with a canvas of the same size in which all clouds flow.
+ */
+.sky::before,
+.sky::after,
+.sky canvas {
+  position: absolute;
+  inset: -2%;
+  transform: scale(1.04);
+  transform-origin: 50% 88%;
+}
+.sky canvas {
+  z-index: 1;
+  width: 104%;
+  height: 104%;
+}
+.sky::before,
+.sky::after {
+  content: "";
+  background: 56% 100% / cover no-repeat;
+  background-image: image-set(url("/sky/golden-day.avif") type("image/avif"), url("/sky/golden-day.webp") type("image/webp"));
+}
+[data-theme="dark"] .sky::before,
+[data-theme="dark"] .sky::after {
+  background-image: image-set(url("/sky/golden-night.avif") type("image/avif"), url("/sky/golden-night.webp") type("image/webp"));
+}
+.sky::after {
+  -webkit-mask-image: linear-gradient(#000 30%, transparent 66%);
+  mask-image: linear-gradient(#000 30%, transparent 66%);
+  will-change: transform;
+  animation: sky-drift 90s ease-in-out infinite alternate;
+}
+@keyframes sky-drift {
+  to {
+    transform: translate3d(2.6%, 0, 0) scale(1.09);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky::after {
+    animation: none;
+  }
+}

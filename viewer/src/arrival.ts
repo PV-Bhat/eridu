@@ -23,7 +23,10 @@ export const ARRIVAL_TRACK_WEIGHTS: Readonly<Record<ArrivalTrack, number>> = {
 
 export const STATUS_CROSSFADE_MS = 160;
 export const SKIP_FADE_MS = 220;
+/** With no progress for this long, the status says the city is still loading. The load itself keeps going. */
 export const STALL_WATCHDOG_MS = 12_000;
+/** With no progress for this long, the arrival also offers a reload. Any progress starts both clocks again. */
+export const STALL_RETRY_MS = 30_000;
 
 export interface ArrivalTimingMilestone {
   label: string;
@@ -297,6 +300,10 @@ function sampled(curve: (u: number) => number) {
   return "linear(" + Array.from({length: 120}, (_, i) => curve(i / 119).toFixed(8)).join(",") + ")";
 }
 interface ArrivalWaapiRig { master: Animation; all: Animation[] }
+/** Light that arrives: fast, then settling softly into place. */
+const EASE_BLOOM = "cubic-bezier(0.22, 1, 0.36, 1)";
+/** Light that fades up or down without a visible start or stop. */
+const EASE_SOFT = "cubic-bezier(0.45, 0, 0.25, 1)";
 function buildWaapiRig(panel: HTMLElement, reduced: boolean, opts: KeyframeAnimationOptions, start: number, manual: boolean): ArrivalWaapiRig | null {
   const sunSvg = panel.querySelector(".arrival-sun-svg");
   const horizonL = panel.querySelector(".arrival-horizon-line--l");
@@ -353,10 +360,10 @@ function buildWaapiRig(panel: HTMLElement, reduced: boolean, opts: KeyframeAnima
       reduced
         ? [{ transform: "scaleY(1)", opacity: 1 }, { transform: "scaleY(1)", opacity: 1 }]
         : [
-            { offset: 0, transform: "scaleY(0.54)", opacity: 0.03 },
-            { offset: 0.45, transform: "scaleY(0.58)", opacity: 0.07 },
-            { offset: 0.82, transform: "scaleY(0.64)", opacity: 0.13 },
-            { offset: 0.91, transform: "scaleY(0.8)", opacity: 0.48 },
+            { offset: 0, transform: "scaleY(0.54)", opacity: 0.03, easing: EASE_SOFT },
+            { offset: 0.45, transform: "scaleY(0.58)", opacity: 0.07, easing: EASE_SOFT },
+            { offset: 0.82, transform: "scaleY(0.64)", opacity: 0.13, easing: "cubic-bezier(0.5, 0, 0.75, 0.4)" },
+            { offset: 0.91, transform: "scaleY(0.8)", opacity: 0.48, easing: EASE_BLOOM },
             { offset: 1, transform: "scaleY(1)", opacity: 1 },
           ],
     );
@@ -370,7 +377,7 @@ function buildWaapiRig(panel: HTMLElement, reduced: boolean, opts: KeyframeAnima
         ? [{ transform: "scale(0.86)", opacity: 0.36 }, { transform: "scale(0.86)", opacity: 0.36 }]
         : [
             { offset: 0, transform: "scale(0.06)", opacity: 0 },
-            { offset: 0.82, transform: "scale(0.08)", opacity: 0 },
+            { offset: 0.82, transform: "scale(0.08)", opacity: 0, easing: EASE_BLOOM },
             { offset: 1, transform: "scale(0.86)", opacity: 0.36 },
           ],
     );
@@ -388,6 +395,7 @@ function buildWaapiRig(panel: HTMLElement, reduced: boolean, opts: KeyframeAnima
     [".sun-ray-4", 0.50, 0.75],
     [".sun-ray-5", 0.65, 0.90],
   ];
+  // Each ray blooms out of the rim, reaches a hair past its length, and settles back.
   for (const [sel, start, end] of rayWindows) {
     const rayEl = panel.querySelector(sel);
     if (!rayEl) continue;
@@ -397,7 +405,8 @@ function buildWaapiRig(panel: HTMLElement, reduced: boolean, opts: KeyframeAnima
         ? [{ transform: "scale(1)" }, { transform: "scale(1)" }]
         : [
             { offset: 0, transform: "scale(0)" },
-            { offset: start, transform: "scale(0)" },
+            { offset: start, transform: "scale(0)", easing: EASE_BLOOM },
+            { offset: start + (end - start) * 0.74, transform: "scale(1.035)", easing: EASE_SOFT },
             { offset: end, transform: "scale(1)" },
             { offset: 1, transform: "scale(1)" },
           ],
@@ -416,7 +425,7 @@ function buildWaapiRig(panel: HTMLElement, reduced: boolean, opts: KeyframeAnima
         ? [{ opacity: 1 }, { opacity: 1 }]
         : [
             { offset: 0, opacity: 0 },
-            { offset: t0, opacity: 0 },
+            { offset: t0, opacity: 0, easing: EASE_SOFT },
             { offset: t1, opacity: 1 },
             { offset: 1, opacity: 1 },
           ],
@@ -431,9 +440,9 @@ function buildWaapiRig(panel: HTMLElement, reduced: boolean, opts: KeyframeAnima
       reduced
         ? [{ opacity: 1 }, { opacity: 1 }]
         : [
-            { offset: 0, opacity: 0.44 },
-            { offset: 0.5, opacity: 0.68 },
-            { offset: LIGHTHOUSE_LANTERN_THRESHOLD, opacity: 0.86 },
+            { offset: 0, opacity: 0.44, easing: EASE_SOFT },
+            { offset: 0.5, opacity: 0.68, easing: EASE_SOFT },
+            { offset: LIGHTHOUSE_LANTERN_THRESHOLD, opacity: 0.86, easing: EASE_BLOOM },
             { offset: 1, opacity: 1 },
           ],
     );
@@ -480,6 +489,8 @@ function buildWaapiRig(panel: HTMLElement, reduced: boolean, opts: KeyframeAnima
 let active: HTMLElement | null = null;
 let dispose = () => {};
 let ready = () => {};
+/** Restarts the stall watchdog of the arrival on the screen. */
+let stirred = () => {};
 // Keep the read-only diagnostics available on the site without mounting a sunrise.
 if (typeof window !== "undefined") {
   window.__ERIDU_ARRIVAL__ = {
@@ -523,19 +534,38 @@ export function beginGameArrival(fromSite = false) {
   drive(start, RISE_MS, u => risePos(u*RISE_MS));
   const status = panel.querySelector(".arrival-status");
   if (status) status.textContent = "Surveying the valley";
-  const retry = window.setTimeout(() => {
+  // A slow machine is not a stall: the watchdog counts from the last progress, and says "still loading" long before
+  // it offers a reload.
+  let slowTimer = 0, retryTimer = 0;
+  const stopWatchdog = () => {
+    window.clearTimeout(slowTimer);
+    window.clearTimeout(retryTimer);
+  };
+  const armWatchdog = () => {
+    stopWatchdog();
     if (finished || readyAt >= 0) return;
-    const button = document.createElement("button");
-    button.className = "arrival-retry-btn";
-    button.textContent = "Try again";
-    button.onclick = () => location.reload();
-    panel.querySelector(".reading")?.append(button);
-  }, STALL_WATCHDOG_MS);
+    panel.querySelector(".arrival-retry-btn")?.remove();
+    slowTimer = window.setTimeout(() => {
+      if (finished || readyAt >= 0 || !status) return;
+      if (!status.textContent?.endsWith("still loading")) status.textContent = `${status.textContent ?? ""} · still loading`;
+    }, STALL_WATCHDOG_MS);
+    retryTimer = window.setTimeout(() => {
+      if (finished || readyAt >= 0 || panel.querySelector(".arrival-retry-btn")) return;
+      const button = document.createElement("button");
+      button.className = "arrival-retry-btn";
+      button.textContent = "Try again";
+      button.onclick = () => location.reload();
+      panel.querySelector(".reading")?.append(button);
+    }, STALL_RETRY_MS);
+  };
+  armWatchdog();
+  stirred = armWatchdog;
   let fadeTimer = 0;
   const close = () => {
     if (finished) return;
     finished = true;
-    window.clearTimeout(retry);
+    stirred = () => {};
+    stopWatchdog();
     window.clearTimeout(fadeTimer);
     cancelAnimationFrame(raf);
     intro?.cancel();
@@ -577,6 +607,7 @@ export function beginGameArrival(fromSite = false) {
         v0 = riseVel(t);
         D = settleDuration(t);
         if (!manual) drive(now, D, u => settlePos(u,p0,v0,D));
+        stopWatchdog();
         panel.querySelector(".arrival-retry-btn")?.remove();
       }
     }
@@ -610,7 +641,8 @@ export function beginGameArrival(fromSite = false) {
       progress = clamp01(p);
       rig?.all.forEach(a => { a.pause(); a.effect?.updateTiming({duration:1000,easing:"linear"}); a.currentTime = progress*1000; });
       if (status) status.textContent = [title,detail].filter(Boolean).join(" · ");
-      window.clearTimeout(retry);
+      stirred = () => {};
+      stopWatchdog();
     },
   };
   raf = requestAnimationFrame(tick);
@@ -621,6 +653,7 @@ export function arrivalProgress(fraction:number,title = "",detail = "") {
   recordMilestone(fraction,title,detail);
   const status = active.querySelector(".arrival-status");
   if (status && title) status.textContent = [title,detail].filter(Boolean).join(" · ");
+  stirred();
 }
 const labels: Record<ArrivalTrack,string> = {
   catalog:"Finding the city", data:"Opening the recording", scene:"Preparing the shore",

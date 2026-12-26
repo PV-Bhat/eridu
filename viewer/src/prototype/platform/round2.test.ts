@@ -78,8 +78,8 @@ it("keeps the coordination evidence internally consistent", () => {
   expect((100 * reuse.graftsNegative) / reuse.grafts).toBeCloseTo(reuse.graftNegativePct, 1);
   expect(deadline.acceleratingCities).toBe(CORPUS_FACTS.regimes.accelerating);
   expect(deadline.strictGate).toEqual({ minRatio: 1.3, recorded: 6, neutralized: 0 });
-  expect(deadline.collapsePct).toEqual([-23.9, -97.2]);
-  expect(deadline.collapseMedianPct).toBe(-57);
+  expect(deadline.collapsePct).toEqual([-29.2, -97.2]);
+  expect(deadline.collapseMedianPct).toBe(-60.2);
   // With days_left counted as 100 - day, the two guards hold on exactly the same days.
   for (let day = 1; day <= totals.activeDays; day++) {
     expect(day < 99, `Day ${day}`).toBe(totals.activeDays - day > 1);

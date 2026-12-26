@@ -13,8 +13,8 @@ import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
 // @ts-expect-error: a plain ES module, tested by test/guard.test.js
 import { allowedFile } from "./data-guard.js";
+import { writeRoutePages } from "./scripts/static-routes";
 import { classifyAfterlifeSeries } from "./src/prototype/brand";
-import { renderVersionStampSvg } from "./src/prototype/brand-intro";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..");
@@ -629,6 +629,30 @@ function loadPackedCatalogRows(): Array<Record<string, unknown>> {
   return [];
 }
 
+/**
+ * Runs that finished after the frozen corpus (`npm run bench:add` writes `public/runs/index.json`, including the gov-*
+ * pilots). `scripts/stage-deploy-packs.mjs` merges the same file into `dist/runs.json` for production, so dev and preview
+ * must list it too, or Explorer never registers their `.epack` and falls back to a missing `observer/run_manifest.json`.
+ */
+export function loadPublicRunsIndexRows(viewerRoot = here): Array<Record<string, unknown>> {
+  const indexPath = path.join(viewerRoot, "public", "runs", "index.json");
+  try {
+    const parsed = JSON.parse(fs.readFileSync(indexPath, "utf8")) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const rows: Array<Record<string, unknown>> = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      if (typeof rec.name !== "string" || !rec.name.trim() || typeof rec.base !== "string") continue;
+      if (typeof rec.pack !== "string" || !rec.pack.trim()) continue;
+      rows.push({ ...rec });
+    }
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
 function listMergedRunsCatalog(opts?: { bypassCache?: boolean; library?: ReturnType<typeof replayLibrary> }) {
   const now = Date.now();
   if (!opts?.bypassCache && mergedCatalogMemo && now - mergedCatalogMemo.builtAt < MERGED_CATALOG_TTL_MS) {
@@ -650,8 +674,10 @@ function listMergedRunsCatalog(opts?: { bypassCache?: boolean; library?: ReturnT
     }
   };
 
-  // Precedence: live local > packed > local export > archive
+  // Precedence: live local > public/runs index > packed > local export > archive. The index wins over the frozen
+  // packed catalog, as in `scripts/stage-deploy-packs.mjs`.
   addRows(liveLocal);
+  addRows(loadPublicRunsIndexRows());
   addRows(packed);
   addRows(localExports);
   if (opts?.library) addRows(opts.library.entries());
@@ -1868,6 +1894,7 @@ function attachEriduMiddleware(
       handler: (
         req: IncomingMessage,
         res: ServerResponse,
+        next: () => void,
       ) => void,
     ) => void;
   },
@@ -2006,8 +2033,9 @@ function attachEriduMiddleware(
         res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
       });
   });
-  middlewares.use("/data/", (req, res) => {
+  middlewares.use("/data/", (req, res, next) => {
     const rel = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
+    if (!rel) return next(); // `/data` itself is a page.
     const file = resolveMultiRootData(rel);
     if (!file) {
       res.statusCode = 404;
@@ -2084,6 +2112,8 @@ function readPackageVersion(): string {
   }
 }
 
+const publicSiteUrl = () => (process.env.VITE_SITE_URL ?? "https://openeridu.com").trim().replace(/\/+$/, "");
+
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? "/",
   define: {
@@ -2110,14 +2140,8 @@ export default defineConfig({
       transformIndexHtml: {
         order: "pre",
         handler(html) {
-          const siteUrl = (process.env.VITE_SITE_URL ?? "https://openeridu.com").trim().replace(/\/+$/, "");
-          const pkgVer = readPackageVersion();
-          const fullVer = `v${pkgVer.replace(/^v/i, "")}`;
-          const stampSvg = renderVersionStampSvg(pkgVer);
-          return html
-            .replace(/%VITE_SITE_URL%/g, siteUrl)
-            .replace(/<g id="version-stamp"[\s\S]*?<\/g>/, stampSvg)
-            .replace(/aria-label="Project ERiDU v[\d.]+"/, `aria-label="Project ERiDU ${fullVer}"`);
+          const siteUrl = publicSiteUrl();
+          return html.replace(/%VITE_SITE_URL%/g, siteUrl);
         },
       },
       configureServer(server) {
@@ -2144,9 +2168,11 @@ export default defineConfig({
           for (const m of mods) console.log(`  ${String(m.kb).padStart(7)} KiB  ${m.id}`);
         }
       },
-      async writeBundle(options) {
+      async writeBundle(options, bundle) {
         const outDir = options.dir ? path.resolve(options.dir) : path.resolve(here, "dist");
         fs.mkdirSync(outDir, { recursive: true });
+        const basePath = (process.env.VITE_BASE_PATH ?? "/").replace(/\/?$/, "/");
+        writeRoutePages(outDir, bundle, basePath, publicSiteUrl(), `v${readPackageVersion()}`);
         // Emit static empty runs catalog so plain static hosting of `dist/` (without Vite middleware) cleanly hydrates tracked corpus!
         if (process.env.ERIDU_PACK_RUNS) {
           await writeReplayPack(process.env.ERIDU_REPLAY_ROOT || path.join(repo,"runs"),outDir,JSON.parse(process.env.ERIDU_PACK_RUNS));
@@ -2163,34 +2189,6 @@ export default defineConfig({
         fs.copyFileSync(corpusSrc, path.join(corpusDestDir, "eridu-v11-corpus.json"));
       },
     },
-    {
-      // Cold Dawn E7: Preload ONLY the critical `scene-*` entry chunk alongside the shell
-      // (dropping blanket 1.7 MB modulepreload of vendor-three/shared-engine/run-adapter that bloated shellPaint to 3.0s!).
-      name: "eridu-modulepreload",
-      transformIndexHtml: {
-        order: "post",
-        handler(html, ctx) {
-          const bundle = ctx.bundle;
-          if (!bundle) return html;
-          const basePrefix = (process.env.VITE_BASE_PATH ?? "/").replace(/\/?$/, "/");
-          const preloadTargets = Object.values(bundle)
-            .filter(
-              (item) =>
-                item.type === "chunk" &&
-                /^(?:assets\/)?scene-.+\.js$/.test(item.fileName),
-            )
-            .map((item) => `${basePrefix}${item.fileName.replace(/^\/+/, "")}`);
-          const tags = preloadTargets
-            .filter((href) => !html.includes(`href="${href}"`))
-            .map((href) => ({
-              tag: "link",
-              attrs: { rel: "modulepreload", crossorigin: true, href },
-              injectTo: "head" as const,
-            }));
-          return tags.length > 0 ? { html, tags } : html;
-        },
-      },
-    },
   ],
   build: {
     chunkSizeWarningLimit: 1200,
@@ -2199,6 +2197,19 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            {
+              // Small modules that the light pages and the viewer both use. Without their own chunk they land in
+              // `shared-engine`, and every light page then downloads Three.js. `check-site-bundle.mjs` guards this.
+              name: "site-shared",
+              test: /[\/]src[\/](?:public-url|site[\/]routes|prototype[\/](?:corpus-facts|share-link))\.ts$/,
+              priority: 40,
+            },
+            {
+              // The same, for what the flat city map in Research shares with the 3D city.
+              name: "city-shared",
+              test: /[\/]src[\/]prototype[\/](?:agent-palette|monument-tiers)\.ts$/,
+              priority: 40,
+            },
             {
               name: "vendor-three",
               test: /[\\/]node_modules[\\/]three[\\/](?!examples[\\/]jsm[\\/]loaders[\\/])/,
@@ -2253,7 +2264,7 @@ export default defineConfig({
               includeDependenciesRecursively: false,
             },
             {
-              // Keep blueprint compiler + its tight modular catalog/buildings siblings in one
+              // Two community cities have towers from this compiler. Keep it and its siblings in one
               // lazy async chunk so Rolldown cannot split them into mutually circular chunks.
               name: "blueprint-compiler",
               test: /[\\/]src[\\/]prototype[\\/]assets[\\/](?:blueprint-compiler|modular-catalog|modular-buildings)\.ts$/,

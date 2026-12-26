@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import pkg from "../../package.json";
 import indexHtmlRaw from "../../index.html?raw";
 import bootTsRaw from "../boot.ts?raw";
+import arrivalCssRaw from "../arrival.css?raw";
 import projectLogoSvgRaw from "../../public/brand/project-eridu-logo.svg?raw";
 import sunMarkSvgRaw from "../../public/brand/open-eridu-sun-mark.svg?raw";
 import cinemaBrandOverlayRaw from "./cinema-brand-overlay.tsx?raw";
@@ -168,23 +169,23 @@ describe("Sprint 6 §3 rising-sun choreography (brandIntroFrame)", () => {
 });
 
 describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets invariants", () => {
-  it("matches v{major} / v{version} of viewer/package.json and has zero v11 or malformed Open ERiDU casing (Gate B11)", () => {
-    const major = pkg.version.split(".")[0];
-    const expectedVersion = `v${major}`;
+  it("matches viewer/package.json, keeps the version out of the logos, and has zero malformed Open ERiDU casing (Gate B11)", () => {
     const expectedFullVersion = `v${pkg.version}`;
     expect(PROJECT_ERIDU_VERSION).toBe(expectedFullVersion);
 
-    expect(indexHtmlRaw).toContain("<title>Headcount Bench by Open ERiDU: multi-agent AI benchmark</title>");
-    expect(indexHtmlRaw).toContain(`HEADCOUNT BENCH · BY OPEN ERiDU · RELEASE ${expectedFullVersion}`);
+    // The loading screen of Explore keeps its approved subtitle. The logos themselves carry no version.
     expect(indexHtmlRaw).toContain(`<span class="arrival-scale">Open ERiDU · Project ERiDU ${expectedFullVersion}</span>`);
-    expect(indexHtmlRaw).toContain(`content="Project ERiDU ${expectedFullVersion} coastal city observatory on Open ERiDU"`);
+    // The title, description and social card are compared with the live metadata in platform-seo.test.ts.
     expect(indexHtmlRaw).not.toContain('id="version-stamp"');
-    expect(indexHtmlRaw).not.toMatch(/\bv11\b/);
+    // The structured data names the frozen corpus schema, `eridu-v11-corpus-2.0`. No other v11 may appear.
+    expect(indexHtmlRaw.replaceAll("eridu-v11-corpus", "")).not.toMatch(/\bv11\b/);
     expect(indexHtmlRaw).not.toMatch(/open ERiDU|OpenERiDU|OpenEridu/);
     expect(bootTsRaw).not.toMatch(/\bv11\b/);
     expect(bootTsRaw).not.toMatch(/open ERiDU|OpenERiDU|OpenEridu/);
-    expect(projectLogoSvgRaw).toContain(`data-version="${expectedVersion}"`);
-    expect(sunMarkSvgRaw).not.toContain("currentColor");
+    for (const svg of [projectLogoSvgRaw, sunMarkSvgRaw]) {
+      expect(svg).toContain('fill="currentColor"');
+      expect(svg).not.toMatch(/Gradient|fill="(?!currentColor|none)|version/i);
+    }
     expect(sunMarkSvgRaw).not.toMatch(/open ERiDU|OpenERiDU|OpenEridu/);
 
     // Lockup geometry synced across all live copies: j-dot (x=334.3) maps to 224.3 + 334.3*0.84 = 505.112 (sun center 505.14)
@@ -197,11 +198,11 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     expect(cinemaBrandOverlayRaw).toContain("data-full-version={PROJECT_ERIDU_VERSION}");
   });
 
-  it("keeps index.html <= 36 KB raw, <= 12 KB gzip (incl. static GEO JSON-LD & noscript), Classical Roman horizon skyline, pre-paint theme tokens, Dawn Orange canonical, and two-flank beam (Sprint 8 Roman Arrival)", async () => {
+  it("keeps index.html <= 46 KB raw, <= 14 KB gzip (the dev page holds every screen, a built page holds one), Classical Roman horizon skyline, pre-paint theme tokens, a white sun, and two-flank beam (Sprint 8 Roman Arrival)", async () => {
     const rawBytes = new TextEncoder().encode(indexHtmlRaw).byteLength;
     const gzBytes = await gzipByteLength(indexHtmlRaw);
-    expect(rawBytes).toBeLessThanOrEqual(36 * 1024);
-    expect(gzBytes).toBeLessThanOrEqual(12 * 1024);
+    expect(rawBytes).toBeLessThanOrEqual(46 * 1024);
+    expect(gzBytes).toBeLessThanOrEqual(14 * 1024);
 
     // Classical Roman "Lighting Up the Dark" horizon skyline + progressive lit tiers + living touches
     expect(indexHtmlRaw).toContain('class="arrival-sky-night"');
@@ -220,17 +221,24 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     expect(indexHtmlRaw).not.toContain('id="version-stamp"');
     expect(indexHtmlRaw).not.toContain("arrival-horizon-pct");
 
-    // Pre-paint theme script reads eridu.atlas.theme (default light) so Parchment never flashes navy
+    // Pre-paint theme script reads eridu.atlas.theme, then the system theme, so Parchment never flashes navy
     expect(indexHtmlRaw).toContain('localStorage.getItem("eridu.atlas.theme")');
     expect(indexHtmlRaw).toContain('data-theme');
 
     expect(indexHtmlRaw).toContain('<link rel="stylesheet" href="./fonts/fonts.css">');
     expect(indexHtmlRaw).not.toMatch(/<link[^>]+href=["']https?:.*?fonts/i);
-    // Dawn Orange locked canonical (white-sun dead code removed)
-    expect(indexHtmlRaw).not.toContain('data-sun="white"');
-    expect(indexHtmlRaw).not.toContain("sun-disc-grad-white");
-    expect(indexHtmlRaw).not.toContain('get("sun")');
-    expect(indexHtmlRaw).toContain("--sun-disc-fill:url(#sun-disc-grad-orange)");
+    // The sun is one flat white shape, like the rest of the mark
+    expect(indexHtmlRaw).not.toContain("sun-disc-grad");
+    expect(indexHtmlRaw).toContain("--sun-fill:#fff");
+    // Pure white in every theme and motion preference: no stylesheet repaints the sun, and reduced motion keeps the
+    // twilight backdrop instead of the pale parchment that once forced a dark sun.
+    for (const css of [indexHtmlRaw, arrivalCssRaw]) {
+      const fills = [...css.matchAll(/--sun-fill:\s*([^;}\s]+)/g)].map((m) => m[1]);
+      expect(fills.every((f) => f === "#fff")).toBe(true);
+    }
+    expect(arrivalCssRaw).not.toMatch(/--parchment-opacity:\s*1/);
+    // The approved warm corona still glows behind the white sun.
+    expect(indexHtmlRaw).toContain("--sun-corona-color:rgba(240,138,69,0.34)");
     // Filled sun disc painted AFTER rays so rays emerge from behind the rim
     expect(indexHtmlRaw).not.toContain('id="sunburst" fill="none"');
     expect(indexHtmlRaw.indexOf('id="ray-5"')).toBeLessThan(indexHtmlRaw.indexOf('id="sun-disc"'));

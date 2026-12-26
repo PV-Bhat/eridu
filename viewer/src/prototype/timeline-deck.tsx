@@ -24,6 +24,7 @@ import { Button, Separator, ToggleGroup, ToggleGroupItem } from "./ui/primitives
 import { soundscape, type SoundMilestoneKind } from "./soundscape";
 import "./timeline-deck.css";
 import { CameraMenu, ChevronDownIcon, SHOWCASE_CAMERA_BOOKMARKS, type ShowcaseCameraPreset } from "./ui/camera-menu";
+import { IntradayClock, MAX_FRAC, type ClockScrubPhase } from "./ui/intraday-clock";
 export { SHOWCASE_CAMERA_BOOKMARKS, type ShowcaseCameraPreset } from "./ui/camera-menu";
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -193,6 +194,18 @@ export interface BottomTimelineDeckProps {
   canStepForward?: boolean;
   /** Run failed to load (Day readout shows `—`). */
   loadFailed?: boolean;
+  /** How far through the Act I day the visitor has scrubbed, `0..1`. */
+  currentDayFrac?: number;
+  /** One playback beat in ms and the days it advances, so the intraday clock sweeps in step with playback. */
+  dayBeatMs?: number;
+  dayBeatDays?: number;
+  /**
+   * Continuous Act I time from the lane or the clock (`day + fraction`). Called on every drag step; `up` and `key` are
+   * the moments to commit it. Integer days still arrive through `onScrubDay`.
+   */
+  onScrubTime?: (time: number, phase: "down" | "move" | "up" | "key") => void;
+  /** The time the intraday clock shows while the days play, and once with `settled` when they stop. */
+  onDayProgress?: (time: number, settled: boolean) => void;
   onTogglePlay: () => void;
   onSetSpeed: (speed: number) => void;
   onStepBack: () => void;
@@ -389,6 +402,23 @@ export function slotCenterPct(day: number, startDay: number, endDay: number): nu
   const n = Math.max(1, endDay - startDay + 1);
   const d = clamp(Math.round(day), startDay, endDay);
   return ((d - startDay + 0.5) / n) * 100;
+}
+
+/**
+ * Continuous time on the lane: whole days sit on their slot centres (and day ticks), and the fraction runs on towards
+ * the next centre. The last day's evening fills the half slot after its centre.
+ */
+export function timeCenterPct(time: number, startDay: number, endDay: number): number {
+  const n = Math.max(1, endDay - startDay + 1);
+  const t = clamp(Number.isFinite(time) ? time : startDay, startDay, endDay + MAX_FRAC);
+  return clamp(((t - startDay + 0.5) / n) * 100, 0, 100);
+}
+
+/** Inverse of `timeCenterPct`: pointer ratio `[0, 1]` → continuous time in `[startDay, maxDay + MAX_FRAC]`. */
+export function timeFromSlotRatio(ratio: number, startDay: number, endDay: number, maxDay = endDay): number {
+  const n = Math.max(1, endDay - startDay + 1);
+  const r = clamp(Number.isFinite(ratio) ? ratio : 0, 0, 1);
+  return clamp(startDay + r * n - 0.5, startDay, Math.min(endDay, maxDay) + MAX_FRAC);
 }
 
 /** Inverse of `slotCenterPct`: pointer ratio `[0, 1]` → day in `[startDay, endDay]`. */
@@ -794,6 +824,12 @@ interface DeckLaneProps {
   agents?: ReadonlyArray<{ seat: string; index: number }>;
   /** Custom key handling (return true when handled). */
   onKey?: (key: string, cur: number) => boolean;
+  /**
+   * Continuous mode (Act I): the fraction of `value` the visitor scrubbed. The head then runs smoothly between days and
+   * every drag step reports `day + fraction` through `onScrubTime`.
+   */
+  valueFrac?: number;
+  onScrubTime?: (time: number, phase: ScrubPhase) => void;
 }
 
 function DeckLane(props: DeckLaneProps) {
@@ -801,14 +837,19 @@ function DeckLane(props: DeckLaneProps) {
     uid, variant, startDay, endDay, value, curve, milestones = [], disabled, paused,
     ariaLabel, valueText, resetKey, message, startCap, endCap, laneRef, renderTip, onScrub,
     onScrubbingChange, onDragDayChange,
-    liveFrontierDay = null, onSnapLiveFrontier, onMilestoneClick, agents, onKey,
+    liveFrontierDay = null, onSnapLiveFrontier, onMilestoneClick, agents, onKey, valueFrac,
   } = props;
+  const continuous = valueFrac !== undefined;
   const elRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
   const rectRef = useRef<{ left: number; width: number } | null>(null);
   const lastDayRef = useRef<number | null>(null);
+  const lastTimeRef = useRef<number | null>(null);
+  const [dragTime, setDragTime] = useState<number | null>(null);
   const onScrubRef = useRef(onScrub);
   onScrubRef.current = onScrub;
+  const onScrubTimeRef = useRef(props.onScrubTime);
+  onScrubTimeRef.current = props.onScrubTime;
   const onScrubbingChangeRef = useRef(onScrubbingChange);
   onScrubbingChangeRef.current = onScrubbingChange;
   const onDragDayChangeRef = useRef(onDragDayChange);
@@ -818,7 +859,10 @@ function DeckLane(props: DeckLaneProps) {
 
   const n = Math.max(1, endDay - startDay + 1);
   const shownDay = dragDay ?? value;
-  const headPct = shownDay != null ? slotCenterPct(shownDay, startDay, endDay) : null;
+  const headTime = dragTime ?? (value != null ? value + (valueFrac ?? 0) : null);
+  const headPct = continuous
+    ? (headTime != null ? timeCenterPct(headTime, startDay, endDay) : null)
+    : (shownDay != null ? slotCenterPct(shownDay, startDay, endDay) : null);
 
   useEffect(() => {
     if (!draggingRef.current) setHover(null);
@@ -832,7 +876,9 @@ function DeckLane(props: DeckLaneProps) {
       }
       rectRef.current = null;
       lastDayRef.current = null;
+      lastTimeRef.current = null;
       setDragDay(null);
+      setDragTime(null);
       onDragDayChangeRef.current?.(null);
       setHover(null);
     };
@@ -857,6 +903,14 @@ function DeckLane(props: DeckLaneProps) {
     return clamp(dayFromSlotRatio((clientX - rect.left) / Math.max(1, rect.width), startDay, endDay), startDay, maxScrubDay);
   }, [value, startDay, endDay, maxScrubDay]);
 
+  /** Continuous time under the pointer, or null outside continuous mode. */
+  const timeAt = useCallback((clientX: number): number | null => {
+    if (!continuous) return null;
+    const rect = (draggingRef.current && rectRef.current) || elRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    return timeFromSlotRatio((clientX - rect.left) / Math.max(1, rect.width), startDay, endDay, maxScrubDay);
+  }, [continuous, startDay, endDay, maxScrubDay]);
+
   const hoverDayAt = useCallback((clientX: number): number => {
     const rect = (draggingRef.current && rectRef.current) || elRef.current?.getBoundingClientRect();
     if (!rect) return value ?? startDay;
@@ -869,12 +923,16 @@ function DeckLane(props: DeckLaneProps) {
     rectRef.current = null;
     const last = lastDayRef.current;
     lastDayRef.current = null;
+    const lastTime = lastTimeRef.current;
+    lastTimeRef.current = null;
     if (el && pointerId !== undefined && el.hasPointerCapture(pointerId)) {
       try { el.releasePointerCapture(pointerId); } catch { /* ignore */ }
     }
     setDragDay(null);
+    setDragTime(null);
     onDragDayChangeRef.current?.(null);
     setHover(null);
+    if (lastTime != null) onScrubTimeRef.current?.(lastTime, "up");
     if (last != null) onScrubRef.current(last, "up");
     onScrubbingChangeRef.current?.(false);
   }, []);
@@ -953,21 +1011,34 @@ function DeckLane(props: DeckLaneProps) {
           draggingRef.current = true;
           onScrubbingChangeRef.current?.(true);
           e.currentTarget.setPointerCapture(e.pointerId);
-          const d = dayAt(e.clientX);
+          const t = timeAt(e.clientX);
+          const d = t != null ? Math.floor(t) : dayAt(e.clientX);
           lastDayRef.current = d;
           setDragDay(d);
           onDragDayChangeRef.current?.(d);
           setHover({ day: d });
+          if (t != null) {
+            lastTimeRef.current = t;
+            setDragTime(t);
+            onScrubTimeRef.current?.(t, "down");
+          }
           onScrubRef.current(d, "down");
         }}
         onPointerMove={(e) => {
           if (disabled) return;
           if (draggingRef.current && (e.buttons & 1) === 0) { endDrag(e.currentTarget, e.pointerId); return; }
           if (!draggingRef.current && (e.target as Element | null)?.closest?.(".etd-diamond")) return;
-          const hd = draggingRef.current ? dayAt(e.clientX) : hoverDayAt(e.clientX);
+          const dragT = draggingRef.current ? timeAt(e.clientX) : null;
+          const hd = dragT != null ? Math.floor(dragT) : draggingRef.current ? dayAt(e.clientX) : hoverDayAt(e.clientX);
           if (!hover || hover.day !== hd || hover.milestone) setHover({ day: hd });
           if (draggingRef.current) {
-            const d = dayAt(e.clientX);
+            const t = dragT;
+            if (t != null && t !== lastTimeRef.current) {
+              lastTimeRef.current = t;
+              setDragTime(t);
+              onScrubTimeRef.current?.(t, "move");
+            }
+            const d = t != null ? Math.floor(t) : dayAt(e.clientX);
             if (d !== lastDayRef.current) {
               lastDayRef.current = d;
               setDragDay(d);
@@ -2384,6 +2455,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
     playing, speed, speeds = DEFAULT_SPEEDS, transportDisabled = false, playDisabled = false,
     canStepBack = true, canStepForward = true, loadFailed = false,
     onTogglePlay, onSetSpeed, onStepBack, onStepForward,
+    currentDayFrac = 0, dayBeatMs = 0, dayBeatDays = 1, onScrubTime, onDayProgress,
     tourCount = 0, tourIndex = -1, onStepTour, onSelectCameraPreset, activeCameraPreset = null,
     autoCamera = false, onToggleAutoCamera,
     cinematicTourActive = false, onToggleCinematicTour,
@@ -2616,6 +2688,42 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
     lastEmitDayRef.current = null;
   }, [flushAct1, scheduleAct1]);
 
+  /* Intraday (Act I): the lane and the clock scrub `day + fraction`; whole days still flow through `scrubAct1`. */
+  const onScrubTimeRef = useRef(onScrubTime);
+  onScrubTimeRef.current = onScrubTime;
+  const onScrubbingChangeDeckRef = useRef(onScrubbingChange);
+  onScrubbingChangeDeckRef.current = onScrubbingChange;
+  /** The time a drag on the lane or the clock is at, shown at once while the committed day catches up. */
+  const [dragTime, setDragTime] = useState<number | null>(null);
+  const dayFrac = clamp(Number.isFinite(currentDayFrac) ? currentDayFrac : 0, 0, MAX_FRAC);
+  const scrubAct1Time = useCallback((time: number, phase: ScrubPhase) => {
+    setDragTime(phase === "up" || phase === "key" ? null : time);
+    onScrubTimeRef.current?.(time, phase);
+  }, []);
+  // A key press on the lane lands on a whole day, at dawn.
+  const scrubAct1Lane = useCallback((day: number, phase: ScrubPhase) => {
+    if (phase === "key") onScrubTimeRef.current?.(day, "key");
+    scrubAct1(day, phase);
+  }, [scrubAct1]);
+  const lastClockDayRef = useRef<number | null>(null);
+  const scrubClock = useCallback((time: number, phase: ClockScrubPhase) => {
+    const day = Math.floor(time);
+    if (phase === "down") {
+      lastClockDayRef.current = clampedDay;
+      onScrubbingChangeDeckRef.current?.(true);
+    }
+    scrubAct1Time(time, phase);
+    if (day !== (lastClockDayRef.current ?? clampedDay) || phase === "up") {
+      lastClockDayRef.current = day;
+      scrubAct1(day, phase === "down" ? "move" : phase);
+    }
+    if (phase === "up") {
+      lastClockDayRef.current = null;
+      onScrubbingChangeDeckRef.current?.(false);
+    }
+  }, [clampedDay, scrubAct1, scrubAct1Time]);
+  useEffect(() => setDragTime(null), [sourceId]);
+
   const lastAfterEmitRef = useRef<number | null>(null);
   const scrubAct2 = useCallback((day: number, phase: ScrubPhase) => {
     const d = clamp(day, act2Start, maxAfterDay);
@@ -2810,6 +2918,19 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
               </svg>
             )}
           </Button>
+
+          <IntradayClock
+            class="etd-clock"
+            time={inAct2 ? afterlifeDay! : (dragTime ?? clampedDay + dayFrac)}
+            minDay={inAct2 ? act2Start : 1}
+            maxDay={inAct2 ? maxAfterDay : safeCommitted}
+            playing={playing && !loadFailed}
+            beatMs={dayBeatMs}
+            beatDays={dayBeatDays}
+            disabled={transportDisabled || loadFailed}
+            onScrub={inAct2 ? undefined : scrubClock}
+            onProgress={inAct2 ? undefined : onDayProgress}
+          />
 
           <div class="etd-day-nav" aria-live="polite">
             <Button
@@ -3201,7 +3322,9 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             valueText={isLiveRun ? `Day ${clampedDay} of ${safeCommitted} committed (${liveHorizon} target)` : `Day ${clampedDay} of ${safeTotal}`}
             resetKey={resetKey}
             laneRef={laneRef}
-            onScrub={scrubAct1}
+            onScrub={scrubAct1Lane}
+            valueFrac={loadFailed ? 0 : dayFrac}
+            onScrubTime={scrubAct1Time}
             onScrubbingChange={onScrubbingChange}
             onDragDayChange={setActiveDragDay}
             onMilestoneClick={handleMilestoneClick}

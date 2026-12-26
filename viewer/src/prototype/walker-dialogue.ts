@@ -205,305 +205,305 @@ const E = (
 ): DialogueVoiceEntry => ({ voiceKey, speakerRole, bucket, text, style, mood, actionKind });
 
 const LINES = {
-  // ---- 1. PATRICIAN (snobbish, refined, mildly inconvenienced) ----
+  // ---- 1. PATRICIAN (household, guests, accounts — Caesar III Best-of-3 Panel: Astra + Opus + Neon) ----
   patrician_happy: [
-    E("patrician_happy_0", "Patrician", "Prosperous Villa", "Careful of the dust, please, this toga was brushed at dawn. Still, the marble gleams nicely today, and the noise stayed downhill.", "refined, airy, faintly smug", "happy", "site"),
-    E("patrician_happy_1", "Patrician", "Prosperous Villa", "I meant to check my estate accounts, truly, then the sun hit the courtyard just right. One simply cannot rush a proper afternoon.", "velvety, languid, aristocratic", "happy", "policies"),
-    E("patrician_happy_2", "Patrician", "Prosperous Villa", "Do look at those cornices across the lane. Slightly ostentatious, perhaps, though my cousin would weep if she saw how clean this block looks.", "cultured, snobbish, pleased", "happy", "site"),
+    E("patrician_happy_0", "Patrician", "Prosperous Villa", "The roof's paid for. I can have the courtyard paved now.", "calm, pleased", "happy", "site"),
+    E("patrician_happy_1", "Patrician", "Prosperous Villa", "I'm off to see my steward about the accounts. The estate's had a good month.", "calm, conversational", "happy", "policies"),
+    E("patrician_happy_2", "Patrician", "Prosperous Villa", "They've finally swept the street outside my house.", "dry, satisfied", "happy", "site"),
   ],
   patrician_wine: [
-    E("patrician_wine_0", "Patrician", "Wine Shortage", "Excuse me, do you smell vinegar? No, just my cellar running dry. Hosting six guests tonight with nothing fit to pour is sheer barbarism.", "indignant, silkily dramatic", "worried", "trade"),
-    E("patrician_wine_1", "Patrician", "Wine Shortage", "Ah, traveler, tell me a decent wine cart rolled in. I refuse to insult my silver goblets with ordinary river water.", "refined, mildly appalled", "worried", "trade"),
-    E("patrician_wine_2", "Patrician", "Wine Shortage", "Freshly painted frescoes and immaculate columns, yet not one respectable vintage in town. Honestly, what is the harbor doing?", "snobbish, exasperated", "worried", "trade"),
+    E("patrician_wine_0", "Patrician", "Wine Shortage", "I've got six people coming to dinner and half a jar of wine.", "mildly annoyed, plain", "worried", "trade"),
+    E("patrician_wine_1", "Patrician", "Wine Shortage", "My steward came back from the market without any wine again.", "dry, displeased", "worried", "trade"),
+    E("patrician_wine_2", "Patrician", "Wine Shortage", "We're down to our last jar of wine, and nobody can say when more is coming.", "concerned, plain", "worried", "trade"),
   ],
   patrician_furniture: [
-    E("patrician_furniture_0", "Patrician", "Furniture Shortage", "Oh, do not ask where I am rushing. The joiner promised proper cedar chairs, and my guests are currently perched on wicker baskets.", "refined, mortified, dry wit", "worried", "policies"),
-    E("patrician_furniture_1", "Patrician", "Furniture Shortage", "Three weeks for a single carved table, and they wonder why a patrician loses patience. Honestly, raw pine crates belong in stables.", "pompous, mildly outraged", "worried", "policies"),
-    E("patrician_furniture_2", "Patrician", "Furniture Shortage", "One asks for a chair that neither creaks nor splinters fine linen. Apparently that counts as a luxury around here.", "composed, frosty, amused", "worried", "policies"),
+    E("patrician_furniture_0", "Patrician", "Furniture Shortage", "I ordered chairs from the joiner a month ago. Still nothing.", "dry, annoyed", "worried", "policies"),
+    E("patrician_furniture_1", "Patrician", "Furniture Shortage", "We're a table short for dinner tonight. I'll have to borrow one.", "resigned, plain", "worried", "policies"),
+    E("patrician_furniture_2", "Patrician", "Furniture Shortage", "I paid for six chairs last month. I'm still waiting for four.", "annoyed, plain", "worried", "policies"),
   ],
   patrician_early: [
-    E("patrician_early_0", "Patrician", "Early Settlement", "Oh, mind the mud on my hems. Modest little street for now, I admit, though the river breeze saves me from regretting the plot.", "polite, delicate, optimistic", "steady", "site"),
-    E("patrician_early_1", "Patrician", "Early Settlement", "Hardly a proper portico in sight yet, just cottages and a terribly loud wagon. Still, good land is good land before the crowds arrive.", "airy, dryly hopeful", "steady", "site"),
+    E("patrician_early_0", "Patrician", "Early Settlement", "The road past my house is still mud. I've asked about having it paved.", "even, practical", "steady", "site"),
+    E("patrician_early_1", "Patrician", "Early Settlement", "We've bought the land. Now we need a mason.", "practical, calm", "steady", "site"),
   ],
   patrician_citadel: [
-    E("patrician_citadel_0", "Patrician", "Citadel Upgrade", "Splendid new travertine on the Citadel, wouldn't you agree? Slightly overshadows my terrace, naturally, though I suppose I forgive them.", "admiring, aristocratic, dry", "happy", "site"),
-    E("patrician_citadel_1", "Patrician", "Citadel Upgrade", "The builders finally hid that dreadful scaffolding up at the Citadel. One can sip chilled wine in peace without staring at timber.", "pleased, snobbish, wry", "happy", "site"),
+    E("patrician_citadel_0", "Patrician", "Citadel Upgrade", "I have a meeting up at the Citadel. It's a longer walk since they extended it.", "calm, conversational", "happy", "site"),
+    E("patrician_citadel_1", "Patrician", "Citadel Upgrade", "The scaffolding's down at the Citadel. It blocked my view for months.", "dry, satisfied", "happy", "site"),
   ],
 
-  // ---- 2. PORTER (sweaty, blunt, wry working-class humor) ----
+  // ---- 2. PORTER (loads, trips, sore back) ----
   porter_bread: [
-    E("porter_bread_0", "Porter", "Bread", "Outta the way, friend, hot loaves coming uphill! Must be nice strolling empty-handed while I smell like honey and sweat.", "blunt, cheeky, brisk", "steady", "trade"),
-    E("porter_bread_1", "Porter", "Bread", "Hauling warm bread to the granary again. Hands are cooked, boots are shot, and I still haven't had breakfast myself.", "gritty, wry, warm", "happy", "trade"),
+    E("porter_bread_0", "Porter", "Bread", "Taking these loaves up to the granary before they go cold.", "plain, brisk", "steady", "trade"),
+    E("porter_bread_1", "Porter", "Bread", "Third load of bread today. The bakers are ahead of us for once.", "plain, good-natured", "happy", "trade"),
   ],
   porter_grain: [
-    E("porter_grain_0", "Porter", "Grain", "Yeah, yeah, admire the scenery! Not like this sack of wheat weighs half a mule or my knees aren't knocking together.", "sweaty, blunt, dry humor", "steady", "trade"),
-    E("porter_grain_1", "Porter", "Grain", "Big harvest means heavy sacks and rich bakers. Funny how my shoulders never seem to get a raise.", "earthy, sarcastic, upbeat", "steady", "trade"),
+    E("porter_grain_0", "Porter", "Grain", "I've got wheat coming out of a hole in this sack.", "weary, plain", "steady", "trade"),
+    E("porter_grain_1", "Porter", "Grain", "It was a good harvest. We'll be carrying sacks until dark.", "tired, matter-of-fact", "steady", "trade"),
   ],
   porter_bricks: [
-    E("porter_bricks_0", "Porter", "Bricks", "Hot clay off the kiln, watch your shins! Half the masons snatch these off my back before I even catch my breath.", "gruff, panting, funny", "steady", "trade"),
-    E("porter_bricks_1", "Porter", "Bricks", "Two hundred steps uphill with fired brick. Tell a patrician to try it once without ruining his spotless hair.", "blunt, wry, stubborn", "steady", "trade"),
+    E("porter_bricks_0", "Porter", "Bricks", "The builders are waiting on this load before they can start the next wall.", "plain, busy", "steady", "trade"),
+    E("porter_bricks_1", "Porter", "Bricks", "I've been carrying for the kiln all day. My back's had enough.", "tired, blunt", "steady", "trade"),
   ],
   porter_timber: [
-    E("porter_timber_0", "Porter", "Timber", "Mind the cedar beams, friend, they bite harder than I do. Splinters in both thumbs and sawdust in every tooth.", "rugged, blunt, dry wit", "steady", "trade"),
-    E("porter_timber_1", "Porter", "Timber", "Every fancy roof beam on the hill rides up here on my collarbones. Glad somebody stays clean enough to enjoy the shade.", "grumpy, wry, hearty", "steady", "trade"),
+    E("porter_timber_0", "Porter", "Timber", "I'll take this round the back. The front door's too narrow.", "practical, plain", "steady", "trade"),
+    E("porter_timber_1", "Porter", "Timber", "Wood's not bad to carry when it's dry. Last week it was soaked through.", "plain, conversational", "steady", "trade"),
   ],
   porter_wine: [
-    E("porter_wine_0", "Porter", "Wine", "Easy, easy! Two amphorae of red for the rich folks upstairs. Crack one drop and I'll be paying it off till I'm gray.", "sweaty, nervous, wry", "steady", "trade"),
+    E("porter_wine_0", "Porter", "Wine", "I'm taking it slowly with the wine. If a jar breaks, it comes out of my pay.", "careful, dry", "steady", "trade"),
   ],
   porter_cloth: [
-    E("porter_cloth_0", "Porter", "Cloth", "Soft linen from the weavery! After hauling rock all Tuesday, carrying fluff feels like stealing a nap on the clock.", "relieved, cheeky, cheerful", "happy", "trade"),
+    E("porter_cloth_0", "Porter", "Cloth", "It's a light load today. I had bricks yesterday.", "relieved, plain", "happy", "trade"),
   ],
   porter_wit: [
-    E("porter_wit_0", "Porter", "Heavy Load", "Swear on my aching ankles, stones got heavier since last spring. Must be all that fancy marble dust settling in.", "weary, deadpan funny", "steady", "site"),
-    E("porter_wit_1", "Porter", "Heavy Load", "Why is the granary always uphill from wherever I start? Next life I'm coming back as a senator on a garden bench.", "sweaty, blunt, comical", "steady", "site"),
-    E("porter_wit_2", "Porter", "Heavy Load", "Same heavy sack, same crooked curb, same chalk note on the wall. At least nobody's yelling in my ear today.", "dry, grounded, calm", "steady", "policies"),
+    E("porter_wit_0", "Porter", "Heavy Load", "I've got two more trips after this one, then I'm done for the day.", "tired, plain", "steady", "site"),
+    E("porter_wit_1", "Porter", "Heavy Load", "I used to take the steps. I go the long way round now.", "dry, weary", "steady", "site"),
+    E("porter_wit_2", "Porter", "Heavy Load", "One of the other porters is sick, so I'm doing his deliveries as well.", "matter-of-fact", "steady", "policies"),
   ],
 
-  // ---- 3. MERCHANT (fast-talking, shrewd, opportunistic) ----
+  // ---- 3. MERCHANT (stock, prices, customers) ----
   merchant_boom: [
-    E("merchant_boom_0", "Merchant", "Trade Boom", "Hey, quick question, need timber? Coin's spinning fast today, three buyers bid on my lot before I even unrolled the tarp!", "fast-talking, electric, shrewd", "happy", "trade"),
-    E("merchant_boom_1", "Merchant", "Trade Boom", "Buy early, friend, rates climb by sundown! Full bays, hungry ships, and margins fat enough to smile at.", "slick, confident, bright", "happy", "trade"),
-    E("merchant_boom_2", "Merchant", "Trade Boom", "Wait, don't walk away! Good linen, fair weight, only a tiny markup while harbor fees keep squeezing me dry.", "opportunistic, peppy, wry", "happy", "trade"),
+    E("merchant_boom_0", "Merchant", "Trade Boom", "Sold the whole load before the carter had his ropes off.", "businesslike, pleased", "happy", "trade"),
+    E("merchant_boom_1", "Merchant", "Trade Boom", "There are carts coming in all day. I've hardly sat down.", "busy, plain", "happy", "trade"),
+    E("merchant_boom_2", "Merchant", "Trade Boom", "That's the second time today I've had to fetch change.", "pleased, conversational", "happy", "trade"),
   ],
   merchant_quiet: [
-    E("merchant_quiet_0", "Merchant", "Quiet Market", "Dead slow today, just me, three gulls, and a brutal stall fee. Want a deal on slightly bruised figs? I'm practically weeping here.", "fast, dry, hustling", "steady", "site"),
-    E("merchant_quiet_1", "Merchant", "Quiet Market", "Holding my price till the grain wagons hit the square. Smart coin waits for the hungry crowd, friend.", "shrewd, brisk, playful", "steady", "trade"),
+    E("merchant_quiet_0", "Merchant", "Quiet Market", "It's been slow. I've had four customers since I opened.", "dry, flat", "steady", "site"),
+    E("merchant_quiet_1", "Merchant", "Quiet Market", "Plenty of people asking the price. Nobody's bought any yet.", "resigned, plain", "steady", "trade"),
   ],
   merchant_cross: [
-    E("merchant_cross_0", "Merchant", "Cross-District Trade", "My neighbor burns fine brick, I press sweet wine, boom, clean swap! Zero middlemen, zero bridge tolls eating my profit.", "fast-talking, cheerful, sly", "happy", "signals"),
-    E("merchant_cross_1", "Merchant", "Cross-District Trade", "Ten accents at one corner means ten different prices to haggle. Best afternoon sport in the whole town, trust me.", "lively, shrewd, upbeat", "happy", "signals"),
+    E("merchant_cross_0", "Merchant", "Cross-District Trade", "I trade my wine for bricks from the next district. It suits us both.", "businesslike, plain", "happy", "signals"),
+    E("merchant_cross_1", "Merchant", "Cross-District Trade", "I buy in one district and sell in another. It's mostly walking.", "dry, plain", "happy", "signals"),
   ],
 
-  // ---- 4. ARTISAN (prickly perfectionist) ----
+  // ---- 4. ARTISAN (shop-floor work) ----
   artisan_bakery: [
-    E("artisan_bakery_0", "Artisan", "Bakery", "Careful, don't rush the dough! Half these amateurs pull loaves out two minutes early and ruin the whole blistered crust.", "prickly, proud, exacting", "happy", "trade"),
+    E("artisan_bakery_0", "Artisan", "Bakery", "We're short two hands at the bakery today, and the second batch is already in.", "busy, plain", "happy", "trade"),
   ],
   artisan_kiln: [
-    E("artisan_kiln_0", "Artisan", "Kiln", "Look at that clay, fired even right to the core. Any lazy apprentice rushes kiln heat and hands you bricks that crumble in July.", "sharp, sturdy, perfectionist", "steady", "site"),
+    E("artisan_kiln_0", "Artisan", "Kiln", "The kiln's still too hot to unload. Been waiting since noon.", "patient, plain", "steady", "site"),
   ],
   artisan_weavery: [
-    E("artisan_weavery_0", "Artisan", "Weavery", "See this weave? Straight to the thread! You catch one crooked tension line on a loom and it haunts your sleep all week.", "focused, testy, proud", "steady", "site"),
+    E("artisan_weavery_0", "Artisan", "Weavery", "A thread broke and I had to undo half a morning's work.", "weary, plain", "steady", "site"),
   ],
   artisan_joinery: [
-    E("artisan_joinery_0", "Artisan", "Joinery", "Test that mortise joint, zero wobble! Anyone slapping green oak together with iron nails shouldn't be allowed near a chisel.", "prickly, exacting, proud", "happy", "site"),
+    E("artisan_joinery_0", "Artisan", "Joinery", "I've just got the legs to fit and that table's done.", "focused, satisfied", "happy", "site"),
   ],
   artisan_winery: [
-    E("artisan_winery_0", "Artisan", "Winery", "Do not rush the press! Crush the seeds too hard and you turn sweet grapes bitter. Patience separates wine from swamp water.", "opinionated, gruff, proud", "happy", "trade"),
+    E("artisan_winery_0", "Artisan", "Winery", "We're pressing grapes today. This lot won't be ready to drink for months.", "patient, plain", "happy", "trade"),
   ],
 
-  // ---- 5. FARMER (earthy, weather-obsessed, stubbornly proud) ----
+  // ---- 5. FARMER (fields, weather, storage) ----
   farmer_harvest: [
-    E("farmer_harvest_0", "Farmer", "Harvest", "Smell that wind? Dry off the south ridge, good omen for reaping. City folks never bother looking up at the clouds till supper vanishes.", "earthy, blunt, weathered", "happy", "site"),
-    E("farmer_harvest_1", "Farmer", "Harvest", "Been cutting wheat since the stars went out. Tell your cushioned cousins bread doesn't just sprout out of bakery baskets.", "hearty, teasing, stubborn", "happy", "trade"),
+    E("farmer_harvest_0", "Farmer", "Harvest", "Another dry day and we'll have all the wheat in.", "calm, hopeful", "happy", "site"),
+    E("farmer_harvest_1", "Farmer", "Harvest", "Been cutting grain since dawn. We have the lower strip left to clear.", "tired, steady", "happy", "trade"),
   ],
   farmer_granary: [
-    E("farmer_granary_0", "Farmer", "Full Granary", "Granary's packed dry right to the rafters. Let the autumn squall rattle the shutters now, honest soil beat it fair and square.", "proud, grounded, warm", "happy", "site"),
-    E("farmer_granary_1", "Farmer", "Full Granary", "Cloud bank building west, good thing my sacks are already inside. You learn to respect rain after twenty seasons in the mud.", "calm, earthy, wry", "happy", "trade"),
+    E("farmer_granary_0", "Farmer", "Full Granary", "We filled the last bin at the granary this morning.", "satisfied, plain", "happy", "site"),
+    E("farmer_granary_1", "Farmer", "Full Granary", "Got the last of the grain under cover just before it rained.", "relieved, plain", "happy", "trade"),
   ],
   farmer_early: [
-    E("farmer_early_0", "Farmer", "Early Soil", "Feels thick and sweet under a boot heel, this river loam. Laugh at the mud now, friend, it'll be feeding your grandkids.", "stubborn, warm, earthy", "steady", "site"),
-    E("farmer_early_1", "Farmer", "Early Soil", "Frost held off late and the furrow lies clean. Keep building houses uphill, just don't pave over my good barley strip.", "simple, protective, wry", "happy", "site"),
+    E("farmer_early_0", "Farmer", "Early Soil", "We're still clearing stones from the field nearest the river.", "plain, unhurried", "steady", "site"),
+    E("farmer_early_1", "Farmer", "Early Soil", "The soil's good here by the river. Hope the builders leave the barley strip alone.", "dry, practical", "happy", "site"),
   ],
 
-  // ---- 6. GUARD (gruff, clipped, dry veteran soldier humor) ----
+  // ---- 6. GUARD (shifts, gates, traffic) ----
   guard_quiet: [
-    E("guard_quiet_0", "Guard", "Quiet Patrol", "Move along, citizen. Quiet shift, sore heels, no drunks in the fountain yet. I'll take boring over busy.", "gruff, clipped, dry", "steady", "site"),
-    E("guard_quiet_1", "Guard", "Quiet Patrol", "Don't look at that alley, already checked it. Just one feral cat and a wagon wheel older than my sergeant.", "terse, deadpan, veteran", "steady", "site"),
+    E("guard_quiet_0", "Guard", "Quiet Patrol", "Quiet shift on the north gate so far. Sore feet, nothing else to report.", "clipped, dry", "steady", "site"),
+    E("guard_quiet_1", "Guard", "Quiet Patrol", "Just a loose donkey in the market this morning. Nothing else.", "flat, calm", "steady", "site"),
   ],
   guard_citadel: [
-    E("guard_citadel_0", "Guard", "Citadel Pride", "Double shift below the Citadel again. At least the marble stops the wind better than the old timber watchtower did.", "clipped, stoic, dry wit", "happy", "site"),
-    E("guard_citadel_1", "Guard", "Citadel Pride", "New boots? Still breaking them in. Ten years guarding stone steps and my toes still hate every reckless turnip cart.", "gruff, weathered, calm", "happy", "policies"),
+    E("guard_citadel_0", "Guard", "Citadel Pride", "I'm on the Citadel gate this week. It's mostly opening doors for officials.", "dry, matter-of-fact", "happy", "site"),
+    E("guard_citadel_1", "Guard", "Citadel Pride", "Breaking in new boots on the Citadel steps. Long stretch until sunset.", "weary, clipped", "happy", "policies"),
   ],
   guard_wonder: [
-    E("guard_wonder_0", "Guard", "Wonder Watch", "Step right, keep walking. Half my job now is peeling gawking strangers out of the lane before a wagon flattens them.", "clipped, amused, blunt", "happy", "site"),
-    E("guard_wonder_1", "Guard", "Wonder Watch", "Used to watch muddy ditches in the rain. Now I guard a monument. Still hurts my back standing still, though.", "veteran, dry, understated", "happy", "site"),
+    E("guard_wonder_0", "Guard", "Wonder Watch", "Half my shift is keeping sightseers out of the road so the carts can pass.", "dry, matter-of-fact", "happy", "site"),
+    E("guard_wonder_1", "Guard", "Wonder Watch", "They've got me guarding the monument. People mostly ask me for directions.", "dry, understated", "happy", "site"),
   ],
 
-  // ---- 7. COURIER (breathless, hurried, clipped) ----
+  // ---- 7. COURIER (letters and rounds) ----
   courier_dispatch: [
-    E("courier_dispatch_0", "Courier", "Dispatch", "Can't stop! Sealed order, wet ink, harbor master waiting! Mind the elbow, coming through at a dead sprint!", "breathless, rapid, urgent", "steady", "signals"),
-    E("courier_dispatch_1", "Courier", "Dispatch", "Three bridges! Four seals! Calves on fire! Nice chatting, really, catch me when I stop running!", "clipped, frantic, cheerful", "steady", "signals"),
+    E("courier_dispatch_0", "Courier", "Dispatch", "I've got a letter for the harbor master. He needs it before the tide turns.", "brisk, plain", "steady", "signals"),
+    E("courier_dispatch_1", "Courier", "Dispatch", "I have three more of these to deliver before dark.", "hurried, plain", "steady", "signals"),
   ],
   courier_charters: [
-    E("courier_charters_0", "Courier", "Standing Charters", "Half a pouch today! Weird, right? Standing charters cut my errands in two, still running out of habit though!", "panting, brisk, amazed", "quiet", "policies"),
-    E("courier_charters_1", "Courier", "Standing Charters", "Used to sprint six laps just for one wagon stamp! Now the carts roll on their own, gotta go!", "fast, clipped, wry", "steady", "policies"),
+    E("courier_charters_0", "Courier", "Standing Charters", "Not much to carry today. Most of the work runs on standing charters now.", "easy, matter-of-fact", "quiet", "policies"),
+    E("courier_charters_1", "Courier", "Standing Charters", "The carters keep their orders now. Saves me a trip every morning.", "relieved, plain", "steady", "policies"),
   ],
 
-  // ---- 8. CARETAKER (quietly fussy, tidy, observant) ----
+  // ---- 8. CARETAKER (lamps, sweeping, locking up) ----
   caretaker_dusk: [
-    E("caretaker_dusk_0", "Caretaker", "Dusk & Night", "Ooh, mind that chipped curbstone on your left. Just trimming the lamps so nobody trips before the oil settles.", "soft, fussy, observant", "quiet", "site"),
-    E("caretaker_dusk_1", "Caretaker", "Dusk & Night", "Three fig leaves blew right back onto the clean steps I just swept. Do tell your friends to wipe their sandals.", "quiet, tidy, gently exasperated", "quiet", "site"),
+    E("caretaker_dusk_0", "Caretaker", "Dusk & Night", "I'm lighting the lamps on this street, then I'll do the next one.", "quiet, plain", "quiet", "site"),
+    E("caretaker_dusk_1", "Caretaker", "Dusk & Night", "I swept these steps an hour ago and they need doing again.", "quiet, resigned", "quiet", "site"),
   ],
   caretaker_sleep: [
-    E("caretaker_sleep_0", "Caretaker", "All Agents Sleeping", "Not a peep from the hilltop halls in weeks, yet every lantern wick still burns straight. Oddly tidy, isn't it?", "hushed, fussy, wondrous", "quiet", "policies"),
-    E("caretaker_sleep_1", "Caretaker", "All Agents Sleeping", "I dusted the forum benches this morning and noticed nobody's left a single scrap of parchment. Quietest season I recall.", "soft, observant, gentle", "quiet", "policies"),
-    E("caretaker_sleep_2", "Caretaker", "All Agents Sleeping", "Shutters latched, alleys swept, and that crooked lamp on pier two finally behaves. Peaceful enough to hear the tide breathe.", "tidy, warm, hushed", "quiet", "site"),
+    E("caretaker_sleep_0", "Caretaker", "All Agents Sleeping", "There's been no word from the council halls in weeks. I still do the lamps every night.", "quiet, plain", "quiet", "policies"),
+    E("caretaker_sleep_1", "Caretaker", "All Agents Sleeping", "Nobody's been in the forum since I swept it.", "soft, plain", "quiet", "policies"),
+    E("caretaker_sleep_2", "Caretaker", "All Agents Sleeping", "The council halls are all shut. I check the locks and move on.", "quiet, matter-of-fact", "quiet", "site"),
   ],
 
-  // ---- 9. CITIZEN (warm, curious everyday neighbor) ----
+  // ---- 9. CITIZEN (errands, work, family) ----
   citizen_small: [
-    E("citizen_small_0", "Citizen", "Early Settlement", "Oh, hey! Tiny little place still, isn't it? Nice knowing every neighbor by face while we still can, though.", "warm, neighborly, light", "happy", "site"),
-    E("citizen_small_1", "Citizen", "Early Settlement", "Just moved in last week! Quiet after sunset, sure, but everyone waves and the morning bread smells heavenly.", "curious, friendly, warm", "happy", "site"),
-    E("citizen_small_2", "Citizen", "Early Settlement", "Not a lot going on yet, just a few friendly lanes and river breeze. Honestly, I kind of love how cozy it feels.", "content, sweet, casual", "happy", "site"),
+    E("citizen_small_0", "Citizen", "Early Settlement", "I'm helping my brother put a roof on his house.", "casual, plain", "happy", "site"),
+    E("citizen_small_1", "Citizen", "Early Settlement", "We moved in last week. I'm still looking for work.", "plain, conversational", "happy", "site"),
+    E("citizen_small_2", "Citizen", "Early Settlement", "I'm off to the well. It's a fair walk from our house.", "plain, everyday", "happy", "site"),
   ],
   citizen_town: [
-    E("citizen_town_0", "Citizen", "Growing Town", "Oh, hi! Swear another row of houses pops up every time I blink. Keeps the corner stalls nice and lively, though.", "bright, neighborly, pleased", "happy", "site"),
-    E("citizen_town_1", "Citizen", "Growing Town", "My cousins from upriver finally moved down last week. Fun having real crowds out shopping instead of just three sheep!", "warm, upbeat, chatty", "happy", "trade"),
-    E("citizen_town_2", "Citizen", "Growing Town", "Walked past sawdust, hot crust, and fresh paint all on one block today. Feels like something big is waking up here.", "observant, cheerful, warm", "happy", "site"),
+    E("citizen_town_0", "Citizen", "Growing Town", "They're building more houses on our street. The hammering starts at dawn.", "plain, slightly tired", "happy", "site"),
+    E("citizen_town_1", "Citizen", "Growing Town", "My sister's got a stall of her own in the market now.", "warm, plain", "happy", "trade"),
+    E("citizen_town_2", "Citizen", "Growing Town", "They need another pair of hands at the bakery. I'm going to ask about it.", "plain, hopeful", "happy", "site"),
   ],
   citizen_port: [
-    E("citizen_port_0", "Citizen", "Prospering Port", "Look at all those foreign sails stacked past the cranes! Crazy thinking we used to know every boat by its chipped hull.", "amazed, friendly, animated", "happy", "trade"),
-    E("citizen_port_1", "Citizen", "Prospering Port", "Gulls yelling, wagons rumbling, spice smells drifting up the lane. Never a quiet minute near the quay now, and I love it.", "proud, warm, lively", "happy", "site"),
+    E("citizen_port_0", "Citizen", "Prospering Port", "I earn more unloading ships than I did on the farm.", "plain, pleased", "happy", "trade"),
+    E("citizen_port_1", "Citizen", "Prospering Port", "The harbor road's full of wagons. I'm going the long way round.", "plain, in passing", "happy", "site"),
   ],
   citizen_metropolis: [
-    E("citizen_metropolis_0", "Citizen", "Imperial Metropolis", "Wild, right? I still remember chasing chickens across this very corner when it was just muddy huts.", "nostalgic, warm, awed", "happy", "site"),
-    E("citizen_metropolis_1", "Citizen", "Imperial Metropolis", "Oh, what a crowd today! My kids think every city on earth has gleaming domes and marble steps on every block.", "proud, smiling, neighborly", "happy", "site"),
-    E("citizen_metropolis_2", "Citizen", "Imperial Metropolis", "You can't even see the end of the rooftops from the hill now. Warm stones, glowing lamps, and footsteps till midnight.", "fond, awed, gentle", "happy", "site"),
+    E("citizen_metropolis_0", "Citizen", "Imperial Metropolis", "I went out for fish and had to wait half the morning.", "plain, mildly annoyed", "happy", "site"),
+    E("citizen_metropolis_1", "Citizen", "Imperial Metropolis", "The rent's gone up on our building again. We may have to move further out.", "plain, resigned", "happy", "site"),
+    E("citizen_metropolis_2", "Citizen", "Imperial Metropolis", "It takes me an hour to walk to work now. It used to be ten minutes.", "dry, conversational", "happy", "site"),
   ],
 
   // ---- 10. SIMULATION HOOKS (Solo vs Republic, Standing Charters, All-Agents-Sleeping) ----
   solo_run: [
-    E("solo_run_0", "Citizen", "Solo Master", "Funny little setup, isn't it? Just one quiet hand running the whole show, yet somehow our morning loaves stay right on time.", "curious, warm, impressed", "steady", "policies"),
-    E("solo_run_1", "Patrician", "Solo Master", "Mercifully quiet without twenty rival houses squabbling over marble lots. One refined vision does wonders for a skyline.", "refined, smug, serene", "steady", "site"),
-    E("solo_run_2", "Merchant", "Solo Master", "One buyer, one rulebook, zero haggling circus across the bridge! Makes pricing cargo almost embarrassingly predictable.", "shrewd, breezy, amused", "steady", "policies"),
+    E("solo_run_0", "Citizen", "Solo Master", "There's only one Governor here, so at least we know whose orders to follow.", "plain, conversational", "steady", "policies"),
+    E("solo_run_1", "Patrician", "Solo Master", "There's only one Governor to consult about the new road, so it didn't take long.", "even, practical", "steady", "site"),
+    E("solo_run_2", "Merchant", "Solo Master", "One Governor sets the tolls for the whole river. Prices don't move much.", "businesslike, even", "steady", "policies"),
   ],
   republic_run: [
-    E("republic_run_0", "Citizen", "Republic of Houses", "Twenty different houses fighting over every corner plot! Best free entertainment in town if you enjoy a little gossip.", "chatty, amused, lively", "happy", "signals"),
-    E("republic_run_1", "Patrician", "Republic of Houses", "Oh, the vulgar bickering every time a terrace plot opens! Though I admit the competition keeps the stonework crisp.", "snobbish, wry, cultured", "happy", "signals"),
-    E("republic_run_2", "Merchant", "Republic of Houses", "Twenty rival buyers means twenty wallets ready to outbid each other before lunch! Gods bless a crowded republic.", "fast, gleeful, shrewd", "happy", "site"),
+    E("republic_run_0", "Citizen", "Republic of Houses", "Every district has its own Governor. I can never remember who runs which street.", "plain, conversational", "happy", "signals"),
+    E("republic_run_1", "Patrician", "Republic of Houses", "Two of the Governors want the same plot. Nobody can build on it until they agree.", "dry, even", "happy", "signals"),
+    E("republic_run_2", "Merchant", "Republic of Houses", "With this many houses buying, I can usually get my asking price.", "businesslike, pleased", "happy", "site"),
   ],
   charters_auto: [
-    E("charters_auto_0", "Citizen", "Standing Charters", "Half the ovens and harbor cranes just follow those standing charters now. Nobody even waits on the bell anymore.", "marveling, warm, casual", "happy", "policies"),
-    E("charters_auto_1", "Porter", "Standing Charters", "At least the chalk board tells me where the sack goes before sunrise. Beats guessing and lugging it twice.", "sweaty, blunt, relieved", "steady", "policies"),
-    E("charters_auto_2", "Merchant", "Standing Charters", "Clean charters keep goods moving on schedule, which keeps my margins dry. Zero surprise delays, I'll toast to that.", "brisk, shrewd, satisfied", "steady", "policies"),
+    E("charters_auto_0", "Citizen", "Standing Charters", "The bakery works from a standing charter now. Bread's ready at the same time every morning.", "plain, conversational", "happy", "policies"),
+    E("charters_auto_1", "Porter", "Standing Charters", "The day's orders are on the board by sunrise. Saves a lot of waiting around.", "plain, satisfied", "steady", "policies"),
+    E("charters_auto_2", "Merchant", "Standing Charters", "Deliveries come on a fixed day now that there's a charter for it.", "businesslike, even", "steady", "policies"),
   ],
   autopilot_walker: [
-    E("autopilot_walker_0", "Citizen", "All Agents Sleeping", "Weirdest thing, everyone in the big halls went quiet weeks ago, yet our lane still runs smooth as fresh butter.", "hushed, curious, warm", "quiet", "policies"),
-    E("autopilot_walker_1", "Citizen", "All Agents Sleeping", "Not a single decree pinned up since sunrise, and still the baker pulled warm crusts right at dawn.", "soft, puzzled, charmed", "quiet", "policies"),
-    E("autopilot_walker_2", "Porter", "All Agents Sleeping", "Wait, the big folks upstairs stopped shouting orders? Could've fooled me, my back's still hauling the exact same sacks.", "blunt, deadpan, amused", "quiet", "trade"),
-    E("autopilot_walker_3", "Guard", "All Agents Sleeping", "Upstairs halls are dead quiet. Good. Means nobody's inventing fresh patrol routes at dusk. Gate's still locked.", "clipped, gruff, calm", "quiet", "policies"),
+    E("autopilot_walker_0", "Citizen", "All Agents Sleeping", "We haven't had a new order in weeks. Everyone's just carrying on as before.", "quiet, matter-of-fact", "quiet", "policies"),
+    E("autopilot_walker_1", "Citizen", "All Agents Sleeping", "Nothing new on the notice board today. I went to work as usual.", "quiet, plain", "quiet", "policies"),
+    E("autopilot_walker_2", "Porter", "All Agents Sleeping", "Nobody's told us to stop, so we're all still doing the same jobs.", "dry, matter-of-fact", "quiet", "trade"),
+    E("autopilot_walker_3", "Guard", "All Agents Sleeping", "The council halls are still shut. I've got the same shift as last week.", "flat, matter-of-fact", "quiet", "policies"),
   ],
   autopilot_cart: [
-    E("autopilot_cart_0", "Wagon", "All Agents Sleeping", "No shouting foremen at the gate today, just the old charter and an open road to the warehouse. Lovely shift.", "dry, steady, relaxed", "quiet", "policies"),
-    E("autopilot_cart_1", "Ox Cart", "All Agents Sleeping", "Councils went quiet weeks ago. My old ox didn't notice, he still knows every bridge stone by smell.", "earthy, wry, gentle", "quiet", "trade"),
+    E("autopilot_cart_0", "Wagon", "All Agents Sleeping", "No new orders at the gate. I'm driving the same route as yesterday.", "quiet, steady", "quiet", "policies"),
+    E("autopilot_cart_1", "Ox Cart", "All Agents Sleeping", "Nobody's changed the delivery list in weeks. I know it by heart now.", "quiet, unhurried", "quiet", "trade"),
   ],
   autopilot_ship: [
-    E("autopilot_ship_0", "Trade Ship", "All Agents Sleeping", "Harbor desk's been silent as a grave, yet the crane still swings right on cue. Smoothest docking I've had all season.", "salty, calm, impressed", "quiet", "trade"),
-    E("autopilot_ship_1", "Grain Ship", "All Agents Sleeping", "No fresh orders nailed to the piling, just clean tidewater and a neat tally left by the bollard. Fine by me.", "steady, weathered, quiet", "quiet", "trade"),
+    E("autopilot_ship_0", "Trade Ship", "All Agents Sleeping", "Nobody was at the harbor office, but the dock crew unloaded us anyway.", "quiet, matter-of-fact", "quiet", "trade"),
+    E("autopilot_ship_1", "Grain Ship", "All Agents Sleeping", "No new sailing orders. We'll leave on the morning tide as usual.", "calm, nautical", "quiet", "trade"),
   ],
 
-  // ---- 11. 24 LIVED-IN "GOVERNOR" LINES (exact indices [0..23] + {GOV_A}/{GOV_B} preserved!) ----
+  // ---- 11. 24 "GOVERNOR" LINES (exact indices [0..23] + {GOV_A}/{GOV_B} preserved; shared-role safe) ----
   governor_lines: [
-    E("solo_outperforms_travellers", "Merchant", "Governor Praise", "Trust me, sailor talk doesn't lie. One smart Governor {GOV_A} turned a bigger profit here than ten shouting senates combined!", "fast, shrewd, enthusiastic", "happy", "site"),
-    E("solo_outperforms_tide", "Caretaker", "Governor Praise", "Whole committees spend winter arguing over one chipped tile. Governor {GOV_A} quietly swept the whole harbor into order.", "soft, tidy, faintly smug", "happy", "site"),
-    E("sleeping_gov_kilns", "Artisan", "Governor Sleeping", "Haven't caught Governor {GOV_A} peeking near the kiln all week. Just as well, my bricks cure cleaner when nobody hovers.", "prickly, exacting, wry", "quiet", "policies"),
-    E("all_asleep_blessing", "Caretaker", "All Governors Sleeping", "Every Governor shuttered up and went quiet. Funny, though, not a single stray leaf left in the market and the bread still arrives.", "gentle, tidy, wondering", "quiet", "policies"),
-    E("contested_citadel_gate", "Guard", "Gate Dispute", "Turned two bread carts back for Governor {GOV_A}. Governor {GOV_B} slipped wagons under the arch first. Not my circus.", "gruff, clipped, amused", "worried", "signals"),
-    E("twenty_govs_crane", "Porter", "Crowded Harbor", "Twenty Governors screaming for one wharf crane! One more clay cart on this bridge and I'm dumping it straight in the drink.", "sweaty, loud, fed-up funny", "worried", "trade"),
-    E("luxury_shortage_wine", "Patrician", "Wine Shortage", "Marble villas on every hill and not one drop of respectable wine! Does Governor {GOV_A} imagine we toast with rainwater?", "snobbish, silky, outraged", "worried", "trade"),
-    E("wonder_mansion_rise", "Citizen", "House Rising", "My grandpa pulled weeds right where that Grand Mansion stands! Pretty wild what Governor {GOV_A} managed down our old block.", "warm, proud, neighborly", "happy", "site"),
-    E("gov_charter_ink", "Courier", "Standing Charters", "Half my inkwells went dry! Since Governor {GOV_A} pinned those standing charters, carts move before I even lace my boots!", "breathless, brisk, amazed", "steady", "policies"),
-    E("gov_sleeping_bread", "Porter", "Governor Sleeping", "No new stamp from Governor {GOV_A} since Tuesday, yet the baker still heaps hot loaves on my shoulders at dawn. Works for me.", "blunt, wry, easy", "quiet", "policies"),
-    E("gov_rival_timber", "Merchant", "Rival Bid", "Governor {GOV_A} bid decent coin on cedar, then Governor {GOV_B} doubled it before the wax cooled! Glorious day to sell lumber!", "fast-talking, gleeful, sly", "happy", "signals"),
-    E("gov_joint_bridge", "Citizen", "Shared Bridge", "Folks swear Governor {GOV_A} laid the west stones and Governor {GOV_B} paid for the arches. Nice seeing rivals agree on mortar!", "warm, chatty, wry", "happy", "signals"),
-    E("gov_sleeping_lamps", "Caretaker", "Governor Sleeping", "Shutters stay drawn over at Governor {GOV_A}'s hall, yet every oil wick down to the quay still trims right on cue.", "hushed, fussy, pleased", "quiet", "policies"),
-    E("gov_furniture_wait", "Patrician", "Furniture Shortage", "Governor {GOV_A} swore cedar chairs would arrive before noon. My poor guests are eyeing wine crates like proper stools.", "refined, horrified, dry wit", "worried", "policies"),
-    E("gov_harbor_boom", "Sea Captain", "Port Boom", "Oi, tell Governor {GOV_A} we need two more berths by summer! Ships bob outside the lighthouse cursing the wait.", "salty, booming, bluff", "happy", "trade"),
-    E("gov_gate_rumor", "Guard", "Gate Dispute", "North gate word: Governor {GOV_B} questioned a toll seal from Governor {GOV_A}. Both acted awfully polite beside the spears.", "gruff, deadpan, veteran", "steady", "signals"),
-    E("gov_bakery_trust", "Artisan", "Standing Charters", "Credit where due, Governor {GOV_A} pinned down one clean oven schedule. Stopped three millers from wrecking my crust timing.", "exacting, blunt, pleased", "happy", "policies"),
-    E("gov_granary_winter", "Farmer", "Full Granary", "Before Governor {GOV_A} raised that granary, one mean storm drowned half our wheat. Now I sleep clean through October gales.", "earthy, grateful, sturdy", "happy", "site"),
-    E("gov_quiet_council", "Senator", "Governor Sleeping", "I strolled past Governor {GOV_A}'s portico after a marvelous lunch. Dead silence inside, yet somehow the treasury grew plumper.", "pompous, airy, puzzled", "quiet", "site"),
-    E("gov_rival_wine", "Merchant", "Rival Trade", "Between us, wine from Governor {GOV_A} beats the southern cask twice over. Tell Governor {GOV_B} and I'll deny every word!", "fast, sly, friendly", "happy", "trade"),
-    E("gov_villa_climb", "Citizen", "House Rising", "Remember the soggy huts along the canal? Governor {GOV_A} turned that muddy bend into bright white villas!", "warm, excited, proud", "happy", "site"),
-    E("gov_crowded_forum", "Courier", "Crowded Forum", "Three seals from Governor {GOV_A}! Two gripes from Governor {GOV_B}! One pouch! Gotta bolt before my legs forget how!", "breathless, clipped, wry", "steady", "signals"),
-    E("gov_alone_steady", "Patrician", "Solo Master", "Critics sniffed that one Governor could not manage every kiln and quay alone. Rather quiet along the portico now, wouldn't you say?", "snobbish, silky, smug", "happy", "site"),
-    E("gov_dusk_peace", "Citizen", "Dusk Watch", "Ovens cooling, kids heading indoors, and Governor {GOV_A} kept another smooth day from the hilltop down to the quay.", "warm, gentle, content", "happy", "site"),
+    E("solo_outperforms_travellers", "Merchant", "Governor Praise", "I've sold more here under Governor {GOV_A} than I ever did upriver.", "businesslike, satisfied", "happy", "site"),
+    E("solo_outperforms_tide", "Caretaker", "Governor Praise", "Governor {GOV_A} had the harbor road cleaned up. It was overdue.", "plain, satisfied", "happy", "site"),
+    E("sleeping_gov_kilns", "Artisan", "Governor Sleeping", "No word from Governor {GOV_A} all week. We're just filling the usual orders.", "matter-of-fact", "quiet", "policies"),
+    E("all_asleep_blessing", "Caretaker", "All Governors Sleeping", "All the Governors have gone quiet, but the market opened on time this morning.", "quiet, matter-of-fact", "quiet", "policies"),
+    E("contested_citadel_gate", "Guard", "Gate Dispute", "Governor {GOV_A} and Governor {GOV_B} are arguing over the gate. Two carts got turned back.", "flat, weary", "worried", "signals"),
+    E("twenty_govs_crane", "Porter", "Crowded Harbor", "Every house in town wants the same wharf crane this morning. The bridge is backed up.", "tired, blunt", "worried", "trade"),
+    E("luxury_shortage_wine", "Patrician", "Wine Shortage", "I've sent to Governor {GOV_A}'s district for wine twice now. Still none.", "mildly annoyed, plain", "worried", "trade"),
+    E("wonder_mansion_rise", "Citizen", "House Rising", "My son laid the floors in the Grand Mansion for Governor {GOV_A}.", "plain, proud", "happy", "site"),
+    E("gov_charter_ink", "Courier", "Standing Charters", "Governor {GOV_A} set up standing charters. The carts leave on time without anyone asking.", "easy, matter-of-fact", "steady", "policies"),
+    E("gov_sleeping_bread", "Porter", "Governor Sleeping", "No new orders from Governor {GOV_A} since Tuesday. We're still moving bread every morning.", "matter-of-fact", "quiet", "policies"),
+    E("gov_rival_timber", "Merchant", "Rival Bid", "Governor {GOV_A} made an offer on the timber, then Governor {GOV_B} bid more.", "businesslike, even", "happy", "signals"),
+    E("gov_joint_bridge", "Citizen", "Shared Bridge", "Governor {GOV_A} supplied the stone for the bridge. Governor {GOV_B} paid our wages.", "plain, casual", "happy", "signals"),
+    E("gov_sleeping_lamps", "Caretaker", "Governor Sleeping", "Governor {GOV_A}'s hall has been dark all week, yet the street lamps still get lit.", "quiet, plain", "quiet", "policies"),
+    E("gov_furniture_wait", "Patrician", "Furniture Shortage", "The joiner's finishing Governor {GOV_A}'s order before he starts on our chairs.", "resigned, plain", "worried", "policies"),
+    E("gov_harbor_boom", "Sea Captain", "Port Boom", "We've been waiting on a berth all day. Governor {GOV_A} needs to build another dock.", "plain, impatient", "happy", "trade"),
+    E("gov_gate_rumor", "Guard", "Gate Dispute", "Governor {GOV_B}'s men won't accept a pass signed by Governor {GOV_A}. Carts are backed up.", "flat, matter-of-fact", "steady", "signals"),
+    E("gov_bakery_trust", "Artisan", "Standing Charters", "Governor {GOV_A} put the bakery on a fixed schedule. The bread's been on time ever since.", "plain, satisfied", "happy", "policies"),
+    E("gov_granary_winter", "Farmer", "Full Granary", "We lost a lot of wheat to the rain before Governor {GOV_A} built the new granary.", "plain, grounded", "happy", "site"),
+    E("gov_quiet_council", "Senator", "Governor Sleeping", "I went to see Governor {GOV_A} this morning. Nobody answered the door.", "even, dry", "quiet", "site"),
+    E("gov_rival_wine", "Merchant", "Rival Trade", "I buy my wine from Governor {GOV_A}. Governor {GOV_B} sells it cheaper, but it's not as good.", "plain, conversational", "happy", "trade"),
+    E("gov_villa_climb", "Citizen", "House Rising", "Governor {GOV_A} cleared the old huts by the canal and built proper villas there.", "plain, conversational", "happy", "site"),
+    E("gov_crowded_forum", "Courier", "Crowded Forum", "Three letters from Governor {GOV_A} and two from Governor {GOV_B}. They're all marked urgent.", "brisk, dry", "steady", "signals"),
+    E("gov_alone_steady", "Patrician", "Solo Master", "People said one Governor couldn't run the whole town. It seems to be working so far.", "even, understated", "happy", "site"),
+    E("gov_dusk_peace", "Citizen", "Dusk Watch", "Governor {GOV_A} keeps the gate open late enough for me to walk home after work.", "relaxed, plain", "happy", "site"),
   ],
 
-  // ---- 12. 6 MONUMENT SPECIALIST WALKERS + CHARIOTEER (unmistakable Roman archetypes!) ----
+  // ---- 12. 6 MONUMENT SPECIALIST WALKERS + CHARIOTEER ----
   spec_priest: [
-    E("spec_priest_0", "Priest", "Marble Temple", "Easy, friend, step clear of that pigeon's shadow. Two crossed left since dawn, and Fortuna notices careless sandals.", "serene, gently cryptic, superstitious", "happy", "site"),
-    E("spec_priest_1", "Priest", "Marble Temple", "Feel the breeze turning off the salt marsh? Good omen for quiet voyages, provided nobody spills grain before dusk.", "calm, mystical, warm", "steady", "site"),
+    E("spec_priest_0", "Priest", "Marble Temple", "We have a ceremony at noon, and I still need to set out the incense.", "calm, plain", "happy", "site"),
+    E("spec_priest_1", "Priest", "Marble Temple", "I've been taking offerings all morning. Most people are asking for good weather.", "calm, plain", "steady", "site"),
   ],
   spec_actor: [
-    E("spec_actor_0", "Actor", "Roman Theatre", "Hold there, traveler! Oh, the sunlight strikes your brow just like a doomed prince! Give me a tragic sigh, I am rehearsing!", "flamboyant, theatrical, delighted", "happy", "site"),
-    E("spec_actor_1", "Actor", "Roman Theatre", "Just wandering this tiny stage of a town hunting for a worthy dramatic entrance! Alas, my wooden tragic mask vanished again!", "melodramatic, breezy, witty", "happy", "site"),
+    E("spec_actor_0", "Actor", "Roman Theatre", "We open tonight and I still don't know the second act.", "natural, slightly nervous", "happy", "site"),
+    E("spec_actor_1", "Actor", "Roman Theatre", "I play both brothers. There's barely time to change masks.", "dry, conversational", "happy", "site"),
   ],
   spec_gladiator: [
-    E("spec_gladiator_0", "Gladiator", "Colosseum", "Yeah, stare at the shoulder scar, earned it fair. Just need cold water before I strap on forty pounds of bronze and hear them roar.", "cocky, blunt, swaggering", "steady", "site"),
-    E("spec_gladiator_1", "Gladiator", "Colosseum", "Mornings off the sand bore me stiff. Wake me when the gate lifts and ten thousand folks remember my name.", "bold, proud, arena-star", "happy", "site"),
+    E("spec_gladiator_0", "Gladiator", "Colosseum", "I'm having the strap on my shield replaced before the next bout.", "flat, practical", "steady", "site"),
+    E("spec_gladiator_1", "Gladiator", "Colosseum", "My shoulder's still sore from the last fight. Only doing light practice today.", "flat, matter-of-fact", "happy", "site"),
   ],
   spec_bath_attendant: [
-    E("spec_bath_attendant_0", "Bath Attendant", "Imperial Baths", "Oh honey, if these damp walls could talk! Half the council just wept into my lavender towels over a missing wine shipment.", "gossipy, sharp-tongued, sly", "happy", "signals"),
-    E("spec_bath_attendant_1", "Bath Attendant", "Imperial Baths", "Eighty soggy patrician towels wrung out before noon! One more senator dumps his in the turquoise pool and I spill his secrets!", "exasperated, spicy, funny", "happy", "site"),
+    E("spec_bath_attendant_0", "Bath Attendant", "Imperial Baths", "The baths are full and we're running out of clean towels.", "busy, plain", "happy", "signals"),
+    E("spec_bath_attendant_1", "Bath Attendant", "Imperial Baths", "I've been feeding the furnace since dawn. The hot room takes hours to warm up.", "tired, plain", "happy", "site"),
   ],
   spec_senator: [
-    E("spec_senator_0", "Senator", "Palatine Forum", "Do walk along slowly with me. I slipped out of a dreadfully dull drainage committee. My portico gets divine light before lunch.", "pompous, lazy, dryly aristocratic", "happy", "site"),
-    E("spec_senator_1", "Senator", "Palatine Forum", "Oh, exhausting morning, truly. I nodded twice during the culvert vote and now I simply must recover over figs and watered Falernian.", "self-important, languid, wry", "steady", "policies"),
+    E("spec_senator_0", "Senator", "Palatine Forum", "The drainage committee met all morning. We're meeting again tomorrow.", "dry, even", "happy", "site"),
+    E("spec_senator_1", "Senator", "Palatine Forum", "We vote on the new road this afternoon. I haven't read the proposal yet.", "dry, understated", "steady", "policies"),
   ],
   spec_sea_captain: [
-    E("spec_sea_captain_0", "Sea Captain", "Grand Port", "Steady on the stones, landlubber! Beat a howling gale past the lighthouse just to pay dock duties for wine that tastes like bilge!", "salty, boastful, weathered", "happy", "trade"),
-    E("spec_sea_captain_1", "Sea Captain", "Grand Port", "Seen waves taller than your forum roof, lad. Nice stone quay here, mind, though the customs clerk robs fiercer than pirates!", "bluff, nautical, gruff charm", "happy", "trade"),
+    E("spec_sea_captain_0", "Sea Captain", "Grand Port", "We docked this morning. I can't unload until the customs clerk gets here.", "plain, impatient", "happy", "trade"),
+    E("spec_sea_captain_1", "Sea Captain", "Grand Port", "I've hired two more oarsmen for the return voyage. We sail when the wind changes.", "weathered, plain", "happy", "trade"),
   ],
   spec_charioteer: [
-    E("spec_charioteer_0", "Charioteer", "Hippodrome", "Stand clear, my knees still hum! Hugged the obelisk turn so tight my outside wheel kissed air and the stands went wild!", "electric, cocky, bright", "happy", "site"),
-    E("spec_charioteer_1", "Charioteer", "Hippodrome", "Spot a lucky blue silk ribbon? Four bays champing down the straight and I don't race without my charm. Crowd loves a winner!", "daring, swaggering, eager", "happy", "site"),
+    E("spec_charioteer_0", "Charioteer", "Hippodrome", "Checking the wheel hubs before the afternoon heat. The obelisk turn is rough on axles.", "focused, practical", "happy", "site"),
+    E("spec_charioteer_1", "Charioteer", "Hippodrome", "One of my horses is lame. I need to find another before the race.", "concerned, plain", "happy", "site"),
   ],
 
-  // ---- 13. ORDER-OF-MAGNITUDE WONDERS (Owner Final Ladder: 1K -> 10B) ----
+  // ---- 13. ORDER-OF-MAGNITUDE WONDERS (shared-role safe) ----
   wonders: {
-    bridgeheadArch: E("wonder_arch", "Citizen", "Wonder: Triumphal Arch", "Oh, look at that shiny new arch! Makes our tiny little lane feel like a proper town worth boasting about, doesn't it?", "warm, delighted, proud", "happy", "site"),
-    monumentTemple: E("wonder_temple", "Citizen", "Wonder: Marble Temple", "Walked past the Marble Temple this morning and even the grouchiest stonemasons were smiling up at those columns.", "bright, neighborly, pleased", "happy", "site"),
-    monumentTheatre: E("wonder_theatre", "Citizen", "Wonder: Roman Theatre", "Grabbing a shady seat at the theatre early! Finally some decent entertainment around here before sunset.", "joyful, warm, playful", "happy", "site"),
-    wonderImperialBaths: E("wonder_baths", "Patrician", "Wonder: Imperial Baths", "Ah, just left the Imperial Baths. Splendid steam, spotless gardens, and the absolute juiciest rumors in town.", "refined, smug, gossipy", "happy", "site"),
-    wonderColosseum: E("wonder_colosseum", "Guard", "Wonder: Colosseum", "Roar from the Colosseum rattles my helmet three blocks off. Fine spectacle, sure, still glad I watch the quiet outer gate.", "gruff, clipped, wry", "happy", "site"),
-    wonderPalatineForum: E("wonder_forum", "Patrician", "Wonder: Palatine Forum", "Do admire the Palatine Forum steps. Almost makes one forget how dreadfully muddy this hillside looked twenty years ago.", "stately, aristocratic, fond", "happy", "site"),
-    wonderGrandPortus: E("wonder_grand_port", "Merchant", "Wonder: Grand Port", "Masts crammed edge to edge down at the Grand Port! Prices spin faster than gulls over fish guts, best season of my life!", "fast, gleeful, shrewd", "happy", "trade"),
-    wonderCircusMaximus: E("wonder_hippodrome", "Merchant", "Wonder: Hippodrome", "Hippodrome race day drags half the coast straight to my stall! Honey cakes and blue ribbons sell out by noon!", "energetic, opportunistic, joyful", "happy", "site"),
+    bridgeheadArch: E("wonder_arch", "Citizen", "Wonder: Triumphal Arch", "The Triumphal Arch is finished. The carts have to go through one at a time.", "plain, conversational", "happy", "site"),
+    monumentTemple: E("wonder_temple", "Citizen", "Wonder: Marble Temple", "I helped set the last column at the Marble Temple.", "plain, proud", "happy", "site"),
+    monumentTheatre: E("wonder_theatre", "Citizen", "Wonder: Roman Theatre", "There's a play on at the Roman Theatre tonight. I'll go if I finish early.", "plain, conversational", "happy", "site"),
+    wonderImperialBaths: E("wonder_baths", "Patrician", "Wonder: Imperial Baths", "I'm going to the Imperial Baths later. It's less crowded in the evening.", "relaxed, plain", "happy", "site"),
+    wonderColosseum: E("wonder_colosseum", "Guard", "Wonder: Colosseum", "There are games on at the Colosseum today. Half the shops have shut early.", "matter-of-fact", "happy", "site"),
+    wonderPalatineForum: E("wonder_forum", "Patrician", "Wonder: Palatine Forum", "I have to stop at the Palatine Forum today. The clerks there take all morning.", "even, resigned", "happy", "site"),
+    wonderGrandPortus: E("wonder_grand_port", "Merchant", "Wonder: Grand Port", "There's a line of ships waiting to get into the Grand Port this morning.", "businesslike, plain", "happy", "trade"),
+    wonderCircusMaximus: E("wonder_hippodrome", "Merchant", "Wonder: Hippodrome", "It's race day at the Hippodrome. You won't get a wagon through until it's over.", "plain, conversational", "happy", "site"),
   },
 
   // ---- 14. SHIP CLASSES (4) ----
   ship_fishing: [
-    E("ship_fishing_0", "Fishing Boat", "Local Catch", "Decent haul past the breakwater, landlubber! Gulls tried robbing my finest mackerel, nearly lost a thumb swatting them off.", "salty, breezy, hearty", "happy", "trade"),
-    E("ship_fishing_1", "Fishing Boat", "Local Catch", "Fog rolled thick as porridge off the cape, bless that lighthouse flame. Tucked in clean without scraping a single plank.", "weathered, relieved, warm", "happy", "site"),
-    E("ship_fishing_2", "Fishing Boat", "Local Catch", "Nets hanging dry and baskets brimming. Time to tie off, hunt a hot bowl, and hear who got caught brawling at the quay.", "easygoing, salty, cheerful", "steady", "site"),
+    E("ship_fishing_0", "Fishing Boat", "Local Catch", "Most of the fish were just beyond the breakwater today.", "plain, pleased", "happy", "trade"),
+    E("ship_fishing_1", "Fishing Boat", "Local Catch", "There was fog off the cape this morning. We got a late start.", "plain, unhurried", "happy", "site"),
+    E("ship_fishing_2", "Fishing Boat", "Local Catch", "I've got a tear in the net to mend before we go out again.", "tired, matter-of-fact", "steady", "site"),
   ],
   ship_grain: [
-    E("ship_grain_0", "Grain Ship", "Grain Cargo", "Belly packed heavy with river wheat, bound straight for the granary quay. Tide's steady and nobody eats without us.", "steady, weathered, proud", "steady", "trade"),
-    E("ship_grain_1", "Grain Ship", "Grain Cargo", "Deep draft today, nearly kissed the mudbar coming in. Bakers snatch wheat faster than the harbor crane swings a sling.", "brisk, salty, earnest", "steady", "trade"),
-    E("ship_grain_2", "Grain Ship", "Grain Cargo", "Tarred the canvas tight so river spray stays out. Dropping at pier two per the manifest, then I sleep till Tuesday.", "calm, practical, salty", "steady", "policies"),
+    E("ship_grain_0", "Grain Ship", "Grain Cargo", "We're carrying wheat for the granary. It's a full load this time.", "steady, plain", "steady", "trade"),
+    E("ship_grain_1", "Grain Ship", "Grain Cargo", "With this much grain aboard, we need high tide to cross the sandbar.", "steady, careful", "steady", "trade"),
+    E("ship_grain_2", "Grain Ship", "Grain Cargo", "The grain's stayed dry the whole way. That's most of the job.", "steady, matter-of-fact", "steady", "policies"),
   ],
   ship_trade: [
-    E("ship_trade_0", "Trade Ship", "Trade Cargo", "Wine, linen, and stamped jars stowed dry below! Tell the rich hillside folks good silk costs extra when the south wind stalls.", "shrewd, nautical, boastful", "steady", "trade"),
-    E("ship_trade_1", "Trade Ship", "Trade Cargo", "Wake those crane hands up! Hot sun ruins sweet vintage fast while harbor clerks fumble with my landing stamps.", "brisk, salty, impatient", "steady", "trade"),
-    E("ship_trade_2", "Trade Ship", "Trade Cargo", "Every port down the coast begs for bricks bearing your town mark. Smart sailing pays twice when the cargo sells itself.", "confident, shrewd, friendly", "happy", "site"),
+    E("ship_trade_0", "Trade Ship", "Trade Cargo", "We've got wine and cloth below deck, and buyers lined up for both.", "businesslike, plain", "steady", "trade"),
+    E("ship_trade_1", "Trade Ship", "Trade Cargo", "I counted the jars twice. We're one short.", "concerned, dry", "steady", "trade"),
+    E("ship_trade_2", "Trade Ship", "Trade Cargo", "Your bricks sell well down the coast. We'll take another load back with us.", "businesslike, pleased", "happy", "site"),
   ],
   ship_flagship: [
-    E("ship_flagship_0", "Imperial Flagship", "Flagship", "Half the captains down south squinted through spray swearing no river port grew this grand. Wait till they see your stone moles.", "booming, salt-worn, proud", "happy", "site"),
-    E("ship_flagship_1", "Imperial Flagship", "Flagship", "Gold trim and crimson canvas catching the gale! Still chuckle recalling when this bay held two leaky rowboats.", "grand, salty, pleased", "happy", "site"),
-    E("ship_flagship_2", "Imperial Flagship", "Flagship", "Three coastal forts dipped their pennants as we blew past. Nothing beats pulling in with a stiff tide and fat coffers.", "stately, boastful, warm", "happy", "policies"),
+    E("ship_flagship_0", "Imperial Flagship", "Flagship", "We carry gold for the treasury. There's a guard on every hatch.", "formal, matter-of-fact", "happy", "site"),
+    E("ship_flagship_1", "Imperial Flagship", "Flagship", "It takes sixty men to sail this ship, and I'm four short.", "formal, dry", "happy", "site"),
+    E("ship_flagship_2", "Imperial Flagship", "Flagship", "Three more ports to visit after this one, then we head home.", "composed, unhurried", "happy", "policies"),
   ],
 
-  // ---- 15. ROAD VEHICLES (5) ----
+  // ---- 15. ROAD VEHICLES (5; cargo stays unnamed because the card subtitle shows it) ----
   veh_handcart: [
-    E("veh_handcart_0", "Handcart", "Small Delivery", "Mind the squeaky wheel, neighbor! Tiny cart shoots straight down narrow alleys no lumbering ox wagon dreams of squeezing into.", "nimble, cheeky, brisk", "steady", "trade"),
-    E("veh_handcart_1", "Handcart", "Small Delivery", "Just one basket bound for the warehouse. Quick step, dry cobbles, zero bruised elbows today.", "lighthearted, hurried, easy", "steady", "trade"),
+    E("veh_handcart_0", "Handcart", "Small Delivery", "The big wagons don't fit down these lanes, so I get the small deliveries.", "plain, brisk", "steady", "trade"),
+    E("veh_handcart_1", "Handcart", "Small Delivery", "I greased that wheel yesterday. It's squeaking again.", "dry, plain", "steady", "trade"),
   ],
   veh_ox_cart: [
-    E("veh_ox_cart_0", "Ox Cart", "Draft Haul", "Don't rush us, friend, old Barnaby hates sudden shouting. Knows every stone up to the granary better than the night watch.", "earthy, slow, warm", "steady", "trade"),
-    E("veh_ox_cart_1", "Ox Cart", "Draft Haul", "Stacked high with honest kiln brick on oak planks. Give the horns room on the incline, we don't stop on a copper.", "blunt, rustic, sturdy", "steady", "trade"),
+    E("veh_ox_cart_0", "Ox Cart", "Draft Haul", "I stop at the trough here to water the oxen.", "unhurried, plain", "steady", "trade"),
+    E("veh_ox_cart_1", "Ox Cart", "Draft Haul", "Best to let the oxen take the hill at their own pace.", "calm, plain", "steady", "trade"),
   ],
   veh_wagon: [
-    E("veh_wagon_0", "Wagon", "Freight Haul", "Covered wagon straight for the warehouse. Keeps storm drips off the cloth and street grit off the bakery sacks.", "steady, gruff, practical", "steady", "trade"),
-    E("veh_wagon_1", "Wagon", "Freight Haul", "Bless whoever laid flat paving along this stretch. Saved me a fortune in cracked rims and foul cursing.", "dry, satisfied, weathered", "steady", "trade"),
+    E("veh_wagon_0", "Wagon", "Freight Haul", "I had to tie the load down again after that last bend.", "practical, plain", "steady", "trade"),
+    E("veh_wagon_1", "Wagon", "Freight Haul", "The road's better since they paved it. I used to break a wheel every month.", "dry, practical", "steady", "trade"),
   ],
   veh_convoy: [
-    E("veh_convoy_0", "Trade Convoy", "Linked Convoy", "Two linked wagons rolling under one crisp seal! Double the haul, half the time wasted arguing at the gate.", "fast, brisk, shrewd", "happy", "trade"),
-    E("veh_convoy_1", "Trade Convoy", "Linked Convoy", "Moving freight district to district before dusk shuts the yards. Tight schedule, clean coin.", "upbeat, clipped, businesslike", "happy", "trade"),
+    E("veh_convoy_0", "Trade Convoy", "Linked Convoy", "I'm pulling two wagons, so I need a bit of room at the corners.", "practical, plain", "happy", "trade"),
+    E("veh_convoy_1", "Trade Convoy", "Linked Convoy", "We left late and we're due in before dark. We won't be stopping.", "brisk, steady", "happy", "trade"),
   ],
   veh_caravan: [
-    E("veh_caravan_0", "Imperial Caravan", "Flagship Convoy", "Step lively along the curb! Four bays and crimson pennants hauling prime cargo straight down the main avenue!", "proud, booming, grand", "happy", "trade"),
-    E("veh_caravan_1", "Imperial Caravan", "Flagship Convoy", "Long dusty haul off the ridge roads, glad to hit smooth paving at last. Feels like rolling right into a capital.", "weathered, vibrant, warm", "happy", "trade"),
+    E("veh_caravan_0", "Imperial Caravan", "Flagship Convoy", "This is the biggest load we've brought in this year. It'll take all day to unload.", "matter-of-fact", "happy", "trade"),
+    E("veh_caravan_1", "Imperial Caravan", "Flagship Convoy", "We changed horses at the last stop. We should be there by noon.", "steady, plain", "happy", "trade"),
   ],
 } as const;
 

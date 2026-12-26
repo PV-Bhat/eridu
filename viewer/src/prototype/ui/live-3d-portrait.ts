@@ -11,6 +11,7 @@
 import {
   ACESFilmicToneMapping,
   Box3,
+  type BufferGeometry,
   CylinderGeometry,
   DirectionalLight,
   DoubleSide,
@@ -184,6 +185,45 @@ function buildShipGroup(classId: ShipClassId): { root: Group; dispose: () => voi
   };
 }
 
+/** Every key that `normalizePortraitKey` can return: each walker, cart and ship that a visitor can click. */
+export const PORTRAIT_KEYS: readonly string[] = [
+  ...["citizen", "porter", "patrician", "merchant", "guard", "courier", "artisan", "farmer", "caretaker"].map((r) => `walker:${r}`),
+  ...["priest", "actor", "gladiator", "bath_attendant", "senator", "sea_captain"].map((r) => `walker:${r}`),
+  ...["handcart", "ox_cart", "wagon", "convoy", "caravan", "chariot"].map((v) => `vehicle:${v}`),
+  ...["fishing_boat", "grain_ship", "wine_galley", "imperial_flagship"].map((s) => `ship:${s}`),
+];
+
+/**
+ * Built meshes of walkers and carts, one per key, kept for the life of the page. A second portrait of a role (after a
+ * theme change, or a cleared cache) never builds its model again. The materials are shared too.
+ */
+const subjectGeometry = new Map<string, readonly BufferGeometry[]>();
+let sharedMaterials: { walker: MeshStandardMaterial; body: MeshStandardMaterial; metal: MeshStandardMaterial } | null = null;
+function materials() {
+  return (sharedMaterials ??= {
+    walker: new MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.06, side: DoubleSide }),
+    body: new MeshStandardMaterial({ vertexColors: true, roughness: 0.80, metalness: 0.05, side: DoubleSide }),
+    metal: new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.62, side: DoubleSide }),
+  });
+}
+
+/** The cached model of a walker or cart key. Ships keep their own materials and are built for each portrait. */
+export function portraitGeometry(key: string): readonly BufferGeometry[] {
+  let geos = subjectGeometry.get(key);
+  if (geos) return geos;
+  if (key.startsWith("vehicle:")) {
+    const sub = key.slice(8);
+    const convoy = sub === "chariot"
+      ? buildRomanChariot()
+      : buildClassicRomanConvoy(sub === "caravan" ? 9 : sub === "convoy" ? 7 : sub === "wagon" ? 5 : sub === "ox_cart" ? 3 : 1);
+    geos = [convoy.body, convoy.metal];
+  } else {
+    geos = [buildWalkerPortraitGeometry(key.slice(7))];
+  }
+  subjectGeometry.set(key, geos);
+  return geos;
+}
+
 function buildPortraitSubject(key: string): { root: Group; yaw: number; elev: number; focusTop: boolean; dispose: () => void } {
   if (key.startsWith("ship:")) {
     const classId = key.slice(5) as ShipClassId;
@@ -191,55 +231,26 @@ function buildPortraitSubject(key: string): { root: Group; yaw: number; elev: nu
     return { root: ship.root, yaw: 0.62, elev: 0.24, focusTop: false, dispose: ship.dispose };
   }
 
+  const root = new Group();
+  const mats = materials();
   if (key.startsWith("vehicle:")) {
-    const sub = key.slice(8);
-    const convoy = sub === "chariot"
-      ? buildRomanChariot()
-      : buildClassicRomanConvoy(
-          sub === "caravan" ? 9 : sub === "convoy" ? 7 : sub === "wagon" ? 5 : sub === "ox_cart" ? 3 : 1,
-        );
-    const root = new Group();
-    const bodyMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.80, metalness: 0.05, side: DoubleSide });
-    const metalMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.62, side: DoubleSide });
-    root.add(new Mesh(convoy.body, bodyMat));
-    root.add(new Mesh(convoy.metal, metalMat));
-    return {
-      root,
-      yaw: 0.88,
-      elev: 0.24,
-      focusTop: false,
-      dispose: () => {
-        convoy.body.dispose();
-        convoy.metal.dispose();
-        bodyMat.dispose();
-        metalMat.dispose();
-      },
-    };
+    const [body, metal] = portraitGeometry(key) as [BufferGeometry, BufferGeometry];
+    root.add(new Mesh(body, mats.body), new Mesh(metal, mats.metal));
+    return { root, yaw: 0.88, elev: 0.24, focusTop: false, dispose: () => {} };
   }
 
   // Walker / Monument Specialist directly from `street-life.ts`
-  const roleName = key.slice(7);
-  const geo = buildWalkerPortraitGeometry(roleName);
-  const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.06, side: DoubleSide });
-  const root = new Group();
-  root.add(new Mesh(geo, mat));
-  const isMounted = roleName === "courier";
+  root.add(new Mesh(portraitGeometry(key)[0]!, mats.walker));
+  const isMounted = key === "walker:courier";
   return {
     root,
     yaw: isMounted ? 0.78 : 0.46,
     elev: isMounted ? 0.18 : 0.14,
     focusTop: !isMounted,
-    dispose: () => {
-      geo.dispose();
-      mat.dispose();
-    },
+    dispose: () => {},
   };
 }
 
-/**
- * Render and cache a crisp 224×224 PNG studio portrait of the actual 3D model
- * for `role`. Returns `null` when WebGL is unavailable (SSR / Node tests).
- */
 function ensureRendererSize(renderer: WebGLRenderer, width: number, height: number): void {
   if (rendererW === width && rendererH === height) return;
   renderer.setSize(width, height, false);
@@ -247,8 +258,45 @@ function ensureRendererSize(renderer: WebGLRenderer, width: number, height: numb
   rendererH = height;
 }
 
+/** One lit studio for every walker, cart and ship. Only the subject changes between portraits. */
+let studio: Scene | null = null;
+function portraitStudio(): Scene {
+  if (studio) return studio;
+  studio = new Scene();
+  studio.add(new HemisphereLight(0xfff8eb, 0x9b8c76, 1.42));
+  const keyLight = new DirectionalLight(0xfff0d4, 2.45);
+  keyLight.position.set(3.2, 4.8, 3.8);
+  const rimLight = new DirectionalLight(0xd9e6f6, 1.0);
+  rimLight.position.set(-3.4, 2.6, -2.8);
+  studio.add(keyLight, rimLight);
+  return studio;
+}
+
+/** Decoded copies of the finished portraits, so an `<img>` paints them on its first frame. */
+const decoded = new Map<string, HTMLImageElement>();
+function predecode(url: string): void {
+  if (decoded.has(url) || typeof Image === "undefined") return;
+  const img = new Image();
+  img.src = url;
+  decoded.set(url, img);
+  img.decode?.().catch(() => decoded.delete(url));
+}
+
+/** The finished portrait of a walker, cart or ship: a picture, null without WebGL, or undefined before its first render. */
+export function peekLive3DPortrait(role: string): string | null | undefined {
+  const cacheKey = `v2:${normalizePortraitKey(role)}`;
+  return cache.has(cacheKey) ? (cache.get(cacheKey) ?? null) : undefined;
+}
+
+/**
+ * Render and cache a crisp 224×224 PNG studio portrait of the actual 3D model
+ * for `role`. Returns `null` when WebGL is unavailable (SSR / Node tests).
+ */
 export function renderLive3DPortrait(role: string): string | null {
-  const key = normalizePortraitKey(role);
+  return renderPortraitKey(normalizePortraitKey(role));
+}
+
+function renderPortraitKey(key: string): string | null {
   const cacheKey = `v2:${key}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey) ?? null;
 
@@ -259,16 +307,7 @@ export function renderLive3DPortrait(role: string): string | null {
   }
   ensureRendererSize(renderer, PORTRAIT_SIZE, PORTRAIT_SIZE);
 
-  const scene = new Scene();
-  const hemi = new HemisphereLight(0xfff8eb, 0x9b8c76, 1.42);
-  scene.add(hemi);
-  const keyLight = new DirectionalLight(0xfff0d4, 2.45);
-  keyLight.position.set(3.2, 4.8, 3.8);
-  scene.add(keyLight);
-  const rimLight = new DirectionalLight(0xd9e6f6, 1.0);
-  rimLight.position.set(-3.4, 2.6, -2.8);
-  scene.add(rimLight);
-
+  const scene = portraitStudio();
   const subject = buildPortraitSubject(key);
   scene.add(subject.root);
 
@@ -302,22 +341,66 @@ export function renderLive3DPortrait(role: string): string | null {
     renderer.render(scene, camera);
     const url = renderer.domElement.toDataURL("image/png");
     cache.set(cacheKey, url);
+    predecode(url);
     return url;
   } catch {
     cache.set(cacheKey, null);
     return null;
   } finally {
+    scene.remove(subject.root);
     subject.dispose();
   }
 }
 
-export function clearLive3DPortraitCache(): void {
-  cache.clear();
+let prewarm: { cancel: () => void } | null = null;
+
+/**
+ * Renders the portrait of every walker, cart and ship in the quiet moments after Explore starts, one per idle slot, so
+ * the first click on any of them shows its picture at once. It reuses the one shared renderer and does nothing without
+ * WebGL. Calling it again while it runs, or after it finished, does nothing.
+ */
+export function scheduleLive3DPortraitPrewarm(startAfterMs = 5000): void {
+  if (prewarm || typeof window === "undefined" || typeof WebGLRenderingContext === "undefined") return;
+  const queue = PORTRAIT_KEYS.filter((k) => !cache.has(`v2:${k}`));
+  let timer = 0;
+  let idle = 0;
+  const later = (run: () => void) => {
+    if (typeof requestIdleCallback === "function") idle = requestIdleCallback(run, { timeout: 4000 });
+    else timer = window.setTimeout(run, 120);
+  };
+  const step = () => {
+    const key = queue.shift();
+    if (!key) return;
+    renderPortraitKey(key);
+    if (!sharedUnavailable) later(step);
+  };
+  timer = window.setTimeout(() => later(step), startAfterMs);
+  prewarm = {
+    cancel: () => {
+      clearTimeout(timer);
+      if (typeof cancelIdleCallback === "function") cancelIdleCallback(idle);
+      queue.length = 0;
+    },
+  };
 }
 
+export function clearLive3DPortraitCache(): void {
+  cache.clear();
+  decoded.clear();
+}
+
+/** Releases the one WebGL context of the portraits with everything kept for it. The next portrait starts over. */
 export function disposeLive3DPortraitRenderer(): void {
+  prewarm?.cancel();
+  prewarm = null;
+  for (const geos of subjectGeometry.values()) for (const g of geos) g.dispose();
+  subjectGeometry.clear();
+  if (sharedMaterials) for (const m of Object.values(sharedMaterials)) m.dispose();
+  sharedMaterials = null;
+  studio = null;
   if (sharedRenderer) {
     sharedRenderer.dispose();
+    sharedRenderer.forceContextLoss();
     sharedRenderer = null;
     rendererW = PORTRAIT_SIZE;
     rendererH = PORTRAIT_SIZE;

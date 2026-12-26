@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useMemo, useState } from "preact/hooks";
+import { monumentTrackPercent } from "../../monument-tiers";
 import type { ResearchDayFrame } from "../../types";
 import { formatArchivalTitle } from "../citizen-metrics";
 import { FolioFrame, formatQty, formatScore, plural, type FolioPage } from "../kit";
@@ -42,15 +43,6 @@ function readActiveTheme(): "light" | "dark" {
     document.documentElement.getAttribute("data-theme") ??
     document.querySelector(".obs-shell")?.getAttribute("data-theme");
   return attr === "dark" ? "dark" : "light";
-}
-
-function logTrackPercent(score: number): number {
-  const minLog = 3; // 1K = 10^3
-  const maxLog = 10; // 10B = 10^10
-  if (!Number.isFinite(score) || score <= 0) return 0;
-  const lv = Math.log10(Math.max(1, score));
-  if (lv <= minLog) return Math.max(0, (lv / minLog) * 4);
-  return Math.max(0, Math.min(100, ((lv - minLog) / (maxLog - minLog)) * 100));
 }
 
 function civicDisplayName(raw: string): string {
@@ -227,7 +219,7 @@ export function AchievementsPage({
     return s.size;
   }, [frame.castle.monumentsBuilt]);
 
-  const nowPct = logTrackPercent(score);
+  const nowPct = monumentTrackPercent(score);
 
   return (
     <FolioFrame

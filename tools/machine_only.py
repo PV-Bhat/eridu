@@ -1,26 +1,18 @@
 """Continue a finished game with no agents: only their programs act (the owner's question, 2026-11-26).
 
-    python tools/machine_only.py runs/astra-castle-01 [runs/...] --to 400
+    python tools/machine_only.py runs/astra-castle-01 [runs/...] --to 400 [--engine auto|rust|fast_sim|python] [--workers 3] [--checkpoint-secs 30]
 
 Reads the game's last state from its journal (read only, the game is never changed), adds trader waves for the new
-days exactly as an extension does (eridu/extend.py, extension 1), and plays each day with the engine's own day
-functions. Every awake agent answers with no change, as the Idle bot does, so policies, production, consumption and
-the close run as in a real game. No runner, journal, prompts or export: a 300-day continuation of a 5,000-building
-city takes under 2 minutes. Checked against the full runner with Idle bots: the same score on day 110 (1,847,748 for
-astra-castle-01).
-
-Prints the first day the score reaches each milestone (1k, 3k, 10k, 30k, ...) and writes the day-by-day score to
-<run>/machine_only.json. Stops early at a ceiling (growth under 0.1% a day for 10 days). A game can be continued
-only with the engine code that played it.
-
-    python tools/machine_only.py runs/a runs/b runs/c --to 400 --workers 3 --checkpoint-secs 30
+days exactly as an extension does (eridu/extend.py, extension 1), and plays each day via
+`tools.engines.act2_api.continue_days` (defaulting to `auto`, which selects the native Rust `rust-parity-v13`
+binary on `machines` runs and falls back safely to `fastsim-py-v11.1` and canonical `python-v11.1`), or with
+per-day checkpoint/resume when `--checkpoint-secs S > 0` is requested.
 
 --workers N continues N runs at once in separate processes (each city state lives in its own process and is freed
 when that run is done). --checkpoint-secs S saves the state and the scores so far to <run>/machine_only.ckpt.json at
-the first day boundary after every S seconds (time, not days: a 20-agent city takes ~20 s a day, a small one under
-1 s); a continuation that is killed (a timeout, a closed terminal) resumes from there on the next call with the same
---to, and the file is deleted when the run finishes. machine_only.json is written only when a run is complete, so
-its existence still means "done".
+the first day boundary after every S seconds; a continuation that is killed resumes from there on the next call with
+the same --to, and the file is deleted when the run finishes. machine_only.json is written atomically only when a run
+is complete, so its existence still means "done".
 """
 
 import argparse
@@ -35,10 +27,14 @@ from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from eridu import engine as E, extend as X  # noqa: E402
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from eridu import engine as E  # noqa: E402
+from eridu import extend as X  # noqa: E402
+from tools.engines.act2_api import continue_days  # noqa: E402
 
 MILESTONES = sorted([10 ** k for k in range(3, 13)] + [3 * 10 ** k for k in range(3, 12)])
+CHECKPOINT = "machine_only.ckpt.json"
 
 
 def last_state(run):
@@ -48,9 +44,6 @@ def last_state(run):
     if day != state["days"] or "today" in state:
         raise ValueError(f"{run}: the game is not finished (day {day} of {state['days']})")
     return state
-
-
-CHECKPOINT = "machine_only.ckpt.json"
 
 
 def _atomic_write(path, text):
@@ -78,38 +71,47 @@ def _load_checkpoint(run, to_days):
         return None
 
 
-def continue_alone(run, to_days, checkpoint_secs=0):
-    """{day: score} from the game's last day to `to_days` (or to the ceiling), with no agent changes.
-
-    With checkpoint_secs=S > 0 the state is saved to <run>/machine_only.ckpt.json at the first day boundary after
-    every S seconds, and a saved continuation of this run to the same `to_days` is resumed instead of starting over;
-    the file is removed at the end.
-    """
-    resumed = _load_checkpoint(run, to_days) if checkpoint_secs > 0 else None
-    if resumed:
-        state, series, flat = resumed
-    else:
-        state = last_state(run)
-        if to_days <= state["days"]:
-            raise ValueError(f"{run}: the game already has {state['days']} days")
-        X.apply(state, {"to_days": to_days, "at_day": state["day"], "traders": X.extra_traders(state, 1, to_days)})
-        series, flat = {state["day"]: E.score(state)}, 0
-    saved_at = time.monotonic()
-    while state["day"] < to_days and flat < 10:
-        opened = E.open_day(state)
-        state, _ = E.resolve_day(opened, {seat: {} for seat in opened["today"]["awake"]})
-        prev, series[state["day"]] = series[state["day"] - 1], E.score(state)
-        flat = flat + 1 if prev > 0 and series[state["day"]] < prev * 1.001 else 0
-        due = checkpoint_secs > 0 and time.monotonic() - saved_at >= checkpoint_secs
-        if due and state["day"] < to_days and flat < 10:
-            _atomic_write(Path(run) / CHECKPOINT, json.dumps(
-                {"to": to_days, "source": _source_key(run), "flat": flat, "series": series, "state": state},
-                allow_nan=False))
-            saved_at = time.monotonic()
+def continue_alone_with_meta(run, to_days, engine="auto", checkpoint_secs=0):
+    """Return full Act II continuation dict (`engine_id`, `series`, `stopped_at_ceiling`)."""
     if checkpoint_secs > 0:
-        for leftover in [Path(run) / CHECKPOINT, *Path(run).glob(f"{CHECKPOINT}.*.tmp")]:   # .tmp: killed mid-write
+        resumed = _load_checkpoint(run, to_days)
+        if resumed:
+            state, series, flat = resumed
+        else:
+            state = last_state(run)
+            if to_days <= state["days"]:
+                raise ValueError(f"{run}: the game already has {state['days']} days")
+            X.apply(state, {"to_days": to_days, "at_day": state["day"], "traders": X.extra_traders(state, 1, to_days)})
+            series, flat = {state["day"]: E.score(state)}, 0
+        saved_at = time.perf_counter()
+        while state["day"] < to_days and flat < 10:
+            opened = E.open_day(state)
+            state, _ = E.resolve_day(opened, {seat: {} for seat in opened["today"]["awake"]})
+            prev, series[state["day"]] = series[state["day"] - 1], E.score(state)
+            flat = flat + 1 if prev > 0 and series[state["day"]] < prev * 1.001 else 0
+            due = time.perf_counter() - saved_at >= checkpoint_secs
+            if due and state["day"] < to_days and flat < 10:
+                _atomic_write(
+                    Path(run) / CHECKPOINT,
+                    json.dumps(
+                        {"to": to_days, "source": _source_key(run), "flat": flat, "series": series, "state": state},
+                        allow_nan=False,
+                    ),
+                )
+                saved_at = time.perf_counter()
+        for leftover in [Path(run) / CHECKPOINT, *Path(run).glob(f"{CHECKPOINT}.*.tmp")]:
             leftover.unlink(missing_ok=True)
-    return series
+        return {"engine_id": "python-checkpoint", "series": series, "stopped_at_ceiling": flat >= 10}
+
+    state = last_state(run)
+    if to_days <= state["days"]:
+        raise ValueError(f"{run}: the game already has {state['days']} days")
+    return continue_days(state, to_days, engine=engine)
+
+
+def continue_alone(run, to_days, checkpoint_secs=0, engine="auto"):
+    """{day: score} from the game's last day to `to_days` (or to the ceiling), with no agent changes."""
+    return continue_alone_with_meta(run, to_days, engine=engine, checkpoint_secs=checkpoint_secs)["series"]
 
 
 def first_days(series):
@@ -122,35 +124,59 @@ def first_days(series):
     return hit
 
 
-def continue_and_save(run, to_days, checkpoint_secs=0):
+def continue_and_save(run, to_days, checkpoint_secs=0, engine="auto"):
     """Continue one run, write <run>/machine_only.json (only once complete) and return the lines to print."""
     run = Path(run)
-    series = continue_alone(run, to_days, checkpoint_secs)
-    _atomic_write(run / "machine_only.json", json.dumps({"to": to_days, "series": series}))
+    res = continue_alone_with_meta(run, to_days, engine=engine, checkpoint_secs=checkpoint_secs)
+    series = res["series"]
+    payload = {
+        "to": to_days,
+        "engine_id": res["engine_id"],
+        "stopped_at_ceiling": bool(res.get("stopped_at_ceiling", False)),
+        "series": {str(k): v for k, v in sorted(series.items())},
+    }
+    _atomic_write(run / "machine_only.json", json.dumps(payload))
     start = min(series)
     lines = [f"{run.name}: day {start} {series[start]:,} -> day {max(series)} {series[max(series)]:,}"]
     lines += [f"  {m:>16,} on day {day}" for m, day in first_days(series).items() if day > start]
     return lines
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("runs", nargs="+", type=Path)
     ap.add_argument("--to", type=int, default=400, help="continue to this day (default 400)")
-    ap.add_argument("--workers", type=int, default=1,
-                    help="continue this many runs at once, one process each (default 1: one after another)")
-    ap.add_argument("--checkpoint-secs", type=float, default=0, metavar="S",
-                    help="save progress to <run>/machine_only.ckpt.json every S seconds, resume from it (default off)")
-    args = ap.parse_args()
+    ap.add_argument(
+        "--engine",
+        choices=("auto", "rust", "fast_sim", "python"),
+        default="auto",
+        help="Act II engine arm (default: auto -> rust-parity-v13 with fast_sim fallback)",
+    )
+    ap.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="continue this many runs at once, one process each (default 1: one after another)",
+    )
+    ap.add_argument(
+        "--checkpoint-secs",
+        type=float,
+        default=0,
+        metavar="S",
+        help="save progress to <run>/machine_only.ckpt.json every S seconds, resume from it (default off)",
+    )
+    args = ap.parse_args(argv)
     workers = max(1, min(args.workers, len(args.runs)))
     if workers == 1:
         for run in args.runs:
-            print("\n".join(continue_and_save(run, args.to, args.checkpoint_secs)), flush=True)
-            gc.collect()                  # a big city's state is hundreds of MB of objects: free it before the next
+            print("\n".join(continue_and_save(run, args.to, args.checkpoint_secs, args.engine)), flush=True)
+            gc.collect()
         return
     with ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as pool:
-        futures = [pool.submit(continue_and_save, run, args.to, args.checkpoint_secs) for run in args.runs]
-        for fut in futures:               # print in the order given, as one after another does
+        futures = [
+            pool.submit(continue_and_save, run, args.to, args.checkpoint_secs, args.engine) for run in args.runs
+        ]
+        for fut in futures:
             print("\n".join(fut.result()), flush=True)
 
 

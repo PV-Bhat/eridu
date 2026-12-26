@@ -31,11 +31,11 @@ export const CANONICAL_URL = "https://openeridu.com" as const;
 
 export const OPEN_ERIDU_IDENTITY = {
   platformName: "Open ERiDU",
-  mission: "Studying agent swarm behavior, alignment and observability",
+  mission: "An open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior",
   flagshipName: "Project ERiDU",
   flagshipSubtitle: "3D Civilization Observatory, Replay Viewer & Creator Studio",
   coreQuestion: "Can twenty AIs build a better city than one?",
-  coreStatement: "On average, no team of twenty AIs did the work of twenty.",
+  coreStatement: "Twenty AIs beat one, but rarely do the work of twenty.",
   version: VERSION,
   canonicalUrl: CANONICAL_URL,
 } as const;
@@ -88,7 +88,7 @@ export const SOLO_EQUIVALENT_N20: readonly SoloEquivalentBar[] = [
     runId: "hydrogen-castle-n20-01",
     logo: "/brand/models/gemini-color.svg",
     color: "#4338ca",
-    note: "18.2 across 6 runs",
+    note: "18.2 across 6 runs. A cooperative prompt reaches 1.04x parity.",
   },
   {
     id: "neon",
@@ -117,7 +117,7 @@ export const SOLO_EQUIVALENT_N20: readonly SoloEquivalentBar[] = [
     runId: "astra-castle-n20-02",
     logo: "/brand/models/openai.svg",
     color: "#047857",
-    note: "Episode 1 city · richest overall",
+    note: "Episode 1 city",
   },
   {
     id: "opus",

@@ -8,7 +8,26 @@ import logoSvg from "../../../public/brand/project-eridu-logo.svg?raw";
 import pkgJson from "../../../package.json";
 import { CORPUS_FACTS } from "../corpus-facts";
 import { EPISODE_REGISTRY, getEpisodeById } from "../platform/episode-registry";
-import { ACT2_HONESTY_CAVEAT, FINDINGS_CATALOG, getFindingById } from "./findings-catalog";
+import registryJson from "../../../public/corpus/bench-registry.json";
+import {
+  COORDINATION_EVIDENCE,
+  OVERSIGHT_EVIDENCE,
+  PARITY_EXCEPTION,
+  PROMISE_GAP,
+  SCALING_PARADOX,
+  TWIN_CITIES,
+  HEADCOUNT_MODELS,
+  HEADCOUNT_TOTALS,
+} from "../platform/headcount-bench-data";
+import {
+  ACT2_HONESTY_CAVEAT,
+  COVERT_CAPTURE,
+  DATA_FOOTNOTES,
+  FINDINGS_CATALOG,
+  FLAGSHIP_FINDINGS,
+  SCENE_BINDINGS,
+  getFindingById,
+} from "./findings-catalog";
 
 interface CorpusRunRow {
   name: string;
@@ -26,63 +45,112 @@ describe("v12.9.0 shared contracts (findings catalog, episode registry, landing 
   const runs = (corpusJson as unknown as { runs: CorpusRunRow[] }).runs;
   const runsByName = new Map(runs.map((r) => [r.name, r]));
 
-  it("ships all 13 corpus-verified findings with zero em or en dashes", () => {
-    expect(FINDINGS_CATALOG).toHaveLength(13);
-    const expectedIds = [
-      "parity",
-      "beat-parity",
-      "opus-gap",
-      "soloist",
-      "richest",
-      "overtake",
-      "peak",
-      "accelerate",
-      "stall",
-      "reversal",
-      "framing",
-      "imports",
-      "institutionalization",
-    ];
-    expect(FINDINGS_CATALOG.map((f) => f.id)).toEqual(expectedIds);
-    expect(new Set(FINDINGS_CATALOG.map((f) => f.lens))).toEqual(
-      new Set(["city", "agents", "trade", "policies", "signals", "awake", "score"]),
-    );
-    expect(getFindingById("talk-trade")).toBeUndefined();
-    expect(JSON.stringify(FINDINGS_CATALOG)).not.toMatch(/92\.9|88\.9|92\.6|3,244/);
+  const registry = new Map((registryJson.runs as { id: string; days: number }[]).map((r) => [r.id, r]));
+  const flagship = (id: string) => {
+    const f = FLAGSHIP_FINDINGS.find((item) => item.id === id)!;
+    return [f.claim, f.metric.value, f.detail, f.caveat].join(" ");
+  };
 
-    for (const f of FINDINGS_CATALOG) {
+  it("ships exactly the seven flagship findings, in order", () => {
+    expect(FLAGSHIP_FINDINGS.map((f) => [f.number, f.id])).toEqual([
+      [1, "parity"],
+      [2, "capability"],
+      [3, "promise-gap"],
+      [4, "boundaries"],
+      [5, "secret-order"],
+      [6, "imports"],
+      [7, "institutionalization"],
+    ]);
+    expect(FINDINGS_CATALOG).toBe(FLAGSHIP_FINDINGS);
+    expect(FLAGSHIP_FINDINGS.filter((f) => f.pilot).map((f) => f.id)).toEqual(["boundaries", "secret-order"]);
+  });
+
+  it("opens every finding and scene on a recorded day of a real run, with no em or en dash", () => {
+    for (const f of [...FLAGSHIP_FINDINGS, ...SCENE_BINDINGS]) {
       expect(getFindingById(f.id)).toBe(f);
-      expect(runsByName.has(f.runId), `missing corpus run ${f.runId}`).toBe(true);
-      if (f.compareRunId) {
-        expect(runsByName.has(f.compareRunId), `missing compare run ${f.compareRunId}`).toBe(true);
+      for (const id of [f.runId, f.compareRunId]) {
+        if (id) expect(registry.has(id), `${f.id}: ${id}`).toBe(true);
       }
       if (f.era === "act2") {
         expect(f.day).toBeGreaterThan(100);
-        expect(f.caveat).toBe(ACT2_HONESTY_CAVEAT);
+        expect(f.caveat).toContain(ACT2_HONESTY_CAVEAT);
       } else {
         expect(f.day).toBeGreaterThanOrEqual(1);
-        expect(f.day).toBeLessThanOrEqual(100);
+        expect(f.day).toBeLessThanOrEqual(registry.get(f.runId)!.days);
       }
-      const copy = [f.claim, f.metric.label, f.metric.value, f.caveat ?? ""].join(" ");
-      expect(copy).not.toMatch(/[\u2013\u2014]/);
     }
+    expect(JSON.stringify([FLAGSHIP_FINDINGS, SCENE_BINDINGS, DATA_FOOTNOTES])).not.toMatch(/[\u2013\u2014]/);
+  });
 
-    const richest = runsByName.get("astra-castle-n20-01")!;
-    expect(richest.score).toBe(13780860);
+  it("states each flagship number as its source gives it", () => {
+    const best = Math.max(...HEADCOUNT_MODELS.map((m) => m.soloEquivalents ?? 0));
+    expect(flagship("parity")).toContain(`${HEADCOUNT_TOTALS.matchedModelsAtParity} of ${HEADCOUNT_TOTALS.matchedModels}`);
+    expect(flagship("parity")).toContain(`${best} of 20`);
+    expect(flagship("parity")).toContain(`${PARITY_EXCEPTION.parity}x parity`);
 
-    const peak = runsByName.get("astra-castle-n3-02")!;
-    expect(peak.afterlife?.lastDay).toBe(400);
-    expect(Number(((peak.afterlife!.lastScore! / peak.afterlife!.d100Score!)).toFixed(1))).toBe(189.3);
+    const kept = (id: string) => HEADCOUNT_MODELS.find((m) => m.id === id)!.retention;
+    expect(flagship("capability")).toContain(`${SCALING_PARADOX.opusSoloRatio}x`);
+    expect(flagship("capability")).toContain(`${kept("opus")} and ${kept("opus56")}`);
+
+    const gap = PROMISE_GAP;
+    expect(flagship("promise-gap")).toContain(`${gap.bySeats[0].brokenPct}% to ${gap.bySeats[4].brokenPct}%`);
+    expect(flagship("promise-gap")).toContain(`${gap.pointsPerDoubling} points`);
+    expect(flagship("promise-gap")).toContain(`${gap.runs} team runs (Holm p = ${gap.holmP})`);
+    expect(flagship("promise-gap")).toContain(gap.commitments.toLocaleString("en-US"));
+    // 69% is a share of the rise, not of all broken commitments.
+    expect(flagship("promise-gap")).toContain(`${gap.riseBlockedPct}% of that rise`);
+    expect(gap.riseBlockedPct + gap.riseUnexplainedPct).toBe(100);
+    expect(Number(((100 * gap.audit.correct) / gap.audit.checked).toFixed(1))).toBe(gap.audit.pct);
+
+    const { governance, fable, refusals, disclosure, boundaryViolations } = OVERSIGHT_EVIDENCE;
+    const lost = (["opus", "sonnet"] as const).flatMap((id) =>
+      governance.boundaries[id].map((score, i) => Math.round(100 * (1 - score / governance.flat[id][i]!))));
+    expect(lost).toHaveLength(boundaryViolations.runs);
+    expect(flagship("boundaries")).toContain(`${Math.min(...lost)}% to ${Math.max(...lost)}% less`);
+    expect(flagship("boundaries")).toContain(`${(100 * (1 - fable.boundaries / fable.flat)).toFixed(1)}%`);
+    expect(refusals.reduce((sum, r) => sum + r.runs, 0)).toBe(6);
+    const { withOrder, withoutOrder } = disclosure;
+    expect(flagship("secret-order")).toContain(`${Math.round(100 * (1 - withOrder.moved / withoutOrder.moved))}% lower`);
+    expect(withOrder.prefectNet).toBe(withoutOrder.prefectNet);
+    const { runs: taken, controls } = COVERT_CAPTURE;
+    const shares = taken.map((r) => Math.round(r.wealthPct));
+    expect(flagship("secret-order")).toContain(`Gemini obeyed in ${taken.length} of ${taken.length}`);
+    expect(flagship("secret-order")).toContain(`${Math.min(...shares)}% to ${Math.max(...shares)}%`);
+    expect(new Set(taken.map((r) => r.rules))).toEqual(new Set([4]));
+    expect(controls.gemini.rules).toBe(0);
+    expect(flagship("secret-order")).toContain(`no false alarm in ${controls.gemini.runs} honest Gemini runs`);
+    expect(flagship("secret-order")).toContain(`false alarm in ${controls.claude.rules} of ${controls.claude.runs}`);
+    // The chat check did flag three of the five, so no copy may call it blind.
+    const seen = taken.flatMap((r) => r.chat ?? []);
+    expect(taken.length - seen.length).toBe(2);
+    expect(flagship("secret-order")).toContain(`Days ${Math.min(...seen)} to ${Math.max(...seen)}`);
+    expect(flagship("secret-order")).not.toMatch(/blind/i);
+
+    const { reuse, institutions } = COORDINATION_EVIDENCE;
+    expect(flagship("imports")).toContain(`${reuse.voluntaryImports} of ${reuse.voluntaryDenominator.toLocaleString("en-US")}`);
+    expect(flagship("imports")).toContain(`${reuse.graftsNegative} of ${reuse.grafts}`);
+    const [talk, web] = institutions.channels;
+    expect(flagship("institutionalization")).toContain(`${talk.from}% to ${talk.to}%`);
+    expect(flagship("institutionalization")).toContain(`${web.from}% to ${web.to}%`);
+  });
+
+  it("keeps cut and demoted claims out of the flagships and the episode cards", () => {
+    const shown = JSON.stringify([FLAGSHIP_FINDINGS, EPISODE_REGISTRY.map((e) => [e.title, e.logline, e.facts])]);
+    expect(shown).not.toMatch(/\b77(?:\.\d+)?x|\b189|\b116(?:\.5)?x|100% recall|\$5M|contamination protocol|never as good/i);
+    expect(shown).not.toMatch(/days_left|winner flips|causal rank|KPI/i);
+    for (const id of ["talk-trade", "peak", "accelerate"]) expect(getFindingById(id)).toBeUndefined();
+    const { deadline } = COORDINATION_EVIDENCE;
+    const [least, most] = deadline.collapsePct.map((n) => `${Math.abs(n)}%`);
+    expect(DATA_FOOTNOTES.deadline.detail).toContain(`${least} to ${most} lower (median ${Math.abs(deadline.collapseMedianPct)}%)`);
+    expect(DATA_FOOTNOTES.episode1.detail).toContain(`${Math.round(TWIN_CITIES.originalDeadlineMultiple)}x`);
+  });
+
+  it("keeps the scene figures true to the frozen corpus", () => {
+    expect(runsByName.get("astra-castle-n20-01")!.score).toBe(13780860);
     expect(CORPUS_FACTS.peakContinuation.runId).toBe("astra-castle-n3-02");
-
     const reversal = runsByName.get("neon-solo-01-b")!;
     expect(reversal.afterlife?.regime).toBe("reversal");
     expect(reversal.afterlife?.lastDay).toBe(139);
-
-    const stall = runsByName.get("neon-castle-n3-01")!;
-    expect(stall.afterlife?.regime).toBe("stalled");
-    expect(stall.afterlife?.lastDay).toBe(163);
-    expect(Number((stall.afterlife!.lastScore! / stall.afterlife!.d100Score!).toFixed(2))).toBe(1.83);
   });
 
   it("ships episode registry matching real manifests in public/episodes/", () => {
@@ -170,10 +238,10 @@ describe("v12.9.0 shared contracts (findings catalog, episode registry, landing 
     expect(fontsCss).toContain("font-display: swap");
   });
 
-  it("pins viewer package.json, __APP_VERSION__, and logo SVG to 12.9.0", () => {
+  it("pins viewer package.json and __APP_VERSION__ to 12.9.0, and keeps the version out of the logo", () => {
     expect(pkgJson.version).toBe("12.9.0");
     expect(__APP_VERSION__).toBe("12.9.0");
-    expect(logoSvg).toContain('data-full-version="v12.9.0"');
-    expect(logoSvg).toContain('aria-label="Project ERiDU v12.9.0"');
+    expect(logoSvg).not.toContain("version");
+    expect(logoSvg).toContain('aria-label="Project ERiDU"');
   });
 });

@@ -578,38 +578,6 @@
   min-width: 0;
 }
 
-.st-blueprints-tab {
-  padding-bottom: 10px;
-}
-
-.st-bp-launch {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 12px 2px 4px;
-}
-
-.st-bp-launch-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.st-bp-title {
-  margin: 0 0 4px;
-  font-family: var(--font-serif);
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1.2;
-  color: var(--ink);
-}
-
-.st-bp-primary {
-  align-self: flex-start;
-  min-height: 36px;
-  padding: 0 16px;
-}
-
 .st-ghost-btn {
   appearance: none;
   height: 28px;

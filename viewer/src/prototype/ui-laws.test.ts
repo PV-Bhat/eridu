@@ -74,7 +74,7 @@ const SPRINT8_TRACK_GATES = {
   TRACK_B_DONE: true,
   /** Track C: cleans `ui/economy/economy.css`, `ui/monument-provenance.css`, and `ui/achievements/achievements.css`. */
   TRACK_C_DONE: true,
-  /** Track D: cleans `blueprint-studio.css` and `platform/platform.css`, syncs `index.html` critical CSS tokens. */
+  /** Track D: cleans `platform/platform.css`, syncs `index.html` critical CSS tokens. */
   TRACK_D_DONE: true,
 } as const;
 
@@ -108,7 +108,7 @@ const CLEAN_CSS_FILES: string[] = [
       ]
     : []),
   ...(SPRINT8_TRACK_GATES.TRACK_D_DONE
-    ? ["blueprint-studio.css", "platform/platform.css"]
+    ? ["platform/platform.css"]
     : []),
 ];
 
@@ -193,11 +193,9 @@ describe("Sprint 8 UI Law Gates", () => {
     expect(lines).toBeLessThanOrEqual(12_800);
   });
 
-  it("Gate 2: blueprint-studio & index have zero avatar-mannequin imports (full src sweep when Track A finishes)", () => {
+  it("Gate 2: index has zero avatar-mannequin imports (full src sweep when Track A finishes)", () => {
     const indexSrc = fs.readFileSync(path.join(PROTO_ROOT, "index.tsx"), "utf8");
-    const blueprintSrc = fs.readFileSync(path.join(PROTO_ROOT, "blueprint-studio.tsx"), "utf8");
     expect(indexSrc).not.toMatch(/avatar-mannequin|MannequinHeadshot|MannequinAvatarSvg/);
-    expect(blueprintSrc).not.toMatch(/avatar-mannequin|MannequinAvatarSvg/);
 
     if (SPRINT8_TRACK_GATES.TRACK_A_DONE) {
       const files = walkFiles(SRC_ROOT, [".ts", ".tsx"]).filter((f) => !f.endsWith("ui-laws.test.ts"));
@@ -327,8 +325,8 @@ describe("Sprint 8 UI Law Gates", () => {
     // 1. One canonical wonder table (`ui/achievements/milestones.ts`)
     expect(ORDER_OF_MAGNITUDE_WONDERS).toBe(WONDERS);
     expect(WONDERS).toHaveLength(8);
-    expect(resolveUnlockedWonders(11_050_909)).toHaveLength(5);
-    expect(highestUnlockedWonderKey(11_050_909)).toBe("wonderColosseum");
+    expect(resolveUnlockedWonders(11_050_909)).toHaveLength(7);
+    expect(highestUnlockedWonderKey(11_050_909)).toBe("wonderGrandPortus");
 
     const provSrc = fs.readFileSync(path.join(PROTO_ROOT, "ui/monument-provenance.tsx"), "utf8");
     const scrollsSrc = fs.readFileSync(path.join(PROTO_ROOT, "ui/proclamation-scrolls.tsx"), "utf8");

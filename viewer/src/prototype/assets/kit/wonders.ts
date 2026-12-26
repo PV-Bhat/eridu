@@ -594,16 +594,19 @@ export function wonderImperialBaths() {
         // Side loggias span strictly between column centers (outer arch face = 0.48 + 0.139 = 0.619 < wing.w/2 = 0.74).
         for (const j of [-1, 1]) {
           const at = frame(wing.x + j * colOffsetX, wing.z, (j * Math.PI) / 2);
-          loggia(s, at, colSpanZ, deck, 2.911, lod ? 5 : 8, colR, true);
+          loggia(s, at, colSpanZ, deck, 2.911, lod ? 4 : 8, colR, true);
         }
         // Clean trabeated end architrave beams + solid corner impost piers tie all 4 corner column capitals solidly into the pediment entablature!
-        const endSpan = colOffsetX * 2 + colR * 2.55;
+        // Faces closer than 0.03 m flicker. So the piers stand 0.035 m proud of the arcade and stop below its
+        // lintel, and each beam runs between the piers with 0.04 m let into them.
+        const pier = colR * 2.28 + 0.07;
+        const endSpan = colOffsetX * 2 - pier + 0.08;
         for (const endDir of [-1, 1]) {
           const ez = wing.z + endDir * (colSpanZ * 0.5);
           const endAt = frame(wing.x, ez, endDir > 0 ? 0 : Math.PI);
-          faceBox(b, trim, 0, 2.64, 0, endSpan, 0.271, colR * 2.6, Face.all, marble, endAt);
+          faceBox(b, trim, 0, 2.64, 0, endSpan, 0.271, colR * 2.6, Face.front | Face.back | Face.bottom, marble, endAt);
           for (const j of [-1, 1]) {
-            faceBox(b, trim, wing.x + j * colOffsetX, 2.00, ez, colR * 2.55, 0.911, colR * 2.55, Face.sides | Face.bottom, marble);
+            faceBox(b, trim, wing.x + j * colOffsetX, 2.00, ez, pier, 0.781, pier, Face.sides | Face.bottom, marble);
           }
         }
         course(b, wing, 2.911, 0.16, 0.06);

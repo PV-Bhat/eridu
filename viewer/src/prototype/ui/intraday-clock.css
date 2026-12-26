@@ -1,0 +1,121 @@
+/* Intraday clock: a 46px disc (40px on phones) inside a 48/44px hit area. */
+.idc {
+  --idc-size: 46px;
+  --idc-rim: #c9a25a;
+  --idc-hand: #fbf3df;
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.idc.is-dragging {
+  cursor: grabbing;
+}
+.idc[aria-disabled="true"] {
+  cursor: default;
+}
+.idc:focus-visible {
+  outline: 2px solid var(--lapis, #3b6fd8);
+  outline-offset: 1px;
+}
+.idc-disc {
+  display: block;
+  width: var(--idc-size);
+  height: var(--idc-size);
+  overflow: visible;
+}
+.idc-disc[data-pulse] {
+  animation: idc-roll 180ms ease-out;
+}
+.idc-rim {
+  fill: none;
+  stroke: var(--idc-rim);
+  stroke-width: 1.5;
+}
+.idc-ticks line {
+  stroke: color-mix(in srgb, var(--idc-hand) 62%, transparent);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+.idc-hand {
+  stroke: var(--idc-hand);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+.idc-pivot {
+  fill: var(--idc-hand);
+  stroke: var(--idc-rim);
+  stroke-width: 0.8;
+}
+@keyframes idc-roll {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.07); }
+  100% { transform: scale(1); }
+}
+.idc-disc[data-pulse] .idc-rim {
+  animation: idc-rim 180ms ease-out;
+}
+@keyframes idc-rim {
+  45% { stroke: #f0c46c; stroke-width: 2.4; }
+}
+.idc-disc {
+  transform-origin: 50% 50%;
+}
+
+/* Readout while the dial is in use: day with tenths and the part of the day. */
+.idc-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #1e1914;
+  color: #f3ede6;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 2px);
+  transition: opacity 120ms ease, transform 120ms ease;
+  z-index: 5;
+}
+.idc-tip b {
+  font-weight: 600;
+}
+.idc:not([aria-disabled="true"]):hover .idc-tip,
+.idc.is-dragging .idc-tip,
+.idc:focus-visible .idc-tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+@media (hover: none) {
+  .idc:hover:not(.is-dragging):not(:focus-visible) .idc-tip {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 860px) {
+  .idc {
+    --idc-size: 40px;
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .idc-disc[data-pulse],
+  .idc-disc[data-pulse] .idc-rim {
+    animation: none;
+  }
+  .idc-tip {
+    transition: none;
+  }
+}

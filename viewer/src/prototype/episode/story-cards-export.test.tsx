@@ -539,7 +539,6 @@ describe("Studio StoryCardsExport deterministic SVG/PNG generator & UI (v12.3.0)
     render(
       <StudioScreen
         onOpenDirector={noop}
-        onOpenBlueprint={noop}
         onOpenCityCraft={noop}
         onOpenPhotoMode={noop}
         onOpenNewRun={noop}
@@ -561,8 +560,8 @@ describe("Studio StoryCardsExport deterministic SVG/PNG generator & UI (v12.3.0)
     expect(formatStudioAtmosphere("dawn_rise")).toBe("Dawn rise");
     expect(formatStudioAtmosphere("golden_harbor")).toBe("Golden harbor");
 
-    // 5 clean Studio tabs (Shot | Blueprints | Moment cards | Episodes | Audio) and zero duplicate Director tile
-    expect(dom.root.querySelectorAll('[role="tab"]')).toHaveLength(5);
+    // 4 clean Studio tabs (Shot | Moment cards | Episodes | Audio) and zero duplicate Director tile
+    expect(dom.root.querySelectorAll('[role="tab"]')).toHaveLength(4);
     expect(dom.root.querySelector('[data-studio-tool="director"]')).toBeNull();
 
     // Return to Explore button calls explicit handler (single exit)

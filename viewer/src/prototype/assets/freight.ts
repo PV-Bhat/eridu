@@ -1,4 +1,4 @@
-import { BufferGeometry, CylinderGeometry, Matrix4, RingGeometry } from "three";
+import { BufferAttribute, BufferGeometry, CylinderGeometry, Matrix4, RingGeometry } from "three";
 import { MeshComposer } from "./builder";
 
 // Silhouette of the L9 engine from above. Its carriage, load, headlamps,
@@ -30,7 +30,10 @@ export function makeDistantCourier(){
   m.box(.23,.27,.25,0xbb744d,0,1.44,.02);
   m.cyl(.16,.18,.12,6,0xf5e2c6,0,1.68,.02);
   m.box(.22,.18,.19,0xe89c32,.22,1.2,.22);
-  return m.build();
+  const g = m.build();
+  const count = g.getAttribute("position").count;
+  g.setAttribute("limb", new BufferAttribute(new Float32Array(count), 1));
+  return g;
 }
 
 export function freightFor(good:string) {

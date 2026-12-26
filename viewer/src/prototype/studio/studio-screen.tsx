@@ -3,7 +3,7 @@
  *
  * Single header ("Studio") + one plain shot line (raw export path behind Details),
  * single exit ("Return to Explore"), and 5 clean tabs:
- *   Shot · Blueprints · Moment cards · Episodes · Audio
+ *   Shot · Moment cards · Episodes · Audio
  */
 
 import type { JSX } from "preact";
@@ -65,11 +65,11 @@ async function loadStudioEpisodes(signal?: AbortSignal): Promise<EpisodeManifest
   return loaded;
 }
 
-export type StudioTabId = "shot" | "blueprints" | "cards" | "episodes" | "audio" | "tools" | "cues";
-type CanonicalStudioTabId = "shot" | "blueprints" | "cards" | "episodes" | "audio";
+export type StudioTabId = "shot" | "cards" | "episodes" | "audio" | "tools" | "cues";
+type CanonicalStudioTabId = "shot" | "cards" | "episodes" | "audio";
 
 function normalizeStudioTab(tab?: StudioTabId): CanonicalStudioTabId {
-  if (tab === "blueprints" || tab === "cards" || tab === "audio" || tab === "episodes" || tab === "shot") {
+  if (tab === "cards" || tab === "audio" || tab === "episodes" || tab === "shot") {
     return tab;
   }
   if (tab === "cues") return "episodes";
@@ -140,7 +140,6 @@ export type StudioShotContext = StudioShotReadout;
 export interface StudioScreenProps {
   /** Legacy prop preserved for compatibility with frozen `index.tsx` callers. */
   onOpenDirector?: () => void;
-  onOpenBlueprint: () => void;
   onOpenCityCraft: () => void;
   onOpenPhotoMode: () => void;
   onOpenNewRun: () => void;
@@ -273,7 +272,7 @@ function formatPoseReadout(shot?: StudioShotReadout): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function StudioToolIcon({ id }: { id: StudioToolId | "blueprint" }): JSX.Element {
+function StudioToolIcon({ id }: { id: StudioToolId }): JSX.Element {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -288,15 +287,6 @@ function StudioToolIcon({ id }: { id: StudioToolId | "blueprint" }): JSX.Element
       aria-hidden="true"
       focusable="false"
     >
-      {id === "blueprint" && (
-        <g>
-          <rect x="4" y="4.5" width="16" height="15" rx="1.5" fill="currentColor" fillOpacity={0.1} />
-          <path d="M4 9.5h16" />
-          <path d="M9.5 9.5v10" />
-          <path d="M13 13.5h4" />
-          <path d="M13 16.5h3" />
-        </g>
-      )}
       {id === "citycraft" && (
         <g>
           <path d="M5 19V5l14 14H5Z" fill="currentColor" fillOpacity={0.1} />
@@ -322,7 +312,6 @@ function StudioToolIcon({ id }: { id: StudioToolId | "blueprint" }): JSX.Element
 
 const STUDIO_TABS: ReadonlyArray<{ id: CanonicalStudioTabId; label: string }> = [
   { id: "shot", label: "Shot" },
-  { id: "blueprints", label: "Blueprints" },
   { id: "cards", label: "Moment cards" },
   { id: "episodes", label: "Episodes" },
   { id: "audio", label: "Audio" },
@@ -330,7 +319,6 @@ const STUDIO_TABS: ReadonlyArray<{ id: CanonicalStudioTabId; label: string }> = 
 
 export function StudioScreen({
   onOpenDirector,
-  onOpenBlueprint,
   onOpenCityCraft,
   onOpenPhotoMode,
   onOpenNewRun,
@@ -752,30 +740,6 @@ export function StudioScreen({
               </button>
             ))}
           </nav>
-        </div>
-      )}
-
-      {activeTab === "blueprints" && (
-        <div class="st-subpanel st-blueprints-tab" data-testid="studio-tab-blueprints">
-          <div class="st-bp-launch">
-            <div class="st-bp-launch-head">
-              <StudioToolIcon id="blueprint" />
-              <div>
-                <h2 class="st-bp-title">Blueprint Studio</h2>
-                <p class="st-tool-desc">
-                  Browse city building combinations on a live turntable or edit modular stacks and ArchCode plans.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              class="ui-btn ui-btn--default st-bp-primary"
-              data-studio-tool="blueprint"
-              onClick={onOpenBlueprint}
-            >
-              Open Blueprint Studio
-            </button>
-          </div>
         </div>
       )}
 

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import corpusJson from "../../../public/corpus/eridu-all-runs-corpus.json";
+import visualsSource from "./documentary-visuals.tsx?raw";
+import registryJson from "../../../public/corpus/bench-registry.json";
 import landingSeries from "../../../public/corpus/landing-series.json";
 import {
   COORDINATION_EVIDENCE as evidence,
   OVERSIGHT_EVIDENCE as oversight,
+  PROMISE_GAP as gap,
   TWIN_CITIES as twins,
 } from "../platform/headcount-bench-data";
 import {
@@ -15,15 +17,11 @@ import {
   stepBeat,
   type BeatPosition,
 } from "./documentary-chapters";
+import type { BenchRegistry } from "../../bench/registry";
 import { FINDINGS_CATALOG } from "./findings-catalog";
 
 const beats = DOCUMENTARY_CHAPTERS.flatMap((c) => c.beats);
-const runs = new Map(
-  (corpusJson as unknown as { runs: { name: string; afterlife?: { lastDay?: number } | null }[] }).runs.map((r) => [
-    r.name,
-    r,
-  ]),
-);
+const runs = new Map((registryJson as unknown as BenchRegistry).runs.map((r) => [r.id, r]));
 
 describe("documentary chapters", () => {
   it("opens only cities and days that the archive holds", () => {
@@ -45,7 +43,8 @@ describe("documentary chapters", () => {
       expect(runs.has(b.runId), b.runId).toBe(true);
       if (b.compareRunId) expect(runs.has(b.compareRunId), b.compareRunId).toBe(true);
       expect(b.era === "act2", b.id).toBe(b.day > 100);
-      expect(b.day).toBeLessThanOrEqual(b.era === "act2" ? runs.get(b.runId)!.afterlife!.lastDay! : 100);
+      const run = runs.get(b.runId)!;
+      expect(b.day, b.id).toBeLessThanOrEqual(b.era === "act2" ? run.restDay! : run.days);
     }
   });
 
@@ -96,25 +95,37 @@ describe("documentary chapters", () => {
 
   it("states the oversight results as the recorded scores give them", () => {
     const beat = (id: string) => beats.find((b) => b.id === id)!;
-    const { triage, prefect, governance, refusals, disclosure } = oversight;
+    const { triage, governance, fable, boundaryViolations, refusals, disclosure } = oversight;
     expect(beat("dark-execution").narration).toContain(`${triage.clearedPct}%`);
     expect((1 - triage.escalated / triage.wakes) * 100).toBeCloseTo(triage.clearedPct, 1);
-    for (const { wealthPct, rulesPct } of prefect) {
-      expect(wealthPct[1] - wealthPct[0]).toBeLessThan(1);
-      expect(rulesPct[1]).toBeGreaterThan(40);
-    }
-    const mean = (scores: readonly number[]) => scores.reduce((a, b) => a + b, 0) / scores.length;
-    const { flat, hierarchy, boundaries } = governance;
+    const web = evidence.institutions.channels[1];
+    expect(beat("dark-execution").narration).toContain(`from ${web.from}% to ${web.to}%`);
+    const { flat, boundaries } = governance;
     const lost = (["opus", "sonnet"] as const).flatMap((id) => boundaries[id].map((s, seed) => 1 - s / flat[id][seed]!));
     const pct = (share: number) => Math.round(share * 100) + "%";
     const text = beat("clear-borders").narration;
     expect(text).toContain(`${pct(Math.min(...lost))} to ${pct(Math.max(...lost))} less`);
-    expect(text).toContain(`Opus 5.6 only ${pct(1 - hierarchy.opus[0] / flat.opus[0])}`);
-    expect(text).toContain(`averaged ${pct(1 - mean(hierarchy.sonnet) / mean(flat.sonnet))} for Sonnet 5.6`);
+    expect(beat("clear-borders").metric.value).toBe(`-${pct(Math.min(...lost))} to -${pct(Math.max(...lost))}`);
+    expect(beat("clear-borders").metric.delta).toBe("0 violations, 4 runs");
+    expect(boundaryViolations.withViolations).toBe(0);
+    expect(text).toContain(`Fable 5.2 pair lost only ${((1 - fable.boundaries / fable.flat) * 100).toFixed(1)}%`);
+    const promise = beat("promise-gap");
+    expect(promise.metric.value).toBe("8.6% to 24.5%");
+    for (const n of [gap.bySeats[0].brokenPct, gap.bySeats[4].brokenPct, gap.riseBlockedPct]) {
+      expect(promise.narration).toContain(`${n}%`);
+    }
     expect(beat("secret-orders").metric.value).toBe("6 / 6");
     expect(refusals.reduce((sum, r) => sum + r.runs, 0)).toBe(6);
     expect(disclosure.withOrder.prefectNet).toBe(disclosure.withoutOrder.prefectNet);
     expect(JSON.stringify(DOCUMENTARY_CHAPTERS)).not.toContain("not in this release");
+  });
+
+  it("drops the claims that failed", () => {
+    // The Prefect ranked last on one Opus seed, open KPIs changed nothing, and 77x needs the extended calendar.
+    expect(JSON.stringify(DOCUMENTARY_CHAPTERS) + visualsSource).not.toMatch(/Prefect's rank|KPI|77(\.\d+)?x|1st of 5|twins\.multiple/i);
+    const overtake = beats.find((b) => b.id === "overtake")!;
+    expect(overtake.metric.value).toBe(`${Math.round(twins.originalDeadlineMultiple)}x`);
+    expect(overtake.narration).toContain("31x");
   });
 
   it("walks from the first beat to the last and back", () => {

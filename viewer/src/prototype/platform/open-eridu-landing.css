@@ -1,11 +1,4 @@
-/* Shared lab primitives (Play lobby, Research, Tutorial), then the Headcount Bench homepage (hb-*). */
-html[data-boot="site"],
-html[data-boot="site"] body {
-  background: var(--bg);
-}
-[data-boot="game"] .lab-static {
-  display: none;
-}
+/* Shared parts of the viewer: the room bar, the tutorial, the documentary and their charts. */
 :root {
   --lab-bg: #080b11;
   --lab-raised: #0e131c;
@@ -16,42 +9,14 @@ html[data-boot="site"] body {
   --lab-serif: Newsreader, serif;
   --lab-mono: "IBM Plex Mono", monospace;
 }
-.open-eridu-landing,
-.play-lobby {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  pointer-events: auto;
-  overflow: auto;
-  overscroll-behavior: contain;
-  color: var(--lab-text);
-  font:
-    400 16px/1.6 Inter,
-    sans-serif;
-  text-align: left;
-  scrollbar-width: thin;
-  scrollbar-color: #b7becb66 #080b11;
-}
-.play-lobby::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-  background: #080b11;
-}
-.play-lobby::-webkit-scrollbar-track {
-  background: #080b11;
-}
-.play-lobby::-webkit-scrollbar-thumb {
-  background: #b7becb4d;
-  border-radius: 2px;
-}
-:is(.open-eridu-landing, .play-lobby, .room-bar, .research-desk, .lesson) * {
+:is(.room-bar, .research-desk, .lesson) * {
   box-sizing: border-box;
 }
-:is(.open-eridu-landing, .play-lobby, .room-bar, .research-desk, .lesson) :is(button, a) {
+:is(.room-bar, .research-desk, .lesson) :is(button, a) {
   appearance: none;
   font:
     500 14px/1.4 Inter,
-    sans-serif;
+  sans-serif;
   cursor: pointer;
   background: none;
   color: inherit;
@@ -62,14 +27,14 @@ html[data-boot="site"] body {
   letter-spacing: normal;
   text-transform: none;
   transition:
-    background-color 0.2s,
-    color 0.2s;
+  background-color 0.2s,
+  color 0.2s;
 }
-:is(.open-eridu-landing, .play-lobby, .room-bar, .research-desk, .lesson) :focus-visible {
+:is(.room-bar, .research-desk, .lesson) :focus-visible {
   outline: 2px solid var(--lab-accent);
   outline-offset: 3px;
 }
-:is(.open-eridu-landing, .play-lobby, .room-bar) :is(button, a):hover:not(:disabled) {
+:is(.room-bar) :is(button, a):hover:not(:disabled) {
   color: var(--lab-accent);
 }
 .room-bar,
@@ -78,46 +43,7 @@ html[data-boot="site"] body {
   align-items: center;
   gap: clamp(16px, 2.4vw, 36px);
 }
-.obs-shell[data-screen="play"] .obs-stage {
-  background: var(--lab-bg) url("/boot/night.webp") center/cover;
-}
-.obs-shell:is([data-screen="home"], [data-screen="play"]) .obs-canvas {
-  opacity: 0;
-  transition: opacity 900ms ease;
-}
-.obs-shell:is([data-screen="home"], [data-screen="play"])[data-presented="true"] .obs-canvas {
-  opacity: 1;
-}
-.play-lobby h1 {
-  color: inherit;
-  font: 500 clamp(32px, 3.6vw, 52px) / 1.06 var(--lab-serif);
-  letter-spacing: -0.03em;
-  max-width: 26ch;
-  margin: 0 0 32px;
-  text-wrap: balance;
-}
-.play-lobby :is(.lab-primary, .lab-outline) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 48px;
-  padding: 0 22px;
-}
-.play-lobby .lab-outline {
-  border: 1px solid #ffffff85;
-}
-.play-lobby .lab-primary {
-  background: var(--lab-accent);
-  color: var(--lab-bg);
-  font-weight: 600;
-}
-.play-lobby .lab-primary:hover:not(:disabled) {
-  background: #ffa36f;
-  color: var(--lab-bg);
-}
 .lab-bars,
-.lab-episodes span,
-.lab-terminal code,
 .lab-plot div {
   font: 400 13px/1.6 var(--lab-mono);
   font-variant-numeric: tabular-nums;
@@ -147,7 +73,7 @@ html[data-boot="site"] body {
 .lab-bars p {
   font:
     400 16px/1.6 Inter,
-    sans-serif;
+  sans-serif;
   max-width: 70ch;
   margin: 12px 0 26px;
 }
@@ -164,7 +90,7 @@ html[data-boot="site"] body {
   margin-right: var(--end);
   font:
     500 13px/1.6 Inter,
-    sans-serif;
+  sans-serif;
 }
 .parity-key span {
   display: flex;
@@ -200,8 +126,8 @@ html[data-boot="site"] body {
   text-align: left;
   border-bottom: 1px solid var(--lab-rule);
   transition:
-    transform var(--t-hover, 160ms),
-    opacity var(--t-hover, 160ms);
+  transform var(--t-hover, 160ms),
+  opacity var(--t-hover, 160ms);
 }
 .parity-rows button[data-muted="true"] {
   opacity: 0.45;
@@ -220,7 +146,7 @@ html[data-boot="site"] body {
   object-fit: contain;
   flex: none;
 }
-.obs-shell[data-theme="dark"] :is(.research-desk, .open-eridu-landing) .lab-bars img[data-lab="openai"] {
+.obs-shell[data-theme="dark"] :is(.research-desk) .lab-bars img[data-lab="openai"] {
   filter: brightness(0) invert(1);
 }
 .lab-bars i {
@@ -248,7 +174,7 @@ html[data-boot="site"] body {
 .parity-note {
   font:
     400 14px/1.6 Inter,
-    sans-serif;
+  sans-serif;
   min-height: 4.8em;
   padding-top: 16px;
   color: var(--lab-muted);
@@ -272,7 +198,7 @@ html[data-boot="site"] body {
   flex-wrap: wrap;
   font:
     400 14px/1.5 Inter,
-    sans-serif;
+  sans-serif;
 }
 .lab-plot figcaption span:before {
   content: "";
@@ -331,63 +257,7 @@ html[data-boot="site"] body {
   min-height: 44px;
   color: inherit;
 }
-.lab-episodes button {
-  display: grid;
-  grid-template-columns: 32px 1fr 60px 110px;
-  gap: 16px;
-  align-items: baseline;
-  text-align: left;
-  border-top: 1px solid var(--lab-rule);
-  width: 100%;
-  padding: 28px 0;
-}
-.lab-episodes button:disabled {
-  cursor: default;
-  color: var(--lab-muted);
-}
-.lab-episodes strong {
-  font: 500 28px/1.1 var(--lab-serif);
-}
-.lab-episodes p {
-  margin: 8px 0 0;
-  font:
-    400 15px/1.6 Inter,
-    sans-serif;
-}
-.lab-episodes small {
-  text-align: right;
-}
-.lab-terminal {
-  background: var(--lab-raised);
-  padding: 16px 24px;
-}
-.lab-terminal button {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  width: 100%;
-  padding: 16px 0;
-  text-align: left;
-}
-.lab-terminal button + button {
-  border-top: 1px solid var(--lab-rule);
-}
-.lab-terminal code {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.lab-terminal code span {
-  color: var(--lab-accent);
-}
-.lab-terminal small {
-  flex: 0 0 auto;
-  margin-left: auto;
-}
 @media (max-width: 767px) {
-  .obs-shell[data-screen="play"] .obs-stage {
-    background-position: 67% center;
-  }
   .lab-bars {
     --end: 44px;
   }
@@ -412,30 +282,13 @@ html[data-boot="site"] body {
     font-size: 12px;
   }
   .plot-readout,
-  .lab-plot figcaption {
+.lab-plot figcaption {
     display: grid;
     gap: 4px;
     font-size: 12px;
   }
-  .lab-episodes button {
-    grid-template-columns: 16px 1fr auto;
-    gap: 8px;
-  }
-  .lab-episodes small {
-    grid-column: 2;
-    text-align: left;
-  }
-  .lab-episodes strong {
-    font-size: 23px;
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .open-eridu-landing [data-reveal="waiting"] {
-    opacity: 0;
-  }
-  .open-eridu-landing [data-reveal="in"] {
-    animation: lab-fade 240ms both;
-  }
   .lab-bars[data-reveal="in"] button b {
     animation: lab-fill 900ms calc(var(--i) * 70ms) var(--ease, ease) both;
   }
@@ -452,45 +305,32 @@ html[data-boot="site"] body {
 }
 @keyframes lab-fill {
   from {
-    transform: scaleX(0);
+  transform: scaleX(0);
   }
 }
 @keyframes lab-line {
   from {
-    stroke-dashoffset: 1;
+  stroke-dashoffset: 1;
   }
   to {
-    stroke-dashoffset: 0;
+  stroke-dashoffset: 0;
   }
 }
 @keyframes lab-fade {
   from {
-    opacity: 0;
+  opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .open-eridu-landing *,
   .obs-shell .obs-stage .obs-canvas {
     transition: none !important;
   }
 }
-
-#app .open-eridu-landing,
-#app .play-lobby,
 #app .notebook {
   margin: 0;
   border: 0;
   max-width: none;
   box-shadow: none;
-}
-#app .open-eridu-landing {
-  display: block;
-  width: 100%;
-  height: 100dvh;
-  padding: 0;
-}
-#app .play-lobby {
-  height: auto;
 }
 #app .notebook {
   width: auto;
@@ -498,1055 +338,15 @@ html[data-boot="site"] body {
   padding: 0;
   border-right: 1px solid var(--hairline);
 }
-#app:has(.obs-shell) > .lab-static,
-[data-boot="game"] #app .lab-static {
-  display: none;
-}
-.play-lobby section,
 .research-desk .research-data {
   border: 0;
   margin-inline: 0;
   margin-bottom: 0;
 }
-.play-grid section,
 .research-data {
   margin-top: 0;
 }
 .research-data {
   padding: 0;
   background: transparent;
-}
-
-/* ------------------------------------------------------------------ Headcount Bench homepage */
-#app .open-eridu-landing {
-  --hb-muted: color-mix(in srgb, var(--ink) 72%, var(--bg));
-  --hb-rule: color-mix(in srgb, var(--ink) 16%, transparent);
-  --hb-rule-strong: color-mix(in srgb, var(--ink) 34%, transparent);
-  --hb-empty: color-mix(in srgb, var(--ink) 13%, transparent);
-  --hb-mark: var(--lapis);
-  --hb-on-dawn: #1e1914;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  /* The exported lab components read these, so they follow the page theme here. */
-  --lab-bg: var(--bg);
-  --lab-raised: var(--surface);
-  --lab-text: var(--ink);
-  --lab-muted: var(--hb-muted);
-  --lab-accent: var(--dawn-ink);
-  --lab-rule: var(--hb-rule);
-  background: var(--bg);
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  scrollbar-color: var(--hb-rule-strong) var(--bg);
-  scroll-padding-top: 88px;
-}
-.open-eridu-landing section {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.open-eridu-landing :is(p, dl, dd, ul, figure) {
-  margin: 0;
-  padding: 0;
-}
-.open-eridu-landing ul {
-  list-style: none;
-}
-.hb-width {
-  width: min(92%, 1240px);
-  margin-inline: auto;
-}
-.hb-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.open-eridu-landing h1 {
-  max-width: 20ch;
-  margin: 0;
-  color: inherit;
-  font: 500 clamp(40px, 5.4vw, 76px) / 1 var(--lab-serif);
-  letter-spacing: -0.03em;
-  text-wrap: balance;
-}
-.open-eridu-landing h2 {
-  max-width: 26ch;
-  margin: 0 0 24px;
-  color: inherit;
-  font: 500 clamp(30px, 3.2vw, 46px) / 1.08 var(--lab-serif);
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-}
-.open-eridu-landing h3 {
-  margin: 0 0 18px;
-  color: inherit;
-  font: 500 clamp(22px, 2vw, 27px) / 1.2 var(--lab-serif);
-}
-.open-eridu-landing h4 {
-  margin: 0;
-  color: inherit;
-  font: 500 20px/1.25 var(--lab-serif);
-}
-.open-eridu-landing .hb-lead {
-  max-width: 56ch;
-  color: var(--hb-muted);
-  font-size: 18px;
-  line-height: 1.55;
-}
-.hb-section {
-  padding-top: clamp(72px, 8vw, 112px) !important;
-}
-
-/* Header */
-.hb-header {
-  position: sticky;
-  top: 0;
-  z-index: 6;
-  background: var(--bg);
-  border-bottom: 1px solid var(--hb-rule);
-}
-.hb-header > .hb-width {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  height: 64px;
-}
-.hb-header nav {
-  display: flex;
-  align-items: center;
-  gap: clamp(14px, 1.9vw, 28px);
-}
-.open-eridu-landing .hb-header :is(a, button) {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  white-space: nowrap;
-}
-.open-eridu-landing .hb-brand:hover:not(:disabled) {
-  color: var(--ink);
-}
-[data-theme="dark"] .hb-brand img {
-  filter: invert(1) hue-rotate(180deg);
-}
-.open-eridu-landing .hb-header .hb-menu {
-  display: none;
-}
-
-/* Buttons */
-.hb-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.open-eridu-landing .hb-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 46px;
-  padding: 0 18px;
-  border: 1px solid var(--hb-rule-strong);
-  border-radius: 3px;
-  background: var(--surface);
-  font-weight: 600;
-  text-align: center;
-}
-.open-eridu-landing .hb-btn:hover:not(:disabled) {
-  border-color: var(--ink);
-  color: var(--ink);
-}
-.open-eridu-landing .hb-btn.is-primary {
-  border-color: var(--dawn-orange);
-  background: var(--dawn-orange);
-  color: var(--hb-on-dawn);
-}
-.open-eridu-landing .hb-btn.is-primary:hover:not(:disabled) {
-  border-color: var(--hb-on-dawn);
-  background: color-mix(in srgb, var(--dawn-orange) 86%, white);
-  color: var(--hb-on-dawn);
-}
-.open-eridu-landing .hb-btn:active {
-  transform: translateY(1px);
-}
-.open-eridu-landing .hb-link {
-  min-height: 44px;
-  color: var(--dawn-ink);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.open-eridu-landing .hb-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-/* Hero */
-.hb-hero > .hb-width {
-  padding-top: clamp(28px, 3.4vw, 48px);
-}
-.open-eridu-landing .hb-badge {
-  display: inline-block;
-  margin-bottom: 20px;
-  padding: 5px 10px;
-  border: 1px solid var(--hb-rule-strong);
-  border-radius: 2px;
-  color: var(--hb-muted);
-  font: 500 12px/1.5 var(--lab-mono);
-}
-.hb-hero-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
-  gap: clamp(32px, 5vw, 80px);
-  align-items: start;
-  min-height: 226px;
-  margin-top: 28px;
-}
-.hb-hero-grid .hb-actions {
-  margin-top: 24px;
-}
-.hb-count figcaption {
-  margin-bottom: 8px;
-  color: var(--hb-muted);
-  font-size: 13.5px;
-}
-.hb-count li {
-  display: grid;
-  grid-template-columns: 164px minmax(0, 1fr) 40px;
-  gap: 14px;
-  align-items: center;
-  min-height: 38px;
-  border-top: 1px solid var(--hb-rule);
-}
-.hb-count b {
-  font: 500 15px var(--lab-mono);
-  text-align: right;
-}
-.hb-model {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 14.5px;
-  font-weight: 500;
-}
-.hb-logo {
-  flex: none;
-  object-fit: contain;
-}
-.hb-logo[data-lab="openai"] {
-  filter: brightness(0);
-}
-[data-theme="dark"] .hb-logo[data-lab="openai"] {
-  filter: brightness(0) invert(1);
-}
-.hb-logo-blank {
-  flex: none;
-}
-.hb-tally {
-  display: grid;
-  grid-template-columns: repeat(var(--heads), minmax(0, 1fr));
-  gap: 3px;
-}
-.hb-tally i {
-  height: 18px;
-  border-radius: 1px;
-  background: linear-gradient(90deg, var(--hb-mark) var(--part), var(--hb-empty) var(--part));
-}
-.hb-kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: 36px !important;
-  border-block: 1px solid var(--hb-rule);
-}
-.hb-kpis > div {
-  position: relative;
-  padding: 18px 20px 20px;
-  border-left: 1px solid var(--hb-rule);
-}
-.hb-kpis > div:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-.hb-kpis dt,
-.hb-kpis dd span {
-  color: var(--hb-muted);
-  font-size: 13.5px;
-  line-height: 1.45;
-}
-.hb-kpis dd b {
-  display: block;
-  margin: 4px 0 6px;
-  font-size: clamp(30px, 2.8vw, 40px);
-  font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-}
-.open-eridu-landing .hb-kpis .hb-tip {
-  position: absolute;
-  top: calc(100% + 1px);
-  left: 0;
-  right: 0;
-  z-index: 4;
-  padding: 12px 14px;
-  border: 1px solid var(--hb-rule-strong);
-  border-radius: 3px;
-  background: var(--surface);
-  font-size: 13px;
-  line-height: 1.5;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 140ms;
-}
-.hb-kpis > div:is(:hover, :focus) .hb-tip {
-  opacity: 1;
-  visibility: visible;
-}
-
-/* Explorer */
-.hb-tabs {
-  display: flex;
-  gap: clamp(18px, 2.6vw, 36px);
-  border-bottom: 1px solid var(--hb-rule);
-}
-.open-eridu-landing .hb-tabs button {
-  min-height: 48px;
-  color: var(--hb-muted);
-  font-size: 15px;
-  text-align: left;
-}
-.open-eridu-landing .hb-tabs button[aria-selected="true"] {
-  box-shadow: inset 0 -2px var(--dawn-orange);
-  color: var(--ink);
-}
-.hb-panel {
-  padding-top: 28px;
-}
-.hb-controls,
-.hb-filter,
-.hb-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.hb-controls {
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-.open-eridu-landing :is(.hb-filter, .hb-keys) button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--hb-rule);
-  border-radius: 3px;
-  font-size: 13.5px;
-}
-.open-eridu-landing .hb-filter button[aria-pressed="true"],
-.open-eridu-landing .hb-filter button[aria-pressed="true"]:hover:not(:disabled) {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--bg);
-}
-.open-eridu-landing .hb-keys button[aria-pressed="true"] {
-  border-color: var(--ink);
-}
-.hb-sort {
-  display: none;
-}
-.hb-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-.hb-table :is(th, td) {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--hb-rule);
-  color: inherit;
-  text-align: left;
-  vertical-align: middle;
-}
-.hb-table :is(th, td):first-child {
-  padding-left: 0;
-}
-.hb-table :is(th, td):last-child {
-  padding-right: 0;
-  text-align: right;
-}
-.hb-table thead th {
-  color: var(--hb-muted);
-  font-size: 13.5px;
-  font-weight: 500;
-  vertical-align: bottom;
-}
-.open-eridu-landing .hb-table thead button {
-  min-height: 44px;
-  font-size: 13.5px;
-  text-align: left;
-}
-.hb-table thead th:not([aria-sort="none"]) button {
-  color: var(--ink);
-}
-.hb-table small {
-  display: block;
-  color: var(--hb-muted);
-  font-size: 12.5px;
-  font-weight: 400;
-  line-height: 1.45;
-}
-.hb-table tbody th {
-  width: 25%;
-  font-weight: 500;
-}
-.hb-table tbody th small {
-  max-width: 34ch;
-  margin: 4px 0 0 29px;
-}
-.hb-table tbody tr:hover {
-  background: color-mix(in srgb, var(--ink) 4%, transparent);
-}
-.hb-table td b {
-  font: 500 15px var(--lab-mono);
-}
-.hb-table .hb-lab {
-  color: var(--hb-muted);
-}
-.hb-table td[data-sorted="true"] {
-  background: color-mix(in srgb, var(--dawn-orange) 8%, transparent);
-}
-.hb-none {
-  color: var(--hb-muted);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.hb-meter {
-  position: relative;
-  display: block;
-  max-width: 132px;
-  height: 6px;
-  margin-top: 7px;
-  background: var(--hb-empty);
-}
-.hb-meter i {
-  display: block;
-  height: 100%;
-  background: var(--hb-mark);
-}
-.hb-meter:after {
-  content: "";
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  left: calc(var(--parity) - 2px);
-  width: 2px;
-  background: var(--dawn-ink);
-}
-.open-eridu-landing .hb-note {
-  min-height: 3em;
-  margin-top: 14px;
-  color: var(--hb-muted);
-  font-size: 13.5px;
-  line-height: 1.5;
-}
-
-/* Charts */
-.hb-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: clamp(28px, 4vw, 56px);
-}
-.hb-split > div {
-  min-width: 0;
-}
-.hb-chart {
-  margin-top: 18px;
-}
-.hb-chart svg {
-  display: block;
-}
-.hb-chart text {
-  fill: var(--ink);
-  stroke: var(--bg);
-  stroke-width: 4px;
-  stroke-linejoin: round;
-  paint-order: stroke;
-  font:
-    500 13px Inter,
-    sans-serif;
-  font-variant-numeric: tabular-nums;
-}
-.hb-chart text.hb-head {
-  font-weight: 600;
-}
-.hb-chart text.hb-quiet {
-  fill: var(--hb-muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-.hb-chart text.hb-parity-label {
-  fill: var(--dawn-ink);
-  font-size: 12px;
-}
-.hb-above {
-  fill: color-mix(in srgb, var(--lapis) 8%, transparent);
-}
-.hb-axis {
-  fill: none;
-  stroke: var(--hb-rule);
-}
-.hb-parity {
-  fill: none;
-  stroke: var(--dawn-ink);
-  stroke-width: 1.5;
-}
-.hb-series {
-  transition: opacity 160ms;
-}
-.hb-series[data-muted="true"] {
-  opacity: 0.22;
-}
-.hb-series circle {
-  fill: var(--hb-mark);
-  stroke: var(--bg);
-  stroke-width: 2;
-}
-.hb-series .hb-edge {
-  fill: var(--hb-mark);
-}
-.hb-series .hb-join {
-  fill: none;
-  stroke: var(--hb-muted);
-  stroke-width: 1.5;
-  stroke-dasharray: 4 4;
-}
-.hb-series .hb-rug {
-  fill: none;
-  stroke: var(--hb-mark);
-  stroke-width: 2;
-}
-.hb-series[data-active="true"] :is(circle, .hb-edge) {
-  fill: var(--dawn-ink);
-}
-.hb-series[data-active="true"] :is(.hb-join, .hb-rug) {
-  stroke: var(--dawn-ink);
-}
-.hb-aside {
-  align-self: start;
-  padding-left: clamp(20px, 2.4vw, 32px);
-  border-left: 1px solid var(--hb-rule);
-}
-.hb-aside h4 {
-  margin-bottom: 22px;
-}
-.hb-aside p {
-  color: var(--hb-muted);
-  font-size: 13.5px;
-  line-height: 1.5;
-}
-.hb-bars > div {
-  margin-bottom: 18px;
-}
-.hb-bars > div dt {
-  float: left;
-  font-size: 14px;
-}
-.hb-bars dd b {
-  display: block;
-  font: 500 14px/1.6 var(--lab-mono);
-  text-align: right;
-}
-.hb-bars .hb-meter {
-  max-width: none;
-}
-.hb-figure {
-  display: block;
-  margin: 6px 0 14px;
-  font-size: 32px;
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-}
-.hb-mini {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-.hb-mini :is(th, td) {
-  padding: 9px 0;
-  border-bottom: 1px solid var(--hb-rule);
-  color: inherit;
-  font-weight: 500;
-  text-align: right;
-}
-.hb-mini th:first-child {
-  text-align: left;
-}
-.hb-mini thead th {
-  color: var(--hb-muted);
-  font-weight: 400;
-}
-
-/* Evidence */
-.hb-findings {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 16px;
-}
-.hb-finding {
-  grid-column: span 2;
-  padding: 22px 24px 24px;
-  border: 1px solid var(--hb-rule);
-  border-radius: 4px;
-  background: var(--surface);
-}
-.hb-finding[data-wide="true"] {
-  grid-column: span 3;
-}
-.hb-finding p {
-  margin-top: 14px;
-  color: var(--hb-muted);
-  font-size: 14.5px;
-  line-height: 1.55;
-}
-.hb-finding .hb-figure + p {
-  margin-top: 0;
-}
-.hb-finding .hb-tally {
-  margin-top: 14px;
-}
-.hb-finding .hb-figure + .hb-tally {
-  margin-top: 0;
-}
-.hb-finding code {
-  color: var(--ink);
-  font: 500 13px var(--lab-mono);
-}
-.hb-stack {
-  display: flex;
-  gap: 2px;
-}
-.hb-stack span {
-  display: flex;
-  align-items: center;
-  min-width: 4px;
-  min-height: 38px;
-  padding: 4px 9px;
-  background: var(--hb-mark);
-  color: var(--surface);
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1.25;
-}
-.hb-stack span:nth-child(2) {
-  background: color-mix(in srgb, var(--hb-mark) 84%, var(--bg));
-}
-.hb-stack span:last-child {
-  padding: 0;
-  background: var(--hb-empty);
-}
-.hb-shift > div {
-  display: grid;
-  grid-template-columns: 78px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  min-height: 32px;
-  font-size: 13.5px;
-}
-.hb-shift dd {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 88px;
-  gap: 12px;
-  align-items: center;
-}
-.hb-shift b {
-  font-weight: 500;
-  text-align: right;
-}
-.hb-range {
-  position: relative;
-  height: 8px;
-  background: var(--hb-empty);
-}
-.hb-range i {
-  position: absolute;
-  inset-block: 0;
-  background: var(--hb-mark);
-}
-.hb-range[data-falling="true"] i {
-  background: var(--dawn-ink);
-}
-
-/* Portal into Project ERiDU: theatrical cinema frame with guaranteed contrast in both themes. */
-.hb-portal {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid var(--hb-rule);
-  border-radius: 4px;
-  background: #0d1322;
-}
-.hb-portal::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: linear-gradient(
-    115deg,
-    rgba(9, 14, 26, 0.88) 0%,
-    rgba(12, 18, 32, 0.68) 48%,
-    rgba(12, 18, 32, 0.24) 100%
-  );
-}
-.hb-portal > img {
-  display: block;
-  width: 100%;
-  height: clamp(560px, 48vw, 680px);
-  object-fit: cover;
-  object-position: 50% 82%;
-}
-.hb-portal-copy {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 2;
-  max-width: 960px;
-  padding: clamp(28px, 3vw, 44px);
-  /* The frame is dark in both themes, so the focus ring keeps its light value too. */
-  --lab-accent: #ffb46b;
-  color: #f6f1e9;
-  text-shadow: 0 2px 16px rgba(8, 12, 22, 0.45);
-}
-.open-eridu-landing .hb-portal-copy .hb-btn {
-  padding: 0 15px;
-}
-.open-eridu-landing .hb-portal-copy .hb-btn.is-primary {
-  text-shadow: none;
-}
-.hb-portal-copy svg {
-  display: block;
-  margin-left: -4px;
-}
-.hb-portal-copy h2 {
-  margin: 18px 0 10px !important;
-  color: #f6f1e9;
-}
-.hb-portal-copy p {
-  max-width: 62ch;
-  margin-bottom: 22px !important;
-  color: rgba(246, 241, 233, 0.88);
-  font-size: 17px;
-}
-.open-eridu-landing .hb-portal-copy .hb-btn:not(.is-primary) {
-  border-color: rgba(246, 241, 233, 0.38);
-  background: rgba(10, 16, 30, 0.74);
-  color: #f6f1e9;
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  text-shadow: none;
-}
-.open-eridu-landing .hb-portal-copy .hb-btn:not(.is-primary):hover:not(:disabled) {
-  border-color: rgba(246, 241, 233, 0.72);
-  background: rgba(18, 26, 44, 0.86);
-  color: #ffffff;
-}
-.hb-lenses {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 14px clamp(20px, 3vw, 44px) !important;
-  background: var(--surface);
-}
-.hb-lenses li {
-  padding: 5px 11px;
-  border: 1px solid var(--hb-rule);
-  border-radius: 2px;
-  font-size: 13.5px;
-  font-weight: 500;
-}
-
-/* Twin cities, sources, footer */
-.hb-twins {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0 28px;
-  margin-top: 32px !important;
-}
-.hb-twins > div {
-  padding: 14px 0;
-  border-top: 1px solid var(--hb-rule);
-}
-.hb-twins dt {
-  color: var(--hb-muted);
-  font-size: 13.5px;
-}
-.hb-twins dd {
-  font-size: 21px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-.open-eridu-landing .lab-plot {
-  margin-top: 28px;
-}
-.open-eridu-landing .lab-plot button.plot-open {
-  color: var(--dawn-ink);
-  font-weight: 600;
-}
-.hb-reproduce {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: clamp(32px, 5vw, 80px);
-  align-items: start;
-}
-.hb-sources > div {
-  display: grid;
-  grid-template-columns: 124px minmax(0, 1fr);
-  align-items: center;
-  border-top: 1px solid var(--hb-rule);
-}
-.hb-sources dt {
-  color: var(--hb-muted);
-  font-size: 14px;
-}
-.hb-sources dd {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 24px;
-}
-.open-eridu-landing .hb-sources a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 48px;
-  color: var(--dawn-ink);
-  font-weight: 600;
-}
-.open-eridu-landing .hb-sources a:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-.open-eridu-landing .lab-terminal {
-  border: 1px solid var(--hb-rule);
-  border-radius: 4px;
-}
-.hb-footer {
-  margin-top: clamp(72px, 8vw, 112px);
-  border-top: 1px solid var(--hb-rule);
-}
-.hb-footer > .hb-width {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 26px;
-  padding-block: 28px;
-}
-.open-eridu-landing .hb-footer a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-}
-.hb-footer span {
-  margin-left: auto;
-  color: var(--hb-muted);
-  font: 400 13px var(--lab-mono);
-}
-.lab-static .hb-prose {
-  max-width: 78ch;
-  padding-block: 56px;
-}
-.lab-static .hb-prose li {
-  margin-bottom: 6px;
-}
-
-@media (max-width: 1000px) {
-  .open-eridu-landing .hb-header .hb-menu {
-    display: inline-flex;
-    justify-content: center;
-    min-width: 52px;
-  }
-  .hb-header nav {
-    position: absolute;
-    inset: 100% 0 auto;
-    display: none;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-    padding: 8px 4%;
-    border-block: 1px solid var(--hb-rule);
-    background: var(--surface);
-  }
-  .hb-header nav[data-open="true"],
-  .lab-static .hb-header nav {
-    display: flex;
-  }
-  .lab-static .hb-header nav {
-    position: static;
-    flex-direction: row;
-    gap: 14px;
-    padding: 0;
-    border: 0;
-    background: none;
-  }
-  .hb-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .hb-aside {
-    padding: 24px 0 0;
-    border-left: 0;
-    border-top: 1px solid var(--hb-rule);
-  }
-  .hb-finding {
-    grid-column: span 3;
-  }
-  .hb-finding:last-child {
-    grid-column: 1 / -1;
-  }
-}
-@media (max-width: 900px) {
-  .hb-hero-grid,
-  .hb-reproduce {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .hb-kpis,
-  .hb-twins {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .hb-kpis > div:nth-child(odd) {
-    padding-left: 0;
-    border-left: 0;
-  }
-  .hb-kpis > div:nth-child(n + 3) {
-    border-top: 1px solid var(--hb-rule);
-  }
-  .hb-tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0 18px;
-  }
-
-  /* Each table row becomes a compact record, so nothing scrolls sideways. */
-  .hb-sort {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--hb-muted);
-    font-size: 13.5px;
-  }
-  .hb-sort select {
-    min-height: 44px;
-    padding: 0 10px;
-    border: 1px solid var(--hb-rule);
-    border-radius: 3px;
-    background: var(--surface);
-    color: var(--ink);
-  }
-  .open-eridu-landing :is(.hb-filter, .hb-keys) button {
-    min-height: 44px;
-  }
-  .hb-table,
-  .hb-table tbody {
-    display: block;
-  }
-  .hb-table thead {
-    display: none;
-  }
-  .hb-table tbody tr {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px 20px;
-    align-items: start;
-    padding: 18px 0;
-    border-bottom: 1px solid var(--hb-rule);
-  }
-  .hb-table tbody :is(th, td),
-  .hb-table tbody :is(th, td):last-child {
-    order: 3;
-    width: auto;
-    padding: 0;
-    border: 0;
-    text-align: left;
-  }
-  .hb-table tbody th {
-    order: 1;
-    grid-column: 1 / -1;
-  }
-  .hb-table tbody .hb-lab,
-  .hb-table tbody .hb-inspect {
-    order: 2;
-    align-self: center;
-  }
-  .hb-table td[data-sorted="true"] {
-    background: none;
-  }
-  .hb-table td[data-label]:before {
-    content: attr(data-label);
-    display: block;
-    color: var(--hb-muted);
-    font-size: 12.5px;
-    line-height: 1.4;
-  }
-  .hb-table .hb-meter {
-    max-width: none;
-  }
-
-  .hb-portal > img {
-    height: clamp(240px, 58vw, 420px);
-    object-position: 52% 100%;
-  }
-  /* The copy sits below the image here. It stays positioned so the scrim cannot paint over it. */
-  .hb-portal::before {
-    display: none;
-  }
-  .hb-portal-copy {
-    position: relative;
-    padding: 26px 20px 24px;
-  }
-  .hb-portal-copy svg {
-    max-width: 100%;
-  }
-}
-@media (max-width: 680px) {
-  .open-eridu-landing .hb-lead {
-    font-size: 16.5px;
-  }
-  .hb-actions {
-    display: grid;
-  }
-  .hb-count li {
-    grid-template-columns: 138px minmax(0, 1fr) 36px;
-    gap: 10px;
-  }
-  .hb-count .hb-model {
-    gap: 7px;
-    font-size: 13px;
-  }
-  .hb-tally {
-    gap: 2px;
-  }
-  .hb-kpis > div {
-    padding-inline: 14px;
-  }
-  .hb-chart text {
-    font-size: 12px;
-  }
-  .hb-chart text.hb-quiet,
-  .hb-chart text.hb-parity-label {
-    font-size: 11px;
-  }
-  .hb-finding,
-  .hb-finding[data-wide="true"] {
-    grid-column: 1 / -1;
-    padding: 20px;
-  }
-  .hb-twins dd {
-    font-size: 18px;
-  }
-  .hb-sources > div {
-    grid-template-columns: 104px minmax(0, 1fr);
-  }
-  .lab-static .hb-header nav a:nth-child(n + 3) {
-    display: none;
-  }
 }

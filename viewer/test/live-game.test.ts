@@ -67,15 +67,7 @@ describe("v13 Live Game Mode & Two-Door Routing", () => {
   });
 
   it("maps legacy screen=play&game=... to swarm and round-trips swarm links cleanly", () => {
-    const legacyPlayUrl = buildShareLinkUrl("http://127.0.0.1:8765/", {
-      screen: "play",
-      game: "g-7f3a",
-      run: "runs/g-7f3a/live",
-      day: 12,
-    });
-    expect(legacyPlayUrl).toContain("game=g-7f3a");
-
-    const parsedLegacy = parseShareLinkUrl(legacyPlayUrl);
+    const parsedLegacy = parseShareLinkUrl("http://127.0.0.1:8765/?screen=play&game=g-7f3a&run=runs%2Fg-7f3a%2Flive&day=12");
     expect(parsedLegacy.screen).toBe("swarm");
     expect(parsedLegacy.game).toBe("g-7f3a");
     expect(parsedLegacy.run).toBe("runs/g-7f3a/live");
@@ -87,7 +79,7 @@ describe("v13 Live Game Mode & Two-Door Routing", () => {
       run: "runs/g-7f3a/live",
       day: 12,
     });
-    expect(swarmUrl).toContain("screen=swarm");
+    expect(swarmUrl).toContain("/swarm?game=g-7f3a");
     expect(parseShareLinkUrl(swarmUrl).screen).toBe("swarm");
 
     // Legacy ?run= links without screen= still open explore

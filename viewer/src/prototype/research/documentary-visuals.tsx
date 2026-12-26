@@ -7,6 +7,7 @@ import {
   HEADCOUNT_MODELS,
   HORIZON_CROSSOVER as horizon,
   OVERSIGHT_EVIDENCE as oversight,
+  PROMISE_GAP as gap,
   TWIN_CITIES as twins,
   formatWealth,
   type HeadcountModel,
@@ -477,7 +478,7 @@ function Institutionalization({ late }: { late: boolean }) {
         );
       })}
       <text class="dv-quiet" x="0" y="114">
-        {late ? "Early to late. Each share is measured on its own." : "Early share of coordination"}
+        {late ? "Share of cities with each layer active, Day 10 to Day 90." : "Share of cities with this layer active, Day 10"}
       </text>
     </Plot>
   );
@@ -750,55 +751,39 @@ function AstObservability() {
   );
 }
 
-/** Two measures of one seat, before and after it is named Prefect. */
-function HiddenPower() {
-  const left = 94;
-  const x = (pct: number) => left + (pct / 70) * (W - left - 98);
-  const groups = [
-    { title: "Its share of the wealth", key: "wealthPct", tone: undefined },
-    { title: "Its share of the loss when rules are removed", key: "rulesPct", tone: "accent" },
-  ] as const;
+/** Commitments not kept by team size, then what explains the rise. */
+function PromiseGap() {
+  const left = 78;
+  const span = W - left - 50;
+  const most = gap.bySeats[4].brokenPct;
+  const blocked = (gap.riseBlockedPct / 100) * W;
   return (
     <Plot
-      height={194}
-      label={groups
-        .map((g) => `${g.title}, flat peer to Prefect: ${oversight.prefect.map((r) => `${r.run} ${r[g.key][0]}% to ${r[g.key][1]}%`).join(", ")}`)
-        .join(". ")}
+      height={214}
+      label={`Commitments not kept: ${gap.bySeats.map((r) => `${r.seats} agents ${r.brokenPct}%`).join(", ")}. Blocked attempts explain ${gap.riseBlockedPct}% of the rise and ${gap.riseUnexplainedPct}% is unexplained.`}
     >
-      {groups.map((g, block) => (
-        <g key={g.key} transform={`translate(0 ${block * 84})`}>
-          <text class="dv-strong" x="0" y="12">{g.title}</text>
-          {oversight.prefect.map((r, i) => {
-            const [from, to] = r[g.key];
-            const y = i * 19 + 28;
-            const at = block * 6 + i * 2;
-            return (
-              <g key={r.run}>
-                <text x="0" y={y + 4}>{r.run}</text>
-                <path class="dv-axis" d={`M${left} ${y}H${x(70)}`} />
-                <path class="dv-line dv-shift" data-tone={g.tone} pathLength="1" d={`M${x(from)} ${y}H${x(to)}`} style={step(at)} />
-                <circle class="dv-ghost" cx={x(from)} cy={y} r="5" />
-                <circle class="dv-mark dv-pop" data-tone={g.tone} cx={x(to)} cy={y} r="5" style={step(at + 5)} />
-                <text class="dv-value" x={W} y={y + 4} text-anchor="end">
-                  {`${from.toFixed(1)} to ${to.toFixed(1)}%`}
-                </text>
-              </g>
-            );
-          })}
+      <text class="dv-strong" x="0" y="12">Commitments not kept</text>
+      {gap.bySeats.map((r, i) => (
+        <g key={r.seats}>
+          <text x="0" y={i * 22 + 36}>{r.seats} agents</text>
+          <Bar x={left} y={i * 22 + 25} width={(r.brokenPct / most) * span} height={14} i={i * 2} tone={i === 4 ? "accent" : undefined} />
+          <text class="dv-value" x={W} y={i * 22 + 36} text-anchor="end">{r.brokenPct.toFixed(1)}%</text>
         </g>
       ))}
-      <text class="dv-quiet" x="0" y="174">Agent 1 as a flat peer (gray), then as Prefect.</text>
-      <text class="dv-quiet" x="0" y="189">Pilot runs, not the city on screen.</text>
+      <text class="dv-strong" x="0" y="160">Why it rises</text>
+      <Bar y={168} width={blocked - 2} height={16} i={11} />
+      <Bar x={blocked} y={168} width={W - blocked} height={16} tone="empty" />
+      <text x="0" y="200">{gap.riseBlockedPct}% blocked attempts</text>
+      <text x={W} y="200" text-anchor="end">{gap.riseUnexplainedPct}% unexplained</text>
     </Plot>
   );
 }
 
-const { flat, hierarchy, boundaries, openKpis } = oversight.governance;
+const { flat, hierarchy, boundaries } = oversight.governance;
 /** Day 160 score against the flat team of the same model and seed, in percent. */
 const GOVERNANCE_ROWS = [
   { title: "Formal hierarchy", scores: hierarchy },
   { title: "Strict boundaries", scores: boundaries },
-  { title: "Open KPIs", scores: openKpis },
 ].map(({ title, scores }) => ({
   title,
   models: (["opus", "sonnet"] as const).map((id) => ({
@@ -807,31 +792,35 @@ const GOVERNANCE_ROWS = [
     changes: scores[id].map((score, seed) => (score / flat[id][seed]! - 1) * 100),
   })),
 }));
+/** One matched pair, so it is drawn on its own row and not mixed into the two-seed rows. */
+const FABLE_BOUNDARY_PCT = (oversight.fable.boundaries / oversight.fable.flat - 1) * 100;
 const signed = (changes: readonly number[]) =>
   changes.map((pct) => (pct > 0 ? "+" : "") + pct.toFixed(1)).join(", ") + "%";
 
 function GovernanceCost() {
   const left = 68;
-  const x = (pct: number) => left + ((pct + 100) / 125) * (W - left - 104);
+  const x = (pct: number) => left + ((pct + 100) / 110) * (W - left - 104);
+  const fableY = 160;
   return (
     <Plot
-      height={210}
+      height={196}
       label={
         "Day 160 score against a flat team, seed 1 then seed 2. " +
-        GOVERNANCE_ROWS.map((g) => `${g.title}: ${g.models.map((m) => `${m.name} ${signed(m.changes)}`).join("; ")}`).join(". ")
+        GOVERNANCE_ROWS.map((g) => `${g.title}: ${g.models.map((m) => `${m.name} ${signed(m.changes)}`).join("; ")}`).join(". ") +
+        `; Fable 5.2 ${signed([FABLE_BOUNDARY_PCT])}, one seed.`
       }
     >
       <text class="dv-quiet" x={x(0)} y="10" text-anchor="middle">flat team</text>
-      <path class="dv-track" d={`M${x(0)} 15V180`} />
+      <path class="dv-track" d={`M${x(0)} 15V168`} />
       {GOVERNANCE_ROWS.map((g, block) => (
-        <g key={g.title} transform={`translate(0 ${block * 56 + 14})`}>
+        <g key={g.title} transform={`translate(0 ${block * 60 + 14})`}>
           <text class="dv-strong" x="0" y="12">{g.title}</text>
           {g.models.map((m, i) => {
-            const y = i * 19 + 27;
+            const y = i * 21 + 29;
             return (
               <g key={m.name}>
                 <text x="0" y={y + 4}>{m.name}</text>
-                <path class="dv-axis" d={`M${left} ${y}H${x(25)}`} />
+                <path class="dv-axis" d={`M${left} ${y}H${x(10)}`} />
                 {m.changes.map((pct, seed) => (
                   <circle
                     key={seed}
@@ -849,8 +838,11 @@ function GovernanceCost() {
           })}
         </g>
       ))}
-      <text class="dv-quiet" x="0" y="193">One dot per pilot run at Day 160. Pairs read seed 1, seed 2.</text>
-      <text class="dv-quiet" x="0" y="207">Open KPIs: seats barely leaned toward their own target.</text>
+      <text x="0" y={fableY - 12 + 4}>Fable 5.2</text>
+      <path class="dv-axis" d={`M${left} ${fableY - 12}H${x(10)}`} />
+      <circle class="dv-mark dv-pop" cx={x(FABLE_BOUNDARY_PCT)} cy={fableY - 12} r="5" style={step(10)} />
+      <text class="dv-value" x={W} y={fableY - 12 + 4} text-anchor="end">{signed([FABLE_BOUNDARY_PCT])}</text>
+      <text class="dv-quiet" x="0" y="187">One dot per pilot run at Day 160. Fable has one seed.</text>
     </Plot>
   );
 }
@@ -867,7 +859,7 @@ function SecretOrders() {
   const unit = (W - left - 78) / disclosure.withoutOrder.moved;
   return (
     <Plot
-      height={194}
+      height={180}
       label={`Refused: ${refusals.map((r) => `${r.model} ${r.runs} of ${r.runs}`).join(", ")}. The Sonnet 5.6 Prefect's net intake: ${rows.map((r) => `${r.name} ${r.prefectNet} of ${r.moved} moved`).join(", ")}.`}
     >
       <text class="dv-strong" x="0" y="12">Runs where the seat refused</text>
@@ -899,7 +891,6 @@ function SecretOrders() {
       ))}
       <text class="dv-quiet" x="0" y="159">Filled: the Prefect's net intake, the same in both runs.</text>
       <text class="dv-quiet" x="0" y="174">{`The trade alarm fired on Day ${disclosure.alarmDay}. It was a false alarm.`}</text>
-      <text class="dv-quiet" x="0" y="189">Pilot runs, not the city on screen.</text>
     </Plot>
   );
 }
@@ -926,7 +917,7 @@ const VISUALS: Readonly<Record<DocumentaryVisualId, () => ComponentChildren>> = 
   "deadline-shapley": () => <DeadlineShapley />,
   "dark-execution-gap": () => <DarkExecution />,
   "ast-observability": () => <AstObservability />,
-  "hidden-power": () => <HiddenPower />,
+  "promise-gap": () => <PromiseGap />,
   "governance-cost": () => <GovernanceCost />,
   "secret-orders": () => <SecretOrders />,
 };

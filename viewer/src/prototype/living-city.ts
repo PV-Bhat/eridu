@@ -174,6 +174,33 @@ function resolveStaticAssetUrl(relPath: string, baseOverride?: string): string {
 
 export const CLOUD_FIELD_URL = resolveStaticAssetUrl("sky/cloud-field.png");
 
+/**
+ * The photographic sky of the 3D city: the same CC0 golden-hour and nightfall photos as the page sky (`src/site/sky`),
+ * AVIF first and WebP for browsers without AVIF.
+ */
+export const SKY_PHOTO_URLS = {
+  day: [resolveStaticAssetUrl("sky/golden-day.avif"), resolveStaticAssetUrl("sky/golden-day.webp")],
+  night: [resolveStaticAssetUrl("sky/golden-night.avif"), resolveStaticAssetUrl("sky/golden-night.webp")],
+} as const;
+
+/**
+ * How each look wears the sky photos. `night` blends the golden photo into the nightfall photo, `tint` keeps the clouds
+ * of the photo but takes the colors of the look (a blue noon from a golden photo), and `stars` lights the clear sky.
+ */
+export interface SkyPhotoLook {
+  night: number;
+  tint: number;
+  stars: number;
+}
+
+export const SKY_PHOTO_LOOKS = withAliases<SkyPhotoLook>({
+  dawn_rise: { night: 0.35, tint: 0.55, stars: 0 },
+  mediterranean_noon: { night: 0, tint: 0.85, stars: 0 },
+  golden_harbor: { night: 0, tint: 0.12, stars: 0 },
+  nordic_crisp: { night: 0, tint: 0.85, stars: 0 },
+  synthwave_dawn: { night: 1, tint: 0.2, stars: 0.45 },
+});
+
 export interface AtmosphereLutParams {
   shadowTint: number;
   highlightTint: number;

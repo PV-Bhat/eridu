@@ -6,8 +6,9 @@
   "scripts": {
     "measure:city": "node scripts/measure-city.mjs",
     "pack:city": "node scripts/pack-city.mjs",
+    "bench:add": "node scripts/bench-add.mjs",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/check-site-bundle.mjs",
     "build:cf": "node scripts/build-cf.mjs",
     "deploy:cf": "npx cf deploy ./dist",
     "typecheck": "tsc --noEmit",

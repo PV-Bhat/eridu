@@ -3,7 +3,7 @@ import { worldPlanFor } from "./grid";
 import {partition,stageTiles} from "./city-visibility";
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
-  CylinderGeometry, ExtrudeGeometry, Shape, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material,
+  CylinderGeometry, ExtrudeGeometry, Shape, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, Points, ShaderMaterial, PlaneGeometry, type Material, type Ray,
 } from "three";
 import { mergeAttributes } from "three/addons/utils/BufferGeometryUtils.js";
 import { MeshComposer } from "./assets/builder";
@@ -2340,6 +2340,9 @@ export function createRiverfront(water:Material,assets:AssetRegistry,mats:Observ
       clock.value=time;
       pharos.animate(time);
       if(porters.group.visible)porters.animate(time);
+    },
+    pickWalkerAt(ray: Ray) {
+      return porters.group.visible ? porters.pickWalkerAt(ray) : null;
     },
     setMachine(visual:MachineEraVisualState){
       ratio=visual.active && Number.isFinite(visual.scoreMultiplier) ? visual.scoreMultiplier! : 1;

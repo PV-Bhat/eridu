@@ -23,6 +23,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import closing
@@ -49,7 +50,10 @@ DEFAULT_MAX_UTIL = 0.95
 MAX_CONCURRENT_RUNS = 2
 MAX_TOTAL_WORKERS = 6
 MIN_FREE_RAM_GB = 1.5
-ACTIVE_POLL_SEC = 60.0
+ACTIVE_POLL_SEC = 60.0       # within 10 points of the pause threshold
+NEAR_POLL_SEC = 90.0         # 10-20 points below it
+FAR_POLL_SEC = 180.0         # more than 20 points below it
+STATE_FRESH_MARGIN_SEC = 120.0   # a poll may take up to its 60 s timeout: runners trust the state this much longer
 PAUSED_POLL_SEC = 300.0
 MACHINE_ONLY_TIMEOUT_SEC = 180
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -132,11 +136,40 @@ def free_ram_gb() -> float:
     return st.ullAvailPhys / (1024 ** 3)
 
 
-def _atomic_write_json(path: Path, data: dict) -> None:
+def _atomic_write_json(path: Path, data: dict, attempts: int = 6) -> None:
+    """Write `path` in one step. The temp file is unique per call (the monitor thread and the main loop both write
+    the state), and the replace is retried: on Windows it fails with PermissionError (WinError 5/32) while a runner
+    has the old file open for reading."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=2, sort_keys=True))
+        for i in range(attempts):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if i == attempts - 1:
+                    raise
+                time.sleep(0.02 * 2 ** i)          # 20 ms .. 320 ms; a reader holds the file for well under that
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def poll_interval(info: dict | None, max_util_pct: float) -> float:
+    """Seconds until the next `/usage` poll while not paused: rare when far from the pause threshold, every minute
+    near it. With the default 95% threshold: below 75% every 180 s, 75-84% every 90 s, 85% and up every 60 s."""
+    if not info:
+        return ACTIVE_POLL_SEC
+    used = max(info.get("session_pct") or 0, info.get("week_all_pct") or 0)
+    headroom = max_util_pct - used
+    if headroom > 20:
+        return FAR_POLL_SEC
+    if headroom > 10:
+        return NEAR_POLL_SEC
+    return ACTIVE_POLL_SEC
 
 
 def run_manifest(name: str) -> dict | None:
@@ -276,6 +309,7 @@ class ClaudeQuotaMonitor:
             info["paused"] = paused
             info["pause_reason"] = reason
             info["resume_after_ts"] = resume_after
+            info["fresh_for_sec"] = self.next_wait(info) + STATE_FRESH_MARGIN_SEC   # runners: trust it this long
             _atomic_write_json(self.state_path, info)
             with self._lock:
                 prev_paused = self._was_paused
@@ -313,7 +347,11 @@ class ClaudeQuotaMonitor:
                         self.state["paused"] = True
                         self.state["pause_reason"] = f"poll failed while near limit (last session={s}%, week={w}%)"
                         self.state["checked_ts"] = time.time()
-                        _atomic_write_json(self.state_path, self.state)
+                        self.state["fresh_for_sec"] = ACTIVE_POLL_SEC + STATE_FRESH_MARGIN_SEC
+                        try:
+                            _atomic_write_json(self.state_path, self.state)
+                        except OSError as write_exc:     # never let a locked file end the monitor thread
+                            log(f"[quota] state write warning: {write_exc}")
             return self.state
 
     def snapshot(self) -> dict | None:
@@ -324,19 +362,19 @@ class ClaudeQuotaMonitor:
         st = self.snapshot()
         return bool(st and st.get("paused"))
 
+    def next_wait(self, st: dict | None) -> float:
+        """Seconds until the next poll: until the reset (at most 5 min) while paused, else by headroom."""
+        if st and st.get("paused"):
+            resume_after = st.get("resume_after_ts")
+            now = time.time()
+            if resume_after and resume_after > now:
+                return min(PAUSED_POLL_SEC, max(15.0, resume_after - now + 2.0))
+            return ACTIVE_POLL_SEC
+        return poll_interval(st, self.max_util_pct)
+
     def _loop(self) -> None:
         while not self.stop_event.is_set():
-            st = self.snapshot()
-            if st and st.get("paused"):
-                resume_after = st.get("resume_after_ts")
-                now = time.time()
-                if resume_after and resume_after > now:
-                    wait = min(PAUSED_POLL_SEC, max(15.0, resume_after - now + 2.0))
-                else:
-                    wait = ACTIVE_POLL_SEC
-            else:
-                wait = ACTIVE_POLL_SEC
-            if self.stop_event.wait(wait):
+            if self.stop_event.wait(self.next_wait(self.snapshot())):
                 break
             self.poll_once()
 

@@ -2,13 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-// @ts-expect-error plain .mjs build script without type declarations
 import { filterDayEvents, readLines } from "../scripts/day-events-filter.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eridu-day-events-"));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-function write(name: string, text: string): string {
+function write(name, text) {
   const p = path.join(dir, name);
   fs.writeFileSync(p, text, "utf8");
   return p;
@@ -41,7 +40,7 @@ describe("filterDayEvents", () => {
     ].map((e) => JSON.stringify(e));
     const p = write("day-001.jsonl", lines.join("\n") + "\n{\"type\":\"trunc");
     const evs = filterDayEvents(p);
-    expect(evs.map((e: { type: string }) => e.type)).toEqual(["resource_flow", "policy_fired", "_eridu_produced_buildings"]);
+    expect(evs.map((e) => e.type)).toEqual(["resource_flow", "policy_fired", "_eridu_produced_buildings"]);
     expect(evs[2].data.ids).toEqual(["b1"]);
   });
   it("returns [] for a missing day", () => {

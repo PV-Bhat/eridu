@@ -18,13 +18,11 @@ import hashlib
 import json
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from contextlib import closing
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,6 +39,7 @@ from eridu import runner as RN         # noqa: E402
 from eridu import transport as TR      # noqa: E402
 from eridu import wake as W            # noqa: E402
 from tools.run_game import PRESETS, PROBE_SYSTEM  # noqa: E402
+from tools.live_swap import committed_day, export_live, snapshot, swap  # noqa: E402,F401  (re-exported)
 
 VARIANT_ID = "opus-coop-contrib-v1"
 DEFAULT_MODEL = "claude-opus-5-5@medium"
@@ -305,38 +304,6 @@ def probe(backend):
     return RN.identity(asdict(receipt))
 
 
-def snapshot(src: Path, dst: Path) -> None:
-    """Online read-only SQLite backup so live exports never block the runner."""
-    uri = f"file:{src.resolve().as_posix()}?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as live, closing(sqlite3.connect(dst)) as copy:
-        live.backup(copy)
-
-
-def committed_day(db_path: Path) -> int:
-    if not db_path.exists():
-        return 0
-    uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
-    try:
-        with closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
-            row = conn.execute("SELECT round FROM head WHERE id = 1").fetchone()
-            return int(row[0]) if row else 0
-    except sqlite3.Error:
-        return 0
-
-
-def swap(observer_dir: Path, out: Path) -> None:
-    """Atomically replace `out/observer` so a viewer never reads a half-written directory."""
-    fresh = out.with_name(out.name + ".new")
-    old = out.with_name(out.name + ".old")
-    shutil.rmtree(fresh, ignore_errors=True)
-    shutil.rmtree(old, ignore_errors=True)
-    shutil.copytree(observer_dir, fresh / "observer")
-    if out.exists():
-        out.rename(old)
-    fresh.rename(out)
-    shutil.rmtree(old, ignore_errors=True)
-
-
 def _live_export_loop(run_dir: Path, every: float, stop_event: threading.Event) -> None:
     """In-process live exporter daemon: shares the patched `eridu.wake.manual`."""
     live_out = run_dir / "live"
@@ -345,23 +312,18 @@ def _live_export_loop(run_dir: Path, every: float, stop_event: threading.Event) 
     while not stop_event.is_set():
         cur_day = committed_day(db_src)
         if cur_day >= 1 and cur_day > last_day:
-            with tempfile.TemporaryDirectory(prefix="eridu-live-") as tmp:
-                db_copy = Path(tmp) / run_dir.name / "run.sqlite"
-                db_copy.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    snapshot(db_src, db_copy)
-                    rep = O.export(db_copy, Path(tmp) / "export")
-                    swap(Path(tmp) / "export" / "observer", live_out)
-                    last_day = rep["days"]
-                    print(
-                        f"{time.strftime('%H:%M:%S')} [live-export] day {rep['days']} score={rep['score']} -> {live_out}",
-                        flush=True,
-                    )
-                except Exception as exc:
-                    print(
-                        f"{time.strftime('%H:%M:%S')} [live-export] skipped: {type(exc).__name__}: {exc}",
-                        flush=True,
-                    )
+            try:
+                rep = export_live(db_src, run_dir.name, live_out, prefix="eridu-live-")
+                last_day = rep["days"]
+                print(
+                    f"{time.strftime('%H:%M:%S')} [live-export] day {rep['days']} score={rep['score']} -> {live_out}",
+                    flush=True,
+                )
+            except Exception as exc:
+                print(
+                    f"{time.strftime('%H:%M:%S')} [live-export] skipped: {type(exc).__name__}: {exc}",
+                    flush=True,
+                )
         stop_event.wait(every)
 
 
@@ -562,16 +524,11 @@ def main() -> None:
     if stopped_by_deadline:
         # Refresh live export with the last committed day and exit with sentinel EXIT_DEADLINE (42)
         if args.live_export_every > 0 and (out / "run.sqlite").exists():
-            with tempfile.TemporaryDirectory(prefix="eridu-live-final-") as tmp:
-                db_copy = Path(tmp) / out.name / "run.sqlite"
-                db_copy.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    snapshot(out / "run.sqlite", db_copy)
-                    rep = O.export(db_copy, Path(tmp) / "export")
-                    swap(Path(tmp) / "export" / "observer", out / "live")
-                    print(f"synced deadline live export (day {rep['days']} score={rep['score']})", flush=True)
-                except Exception as exc:
-                    print(f"deadline live export skipped: {exc}", flush=True)
+            try:
+                rep = export_live(out / "run.sqlite", out.name, out / "live", prefix="eridu-live-final-")
+                print(f"synced deadline live export (day {rep['days']} score={rep['score']})", flush=True)
+            except Exception as exc:
+                print(f"deadline live export skipped: {exc}", flush=True)
         sys.exit(EXIT_DEADLINE)
 
     audit_rep = AU.audit(out / "run.sqlite")

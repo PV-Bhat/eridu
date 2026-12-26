@@ -14,14 +14,10 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 import json
 from pathlib import Path
-import shutil
 import signal
-import sqlite3
 import sys
-import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +31,7 @@ from eridu import observer as O  # noqa: E402
 from eridu import runner as RN  # noqa: E402
 from eridu.audit import audit  # noqa: E402
 from eridu.journal import Journal  # noqa: E402
+import live_swap as LS  # noqa: E402
 import machine_only as MO  # noqa: E402
 from run_game import PRESETS  # noqa: E402
 
@@ -42,37 +39,13 @@ ALLOWED_PRESETS = ("castle", "machines", "full")
 ALLOWED_BOTS = ("steward", "builder")
 
 
-def _snapshot_db(src: Path, dst: Path) -> None:
-    with closing(sqlite3.connect(f"file:{src.resolve().as_posix()}?mode=ro", uri=True, timeout=5)) as live:
-        with closing(sqlite3.connect(dst)) as copy:
-            live.backup(copy)
-
-
 def _atomic_swap(observer_src: Path, live_out: Path) -> None:
-    """Atomically replace `<out>/live/observer` via sibling directory rename (Windows-safe)."""
-    fresh = live_out.with_name(f"{live_out.name}.new.{time.time_ns()}")
-    old = live_out.with_name(f"{live_out.name}.old.{time.time_ns()}")
-    shutil.rmtree(fresh, ignore_errors=True)
-    shutil.rmtree(old, ignore_errors=True)
-    shutil.copytree(observer_src, fresh / "observer")
-    if live_out.exists():
-        try:
-            live_out.rename(old)
-        except OSError:
-            shutil.rmtree(old, ignore_errors=True)
-            shutil.rmtree(live_out, ignore_errors=True)
-    fresh.rename(live_out)
-    shutil.rmtree(old, ignore_errors=True)
+    """Atomically replace `<out>/live/observer` with a copy of `observer_src` (the final export, which stays)."""
+    LS.swap(observer_src, live_out)
 
 
 def _export_live_snapshot(db_path: Path, run_name: str, live_out: Path) -> None:
-    with tempfile.TemporaryDirectory(prefix="eridu-sandbox-live-") as tmp_str:
-        tmp_root = Path(tmp_str)
-        tmp_db = tmp_root / run_name / "run.sqlite"
-        tmp_db.parent.mkdir(parents=True, exist_ok=True)
-        _snapshot_db(db_path, tmp_db)
-        O.export(tmp_db, tmp_root / "export")
-        _atomic_swap(tmp_root / "export" / "observer", live_out)
+    LS.export_live(db_path, run_name, live_out, prefix="eridu-sandbox-live-")
 
 
 def _make_backends(bot_kind: str, seats: list[str], preset: str) -> dict[str, B.Bot]:

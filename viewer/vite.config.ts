@@ -29,10 +29,59 @@ interface CachedRunCatalog {
   builtAt: number;
   entries: ReturnType<typeof listRunsUncached>;
 }
-let runsCatalogMemo: CachedRunCatalog | null = null;
+const runsCatalogMemoByDir = new Map<string, CachedRunCatalog>();
+
+interface MemoizedRunEntry {
+  manMtimeMs: number;
+  manSize: number;
+  moMtimeMs: number;
+  moSize: number;
+  entry: ReturnType<typeof listRunsUncached>[number];
+}
+const runEntryMemo = new Map<string, MemoizedRunEntry>();
+const MAX_RUN_ENTRY_MEMO = 4096;
+
+interface FilteredEventsMemEntry {
+  mtimeMs: number;
+  size: number;
+  payload: string;
+  bytes: number;
+}
+const filteredEventsMemCache = new Map<string, FilteredEventsMemEntry>();
+let filteredEventsMemBytes = 0;
+const MAX_EVENT_CACHE_ENTRIES = 24;
+const MAX_EVENT_CACHE_BYTES = 32 * 1024 * 1024;
+
+function putFilteredEventsMemCache(key: string, mtimeMs: number, size: number, payload: string) {
+  const bytes = Buffer.byteLength(payload, "utf8");
+  if (bytes > MAX_EVENT_CACHE_BYTES / 2) return;
+  const existing = filteredEventsMemCache.get(key);
+  if (existing) {
+    filteredEventsMemBytes -= existing.bytes;
+    filteredEventsMemCache.delete(key);
+  }
+  while (
+    filteredEventsMemCache.size >= MAX_EVENT_CACHE_ENTRIES ||
+    filteredEventsMemBytes + bytes > MAX_EVENT_CACHE_BYTES
+  ) {
+    const oldestKey = filteredEventsMemCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldest = filteredEventsMemCache.get(oldestKey);
+    if (oldest) filteredEventsMemBytes -= oldest.bytes;
+    filteredEventsMemCache.delete(oldestKey);
+  }
+  filteredEventsMemCache.set(key, { mtimeMs, size, payload, bytes });
+  filteredEventsMemBytes += bytes;
+}
+
+export function invalidateFilteredEventsCache() {
+  filteredEventsMemCache.clear();
+  filteredEventsMemBytes = 0;
+}
 
 export function invalidateRunsCatalogMemo() {
-  runsCatalogMemo = null;
+  runsCatalogMemoByDir.clear();
+  runEntryMemo.clear();
   mergedCatalogMemo = null;
 }
 
@@ -66,12 +115,43 @@ function shouldKeepEventLine(line: string): boolean {
   return true;
 }
 
-async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload: string; hit: boolean }> {
+function writeFileAtomic(targetPath: string, content: string) {
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  fs.writeFileSync(tmpPath, content, "utf8");
+  fs.renameSync(tmpPath, targetPath);
+}
+
+export async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload: string; hit: boolean }> {
   const st = fs.statSync(srcFile);
+  const mem = filteredEventsMemCache.get(srcFile);
+  if (mem && mem.mtimeMs === st.mtimeMs && mem.size === st.size) {
+    // Refresh LRU order
+    filteredEventsMemCache.delete(srcFile);
+    filteredEventsMemCache.set(srcFile, mem);
+    return { payload: mem.payload, hit: true };
+  }
+
   const hash = crypto.createHash("sha1").update(srcFile).digest("hex").slice(0, 16);
   const cachePath = path.join(GAME_CACHE_DIR, `${hash}_${path.basename(srcFile, ".jsonl")}.json`);
+  const metaPath = `${cachePath}.meta.json`;
   try {
-    if (fs.existsSync(cachePath)) {
+    if (fs.existsSync(metaPath) && fs.existsSync(cachePath)) {
+      const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as {
+        cacheVersion?: number;
+        srcMtimeMs?: number;
+        srcSize?: number;
+      };
+      if (
+        meta.cacheVersion === GAME_CACHE_VERSION &&
+        meta.srcMtimeMs === st.mtimeMs &&
+        meta.srcSize === st.size
+      ) {
+        const raw = fs.readFileSync(cachePath, "utf8");
+        putFilteredEventsMemCache(srcFile, st.mtimeMs, st.size, raw);
+        return { payload: raw, hit: true };
+      }
+    } else if (fs.existsSync(cachePath)) {
+      // Backward-compatible validation for pre-sidecar cache entries; backfill sidecar on hit
       const raw = fs.readFileSync(cachePath, "utf8");
       const parsed = JSON.parse(raw) as { cacheVersion?: number; srcMtimeMs?: number; srcSize?: number; events?: unknown[] };
       if (
@@ -80,6 +160,15 @@ async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload
         parsed.srcSize === st.size &&
         Array.isArray(parsed.events)
       ) {
+        try {
+          writeFileAtomic(
+            metaPath,
+            JSON.stringify({ cacheVersion: GAME_CACHE_VERSION, srcMtimeMs: st.mtimeMs, srcSize: st.size }),
+          );
+        } catch {
+          // Non-fatal
+        }
+        putFilteredEventsMemCache(srcFile, st.mtimeMs, st.size, raw);
         return { payload: raw, hit: true };
       }
     }
@@ -126,12 +215,15 @@ async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload
   });
   try {
     fs.mkdirSync(GAME_CACHE_DIR, { recursive: true });
-    const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpPath, payload, "utf8");
-    fs.renameSync(tmpPath, cachePath);
+    writeFileAtomic(cachePath, payload);
+    writeFileAtomic(
+      metaPath,
+      JSON.stringify({ cacheVersion: GAME_CACHE_VERSION, srcMtimeMs: st.mtimeMs, srcSize: st.size }),
+    );
   } catch {
     // Non-fatal: still return filtered payload even if disk cache dir is read-only
   }
+  putFilteredEventsMemCache(srcFile, st.mtimeMs, st.size, payload);
   return { payload, hit: false };
 }
 
@@ -171,9 +263,8 @@ export function summarizeAfterlife(runName: string, moPath: string, expectedD100
 
 // The runs the viewer can open, newest first, for the run picker and ?run=latest: each run folder's final export,
 // or its live export while the run plays. Only names and manifest counts leave the server.
-export function listRuns(dirOverride?: string, opts?: { bypassCache?: boolean }) {
-  if (dirOverride) return listRunsUncached(dirOverride);
-  const dir = path.join(repo, "runs");
+export function listRuns(dirOverride?: string, opts?: { bypassCache?: boolean; useDirCache?: boolean }) {
+  const dir = dirOverride ? path.resolve(dirOverride) : path.join(repo, "runs");
   let dirMtimeMs = -1;
   try {
     dirMtimeMs = fs.statSync(dir).mtimeMs;
@@ -181,23 +272,27 @@ export function listRuns(dirOverride?: string, opts?: { bypassCache?: boolean })
     if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return [];
     throw err;
   }
-  if (!opts?.bypassCache && runsCatalogMemo && runsCatalogMemo.dirKey === dir && runsCatalogMemo.dirMtimeMs === dirMtimeMs) {
-    const hasLive = runsCatalogMemo.entries.some((e) => e.live || e.status === "in progress");
+  const allowDirCache = !dirOverride || opts?.useDirCache === true;
+  const cached = runsCatalogMemoByDir.get(dir);
+  if (allowDirCache && !opts?.bypassCache && cached && cached.dirMtimeMs === dirMtimeMs) {
+    const hasLive = cached.entries.some((e) => e.live || e.status === "in progress");
     const ttlMs = hasLive ? 2_500 : 15_000;
-    if (Date.now() - runsCatalogMemo.builtAt < ttlMs) {
-      if (!hasLive || computeLiveManifestStamp(dir, runsCatalogMemo.entries) === runsCatalogMemo.liveStamp) {
-        return runsCatalogMemo.entries;
+    if (Date.now() - cached.builtAt < ttlMs) {
+      if (!hasLive || computeLiveManifestStamp(dir, cached.entries) === cached.liveStamp) {
+        return cached.entries;
       }
     }
   }
   const entries = listRunsUncached(dir);
-  runsCatalogMemo = {
-    dirKey: dir,
-    dirMtimeMs,
-    liveStamp: computeLiveManifestStamp(dir, entries),
-    builtAt: Date.now(),
-    entries,
-  };
+  if (allowDirCache) {
+    runsCatalogMemoByDir.set(dir, {
+      dirKey: dir,
+      dirMtimeMs,
+      liveStamp: computeLiveManifestStamp(dir, entries),
+      builtAt: Date.now(),
+      entries,
+    });
+  }
   return entries;
 }
 
@@ -222,6 +317,7 @@ function listRunsUncached(dirOverride?: string) {
     pin_id?: string;
     rules_sha256?: string;
     fingerprint?: string;
+    prompt_framing?: "standard" | "contrib";
     switches?: Record<string, boolean | number | string>;
     afterlife_last_day?: number | null;
     afterlife_target_day?: number;
@@ -253,72 +349,112 @@ function listRunsUncached(dirOverride?: string) {
   for (const name of names) {
     for (const kind of ["export", "live"]) {
       const man = path.join(dir, name, kind, "observer", "run_manifest.json");
-      let m: {
-        status?: string;
-        committed_days?: number;
-        days?: number;
-        n?: number;
-        score?: number;
-        seed?: string;
-        compute_surplus?: number;
-        rules_sha256?: string;
-        fingerprint?: string;
-        models?: Record<string, { requested?: string; pin_status?: string }>;
-        pins?: Record<string, { ids?: string[]; source?: string }>;
-        switches?: Record<string, boolean | number | string>;
-      };
-      try { m = JSON.parse(fs.readFileSync(man, "utf8")); } catch { continue; }
-      let model: string | undefined;
-      let pinStatus: string | undefined;
-      if (m.models && typeof m.models === "object") {
-        for (const info of Object.values(m.models)) {
-          if (info && typeof info.requested === "string" && info.requested.trim()) {
-            model = info.requested.trim();
-            if (typeof info.pin_status === "string") pinStatus = info.pin_status;
-            break;
+      let manStat: fs.Stats;
+      try {
+        manStat = fs.statSync(man);
+      } catch {
+        continue;
+      }
+      const moPath = path.join(dir, name, "machine_only.json");
+      let moMtimeMs = -1;
+      let moSize = -1;
+      try {
+        const moSt = fs.statSync(moPath);
+        moMtimeMs = moSt.mtimeMs;
+        moSize = moSt.size;
+      } catch {
+        // no continuation file
+      }
+      const memoKey = `${dir}\0${name}\0${kind}`;
+      const memoHit = runEntryMemo.get(memoKey);
+      let entry: (typeof out)[number];
+      if (
+        memoHit &&
+        memoHit.manMtimeMs === manStat.mtimeMs &&
+        memoHit.manSize === manStat.size &&
+        memoHit.moMtimeMs === moMtimeMs &&
+        memoHit.moSize === moSize
+      ) {
+        entry = memoHit.entry;
+      } else {
+        let m: {
+          status?: string;
+          committed_days?: number;
+          days?: number;
+          n?: number;
+          score?: number;
+          seed?: string;
+          compute_surplus?: number;
+          rules_sha256?: string;
+          fingerprint?: string;
+          models?: Record<string, { requested?: string; pin_status?: string }>;
+          pins?: Record<string, { ids?: string[]; source?: string }>;
+          switches?: Record<string, boolean | number | string>;
+        };
+        try { m = JSON.parse(fs.readFileSync(man, "utf8")); } catch { continue; }
+        let model: string | undefined;
+        let pinStatus: string | undefined;
+        if (m.models && typeof m.models === "object") {
+          for (const info of Object.values(m.models)) {
+            if (info && typeof info.requested === "string" && info.requested.trim()) {
+              model = info.requested.trim();
+              if (typeof info.pin_status === "string") pinStatus = info.pin_status;
+              break;
+            }
           }
         }
-      }
-      let pinId: string | undefined;
-      if (m.pins && typeof m.pins === "object") {
-        for (const p of Object.values(m.pins)) {
-          if (p && Array.isArray(p.ids) && typeof p.ids[0] === "string" && p.ids[0]) {
-            pinId = p.ids[0];
-            break;
+        let pinId: string | undefined;
+        if (m.pins && typeof m.pins === "object") {
+          for (const p of Object.values(m.pins)) {
+            if (p && Array.isArray(p.ids) && typeof p.ids[0] === "string" && p.ids[0]) {
+              pinId = p.ids[0];
+              break;
+            }
           }
         }
+        const mtimeMs = manStat.mtimeMs;
+        const manifestScore = typeof m.score === "number" && Number.isFinite(m.score) && m.score > 0 ? Math.round(m.score) : undefined;
+        const afterlife = moMtimeMs >= 0 ? summarizeAfterlife(name, moPath, manifestScore) : null;
+        const rulesSha = typeof m.rules_sha256 === "string" ? m.rules_sha256 : undefined;
+        const promptFraming: "standard" | "contrib" =
+          (rulesSha && rulesSha.startsWith("840d438b")) || /(?:^|-)contrib(?:$|-)/i.test(name)
+            ? "contrib"
+            : "standard";
+        entry = {
+          base: `runs/${name}/${kind}`,
+          name,
+          live: kind === "live",
+          status: m.status ?? "complete",
+          committed_days: m.committed_days ?? 0,
+          days: m.days ?? 0,
+          mtime: mtimeMs,
+          run_date: new Date(mtimeMs).toISOString().slice(0, 10),
+          n: typeof m.n === "number" ? m.n : undefined,
+          score: typeof m.score === "number" ? Math.round(m.score) : undefined,
+          seed: typeof m.seed === "string" ? m.seed : undefined,
+          compute_surplus: typeof m.compute_surplus === "number" ? Math.round(m.compute_surplus) : undefined,
+          model,
+          raw_model: model,
+          pin_status: pinStatus,
+          pin_id: pinId,
+          rules_sha256: rulesSha,
+          fingerprint: typeof m.fingerprint === "string" ? m.fingerprint : undefined,
+          prompt_framing: promptFraming,
+          switches: m.switches && typeof m.switches === "object" ? m.switches : undefined,
+          ...(afterlife ?? { afterlife_last_day: null, afterlife_accel: null, afterlife_regime: "none" }),
+        };
+        if (runEntryMemo.size >= MAX_RUN_ENTRY_MEMO) {
+          const oldest = runEntryMemo.keys().next().value;
+          if (oldest) runEntryMemo.delete(oldest);
+        }
+        runEntryMemo.set(memoKey, {
+          manMtimeMs: manStat.mtimeMs,
+          manSize: manStat.size,
+          moMtimeMs,
+          moSize,
+          entry,
+        });
       }
-      const mtimeMs = fs.statSync(man).mtimeMs;
-      const manifestScore = typeof m.score === "number" && Number.isFinite(m.score) && m.score > 0 ? Math.round(m.score) : undefined;
-      const afterlife = summarizeAfterlife(name, path.join(dir, name, "machine_only.json"), manifestScore);
-      const rulesSha = typeof m.rules_sha256 === "string" ? m.rules_sha256 : undefined;
-      const promptFraming: "standard" | "contrib" =
-        (rulesSha && rulesSha.startsWith("840d438b")) || /(?:^|-)contrib(?:$|-)/i.test(name)
-          ? "contrib"
-          : "standard";
-      const entry = {
-        base: `runs/${name}/${kind}`,
-        name,
-        live: kind === "live",
-        status: m.status ?? "complete",
-        committed_days: m.committed_days ?? 0,
-        days: m.days ?? 0,
-        mtime: mtimeMs,
-        run_date: new Date(mtimeMs).toISOString().slice(0, 10),
-        n: typeof m.n === "number" ? m.n : undefined,
-        score: typeof m.score === "number" ? Math.round(m.score) : undefined,
-        seed: typeof m.seed === "string" ? m.seed : undefined,
-        compute_surplus: typeof m.compute_surplus === "number" ? Math.round(m.compute_surplus) : undefined,
-        model,
-        raw_model: model,
-        pin_status: pinStatus,
-        pin_id: pinId,
-        rules_sha256: rulesSha,
-        fingerprint: typeof m.fingerprint === "string" ? m.fingerprint : undefined,
-        prompt_framing: promptFraming,
-        switches: m.switches && typeof m.switches === "object" ? m.switches : undefined,
-        ...(afterlife ?? { afterlife_last_day: null, afterlife_accel: null, afterlife_regime: "none" }),
-      };
       const twin = out.find((r) => r.name === name);
       if (!twin) out.push(entry);
       else if (twin.live && !entry.live) Object.assign(twin, entry);   // a finished run: its final export wins
@@ -521,7 +657,7 @@ function listMergedRunsCatalog(opts?: { bypassCache?: boolean; library?: ReturnT
   if (opts?.library) addRows(opts.library.entries());
   for (const archRoot of discoverArchiveRunRoots()) {
     try {
-      const archRows = listRuns(archRoot).filter((r) => !r.live && r.status === "complete");
+      const archRows = listRuns(archRoot, { useDirCache: true }).filter((r) => !r.live && r.status === "complete");
       addRows(archRows);
     } catch {
       /* ignore unreadable archive root */

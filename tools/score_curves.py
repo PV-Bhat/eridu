@@ -8,6 +8,7 @@ first day each decade milestone (1k, 10k, ...) is reached. Needs matplotlib.
 """
 
 import argparse
+import functools
 import json
 import math
 import sys
@@ -37,9 +38,27 @@ FLOOR = 100                      # the y axis starts here: early days below it a
 POWER = None                     # --power p: y axis as value**p (between log and linear), ticks at powers of 10
 
 
+def _snapshot_score(path):
+    with open(path, encoding="utf8") as fh:
+        return json.load(fh)["score"]
+
+
 def played(run):
-    snaps = Path(run) / "export" / "observer" / "snapshots"
-    return {int(f.stem[4:]): json.load(open(f, encoding="utf8"))["score"] for f in sorted(snaps.glob("day-*.json"))}
+    """{day: score} as played. The export's aggregates/daily_summary.json holds every day's score in one small file;
+    it has no day 0, so that one snapshot is read too. If the days do not match the snapshots exactly, every
+    snapshot is read instead (each is the whole city: 17 MB on day 100 of a 20-agent game)."""
+    obs = Path(run) / "export" / "observer"
+    snaps = {int(f.stem[4:]): f for f in sorted((obs / "snapshots").glob("day-*.json"))}
+    try:
+        doc = json.loads((obs / "aggregates" / "daily_summary.json").read_text(encoding="utf8"))
+        fast = {int(row["day"]): row["score"] for row in (doc["days"] if isinstance(doc, dict) else doc)}
+    except (OSError, ValueError, KeyError, TypeError):
+        fast = None
+    if fast is not None and set(fast) <= set(snaps):
+        for day in set(snaps) - set(fast):
+            fast[day] = _snapshot_score(snaps[day])
+        return dict(sorted(fast.items()))
+    return {day: _snapshot_score(f) for day, f in sorted(snaps.items())}
 
 
 def alone(run, to_days):
@@ -66,12 +85,25 @@ def config_of(run):
         return json.loads(db.execute("SELECT config FROM head WHERE id = 1").fetchone()[0])
 
 
+@functools.lru_cache(maxsize=None)
+def _seed_and_seats(run):
+    """(seed, seat count): from the export's run_manifest.json (a few KB), else from the journal's config."""
+    try:
+        m = json.loads((Path(run) / "export" / "observer" / "run_manifest.json").read_text(encoding="utf8"))
+        if isinstance(m.get("seed"), str) and isinstance(m.get("seats"), list):
+            return m["seed"], len(m["seats"])
+    except (OSError, ValueError, AttributeError):
+        pass
+    config = config_of(run)
+    return config["seed"], len(config["seats"])
+
+
 def seed_of(run):
-    return config_of(run)["seed"]
+    return _seed_and_seats(Path(run).resolve())[0]
 
 
 def seats_of(run):
-    return len(config_of(run)["seats"])
+    return _seed_and_seats(Path(run).resolve())[1]
 
 
 def style(ax, to_days, last_played, top):

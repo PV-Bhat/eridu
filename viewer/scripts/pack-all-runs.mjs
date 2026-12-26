@@ -6,6 +6,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { filterDayEvents } from "./day-events-filter.mjs";
 import { createServer } from "vite";
 import { resolveJobs } from "./pack-jobs.mjs";
 
@@ -96,44 +97,7 @@ if (!shardSpec) {
 const [shardStr, totalStr] = shardSpec.split("/");
 const shardIndex = Number(shardStr);
 const shardTotal = Number(totalStr);
-
-const NON_TRANSFER_RE =
-  /"cause"\s*:\s*"(?:production|consumption|upkeep|tax|processing|cost|refund|escrow_out|settled_escrow)"/;
-const PROD_RE = /"cause"\s*:\s*"production"/;
-const BLDG_RE = /"building"\s*:\s*"([^"]+)"/;
-const POS_QTY_RE = /"qty"\s*:\s*([1-9]\d*(?:\.\d+)?|0\.[0-9]*[1-9]\d*)/;
-
-function fastFilterEvents(filePath) {
-  if (!fs.existsSync(filePath)) return [];
-  const text = fs.readFileSync(filePath, "utf8");
-  const lines = text.split("\n");
-  const events = [];
-  const produced = [];
-  let hasProd = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.length <= 10 || line.includes('"channel_delivery_checked"')) continue;
-    if (line.includes('"resource_flow"')) {
-      if (PROD_RE.test(line)) {
-        hasProd = true;
-        if (POS_QTY_RE.test(line)) {
-          const m = BLDG_RE.exec(line);
-          if (m) produced.push(m[1]);
-        }
-        continue;
-      }
-      if (NON_TRANSFER_RE.test(line)) continue;
-    }
-    try {
-      const ev = JSON.parse(line);
-      if (ev && typeof ev.type === "string") events.push(ev);
-    } catch {
-      // ignore truncated line
-    }
-  }
-  if (hasProd) events.push({ type: "_eridu_produced_buildings", data: { ids: produced } });
-  return events;
-}
+// Day events go through ./day-events-filter.mjs: streamed line by line, the same filter as the dev server.
 
 // The server exists only to ssrLoadModule two TS files: no file watcher (it opened ~2,400 directory handles per shard),
 // no HMR, no dependency discovery. `watch: null` is not used because Vite drops a null inline value when it merges
@@ -199,7 +163,7 @@ try {
         const snapPath = path.join(exp, "snapshots", `day-${pad}.json`);
         if (!fs.existsSync(snapPath)) continue;
         const snap = JSON.parse(fs.readFileSync(snapPath, "utf8"));
-        const evs = fastFilterEvents(path.join(exp, "events", `day-${pad}.jsonl`));
+        const evs = filterDayEvents(path.join(exp, "events", `day-${pad}.jsonl`));
         const frame = buildFrameFromRealDay(`runs/${name}/export`, name, runShim, d, snap, null, evs, null);
         if (Array.isArray(frame.messages)) {
           for (const msg of frame.messages) {

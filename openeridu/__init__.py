@@ -1,88 +1,119 @@
 """OpenEridu — Open-Source Agent Civilization & Modular Cyber-Sumer Building Platform."""
 
-from .agent_loop import AutonomousDesignAgent, DesignDecision, LLMDesignBackend
-from .archcode import (
-    ALLOWED_TEXTURE_HINTS,
-    ARCH_BUDGETS,
-    ARCH_PRIMITIVE_KINDS,
-    CONSTITUENT_MODEL_NAMES,
-    ArchCodeCompileResult,
-    canonical_primitives_hash,
-    compile_archcode,
-    compile_archcode_isolated,
-    compute_primitive_extents,
-    compute_primitives_bounds,
-)
-from .blueprint import (
-    APPENDAGE_KINDS,
-    CIVIC_APPENDAGES,
-    CROWN_APPENDAGES,
-    CYBER_SUMER_MATERIALS,
-    FACADE_STYLES,
-    MONUMENTAL_PLANS,
-    OVERHANG_SUPPORTS,
-    PLAN_SHAPES,
-    TIER_COMPUTE_COSTS,
-    TIER_HEIGHT_BOUNDS,
-    WINDOW_PATTERNS,
-    BlueprintRecord,
-    BlueprintValidationResult,
-    canonical_blueprint_hash,
-    compile_and_attach_archcode,
-    curated_archcode_blueprints,
-    curated_cyber_sumer_blueprints,
-    validate_blueprint,
-)
-from .economy import (
-    ADOPTION_COMPUTE_FRACTION,
-    ADOPTION_RESOURCE_DISCOUNT,
-    ADOPTION_RESOURCE_DISCOUNT_PCT,
-    CANONICAL_RULES_SHA256,
-    CONGESTION_EXPONENT,
-    DAILY_STIPEND_ASLEEP,
-    DAILY_STIPEND_AWAKE,
-    INITIAL_COMPUTE_PER_SEAT,
-    TIER_SOFT_CEILINGS,
-    BlueprintRegistry,
-    compute_rules_sha256,
-    max_height_for_score,
-    urban_congestion_efficiency,
-)
-from .modules import (
-    HEIGHT_CURVE,
-    MODULAR_CATALOG,
-    MODULAR_MODULES,
-    MODULAR_PALETTES,
-    MODULAR_SCHEMA_VERSION,
-    MODULES_BY_ID,
-    MODULES_BY_SLOT,
-    PALETTES_BY_ID,
-    ModularValidationResult,
-    canonical_modular_spec_hash,
-    compute_modular_stack_metrics,
-    curated_modular_blueprints,
-    golden_modular_stacks,
-    modular_stack_to_primitives,
-    normalize_modular_stack,
-    validate_modular_stack,
-)
-from .renderer import preview_building, render_building_preview
-from .sim import (
-    ENGINE_VERSION,
-    SimulationConfig,
-    export_submission_bundle,
-    run_open_eridu_simulation,
-)
-from .theme import (
-    ALLOWED_MOODS,
-    ALLOWED_THEME_KEYS,
-    DESERT_NOON_THEME,
-    GOLDEN_HOUR_THEME,
-    KILN_TWILIGHT_THEME,
-    LAPIS_DAWN_THEME,
-    ThemeValidationResult,
-    validate_city_theme,
-)
+# The public names load on first use (PEP 562). Importing one submodule, e.g. `openeridu.archcode` in the isolated
+# ArchCode worker that `compile_archcode_isolated` starts for every archCode blueprint, no longer imports numpy and
+# Pillow through the renderer; that start-up ran inside the worker's 5 s timeout. `from openeridu import X` and
+# `openeridu.X` give the same objects as before.
+
+from importlib import import_module
+
+_EXPORTS = {
+    "agent_loop": (
+        "AutonomousDesignAgent",
+        "DesignDecision",
+        "LLMDesignBackend",
+    ),
+    "archcode": (
+        "ALLOWED_TEXTURE_HINTS",
+        "ARCH_BUDGETS",
+        "ARCH_PRIMITIVE_KINDS",
+        "CONSTITUENT_MODEL_NAMES",
+        "ArchCodeCompileResult",
+        "canonical_primitives_hash",
+        "compile_archcode",
+        "compile_archcode_isolated",
+        "compute_primitive_extents",
+        "compute_primitives_bounds",
+    ),
+    "blueprint": (
+        "APPENDAGE_KINDS",
+        "CIVIC_APPENDAGES",
+        "CROWN_APPENDAGES",
+        "CYBER_SUMER_MATERIALS",
+        "FACADE_STYLES",
+        "MONUMENTAL_PLANS",
+        "OVERHANG_SUPPORTS",
+        "PLAN_SHAPES",
+        "TIER_COMPUTE_COSTS",
+        "TIER_HEIGHT_BOUNDS",
+        "WINDOW_PATTERNS",
+        "BlueprintRecord",
+        "BlueprintValidationResult",
+        "canonical_blueprint_hash",
+        "compile_and_attach_archcode",
+        "curated_archcode_blueprints",
+        "curated_cyber_sumer_blueprints",
+        "validate_blueprint",
+    ),
+    "economy": (
+        "ADOPTION_COMPUTE_FRACTION",
+        "ADOPTION_RESOURCE_DISCOUNT",
+        "ADOPTION_RESOURCE_DISCOUNT_PCT",
+        "CANONICAL_RULES_SHA256",
+        "CONGESTION_EXPONENT",
+        "DAILY_STIPEND_ASLEEP",
+        "DAILY_STIPEND_AWAKE",
+        "INITIAL_COMPUTE_PER_SEAT",
+        "TIER_SOFT_CEILINGS",
+        "BlueprintRegistry",
+        "compute_rules_sha256",
+        "max_height_for_score",
+        "urban_congestion_efficiency",
+    ),
+    "modules": (
+        "HEIGHT_CURVE",
+        "MODULAR_CATALOG",
+        "MODULAR_MODULES",
+        "MODULAR_PALETTES",
+        "MODULAR_SCHEMA_VERSION",
+        "MODULES_BY_ID",
+        "MODULES_BY_SLOT",
+        "PALETTES_BY_ID",
+        "ModularValidationResult",
+        "canonical_modular_spec_hash",
+        "compute_modular_stack_metrics",
+        "curated_modular_blueprints",
+        "golden_modular_stacks",
+        "modular_stack_to_primitives",
+        "normalize_modular_stack",
+        "validate_modular_stack",
+    ),
+    "renderer": (
+        "preview_building",
+        "render_building_preview",
+    ),
+    "sim": (
+        "ENGINE_VERSION",
+        "SimulationConfig",
+        "export_submission_bundle",
+        "run_open_eridu_simulation",
+    ),
+    "theme": (
+        "ALLOWED_MOODS",
+        "ALLOWED_THEME_KEYS",
+        "DESERT_NOON_THEME",
+        "GOLDEN_HOUR_THEME",
+        "KILN_TWILIGHT_THEME",
+        "LAPIS_DAWN_THEME",
+        "ThemeValidationResult",
+        "validate_city_theme",
+    ),
+}
+_MODULE_OF = {name: module for module, names in _EXPORTS.items() for name in names}
+
+
+def __getattr__(name):
+    module = _MODULE_OF.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(f".{module}", __name__), name)
+    globals()[name] = value          # later lookups skip __getattr__
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_MODULE_OF))
+
 
 __all__ = [
     "ADOPTION_COMPUTE_FRACTION",

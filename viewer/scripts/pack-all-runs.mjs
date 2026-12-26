@@ -7,6 +7,7 @@ import zlib from "node:zlib";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
+import { resolveJobs } from "./pack-jobs.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const viewerRoot = path.resolve(here, "..");
@@ -20,14 +21,14 @@ const outRoot = path.resolve(
 const args = process.argv.slice(2);
 const shardIdxArg = args.indexOf("--shard");
 const shardSpec = shardIdxArg >= 0 ? args[shardIdxArg + 1] : null;
-const jobsIdxArg = args.indexOf("--jobs");
-const numJobs = jobsIdxArg >= 0 ? Math.max(1, Number(args[jobsIdxArg + 1]) || 4) : 4;
+// Each shard peaks near 2 GB on the largest cities: the default shard count follows free RAM (explicit --jobs wins).
+const { jobs: numJobs, source: jobsSource } = resolveJobs(args);
 
 // Orchestrator mode: spawn parallel worker shards, then emit unified `runs.json`
 if (!shardSpec) {
   const tStart = Date.now();
   fs.mkdirSync(path.join(outRoot, "packs"), { recursive: true });
-  console.log(`Packing all complete runs from ${runsRoot} -> ${outRoot} using ${numJobs} parallel workers...`);
+  console.log(`Packing all complete runs from ${runsRoot} -> ${outRoot} using ${numJobs} parallel workers (${jobsSource})...`);
   const workers = [];
   for (let i = 0; i < numJobs; i++) {
     workers.push(
@@ -134,9 +135,14 @@ function fastFilterEvents(filePath) {
   return events;
 }
 
+// The server exists only to ssrLoadModule two TS files: no file watcher (it opened ~2,400 directory handles per shard),
+// no HMR, no dependency discovery. `watch: null` is not used because Vite drops a null inline value when it merges
+// vite.config.ts; an ignore-everything watcher opens no handles and keeps Vite's resolver cache on.
 const server = await createServer({
   root: viewerRoot,
-  server: { middlewareMode: true },
+  appType: "custom",
+  server: { middlewareMode: true, hmr: false, watch: { ignored: () => true } },
+  optimizeDeps: { noDiscovery: true },
   logLevel: "error",
 });
 

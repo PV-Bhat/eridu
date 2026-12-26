@@ -101,19 +101,53 @@ def parse_claude_usage_text(text: str, now: datetime | None = None) -> dict:
     return out
 
 
+def usage_probe_dir() -> Path:
+    """The one folder every `/usage` probe runs in. Claude Code keeps a ~/.claude/projects entry per working folder,
+    so a fresh random folder per probe left one entry behind per poll (3,473 of them); one fixed folder leaves one.
+    It is never deleted, so no probe races a cleanup of a folder another probe still holds (WinError 32)."""
+    probe = Path(tempfile.gettempdir()) / "eridu-usage-probe"
+    probe.mkdir(parents=True, exist_ok=True)
+    return probe
+
+
+_LEAKED_PROBE_RE = re.compile(r"-eridu-usage-[a-z0-9-]{8}$")   # TemporaryDirectory(prefix="eridu-usage-") names
+
+
+def cleanup_usage_project_dirs(apply: bool = False, projects: Path | None = None) -> tuple[list[Path], int]:
+    """The ~/.claude/projects entries left by the old random-folder `/usage` probes: (folders, bytes).
+
+    Only folders named after an `eridu-usage-XXXXXXXX` temp folder that hold nothing but session transcripts
+    (*.jsonl) and an empty memory/ folder are listed. They are deleted only with apply=True."""
+    projects = projects or Path.home() / ".claude" / "projects"
+    found, size = [], 0
+    if not projects.is_dir():
+        return found, size
+    for d in sorted(projects.iterdir()):
+        if not (d.is_dir() and _LEAKED_PROBE_RE.search(d.name)):
+            continue
+        files = [p for p in d.rglob("*") if p.is_file()]
+        if any(p.suffix != ".jsonl" or p.parent != d for p in files):
+            continue                     # something other than a probe's transcript: leave it alone
+        found.append(d)
+        size += sum(p.stat().st_size for p in files)
+        if apply:
+            shutil.rmtree(d, ignore_errors=True)
+    return found, size
+
+
 def query_claude_usage(timeout: int = 60) -> dict:
-    """Run zero-token `claude -p /usage --output-format json` in an isolated temp dir."""
+    """Run zero-token `claude -p /usage --output-format json` in the fixed probe folder, saving no session."""
     exe = shutil.which("claude") or "claude"
-    with tempfile.TemporaryDirectory(prefix="eridu-usage-") as td:
-        proc = subprocess.run(
-            [exe, "-p", "/usage", "--output-format", "json",
-             "--tools", "", "--strict-mcp-config", "--setting-sources", ""],
-            capture_output=True,
-            text=True,
-            cwd=td,
-            timeout=timeout,
-            creationflags=_NO_WINDOW,
-        )
+    proc = subprocess.run(
+        [exe, "-p", "/usage", "--output-format", "json",
+         "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"],
+        capture_output=True,
+        text=True,
+        cwd=usage_probe_dir(),
+        stdin=subprocess.DEVNULL,
+        timeout=timeout,
+        creationflags=_NO_WINDOW,
+    )
     if proc.returncode != 0:
         raise RuntimeError(f"claude /usage exited {proc.returncode}: {proc.stderr[:200]}")
     payload = json.loads(proc.stdout)

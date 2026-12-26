@@ -12,6 +12,7 @@ Usage:
     python tools/hidden_launch.py --wait --log runs/opus_grid_overnight.log -- python tools/opus_grid_overnight.py
     python tools/opus_grid_overnight.py --self-test
     python tools/opus_grid_overnight.py --status
+    python tools/opus_grid_overnight.py --cleanup-usage-dirs [--apply]
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from tools.run_opus_prompt_exp import (  # noqa: E402
     DEFAULT_MODEL,
     EXIT_DEADLINE,
     RESET_BUFFER_SEC,
+    cleanup_usage_project_dirs,
     evaluate_quota_pause,
     parse_claude_usage_text,
     query_claude_usage,
@@ -433,10 +435,18 @@ def main() -> None:
     ap.add_argument("--max-util", type=float, default=DEFAULT_MAX_UTIL, help="Hard pause utilization threshold (default 0.95)")
     ap.add_argument("--max-runs", type=int, default=MAX_CONCURRENT_RUNS)
     ap.add_argument("--max-workers", type=int, default=MAX_TOTAL_WORKERS)
-    ap.add_argument("--self-test", action="store_true", help="Verify /usage parsing, 95% pause logic, and live /usage")
+    ap.add_argument("--self-test", action="store_true", help="Verify /usage parsing, 95%% pause logic, and live /usage")
     ap.add_argument("--status", action="store_true", help="Print current grid completion status and exit")
+    ap.add_argument("--cleanup-usage-dirs", action="store_true",
+                    help="List ~/.claude/projects entries leaked by old /usage probes and exit (dry run; add --apply)")
+    ap.add_argument("--apply", action="store_true", help="With --cleanup-usage-dirs: delete them")
     args = ap.parse_args()
 
+    if args.cleanup_usage_dirs:
+        found, size = cleanup_usage_project_dirs(apply=args.apply)
+        verb = "deleted" if args.apply else "would delete (dry run; add --apply)"
+        print(f"{verb} {len(found)} leaked /usage project folders, {size / 1e6:.1f} MB")
+        return
     if args.self_test:
         run_self_test()
         return

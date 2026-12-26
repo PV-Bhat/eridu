@@ -226,7 +226,8 @@ def ensure_act2_and_ledger(spec: GridSpec, recorded_names: set[str]) -> dict | N
     if not mo_path.exists():
         log(f"[act2] {spec.name}: running tools/machine_only.py --to 400 ({MACHINE_ONLY_TIMEOUT_SEC}s cap)...")
         proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "tools" / "machine_only.py"), str(run_dir), "--to", "400"],
+            [sys.executable, str(ROOT / "tools" / "machine_only.py"), str(run_dir), "--to", "400",
+             "--checkpoint-secs", "30"],   # a run cut off by the cap resumes from its last save next time
             cwd=str(ROOT),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -240,7 +241,7 @@ def ensure_act2_and_ledger(spec: GridSpec, recorded_names: set[str]) -> dict | N
                     log(f"[act2] {line.strip()}")
         except subprocess.TimeoutExpired:
             subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
-            log(f"[act2] {spec.name}: exceeded {MACHINE_ONLY_TIMEOUT_SEC}s cap; deferred.")
+            log(f"[act2] {spec.name}: exceeded {MACHINE_ONLY_TIMEOUT_SEC}s cap; deferred (resumes from its checkpoint).")
 
     d400_day, d400_score = None, None
     if mo_path.exists():

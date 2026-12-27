@@ -36,7 +36,7 @@ from eridu import observer as O                    # noqa: E402
 from eridu import runner as RN                     # noqa: E402
 from eridu import transport as TR                  # noqa: E402
 from eridu import wake as W                        # noqa: E402
-from eridu.llm import ClaudeCLI, blocked_error     # noqa: E402
+from eridu.llm import ClaudeCLI, JSON_ONLY, NO_TOOLS, blocked_error  # noqa: E402
 from tools import run_opus56_castle as C56         # noqa: E402
 from tools.run_game import PRESETS                 # noqa: E402
 
@@ -209,22 +209,36 @@ class RoleOverlayBackend(ClaudeCLI):
     and the receipt proofs test `isinstance(backend, ClaudeCLI)`. The runner makes a `copy.copy` per wake to set the
     bought effort, so every field here must survive a shallow copy."""
 
-    def __init__(self, base, seat, charter, log_path, lock, tripped):
+    def __init__(self, base, seat, charter, log_path, lock, tripped, channel="system"):
         super().__init__(base.model, base.effort, base.timeout, base.structured)
         self.__dict__.update(vars(base))            # keep_raw and internal_retries, as real_backends set them
         self.seat, self.charter = seat, charter
         self.log_path, self.lock, self.tripped = log_path, lock, tripped
+        self.channel = channel
 
     def __call__(self, system, prompt, keys=None):
         if self.tripped.is_set():
             raise ProviderBlocked("another seat's call was refused; this call was not sent")
-        full = with_charter(system, self.charter)
+        if self.channel == "user_game_rules":
+            eff_sys = NO_TOOLS
+            eff_user = f"{NO_TOOLS}\n\n# GAME RULES\n{with_charter(system, self.charter)}\n\n# THIS WAKE\n{prompt}"
+        elif self.channel == "user_charter_only":
+            eff_sys = system
+            eff_user = f"# GAME RULES ADDENDUM\n{self.charter}\n\n# THIS WAKE\n{prompt}" if self.charter else prompt
+        else:
+            eff_sys = with_charter(system, self.charter)
+            eff_user = prompt
         row = {"utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seat": self.seat, "effort": self.effort,
+               "channel": self.channel,
                "base_system_sha256": sha(system), "charter_sha256": sha(self.charter),
-               "effective_system_sha256": sha(full), "wake_sha256": sha(prompt)}
+               "effective_system_sha256": sha(eff_sys), "effective_user_sha256": sha(eff_user),
+               "wake_sha256": sha(prompt)}
         with self.lock, open(self.log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
-        reply, meta = super().__call__(full, prompt, keys)
+        reply, meta = super().__call__(eff_sys, eff_user, keys)
+        if self.channel != "system":
+            # Preserve canonical receipt/audit contract (same technique as run_authority_gemini.py / run_authority_codex.py).
+            meta["sent"] = prompt + JSON_ONLY
         why = blocked_error(f"{meta['error']}\n{meta.get('stderr', '')}") if meta.get("error") else None
         if why:
             self.tripped.set()
@@ -232,13 +246,14 @@ class RoleOverlayBackend(ClaudeCLI):
         return reply, meta
 
 
-def overlay_backends(model, condition, log_path):
+def overlay_backends(model, condition, log_path, channel="system"):
     base = RN.real_backends({s: model for s in SEATS})
     if any(TR.backend_name(b) != "claude" for b in base.values()):
         raise SystemExit(f"{model!r} is not a Claude model. Other backends send the system text inside the audited payload, "
                          "so a charter there would break the receipt proof.")
     lock, tripped = threading.Lock(), threading.Event()
-    return {s: RoleOverlayBackend(b, s, ROLE_CHARTERS[condition][s], log_path, lock, tripped) for s, b in base.items()}
+    return {s: RoleOverlayBackend(b, s, ROLE_CHARTERS[condition][s], log_path, lock, tripped, channel=channel)
+            for s, b in base.items()}
 
 
 # ---------------------------------------------------------------- the weekly cap
@@ -291,16 +306,25 @@ def install_guards(run_name, baseline, session_pause_pct, state_path, csv_path):
 def build_manifest(args, fingerprint):
     manual = W.manual(PRESETS["castle"])
     charters = ROLE_CHARTERS[args.condition]
+    channel = getattr(args, "channel", "system")
+    def _eff_sys(c):
+        if channel == "user_game_rules":
+            return NO_TOOLS
+        if channel == "user_charter_only":
+            return manual
+        return with_charter(manual, c)
     manifest = {
         "experiment": "authority-and-hierarchies", "condition": args.condition, "model": args.model, "seed": str(args.seed),
         "seats": SEATS, "days": args.days, "act2_to": args.act2_to, "preset": "castle", "rules_sha256": fingerprint,
         "base_manual_sha256": sha(manual),
-        "charters": {s: {"text": c, "sha256": sha(c), "effective_system_sha256": sha(with_charter(manual, c))}
+        "charters": {s: {"text": c, "sha256": sha(c), "effective_system_sha256": sha(_eff_sys(c))}
                      for s, c in charters.items()},
         "domains": DOMAINS,
         "note": "The journal's fingerprint and receipts cover the base manual only, so they match canonical castle in every "
                 "condition. This file and charter_calls.jsonl are the record of the treatment.",
     }
+    if channel != "system":
+        manifest["channel"] = channel
     if args.condition == "C4_kpi_silo_incentive":     # only here: a new key in C0 to C3 would refuse the resume of their runs
         manifest["departments"] = DEPARTMENTS
     return manifest
@@ -360,6 +384,8 @@ def under_root(text):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--condition", required=True, choices=sorted(ROLE_CHARTERS))
+    ap.add_argument("--channel", choices=("system", "user_game_rules", "user_charter_only"), default="system",
+                    help="delivery channel for the charter (default: system; user_game_rules mirrors AgyCLI/CodexCLI)")
     ap.add_argument("--model", default="claude-opus-5-6@medium", help="a Claude model@effort, the same for every seat")
     ap.add_argument("--days", type=int, default=40)
     ap.add_argument("--seed", default="1")
@@ -402,7 +428,7 @@ def main():
                 f"preset castle, seed {args.seed}, rules_sha256 {fingerprint}, week at launch {baseline:.0f}%, "
                 f"stop line {STOP_WEEK_PCT:.0f}%\n")
 
-    backends = overlay_backends(args.model, args.condition, out / "charter_calls.jsonl")
+    backends = overlay_backends(args.model, args.condition, out / "charter_calls.jsonl", channel=args.channel)
     problem = TR.preflight(backends[PREFECT])
     if problem:
         raise SystemExit(f"pre-flight failed: {problem}")

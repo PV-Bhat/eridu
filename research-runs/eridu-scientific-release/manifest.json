@@ -1,7 +1,7 @@
 {
   "schema_version": "eridu-scientific-release-manifest-v1.2-reconciled",
   "generated_by": "Neon Coordinator (Phase 0)",
-  "runs_root": "C:\\Users\\astro\\Desktop\\Eridu-e11\\runs",
+  "runs_root": "runs",
   "summary": {
     "total_top_level_dirs": 280,
     "total_top_level_sqlite": 273,

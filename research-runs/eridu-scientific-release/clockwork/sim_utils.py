@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import sqlite3
 import sys
 import time
 from contextlib import closing
 from pathlib import Path
 
-ROOT = Path(r"C:\Users\astro\Desktop\Eridu-e11")
-RUNS_ROOT = ROOT / "runs"
-OUT_ROOT = ROOT / "research-runs" / "eridu-scientific-release" / "clockwork"
-FIG_ROOT = ROOT / "research-runs" / "eridu-scientific-release" / "figures"
+ROOT = Path(os.environ.get("ERIDU_ROOT", Path(__file__).resolve().parents[3])).resolve()
+RUNS_ROOT = Path(os.environ.get("ERIDU_RUNS_ROOT", ROOT / "runs")).resolve()
+OUT_ROOT = Path(__file__).resolve().parent
+FIG_ROOT = OUT_ROOT.parent / "figures"
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))

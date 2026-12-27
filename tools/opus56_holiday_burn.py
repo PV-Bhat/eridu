@@ -103,12 +103,13 @@ def committed_days(name: str) -> int:
 
 
 def run_machine_only(spec: BurnSpec) -> None:
-    db = RUNS_DIR / spec.name / "run.sqlite"
-    mc_out = RUNS_DIR / spec.name / "export" / "machine_only_400.json"
+    run_dir = RUNS_DIR / spec.name
+    db = run_dir / "run.sqlite"
+    mc_out = run_dir / "machine_only.json"
     if mc_out.exists() or not db.exists():
         return
     log(f"Running Act II machine_only --to 400 for {spec.name}...")
-    cmd = [sys.executable, str(ROOT / "tools" / "machine_only.py"), str(db), "--to", "400"]
+    cmd = [sys.executable, str(ROOT / "tools" / "machine_only.py"), str(run_dir), "--to", "400"]
     res = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=240, creationflags=NO_WINDOW)
     if res.returncode == 0:
         log(f"Act II machine_only complete for {spec.name}")

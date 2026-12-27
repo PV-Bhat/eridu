@@ -40,11 +40,11 @@ html:not([data-page="home"]) .sky {
 .sky::after {
   content: "";
   background: 56% 100% / cover no-repeat;
-  background-image: image-set(url("/sky/golden-day.avif") type("image/avif"), url("/sky/golden-day.webp") type("image/webp"));
+  background-image: image-set(url("/sky/golden-day.webp") type("image/webp"), url("/sky/golden-day.avif") type("image/avif"));
 }
 [data-theme="dark"] .sky::before,
 [data-theme="dark"] .sky::after {
-  background-image: image-set(url("/sky/golden-night.avif") type("image/avif"), url("/sky/golden-night.webp") type("image/webp"));
+  background-image: image-set(url("/sky/golden-night.webp") type("image/webp"), url("/sky/golden-night.avif") type("image/avif"));
 }
 .sky::after {
   -webkit-mask-image: linear-gradient(#000 30%, transparent 66%);

@@ -290,7 +290,7 @@ async function picture(src: string): Promise<HTMLImageElement> {
   return img;
 }
 async function photo(name: string): Promise<HTMLImageElement> {
-  for (const type of ["avif", "webp"]) {
+  for (const type of ["webp", "avif"]) {
     try {
       return await picture(`./sky/golden-${name}.${type}`);
     } catch {
@@ -450,8 +450,8 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
       },
     );
   }
-  /** Pixels of the harbor texture for one card pixel: a little more than the screen shows, within what the GPU holds. */
-  const density = () => Math.min(maxTexture / WIDE, 8192 / WIDE, Math.max(1, scale * render * 1.25));
+  /** Pixels of the harbor texture for one card pixel: crisp up to 2x card density without over-rasterizing the 2400px SVG. */
+  const density = () => Math.min(maxTexture / WIDE, 2.0, Math.max(1, scale * render * 1.15));
   function loadCity(): void {
     const want = density();
     if (cityDensity && want < cityDensity * 1.4) return;

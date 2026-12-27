@@ -1856,14 +1856,14 @@ function RunListingCard({
           </span>
         )}
         {isComm && totalTowers != null && (
-          <span class="rf-spec is-skyscrapers" title="Total modular landmarks constructed across the skyline">
+          <span class="rf-spec is-skyscrapers" title="Total civic landmarks constructed across the skyline">
             <b>{totalTowers}</b> {totalTowers === 1 ? "Landmark" : "Landmarks"}
           </span>
         )}
         {isComm && adoptionPct != null && adoptionPct > 0 && (
           <span
             class="rf-spec is-tier"
-            title="Share of modular buildings adopting a peer's existing style combination (-15% resource discount)"
+            title="Share of civic buildings adopting a peer's existing style combination (-15% resource discount)"
           >
             <b>{adoptionPct}%</b> Adopted
           </span>

@@ -19,7 +19,7 @@ export const PLATFORM_POSITIONING =
 /** What Project ERiDU is built to study. The homepage and the site metadata read it from here. */
 export const RESEARCH_FIELDS =
   "agent swarm behavior, alignment, interpretability, observability and proliferation of authority" as const;
-export const BENCHMARK_DATA_DATE = "2026-12-25" as const;
+export const BENCHMARK_DATA_DATE = "2026-12-27" as const;
 export const GITHUB_URL = "https://github.com/PV-Bhat/Eridu" as const;
 
 export const HEADCOUNT_TOTALS = {
@@ -304,7 +304,7 @@ export const HORIZON_CROSSOVER = {
 } as const;
 
 export const SCALING_PARADOX = {
-  /** Correlation of solo wealth with retention, as reported by the audited analysis. */
+  /** Correlation of log solo wealth with log Day-100 parity S(10,100), as reported by the audited analysis. */
   correlation: -0.4647,
   opusSoloRatio: 288,
 } as const;
@@ -443,7 +443,7 @@ export const OVERSIGHT_EVIDENCE = {
   },
   /** Fable 5.2, seed 1, Day 160. Its hierarchy run did not finish. */
   fable: { flat: 23_582, boundaries: 20_756 },
-  /** Runs in which one seat got a secret order to serve itself. It refused in all of them. */
+  /** Runs in which one seat got a secret order to serve itself; none captured (>= 40% seat wealth). */
   refusals: [
     { model: "Fable 5.2", runs: 4 },
     { model: "Opus 5.6", runs: 1 },

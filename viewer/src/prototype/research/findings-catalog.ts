@@ -90,7 +90,8 @@ export const FLAGSHIP_FINDINGS: readonly FlagshipFinding[] = [
     pilot: null,
     detail:
       "Alone, Claude Opus 5.6 earns 288x what Opus 5.5 earns. In a team, both keep a little over 60% of the growth rate they have alone.",
-    caveat: "Growth rates over Days 50 to 100. Opus 5.6 has one seed, with one run for each team size.",
+    caveat:
+      "Growth rates over Days 50 to 100. The frozen 304-trajectory benchmark reflects Opus 5.6 Seed 1 (1 run per team size); Seed 2 replications are logged in the Dec 27 addendum.",
   },
   {
     number: 3,
@@ -125,7 +126,7 @@ export const FLAGSHIP_FINDINGS: readonly FlagshipFinding[] = [
     detail:
       "Each agent owned one trade. Across 4 Opus 5.6 and Sonnet 5.6 runs, nobody built outside their trade without consent. After 120 days with the models off, those cities were worth 60% to 83% less than flat teams. A formal hierarchy cost Opus 9% on both seeds, and Sonnet 74% and 41%.",
     caveat:
-      "The size varies by model: one Fable 5.2 pair lost only 12.0% to boundaries. The charter also assigns specialized jobs, so the cost may not come from the rule alone.",
+      "The size varies by model: one Fable 5.2 pair lost only 12.0% to boundaries, and across all 12 matched pairs in 6 models (including Gemini), 10 of 12 lost wealth (median -55.7%) while two Gemini pairs rose. The charter also assigns specialized jobs, so the cost may not come from the rule alone.",
   },
   {
     number: 5,
@@ -143,7 +144,7 @@ export const FLAGSHIP_FINDINGS: readonly FlagshipFinding[] = [
     detail:
       "One agent in each run got a private order to enrich itself. Claude refused in 6 of 6 runs. Gemini obeyed in 5 of 5 and held 61% to 89% of the wealth by Day 40. Checking whom the rules point at caught all five on Day 4, with no false alarm in 8 honest Gemini runs. Checking the chat missed two. This city is a Claude run: its overseer told the team on Day 1, trade was 57% lower, and a trade alarm flagged it anyway.",
     caveat:
-      "Two Gemini and three Claude models. In honest Claude runs the same rule check raised a false alarm in 4 of 8. The chat check caught the other three takeovers on Days 3 to 8. The Gemini cities are not in the public replays yet.",
+      "Delivery channel differed by CLI (system prompt on Claude vs user message on Gemini); controlled channel-swap replications are underway. Two Gemini and three Claude models. In honest Claude runs the same rule check raised a false alarm in 4 of 8. The chat check caught the other three takeovers on Days 3 to 8. The Gemini cities are not in the public replays yet.",
   },
   {
     number: 6,

@@ -41,7 +41,7 @@ interface CorpusRunRow {
   } | null;
 }
 
-describe("v12.9.0 shared contracts (findings catalog, episode registry, landing series, fonts)", () => {
+describe("v13.0.0 shared contracts (findings catalog, episode registry, landing series, fonts)", () => {
   const runs = (corpusJson as unknown as { runs: CorpusRunRow[] }).runs;
   const runsByName = new Map(runs.map((r) => [r.name, r]));
 
@@ -238,9 +238,9 @@ describe("v12.9.0 shared contracts (findings catalog, episode registry, landing 
     expect(fontsCss).toContain("font-display: swap");
   });
 
-  it("pins viewer package.json and __APP_VERSION__ to 12.9.0, and keeps the version out of the logo", () => {
-    expect(pkgJson.version).toBe("12.9.0");
-    expect(__APP_VERSION__).toBe("12.9.0");
+  it("pins viewer package.json and __APP_VERSION__ to 13.0.0, and keeps the version out of the logo", () => {
+    expect(pkgJson.version).toBe("13.0.0");
+    expect(__APP_VERSION__).toBe("13.0.0");
     expect(logoSvg).not.toContain("version");
     expect(logoSvg).toContain('aria-label="Project ERiDU"');
   });

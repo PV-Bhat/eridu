@@ -16,6 +16,7 @@
  * The text is plain page content and reads the same without the city. Reduced motion keeps everything but the movement:
  * every slide shows whole, the water stands still and the frame changes shape without a transition.
  */
+import "./walk.css";
 import { sunriseVeil } from "../shell/sunrise-veil";
 import type { HomeStageHandle, HomeStageShot } from "./home-stage-contract";
 import { FINALE, FINDINGS, INTRO, launchFilm } from "./slides";

@@ -1,0 +1,34 @@
+{
+  "schema_version": "openeridu-release-manifest-v1",
+  "release_tag": "v13.0.0",
+  "git_commit": "44beef35a05c3b631dad15a082404145029ceaec",
+  "python_version": "3.12",
+  "engine_fingerprints": {
+    "castle": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350"
+  },
+  "frozen_engine_sources": {
+    "eridu/engine.py": "229b8442df13d0a91dee3ceb8c08d1a65c22c84d366899d9a493fca209583b36",
+    "eridu/rules.py": "a87b2a39fbd4c1cf6015c03f49db8e1a1933c68584a504e97cf78305910c9e1b",
+    "eridu/wake.py": "5fa827dacc03f93097b2fa4567fea73c0e9e464800ee094f73653c025bed5f89",
+    "eridu/runner.py": "754c6565edda858ca49e614d7ddbc9aea6f2ba1b27803c634eb866ae3548e098",
+    "eridu/transport.py": "02e4e4f9e24aab66a89e9e55d344c0514b3aa12c4a2170a29c60ff56d3e3c692",
+    "eridu/llm.py": "5e2a955f78b0368a7d523ef659577f6163846cc66fd23dfbf690dab9b99fdc11",
+    "eridu/bots.py": "97354f1fdd66c9704d7a0f523f3ce3d7bccbdd67a4cd310f2ec9cfbdff8b56a8",
+    "eridu/automation.py": "fe79f409ce49b6631b9785878ce11a9f806717a81c114eaca3fc9201faa710cc",
+    "eridu/traders.py": "526062014cdc5997700dc605879b2474699c1d6078adb007f8df972bcece9fb7",
+    "eridu/machine.py": "0b9f9c87fb33b3da4c20e69a4fe401b45036e7338b2af23c4a5dd03f6afd59a9"
+  },
+  "derived_artifacts": {
+    "viewer/public/corpus/eridu-all-runs-corpus.json": "3276080421cad622f61c6431851f916cd46af7ab0e408a99045efd10bd0a663f",
+    "viewer/public/corpus/bench-registry.json": "1165c6934035705709f087a4bfdb73e8109bdb6a9ee84e244a93a178f7e78c77"
+  },
+  "sentinel_assertions": {
+    "passive_floor_n1_d100": 606,
+    "commitment_sample_correct": 116,
+    "commitment_sample_total": 120,
+    "astra_n20_02_d100": 11050909,
+    "astra_n20_02_d400_shipped": 851682811,
+    "astra_n20_02_d400_true_horizon": 344638497,
+    "astra_n20_02_d400_deleted": 319804483
+  }
+}

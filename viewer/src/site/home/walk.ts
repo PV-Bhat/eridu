@@ -1,11 +1,15 @@
 /**
  * The home page below its first line. The live harbor of `waterfront.ts` stays behind the whole page, and night falls
  * on it as the visitor scrolls. From the first slide on, the text has the left column and a live 3D city the right one
- * (`home-stage-boot.ts`): at each finding its camera flies to the shot of that finding (`home-shots.ts`), and turns a
- * little more with every bit of scroll inside the slide.
+ * (`home-stage-boot.ts`): its camera makes one move through the whole walk, driven by the scroll (`home-shots.ts`), and
+ * at each finding the city on the screen melts into the city of that finding.
+ *
+ * The first slide opens on the live showcase city, then a curtain sweeps across the frame with the scroll and leaves the
+ * lens of the swarm underneath (`curtainAt` in `walk-path.ts`) before the findings begin.
  *
  * On a wide screen each slide is staged like a keynote. It pins, its title scrolls in alone and stops, then the words
- * come in under it, the figure grows, and the chip to Research lights up (`STAGES` in `walk-path.ts`). Between the last
+ * come in under it, the figure grows, and the chip to Research lights up (`STAGES` in `walk-path.ts`). As it leaves it
+ * fades just ahead of the next title (`staysAt`), while the city changes beside it. Between the last
  * finding and the last screen, the frame opens with the scroll from the right column into a wide theater over the three
  * ways in.
  *
@@ -16,12 +20,16 @@ import { sunriseVeil } from "../shell/sunrise-veil";
 import type { HomeStageHandle, HomeStageShot } from "./home-stage-contract";
 import { FINALE, FINDINGS, INTRO, launchFilm } from "./slides";
 import { mountWaterfront } from "./waterfront";
-import { CITY } from "./walk-facts";
-import { LEAD, cubic, nightAt, progressIn, shortCaption, stagesAt, through, type SlideId, type Stage } from "./walk-path";
+import { INTRO_SHOT } from "./walk-facts";
+import { LEAD, cubic, curtainAt, nightAt, progressIn, shortCaption, stagesAt, staysAt, through, type SlideId, type Stage } from "./walk-path";
 
 const EXPAND = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>`;
 /** The dusk of each theme at the top of the page. */
 const DUSK = { light: 0, dark: 0.22 } as const;
+/** Milliseconds for the walk to catch up with the scroll: enough to round off a wheel tick, too short to feel. */
+const SCROLL_LAG = 70;
+/** While the page is this many screens ahead of the walk, a slide only passes by, so its city is not built. */
+const RUSHING = 0.4;
 /** The CSS property of each stage of a slide. */
 const STAGE_VARS: readonly (readonly [Stage, string])[] = [["title", "--p-title"], ["body", "--p-body"], ["viz", "--p-viz"], ["chip", "--p-chip"]];
 
@@ -56,8 +64,9 @@ function build(reducedMotion: boolean): () => void {
     slide === "finale"
       ? `<section class="beat is-finale" id="${id}" data-slide="finale"><div class="walk-finale-stage" aria-hidden="true"></div><div class="beat-text">${html}</div></section>`
       : `<section class="beat is-${slide === "intro" ? "intro" : "finding"}" id="${id}" data-slide="${slide}"><div class="beat-pin"><div class="beat-text">${html}</div></div></section>`;
-  const fallbackHref = `./explore?run=${CITY.runId}&day=${CITY.day}&lens=city`;
-  const firstCaption = `${CITY.model} · 20 agents · Day ${CITY.day}`;
+  // The caption and the link of the first shot, until `home-shots.ts` arrives with the rest (`walk.test.ts` keeps them equal).
+  const fallbackHref = INTRO_SHOT.exploreHref;
+  const firstCaption = INTRO_SHOT.caption;
   const walk = element(
     "div",
     "walk",
@@ -67,7 +76,7 @@ function build(reducedMotion: boolean): () => void {
       sunriseVeil("Opening the live city", "home-live-veil") +
       `<figcaption class="home-live-caption"><span class="cap-full">${firstCaption}</span><span class="cap-short" aria-hidden="true">${shortCaption(firstCaption)}</span></figcaption>` +
       `<p class="home-live-note" role="status"></p>` +
-      `<a class="home-dive-pill" href="${fallbackHref}" aria-label="Dive in: open this city in Explore"><span>Dive in</span>${EXPAND}</a>` +
+      `<a class="home-dive-pill" href="${fallbackHref}" aria-label="Dive in: open this city in ERiDU Explorer"><span>Dive in</span>${EXPAND}</a>` +
       `</figure></div></div>` +
       section("intro", "walk-intro", INTRO) +
       FINDINGS.map(({ id, html }) => section(id as SlideId, `finding-${id}`, html)).join("") +
@@ -110,25 +119,52 @@ function build(reducedMotion: boolean): () => void {
   function present(): void {
     const shot = shots && (shots[current] ?? shots.intro);
     if (!shot) return;
-    label(shot);
-    if (stage && shown !== shot.id) {
+    if (!stage) label(shot);
+    else if (shown !== shot.id) {
       stage.show(shot);
       shown = shot.id;
     }
   }
+  /** The caption and the way in change with the picture, never before it. */
+  function presented(id: string): void {
+    const shot = shots?.[id];
+    if (!shot || captionFull.textContent === shot.caption) return;
+    label(shot);
+    if (reducedMotion) return;
+    for (const el of [captionFull, captionShort]) el.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 320, easing: "ease-out" });
+  }
   function fail(message: string): void {
     console.warn("The live city did not start", message);
     frameEl.dataset.state = "error";
-    note.textContent = "The live city could not start in this browser. Dive in to open it in Explore.";
+    note.textContent = "The live city could not start in this browser. Dive in to open it in ERiDU Explorer.";
   }
 
-  /** Loads the 3D stage once. It costs a few megabytes, so it waits for the hero to be done or for the first scroll. */
+  /**
+   * The code of the 3D stage. It costs a few megabytes, so it downloads in the idle time after the hero is up, and
+   * builds nothing yet.
+   */
+  type StageCode = [typeof import("./home-stage-boot"), typeof import("./home-shots")];
+  let code: Promise<StageCode> | null = null;
+  function prefetch(): Promise<StageCode> {
+    if (code) return code;
+    const next = Promise.all([import("./home-stage-boot"), import("./home-shots")]);
+    code = next;
+    // A failed download is asked for again next time.
+    next.catch(() => {
+      if (code === next) code = null;
+    });
+    return next;
+  }
+  /**
+   * Builds the city once. Its first build is a long task, so it never runs while the visitor watches the hero: it waits
+   * for the first sign of leaving it (a scroll, a wheel, a touch, a key) or for the frame to come into view.
+   */
   let asked = false;
   function start(): void {
     if (asked || signal.aborted) return;
     asked = true;
     frameEl.dataset.state = "loading";
-    Promise.all([import("./home-stage-boot"), import("./home-shots")])
+    prefetch()
       .then(([{ mountHomeStage }, { HOME_SHOTS }]) => {
         if (signal.aborted) return;
         shots = HOME_SHOTS;
@@ -139,6 +175,7 @@ function build(reducedMotion: boolean): () => void {
           onReady: () => {
             frameEl.dataset.state = "live";
           },
+          onShotPresented: presented,
           onError: fail,
         });
         stage.setNight(night);
@@ -150,17 +187,21 @@ function build(reducedMotion: boolean): () => void {
       .catch((error) => fail(String(error)));
   }
   const soon = () => {
-    if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 2500 });
-    else setTimeout(start, 1200);
+    if ("requestIdleCallback" in window) requestIdleCallback(() => void prefetch().catch(() => {}), { timeout: 4000 });
+    else setTimeout(() => void prefetch().catch(() => {}), 1500);
   };
   if (!saveData) {
     if (document.readyState === "complete") soon();
     else addEventListener("load", soon, { once: true, signal });
-    addEventListener("scroll", start, { once: true, passive: true, signal });
+    for (const type of ["scroll", "wheel", "touchstart", "keydown"] as const) {
+      addEventListener(type, start, { once: true, passive: true, signal });
+    }
   }
+  // A frame well inside the screen needs its city whatever the visitor did. The frame waits just below the hero, so a
+  // sliver of it at the bottom edge on load is not enough.
   const near = new IntersectionObserver((entries) => {
     if (entries.some((e) => e.isIntersecting)) start();
-  }, { rootMargin: "60% 0px" });
+  }, { rootMargin: "0px 0px -12% 0px" });
   near.observe(frameEl);
   const seen = new IntersectionObserver((entries) => {
     visible = entries.some((e) => e.isIntersecting);
@@ -177,7 +218,7 @@ function build(reducedMotion: boolean): () => void {
    * to 7 as each slide stands in the middle of the screen. The frame opens over the last screen from `open[0]` to
    * `open[1]`, while the last slide comes up from the bottom of the screen to its top.
    */
-  type Span = { readonly el: HTMLElement; readonly id: SlideId; readonly start: number; readonly end: number; staged: boolean; vars: string };
+  type Span = { readonly el: HTMLElement; readonly id: SlideId; readonly start: number; readonly end: number; staged: boolean; vars: string; near: boolean };
   let spans: Span[] = [];
   let stops: [number, number][] = [[0, 0]];
   let open: [number, number] = [Infinity, Infinity];
@@ -195,7 +236,7 @@ function build(reducedMotion: boolean): () => void {
       const id = el.dataset.slide as SlideId;
       const staged = !reducedMotion && wide.matches && !tall && id !== "finale";
       const prior = spans[i];
-      return { el, id, start: at - LEAD * view, end: at + (bottom - top) - view, staged, vars: prior?.el === el ? prior.vars : "" };
+      return { el, id, start: at - LEAD * view, end: at + (bottom - top) - view, staged, vars: prior?.vars ?? "", near: prior?.near ?? false };
     });
     const finale = spans.at(-1)!;
     open = [finale.start + LEAD * view - view, finale.start + LEAD * view];
@@ -209,8 +250,8 @@ function build(reducedMotion: boolean): () => void {
   function draw(now: number): void {
     const elapsed = last ? Math.min(64, now - last) : 16;
     last = now;
-    // The walk follows the scroll with a short delay, so a mouse wheel glides instead of jumping.
-    const lag = reducedMotion ? 1 : 1 - Math.exp(-elapsed / 110);
+    // The walk follows the scroll with one short delay, so a mouse wheel glides instead of jumping.
+    const lag = reducedMotion ? 1 : 1 - Math.exp(-elapsed / SCROLL_LAG);
     const target = scrollY;
     y = y < 0 ? target : y + (target - y) * lag;
     if (Math.abs(target - y) < 0.5) y = target;
@@ -221,7 +262,8 @@ function build(reducedMotion: boolean): () => void {
     // On the hero the big mark is the logo, so the small one in the header waits for the first scroll.
     root.toggleAttribute("data-scrolled", target > 24);
 
-    // Each slide stages its own title, words, figure and chip from its own progress.
+    // Each slide stages its own title, words, figure and chip from its own progress, and fades as it leaves.
+    const screen = innerHeight;
     let active = spans[0];
     let activeP = 0;
     for (const span of spans) {
@@ -233,10 +275,19 @@ function build(reducedMotion: boolean): () => void {
       if (span.id === "finale") continue;
       const s = span.staged ? stagesAt(p) : null;
       const values = STAGE_VARS.map(([key]) => (s ? s[key].toFixed(4) : "1"));
-      const vars = values.join(";");
+      // The last finding gives way to the opening frame instead (`--ft`).
+      const stays = s && span.id !== "secret-order" ? staysAt((y - span.end) / screen).toFixed(4) : "1";
+      const vars = `${values.join(";")};${stays}`;
       if (vars !== span.vars) {
         span.vars = vars;
         STAGE_VARS.forEach(([, name], i) => span.el.style.setProperty(name, values[i]!));
+        span.el.style.setProperty("--p-stay", stays);
+      }
+      // Only the slides on or next to the screen hold layers of their own.
+      const near = span.staged && y > span.start - screen * 0.25 && y < span.end + screen;
+      if (near !== span.near) {
+        span.near = near;
+        span.el.toggleAttribute("data-near", near);
       }
     }
 
@@ -250,11 +301,16 @@ function build(reducedMotion: boolean): () => void {
     }
 
     if (active) {
-      if (active.id !== current) {
+      if (active.id !== current && Math.abs(target - y) < screen * RUSHING) {
         current = active.id;
         present();
       }
-      stage?.setScrollProgress?.(active.id, active.id === "finale" ? ft : activeP);
+      // The camera runs from the start of a slide to the start of the next, and through the last one until the frame is open.
+      const next = spans[spans.indexOf(active) + 1]?.start ?? open[1];
+      stage?.setScrollProgress?.(active.id, progressIn(y, active.start, next));
+      // The first slide sweeps its curtain from the live city to the lens of the swarm. Past it the lens stays.
+      const share = active.id === "intro" ? curtainAt(activeP) : 1;
+      stage?.setCurtain?.(reducedMotion ? (share >= 0.5 ? 1 : 0) : share);
     }
     frame = y !== target ? requestAnimationFrame(draw) : 0;
     if (!frame) last = 0;

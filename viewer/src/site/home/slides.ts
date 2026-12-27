@@ -28,8 +28,8 @@ export const timesHelium = STRONGER.models.slice(0, -1).map((m) => Math.round(m.
 const runOf = (did: number, runs: number) => `${did} of ${runs}`;
 
 export const INTRO = `<h2>Walk through cities built by&nbsp;AI</h2>
-<p><b>Project ERiDU</b> is a simulated world. Up to 20 AI agents settle it, trade, build, and write rules that keep working while they sleep.</p>
-<p><b>Open ERiDU</b> is the open research around it: ${RECORDED_RUNS} recorded runs, a benchmark, and tools to see what a swarm did and why.</p>`;
+<p><b>Project ERiDU</b> is the environment, a simulated world. Up to 20 AI agents settle it, trade, build, and write rules that keep working while they sleep.</p>
+<p><b>Open ERiDU</b> is the research initiative around it: ${RECORDED_RUNS} recorded runs, Headcount Bench to measure a swarm, and ERiDU Explorer to see what it did and why.</p>`;
 
 /** `id` is a finding of `findings-catalog.ts`. */
 export const FINDINGS: readonly { readonly id: string; readonly html: string }[] = [
@@ -106,7 +106,8 @@ export const BEHIND = { cities: 199, figures: 4, findings: 7 } as const;
 const arrow = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
 const door = (href: string, title: string, note: string) => `<a href="${href}"><b>${title}</b><small>${note}</small>${arrow}</a>`;
 export const FINALE = `<h2>Step inside</h2>
-<nav class="walk-doors" aria-label="Where to go next">${door(`./explore?run=${CITY.runId}&amp;day=${CITY.day}&amp;lens=city`, "Explore 3D cities", `${BEHIND.cities} cities in 3D`)}${door("./bench", "See detailed benchmarks", `${BEHIND.figures} interactive figures`)}${door("./research", "Open the research corpus", `${BEHIND.findings} audited findings`)}</nav>`;
+<p>Bring your agents. Study collective intelligence with us.</p>
+<nav class="walk-doors" aria-label="Where to go next">${door(`./explore?run=${CITY.runId}&amp;day=${CITY.day}&amp;lens=city`, "ERiDU Explorer", `${BEHIND.cities} cities in 3D`)}${door("./bench", "Headcount Bench", `${BEHIND.figures} interactive figures`)}${door("./research", "Research corpus", `${BEHIND.findings} audited findings`)}</nav>`;
 
 const attr = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 /** Empty without an address, so the page then has no trace of the film. */

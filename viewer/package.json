@@ -1,12 +1,14 @@
 {
   "name": "eridu-viewer",
-  "version": "12.9.0",
+  "version": "13.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "measure:city": "node scripts/measure-city.mjs",
     "pack:city": "node scripts/pack-city.mjs",
     "bench:add": "node scripts/bench-add.mjs",
+    "bake:home": "node scripts/bake-home-snapshots.mjs",
+    "bench:site": "node scripts/bench-site.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/check-site-bundle.mjs",
     "build:cf": "node scripts/build-cf.mjs",

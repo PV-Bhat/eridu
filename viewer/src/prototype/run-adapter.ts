@@ -658,8 +658,125 @@ export interface RunLoadProgressEvent {
 
 export type RunLoadProgressCallback = (event: RunLoadProgressEvent) => void;
 
+/**
+ * A packed run, read one day at a time. The day worker decodes an `.epack` once and hands each day over as its own JSON
+ * bytes, transferred and not copied, so the page parses only the days that it shows. Without a worker the page parses the
+ * whole pack and serves the same days from it. Either way every frame and every message of the pack is kept as it is.
+ */
+export interface PackedRunIndex {
+  readonly manifest: Manifest;
+  readonly summary: DaySummary[];
+  /** The days of the pack, ascending. */
+  readonly days: readonly number[];
+  /** The score of the last frame of the pack. */
+  readonly lastScore: number | undefined;
+  /** The frame of `days[i]`, exactly as the pack holds it. */
+  frameAt(i: number): ResearchDayFrame;
+  /** Every message up to and including `day`, in the order of the pack, sorted by day. */
+  messagesThrough(day: number): AgentChatMessage[];
+}
+
+/** What the day worker returns for a pack: the small parts as they are, and each day and message day as JSON bytes. */
+export interface PackedSlices {
+  manifest: Manifest;
+  summary: DaySummary[];
+  days: number[];
+  lastScore: number | null;
+  frames: Uint8Array[];
+  messageDays: number[];
+  messages: Uint8Array[];
+}
+
+/**
+ * Splits a decoded pack into the slices of `PackedSlices`. The worker runs it, and the buffers of the result go to the
+ * page as transferables. Frames and messages are sorted by day with a stable sort, as the page sorted them before.
+ */
+export function slicePackedBundle(bundle: PackedRunBundleV1): { slices: PackedSlices; transfer: ArrayBuffer[] } {
+  const encoder = new TextEncoder();
+  const frames = bundle.frames.slice().sort((a, b) => a.day - b.day);
+  const messages = Array.isArray(bundle.messages) ? bundle.messages.slice().sort((a, b) => a.day - b.day) : [];
+  const messageDays: number[] = [];
+  const messageSlices: Uint8Array[] = [];
+  for (let start = 0; start < messages.length; ) {
+    const day = messages[start]!.day;
+    let end = start;
+    while (end < messages.length && messages[end]!.day === day) end++;
+    messageDays.push(day);
+    messageSlices.push(encoder.encode(JSON.stringify(messages.slice(start, end))));
+    start = end;
+  }
+  const frameSlices = frames.map((f) => encoder.encode(JSON.stringify(f)));
+  const slices: PackedSlices = {
+    manifest: bundle.manifest,
+    summary: Array.isArray(bundle.summary) ? bundle.summary : [],
+    days: frames.map((f) => f.day),
+    lastScore: bundle.frames.at(-1)?.score ?? null,
+    frames: frameSlices,
+    messageDays,
+    messages: messageSlices,
+  };
+  return { slices, transfer: [...frameSlices, ...messageSlices].map((b) => b.buffer as ArrayBuffer) };
+}
+
+const EMPTY_SLICE = new Uint8Array(0);
+
+/** The page side of `PackedSlices`: each day is parsed the first time it is asked for, and its bytes are let go. */
+export function lazyPackedIndex(slices: PackedSlices): PackedRunIndex {
+  const decoder = new TextDecoder();
+  const frames: (ResearchDayFrame | undefined)[] = new Array(slices.days.length);
+  const messages: (AgentChatMessage[] | undefined)[] = new Array(slices.messageDays.length);
+  return {
+    manifest: slices.manifest,
+    summary: slices.summary,
+    days: slices.days,
+    lastScore: slices.lastScore ?? undefined,
+    frameAt(i) {
+      let frame = frames[i];
+      if (!frame) {
+        frame = JSON.parse(decoder.decode(slices.frames[i]!)) as ResearchDayFrame;
+        frames[i] = frame;
+        slices.frames[i] = EMPTY_SLICE;
+      }
+      return frame;
+    },
+    messagesThrough(day) {
+      const out: AgentChatMessage[] = [];
+      for (let k = 0; k < slices.messageDays.length && slices.messageDays[k]! <= day; k++) {
+        let some = messages[k];
+        if (!some) {
+          some = JSON.parse(decoder.decode(slices.messages[k]!)) as AgentChatMessage[];
+          messages[k] = some;
+          slices.messages[k] = EMPTY_SLICE;
+        }
+        for (const m of some) out.push(m);
+      }
+      return out;
+    },
+  };
+}
+
+/** A pack that the page decoded itself, served through the same index. */
+export function eagerPackedIndex(bundle: PackedRunBundleV1): PackedRunIndex {
+  const frames = bundle.frames.slice().sort((a, b) => a.day - b.day);
+  const messages = Array.isArray(bundle.messages) ? bundle.messages.slice().sort((a, b) => a.day - b.day) : [];
+  return {
+    manifest: bundle.manifest,
+    summary: Array.isArray(bundle.summary) ? bundle.summary : [],
+    days: frames.map((f) => f.day),
+    lastScore: bundle.frames.at(-1)?.score,
+    frameAt: (i) => frames[i]!,
+    messagesThrough(day) {
+      let n = 0;
+      while (n < messages.length && messages[n]!.day <= day) n++;
+      return messages.slice(0, n);
+    },
+  };
+}
+
 const packedRunUrlBySource = new Map<string, string>();
-const packedBundleCache = new Map<string, Promise<PackedRunBundleV1>>();
+const packedBundleCache = new Map<string, Promise<PackedRunIndex>>();
+/** Packs whose index is in memory, so a day of theirs reads at once. */
+const packedIndexReady = new Map<string, PackedRunIndex>();
 const packedProgressListeners = new Map<string, Set<RunLoadProgressCallback>>();
 
 function emitPackedProgress(sourceId: string, event: RunLoadProgressEvent): void {
@@ -753,7 +870,7 @@ async function readResponseWithProgress(
 function loadPackedRunBundle(
   sourceId: string,
   onProgress?: RunLoadProgressCallback,
-): Promise<PackedRunBundleV1> {
+): Promise<PackedRunIndex> {
   if (onProgress) {
     let set = packedProgressListeners.get(sourceId);
     if (!set) {
@@ -778,8 +895,9 @@ function loadPackedRunBundle(
     cleanupListener();
     return Promise.reject(new RunLoadError(sourceId, 0, `No pack registered for ${sourceId}`));
   }
-  const p = (async () => {
-    // Sprint 6 (F7): Fetch, decompress, and JSON.parse packed `.epack` bundles off the main thread when Worker is available.
+  const p = (async (): Promise<PackedRunIndex> => {
+    // Fetch, decompress and parse the pack off the main thread. The worker keeps the parsed pack to itself and sends
+    // each day as bytes: posting the parsed pack would make the page rebuild every frame of it in one long task.
     const channel = getDefaultDayWorkerChannel();
     if (channel && typeof document !== "undefined") {
       const publicBase = new URL(resolvePublicUrl("/"), document.baseURI).href;
@@ -787,8 +905,8 @@ function loadPackedRunBundle(
         { kind: "decodePacked", source: sourceId, packUrl, publicBase },
         (ev) => emitPackedProgress(sourceId, ev),
       );
-      if (workerOut && "kind" in workerOut && workerOut.kind === "packed" && workerOut.bundle) {
-        return workerOut.bundle;
+      if (workerOut && "kind" in workerOut && workerOut.kind === "packedSlices" && workerOut.slices.days.length > 0) {
+        return lazyPackedIndex(workerOut.slices);
       }
     }
     const res = await fetch(resolvePublicUrl(packUrl), { cache: "force-cache" });
@@ -804,13 +922,42 @@ function loadPackedRunBundle(
     if (!bundle || !Array.isArray(bundle.frames) || bundle.frames.length === 0) {
       throw new RunLoadError(sourceId, 0, `Malformed packed run bundle ${packUrl}`);
     }
-    return bundle;
+    return eagerPackedIndex(bundle);
   })();
-  p.catch(() => {
-    if (packedBundleCache.get(sourceId) === p) packedBundleCache.delete(sourceId);
-  });
+  p.then(
+    (index) => {
+      if (packedBundleCache.get(sourceId) === p) packedIndexReady.set(sourceId, index);
+    },
+    () => {
+      if (packedBundleCache.get(sourceId) === p) packedBundleCache.delete(sourceId);
+    },
+  );
   packedBundleCache.set(sourceId, p);
   return p.finally(cleanupListener);
+}
+
+/** The frame of one day of a pack that is in memory, with the parts that the page adds. Each day is built once. */
+function hydratePackedDay(
+  resolvedId: string,
+  index: PackedRunIndex,
+  i: number,
+  afterlifeRes: AfterlifeLoadResult,
+): ResearchDayFrame {
+  const raw = index.frameAt(i);
+  const key = `${resolvedId}|${raw.day}`;
+  const cached = dayFrameCache.get(key);
+  if (cached) return cached;
+  const hydrated: ResearchDayFrame = {
+    ...raw,
+    labLogo: raw.labLogo ? resolvePublicUrl(raw.labLogo) : raw.labLogo,
+    messages: index.messagesThrough(raw.day),
+    eventsUnavailable: false,
+    eventsLoadError: null,
+    afterlifeResult: afterlifeRes,
+    ...(afterlifeRes.series ? { afterlife: afterlifeRes.series } : {}),
+  };
+  dayFrameCache.set(key, hydrated);
+  return hydrated;
 }
 
 function synthesizeSnapshotFromFrame(frame: ResearchDayFrame): Snapshot {
@@ -925,22 +1072,23 @@ setPackedRunLoader(async (base: string) => {
     ? base
     : (packedRunUrlBySource.has(`runs/${base}/export`) ? `runs/${base}/export` : base);
   if (!hasPackedRun(resolved)) return null;
-  const bundle = await loadPackedRunBundle(resolved);
+  const index = await loadPackedRunBundle(resolved);
   const run = new Run(async () => null);
-  run.manifest = bundle.manifest;
-  run.summary = Array.isArray(bundle.summary) ? bundle.summary : [];
+  run.manifest = index.manifest;
+  run.summary = index.summary;
   run.delivery = {} as Run["delivery"];
   run.compute = {} as Run["compute"];
-  const frameByDay = new Map<number, ResearchDayFrame>();
-  for (const f of bundle.frames) frameByDay.set(f.day, f);
+  const slotOfDay = new Map<number, number>();
+  index.days.forEach((d, i) => slotOfDay.set(d, i));
+  const count = index.days.length;
   run.snapshot = (day: number) => {
-    const f = frameByDay.get(day) ?? bundle.frames[Math.max(0, Math.min(bundle.frames.length - 1, day - 1))];
-    if (!f) return Promise.reject(new Error(`Missing packed day ${day}`));
-    return Promise.resolve(synthesizeSnapshotFromFrame(f));
+    const slot = slotOfDay.get(day) ?? (count > 0 ? Math.max(0, Math.min(count - 1, day - 1)) : -1);
+    if (slot < 0) return Promise.reject(new Error(`Missing packed day ${day}`));
+    return Promise.resolve(synthesizeSnapshotFromFrame(index.frameAt(slot)));
   };
   run.dayEvents = (day: number) => {
-    const f = frameByDay.get(day);
-    return Promise.resolve(f ? synthesizeEventsFromFrame(f) : []);
+    const slot = slotOfDay.get(day);
+    return Promise.resolve(slot === undefined ? [] : synthesizeEventsFromFrame(index.frameAt(slot)));
   };
   return run;
 });
@@ -950,6 +1098,7 @@ export function resetRunListCache(): void {
   cachedRunsPromise = null;
   packedRunUrlBySource.clear();
   packedBundleCache.clear();
+  packedIndexReady.clear();
 }
 
 /** True iff this run entry was hydrated from the tracked corpus JSON (no local 3D `runs/<id>/` folder present). */
@@ -3831,7 +3980,9 @@ function isAbortError(err: unknown): boolean {
 
 export function isResearchDayCached(sourceId: string, day: number): boolean {
   if (sourceId === "synthetic:n100" || sourceId === "synthetic:n37") return true;
-  return dayFrameCache.has(`${sourceId}|${Math.round(day)}`);
+  const d = Math.round(day);
+  // A day of a pack in memory is a parse away, never a download.
+  return dayFrameCache.has(`${sourceId}|${d}`) || Boolean(packedIndexReady.get(sourceId)?.days.includes(d));
 }
 
 export async function loadDayEventsFast(
@@ -4667,8 +4818,8 @@ export interface DayWorkerResult {
   snapshotScore: number | null;
 }
 export interface PackedWorkerResult {
-  kind: "packed";
-  bundle: PackedRunBundleV1;
+  kind: "packedSlices";
+  slices: PackedSlices;
 }
 export type DayWorkerResponse = ResearchDayFrame | DayWorkerResult | PackedWorkerResult;
 export type DayReader = (request: DayRequest) => Promise<ResearchDayFrame | DayWorkerResult | null>;
@@ -4750,6 +4901,32 @@ export async function awaitPrefetchDay(sourceId: string, requestedDay: number): 
  * closing the `archDone -> setFrameStart` idle gap! Deduplicated cleanly via `inFlightDayLoads`.
  */
 let prewarmStarted = false;
+
+/**
+ * Packs that Explore can open before its catalog arrives: the run that it opens by default (`resolveAutoRunId`) and the
+ * runs that Home and Research link to. Each path is the `packPath` of `public/corpus/bench-registry.json`, and
+ * `fast-start.test.ts` fails when one drifts. A wrong or missing path costs nothing: the catalog registers the pack again.
+ */
+export const FAST_START_PACKS: Readonly<Record<string, string>> = {
+  "astra-castle-n20-01": "/packs/astra-castle-n20-01.epack",
+  "astra-castle-n20-02": "/packs/astra-castle-n20-02.epack",
+  "sol-castle-n20-01": "/packs/sol-castle-n20-01.epack",
+  "opus56-castle-n20-01": "/runs/packs/opus56-castle-n20-01.epack",
+  "gov-opus56-c2-s1": "/runs/packs/gov-opus56-c2-s1.epack",
+  "gov-sonnet56-c3-s1": "/runs/packs/gov-sonnet56-c3-s1.epack",
+};
+/** The run that Explore opens without `?run=`, while the catalog has not said otherwise. */
+const FAST_START_DEFAULT = "astra-castle-n20-01";
+
+/** Starts the download of a known pack at once, in parallel with the catalog. */
+function fastStartPack(runName: string): void {
+  const packUrl = FAST_START_PACKS[runName];
+  if (!packUrl) return;
+  const sourceId = `runs/${runName}/export`;
+  if (!hasPackedRun(sourceId)) registerPackedRunUrl(sourceId, packUrl);
+  void loadPackedRunBundle(sourceId).catch(() => {});
+}
+
 export function prewarmInitialRunFromSearch(search?: string): void {
   if (prewarmStarted || typeof window === "undefined") return;
   prewarmStarted = true;
@@ -4762,6 +4939,9 @@ export function prewarmInitialRunFromSearch(search?: string): void {
 
     // Kick off run catalog discovery immediately in parallel
     const runsPromise = listAvailableRuns().catch(() => [] as RunOption[]);
+    // The pack of the city that opens goes on the wire at the same moment, not after the catalog.
+    const named = /^runs\/([^/]+)\/export$/.exec(runParam)?.[1] ?? runParam;
+    fastStartPack(!named || named === "auto" ? FAST_START_DEFAULT : named);
 
     if (runParam && runParam !== "auto" && !runParam.startsWith("synthetic:")) {
       if (runParam.startsWith("cities/") || /^openeridu-[a-z0-9-]+$/i.test(runParam)) {
@@ -4826,6 +5006,8 @@ async function loadResearchDayInternal(
     runs = await listAvailableRuns();
     resolvedId = resolveAutoRunId(runs);
   } else if (cachedRunsPromise || !hasPackedRun(sourceId)) {
+    // A pack that is already known downloads while the catalog arrives, not after it.
+    if (hasPackedRun(sourceId)) void loadPackedRunBundle(sourceId, onProgress).catch(() => {});
     // A deep link (`/explore?run=<id>&day=<d>`) must see the catalog, which registers every `.epack`, before it falls
     // back to the observer files of a local export.
     runs = await (cachedRunsPromise ?? listAvailableRuns()).catch(() => [] as RunOption[]);
@@ -4845,11 +5027,13 @@ async function loadResearchDayInternal(
     return loadCommunityDayInternal(resolvedId, requestedDay, autoPrefetchNeighbors, signal);
   }
 
-  // Fast static `.epack` path: single gzipped fetch hydrates all 100 exact ResearchDayFrames in RAM (0ms scrubbing!)
+  // Static `.epack` path: one gzipped fetch, decoded in the worker. Each day is parsed and hydrated the first time it is
+  // asked for, so the first picture never waits for the other ninety-nine days of the run.
   if (hasPackedRun(resolvedId)) {
-    const bundle = await loadPackedRunBundle(resolvedId, onProgress);
+    const index = await loadPackedRunBundle(resolvedId, onProgress);
     if (signal?.aborted) throw makeAbortError();
-    const maxDay = Math.max(1, bundle.manifest.committed_days || bundle.manifest.days || bundle.frames.length);
+    const count = index.days.length;
+    const maxDay = Math.max(1, index.manifest.committed_days || index.manifest.days || count);
     const day = requestedDay <= 0 ? Math.min(20, maxDay) : Math.max(1, Math.min(maxDay, Math.round(requestedDay)));
     const cacheKey = `${resolvedId}|${day}`;
     const cached = dayFrameCache.get(cacheKey);
@@ -4859,41 +5043,17 @@ async function loadResearchDayInternal(
     }
     onProgress?.({ phase: "hydrate", loadedBytes: 0, totalBytes: null, fraction: 1 });
     const meta = runs.find((r) => r.id === resolvedId);
-    const runName = meta?.name ?? bundle.manifest.run_id ?? resolvedId;
-    const expectedD100 =
-      meta?.finalScore && meta.finalScore > 0
-        ? meta.finalScore
-        : bundle.frames.at(-1)?.score;
+    const runName = meta?.name ?? index.manifest.run_id ?? resolvedId;
+    const expectedD100 = meta?.finalScore && meta.finalScore > 0 ? meta.finalScore : index.lastScore;
     const afterlifeRes = await loadRunAfterlifeResult(runName, {
       expectedD100Score: expectedD100,
       expectedTargetDay: 400,
     });
-    const allMsgs = Array.isArray(bundle.messages) ? bundle.messages.slice().sort((a, b) => a.day - b.day) : [];
-    const sortedFrames = bundle.frames.slice().sort((a, b) => a.day - b.day);
-    let msgCursor = 0;
-    let targetFrame: ResearchDayFrame | null = null;
-    for (let fi = 0; fi < sortedFrames.length; fi++) {
-      const rawFrame = sortedFrames[fi]!;
-      while (msgCursor < allMsgs.length && allMsgs[msgCursor]!.day <= rawFrame.day) {
-        msgCursor++;
-      }
-      const dayMsgs = msgCursor === 0 ? [] : allMsgs.slice(0, msgCursor);
-      const hydrated: ResearchDayFrame = {
-        ...rawFrame,
-        labLogo: rawFrame.labLogo ? resolvePublicUrl(rawFrame.labLogo) : rawFrame.labLogo,
-        messages: dayMsgs,
-        eventsUnavailable: false,
-        eventsLoadError: null,
-        afterlifeResult: afterlifeRes,
-        ...(afterlifeRes.series ? { afterlife: afterlifeRes.series } : {}),
-      };
-      dayFrameCache.set(`${resolvedId}|${hydrated.day}`, hydrated);
-      if (hydrated.day === day) targetFrame = hydrated;
-    }
+    const exact = index.days.indexOf(day);
+    const slot = exact >= 0 ? exact : Math.max(0, Math.min(count - 1, day - 1));
+    const frame = hydratePackedDay(resolvedId, index, slot, afterlifeRes);
     markBootPhase("dayFrameResolved");
-    if (targetFrame) return targetFrame;
-    const fallback = bundle.frames[Math.max(0, Math.min(bundle.frames.length - 1, day - 1))]!;
-    return dayFrameCache.get(`${resolvedId}|${fallback.day}`) ?? fallback;
+    return frame;
   }
 
   try {

@@ -13,6 +13,8 @@ export interface AgentColorIdentity {
   darkHex: string;
   softBg: string;
   ringHex: string;
+  /** Relative public path to the 128px ceramic tile sigil (`icons/agents/agent-01.webp` .. `agent-20.webp`). */
+  emblemPath: string;
 }
 
 export interface NamedColorSwatch {
@@ -172,6 +174,12 @@ export function agentSeatNumber(seat: string, fallbackIndex = 0): number {
   return fallbackIndex + 1;
 }
 
+/** Relative public asset path (`icons/agents/agent-01.webp` .. `agent-20.webp`) for an agent's ceramic sigil. */
+export function agentEmblemPath(index = 0): string {
+  const n = (Math.max(0, Math.floor(index)) % 20) + 1;
+  return `icons/agents/agent-${String(n).padStart(2, "0")}.webp`;
+}
+
 /**
  * Deterministic color nickname & mannequin palette.
  * Guarantees unique color names across up to 24 agents, and clean roman/numeric suffixes beyond 24.
@@ -192,6 +200,7 @@ export function getAgentColorIdentity(
     darkHex: swatch.dark,
     softBg: swatch.softBg,
     ringHex: swatch.hex,
+    emblemPath: agentEmblemPath(idx),
   };
 }
 

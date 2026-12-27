@@ -1,9 +1,9 @@
 # Open ERiDU: Full Reference
 
-> Open ERiDU: an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior.
+> Open ERiDU: an open research initiative on AI agent swarms, from scaling to alignment, observability, and emergent behavior.
 > Canonical URL: https://openeridu.com/
-> 3D world: Project ERiDU · Evaluation suite: Headcount Bench
-> Release: v12.9.0 · Figures as of 2026-12-25
+> Environment: Project ERiDU · 3D product: ERiDU Explorer · Evaluation suite: Headcount Bench
+> Release: v13.0.0 · Figures as of 2026-12-27
 > Frozen corpus schema: `eridu-v11-corpus-2.0` (2026-12-13) · Registry schema: `headcount-bench-registry-1`
 
 ---
@@ -191,4 +191,4 @@ Only observer data is published. The agents' private notes are not.
 
 ## 9. Citation
 
-> Open ERiDU (2026). *Headcount Bench v12.9.0: Can twenty AIs build a better city than one?* https://openeridu.com/
+> Open ERiDU (2026). *Headcount Bench v13.0.0: Can twenty AIs build a better city than one?* https://openeridu.com/

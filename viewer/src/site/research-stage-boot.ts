@@ -134,11 +134,13 @@ export interface ResearchStage {
 /**
  * The low settings of Explore, without the crowds and effects that say nothing about the run. The river and the harbor
  * keep a few steps of screen-space reflection and their sun glints, the cheap part of what makes water read as water.
+ * A desktop presents the stage crisp (`crisp` in `mountObservatoryScene`): multisampled edges at the pixel density of
+ * the screen, up to 1.75 on a capable GPU and 1.25 on a low tier one.
  */
 export function fastGraphics(constrained: boolean): Graphics {
   return {
     ...presets.performance.graphics,
-    resolution: constrained ? "75" : "100",
+    resolution: constrained ? "75" : "auto",
     shadows: constrained ? "off" : "512",
     contact: constrained ? "off" : "low",
     reflections: constrained ? "off" : "low",
@@ -452,7 +454,7 @@ export function bootResearchStage(canvas: HTMLCanvasElement, firstLens: LensId, 
       };
       calls.onAnchors(lastAnchors);
     },
-  }));
+  }, { site: true, crisp: !constrained }));
   holder.scene = scene;
   scene.setStageFlows(sceneOf(lens).stageFlows);
   const ground = world && createOwnerGround(world);

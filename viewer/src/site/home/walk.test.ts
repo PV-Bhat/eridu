@@ -6,8 +6,8 @@ import { LAUNCH_VIDEO_URL } from "./config";
 import { BEHIND, FINALE, FINDINGS, INTRO, launchFilm, lossPct, timesHelium } from "./slides";
 import { BOUNDARIES, CITY, PROMISES, RECORDED_RUNS, SECRET_ORDER, STRONGER, TEAM_WORTH } from "./walk-facts";
 import {
-  BEACON, DEEPEST, HARBOR, HORIZON, LEAD, SKYLINE, SLIDES, STAGES, cubic, harborScale, harborSpan, nightAt, progressIn,
-  shortCaption, slideAt, stagesAt, through,
+  BEACON, CURTAIN, DEEPEST, HARBOR, HORIZON, LEAD, SKYLINE, SLIDES, STAGES, cubic, curtainAt, curtainPhase, harborScale, harborSpan,
+  nightAt, progressIn, shortCaption, slideAt, stagesAt, staysAt, through, toggleFocus,
 } from "./walk-path";
 
 // The project has no Node types, so this names the few calls that the tests make.
@@ -134,15 +134,15 @@ describe("the slides", () => {
   it("ends on three ways to go on, each with what is behind it", () => {
     const links = [...FINALE.matchAll(/href="\.\/(\w+)[^"]*"><b>([^<]+)<\/b><small>([^<]+)</g)].map((m) => [m[1], m[2], m[3]]);
     expect(links).toEqual([
-      ["explore", "Explore 3D cities", `${BEHIND.cities} cities in 3D`],
-      ["bench", "See detailed benchmarks", `${BEHIND.figures} interactive figures`],
-      ["research", "Open the research corpus", `${BEHIND.findings} audited findings`],
+      ["explore", "ERiDU Explorer", `${BEHIND.cities} cities in 3D`],
+      ["bench", "Headcount Bench", `${BEHIND.figures} interactive figures`],
+      ["research", "Research corpus", `${BEHIND.findings} audited findings`],
     ]);
+    expect(FINALE).toContain("<p>Bring your agents. Study collective intelligence with us.</p>");
   });
 
-  it("explains both names, and uses no long dashes", () => {
-    expect(INTRO).toContain("Project ERiDU");
-    expect(INTRO).toContain("Open ERiDU");
+  it("explains the four names, and uses no long dashes", () => {
+    for (const name of ["Project ERiDU", "Open ERiDU", "Headcount Bench", "ERiDU Explorer"]) expect(INTRO).toContain(name);
     for (const html of pages) expect(html).not.toMatch(/[–—]/);
     for (const file of ["walk.ts", "walk.css", "home.css", "waterfront.ts", "slides.ts", "walk-facts.ts", "walk-path.ts"]) {
       expect(read(`src/site/home/${file}`), file).not.toMatch(/[–—]/);
@@ -176,7 +176,11 @@ describe("the live frame", () => {
     expect(walk).toContain('import("./home-stage-boot")');
     expect(walk).toContain('import("./home-shots")');
     expect(walk).not.toMatch(/^import [^;]*home-stage-boot/m);
-    expect(walk).toMatch(/requestIdleCallback\(start/);
+    // Idle time downloads the code only. The city itself is built when the visitor leaves the hero.
+    expect(walk).toMatch(/requestIdleCallback\(\(\) => void prefetch\(\)/);
+    expect(walk).not.toMatch(/requestIdleCallback\(start/);
+    expect(walk).toMatch(/\["scroll", "wheel", "touchstart", "keydown"\]/);
+    expect(walk).toContain('rootMargin: "0px 0px -12% 0px"');
   });
 
   it("opens Explore from a pill that rests as an icon and whose link itself widens to the left", () => {
@@ -244,6 +248,26 @@ describe("the staged slide", () => {
     }
   });
 
+  it("hands over from the slide that leaves to the next title", () => {
+    expect([-1, 0, 0.16].map(staysAt)).toEqual([1, 1, 1]);
+    expect([0.76, 1, 5].map(staysAt)).toEqual([0, 0, 0]);
+    for (let i = 0; i < 100; i++) expect(staysAt((i + 1) / 100)).toBeLessThanOrEqual(staysAt(i / 100));
+    // The next slide starts half a screen after this one unpins. The two are never both strong.
+    for (let gone = 0; gone <= 1; gone += 0.01) {
+      const next = stagesAt(progressIn(gone, LEAD, LEAD + LEAD + 0.8)).title;
+      expect(Math.min(staysAt(gone), next)).toBeLessThan(0.25);
+    }
+  });
+
+  it("moves with opacity and position alone, on one short delay", () => {
+    const css = read("src/site/home/walk.css");
+    expect(css).not.toMatch(/(?<![\w-])filter: blur/);
+    expect(css).toMatch(/\.beat-pin \{[^}]*contain: layout style;/);
+    const lag = Number(/const SCROLL_LAG = (\d+)/.exec(read("src/site/home/walk.ts"))![1]);
+    expect(lag).toBeGreaterThanOrEqual(65);
+    expect(lag).toBeLessThanOrEqual(80);
+  });
+
   it("measures progress inside a slide", () => {
     expect([-10, 0, 50, 100, 200].map((y) => progressIn(y, 0, 100))).toEqual([0, 0, 0.5, 1, 1]);
     expect(progressIn(5, 10, 10)).toBe(0);
@@ -254,6 +278,38 @@ describe("the staged slide", () => {
     expect([-1, 0, 0.5, 1, 2].map(cubic)).toEqual([0, 0, 0.5, 1, 1]);
     expect(cubic(0.05)).toBeLessThan(0.05);
     expect(cubic(0.95)).toBeGreaterThan(0.95);
+  });
+
+  it("opens the first slide on the live city, then sweeps its curtain to the lens before the slide leaves", () => {
+    // The city stands alone while the title comes in and pins, and the lens is complete well before the next slide.
+    expect(CURTAIN[0]).toBeGreaterThan(STAGES.body[0]);
+    expect(CURTAIN[1]).toBeLessThan(1);
+    expect([0, 0.2, 0.42].map(curtainAt)).toEqual([0, 0, 0]);
+    expect([0.85, 0.9, 1].map(curtainAt)).toEqual([1, 1, 1]);
+    expect(curtainAt(0.635)).toBeCloseTo(0.5, 2);
+    let before = 0;
+    for (let i = 0; i <= 100; i++) {
+      const now = curtainAt(i / 100);
+      expect(now).toBeGreaterThanOrEqual(before);
+      before = now;
+    }
+    expect([0.3, 0.5, 0.7, 0.9].map((p) => curtainPhase(curtainAt(p)))).toEqual(["city", "wipe", "wipe", "lens"]);
+    // The walk feeds the curtain from the progress of the first slide, and the lens holds past it.
+    const walk = read("src/site/home/walk.ts");
+    expect(walk).toContain('const share = active.id === "intro" ? curtainAt(activeP) : 1;');
+    expect(walk).toContain("stage?.setCurtain?.(");
+  });
+
+  it("picks an agent out with a click, and lets it go with another", () => {
+    expect(toggleFocus(null, "Agent-3")).toBe("Agent-3");
+    expect(toggleFocus("Agent-3", "Agent-3")).toBeNull();
+    expect(toggleFocus("Agent-3", "Agent-7")).toBe("Agent-7");
+    // A click on the empty frame or the reset chip picks nobody.
+    expect(toggleFocus("Agent-7", null)).toBeNull();
+    expect(toggleFocus(null, null)).toBeNull();
+    let focus: string | null = null;
+    for (const click of ["Agent-1", "Agent-1"]) focus = toggleFocus(focus, click);
+    expect(focus).toBeNull();
   });
 
   it("orders the marks of each figure, so they grow one after another", () => {

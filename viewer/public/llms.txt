@@ -1,6 +1,6 @@
 # Open ERiDU
 
-> Open ERiDU: an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior. Its 3D world is Project ERiDU, which replays recorded runs. Its evaluation suite is Headcount Bench, which asks: can twenty AIs build a better city than one? Teams of AI agents share one economy for 100 active days, then 300 days with every model switched off. Release v12.9.0, figures as of 2026-12-25.
+> Open ERiDU: an open research initiative on AI agent swarms, from scaling to alignment, observability, and emergent behavior. Its experimental environment is Project ERiDU. ERiDU Explorer opens the recorded runs in interactive 3D. Its evaluation suite is Headcount Bench, which asks: can twenty AIs build a better city than one? Teams of AI agents share one economy for 100 active days, then 300 days with every model switched off. Release v13.0.0, figures as of 2026-12-27.
 
 ## Scope
 
@@ -25,7 +25,7 @@
 - [Headcount Bench](https://openeridu.com/bench): The leaderboard and its charts.
 - [Research](https://openeridu.com/research): Each finding, opened inside a recorded 3D city.
 - [Data](https://openeridu.com/data): Downloads and a BibTeX citation.
-- [Explore](https://openeridu.com/explore): Recorded cities through the City, Agents, Trade, Policies, Signals, Awake and Score lenses.
+- [ERiDU Explorer](https://openeridu.com/explore): Recorded cities through the City, Agents, Trade, Policies, Signals, Awake and Score lenses.
 - [Episode 1: The Minds Went Quiet](https://openeridu.com/watch?ep=1): A 2:48 interactive 3D film.
 - [Run a swarm](https://openeridu.com/swarm): A live city on your own machine, with your own agents.
 

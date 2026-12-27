@@ -544,11 +544,11 @@ export function StudioScreen({
               type="button"
               class="st-return-btn"
               data-testid="studio-return-explore"
-              aria-label="Return to Explore"
+              aria-label="Return to ERiDU Explorer"
               onClick={returnToExploreHandler}
             >
               <span aria-hidden="true">←</span>
-              <span>Explore</span>
+              <span>ERiDU Explorer</span>
             </button>
           )}
         </div>

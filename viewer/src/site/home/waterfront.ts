@@ -26,6 +26,9 @@ const TALL = HARBOR.top + HARBOR.bottom;
 /** How long the live sky waits for the harbor before it shows without it, and how long the harbor then takes to fade in. */
 const HARBOR_WAIT_MS = 350;
 const CITY_FADE_MS = 220;
+/** While the live 3D city is on the screen: the share of the pixel density, and the frames a second, of sky and water. */
+const BUSY_SCALE = 0.7;
+const BUSY_FPS = 20;
 /** The sky photo: its horizon and its sun, as shares of its height and width (see `build-golden-sky.py`). */
 const PHOTO = { ratio: 16 / 9, horizon: 0.864, sun: 0.575 };
 
@@ -309,8 +312,9 @@ function raster(img: HTMLImageElement, width: number, height: number): HTMLCanva
 export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
   const root = document.documentElement;
   const city = host.querySelector<HTMLImageElement>(".waterfront-city");
-  const mirror = city?.cloneNode() as HTMLImageElement | undefined;
-  if (mirror) {
+  const existingMirror = host.querySelector<HTMLImageElement>(".waterfront-mirror");
+  const mirror = existingMirror ?? (city?.cloneNode() as HTMLImageElement | undefined);
+  if (mirror && !existingMirror) {
     mirror.className = "waterfront-mirror";
     city!.after(mirror);
   }
@@ -409,6 +413,8 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
   let last = 0;
   // Reduced motion stops the clock at a moment with ripples in the water and the sun path on them.
   let clock = still ? 14 : 0;
+  /** Canvas pixels for one CSS pixel: `base` when the sky has the GPU to itself, less while the 3D city shares it. */
+  let base = 1;
   let render = 1;
 
   const dark = () => root.dataset.theme === "dark";
@@ -504,15 +510,31 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
     });
   }
 
+  /**
+   * Sizes the canvas for the moment. While the 3D city is on the screen it takes most of the GPU, so the sky and the
+   * water, which are soft, draw at a lower density behind it. Called right before a draw, so the canvas never shows
+   * cleared for a frame.
+   */
+  function fit(): void {
+    render = base * (busy ? BUSY_SCALE : 1);
+    const w = Math.max(1, Math.round(width * render));
+    const h = Math.max(1, Math.round(height * render));
+    if (canvas.width === w && canvas.height === h) return;
+    canvas.width = w;
+    canvas.height = h;
+    gl!.viewport(0, 0, w, h);
+  }
+
   function draw(now: number): void {
     frame = 0;
     if (stopped || !skyReady || document.hidden) return;
     if (!still) {
       frame = requestAnimationFrame(draw);
-      if (now - last < 1000 / (busy ? 24 : 30) - 4) return;
+      if (now - last < 1000 / (busy ? BUSY_FPS : 30) - 4) return;
       clock += Math.min(now - last, 100) / 1000;
     }
     last = now;
+    fit();
     const [w, h] = [canvas.width, canvas.height];
     const k = scale * render;
     const horizon = HORIZON * h;
@@ -544,10 +566,8 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
 
   resize = () => {
     // The water is soft, so a large screen gets fewer pixels than it has. Text and the city frame stay sharp in HTML.
-    render = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2.4e6 / Math.max(1, width * height)));
-    canvas.width = Math.max(1, Math.round(width * render));
-    canvas.height = Math.max(1, Math.round(height * render));
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    base = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2.4e6 / Math.max(1, width * height)));
+    fit();
     loadCity();
     last = 0;
     wake();
@@ -576,7 +596,9 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
       if (still) wake();
     },
     setBusy(next) {
+      if (busy === next) return;
       busy = next;
+      wake();
     },
     stop() {
       stopped = true;

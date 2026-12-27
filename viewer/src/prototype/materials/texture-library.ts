@@ -12,7 +12,6 @@
 
 import {
   DataArrayTexture,
-  ImageBitmapLoader,
   LinearFilter,
   LinearMipmapLinearFilter,
   NoColorSpace,
@@ -22,6 +21,18 @@ import {
   UnsignedByteType,
   type Texture,
 } from "three";
+import {
+  acquireDecodedImage,
+  hasPackedRoughness,
+  publicBaseUrl,
+  replaceDataArrayTexture,
+  romanSources,
+  type DecodedImageLease,
+  type DecodedTextureImage,
+  type RomanTextureChannel,
+  type RomanTextureTier,
+  type TextureUploader,
+} from "./texture-pipeline";
 
 export const ROMAN_TEXTURE_STEMS = [
   "travertine_ashlar",     // 1 -> slice 0
@@ -87,88 +98,40 @@ export const ROMAN_LAYER_ROUGHNESS: readonly number[] = [
 ] as const;
 
 export type RomanTextureStem = (typeof ROMAN_TEXTURE_STEMS)[number];
-export type RomanTextureChannel = "albedo" | "normal";
 
 export interface UpgradeTextureOptions {
   /** Maximum anisotropy cap (clamped to `[1, 8]`). */
   maxAniso?: number;
-  /** Optional renderer hook to pre-upload the upgraded texture immediately. */
-  renderer?: { initTexture?: (tex: Texture) => void };
+  /** Optional renderer hook to pre-upload the upgraded texture immediately. The decoded image is then released. */
+  renderer?: TextureUploader;
+  /** Replaces a `ROMAN_TEXTURE_URLS` URL with the baked file of this tier, if the bake has one. */
+  tier?: RomanTextureTier;
   /** Optional guard returning `true` when the owning material store has been disposed. */
   isDisposed?: () => boolean;
 }
 
 /** Resolves a seamless 512x512 WebP PBR texture URL via `import.meta.env.BASE_URL`. */
 export function getRomanTextureUrl(stem: RomanTextureStem, channel: RomanTextureChannel): string {
-  const rawBase =
-    typeof import.meta !== "undefined" && import.meta.env && typeof import.meta.env.BASE_URL === "string"
-      ? import.meta.env.BASE_URL
-      : "/";
-  const base = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
-  return `${base}textures/roman/${stem}_${channel}.webp`;
+  return `${publicBaseUrl()}textures/roman/${stem}_${channel}.webp`;
 }
 
-type DecodedTextureImage = ImageBitmap | HTMLImageElement;
-
-const decodedCache = new Map<string, Promise<DecodedTextureImage | null>>();
-let sharedBitmapLoader: ImageBitmapLoader | null = null;
-
-function getBitmapLoader(): ImageBitmapLoader | null {
-  if (typeof createImageBitmap !== "function" || typeof fetch !== "function") return null;
-  if (!sharedBitmapLoader) {
-    sharedBitmapLoader = new ImageBitmapLoader();
-    sharedBitmapLoader.setOptions({
-      imageOrientation: "flipY",
-      premultiplyAlpha: "none",
-      colorSpaceConversion: "none",
-    });
+/** The URLs to try for one texture, best first. */
+async function upgradeUrls(url: string, tier: RomanTextureTier | undefined): Promise<string[]> {
+  if (!tier) return [url];
+  for (const stem of ROMAN_TEXTURE_STEMS) {
+    const legacy = ROMAN_TEXTURE_URLS[stem];
+    const channel = url === legacy.albedo ? "albedo" : url === legacy.normal ? "normal" : null;
+    if (channel) return (await romanSources(stem, tier, legacy)).map((source) => source[channel]);
   }
-  return sharedBitmapLoader;
-}
-
-function loadViaHtmlImage(url: string): Promise<HTMLImageElement | null> {
-  if (typeof Image === "undefined") return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.decoding = "async";
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    try {
-      img.src = url;
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-function loadTextureImage(url: string): Promise<DecodedTextureImage | null> {
-  const cached = decodedCache.get(url);
-  if (cached) return cached;
-
-  const promise = (async (): Promise<DecodedTextureImage | null> => {
-    const loader = getBitmapLoader();
-    if (loader) {
-      try {
-        const bitmap = await loader.loadAsync(url);
-        if (bitmap && typeof bitmap.width === "number" && bitmap.width > 0) {
-          return bitmap;
-        }
-      } catch {
-        // Fall through to HTMLImageElement fallback (or silent null offline/in tests)
-      }
-    }
-    return loadViaHtmlImage(url);
-  })();
-
-  decodedCache.set(url, promise);
-  return promise;
+  return [url];
 }
 
 /**
- * Loads a WebP texture asynchronously and mutates `target` **in place** while
- * preserving its existing `colorSpace` (`SRGBColorSpace` for albedo, linear /
- * `NoColorSpace` for normal maps) and material binding slots.
+ * Loads an image and puts it into `target`, which keeps its `colorSpace` (`SRGBColorSpace` for albedo, linear /
+ * `NoColorSpace` for normal maps) and its material binding slots.
+ *
+ * With `opts.renderer` the texture uploads at once, and the decoded image is then released. If the browser restores
+ * a lost WebGL context, the texture loads again.
  *
  * Returns `true` when upgraded successfully, or `false` safely when offline,
  * running in Node/Vitest, or disposed before completion.
@@ -179,15 +142,23 @@ export async function upgradeTexture(
   opts?: UpgradeTextureOptions,
 ): Promise<boolean> {
   if (!target || !url || opts?.isDisposed?.()) return false;
+  let lease: DecodedImageLease | null = null;
+  // `true` while `target` holds the decoded image and the GPU does not have a copy.
+  let imageInUse = false;
   try {
-    const decoded = await loadTextureImage(url);
-    if (!decoded || opts?.isDisposed?.()) return false;
+    for (const candidate of await upgradeUrls(url, opts?.tier)) {
+      lease = await acquireDecodedImage(candidate);
+      if (lease) break;
+    }
+    if (!lease || opts?.isDisposed?.()) return false;
 
     const preservedColorSpace = target.colorSpace;
-    const isBitmap = typeof ImageBitmap !== "undefined" && decoded instanceof ImageBitmap;
-    const maxAniso = Math.max(1, Math.min(8, Math.floor(opts?.maxAniso ?? 8)));
+    const isBitmap = typeof ImageBitmap !== "undefined" && lease.image instanceof ImageBitmap;
 
-    target.image = decoded;
+    // WebGL texture storage has a fixed size. Drop the old storage, because the new image has a different size.
+    target.dispose();
+    target.image = lease.image;
+    imageInUse = true;
     // `ImageBitmap` was already vertically flipped during decode (`imageOrientation: "flipY"`),
     // so leave `flipY = false` on ImageBitmaps to avoid WebGL2 warnings & double-flips.
     if (isBitmap) {
@@ -196,23 +167,40 @@ export async function upgradeTexture(
     target.colorSpace = preservedColorSpace;
     target.wrapS = RepeatWrapping;
     target.wrapT = RepeatWrapping;
-    target.anisotropy = Math.min(8, maxAniso);
+    target.anisotropy = Math.max(1, Math.min(8, Math.floor(opts?.maxAniso ?? 8)));
     target.generateMipmaps = true;
     target.minFilter = LinearMipmapLinearFilter;
     target.magFilter = LinearFilter;
     target.needsUpdate = true;
 
-    const initTex = opts?.renderer?.initTexture;
-    if (typeof initTex === "function") {
+    const renderer = opts?.renderer;
+    if (renderer?.initTexture) {
+      const previousOnUpdate = target.onUpdate;
+      target.onUpdate = (tex) => {
+        imageInUse = false; // three.js calls this after the upload.
+        previousOnUpdate?.(tex);
+      };
       try {
-        initTex.call(opts?.renderer, target);
+        renderer.initTexture(target);
       } catch {
         // Safe no-op on mock or disposed renderers
+      } finally {
+        target.onUpdate = previousOnUpdate;
+      }
+      if (!imageInUse) {
+        target.image = null;
+        renderer.domElement?.addEventListener(
+          "webglcontextrestored",
+          () => void upgradeTexture(target, url, opts),
+          { once: true },
+        );
       }
     }
     return true;
   } catch {
     return false;
+  } finally {
+    lease?.release(imageInUse);
   }
 }
 
@@ -284,9 +272,28 @@ export function createPlaceholderPbrArrayPair(
   return { albedoArray, normalArray, depth };
 }
 
+/** Decodes the first complete pair. The legacy pair is last, and one half of it is enough. */
+async function acquireRomanPair(stem: RomanTextureStem, tier: RomanTextureTier) {
+  const sources = await romanSources(stem, tier, ROMAN_TEXTURE_URLS[stem]);
+  for (const [i, source] of sources.entries()) {
+    const [albedo, normal] = await Promise.all([
+      acquireDecodedImage(source.albedo),
+      acquireDecodedImage(source.normal),
+    ]);
+    if ((albedo && normal) || i === sources.length - 1) return { albedo, normal, packed: source.packed };
+    albedo?.release();
+    normal?.release();
+  }
+  return { albedo: null, normal: null, packed: false };
+}
+
 /**
- * Asynchronously loads all 22 seamless Nano Banana WebP albedo+normal pairs and upgrades
- * `albedoArray` & `normalArray` **in place** (`512×512×22` contiguous RGBA `Uint8Array`).
+ * Loads all 27 albedo+normal pairs into two contiguous RGBA `Uint8Array` buffers of `size × size × 27`.
+ * The 256² array reads the baked `base` files, and a larger array reads the `hero` files. A layer without a baked
+ * file reads its legacy 512² WebP.
+ *
+ * With `opts.uniforms` the function puts two new array textures into the uniforms and disposes `albedoArray` and
+ * `normalArray`. Without it, the function changes the two given textures in place.
  *
  * Safe no-op returning `false` offline, in Node/Vitest, or if disposed mid-load.
  */
@@ -297,7 +304,8 @@ export async function hydratePbrArrayPair(
     size?: number;
     maxAniso?: number;
     isDisposed?: () => boolean;
-    renderer?: { initTexture?: (tex: Texture) => void };
+    renderer?: TextureUploader;
+    uniforms?: { albedo: { value: DataArrayTexture }; normal: { value: DataArrayTexture } };
   },
 ): Promise<boolean> {
   if (typeof document === "undefined" || opts?.isDisposed?.()) return false;
@@ -307,16 +315,9 @@ export async function hydratePbrArrayPair(
   const albedoBuf = new Uint8Array(sliceBytes * depth);
   const normalBuf = new Uint8Array(sliceBytes * depth);
 
-  for (let i = 0; i < albedoBuf.length; i += 4) {
-    albedoBuf[i] = 244;
-    albedoBuf[i + 1] = 244;
-    albedoBuf[i + 2] = 244;
-    albedoBuf[i + 3] = 255;
-    normalBuf[i] = 128;
-    normalBuf[i + 1] = 128;
-    normalBuf[i + 2] = 255;
-    normalBuf[i + 3] = 255;
-  }
+  // Little-endian RGBA: a (244, 244, 244) albedo and a flat (128, 128, 255) normal for a layer that does not load.
+  new Uint32Array(albedoBuf.buffer).fill(0xfff4f4f4);
+  new Uint32Array(normalBuf.buffer).fill(0xffff8080);
 
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -324,6 +325,8 @@ export async function hydratePbrArrayPair(
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return false;
 
+  // shortcut: a 2D canvas stores premultiplied alpha, so a packed normal loses at most 0.5 * 255 / alpha steps of 255
+  // (0.6 for stone, 2.8 for window glass). Read back through WebGL if a bake needs exact normals on glossy layers.
   const rasterizeInto = (
     decoded: DecodedTextureImage,
     dst: Uint8Array,
@@ -342,6 +345,7 @@ export async function hydratePbrArrayPair(
     dst.set(imgData, sliceIndex * sliceBytes);
   };
 
+  // Only for normal maps without packed roughness (all legacy WebPs).
   // Caesar V Secret #1 (0.00 ms/frame!): Synthesize per-texel micro-roughness into normalBuf.a
   // (matte mortar/valleys 0.96 vs honed crowns 0.56-0.62, rubbed bronze 0.24 vs patinated crevice 0.86)
   // + subtle 0.82..1.0 crevice-AO into albedoBuf so every surface pops under sunlit grazing rays!
@@ -384,32 +388,46 @@ export async function hydratePbrArrayPair(
   };
 
   let loadedCount = 0;
-  const jobs = ROMAN_TEXTURE_STEMS.map((stem, i) => {
-    const pair = ROMAN_TEXTURE_URLS[stem];
-    const layerRough = ROMAN_LAYER_ROUGHNESS[i] ?? 0.86;
-    return Promise.all([loadTextureImage(pair.albedo), loadTextureImage(pair.normal)]).then(
-      ([aImg, nImg]) => {
-        if (opts?.isDisposed?.()) return;
-        const hasA = Boolean(aImg);
-        const hasN = Boolean(nImg);
-        if (aImg) {
-          rasterizeInto(aImg, albedoBuf, i);
-          loadedCount++;
-        }
-        if (nImg) {
-          rasterizeInto(nImg, normalBuf, i);
-        }
-        if (hasA || hasN) {
-          synthesizeSliceCavityAndRoughness(i, layerRough, hasA, hasN);
-        }
-      },
-    );
+  const tier: RomanTextureTier = size <= 256 ? "base" : "hero";
+  const jobs = ROMAN_TEXTURE_STEMS.map(async (stem, i) => {
+    const { albedo, normal, packed } = await acquireRomanPair(stem, tier);
+    try {
+      if (opts?.isDisposed?.()) return;
+      if (albedo) {
+        rasterizeInto(albedo.image, albedoBuf, i);
+        loadedCount++;
+      }
+      if (normal) {
+        rasterizeInto(normal.image, normalBuf, i);
+        if (hasPackedRoughness(normalBuf.subarray(i * sliceBytes, (i + 1) * sliceBytes))) return;
+        if (packed) console.warn(`[textures] ${stem}: the manifest promises packed roughness, but the alpha is opaque`);
+      }
+      if (albedo || normal) {
+        synthesizeSliceCavityAndRoughness(i, ROMAN_LAYER_ROUGHNESS[i] ?? 0.86, Boolean(albedo), Boolean(normal));
+      }
+    } finally {
+      albedo?.release();
+      normal?.release();
+    }
   });
   await Promise.all(jobs);
 
   if (loadedCount === 0 || opts?.isDisposed?.()) return false;
 
   const maxAniso = Math.max(1, Math.min(8, Math.floor(opts?.maxAniso ?? 8)));
+  const uniforms = opts?.uniforms;
+  if (uniforms) {
+    const upload = { maxAniso, renderer: opts?.renderer };
+    const nextAlbedo = replaceDataArrayTexture(albedoArray, albedoBuf, size, size, depth, upload);
+    const nextNormal = replaceDataArrayTexture(normalArray, normalBuf, size, size, depth, upload);
+    uniforms.albedo.value = nextAlbedo;
+    uniforms.normal.value = nextNormal;
+    return true;
+  }
+
+  // WebGL texture storage has a fixed size. Drop the 1×1 storage before the images change size.
+  albedoArray.dispose();
+  normalArray.dispose();
   albedoArray.image = { data: albedoBuf, width: size, height: size, depth };
   albedoArray.anisotropy = maxAniso;
   albedoArray.minFilter = LinearMipmapLinearFilter;
@@ -436,9 +454,4 @@ export async function hydratePbrArrayPair(
     }
   }
   return true;
-}
-
-/** Clears the decoded URL cache (used by tests or full renderer teardown if needed). */
-export function _clearRomanTextureCacheForTests(): void {
-  decodedCache.clear();
 }

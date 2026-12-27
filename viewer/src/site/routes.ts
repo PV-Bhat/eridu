@@ -14,9 +14,9 @@ export type SitePage = "home" | "bench" | "research" | "data";
 
 /** The header buttons, in order. The logo is the button for Home. */
 export const NAV: readonly { readonly screen: Exclude<RoutedScreen, "home">; readonly label: string }[] = [
-  { screen: "bench", label: "Benchmark" },
+  { screen: "bench", label: "Headcount Bench" },
   { screen: "research", label: "Research" },
-  { screen: "explore", label: "Explore" },
+  { screen: "explore", label: "ERiDU Explorer" },
   { screen: "watch", label: "Watch" },
   { screen: "swarm", label: "Run a swarm" },
   { screen: "data", label: "Data" },

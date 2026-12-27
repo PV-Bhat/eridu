@@ -1,0 +1,196 @@
+{
+  "source": "ERiDU viewer/public/textures/roman, original 512 px WebP pairs",
+  "roughnessSource": "ROMAN_LAYER_ROUGHNESS in viewer/src/prototype/materials/texture-library.ts",
+  "packedRoughnessInAlpha": false,
+  "materials": {
+    "travertine_ashlar": {
+      "albedoBytes": 50306,
+      "normalBytes": 82662,
+      "roughness": 0.8,
+      "seed": null,
+      "tileMeters": null
+    },
+    "roman_brick": {
+      "albedoBytes": 119164,
+      "normalBytes": 145252,
+      "roughness": 0.88,
+      "seed": null,
+      "tileMeters": null
+    },
+    "stucco_plaster": {
+      "albedoBytes": 30316,
+      "normalBytes": 47628,
+      "roughness": 0.86,
+      "seed": null,
+      "tileMeters": null
+    },
+    "fluted_travertine": {
+      "albedoBytes": 36640,
+      "normalBytes": 88994,
+      "roughness": 0.76,
+      "seed": null,
+      "tileMeters": null
+    },
+    "ochre_stucco": {
+      "albedoBytes": 49842,
+      "normalBytes": 80256,
+      "roughness": 0.86,
+      "seed": null,
+      "tileMeters": null
+    },
+    "half_timber_plaster": {
+      "albedoBytes": 38318,
+      "normalBytes": 77602,
+      "roughness": 0.86,
+      "seed": null,
+      "tileMeters": null
+    },
+    "cedar_door_timber": {
+      "albedoBytes": 86000,
+      "normalBytes": 112044,
+      "roughness": 0.74,
+      "seed": null,
+      "tileMeters": null
+    },
+    "roman_timber": {
+      "albedoBytes": 58514,
+      "normalBytes": 95628,
+      "roughness": 0.82,
+      "seed": null,
+      "tileMeters": null
+    },
+    "terracotta_tiles": {
+      "albedoBytes": 65120,
+      "normalBytes": 107670,
+      "roughness": 0.78,
+      "seed": null,
+      "tileMeters": null
+    },
+    "terracotta_crimson": {
+      "albedoBytes": 50868,
+      "normalBytes": 104726,
+      "roughness": 0.76,
+      "seed": null,
+      "tileMeters": null
+    },
+    "terracotta_ochre": {
+      "albedoBytes": 57054,
+      "normalBytes": 115132,
+      "roughness": 0.78,
+      "seed": null,
+      "tileMeters": null
+    },
+    "verdigris_bronze": {
+      "albedoBytes": 63702,
+      "normalBytes": 114844,
+      "roughness": 0.42,
+      "seed": null,
+      "tileMeters": null
+    },
+    "courtyard_paving": {
+      "albedoBytes": 56894,
+      "normalBytes": 85828,
+      "roughness": 0.84,
+      "seed": null,
+      "tileMeters": null
+    },
+    "eridu_lapis_frieze": {
+      "albedoBytes": 80740,
+      "normalBytes": 107358,
+      "roughness": 0.34,
+      "seed": null,
+      "tileMeters": null
+    },
+    "roman_flagstone": {
+      "albedoBytes": 52568,
+      "normalBytes": 100008,
+      "roughness": 0.82,
+      "seed": null,
+      "tileMeters": null
+    },
+    "linen_awning": {
+      "albedoBytes": 87002,
+      "normalBytes": 91682,
+      "roughness": 0.92,
+      "seed": null,
+      "tileMeters": null
+    },
+    "harbor_quay_ashlar": {
+      "albedoBytes": 59112,
+      "normalBytes": 120478,
+      "roughness": 0.86,
+      "seed": null,
+      "tileMeters": null
+    },
+    "pine_cypress_bark": {
+      "albedoBytes": 113092,
+      "normalBytes": 168072,
+      "roughness": 0.92,
+      "seed": null,
+      "tileMeters": null
+    },
+    "mediterranean_foliage": {
+      "albedoBytes": 135338,
+      "normalBytes": 169702,
+      "roughness": 0.84,
+      "seed": null,
+      "tileMeters": null
+    },
+    "terrain_meadow": {
+      "albedoBytes": 107456,
+      "normalBytes": 90780,
+      "roughness": 0.94,
+      "seed": null,
+      "tileMeters": null
+    },
+    "farmland_loam": {
+      "albedoBytes": 93586,
+      "normalBytes": 122334,
+      "roughness": 0.96,
+      "seed": null,
+      "tileMeters": null
+    },
+    "travertine_molding_trim": {
+      "albedoBytes": 44508,
+      "normalBytes": 63498,
+      "roughness": 0.68,
+      "seed": null,
+      "tileMeters": null
+    },
+    "coastal_rock": {
+      "albedoBytes": 83354,
+      "normalBytes": 139580,
+      "roughness": 0.88,
+      "seed": null,
+      "tileMeters": null
+    },
+    "travertine_rusticated": {
+      "albedoBytes": 97034,
+      "normalBytes": 125626,
+      "roughness": 0.84,
+      "seed": null,
+      "tileMeters": null
+    },
+    "roman_window_glass": {
+      "albedoBytes": 10158,
+      "normalBytes": 9222,
+      "roughness": 0.18,
+      "seed": null,
+      "tileMeters": null
+    },
+    "marble_temple_polychrome": {
+      "albedoBytes": 75366,
+      "normalBytes": 89506,
+      "roughness": 0.58,
+      "seed": null,
+      "tileMeters": null
+    },
+    "roman_louvered_shutter": {
+      "albedoBytes": 57934,
+      "normalBytes": 77596,
+      "roughness": 0.78,
+      "seed": null,
+      "tileMeters": null
+    }
+  }
+}

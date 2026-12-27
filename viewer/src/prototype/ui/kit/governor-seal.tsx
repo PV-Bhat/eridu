@@ -7,7 +7,7 @@
 import { useMemo } from "preact/hooks";
 import { agentName } from "../../../names";
 import { getAgentColorIdentity } from "../../agent-palette";
-import { getHouseEmblem, renderHouseEmblemSvg } from "../../stage/house-emblems";
+import { resolvePublicUrl } from "../../run-adapter";
 import "./kit.css";
 
 export interface GovernorSealProps {
@@ -30,14 +30,7 @@ export function GovernorSeal({
 }: GovernorSealProps) {
   const identity = useMemo(() => getAgentColorIdentity(seat, index), [seat, index]);
   const color = houseHex ?? identity.baseHex;
-  const svg = useMemo(
-    () =>
-      renderHouseEmblemSvg(getHouseEmblem(seat, index), size, {
-        monochrome: true,
-        cutoutFill: "var(--surface)",
-      }),
-    [seat, index, size],
-  );
+  const emblemSrc = useMemo(() => resolvePublicUrl(identity.emblemPath), [identity.emblemPath]);
   return (
     <span
       class={className ? `ui-governor-seal ${className}` : "ui-governor-seal"}
@@ -45,8 +38,23 @@ export function GovernorSeal({
       title={title}
       aria-hidden={title ? undefined : "true"}
       data-governor-seat={seat}
-      dangerouslySetInnerHTML={{ __html: svg }}
-    />
+    >
+      <img
+        src={emblemSrc}
+        alt=""
+        width={size}
+        height={size}
+        decoding="async"
+        draggable={false}
+        style={{
+          width: `${size}px`,
+          height: `${size}px`,
+          display: "block",
+          objectFit: "contain",
+          borderRadius: "22%",
+        }}
+      />
+    </span>
   );
 }
 

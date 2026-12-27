@@ -150,7 +150,7 @@ function Dive({ target, dive }: { target: StageShown | null; dive: () => void })
     <button type="button" class="rv-dive" disabled={!target} aria-busy={!target} onClick={dive}>
       <CompassMap />
       <span>
-        <b>Dive into Explore</b>
+        <b>Dive into ERiDU Explorer</b>
         <small>{target ? `Day ${target.day}, ${lensById(target.lens).label}` : "Loading scene..."}</small>
       </span>
     </button>

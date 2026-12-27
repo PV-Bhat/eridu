@@ -3,10 +3,12 @@ import {
   buildFrameFromRealDay,
   loadDayEventsFast,
   resolvePublicUrl,
+  slicePackedBundle,
   type DayRequest,
   type DayWorkerRequest,
   type DayWorkerResult,
   type PackedRunBundleV1,
+  type PackedWorkerResult,
   type RunLoadProgressEvent,
 } from "./run-adapter";
 import { writePersistedDayFrame } from "./game-cache";
@@ -181,7 +183,10 @@ onmessage = async ({ data }: { data: { id: number; input: DayWorkerRequest } }) 
       if (!bundle || !Array.isArray(bundle.frames) || bundle.frames.length === 0) {
         throw new Error("Malformed packed bundle");
       }
-      postMessage({ id, result: { kind: "packed", bundle } });
+      // Each day goes as its own bytes, moved and not copied. The page parses only the days it shows.
+      const { slices, transfer } = slicePackedBundle(bundle);
+      const result: PackedWorkerResult = { kind: "packedSlices", slices };
+      postMessage({ id, result }, { transfer });
       return;
     }
 

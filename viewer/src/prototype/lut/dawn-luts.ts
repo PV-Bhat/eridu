@@ -7,7 +7,7 @@
  *   - `identity_32`: exact linear identity reference
  *   - `dawn_archival_film`: warm limestone mids, crisp lapis sea, soft Kodachrome highlight rolloff
  *   - `golden_harbor_cinema`: amber sea glint, cool blue-violet shadow lift, subtle terracotta warmth
- *   - `synthwave_dawn`: deep pre-dawn indigo shadows (`#121826`), glowing Dawn Orange (`#f08a45`)
+ *   - `synthwave_dawn`: calm slate shadows (`#1b2430`), soft lantern amber (`#ebb27a`)
  *     highlights, strictly zero neon magenta
  *
  * Strip layout (standard WebGL 2D-strip 3D LUT):
@@ -69,9 +69,9 @@ export const DAWN_LUT_META: Readonly<Record<DawnLutId, DawnLutMeta>> = {
   synthwave_dawn: {
     id: "synthwave_dawn",
     label: "Synthwave dawn",
-    description: "Luminous pre-dawn indigo shadows (#1b2747) rising into warm Dawn Orange (#f08a45) highlights with zero neon magenta.",
-    shadowHex: "#1b2747",
-    highlightHex: "#f08a45",
+    description: "Calm slate-blue shadows rising into soft lantern-amber highlights, with no neon cast.",
+    shadowHex: "#1b2430",
+    highlightHex: "#ebb27a",
   },
 };
 
@@ -95,14 +95,23 @@ export function rec709Luma(r: number, g: number, b: number): number {
 }
 
 /** Smooth monotonic filmic S-curve with gentle highlight shoulder rolloff. */
-function monotonicFilmicCurve(x: number, toeLift: number, contrast: number, shoulderSoftness: number): number {
+function monotonicFilmicCurve(x: number, contrast: number, shoulderSoftness: number): number {
   const u = clamp01(x);
   // Subtle S-curve anchored smoothly across [0, 1] with strictly positive slope
   const s = u + contrast * u * (1 - u) * (u - 0.45);
   // Soft highlight compression (Kodachrome-like shoulder) that stays strictly increasing
-  const shoulder = s - shoulderSoftness * Math.pow(Math.max(0, s - 0.55), 2.1);
-  // Toe lift compressing only the very bottom softly into [toeLift, 1]
-  return clamp01(toeLift + (1 - toeLift) * clamp01(shoulder));
+  return clamp01(s - shoulderSoftness * Math.pow(Math.max(0, s - 0.55), 2.1));
+}
+
+/**
+ * Runs a color through the curve and keeps its hue. The toe is added as a neutral lift: scaling a color up to a lifted
+ * luminance multiplies a dark blue about 16 times and a dark green 2.5 times, which floods every dark surface with violet.
+ */
+function toneCurve(r: number, g: number, b: number, toe: number, contrast: number, shoulder: number): [number, number, number] {
+  const l = rec709Luma(r, g, b);
+  const scale = l > 1e-5 ? monotonicFilmicCurve(l, contrast, shoulder) / l : 1;
+  const lift = (v: number) => clamp01(toe + (1 - toe) * v * scale);
+  return [lift(r), lift(g), lift(b)];
 }
 
 /** Blend color saturation while keeping luminance strictly anchored. */
@@ -144,16 +153,12 @@ export function evaluateDawnLutColor(
 
   if (id === "dawn_archival_film") {
     // Soft Kodachrome rolloff with luminous toe lift & gentle contrast
-    const lTarget = monotonicFilmicCurve(l0, 0.020, 0.15, 0.08);
-    const scale = l0 > 1e-5 ? lTarget / l0 : 1;
-    let r = clamp01(r0 * scale);
-    let g = clamp01(g0 * scale);
-    let b = clamp01(b0 * scale);
+    let [r, g, b] = toneCurve(r0, g0, b0, 0.006, 0.15, 0.08);
 
     // Warm limestone midtones (#f5efe3 feel), gentle golden-hour highlight warmth & cool slate-blue archival shadow split-tone (B5)
     r += wMid * 0.025 + wHigh * 0.018 - wShadow * 0.011;
     g += wMid * 0.012 + wHigh * 0.008 - wShadow * 0.003;
-    b += wShadow * 0.024 - wMid * 0.012 - wHigh * 0.016;
+    b += wShadow * 0.012 - wMid * 0.012 - wHigh * 0.016;
 
     // Crisp lapis sea preservation: boost clarity slightly when blue dominates over red
     const blueDominance = clamp01((b0 - Math.max(r0, g0 * 0.94)) * 2.2);
@@ -161,21 +166,17 @@ export function evaluateDawnLutColor(
     g += blueDominance * 0.010;
     r -= blueDominance * 0.014;
 
-    return adjustSaturation(r, g, b, 1.04);
+    return adjustSaturation(r, g, b, 1.08);
   }
 
   if (id === "golden_harbor_cinema") {
     // Rich cinema curve with luminous slate-blue shadow lift (#2a3552) and amber sea glint highlights
-    const lTarget = monotonicFilmicCurve(l0, 0.028, 0.20, 0.10);
-    const scale = l0 > 1e-5 ? lTarget / l0 : 1;
-    let r = clamp01(r0 * scale);
-    let g = clamp01(g0 * scale);
-    let b = clamp01(b0 * scale);
+    let [r, g, b] = toneCurve(r0, g0, b0, 0.008, 0.20, 0.10);
 
     // Cool slate-blue shadow lift -> warm amber glint in highlights (B5 golden-hour split-tone)
-    r += -wShadow * 0.010 + wMid * 0.022 + wHigh * 0.048;
-    g += -wShadow * 0.004 + wMid * 0.009 + wHigh * 0.020;
-    b += wShadow * 0.040 - wMid * 0.016 - wHigh * 0.040;
+    r += -wShadow * 0.014 + wMid * 0.018 + wHigh * 0.038;
+    g += wMid * 0.008 + wHigh * 0.016;
+    b += wShadow * 0.012 - wMid * 0.010 - wHigh * 0.024;
 
     // Subtle terracotta warmth on warm red/orange facades
     const warmTerracotta = clamp01((r0 - b0) * 1.4) * wMid;
@@ -186,18 +187,15 @@ export function evaluateDawnLutColor(
     return adjustSaturation(r, g, b, 1.07);
   }
 
-  // "synthwave_dawn": luminous pre-dawn indigo shadows (#1b2747) -> glowing Dawn Orange (#f08a45) highlights
+  // "synthwave_dawn": calm slate shadows -> soft lantern-amber highlights
   // Strictly ZERO neon magenta (green stays balanced between red and blue, never dipped into pink/purple!).
-  const lTarget = monotonicFilmicCurve(l0, 0.036, 0.20, 0.09);
-  const scale = l0 > 1e-5 ? lTarget / l0 : 1;
-  let r = clamp01(r0 * scale);
-  let g = clamp01(g0 * scale);
-  let b = clamp01(b0 * scale);
+  let [r, g, b] = toneCurve(r0, g0, b0, 0.012, 0.20, 0.09);
 
-  // Pre-dawn indigo shadow tint (#121826: blue > green > red) + Dawn Orange highlight glow (#f08a45: red > green > blue)
-  r += -wShadow * 0.014 + wMid * 0.026 + wHigh * 0.064;
-  g += wShadow * 0.004 + wMid * 0.010 + wHigh * 0.014;
-  b += wShadow * 0.046 - wMid * 0.014 - wHigh * 0.056;
+  // Slate shadow tint (blue > green > red) and a soft lantern-amber highlight (red > green > blue). A stronger blue lift
+  // floods every dark surface of a dusk frame with violet.
+  r += -wShadow * 0.008 + wMid * 0.018 + wHigh * 0.054;
+  g += wShadow * 0.001 + wMid * 0.009 + wHigh * 0.016;
+  b += wShadow * 0.014 - wMid * 0.010 - wHigh * 0.050;
 
   // Anti-magenta guard: whenever both R and B exceed G significantly, gently pull B toward G
   // so dusk/dawn transitions stay warm amber-into-indigo, never neon magenta.

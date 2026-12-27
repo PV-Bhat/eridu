@@ -972,7 +972,7 @@ describe("KeyboardShortcutsModal (? Dawn-themed Command Reference)", () => {
     await flushPreact();
 
     const renderedText = dom.root.textContent;
-    expect(renderedText).toContain("Open Eridu · Project ERiDU");
+    expect(renderedText).toContain("Open ERiDU · Project ERiDU");
     expect(renderedText).not.toMatch(/OpenERiDU|OpenEridu/);
     expect(renderedText.toLowerCase()).not.toContain("dusk");
 

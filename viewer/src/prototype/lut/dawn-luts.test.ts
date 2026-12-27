@@ -120,6 +120,20 @@ describe("Procedural 32x32x32 Dawn 3D LUTs (dawn-luts.ts)", () => {
     expect(sdHiR - sdHiB).toBeGreaterThan(ghHiR - ghHiB);
   });
 
+  it("keeps the hue of a dark surface, so dusk water and grass never turn violet", () => {
+    for (const id of ["dawn_archival_film", "golden_harbor_cinema", "synthwave_dawn"] as const) {
+      const strip = generateDawnLutStrip(id);
+      // Deep water, linear #0e1b2e: navy stays navy, with green above red and blue no more than a few times green.
+      const [wr, wg, wb] = sampleLut3D(strip, 0.0044, 0.011, 0.0273);
+      expect(wg, id).toBeGreaterThan(wr);
+      expect(wb / wg, id).toBeLessThan(4.5);
+      // Dark meadow, linear #20280f: green stays the strongest channel.
+      const [mr, mg, mb] = sampleLut3D(strip, 0.0144, 0.0212, 0.0048);
+      expect(mg, id).toBeGreaterThanOrEqual(mr);
+      expect(mg, id).toBeGreaterThan(mb);
+    }
+  });
+
   it("constructs a valid 1024x32 Three.js DataTexture ready for the always-bound LUT slot", () => {
     const tex = createDawnLutDataTexture("synthwave_dawn");
     expect(tex.image.width).toBe(1024);

@@ -170,6 +170,11 @@ function applySunBakedRoofColor(out: Color, hex: number, x: number, z: number, i
   } else {
     out.offsetHSL(0, 0, u1 * 0.06);
   }
+  // Each lot also leans sun-bleached or shade-weathered as a whole, so a block reads as separate roofs from above.
+  const sun = (frontage(x + 31.7, z - 12.9) - 0.5) * (hex !== 0xffffff ? 0.11 : 0.05);
+  out.r *= 1 + sun * 1.15;
+  out.g *= 1 + sun * 0.9;
+  out.b *= 1 + sun * 0.45;
 }
 const _pickRaycaster = new Raycaster();
 
@@ -1298,6 +1303,7 @@ class AssetPool {
   private lastRouteRevision = -1;
   private usingProducerMat = false;
   private hasRisingEntries = false;
+  private animScale = 1;
 
   constructor(
     key: string,
@@ -1574,6 +1580,13 @@ class AssetPool {
     this.syncBucketVisibility();
   }
 
+  /** Shrinks the moving parts into their hubs. True when the matrices need a rewrite. */
+  setAnimScale(scale: number): boolean {
+    if (scale === this.animScale || (Math.abs(scale - this.animScale) < 0.02 && scale > 0 && scale < 1)) return false;
+    this.animScale = scale;
+    return this.animMode !== null;
+  }
+
   /** Keep the chosen architecture on unbatched, split and morph frames too. */
   updateDistanceLod(focusX:number,focusZ:number,global:boolean,detailRadius=92){
     const useProxy=this.architectural?this.quality==="light":global;
@@ -1841,15 +1854,15 @@ class AssetPool {
               if (b.roof) b.roof.setColorAt(bi, _col);
             } else {
               if (view === "city" && this.architectural) {
-                // Subtle deterministic per-building sun-age/patina variance (±4%) so adjacent buildings feel organically varied
+                // Subtle deterministic per-building sun-age/patina variance (±5%) so adjacent buildings feel organically varied
                 const ageH = Math.sin(e.x * 0.73 + e.z * 1.19) * 43758.5453;
                 const ageU = (ageH - Math.floor(ageH)) * 2 - 1; // -1..+1
-                const tone = 0.96 + ageU * 0.04;
-                const warmShift = ageU * 0.018;
+                const tone = 0.955 + ageU * 0.05;
+                const warmShift = ageU * 0.024;
                 _col.setRGB(
-                  Math.min(1, Math.max(0.88, tone + warmShift)),
-                  Math.min(1, Math.max(0.88, tone + warmShift * 0.35)),
-                  Math.min(1, Math.max(0.86, tone - warmShift * 0.75)),
+                  Math.min(1, Math.max(0.86, tone + warmShift)),
+                  Math.min(1, Math.max(0.86, tone + warmShift * 0.35)),
+                  Math.min(1, Math.max(0.84, tone - warmShift * 0.75)),
                 );
                 b.body.setColorAt(bi, _col);
               } else {
@@ -2249,7 +2262,7 @@ class AssetPool {
         }
 
         _pos.set(wx, wy, wz);
-        _scale.set(sx, sy, sz);
+        _scale.set(sx * this.animScale, sy * this.animScale, sz * this.animScale);
         _mat4.compose(_pos, _quat, _scale);
         b.anim.setMatrixAt(bi, _mat4);
       }
@@ -2788,6 +2801,11 @@ function buildSculptedValleyGeometry(cityExtentRadius: number): BufferGeometry {
   return geo;
 }
 
+const PLATE_CACHE_LIMIT = 8;
+/** Street furniture and moving parts shrink away over this altitude band instead of popping out. */
+const DETAIL_FADE_START = 280;
+const DETAIL_FADE_END = 310;
+
 /** Build winding sunlit valley river water (`y = -0.58`), sloped natural outer riverbanks, & strictly vertical dressed quay walls (`y = -1.65 -> +0.18`) — 0% Z-FIGHTING! */
 function buildRiverAndQuayGeometries(): {
   water: BufferGeometry;
@@ -3074,6 +3092,55 @@ function makeWorldTiledBox(w: number, h: number, d: number, uvScale = 0.22): Box
     else uv.setXY(i, (x + z) * uvScale, y * uvScale);
   }
   uv.needsUpdate = true;
+  return geo;
+}
+
+/**
+ * Contact shading with no vertex colors and no extra draw: the foot of each wall takes a downward normal, so light
+ * falls off into the street. Axis-aligned normals keep their direction under any instance scale.
+ */
+function makeGroundedPlinthGeometry(height: number): BoxGeometry {
+  const geo = new BoxGeometry(1.0, height, 1.0, 1, 2, 1);
+  geo.translate(0, height / 2, 0);
+  const pos = geo.getAttribute("position");
+  const norm = geo.getAttribute("normal");
+  for (let i = 0; i < pos.count; i++) {
+    if (Math.abs(norm.getY(i)) > 0.5) continue;
+    const y = pos.getY(i);
+    if (y < 1e-4) norm.setXYZ(i, 0, -1, 0);
+    else if (y < height - 1e-4) pos.setY(i, height * 0.4);
+  }
+  return geo;
+}
+
+/** A courtyard pad with a narrow dressed edge: its rim normals turn outward, so each block has a lit and a shaded kerb. */
+function makeDressedPadGeometry(height: number, uvScale: number): BoxGeometry {
+  const geo = new BoxGeometry(1.0, height, 1.0, 3, 1, 3);
+  const pos = geo.getAttribute("position");
+  const norm = geo.getAttribute("normal");
+  const uv = geo.getAttribute("uv");
+  const inner = (v: number) => (Math.abs(v) < 0.49 ? Math.sign(v) * 0.465 : v);
+  for (let i = 0; i < pos.count; i++) {
+    const x = inner(pos.getX(i)), y = pos.getY(i), z = inner(pos.getZ(i));
+    pos.setX(i, x);
+    pos.setZ(i, z);
+    const top = norm.getY(i);
+    if (Math.abs(top) > 0.5) uv.setXY(i, x * uvScale, z * uvScale);
+    else uv.setXY(i, (x + z) * uvScale, y * uvScale);
+    const rimX = Math.abs(x) > 0.49 ? Math.sign(x) : 0;
+    const rimZ = Math.abs(z) > 0.49 ? Math.sign(z) : 0;
+    if (top > 0.5 && (rimX || rimZ)) {
+      const len = Math.hypot(rimX, rimZ);
+      norm.setXYZ(i, rimX / len, 0, rimZ / len);
+    }
+  }
+  // The underside lies on the ground and is never seen.
+  const underside = geo.groups[3]!;
+  const index = Array.from(geo.index!.array);
+  index.splice(underside.start, underside.count);
+  geo.setIndex(index);
+  geo.clearGroups();
+  geo.translate(0, height / 2, 0);
   return geo;
 }
 
@@ -3461,7 +3528,25 @@ export function createCityArchitecture(
   if (plate.kind === "coastal") mats.setCoastalWater?.(plate);
   let lastValleyExtent = plate.kind === "coastal" ? plate.R : 220;
   let builtFootprint = 0;
-  let valleyGeo = buildSculptedValleyGeometry(lastValleyExtent);
+  // Sculpting land and water takes a long main-thread task, so each world plan is built once and kept.
+  const plateCache = new Map<string, ReturnType<typeof buildRiverAndQuayGeometries> & { valley: BufferGeometry }>();
+  function plateGeometries(world: WorldPlan, extent: number) {
+    const key = world.kind === "coastal"
+      ? `coastal|${world.R}|${world.canalX}|${world.nSeats}|${world.seed}`
+      : `valley|${extent}`;
+    let set = plateCache.get(key);
+    if (set) plateCache.delete(key);
+    else set = { valley: buildSculptedValleyGeometry(extent), ...buildRiverAndQuayGeometries() };
+    // Insertion order is age: the set on screen is always the newest, so eviction never takes it.
+    plateCache.set(key, set);
+    if (plateCache.size > PLATE_CACHE_LIMIT) {
+      const [oldestKey, oldest] = plateCache.entries().next().value!;
+      plateCache.delete(oldestKey);
+      for (const geo of Object.values(oldest)) geo.dispose();
+    }
+    return set;
+  }
+  let { valley: valleyGeo, ...riverGeos } = plateGeometries(plate, lastValleyExtent);
   const valleyMesh = new Mesh(valleyGeo, terrainMat);
   valleyMesh.name = "ValleyFloor";
   valleyMesh.position.y = 0.0;
@@ -3472,7 +3557,6 @@ export function createCityArchitecture(
   valleyMesh.updateMatrix();
   group.add(valleyMesh);
 
-  let riverGeos = buildRiverAndQuayGeometries();
   const riverBankMesh = new Mesh(riverGeos.banks, riverBankMat);
   riverBankMesh.receiveShadow = true;
   riverBankMesh.matrixAutoUpdate = false;
@@ -4154,8 +4238,7 @@ export function createCityArchitecture(
   group.add(agentBeamMesh);
 
   // ---------------------------------------------------------------- 4. Conjoined Compound & Citadel Podium Plinths (+ Dedicated Macro-Visible Aqueduct Castellum Plinths!)
-  const compoundPlinthGeo = new BoxGeometry(1.0, 0.44, 1.0);
-  compoundPlinthGeo.translate(0, 0.22, 0);
+  const compoundPlinthGeo = makeGroundedPlinthGeometry(0.44);
   const compoundPlinthMesh = new InstancedMesh(compoundPlinthGeo, plinthMat, MAX_AGENTS * 28);
   compoundPlinthMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   compoundPlinthMesh.castShadow = false;
@@ -4191,8 +4274,7 @@ export function createCityArchitecture(
 
   // ---------------------------------------------------------------- 4b. Warm Stone Urban Courtyard Paving Pads (Inset cleanly INSIDE curbs + Wonder Approach Plazas!)
   const MAX_PAD_INSTANCES = MAX_BLOCKS + 224;
-  const cityBlockPadGeo = makeWorldTiledBox(1.0, 0.04, 1.0, 0.22);
-  cityBlockPadGeo.translate(0, 0.02, 0);
+  const cityBlockPadGeo = makeDressedPadGeometry(0.04, 0.22);
   const cityBlockPadMesh = new InstancedMesh(cityBlockPadGeo, mats.courtyardStoneMat, MAX_PAD_INSTANCES);
   cityBlockPadMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   cityBlockPadMesh.castShadow = false;
@@ -5748,7 +5830,8 @@ export function createCityArchitecture(
     const showMicro = lodMicroLatched;
     const showMedium = lodMediumLatched;
     const showBuildings = tier !== "macro_regional";
-    const showAnims = tier === "street_full" || tier === "district_clean";
+    const detailFade = 1 - smoothstep(DETAIL_FADE_START, DETAIL_FADE_END, altitude);
+    const showAnims = showBuildings && detailFade > 0;
     const useDistrictLod = tier !== "street_full";
 
     let visiblePools = 0;
@@ -5775,6 +5858,7 @@ export function createCityArchitecture(
       }
       pool.updateDistanceLod(lastFocusX, lastFocusZ, useDistrictLod, detailRadius());
       pool.setVisible(vis, vis && showAnims);
+      if (pool.setAnimScale(detailFade)) pool.animate(lastAnimClockSec, activeView);
       if (pool.entries.length > 0) {
         if (vis) visiblePools++;
         else culledDetail++;
@@ -5794,10 +5878,12 @@ export function createCityArchitecture(
     cityBlockPadMesh.visible = !isMacro && cityBlockPadMesh.count > 0;
     const showHarborDetails = !isMacro;
     harborDeckMesh.visible = showHarborDetails && harborDeckMesh.count > 0;
-    harborBollardMesh.visible = showHarborDetails && altitude < 185 && harborBollardMesh.count > 0;
+    harborBollardMesh.visible = showHarborDetails && detailFade > 0 && harborBollardMesh.count > 0;
     harborCraneMesh.visible = showHarborDetails && harborCraneMesh.count > 0;
-    harborAmphoraMesh.visible = showHarborDetails && altitude < 165 && harborAmphoraMesh.count > 0;
-    const showSailingBarges = !externalHarborShips && activeView === "city" && altitude < 240;
+    harborAmphoraMesh.visible = showHarborDetails && detailFade > 0 && harborAmphoraMesh.count > 0;
+    // Height only: the props sink into the deck without sliding along it.
+    harborBollardMesh.scale.y = harborAmphoraMesh.scale.y = Math.max(0.001, detailFade);
+    const showSailingBarges = !externalHarborShips && activeView === "city" && altitude < DETAIL_FADE_END;
     if (act2BargeBodyMesh) act2BargeBodyMesh.visible = showSailingBarges && act2BargeBodyMesh.count > 0;
     bargeWakeMesh.visible = showSailingBarges && bargeWakeMesh.count > 0;
     // LOD-cull translucent skyscraper & styled-city glass sheets only at extreme macro altitude while keeping solid towers & beacons crisp across the valley
@@ -6714,16 +6800,11 @@ export function createCityArchitecture(
       : Math.abs(graph.cityExtentRadius - lastValleyExtent) > 10);
     if (changed) {
       lastValleyExtent = world.kind === "coastal" ? world.R : graph.cityExtentRadius;
-      const nextGeo = buildSculptedValleyGeometry(lastValleyExtent);
-      const nextRiver = buildRiverAndQuayGeometries();
-      valleyMesh.geometry = nextGeo;
-      riverWaterMesh.geometry = nextRiver.water;
-      riverBankMesh.geometry = nextRiver.banks;
-      quayWallMesh.geometry = nextRiver.quays;
-      valleyGeo.dispose();
-      for (const geo of Object.values(riverGeos)) geo.dispose();
-      valleyGeo = nextGeo;
-      riverGeos = nextRiver;
+      ({ valley: valleyGeo, ...riverGeos } = plateGeometries(world, lastValleyExtent));
+      valleyMesh.geometry = valleyGeo;
+      riverWaterMesh.geometry = riverGeos.water;
+      riverBankMesh.geometry = riverGeos.banks;
+      quayWallMesh.geometry = riverGeos.quays;
       if (world.kind === "valley") {
         horizonHighwaysGeo.dispose();
         horizonHighwaysMesh.geometry = horizonHighwaysGeo = buildRegionalHorizonHighways(lastValleyExtent);
@@ -13037,7 +13118,7 @@ export function createCityArchitecture(
   }
 
   function updateSailingRiverBarges(elapsedSec: number) {
-    const show = !externalHarborShips && activeView === "city" && currentAltitude < 240;
+    const show = !externalHarborShips && activeView === "city" && currentAltitude < DETAIL_FADE_END;
     if (!act2BargeBodyMesh) {
       bargeWakeMesh.visible = false;
       return;
@@ -13060,7 +13141,7 @@ export function createCityArchitecture(
     const bargeSpeed = isAct2
       ? (isStalled ? 1.0 : isDecelerating ? 2.6 : isLate ? 5.6 + 2.6 * multT : 3.6 + 2.0 * multT)
       : 2.35;
-    const scale = 1.06;
+    const scale = 1.06 * (1 - smoothstep(DETAIL_FADE_START, DETAIL_FADE_END, currentAltitude));
     const span = plate.kind === "coastal" ? plate.seafrontZ - plate.canalRange[0] - 14 : 210;
     const waterY = -0.58;
     // Exact keel grounding: local keel is at y0 = -0.28 -> boatOriginY = waterY + waveY - draft(0.16) + 0.28 * scale
@@ -13114,7 +13195,7 @@ export function createCityArchitecture(
   }
 
   function syncAct2SpectacleVisibility() {
-    const showBarges = !externalHarborShips && activeView === "city" && currentAltitude < 240;
+    const showBarges = !externalHarborShips && activeView === "city" && currentAltitude < DETAIL_FADE_END;
     if (act2BargeBodyMesh) act2BargeBodyMesh.visible = showBarges && act2BargeBodyMesh.count > 0;
     bargeWakeMesh.visible = showBarges && bargeWakeMesh.count > 0;
   }
@@ -13566,7 +13647,7 @@ export function createCityArchitecture(
     }
 
     // 2. Luminous floating bob for MMORPG Agent Pawns & pulsing halo rings (Act I only, up to District/Wide zoom!)
-    if (showAgentPawns && !machineEraVisual.active && currentAltitude < 275) {
+    if (showAgentPawns && !machineEraVisual.active && currentAltitude < DETAIL_FADE_END) {
       const meeplePool = pools.get("agentMeeple");
       if (meeplePool && meeplePool.isVisible && meeplePool.entries.length > 0) {
         meeplePool.animateFloatingPawns(elapsedSec);
@@ -13585,8 +13666,8 @@ export function createCityArchitecture(
       }
     }
 
-    // 3. Pause micro-animations above Tier 1 (>= 185u) and throttle to 15 Hz at Street zoom for peak FPS!
-    if (currentAltitude >= 185) return;
+    // 3. Stop micro-animations once their parts have faded out, and throttle them for peak FPS!
+    if (currentAltitude >= DETAIL_FADE_END) return;
     const minInterval = currentAltitude < 95 ? 0.066 : 0.14;
     if (lastAnimUpdateSec >= 0 && elapsedSec - lastAnimUpdateSec < minInterval) return;
     lastAnimUpdateSec = elapsedSec;
@@ -13619,10 +13700,8 @@ export function createCityArchitecture(
     pending=undefined;
     clearCourts();
     terrainMat.onBeforeCompile = terrainCompile;
-    valleyGeo.dispose();
-    riverGeos.water.dispose();
-    riverGeos.banks.dispose();
-    riverGeos.quays.dispose();
+    for (const set of plateCache.values()) for (const geo of Object.values(set)) geo.dispose();
+    plateCache.clear();
     guildPlazaGeo.dispose();
     cityBlockPadGeo.dispose();
     castlePlazaGeo.dispose();

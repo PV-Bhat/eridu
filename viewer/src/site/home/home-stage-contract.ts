@@ -9,17 +9,32 @@ export type HomeStageCamera =
 export interface HomeStageShot {
   /** Slide identifier: "intro", one of the 5 finding ids, or "finale". */
   readonly id: string;
-  /** Registry run id (e.g. "sol-castle-n20-01", "opus56-castle-n20-01"). */
+  /** Registry run id (e.g. "sol-castle-n20-01", "opus56-castle-n20-01"), or the slug of a city built in code. */
   readonly runId: string;
-  /** Published .epack path relative to viewer root (e.g. "./packs/sol-castle-n20-01.epack"). */
+  /**
+   * A city that the renderer builds in code (`synthetic:imperial-monuments-showcase`). It needs no download, so the shot
+   * has no pack and no snapshot.
+   */
+  readonly sourceId?: string;
+  /** Published .epack path relative to viewer root (e.g. "./packs/sol-castle-n20-01.epack"). Empty for a built city. */
   readonly packPath: string;
+  /**
+   * The one day of the run that the shot shows, baked from its pack by `scripts/bake-home-snapshots.mjs`. The stage reads
+   * it instead of the whole pack, and falls back to the pack while it is not baked.
+   */
+  readonly snapshotPath?: string;
   /** Final recorded score for building height / scale calibration. */
   readonly finalScore: number;
   /** Target simulation day to render in real 3D. */
   readonly day: number;
   /** Active observatory lens (real 3D Ownership, Policies, Trade, Comms, Economy/Score, City). */
   readonly lens: HomeStageLens;
-  /** Curated real 3D camera viewpoint to glide to on this slide. */
+  /**
+   * The lens under the curtain of the slide (`setCurtain`). The real 3D curtain of the renderer keeps `lens` on its left
+   * and this one on its right, over the same land, buildings and camera.
+   */
+  readonly curtainLens?: HomeStageLens;
+  /** The viewpoint of a shot that has no framing on the camera path of the walk (`HOME_FRAMING`). */
   readonly camera: HomeStageCamera;
   /** Concise studio label shown in the top-left corner of the live 3D frame. */
   readonly caption: string;
@@ -36,10 +51,18 @@ export interface HomeStageCallbacks {
 }
 
 export interface HomeStageHandle {
-  /** Smoothly load (if needed) and glide the live 3D camera/lens to this slide's shot. */
+  /** Loads the city of a slide if needed, and melts the one on the screen into it. The camera keeps to the scroll. */
   show(shot: HomeStageShot): void;
-  /** Continuously drive scroll-coupled 3D camera rotation/dolly (`progress` in 0..1 within the active slide). */
+  /**
+   * Drives the one camera move of the walk. `progress` runs from 0 where the slide starts to 1 where the next one starts,
+   * so it has no gap between two slides and the camera never waits at a heading.
+   */
   setScrollProgress?(slideId: string, progress: number): void;
+  /**
+   * The curtain of a slide with a `curtainLens`: 0 shows its lens alone, 1 the curtain lens alone, and a share between
+   * them sweeps a golden line from right to left across the frame. Other slides ignore it.
+   */
+  setCurtain?(share: number): void;
   /** Continuously adjust lighting/dusk mood as the user scrolls (0 = golden hour, 1 = deep night lanterns). */
   setNight(share: number): void;
   /** Re-measure canvas backing store after layout or panoramic finale expansion. */

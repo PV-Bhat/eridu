@@ -7,6 +7,15 @@
 /** The city that the plates show. */
 export const CITY = { runId: "sol-castle-n20-01", day: 100, model: "GPT-6.2 Sol" } as const;
 
+/**
+ * The first shot of the live frame: the showcase city with every monument. The frame shows its caption and link before
+ * the shots arrive, and `walk.test.ts` checks them against `HOME_SHOTS.intro`.
+ */
+export const INTRO_SHOT = {
+  caption: "Showcase city · every monument · Day 100",
+  exploreHref: "./explore?city=imperial-monuments-showcase&day=100&lens=city",
+} as const;
+
 /** Completed runs in the registry. */
 export const RECORDED_RUNS = 293;
 

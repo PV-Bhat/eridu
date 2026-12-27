@@ -72,7 +72,7 @@ export function funnelScenarioTag(run: EnrichedRunOption): FunnelScenarioTag {
 }
 
 export const TAG_LABELS: Record<string, string> = {
-  community: "Open Eridu Cities",
+  community: "Open ERiDU Cities",
   castle: "Castle",
   solo: "Solo",
   prompt: "Prompt Experiments",

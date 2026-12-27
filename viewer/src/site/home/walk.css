@@ -1,7 +1,7 @@
 /*
  * The walk below the hero. `walk.ts` builds it. Each slide is a screen: the text on the left, the live 3D city in a
  * large frame on the right that stays while the slides pass. On a wide screen each slide pins and stages itself from
- * the scroll (`--p-title`, `--p-body`, `--p-viz`, `--p-chip`). Between the last finding and the last screen the frame
+ * the scroll (`--p-title`, `--p-body`, `--p-viz`, `--p-chip`), and `--p-stay` fades it as it leaves. Between the last finding and the last screen the frame
  * opens with the scroll (`--ft`, 0 to 1) into a wide theater over the three doors.
  */
 .walk {
@@ -273,6 +273,7 @@ html:not([data-page="home"]) .walk {
   flex: 1;
   align-items: center;
   min-width: 0;
+  contain: layout style;
 }
 .beat-text {
   width: var(--text-w);
@@ -555,6 +556,20 @@ html:not([data-page="home"]) .walk {
     height: 100svh;
     padding-block: 88px 32px;
   }
+  /* As a slide leaves, it fades and glides up a little ahead of the page, and the next title comes in under it. */
+  .walk.is-staged .beat:not(.is-finale, [data-tall]) .beat-text {
+    opacity: var(--p-stay, 1);
+    translate: 0 calc((var(--p-stay, 1) - 1) * 28px);
+  }
+  /* Opacity and position alone move, on layers of their own while the slide is near, so no frame of scroll repaints text. */
+  .walk.is-staged .beat[data-near] :is(h2, .walk-chip),
+  .walk.is-staged .beat[data-near] .beat-text > :is(p, dl, ul, ol, table) {
+    will-change: opacity, translate;
+  }
+  /* Not `opacity` here: it would cut the glass of the chip off from the page behind it. */
+  .walk.is-staged .beat[data-near] .beat-text {
+    will-change: translate;
+  }
   /* The title alone, coming up into place. */
   .walk.is-staged .beat h2 {
     opacity: var(--p-title, 1);
@@ -564,7 +579,6 @@ html:not([data-page="home"]) .walk {
   .walk.is-staged .beat-text > :is(p:not(.walk-fine, .walk-cap), dl) {
     opacity: var(--p-body, 1);
     translate: 0 calc((1 - var(--p-body, 1)) * 18px);
-    filter: blur(calc((1 - var(--p-body, 1)) * 6px));
   }
   /* Then the figure: its frame shows at once and its marks grow. */
   .walk.is-staged .beat-text > :is(ul, ol, table, .walk-cap) {
@@ -577,9 +591,16 @@ html:not([data-page="home"]) .walk {
   .walk.is-staged .walk-chip {
     opacity: var(--p-chip, 1);
     translate: 0 calc((1 - var(--p-chip, 1)) * 12px);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.08),
-      0 0 calc(4px + 26px * var(--p-chip, 1) * (1 - var(--p-chip, 1)) * 4) rgb(255 198 110 / calc(0.08 + 0.3 * var(--p-chip, 1) * (1 - var(--p-chip, 1)) * 4));
+  }
+  /* The flare is one still glow that brightens and goes, so nothing repaints. */
+  .walk.is-staged .walk-chip::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 0 26px rgb(255 198 110 / 0.38);
+    opacity: calc(var(--p-chip, 1) * (1 - var(--p-chip, 1)) * 4);
+    pointer-events: none;
   }
   /* A keyboard visitor sees the whole slide as soon as focus lands in it. */
   .walk.is-staged .beat:focus-within .beat-text {
@@ -587,8 +608,17 @@ html:not([data-page="home"]) .walk {
     --p-body: 1;
     --p-viz: 1;
     --p-chip: 1;
+    --p-stay: 1;
   }
 
+  /* The words of the last screen stand in front of the shadow of the frame. The frame keeps its own clicks. */
+  .beat.is-finale {
+    z-index: 4;
+    pointer-events: none;
+  }
+  .beat.is-finale .beat-text {
+    pointer-events: auto;
+  }
   /* The last finding gives way as the frame opens over it, and the doors come in under the theater. */
   .beat[data-slide="secret-order"] .beat-pin {
     opacity: clamp(0, 1 - var(--ft) * 1.8, 1);
@@ -614,7 +644,7 @@ html:not([data-page="home"]) .walk {
 }
 .walk-doors {
   display: grid;
-  grid-template-columns: 1.3fr 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin-top: clamp(16px, 2.6svh, 26px);
 }

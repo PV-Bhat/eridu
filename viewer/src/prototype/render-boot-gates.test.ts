@@ -10,7 +10,7 @@ import {
 } from "../arrival";
 import { clearAfterlifeCache, listAvailableRuns, loadRunAfterlifeResult } from "./run-adapter";
 import { buildFusedFilmicLutOutputFragmentShader, computeSkyHorizonLinear } from "./materials";
-import { createFilmicLutShaderConfig } from "./living-city";
+import { atmospherePalette, createFilmicLutShaderConfig } from "./living-city";
 import {
   POST_REVEAL_GAP_THRESHOLD_MS,
   POST_REVEAL_IDLE_DELAY_MS,
@@ -146,6 +146,20 @@ describe("Sprint 5 §1.3 Unified Sky-Horizon Fog, W6/W9 LUT Shader & §2.2 Curta
     expect(plateCol.r).toBeCloseTo(plateBg.r, 5);
     expect(plateCol.g).toBeCloseTo(plateBg.g, 5);
     expect(plateCol.b).toBeCloseTo(plateBg.b, 5);
+  });
+
+  it("gives each low-sun look a natural horizon, and a calmer, darker haze over its land", () => {
+    const luma = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    for (const id of ["dawn_rise", "golden_harbor", "synthwave_dawn"] as const) {
+      const look = atmospherePalette(id);
+      const horizon = new Color(look.horizon);
+      const haze = new Color(look.fogColor);
+      // Warm, but with some blue left in it: neon orange (#f08a45) has 15 times more red than blue.
+      expect(horizon.r, id).toBeGreaterThan(horizon.b);
+      expect(horizon.r / horizon.b, id).toBeLessThan(5);
+      expect(luma(haze), id).toBeLessThan(luma(horizon));
+      expect(haze.r / haze.b, id).toBeLessThan(horizon.r / horizon.b);
+    }
   });
 
   it("matches Blueprint §1.3 item 3 fog density multipliers & <= 0.00060 clamp at default Far distance", () => {

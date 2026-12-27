@@ -155,7 +155,7 @@ export interface LiveAnnouncer {
 const SCREEN_LABELS: Readonly<Record<string, string>> = {
   home: "Home",
   watch: "Watch",
-  explore: "Explore",
+  explore: "ERiDU Explorer",
   research: "Research",
   studio: "Studio",
 };
@@ -229,7 +229,7 @@ export function formatAgentFocusAnnouncement(info: AgentFocusAnnouncement): stri
 /** Format a concise screen-reader announcement for switching between platform rooms. */
 export function formatScreenSwitchAnnouncement(screen: EriduScreenId | string, detail?: string): string {
   const norm = String(screen || "").trim().toLowerCase();
-  const label = SCREEN_LABELS[norm] ?? (norm ? norm.charAt(0).toUpperCase() + norm.slice(1) : "Explore");
+  const label = SCREEN_LABELS[norm] ?? (norm ? norm.charAt(0).toUpperCase() + norm.slice(1) : "ERiDU Explorer");
   const cleanDetail = detail?.trim();
   return cleanDetail ? `Switched to ${label}: ${cleanDetail}` : `Switched to ${label}`;
 }
@@ -749,7 +749,7 @@ export const ERIDU_SHORTCUTS: readonly EriduShortcut[] = Object.freeze([
     category: "navigation",
     keys: ["g", "e"],
     keyJoin: "sequence",
-    label: "Go to Explore",
+    label: "Go to ERiDU Explorer",
     description: "Open the 3D city observatory",
     scope: "global",
     keywords: ["room", "screen", "observatory", "city", "map", "ge"],
@@ -822,7 +822,7 @@ export const ERIDU_SHORTCUTS: readonly EriduShortcut[] = Object.freeze([
     keys: ["←", "→"],
     keyJoin: "or",
     label: "Step day, scrub 10 s, or cycle agents",
-    description: "Step one day in Explore, jump 10 seconds in Watch, or step ranked agent cards",
+    description: "Step one day in ERiDU Explorer, jump 10 seconds in Watch, or step ranked agent cards",
     scope: "global",
     keywords: ["left", "right", "arrow", "<-", "->", "scrub", "day", "seek", "agent", "rank"],
   },

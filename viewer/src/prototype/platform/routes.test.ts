@@ -81,7 +81,7 @@ it("keeps the static header and home page in step with the routes", () => {
   expect(html).toContain('<div id="arrival" hidden');
   expect(html).toContain("<h1>Can twenty AIs build a better city than one?</h1>");
   expect(html).toContain(
-    "Project ERiDU is an open research environment for studying collective intelligence and AI agent swarms, from scaling to alignment and observability.",
+    "Project ERiDU is an open research environment for studying collective intelligence.",
   );
 });
 

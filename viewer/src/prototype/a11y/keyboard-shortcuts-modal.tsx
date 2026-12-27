@@ -395,7 +395,7 @@ export function KeyboardShortcutsModal({
         </div>
 
         <footer class="ksm-footer">
-          <span>Open Eridu · Project ERiDU</span>
+          <span>Open ERiDU · Project ERiDU</span>
           <span>Tab to move focus · Esc to close</span>
         </footer>
       </div>

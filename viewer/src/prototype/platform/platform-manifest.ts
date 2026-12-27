@@ -31,7 +31,7 @@ export const CANONICAL_URL = "https://openeridu.com" as const;
 
 export const OPEN_ERIDU_IDENTITY = {
   platformName: "Open ERiDU",
-  mission: "An open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior",
+  mission: "An open research initiative on AI agent swarms, from scaling to alignment, observability, and emergent behavior",
   flagshipName: "Project ERiDU",
   flagshipSubtitle: "3D Civilization Observatory, Replay Viewer & Creator Studio",
   coreQuestion: "Can twenty AIs build a better city than one?",

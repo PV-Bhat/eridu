@@ -11018,7 +11018,7 @@ export function PrototypeApp() {
               <div class="obs-share-popover" role="dialog" aria-label="Share and cite">
                 <header class="obs-share-head">
                   <div>
-                    <span class="obs-share-eyebrow">Open Eridu · Share &amp; cite</span>
+                    <span class="obs-share-eyebrow">Open ERiDU · Share &amp; cite</span>
                     <h3>{screen === "watch" ? "Episode 1 · Chapter " + episode.context.chapter : sub?.title ?? activeRunEnriched?.displayTitle ?? frame.runName}</h3>
                   </div>
                   <button type="button" class="obs-x" onClick={() => setShareOpen(false)} aria-label="Close Share dialog">×</button>

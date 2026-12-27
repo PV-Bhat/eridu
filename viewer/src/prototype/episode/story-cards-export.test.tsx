@@ -567,8 +567,8 @@ describe("Studio StoryCardsExport deterministic SVG/PNG generator & UI (v12.3.0)
     // Return to Explore button calls explicit handler (single exit)
     const returnBtn = dom.root.querySelector('[data-testid="studio-return-explore"]');
     expect(returnBtn).not.toBeNull();
-    expect(returnBtn?.textContent).toContain("Explore");
-    expect(returnBtn?.getAttribute("aria-label")).toBe("Return to Explore");
+    expect(returnBtn?.textContent).toContain("ERiDU Explorer");
+    expect(returnBtn?.getAttribute("aria-label")).toBe("Return to ERiDU Explorer");
     returnBtn?.click();
     expect(onReturnToExplore).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();

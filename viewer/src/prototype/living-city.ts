@@ -108,10 +108,10 @@ export interface AtmospherePalette {
 
 export const ATMOSPHERE_PRESETS = withAliases<AtmospherePalette>({
   dawn_rise: {
-    label: "Dawn rise", ...sunPosition(9, 96), sunColor: 0xffba82, sunIntensity: 2.55,
-    discTop: 0xffd9a3, discBottom: 0xe0703a, zenith: 0x32467a, horizon: 0xf6b27f,
-    sunHalo: 0xffba82, skyGround: 0x4b4863, fogColor: 0x867a8f, fogDensity: 0.00029,
-    fillColor: 0x7488c2, fillIntensity: 0.68, hemiSky: 0x7d8ec4, hemiGround: 0x5c4f5a, hemiIntensity: 0.72,
+    label: "Dawn rise", ...sunPosition(9, 96), sunColor: 0xffc79a, sunIntensity: 2.55,
+    discTop: 0xffd9a3, discBottom: 0xe0703a, zenith: 0x3d5279, horizon: 0xe9b795,
+    sunHalo: 0xffc79a, skyGround: 0x4a4b54, fogColor: 0x8d8a90, fogDensity: 0.00029,
+    fillColor: 0x7f90b0, fillIntensity: 0.68, hemiSky: 0x8a9ab6, hemiGround: 0x5b554c, hemiIntensity: 0.72,
     exposure: 1.04, bloom: 0, cloudCoverage: 0.30, cirrus: 0.55, cloudShadow: 0.14,
     terrainWarmth: 0.28, terrainNight: 0.12, windowsLit: 0.42,
   },
@@ -125,9 +125,9 @@ export const ATMOSPHERE_PRESETS = withAliases<AtmospherePalette>({
   },
   golden_harbor: {
     label: "Golden harbor", ...sunPosition(18, 232), sunColor: 0xffdfa2, sunIntensity: 3.45,
-    discTop: 0xffe4b3, discBottom: 0xf39a4e, zenith: 0x3f6aa8, horizon: 0xf8c98e,
-    sunHalo: 0xffdfa2, skyGround: 0xd8c3a5, fogColor: 0xebd4b6, fogDensity: 0.00026,
-    fillColor: 0x769ce0, fillIntensity: 0.68, hemiSky: 0x8fb4f0, hemiGround: 0x6f82a8, hemiIntensity: 0.74,
+    discTop: 0xffe4b3, discBottom: 0xf39a4e, zenith: 0x4a73a6, horizon: 0xf2cda0,
+    sunHalo: 0xffdfa2, skyGround: 0xcdbda4, fogColor: 0xc6bfb4, fogDensity: 0.00026,
+    fillColor: 0x87a3cc, fillIntensity: 0.68, hemiSky: 0x9ab5d8, hemiGround: 0x79766a, hemiIntensity: 0.74,
     exposure: 1.05, bloom: 0, cloudCoverage: 0.36, cirrus: 0.35, cloudShadow: 0.24,
     terrainWarmth: 0.24, terrainNight: 0, windowsLit: 0.14,
   },
@@ -140,12 +140,12 @@ export const ATMOSPHERE_PRESETS = withAliases<AtmospherePalette>({
     terrainWarmth: 0, terrainNight: 0, windowsLit: 0,
   },
   synthwave_dawn: {
-    label: "Synthwave Dawn", ...sunPosition(6, 212), sunColor: 0xf09252, sunIntensity: 1.85,
-    discTop: 0xffbc78, discBottom: 0xf08a45, zenith: 0x1b2747, horizon: 0xf08a45,
-    sunHalo: 0xf09252, skyGround: 0x26324f, fogColor: 0x344163, fogDensity: 0.00034,
-    fillColor: 0x5c7ec9, fillIntensity: 0.64, hemiSky: 0x4b63a3, hemiGround: 0x354266, hemiIntensity: 0.58,
+    label: "Synthwave Dawn", ...sunPosition(6, 212), sunColor: 0xebb27a, sunIntensity: 1.55,
+    discTop: 0xffd2a0, discBottom: 0xe0955c, zenith: 0x162238, horizon: 0xb07a5a,
+    sunHalo: 0xebb27a, skyGround: 0x232936, fogColor: 0x343b4a, fogDensity: 0.00032,
+    fillColor: 0x6d809c, fillIntensity: 0.60, hemiSky: 0x5a6b87, hemiGround: 0x34363a, hemiIntensity: 0.62,
     exposure: 1.02, bloom: 0, cloudCoverage: 0.26, cirrus: 0.58, cloudShadow: 0.10,
-    terrainWarmth: 0.28, terrainNight: 0.32, windowsLit: 0.88,
+    terrainWarmth: 0.14, terrainNight: 0.38, windowsLit: 0.88,
   },
 });
 
@@ -194,11 +194,11 @@ export interface SkyPhotoLook {
 }
 
 export const SKY_PHOTO_LOOKS = withAliases<SkyPhotoLook>({
-  dawn_rise: { night: 0.35, tint: 0.55, stars: 0 },
+  dawn_rise: { night: 0.35, tint: 0.4, stars: 0 },
   mediterranean_noon: { night: 0, tint: 0.85, stars: 0 },
-  golden_harbor: { night: 0, tint: 0.12, stars: 0 },
+  golden_harbor: { night: 0, tint: 0.08, stars: 0 },
   nordic_crisp: { night: 0, tint: 0.85, stars: 0 },
-  synthwave_dawn: { night: 1, tint: 0.2, stars: 0.45 },
+  synthwave_dawn: { night: 1, tint: 0.16, stars: 0.45 },
 });
 
 export interface AtmosphereLutParams {
@@ -213,16 +213,16 @@ export interface AtmosphereLutParams {
 }
 
 export const ATMOSPHERE_LUT_PRESETS = withAliases<AtmosphereLutParams>({
-  dawn_rise: { shadowTint: 0x263558, highlightTint: 0xffe0b8, contrast: 1.06, contrastPivot: 0.42,
+  dawn_rise: { shadowTint: 0x283446, highlightTint: 0xffe0b8, contrast: 1.06, contrastPivot: 0.42,
     saturation: 1.02, vibrance: 0.14, terracottaRichness: 0.48, microContrast: 0.14 },
   mediterranean_noon: { shadowTint: 0x243b54, highlightTint: 0xfff9ed, contrast: 1.08, contrastPivot: 0.46,
     saturation: 1.06, vibrance: 0.10, terracottaRichness: 0.36, microContrast: 0.16 },
-  golden_harbor: { shadowTint: 0x293758, highlightTint: 0xffe0a8, contrast: 1.09, contrastPivot: 0.43,
+  golden_harbor: { shadowTint: 0x2a3444, highlightTint: 0xffeace, contrast: 1.09, contrastPivot: 0.43,
     saturation: 1.05, vibrance: 0.16, terracottaRichness: 0.58, microContrast: 0.18 },
   nordic_crisp: { shadowTint: 0x20354c, highlightTint: 0xf4f9ff, contrast: 1.12, contrastPivot: 0.46,
     saturation: 0.92, vibrance: 0.06, terracottaRichness: 0.16, microContrast: 0.20 },
-  synthwave_dawn: { shadowTint: 0x1b2848, highlightTint: 0xf6b178, contrast: 1.10, contrastPivot: 0.39,
-    saturation: 1.02, vibrance: 0.18, terracottaRichness: 0.38, microContrast: 0.14 },
+  synthwave_dawn: { shadowTint: 0x1b2430, highlightTint: 0xf4c798, contrast: 1.10, contrastPivot: 0.39,
+    saturation: 1.0, vibrance: 0.10, terracottaRichness: 0.38, microContrast: 0.14 },
 });
 
 export function atmosphereLut(preset?: string | null): AtmosphereLutParams {
@@ -450,7 +450,9 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
             float sunCos = clamp(dot(hRay, normalize(vec3(0.0, 0.32, -0.94))), 0.0, 1.0);
             float mie = pow(sunCos, 5.0) * 0.22 * smoothstep(55.0, 260.0, hazeD);
             vec3 mistCol = mix(uAirColor, uHighlightTint, 0.28 + mie);
-            col = mix(col, mistCol, clamp((valleyMist * 0.14 + mie * 0.12) * postFade, 0.0, 0.28));
+            // The mist thins out before the far limit, so its end never draws a line across the sea.
+            float mistFar = 1.0 - smoothstep(1200.0, 2400.0, hazeD);
+            col = mix(col, mistCol, clamp((valleyMist * 0.14 + mie * 0.12) * mistFar * postFade, 0.0, 0.28));
           }
         }
 
@@ -671,6 +673,8 @@ const PARTICLE_VERT = /* glsl */ `
   uniform vec2 uWind;
   uniform float uFadeNear;
   uniform float uFadeFar;
+  uniform float uAltFade;
+  uniform float uSparkle;
   uniform float uSmokeRiseScale;
   uniform float uSmokeSpeedScale;
   uniform float uInferProgress;
@@ -711,9 +715,15 @@ const PARTICLE_VERT = /* glsl */ `
     #elif PARTICLE_MODE == ${MODE_GLINT}
       c.z += sin(uTime * 0.35 + seed * 31.0) * 0.8;
       c.x += cos(uTime * 0.29 + seed * 17.0) * 0.5;
-      float tw = max(0.0, sin(uTime * (1.7 + seed * 2.9) + seed * 43.0));
-      alpha = tw * tw * tw * tw * tw;
-      size *= 0.52 + 0.52 * alpha;
+      // A slow swell carries a quicker ripple, so the water never blinks on one beat.
+      float tw = max(0.0, 0.74 * sin(uTime * (1.7 + seed * 2.9) + seed * 43.0)
+        + 0.30 * sin(uTime * (4.9 + seed * 3.7) + seed * 91.0));
+      alpha = min(1.0, tw * tw * tw * tw * tw);
+      // Low sun picks out a few brief sparks.
+      float spark = pow(max(0.0, sin(uTime * (1.3 + seed * 2.1) + seed * 77.0)), 24.0)
+        * step(0.86, fract(seed * 7.31)) * uSparkle;
+      alpha = max(alpha, spark);
+      size *= 0.52 + 0.52 * alpha + 0.22 * spark;
       // Keep wave-crest glints strictly view-horizontal (never randomly rotated discs)
       rot = 0.0;
     #elif PARTICLE_MODE == ${MODE_MIST}
@@ -773,7 +783,7 @@ const PARTICLE_VERT = /* glsl */ `
     #endif
     mv.xy += corner * size;
     float dist = length(mv.xyz);
-    alpha *= 1.0 - smoothstep(uFadeNear, uFadeFar, dist);
+    alpha *= (1.0 - smoothstep(uFadeNear, uFadeFar, dist)) * uAltFade;
     vAlpha = alpha;
     vUv = uv;
     vSeed = seed;
@@ -897,6 +907,7 @@ const BIRD_VERT = /* glsl */ `
   attribute vec3 aTint;
   uniform float uTime;
   uniform float uFadeFar;
+  uniform float uAltFade;
   varying vec3 vTint;
   varying float vShade;
   varying float vFade;
@@ -960,14 +971,18 @@ const BIRD_VERT = /* glsl */ `
     // Bank cleanly into the turn.
     p.y += position.x * aBird.w * bankSign;
 
-    vec3 world = centre + vec3(right.x * p.x + fwd.x * p.z, p.y, right.y * p.x + fwd.y * p.z);
+    // The material is opaque, so a far bird fades by shrinking into its own centre.
+    vFade = (1.0 - smoothstep(uFadeFar * 0.68, uFadeFar, length((modelViewMatrix * vec4(centre, 1.0)).xyz))) * uAltFade;
+    vec3 world = centre + vec3(right.x * p.x + fwd.x * p.z, p.y, right.y * p.x + fwd.y * p.z) * vFade;
     vec4 mv = modelViewMatrix * vec4(world, 1.0);
     // Natural gull/swallow/crane plumage: darker charcoal-slate primary wingtips & sunlit dorsal catch
     float tipDark = smoothstep(0.58, 0.98, span);
     vTint = mix(aTint, aTint * vec3(0.38, 0.40, 0.46), tipDark * 0.80);
     float dorsalCatch = clamp(0.48 + flap * 0.30 + position.y * 2.8 + smoothstep(-0.22, 0.42, position.z) * 0.10, 0.0, 1.0);
     vShade = mix(0.68, 1.05, dorsalCatch);
-    vFade = 1.0 - smoothstep(uFadeFar * 0.68, uFadeFar, length(mv.xyz));
+    // Warm sun along the back and leading edge.
+    float rim = smoothstep(0.55, 1.0, dorsalCatch) * smoothstep(-0.20, 0.20, position.z);
+    vTint = mix(vTint, vTint * vec3(1.20, 1.07, 0.88) + vec3(0.09, 0.055, 0.02), rim * 0.6);
     #ifdef USE_FOG
       vFogDepth = -mv.z;
     #endif
@@ -1014,6 +1029,7 @@ const PENNANT_VERT = /* glsl */ `
   attribute vec3 aTint;
   uniform float uTime;
   uniform float uFadeFar;
+  uniform float uAltFade;
   varying vec3 vTint;
   varying float vShade;
   varying float vFade;
@@ -1026,15 +1042,20 @@ const PENNANT_VERT = /* glsl */ `
     vec3 p = position * aParams.y;
     // Flutter grows toward the pennant tip (local -y).
     float tip = clamp(-position.y, 0.0, 1.0);
-    float wave = sin(uTime * 5.2 + seed * 13.0 + tip * 3.4) * 0.22 + sin(uTime * 8.7 + seed * 5.0) * 0.06;
+    float gust = 0.78 + 0.22 * sin(uTime * 1.3 + aOrigin.x * 0.21 + aOrigin.z * 0.17);
+    float wave = (sin(uTime * 5.2 + seed * 13.0 + tip * 3.4) * 0.22 + sin(uTime * 8.7 + seed * 5.0 + tip * 6.8) * 0.07) * gust;
     p.z += wave * tip * aParams.y;
+    // The cross-breeze swings the tip and curls it up as the wave passes.
+    p.x += sin(uTime * 3.1 + seed * 7.0 + tip * 2.2) * 0.09 * gust * tip * aParams.y;
+    p.y += abs(wave) * 0.35 * tip * tip * aParams.y;
+    vFade = (1.0 - smoothstep(uFadeFar * 0.7, uFadeFar, length((modelViewMatrix * vec4(aOrigin.xyz, 1.0)).xyz))) * uAltFade;
+    p *= vFade;
     float cy = cos(aOrigin.w);
     float sy = sin(aOrigin.w);
     vec3 world = aOrigin.xyz + vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy);
     vec4 mv = modelViewMatrix * vec4(world, 1.0);
     vTint = aTint;
     vShade = 0.82 + 0.18 * wave * 4.0;
-    vFade = 1.0 - smoothstep(uFadeFar * 0.7, uFadeFar, length(mv.xyz));
     #ifdef USE_FOG
       vFogDepth = -mv.z;
     #endif
@@ -1068,6 +1089,7 @@ interface ParticleLayer {
   color: { value: Color };
   color2: { value: Color };
   opacity: { value: number };
+  altFade: { value: number };
   baseFadeNear: number;
   baseFadeFar: number;
 }
@@ -1085,7 +1107,7 @@ const SMOKE_ROLE_WEIGHT: Partial<Record<string, number>> = {
 const MAX_SMOKE_EMITTERS = 42;
 const BASE_ACT1_SMOKE_EMITTERS = 22;
 const PUFFS_PER_EMITTER = 7;
-const MAX_GLINTS = 420;
+const MAX_GLINTS = 640;
 const MAX_FOUNTAINS = 14;
 const MIST_PER_FOUNTAIN = 24;
 const MAX_RIVER_MIST = 52;
@@ -1108,6 +1130,7 @@ export function createLivingCity(): LivingCity {
   const windUniform = { value: new Vector2(0.62, 0.31) };
   const smokeRiseScaleUniform = { value: 1.0 };
   const smokeSpeedScaleUniform = { value: 1.0 };
+  const sparkleUniform = { value: 0.0 };
   let targetSmokeRiseScale = 1.0;
   let targetSmokeSpeedScale = 1.0;
   let lastAnimSec: number | null = null;
@@ -1143,6 +1166,7 @@ export function createLivingCity(): LivingCity {
     const colorU = { value: new Color(0xffffff) };
     const color2U = { value: new Color(0xffffff) };
     const opacityU = { value: 1 };
+    const altFadeU = { value: 1 };
     const uniforms = UniformsUtils.merge([UniformsLib.fog]);
     uniforms.uTime = timeUniform;
     uniforms.uSmokeTime = smokeTimeUniform;
@@ -1154,6 +1178,8 @@ export function createLivingCity(): LivingCity {
     uniforms.uColor = colorU;
     uniforms.uColor2 = color2U;
     uniforms.uOpacity = opacityU;
+    uniforms.uAltFade = altFadeU;
+    uniforms.uSparkle = sparkleUniform;
     const mat = new ShaderMaterial({
       name: `LivingCity_${name}`,
       uniforms,
@@ -1186,6 +1212,7 @@ export function createLivingCity(): LivingCity {
       color: colorU,
       color2: color2U,
       opacity: opacityU,
+      altFade: altFadeU,
       baseFadeNear: fadeNear,
       baseFadeFar: fadeFar,
     };
@@ -1247,6 +1274,8 @@ export function createLivingCity(): LivingCity {
   birdUniforms.uTime = timeUniform;
   birdUniforms.uFadeFar = birdFadeFar;
   birdUniforms.uLight = birdLight;
+  const birdAltFade = { value: 1 };
+  birdUniforms.uAltFade = birdAltFade;
   const birdMat = new ShaderMaterial({
     name: "LivingCity_Birds",
     uniforms: birdUniforms,
@@ -1276,12 +1305,14 @@ export function createLivingCity(): LivingCity {
   pennantGeo.setAttribute("aParams", pennantParams);
   pennantGeo.setAttribute("aTint", pennantTint);
   pennantGeo.instanceCount = 0;
-  const pennantFadeFar = { value: 200 };
+  const pennantFadeFar = { value: 230 };
   const pennantLight = { value: 1 };
   const pennantUniforms = UniformsUtils.merge([UniformsLib.fog]);
   pennantUniforms.uTime = timeUniform;
   pennantUniforms.uFadeFar = pennantFadeFar;
   pennantUniforms.uLight = pennantLight;
+  const pennantAltFade = { value: 1 };
+  pennantUniforms.uAltFade = pennantAltFade;
   const pennantMat = new ShaderMaterial({
     name: "LivingCity_Pennants",
     uniforms: pennantUniforms,
@@ -1399,11 +1430,12 @@ export function createLivingCity(): LivingCity {
         }
       }
     } else {
+      const ribbon = Math.round(MAX_GLINTS * 0.71);
       for (let i = 0; i < MAX_GLINTS; i++) {
-        const heroBand = i >= 300;
+        const heroBand = i >= ribbon;
         const z = heroBand
-          ? -145 + (290 * (i - 300 + hash01(i * 5.3))) / (MAX_GLINTS - 300)
-          : -460 + (920 * (i + hash01(i * 3.1))) / 300;
+          ? -145 + (290 * (i - ribbon + hash01(i * 5.3))) / (MAX_GLINTS - ribbon)
+          : -460 + (920 * (i + hash01(i * 3.1))) / ribbon;
         const hw = riverHalfWidth(z);
         const x = riverCenterX(z) + (hash01(i * 7.7 + 1.3) * 2 - 1) * hw * 0.80;
         arr[i * 3] = x;
@@ -1870,10 +1902,10 @@ export function createLivingCity(): LivingCity {
       glints.color.value.setRGB(1.50, 0.98, 0.52);
       glints.color2.value.setRGB(0.75, 0.42, 0.22);
       glints.opacity.value = 0.34;
-      mist.color.value.setHex(0xc8d8f0);
+      mist.color.value.setHex(0xc9cdd4);
       mist.opacity.value = 0.44;
-      riverMist.color.value.setHex(0x8899c4);
-      riverMist.color2.value.setHex(0x5b6488);
+      riverMist.color.value.setHex(0xb0a8a4);
+      riverMist.color2.value.setHex(0x5e636e);
       riverMist.opacity.value = 0.16;
       motes.opacity.value = 0.0;
       lanterns.color.value.setRGB(3.4, 2.1, 0.85);
@@ -1881,6 +1913,7 @@ export function createLivingCity(): LivingCity {
       lanterns.opacity.value = 1.0;
       birdLight.value = 0.55;
       pennantLight.value = 0.55;
+      sparkleUniform.value = 0.8;
     } else if (atmosphere === "dawn_rise") {
       smoke.color.value.setHex(machineEraVisual.active ? 0xf0d6cc : 0xe4c6c0);
       smoke.color2.value.setHex(machineEraVisual.active ? 0x9e7d86 : 0x7e6878);
@@ -1901,6 +1934,7 @@ export function createLivingCity(): LivingCity {
       lanterns.opacity.value = 0.52;
       birdLight.value = 0.80;
       pennantLight.value = 0.88;
+      sparkleUniform.value = 0.55;
     } else if (atmosphere === "mediterranean_noon" || atmosphere === "nordic_crisp") {
       smoke.color.value.setHex(machineEraVisual.active ? 0xfcf2e2 : 0xf6f3ec);
       smoke.color2.value.setHex(machineEraVisual.active ? 0xdec4a6 : 0xd8d6d0);
@@ -1919,6 +1953,7 @@ export function createLivingCity(): LivingCity {
       lanterns.opacity.value = 0.0;
       birdLight.value = 1.0;
       pennantLight.value = 1.0;
+      sparkleUniform.value = 0.0;
     } else {
       // golden_hour — warm backlit amber-ivory hearth wisps with soft sandstone belly shadow
       smoke.color.value.setHex(machineEraVisual.active ? 0xfcf2e2 : 0xf6efe2);
@@ -1938,6 +1973,7 @@ export function createLivingCity(): LivingCity {
       lanterns.opacity.value = 0.0;
       birdLight.value = 0.92;
       pennantLight.value = 1.05;
+      sparkleUniform.value = 0.3;
     }
     const maxSmokeOp = machineEraVisual.active ? 0.54 : 0.41;
     smoke.opacity.value = Math.min(maxSmokeOp, smoke.opacity.value * smokeOpacityMult * 1.25);
@@ -2000,21 +2036,32 @@ export function createLivingCity(): LivingCity {
   }
 
   let effects:import("./graphics").Graphics|undefined;
+  /** Sets how much of an effect is left at this height: all below `from`, none from `to`. */
+  function fadeByAltitude(fade: { value: number }, from: number, to: number): boolean {
+    const t = Math.max(0, Math.min(1, (altitude / drawMult - from) / (to - from)));
+    fade.value = 1 - t * t * (3 - 2 * t);
+    return fade.value > 0;
+  }
   function syncVisibility() {
     // Split Compare: Left half is ALWAYS the sunlit City (visible), Right analysis half hidden per-render.
     const active = enabled && (splitCompare ? splitHalfVisible : view === "city");
     group.visible = active;
     if (!active) return;
-    const m = drawMult;
-    smoke.mesh.visible = effects?.smoke!==false && smoke.geo.instanceCount > 0 && altitude < 300 * m;
-    glints.mesh.visible = effects?.glints!==false && glints.opacity.value > 0 && altitude < 260 * m;
-    mist.mesh.visible = effects?.haze!=='off' && mist.geo.instanceCount > 0 && altitude < 150 * m;
-    riverMist.mesh.visible = effects?.haze!=='off' && riverMist.geo.instanceCount > 0 && riverMist.opacity.value > 0 && altitude < 220 * m;
+    const smokeUp = fadeByAltitude(smoke.altFade, 260, 320);
+    const glintsUp = fadeByAltitude(glints.altFade, 230, 290);
+    const mistUp = fadeByAltitude(mist.altFade, 130, 175);
+    const riverMistUp = fadeByAltitude(riverMist.altFade, 190, 250);
+    const birdsUp = fadeByAltitude(birdAltFade, 480, 560);
+    const pennantsUp = fadeByAltitude(pennantAltFade, 180, 230);
+    smoke.mesh.visible = effects?.smoke!==false && smoke.geo.instanceCount > 0 && smokeUp;
+    glints.mesh.visible = effects?.glints!==false && glints.opacity.value > 0 && glintsUp;
+    mist.mesh.visible = effects?.haze!=='off' && mist.geo.instanceCount > 0 && mistUp;
+    riverMist.mesh.visible = effects?.haze!=='off' && riverMist.geo.instanceCount > 0 && riverMist.opacity.value > 0 && riverMistUp;
     // Floating golden sun-motes / ember dots disabled per user direction.
     motes.mesh.visible = false;
     lanterns.mesh.visible = lanterns.geo.instanceCount > 0 && lanterns.opacity.value > 0;
-    birdMesh.visible = effects?.birds!==false && birdGeo.instanceCount > 0 && altitude < 480 * m;
-    pennantMesh.visible = pennantGeo.instanceCount > 0 && altitude < 150 * m;
+    birdMesh.visible = effects?.birds!==false && birdGeo.instanceCount > 0 && birdsUp;
+    pennantMesh.visible = pennantGeo.instanceCount > 0 && pennantsUp;
   }
 
   function applyEffectiveDrawMult() {
@@ -2026,7 +2073,7 @@ export function createLivingCity(): LivingCity {
       l.fadeFar.value = l.baseFadeFar * next;
     }
     birdFadeFar.value = 580 * next;
-    pennantFadeFar.value = 200 * next;
+    pennantFadeFar.value = 230 * next;
     if (cachedAnchors.length > 0) selectSmokeEmitters();
   }
 

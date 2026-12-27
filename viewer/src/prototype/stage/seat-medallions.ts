@@ -16,6 +16,8 @@
  */
 
 import { Matrix4, Vector3, type PerspectiveCamera } from "three";
+import { agentEmblemPath } from "../agent-palette";
+import { resolvePublicUrl } from "../run-adapter";
 import { getHouseEmblem, renderHouseEmblemGroup } from "./house-emblems";
 import { maybeMountEmblemsQaSheet } from "./emblems-qa";
 import type { StagePlateTheme } from "./stage-flatten";
@@ -950,7 +952,10 @@ export function createSeatMedallions(opts: {
         if (node.emblemKey !== emblemKey) {
           node.emblemKey = emblemKey;
           const spec = getHouseEmblem(s.seat, s.seatIndex);
-          node.emblemGroup.innerHTML = renderHouseEmblemGroup(spec);
+          const pebbleHref = resolvePublicUrl(agentEmblemPath(s.seatIndex));
+          node.emblemGroup.innerHTML =
+            renderHouseEmblemGroup(spec) +
+            `<image class="m-emblem-pebble" href="${pebbleHref}" x="-5.25" y="-5.25" width="34.5" height="34.5" preserveAspectRatio="xMidYMid meet" />`;
         }
 
         // Policies lens green fired/total arc ring (full policy list)

@@ -149,7 +149,36 @@ export function commodityHexFor(good: string, fallback = 0xf59e0b): number {
 const MAX_CARTS = 92;
 const MAX_GIFT_RIDERS = 36;
 const MAX_WALKERS = 160;
-const WALKER_CULL_ALT = 112;
+/** Figures shrink away between these two altitudes instead of popping out. */
+const WALKER_SHRINK_ALT = 112;
+const WALKER_CULL_ALT = 155;
+/** Bob, gallop, banking and rider pennants keep full strength up to the first, and are gone at the second. */
+const VEHICLE_MOTION_FULL_ALT = 110;
+const VEHICLE_MOTION_END_ALT = 220;
+const WHEEL_SIDES = [-1, 1] as const;
+const WALKER_SLOTS = 1024;
+const TRAFFIC_CELL = 7.0;
+
+const cellKey = (gx: number, gz: number) => ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
+const walkerSlot = (key: number) => Math.imul(key, 0x9e3779b1) >>> 22;
+
+/** 1 at `full` altitude and below, 0 at `end` and above, smooth between. */
+function altitudeFade(altitude: number, full: number, end: number): number {
+  const t = Math.max(0, Math.min(1, (altitude - full) / (end - full)));
+  return 1 - t * t * (3 - 2 * t);
+}
+
+/** Shrinks each figure about its own feet. The pool writes fresh matrices on every sync, so this never compounds. */
+function scaleCrowd(crowd: Group, k: number) {
+  if (k >= 1) return;
+  for (let c = 0; c < crowd.children.length; c++) {
+    const mesh = crowd.children[c] as InstancedMesh;
+    const m = mesh.instanceMatrix.array;
+    for (let o = 0; o < mesh.count * 16; o += 16) {
+      for (let j = 0; j < 11; j++) if ((j & 3) !== 3) m[o + j]! *= k;
+    }
+  }
+}
 const MAX_OVERLAY_SEGS = 4800;
 const MAX_OVERLAY_ARROWS = 800;
 const MAX_COVERAGE = 140;
@@ -2454,6 +2483,8 @@ interface LeveledCartPool {
   let selectedCartId: string | null = null;
   let simClock = 0;
   let currentAltitude = 140;
+  let syncedMotionFade = 1;
+  let syncedCrowdScale = 1;
   /** The camera is in a wide overview of the city, where the corridors of Trade draw a little bolder. */
   let tradeOverview = false;
   /**
@@ -4324,8 +4355,23 @@ interface LeveledCartPool {
     syncContactShadows();
   }
 
-  // Pre-allocated reusable spatial buckets (ZERO per-frame Map/Array GC churn!)
-  const _wBuckets = new Map<number, number[]>();
+  // Walker neighbour grid in fixed arrays: each slot chains walker indices and is refilled every step.
+  const _wHead = new Int32Array(WALKER_SLOTS);
+  const _wNext = new Int32Array(MAX_WALKERS * 2);
+  const _wCell = new Int32Array(MAX_WALKERS * 2);
+  // A walker with no way home turns round on its own path, which is copied at most once.
+  const reversedPaths = new WeakMap<Point2D[], Point2D[]>();
+  function reversedPath(path: Point2D[]): Point2D[] {
+    let back = reversedPaths.get(path);
+    if (!back) {
+      back = [...path].reverse();
+      reversedPaths.set(path, back);
+      reversedPaths.set(back, path);
+    }
+    return back;
+  }
+
+  // Pre-allocated reusable spatial buckets for carts and riders.
   const _cartBuckets = new Map<number, number[]>();
   const _riderBuckets = new Map<number, number[]>();
 
@@ -4338,14 +4384,15 @@ interface LeveledCartPool {
     if (analysisHideTraffic || currentAltitude >= WALKER_CULL_ALT || activeWalkers.length === 0 || !cachedGraph) return;
 
     const wCell = 2.0;
-    clearBuckets(_wBuckets);
-    const wKey = (gx: number, gz: number) => ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
-    for (let i = 0; i < activeWalkers.length; i++) {
+    _wHead.fill(-1);
+    // Filled from the back, so each chain reads in walker order.
+    for (let i = Math.min(activeWalkers.length, _wNext.length) - 1; i >= 0; i--) {
       const w = activeWalkers[i]!;
-      const k = wKey(Math.floor(w.worldX / wCell), Math.floor(w.worldZ / wCell));
-      let list = _wBuckets.get(k);
-      if (!list) { list = []; _wBuckets.set(k, list); }
-      list.push(i);
+      const k = cellKey(Math.floor(w.worldX / wCell), Math.floor(w.worldZ / wCell));
+      const slot = walkerSlot(k);
+      _wCell[i] = k;
+      _wNext[i] = _wHead[slot]!;
+      _wHead[slot] = i;
     }
 
     const yawSmooth = 1 - Math.exp(-9.5 * dt);
@@ -4391,7 +4438,7 @@ interface LeveledCartPool {
             w.t = 0.0;
           } else {
             // Cleanly reverse current path in place if return path couldn't be re-solved
-            w.path = [...w.path].reverse();
+            w.path = reversedPath(w.path);
             const tmpId = w.fromBuildingId;
             w.fromBuildingId = w.toBuildingId;
             w.toBuildingId = tmpId;
@@ -4440,11 +4487,9 @@ interface LeveledCartPool {
         const gz = Math.floor(sample.z / wCell);
         for (let dx = -1; dx <= 1; dx++) {
           for (let dz = -1; dz <= 1; dz++) {
-            const list = _wBuckets.get(wKey(gx + dx, gz + dz));
-            if (!list) continue;
-            for (let k = 0; k < list.length; k++) {
-              const j = list[k]!;
-              if (j === i) continue;
+            const k = cellKey(gx + dx, gz + dz);
+            for (let j = _wHead[walkerSlot(k)]!; j >= 0; j = _wNext[j]!) {
+              if (j === i || _wCell[j] !== k) continue;
               const o = activeWalkers[j]!;
               const ox = o.worldX - sample.x;
               const oz = o.worldZ - sample.z;
@@ -4509,7 +4554,7 @@ interface LeveledCartPool {
       if(currentAltitude<48){
         const scale = c.visualScale;
         const axles = isClassicStyle() ? romanConvoys[c.cartLevel - 1]!.wheelAxles : asset.wheelAxles;
-        for(const axle of axles)for(const side of [-1,1]){
+        for(const axle of axles)for(const side of WHEEL_SIDES){
           _wheelOffset.set(side*axle.halfTrack*scale,0,axle.z*scale).applyQuaternion(_quat);
           const x=c.worldX+_wheelOffset.x,z=c.worldZ+_wheelOffset.z;
           _pos.set(x,roadElevationAt(x,z)+.024,z);
@@ -4533,7 +4578,7 @@ interface LeveledCartPool {
         const w = activeWalkers[i]!;
         _pos.set(w.worldX, w.worldY - 0.015, w.worldZ);
         _quat.identity();
-        _scale.set(0.65, 1, 0.65);
+        _scale.setScalar(0.65 * altitudeFade(currentAltitude, WALKER_SHRINK_ALT, WALKER_CULL_ALT));
         _mat4.compose(_pos, _quat, _scale);
         contactShadowMesh.setMatrixAt(idx++, _mat4);
       }
@@ -4565,7 +4610,8 @@ interface LeveledCartPool {
   function syncCartMeshes() {
     if (!cartsEnabled) return;
     let foundSelected = false;
-    const closeBob = currentAltitude < 120;
+    const motionFade = altitudeFade(currentAltitude, VEHICLE_MOTION_FULL_ALT, VEHICLE_MOTION_END_ALT);
+    syncedMotionFade = motionFade;
     const showWheels = !analysisHideTraffic && currentAltitude < 245;
 
     // Zero-alloc count reset across all 10 Sumer-Steampunk cart level pools (`L1 → L10`)
@@ -4591,16 +4637,15 @@ interface LeveledCartPool {
       if (idx >= MAX_CARTS) continue;
 
       const baseY = roadElevationAt(c.worldX, c.worldZ);
-      const slopePitch = sampleRoadSlopePitch(c.worldX, c.worldZ, c.yaw);
       const moveWeight = Math.max(0, Math.min(1, c.curSpeedFactor));
       let bobY = 0;
-      let pitchRad = slopePitch;
+      let pitchRad = 0;
       let rollRad = 0;
       const classic = isClassicStyle();
       const isRailNow = !classic && asset.isRail;
       const isSteamNow = !classic && asset.isSteam;
       const activeAxles = classic ? romanConvoys[lvlIdx]!.wheelAxles : asset.wheelAxles;
-      if (closeBob) {
+      if (motionFade > 0) {
         if (isRailNow) {
           // Smooth gliding rail-coach / steam-tram suspension (gentle rail-joint rhythmic cadence + sleek subtle inward rail cant!)
           const rp = c.distTraveled * 0.92 + c.runtimeId * 1.3;
@@ -4620,10 +4665,11 @@ interface LeveledCartPool {
           pitchRad += Math.sin(cp) * 0.024 * moveWeight;
           rollRad = Math.max(-0.085, Math.min(0.085, c.turnRate * 0.052 * moveWeight));
         }
+        bobY *= motionFade;
+        pitchRad *= motionFade;
+        rollRad *= motionFade;
       }
       const railSeatLift = isRailNow && activeRoadAppearance === "lapis_tramway" ? 0.018 : 0;
-      const y = baseY + railSeatLift + bobY;
-      c.worldY = y;
 
       const isSel = selectedCartId === c.trip.id;
       const convoySpec = SHIPMENT_CONVOY_STYLE[c.convoyTier];
@@ -4637,6 +4683,26 @@ interface LeveledCartPool {
               : convoySpec.scaleMult;
       const sc = (isSel ? 1.24 : 0.94) * zoomLift * tierScale;
       c.visualScale = sc;
+      // The chassis rides the line between its end axles, so wheels stay under it over a bridge crest.
+      let rearZ = 0, frontZ = 0;
+      for (let ai = 0; ai < activeAxles.length; ai++) {
+        const z = activeAxles[ai]!.z * sc;
+        if (ai === 0 || z < rearZ) rearZ = z;
+        if (ai === 0 || z > frontZ) frontZ = z;
+      }
+      let y: number;
+      if (frontZ - rearZ > 0.5) {
+        const sinY = Math.sin(c.yaw), cosY = Math.cos(c.yaw);
+        const rearY = roadElevationAt(c.worldX + sinY * rearZ, c.worldZ + cosY * rearZ);
+        const rise = roadElevationAt(c.worldX + sinY * frontZ, c.worldZ + cosY * frontZ) - rearY;
+        y = rearY - (rise * rearZ) / (frontZ - rearZ);
+        pitchRad -= Math.max(-0.28, Math.min(0.28, Math.atan2(rise, frontZ - rearZ)));
+      } else {
+        y = baseY;
+        pitchRad += sampleRoadSlopePitch(c.worldX, c.worldZ, c.yaw);
+      }
+      y += railSeatLift + bobY;
+      c.worldY = y;
       _pos.set(c.worldX, y, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
       if (pitchRad !== 0) {
@@ -4709,7 +4775,7 @@ interface LeveledCartPool {
           _wheelQuat.setFromAxisAngle(_up,wheelYaw+steer).multiply(_wheelSpinQuat);
           const spThick = (ax.thick + 0.044) * sc;
           const spCol = _white;
-          for (const side of [-1, 1] as const) {
+          for (const side of WHEEL_SIDES) {
             // The deck rides on springs. Axles follow the pavement at
             // each tire independently, also on the bridge approaches.
             _wheelOffset.set(side*ax.halfTrack*sc,0,ax.z*sc).applyAxisAngle(_up,wheelYaw);
@@ -4793,7 +4859,7 @@ interface LeveledCartPool {
         const spinRad = (chDist + ci * 1.7) / spRad;
         _wheelSpinQuat.setFromAxisAngle(_cartXAxis, spinRad);
         _wheelQuat.setFromAxisAngle(_up, ch.yaw).multiply(_wheelSpinQuat);
-        for (const side of [-1, 1] as const) {
+        for (const side of WHEEL_SIDES) {
           _wheelOffset.set(side * ax.halfTrack * chSc, 0, ax.z * chSc).applyAxisAngle(_up, ch.yaw);
           _pos.set(ch.x + _wheelOffset.x, ch.y + spRad, ch.z + _wheelOffset.z);
           _scale.set(spThick, spRad, spRad);
@@ -4862,8 +4928,8 @@ interface LeveledCartPool {
   function syncGiftRiderMeshes() {
     if (!cartsEnabled) return;
     if (!giftRiderPool) return;
-    const closeBob = currentAltitude < 145;
-    const showPennants = !analysisHideTraffic && currentAltitude < 195;
+    const motionFade = altitudeFade(currentAltitude, VEHICLE_MOTION_FULL_ALT, VEHICLE_MOTION_END_ALT);
+    const showPennants = !analysisHideTraffic && motionFade > 0;
     const updateRoofColors = giftRiderColorsDirty;
     let cnt = 0;
     for (let i = 0; i < activeGiftRiders.length && cnt < MAX_GIFT_RIDERS; i++) {
@@ -4874,9 +4940,9 @@ interface LeveledCartPool {
       const moveWeight = Math.max(0, Math.min(1, r.curSpeedFactor));
       // Lively 3-beat galloping stride + saddle pitch + inward corner banking lean!
       const gallopPhase = r.distTraveled * 1.48 + r.runtimeId * 1.9;
-      const bobY = closeBob ? Math.pow(Math.abs(Math.sin(gallopPhase)), 0.72) * 0.115 * moveWeight : 0;
-      const gallopPitch = closeBob ? Math.sin(gallopPhase - 0.55) * 0.075 * moveWeight : 0;
-      const bankRoll = closeBob ? Math.max(-0.14, Math.min(0.14, -r.turnRate * 0.085 * moveWeight)) : 0;
+      const bobY = Math.pow(Math.abs(Math.sin(gallopPhase)), 0.72) * 0.115 * moveWeight * motionFade;
+      const gallopPitch = Math.sin(gallopPhase - 0.55) * 0.075 * moveWeight * motionFade;
+      const bankRoll = Math.max(-0.14, Math.min(0.14, -r.turnRate * 0.085 * moveWeight)) * motionFade;
       r.worldY = baseY + bobY;
 
       const isSel = selectedCartId === r.trip.id;
@@ -4914,7 +4980,8 @@ interface LeveledCartPool {
         _pennantQuat.multiply(_cartBobQuat);
         _cartRollQuat.setFromAxisAngle(_cartXAxis, flutterPitch);
         _pennantQuat.multiply(_cartRollQuat);
-        _scale.set(sc, sc, sc * (0.85 + 0.25 * moveWeight));
+        // The silk furls with altitude before it leaves.
+        _scale.set(sc * motionFade, sc * motionFade, sc * (0.85 + 0.25 * moveWeight) * motionFade);
         _mat4.compose(_pos, _pennantQuat, _scale);
         riderPennantMesh.setMatrixAt(cnt, _mat4);
         if (updateRoofColors) {
@@ -4966,17 +5033,12 @@ interface LeveledCartPool {
       // Use the route odometer, including pauses. The motion system owns
       // the existing contact shadow at the pavement elevation.
       pedestrians.person(w.worldX,w.worldY-.045,w.worldZ,w.yaw,meta.roleIdx,w.phase,
-        w.pauseTimer>0 ? 0 : 1,i,false,{
-          id: meta.id,
-          role: meta.role,
-          label: meta.label,
-          homeRole: meta.homeRole,
-          targetRole: meta.targetRole,
-          cargoGood: meta.cargoGood,
-          agentSeat: meta.agentSeat,
-        });
+        w.pauseTimer>0 ? 0 : 1,i,false,meta);
     }
     pedestrians.finish();
+    const crowdScale = altitudeFade(currentAltitude, WALKER_SHRINK_ALT, WALKER_CULL_ALT);
+    syncedCrowdScale = crowdScale;
+    scaleCrowd(pedestrians.group, crowdScale);
     // Sync Monument Specialist Walkers strolling naturally between nearby buildings & plaza corners.
     monumentWalkers.begin();
     for (let i = 0; i < monumentWalkerStates.length; i++) {
@@ -4992,6 +5054,7 @@ interface LeveledCartPool {
       });
     }
     monumentWalkers.finish();
+    scaleCrowd(monumentWalkers.group, crowdScale);
     // Sync 2-wheeled Racing Chariots circling Hippodrome / Citadel Forum (#952).
     chariotStates.length = 0;
     let cCnt = 0;
@@ -5012,13 +5075,14 @@ interface LeveledCartPool {
         const wdz = -ldx * sinT + ldz * cosT;
         const yaw = Math.atan2(wdx, wdz);
         const wy = 0.14;
-        _pos.set(wx, wy, wz);
+        const chDist = monumentClockSec * 0.42 * ((ts.rx + ts.rz) * 0.5);
+        const gallop = Math.abs(Math.sin(chDist * 1.48 + ci * 1.7));
+        _pos.set(wx, wy + gallop * 0.07 * altitudeFade(currentAltitude, VEHICLE_MOTION_FULL_ALT, VEHICLE_MOTION_END_ALT), wz);
         _quat.setFromAxisAngle(_up, yaw);
         _scale.set(0.95, 0.95, 0.95);
         _mat4.compose(_pos, _quat, _scale);
         chariotBodyMesh.setMatrixAt(cCnt, _mat4);
         chariotMetalMesh.setMatrixAt(cCnt, _mat4);
-        const chDist = monumentClockSec * 0.42 * ((ts.rx + ts.rz) * 0.5);
         chariotGait.setXY(cCnt, chDist * 2.8 + ci * 1.7, 1.0);
         chariotStates.push({ id: `chariot-${ci}`, x: wx, y: wy, z: wz, yaw, siteName: ts.name, visible: true });
         cCnt++;
@@ -5032,6 +5096,39 @@ interface LeveledCartPool {
     const showChariots = cCnt > 0 && cartsEnabled && isClassicStyle() && !analysisHideTraffic;
     chariotBodyMesh.visible = showChariots;
     chariotMetalMesh.visible = showChariots;
+  }
+
+  /** Whether a depot has room for the next departure. Reads the buckets of the current step. */
+  function isOriginClearNow(x: number, z: number, minD: number): boolean {
+    const dSqMin = minD * minD;
+    const gx = Math.floor(x / TRAFFIC_CELL);
+    const gz = Math.floor(z / TRAFFIC_CELL);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const bk = cellKey(gx + dx, gz + dz);
+        const cList = _cartBuckets.get(bk);
+        if (cList) {
+          for (let k = 0; k < cList.length; k++) {
+            const o = activeCarts[cList[k]!]!;
+            if (!o.visible) continue;
+            const ox = o.worldX - x;
+            const oz = o.worldZ - z;
+            if (ox * ox + oz * oz < dSqMin) return false;
+          }
+        }
+        const rList = _riderBuckets.get(bk);
+        if (rList) {
+          for (let k = 0; k < rList.length; k++) {
+            const o = activeGiftRiders[rList[k]!]!;
+            if (!o.visible) continue;
+            const ox = o.worldX - x;
+            const oz = o.worldZ - z;
+            if (ox * ox + oz * oz < dSqMin * 0.65) return false;
+          }
+        }
+      }
+    }
+    return true;
   }
 
   /**
@@ -5048,14 +5145,13 @@ interface LeveledCartPool {
     const headwaySq = MIN_CART_HEADWAY * MIN_CART_HEADWAY;
 
     // 1. Reusable spatial cell buckets over STABLE arrays (ZERO per-frame GC allocation & ZERO stale indices!)
-    const cellSize = 7.0;
+    const cellSize = TRAFFIC_CELL;
     clearBuckets(_cartBuckets);
     clearBuckets(_riderBuckets);
-    const bKey = (gx: number, gz: number) => ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
     for (let i = 0; i < activeCarts.length; i++) {
       const c = activeCarts[i]!;
       if (!c.visible) continue;
-      const k = bKey(Math.floor(c.worldX / cellSize), Math.floor(c.worldZ / cellSize));
+      const k = cellKey(Math.floor(c.worldX / cellSize), Math.floor(c.worldZ / cellSize));
       let list = _cartBuckets.get(k);
       if (!list) { list = []; _cartBuckets.set(k, list); }
       list.push(i);
@@ -5063,43 +5159,11 @@ interface LeveledCartPool {
     for (let i = 0; i < activeGiftRiders.length; i++) {
       const r = activeGiftRiders[i]!;
       if (!r.visible) continue;
-      const k = bKey(Math.floor(r.worldX / cellSize), Math.floor(r.worldZ / cellSize));
+      const k = cellKey(Math.floor(r.worldX / cellSize), Math.floor(r.worldZ / cellSize));
       let list = _riderBuckets.get(k);
       if (!list) { list = []; _riderBuckets.set(k, list); }
       list.push(i);
     }
-
-    const isOriginClearNow = (x: number, z: number, minD: number): boolean => {
-      const dSqMin = minD * minD;
-      const gx = Math.floor(x / cellSize);
-      const gz = Math.floor(z / cellSize);
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dz = -1; dz <= 1; dz++) {
-          const bk = bKey(gx + dx, gz + dz);
-          const cList = _cartBuckets.get(bk);
-          if (cList) {
-            for (let k = 0; k < cList.length; k++) {
-              const o = activeCarts[cList[k]!]!;
-              if (!o.visible) continue;
-              const ox = o.worldX - x;
-              const oz = o.worldZ - z;
-              if (ox * ox + oz * oz < dSqMin) return false;
-            }
-          }
-          const rList = _riderBuckets.get(bk);
-          if (rList) {
-            for (let k = 0; k < rList.length; k++) {
-              const o = activeGiftRiders[rList[k]!]!;
-              if (!o.visible) continue;
-              const ox = o.worldX - x;
-              const oz = o.worldZ - z;
-              if (ox * ox + oz * oz < dSqMin * 0.65) return false;
-            }
-          }
-        }
-      }
-      return true;
-    };
 
     // 2. Advance every freight cart (WITHOUT compacting `activeCarts` yet!)
     for (let i = 0; i < activeCarts.length; i++) {
@@ -5118,7 +5182,7 @@ interface LeveledCartPool {
             c.worldZ = s0.z;
             c.yaw = s0.yaw;
             // Register into spatial bucket IMMEDIATELY on same frame so a 2nd depot vehicle sees it & queues cleanly!
-            const bk = bKey(Math.floor(c.worldX / cellSize), Math.floor(c.worldZ / cellSize));
+            const bk = cellKey(Math.floor(c.worldX / cellSize), Math.floor(c.worldZ / cellSize));
             let bList = _cartBuckets.get(bk);
             if (!bList) { bList = []; _cartBuckets.set(bk, bList); }
             bList.push(i);
@@ -5144,7 +5208,7 @@ interface LeveledCartPool {
 
         outerCart: for (let dx = -1; dx <= 1; dx++) {
           for (let dz = -1; dz <= 1; dz++) {
-            const bk = bKey(gx + dx, gz + dz);
+            const bk = cellKey(gx + dx, gz + dz);
             const list = _cartBuckets.get(bk);
             if (list) {
               for (let k = 0; k < list.length; k++) {
@@ -5229,7 +5293,8 @@ interface LeveledCartPool {
       // Brake immediately, then roll back into motion without snapping
       // wheel rotation and body roll to cruising speed in a single frame.
       speedFactor = Math.min(speedFactor, c.curSpeedFactor + dt * 2.85);
-      const stepDist = c.worldSpeed * speedFactor * dt;
+      const pace = 0.94 + 0.06 * Math.sin(c.distTraveled * 0.11 + c.runtimeId * 2.4);
+      const stepDist = c.worldSpeed * pace * speedFactor * dt;
       c.t += stepDist / c.pathLen;
       c.distTraveled += stepDist;
       c.curSpeedFactor = speedFactor;
@@ -5280,7 +5345,7 @@ interface LeveledCartPool {
             r.worldZ = s0.z;
             r.yaw = s0.yaw;
             // Register newly departed rider into `_riderBuckets` on the exact same frame!
-            const bk = bKey(Math.floor(r.worldX / cellSize), Math.floor(r.worldZ / cellSize));
+            const bk = cellKey(Math.floor(r.worldX / cellSize), Math.floor(r.worldZ / cellSize));
             let rList = _riderBuckets.get(bk);
             if (!rList) { rList = []; _riderBuckets.set(bk, rList); }
             rList.push(i);
@@ -5305,7 +5370,7 @@ interface LeveledCartPool {
 
         outerRider: for (let dx = -1; dx <= 1; dx++) {
           for (let dz = -1; dz <= 1; dz++) {
-            const bk = bKey(gx + dx, gz + dz);
+            const bk = cellKey(gx + dx, gz + dz);
             const rList = _riderBuckets.get(bk);
             if (rList) {
               for (let k = 0; k < rList.length; k++) {
@@ -5375,7 +5440,8 @@ interface LeveledCartPool {
         }
       }
 
-      const rStepDist = r.worldSpeed * rSpeedFactor * dt;
+      const rPace = 0.94 + 0.06 * Math.sin(r.distTraveled * 0.17 + r.runtimeId * 3.1);
+      const rStepDist = r.worldSpeed * rPace * rSpeedFactor * dt;
       r.t += rStepDist / r.pathLen;
       r.distTraveled += rStepDist;
       r.curSpeedFactor = rSpeedFactor;
@@ -7179,7 +7245,7 @@ interface LeveledCartPool {
     lastVisVehicles = null;
     lastVisWalkers = null;
     applyDynamicVisibility();
-    if (!hidden && currentAltitude < 112) {
+    if (!hidden && currentAltitude < WALKER_CULL_ALT) {
       if (cachedGraph && cachedGraph.bridges.length > 0) {
       for (let i = 0; i < activeWalkers.length; i++) {
         const w = activeWalkers[i]!;
@@ -7193,8 +7259,7 @@ interface LeveledCartPool {
   }
 
   function setLodAltitude(altitude: number) {
-    const walkerCullAlt = 112;
-    const prevShowWalkers = currentAltitude < walkerCullAlt;
+    const prevShowWalkers = currentAltitude < WALKER_CULL_ALT;
     currentAltitude = altitude;
     tradePipelines.setOverviewDeclutter?.(declutterAltitude(altitude));
     // The overview width of Trade switches with a margin, so a camera resting at the threshold never rebuilds each frame.
@@ -7208,11 +7273,22 @@ interface LeveledCartPool {
     const useMacroRoads = altitude >= 340;
     const showRoadDetails = altitude < 165;
     const showRails = altitude < 235;
-    const showWalkers = !analysisHideTraffic && altitude < walkerCullAlt;
+    const showWalkers = !analysisHideTraffic && altitude < WALKER_CULL_ALT;
     if (useMacroRoads !== lastVisMacroRoads || showRoadDetails !== lastVisRoadDetails || showRails !== lastVisRails) {
       applyRoadAppearanceAndLodVisibility();
     }
     applyDynamicVisibility();
+    // A paused city rewrites no matrices on its own, so a change of fade does it here.
+    if (vehiclesVisible() &&
+      Math.abs(altitudeFade(altitude, VEHICLE_MOTION_FULL_ALT, VEHICLE_MOTION_END_ALT) - syncedMotionFade) > 0.04) {
+      syncCartMeshes();
+      syncGiftRiderMeshes();
+    }
+    if (showWalkers && prevShowWalkers &&
+      Math.abs(altitudeFade(altitude, WALKER_SHRINK_ALT, WALKER_CULL_ALT) - syncedCrowdScale) > 0.04) {
+      syncWalkerMeshes();
+      syncContactShadows();
+    }
     const zoomLiftNow = cartZoomScaleLift();
     if (
       Math.abs(zoomLiftNow - lastUploadedShadowZoomLift) > 0.008 ||

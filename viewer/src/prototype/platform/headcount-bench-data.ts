@@ -15,7 +15,7 @@ export const BENCHMARK_NAME = "Headcount Bench" as const;
 export const BENCHMARK_QUESTION = "Can twenty AIs build a better city than one?" as const;
 /** One line for the site metadata, the llms files and any social card. */
 export const PLATFORM_POSITIONING =
-  "Open ERiDU: an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior." as const;
+  "Open ERiDU: an open research initiative on AI agent swarms, from scaling to alignment, observability, and emergent behavior." as const;
 /** What Project ERiDU is built to study. The homepage and the site metadata read it from here. */
 export const RESEARCH_FIELDS =
   "agent swarm behavior, alignment, interpretability, observability and proliferation of authority" as const;
@@ -488,7 +488,7 @@ export function headcountFaq(siteUrl: string, version: string): HeadcountFaqEntr
     {
       question: "What is Open ERiDU?",
       answer:
-        "Open ERiDU is an open research environment for AI agent swarms, from scaling to alignment, observability, and emergent behavior. Its 3D world, Project ERiDU, replays recorded runs, and its evaluation suite, Headcount Bench, measures them.",
+        "Open ERiDU is an open research initiative on AI agent swarms, from scaling to alignment, observability, and emergent behavior. Its experimental environment is Project ERiDU. ERiDU Explorer opens the recorded runs in interactive 3D, and Headcount Bench measures them.",
     },
     {
       question: "What is Headcount Bench?",

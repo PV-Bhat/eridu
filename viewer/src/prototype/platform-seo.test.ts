@@ -370,7 +370,7 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     for (const meta of [bare, explicit]) {
       expect(meta.route).toBe("home");
       expect(meta.canonicalUrl).toBe("https://openeridu.org/");
-      expect(meta.title).toBe("Open ERiDU: open research environment for AI agent swarms");
+      expect(meta.title).toBe("Open ERiDU: open research on AI agent swarms");
       expect(meta.description).toContain(PLATFORM_POSITIONING);
       expect(meta.description).toContain(BENCHMARK_NAME);
       expect(JSON.stringify(meta.jsonLd)).toContain(EXPERIENCE_NAME);

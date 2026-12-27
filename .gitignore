@@ -22,4 +22,6 @@ viewer/.cloudflare/
 
 
 video_ep1/
+rust/*/target/
+
 

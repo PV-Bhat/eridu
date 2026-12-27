@@ -1272,7 +1272,7 @@ export function EpisodeResumePill({
           type="button"
           class="ep-resume-dismiss"
           aria-label="Dismiss resume episode"
-          title="Stay in Explore"
+          title="Stay in ERiDU Explorer"
           data-testid="ep-resume-dismiss"
           onClick={onDismiss}
         >

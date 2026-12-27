@@ -107,6 +107,15 @@ export function stagesAt(p: number): Record<Stage, number> {
 }
 
 /**
+ * How much of a staged slide is still there as it leaves, `gone` screens after it unpins. It is whole while it is pinned,
+ * and hands over to the title of the next slide, which starts half a screen later.
+ */
+export const EXIT = [0.16, 0.76] as const;
+export function staysAt(gone: number): number {
+  return 1 - ease(EXIT[0], EXIT[1], gone);
+}
+
+/**
  * The caption of the live frame on a phone: the model, the day and the lens, so the lens is never cut off.
  * "Claude Opus 5.6 · 20 agents · Day 100 · Ownership" becomes "Opus 5.6 · Day 100 · Ownership".
  */
@@ -114,6 +123,25 @@ export function shortCaption(caption: string): string {
   const parts = caption.split(" · ");
   if (parts.length <= 3) return caption;
   return [parts[0]!.replace(/^Claude /, ""), ...parts.slice(-2)].join(" · ");
+}
+
+/**
+ * The curtain of the first slide, as a share of its own scroll. The live city fills the frame while the title comes in
+ * and the slide pins, then, as its words come in, a golden line sweeps across it from right to left and leaves the lens
+ * of the swarm behind it, all well before the slide leaves. 0 is the whole city and 1 the whole lens.
+ */
+export const CURTAIN = [0.42, 0.85] as const;
+export function curtainAt(p: number): number {
+  return ease(CURTAIN[0], CURTAIN[1], p);
+}
+/** What the frame of the first slide shows: the live city, the sweep between the two, or the lens. */
+export function curtainPhase(share: number): "city" | "wipe" | "lens" {
+  return share <= 0.001 ? "city" : share >= 0.999 ? "lens" : "wipe";
+}
+
+/** Clicking an agent picks it out. Clicking it again, or picking nothing, lets it go. Another agent takes its place. */
+export function toggleFocus(current: string | null, clicked: string | null): string | null {
+  return clicked === null || clicked === current ? null : clicked;
 }
 
 /** Cubic ease in and out, for the frame as it opens over the last screen. */

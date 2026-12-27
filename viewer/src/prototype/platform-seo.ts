@@ -39,7 +39,10 @@ import { buildShareLinkUrl, parseShareLinkUrl, type ShareLinkState, type ShareSc
 import type { InfoView } from "./types";
 
 export const PLATFORM_NAME = "Open ERiDU" as const;
+/** The experimental environment. */
 export const EXPERIENCE_NAME = "Project ERiDU" as const;
+/** The interactive 3D product at `/explore`. */
+export const EXPLORER_NAME = "ERiDU Explorer" as const;
 export const PLATFORM_VERSION = PROJECT_ERIDU_VERSION;
 export const DEFAULT_SITE_URL = "https://openeridu.com" as const;
 export const PLATFORM_TAGLINE = "A hundred days of intelligence. Three hundred days of consequence." as const;
@@ -795,8 +798,8 @@ export function resolvePlatformSeo(
     }
 
     const headPart = titleSegments.join(" · ");
-    const title = `${headPart} · ${EXPERIENCE_NAME} | ${PLATFORM_NAME}`;
-    const ogTitle = `${headPart} | ${PLATFORM_NAME}`;
+    const title = `${headPart} · ${EXPLORER_NAME} | ${PLATFORM_NAME}`;
+    const ogTitle = `${headPart} · ${EXPLORER_NAME}`;
 
     const descParts: string[] = [];
     if (run) {
@@ -812,7 +815,7 @@ export function resolvePlatformSeo(
       const factsParen = runFacts.length > 0 ? ` (${runFacts.join(", ")})` : "";
       const dayClause = day !== null ? ` at Day ${day}` : "";
       const lensClause = lensLabel ? ` through the ${lensLabel} lens` : "";
-      descParts.push(`Inspect civilization ${run}${factsParen}${dayClause}${lensClause} in interactive 3D on ${PLATFORM_NAME}.`);
+      descParts.push(`Inspect civilization ${run}${factsParen}${dayClause}${lensClause} in ${EXPLORER_NAME}, the interactive 3D replay by ${PLATFORM_NAME}.`);
     } else {
       descParts.push(
         `Explore ${corpus.totalCompleteRuns} complete AI-built civilizations across ${corpus.modelCount} frontier models and ${corpus.labCount} labs in interactive 3D: the recorded worlds behind ${BENCHMARK_NAME} by ${PLATFORM_NAME}.`,
@@ -827,8 +830,8 @@ export function resolvePlatformSeo(
     const description = descParts.join(" ");
 
     const ogImageAlt = run
-      ? `Interactive 3D coastal observatory view of ${run}${day ? ` at Day ${day}` : ""} in ${EXPERIENCE_NAME} on ${PLATFORM_NAME}`
-      : `Explore ${corpus.totalCompleteRuns} AI-built coastal civilizations across ${corpus.modelCount} models in ${EXPERIENCE_NAME} on ${PLATFORM_NAME}`;
+      ? `Interactive 3D coastal observatory view of ${run}${day ? ` at Day ${day}` : ""} in ${EXPLORER_NAME} by ${PLATFORM_NAME}`
+      : `Explore ${corpus.totalCompleteRuns} AI-built coastal civilizations across ${corpus.modelCount} models in ${EXPLORER_NAME} by ${PLATFORM_NAME}`;
 
     const jsonLd: Record<string, unknown> = {
       "@context": "https://schema.org",
@@ -1133,7 +1136,7 @@ export function resolvePlatformSeo(
   // HOME
   const canonicalUrl = `${siteUrl}/`;
   const ogImage = resolveOgCardUrl(siteUrl, "home", imageFormat);
-  const title = `${PLATFORM_NAME}: open research environment for AI agent swarms`;
+  const title = `${PLATFORM_NAME}: open research on AI agent swarms`;
   const ogTitle = title;
   const totals = HEADCOUNT_TOTALS;
   const description =
@@ -1154,7 +1157,7 @@ export function resolvePlatformSeo(
         "@type": "WebSite",
         "@id": `${siteUrl}/#website`,
         name: PLATFORM_NAME,
-        alternateName: [BENCHMARK_NAME, EXPERIENCE_NAME],
+        alternateName: [EXPLORER_NAME, BENCHMARK_NAME, EXPERIENCE_NAME],
         url: canonicalUrl,
         description: PLATFORM_POSITIONING,
         publisher: { "@id": orgId },
@@ -1162,13 +1165,13 @@ export function resolvePlatformSeo(
       {
         "@type": "SoftwareApplication",
         "@id": `${siteUrl}/#software`,
-        name: EXPERIENCE_NAME,
+        name: EXPLORER_NAME,
         applicationCategory: "EducationalApplication",
         operatingSystem: "WebGL / Modern Browser",
         softwareVersion: version,
         url: resolveAbsoluteUrl(siteUrl, "/explore"),
         image: ogImage,
-        description: `Open 3D environment for studying ${RESEARCH_FIELDS} as swarms scale, with ${corpus.totalCompleteRuns} recorded AI cities. ${BENCHMARK_NAME} runs inside it.`,
+        description: `Interactive 3D explorer of ${corpus.totalCompleteRuns} recorded AI cities from ${EXPERIENCE_NAME}, the open environment for studying ${RESEARCH_FIELDS} as swarms scale.`,
         author: { "@id": orgId },
       },
       {

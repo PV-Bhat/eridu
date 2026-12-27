@@ -438,6 +438,8 @@ export interface MountedObservatoryScene {
   resolveAnchor(name: SceneAnchor): WorldAnchor | null;
   /** Forward focus-seat dimming to motion/architecture layers. */
   setFocusSeats?(seats: ReadonlySet<string> | null, dim?: number): void;
+  /** Re-bakes the sun shadows on the next frame, e.g. after a host has scaled the buildings for a rise. */
+  refreshShadows?(): void;
   /** Full 0%..100% curtain split hook with zero-waste single-pass fast paths at 0% and 100%. */
   setCurtainSplit(enabled: boolean, xRatio01: number, rightViewSpec?: InfoView): void;
   /** Sprint 5: Zero-React-commit live curtain split drag setter (consumed at top of next `tick`). */
@@ -509,6 +511,20 @@ export interface ObservatoryCallbacks {
   /** Fired each time Auto-camera finishes a full gentle 360° orbit around the active Chronicle point of interest. */
   onAutoCameraOrbitComplete?: () => void;
   getRuns?: () => RunOption[];
+}
+
+/** How a page of the site, rather than Explore, hosts the renderer. */
+export interface ObservatoryHostOptions {
+  /**
+   * The renderer lives inside a page of the site (Home or Research), which drives the camera itself. The opening of
+   * Explore's home screen (the dawn match cut over the open sea, or its landing shot) never plays, even on `/`.
+   */
+  readonly site?: boolean;
+  /**
+   * Crisp presentation for a large framed stage: hardware multisampling on the scene pass and a pixel density up to
+   * 1.75 on capable GPUs. A low tier GPU keeps the regular path.
+   */
+  readonly crisp?: boolean;
 }
 
 // Wide horizon tilt (`maxPolarAngle = Math.PI * 0.478` ≈ 86° from zenith -> ~4° elevation above horizon)
@@ -625,6 +641,7 @@ export function mountObservatoryScene(
   canvas: HTMLCanvasElement,
   initialState: ObservatoryState,
   callbacks: ObservatoryCallbacks = {},
+  host: ObservatoryHostOptions = {},
 ): MountedObservatoryScene {
   const bootT0 = performance.now();
   // Home writes a share URL as soon as its data arrives. Preserve the entry URL
@@ -633,7 +650,8 @@ export function mountObservatoryScene(
   const entrySearch = navigation ? new URL(navigation.name).search : location.search;
   const search = new URLSearchParams(entrySearch);
   const valley = (new URLSearchParams(location.search).get("world") ?? search.get("world")) === "valley";
-  const initialHome = screenFromSearch(entrySearch) === "home" &&
+  // A stage on a page of the site sits on `/` too, but frames its own shots: never the opening of Explore's home.
+  const initialHome = !host.site && screenFromSearch(entrySearch) === "home" &&
     !search.has("pose") && !search.has("cinema") && !search.has("zoom");
   let plan = getActiveWorldPlan();
   if ((plan.kind === "valley") !== valley) {
@@ -796,7 +814,7 @@ export function mountObservatoryScene(
     performance.mark?.("eridu:registryReady");
   } catch { /* ignore */ }
   registryReadyMs = Math.round((performance.now() - bootT0) * 100) / 100;
-  const lighting = createLightingAndPost(renderer, scene, camera);
+  const lighting = createLightingAndPost(renderer, scene, camera, { crisp: host.crisp === true });
   callbacks.onBootProgress?.(0.38, "Raising the city", "architecture and streets", "scene", 0.65);
 
   // Sprint 6 (F1 + F3 + F5): Helpers for offscreen-RT shader compilation (`srgb-linear`, zero wasted `srgb` programs!)
@@ -2270,6 +2288,10 @@ export function mountObservatoryScene(
   }
   let shadowDirty = true;
   let followupSun=false;
+  // A run switch draws the new city first and builds its waterfront and particles just after.
+  let followupWorld: (() => void) | null = null;
+  const lastShadowCamPos = new Vector3(1e6, 0, 1e6);
+  let lastShadowCamMoveMs = 0;
   let yaw = 0.56;
   let desiredYaw = 0.56;
   let pitch = 0.62; // ~35.5 deg daylight Caesar III / Cities: Skylines angle
@@ -2365,6 +2387,19 @@ export function mountObservatoryScene(
     }
   }
 
+  function desiredShadowExtent(): number {
+    const skyline = arch.getSkylineBounds();
+    const tallPad = skyline.maxHeight > 18 ? skyline.maxHeight * 1.55 : 0;
+    let raw = (dist * 0.92 + tallPad) * shadowCoverageScale;
+    if (graph) {
+      // Never spread the shadow map past the built city: overview texels stay on buildings and monuments.
+      // The 1.12 covers the rounding of the quantized steps, which can go down.
+      const cityReach = graph.cityExtentRadius + Math.hypot(target.x, target.z) + tallPad + 14;
+      raw = Math.min(raw, cityReach * 1.12);
+    }
+    return quantizeShadowExtent(raw, 85, 680 * shadowCoverageScale);
+  }
+
   function syncCameraFromSpherical() {
     target.y = Math.max(MIN_TARGET_Y, target.y);
     desiredTarget.y = Math.max(MIN_TARGET_Y, desiredTarget.y);
@@ -2408,9 +2443,7 @@ export function mountObservatoryScene(
         : rawTier;
     if (tier !== prevLodTier) lastLodTierSwitchMs = nowMs;
     const curShadowExt = Math.max(85, Math.abs(lighting.sunLight.shadow.camera.right - lighting.sunLight.shadow.camera.left) * 0.5);
-    const skyline = arch.getSkylineBounds();
-    const tallPad = skyline.maxHeight > 18 ? skyline.maxHeight * 1.55 : 0;
-    const desiredShadowExt = quantizeShadowExtent((dist * 0.92 + tallPad) * shadowCoverageScale, 85, 680 * shadowCoverageScale);
+    const desiredShadowExt = desiredShadowExtent();
     const centralRadius = curShadowExt * 0.60;
     const leftCentralBox =
       lastShadowDist < 0 ||
@@ -2418,7 +2451,15 @@ export function mountObservatoryScene(
       Math.abs(target.z - lastShadowTarget.z) > centralRadius;
     const extentChanged = Math.abs(desiredShadowExt - curShadowExt) > 1.0;
     const targetShifted = lastShadowTarget.distanceToSquared(target) > 16;
+    // A host page flies the camera with `setCameraPose`, which leaves no drag, key or shot behind.
+    const cameraMoved = camera.position.distanceToSquared(lastShadowCamPos) > 1e-4;
+    const gliding = cameraMoved && nowMs - lastShadowCamMoveMs < 100;
+    if (cameraMoved) {
+      lastShadowCamPos.copy(camera.position);
+      lastShadowCamMoveMs = nowMs;
+    }
     const isCameraActivelyMoving =
+      gliding ||
       dragMode !== "none" ||
       keys.size > 0 ||
       activeShot !== null ||
@@ -2447,9 +2488,7 @@ export function mountObservatoryScene(
       shadowSettleTimer = setTimeout(() => {
         shadowSettleTimer = null;
         if (disposed || graphics.shadows === "off") return;
-        const sk = arch.getSkylineBounds();
-        const tp = sk.maxHeight > 18 ? sk.maxHeight * 1.55 : 0;
-        const ext = quantizeShadowExtent((dist * 0.92 + tp) * shadowCoverageScale, 85, 680 * shadowCoverageScale);
+        const ext = desiredShadowExtent();
         lastShadowTarget.copy(target);
         lastShadowDist = dist;
         lastShadowAlt = camera.position.y;
@@ -5323,18 +5362,18 @@ export function mountObservatoryScene(
   const _deepDuskFillCol = new Color(0x9e6748); // Rich smoked umber-terracotta fill bounce (zero cold slate/navy!)
   const _decelFillCol = new Color(0xb87e5a);    // Warm bronze-copper shadow fill
   const _dayFogCol = new Color(0xedd9be);       // Warm golden-apricot Mediterranean atmospheric mist
-  const _midDuskFogCol = new Color(0xe6a168);   // Warm golden-apricot sunset horizon mist
+  const _midDuskFogCol = new Color(0xb39a88);   // Dusty taupe sunset haze over the land
   const _deepDuskFogCol = new Color(0x34241c);  // Rich smoked umber-terracotta evening mist
   const _twilightFogCol = new Color(0x4e484a);
-  const _decelFogCol = new Color(0xc49572);     // Warm dusty copper haze
+  const _decelFogCol = new Color(0xa89282);     // Dusty taupe haze over the land
   const _dayZenith = new Color(0x3b72b5);
   const _midDuskZenith = new Color(0x3a3248);   // Warm plum-slate evening twilight zenith
   const _deepDuskZenith = new Color(0x211819);  // Warm smoked obsidian-umber twilight sky
   const _twilightZenith = new Color(0x211e24);
   const _decelZenith = new Color(0x322b36);
   const _dayHorizon = new Color(0xf2d2ad);      // Warm golden-apricot mountain horizon mist
-  const _midDuskHorizon = new Color(0xf29048);  // Vivid copper-gold Mediterranean sunset horizon
-  const _deepDuskHorizon = new Color(0xa85d32); // Luminous kiln-amber copper horizon band
+  const _midDuskHorizon = new Color(0xe0a878);  // Soft honey Mediterranean sunset horizon
+  const _deepDuskHorizon = new Color(0x9c6a4e); // Soft amber-rose horizon band
   const _twilightHorizon = new Color(0x6e6562);
   const _decelHorizon = new Color(0xd69a68);
   const _daySunHalo = new Color(0xfff1d6);
@@ -5395,6 +5434,7 @@ export function mountObservatoryScene(
         skyUniforms.uSunColor?.value.copy(_daySunHalo);
       }
       lighting.skyUniforms.uGroundColor.value.setHex(pal.skyGround);
+      lighting.aerialFogColor?.copy(_dayFogCol);
       lighting.syncHorizonFogColor?.();
       if (sceneHemiLight) {
         sceneHemiLight.color.copy(_dayHemiSky);
@@ -5434,6 +5474,7 @@ export function mountObservatoryScene(
         skyUniforms.uHorizonColor?.value.copy(_dayHorizon).lerp(_twilightHorizon, blend);
         skyUniforms.uSunColor?.value.copy(_daySunHalo).lerp(_twilightSunCol, blend);
       }
+      lighting.aerialFogColor?.copy(_dayFogCol).lerp(_twilightFogCol, blend);
       lighting.syncHorizonFogColor?.();
       if (sceneHemiLight) {
         sceneHemiLight.color.copy(_dayHemiSky).lerp(_twilightHemiSky, blend);
@@ -5460,6 +5501,7 @@ export function mountObservatoryScene(
         skyUniforms.uHorizonColor?.value.copy(_dayHorizon).lerp(_decelHorizon, blend);
         skyUniforms.uSunColor?.value.copy(_daySunHalo).lerp(_decelSunCol, blend);
       }
+      lighting.aerialFogColor?.copy(_dayFogCol).lerp(_decelFogCol, blend);
       lighting.syncHorizonFogColor?.();
       if (sceneHemiLight) {
         sceneHemiLight.color.copy(_dayHemiSky).lerp(_decelHemiSky, blend);
@@ -5500,6 +5542,7 @@ export function mountObservatoryScene(
         if (skyUniforms.uHorizonColor) lerp3(skyUniforms.uHorizonColor.value, _dayHorizon, _midDuskHorizon, _deepDuskHorizon);
         if (skyUniforms.uSunColor) lerp3(skyUniforms.uSunColor.value, _daySunHalo, _midDuskSunHalo, _deepDuskSunHalo);
       }
+      if (lighting.aerialFogColor) lerp3(lighting.aerialFogColor, _dayFogCol, _midDuskFogCol, _deepDuskFogCol);
       lighting.syncHorizonFogColor?.();
       if (sceneHemiLight) {
         lerp3(sceneHemiLight.color, _dayHemiSky, _midDuskHemiSky, _deepDuskHemiSky);
@@ -5710,6 +5753,7 @@ export function mountObservatoryScene(
         lastShadowBakeTs === 0 ||
         nowBake - lastShadowBakeTs >= 250);
     const willBakeShadow =
+      !followupWorld &&
       !shadowDefer.isAwaitingFirstBake &&
       graphics.shadows !== "off" &&
       lighting.sunLight.castShadow &&
@@ -5717,8 +5761,15 @@ export function mountObservatoryScene(
     const analysis=!state.splitCompare && (state.view==="score" || state.view==="custom");
     arch.prepareParcels(camera,city||analysis,willBakeShadow,analysis?score.markers:undefined);
     // §1.1 Continuity contract: river, bridges, and quays remain visible in EVERY lens (including Signals, Trade, Awake).
-    riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic;
+    // For the one beat before its follow-up, the old waterfront would stand on the new coast.
+    riverfront.group.visible = !galleryMode && !!frame && !frame.isSynthetic && !followupWorld;
     paint(camera, (city||analysis) && !willBakeShadow, drawScene, state.renderDistance==="ultra");
+    if(followupWorld) {
+      const run = followupWorld;
+      followupWorld = null;
+      run();
+      markFrameDirty();
+    }
     if(followupSun) {
       // The first presented frame already has the new measurements and
       // parcels. Re-light them on the next beat to avoid two upload peaks.
@@ -5761,6 +5812,7 @@ export function mountObservatoryScene(
         // + sliced idle prewarm strictly to `>= 1.2s` after `onArrivalComplete`!
         scheduleDiagramPrewarmBehindVeil();
         maybeSchedulePostRevealPrecompile();
+        if (host.site) hydrateSiteTextures();
       } else {
         markFrameDirty();
       }
@@ -5787,7 +5839,7 @@ export function mountObservatoryScene(
       markBootPhase("firstDrawStart");
     }
     (window as unknown as { __ERIDU_RENDER_COUNT?: number }).__ERIDU_RENDER_COUNT = renderCount;
-    if (shadowDefer.isAwaitingFirstBake) {
+    if (shadowDefer.isAwaitingFirstBake || followupWorld) {
       renderer.shadowMap.needsUpdate = false;
     } else if (shadowDirty && graphics.shadows !== "off" && lighting.sunLight.castShadow) {
       const nowBake = performance.now();
@@ -6910,6 +6962,20 @@ export function mountObservatoryScene(
     }
   }
 
+  /** A page of the site has no arrival to keep smooth, so its textures sharpen two frames after the first picture. */
+  function hydrateSiteTextures(): void {
+    const run = () => {
+      if (disposed || idleUpgradeScheduled) return;
+      idleUpgradeScheduled = true;
+      withBackgroundTask("scheduleIdleTextureUpgrade", () => mats.scheduleIdleTextureUpgrade?.(0));
+    };
+    if (typeof requestAnimationFrame === "function" && typeof document !== "undefined" && !document.hidden) {
+      requestAnimationFrame(() => requestAnimationFrame(run));
+    } else {
+      setTimeout(run, 32);
+    }
+  }
+
   function schedulePostRevealBackgroundWork(): void {
     if (disposed || postRevealDelayTimer !== null || (idleUpgradeScheduled && idlePrecompileStarted)) return;
     postRevealDelayTimer = setTimeout(() => {
@@ -7216,7 +7282,8 @@ export function mountObservatoryScene(
       Boolean(mats.atlasesLoaded) &&
       skyReady &&
       !compilePending &&
-      !shadowDirty
+      !shadowDirty &&
+      !followupWorld
     );
   }
 
@@ -7535,12 +7602,19 @@ export function mountObservatoryScene(
       recordScrubBuild(lastBuildMs);
       return;
     }
+    const switchedRun = prevSource !== undefined && prevSource !== nextFrame.sourceId;
+    const deferWorld = switchedRun && clockMode === "wall" && renderTier === "interactive" && !renderPaused;
+    // A follow-up that never ran leaves the waterfront and particles behind: this frame rebuilds them.
+    const worldStale = followupWorld !== null;
+    followupWorld = null;
     // Tutorial checkpoints need this day’s trips, even when only two days apart.
     motion.rebuild(graph, nextFrame, state, arch.getEconomicBuildingAnchors(), shellElForAtmosphere?.dataset.screen === "tutorial");
     districtStudy.rebuild(nextFrame,graph);
     syncRoadsToMotion();
     // Only rebuild living-city VFX anchors when structural architecture or run actually changes (ZERO day-to-day smoke/lantern pop!)
-    const newLots = rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount;
+    const newLots = worldStale || rebuiltStructure || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount;
+    const cityGraph = graph;
+    let rebuildWaterfront: (() => void) | null = null;
     if (!nextFrame.isSynthetic && !galleryMode) {
       const stage=settlementStage(nextFrame.totalBuildings);
       const frontierBucket=nextFrame.totalBuildings < 80 ? 0 : 1;
@@ -7566,20 +7640,27 @@ export function mountObservatoryScene(
         cumulativeHarborTrades = Math.max(cumulativeHarborTrades, Math.round(loads * nextFrame.day * 0.45));
       }
       riverfront.setHarborTradeStage?.(harborTradeStageFromCount(cumulativeHarborTrades));
-      riverfront.rebuild(graph,newLots || stage!==lastStage || frontierBucket!==lastFrontierBucket ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights(),stage,loads,
-        arch.getHarborBerthAnchor(),activeLevelOverride ?? nextFrame.cityTierLevel ?? nextFrame.castle.level,
-        state.playing && nextFrame.day < nextFrame.totalDays, nextFrame.totalBuildings, arch.getHarborPharosWorldPos(), arch.hasForumTheatre());
-      if (riverfrontStageDecorHidden) {
-        enforceRiverfrontStageDecorHidden();
-      }
+      const reroute = newLots || stage!==lastStage || frontierBucket!==lastFrontierBucket;
+      rebuildWaterfront = () => {
+        riverfront.rebuild(cityGraph,reroute ? arch.getBuildingRoadFootprints() : null,motion.getAvenueLights(),stage,loads,
+          arch.getHarborBerthAnchor(),activeLevelOverride ?? nextFrame.cityTierLevel ?? nextFrame.castle.level,
+          state.playing && nextFrame.day < nextFrame.totalDays, nextFrame.totalBuildings, arch.getHarborPharosWorldPos(), arch.hasForumTheatre());
+        if (riverfrontStageDecorHidden) {
+          enforceRiverfrontStageDecorHidden();
+        }
+      };
       living.setProsperity?.(stage, loads);
       lastStage=stage;
       lastFrontierBucket=frontierBucket;
     }
-    if (newLots) {
-      living.rebuild(graph, arch.getEconomicBuildingAnchors(), arch.getDecorAnchors());
-      living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
-    }
+    const rebuildWorld = () => {
+      rebuildWaterfront?.();
+      if (newLots) {
+        living.rebuild(cityGraph, arch.getEconomicBuildingAnchors(), arch.getDecorAnchors());
+        living.setSteampunkSteamAnchors(arch.getSteampunkSteamAnchors());
+      }
+    };
+    if (!deferWorld) rebuildWorld();
     if (prevSource !== nextFrame.sourceId) {
       leaderBannerGroup.visible = false;
       leaderBannerSeat = null;
@@ -7638,6 +7719,17 @@ export function mountObservatoryScene(
         clearScrubShadowTimer();
         shadowDirty = true;
       }
+    }
+    if (deferWorld) {
+      followupWorld = () => {
+        if (disposed || graph !== cityGraph) return;
+        rebuildWorld();
+        if (machineEraState.active) living.setMachineEraVisual(machineEraState, arch.getAct2StackAnchors());
+        // The new city may be larger or smaller than the last: refit and re-bake even if the camera rests.
+        lighting.setShadowExtent(desiredShadowExtent());
+        syncSunPositionForTarget();
+        shadowDirty = true;
+      };
     }
 
     if (!hasInitialCameraFramed || prevSource !== nextFrame.sourceId || prevCount !== nextFrame.agentCount) {
@@ -8426,6 +8518,10 @@ export function mountObservatoryScene(
     setDayLoadInFlight,
     resolveAnchor,
     setFocusSeats,
+    refreshShadows: () => {
+      shadowDirty = true;
+      markFrameDirty();
+    },
     setCurtainSplit,
     setCurtainSplitLive,
     getScoreScale,

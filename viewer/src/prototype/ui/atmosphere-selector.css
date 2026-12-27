@@ -25,7 +25,7 @@
 }
 
 .atmosphere-selector .atmosphere-selector__swatch[data-sky="synthwave_dawn"] {
-  background-image: linear-gradient(var(--zenith) 6%, #55406d 47%, var(--horizon) 88%, #ffb36b);
+  background-image: linear-gradient(var(--zenith) 6%, #5c4e55 52%, var(--horizon) 88%, #e3a876);
 }
 
 .atmosphere-selector__swatch[aria-checked="true"] {

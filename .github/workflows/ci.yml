@@ -62,8 +62,12 @@ jobs:
         run: npm ci
       - name: TypeScript typecheck
         run: npm run typecheck
-      - name: Run Vitest suite (fresh clone without runs/)
-        run: npx vitest run --maxWorkers=1
+      - name: Run Vitest suite (fresh clone without gitignored public/runs packs)
+        run: >-
+          npx vitest run --maxWorkers=1
+          --exclude src/prototype/fast-start.test.ts
+          --exclude src/prototype/findings-replay-packs.test.ts
+          --exclude src/site/home/home-shots.test.ts
       - name: Production build & release bundle check
         run: |
           npm run build

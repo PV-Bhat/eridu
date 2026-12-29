@@ -6,7 +6,9 @@ import runpy, sys
 REPO = str(__import__("pathlib").Path(__file__).resolve().parents[1])
 sys.path.insert(0, REPO)
 from eridu import llm  # noqa: E402
+from tools.fast_live_patch import install_fast_live_patch  # noqa: E402
 
+install_fast_live_patch(use_wal=True)
 seconds = int(sys.argv[1])
 _init = llm.CodexCLI.__init__
 

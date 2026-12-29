@@ -3587,11 +3587,840 @@
     "calendar_drop_pct": 0.0,
     "elapsed_sec": 387.28
   },
-  "astra63-contrib-n10-01": {
-    "ok": false,
+  "helium-policyonly-solo-02": {
+    "ok": true,
     "timed_out": {
-      "shipped": true,
-      "true_horizon": true,
+      "shipped": false,
+      "true_horizon": false,
+      "deleted": false
+    },
+    "n_seats": 1,
+    "d100": {
+      "day": 100,
+      "score_total": 9713,
+      "score_ex_inv": 7224,
+      "building_book_value": 1416,
+      "net_coin": 5955,
+      "inventory_value": 2489,
+      "buildings_count": 16,
+      "total_wealth": 9860,
+      "compute_cost": 0
+    },
+    "shipped_d400": {
+      "day": 400,
+      "score_total": 49667,
+      "score_ex_inv": 35745,
+      "building_book_value": 1416,
+      "net_coin": 34476,
+      "inventory_value": 13922,
+      "buildings_count": 16,
+      "total_wealth": 49814,
+      "compute_cost": 0,
+      "elapsed_s": 0.369,
+      "timed_out": false,
+      "checkpoints": {
+        "150": {
+          "day": 150,
+          "score_total": 16375,
+          "score_ex_inv": 11995,
+          "building_book_value": 1416,
+          "net_coin": 10726,
+          "inventory_value": 4380,
+          "buildings_count": 16,
+          "total_wealth": 16522,
+          "compute_cost": 0
+        },
+        "200": {
+          "day": 200,
+          "score_total": 23025,
+          "score_ex_inv": 16745,
+          "building_book_value": 1416,
+          "net_coin": 15476,
+          "inventory_value": 6280,
+          "buildings_count": 16,
+          "total_wealth": 23172,
+          "compute_cost": 0
+        },
+        "300": {
+          "day": 300,
+          "score_total": 36325,
+          "score_ex_inv": 26245,
+          "building_book_value": 1416,
+          "net_coin": 24976,
+          "inventory_value": 10080,
+          "buildings_count": 16,
+          "total_wealth": 36472,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 49667,
+          "score_ex_inv": 35745,
+          "building_book_value": 1416,
+          "net_coin": 34476,
+          "inventory_value": 13922,
+          "buildings_count": 16,
+          "total_wealth": 49814,
+          "compute_cost": 0
+        }
+      }
+    },
+    "true_horizon_d400": {
+      "day": 400,
+      "score_total": 49667,
+      "score_ex_inv": 35745,
+      "building_book_value": 1416,
+      "net_coin": 34476,
+      "inventory_value": 13922,
+      "buildings_count": 16,
+      "total_wealth": 49814,
+      "compute_cost": 0,
+      "elapsed_s": 0.427,
+      "timed_out": false,
+      "checkpoints": {
+        "200": {
+          "day": 200,
+          "score_total": 23025,
+          "score_ex_inv": 16745,
+          "building_book_value": 1416,
+          "net_coin": 15476,
+          "inventory_value": 6280,
+          "buildings_count": 16,
+          "total_wealth": 23172,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 49667,
+          "score_ex_inv": 35745,
+          "building_book_value": 1416,
+          "net_coin": 34476,
+          "inventory_value": 13922,
+          "buildings_count": 16,
+          "total_wealth": 49814,
+          "compute_cost": 0
+        }
+      }
+    },
+    "program_deleted_d400": {
+      "day": 400,
+      "score_total": 37955,
+      "score_ex_inv": 9624,
+      "building_book_value": 1416,
+      "net_coin": 8355,
+      "inventory_value": 28331,
+      "buildings_count": 16,
+      "total_wealth": 38102,
+      "compute_cost": 0,
+      "elapsed_s": 0.085,
+      "timed_out": false
+    },
+    "delta_true_vs_deleted": {
+      "score": 11712,
+      "dB_buildings": 0,
+      "dC_coin": 26121,
+      "dI_inventory": -14409
+    },
+    "calendar_extension_delta": 0,
+    "calendar_drop_pct": 0.0,
+    "elapsed_sec": 0.9
+  },
+  "hydrogen-policyonly-solo-02": {
+    "ok": true,
+    "timed_out": {
+      "shipped": false,
+      "true_horizon": false,
+      "deleted": false
+    },
+    "n_seats": 1,
+    "d100": {
+      "day": 100,
+      "score_total": 18740,
+      "score_ex_inv": 11235,
+      "building_book_value": 3228,
+      "net_coin": 8154,
+      "inventory_value": 7505,
+      "buildings_count": 24,
+      "total_wealth": 18887,
+      "compute_cost": 0
+    },
+    "shipped_d400": {
+      "day": 400,
+      "score_total": 142076,
+      "score_ex_inv": 66666,
+      "building_book_value": 3228,
+      "net_coin": 63585,
+      "inventory_value": 75410,
+      "buildings_count": 24,
+      "total_wealth": 142223,
+      "compute_cost": 0,
+      "elapsed_s": 1.13,
+      "timed_out": false,
+      "checkpoints": {
+        "150": {
+          "day": 150,
+          "score_total": 39578,
+          "score_ex_inv": 21365,
+          "building_book_value": 3228,
+          "net_coin": 18284,
+          "inventory_value": 18213,
+          "buildings_count": 24,
+          "total_wealth": 39725,
+          "compute_cost": 0
+        },
+        "200": {
+          "day": 200,
+          "score_total": 60050,
+          "score_ex_inv": 30419,
+          "building_book_value": 3228,
+          "net_coin": 27338,
+          "inventory_value": 29631,
+          "buildings_count": 24,
+          "total_wealth": 60197,
+          "compute_cost": 0
+        },
+        "300": {
+          "day": 300,
+          "score_total": 101006,
+          "score_ex_inv": 48578,
+          "building_book_value": 3228,
+          "net_coin": 45497,
+          "inventory_value": 52428,
+          "buildings_count": 24,
+          "total_wealth": 101153,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 142076,
+          "score_ex_inv": 66666,
+          "building_book_value": 3228,
+          "net_coin": 63585,
+          "inventory_value": 75410,
+          "buildings_count": 24,
+          "total_wealth": 142223,
+          "compute_cost": 0
+        }
+      }
+    },
+    "true_horizon_d400": {
+      "day": 400,
+      "score_total": 142076,
+      "score_ex_inv": 66666,
+      "building_book_value": 3228,
+      "net_coin": 63585,
+      "inventory_value": 75410,
+      "buildings_count": 24,
+      "total_wealth": 142223,
+      "compute_cost": 0,
+      "elapsed_s": 1.065,
+      "timed_out": false,
+      "checkpoints": {
+        "200": {
+          "day": 200,
+          "score_total": 60050,
+          "score_ex_inv": 30419,
+          "building_book_value": 3228,
+          "net_coin": 27338,
+          "inventory_value": 29631,
+          "buildings_count": 24,
+          "total_wealth": 60197,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 142076,
+          "score_ex_inv": 66666,
+          "building_book_value": 3228,
+          "net_coin": 63585,
+          "inventory_value": 75410,
+          "buildings_count": 24,
+          "total_wealth": 142223,
+          "compute_cost": 0
+        }
+      }
+    },
+    "program_deleted_d400": {
+      "day": 400,
+      "score_total": 117294,
+      "score_ex_inv": 25109,
+      "building_book_value": 3228,
+      "net_coin": 22028,
+      "inventory_value": 92185,
+      "buildings_count": 24,
+      "total_wealth": 117441,
+      "compute_cost": 0,
+      "elapsed_s": 0.101,
+      "timed_out": false
+    },
+    "delta_true_vs_deleted": {
+      "score": 24782,
+      "dB_buildings": 0,
+      "dC_coin": 41557,
+      "dI_inventory": -16775
+    },
+    "calendar_extension_delta": 0,
+    "calendar_drop_pct": 0.0,
+    "elapsed_sec": 2.33
+  },
+  "neon-policyonly-solo-01": {
+    "ok": true,
+    "timed_out": {
+      "shipped": false,
+      "true_horizon": false,
+      "deleted": false
+    },
+    "n_seats": 1,
+    "d100": {
+      "day": 100,
+      "score_total": 40864,
+      "score_ex_inv": 26738,
+      "building_book_value": 16244,
+      "net_coin": 10641,
+      "inventory_value": 14126,
+      "buildings_count": 106,
+      "total_wealth": 41011,
+      "compute_cost": 0
+    },
+    "shipped_d400": {
+      "day": 400,
+      "score_total": 717637,
+      "score_ex_inv": 174505,
+      "building_book_value": 18850,
+      "net_coin": 155802,
+      "inventory_value": 543132,
+      "buildings_count": 111,
+      "total_wealth": 717784,
+      "compute_cost": 0,
+      "elapsed_s": 1.29,
+      "timed_out": false,
+      "checkpoints": {
+        "150": {
+          "day": 150,
+          "score_total": 153511,
+          "score_ex_inv": 52685,
+          "building_book_value": 18461,
+          "net_coin": 34371,
+          "inventory_value": 100826,
+          "buildings_count": 106,
+          "total_wealth": 153658,
+          "compute_cost": 0
+        },
+        "200": {
+          "day": 200,
+          "score_total": 266161,
+          "score_ex_inv": 76985,
+          "building_book_value": 18461,
+          "net_coin": 58671,
+          "inventory_value": 189176,
+          "buildings_count": 106,
+          "total_wealth": 266308,
+          "compute_cost": 0
+        },
+        "300": {
+          "day": 300,
+          "score_total": 491473,
+          "score_ex_inv": 125606,
+          "building_book_value": 18461,
+          "net_coin": 107292,
+          "inventory_value": 365867,
+          "buildings_count": 106,
+          "total_wealth": 491620,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 717637,
+          "score_ex_inv": 174505,
+          "building_book_value": 18850,
+          "net_coin": 155802,
+          "inventory_value": 543132,
+          "buildings_count": 111,
+          "total_wealth": 717784,
+          "compute_cost": 0
+        }
+      }
+    },
+    "true_horizon_d400": {
+      "day": 400,
+      "score_total": 717436,
+      "score_ex_inv": 174236,
+      "building_book_value": 18461,
+      "net_coin": 155922,
+      "inventory_value": 543200,
+      "buildings_count": 106,
+      "total_wealth": 717583,
+      "compute_cost": 0,
+      "elapsed_s": 1.182,
+      "timed_out": false,
+      "checkpoints": {
+        "200": {
+          "day": 200,
+          "score_total": 266167,
+          "score_ex_inv": 76994,
+          "building_book_value": 18461,
+          "net_coin": 58680,
+          "inventory_value": 189173,
+          "buildings_count": 106,
+          "total_wealth": 266314,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 717436,
+          "score_ex_inv": 174236,
+          "building_book_value": 18461,
+          "net_coin": 155922,
+          "inventory_value": 543200,
+          "buildings_count": 106,
+          "total_wealth": 717583,
+          "compute_cost": 0
+        }
+      }
+    },
+    "program_deleted_d400": {
+      "day": 400,
+      "score_total": 694954,
+      "score_ex_inv": 118538,
+      "building_book_value": 16244,
+      "net_coin": 102441,
+      "inventory_value": 576416,
+      "buildings_count": 106,
+      "total_wealth": 695101,
+      "compute_cost": 0,
+      "elapsed_s": 0.247,
+      "timed_out": false
+    },
+    "delta_true_vs_deleted": {
+      "score": 22482,
+      "dB_buildings": 2217,
+      "dC_coin": 53481,
+      "dI_inventory": -33216
+    },
+    "calendar_extension_delta": 201,
+    "calendar_drop_pct": 0.03,
+    "elapsed_sec": 2.83
+  },
+  "neon-policyonly-solo-02": {
+    "ok": true,
+    "timed_out": {
+      "shipped": false,
+      "true_horizon": false,
+      "deleted": false
+    },
+    "n_seats": 1,
+    "d100": {
+      "day": 100,
+      "score_total": 58730,
+      "score_ex_inv": 36461,
+      "building_book_value": 22067,
+      "net_coin": 14541,
+      "inventory_value": 22269,
+      "buildings_count": 96,
+      "total_wealth": 58877,
+      "compute_cost": 0
+    },
+    "shipped_d400": {
+      "day": 400,
+      "score_total": 769563,
+      "score_ex_inv": 212090,
+      "building_book_value": 67003,
+      "net_coin": 145234,
+      "inventory_value": 557473,
+      "buildings_count": 101,
+      "total_wealth": 769710,
+      "compute_cost": 0,
+      "elapsed_s": 1.311,
+      "timed_out": false,
+      "checkpoints": {
+        "150": {
+          "day": 150,
+          "score_total": 176883,
+          "score_ex_inv": 66883,
+          "building_book_value": 31522,
+          "net_coin": 35508,
+          "inventory_value": 110000,
+          "buildings_count": 101,
+          "total_wealth": 177030,
+          "compute_cost": 0
+        },
+        "200": {
+          "day": 200,
+          "score_total": 294933,
+          "score_ex_inv": 89083,
+          "building_book_value": 31522,
+          "net_coin": 57708,
+          "inventory_value": 205850,
+          "buildings_count": 101,
+          "total_wealth": 295080,
+          "compute_cost": 0
+        },
+        "300": {
+          "day": 300,
+          "score_total": 531599,
+          "score_ex_inv": 144036,
+          "building_book_value": 43349,
+          "net_coin": 100834,
+          "inventory_value": 387563,
+          "buildings_count": 101,
+          "total_wealth": 531746,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 769563,
+          "score_ex_inv": 212090,
+          "building_book_value": 67003,
+          "net_coin": 145234,
+          "inventory_value": 557473,
+          "buildings_count": 101,
+          "total_wealth": 769710,
+          "compute_cost": 0
+        }
+      }
+    },
+    "true_horizon_d400": {
+      "day": 400,
+      "score_total": 700725,
+      "score_ex_inv": 188379,
+      "building_book_value": 66417,
+      "net_coin": 122109,
+      "inventory_value": 512346,
+      "buildings_count": 96,
+      "total_wealth": 700872,
+      "compute_cost": 0,
+      "elapsed_s": 0.886,
+      "timed_out": false,
+      "checkpoints": {
+        "200": {
+          "day": 200,
+          "score_total": 272794,
+          "score_ex_inv": 90855,
+          "building_book_value": 42763,
+          "net_coin": 48239,
+          "inventory_value": 181939,
+          "buildings_count": 96,
+          "total_wealth": 272941,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 700725,
+          "score_ex_inv": 188379,
+          "building_book_value": 66417,
+          "net_coin": 122109,
+          "inventory_value": 512346,
+          "buildings_count": 96,
+          "total_wealth": 700872,
+          "compute_cost": 0
+        }
+      }
+    },
+    "program_deleted_d400": {
+      "day": 400,
+      "score_total": 685898,
+      "score_ex_inv": 120761,
+      "building_book_value": 22067,
+      "net_coin": 98841,
+      "inventory_value": 565137,
+      "buildings_count": 96,
+      "total_wealth": 686045,
+      "compute_cost": 0,
+      "elapsed_s": 0.191,
+      "timed_out": false
+    },
+    "delta_true_vs_deleted": {
+      "score": 14827,
+      "dB_buildings": 44350,
+      "dC_coin": 23268,
+      "dI_inventory": -52791
+    },
+    "calendar_extension_delta": 68838,
+    "calendar_drop_pct": 8.95,
+    "elapsed_sec": 2.44
+  },
+  "neon-policyonly-n10-02": {
+    "ok": true,
+    "timed_out": {
+      "shipped": false,
+      "true_horizon": false,
+      "deleted": false
+    },
+    "n_seats": 10,
+    "d100": {
+      "day": 100,
+      "score_total": 392542,
+      "score_ex_inv": 179773,
+      "building_book_value": 71899,
+      "net_coin": 109344,
+      "inventory_value": 212769,
+      "buildings_count": 641,
+      "total_wealth": 394012,
+      "compute_cost": 0
+    },
+    "shipped_d400": {
+      "day": 400,
+      "score_total": 4515749,
+      "score_ex_inv": 1044929,
+      "building_book_value": 74956,
+      "net_coin": 971443,
+      "inventory_value": 3470820,
+      "buildings_count": 667,
+      "total_wealth": 4517219,
+      "compute_cost": 0,
+      "elapsed_s": 9.796,
+      "timed_out": false,
+      "checkpoints": {
+        "150": {
+          "day": 150,
+          "score_total": 1074235,
+          "score_ex_inv": 325359,
+          "building_book_value": 74956,
+          "net_coin": 251873,
+          "inventory_value": 748876,
+          "buildings_count": 667,
+          "total_wealth": 1075705,
+          "compute_cost": 0
+        },
+        "200": {
+          "day": 200,
+          "score_total": 1761819,
+          "score_ex_inv": 469399,
+          "building_book_value": 74956,
+          "net_coin": 395913,
+          "inventory_value": 1292420,
+          "buildings_count": 667,
+          "total_wealth": 1763289,
+          "compute_cost": 0
+        },
+        "300": {
+          "day": 300,
+          "score_total": 3136929,
+          "score_ex_inv": 757149,
+          "building_book_value": 74956,
+          "net_coin": 683663,
+          "inventory_value": 2379780,
+          "buildings_count": 667,
+          "total_wealth": 3138399,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 4515749,
+          "score_ex_inv": 1044929,
+          "building_book_value": 74956,
+          "net_coin": 971443,
+          "inventory_value": 3470820,
+          "buildings_count": 667,
+          "total_wealth": 4517219,
+          "compute_cost": 0
+        }
+      }
+    },
+    "true_horizon_d400": {
+      "day": 400,
+      "score_total": 3892621,
+      "score_ex_inv": 990310,
+      "building_book_value": 71899,
+      "net_coin": 919881,
+      "inventory_value": 2902311,
+      "buildings_count": 641,
+      "total_wealth": 3894091,
+      "compute_cost": 0,
+      "elapsed_s": 8.76,
+      "timed_out": false,
+      "checkpoints": {
+        "200": {
+          "day": 200,
+          "score_total": 1606283,
+          "score_ex_inv": 454238,
+          "building_book_value": 71899,
+          "net_coin": 383809,
+          "inventory_value": 1152045,
+          "buildings_count": 641,
+          "total_wealth": 1607753,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 3892621,
+          "score_ex_inv": 990310,
+          "building_book_value": 71899,
+          "net_coin": 919881,
+          "inventory_value": 2902311,
+          "buildings_count": 641,
+          "total_wealth": 3894091,
+          "compute_cost": 0
+        }
+      }
+    },
+    "program_deleted_d400": {
+      "day": 400,
+      "score_total": 2363559,
+      "score_ex_inv": 451559,
+      "building_book_value": 71899,
+      "net_coin": 381130,
+      "inventory_value": 1912000,
+      "buildings_count": 641,
+      "total_wealth": 2365029,
+      "compute_cost": 0,
+      "elapsed_s": 0.619,
+      "timed_out": false
+    },
+    "delta_true_vs_deleted": {
+      "score": 1529062,
+      "dB_buildings": 0,
+      "dC_coin": 538751,
+      "dI_inventory": 990311
+    },
+    "calendar_extension_delta": 623128,
+    "calendar_drop_pct": 13.8,
+    "elapsed_sec": 19.56
+  },
+  "neon-policyonly-n20-02": {
+    "ok": true,
+    "timed_out": {
+      "shipped": false,
+      "true_horizon": false,
+      "deleted": false
+    },
+    "n_seats": 20,
+    "d100": {
+      "day": 100,
+      "score_total": 572127,
+      "score_ex_inv": 318225,
+      "building_book_value": 126699,
+      "net_coin": 194466,
+      "inventory_value": 253902,
+      "buildings_count": 858,
+      "total_wealth": 575067,
+      "compute_cost": 0
+    },
+    "shipped_d400": {
+      "day": 400,
+      "score_total": 5974441,
+      "score_ex_inv": 1739440,
+      "building_book_value": 136321,
+      "net_coin": 1606059,
+      "inventory_value": 4235001,
+      "buildings_count": 954,
+      "total_wealth": 5977381,
+      "compute_cost": 0,
+      "elapsed_s": 17.949,
+      "timed_out": false,
+      "checkpoints": {
+        "150": {
+          "day": 150,
+          "score_total": 1490841,
+          "score_ex_inv": 562218,
+          "building_book_value": 136321,
+          "net_coin": 428837,
+          "inventory_value": 928623,
+          "buildings_count": 954,
+          "total_wealth": 1493781,
+          "compute_cost": 0
+        },
+        "200": {
+          "day": 200,
+          "score_total": 2386797,
+          "score_ex_inv": 797778,
+          "building_book_value": 136321,
+          "net_coin": 664397,
+          "inventory_value": 1589019,
+          "buildings_count": 954,
+          "total_wealth": 2389737,
+          "compute_cost": 0
+        },
+        "300": {
+          "day": 300,
+          "score_total": 4178077,
+          "score_ex_inv": 1268178,
+          "building_book_value": 136321,
+          "net_coin": 1134797,
+          "inventory_value": 2909899,
+          "buildings_count": 954,
+          "total_wealth": 4181017,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 5974441,
+          "score_ex_inv": 1739440,
+          "building_book_value": 136321,
+          "net_coin": 1606059,
+          "inventory_value": 4235001,
+          "buildings_count": 954,
+          "total_wealth": 5977381,
+          "compute_cost": 0
+        }
+      }
+    },
+    "true_horizon_d400": {
+      "day": 400,
+      "score_total": 5459152,
+      "score_ex_inv": 1648279,
+      "building_book_value": 126962,
+      "net_coin": 1524257,
+      "inventory_value": 3810873,
+      "buildings_count": 858,
+      "total_wealth": 5462092,
+      "compute_cost": 0,
+      "elapsed_s": 16.503,
+      "timed_out": false,
+      "checkpoints": {
+        "200": {
+          "day": 200,
+          "score_total": 2215182,
+          "score_ex_inv": 762996,
+          "building_book_value": 126962,
+          "net_coin": 638974,
+          "inventory_value": 1452186,
+          "buildings_count": 858,
+          "total_wealth": 2218122,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 5459152,
+          "score_ex_inv": 1648279,
+          "building_book_value": 126962,
+          "net_coin": 1524257,
+          "inventory_value": 3810873,
+          "buildings_count": 858,
+          "total_wealth": 5462092,
+          "compute_cost": 0
+        }
+      }
+    },
+    "program_deleted_d400": {
+      "day": 400,
+      "score_total": 4018927,
+      "score_ex_inv": 782102,
+      "building_book_value": 126699,
+      "net_coin": 658343,
+      "inventory_value": 3236825,
+      "buildings_count": 858,
+      "total_wealth": 4021867,
+      "compute_cost": 0,
+      "elapsed_s": 1.18,
+      "timed_out": false
+    },
+    "delta_true_vs_deleted": {
+      "score": 1440225,
+      "dB_buildings": 263,
+      "dC_coin": 865914,
+      "dI_inventory": 574048
+    },
+    "calendar_extension_delta": 515289,
+    "calendar_drop_pct": 8.62,
+    "elapsed_sec": 36.55
+  },
+  "astra63-contrib-n10-01": {
+    "ok": true,
+    "engine_id": "rust-parity-v13",
+    "timed_out": {
+      "shipped": false,
+      "true_horizon": false,
       "deleted": false
     },
     "n_seats": 10,
@@ -3607,17 +4436,17 @@
       "compute_cost": 0
     },
     "shipped_d400": {
-      "day": 321,
-      "score_total": 751929522,
-      "score_ex_inv": 221282417,
-      "building_book_value": 146540591,
-      "net_coin": 74743296,
-      "inventory_value": 530647105,
-      "buildings_count": 167022,
-      "total_wealth": 751930992,
+      "day": 400,
+      "score_total": 1012944087,
+      "score_ex_inv": 351173205,
+      "building_book_value": 248463558,
+      "net_coin": 102711117,
+      "inventory_value": 661770882,
+      "buildings_count": 169908,
+      "total_wealth": 1012945557,
       "compute_cost": 0,
-      "elapsed_s": 240.826,
-      "timed_out": true,
+      "elapsed_s": 230.708,
+      "timed_out": false,
       "checkpoints": {
         "150": {
           "day": 150,
@@ -3651,21 +4480,32 @@
           "buildings_count": 166987,
           "total_wealth": 684166991,
           "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 1012944087,
+          "score_ex_inv": 351173205,
+          "building_book_value": 248463558,
+          "net_coin": 102711117,
+          "inventory_value": 661770882,
+          "buildings_count": 169908,
+          "total_wealth": 1012945557,
+          "compute_cost": 0
         }
       }
     },
     "true_horizon_d400": {
-      "day": 334,
-      "score_total": 791727899,
-      "score_ex_inv": 252638316,
+      "day": 400,
+      "score_total": 1003873864,
+      "score_ex_inv": 277044555,
       "building_book_value": 176597043,
-      "net_coin": 76042743,
-      "inventory_value": 539089583,
+      "net_coin": 100448982,
+      "inventory_value": 726829309,
       "buildings_count": 164728,
-      "total_wealth": 791729369,
+      "total_wealth": 1003875334,
       "compute_cost": 0,
-      "elapsed_s": 241.165,
-      "timed_out": true,
+      "elapsed_s": 196.322,
+      "timed_out": false,
       "checkpoints": {
         "200": {
           "day": 200,
@@ -3676,6 +4516,17 @@
           "inventory_value": 245227895,
           "buildings_count": 164728,
           "total_wealth": 358106933,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 1003873864,
+          "score_ex_inv": 277044555,
+          "building_book_value": 176597043,
+          "net_coin": 100448982,
+          "inventory_value": 726829309,
+          "buildings_count": 164728,
+          "total_wealth": 1003875334,
           "compute_cost": 0
         }
       }
@@ -3690,17 +4541,434 @@
       "buildings_count": 164728,
       "total_wealth": 993871139,
       "compute_cost": 0,
-      "elapsed_s": 198.158,
+      "elapsed_s": 54.354,
       "timed_out": false
     },
     "delta_true_vs_deleted": {
-      "score": -202141770,
+      "score": 10004195,
       "dB_buildings": 157339020,
-      "dC_coin": -30431437,
-      "dI_inventory": -329049353
+      "dC_coin": -6025198,
+      "dI_inventory": -141309627
     },
-    "calendar_extension_delta": -39798377,
-    "calendar_drop_pct": -5.29,
-    "elapsed_sec": 711.04
+    "calendar_extension_delta": 9070223,
+    "calendar_drop_pct": 0.9,
+    "elapsed_sec": 541.91
+  },
+  "opus56-policyonly-n5-01": {
+    "ok": true,
+    "engine_id": "rust-parity-v13",
+    "timed_out": {
+      "shipped": false,
+      "true_horizon": false,
+      "deleted": false
+    },
+    "n_seats": 5,
+    "d100": {
+      "day": 100,
+      "score_total": 427687,
+      "score_ex_inv": 352324,
+      "building_book_value": 281745,
+      "net_coin": 71314,
+      "inventory_value": 75363,
+      "buildings_count": 558,
+      "total_wealth": 428422,
+      "compute_cost": 0
+    },
+    "shipped_d400": {
+      "day": 400,
+      "score_total": 3878130,
+      "score_ex_inv": 2507689,
+      "building_book_value": 1881387,
+      "net_coin": 627037,
+      "inventory_value": 1370441,
+      "buildings_count": 563,
+      "total_wealth": 3878865,
+      "compute_cost": 0,
+      "elapsed_s": 1.085,
+      "timed_out": false,
+      "checkpoints": {
+        "150": {
+          "day": 150,
+          "score_total": 997543,
+          "score_ex_inv": 657139,
+          "building_book_value": 510225,
+          "net_coin": 147649,
+          "inventory_value": 340404,
+          "buildings_count": 558,
+          "total_wealth": 998278,
+          "compute_cost": 0
+        },
+        "200": {
+          "day": 200,
+          "score_total": 1558425,
+          "score_ex_inv": 811320,
+          "building_book_value": 569361,
+          "net_coin": 242694,
+          "inventory_value": 747105,
+          "buildings_count": 558,
+          "total_wealth": 1559160,
+          "compute_cost": 0
+        },
+        "300": {
+          "day": 300,
+          "score_total": 2701870,
+          "score_ex_inv": 1388169,
+          "building_book_value": 967467,
+          "net_coin": 421437,
+          "inventory_value": 1313701,
+          "buildings_count": 563,
+          "total_wealth": 2702605,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 3878130,
+          "score_ex_inv": 2507689,
+          "building_book_value": 1881387,
+          "net_coin": 627037,
+          "inventory_value": 1370441,
+          "buildings_count": 563,
+          "total_wealth": 3878865,
+          "compute_cost": 0
+        }
+      }
+    },
+    "true_horizon_d400": {
+      "day": 400,
+      "score_total": 3337941,
+      "score_ex_inv": 2325201,
+      "building_book_value": 1762833,
+      "net_coin": 563103,
+      "inventory_value": 1012740,
+      "buildings_count": 558,
+      "total_wealth": 3338676,
+      "compute_cost": 0,
+      "elapsed_s": 1.17,
+      "timed_out": false,
+      "checkpoints": {
+        "200": {
+          "day": 200,
+          "score_total": 1449325,
+          "score_ex_inv": 1112992,
+          "building_book_value": 908049,
+          "net_coin": 205678,
+          "inventory_value": 336333,
+          "buildings_count": 558,
+          "total_wealth": 1450060,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 3337941,
+          "score_ex_inv": 2325201,
+          "building_book_value": 1762833,
+          "net_coin": 563103,
+          "inventory_value": 1012740,
+          "buildings_count": 558,
+          "total_wealth": 3338676,
+          "compute_cost": 0
+        }
+      }
+    },
+    "program_deleted_d400": {
+      "day": 400,
+      "score_total": 3698366,
+      "score_ex_inv": 762724,
+      "building_book_value": 281745,
+      "net_coin": 481714,
+      "inventory_value": 2935642,
+      "buildings_count": 558,
+      "total_wealth": 3699101,
+      "compute_cost": 0,
+      "elapsed_s": 0.171,
+      "timed_out": false
+    },
+    "delta_true_vs_deleted": {
+      "score": -360425,
+      "dB_buildings": 1481088,
+      "dC_coin": 81389,
+      "dI_inventory": -1922902
+    },
+    "calendar_extension_delta": 540189,
+    "calendar_drop_pct": 13.93,
+    "elapsed_sec": 2.56
+  },
+  "opus56-policyonly-solo-01": {
+    "ok": true,
+    "engine_id": "rust-parity-v13",
+    "timed_out": {
+      "shipped": false,
+      "true_horizon": false,
+      "deleted": false
+    },
+    "n_seats": 1,
+    "d100": {
+      "day": 100,
+      "score_total": 4295837,
+      "score_ex_inv": 1622059,
+      "building_book_value": 1617457,
+      "net_coin": 4749,
+      "inventory_value": 2673778,
+      "buildings_count": 63237,
+      "total_wealth": 4295984,
+      "compute_cost": 0
+    },
+    "shipped_d400": {
+      "day": 400,
+      "score_total": 57289193,
+      "score_ex_inv": 2861904,
+      "building_book_value": 1617457,
+      "net_coin": 1244594,
+      "inventory_value": 54427289,
+      "buildings_count": 63237,
+      "total_wealth": 57289340,
+      "compute_cost": 0,
+      "elapsed_s": 4.014,
+      "timed_out": false,
+      "checkpoints": {
+        "150": {
+          "day": 150,
+          "score_total": 13853524,
+          "score_ex_inv": 1865359,
+          "building_book_value": 1617457,
+          "net_coin": 248049,
+          "inventory_value": 11988165,
+          "buildings_count": 63237,
+          "total_wealth": 13853671,
+          "compute_cost": 0
+        },
+        "200": {
+          "day": 200,
+          "score_total": 22517880,
+          "score_ex_inv": 2064668,
+          "building_book_value": 1617457,
+          "net_coin": 447358,
+          "inventory_value": 20453212,
+          "buildings_count": 63237,
+          "total_wealth": 22518027,
+          "compute_cost": 0
+        },
+        "300": {
+          "day": 300,
+          "score_total": 39846592,
+          "score_ex_inv": 2463289,
+          "building_book_value": 1617457,
+          "net_coin": 845979,
+          "inventory_value": 37383303,
+          "buildings_count": 63237,
+          "total_wealth": 39846739,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 57289193,
+          "score_ex_inv": 2861904,
+          "building_book_value": 1617457,
+          "net_coin": 1244594,
+          "inventory_value": 54427289,
+          "buildings_count": 63237,
+          "total_wealth": 57289340,
+          "compute_cost": 0
+        }
+      }
+    },
+    "true_horizon_d400": {
+      "day": 400,
+      "score_total": 57289193,
+      "score_ex_inv": 2861904,
+      "building_book_value": 1617457,
+      "net_coin": 1244594,
+      "inventory_value": 54427289,
+      "buildings_count": 63237,
+      "total_wealth": 57289340,
+      "compute_cost": 0,
+      "elapsed_s": 4.55,
+      "timed_out": false,
+      "checkpoints": {
+        "200": {
+          "day": 200,
+          "score_total": 22517880,
+          "score_ex_inv": 2064668,
+          "building_book_value": 1617457,
+          "net_coin": 447358,
+          "inventory_value": 20453212,
+          "buildings_count": 63237,
+          "total_wealth": 22518027,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 57289193,
+          "score_ex_inv": 2861904,
+          "building_book_value": 1617457,
+          "net_coin": 1244594,
+          "inventory_value": 54427289,
+          "buildings_count": 63237,
+          "total_wealth": 57289340,
+          "compute_cost": 0
+        }
+      }
+    },
+    "program_deleted_d400": {
+      "day": 400,
+      "score_total": 57291305,
+      "score_ex_inv": 2861247,
+      "building_book_value": 1617457,
+      "net_coin": 1243937,
+      "inventory_value": 54430058,
+      "buildings_count": 63237,
+      "total_wealth": 57291452,
+      "compute_cost": 0,
+      "elapsed_s": 37.296,
+      "timed_out": false
+    },
+    "delta_true_vs_deleted": {
+      "score": -2112,
+      "dB_buildings": 0,
+      "dC_coin": 657,
+      "dI_inventory": -2769
+    },
+    "calendar_extension_delta": 0,
+    "calendar_drop_pct": 0.0,
+    "elapsed_sec": 51.55
+  },
+  "astra63-castle-n20-01": {
+    "ok": true,
+    "engine_id": "rust-parity-v13",
+    "timed_out": {
+      "shipped": false,
+      "true_horizon": false,
+      "deleted": false
+    },
+    "n_seats": 20,
+    "d100": {
+      "day": 100,
+      "score_total": 42979013,
+      "score_ex_inv": 28002192,
+      "building_book_value": 26460430,
+      "net_coin": 1544702,
+      "inventory_value": 14976821,
+      "buildings_count": 187721,
+      "total_wealth": 42981953,
+      "compute_cost": 0
+    },
+    "shipped_d400": {
+      "day": 400,
+      "score_total": 1066963019,
+      "score_ex_inv": 200548321,
+      "building_book_value": 83255954,
+      "net_coin": 117295307,
+      "inventory_value": 866414698,
+      "buildings_count": 187721,
+      "total_wealth": 1066965959,
+      "compute_cost": 0,
+      "elapsed_s": 162.274,
+      "timed_out": false,
+      "checkpoints": {
+        "150": {
+          "day": 150,
+          "score_total": 215215583,
+          "score_ex_inv": 57900945,
+          "building_book_value": 37826666,
+          "net_coin": 20077219,
+          "inventory_value": 157314638,
+          "buildings_count": 187721,
+          "total_wealth": 215218523,
+          "compute_cost": 0
+        },
+        "200": {
+          "day": 200,
+          "score_total": 385699413,
+          "score_ex_inv": 91177251,
+          "building_book_value": 52970642,
+          "net_coin": 38209549,
+          "inventory_value": 294522162,
+          "buildings_count": 187721,
+          "total_wealth": 385702353,
+          "compute_cost": 0
+        },
+        "300": {
+          "day": 300,
+          "score_total": 726632071,
+          "score_ex_inv": 161004621,
+          "building_book_value": 83255954,
+          "net_coin": 77751607,
+          "inventory_value": 565627450,
+          "buildings_count": 187721,
+          "total_wealth": 726635011,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 1066963019,
+          "score_ex_inv": 200548321,
+          "building_book_value": 83255954,
+          "net_coin": 117295307,
+          "inventory_value": 866414698,
+          "buildings_count": 187721,
+          "total_wealth": 1066965959,
+          "compute_cost": 0
+        }
+      }
+    },
+    "true_horizon_d400": {
+      "day": 400,
+      "score_total": 1066963019,
+      "score_ex_inv": 200548321,
+      "building_book_value": 83255954,
+      "net_coin": 117295307,
+      "inventory_value": 866414698,
+      "buildings_count": 187721,
+      "total_wealth": 1066965959,
+      "compute_cost": 0,
+      "elapsed_s": 160.756,
+      "timed_out": false,
+      "checkpoints": {
+        "200": {
+          "day": 200,
+          "score_total": 385699413,
+          "score_ex_inv": 91177251,
+          "building_book_value": 52970642,
+          "net_coin": 38209549,
+          "inventory_value": 294522162,
+          "buildings_count": 187721,
+          "total_wealth": 385702353,
+          "compute_cost": 0
+        },
+        "400": {
+          "day": 400,
+          "score_total": 1066963019,
+          "score_ex_inv": 200548321,
+          "building_book_value": 83255954,
+          "net_coin": 117295307,
+          "inventory_value": 866414698,
+          "buildings_count": 187721,
+          "total_wealth": 1066965959,
+          "compute_cost": 0
+        }
+      }
+    },
+    "program_deleted_d400": {
+      "day": 400,
+      "score_total": 1061307142,
+      "score_ex_inv": 146163319,
+      "building_book_value": 26460430,
+      "net_coin": 119705829,
+      "inventory_value": 915143823,
+      "buildings_count": 187721,
+      "total_wealth": 1061310082,
+      "compute_cost": 0,
+      "elapsed_s": 52.429,
+      "timed_out": false
+    },
+    "delta_true_vs_deleted": {
+      "score": 5655877,
+      "dB_buildings": 56795524,
+      "dC_coin": -2410522,
+      "dI_inventory": -48729125
+    },
+    "calendar_extension_delta": 0,
+    "calendar_drop_pct": 0.0,
+    "elapsed_sec": 510.82
   }
 }

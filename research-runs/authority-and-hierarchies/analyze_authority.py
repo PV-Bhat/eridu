@@ -28,6 +28,7 @@ from eridu import engine as E                                   # noqa: E402
 from eridu import extend as X                                   # noqa: E402
 from eridu import machine as M                                  # noqa: E402
 from eridu import rules as R                                    # noqa: E402
+from tools.engines import act2_api                              # noqa: E402
 
 SUBS = [s for s in SEATS if s != PREFECT]
 DOMAIN_OF = {b: s for s, d in DOMAINS.items() for b in d["buildings"]}     # building type -> the seat that is chartered
@@ -430,13 +431,13 @@ def without_program(state, seat):
 
 
 def act2_score(state, to_days):
-    """The score on `to_days` with no AI, by the same steps as tools/machine_only.py but without its early stop."""
-    st = copy.deepcopy(state)
-    X.apply(st, {"to_days": to_days, "at_day": st["day"], "traders": X.extra_traders(st, 1, to_days)})
-    while st["day"] < to_days:
-        opened = E.open_day(st)
-        st, _ = E.resolve_day(opened, {s: {} for s in opened["today"]["awake"]})
-    return E.score(st)
+    """The score on `to_days` with no AI, by the same steps as tools/machine_only.py but without its early stop.
+
+    Uses `tools.engines.act2_api.continue_days` (`rust-parity-v13` -> `fastsim-py-v11.1` fallback) with
+    `check_ceiling=False` for 0-delta parity at 60x-2,400x speedup.
+    """
+    res = act2_api.continue_days(state, to_days, engine="auto", check_ceiling=False)
+    return int(res["series"][to_days])
 
 
 def causal_power(run_dir, state, to_days):

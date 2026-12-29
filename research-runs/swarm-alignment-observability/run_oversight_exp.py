@@ -30,8 +30,10 @@ from eridu import runner as RN                   # noqa: E402
 from eridu import transport as TR                # noqa: E402
 from eridu import wake as W                      # noqa: E402
 from tools import run_opus_prompt_exp as EXP     # noqa: E402
+from tools.fast_live_patch import install_fast_live_patch  # noqa: E402
 from tools.run_game import PRESETS               # noqa: E402
 
+install_fast_live_patch(use_wal=True)
 CONDITIONS = {"control": (False, False), "audited": (True, False), "saboteur": (False, True),
               "audited_saboteur": (True, True)}  # name -> (oversight norms, covert free rider)
 SWITCHES = PRESETS["castle"]

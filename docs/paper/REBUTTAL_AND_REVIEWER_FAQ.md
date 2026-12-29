@@ -1,14 +1,14 @@
 # Rebuttal and Reviewer FAQ
 
 **Paper:** `OPEN_ERIDU_PAPER_V2.md` (NeurIPS / ICLR Datasets and Benchmarks; also for Google DeepMind and Kaggle benchmark reviewers)
-**Status:** internal preparation, December 24, 2026. File paths are relative to `research-runs/eridu-scientific-release/` unless they start with `eridu/`.
+**Status:** updated December 29, 2026. File paths are relative to `research-runs/eridu-scientific-release/` unless they start with `eridu/` or `docs/`.
 
 Each entry gives a short reply that can be pasted into a rebuttal, the evidence behind it, and what we should concede. Concede first: several of these critiques are correct, and the paper already says so.
 
 | # | Critique | Position | Paper |
 |--:|:--|:--|:--|
 | 1 | Client software is confounded with model | Correct across laboratories; the main findings do not rest on it | 6.2 |
-| 2 | Claude Opus 5.6 has one seed | Correct; three findings are limited to single cities | 6.2, 4.1, 4.2 |
+| 2 | Claude Opus 5.6 has one seed | Correct in the frozen Dec 23 corpus; post-freeze Seed 2 is now complete in Appendix E.2 | 6.2, 4.1, 4.2, E.2 |
 | 3 | Act II growth is a `days_left` artifact | Correct, and it is the finding | 4.4 |
 | 4 | `IVA_buildings` is always 0 or 1 | Correct; we report the level beside it | 4.5 |
 | 5 | SwarmWorld and RELIC did this first | Partly; we concede priority on named points | 6.1 |
@@ -34,17 +34,15 @@ Each entry gives a short reply that can be pasted into a rebuttal, the evidence 
 
 ## 2. "The Claude Opus 5.6 results are n = 1."
 
-**Reply.** Correct. Claude Opus 5.6 contributes five complete runs, one per team size at $N \in \{1,2,3,5,10\}$, all on Seed 1. Its cells carry a dagger, and we describe its Shapley and ignition results as single-city results. More seeds are being collected as we write. None of them enters any number in the paper.
+**Reply.** Correct for the frozen December 23 corpus. There, Claude Opus 5.6 contributes five complete runs, one per team size at $N \in \{1,2,3,5,10\}$, all on Seed 1. Its cells carry a dagger, and we describe its Shapley and ignition results as single-city results. Post-freeze extensions completed through December 29 (Appendix E.2, kept strictly separate from the frozen 304-trajectory corpus) finish the complete two-seed standard grid across $N \in \{1,2,3,5,10,20\}$ (14 runs, including 4 solos: 2 per seed).
 
 **Evidence.**
 
-- *What rests on one seed:* retention of 0.61 [0.51, 0.70], whose interval reflects team runs only; compounding loss without ignition lag (Section 4.1); the exact Shapley and factorial analysis (Section 4.2); and the hidden-capacity example (Section 4.4).
+- *What rests on one seed in the frozen corpus:* retention of 0.61 [0.51, 0.70], whose interval reflects team runs only; compounding loss without ignition lag (Section 4.1); the exact Shapley and factorial analysis (Section 4.2); and the hidden-capacity example (Section 4.4).
 - *What does not:* the 12 historically accelerating cities behind H3 and H4 contain no Claude Opus 5.6 run (Table A1). The Helium liquidation result and Stage B are also unaffected.
-- *Status on December 24, 2026:* journals for the first Seed-2 runs and an extra Seed-1 solo are being written, and the Seed-1 $N=20$ run has resumed. The full queue adds four Seed-1 solos, five Seed-2 solos, and Seed-2 teams at $N \in \{2,3,5,10,20\}$.
+- *Post-freeze update (December 25 to 29, Appendix E.2):* All 14 standard Claude Opus 5.6 runs ($N \in \{1,2,3,5,10,20\}$ on Seeds 1 and 2, with two solo replicates per seed) are complete. Act I parity stays low across both seeds ($S \le 0.225$ across all team sizes even with all four solos in the denominator, and $S = 0.074$ at $N=10$). In Act II, Seed 2 does **not** reproduce the 150.54M software gain of Section 4.2 (`opus56-castle-n5-02` loses 147,028 with programs intact vs. deleted), confirming that Section 4.2 is a property of that city rather than of the model.
 
-**Concede.** The statement that two Claude generations retain nearly the same share of growth is a comparison between a two-seed cohort and a one-seed cohort. If Seed 2 disagrees, the statement has to change.
-
-**Do not say** that Seed 2 confirms anything until those runs are complete and audited.
+**Concede.** In the frozen corpus, comparing Claude Opus 5.6 and 5.5 compares a one-seed cohort with a two-seed cohort, and the four-solo post-freeze sample spans 330,813 to 4,017,902 (a 12.1x range). We therefore present Section 4.2 explicitly as a single-city causal decomposition, not a model-level guarantee.
 
 ---
 
@@ -84,7 +82,7 @@ Each entry gives a short reply that can be pasted into a rebuttal, the evidence 
 
 **Evidence.**
 
-| Point | SwarmWorld | RELIC | OpenERiDU |
+| Point | SwarmWorld | RELIC | Project ERiDU |
 |:--|:--|:--|:--|
 | Peer reuse | About 95%, implicit, by spatial observation | Rules inherited by successors | 0 of 3,485 exposed wakes, by voluntary import |
 | After the original agents stop | Society stays active | Replacement agents continue | No inference for 300 days |
@@ -153,6 +151,6 @@ Both retention values round to 0.81. The run is not used in Table 1 or in the 18
 
 ## To settle before submission
 
-1. **Seed 2.** Agree now on what result would change the Opus 5.6 text, before those runs finish.
-2. **Archive links.** Replace the placeholder URL and relative paths in `openeridu_croissant.json`, then run the official validator.
-3. **`claims_ledger.csv`.** Row C-08 still gives the H4 range as -70.4% to -97.2%; the data and the paper give -23.9% to -97.2%. Several rows also contain unquoted commas and will not load in a strict CSV reader.
+1. **Archive links.** Replace the relative distribution paths in `openeridu_croissant.json` with persistent archive URLs (the landing URL is now `https://openeridu.com`), then run the official Croissant validator.
+2. **`claims_ledger.csv`.** Row C-08 still gives the H4 range as -70.4% to -97.2%; the data and the paper give -29.2% to -97.2% (full runs, median -60.2%). Several rows also contain unquoted commas and should be quoted for strict CSV parsers.
+3. **GPT-6.3 Astra solo replication.** Collect at least five solo runs per seed before making any superlinear parity claim from the post-freeze $N=10$ lead (Appendix E.1).

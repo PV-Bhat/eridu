@@ -49,8 +49,8 @@ def main() -> None:
     C56.install_quiet_windows_subprocess()
     while True:
         info = poll_once()
-        if info and float(info.get("week_all_pct", 0)) >= 92.0:
-            print("[claude-poller] week_all >= 92%; exiting.", flush=True)
+        if info and float(info.get("week_all_pct", 0)) >= 100.0:
+            print("[claude-poller] week_all >= 100%; exiting.", flush=True)
             return
         time.sleep(300.0)
 

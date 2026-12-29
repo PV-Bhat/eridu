@@ -109,7 +109,7 @@ def run_machine_only(spec: BurnSpec) -> None:
     if mc_out.exists() or not db.exists():
         return
     log(f"Running Act II machine_only --to 400 for {spec.name}...")
-    cmd = [sys.executable, str(ROOT / "tools" / "machine_only.py"), str(run_dir), "--to", "400"]
+    cmd = [sys.executable, str(ROOT / "tools" / "machine_only_fast.py"), str(run_dir), "--to", "400"]
     res = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=240, creationflags=NO_WINDOW)
     if res.returncode == 0:
         log(f"Act II machine_only complete for {spec.name}")

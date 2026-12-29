@@ -1,11 +1,13 @@
 # Headcount Bench by Open ERiDU
 
-A deterministic, judge-free benchmark with two questions:
+A deterministic, judge-free benchmark built on **Project ERiDU** with two questions:
 
 1. Does a model stay productive when it works in a team?
 2. Do the programs it writes keep creating value after its inference stops?
 
 Every score is an integer computed by a frozen settlement engine. The verifier needs a CPU and no model calls.
+
+Related links: [Research Workspace](../README.md) | [Reproducibility Guide](../REPRODUCE.md) | [ERiDU Explorer](https://openeridu.com)
 
 ## Quickstart
 
@@ -70,7 +72,7 @@ from the engine's own wealth function, so a nonzero residual exposes an accounti
 ## Why the comparison is fair
 
 - **One prompt.** Every model gets the same system and user messages over plain HTTP. No vendor CLI adds its own.
-- **One meter.** W_eff counts output plus reasoning over committed days, whether a provider reports reasoning inside or
+- **One meter.** `W_eff` counts output plus reasoning over committed days, whether a provider reports reasoning inside or
   beside the completion. Tokens of aborted tries and attempts without usage are listed apart.
 - **Published rules.** Proxy runs use the frozen `eridu.runner.play`: retries, model pins, stop rules, SQLite journal.
   Before scoring, the engine's audit replays the whole game from the stored replies.

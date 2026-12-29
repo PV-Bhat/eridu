@@ -122,32 +122,17 @@ def decode_policy_only(raw, machines=False):
     return obj
 
 
-def _fast_indexed_history(journal, day):
-    cutoff = day - 4
-    with closing(sqlite3.connect(journal.path)) as db:
-        rows = db.execute(
-            "SELECT record FROM events WHERE round > ? "
-            "AND (instr(record, 'resource_flow') > 0 OR instr(record, 'message_queued') > 0) "
-            "ORDER BY seq",
-            (cutoff,),
-        ).fetchall()
-    out = []
-    for (rec,) in rows:
-        r = json.loads(rec)
-        if r["day"] > cutoff and r["outcome"]["kind"] in ("resource_flow", "message_queued"):
-            out.append(r["outcome"]["data"])
-    return out
-
-
 def install_patches(codex_timeout_sec: int = 600) -> None:
     global _PATCHED
     if _PATCHED:
         return
+    from tools.fast_live_patch import install_fast_live_patch
+
+    install_fast_live_patch(use_wal=True)
     W.manual = render_policy_only_manual
     W._manual_tokens.cache_clear()
     RN.decode = decode_policy_only
     AU.decode = decode_policy_only
-    RN._history = _fast_indexed_history
 
     orig_init = llm.CodexCLI.__init__
 

@@ -308,6 +308,9 @@ def _live_export_loop(run_dir: Path, every: float, stop_event: threading.Event) 
 
 def main() -> None:
     install_quiet_windows_subprocess()
+    from tools.fast_live_patch import install_fast_live_patch
+
+    install_fast_live_patch(use_wal=True)
     ap = argparse.ArgumentParser(description="Canonical castle runner for Claude Opus 5.6 with weekly-delta hard cap.")
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", default=DEFAULT_MODEL)
@@ -331,7 +334,7 @@ def main() -> None:
     if args.preset == "castle" and fp != EXPECTED_CASTLE_FP:
         raise SystemExit(f"CRITICAL: castle fingerprint mismatch! got={fp} expected={EXPECTED_CASTLE_FP}")
 
-    hard_ceiling = min(95.0, args.baseline_week_pct + args.max_week_delta)
+    hard_ceiling = min(100.0, args.baseline_week_pct + args.max_week_delta)
     stop_week_pct = max(args.baseline_week_pct, hard_ceiling - args.safety_margin)
     workers = args.workers if args.workers is not None else min(args.seats, 4)
 

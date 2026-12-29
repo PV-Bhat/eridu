@@ -401,6 +401,9 @@ def main():
         ap.error("--act2-to must be after --days")
 
     C56.install_quiet_windows_subprocess()
+    from tools.fast_live_patch import install_fast_live_patch
+
+    install_fast_live_patch(use_wal=True)
     switches = PRESETS["castle"]
     fingerprint = RN.fingerprint(switches)
     if fingerprint != C56.EXPECTED_CASTLE_FP:

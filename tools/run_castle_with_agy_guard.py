@@ -36,6 +36,9 @@ def main() -> None:
     if forwarded and forwarded[0] == "--":
         forwarded = forwarded[1:]
 
+    from tools.fast_live_patch import install_fast_live_patch
+
+    install_fast_live_patch(use_wal=True)
     deadline_dt = datetime.fromisoformat(args.deadline) if args.deadline else None
     install_agy_timeout(args.agy_timeout)
     install_agy_day_boundary_guard(

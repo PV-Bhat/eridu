@@ -33,6 +33,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import closing
@@ -91,11 +92,23 @@ def log(msg: str) -> None:
     print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}", flush=True)
 
 
-def _atomic_write_json(path: Path, data: dict) -> None:
+def _atomic_write_json(path: Path, data: dict, attempts: int = 6) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=2, sort_keys=True))
+        for i in range(attempts):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if i == attempts - 1:
+                    raise
+                time.sleep(0.02 * 2 ** i)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def run_manifest(name: str) -> dict | None:
@@ -156,12 +169,12 @@ def ensure_post_run(spec: GridSpec, recorded: set[str]) -> dict | None:
         return None
     run_dir = RUNS_DIR / spec.name
 
-    # 1. machine_only.py --to 400
+    # 1. Single fast Act II pass via machine_only_fast.py (native Rust eridu_act2 + FastEngine fallback)
     mo_path = run_dir / "machine_only.json"
     if not mo_path.exists():
-        log(f"[act2] {spec.name}: running tools/machine_only.py --to 400 ({MACHINE_ONLY_TIMEOUT_SEC}s cap)...")
+        log(f"[act2] {spec.name}: running tools/machine_only_fast.py --to 400 ({MACHINE_ONLY_TIMEOUT_SEC}s cap)...")
         proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "tools" / "machine_only.py"), str(run_dir), "--to", "400"],
+            [sys.executable, str(ROOT / "tools" / "machine_only_fast.py"), str(run_dir), "--to", "400"],
             cwd=str(ROOT),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -175,16 +188,17 @@ def ensure_post_run(spec: GridSpec, recorded: set[str]) -> dict | None:
                     log(f"[act2] {line.strip()}")
         except subprocess.TimeoutExpired:
             subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
-            log(f"[act2] {spec.name}: machine_only exceeded {MACHINE_ONLY_TIMEOUT_SEC}s cap.")
+            log(f"[act2] {spec.name}: machine_only_fast exceeded {MACHINE_ONLY_TIMEOUT_SEC}s cap.")
 
-    # 2. FastEngine exact Day-400 replay
+    # Read cached exact Day-400 ex-inv score only if already present (avoid redundant second Act II replay)
     d400_ex_intact = None
-    try:
-        met = extract_run_metrics(run_dir, run_act2=True, to_day=400)
-        a2 = met.get("act2_exact_d400") or {}
-        d400_ex_intact = (a2.get("intact") or {}).get("score_ex_inv")
-    except Exception as exc:
-        log(f"[act2-fast] {spec.name} warning: {exc}")
+    act2_cache = run_dir / "act2_exact_d400.json"
+    if act2_cache.exists():
+        try:
+            a2 = json.loads(act2_cache.read_text(encoding="utf-8"))
+            d400_ex_intact = (a2.get("intact") or {}).get("score_ex_inv")
+        except Exception as exc:
+            log(f"[act2-fast] {spec.name} warning: {exc}")
 
     d400_mo = None
     if mo_path.exists():

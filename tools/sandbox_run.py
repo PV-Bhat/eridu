@@ -121,6 +121,13 @@ def run_sandbox(
     signal.signal(signal.SIGTERM, _handle_stop)
     signal.signal(signal.SIGINT, _handle_stop)
 
+    from tools.fast_live_patch import (
+        close_journal_connections,
+        install_fast_live_patch,
+        reset_caches,
+    )
+
+    install_fast_live_patch(use_wal=True)
     seats = [f"Agent-{i + 1}" for i in range(seats_count)]
     backends = _make_backends(bot_kind, seats, preset)
     sw = {**A.SWITCHES, **PRESETS[preset]}
@@ -182,6 +189,9 @@ def run_sandbox(
                         )
                 if step_delay_ms > 0 and committed < days and not stop_requested:
                     time.sleep(step_delay_ms / 1000.0)
+
+    reset_caches()
+    close_journal_connections(db_path)
 
     if stop_requested and committed < days:
         if committed > 0:

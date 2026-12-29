@@ -37,12 +37,12 @@
   },
   "@type": "sc:Dataset",
   "conformsTo": "http://mlcommons.org/croissant/1.0",
-  "name": "OpenERiDU-HeadcountBench",
-  "alternateName": ["OpenERiDU", "Headcount Bench"],
-  "description": "OpenERiDU is a deterministic multi-agent economy with exact integer accounting, and Headcount Bench is the evaluation protocol built on it. The corpus has 304 complete 100-day trajectories: 264 frontier runs (12 requested model variants, 4 laboratories, team sizes 1, 2, 3, 5, 10, and 20) and 40 paired Stage B compact-model runs (Qwen3.5-9B and SmolSwarm-9B, 10 seeds, team sizes 1 and 4). The two cohorts are never pooled. Of the 264 frontier runs, 199 can be explored as interactive 3D worlds in the OpenERiDU Observatory; they are a subset, not additional data, and are marked by the field in_viewer_199. After Day 100 all inference ends and agent-written policies can be replayed without a model to Day 400 under several horizon conditions. Accounting is checked to zero residual: recomputed scores agree with the engine journal on 264 of 264 frontier runs, and program-added wealth equals the sum of its building, coin, and inventory parts in 52 of 52 audited replay pairs.",
-  "url": "https://openeridu.invalid/ARCHIVE-LINK-TO-BE-INSERTED-AT-SUBMISSION",
+  "name": "Open-ERiDU-Headcount-Bench",
+  "alternateName": ["Open ERiDU", "Project ERiDU", "Headcount Bench"],
+  "description": "Project ERiDU is a deterministic multi-agent economy with exact integer accounting developed under the Open ERiDU research initiative, and Headcount Bench is the evaluation protocol built on it. The frozen December 23, 2026 corpus has 304 complete 100-day trajectories: 264 frontier runs (12 requested model variants, 4 laboratories, team sizes 1, 2, 3, 5, 10, and 20) and 40 paired Stage B compact-model runs (Qwen3.5-9B and SmolSwarm-9B, 10 seeds, team sizes 1 and 4). The two cohorts are never pooled. Of the 264 frontier runs, 199 can be explored as interactive 3D worlds in ERiDU Explorer (https://openeridu.com); they are a subset, not additional data, and are marked by the field in_viewer_199. After Day 100 all inference ends and agent-written policies can be replayed without a model to Day 400 under several horizon conditions. Accounting is checked to zero residual: recomputed scores agree with the engine journal on 264 of 264 frontier runs, and program-added wealth equals the sum of its building, coin, and inventory parts in 52 of 52 audited replay pairs.",
+  "url": "https://openeridu.com",
   "license": "https://opensource.org/licenses/MIT",
-  "version": "11.2.0",
+  "version": "2026.12.23",
   "datePublished": "2026-12-23",
   "inLanguage": "en",
   "isLiveDataset": false,
@@ -60,7 +60,7 @@
     "program synthesis",
     "Shapley value"
   ],
-  "citeAs": "@article{openeridu2026, author = {{Open ERiDU Contributors}}, title = {When the Minds Go Quiet: Horizon-Dependent Collective Scaling and Counterfactual Institutional Persistence in Multi-Agent LLM Economies}, year = {2026}, month = dec, note = {Open ERiDU / Project ERiDU v11.2, MIT License}}",
+  "citeAs": "@article{openeridu2026, author = {{Open ERiDU Contributors}}, title = {When the Minds Go Quiet: Horizon-Dependent Collective Scaling and Counterfactual Institutional Persistence in Multi-Agent LLM Economies}, year = {2026}, month = dec, url = {https://openeridu.com}, note = {Open ERiDU / Project ERiDU Scientific Release of December 23, 2026, MIT License}}",
   "rai:dataCollection": "Frontier trajectories were produced from late November to December 23, 2026 by calling hosted models once per agent wake inside the frozen ERiDU engine. OpenAI models ran through the Codex command-line client, Anthropic models through the Claude command-line client, Google DeepMind models through the agy command-line client, and Thinking Machines models through an OpenAI-compatible HTTP interface. Stage B models were served with vLLM 0.35.0 in unquantized BF16. Every wake, action, policy firing, and state transition is written to a SQLite journal by the engine.",
   "rai:dataCollectionType": "Simulation",
   "rai:dataPreprocessingProtocol": "Derived tables are computed offline from the journals by the scripts in research-runs/eridu-scientific-release, with no inference. Score recomputation matches the engine journal on 264 of 264 frontier runs. Act II replays match 31 of 31 cached intact and 31 of 31 cached program-deleted results to the integer. The split of program-added wealth into building book value, net coin, and inventory holds exactly in 52 of 52 audited pairs, 3 of which reached a wall-clock limit before Day 400. Wakes are committed wake_resolved events, not accepted attempts.",
@@ -77,9 +77,9 @@
       "name": "manifest.json",
       "description": "Frozen inventory of 280 run directories with category, model, framing, team size, seed, and scores.",
       "contentUrl": "../../research-runs/eridu-scientific-release/manifest.json",
-      "contentSize": "255086 B",
+      "contentSize": "255048 B",
       "encodingFormat": "application/json",
-      "sha256": "5e3c0ed1624c23231e879ccd041ead4909b834729c34c7fa7401a48ff72e6bed"
+      "sha256": "bc0d74e667d4cfb21075bfb55800932bc75f93fbc2bb392e21dba91e3f50ec6e"
     },
     {
       "@type": "cr:FileObject",

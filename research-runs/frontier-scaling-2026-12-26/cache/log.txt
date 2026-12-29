@@ -1,0 +1,28 @@
+astra63-castle-solo-01 100 2206591 15s
+astra63-castle-n2-01 100 1880216 9s
+astra63-castle-n3-01 100 1727414 9s
+astra63-castle-n5-01 100 3329902 19s
+astra63-castle-n10-01 100 23407694 291s
+astra63-castle-n20-01 63 1040346 9s
+opus56-castle-solo-01-a 100 4017902 19s
+opus56-castle-solo-02-a 100 2303227 8s
+opus56-castle-n2-01 100 1251807 4s
+opus56-castle-n3-01 100 788942 3s
+opus56-castle-n5-01 100 2197703 8s
+opus56-castle-n5-02 100 978923 3s
+opus56-castle-n10-01 100 1447096 7s
+opus56-castle-n10-02 100 1253903 7s
+opus56-castle-n20-01 100 6182851 32s
+opus56-castle-n20-02 100 3223891 17s
+Traceback (most recent call last):
+  File "C:\Users\astro\Desktop\Eridu-e11\research-runs\frontier-scaling-2026-12-26\extract_runs.py", line 243, in <module>
+    heads()
+    ~~~~~^^
+  File "C:\Users\astro\Desktop\Eridu-e11\research-runs\frontier-scaling-2026-12-26\extract_runs.py", line 94, in heads
+    row = head_row(p.parent)
+  File "C:\Users\astro\Desktop\Eridu-e11\research-runs\frontier-scaling-2026-12-26\extract_runs.py", line 65, in head_row
+    seats = seat_wealth(state)
+  File "C:\Users\astro\Desktop\Eridu-e11\research-runs\frontier-scaling-2026-12-26\extract_runs.py", line 45, in seat_wealth
+    for b in state["buildings"].values():
+             ~~~~~^^^^^^^^^^^^^
+KeyError: 'buildings'

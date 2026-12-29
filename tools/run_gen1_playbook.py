@@ -71,6 +71,9 @@ def probe(backend):
 
 
 def main() -> None:
+    from tools.fast_live_patch import install_fast_live_patch
+
+    install_fast_live_patch(use_wal=True)
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", required=True, help="e.g. gemini-4-neon@medium or oai:deepseek/deepseek-v3.2")

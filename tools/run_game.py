@@ -62,7 +62,13 @@ def main():
     ap.add_argument("--extend", action="store_true",
                     help="continue the finished game at --out to --days days (eridu/extend.py); same model, seats, "
                          "seed and preset, run from the commit that wrote it")
+    ap.add_argument("--fast", action="store_true",
+                    help="enable bit-exact in-process acceleration (tools/fast_live_patch.py; zero edits to eridu/)")
     args = ap.parse_args()
+    if args.fast:
+        from tools.fast_live_patch import install_fast_live_patch
+
+        install_fast_live_patch(use_wal=True)
     if "terra" in args.model and not args.owner_approved.strip():    # the cap is for unapproved Terra tests only
         worst = args.seats * args.days * RN.MAX_ATTEMPTS * RN.MAX_TRIES
         if args.seats > TERRA_CAP["seats"] or args.days > TERRA_CAP["days"] or worst > TERRA_CAP["calls"]:

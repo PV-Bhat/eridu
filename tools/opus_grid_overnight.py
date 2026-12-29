@@ -12,6 +12,7 @@ Usage:
     python tools/hidden_launch.py --wait --log runs/opus_grid_overnight.log -- python tools/opus_grid_overnight.py
     python tools/opus_grid_overnight.py --self-test
     python tools/opus_grid_overnight.py --status
+    python tools/opus_grid_overnight.py --cleanup-usage-dirs [--apply]
 """
 
 from __future__ import annotations
@@ -20,9 +21,12 @@ import argparse
 import ctypes
 import json
 import os
+import re
+import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import closing
@@ -49,10 +53,14 @@ DEFAULT_MAX_UTIL = 0.95
 MAX_CONCURRENT_RUNS = 2
 MAX_TOTAL_WORKERS = 6
 MIN_FREE_RAM_GB = 1.5
-ACTIVE_POLL_SEC = 60.0
+ACTIVE_POLL_SEC = 60.0       # within 10 points of the pause threshold
+NEAR_POLL_SEC = 90.0         # 10-20 points below it
+FAR_POLL_SEC = 180.0         # more than 20 points below it
+STATE_FRESH_MARGIN_SEC = 120.0   # a poll may take up to its 60 s timeout: runners trust the state this much longer
 PAUSED_POLL_SEC = 300.0
 MACHINE_ONLY_TIMEOUT_SEC = 180
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_LEAKED_PROBE_RE = re.compile(r"-eridu-usage-[a-z0-9-]{8}$")
 
 RUNS_DIR = ROOT / "runs"
 QUOTA_STATE_PATH = RUNS_DIR / "opus_quota_state.json"
@@ -132,11 +140,56 @@ def free_ram_gb() -> float:
     return st.ullAvailPhys / (1024 ** 3)
 
 
-def _atomic_write_json(path: Path, data: dict) -> None:
+def cleanup_usage_project_dirs(apply: bool = False, projects: Path | None = None) -> tuple[list[Path], int]:
+    """List (and with apply=True, delete) ~/.claude/projects folders leaked by old random-dir /usage probes."""
+    projects = projects or Path.home() / ".claude" / "projects"
+    found, size = [], 0
+    if not projects.is_dir():
+        return found, size
+    for d in sorted(projects.iterdir()):
+        if not (d.is_dir() and _LEAKED_PROBE_RE.search(d.name)):
+            continue
+        files = [p for p in d.rglob("*") if p.is_file()]
+        if any(p.suffix != ".jsonl" or p.parent != d for p in files):
+            continue
+        found.append(d)
+        size += sum(p.stat().st_size for p in files)
+        if apply:
+            shutil.rmtree(d, ignore_errors=True)
+    return found, size
+
+
+def _atomic_write_json(path: Path, data: dict, attempts: int = 6) -> None:
+    """Write `path` in one step with unique temp file and PermissionError retry backoff (Windows reader safety)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, indent=2, sort_keys=True))
+        for i in range(attempts):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if i == attempts - 1:
+                    raise
+                time.sleep(0.02 * 2 ** i)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def poll_interval(info: dict | None, max_util_pct: float) -> float:
+    """Adaptive `/usage` poll cadence based on headroom below pause threshold."""
+    if not info:
+        return ACTIVE_POLL_SEC
+    used = max(info.get("session_pct") or 0, info.get("week_all_pct") or 0)
+    headroom = max_util_pct - used
+    if headroom > 20:
+        return FAR_POLL_SEC
+    if headroom > 10:
+        return NEAR_POLL_SEC
+    return ACTIVE_POLL_SEC
 
 
 def run_manifest(name: str) -> dict | None:
@@ -189,9 +242,9 @@ def ensure_act2_and_ledger(spec: GridSpec, recorded_names: set[str]) -> dict | N
     run_dir = RUNS_DIR / spec.name
     mo_path = run_dir / "machine_only.json"
     if not mo_path.exists():
-        log(f"[act2] {spec.name}: running tools/machine_only.py --to 400 ({MACHINE_ONLY_TIMEOUT_SEC}s cap)...")
+        log(f"[act2] {spec.name}: running tools/machine_only_fast.py --to 400 ({MACHINE_ONLY_TIMEOUT_SEC}s cap)...")
         proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "tools" / "machine_only.py"), str(run_dir), "--to", "400"],
+            [sys.executable, str(ROOT / "tools" / "machine_only_fast.py"), str(run_dir), "--to", "400"],
             cwd=str(ROOT),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -276,6 +329,7 @@ class ClaudeQuotaMonitor:
             info["paused"] = paused
             info["pause_reason"] = reason
             info["resume_after_ts"] = resume_after
+            info["fresh_for_sec"] = self.next_wait(info) + STATE_FRESH_MARGIN_SEC
             _atomic_write_json(self.state_path, info)
             with self._lock:
                 prev_paused = self._was_paused
@@ -313,7 +367,11 @@ class ClaudeQuotaMonitor:
                         self.state["paused"] = True
                         self.state["pause_reason"] = f"poll failed while near limit (last session={s}%, week={w}%)"
                         self.state["checked_ts"] = time.time()
-                        _atomic_write_json(self.state_path, self.state)
+                        self.state["fresh_for_sec"] = ACTIVE_POLL_SEC + STATE_FRESH_MARGIN_SEC
+                        try:
+                            _atomic_write_json(self.state_path, self.state)
+                        except OSError as write_exc:
+                            log(f"[quota] state write warning: {write_exc}")
             return self.state
 
     def snapshot(self) -> dict | None:
@@ -324,19 +382,19 @@ class ClaudeQuotaMonitor:
         st = self.snapshot()
         return bool(st and st.get("paused"))
 
+    def next_wait(self, st: dict | None) -> float:
+        """Seconds until the next poll: until the reset (at most 5 min) while paused, else by headroom."""
+        if st and st.get("paused"):
+            resume_after = st.get("resume_after_ts")
+            now = time.time()
+            if resume_after and resume_after > now:
+                return min(PAUSED_POLL_SEC, max(15.0, resume_after - now + 2.0))
+            return ACTIVE_POLL_SEC
+        return poll_interval(st, self.max_util_pct)
+
     def _loop(self) -> None:
         while not self.stop_event.is_set():
-            st = self.snapshot()
-            if st and st.get("paused"):
-                resume_after = st.get("resume_after_ts")
-                now = time.time()
-                if resume_after and resume_after > now:
-                    wait = min(PAUSED_POLL_SEC, max(15.0, resume_after - now + 2.0))
-                else:
-                    wait = ACTIVE_POLL_SEC
-            else:
-                wait = ACTIVE_POLL_SEC
-            if self.stop_event.wait(wait):
+            if self.stop_event.wait(self.next_wait(self.snapshot())):
                 break
             self.poll_once()
 
@@ -433,9 +491,18 @@ def main() -> None:
     ap.add_argument("--max-util", type=float, default=DEFAULT_MAX_UTIL, help="Hard pause utilization threshold (default 0.95)")
     ap.add_argument("--max-runs", type=int, default=MAX_CONCURRENT_RUNS)
     ap.add_argument("--max-workers", type=int, default=MAX_TOTAL_WORKERS)
-    ap.add_argument("--self-test", action="store_true", help="Verify /usage parsing, 95% pause logic, and live /usage")
+    ap.add_argument("--self-test", action="store_true", help="Verify /usage parsing, 95%% pause logic, and live /usage")
     ap.add_argument("--status", action="store_true", help="Print current grid completion status and exit")
+    ap.add_argument("--cleanup-usage-dirs", action="store_true",
+                    help="List ~/.claude/projects entries leaked by old /usage probes and exit (dry run; add --apply)")
+    ap.add_argument("--apply", action="store_true", help="With --cleanup-usage-dirs: delete them")
     args = ap.parse_args()
+
+    if args.cleanup_usage_dirs:
+        found, size = cleanup_usage_project_dirs(apply=args.apply)
+        verb = "deleted" if args.apply else "would delete (dry run; add --apply)"
+        print(f"{verb} {len(found)} leaked /usage project folders, {size / 1e6:.1f} MB")
+        return
 
     if args.self_test:
         run_self_test()

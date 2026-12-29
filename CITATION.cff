@@ -1,33 +1,34 @@
 cff-version: 1.2.0
-title: "Open ERiDU (Project ERiDU v11.2): Headcount Bench and 3D Observatory for Multi-Agent Economic Scaling"
-message: "If you use Open ERiDU, Project ERiDU, Headcount Bench, its benchmark corpus, or the 3D Observatory in your research, please cite it using these metadata."
+title: "Open ERiDU: Project ERiDU, ERiDU Explorer, and Headcount Bench"
+message: "If you use Open ERiDU, Project ERiDU, ERiDU Explorer, or Headcount Bench in your research, please cite it using these metadata."
 type: software
-repository-code: "https://github.com/PV-Bhat/Eridu"
-url: "https://pruthvibhat.com/openeridu/"
+repository-code: "https://github.com/PV-Bhat/eridu"
+url: "https://openeridu.com"
 authors:
   - family-names: Bhat
     given-names: Pruthvi
     email: pruthvi.bhat2002@gmail.com
     affiliation: Technical University of Denmark (DTU)
-version: "11.2.0"
-date-released: "2026-12-24"
+version: "13.0.0"
+date-released: "2026-12-29"
 license: MIT
 keywords:
-  - multi-agent systems
+  - Open ERiDU
+  - Project ERiDU
+  - ERiDU Explorer
   - Headcount Bench
+  - multi-agent systems
   - collective scaling
-  - growth-rate retention
+  - swarm alignment
+  - swarm observability
   - institutional persistence
-  - horizon counterfactuals
-  - autonomous economic machines
-  - interactive 3D observatory
 abstract: >-
-  Open ERiDU (Project ERiDU v11.2) is an open multi-agent economic testbed,
-  Headcount Bench prototype, and interactive 3D civilization observatory for
-  measuring horizon-dependent collective scaling (N = 1, 2, 3, 5, 10, 20),
-  growth-rate retention, executable E-10 policy reuse, and zero-inference
-  Act II institutional persistence (Days 101 to 400 under exact accounting
-  and horizon counterfactuals).
+  Open ERiDU is an open research initiative studying collective intelligence,
+  agent swarm scaling, alignment, and observability. Project ERiDU is its
+  deterministic multi-agent economic environment, ERiDU Explorer
+  (https://openeridu.com) is its interactive 3D viewer for recorded worlds,
+  and Headcount Bench is its reproducible scaling benchmark across teams of
+  1 to 20 AI agents (100 active days plus 300 zero-AI continuation days).
 preferred-citation:
   type: article
   title: "When the Minds Go Quiet: Horizon-Dependent Collective Scaling and Counterfactual Institutional Persistence in Multi-Agent LLM Economies"

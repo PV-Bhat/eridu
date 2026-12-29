@@ -103,13 +103,16 @@ def main() -> None:
         finally:
             print(f"Elapsed {round(time.time() - t0)}s (day={C56.committed_day(db_path)})", flush=True)
 
-    # Audit, export, and Act II machine-only continuation (Days 101->400)
+    # Audit, export, and Act II machine-only continuation (Days 101->400, capped at 120s; large cities use FastEngine backfill)
     if C56.committed_day(db_path) >= args.days:
         print("Auditing & exporting...", flush=True)
         print("exported:", O.export(db_path, out / "export"), flush=True)
-        subprocess.run([sys.executable, str(ROOT / "tools" / "machine_only.py"), str(out), "--to", "400"],
-                       cwd=str(ROOT), check=True)
-        print(f"COMPLETE {out.name} (audited, exported, Act II d400 done)", flush=True)
+        try:
+            subprocess.run([sys.executable, str(ROOT / "tools" / "machine_only_fast.py"), str(out), "--to", "400"],
+                           cwd=str(ROOT), check=True, timeout=120)
+            print(f"COMPLETE {out.name} (audited, exported, Act II d400 done via machine_only_fast)", flush=True)
+        except subprocess.TimeoutExpired:
+            print(f"COMPLETE {out.name} (audited & exported; machine_only_fast.py exceeded 120s, deferring Act II to backfill)", flush=True)
 
 
 if __name__ == "__main__":

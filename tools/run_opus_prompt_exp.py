@@ -308,6 +308,9 @@ def render_patched_manual(switches=None) -> str:
 def install_manual_patch() -> None:
     """Monkey-patch `eridu.wake.manual` in-process and clear cached manual token counts."""
     global _PATCHED
+    from tools.fast_live_patch import install_fast_live_patch
+
+    install_fast_live_patch(use_wal=True)
     if not _PATCHED:
         W.manual = render_patched_manual
         W._manual_tokens.cache_clear()

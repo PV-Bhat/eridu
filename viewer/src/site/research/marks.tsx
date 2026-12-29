@@ -22,10 +22,23 @@ export function tagOf(s: SeatDay, lens: LensId): Tag | null {
 }
 
 /** Keeps the marks that do not cover each other, in the order of `wanted`. A mark is about 60 by 22 pixels, below its place. */
-export function apart<T extends { readonly x: number; readonly y: number }>(wanted: readonly T[]): T[] {
+export function apart<T extends { readonly x: number; readonly y: number }>(wanted: readonly T[], dx = 58, dy = 23): T[] {
   const kept: T[] = [];
-  for (const m of wanted) if (kept.every((k) => Math.abs(k.x - m.x) > 58 || Math.abs(k.y - m.y) > 23)) kept.push(m);
+  for (const m of wanted) if (kept.every((k) => Math.abs(k.x - m.x) > dx || Math.abs(k.y - m.y) > dy)) kept.push(m);
   return kept;
+}
+
+/** Half the width of a figure of Economy, and how far it reaches above its column, with some air. */
+const FIGURE = { half: 22, up: 19 };
+
+/** The figures of Economy that fit: the chosen agent first, then the richest, clear of each other and of the landmark names. */
+export function figuresOf<T extends { readonly id: string; readonly x: number; readonly y: number; readonly wealth?: number }>(
+  columns: readonly T[], landmarks: StageAnchors["landmarks"], named: string | null, phone: boolean,
+): T[] {
+  const rank = (c: T) => (c.id === named ? Infinity : (c.wealth ?? 0));
+  const clear = columns.filter((c) => landmarks.every((l) =>
+    c.x + FIGURE.half < l.x || c.x - FIGURE.half > l.x + l.width || c.y < l.y || c.y - FIGURE.up > l.y + l.height));
+  return apart(clear.sort((a, b) => rank(b) - rank(a)), phone ? 54 : 42, phone ? 24 : 18);
 }
 
 export function Marks({ lens, anchors, names, view, named, phone }: {
@@ -43,7 +56,7 @@ export function Marks({ lens, anchors, names, view, named, phone }: {
   return (
     <div class="rv-marks" aria-hidden="true">
       {lens === "score"
-        ? anchors.columns.map((c) => <div key={c.id} style={at(c.x, c.y)}><b class="rv-value">{compact(c.wealth!)}</b></div>)
+        ? figuresOf(anchors.columns, anchors.landmarks, named, phone).map((c) => <div key={c.id} style={at(c.x, c.y)}><b class="rv-value">{compact(c.wealth!)}</b></div>)
         : apart(
             names
               .flatMap((name, i) => {

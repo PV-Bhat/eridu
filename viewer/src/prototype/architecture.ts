@@ -45,7 +45,13 @@ import {
   type Camera,
   type Material,
 } from "three";
-import type { ClassicHighTierKey, ClassicHighTierRegistry } from "./assets/classic-tiers";
+import {
+  createClassicHighTierRegistry,
+  disposeClassicHighTierRegistry,
+  getMaterializedClassicHighTierCount,
+  type ClassicHighTierKey,
+  type ClassicHighTierRegistry,
+} from "./assets/classic-tiers";
 import { BRIDGE_WIDTH_SCALE, bridgeFitsCanal } from "./bridge-section";
 import type { woodlandShade } from "./woodland";
 import { valleySurface } from "./valley-surface";
@@ -66,6 +72,8 @@ import {
   isInRiver,
   obbIntersectsCircle,
   obbsOverlap,
+  overlapsAnyPackedObb,
+  packObbTable,
   riverCenterX,
   riverHalfWidth,
   segmentToOBB,
@@ -3366,6 +3374,7 @@ export interface CityArchitecture {
   /** Dynamically loads the Classic L4–L10 high-tier asset chunk on demand (keeps boot chunk lean). */
   ensureHighTiersReady?(): Promise<void>;
   isHighTiersLoading?(): boolean;
+  getStructuralBuildCount?(): number;
   setOnHighTiersLoaded?(cb: () => void): void;
   setShowAgentPawns(show: boolean): void;
   setTradeProducerGood(good: TradeProducerGood): void;
@@ -3709,34 +3718,18 @@ export function createCityArchitecture(
   const pools = new Map<string, AssetPool>();
   const clickablePools: AssetPool[] = [];
   let activeBuildingQuality: BuildingQuality | undefined;
-  let classicHighTiers: ClassicHighTierRegistry | null = null;
-  let classicHighTierMod: typeof import("./assets/classic-tiers") | null = null;
-  let classicHighTiersPromise: Promise<void> | null = null;
+  // GL-1: `classic-tiers` is a 4.5 KB lazy-Proxy registry whose individual bundles still compile strictly on demand.
+  // Initializing it synchronously eliminates the 536-988ms fallback->high-tier double architecture rebuild on opening frames.
+  let classicHighTiers: ClassicHighTierRegistry | null = createClassicHighTierRegistry();
   let classicHighTiersLoading = false;
   let onHighTiersLoadedCb: (() => void) | null = null;
+  let structuralBuildCount = 0;
   const ensureClassicHighTiersLoaded = (): Promise<void> => {
-    if (classicHighTiers) return Promise.resolve();
-    if (classicHighTiersPromise) return classicHighTiersPromise;
-    classicHighTiersLoading = true;
-    classicHighTiersPromise = import("./assets/classic-tiers")
-      .then((mod) => {
-        classicHighTierMod = mod;
-        classicHighTiers = mod.createClassicHighTierRegistry();
-        classicHighTiersLoading = false;
-        lastStructureKey = "";
-        if (cachedGraph && cachedFrame) {
-          rebuild(cachedGraph, cachedFrame, activeView, cachedMetric);
-          if (stageHideDecorActive) {
-            setStageVisibility(true, stageLastU);
-          }
-        }
-        onHighTiersLoadedCb?.();
-      })
-      .catch(() => {
-        classicHighTiersLoading = false;
-        classicHighTiersPromise = null;
-      });
-    return classicHighTiersPromise;
+    if (!classicHighTiers) {
+      classicHighTiers = createClassicHighTierRegistry();
+      onHighTiersLoadedCb?.();
+    }
+    return Promise.resolve();
   };
   const buildingMorphGroup = new Group();
   buildingMorphGroup.name = "ClassicBuildingMorphGroup";
@@ -6779,6 +6772,7 @@ export function createCityArchitecture(
       return false;
     }
     lastStructureKey = structKey;
+    structuralBuildCount++;
     economicAnchorsDirty = true;
     roadFootprintsDirty = true;
     quayWallMesh.visible = true;
@@ -12197,6 +12191,11 @@ export function createCityArchitecture(
         const cForum = graph.castleForum;
         let totalInfillPlaced = 0;
         const MAX_PERIMETER_INFILL = effCityTier >= 7 ? 140 : 88;
+        let packedPlacedCount = placedBuildingOBBs.length;
+        let packedPlacedOBBs = new Float32Array(Math.max(256, packedPlacedCount + MAX_PERIMETER_INFILL) * 8);
+        if (packedPlacedCount > 0) {
+          packedPlacedOBBs.set(packObbTable(placedBuildingOBBs.map((e) => e.obb)));
+        }
 
         for (let bi = 0; bi < blockOrder.length && totalInfillPlaced < MAX_PERIMETER_INFILL; bi++) {
           const b = blockOrder[bi]!;
@@ -12253,20 +12252,21 @@ export function createCityArchitecture(
             if (hitsAnyRoad(ix, iz, iry, hw, hd, ROAD_CLEAR_PAD + 0.15)) continue;
             const candOBB: OBB2D = { x: ix, z: iz, yaw: iry, halfW: hw, halfD: hd };
             const candR = Math.hypot(hw, hd);
-            let overlaps = false;
-            for (let pi = 0; pi < placedBuildingOBBs.length; pi++) {
-              const existing = placedBuildingOBBs[pi]!;
-              const maxR = candR + existing.r + 0.42;
-              const dx = ix - existing.obb.x;
-              const dz = iz - existing.obb.z;
-              if (dx * dx + dz * dz > maxR * maxR) continue;
-              if (obbsOverlap(candOBB, existing.obb, 0.42)) {
-                overlaps = true;
-                break;
-              }
-            }
-            if (overlaps) continue;
+            if (overlapsAnyPackedObb(ix, iz, iry, hw, hd, 0.42, packedPlacedOBBs, packedPlacedCount)) continue;
             placedBuildingOBBs.push({ obb: candOBB, r: candR });
+            if ((packedPlacedCount + 1) * 8 > packedPlacedOBBs.length) {
+              const grown = new Float32Array(packedPlacedOBBs.length * 2);
+              grown.set(packedPlacedOBBs);
+              packedPlacedOBBs = grown;
+            }
+            const pb = packedPlacedCount++ * 8;
+            packedPlacedOBBs[pb] = ix;
+            packedPlacedOBBs[pb + 1] = iz;
+            packedPlacedOBBs[pb + 2] = Math.cos(iry);
+            packedPlacedOBBs[pb + 3] = Math.sin(iry);
+            packedPlacedOBBs[pb + 4] = hw;
+            packedPlacedOBBs[pb + 5] = hd;
+            packedPlacedOBBs[pb + 6] = candR;
             infillByVariant[variant]!.push({ x: ix, z: iz, ry: iry, sx, sy, sz, variant });
             totalInfillPlaced++;
           }
@@ -13732,8 +13732,8 @@ export function createCityArchitecture(
     styledEconomicAnchors.length = 0;
     steampunkSteamAnchors.length = 0;
     (styledMeshCache as ReturnType<typeof CreateStyledMeshCacheFn> | null)?.dispose();
-    if (classicHighTiers && classicHighTierMod) {
-      classicHighTierMod.disposeClassicHighTierRegistry(classicHighTiers);
+    if (classicHighTiers) {
+      disposeClassicHighTierRegistry(classicHighTiers);
       classicHighTiers = null;
     }
     machineGlowGeo.dispose();
@@ -14066,16 +14066,16 @@ export function createCityArchitecture(
     },
     ensureHighTiersReady: ensureClassicHighTiersLoaded,
     isHighTiersLoading: () => classicHighTiersLoading,
+    getStructuralBuildCount: () => structuralBuildCount,
     setOnHighTiersLoaded: (cb: () => void) => {
       onHighTiersLoadedCb = cb;
     },
     getMaterializedPoolStats: () => ({
       materializedPools: pools.size,
       registeredSpecs: poolSpecs.size,
-      materializedHighTiers:
-        classicHighTiers && classicHighTierMod
-          ? classicHighTierMod.getMaterializedClassicHighTierCount(classicHighTiers)
-          : 0,
+      materializedHighTiers: classicHighTiers
+        ? getMaterializedClassicHighTierCount(classicHighTiers)
+        : 0,
     }),
     animate,
     getInstanceCount,

@@ -161,10 +161,10 @@
   padding: 6px 12px;
   background: rgba(17, 13, 11, 0.78);
   border: 1px solid rgba(224, 116, 64, 0.36);
-  border-radius: 99px;
+  border-radius: var(--radius-sm, 3px);
   backdrop-filter: var(--backdrop-subtle);
   color: #cbd5e1;
-  font: 500 11px/1 var(--obs-sans);
+  font: 500 11px/1 var(--font-sans);
   cursor: pointer;
   opacity: 0.92;
   transition: opacity 480ms ease, border-color 160ms ease, background 160ms ease;
@@ -1951,8 +1951,8 @@
 .obs-race-top b { color: #fff; }
 .obs-race-top small { color: var(--obs-muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .obs-race-val { margin-left: auto; font: 700 11px var(--obs-sans); color: #fde68a; font-variant-numeric: tabular-nums; }
-.obs-race-bar { height: 6px; border-radius: 99px; background: rgba(226, 186, 144, 0.14); overflow: hidden; }
-.obs-race-bar i { display: block; height: 100%; border-radius: 99px; }
+.obs-race-bar { height: 6px; border-radius: 2px; background: rgba(226, 186, 144, 0.14); overflow: hidden; }
+.obs-race-bar i { display: block; height: 100%; border-radius: 2px; }
 
 .obs-donut-wrap { display: flex; align-items: center; gap: 12px; }
 .obs-donut { flex: none; }
@@ -2171,7 +2171,7 @@
   color: #cbd5e1;
   font: 600 10px var(--obs-sans);
 }
-.obs-spec-chip.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 9.5px; color: #93c5fd; }
+.obs-spec-chip.mono { font-family: var(--font-mono); font-size: 9.5px; font-variant-numeric: tabular-nums; color: #93c5fd; }
 .obs-spec-chip.pin-verified {
   background: rgba(200, 90, 50, 0.16);
   border-color: rgba(223, 110, 69, 0.45);
@@ -2535,7 +2535,7 @@
   background: rgba(226, 186, 144, 0.14);
   overflow: hidden;
 }
-.tb-track i { display: block; height: 100%; border-radius: 99px; }
+.tb-track i { display: block; height: 100%; border-radius: 2px; }
 .tb-val { text-align: right; color: #fff; font-variant-numeric: tabular-nums; }
 
 /* Economy Leaderboard All-20 Compact + Gini Pill + Afterlife Label */
@@ -2708,7 +2708,7 @@
   background: rgba(226, 186, 144, 0.14);
   overflow: hidden;
 }
-.arch-log-bar i { display: block; height: 100%; border-radius: 99px; }
+.arch-log-bar i { display: block; height: 100%; border-radius: 2px; }
 .arch-reg-cell { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .arch-d400 { color: #f8fafc; font-variant-numeric: tabular-nums; }
 .obs-regime-badge {
@@ -2894,9 +2894,9 @@
   gap: 10px;
   color: #f1f5f9;
 }
-.obs-error-card h3 { margin: 0; font: 800 15px var(--obs-sans); color: #fda4af; }
+.obs-error-card h3 { margin: 0; font: 500 18px/1.2 var(--font-serif); color: #fda4af; }
 .obs-error-card p { margin: 0; font-size: 12px; line-height: 1.45; color: #cbd5e1; }
-.obs-error-card code { color: #fde68a; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.obs-error-card code { color: #fde68a; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .obs-error-actions { display: flex; gap: 8px; margin-top: 4px; }
 .obs-error-actions button {
   padding: 7px 14px;

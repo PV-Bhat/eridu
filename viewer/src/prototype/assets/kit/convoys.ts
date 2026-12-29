@@ -9,18 +9,25 @@ type Section = [x: number, y: number, z: number, width: number, depth?: number];
 export class Sculpture extends Masonry {
   private readonly smooth = new Map<Point, number[]>();
   private readonly limbs: number[] = [];
+  private readonly limbPivots: number[] = [];
 
-  bindLimb(joint = 0) {
+  bindLimb(joint = 0, upperZ = 0, lowerZ = 0) {
     const count = this.positions.length / 3;
-    while (this.limbs.length < count) this.limbs.push(joint);
+    while (this.limbs.length < count) {
+      this.limbs.push(joint);
+      this.limbPivots.push(upperZ, lowerZ);
+    }
   }
 
-  /** Split leg vertices into upper (hip/shoulder) and lower (knee/hock/hoof) joints for articulated gait. */
-  bindDraftLeg(upper: number, lower: number, hingeY: number) {
+  /** Split leg vertices into upper (hip/shoulder) and lower (knee/hock/hoof) joints for articulated gait,
+   *  storing the exact anatomical `(upperZ, lowerZ)` pivot coordinates so draft animals at any Z offset
+   *  rotate around their own shoulder/hip and knee/hock rather than the cart origin `z = 0`. */
+  bindDraftLeg(upper: number, lower: number, hingeY: number, upperZ: number, lowerZ: number) {
     const count = this.positions.length / 3;
     while (this.limbs.length < count) {
       const y = this.positions[3 * this.limbs.length + 1]!;
       this.limbs.push(y > hingeY ? upper : lower);
+      this.limbPivots.push(upperZ, lowerZ);
     }
   }
 
@@ -102,6 +109,7 @@ export class Sculpture extends Masonry {
       for (const i of ids) normal.setXYZ(i, sum.x, sum.y, sum.z);
     }
     g.setAttribute("limb", new BufferAttribute(new Float32Array(this.limbs), 1));
+    g.setAttribute("limbPivot", new BufferAttribute(new Float32Array(this.limbPivots), 2));
     g.computeBoundingBox();
     g.computeBoundingSphere();
     return g;
@@ -235,7 +243,7 @@ function ox(b: Sculpture, x: number, z: number, coat: number) {
       const upper = s * (end > 0 ? 11 : 13);
       b.bindLimb(0);
       b.oxLeg(u,v,lead,coat);
-      b.bindDraftLeg(upper, upper + s, .34);
+      b.bindDraftLeg(upper, upper + s, .34, v, v + lead * .5);
     }
     b.horn(x,z,s);
     const facet = (a: Point, c: Point, d: Point, color: number) =>
@@ -277,13 +285,14 @@ function bayHorse(b: Sculpture, metal: Sculpture, x: number, z: number, coat: nu
     for (const end of sides) {
       const v = z + end*.414, lead = end*s*.097*(x < 0 ? 1 : -1);
       const hock = v + lead*.53 + (end > 0 ? .032 : -.082);
+      const shoulderZ = v - end*.061;
       const leg: Section[] = [[u,0,v+lead+.039,.062,.087], [u,.102,v+lead,.041,.049]];
       if (!compact) leg.push([u,.166,v+lead-.018,.048,.054]);
-      leg.push([u,.474,hock,.041,.052], [u,1.008,v-end*.061,.112,.148]);
+      leg.push([u,.474,hock,.041,.052], [u,1.008,shoulderZ,.112,.148]);
       const upper = s * (end > 0 ? 5 : 7);
       b.bindLimb(0);
       b.loft(compact ? 3 : 4, leg, compact ? [hoof,darkBay,coat] : [hoof,darkBay,darkBay,coat]);
-      b.bindDraftLeg(upper, upper + s, .45);
+      b.bindDraftLeg(upper, upper + s, .45, shoulderZ, hock);
     }
     b.rod([x+s*.066,1.671,z+.64], [x+s*.105,1.864,z+.61], .047,0,coat,compact ? 3 : 5);
     const eye: Point = [x+s*.137,1.618,z+.716];

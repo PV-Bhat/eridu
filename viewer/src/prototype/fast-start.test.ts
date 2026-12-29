@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BenchRegistry } from "../bench/registry";
+import { lookupOpeningPacket, resolveFastEntry } from "../fast-entry";
+import { FLAGSHIP_FINDINGS } from "./research/findings-catalog";
 import { MONUMENT_TIERS, monumentCount } from "./monument-tiers";
 import {
   FAST_START_PACKS,
@@ -14,7 +16,10 @@ import type { ResearchDayFrame, RunOption } from "./types";
 
 // The project has no Node types, so this names the one call that the test makes.
 const { getBuiltinModule } = (globalThis as unknown as { process: { getBuiltinModule: (id: string) => unknown } }).process;
-const fs = getBuiltinModule("node:fs") as { readFileSync(file: string, encoding: "utf8"): string };
+const fs = getBuiltinModule("node:fs") as {
+  readFileSync(file: string, encoding: "utf8"): string;
+  existsSync(file: string): boolean;
+};
 const viewer = `${(import.meta as unknown as { dirname: string }).dirname}/../..`;
 const registry = JSON.parse(fs.readFileSync(`${viewer}/public/corpus/bench-registry.json`, "utf8")) as BenchRegistry;
 
@@ -36,6 +41,29 @@ describe("the packs that open before the catalog", () => {
   it("include the run that Explore opens by default", () => {
     const runs = Object.keys(FAST_START_PACKS).map((name) => ({ id: `runs/${name}/export`, name, kind: "real", days: 100 }) as RunOption);
     expect(FAST_START_PACKS).toHaveProperty(resolveAutoRunId(runs).replace(/^runs\/|\/export$/g, ""));
+  });
+
+  it("ship exact-day EntryPacketV1 files for all 7 featured Research findings", () => {
+    expect(FLAGSHIP_FINDINGS).toHaveLength(7);
+    for (const f of FLAGSHIP_FINDINGS) {
+      const def = lookupOpeningPacket(f.runId, f.day);
+      expect(def, `${f.id} (${f.runId} d${f.day})`).toBeTruthy();
+      expect(fs.existsSync(`${viewer}/public${def!.packetUrl}`), def!.packetUrl).toBe(true);
+    }
+  });
+
+  it("resolveFastEntry matches eligible direct worlds and excludes research/watch/non-baked days", () => {
+    expect(resolveFastEntry("?run=astra63-castle-n20-01&day=100")).toMatchObject({
+      sourceId: "runs/astra63-castle-n20-01/export",
+      day: 100,
+      packetUrl: "/runs/opening/astra63-castle-n20-01/day-100.json",
+    });
+    expect(resolveFastEntry("?run=astra63-castle-n20-01&day=50")).toBeNull();
+    expect(resolveFastEntry("?mode=research")).toBeNull();
+    expect(resolveFastEntry("?ep=1")).toBeNull();
+    expect(resolveFastEntry("?game=live1")).toBeNull();
+    expect(resolveFastEntry("?gallery=1")).toBeNull();
+    expect(resolveFastEntry("?classic=1")).toBeNull();
   });
 });
 

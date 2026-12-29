@@ -40,6 +40,10 @@ const LENS_ICONS: Readonly<Record<LensId, string>> = {
   score: "M4 17v-5M10 17V8M16 17V3",
 };
 
+export function SunMark({ small = false }: { small?: boolean }) {
+  return <span class={small ? "rv-sun-mark is-sm" : "rv-sun-mark"} aria-hidden="true" />;
+}
+
 /**
  * The view settings on a wide screen: a strip of icons behind a thin gold line, which unfolds into the full panel.
  * The strip keeps the same column, so the city never changes size. The panel opens over the edge of the city.
@@ -59,7 +63,12 @@ export function Rail({ open, setOpen, children }: { open: boolean; setOpen: (ope
     >
       <div class="rv-rail-in">
         <header>
-          {open && <h2>View</h2>}
+          {open && (
+            <span class="rv-rail-title">
+              <SunMark small />
+              <h2>View settings</h2>
+            </span>
+          )}
           <button type="button" ref={toggle} class="rv-rail-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
             <Icon name={open ? "fold" : "unfold"} />
             <span>{open ? "Fold the view settings" : "View settings"}</span>
@@ -161,7 +170,7 @@ const setting = (run: BenchRun): string =>
 
 const Kind = ({ pilot }: { pilot: boolean }) => <em class="rv-kind" data-pilot={pilot}>{pilot ? "Pilot" : "Corpus"}</em>;
 
-export function Findings({ active, runs, open, close, compare, loading = null, children }: {
+export function Findings({ active, runs, open, close, compare, loading = null, onBackToHub, children }: {
   active: ViewState;
   runs: readonly BenchRun[] | null;
   open: (f: FlagshipFinding) => void;
@@ -170,22 +179,37 @@ export function Findings({ active, runs, open, close, compare, loading = null, c
   compare: (runId: string) => void;
   /** The name of a run on its way while an older city is still on the screen, or null. */
   loading?: string | null;
+  /** Returns to ERiDU Explorer Hub when mounted inside `/explore?mode=research`. */
+  onBackToHub?: () => void;
   /** The button that folds the panel away. */
   children?: ComponentChildren;
 }) {
   const f = findingById(active.finding);
+  const masthead = (
+    <div class="rv-masthead">
+      {onBackToHub && (
+        <button type="button" class="rv-hub-back" onClick={onBackToHub} aria-label="Back to Explorer Hub" title="Back to Explorer Hub">
+          <Icon name="left" size={14} />
+          <span>Hub</span>
+        </button>
+      )}
+      <SunMark small />
+      <span class="rv-eyebrow">{onBackToHub ? "Research" : "Open ERiDU · Research"}</span>
+      {children}
+    </div>
+  );
   if (!f) {
     return (
       <section class="rv-findings">
+        {masthead}
         <header>
           <h1>Seven findings</h1>
-          {children}
         </header>
         <ol>
           {FLAGSHIP_FINDINGS.map((item) => (
             <li key={item.id}>
               <button type="button" onClick={() => open(item)}>
-                <span>{item.number}</span>
+                <span>{String(item.number).padStart(2, "0")}</span>
                 <b>{item.claim}</b>
                 {item.pilot && <Kind pilot />}
               </button>
@@ -202,12 +226,12 @@ export function Findings({ active, runs, open, close, compare, loading = null, c
   const other = otherId ? runs?.find((r) => r.id === otherId) : undefined;
   return (
     <section class="rv-findings">
+      {masthead}
       <header>
         <button type="button" class="rv-all" onClick={close}>All findings</button>
         <button type="button" class="rv-square" aria-label="Previous finding" onClick={() => turn(-1)}><Icon name="left" /></button>
-        <span class="rv-count">{f.number} of {FLAGSHIP_FINDINGS.length}</span>
+        <span class="rv-count">{f.number} / {FLAGSHIP_FINDINGS.length}</span>
         <button type="button" class="rv-square" aria-label="Next finding" onClick={() => turn(1)}><Icon name="right" /></button>
-        {children}
       </header>
       <article key={f.id} aria-busy={loading !== null}>
         <h1>{f.claim}</h1>
@@ -294,7 +318,7 @@ export function Evidence({ shown, run, slice, view, seat, building, clear, stale
   return (
     <section class="rv-evidence" aria-label="Figures for the city on the screen" aria-busy={stale} data-stale={stale}>
       <header>
-        <h2>Day {shown.day}</h2>
+        <h2><SunMark small />Day {shown.day}</h2>
         <p>{run ? `${run.model}, ${runLabel(run)}` : shown.runId}</p>
         <a href={screenHref("data")}>Data</a>
       </header>

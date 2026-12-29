@@ -349,5 +349,6 @@ export function Waiting({ failed, retry }: { failed: boolean; retry: () => void 
 export const linePath = (points: readonly (readonly [number, number])[]) =>
   points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
 
+/** Opens the 3D city of a run in ERiDU Explorer. `/research` is the editorial page and reads no run. */
 export const researchHref = (run: BenchRun, lens = "score", day = run.days) =>
-  `${screenHref("research")}?run=${run.id}&day=${day}&lens=${lens}`;
+  `${screenHref("explore")}?run=${run.id}&day=${day}&lens=${lens}`;

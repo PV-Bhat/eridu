@@ -27,12 +27,21 @@ import {
   resolveParty,
   type Party,
 } from "../kit";
-import { peekLive3DPortrait, renderGoodPortrait, renderLive3DPortrait, scheduleLive3DPortraitPrewarm } from "../live-3d-portrait";
 import "./shipment.css";
 
-// Explore loads this module when it starts. The portraits of every walker, cart and ship then render in the quiet
-// moments that follow, so the first click on one shows its picture at once. Without WebGL this does nothing.
-scheduleLive3DPortraitPrewarm();
+type LivePortraitMod = typeof import("../live-3d-portrait");
+let portraitModCache: LivePortraitMod | null = null;
+let portraitModPromise: Promise<LivePortraitMod> | null = null;
+function loadPortraitMod(): Promise<LivePortraitMod> {
+  if (portraitModCache) return Promise.resolve(portraitModCache);
+  if (!portraitModPromise) {
+    portraitModPromise = import("../live-3d-portrait").then((m) => {
+      portraitModCache = m;
+      return m;
+    });
+  }
+  return portraitModPromise;
+}
 
 export type ShipmentRecord = {
   id: string;
@@ -234,24 +243,36 @@ function PartyBadge({ party }: { party: Party }) {
  * A portrait that is already rendered shows on the first frame of the card. Otherwise the card paints first and the
  * portrait follows within a frame or two: the idle wait is capped, because a playing city is never idle.
  */
-function useIdlePortrait(compute: () => string | null, deps: readonly unknown[], peek?: () => string | null | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(() => peek?.() ?? null);
+function useIdlePortrait(
+  compute: (m: LivePortraitMod) => string | null,
+  deps: readonly unknown[],
+  peek?: (m: LivePortraitMod) => string | null | undefined,
+): string | null {
+  const [url, setUrl] = useState<string | null>(() => (portraitModCache && peek ? peek(portraitModCache) ?? null : null));
   useEffect(() => {
-    const ready = peek?.();
-    if (ready !== undefined) {
-      setUrl(ready);
-      return;
+    if (portraitModCache && peek) {
+      const ready = peek(portraitModCache);
+      if (ready !== undefined) {
+        setUrl(ready);
+        return;
+      }
     }
     // Never the picture of the previous role while this one renders.
     setUrl(null);
     let alive = true;
     const run = () => {
-      if (!alive) return;
-      try {
-        setUrl(compute());
-      } catch {
-        setUrl(null);
-      }
+      void loadPortraitMod()
+        .then((m) => {
+          if (!alive) return;
+          try {
+            setUrl(compute(m));
+          } catch {
+            setUrl(null);
+          }
+        })
+        .catch(() => {
+          if (alive) setUrl(null);
+        });
     };
     const w = typeof window !== "undefined" ? (window as unknown as { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void }) : null;
     if (w?.requestIdleCallback) {
@@ -294,11 +315,11 @@ export function ShipmentInspector({
   onLocateDestination,
   onClose,
 }: ShipmentInspectorProps) {
-  const goodPortrait = useIdlePortrait(() => renderGoodPortrait(record.good), [record.good]);
+  const goodPortrait = useIdlePortrait((m) => m.renderGoodPortrait(record.good), [record.good]);
   const vehiclePortrait = useIdlePortrait(
-    () => renderLive3DPortrait(record.vehicle.portraitKey),
+    (m) => m.renderLive3DPortrait(record.vehicle.portraitKey),
     [record.vehicle.portraitKey],
-    () => peekLive3DPortrait(record.vehicle.portraitKey),
+    (m) => m.peekLive3DPortrait(record.vehicle.portraitKey),
   );
   const [following, setFollowing] = useState(false);
   const [followNote, setFollowNote] = useState("");
@@ -593,7 +614,7 @@ function AmbientEntityInspector({
   }, [entity.id]);
 
   const dlg = resolveLivingDialogue(entity, frame, variantOffset);
-  const portrait = useIdlePortrait(() => renderLive3DPortrait(entity.role), [entity.role], () => peekLive3DPortrait(entity.role));
+  const portrait = useIdlePortrait((m) => m.renderLive3DPortrait(entity.role), [entity.role], (m) => m.peekLive3DPortrait(entity.role));
   const isShip = entity.kind === "ship";
   const displayName = dlg.citizenName ? dlg.citizenName : dlg.title;
   const subtitle = formatNpcSubtitle(entity, dlg.roleBadge);

@@ -2507,7 +2507,7 @@
   background: #181310;
   border: 1px solid rgba(226, 186, 144, 0.28);
   border-top: 2px solid rgba(224, 116, 64, 0.72);
-  border-radius: 10px;
+  border-radius: var(--radius-lg, 6px);
   box-shadow: 0 28px 72px rgba(0, 0, 0, 0.72);
   overflow: hidden;
 }
@@ -2537,8 +2537,8 @@
 .obs-archive-title-row { display: flex; align-items: center; gap: 8px; }
 .obs-archive-title-row h2 {
   margin: 0;
-  font: 800 14.5px var(--obs-sans);
-  letter-spacing: 0.09em;
+  font: 500 18px/1.15 var(--font-serif);
+  letter-spacing: -0.015em;
   color: #f8fafc;
 }
 .obs-archive-title-col small {
@@ -2614,7 +2614,7 @@
 .rc-logo-medallion {
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: var(--radius-md, 4px);
   background: rgba(9, 14, 23, 0.88);
   border: 1px solid color-mix(in srgb, var(--lab-accent, #94a3b8) 42%, rgba(226, 186, 144, 0.2));
   display: inline-grid;
@@ -2689,14 +2689,14 @@
 }
 .rc-score-bar {
   height: 4px;
-  border-radius: 99px;
+  border-radius: 2px;
   background: rgba(226, 186, 144, 0.14);
   overflow: hidden;
 }
 .rc-score-bar i {
   display: block;
   height: 100%;
-  border-radius: 99px;
+  border-radius: 2px;
 }
 .rc-foot {
   display: flex;
@@ -2707,7 +2707,8 @@
   border-top: 1px solid rgba(226, 186, 144, 0.12);
 }
 .rc-id {
-  font: 500 10px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font: 500 10px/1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: #64748b;
   overflow: hidden;
   text-overflow: ellipsis;

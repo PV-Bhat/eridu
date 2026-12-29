@@ -138,7 +138,7 @@ export interface HomeFraming {
 export const HOME_FRAMING: Readonly<Record<HomeShotId, HomeFraming>> = {
   // A golden-hour diagonal over the whole showcase and every monument, low enough for them to stand against the sky,
   // with air around the edge where they stand. The curtain sweeps here.
-  intro: { focus: "city", at: 0.5, yaw: 16, pitch: 30, zoom: 1.06 },
+  intro: { focus: "city", at: 0.5, yaw: 16, pitch: 36, zoom: 1.06 },
   // Lower, so the columns of the score stand up against the sky.
   parity: { focus: "city", at: 0.5, yaw: 34, pitch: 26, zoom: 0.98 },
   // A low skyline across the richest districts of the Opus city.
@@ -193,7 +193,7 @@ export interface CameraPoint {
 
 /** The points of the curve: how the walk opens, then the pose of each slide. */
 const POINTS: readonly (CameraPoint & { readonly s: number })[] = [
-  { s: 0, yaw: 7, pitch: 32, zoom: 1.1 },
+  { s: 0, yaw: 7, pitch: 49, zoom: 1.14 },
   ...HOME_SHOT_ORDER.map((id) => ({ ...HOME_FRAMING[id], s: walkAt(id, HOME_FRAMING[id].at) })),
 ];
 

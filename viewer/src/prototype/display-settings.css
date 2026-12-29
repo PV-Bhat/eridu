@@ -9,7 +9,6 @@
   background-color:var(--surface-elevated);
   background-image:var(--atlas-grain);
   border:1px solid var(--border-strong);
-  border-top:2px solid var(--dawn-orange);
   border-radius:var(--radius-md);
   box-shadow:var(--shadow-lg);
   font:400 12px/1.45 var(--font-sans, Inter, sans-serif);
@@ -97,8 +96,10 @@
   background:var(--muted);
 }
 .display-settings .display-body .display-choices button[aria-pressed=true] {
-  background:var(--primary);
-  color:var(--primary-foreground);
+  background:var(--surface);
+  color:var(--foreground);
+  border-color:var(--border-strong);
+  font-weight:600;
 }
 .display-settings .display-choices button:hover:not([aria-pressed=true]) {background:var(--surface);color:var(--foreground);}
 .display-settings .display-row {display:flex; min-height:36px; align-items:center; justify-content:space-between; gap:8px;cursor:pointer;}

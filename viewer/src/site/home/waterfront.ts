@@ -27,8 +27,8 @@ const TALL = HARBOR.top + HARBOR.bottom;
 const HARBOR_WAIT_MS = 350;
 const CITY_FADE_MS = 220;
 /** While the live 3D city is on the screen: the share of the pixel density, and the frames a second, of sky and water. */
-const BUSY_SCALE = 0.7;
-const BUSY_FPS = 20;
+const BUSY_SCALE = 0.66;
+const BUSY_FPS = 30;
 /** The sky photo: its horizon and its sun, as shares of its height and width (see `build-golden-sky.py`). */
 const PHOTO = { ratio: 16 / 9, horizon: 0.864, sun: 0.575 };
 
@@ -49,6 +49,7 @@ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*noise(p);p=p*2.03+17.1;a*=.5;}return s;}
 float fbm3(vec2 p){float s=0.,a=.5;for(int i=0;i<3;i++){s+=a*noise(p);p=p*2.03+17.1;a*=.5;}return s*1.143;}
+float warp(vec2 p){return (2.*noise(p)+noise(p*2.03+17.1))/3.;}
 float inside(vec2 u){return step(0.,u.x)*step(u.x,1.)*step(0.,u.y)*step(u.y,1.);}
 vec3 photo(vec2 u){vec3 c=texture(uDay,u).rgb;return uMix>0.?mix(c,texture(uDusk,u).rgb,uMix):c;}
 /* Stone at night: a deep indigo silhouette, never black, so the lamps carry the harbor. */
@@ -68,9 +69,9 @@ vec4 clouds(vec2 p,float alt,vec2 sun,bool full,out float veil){
  float z=1./(alt+.09);
  vec2 d=vec2((p.x-uRes.x*.5)/uRes.y*z,z);
  vec2 q=d*vec2(1.2,2.2)+vec2(t*.036,t*.007);
- /* The mirror in the water is broken by ripples, so its warp needs one octave where the sky above takes three. */
+ /* Small detail lives in the cloud edges. The broader warp takes just two octaves, one in the mirror. */
  vec2 wa=q*.55+vec2(0.,t*.012),wb=q*.55+vec2(5.2,1.3)-vec2(t*.009,0.);
- vec2 w=full?vec2(fbm3(wa),fbm3(wb)):vec2(noise(wa),noise(wb))*.86+.07;
+ vec2 w=full?vec2(warp(wa),warp(wb)):vec2(noise(wa),noise(wb))*.86+.07;
  vec2 k=q+w*1.15;
  float m=full?fbm(k):fbm3(k);
  float band=smoothstep(.02,.2,alt)*(1.-.4*smoothstep(.62,1.,alt));
@@ -85,9 +86,9 @@ vec4 clouds(vec2 p,float alt,vec2 sun,bool full,out float veil){
  col+=vec3(.9,.6,.4)*.06*smoothstep(.5,1.,n)*exp(-alt*5.);
  float a=cov*mix(.8,.92,n);
  veil=a;
- if(full){
+ if(full && alt>.3){
   vec2 cq=d*vec2(.5,4.6)+vec2(t*.09,0.);
-  float ci=smoothstep(.56,.86,fbm3(cq+vec2(fbm3(cq*.5+vec2(t*.025,0.))*1.3,0.)))*smoothstep(.3,.8,alt);
+  float ci=smoothstep(.56,.86,fbm3(cq+vec2(warp(cq*.5+vec2(t*.025,0.))*1.3,0.)))*smoothstep(.3,.8,alt);
   vec3 cc=mix(mix(vec3(1.,.84,.64),vec3(.86,.44,.4),smoothstep(.1,.45,n)),vec3(.07,.09,.17),smoothstep(.4,.85,n));
   float ca=ci*.38*(1.-a);
   col=(col*a+cc*ca)/max(a+ca,1e-4);
@@ -154,7 +155,7 @@ vec3 sky(vec2 p,bool full){
  vec4 cl=clouds(p,alt,sun,full,veil);
  c=mix(c,cl.rgb,cl.a);
  /* Crepuscular rays from the low sun, through the gaps of the deck. */
- if(full){
+ if(full && n<.62){
   vec2 rv=(p-sun)/uRes.y;
   float ang=atan(rv.x,max(-rv.y,1e-3));
   float rays=pow(noise(vec2(ang*9.,uTime*.05))*.6+noise(vec2(ang*23.,-uTime*.07))*.4,2.2);
@@ -188,12 +189,15 @@ vec4 pennant(vec2 cp,vec2 root,float len,float h,float ph){
 
 vec3 above(vec2 p,float gy,float blur,bool full){
  vec3 c=sky(p,full);
+ if(p.y<uRes.y*H-TOP*uK)return c;
  float lamp;vec2 uv;
  vec4 t=city(p,gy,blur,lamp,uv);
- float n=uNight,x=p.x/uK;
- float flick=.93+.07*sin(uTime*6.1+x*.83)*sin(uTime*2.3+x*.29);
+ float n=uNight;
+ /* Windows share a slow change of light within each bay. Use the same coordinates in the mirror. */
+ float bay=floor(uv.x*XW/14.);
+ float flick=.94+.045*sin(uTime*.71+bay*2.4)+.025*sin(uTime*1.17+bay*.57);
  c=c*(1.-t.a)+mix(dusk(t.rgb,t.a),t.rgb,lamp)+lamp*LAMP*(.1+1.25*n)*flick;
- c+=textureLod(uLights,uv,3.5+blur).r*inside(uv)*uOn*LAMP*(.12+.85*n);
+ c+=textureLod(uLights,uv,3.5+blur).r*inside(uv)*uOn*LAMP*(.12+.85*n)*flick;
  vec2 cp=vec2(MID+(p.x-uRes.x*.5)/uK,(uRes.y*H-p.y)/uK);
  vec4 f1=pennant(cp,vec2(126.,93.),11.0,2.3,0.0);
  vec4 f2=pennant(cp,vec2(224.,93.),11.0,2.3,1.8);
@@ -213,9 +217,20 @@ vec3 above(vec2 p,float gy,float blur,bool full){
 /* A boat. A negative gy gives its reflection, squashed. */
 vec4 boat(vec2 p,vec4 b,float gy){
  float z=max(b.z,.01);
+ if(abs(p.x-b.x)>36.*z)return vec4(0);
  vec2 l=vec2((p.x-b.x)/z*b.w,(b.y-p.y)/(z*gy));
  vec2 u=vec2((l.x+${-BOAT.x0}.)/${BOAT.width}.,(${BOAT.top}.-l.y)/${BOAT.height}.);
  return textureGrad(uBoat,u,vec2(1./(z*${BOAT.width}.),0.),vec2(0.,1./(z*abs(gy)*${BOAT.height}.)))*inside(u)*step(.02,b.z);
+}
+/* Two diverging crests peel away from the stern, with a fainter return inside each one. */
+float wake(vec2 p,vec4 b,float chop){
+ vec2 v=(p-b.xy)/b.z;
+ float aft=-v.x*b.w-17.;
+ if(aft<0.||aft>138.)return 0.;
+ float crest=abs(v.y+chop*3.)-aft*.085;
+ float foam=1.-smoothstep(.4,3.8,abs(crest));
+ float echo=1.-smoothstep(.2,2.4,abs(crest+aft*.04));
+ return (foam+.45*echo)*(1.-smoothstep(6.,138.,aft))*(.67+.33*sin(aft*.33-uTime*2.1));
 }
 vec3 put(vec3 c,vec4 t,float k){return c*(1.-t.a*k)+dusk(t.rgb,t.a)*k;}
 
@@ -264,6 +279,12 @@ void main(){
   float sunset=1.-smoothstep(.15,.7,n);
   vec3 tint=mix(vec3(1.,.86,.58),vec3(1.,.5,.32),smoothstep(.1,.45,n));
   c+=tint*col*(glint*1.1*(1.-.5*d)+.1)*sunset;
+  /* Broad swells catch cool skylight. Short capillaries pick up the last gold between wave fronts. */
+  float facet=smoothstep(.35,.91,g.y+sx2*.65);
+  float sparks=smoothstep(.36,.67,sx2+g.x*.52+sx*.4);
+  c+=mix(vec3(.33,.37,.49),vec3(.18,.24,.46),n)*facet*(.045+.13*sparks);
+  c+=tint*sparks*(.09+.65*col)*sunset*smoothstep(.08,.27,d);
+  c+=mix(vec3(.95,.75,.49),vec3(.46,.52,.73),n)*.38*(wake(p,uBoatA,sx2)+wake(p,uBoatB,sx));
   c*=1.-.38*smoothstep(.3,1.,d);
   c=put(c,boat(vec2(p.x+ox*.6,p.y),uBoatA,-.5),.32);
   c=put(c,boat(vec2(p.x+ox*.6,p.y),uBoatB,-.5),.32);
@@ -289,15 +310,8 @@ async function picture(src: string): Promise<HTMLImageElement> {
   await img.decode();
   return img;
 }
-async function photo(name: string): Promise<HTMLImageElement> {
-  for (const type of ["webp", "avif"]) {
-    try {
-      return await picture(`./sky/golden-${name}.${type}`);
-    } catch {
-      // An old browser has no AVIF. WebP is next.
-    }
-  }
-  throw new Error("The sky photo did not load");
+function photo(name: string): Promise<HTMLImageElement> {
+  return picture(`./sky/golden-${name}.webp`);
 }
 /** Draws an SVG at a size, so the GPU gets crisp pixels instead of a scaled bitmap. */
 function raster(img: HTMLImageElement, width: number, height: number): HTMLCanvasElement {
@@ -347,7 +361,7 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
     setBusy() {},
     stop() {
       placed.disconnect();
-      mirror?.remove();
+      if (!existingMirror) mirror?.remove();
     },
   };
   place();
@@ -365,25 +379,43 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
     gl.attachShader(program, shader);
   }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    console.warn("The harbor shader did not link", gl.getProgramInfoLog(program));
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-    return fallback;
-  }
-  gl.useProgram(program);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const parallelExt = gl.getExtension("KHR_parallel_shader_compile") as { COMPLETION_STATUS_KHR: number } | null;
+  let programLinked = false;
+  let programReady = false;
+  const finishProgramLink = (): boolean => {
+    if (programReady) return true;
+    if (stopped) return false;
+    if (parallelExt && !gl.getProgramParameter(program, parallelExt.COMPLETION_STATUS_KHR)) return false;
+    programReady = true;
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      console.warn("The harbor shader did not link", gl.getProgramInfoLog(program));
+      stopped = true;
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      return false;
+    }
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    for (const n of uniformNames) u[n] = at(n);
+    ["uDay", "uDusk", "uCity", "uLights", "uBoat"].forEach((name, unit) => gl.uniform1i(at(name), unit));
+    programLinked = true;
+    // Upload any textures that arrived while the shader linked in parallel.
+    for (const item of pendingUploads) {
+      uploadNow(item.unit, item.source, item.cutout);
+    }
+    pendingUploads.length = 0;
+    return true;
+  };
+  const uniformNames = ["uRes", "uSun", "uBeacon", "uPhoto", "uBoatA", "uBoatB", "uTime", "uNight", "uMix", "uK", "uOn"] as const;
   const at = (name: string) => gl.getUniformLocation(program, name);
-  const u = Object.fromEntries(
-    ["uRes", "uSun", "uBeacon", "uPhoto", "uBoatA", "uBoatB", "uTime", "uNight", "uMix", "uK", "uOn"].map((n) => [n, at(n)]),
-  );
-  ["uDay", "uDusk", "uCity", "uLights", "uBoat"].forEach((name, unit) => gl.uniform1i(at(name), unit));
+  const u: Record<string, WebGLUniformLocation | null> = {};
   const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
 
   const textures = [0, 1, 2, 3, 4].map(() => gl.createTexture()!);
-  function upload(unit: number, source: TexImageSource | null, cutout: boolean): void {
+  const pendingUploads: Array<{ unit: number; source: TexImageSource | null; cutout: boolean }> = [];
+  function uploadNow(unit: number, source: TexImageSource | null, cutout: boolean): void {
     gl!.activeTexture(gl!.TEXTURE0 + unit);
     gl!.bindTexture(gl!.TEXTURE_2D, textures[unit]!);
     gl!.pixelStorei(gl!.UNPACK_PREMULTIPLY_ALPHA_WEBGL, cutout);
@@ -393,6 +425,15 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
     gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, source && cutout ? gl!.LINEAR_MIPMAP_LINEAR : gl!.LINEAR);
     gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MAG_FILTER, gl!.LINEAR);
     for (const wrap of [gl!.TEXTURE_WRAP_S, gl!.TEXTURE_WRAP_T]) gl!.texParameteri(gl!.TEXTURE_2D, wrap, gl!.CLAMP_TO_EDGE);
+  }
+  function upload(unit: number, source: TexImageSource | null, cutout: boolean): void {
+    if (!programLinked) {
+      const idx = pendingUploads.findIndex((p) => p.unit === unit);
+      if (idx >= 0) pendingUploads[idx] = { unit, source, cutout };
+      else pendingUploads.push({ unit, source, cutout });
+      return;
+    }
+    uploadNow(unit, source, cutout);
   }
   textures.forEach((_, unit) => upload(unit, null, unit > 1));
 
@@ -411,6 +452,8 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
   let cityFailed = false;
   let frame = 0;
   let last = 0;
+  let due = 0;
+  let lastNight = -1;
   // Reduced motion stops the clock at a moment with ripples in the water and the sun path on them.
   let clock = still ? 14 : 0;
   /** Canvas pixels for one CSS pixel: `base` when the sky has the GPU to itself, less while the 3D city shares it. */
@@ -450,30 +493,41 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
       },
     );
   }
-  /** Pixels of the harbor texture for one card pixel: crisp up to 2x card density without over-rasterizing the 2400px SVG. */
-  const density = () => Math.min(maxTexture / WIDE, 2.0, Math.max(1, scale * render * 1.15));
+  /** Pixels of the harbor texture for one card pixel: capped at 1.25x so SVG rasterization never stalls the hero frame. */
+  const density = () => Math.min(maxTexture / WIDE, 1.25, Math.max(0.85, scale * render));
+  const deferRaster = (work: () => void) => {
+    const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof ric === "function") ric(work, { timeout: 600 });
+    else setTimeout(work, 16);
+  };
   function loadCity(): void {
     const want = density();
     if (cityDensity && want < cityDensity * 1.4) return;
     cityDensity = want;
-    // The stone and the lamps arrive on their own, so neither waits for the other.
+    // Defer the two SVG rasterizations onto separate idle tasks so hero frames never stall on Canvas2D + mipmaps.
     picture(LIGHTS).then(
       (lamps) => {
         if (stopped || cityDensity !== want) return;
-        upload(3, raster(lamps, (WIDE * want) / 2, (TALL * want) / 2), true);
-        wake();
+        deferRaster(() => {
+          if (stopped || cityDensity !== want) return;
+          upload(3, raster(lamps, (WIDE * want) / 2, (TALL * want) / 2), true);
+          wake();
+        });
       },
       () => {},
     );
     picture(CITY).then(
       (drawing) => {
         if (stopped || cityDensity !== want) return;
-        upload(2, raster(drawing, WIDE * want, TALL * want), true);
-        if (!cityReady) {
-          cityReady = true;
-          cityAt = host.dataset.gl === "on" && !still ? performance.now() : 0;
-        }
-        wake();
+        deferRaster(() => {
+          if (stopped || cityDensity !== want) return;
+          upload(2, raster(drawing, WIDE * want, TALL * want), true);
+          if (!cityReady) {
+            cityReady = true;
+            cityAt = host.dataset.gl === "on" && !still ? performance.now() : 0;
+          }
+          wake();
+        });
       },
       (error) => {
         // The page still has its sky and water. `node scripts/export-hero-waterfront.mjs` writes the drawings.
@@ -485,29 +539,38 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
     );
   }
   picture(SAIL).then((img) => {
-    if (!stopped) upload(4, raster(img, 256, (256 * BOAT.height) / BOAT.width), true);
-    wake();
+    if (!stopped) deferRaster(() => {
+      if (!stopped) upload(4, raster(img, 192, (192 * BOAT.height) / BOAT.width), true);
+      wake();
+    });
   }, () => {});
 
+  // Reusable boat state buffer to avoid per-frame array/tuple allocations.
+  const boatStateA: [number, number, number, number] = [0, 0, 0, 1];
+  const boatStateB: [number, number, number, number] = [0, 0, 0, -1];
+  const BOAT_SPECS = [
+    { depth: 0.22, speed: 7, start: 0.35, way: 1, out: boatStateA },
+    { depth: 0.09, speed: 4, start: 0.6, way: -1, out: boatStateB },
+  ] as const;
+
   /** Two boats cross the harbor: a near one going east, a far one going west. Their waterline is a share of the water. */
-  function boats(seconds: number, horizon: number, k: number): [number, number, number, number][] {
+  function updateBoats(seconds: number, horizon: number, k: number): void {
     const [west, east] = harborSpan(width, height);
     const lo = west - 90;
     const span = east - west + 180;
-    return [
-      { depth: 0.22, speed: 7, start: 0.35, way: 1 },
-      { depth: 0.09, speed: 4, start: 0.6, way: -1 },
-    ].map(({ depth, speed, start, way }): [number, number, number, number] => {
-      const run = (seconds * speed + span * start) % span;
+    const cx = canvas.width / 2;
+    const waterH = canvas.height - horizon;
+    for (let i = 0; i < BOAT_SPECS.length; i++) {
+      const { depth, speed, start, way, out } = BOAT_SPECS[i]!;
+      const tide = seconds * 0.36 + start * 19;
+      const run = (seconds * speed + span * start + 1.8 * Math.sin(tide)) % span;
       const x = way > 0 ? lo + run : lo + span - run;
-      const bob = Math.sin(seconds * 0.9 + start * 9) * 0.35 * k;
-      return [
-        canvas.width / 2 + (x - HARBOR.middle) * k,
-        horizon + depth * (canvas.height - horizon) + bob,
-        ((0.4 * (depth + 0.035)) / 0.315) * k,
-        way,
-      ];
-    });
+      const bob = (0.54 * Math.sin(tide * 2.7) + 0.24 * Math.sin(tide * 4.3) + 1.2 * Math.sin(tide * 0.54)) * k;
+      out[0] = cx + (x - HARBOR.middle) * k;
+      out[1] = horizon + depth * waterH + bob;
+      out[2] = ((0.4 * (depth + 0.035)) / 0.315) * k;
+      out[3] = way;
+    }
   }
 
   /**
@@ -528,11 +591,21 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
   function draw(now: number): void {
     frame = 0;
     if (stopped || !skyReady || document.hidden) return;
-    if (!still) {
+    if (!programLinked && !finishProgramLink()) {
+      if (!stopped) frame = requestAnimationFrame(draw);
+      return;
+    }
+    const changing = night !== lastNight;
+    // Pause harbor animation completely while the live 3D city covers the viewport and lighting is at rest.
+    if (busy && !changing && host.dataset.gl === "on") return;
+    if (!still && !busy) {
       frame = requestAnimationFrame(draw);
-      if (now - last < 1000 / (busy ? BUSY_FPS : 30) - 4) return;
+      const interval = 1000 / 60;
+      if (!changing && now + 1 < due) return;
+      due = Math.abs(now - due) < interval * .5 ? due + interval : now + interval;
       clock += Math.min(now - last, 100) / 1000;
     }
+    lastNight = night;
     last = now;
     fit();
     const [w, h] = [canvas.width, canvas.height];
@@ -546,9 +619,9 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
     gl!.uniform2f(u.uSun!, sunX, horizon - 12 * k);
     gl!.uniform2f(u.uBeacon!, w / 2 + (BEACON.x - HARBOR.middle) * k, horizon - BEACON.y * k);
     gl!.uniform4f(u.uPhoto!, left, horizon - PHOTO.horizon * ph, pw, ph);
-    const [a, b] = boats(clock, horizon, k);
-    gl!.uniform4f(u.uBoatA!, ...a!);
-    gl!.uniform4f(u.uBoatB!, ...b!);
+    updateBoats(clock, horizon, k);
+    gl!.uniform4f(u.uBoatA!, boatStateA[0], boatStateA[1], boatStateA[2], boatStateA[3]);
+    gl!.uniform4f(u.uBoatB!, boatStateB[0], boatStateB[1], boatStateB[2], boatStateB[3]);
     gl!.uniform1f(u.uTime!, clock);
     gl!.uniform1f(u.uNight!, night);
     gl!.uniform1f(u.uMix!, duskReady && !dark() ? Math.min(1, Math.max(0, (night - 0.15) / 0.55)) : 0);
@@ -559,6 +632,8 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
     if (!canvas.isConnected) host.append(canvas);
     // The canvas goes up with the sky. It holds back a moment for the harbor, so the city rarely blinks, never longer.
     if (host.dataset.gl !== "on" && (cityReady || cityFailed || performance.now() - skyAt >= HARBOR_WAIT_MS)) host.dataset.gl = "on";
+    if (!still && !busy && !frame) frame = requestAnimationFrame(draw);
+    else if (!still && busy && changing) wake();
   }
   function wake(): void {
     if (!frame && !stopped) frame = requestAnimationFrame(draw);
@@ -566,7 +641,7 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
 
   resize = () => {
     // The water is soft, so a large screen gets fewer pixels than it has. Text and the city frame stay sharp in HTML.
-    base = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2.4e6 / Math.max(1, width * height)));
+    base = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(1.65e6 / Math.max(1, width * height)));
     fit();
     loadCity();
     last = 0;
@@ -584,20 +659,23 @@ export function mountWaterfront(host: HTMLElement, still: boolean): Waterfront {
     stopped = true;
     canvas.remove();
     delete host.dataset.gl;
+    fallback.setNight(night);
   });
   loadSky();
 
   return {
     setNight(share) {
-      fallback.setNight(share);
-      if (Math.abs(share - night) < 0.0005) return;
+      if (Math.abs(share - night) < 0.0005 && share !== 1 && share !== 0) return;
+      if (share === night) return;
+      if (host.dataset.gl !== "on") fallback.setNight(share);
       night = share;
       if (share > 0.05) loadDusk();
-      if (still) wake();
+      if (still || busy) wake();
     },
     setBusy(next) {
       if (busy === next) return;
       busy = next;
+      due = 0;
       wake();
     },
     stop() {

@@ -1106,22 +1106,41 @@ export function buildLeveledCart(level: number): LeveledCartAsset {
   return CART_BUILDERS[clamped - 1]!();
 }
 
-/** Build all 10 visually distinct Sumer-Steampunk cart levels (`L1 → L10`) with clean `dispose()`. */
+/** GL-4: Memoized lazy cart fleet; each tier compiles strictly on first access and only instantiated tiers dispose. */
 export function buildLeveledCartSet(): LeveledCartSet {
-  const levels: LeveledCartAsset[] = CART_BUILDERS.map((fn) => fn());
+  const cache: (LeveledCartAsset | null)[] = new Array(MAX_CART_LEVEL).fill(null);
+  const get = (level: number): LeveledCartAsset => {
+    const clamped = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(Number.isFinite(level) ? level : 1)));
+    const idx = clamped - 1;
+    let item = cache[idx];
+    if (!item) {
+      item = CART_BUILDERS[idx]!();
+      cache[idx] = item;
+    }
+    return item;
+  };
+  const levels = new Proxy([] as LeveledCartAsset[], {
+    get(_target, prop) {
+      if (prop === "length") return MAX_CART_LEVEL;
+      if (typeof prop === "string") {
+        const idx = Number(prop);
+        if (Number.isInteger(idx) && idx >= 0 && idx < MAX_CART_LEVEL) return get(idx + 1);
+      }
+      return Reflect.get(cache, prop);
+    },
+  });
   return {
     levels,
-    get(level: number): LeveledCartAsset {
-      const clamped = Math.max(1, Math.min(MAX_CART_LEVEL, Math.round(Number.isFinite(level) ? level : 1)));
-      return levels[clamped - 1]!;
-    },
+    get,
     dispose(): void {
-      for (let i = 0; i < levels.length; i++) {
-        const item = levels[i]!;
+      for (let i = 0; i < cache.length; i++) {
+        const item = cache[i];
+        if (!item) continue;
         item.body.dispose();
         item.metal.dispose();
         item.cargo.dispose();
         item.emissive?.dispose();
+        cache[i] = null;
       }
     },
   };

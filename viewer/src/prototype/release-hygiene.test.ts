@@ -104,7 +104,7 @@ describe("Sprint 7 Public Release Hygiene — Brand, Palette, Dawn Override, OG 
     expect(isAbsoluteHttpUrl(DEFAULT_SITE_URL)).toBe(true);
     expect(DEFAULT_SITE_URL.startsWith("https://")).toBe(true);
 
-    for (const card of ["home", "ep1", "research", "explore"] as const) {
+    for (const card of ["home", "ep1", "research", "explore", "guide", "swarm"] as const) {
       for (const fmt of ["png", "svg"] as const) {
         const url = resolveOgCardUrl(DEFAULT_SITE_URL, card, fmt);
         expect(isAbsoluteHttpUrl(url), `OG card ${card}.${fmt} must be absolute HTTPS URL`).toBe(true);

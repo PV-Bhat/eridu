@@ -906,14 +906,15 @@
 }
 
 #arrival .arrival-retry-btn {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink);
+  border: 1px solid rgba(243, 237, 230, 0.42);
+  background: rgba(24, 32, 51, 0.86);
+  color: #f8f4ec;
 }
 
 #arrival .arrival-retry-btn:hover {
-  border-color: var(--lapis);
-  color: var(--lapis);
+  border-color: var(--dawn-orange, #f08a45);
+  background: rgba(34, 45, 70, 0.96);
+  color: #ffffff;
 }
 
 /* Beat 2 Reveal · warm sunlit wave radiating outward across the newly revealed live 3D city */
@@ -977,10 +978,10 @@
   transition: transform 0.16s ease-out;
 }
 
-#arrival[data-leaving] { opacity:0; transition:opacity 700ms ease-in-out; }
+#arrival[data-leaving] { opacity:0; transition:opacity 160ms ease-out; pointer-events:none; }
 #arrival .reading { width:min(92vw,700px); font-variant-numeric:tabular-nums; }
-#arrival .arrival-status { transition:color 360ms ease; }
+#arrival .arrival-status { transition:color 220ms ease; }
 #arrival .arrival-beacon-pulse { animation:none; }
 @media(prefers-reduced-motion:reduce) {
-  #arrival[data-leaving] { transition:opacity 220ms ease-out; }
+  #arrival[data-leaving] { transition:none; }
 }

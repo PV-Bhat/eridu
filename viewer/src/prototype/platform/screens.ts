@@ -12,19 +12,11 @@ import { DEFAULT_EPISODE } from "./episode-registry";
 import { fetchEpisode, loadPlatformDay, onPlatformDayProgress } from "./platform-manifest";
 import { applyPlatformSeoToDocument, DEFAULT_SITE_URL, PLATFORM_VERSION, resolvePlatformSeo, type PlatformSeoRouteInput } from "../platform-seo";
 
-export type Screen = ShareScreenId;
+import { screenFromSearch, seatInFrame, type Screen } from "./screen-route";
+export { screenFromSearch, seatInFrame, type Screen };
 export const platformOf = (s: Screen): "research" | "play" => s === "research" ? "research" : "play";
 export const inCity = (s: Screen) => ["watch","tutorial","explore","swarm"].includes(s);
 export type Navigate = (screen: Screen) => void;
-
-export function screenFromSearch(search: string, pathname = globalThis.location?.pathname ?? "/"): Screen {
-  const route = parseShareLinkUrl(pathname + search);
-  const params = new URLSearchParams(search);
-
-  if (route.screen) return route.screen;
-  return ["run", "source", "sourceId", "city", "day", "era", "panel", "lens", "view", "pose", "zoom", "from", "follow", "beat",
-    "gallery", "classic", "cinema", "arrival_preview"].some(key => params.has(key)) ? "explore" : "home";
-}
 
 /** `?returnTo=` may only name a page on this site. */
 export function safeReturnPath(search: string): string | null {
@@ -42,16 +34,6 @@ export function platformUrl(url: URL, screen: Screen, fields: ShareLinkState) {
   target.searchParams.forEach((value, key) => url.searchParams.set(key, value));
   url.pathname = target.pathname;
   return url.href;
-}
-
-export function seatInFrame(frame: ResearchDayFrame | null, seat?: string | null) {
-  if (!seat || !frame) return null;
-  const exact = frame.agents.find(agent => agent.seat === seat);
-  if (exact) return exact.seat;
-  const number = /^Agent-(\d+)$/i.exec(seat);
-  const legacy = /^S(\d+)$/i.exec(seat);
-  const index = number ? Number(number[1]) - 1 : legacy ? Number(legacy[1]) : -1;
-  return frame.agents[index]?.seat ?? null;
 }
 
 // Resolve shared captions from the replay. URL tokens never become display text.

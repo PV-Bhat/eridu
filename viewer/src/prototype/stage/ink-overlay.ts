@@ -429,66 +429,10 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 /**
- * Pure helper (Sprint 5 Blueprint §4.5):
- * Renders a 44 × 12 SVG sample for Signals legend pills using the EXACT same
- * channel construction, marker geometry, notched dart arrowhead and palette as the canvas.
+ * Pure helper (Sprint 5 Blueprint §4.5): re-exported from zero-dep `./ink-legend`
+ * so legend pills never pull the full Canvas2D ink renderer into the initial bundle.
  */
-export function renderInkLegendSampleSvg(
-  channel: "direct" | "orders" | "order" | "market" | "trader",
-  theme: StagePlateTheme = "light",
-): string {
-  const pal = INK_PALETTES[theme];
-  const ch = channel === "order" ? "orders" : channel;
-  const col =
-    ch === "direct"
-      ? pal.sigDirectHex
-      : ch === "orders"
-        ? pal.sigOrdersHex
-        : ch === "market"
-          ? pal.sigMarketHex
-          : pal.sigTraderHex;
-
-  // Source marker centered at (5, 6)
-  let markerSvg = "";
-  if (ch === "direct") {
-    markerSvg = `<circle cx="5" cy="6" r="4" fill="${col}"/>`;
-  } else if (ch === "orders") {
-    markerSvg = `<rect x="1.5" y="2.5" width="7" height="7" fill="${col}"/>`;
-  } else if (ch === "market") {
-    markerSvg = `<polygon points="5,1.5 9.5,6 5,10.5 0.5,6" fill="${col}"/>`;
-  } else {
-    markerSvg = `<polygon points="9.4,6 1.4,2.1 1.4,9.9" fill="${col}"/>`;
-  }
-
-  // 26px line segment from x = 9 to x = 35 at y = 6
-  let lineSvg = "";
-  if (ch === "direct") {
-    lineSvg = `<line x1="9" y1="6" x2="35" y2="6" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/>`;
-  } else if (ch === "orders") {
-    lineSvg =
-      `<line x1="9" y1="4.75" x2="35" y2="4.75" stroke="${col}" stroke-width="1.25"/>` +
-      `<line x1="9" y1="7.25" x2="35" y2="7.25" stroke="${col}" stroke-width="1.25"/>`;
-  } else if (ch === "market") {
-    // Round dots Ø 3.5 (r 1.75) at 12px pitch
-    lineSvg =
-      `<circle cx="13" cy="6" r="1.75" fill="${col}"/>` +
-      `<circle cx="25" cy="6" r="1.75" fill="${col}"/>`;
-  } else {
-    // Long dash 14 on, 9 off, butt caps, 2.5px
-    lineSvg = `<line x1="9" y1="6" x2="35" y2="6" stroke="${col}" stroke-width="2.5" stroke-dasharray="14 9" stroke-linecap="butt"/>`;
-  }
-
-  // Trade notched dart arrowhead with tip at (43, 6): (0,0), (-10, ±4.5), (-7.5, 0)
-  const arrowSvg = `<polygon points="43,6 33,1.5 35.5,6 33,10.5" fill="${col}"/>`;
-
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 12" width="44" height="12" aria-hidden="true" focusable="false">` +
-    lineSvg +
-    markerSvg +
-    arrowSvg +
-    `</svg>`
-  );
-}
+export { renderInkLegendSampleSvg } from "./ink-legend";
 
 /** Shared cached prefers-reduced-motion reader (P7 — zero per-frame matchMedia calls). */
 function createReducedMotionTracker(): { get: () => boolean; dispose: () => void } {

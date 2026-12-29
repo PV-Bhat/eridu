@@ -1,19 +1,63 @@
-/* The header, buttons and page type of the light pages. The theme colors are in `index.html`. */
+/*
+ * Global site shell, brandmark chrome, typography tokens, and colophon footer for all light pages.
+ * Palette matches ui/tokens.css & index.html critical tokens (Archival Vellum / Nocturnal Folio).
+ * Typography aligns with /guide (Video B *Ion*): Newsreader display serif, tight-tracked Inter UI sans,
+ * and IBM Plex Mono tabular-nums for metrics, eyebrows, codes, and colophon metadata.
+ * Cartographic UI Craft: 2px-6px architectural corners, 1px hairlines, zero 999px pills, zero pulsing dots.
+ */
 :root {
-  --serif: Newsreader, Georgia, serif;
-  --sans: Inter, system-ui, sans-serif;
-  --muted-ink: color-mix(in srgb, var(--ink) 72%, var(--bg));
-  --rule: color-mix(in srgb, var(--ink) 16%, transparent);
-  --rule-strong: color-mix(in srgb, var(--ink) 34%, transparent);
+  --serif: "Newsreader", Georgia, "Iowan Old Style", serif;
+  --sans: "Inter", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-serif: var(--serif);
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+
+  --track-display: -0.024em;
+  --track-heading: -0.03em;
+  --track-ui: -0.01em;
+  --track-mono: 0.06em;
+
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+
+  --paper: var(--bg);
+  --paper-elevated: var(--surface);
+  --muted-ink: color-mix(in srgb, var(--ink) 70%, var(--bg));
+  --rule: color-mix(in srgb, var(--ink) 13%, transparent);
+  --rule-strong: color-mix(in srgb, var(--ink) 26%, transparent);
+  --accent-lapis: var(--lapis);
+  --accent-dawn: var(--dawn-ink);
+  --surface-sheen: inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent);
+  --page-wash:
+    radial-gradient(1100px 440px at 50% -110px, rgba(226, 174, 114, 0.16), transparent 72%),
+    radial-gradient(640px 320px at 85% 0%, rgba(36, 71, 110, 0.06), transparent 70%);
+
   --page-width: 1240px;
   --page-edge: clamp(16px, 4vw, 56px);
+  --shell-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-theme="dark"] {
+  --surface-sheen: inset 0 1px 0 rgba(255, 246, 232, 0.065);
+  --page-wash:
+    radial-gradient(1160px 480px at 50% -130px, rgba(186, 116, 78, 0.13), transparent 70%),
+    radial-gradient(760px 360px at 18% -60px, rgba(78, 112, 176, 0.12), transparent 72%);
+}
+
+html[data-boot="site"] body {
+  font-family: var(--sans);
 }
 html:not([data-boot="site"]) #site,
 html[data-boot="site"] #app {
   display: none;
 }
+
 #site {
   position: relative;
+  display: flex;
+  flex-direction: column;
   min-height: 100svh;
   color: var(--ink);
   font: 400 16px/1.6 var(--sans);
@@ -21,10 +65,19 @@ html[data-boot="site"] #app {
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
+html:not([data-page="home"]) #site {
+  background-color: var(--bg);
+  background-image: var(--page-wash);
+  background-repeat: no-repeat;
+}
+#site > main {
+  flex: 1 0 auto;
+}
 #site * {
   box-sizing: border-box;
 }
-/* `:where` keeps these at the weight of one element, so any class can change them. */
+
+/* `:where` keeps these at element weight so any class overrides cleanly. */
 :where(#site) a,
 :where(#site) button {
   color: inherit;
@@ -34,91 +87,161 @@ html[data-boot="site"] #app {
   font: inherit;
   cursor: pointer;
 }
+:where(#site) :is(code, pre, kbd) {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
 #site :focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--lapis);
   outline-offset: 3px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
+}
+[data-page="home"] #site :focus-visible {
+  outline-color: #fff;
 }
 
+/* Shared typographic primitives */
+.site-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--lapis);
+  font: 500 11.5px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--track-mono);
+  text-transform: uppercase;
+}
+.site-mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.site-num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Global architectural header */
 .site-header {
   position: relative;
-  z-index: 5;
+  z-index: 30;
   display: flex;
   align-items: center;
   gap: 4px;
+  width: 100%;
   max-width: calc(var(--page-width) + 2 * var(--page-edge));
-  height: 72px;
+  height: 68px;
   margin-inline: auto;
   padding-inline: var(--page-edge);
-  font-size: 15px;
+  font-family: var(--sans);
+  font-size: 13.5px;
   font-weight: 500;
-  letter-spacing: -0.008em;
+  letter-spacing: var(--track-ui);
 }
+html:not([data-page="home"]) .site-header {
+  border-bottom: 1px solid var(--rule);
+}
+
 .site-logo {
   display: flex;
   align-items: center;
-  min-height: 48px;
+  min-height: 44px;
   margin-right: auto;
+  transition: opacity 0.16s var(--shell-ease);
 }
-/* The drawing has a margin of 5% at the left. Without this the wordmark stands right of the text below it. */
+.site-logo:hover {
+  opacity: 0.78;
+}
+/* The drawing has a 5% left margin; negative offset aligns wordmark ink with the content edge. */
 .site-logo svg {
   margin-left: -5%;
 }
+
 #site-nav {
   display: flex;
+  align-items: center;
   gap: 2px;
 }
 #site-nav a,
 .site-menu,
 .site-theme {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
-  padding: 0 13px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: none;
   white-space: nowrap;
-  transition: background-color 0.15s;
+  transition: color 0.15s var(--shell-ease), background-color 0.15s var(--shell-ease);
 }
-/* The icon is narrower than its button, so the button goes past the edge and the icon ends on it. */
-.site-theme {
-  margin-right: -12px;
-  padding: 0;
+#site-nav a::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 9px;
+  height: 1.5px;
+  background: var(--lapis);
+  transform: scaleX(0);
+  transform-origin: 50% 50%;
+  opacity: 0;
+  transition: transform 0.18s var(--shell-ease), opacity 0.18s var(--shell-ease);
+}
+[data-page="home"] #site-nav a::after {
+  background: #fff;
 }
 #site-nav a:hover,
 .site-menu:hover,
 .site-theme:hover {
-  background: color-mix(in srgb, currentColor 11%, transparent);
+  background: color-mix(in srgb, currentColor 7%, transparent);
 }
-#site-nav a[aria-current] {
-  background: color-mix(in srgb, currentColor 14%, transparent);
+#site-nav a[aria-current="page"] {
+  font-weight: 600;
+}
+#site-nav a[aria-current="page"]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+.site-theme {
+  margin-left: 4px;
+  margin-right: -10px;
+  padding: 0;
 }
 .site-menu {
   display: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: var(--track-ui);
 }
 [data-theme="dark"] .to-dark,
 [data-theme="light"] .to-light {
   display: none;
 }
 
+/* Shared architectural buttons (4px corner cap, matching Home's ivory primary + translucent hairline secondary) */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 48px;
-  padding: 0 22px;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 20px;
   border: 1px solid var(--rule-strong);
-  border-radius: 6px;
-  font-weight: 600;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 500;
   line-height: 1.2;
-  letter-spacing: -0.008em;
-  transition: background-color 0.15s, border-color 0.15s, transform 0.15s;
+  letter-spacing: var(--track-ui);
+  transition: background-color 0.16s var(--shell-ease), border-color 0.16s var(--shell-ease), transform 0.16s var(--shell-ease);
 }
 .btn:hover {
-  background: color-mix(in srgb, currentColor 9%, transparent);
+  border-color: color-mix(in srgb, var(--ink) 48%, transparent);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
 }
 .btn:active {
   transform: translateY(1px);
@@ -127,37 +250,49 @@ html[data-boot="site"] #app {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--bg);
+  font-weight: 600;
+  box-shadow: 0 6px 20px -10px rgb(0 0 0 / 0.35);
 }
 .btn.is-solid:hover {
-  background: color-mix(in srgb, var(--ink) 86%, var(--bg));
+  background: color-mix(in srgb, var(--ink) 90%, var(--bg));
 }
 
-/* Every page but Home: a plain page with one column. */
+/* Standard single-column light pages (Bench, Data) */
 .page {
+  width: 100%;
   max-width: calc(var(--page-width) + 2 * var(--page-edge));
   margin-inline: auto;
-  padding: clamp(28px, 5vw, 64px) var(--page-edge) 96px;
+  padding: clamp(28px, 4.5vw, 56px) var(--page-edge) clamp(56px, 7vw, 88px);
 }
 .page :is(h1, h2) {
   margin: 0;
   font-family: var(--serif);
   font-weight: 500;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--track-display);
   text-wrap: balance;
 }
 .page h1 {
-  font-size: clamp(38px, 5vw, 60px);
-  line-height: 1.04;
+  font-size: clamp(36px, 4.8vw, 58px);
+  line-height: 1.05;
 }
 .page h2 {
-  font-size: clamp(26px, 2.8vw, 34px);
+  font-size: clamp(25px, 2.6vw, 33px);
   line-height: 1.15;
+  letter-spacing: -0.018em;
+}
+.page h3 {
+  margin: 0;
+  font-family: var(--sans);
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 .page .lead {
   max-width: 60ch;
-  margin: 16px 0 0;
+  margin: 14px 0 0;
   color: var(--muted-ink);
-  font-size: 18px;
+  font-size: clamp(16.5px, 1.4vw, 18.5px);
+  line-height: 1.55;
+  letter-spacing: -0.006em;
 }
 .page > section {
   margin-top: clamp(44px, 6vw, 76px);
@@ -166,6 +301,139 @@ html[data-boot="site"] #app {
   max-width: 78ch;
   margin-inline: auto;
   padding: 56px var(--page-edge);
+}
+
+/* Global architectural colophon footer */
+.site-footer {
+  position: relative;
+  z-index: 3;
+  flex-shrink: 0;
+  width: 100%;
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+}
+html[data-page="home"] .site-footer {
+  --ink: #f3ede6;
+  --muted-ink: rgb(243 237 230 / 0.78);
+  --rule: rgb(255 255 255 / 0.16);
+  --rule-strong: rgb(255 255 255 / 0.3);
+  --lapis: #8db8e6;
+  border-top-color: var(--rule);
+  background: linear-gradient(180deg, rgb(9 13 24 / 0.82), rgb(7 10 18 / 0.96));
+  color: var(--ink);
+}
+html[data-page="guide"] .site-footer {
+  --ink: #f3ede6;
+  --muted-ink: rgb(243 237 230 / 0.78);
+  --rule: rgb(248 249 246 / 0.16);
+  --rule-strong: rgb(248 249 246 / 0.3);
+  --lapis: #8db8e6;
+  border-top-color: var(--rule);
+  background: #0b1224;
+  color: var(--ink);
+}
+.site-footer-in {
+  max-width: calc(var(--page-width) + 2 * var(--page-edge));
+  margin-inline: auto;
+  padding: clamp(36px, 5vw, 56px) var(--page-edge) clamp(24px, 3vw, 32px);
+}
+.site-footer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(2, minmax(140px, 1fr));
+  gap: 32px clamp(24px, 5vw, 64px);
+}
+.site-footer-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 44ch;
+}
+.site-footer-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: var(--track-display);
+  line-height: 1;
+}
+.site-footer-lockup svg {
+  flex: none;
+  width: 28px;
+  height: 26px;
+}
+.site-footer-desc {
+  margin: 0;
+  color: var(--muted-ink);
+  font-size: 14px;
+  line-height: 1.55;
+  letter-spacing: -0.005em;
+}
+.site-footer-col h2 {
+  margin: 0 0 12px;
+  color: var(--muted-ink);
+  font: 500 11px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--track-mono);
+  text-transform: uppercase;
+}
+.site-footer-col ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.site-footer-col a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: var(--track-ui);
+  transition: color 0.14s var(--shell-ease);
+}
+.site-footer-col a:hover {
+  color: var(--lapis);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+.site-footer-colophon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: clamp(28px, 4vw, 40px);
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted-ink);
+  font: 400 11.5px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.site-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.site-footer-links a {
+  color: var(--muted-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-underline-offset: 3px;
+}
+.site-footer-links a:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
 }
 
 @media (max-width: 900px) {
@@ -184,21 +452,44 @@ html[data-boot="site"] #app {
     inset: 100% var(--page-edge) auto;
     display: none;
     flex-direction: column;
-    padding: 8px;
-    border: 1px solid var(--rule);
-    border-radius: 8px;
+    align-items: stretch;
+    padding: 6px;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-md);
     background: var(--surface);
     color: var(--ink);
-    box-shadow: 0 12px 32px rgb(0 0 0 / 0.22);
+    box-shadow: 0 12px 30px rgb(0 0 0 / 0.18);
   }
   #site-nav[data-open] {
     display: flex;
   }
   #site-nav a {
     justify-content: flex-start;
-    min-height: 48px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: var(--radius-sm);
+  }
+  #site-nav a::after {
+    display: none;
+  }
+  #site-nav a[aria-current="page"] {
+    box-shadow: inset 2px 0 0 var(--lapis);
+    background: color-mix(in srgb, var(--lapis) 8%, transparent);
   }
 }
+
+@media (max-width: 720px) {
+  .site-footer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .site-footer-brand {
+    grid-column: 1 / -1;
+  }
+  .site-footer-col a {
+    min-height: 40px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   #site * {
     transition: none;

@@ -100,6 +100,7 @@ export function ScalingChart({
   return (
     <figure class="ch">
       <figcaption>
+        <p class="hb-fig-eyebrow">Fig. 01 &middot; Team scaling</p>
         <h2>{measure === "score" ? "City score by team size" : "Output kept per agent, by team size"}</h2>
         <div class="hb-controls">
           <Choice label="Measure" options={MEASURES} value={measure} set={setMeasure} />
@@ -166,14 +167,14 @@ export function ScalingChart({
                       key={p.seats}
                       href={researchHref(p.run)}
                       tabIndex={-1}
-                      aria-label={`${s.model}, ${agents(p.seats)}: ${show(p.value)}. Open in Research`}
+                      aria-label={`${s.model}, ${agents(p.seats)}: ${show(p.value)}. Open in ERiDU Explorer`}
                       onPointerDown={(e) => e.pointerType === "mouse" && e.stopPropagation()}
                       onClick={(e) => {
                         // On a touch screen the first tap reads the values. The names below the plot are the links.
                         if ((e as unknown as PointerEvent).pointerType === "touch") e.preventDefault();
                       }}
                     >
-                      <circle class="ch-hit" cx={x(p.seats)} cy={y.at(p.value)} r="12" />
+                      <circle class="ch-hit" cx={x(p.seats)} cy={y.at(p.value)} r="18" />
                       <Marker
                         shape={s.shape}
                         x={x(p.seats)}
@@ -185,7 +186,7 @@ export function ScalingChart({
                   ))}
                   <text class="ch-label" x={tx} y={ty + 4}>
                     {s.short}
-                    {!small && <tspan dx="6">{show(ends[i]!.value)}</tspan>}
+                    {!small && <tspan dx="6" class="ch-num">{show(ends[i]!.value)}</tspan>}
                   </text>
                 </g>
               );

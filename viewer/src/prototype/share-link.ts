@@ -10,7 +10,7 @@
  */
 import { SCREEN_PATHS, isRouted, splitPath } from "../site/routes";
 
-export type ShareScreenId = "home" | "bench" | "research" | "data" | "explore" | "watch" | "swarm" | "tutorial" | "studio";
+export type ShareScreenId = "home" | "guide" | "bench" | "research" | "data" | "explore" | "watch" | "swarm" | "tutorial" | "studio";
 
 export interface ShareLinkState {
   screen?: ShareScreenId;
@@ -34,7 +34,7 @@ export interface ShareLinkState {
 }
 
 const VALID_SCREENS = new Set<ShareScreenId>([
-  "home", "bench", "research", "data", "explore", "watch", "swarm", "tutorial", "studio",
+  "home", "guide", "bench", "research", "data", "explore", "watch", "swarm", "tutorial", "studio",
 ]);
 /** Safe ID token for `beat`, `from`, `follow`, `curtain` (never allows free-text prose). */
 const SAFE_TOKEN_RE = /^[a-zA-Z0-9._:@/+,-]{1,120}$/;

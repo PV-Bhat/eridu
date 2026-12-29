@@ -27,7 +27,8 @@ const corpusPath = path.join(publicDir, "corpus", "eridu-all-runs-corpus.json");
 const lensDir = path.join(publicDir, "corpus", "lens");
 const packsDir = path.join(publicDir, "runs", "packs");
 const catalogPath = path.join(publicDir, "runs", "index.json");
-const stillsDir = path.join(publicDir, "runs", "stills");
+const stillsDir = path.join(publicDir, "corpus", "stills");
+const afterlifeDir = path.join(publicDir, "afterlife");
 
 const research = path.resolve(process.env.ERIDU_RESEARCH_ROOT || path.join(viewerRoot, "..", "..", "Eridu-e11"));
 const frozenPacks = path.resolve(
@@ -232,7 +233,13 @@ const requestedModel = (manifest) => {
   return [...models][0];
 };
 const isCooperative = (name, rules) => rules.startsWith("840d438b") || /(?:^|-)contrib(?:-|$)/.test(name);
-const still = (id) => (fs.existsSync(path.join(stillsDir, `${id}.webp`)) ? `/runs/stills/${id}.webp` : null);
+const still = (id) => {
+  for (const day of [100, 40]) {
+    const file = `${id}-d${day}.webp`;
+    if (fs.existsSync(path.join(stillsDir, file))) return `/corpus/stills/${file}`;
+  }
+  return fs.existsSync(path.join(stillsDir, `${id}.webp`)) ? `/corpus/stills/${id}.webp` : null;
+};
 
 function rowFor(dir, meta, manifest, resolveModelBrand) {
   const modelId = requestedModel(manifest);
@@ -274,6 +281,23 @@ function catalogRow(dir, row, manifest, classifyAfterlifeSeries) {
     : null;
   const pinned = Object.values(manifest.pins ?? {})[0]?.ids?.[0];
   const mtime = fs.statSync(manifestOf(dir)).mtimeMs;
+  const afterlifeFile = path.join(afterlifeDir, `${row.id}.json`);
+  if (cls?.valid && !fs.existsSync(afterlifeFile)) {
+    const rawAf = readJson(file);
+    const entries = Object.entries(rawAf.series ?? {})
+      .map(([d, v]) => [Number(d), Math.round(Number(v))])
+      .sort((a, b) => a[0] - b[0]);
+    const series = Object.fromEntries(entries.map(([d, v]) => [String(d), v]));
+    writeFile(
+      afterlifeFile,
+      JSON.stringify({
+        to: Number(rawAf.to ?? cls.targetDay ?? 400),
+        ...(rawAf.engine_id ? { engine_id: rawAf.engine_id } : {}),
+        stopped_at_ceiling: Boolean(rawAf.stopped_at_ceiling),
+        series,
+      }),
+    );
+  }
   return {
     base: `runs/${row.id}/export`,
     pack: row.packPath.slice(1),
@@ -316,8 +340,8 @@ function catalogRow(dir, row, manifest, classifyAfterlifeSeries) {
           afterlife_valid: true,
         }
       : { afterlife_last_day: null, afterlife_accel: null, afterlife_regime: "none" }),
-    // The pack holds the active days. The viewer fetches a daily continuation separately, and none is published here.
-    packed_continuation: false,
+    // True when a verified daily continuation file is published under public/afterlife/<id>.json.
+    packed_continuation: Boolean(cls?.valid && fs.existsSync(afterlifeFile)),
   };
 }
 

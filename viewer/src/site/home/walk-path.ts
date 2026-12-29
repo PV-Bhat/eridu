@@ -72,21 +72,24 @@ export const DEEPEST = 1;
  * at the second finding, and full night from the fifth finding to the last screen. It never gets lighter on the way down.
  */
 export function nightAt(step: number, dusk = 0): number {
-  return through([[0, dusk], [1, Math.max(dusk + 0.08, 0.5)], [3, 0.78], [6, DEEPEST]], step);
+  const twilight = Math.max(dusk + 0.08, 0.5);
+  if (step <= 1) return dusk + (twilight - dusk) * ease(0, 1, step);
+  if (step <= 3) return twilight + (0.78 - twilight) * ease(1, 3, step);
+  return 0.78 + (DEEPEST - 0.78) * ease(3, 6, step);
 }
 
 /**
  * The staged reveal of a slide, as shares of its own scroll. A slide starts `LEAD` screens before it pins, so its title
  * scrolls in alone and stops. Then the words come in under it, the figure grows, and the chip to Research lights up.
- * The slide pins at 0.385 (`LEAD / (LEAD + 0.8)` for a slide of 180svh), and everything is whole by 0.5, so the slide
+ * The slide pins at 0.385 (`LEAD / (LEAD + 0.8)` for a slide of 180svh), and everything is whole by 0.71, so the slide
  * stands complete and crisp in the middle of the screen for the rest of its dwell.
  */
 export const LEAD = 0.5;
 export const STAGES = {
   title: [0, 0.3],
-  body: [0.39, 0.44],
-  viz: [0.4, 0.46],
-  chip: [0.46, 0.5],
+  body: [0.39, 0.49],
+  viz: [0.47, 0.65],
+  chip: [0.65, 0.71],
 } as const;
 export type Stage = keyof typeof STAGES;
 
@@ -148,4 +151,16 @@ export function toggleFocus(current: string | null, clicked: string | null): str
 export function cubic(t: number): number {
   const x = clamp(t);
   return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2;
+}
+
+/** Exact critically damped response. A reversal sheds old momentum immediately. */
+export function springTo(value: number, velocity: number, target: number, elapsed: number, lag: number) {
+  const offset = value - target;
+  const speed = offset * velocity > 0 ? 0 : velocity;
+  const omega = 2 / lag;
+  const decay = Math.exp(-omega * elapsed);
+  const delta = (speed + omega * offset) * elapsed;
+  const remaining = (offset + delta) * decay;
+  if (remaining * offset <= 0 || Math.abs(remaining) < 0.05) return { value: target, velocity: 0 };
+  return { value: target + remaining, velocity: (speed - omega * delta) * decay };
 }

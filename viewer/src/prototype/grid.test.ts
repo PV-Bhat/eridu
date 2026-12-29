@@ -35,6 +35,8 @@ import {
   isInRiver,
   obbIntersectsCircle,
   obbsOverlap,
+  overlapsAnyPackedObb,
+  packObbTable,
   pickHexIdAt,
   riverCenterX,
   riverHalfWidth,
@@ -355,6 +357,43 @@ describe("Project Eridu Round 9 Coherent Urban Master Grid, Emergent Highways & 
       expect(ROLE_SLOTS[role].length).toBeGreaterThan(0);
     }
     expect(DISTRICT_LOCAL_STREETS.length).toBeGreaterThanOrEqual(7);
+  });
+
+  it("packObbTable + overlapsAnyPackedObb matches obbsOverlap with 0 mismatches across 500x500 rotated OBBs", () => {
+    let s = 0x1337c0de >>> 0;
+    const rng = () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    const existing: OBB2D[] = [];
+    for (let i = 0; i < 500; i++) {
+      existing.push({
+        x: (rng() - 0.5) * 120,
+        z: (rng() - 0.5) * 120,
+        yaw: (rng() - 0.5) * Math.PI * 2,
+        halfW: 1.5 + rng() * 4.0,
+        halfD: 1.5 + rng() * 4.0,
+      });
+    }
+    const packed = packObbTable(existing);
+    let mismatches = 0;
+    let hits = 0;
+    for (let i = 0; i < 500; i++) {
+      const cand: OBB2D = {
+        x: (rng() - 0.5) * 120,
+        z: (rng() - 0.5) * 120,
+        yaw: (rng() - 0.5) * Math.PI * 2,
+        halfW: 1.5 + rng() * 4.0,
+        halfD: 1.5 + rng() * 4.0,
+      };
+      const margin = i % 3 === 0 ? 0.35 : 0;
+      const expected = existing.some((b) => obbsOverlap(cand, b, margin));
+      const actual = overlapsAnyPackedObb(cand.x, cand.z, cand.yaw, cand.halfW, cand.halfD, margin, packed, existing.length);
+      if (actual) hits++;
+      if (actual !== expected) mismatches++;
+    }
+    expect(hits).toBeGreaterThan(20);
+    expect(mismatches).toBe(0);
   });
 
   it("carves a winding valley river with clean Harbor bank and generates realistic Synthetic N=100 data", () => {

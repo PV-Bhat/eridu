@@ -1,11 +1,11 @@
 :root {
   --home-min: 600px;
   --header-h: 88px;
+  --home-mono: var(--mono, "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace);
   /* Screen pixels for one pixel of the social card. `harborScale` in `walk-path.ts` has the same rule. */
   --harbor-k: max(min(var(--sky-h) / 630, 100vw / 1200), 100vw / 2400);
   /* The top of the skyline: the waterline less the lantern on the dome (`SKYLINE` in `walk-path.ts`). */
   --harbor-top: calc(var(--sky-h) * 0.785 - var(--harbor-k) * 112);
-  --mark-h: clamp(88px, min(23svh, 16vw), 216px);
 }
 @media (orientation: portrait) {
   :root {
@@ -15,7 +15,6 @@
 @media (max-width: 900px) {
   :root {
     --header-h: 60px;
-    --mark-h: clamp(84px, min(27vw, 15svh), 150px);
   }
 }
 
@@ -32,7 +31,11 @@
   }
 }
 [data-page="home"] .site-logo {
-  transition: opacity 0.35s ease;
+  transition: opacity 0.25s ease;
+  filter: drop-shadow(0 2px 10px rgb(16 14 38 / 0.28));
+}
+[data-page="home"] .site-logo:hover {
+  opacity: 0.88;
 }
 
 /*
@@ -128,57 +131,66 @@ html:not([data-page="home"]) .waterfront {
 html:not([data-page="home"]) .home {
   display: none;
 }
-.home-mark {
+/* The sun sits above the question, on the same axis as the finale seal. */
+.home::before {
+  content: "";
   display: block;
-  width: auto;
-  height: var(--mark-h);
-  /* The drawing has air above "open" and below "ERiDU". */
-  margin: calc(var(--mark-h) * -0.07) 0 calc(var(--mark-h) * -0.09);
+  width: clamp(42px, min(8svh, 6vw), 80px);
+  aspect-ratio: 172 / 158;
+  background: url("/brand/open-eridu-sun-mark.svg") center / contain no-repeat;
   filter: brightness(0) invert(1) drop-shadow(0 2px 14px rgb(24 16 52 / 0.28));
 }
 .home h1 {
-  max-width: 100%;
-  margin: clamp(10px, 2.4svh, 26px) 0 0;
-  font: 500 clamp(30px, min(3.7vw, 5.8svh), 56px) / 1.04 var(--serif);
+  max-width: min(100%, 22ch);
+  margin: clamp(10px, 2.4svh, 24px) 0 0;
+  font: 500 clamp(32px, min(4vw, 6svh), 60px) / 1.03 var(--serif);
   font-kerning: normal;
-  letter-spacing: -0.026em;
+  letter-spacing: -0.028em;
   text-wrap: balance;
 }
 .home p {
-  max-width: 62ch;
-  margin: clamp(8px, 1.8svh, 18px) 0 0;
-  color: rgb(255 242 228 / 0.94);
-  font-size: clamp(15px, min(1.3vw, 2.1svh), 19px);
+  max-width: 56ch;
+  margin: clamp(10px, 1.9svh, 18px) 0 0;
+  color: rgb(255 247 236 / 0.94);
+  font-family: var(--sans);
+  font-size: clamp(15px, min(1.22vw, 2svh), 18.5px);
+  font-weight: 400;
   line-height: 1.5;
-  letter-spacing: -0.006em;
+  letter-spacing: -0.01em;
   text-wrap: balance;
 }
 .home-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
-  margin-top: clamp(14px, 2.8svh, 30px);
+  gap: 10px;
+  margin-top: clamp(16px, 2.8svh, 30px);
   text-shadow: none;
 }
-/* On the picture the pair is white, in both themes. */
+/* On the picture the pair is crisp warm white over deep archival navy, with architectural 4px corners. */
 .home .btn {
-  border-color: rgb(255 255 255 / 0.55);
-  background: rgb(18 22 52 / 0.42);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  min-height: 44px;
+  padding: 0 20px;
+  border-color: rgb(255 255 255 / 0.44);
+  border-radius: 4px;
+  background: rgb(14 20 40 / 0.72);
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 .home .btn:hover {
-  border-color: rgb(255 255 255 / 0.85);
-  background: rgb(18 22 52 / 0.62);
+  border-color: rgb(255 255 255 / 0.86);
+  background: rgb(14 20 40 / 0.66);
 }
 .home .btn.is-solid {
-  border-color: #fff;
-  background: #fff;
-  color: #16204a;
+  border-color: #f8f9f6;
+  background: #f8f9f6;
+  color: #142846;
 }
 .home .btn.is-solid:hover {
-  background: #fff1dc;
+  border-color: #fff4e2;
+  background: #fff4e2;
 }
 
 /* The way down, on the water. */
@@ -197,6 +209,11 @@ html:not([data-page="home"]) .home {
 .home-down svg {
   animation: home-down 3.2s ease-in-out infinite;
 }
+[data-scrolled] .home-down:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+[data-scrolled] .home-down svg { animation-play-state: paused; }
 @keyframes home-down {
   50% {
     transform: translateY(4px);
@@ -206,8 +223,23 @@ html:not([data-page="home"]) .home {
   html[data-page="home"] {
     scroll-behavior: smooth;
   }
+  .home::before,
+  .home > :is(h1, p, .home-actions) {
+    animation: harbor-arrival 860ms cubic-bezier(.18,.84,.24,1) backwards;
+  }
+  .home h1 { animation-delay: 70ms; }
+  .home p { animation-delay: 150ms; }
+  .home .home-actions { animation-delay: 210ms; }
+}
+@keyframes harbor-arrival {
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .waterfront-gl,
+  .waterfront[data-gl="on"] :is(.waterfront-city, .waterfront-mirror) {
+    transition: none;
+  }
   .home-down svg {
     animation: none;
   }
@@ -237,7 +269,7 @@ html:not([data-page="home"]) .home {
     justify-content: center;
     min-height: 44px;
     padding: 0 16px;
-    border-radius: 6px;
+    border-radius: 4px;
     background: rgb(20 18 42 / 0.66);
   }
 }

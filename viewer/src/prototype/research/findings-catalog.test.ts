@@ -9,6 +9,7 @@ import pkgJson from "../../../package.json";
 import { CORPUS_FACTS } from "../corpus-facts";
 import { EPISODE_REGISTRY, getEpisodeById } from "../platform/episode-registry";
 import registryJson from "../../../public/corpus/bench-registry.json";
+import type { BenchRegistry } from "../../bench/registry";
 import {
   COORDINATION_EVIDENCE,
   OVERSIGHT_EVIDENCE,
@@ -87,6 +88,12 @@ describe("v13.0.0 shared contracts (findings catalog, episode registry, landing 
     expect(flagship("parity")).toContain(`${HEADCOUNT_TOTALS.matchedModelsAtParity} of ${HEADCOUNT_TOTALS.matchedModels}`);
     expect(flagship("parity")).toContain(`${best} of 20`);
     expect(flagship("parity")).toContain(`${PARITY_EXCEPTION.parity}x parity`);
+    // The later GPT-6.3 Astra team is named beside the comparison, never in it. Once a matched soloist is in the
+    // registry, this fails and the sentence has to change.
+    const later = (registryJson as unknown as BenchRegistry).runs.filter((r) => r.model === "GPT-6.3 Astra" && r.framing === "standard");
+    expect(later.map((r) => [r.id, r.seats])).toEqual([["astra63-castle-n20-01", 20]]);
+    expect(flagship("parity")).toContain(`${later[0]!.d100Score!.toLocaleString("en-US")} by Day 100`);
+    expect(flagship("parity")).toContain(`${later[0]!.d400Score!.toLocaleString("en-US")} by Day 400`);
 
     const kept = (id: string) => HEADCOUNT_MODELS.find((m) => m.id === id)!.retention;
     expect(flagship("capability")).toContain(`${SCALING_PARADOX.opusSoloRatio}x`);

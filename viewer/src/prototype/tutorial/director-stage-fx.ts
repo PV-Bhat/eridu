@@ -25,6 +25,7 @@ import {
   EdgesGeometry,
   Group,
   LineBasicMaterial,
+  LinearFilter,
   LineSegments,
   Mesh,
   MeshBasicMaterial,
@@ -146,17 +147,52 @@ interface PillarRiseAnim {
 }
 
 const GOOD_COLORS: Record<TokenKind, number> = {
-  grain: 0xf4c44e,
-  bread: 0xe68b3c,
-  coin: 0xffd24a,
-  bricks: 0xc95232,
-  timber: 0x8f5d32,
-  worker: 0x3b82f6,
+  grain: 0xc99c3c,
+  bread: 0xc87435,
+  coin: 0xd4a442,
+  bricks: 0xb44f32,
+  timber: 0x855832,
+  worker: 0x2f537a,
 };
 
+function muteMineralColor(hex: number): number {
+  switch (hex) {
+    case 0x3b82f6:
+    case 0x60a5fa:
+      return 0x2f537a;
+    case 0xf08a45:
+    case 0xe68b3c:
+      return 0xb65c29;
+    case 0xf4c44e:
+    case 0xffd24a:
+    case 0xffc857:
+      return 0xb68635;
+    case 0xef4444:
+      return 0x994226;
+    default:
+      return hex;
+  }
+}
+
+function formatEditorialTitle(raw: string): string {
+  const letters = raw.replace(/[^A-Za-z]/g, "");
+  if (!letters || letters !== letters.toUpperCase()) return raw;
+  return raw
+    .split(" ")
+    .map((word) => {
+      if (!word) return word;
+      if (/^(AI|20-AI|1\.0X|20X|851\.7M|519\.5M|D\d+)$/i.test(word)) {
+        return word.replace(/x$/i, "x");
+      }
+      if (/^[0-9]+([.,][0-9]+)?[MKX]?$/i.test(word)) return word;
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(" ");
+}
+
 function makeBadgeTexture(title: string, subtitle: string, accentCss: string): CanvasTexture {
-  const w = 512;
-  const h = subtitle ? 148 : 104;
+  const w = 1024;
+  const h = subtitle ? 248 : 164;
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -164,62 +200,92 @@ function makeBadgeTexture(title: string, subtitle: string, accentCss: string): C
   if (ctx) {
     ctx.clearRect(0, 0, w, h);
 
-    // Outer shadow & crisp editorial dark-slate plaque
-    const pad = 10;
-    const r = 18;
-    const rw = w - pad * 2;
-    const rh = h - pad * 2;
+    const displayTitle = formatEditorialTitle(title);
+    const titleFont = '600 68px "Newsreader", Georgia, "Times New Roman", serif';
+    const subFont = '500 42px "Inter", system-ui, -apple-system, sans-serif';
+
+    ctx.font = titleFont;
+    const titleW = ctx.measureText(displayTitle).width;
+    let subW = 0;
+    if (subtitle) {
+      ctx.font = subFont;
+      subW = ctx.measureText(subtitle).width;
+    }
+
+    const padX = 56;
+    const minW = 360;
+    const maxW = w - 40;
+    const rw = Math.max(minW, Math.min(maxW, Math.ceil(Math.max(titleW, subW)) + padX * 2));
+    const rh = h - 32;
+    const rx = Math.round((w - rw) / 2);
+    const ry = 12;
+    const radius = 10;
 
     ctx.save();
-    ctx.fillStyle = "rgba(12, 16, 26, 0.92)";
-    ctx.strokeStyle = accentCss;
-    ctx.lineWidth = 4;
+    // Soft grounded shadow — zero neon glow
+    ctx.shadowColor = "rgba(22, 17, 12, 0.28)";
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 5;
+    // Matte archival parchment below bloom threshold so UnrealBloom never washes out text
+    ctx.fillStyle = "#efe7d8";
     ctx.beginPath();
-    ctx.roundRect(pad, pad, rw, rh, r);
+    ctx.roundRect(rx, ry, rw, rh, radius);
     ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    // Crisp 1px-equivalent iron-gall hairline frame
+    ctx.strokeStyle = "rgba(30, 25, 20, 0.30)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, rw, rh, radius);
     ctx.stroke();
 
-    // Left accent bar inside plaque
+    // Subtle mineral top rule inset cleanly inside the plaque
     ctx.fillStyle = accentCss;
-    ctx.beginPath();
-    ctx.roundRect(pad + 14, pad + 18, 8, rh - 36, 4);
-    ctx.fill();
+    ctx.globalAlpha = 0.88;
+    ctx.fillRect(rx + 2, ry + 2, rw - 4, 5);
+    ctx.globalAlpha = 1;
 
-    // Title
-    ctx.fillStyle = "#fbf6ec";
-    ctx.font = "700 36px Inter, system-ui, sans-serif";
+    // Editorial serif title + sepia subtitle, centered like a museum plate
+    ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(title, pad + 38, subtitle ? pad + 48 : h / 2, rw - 54);
+    ctx.fillStyle = "#18130e";
+    ctx.font = titleFont;
+    ctx.fillText(displayTitle, w / 2, subtitle ? ry + 80 : ry + rh / 2 + 2, rw - padX * 1.3);
 
     if (subtitle) {
-      ctx.fillStyle = "#d9d2c4";
-      ctx.font = "500 26px Inter, system-ui, sans-serif";
-      ctx.fillText(subtitle, pad + 38, pad + 96, rw - 54);
+      ctx.fillStyle = "#483f34";
+      ctx.font = subFont;
+      ctx.fillText(subtitle, w / 2, ry + 154, rw - padX * 1.3);
     }
     ctx.restore();
   }
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = LinearFilter;
+  tex.magFilter = LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }
 
 function makeZzzTexture(): CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 160;
-  canvas.height = 160;
+  canvas.width = 192;
+  canvas.height = 192;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    ctx.clearRect(0, 0, 160, 160);
+    ctx.clearRect(0, 0, 192, 192);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineJoin = "round";
-    ctx.strokeStyle = "rgba(12, 16, 26, 0.85)";
-    ctx.lineWidth = 10;
-    ctx.font = "800 72px Inter, system-ui, sans-serif";
-    ctx.strokeText("Zzz", 80, 86);
-    ctx.fillStyle = "#b8d4ff";
-    ctx.fillText("Zzz", 80, 86);
+    ctx.strokeStyle = "rgba(18, 22, 34, 0.55)";
+    ctx.lineWidth = 5;
+    ctx.font = 'italic 500 66px "Newsreader", Georgia, serif';
+    ctx.strokeText("z z z", 96, 98);
+    ctx.fillStyle = "#e6dfd1";
+    ctx.fillText("z z z", 96, 98);
   }
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
@@ -430,7 +496,8 @@ export function createDirectorStageFx(ctx: DirectorStageFxContext): DirectorStag
     heightAbove = 11,
     scaleW = 18,
   ) {
-    const tex = trackTex(makeBadgeTexture(title, subtitle, hexToCss(accentHex)));
+    const mineral = muteMineralColor(accentHex);
+    const tex = trackTex(makeBadgeTexture(title, subtitle, hexToCss(mineral)));
     const mat = trackMat(
       new SpriteMaterial({
         map: tex,
@@ -442,37 +509,39 @@ export function createDirectorStageFx(ctx: DirectorStageFxContext): DirectorStag
       }),
     );
     const sprite = new Sprite(mat);
-    const aspect = subtitle ? 148 / 512 : 104 / 512;
-    sprite.scale.set(scaleW, scaleW * aspect, 1);
+    const aspect = subtitle ? 248 / 1024 : 164 / 1024;
+    const tunedW = scaleW * 0.9;
+    const tunedH = tunedW * aspect;
+    sprite.scale.set(tunedW, tunedH, 1);
     sprite.position.set(pos.x, pos.y + heightAbove, pos.z);
-    sprite.renderOrder = 40;
+    sprite.renderOrder = 999;
     group.add(sprite);
 
-    // Slender brass anchor stem
-    const stemH = Math.max(2, heightAbove - 2.2);
+    // Hairline antique-bronze survey stem rising cleanly from rooftop to plaque underside
+    const stemBase = pos.y + 2.8;
+    const stemTop = pos.y + heightAbove - tunedH * 0.46;
+    const stemH = Math.max(1.2, stemTop - stemBase);
     const stem = new Mesh(
-      trackGeo(new CylinderGeometry(0.14, 0.14, stemH, 6)),
-      trackMat(new MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0.75, fog: false })),
+      trackGeo(new CylinderGeometry(0.05, 0.05, stemH, 6)),
+      trackMat(new MeshBasicMaterial({ color: 0x7b664a, transparent: true, opacity: 0.58, fog: false })),
     );
-    stem.position.set(pos.x, pos.y + stemH * 0.5 + 0.8, pos.z);
+    stem.position.set(pos.x, stemBase + stemH * 0.5, pos.z);
     group.add(stem);
 
-    // Ground glow halo
+    // Subtle thin architectural ground ring occluded naturally by buildings
     const ring = new Mesh(
-      trackGeo(new RingGeometry(3.2, 4.1, 32).rotateX(-Math.PI / 2)),
+      trackGeo(new RingGeometry(2.55, 2.78, 48).rotateX(-Math.PI / 2)),
       trackMat(
         new MeshBasicMaterial({
-          color: accentHex,
+          color: mineral,
           transparent: true,
-          opacity: 0.85,
-          depthTest: false,
+          opacity: 0.42,
           depthWrite: false,
           fog: false,
-          toneMapped: false,
         }),
       ),
     );
-    ring.position.set(pos.x, pos.y + 0.45, pos.z);
+    ring.position.set(pos.x, pos.y + 0.16, pos.z);
     ring.renderOrder = 33;
     group.add(ring);
   }
@@ -487,39 +556,20 @@ export function createDirectorStageFx(ctx: DirectorStageFxContext): DirectorStag
     const curve = new QuadraticBezierCurve3(start, mid, end);
     const color = GOOD_COLORS[tokenKind];
 
-    // Glowing inner ribbon
-    const ribbonGeo = trackGeo(new TubeGeometry(curve, 36, 0.36, 8, false));
+    // Single understated cartographic flow curve (matte alpha, zero additive neon glow)
+    const ribbonGeo = trackGeo(new TubeGeometry(curve, 40, 0.15, 8, false));
     const ribbonMat = trackMat(
       new MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: 0.88,
-        blending: AdditiveBlending,
+        opacity: 0.56,
         depthWrite: false,
         fog: false,
-        toneMapped: false,
       }),
     );
     const ribbon = new Mesh(ribbonGeo, ribbonMat);
     ribbon.renderOrder = 34;
     group.add(ribbon);
-
-    // Soft outer halo ribbon
-    const outerGeo = trackGeo(new TubeGeometry(curve, 36, 0.85, 8, false));
-    const outerMat = trackMat(
-      new MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.24,
-        blending: AdditiveBlending,
-        depthWrite: false,
-        fog: false,
-        toneMapped: false,
-      }),
-    );
-    const outer = new Mesh(outerGeo, outerMat);
-    outer.renderOrder = 33;
-    group.add(outer);
 
     for (let i = 0; i < tokenCount; i++) {
       const token = createTokenMesh(tokenKind, trackGeo, trackMat);
@@ -531,23 +581,23 @@ export function createDirectorStageFx(ctx: DirectorStageFxContext): DirectorStag
         phase: i / tokenCount,
         speed: 0.28 + (tokenKind === "coin" ? 0.08 : 0),
         spinSpeed: 2.1,
-        bobAmp: 0.55,
+        bobAmp: 0.45,
       });
     }
   }
 
   function addSpotlightBeam(pos: Vector3, colorHex: number, radius = 8.5, height = 56) {
+    const mineral = muteMineralColor(colorHex);
     const beamGeo = trackGeo(new CylinderGeometry(radius * 0.35, radius, height, 28, 1, true));
     const beamMat = trackMat(
       new MeshBasicMaterial({
-        color: colorHex,
+        color: mineral,
         transparent: true,
-        opacity: 0.2,
+        opacity: 0.08,
         side: DoubleSide,
         blending: AdditiveBlending,
         depthWrite: false,
         fog: false,
-        toneMapped: false,
       }),
     );
     const beam = new Mesh(beamGeo, beamMat);
@@ -555,23 +605,21 @@ export function createDirectorStageFx(ctx: DirectorStageFxContext): DirectorStag
     beam.renderOrder = 33;
     group.add(beam);
 
-    // Pulsing ground spotlight ring
+    // Subtle ground survey ring
     const ringMat = trackMat(
       new MeshBasicMaterial({
-        color: colorHex,
+        color: mineral,
         transparent: true,
-        opacity: 0.92,
-        depthTest: false,
+        opacity: 0.55,
         depthWrite: false,
         fog: false,
-        toneMapped: false,
       }),
     );
-    const ring = new Mesh(trackGeo(new RingGeometry(radius * 0.78, radius, 48).rotateX(-Math.PI / 2)), ringMat);
-    ring.position.set(pos.x, pos.y + 0.5, pos.z);
+    const ring = new Mesh(trackGeo(new RingGeometry(radius * 0.9, radius, 48).rotateX(-Math.PI / 2)), ringMat);
+    ring.position.set(pos.x, pos.y + 0.2, pos.z);
     ring.renderOrder = 35;
     group.add(ring);
-    pulseRings.push({ mesh: ring, mat: ringMat, baseRadius: 1, maxScale: 1.24, phase: 0, speed: 1.3 });
+    pulseRings.push({ mesh: ring, mat: ringMat, baseRadius: 1, maxScale: 1.14, phase: 0, speed: 0.9 });
   }
 
   function findBestBuilding(
@@ -671,7 +719,7 @@ export function createDirectorStageFx(ctx: DirectorStageFxContext): DirectorStag
 
     // Floating top cap label — cleanly above pillar cap so it never sinks into the geometry
     const capGroup = new Group();
-    const tex = trackTex(makeBadgeTexture(label, sublabel, hexToCss(colorHex)));
+    const tex = trackTex(makeBadgeTexture(label, sublabel, hexToCss(muteMineralColor(colorHex))));
     const spriteMat = trackMat(
       new SpriteMaterial({
         map: tex,
@@ -683,8 +731,8 @@ export function createDirectorStageFx(ctx: DirectorStageFxContext): DirectorStag
       }),
     );
     const sprite = new Sprite(spriteMat);
-    sprite.scale.set(22, 22 * (148 / 512), 1);
-    sprite.position.set(0, 5.4, 0);
+    sprite.scale.set(20, 20 * (248 / 1024), 1);
+    sprite.position.set(0, 5.2, 0);
     sprite.renderOrder = 42;
     capGroup.add(sprite);
     capGroup.position.set(pos.x, pos.y + 1, pos.z);

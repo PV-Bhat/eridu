@@ -66,6 +66,7 @@ export function DaysChart({
   return (
     <figure class="ch">
       <figcaption>
+        <p class="hb-fig-eyebrow">Fig. 02 &middot; Daily parity</p>
         <h2>Teams start ahead, then fall behind</h2>
         <div class="hb-controls">
           <Choice label="Team size" options={SIZES} value={seats} set={setSeats} />
@@ -125,7 +126,7 @@ export function DaysChart({
                   <path class="ch-leader" d={`M${x(100) + 9} ${end}L${right + 19} ${labelY[i]}`} />
                   <text class="ch-label" x={right + 24} y={labelY[i]! + 4}>
                     {s.short}
-                    {!small && <tspan dx="6">{s.parity.at(-1)!.toFixed(2)}</tspan>}
+                    {!small && <tspan dx="6" class="ch-num">{s.parity.at(-1)!.toFixed(2)}</tspan>}
                   </text>
                 </g>
               );

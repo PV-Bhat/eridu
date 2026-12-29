@@ -1021,6 +1021,8 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   let visibleFlag = true;
   let lodVisible = true;
   let disposed = false;
+  // The river berths below are placeholders. A coastal fleet stays hidden until `setFrame` resolves its world.
+  let placed = getActiveWorldPlan().kind !== "coastal";
 
   // Track which ship currently holds Berth Slot 0 (primary south berth) or Slot 1 (secondary north berth)
   // Both slots sit cleanly alongside the 12.6u timber wharf (`[-6.3 .. +6.3]`) with 7.8u center spacing (>= 1.8u bow-to-stern gap!)
@@ -1233,6 +1235,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       orbs.push(orb);
     }
     group.add(traceGroup);
+    root.visible = placed && i < targetActiveShips;
     group.add(root);
 
     // Stagger initial positions & states so the river is immediately alive on frame 1 (including 1 ship already docked & trading!)
@@ -1409,6 +1412,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       }
       marinePlan=next;
     }
+    placed = true;
     if (bridgeZs) {
       cachedBridgeZs = [...bridgeZs];
       recomputeOpenMouthDirection();
@@ -1489,9 +1493,6 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
         s.pennantMat.color.setHex(spec.pennantHex);
         if (!marinePlan) s.scale = (0.92 + (s.id % 3) * 0.06) * spec.scaleMult;
       }
-      if(marinePlan) {
-        sailCoast(s,marinePlan);
-      }
       syncShipCargoFromRecordedHarbor(s, 0);
       if (recordedHarborTransfers.length === 0) {
         s.trace.group.visible = false;
@@ -1519,7 +1520,15 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
     for (let i = 0; i < ships.length; i++) {
       const s = ships[i]!;
       s.active = i < targetActiveShips;
-      s.root.visible = s.active;
+      s.root.visible = placed && s.active;
+      // `animate` skips a hidden fleet, so a hull takes its coastal position here and never shows at a stale one.
+      if (placed && s.active && marinePlan) {
+        sailCoast(s, marinePlan);
+        s.root.position.set(s.x, waterY, s.z);
+        s.root.rotation.set(0, s.yaw, 0);
+        s.root.scale.setScalar(s.scale);
+        s.root.visible = isAfloat(s, marinePlan);
+      }
       if (!s.active) {
         wakes.clear(s.id);
         s.trace.group.visible = false;
@@ -1685,6 +1694,10 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   // deep-draft traders touch only the outboard side of their assigned mole.
   let seaClock = 0, recordedCalls = 0;
   let marinePlan: WorldPlan | undefined;
+  /** The hull center lies in water, at least 1.5 units from the bank. */
+  function isAfloat(s: MerchantShipActor, p: WorldPlan): boolean {
+    return p.isWater(s.x, s.z, -1.5);
+  }
   function sailCoast(s: MerchantShipActor, p: WorldPlan) {
     const {R, canalX: c, seafrontZ: f} = p;
     const prev=s.state;
@@ -1758,7 +1771,7 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
   }
 
   function animate(elapsedSec: number, dtRaw: number, paused = false, waveTime=elapsedSec) {
-    if (disposed || !group.visible) return;
+    if (disposed || !placed || !group.visible) return;
     const dt = paused ? 0 : Math.min(0.08, Math.max(0, dtRaw)) * machineSpeedMult;
 
     let idleRingIdx = 0, links=0;
@@ -1772,8 +1785,15 @@ export function createHarborShipsSystem(waterY = DEFAULT_HARBOR_WATER_Y): Harbor
       const prevYaw = s.yaw;
 
       // ---- 1. Advance GTA-style Docking & Navigation State Machine ----
-      if (marinePlan) sailCoast(s,marinePlan);
-      else if (dt > 0) {
+      if (marinePlan) {
+        sailCoast(s,marinePlan);
+        s.root.visible = isAfloat(s,marinePlan);
+        if (!s.root.visible) {
+          wakes.clear(s.id);
+          s.trace.group.visible = false;
+          continue;
+        }
+      } else if (dt > 0) {
         if (s.state === "approaching" || s.state === "departing") {
           // Cruise smoothly along the curved river channel
           // Keep the length of the leading hull clear, even when both

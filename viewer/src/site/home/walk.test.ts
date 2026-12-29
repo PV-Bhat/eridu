@@ -7,7 +7,7 @@ import { BEHIND, FINALE, FINDINGS, INTRO, launchFilm, lossPct, timesHelium } fro
 import { BOUNDARIES, CITY, PROMISES, RECORDED_RUNS, SECRET_ORDER, STRONGER, TEAM_WORTH } from "./walk-facts";
 import {
   BEACON, CURTAIN, DEEPEST, HARBOR, HORIZON, LEAD, SKYLINE, SLIDES, STAGES, cubic, curtainAt, curtainPhase, harborScale, harborSpan,
-  nightAt, progressIn, shortCaption, slideAt, stagesAt, staysAt, through, toggleFocus,
+  nightAt, progressIn, shortCaption, slideAt, springTo, stagesAt, staysAt, through, toggleFocus,
 } from "./walk-path";
 
 // The project has no Node types, so this names the few calls that the tests make.
@@ -112,7 +112,7 @@ describe("the figures in the walk", () => {
 
   it("counts what is behind each of the last three doors", () => {
     expect(read("src/prototype/platform/headcount-bench-data.ts")).toContain(`holds ${BEHIND.cities} interactive 3D cities`);
-    expect(read("src/site/bench/index.tsx").match(/<\w+Chart /g)).toHaveLength(BEHIND.figures);
+    expect(read("src/site/bench/index.tsx").match(/<(?:ParityBars|\w+Chart) /g)).toHaveLength(BEHIND.figures);
     expect(FINDINGS_CATALOG).toHaveLength(BEHIND.findings);
   });
 });
@@ -132,10 +132,10 @@ describe("the slides", () => {
   });
 
   it("ends on three ways to go on, each with what is behind it", () => {
-    const links = [...FINALE.matchAll(/href="\.\/(\w+)[^"]*"><b>([^<]+)<\/b><small>([^<]+)</g)].map((m) => [m[1], m[2], m[3]]);
+    const links = [...FINALE.matchAll(/href="\.\/(\w+)[^"]*"(?: data-door="\w+")?><b>([^<]+)<\/b><small>([^<]+)</g)].map((m) => [m[1], m[2], m[3]]);
     expect(links).toEqual([
-      ["explore", "ERiDU Explorer", `${BEHIND.cities} cities in 3D`],
-      ["bench", "Headcount Bench", `${BEHIND.figures} interactive figures`],
+      ["explore", "Explore this city", "Astra 6.2 · Day 100 in 3D"],
+      ["bench", "Benchmarks", `${BEHIND.figures} interactive figures`],
       ["research", "Research corpus", `${BEHIND.findings} audited findings`],
     ]);
     expect(FINALE).toContain("<p>Bring your agents. Study collective intelligence with us.</p>");
@@ -143,9 +143,9 @@ describe("the slides", () => {
 
   it("explains the four names, and uses no long dashes", () => {
     for (const name of ["Project ERiDU", "Open ERiDU", "Headcount Bench", "ERiDU Explorer"]) expect(INTRO).toContain(name);
-    for (const html of pages) expect(html).not.toMatch(/[–—]/);
+    for (const html of pages) expect(html).not.toMatch(/[\u2013\u2014]/);
     for (const file of ["walk.ts", "walk.css", "home.css", "waterfront.ts", "slides.ts", "walk-facts.ts", "walk-path.ts"]) {
-      expect(read(`src/site/home/${file}`), file).not.toMatch(/[–—]/);
+      expect(read(`src/site/home/${file}`), file).not.toMatch(/[\u2013\u2014]/);
     }
   });
 
@@ -172,24 +172,23 @@ describe("the live frame", () => {
   const walk = read("src/site/home/walk.ts");
   const css = read("src/site/home/walk.css");
 
-  it("loads the 3D stage only on demand, after the hero", () => {
+  it("loads the 3D stage only on intent, with zero idle hero downloads", () => {
     expect(walk).toContain('import("./home-stage-boot")');
     expect(walk).toContain('import("./home-shots")');
     expect(walk).not.toMatch(/^import [^;]*home-stage-boot/m);
-    // Idle time downloads the code only. The city itself is built when the visitor leaves the hero.
-    expect(walk).toMatch(/requestIdleCallback\(\(\) => void prefetch\(\)/);
+    expect(walk).not.toMatch(/requestIdleCallback\(\(\) => void prefetch\(\)/);
     expect(walk).not.toMatch(/requestIdleCallback\(start/);
     expect(walk).toMatch(/\["scroll", "wheel", "touchstart", "keydown"\]/);
     expect(walk).toContain('rootMargin: "0px 0px -12% 0px"');
   });
 
-  it("opens Explore from a pill that rests as an icon and whose link itself widens to the left", () => {
+  it("opens Explore from a stable contextual action carrying the presented city and handoff state", () => {
     expect(walk).toContain('class="home-dive-pill"');
-    expect(walk).toMatch(/<span>Dive in<\/span>\$\{EXPAND\}/);
-    expect(walk).toContain("pill.href = shot.exploreHref");
-    expect(css).toMatch(/\.home-dive-pill \{[^}]*min-width: 44px;[^}]*max-width: 44px;[^}]*height: 44px;[^}]*overflow: hidden;/);
-    expect(css).toMatch(/\.home-dive-pill:is\(:hover, :focus-visible\) \{[^}]*max-width: 124px;/);
-    expect(css).toMatch(/@media \(hover: none\), \(max-width: 959px\)/);
+    expect(walk).toMatch(/<span>Explore this city<\/span>\$\{EXPAND\}/);
+    expect(walk).toContain("pill.href = href");
+    expect(walk).toContain("handoffHref(shot.exploreHref)");
+    expect(css).toMatch(/\.home-dive-pill \{[^}]*display: inline-flex;[^}]*height: 44px;/);
+    expect(css).not.toMatch(/\.home-dive-pill:is\(:hover, :focus-visible\) \{[^}]*max-width:/);
   });
 
   it("is large and grows with the screen, beside a column of text in proportion", () => {
@@ -201,7 +200,7 @@ describe("the live frame", () => {
   });
 
   it("shortens its caption on a phone and keeps the lens", () => {
-    expect(walk).toContain("captionShort.textContent = shortCaption(shot.caption)");
+    expect(walk).toContain("captionText.textContent = narrow.matches ? shortCaption(currentCaption) : currentCaption");
     expect(shortCaption("Claude Opus 5.6 · 20 agents · Day 100 · Ownership")).toBe("Opus 5.6 · Day 100 · Ownership");
     expect(shortCaption("Claude Opus 5.6 · strict job boundaries · Day 40 · Ownership")).toBe("Opus 5.6 · Day 40 · Ownership");
     expect(shortCaption("GPT-6.2 Sol · 20 agents · Day 100")).toBe("GPT-6.2 Sol · 20 agents · Day 100");
@@ -229,6 +228,27 @@ describe("the live frame", () => {
 });
 
 describe("the staged slide", () => {
+  it("tracks the same spring at 60 and 120 Hz and never overshoots a reversal", () => {
+    const advance = (hz: number) => {
+      let state = { value: 0, velocity: 0 };
+      for (let i = 0; i < hz / 10; i++) state = springTo(state.value, state.velocity, 1800, 1000 / hz, 70);
+      return state;
+    };
+    const right = advance(60);
+    expect(right.value).toBeCloseTo(advance(120).value, 8);
+    expect(right.value).toBeGreaterThan(0);
+    expect(right.value).toBeLessThan(1800);
+    let left = springTo(right.value, right.velocity, 0, 16, 70);
+    expect(left.value).toBeLessThan(right.value);
+    for (let i = 0; i < 40; i++) {
+      const next = springTo(left.value, left.velocity, 0, 16, 70);
+      expect(next.value).toBeLessThanOrEqual(left.value);
+      expect(next.value).toBeGreaterThanOrEqual(0);
+      left = next;
+    }
+    expect(left).toEqual({ value: 0, velocity: 0 });
+  });
+
   it("brings in the title alone, pauses, then the words, the figure and the chip", () => {
     // The title stops before the slide pins, and the words wait until after it.
     const pinned = LEAD / (LEAD + 0.8);

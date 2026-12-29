@@ -80,10 +80,10 @@ export function wedgePath(frac: number, cx: number, cy: number, r: number): stri
   return `M${fmt(cx)} ${fmt(cy)}L${fmt(x)} ${fmt(y)}A${r} ${r} 0 ${large} 1 ${fmt(cx)} ${fmt(cy - r)}Z`;
 }
 
-/** The part of the day, by quarter: Dawn, Noon, Dusk, Night. */
-export function phaseLabel(frac: number): "Dawn" | "Noon" | "Dusk" | "Night" {
+/** The part of the day, by quarter: Dawn, Noon, Twilight, Night. */
+export function phaseLabel(frac: number): "Dawn" | "Noon" | "Twilight" | "Night" {
   const f = Math.min(MAX_FRAC, Math.max(0, finite(frac, 0)));
-  return f < 0.25 ? "Dawn" : f < 0.5 ? "Noon" : f < 0.75 ? "Dusk" : "Night";
+  return f < 0.25 ? "Dawn" : f < 0.5 ? "Noon" : f < 0.75 ? "Twilight" : "Night";
 }
 
 /** The fraction of a turn a pointer sits at around the centre, clockwise from 12 o'clock, `[0, 1)`. */
@@ -147,8 +147,9 @@ export function IntradayClock(props: IntradayClockProps): VNode {
     dragRef.current = t;
     setDragState(t);
   };
-  const [pulse, setPulse] = useState(0);
   const el = useRef<HTMLDivElement | null>(null);
+  const discRef = useRef<SVGSVGElement | null>(null);
+  const centerRef = useRef<{ cx: number; cy: number } | null>(null);
   const shownRef = useRef(base.time);
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
@@ -166,15 +167,16 @@ export function IntradayClock(props: IntradayClockProps): VNode {
     if (!playing) setSpin(null);
   }, [time]);
 
-  // Playback: the dial sweeps continuously through the beat, starting from wherever it stands.
+  // Playback: the dial sweeps continuously through the beat, unless the visitor is dragging it.
   useEffect(() => {
-    if (!playing || !(beatMs > 0) || disabled) return;
+    if (!playing || !(beatMs > 0) || disabled || drag !== null) return;
     const turns = Math.max(1, Math.round(beatDays));
     const startSpin = Math.max(0, Math.min(MAX_FRAC, shownRef.current - base.day));
     const t0 = performance.now() - (startSpin / turns) * beatMs;
     let raf = 0;
     let last = startSpin;
     const frame = () => {
+      if (dragRef.current !== null) return;
       last = playbackSpin(performance.now() - t0, beatMs, turns);
       setSpin({ day: base.day, spin: last });
       onProgressRef.current?.(base.day + last, false);
@@ -186,18 +188,25 @@ export function IntradayClock(props: IntradayClockProps): VNode {
       // Playback stopped on this day (not just moved to the next): leave the dial where it stands.
       if (!playingRef.current) onProgressRef.current?.(base.day + last, true);
     };
-  }, [playing, beatMs, beatDays, base.day, disabled]);
+  }, [playing, beatMs, beatDays, base.day, disabled, drag]);
 
-  // Each rollover pulses the rim once.
+  // Each rollover pulses the rim once without tearing down or recreating the <svg> or its <defs>.
   const lastDay = useRef(visDay);
   useEffect(() => {
     if (visDay !== lastDay.current) {
       lastDay.current = visDay;
-      setPulse((n) => n + 1);
+      const svg = discRef.current;
+      if (svg) {
+        svg.removeAttribute("data-pulse");
+        void svg.clientWidth;
+        svg.setAttribute("data-pulse", "");
+      }
     }
   }, [visDay]);
 
   const pointerFrac = (e: { readonly clientX: number; readonly clientY: number }): number => {
+    const c = centerRef.current;
+    if (c) return fracFromPointer(e.clientX - c.cx, e.clientY - c.cy);
     const r = el.current?.getBoundingClientRect();
     if (!r) return visFrac;
     return fracFromPointer(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
@@ -209,6 +218,7 @@ export function IntradayClock(props: IntradayClockProps): VNode {
   };
 
   const endDrag = () => {
+    centerRef.current = null;
     const cur = dragRef.current;
     if (cur === null) return;
     setDrag(null);
@@ -237,6 +247,8 @@ export function IntradayClock(props: IntradayClockProps): VNode {
       onPointerDown={(e) => {
         if (!interactive || e.button !== 0) return;
         e.preventDefault();
+        const r = e.currentTarget.getBoundingClientRect();
+        centerRef.current = { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
         e.currentTarget.setPointerCapture(e.pointerId);
         // A press lands on the same day; only a drag across 12 o'clock rolls the day.
         const next = emit(Math.floor(shownRef.current) + pointerFrac(e), "down");
@@ -272,28 +284,28 @@ export function IntradayClock(props: IntradayClockProps): VNode {
         emit(next, "key");
       }}
     >
-      <svg class="idc-disc" key={pulse} viewBox="0 0 48 48" aria-hidden="true" data-pulse={pulse > 0 ? "" : undefined}>
+      <svg ref={discRef} class="idc-disc" viewBox="0 0 48 48" aria-hidden="true">
         <defs>
-          <radialGradient id="idc-gold" cx="38%" cy="32%" r="75%">
-            <stop offset="0%" stop-color="#f0c46c" />
-            <stop offset="100%" stop-color="#d89b3c" />
+          <radialGradient id="idc-gold" cx="42%" cy="36%" r="72%">
+            <stop offset="0%" stop-color="#cdb17b" />
+            <stop offset="100%" stop-color="#a8844c" />
           </radialGradient>
-          <radialGradient id="idc-indigo" cx="38%" cy="32%" r="75%">
-            <stop offset="0%" stop-color="#2f4378" />
-            <stop offset="100%" stop-color="#1d2b53" />
+          <radialGradient id="idc-indigo" cx="42%" cy="36%" r="72%">
+            <stop offset="0%" stop-color="#27324a" />
+            <stop offset="100%" stop-color="#171f31" />
           </radialGradient>
         </defs>
         <circle class="idc-base" cx={CX} cy={CY} r={R} fill={`url(#idc-${tones.base})`} />
         <path class="idc-wedge" d={wedgePath(visFrac, CX, CY, R)} fill={`url(#idc-${tones.wedge})`} />
         <g class="idc-ticks">
-          <line x1={CX} y1={CY - R} x2={CX} y2={CY - R + 3.2} />
-          <line x1={CX + R} y1={CY} x2={CX + R - 3.2} y2={CY} />
-          <line x1={CX} y1={CY + R} x2={CX} y2={CY + R - 3.2} />
-          <line x1={CX - R} y1={CY} x2={CX - R + 3.2} y2={CY} />
+          <line x1={CX} y1={CY - R} x2={CX} y2={CY - R + 3.4} />
+          <line x1={CX + R} y1={CY} x2={CX + R - 3.4} y2={CY} />
+          <line x1={CX} y1={CY + R} x2={CX} y2={CY + R - 3.4} />
+          <line x1={CX - R} y1={CY} x2={CX - R + 3.4} y2={CY} />
         </g>
         <line class="idc-hand" x1={CX} y1={CY} x2={hx.toFixed(3)} y2={hy.toFixed(3)} />
-        <circle class="idc-rim" cx={CX} cy={CY} r={R + 0.75} />
-        <circle class="idc-pivot" cx={CX} cy={CY} r="1.9" />
+        <circle class="idc-rim" cx={CX} cy={CY} r={R + 0.6} />
+        <circle class="idc-pivot" cx={CX} cy={CY} r="1.7" />
       </svg>
       <span class="idc-tip" aria-hidden="true">
         <b>{readout}</b> {label}

@@ -11,6 +11,14 @@
   --curtain-row-end: 148px;
 }
 
+/* The Civic Proclamations open under the curtain chrome, not over it. */
+.obs-shell.split .ps-popover {
+  position: fixed;
+  top: calc(var(--curtain-row-end) + 4px);
+  left: auto;
+  max-height: min(420px, calc(100dvh - var(--curtain-row-end) - var(--dock-h, 106px) - 20px));
+}
+
 .eridu-curtain-overlay {
   position: absolute;
   inset: 0;
@@ -245,6 +253,7 @@
 @media (min-width: 900px) {
   /* The Agents roster holds the left 276px from 116px down. */
   .obs-shell.split:has(.ui-agents-roster) {
+    --curtain-west: 276px;
     --curtain-label-top: 146px;
     --curtain-row-end: 178px;
   }
@@ -254,6 +263,41 @@
   .obs-shell.split:has(.ui-agents-roster) .eridu-curtain-toolbar {
     left: calc(50% + 138px);
     max-width: calc(100vw - 324px);
+  }
+  /* Settings and the inspectors hold the right edge. --curtain-east is that panel's width, its edge gap and 16px of air.
+     The curtain chrome centers in what is left, and the pills take the row under it. :where() keeps these values
+     below the touch and phone rows further down. */
+  .obs-shell.split:where(:has(.display-settings--right, .obs-inspector, .ui-inspector-frame)) {
+    --curtain-label-top: 146px;
+    --curtain-row-end: 178px;
+  }
+  .obs-shell.split:where(:has(.display-settings--right)) {
+    --curtain-east: 390px;
+  }
+  .obs-shell.split:where(:has(.obs-inspector, .ui-inspector-frame)) {
+    --curtain-east: 412px;
+  }
+  .obs-shell.split:where(:has(:is(.obs-inspector, .ui-inspector-frame).is-expanded)) {
+    --curtain-east: calc(min(760px, 100vw - 24px) + 28px);
+  }
+  .obs-shell.split:has(.display-settings--right, .obs-inspector, .ui-inspector-frame) .eridu-curtain-toolbar {
+    left: calc((100vw + var(--curtain-west, 0px) + 12px - var(--curtain-east)) / 2);
+    max-width: calc(100vw - var(--curtain-west, 0px) - 12px - var(--curtain-east));
+  }
+  .obs-shell.split:has(.display-settings--right, .obs-inspector, .ui-inspector-frame) .eridu-curtain-label--right {
+    right: var(--curtain-east);
+  }
+  /* The left pill names the left side. When the row still has to scroll, Exit stays pinned at its end. */
+  .obs-shell.split:has(.display-settings--right, .obs-inspector, .ui-inspector-frame) .eridu-curtain-toolbar > :is(:first-child, :first-child + *) {
+    display: none;
+  }
+  .obs-shell.split:has(.display-settings--right, .obs-inspector, .ui-inspector-frame) .eridu-curtain-toolbar > :last-child {
+    position: sticky;
+    right: 0;
+    flex: none;
+    background: var(--surface);
+    /* Covers the toolbar's own padding, so scrolled labels do not show past Exit. */
+    box-shadow: 8px 0 0 var(--surface);
   }
   /* A tall legend stops below the curtain chrome and scrolls inside. */
   .obs-shell.split .eridu-south-legend.is-open,
@@ -284,6 +328,16 @@
     max-width: calc(100vw - 24px);
     padding: 4px 6px;
     gap: 6px;
+  }
+}
+
+/* On a phone the Scrolls button wraps to a second row, so the curtain chrome starts one row lower. */
+@media (max-width: 480px) {
+  .obs-shell.split,
+  .obs-shell.split:has(.ui-agents-roster) {
+    --curtain-bar-top: 150px;
+    --curtain-label-top: 216px;
+    --curtain-row-end: 248px;
   }
 }
 

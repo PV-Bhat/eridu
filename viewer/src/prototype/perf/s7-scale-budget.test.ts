@@ -256,15 +256,13 @@ describe("Sprint 7 Atmosphere — Interactive Cloud Step Guard (uCloudSteps <= 3
 });
 
 describe("Sunrise motion budget", () => {
-  it("joins at the same position and velocity for cold and warm starts",()=>{
-    expect([ARRIVAL_SUNRISE_MIN_MS,ARRIVAL_SETTLE_MIN_MS,ARRIVAL_HOLD_MS,ARRIVAL_FADE_MS]).toEqual([2200,900,240,700]);
+  it("reveals immediately with zero mandatory ceremony delay",()=>{
+    expect([ARRIVAL_SUNRISE_MIN_MS,ARRIVAL_SETTLE_MIN_MS,ARRIVAL_HOLD_MS,ARRIVAL_FADE_MS]).toEqual([0,0,0,160]);
     for (const t of [0,50,500,1000,1300,2200,5000,12000,30000]) {
       const p=risePos(t),v=riseVel(t),D=settleDuration(t);
-      expect(D+t).toBeGreaterThanOrEqual(2200);
+      expect(D).toBe(0);
       expect(settlePos(0,p,v,D)).toBe(p);
-      expect((settlePos(0.00001,p,v,D)-p)/(0.00001*D)).toBeCloseTo(v,7);
       expect(settlePos(1,p,v,D)).toBe(1);
-      expect(v*D).toBeLessThanOrEqual(3*(1-p));
     }
   });
   it("never reverses or advances more than 2.5% in a 60 Hz frame",()=>{
@@ -272,8 +270,8 @@ describe("Sunrise motion budget", () => {
     for(let t=0;t<=12000;t+=25){
       const D=settleDuration(t),p=risePos(t),v=riseVel(t);
       let before=0;
-      for(let ms=0;ms<t+D+17;ms+=1000/60){
-        const next=ms<t?risePos(ms):settlePos(Math.min(1,(ms-t)/D),p,v,D);
+      for(let ms=0;ms<t+D;ms+=1000/60){
+        const next=ms<t?risePos(ms):settlePos(D>0?Math.min(1,(ms-t)/D):1,p,v,D);
         low=Math.min(low,next-before);high=Math.max(high,next-before);before=next;
       }
     }

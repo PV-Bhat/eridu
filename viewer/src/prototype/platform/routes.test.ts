@@ -28,6 +28,7 @@ it("gives every old and new link one address, and the head script and the viewer
   for (const [from, [to, screen]] of Object.entries({
     "/": ["/", "home"],
     "/?screen=home": ["/", "home"],
+    "/guide": ["/guide", "guide"],
     "/bench": ["/bench", "bench"],
     "/bench.html": ["/bench.html", "bench"],
     "/data": ["/data", "data"],
@@ -72,7 +73,7 @@ it("follows the system theme until the visitor picks one", () => {
   expect(boot("/", { system: "light" }).dataset.theme).toBe("light");
   expect(boot("/", { system: "dark", saved: "light" }).dataset.theme).toBe("light");
   expect(boot("/", { system: "light", saved: "dark" }).dataset.theme).toBe("dark");
-  expect(boot("/", { system: "dark" }).preloads).toContain("./sky/golden-night.avif");
+  expect(boot("/", { system: "dark" }).preloads).toContain("./sky/golden-night.webp");
 });
 
 it("keeps the static header and home page in step with the routes", () => {

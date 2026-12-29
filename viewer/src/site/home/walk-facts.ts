@@ -17,7 +17,7 @@ export const INTRO_SHOT = {
 } as const;
 
 /** Completed runs in the registry. */
-export const RECORDED_RUNS = 293;
+export const RECORDED_RUNS = 294;
 
 /** Standard prompt, teams of 20, and only the models with two seeds. */
 export const TEAM_WORTH = [

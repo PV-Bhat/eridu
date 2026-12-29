@@ -51,7 +51,7 @@ describe("monument tiers", () => {
     expect(WONDERS.map((w) => [w.key, w.threshold, w.shortThreshold])).toEqual(
       MONUMENT_TIERS.map((t) => [t.key, t.threshold, t.label]),
     );
-    expect(MONUMENT_TIERS.map((t) => t.label)).toEqual(["5K", "15K", "50K", "150K", "500K", "2M", "5M", "350M"]);
+    expect(MONUMENT_TIERS.map((t) => t.label)).toEqual(["5K", "15K", "50K", "150K", "500K", "2M", "5M", "430M"]);
     for (const r of runs) expect(resolveUnlockedWonders(r.d100Score!)).toHaveLength(monumentCount(r.d100Score!));
   });
 

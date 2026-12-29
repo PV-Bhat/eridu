@@ -47,7 +47,6 @@ import { createHarborShipsSystem } from "./harbor-ships";
 import { MONUMENT_SFX_ROLES, playClickSfx, playVoiceClip, resolveClickSfxRole } from "./audio/click-sfx";
 import { createSpatialAmbientScheduler, type SpatialEmitterInput } from "./audio/spatial-ambient";
 import { coastalAmbienceSfx, type CoastalAmbienceZone } from "./ambient-city-sfx";
-import { soundscape } from "./soundscape";
 import { resolveLivingDialogue, type PickedLivingEntity } from "./walker-dialogue";
 import { WONDERS, type PlacedWonderInfo } from "./ui/achievements/milestones";
 import { createRiverfront, harborTradeStageFromCount, settlementStage } from "./riverfront";
@@ -244,6 +243,7 @@ export interface PerfMetrics {
   assetsInitMs: number;
   archInitMs: number;
   lastBuildMs: number;
+  structuralBuildCount?: number;
   scrubBuildCount: number;
   scrubBuildP50Ms: number;
   scrubBuildP95Ms: number;
@@ -365,6 +365,8 @@ export interface MountedObservatoryScene {
   clearPinnedOverlayArc(): void;
   setCameraPreset(preset: ShowcaseCameraPreset): void;
   setCameraPose(pos: [number, number, number], target: [number, number, number], fovDeg?: number): void;
+  /** Allocation-free immediate camera update for scroll-driven walk loops (avoids Vector3/Promise churn). */
+  setWalkPose?(tx: number, ty: number, tz: number, distance: number, yawDeg: number, pitchDeg: number): void;
   getCameraPose(): number[];
   setPausedRender(paused: boolean): void;
   setMachineEraVisual(visual: MachineEraVisualState): void;
@@ -704,8 +706,16 @@ export function mountObservatoryScene(
   let curtainCityDirty = true;
   let curtainLensDirty = true;
   let curtainAlternator = 0;
-  let lastCurtainCamHash = "";
   let lastCurtainStateHash = "";
+  let lastCurtainCamValid = false;
+  let lastCurtainCe0 = 0;
+  let lastCurtainCe4 = 0;
+  let lastCurtainCe8 = 0;
+  let lastCurtainCe12 = 0;
+  let lastCurtainCe13 = 0;
+  let lastCurtainCe14 = 0;
+  let lastCurtainPe0 = 0;
+  let lastCurtainPe5 = 0;
   const markCurtainTargetsDirty = (city = true, lens = true) => {
     if (city) curtainCityDirty = true;
     if (lens) curtainLensDirty = true;
@@ -866,7 +876,7 @@ export function mountObservatoryScene(
       if (geo instanceof InstancedBufferGeometry && !includeEmpty && geo.instanceCount === 0) {
         return;
       }
-      const key = shaderVariantKey(obj);
+      const key = obj.layers.test(camera.layers) ? shaderVariantKey(obj) : null;
       if (key !== null) {
         let allowed = true;
         if (allowedMats) {
@@ -968,6 +978,8 @@ export function mountObservatoryScene(
   const archT0 = performance.now();
   const arch = createCityArchitecture(mats, assets);
   archInitMs = Math.round((performance.now() - archT0) * 100) / 100;
+  // Home showcase always displays level-12 monuments; overlap high-tier chunk load with motion/living init.
+  if (host.site) void (arch as { ensureHighTiersReady?: () => Promise<void> }).ensureHighTiersReady?.();
   markBootPhase("archDone");
   // Sprint 6 Round 2: Compile ONLY already-populated sky & valley terrain meshes at `archDone` (`includeEmpty: false`).
   // Empty `arch.group` InstancedMesh pools lack `instanceColor` until `arch.rebuild` runs, so precompiling them empty
@@ -2404,12 +2416,22 @@ export function mountObservatoryScene(
     target.y = Math.max(MIN_TARGET_Y, target.y);
     desiredTarget.y = Math.max(MIN_TARGET_Y, desiredTarget.y);
     const horiz = Math.cos(pitch) * dist;
-    const alt = Math.max(MIN_CAMERA_Y, target.y + Math.sin(pitch) * dist);
-    camera.position.set(
-      target.x + Math.sin(yaw) * horiz,
-      alt,
-      target.z + Math.cos(yaw) * horiz,
-    );
+    const camX = target.x + Math.sin(yaw) * horiz;
+    const camZ = target.z + Math.cos(yaw) * horiz;
+    // Keep extreme zoom-in clear of the central Citadel roof/dome envelope without limiting street or caravan views (J2-02).
+    let floorY = MIN_CAMERA_Y;
+    const cn = graph?.nodes[0];
+    if (cn && clockMode !== "fixed") {
+      const dCitadel = Math.hypot(camX - cn.x, camZ - cn.z);
+      const castleRoof = arch.getCastleCrownY();
+      if (castleRoof > 6 && dCitadel < 14.5) {
+        const t = clamp((14.5 - dCitadel) / 5.5, 0, 1);
+        const smooth = t * t * (3 - 2 * t);
+        floorY = Math.max(floorY, MIN_CAMERA_Y + smooth * Math.max(0, castleRoof + 3.2 - MIN_CAMERA_Y));
+      }
+    }
+    const alt = Math.max(floorY, target.y + Math.sin(pitch) * dist);
+    camera.position.set(camX, alt, camZ);
     // Smooth horizon gaze lift ONLY when tilted low (< ~15° elevation) so sweeping down to 86° frames a dramatic skyline + huge cloud sky!
     // Preserves 100% identical framing at all standard presets (`street` 0.44, `macro` 0.48, `district` 0.60).
     const lowTiltT = clamp((0.26 - pitch) / Math.max(0.001, 0.26 - MIN_PITCH), 0, 1);
@@ -2626,6 +2648,30 @@ export function mountObservatoryScene(
         /* isolate listener error */
       }
     }
+  }
+
+  function setWalkPose(tx: number, ty: number, tz: number, distance: number, yawDeg: number, pitchDeg: number): void {
+    cancelLensPitchTween(true);
+    stopJourney(false);
+    cancelDirectShot();
+    returning = false;
+    momentum.fill(0);
+    const limit = cameraTargetLimit();
+    const nx = clamp(Number.isFinite(tx) ? tx : 0, -limit, limit);
+    const ny = Math.max(MIN_TARGET_Y, Number.isFinite(ty) ? ty : MIN_TARGET_Y);
+    const nz = clamp(Number.isFinite(tz) ? tz : 0, -limit, limit);
+    const nd = clamp(Number.isFinite(distance) ? distance : dist, MIN_DIST, MAX_DIST);
+    const np = clamp(((Number.isFinite(pitchDeg) ? pitchDeg : (pitch * 180) / Math.PI) * Math.PI) / 180, MIN_PITCH, MAX_PITCH);
+    const rawYaw = ((Number.isFinite(yawDeg) ? yawDeg : (yaw * 180) / Math.PI) * Math.PI) / 180;
+    const nyaw = yaw + Math.atan2(Math.sin(rawYaw - yaw), Math.cos(rawYaw - yaw));
+    target.set(nx, ny, nz);
+    desiredTarget.set(nx, ny, nz);
+    dist = desiredDist = nd;
+    pitch = desiredPitch = np;
+    yaw = desiredYaw = nyaw;
+    shotOrbitRadPerSec = 0;
+    syncCameraFromSpherical();
+    markFrameDirty();
   }
 
   function directShot(opts: DirectShotOptions): Promise<void> {
@@ -3774,7 +3820,7 @@ export function mountObservatoryScene(
     const clickedRole = resolveClickSfxRole(pickedBuilding.roleTierTitle || pickedBuilding.displayName || pickedBuilding.kind);
     playClickSfx(clickedRole);
     if (clickedRole === "citadel" || (MONUMENT_SFX_ROLES as readonly string[]).includes(clickedRole)) {
-      soundscape.playMonumentChime(clickedRole);
+      void import("./soundscape").then((m) => m.soundscape.playMonumentChime(clickedRole)).catch(() => {});
     }
     if (pickedBuilding.id.startsWith("agent-pawn-") && pickedBuilding.seat) {
       arch.setSelectedBuilding(null);
@@ -5208,24 +5254,27 @@ export function mountObservatoryScene(
     }
 
     // Priority 2: Central Eridu Citadel & River Harbor (anchored cleanly just above the static Roman Capitolium dome finial/lantern!)
+    // Suppress the Citadel nameplate when the Score lens's Citadel total spire badge occupies the exact same anchor (J3-02).
     const castleNode = graph.nodes[0]!;
-    const castleLabelText = formatCitadelNameplate(frame, activeLevelOverride);
-    const castleSubtext = `${frame.castle.monumentsBuilt.length} monuments`;
-    const castleLabelY = Math.max(14.2, arch.getCastleCrownY() + 1.1);
-    tryAdd(
-      "castle",
-      "castle",
-      castleNode.x,
-      castleLabelY,
-      castleNode.z + 5.0,
-      castleLabelText,
-      castleSubtext,
-      "#c47b3e",
-      undefined,
-      false,
-      undefined,
-      true,
-    );
+    if (!hasScoreColumns || !score.markers.has("castle")) {
+      const castleLabelText = formatCitadelNameplate(frame, activeLevelOverride);
+      const castleSubtext = `${frame.castle.monumentsBuilt.length} monuments`;
+      const castleLabelY = Math.max(14.2, arch.getCastleCrownY() + 1.1);
+      tryAdd(
+        "castle",
+        "castle",
+        castleNode.x,
+        castleLabelY,
+        castleNode.z + 5.0,
+        castleLabelText,
+        castleSubtext,
+        "#c47b3e",
+        undefined,
+        false,
+        undefined,
+        true,
+      );
+    }
     if (!hasScoreColumns) {
       const berthLabelPos = arch.getHarborBerthAnchor();
       const harborLabelY = Math.max(12.2, arch.getHarborCrownY() + 2.2);
@@ -5739,6 +5788,15 @@ export function mountObservatoryScene(
     }
   }
 
+  function canBakeShadowNowAt(nowBake: number): boolean {
+    return (
+      clockMode === "fixed" ||
+      renderTier === "cinema_4k" ||
+      lastShadowBakeTs === 0 ||
+      nowBake - lastShadowBakeTs >= 250
+    );
+  }
+
   function renderFrame() {
     for (const actor of actors) actor.sync(state.playing || ambientMotion || actorsDirty || !!journey);
     actorsDirty=false;
@@ -5746,12 +5804,7 @@ export function mountObservatoryScene(
     const city = !state.splitCompare && state.view==="city" && !galleryMode;
     if(graphics.shadows==='off')shadowDirty=false;
     const nowBake = performance.now();
-    const canBakeShadowNow =
-      !shadowDefer.isAwaitingFirstBake &&
-      (clockMode === "fixed" ||
-        renderTier === "cinema_4k" ||
-        lastShadowBakeTs === 0 ||
-        nowBake - lastShadowBakeTs >= 250);
+    const canBakeShadowNow = !shadowDefer.isAwaitingFirstBake && canBakeShadowNowAt(nowBake);
     const willBakeShadow =
       !followupWorld &&
       !shadowDefer.isAwaitingFirstBake &&
@@ -5843,11 +5896,7 @@ export function mountObservatoryScene(
       renderer.shadowMap.needsUpdate = false;
     } else if (shadowDirty && graphics.shadows !== "off" && lighting.sunLight.castShadow) {
       const nowBake = performance.now();
-      const canBakeNow =
-        clockMode === "fixed" ||
-        renderTier === "cinema_4k" ||
-        lastShadowBakeTs === 0 ||
-        nowBake - lastShadowBakeTs >= 250;
+      const canBakeNow = canBakeShadowNowAt(nowBake);
       if (canBakeNow) {
         renderer.shadowMap.needsUpdate = true;
         shadowDirty = false;
@@ -5876,10 +5925,27 @@ export function mountObservatoryScene(
       camera.clearViewOffset();
       const ce = camera.matrixWorld.elements;
       const pe = camera.projectionMatrix.elements;
-      const camHash = `${ce[0]!.toFixed(4)},${ce[4]!.toFixed(4)},${ce[8]!.toFixed(4)},${ce[12]!.toFixed(3)},${ce[13]!.toFixed(3)},${ce[14]!.toFixed(3)},${pe[0]!.toFixed(4)},${pe[5]!.toFixed(4)}`;
+      const camMoved =
+        !lastCurtainCamValid ||
+        Math.abs(ce[0]! - lastCurtainCe0) > 1e-4 ||
+        Math.abs(ce[4]! - lastCurtainCe4) > 1e-4 ||
+        Math.abs(ce[8]! - lastCurtainCe8) > 1e-4 ||
+        Math.abs(ce[12]! - lastCurtainCe12) > 1e-3 ||
+        Math.abs(ce[13]! - lastCurtainCe13) > 1e-3 ||
+        Math.abs(ce[14]! - lastCurtainCe14) > 1e-3 ||
+        Math.abs(pe[0]! - lastCurtainPe0) > 1e-4 ||
+        Math.abs(pe[5]! - lastCurtainPe5) > 1e-4;
       const stateHash = `${frame?.sourceId ?? ""}|${frame?.day ?? -1}|${rightView}|${activePlateTheme}|${atmospherePreset}|${state.selectedSeat ?? ""}|${state.selectedPolicyId ?? ""}|${state.tradeGood ?? ""}|${state.signalFilter ?? ""}|${state.policyMetric ?? ""}|${state.stageFlows?.mask ?? 0}|${graphics.resolution}|${graphics.shadows}|${cachedCssW}x${cachedCssH}`;
-      if (camHash !== lastCurtainCamHash || stateHash !== lastCurtainStateHash) {
-        lastCurtainCamHash = camHash;
+      if (camMoved || stateHash !== lastCurtainStateHash) {
+        lastCurtainCamValid = true;
+        lastCurtainCe0 = ce[0]!;
+        lastCurtainCe4 = ce[4]!;
+        lastCurtainCe8 = ce[8]!;
+        lastCurtainCe12 = ce[12]!;
+        lastCurtainCe13 = ce[13]!;
+        lastCurtainCe14 = ce[14]!;
+        lastCurtainPe0 = pe[0]!;
+        lastCurtainPe5 = pe[5]!;
         lastCurtainStateHash = stateHash;
         curtainCityDirty = true;
         curtainLensDirty = true;
@@ -5887,7 +5953,7 @@ export function mountObservatoryScene(
       if (stageController.transition.isTransitioning || lighting.isAtmosphereTransitioning() || shadowDirty || clockMode === "fixed") {
         curtainCityDirty = true;
         curtainLensDirty = true;
-      } else if (state.playing || ambientMotion || journey !== null || arch.getRisingLotCount() > 0) {
+      } else if ((!host.site || state.playing) && (state.playing || ambientMotion || journey !== null || arch.getRisingLotCount() > 0)) {
         if (!curtainCityDirty && !curtainLensDirty) {
           if (curtainAlternator === 0) curtainCityDirty = true;
           else curtainLensDirty = true;
@@ -6527,6 +6593,10 @@ export function mountObservatoryScene(
     lastTs = ts;
 
     // Sprint 5 (§2.2): Single clock — consume pending Curtain split & sync ink/medallion clip BEFORE stepWorld!
+    if (siteUpgradePending && !idleUpgradeScheduled && firstFramePresentedMarked && camera.position.y < 90) {
+      siteUpgradePending = false;
+      schedulePostRevealBackgroundWork();
+    }
     const activeCurtainSplitPx = syncCurtainSplitBeforeStep();
     const { shouldRender, cameraMoving } = stepWorld(dt, false);
     const isInteracting = dragMode !== "none" || cameraMoving || keys.size > 0;
@@ -6702,11 +6772,11 @@ export function mountObservatoryScene(
       try {
         await yieldBootSlice();
         if (disposed || finished) return;
-        // Sprint 6 Round 2 (P3): Finalize Frame-1 actor batches & parcel visibility/counts BEFORE collecting compile targets
-        // so `compileAsync` compiles the exact active Frame-1 meshes and zero new programs compile inside `firstDraw`!
+        // Sync opening camera + actor batches before final target collection so LOD thresholds (e.g. harbor ships) match Frame 1.
+        syncCameraFromSpherical();
+        camera.updateMatrixWorld();
         for (const actor of actors) actor.sync(true);
         actorsDirty = false;
-        camera.updateMatrixWorld();
         const bootCity = !state.splitCompare && state.view === "city" && !galleryMode;
         const bootAnalysis = !state.splitCompare && (state.view === "score" || state.view === "custom");
         const bootWillBakeShadow =
@@ -6725,9 +6795,7 @@ export function mountObservatoryScene(
         await yieldBootSlice();
         if (disposed || finished) return;
 
-        // Sprint 6 (F5): Collect ONLY visible non-empty meshes from the active Frame-1 city groups
-        // (+ sky dome), skipping score columns, district study, Act II / director rigs, stage overlays,
-        // and empty instanced pools!
+        // Collect ONLY visible non-empty meshes on active camera layers (+ visible populated scoreImpl.group on Research).
         const frame1Roots: Object3D[] = [
           arch.group,
           motion.group,
@@ -6736,6 +6804,9 @@ export function mountObservatoryScene(
           harborShips.group,
           agentChars.group,
         ];
+        if (scoreImpl && scoreImpl.group.visible && showsColumns(state)) {
+          frame1Roots.push(scoreImpl.group);
+        }
         for (let i = 0; i < scene.children.length; i++) {
           const ch = scene.children[i]!;
           if (
@@ -6758,13 +6829,17 @@ export function mountObservatoryScene(
           includeHidden: false,
           includeEmpty: false,
         });
+        const compiledVariantKeys = new Set<string>();
+        for (let i = 0; i < frame1Targets.length; i++) {
+          const vk = shaderVariantKey(frame1Targets[i]!);
+          if (vk !== null) compiledVariantKeys.add(vk);
+        }
         const frame1Promise = compileObjectsInOffscreenTarget(frame1Targets, true);
 
         await yieldBootSlice();
         if (disposed || finished) return;
 
-        // Sprint 6 Round 2 (P3): Precompile composer post passes & upload boot textures during the compile hold
-        // so ZERO programs or textures stall `firstDraw`!
+        // Precompile composer post passes & upload boot textures during the compile hold so ZERO programs/textures stall firstDraw.
         (lighting as { ensureComposerSize?: () => void }).ensureComposerSize?.();
         const postPassPromise = Promise.resolve(
           (lighting as { precompilePostPasses?: (r: WebGLRenderer, c: PerspectiveCamera) => unknown }).precompilePostPasses?.(
@@ -6780,6 +6855,21 @@ export function mountObservatoryScene(
           (mats as { initBootTextures?: (r: WebGLRenderer) => unknown }).initBootTextures?.(renderer),
         ).catch(() => {});
         await Promise.all([...earlyCompilePromises, frame1Promise, postPassPromise, bootTexPromise]);
+
+        // Re-check harbor ships in case the camera crossed the harbor visibility threshold during the compile hold.
+        if (!disposed && !finished && harborShips.group.visible) {
+          for (const actor of actors) actor.sync(true);
+          const lateHarbor = collectCompileTargets([harborShips.group], {
+            includeHidden: false,
+            includeEmpty: false,
+          }).filter((obj) => {
+            const vk = shaderVariantKey(obj);
+            return vk !== null && !compiledVariantKeys.has(vk);
+          });
+          if (lateHarbor.length > 0) {
+            await compileObjectsInOffscreenTarget(lateHarbor, true);
+          }
+        }
       } catch {
         /* ignore compile rejections */
       } finally {
@@ -6930,7 +7020,7 @@ export function mountObservatoryScene(
       clockMode,
       renderTier,
       galleryMode: Boolean(galleryMode),
-      arrivalVeilActive: isArrivalVeilActive(),
+      arrivalVeilActive: isArrivalVeilActive() || Boolean(host.site),
     });
     const holdForCompile =
       compilePending && !firstDrawMarked && clockMode === "wall" && renderTier !== "cinema_4k" && !galleryMode;
@@ -6962,18 +7052,27 @@ export function mountObservatoryScene(
     }
   }
 
-  /** A page of the site has no arrival to keep smooth, so its textures sharpen two frames after the first picture. */
+  function isBackgroundBusy(): boolean {
+    return Boolean(
+      dayLoadInFlight ||
+        dragMode !== "none" ||
+        keys.size > 0 ||
+        stageController.transition.isTransitioning ||
+        lighting.isAtmosphereTransitioning() ||
+        (lastSetFrameTs > 0 && performance.now() - lastSetFrameTs < 250),
+    );
+  }
+
+  /** GL-5: On static/overview site stages (Research / Home), keep crisp 128px materials until close zoom. */
+  let siteUpgradePending = Boolean(host.site);
   function hydrateSiteTextures(): void {
-    const run = () => {
-      if (disposed || idleUpgradeScheduled) return;
-      idleUpgradeScheduled = true;
-      withBackgroundTask("scheduleIdleTextureUpgrade", () => mats.scheduleIdleTextureUpgrade?.(0));
-    };
-    if (typeof requestAnimationFrame === "function" && typeof document !== "undefined" && !document.hidden) {
-      requestAnimationFrame(() => requestAnimationFrame(run));
-    } else {
-      setTimeout(run, 32);
+    if (disposed || idleUpgradeScheduled) return;
+    if (host.site && camera.position.y >= 90) {
+      siteUpgradePending = true;
+      return;
     }
+    siteUpgradePending = false;
+    schedulePostRevealBackgroundWork();
   }
 
   function schedulePostRevealBackgroundWork(): void {
@@ -6981,16 +7080,24 @@ export function mountObservatoryScene(
     postRevealDelayTimer = setTimeout(() => {
       postRevealDelayTimer = null;
       if (disposed) return;
-      if (!idleUpgradeScheduled) {
+      // GL-5: Never kick off 55 Roman texture fetches on distant static site stages.
+      if (!idleUpgradeScheduled && (!host.site || camera.position.y < 90)) {
         idleUpgradeScheduled = true;
+        siteUpgradePending = false;
         withBackgroundTask("scheduleIdleTextureUpgrade", () => {
-          (mats as { scheduleIdleTextureUpgrade?: (delayMs?: number) => void }).scheduleIdleTextureUpgrade?.(0);
+          (mats as { scheduleIdleTextureUpgrade?: (delayMs?: number, isBusy?: () => boolean) => void }).scheduleIdleTextureUpgrade?.(
+            0,
+            isBackgroundBusy,
+          );
         });
       }
-      if (!idlePrecompileStarted) {
+      if (!idlePrecompileStarted && !host.site) {
         schedulePostFirstFramePrecompile();
+      } else if (host.site) {
+        idlePrecompileStarted = true;
+        precompileDone = true;
       }
-    }, POST_REVEAL_IDLE_DELAY_MS);
+    }, Math.max(POST_REVEAL_IDLE_DELAY_MS, host.site ? 1800 : POST_REVEAL_IDLE_DELAY_MS));
   }
 
   // Sprint 6 Round 2 (P6): Strictly defer texture upgrades & idle prewarm until `>= 1.2s` AFTER
@@ -7069,7 +7176,7 @@ export function mountObservatoryScene(
             }
             const remaining = typeof deadline?.timeRemaining === "function" ? deadline.timeRemaining() : minRemainingMs;
             const tooCloseToRender = performance.now() - lastFrameRenderEndTs < 4;
-            if (!deadline?.didTimeout && (remaining < minRemainingMs || tooCloseToRender) && deferrals < maxDeferrals) {
+            if ((isBackgroundBusy() || (!deadline?.didTimeout && (remaining < minRemainingMs || tooCloseToRender))) && deferrals < maxDeferrals) {
               deferrals++;
               ric(onIdle, { timeout: 600 });
               return;
@@ -7145,22 +7252,11 @@ export function mountObservatoryScene(
         }
       } catch { /* ignore */ }
     };
-    // Bounded post-reveal async idle prewarm strictly in priority order:
-    //   1) Composer / diagram target fallback (if not already warmed behind the opaque veil)
-    //   2) Stage overlay programs (avatars) via sliced idle prewarm
-    //   3) Score columns, motion empty pools, and deferred architecture lens/overlay pools (1 target/slice)
+    // Bounded post-reveal async idle prewarm (GL-2: skip throwaway PMREM sky bake on interactive tier).
     const slots: Array<() => Promise<void> | void> = [
       async () => {
-        // P0-4: Prewarm sky bake PMREM programs during post-reveal idle so preset switches incur Δprograms = 0.
-        await waitForIdleBudget(10);
-        if (disposed) return;
-        withBackgroundTask("prewarmSkyBake", () => {
-          (lighting as { prewarmSkyBake?: () => void }).prewarmSkyBake?.();
-        });
-      },
-      async () => {
         // Prewarm hidden dusk/night atmosphere layers (`LivingCity_DawnLanterns`, `riverfront.lights`/`pools`)
-        // right after `prewarmSkyBake` so the first cold switch to `dawn_rise` / `synthwave_dawn` incurs Δprograms = 0.
+        // so the first cold switch to `dawn_rise` / `synthwave_dawn` incurs Δprograms = 0.
         await compileGroupSlicedAsync(living.group, "prewarmLivingGroup", true);
         await compileGroupSlicedAsync(riverfront.group, "prewarmRiverfrontGroup", true);
       },
@@ -7422,6 +7518,7 @@ export function mountObservatoryScene(
       assetsInitMs,
       archInitMs,
       lastBuildMs,
+      structuralBuildCount: (arch as { getStructuralBuildCount?: () => number }).getStructuralBuildCount?.() ?? 0,
       scrubBuildCount: scrubBuildTotal,
       scrubBuildP50Ms: Math.round(scrubP50 * 100) / 100,
       scrubBuildP95Ms: Math.round(scrubP95 * 100) / 100,
@@ -7547,12 +7644,12 @@ export function mountObservatoryScene(
       void (arch as { ensureHighTiersReady?: () => Promise<void> }).ensureHighTiersReady?.();
     }
     const nextStructSig = arch.getStructureSignature?.(graph, nextFrame) ?? "";
+    // Zero-rebuild timeline scrubbing: while dragging (`mode: "preview"`), never run `arch.rebuild()` on the same run;
+    // commit the final structure exactly once on release (`mode: "commit"`).
     const skipArchPreview =
       isPreview &&
       prevSource === nextFrame.sourceId &&
-      prevCount === nextFrame.agentCount &&
-      nextStructSig.length > 0 &&
-      nextStructSig === lastStructureSig;
+      prevCount === nextFrame.agentCount;
     const rebuiltStructure = skipArchPreview
       ? false
       : arch.rebuild(graph, nextFrame, state.view, state.policyMetric);
@@ -8463,6 +8560,7 @@ export function mountObservatoryScene(
     clearPinnedOverlayArc,
     setCameraPreset: (preset) => applyCameraPreset(preset, false),
     setCameraPose,
+    setWalkPose,
     getCameraPose: () => [...camera.position.toArray(),...target.toArray()],
     setPausedRender,
     setMachineEraVisual,

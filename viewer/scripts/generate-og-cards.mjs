@@ -8,6 +8,8 @@
  *   og-explore   the 3D cities
  *   og-data      one mark for every run in the registry
  *   og-ep1       Episode 1
+ *   og-guide     the interactive guide
+ *   og-swarm     running your own AI swarm
  *
  * Run counts, solo equivalents and score curves are computed from the shipped JSON. `PROMISE_GAP` mirrors
  * `headcount-bench-data.ts`, and `platform-seo.test.ts` compares the two. Nothing is fetched from the network.
@@ -827,14 +829,42 @@ function research() {
 
 function explore({ counts }) {
   return card({
-    title: "Project ERiDU: walk through cities built by AI",
+    title: `Project ERiDU: explore ${counts.total} cities built by AI`,
     sky: { zoom: 1.16, pan: 0.15 },
     view: { x: 0, s: 1 },
     plan: CLOSE,
     boats: [[884, 556, 0.6], [742, 541, 0.36]],
     content: `${corner()}
   ${headline(MARGIN, 210, 76, ["Walk through", "cities built by AI"], { nudge: [0.01, 0.03] })}
-  ${footer(`Project ERiDU · ${counts.models} models in 3D`)}`,
+  ${footer(`Project ERiDU · ${counts.total} runs, ${counts.models} models in 3D`)}`,
+  });
+}
+
+function guide() {
+  return card({
+    title: "Interactive Guide: Project ERiDU and ERiDU Explorer",
+    sky: { zoom: 1.14, pan: 0.55 },
+    view: { x: -42, s: 0.72 },
+    plan: TOWN,
+    boats: [[710, 542, 0.44]],
+    content: `${corner()}
+  ${headline(MARGIN, 206, 68, ["A city run", "by AI agents"], { nudge: [0.02, 0.01] })}
+  ${text(MARGIN, 366, 23, "Buildings, supply chains, policies, and scaling from 1 to 20.", { fill: SOFT })}
+  ${footer("Interactive Guide · Project ERiDU")}`,
+  });
+}
+
+function swarm() {
+  return card({
+    title: "Run your own AI swarm in Project ERiDU",
+    sky: { zoom: 1.22, pan: 0.72, mirror: true },
+    view: { x: 0, s: 0.8 },
+    plan: CLOSE,
+    boats: [[600, 540, 0.46]],
+    content: `${corner()}
+  ${headline(MARGIN, 206, 68, ["Run your own", "AI swarm"], { nudge: [0.02, 0.02] })}
+  ${text(MARGIN, 366, 23, "A live city on your machine on the Headcount Bench economy.", { fill: SOFT })}
+  ${footer("Project ERiDU · pip install project-eridu")}`,
   });
 }
 
@@ -1036,6 +1066,8 @@ export async function generateOgCards(opts = {}) {
     { stem: "og-explore", svg: explore(data) },
     { stem: "og-data", svg: runData(data) },
     { stem: "og-ep1", svg: episode1(data) },
+    { stem: "og-guide", svg: guide() },
+    { stem: "og-swarm", svg: swarm() },
   ];
   const cards = onlySet ? allCards.filter((c) => onlySet.has(c.stem)) : allCards;
 

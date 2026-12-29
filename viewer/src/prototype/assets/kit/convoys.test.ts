@@ -257,11 +257,29 @@ describe("Articulated draft rigs, rolling chariot wheels, and harbor road invari
     const oxJoints = [-14, -13, -12, -11, 11, 12, 13, 14];
     const horseJoints = [-8, -7, -6, -5, 5, 6, 7, 8];
 
+    const checkLegPivots = (geo: BufferGeometry, label: string) => {
+      const pos = geo.getAttribute("position");
+      const limb = geo.getAttribute("limb");
+      const pivot = geo.getAttribute("limbPivot");
+      expect(pivot, `${label} missing limbPivot attribute`).toBeTruthy();
+      for (let i = 0; i < pos.count; i++) {
+        const j = Math.abs(limb.getX(i));
+        if ((j >= 5 && j <= 8) || (j >= 11 && j <= 14)) {
+          const z = pos.getZ(i);
+          const upperZ = pivot.getX(i);
+          const lowerZ = pivot.getY(i);
+          expect(Math.abs(z - upperZ), `${label} v${i} upperZ pivot too far from leg z`).toBeLessThan(0.35);
+          expect(Math.abs(z - lowerZ), `${label} v${i} lowerZ pivot too far from leg z`).toBeLessThan(0.35);
+        }
+      }
+    };
+
     for (const lvl of [3, 4, 5, 6]) {
       const c = buildClassicRomanConvoy(lvl, "rolling");
       try {
         const joints = new Set(c.body.getAttribute("limb").array);
         for (const id of oxJoints) expect(joints.has(id), `L${lvl} ox missing joint ${id}`).toBe(true);
+        checkLegPivots(c.body, `L${lvl} ox`);
       } finally {
         c.body.dispose();
         c.metal.dispose();
@@ -273,6 +291,7 @@ describe("Articulated draft rigs, rolling chariot wheels, and harbor road invari
       try {
         const joints = new Set(c.body.getAttribute("limb").array);
         for (const id of horseJoints) expect(joints.has(id), `L${lvl} horse missing joint ${id}`).toBe(true);
+        checkLegPivots(c.body, `L${lvl} horse`);
       } finally {
         c.body.dispose();
         c.metal.dispose();
@@ -284,8 +303,10 @@ describe("Articulated draft rigs, rolling chariot wheels, and harbor road invari
     try {
       const joints = new Set(courier.body.getAttribute("limb").array);
       for (const id of [...horseJoints, 9, 10]) expect(joints.has(id), `courier missing joint ${id}`).toBe(true);
+      checkLegPivots(courier.body, "courier");
       expect(courier.roof.hasAttribute("limb")).toBe(true);
       expect(distant.hasAttribute("limb")).toBe(true);
+      expect(distant.hasAttribute("limbPivot")).toBe(true);
     } finally {
       courier.body.dispose();
       courier.roof.dispose();
@@ -298,6 +319,7 @@ describe("Articulated draft rigs, rolling chariot wheels, and harbor road invari
       expect(biga.wheelAxles[0]!.radius).toBeGreaterThan(0);
       const joints = new Set(biga.body.getAttribute("limb").array);
       for (const id of horseJoints) expect(joints.has(id), `chariot horse missing joint ${id}`).toBe(true);
+      checkLegPivots(biga.body, "biga");
     } finally {
       biga.body.dispose();
       biga.metal.dispose();
@@ -308,6 +330,7 @@ describe("Articulated draft rigs, rolling chariot wheels, and harbor road invari
       const shader = { vertexShader: "#include <begin_vertex>" };
       draftMat.onBeforeCompile(shader as never, null as never);
       expect(shader.vertexShader).toContain("attribute vec2 aGait;");
+      expect(shader.vertexShader).toContain("attribute vec2 limbPivot;");
       expect(shader.vertexShader).toContain("poseGait(position, aGait.x, aGait.y, false)");
     } finally {
       draftMat.dispose();

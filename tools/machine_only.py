@@ -32,6 +32,10 @@ if str(ROOT) not in sys.path:
 from eridu import engine as E  # noqa: E402
 from eridu import extend as X  # noqa: E402
 from tools.engines.act2_api import continue_days  # noqa: E402
+from tools.fast_sim import FastEngine  # noqa: E402
+
+_ORIG_OPEN_DAY = E.open_day
+_ORIG_RESOLVE_DAY = E.resolve_day
 
 MILESTONES = sorted([10 ** k for k in range(3, 13)] + [3 * 10 ** k for k in range(3, 12)])
 CHECKPOINT = "machine_only.ckpt.json"
@@ -84,24 +88,50 @@ def continue_alone_with_meta(run, to_days, engine="auto", checkpoint_secs=0):
             X.apply(state, {"to_days": to_days, "at_day": state["day"], "traders": X.extra_traders(state, 1, to_days)})
             series, flat = {state["day"]: E.score(state)}, 0
         saved_at = time.perf_counter()
-        while state["day"] < to_days and flat < 10:
-            opened = E.open_day(state)
-            state, _ = E.resolve_day(opened, {seat: {} for seat in opened["today"]["awake"]})
-            prev, series[state["day"]] = series[state["day"] - 1], E.score(state)
-            flat = flat + 1 if prev > 0 and series[state["day"]] < prev * 1.001 else 0
-            due = time.perf_counter() - saved_at >= checkpoint_secs
-            if due and state["day"] < to_days and flat < 10:
-                _atomic_write(
-                    Path(run) / CHECKPOINT,
-                    json.dumps(
-                        {"to": to_days, "source": _source_key(run), "flat": flat, "series": series, "state": state},
-                        allow_nan=False,
-                    ),
-                )
-                saved_at = time.perf_counter()
+        use_fast_ckpt = (
+            engine != "python"
+            and E.open_day is _ORIG_OPEN_DAY
+            and E.resolve_day is _ORIG_RESOLVE_DAY
+        )
+        if use_fast_ckpt:
+            eng = FastEngine(state, collect_events=False)
+            while eng.state["day"] < to_days and flat < 10:
+                opened = eng.open_day()
+                eng.resolve_day({seat: {} for seat in opened["today"]["awake"]})
+                day = eng.state["day"]
+                prev, series[day] = series[day - 1], eng.score()
+                flat = flat + 1 if prev > 0 and series[day] < prev * 1.001 else 0
+                due = time.perf_counter() - saved_at >= checkpoint_secs
+                if due and day < to_days and flat < 10:
+                    _atomic_write(
+                        Path(run) / CHECKPOINT,
+                        json.dumps(
+                            {"to": to_days, "source": _source_key(run), "flat": flat, "series": series, "state": eng.state},
+                            allow_nan=False,
+                        ),
+                    )
+                    saved_at = time.perf_counter()
+            ckpt_engine_id = "fastsim-py-v11.1-checkpoint"
+        else:
+            while state["day"] < to_days and flat < 10:
+                opened = E.open_day(state)
+                state, _ = E.resolve_day(opened, {seat: {} for seat in opened["today"]["awake"]})
+                prev, series[state["day"]] = series[state["day"] - 1], E.score(state)
+                flat = flat + 1 if prev > 0 and series[state["day"]] < prev * 1.001 else 0
+                due = time.perf_counter() - saved_at >= checkpoint_secs
+                if due and state["day"] < to_days and flat < 10:
+                    _atomic_write(
+                        Path(run) / CHECKPOINT,
+                        json.dumps(
+                            {"to": to_days, "source": _source_key(run), "flat": flat, "series": series, "state": state},
+                            allow_nan=False,
+                        ),
+                    )
+                    saved_at = time.perf_counter()
+            ckpt_engine_id = "python-checkpoint"
         for leftover in [Path(run) / CHECKPOINT, *Path(run).glob(f"{CHECKPOINT}.*.tmp")]:
             leftover.unlink(missing_ok=True)
-        return {"engine_id": "python-checkpoint", "series": series, "stopped_at_ceiling": flat >= 10}
+        return {"engine_id": ckpt_engine_id, "series": series, "stopped_at_ceiling": flat >= 10}
 
     state = last_state(run)
     if to_days <= state["days"]:

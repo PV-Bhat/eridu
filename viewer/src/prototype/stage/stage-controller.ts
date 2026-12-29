@@ -247,10 +247,10 @@ export interface StageController {
 
 const _pickWorldPt = new Vector3();
 
-const INK_ENTER_DELAY_MS = 250;
-const INK_ENTER_FADE_MS = 400; // 250ms -> 650ms (§1.1)
-const INK_EXIT_FADE_MS = 200; // 0ms -> 200ms on return to City (§1.1)
-const INK_CROSSFADE_MS = 200; // lens-to-lens ink crossfade (§1.1)
+const INK_ENTER_DELAY_MS = 0;
+const INK_ENTER_FADE_MS = 120; // Next-frame optical reveal (no 250ms blind delay)
+const INK_EXIT_FADE_MS = 140;
+const INK_CROSSFADE_MS = 120; // Crisp lens-to-lens crossfade without dark dip
 
 function hexCssToNumber(css: string | undefined, fallback = 0x9c3f2c): number {
   if (!css || css[0] !== "#") return fallback;
@@ -432,7 +432,8 @@ export function createStageController(deps: StageControllerDeps): StageControlle
     const effectiveWhiteout = cinemaActive ? Math.min(tracks.whiteout, 0.6) : tracks.whiteout;
     const su = mats.stageUniforms;
     su.uStage.value = tracks.phase;
-    su.uStageFlatten.value = tracks.flatten;
+    // Preserve true 1:1 architectural height across all lenses & Curtain passes (zero building squashing)
+    su.uStageFlatten.value = 0;
     su.uStageWhiteout.value = effectiveWhiteout;
     su.uStageFocusXZ.value.set(focusX, focusZ);
     su.uStageRippleLag.value = rippleLag;
@@ -1014,8 +1015,8 @@ export function createStageController(deps: StageControllerDeps): StageControlle
           inkTimerMs += safeDtMs;
           const dur = reduced ? 40 : INK_CROSSFADE_MS;
           const t = Math.min(1, inkTimerMs / dur);
-          // Smooth crossfade dipping slightly to 0.25 then rising cleanly to 1.0 over 200ms
-          inkOpacity = t < 0.5 ? 1 - t * 1.5 : 0.25 + (t - 0.5) * 1.5;
+          // Smooth optical crossfade without dipping to 0.25 (eliminates lens-switch blink).
+          inkOpacity = 0.82 + 0.18 * t;
           if (t >= 1) {
             inkOpacity = 1;
             inkState = "shown";
@@ -1123,7 +1124,8 @@ export function createStageController(deps: StageControllerDeps): StageControlle
       const tracks = evalStageTracks(targetPhase, tempTracks);
       const su = mats.stageUniforms;
       su.uStage.value = tracks.phase;
-      su.uStageFlatten.value = tracks.flatten;
+      // Match left City pass 1:1 so buildings never change height across the Curtain seam
+      su.uStageFlatten.value = 0;
       su.uStageWhiteout.value = tracks.whiteout;
       su.uStageDisableShadows.value = 0;
       su.uStageRippleLag.value = 0;

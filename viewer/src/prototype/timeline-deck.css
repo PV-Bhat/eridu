@@ -24,13 +24,10 @@
   flex-direction: column;
   gap: 2px;
   color: var(--foreground);
-  background-color: var(--surface-translucent);
-  background-image: var(--atlas-grain);
-  border: 1px solid var(--border);
+  background-color: color-mix(in srgb, var(--surface) 95%, transparent);
+  border: 1px solid var(--border-strong, var(--border));
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sheet);
-  -webkit-backdrop-filter: var(--backdrop-subtle);
-  backdrop-filter: var(--backdrop-subtle);
+  box-shadow: inset 0 1px 0 rgba(255, 246, 232, 0.08), 0 10px 28px -12px rgba(0, 0, 0, 0.45);
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
@@ -156,31 +153,33 @@
   flex: 0 0 auto;
 }
 
-/* Strictly ONE filled Dawn Orange CTA in the South Chronometer (Play/Pause) */
+/* Quiet high-contrast archival Play/Pause control matching /research */
 .etd-topbar .etd-play-btn.ui-btn--default {
-  background: var(--dawn-orange);
-  border-color: var(--dawn-orange);
-  color: #1e1914;
+  background: var(--foreground);
+  border-color: var(--foreground);
+  color: var(--surface);
 }
 .etd-topbar .etd-play-btn.ui-btn--outline {
   background: transparent;
-  border-color: var(--lapis);
-  color: var(--lapis);
+  border-color: var(--border-strong);
+  color: var(--foreground);
 }
 .etd-topbar .etd-play-btn.ui-btn--outline:hover {
   background: var(--accent);
 }
 
-/* The intraday clock sits beside Play and overhangs the 28px bar instead of making the dock taller. */
+/* Flush watchmaker-quiet intraday dial seated cleanly inside the 28px bar */
 .etd-topbar .etd-clock {
-  --idc-size: 44px;
-  width: 44px;
-  height: 44px;
-  margin-block: -8px;
+  --idc-size: 24px;
+  width: 26px;
+  height: 26px;
+  margin-block: 0;
 }
 @media (max-width: 860px) {
   .etd-topbar .etd-clock {
-    --idc-size: 40px;
+    --idc-size: 24px;
+    width: 28px;
+    height: 28px;
   }
 }
 .etd-day-nav {
@@ -2834,21 +2833,22 @@
   }
 }
 
-/* Phone: one 44px row. Score may shrink, but it clips inside its own box and never reaches the AI toggle. */
+/* Phone: keep abbreviated K/M/B magnitudes completely unclipped by hiding the redundant "Score" prefix early. */
 @media (max-width: 640px) {
   .etd-group--playback .etd-score-strip {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: clip;
-    overflow-clip-margin: 3px;
+    flex: 0 0 auto;
+    min-width: fit-content;
+    white-space: nowrap;
+    overflow: visible;
     font-size: 11.5px;
   }
+  .etd-topbar .etd-score-lbl,
   .etd-topbar .etd-score-mult,
-  .etd-group--playback:has(.etd-filter-chip) :is(.etd-step-btn, .etd-score-lbl) {
+  .etd-group--playback:has(.etd-filter-chip) .etd-step-btn {
     display: none;
   }
   .etd-filter-chip-label {
-    max-width: 72px;
+    max-width: 64px;
     overflow: hidden;
     text-overflow: ellipsis;
   }

@@ -19,7 +19,7 @@
  * This file is the only door from Home to Three.js. The walk imports it on demand, and `scripts/check-site-bundle.mjs`
  * fails the build if any page can reach it at once.
  */
-import { Color, type BufferGeometry, type DirectionalLight, type HemisphereLight, type Mesh, type Object3D, type Scene, type ShaderMaterial } from "three";
+import { Color } from "three";
 import { buildAgentIdentityMap, type AgentColorIdentity } from "../../prototype/agent-palette";
 import { presets, type Graphics } from "../../prototype/graphics";
 import { loadResearchDay, registerPackedRunUrl, resolvePublicUrl, seedCorpusAfterlifeSeries } from "../../prototype/run-adapter";
@@ -42,8 +42,16 @@ import type { HomeStageCallbacks, HomeStageHandle, HomeStageLens, HomeStageShot 
 import { HOME_FRAMING, HOME_SHOTS, HOME_SHOT_ORDER, ORBIT, SWAY, cameraAt, walkAt, type HomeFraming, type HomeShotId } from "./home-shots";
 import { curtainPhase, toggleFocus } from "./walk-path";
 
+type BufferGeometry = import("three").BufferGeometry;
+type DirectionalLight = import("three").DirectionalLight;
+type HemisphereLight = import("three").HemisphereLight;
+type Mesh = import("three").Mesh;
+type SkyDome = import("three").Mesh<BufferGeometry, ShaderMaterial>;
+type Object3D = import("three").Object3D;
+type Scene = import("three").Scene;
+type ShaderMaterial = import("three").ShaderMaterial;
 /** A camera glide to a shot without a framing of its own, and to a new framing of the city that stands. */
-const GLIDE_MS = 1100;
+const GLIDE_MS = 860;
 const STALL_MS = 20_000;
 /** The angle of the overview, in degrees. East and west turn the same picture to either side. */
 const OVERVIEW = { yaw: 21, pitch: 36 };
@@ -102,12 +110,10 @@ function homeGraphics(constrained: boolean): Graphics {
     resolution: constrained ? "100" : "auto",
     bloom: "off",
     shadows: constrained ? "off" : presets.balanced.graphics.shadows,
-    // The frame never comes closer than a district, so the passes that only show up close stay cheap: screen-space
-    // reflections and contact shade at their low step.
-    reflections: constrained ? "off" : "low",
-    contact: constrained ? "off" : "low",
-    // The frame holds the whole city, so the far districts are hundreds of meters out. Lighter haze keeps their edges
-    // and roofs crisp instead of washing them into the sky.
+    // At district scale the extra screen-space passes cost more than the detail they resolve.
+    reflections: "off",
+    contact: "off",
+    // Keep the home walk crisp and within 60fps budgets (1.0x render distance instead of 2.45x ultra).
     haze: "light",
     // Hearth smoke and fountains are small instanced layers, and they are what makes the city look lived in.
     smoke: !constrained,
@@ -195,7 +201,8 @@ const smoothstep = (a: number, b: number, x: number) => {
   const t = clamp01((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-const smoother = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+/** Critically damped arrival, normalized to end exactly at the new fit. */
+const glide = (t: number) => (1 - (1 + 8 * t) * Math.exp(-8 * t)) / (1 - 9 * Math.exp(-8));
 
 /**
  * The closest camera from which every place is in the picture, for any shape of the canvas. The same geometry as the
@@ -296,12 +303,12 @@ interface NightSky {
  * inside a render (a mirror) is left alone.
  */
 function createNightSky(scene: Scene): NightSky {
-  let dome: Mesh<BufferGeometry, ShaderMaterial> | null = null;
+  let dome: SkyDome | null = null;
   scene.traverse((o) => {
     const uniforms = ((o as Mesh).material as ShaderMaterial | undefined)?.uniforms;
-    if (!dome && (o as Mesh).isMesh && uniforms?.uZenithColor && uniforms.uSkyCityMode) dome = o as Mesh<BufferGeometry, ShaderMaterial>;
+    if (!dome && (o as Mesh).isMesh && uniforms?.uZenithColor && uniforms.uSkyCityMode) dome = o as SkyDome;
   });
-  const sky = (dome as Mesh<BufferGeometry, ShaderMaterial> | null)?.material.uniforms ?? null;
+  const sky = (dome as SkyDome | null)?.material.uniforms ?? null;
   // The terrain and the water hold copies of the sky colors. They share these uniforms with their shaders.
   const tinted = new Map<{ value: Color }, Color>();
   scene.traverse((o) => {
@@ -544,39 +551,39 @@ const STYLE = `
 .hs-ghosts{position:absolute;inset:0;z-index:6}
 .hs-emblems{position:absolute;inset:0;font-family:inherit;will-change:opacity}
 .home-live-stage :is(.hs-ghosts,.hs-emblems[data-dim]) .hs-emblem{pointer-events:none!important}
-.hs-emblem{position:absolute;left:0;top:0;display:grid;place-items:center;width:${EMBLEM}px;height:${EMBLEM}px;margin:0;padding:0;border:0;border-radius:7px;
+.hs-emblem{position:absolute;left:0;top:0;display:grid;place-items:center;width:${EMBLEM}px;height:${EMBLEM}px;margin:0;padding:0;border:0;border-radius:4px;
  background:transparent;cursor:pointer;touch-action:manipulation;overflow:visible;
  filter:drop-shadow(0 3px 6px rgba(2,5,18,.58));transition:opacity .28s ease,filter .2s ease,scale .2s ease,box-shadow .2s ease;will-change:transform}
-.hs-emblem>img{display:block;width:100%;height:100%;object-fit:contain;border-radius:7px;pointer-events:none}
+.hs-emblem>img{display:block;width:100%;height:100%;object-fit:contain;border-radius:4px;pointer-events:none}
 .hs-emblem:is(:hover,:focus-visible){scale:1.22;box-shadow:0 0 0 2px #ffd58a,0 0 14px var(--c);outline:none}
 .hs-emblem[aria-pressed="true"]{scale:1.28;z-index:6;box-shadow:0 0 0 2.5px #ffc66e,0 0 20px var(--c)}
 .hs-emblem[data-faded]{opacity:${FADED}}
-.hs-tip{position:absolute;left:0;top:0;z-index:20;display:grid;gap:3px;max-width:240px;padding:8px 11px 9px;border-radius:10px;
- background:rgba(10,12,30,.78);color:#f6f0e4;-webkit-backdrop-filter:blur(12px) saturate(140%);backdrop-filter:blur(12px) saturate(140%);
- box-shadow:0 0 0 1px rgba(255,215,150,.28),0 10px 28px rgba(2,5,18,.5);font:600 12.5px/1.25 var(--sans,system-ui,sans-serif);white-space:nowrap;
+.hs-tip{position:absolute;left:0;top:0;z-index:20;display:grid;gap:3px;max-width:240px;padding:8px 11px 9px;border-radius:5px;
+ background:rgba(10,12,30,.82);color:#f8f9f6;-webkit-backdrop-filter:blur(12px) saturate(140%);backdrop-filter:blur(12px) saturate(140%);
+ box-shadow:0 0 0 1px rgba(255,215,150,.28),0 10px 28px rgba(2,5,18,.5);font:600 12.5px/1.25 var(--sans,Inter,system-ui,sans-serif);letter-spacing:-0.01em;white-space:nowrap;
  opacity:0;translate:0 4px;transition:opacity .16s ease,translate .16s ease}
 .hs-tip[data-show]{opacity:1;translate:0 0}
-.hs-tip>small{font-weight:500;font-size:11.5px;color:rgba(246,240,228,.74);font-variant-numeric:tabular-nums}
-.hs-tip>small>b{color:#ffd58a;font-weight:700}
-.hs-reset{position:absolute;top:16px;right:16px;z-index:25;display:flex;align-items:center;gap:8px;height:32px;padding:0 6px 0 12px;
- border:1px solid rgba(255,215,150,.32);border-radius:999px;background:rgba(10,12,30,.64);color:#fff;
- -webkit-backdrop-filter:blur(12px) saturate(140%);backdrop-filter:blur(12px) saturate(140%);font:500 13px/1 var(--sans,system-ui,sans-serif);cursor:pointer;
+.hs-tip>small{font:500 11px/1.3 var(--mono,"IBM Plex Mono",ui-monospace,SFMono-Regular,monospace);color:rgba(248,249,246,.76);font-variant-numeric:tabular-nums}
+.hs-tip>small>b{color:#ffd58a;font-weight:500}
+.hs-reset{position:absolute;top:16px;right:16px;z-index:25;display:flex;align-items:center;gap:8px;height:32px;padding:0 6px 0 11px;
+ border:1px solid rgba(255,215,150,.32);border-radius:4px;background:rgba(10,12,30,.68);color:#f8f9f6;
+ -webkit-backdrop-filter:blur(12px) saturate(140%);backdrop-filter:blur(12px) saturate(140%);font:500 12px/1 var(--sans,Inter,system-ui,sans-serif);letter-spacing:-0.006em;cursor:pointer;
  opacity:0;visibility:hidden;translate:0 -4px;transition:opacity .2s ease,translate .2s ease,visibility 0s linear .2s}
 .hs-reset[data-show]{opacity:1;visibility:visible;translate:0 0;transition-delay:0s}
-.hs-reset>i{width:8px;height:8px;border-radius:50%;background:var(--c,#ffc66e);box-shadow:0 0 8px var(--c,#ffc66e)}
+.hs-reset>i{width:7px;height:7px;border-radius:1px;background:var(--c,#ffc66e)}
 .hs-reset>span{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hs-reset>b{padding:5px 9px;border-radius:999px;background:rgba(255,198,110,.16);color:#ffd58a;font-weight:600}
+.hs-reset>b{padding:5px 8px;border-radius:3px;background:rgba(255,198,110,.16);color:#ffd58a;font:500 11px/1 var(--mono,"IBM Plex Mono",ui-monospace,SFMono-Regular,monospace);letter-spacing:.03em;text-transform:uppercase}
 .hs-reset:is(:hover,:focus-visible)>b{background:rgba(255,198,110,.3);outline:none}
 .hs-curtain{position:absolute;top:0;bottom:0;left:0;width:0;z-index:1;opacity:0;transition:opacity .3s ease;will-change:transform}
 .hs-curtain[data-show]{opacity:1}
 .hs-curtain::before{content:"";position:absolute;top:0;bottom:0;left:-.5px;width:1px;
  background:linear-gradient(transparent,#ffd58a 12%,#ffe7b8 50%,#ffd58a 88%,transparent);box-shadow:0 0 10px rgba(255,200,120,.75),0 0 2px #fff3d6}
-.hs-curtain>span{position:absolute;top:50%;left:0;display:flex;align-items:center;gap:9px;translate:-50% -50%;padding:6px 11px;border-radius:999px;
- background:rgba(10,12,30,.74);color:rgba(255,240,214,.92);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
- box-shadow:0 0 0 1px rgba(255,215,150,.42),0 8px 22px rgba(2,5,18,.45);font:700 10px/1 var(--sans,system-ui,sans-serif);letter-spacing:.16em;white-space:nowrap}
+.hs-curtain>span{position:absolute;top:50%;left:0;display:flex;align-items:center;gap:9px;translate:-50% -50%;padding:6px 10px;border-radius:4px;
+ background:rgba(10,12,30,.78);color:rgba(255,244,228,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+ box-shadow:0 0 0 1px rgba(255,215,150,.42),0 8px 22px rgba(2,5,18,.45);font:500 10px/1 var(--mono,"IBM Plex Mono",ui-monospace,SFMono-Regular,monospace);letter-spacing:.12em;white-space:nowrap}
 .hs-curtain>span>i{width:1px;height:12px;background:#ffd58a}
 @media (prefers-reduced-motion:reduce){.hs-emblem,.hs-tip,.hs-reset,.hs-curtain{transition:none}}
-.home-live-stage :is(.eridu-landmark-pin,.eridu-seat-tag){display:none!important}
+.home-live-stage :is(.eridu-landmark-pin,.eridu-seat-tag,.eridu-medallion-layer){display:none!important}
 `;
 
 interface ShotRequest {
@@ -698,8 +705,8 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
     stageFlows: look.stageFlows,
     playing: false,
     graphics: homeGraphics(constrained),
-    // The widest setting keeps the buildings standing when the whole city is in the picture.
-    renderDistance: constrained ? presets.performance.renderDistance : "ultra",
+    // Keep balanced 1.0x render distance on Home (saves ~24% triangles vs ultra 2.45x while preserving monuments).
+    renderDistance: constrained ? presets.performance.renderDistance : "balanced",
     atmospherePreset: EVENING,
     livingCity: true,
     // Comms shows its messages as arcs in the city. Their words would cover it.
@@ -867,8 +874,8 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
               drawMarksSoon();
             },
           },
-          // This page frames its own shots, so the opening of Explore's home never plays here, and a desktop draws crisp.
-          { site: true, crisp: !constrained },
+          // Home uses a 1x render buffer (no hardware MSAA overhead) for steady 60fps frame pacing.
+          { site: true, crisp: false },
         ),
       );
     } catch (error) {
@@ -972,12 +979,12 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
       }
     }
     // The golden line and its badge, which stays inside the frame near either edge.
-    const width = canvas.clientWidth;
+    const width = viewWidth;
     const x = ratio * width;
     curtain.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`;
     const badge = curtain.firstElementChild as HTMLElement | null;
     if (badge) {
-      const half = badge.offsetWidth / 2 + 12;
+      const half = badgeHalf;
       const shift = Math.min(Math.max(x, half), Math.max(half, width - half)) - x;
       badge.style.translate = `calc(-50% + ${shift.toFixed(1)}px) -50%`;
     }
@@ -993,6 +1000,8 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
   const still = bridge.getContext("2d", { alpha: false });
   let kept = false;
   let melting: Animation | null = null;
+  let bridgeShown = false;
+  let bridgeFadeStart = 0;
 
   /** Waits for the renderer to finish its next picture and copies it to the bridge, on the GPU and without encoding. */
   function keepLastPicture(signal: AbortSignal): Promise<void> {
@@ -1025,8 +1034,12 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
   function copyPicture() {
     const { width, height } = canvas;
     if (!still || !width || !height) return;
-    // A picture that is still melting stays in the mix at the strength it has, so a quick scroll never pops.
-    const left = bridge.style.display === "block" ? Number(getComputedStyle(bridge).opacity) || 0 : 0;
+    // Estimate remaining opacity without calling getComputedStyle (avoids synchronous style/layout flush).
+    const left = bridgeShown
+      ? melting && bridgeFadeStart > 0
+        ? clamp01(1 - (performance.now() - bridgeFadeStart) / MELT_MS)
+        : 1
+      : 0;
     const resized = bridge.width !== width || bridge.height !== height;
     if (resized) {
       bridge.width = width;
@@ -1037,10 +1050,12 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
     still.drawImage(canvas, 0, 0);
     // The lines of a lens lie on a canvas of their own above the city.
     const ink = view.querySelector<HTMLCanvasElement>(".eridu-ink-canvas");
-    const inkStyle = ink && getComputedStyle(ink);
-    if (ink?.width && inkStyle && inkStyle.display !== "none") {
-      still.globalAlpha = share * (Number(inkStyle.opacity) || 0);
-      still.drawImage(ink, 0, 0, width, height);
+    if (ink?.width && ink.style.display !== "none") {
+      const inkOp = ink.style.opacity === "" ? 1 : Number(ink.style.opacity) || 0;
+      if (inkOp > 0.01) {
+        still.globalAlpha = share * inkOp;
+        still.drawImage(ink, 0, 0, width, height);
+      }
     }
     kept = true;
   }
@@ -1050,18 +1065,23 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
     cancelAnimationFrame(meltFrame);
     melting?.cancel();
     melting = null;
+    bridgeFadeStart = 0;
+    bridgeShown = kept;
     bridge.style.display = kept ? "block" : "none";
     kept = false;
   }
   /** Melts the last picture away, from the second picture of the new city on: the first one still uploads its textures. */
   function meltBridge() {
-    if (bridge.style.display !== "block") return;
+    if (!bridgeShown) return;
     cancelAnimationFrame(meltFrame);
     meltFrame = requestAnimationFrame(() => {
       meltFrame = requestAnimationFrame(() => {
-        const fade = bridge.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MELT_MS, easing: "cubic-bezier(0.33, 1, 0.68, 1)", fill: "forwards" });
+        bridgeFadeStart = performance.now();
+        const fade = bridge.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MELT_MS, easing: "cubic-bezier(0.36, 0, 0.24, 1)", fill: "forwards" });
         melting = fade;
         fade.onfinish = () => {
+          bridgeShown = false;
+          bridgeFadeStart = 0;
           bridge.style.display = "none";
           fade.cancel();
           if (melting === fade) melting = null;
@@ -1076,14 +1096,7 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
     const ghosts = document.createElement("div");
     ghosts.className = "hs-ghosts";
     ghosts.setAttribute("aria-hidden", "true");
-    for (const layer of [marks, view.querySelector<HTMLElement>(".eridu-medallion-layer")]) {
-      if (!layer?.childElementCount) continue;
-      const { display, opacity } = getComputedStyle(layer);
-      if (display === "none" || opacity === "0") continue;
-      const copy = layer.cloneNode(true) as HTMLElement;
-      copy.style.opacity = opacity;
-      ghosts.append(copy);
-    }
+    if (marks.childElementCount && marksShown > 0) ghosts.append(marks.cloneNode(true));
     marksShown = 0;
     showMarks();
     if (!ghosts.childElementCount) return;
@@ -1119,12 +1132,11 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
     for (const group of buildings) group.scale.y = settleAt(t);
     if (t >= 1) endSettle();
   }
-  /** Stands the city at its full height and lets the sun cast its shadows again. */
+  /** Stands the city at its full height without forcing an extra full shadow-map bake. */
   function endSettle() {
     if (settleStart === -1) return;
     settleStart = -1;
     for (const group of buildings) group.scale.y = 1;
-    scene.refreshShadows?.();
   }
 
   // ---- Agents picked out -------------------------------------------------------------------------------------------
@@ -1156,7 +1168,12 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
   }
 
   // ---- Camera ------------------------------------------------------------------------------------------------------
-  const aspect = () => Math.max(0.3, canvas.clientWidth / Math.max(1, canvas.clientHeight));
+  let viewWidth = container.clientWidth;
+  let viewHeight = container.clientHeight;
+  let badgeHalf = 110;
+  let tipWidth = 0;
+  let tipHeight = 0;
+  const aspect = () => Math.max(0.3, viewWidth / Math.max(1, viewHeight));
   let rig: Rig | null = null;
   /** The monuments in the last whole city framing, and when the stage last looked for more. */
   let framedWonders = -1;
@@ -1175,8 +1192,14 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
   let marksShown = 1;
   let marksOpacity = "1";
   let lastTick = 0;
+  let samples = 0;
+  let sampleSeconds = 0;
+  let lowered = false;
   let lastYaw = 0;
+  let sortedOrder: ResearchDayFrame["agents"][number][] = [];
+  let sortedOrderKey = "";
   let aimed: Pose | null = null;
+  let lastMarksPoseKey = "";
 
   /** Where a shot stands along the walk when nobody scrolls. */
   function walkOf(shot: HomeStageShot): number {
@@ -1184,18 +1207,28 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
     return framing ? walkAt(shot.id as HomeShotId, framing.at) : 0;
   }
 
-  function aim(pose: Pose) {
+  function aim(pose: Pose): boolean {
     const last = aimed;
-    if (
-      last &&
-      Math.abs(last.yaw - pose.yaw) < 0.002 &&
-      Math.abs(last.pitch - pose.pitch) < 0.002 &&
-      Math.abs(last.distance - pose.distance) < 0.01 &&
-      Math.hypot(...pose.target.map((v, i) => v - last.target[i]!)) < 0.01
-    )
-      return;
+    if (last) {
+      const dx = pose.target[0] - last.target[0];
+      const dy = pose.target[1] - last.target[1];
+      const dz = pose.target[2] - last.target[2];
+      if (
+        Math.abs(last.yaw - pose.yaw) < 0.002 &&
+        Math.abs(last.pitch - pose.pitch) < 0.002 &&
+        Math.abs(last.distance - pose.distance) < 0.01 &&
+        dx * dx + dy * dy + dz * dz < 0.0001
+      ) {
+        return false;
+      }
+    }
     aimed = pose;
-    void scene.directShot?.({ target: pose.target, distance: pose.distance, yawDeg: pose.yaw, pitchDeg: pose.pitch, durationMs: 0, ease: "cut" });
+    if (scene.setWalkPose) {
+      scene.setWalkPose(pose.target[0], pose.target[1], pose.target[2], pose.distance, pose.yaw, pose.pitch);
+    } else {
+      void scene.directShot?.({ target: pose.target, distance: pose.distance, yawDeg: pose.yaw, pitchDeg: pose.pitch, durationMs: 0, ease: "cut" });
+    }
+    return true;
   }
 
   /** On a tall canvas the camera looks down more steeply. */
@@ -1233,7 +1266,7 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
   /** The fit under the camera now, part of the way through a glide if it has one. */
   function fitAt(r: Rig, now: number): Fit {
     const t = r.from && r.ms > 0 ? clamp01((now - r.start) / r.ms) : 1;
-    return t >= 1 ? r.fit : blend(r.from!, r.fit, smoother(t));
+    return t >= 1 ? r.fit : blend(r.from!, r.fit, glide(t));
   }
 
   /** The camera: which way and how close comes from the walk, and what it looks at from the city that stands. */
@@ -1262,7 +1295,7 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
     retry.count = 0;
     if (!fit) {
       rig = null;
-      fallbackFly(shot, ms || GLIDE_MS);
+      fallbackFly(shot, calm ? 0 : ms || GLIDE_MS);
       return;
     }
     const now = performance.now();
@@ -1299,30 +1332,49 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
     if (disposed || paused) return;
     const dt = lastTick ? Math.min(0.1, (now - lastTick) / 1000) : 0;
     lastTick = now;
+    // Judge a full second of settled frames, excluding uploads, background tabs and camera jumps.
+    // Step down only once after 30 settled frames so scrolling cannot make the canvas oscillate between two resolutions.
+    if (!lowered && ready && !foreground && settleStart === -1 && dt > 0 && !document.hidden && Math.abs(walkWanted - walk) < .01) {
+      sampleSeconds += dt;
+      if (++samples === 30) {
+        if (sampleSeconds > 0.62) {
+          lowered = true;
+          patch({ graphics: { ...homeGraphics(true), resolution: "75" } });
+        }
+        samples = 0;
+        sampleSeconds = 0;
+      }
+    }
     const follow = (seconds: number) => 1 - Math.exp(-dt / seconds);
     const step = (walkWanted - walk) * follow(SCROLL_LAG);
     walk += Math.min(FASTEST * dt, Math.max(-FASTEST * dt, step));
     nightShown += (nightWanted() - nightShown) * follow(NIGHT_LAG);
     nightSky?.set(nightShown);
     stepSettle(now);
-    held += dt;
-    orbitSpeed += ((presented?.panoramicOrbit ? ORBIT : 0) - orbitSpeed) * follow(ORBIT_EASE);
-    orbit += orbitSpeed * dt;
+    // Freeze idle camera sway/orbit while the ownership curtain wipe is active so both curtain targets stay cached.
+    const wipeActive = Boolean(presented?.curtainLens && phaseShown === "wipe");
+    if (!wipeActive) {
+      held += dt;
+      orbitSpeed += ((presented?.panoramicOrbit ? ORBIT : 0) - orbitSpeed) * follow(ORBIT_EASE);
+      orbit += orbitSpeed * dt;
+    }
     if (rig && presented === rig.shot) {
       const pose = poseAt(rig, now);
-      aim(pose);
+      const moved = wipeActive ? false : aim(pose);
       // The emblems step back while the camera turns fast, and come up again as it slows down.
-      const speed = dt > 0 ? Math.abs(pose.yaw - lastYaw) / dt : 0;
-      lastYaw = pose.yaw;
+      const speed = dt > 0 && moved ? Math.abs(pose.yaw - lastYaw) / dt : 0;
+      if (moved) lastYaw = pose.yaw;
       const wanted = settleStart === WAITING ? 0 : 1 - 0.8 * smoothstep(24, 80, speed);
       marksShown += (wanted - marksShown) * follow(MARKS_LAG);
       showMarks();
       // Monuments of a big city can arrive a moment after its first picture. The whole city view takes them in.
-      if (rig.shot.lens === "city" && now - wondersChecked > 500) {
+      if (rig.shot.lens === "city" && now - wondersChecked > 1000) {
         wondersChecked = now;
         if (scene.getPlacedWonders().length !== framedWonders) place(rig.shot, GLIDE_MS);
       }
-      drawMarksSoon();
+      if (moved) {
+        drawMarksSoon();
+      }
     }
     cameraFrame = requestAnimationFrame(tick);
   }
@@ -1348,7 +1400,7 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
 
   // ---- Emblems of the agents ---------------------------------------------------------------------------------------
   function drawMarksSoon() {
-    if (!markFrame && !disposed) markFrame = requestAnimationFrame(drawMarks);
+    if (!markFrame && !disposed && !paused) markFrame = requestAnimationFrame(drawMarks);
   }
 
   /**
@@ -1357,13 +1409,18 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
    */
   function choose(): Placed[] {
     if (!presented || !shownFrame || presented.panoramicOrbit) return [];
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+    const w = viewWidth;
+    const h = viewHeight;
     const room = EMBLEM + EMBLEM_GAP;
     const placed: Placed[] = [];
-    const order = [...shownFrame.agents].sort(
-      (a, b) => Number(b.seat === focus) - Number(a.seat === focus) || (wealth.get(b.seat) ?? 0) - (wealth.get(a.seat) ?? 0),
-    );
+    const orderKey = `${shownFrame.sourceId}|${shownFrame.day}|${focus ?? ""}`;
+    if (orderKey !== sortedOrderKey) {
+      sortedOrderKey = orderKey;
+      sortedOrder = [...shownFrame.agents].sort(
+        (a, b) => Number(b.seat === focus) - Number(a.seat === focus) || (wealth.get(b.seat) ?? 0) - (wealth.get(a.seat) ?? 0),
+      );
+    }
+    const order = sortedOrder;
     for (const { seat } of order) {
       const at = scene.projectSeatToScreen(seat);
       if (!at?.visible || at.x < 16 || at.x > w - 16 || at.y < 58 || at.y > h - 66) continue;
@@ -1404,6 +1461,11 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
   function drawMarks() {
     markFrame = 0;
     if (disposed) return;
+    if (aimed) {
+      const marksKey = `${shownFrame?.sourceId ?? ""}|${shownFrame?.day ?? -1}|${focus ?? ""}|${viewWidth}x${viewHeight}|${aimed.yaw.toFixed(2)}|${aimed.pitch.toFixed(2)}|${aimed.distance.toFixed(1)}|${aimed.target[0].toFixed(1)}|${aimed.target[2].toFixed(1)}`;
+      if (marksKey === lastMarksPoseKey && pool.size > 0) return;
+      lastMarksPoseKey = marksKey;
+    }
     const placed = choose();
     placedAt.clear();
     for (const p of placed) {
@@ -1414,7 +1476,8 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
         pool.set(p.seat, el);
         marks.append(el);
       }
-      el.style.transform = `translate3d(${(p.x - EMBLEM / 2).toFixed(1)}px,${(p.y - EMBLEM / 2).toFixed(1)}px,0)`;
+      const nextTransform = `translate3d(${(p.x - EMBLEM / 2).toFixed(1)}px,${(p.y - EMBLEM / 2).toFixed(1)}px,0)`;
+      if (el.style.transform !== nextTransform) el.style.transform = nextTransform;
     }
     for (const [key, el] of pool) {
       if (placedAt.has(key)) continue;
@@ -1446,9 +1509,9 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
   function placeTip(seat: string) {
     const at = placedAt.get(seat);
     if (!at) return;
-    const width = tip.offsetWidth;
-    const height = tip.offsetHeight;
-    const x = Math.min(Math.max(at.x - width / 2, 8), Math.max(8, canvas.clientWidth - width - 8));
+    const width = tipWidth;
+    const height = tipHeight;
+    const x = Math.min(Math.max(at.x - width / 2, 8), Math.max(8, viewWidth - width - 8));
     const above = at.y - EMBLEM / 2 - 10 - height;
     const y = above < 8 ? at.y + EMBLEM / 2 + 10 : above;
     tip.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
@@ -1486,54 +1549,42 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
   frameEl?.addEventListener("click", clickAway);
 
   // ---- Warm cache --------------------------------------------------------------------------------------------------
-  /** Days on their way at once, and the pause before each one after the first two, in milliseconds. */
-  const WARM_AT_ONCE = 2;
-  const WARM_GAP_MS = 120;
+  /** Warm ONLY the single nearest next baked snapshot, never recursing across all shots or falling back to multi-MB packs. */
+  const WARM_AT_ONCE = 1;
+  const WARM_GAP_MS = 220;
   let warmed = 0;
 
-  /**
-   * As soon as the first slide stands, the stage loads the days of the next two, and then the rest one after another,
-   * nearest first, so the walk switches cities without a wait. Each is one baked day, not a whole run. A small device
-   * fetches only the neighbors, and a slow or metered connection only what is asked for.
-   */
   function warmNext() {
-    if (disposed || foreground || !presented) return;
+    if (disposed || foreground || !presented || thrifty || constrained) return;
     warm.add(`${presented.runId}@${presented.day}`);
     const order = HOME_SHOT_ORDER.map((id) => HOME_SHOTS[id]);
     const at = Math.max(0, order.findIndex((s) => s.id === presented!.id));
-    const reach = thrifty ? 0 : constrained ? 1 : order.length;
-    const cold = order
-      .map((shot, i) => ({ shot, distance: Math.abs(i - at) + (i < at ? 0.5 : 0) }))
-      .filter(({ shot, distance }) => distance <= reach + 0.5 && !warm.has(`${shot.runId}@${shot.day}`))
-      .sort((a, b) => a.distance - b.distance);
-    for (const { shot } of cold.slice(0, Math.max(0, WARM_AT_ONCE - warming))) warmShot(shot, warmed++ < WARM_AT_ONCE ? 0 : WARM_GAP_MS);
+    const nextShot = order[at + 1];
+    if (!nextShot || !nextShot.snapshotPath) return;
+    if (warm.has(`${nextShot.runId}@${nextShot.day}`) || warming >= WARM_AT_ONCE) return;
+    warmShot(nextShot, warmed++ < 1 ? 0 : WARM_GAP_MS);
   }
 
   function warmShot(shot: HomeStageShot, wait: number) {
+    if (!shot.snapshotPath) return;
     const key = frameKey(shot.runId, shot.day);
     warm.add(`${shot.runId}@${shot.day}`);
     warming++;
     const load = async () => {
       try {
         if (disposed) return;
-        const frame = await loadShotDay(shot);
-        if (!disposed && !frames.get(key)) frames.set(key, frame);
+        const frame = await readBakedDay(shot);
+        if (!disposed && frame && !frames.get(key)) {
+          frames.set(key, { ...frame, messages: frame.messages?.filter((m) => !m.byPolicy) });
+        }
       } catch {
         // The slide asks for its day again when the visitor reaches it.
       } finally {
         warming--;
-        warmNext();
       }
     };
     if (wait) setTimeout(() => void load(), wait);
     else void load();
-  }
-
-  // Both sky photos, so dusk never waits for the network. The renderer reads the same files from the cache.
-  if (!thrifty) {
-    for (const photo of ["golden-day", "golden-night"]) {
-      fetch(resolvePublicUrl(`/sky/${photo}.avif`), { cache: "force-cache", priority: "low" }).catch(() => {});
-    }
   }
 
   // ---- Size --------------------------------------------------------------------------------------------------------
@@ -1549,19 +1600,36 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
       applyCurtain();
     });
   }
-  let lastBox = "";
-  const sized = new ResizeObserver(() => {
-    const box = `${container.clientWidth}x${container.clientHeight}`;
-    if (box === lastBox) return;
-    const first = !lastBox;
-    lastBox = box;
-    if (!first) resize();
+  const sized = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const { inlineSize, blockSize } = entry.borderBoxSize[0]!;
+      if (entry.target === tip) {
+        tipWidth = inlineSize;
+        tipHeight = blockSize;
+        if (hovered) placeTip(hovered);
+      } else if (entry.target === container) {
+        viewWidth = inlineSize;
+        viewHeight = blockSize;
+        resize();
+      } else {
+        badgeHalf = inlineSize / 2 + 12;
+        resize();
+      }
+    }
   });
   sized.observe(container);
+  sized.observe(tip);
+  sized.observe(curtain.firstElementChild!);
 
   sync.show({ runId: initialShot.runId, day: initialShot.day, shot: initialShot });
 
   return {
+    introDistrict(index) {
+      if (presented?.id !== "intro") return null;
+      const agent = shownFrame?.agents.find((a, i) => (a.index ?? i) === index);
+      const at = agent && placedAt.get(agent.seat);
+      return at ? { x: at.x - viewWidth / 2, y: at.y - viewHeight / 2 } : null;
+    },
     show(shot) {
       if (disposed || shot === wanted) return;
       wanted = shot;
@@ -1596,7 +1664,11 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
         cameraFrame = 0;
         // Off screen nothing animates, so a city that was settling stands at once.
         endSettle();
-      } else wakeCamera();
+      } else {
+        if (presented) place(presented, 0);
+        drawMarksSoon();
+        wakeCamera();
+      }
     },
     dispose() {
       if (disposed) return;

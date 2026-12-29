@@ -307,7 +307,7 @@ describe("Game arrival compositor",()=>{
     const advance=(end:number)=>{while(ms<end){const delta=Math.min(16,end-ms);ms+=delta;vi.advanceTimersByTime(delta);step(ms);}};
     return {dom,advance};
   }
-  it("uses sampled easing, a single replacement rig and no geometry writes",()=>{
+  it("uses sampled easing, reveals immediately on readiness, and never locks #app",()=>{
     const {dom,advance}=setup();
     beginGameArrival();
     expect(dom.animations.length).toBe(ALL_LOADING_TARGETS.length);
@@ -319,27 +319,47 @@ describe("Game arrival compositor",()=>{
     advance(500);const p=window.__ERIDU_ARRIVAL__!.getProgress();
     arrivalTrack("data",1);arrivalTrack("data",0);
     expect(window.__ERIDU_ARRIVAL__!.getProgress()).toBe(p);
-    finishArrival();advance(516);
-    expect(dom.animations.length).toBe(ALL_LOADING_TARGETS.length);
-    advance(550);expect(dom.animations.length).toBe(2*ALL_LOADING_TARGETS.length);
+    finishArrival();
+    expect(getArrivalEvents().map(e=>e.kind)).toEqual(["begin","reveal"]);
+    expect(dom.panel.dataset.leaving).toBe("1");
+    expect(window.__ERIDU_ARRIVAL__!.getProgress()).toBe(1);
     assertTransformOpacityOnly(dom.animations);
     expect(dom.rootStyleWrites).toEqual([]);
-    advance(2199);expect(getArrivalEvents().map(e=>e.kind)).toEqual(["begin"]);
-    advance(2216);expect(window.__ERIDU_ARRIVAL__!.getProgress()).toBe(1);
-    advance(2456);expect(dom.panel.dataset.leaving).toBe("1");
-    advance(3180);expect(dom.panel.hidden).toBe(true);
-    beginGameArrival(true);finishArrival();advance(5450);expect(dom.panel.hidden).toBe(false);
-    expect(getArrivalEvents().map(e=>e.kind)).toEqual(["begin","reveal","finish","begin"]);
+    advance(680);
+    expect(dom.panel.hidden).toBe(true);
+    expect(getArrivalEvents().map(e=>e.kind)).toEqual(["begin","reveal","finish"]);
+    // Re-entering with Hub/Research bypasses the sunrise completely
+    beginGameArrival(true);
+    finishArrival();
+    advance(900);
+    expect(dom.panel.hidden).toBe(true);
+    expect(getArrivalEvents().map(e=>e.kind)).toEqual(["begin","reveal","finish","begin","reveal","finish"]);
   });
-  it.each([true,false])("enforces minimum and prevents early dismissal, reduced=%s",reduced=>{
+  it.each([true,false])("reveals immediately without mandatory wait and allows dismissal, reduced=%s",reduced=>{
     const {dom,advance}=setup(reduced,false);
-    beginGameArrival();finishArrival();advance(500);
+    beginGameArrival();
     window.__ERIDU_ARRIVAL__!.dismiss();
-    expect(dom.panel.hidden).toBe(false);
-    expect(dom.animations[0]!.currentTime).toBe(reduced?1000:window.__ERIDU_ARRIVAL__!.getProgress()*1000);
-    advance(2199);expect(getArrivalEvents()).toHaveLength(1);
-    advance(2230);expect(getArrivalEvents()[1]?.kind).toBe("reveal");
-    advance(reduced?2710:3180);expect(dom.panel.hidden).toBe(true);
+    expect(getArrivalEvents().map(e=>e.kind)).toContain("reveal");
+    if (reduced) {
+      expect(dom.panel.hidden).toBe(true);
+      expect(getArrivalEvents().map(e=>e.kind)).toEqual(["begin","reveal","finish"]);
+    } else {
+      expect(dom.panel.dataset.leaving).toBe("1");
+      advance(165);
+      expect(dom.panel.hidden).toBe(true);
+    }
+  });
+  it("bypasses arrival completely on hub and research data-entry routes",()=>{
+    vi.useFakeTimers();
+    const dom=createMockArrivalDom("hoisted-html-svg");
+    const appEl={inert:true};
+    vi.stubGlobal("document",{documentElement:{dataset:{entry:"hub"}},timeline:{get currentTime(){return 0;}},getElementById:(id:string)=>id==="arrival"?dom.panel:id==="app"?appEl:null});
+    vi.stubGlobal("window",{setTimeout,clearTimeout,addEventListener:vi.fn(),removeEventListener:vi.fn(),matchMedia:()=>({matches:false})});
+    beginGameArrival();
+    expect(dom.panel.hidden).toBe(true);
+    expect(appEl.inert).toBe(false);
+    expect(dom.animations).toHaveLength(0);
+    expect(getArrivalEvents()).toHaveLength(0);
   });
 });
 

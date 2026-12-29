@@ -101,10 +101,18 @@ export interface CuriosityCardsProps {
   readonly onShowQuest: (quest: CuriosityQuest) => void;
 }
 
+/** Quests describe one recorded city, so a prompt is only true while that city is open. */
+export function questsForRun(runName: string): readonly CuriosityQuest[] {
+  return CURIOSITY_QUESTS.filter((q) => q.targetRun === runName);
+}
+
 const DISMISS_KEY = "eridu.curiosity.dismissed";
 
 export function CuriosityCards({ visible, runtime, onShowQuest }: CuriosityCardsProps) {
-  const [index, setIndex] = useState(0);
+  const quests = questsForRun(runtime.runName);
+  const [cursor, setCursor] = useState({ runName: runtime.runName, index: 0 });
+  // A new city starts at its first quest, in the same render that shows it.
+  const index = cursor.runName === runtime.runName && cursor.index < quests.length ? cursor.index : 0;
   const [dismissed, setDismissed] = useState(() => {
     try {
       return typeof sessionStorage !== "undefined" && sessionStorage.getItem(DISMISS_KEY) === "1";
@@ -113,7 +121,7 @@ export function CuriosityCards({ visible, runtime, onShowQuest }: CuriosityCards
     }
   });
 
-  if (!visible) return null;
+  if (!visible || quests.length === 0) return null;
 
   if (dismissed) {
     return (
@@ -130,12 +138,12 @@ export function CuriosityCards({ visible, runtime, onShowQuest }: CuriosityCards
           }
         }}
       >
-        Explore prompt ({index + 1}/{CURIOSITY_QUESTS.length})
+        Explore prompt ({index + 1}/{quests.length})
       </button>
     );
   }
 
-  const quest = CURIOSITY_QUESTS[index % CURIOSITY_QUESTS.length]!;
+  const quest = quests[index]!;
   const found = quest.checkFound(runtime);
 
   return (
@@ -148,7 +156,7 @@ export function CuriosityCards({ visible, runtime, onShowQuest }: CuriosityCards
     >
       <div class="curiosity-head">
         <span class="curiosity-kicker">
-          {found ? "Spotted" : `Look closer · ${index + 1} of ${CURIOSITY_QUESTS.length}`}
+          {found ? "Spotted" : `Look closer · ${index + 1} of ${quests.length}`}
         </span>
         <button
           type="button"
@@ -181,7 +189,7 @@ export function CuriosityCards({ visible, runtime, onShowQuest }: CuriosityCards
           type="button"
           class="curiosity-btn"
           data-testid="curiosity-next"
-          onClick={() => setIndex((prev) => (prev + 1) % CURIOSITY_QUESTS.length)}
+          onClick={() => setCursor({ runName: runtime.runName, index: (index + 1) % quests.length })}
         >
           Next
         </button>

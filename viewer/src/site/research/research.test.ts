@@ -9,7 +9,7 @@ import { pickable, readView, runLabel, sceneOf, viewQuery } from "./runs";
 import { edges, lensSeries, readDay, topTwoShare, type DetailSlice } from "./slice";
 import { StallError, createStageSync, presentedScene, trackAt, type StageTarget } from "./stage-sync";
 import { nearestStill, stillsOf } from "./stills";
-import { apart, corridorCount, goodName, routeCount, tagOf } from "./marks";
+import { apart, corridorCount, figuresOf, goodName, routeCount, tagOf } from "./marks";
 import { loadsOf } from "./trade-arcs";
 import { fitCamera, tradeOf } from "../research-stage-boot";
 
@@ -202,8 +202,12 @@ describe("day of the 3D city", () => {
 });
 
 describe("Research page", () => {
-  it("never reaches Three.js or the 3D viewer without the stage", () => {
-    const files = [...reachable(path.join(root, "src/site/research/index.tsx"))].map((f) => path.relative(root, f).replace(/\\/g, "/"));
+  it("never reaches Three.js or the 3D viewer from editorial /research or without the stage", () => {
+    const editorialFiles = [...reachable(path.join(root, "src/site/research/index.tsx"))].map((f) => path.relative(root, f).replace(/\\/g, "/"));
+    expect(editorialFiles.length).toBeGreaterThan(5);
+    const editorialHeavy = editorialFiles.filter((f) => /research-stage-boot|research-explorer|three|prototype\/(?:scene|index|architecture|motion|run-adapter|hud-model|types)\b/.test(f));
+    expect(editorialHeavy).toEqual([]);
+    const files = [...reachable(path.join(root, "src/site/research/research-explorer.tsx"))].map((f) => path.relative(root, f).replace(/\\/g, "/"));
     expect(files.length).toBeGreaterThan(8);
     const heavy = files.filter((f) => /three|prototype\/(?:scene|index|architecture|motion|run-adapter|hud-model|types)\b/.test(f));
     expect(heavy).toEqual([]);
@@ -212,7 +216,7 @@ describe("Research page", () => {
     expect(stage.filter((f) => f === "src/prototype/index.tsx")).toEqual([]);
     const importers = [...reachable(path.join(root, "src/site/index.tsx")), ...files.map((f) => path.join(root, f))]
       .filter((f) => /\.tsx?$/.test(f) && fs.existsSync(f) && /research-stage-boot"\)/.test(fs.readFileSync(f, "utf8")));
-    expect(new Set(importers.map((f) => path.relative(root, f).replace(/\\/g, "/")))).toEqual(new Set(["src/site/research/index.tsx"]));
+    expect(new Set(importers.map((f) => path.relative(root, f).replace(/\\/g, "/")))).toEqual(new Set(["src/site/research/research-explorer.tsx"]));
     for (const f of fs.readdirSync(path.join(root, "src/site/research"))) {
       expect(fs.readFileSync(path.join(root, "src/site/research", f), "utf8"), f).not.toMatch(DASH);
     }
@@ -319,6 +323,19 @@ describe("Research page", () => {
   it("keeps marks from covering each other, the most important first", () => {
     const [a, b, c] = [{ x: 100, y: 100 }, { x: 130, y: 110 }, { x: 100, y: 130 }];
     expect(apart([a, b, c])).toEqual([a, c]);
+    expect(apart([a, b, c], 20, 5)).toEqual([a, b, c]);
+  });
+
+  it("writes the figures of Economy clear of each other and of the landmark names", () => {
+    const rich = { id: "Agent-1", x: 100, y: 100, wealth: 900 };
+    const near = { id: "Agent-2", x: 148, y: 110, wealth: 500 };
+    const under = { id: "Agent-3", x: 230, y: 300, wealth: 800 };
+    const citadel = { x: 194, y: 282, width: 126, height: 22 };
+    const ids = (named: string | null, phone: boolean) => figuresOf([near, under, rich], [citadel], named, phone).map((c) => c.id);
+    expect(ids(null, true)).toEqual(["Agent-1"]);
+    expect(ids("Agent-2", true)).toEqual(["Agent-2"]);
+    expect(ids(null, false)).toEqual(["Agent-1", "Agent-2"]);
+    expect(figuresOf([under], [], null, true)).toEqual([under]);
   });
 
   it("opens Policies on the strongest dependencies, with the whole web and a chosen agent one click away", () => {
@@ -373,7 +390,7 @@ describe("Research page", () => {
   });
 
   it("folds the view settings into a 54px strip of icons behind a thin gold line, and unfolds them to 260px", () => {
-    const page = fs.readFileSync(path.join(root, "src/site/research/index.tsx"), "utf8");
+    const page = fs.readFileSync(path.join(root, "src/site/research/research-explorer.tsx"), "utf8");
     const css = fs.readFileSync(path.join(root, "src/site/research/research.css"), "utf8");
     const panels = fs.readFileSync(path.join(root, "src/site/research/panels.tsx"), "utf8");
     // Folded unless the visitor left it open before a dive.
@@ -393,11 +410,10 @@ describe("Research page", () => {
     expect(LENSES.every((l) => l.label.length > 0)).toBe(true);
   });
 
-  it("starts the 3D city as the page draws, and fetches the next findings while the visitor reads", () => {
-    const page = fs.readFileSync(path.join(root, "src/site/research/index.tsx"), "utf8");
+  it("starts the 3D city as the page draws, without speculative neighboring-finding downloads", () => {
+    const page = fs.readFileSync(path.join(root, "src/site/research/research-explorer.tsx"), "utf8");
     expect(page).toMatch(/const stageBoot = useMemo\(loadStage, \[\]\);/);
-    expect(page).toMatch(/prefetchStageDay\(next\.run\.id, next\.run\.packPath, next\.day\)/);
-    expect(page).toMatch(/requestIdleCallback\(run, \{ timeout: \d+ \}\)/);
+    expect(page).not.toMatch(/prefetchStageDay\(next\.run\.id, next\.run\.packPath, next\.day\)/);
   });
 
   it("fits every district into the picture on a wide and on a tall canvas", () => {
@@ -445,6 +461,18 @@ describe("Research page", () => {
     const above = { at: [300, 225] as const, height: 30 };
     expect(figureSpot([300, 300], 50, [above]).anchor).toBe("start");
     expect(figureSpot([300, 300], 50, [above, { at: [360, 250] as const, height: 30 }]).anchor).toBe("end");
+  });
+
+  it("keeps editorial /research wired to all 7 flagship findings and exports ResearchExplorerView", () => {
+    const editorial = fs.readFileSync(path.join(root, "src/site/research/index.tsx"), "utf8");
+    const explorer = fs.readFileSync(path.join(root, "src/site/research/research-explorer.tsx"), "utf8");
+    const charts = fs.readFileSync(path.join(root, "src/site/research/finding-charts.tsx"), "utf8");
+    expect(editorial).toMatch(/export function ResearchView\(/);
+    expect(editorial).toMatch(/mode:\s*"research"/);
+    expect(editorial).toMatch(/FindingChart/);
+    expect(explorer).toMatch(/export function ResearchExplorerView\(/);
+    expect(explorer).toMatch(/onBackToHub/);
+    for (const f of FLAGSHIP_FINDINGS) expect(charts, f.id).toContain(`case "${f.id}":`);
   });
 
   it("formats small helpers", () => {

@@ -112,7 +112,7 @@ function ZoneLevelAndPieBlock({ zones }: { zones: readonly ZoneSummary[] }) {
                 );
               })}
             </div>
-            <b class="obs-lvl-num">{z.count > 0 ? `L${z.avgLevel.toFixed(1)}` : "–"}</b>
+            <b class="obs-lvl-num">{z.count > 0 ? `L${z.avgLevel.toFixed(1)}` : "--"}</b>
           </div>
         ))}
       </div>
@@ -390,7 +390,7 @@ export function AgentInspectorDrawer({
                   </div>
                 ) : null}
                 {Boolean(frame.eventsUnavailable) && actions.length === 0 ? (
-                  <p class="obs-muted pad">Event data unavailable for Day {frame.day} — action log suppressed.</p>
+                  <p class="obs-muted pad">Event data unavailable for Day {frame.day}: action log suppressed.</p>
                 ) : actions.length === 0 ? (
                   <p class="obs-muted pad">No recorded action log entries for {agent.displayName} on Day {frame.day}.</p>
                 ) : (
@@ -480,7 +480,7 @@ export function AgentInspectorDrawer({
             </div>
           )}
           {Boolean(frame.eventsUnavailable) && agentMessages.length === 0 ? (
-            <p class="obs-muted pad">Event data unavailable for Day {frame.day} — messages suppressed.</p>
+            <p class="obs-muted pad">Event data unavailable for Day {frame.day}: messages suppressed.</p>
           ) : agentMessages.length === 0 ? (
             <p class="obs-muted pad">No direct messages or broadcasts involving {agent.displayName} up to Day {frame.day}.</p>
           ) : (

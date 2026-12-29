@@ -785,8 +785,8 @@ export function WakeCurvesChart({
 
         {groupView.unavailableModels.length > 0 && (
           <span class="wc-unavailable-note" data-testid="wake-unavailable-note">
-            No {groupView.groupMeta.label} runs:{" "}
-            {groupView.unavailableModels.map((m) => m.modelShort).join(", ")} (n=0)
+            Not in this figure ({groupView.groupMeta.label}):{" "}
+            {groupView.unavailableModels.map((m) => m.modelShort).join(", ")}
           </span>
         )}
       </div>
@@ -891,7 +891,7 @@ export function WakeCurvesChart({
       )}
 
       <figcaption class="wc-caption">
-        Source: Read-only extraction from Open Eridu run.sqlite logs ({groupView.totalRuns} complete 100-day runs in {groupView.groupMeta.label}). GPT-6.3 Astra was evaluated under cooperative framing only; all other curves use standard framing. After Day 100, Act II runs purely on installed policies with 0% agent wakes.
+        Source: Read-only extraction from Open ERiDU run.sqlite logs ({groupView.totalRuns} complete 100-day runs in {groupView.groupMeta.label}). GPT-6.3 Astra shows its two cooperative runs only; all other curves use standard framing. After Day 100, Act II runs purely on installed policies with 0% agent wakes.
       </figcaption>
     </figure>
   );

@@ -70,6 +70,7 @@ export function HandoverChart({ runs }: { runs: readonly BenchRun[] }) {
   return (
     <figure class="ch">
       <figcaption>
+        <p class="hb-fig-eyebrow">Fig. 04 &middot; Institutionalization</p>
         <h2>The chat goes quiet while the rules take over</h2>
         <div class="hb-controls">
           <label class="ch-pick">
@@ -176,7 +177,7 @@ export function HandoverChart({ runs }: { runs: readonly BenchRun[] }) {
       </Plot>
       <p class="hb-note">
         Active days only: the daily record of messages and firings ends on Day 100.{" "}
-        <a href={researchHref(run, "policies")}>Open this city in Research</a>.
+        <a href={researchHref(run, "policies")}>Open this city in ERiDU Explorer</a>.
       </p>
       <PlotData
         name={`messages-and-rules-${run.id}`}

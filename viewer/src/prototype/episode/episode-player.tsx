@@ -31,7 +31,6 @@ import type {
   EpisodeManifestV1,
   StepInsideTarget,
 } from "./episode-manifest";
-import { EpisodeTranscriptDrawer } from "./episode-transcript-drawer";
 import "./episode-player.css";
 
 /** Alias matching Sprint 7 integration naming for `episode-engine.ts` snapshots. */
@@ -545,7 +544,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
     chapters: chaptersProp,
     captionsEnabled: captionsProp,
     muted: mutedProp,
-    totalWorlds = CORPUS_FACTS.totalCompleteRuns,
+    totalWorlds = 294,
     resolveAgent,
     agents,
     idleDelayMs = DEFAULT_IDLE_DELAY_MS,
@@ -570,7 +569,6 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
   const [internalCaptions, setInternalCaptions] = useState(true);
   const [internalMuted, setInternalMuted] = useState(false);
   const [chaptersOpen, setChaptersOpen] = useState(false);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [isIdle, setIsIdle] = useState(false);
   const [wideSegments, setWideSegments] = useState<Record<number, boolean>>({});
   const chapterBarRef = useRef<HTMLElement | null>(null);
@@ -668,7 +666,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
   // Arm or clear 2.5s stillness timer whenever playback state changes
   useEffect(() => {
     clearIdleTimer();
-    if (isPlaying && !isEnded && !isSteppedInside && !transcriptOpen && !chaptersOpen) {
+    if (isPlaying && !isEnded && !isSteppedInside && !chaptersOpen) {
       idleTimerRef.current = setTimeout(() => {
         setIsIdle(true);
       }, Math.max(0, idleDelayMs));
@@ -676,7 +674,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
       setIsIdle(false);
     }
     return clearIdleTimer;
-  }, [clearIdleTimer, idleDelayMs, isEnded, isPlaying, isSteppedInside, transcriptOpen, chaptersOpen]);
+  }, [clearIdleTimer, idleDelayMs, isEnded, isPlaying, isSteppedInside, chaptersOpen]);
 
   // Global pointer movement wakes hidden controls
   useEffect(() => {
@@ -729,9 +727,7 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
         onStepInside(state.chapter.stepInside);
       } else if (key === "Escape") {
         e.preventDefault();
-        if (transcriptOpen) {
-          setTranscriptOpen(false);
-        } else if (chaptersOpen) {
+        if (chaptersOpen) {
           setChaptersOpen(false);
         } else {
           onClose();
@@ -768,7 +764,6 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
     onTogglePlay,
     state.chapter.stepInside,
     chaptersOpen,
-    transcriptOpen,
   ]);
 
   const activeCue = useMemo(
@@ -1125,21 +1120,6 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
 
             <button
               type="button"
-              class="ep-ctl-btn"
-              aria-label={transcriptOpen ? "Hide transcript" : "Open transcript"}
-              aria-pressed={transcriptOpen}
-              title="Transcript & evidence index"
-              data-testid="ep-btn-transcript"
-              onClick={() => {
-                bumpActivity();
-                setTranscriptOpen((v) => !v);
-              }}
-            >
-              <span>Transcript</span>
-            </button>
-
-            <button
-              type="button"
               class="ep-ctl-btn ep-ctl-btn--icon"
               aria-label={isMuted ? "Enable sound" : "Mute sound"}
               aria-pressed={!isMuted}
@@ -1165,26 +1145,6 @@ export function EpisodePlayer(props: EpisodePlayerProps): JSX.Element {
           </div>
         </div>
       </div>
-
-      {/* Searchable Documentary Transcript & Evidence Index Drawer */}
-      {transcriptOpen && !isSteppedInside && (
-        <div class="ep-transcript-host" data-testid="episode-transcript-host">
-          <EpisodeTranscriptDrawer
-            manifest={manifest}
-            currentTimeSec={state.timeSec}
-            resolveAgent={(seat) => resolveEpisodeAgent(seat, { resolveAgent, agents })}
-            onSeek={(timeSec) => {
-              bumpActivity();
-              onSeek(timeSec);
-            }}
-            onOpenEvidence={(target) => {
-              setTranscriptOpen(false);
-              onStepInside(target);
-            }}
-            onClose={() => setTranscriptOpen(false)}
-          />
-        </div>
-      )}
 
       {/* End Card — Sun rises through the `i` of `project ERiDU` */}
       {isEnded && !isSteppedInside && (

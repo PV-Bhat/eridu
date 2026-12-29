@@ -1,6 +1,7 @@
 /** The screens with their own address. The static header in `index.html` lists the same links (see `routes.test.ts`). */
 export const SCREEN_PATHS = {
   home: "",
+  guide: "guide",
   bench: "bench",
   research: "research",
   explore: "explore",
@@ -10,11 +11,12 @@ export const SCREEN_PATHS = {
 } as const;
 
 export type RoutedScreen = keyof typeof SCREEN_PATHS;
-export type SitePage = "home" | "bench" | "research" | "data";
+export type SitePage = "home" | "guide" | "bench" | "research" | "data";
 
 /** The header buttons, in order. The logo is the button for Home. */
 export const NAV: readonly { readonly screen: Exclude<RoutedScreen, "home">; readonly label: string }[] = [
-  { screen: "bench", label: "Headcount Bench" },
+  { screen: "guide", label: "Guide" },
+  { screen: "bench", label: "Benchmarks" },
   { screen: "research", label: "Research" },
   { screen: "explore", label: "ERiDU Explorer" },
   { screen: "watch", label: "Watch" },

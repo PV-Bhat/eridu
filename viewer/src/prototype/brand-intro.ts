@@ -20,7 +20,7 @@
  *   - P1 flash phase remains permanently deleted.
  */
 
-export const PROJECT_ERIDU_VERSION = `v${typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "12.9.0"}`;
+export const PROJECT_ERIDU_VERSION = `v${typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "13.0.0"}`;
 
 const VERSION_GLYPH_CELL_W = 20;
 const VERSION_DOT_CELL_W = 12;
@@ -60,7 +60,7 @@ function versionGlyphSvg(ch: string, cx: number, idx: number): string {
 
 /**
  * Build-time stroke-glyph version stamp renderer (Sprint 7 §6).
- * Generates inline SVG `<g id="version-stamp">` from `package.json` so `v12.9.0` paints at `0ms`.
+ * Generates inline SVG `<g id="version-stamp">` from `package.json` so `v13.0.0` paints at `0ms`.
  */
 export function renderVersionStampSvg(versionRaw: string): string {
   const clean = versionRaw.trim().replace(/^v/i, "");

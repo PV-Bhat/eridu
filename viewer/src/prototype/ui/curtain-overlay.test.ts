@@ -7,6 +7,7 @@ import {
   computeCurtainBounds,
   computeCurtainLayout,
   ratioFromPointerClientX,
+  resolveCurtainLabels,
   stepCurtainRatioByKey,
   type CurtainOverlayHandle,
 } from "./curtain-overlay";
@@ -99,5 +100,13 @@ describe("CurtainOverlay math, safe bounds & pixel-driven handle contract", () =
     expect(observedRatio).toBe(0.5);
     handle.setLiveRatio(1.4);
     expect(observedRatio).toBe(1);
+  });
+
+  it("names the day of Act II on the Score side and Day 100 on every other lens", () => {
+    const at = (activeRightView: "score" | "trade", act2Day: number) =>
+      resolveCurtainLabels({ leftLabel: "City · Day 100", rightLabel: "ignored", activeRightView, act2: true, act2Day });
+    expect(at("score", 101)).toEqual({ left: "City · Day 100", right: "Score · Day 101" });
+    expect(at("score", 400).right).toBe("Score · Day 400");
+    expect(at("trade", 250)).toEqual({ left: "City · Day 100", right: "Trade · Day 100 record" });
   });
 });

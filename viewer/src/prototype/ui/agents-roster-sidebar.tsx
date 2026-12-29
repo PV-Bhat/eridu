@@ -8,13 +8,17 @@
  */
 
 import type { ComponentChildren } from "preact";
+import { lazy, Suspense } from "preact/compat";
 import { useMemo, useState } from "preact/hooks";
 import type { AgentDistrictData, ResearchDayFrame, StageFlowConfig } from "../types";
 import { getAgentColorIdentity } from "../agent-palette";
 import { cardsFor, compactNumber } from "../cards/card-model";
 import { GovernorSeal, StateMark } from "./kit";
-import { StageFlowToggles } from "./stage-flow-toggles";
 import "./agents-roster-sidebar.css";
+
+const LazyStageFlowToggles = lazy(() =>
+  import("./stage-flow-toggles").then((m) => ({ default: m.StageFlowToggles })),
+);
 
 export type SeatSortMode = "rank" | "wealth" | "fired" | "awake";
 
@@ -171,11 +175,13 @@ export function AgentsRosterSidebar({
             </button>
             {layersOpen && (
               <div class="uar-layers-body">
-                <StageFlowToggles
-                  config={stageFlows}
-                  onChange={onChangeStageFlows}
-                  theme={theme}
-                />
+                <Suspense fallback={null}>
+                  <LazyStageFlowToggles
+                    config={stageFlows}
+                    onChange={onChangeStageFlows}
+                    theme={theme}
+                  />
+                </Suspense>
               </div>
             )}
           </div>

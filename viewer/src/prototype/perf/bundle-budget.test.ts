@@ -246,7 +246,9 @@ describe("Sprint 7 Production Bundle Budget & Regression Guard", () => {
     expect(viteConfigRaw).toContain('name: "ink-overlay"');
     expect(viteConfigRaw).toContain('name: "blueprint-compiler"');
     expect(viteConfigRaw).toContain('name: "findings-modal"');
-    expect(viteConfigRaw).toContain('name: "shared-engine"');
+    expect(viteConfigRaw).toContain('name: "engine-types"');
+    expect(viteConfigRaw).toContain('name: "soundscape"');
+    expect(viteConfigRaw).toContain('name: "episode-runtime"');
     expect(viteConfigRaw).toContain("writeRoutePages(");
     expect(viteConfigRaw).toContain("chunkSizeWarningLimit: 1200");
     expect(viteConfigRaw).toContain("%VITE_SITE_URL%");

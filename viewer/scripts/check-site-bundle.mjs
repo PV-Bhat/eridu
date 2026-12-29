@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fails when a light page (Home, Benchmark, Research, Data) stops being light. Run it after `npm run build`.
+// Fails when a light page (Home, Guide, Benchmark, Research, Data) stops being light. Run it after `npm run build`.
 //
 //   node scripts/check-site-bundle.mjs [--dist <dir>]
 //
@@ -7,12 +7,12 @@
 // once, and then every script that the page can load later. There are three doors to 3D code:
 //
 //   viewer-boot          Explore, Watch and Run a swarm. No light page opens it.
-//   research-stage-boot  The live city in Research. Only the Research page may import it, and only on demand.
+//   research-stage-boot  The live 3D Research Explorer (housed inside /explore?mode=research). No light page opens it.
 //   home-stage-boot      The live city of the walk on Home. Only the walk may import it, and only on demand.
 //
-// Each stage has exactly one importer: a script that only its own page runs. On that page the stage is where the light
-// part ends. On every other page that importer is, because those pages never run it. Benchmark and Data reach no 3D
-// code at all, neither at once nor later.
+// Each light-page stage has exactly one importer: a script that only its own page runs. On that page the stage is where
+// the light part ends. On every other page that importer is stopped, because those pages never run it. Guide, Benchmark,
+// Editorial Research and Data reach no 3D code at all, neither at once nor later.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,14 +20,14 @@ import zlib from "node:zlib";
 
 const MAX_JS_KB = 45;
 const MAX_HOME_KB = 230;
-const PAGES = { "/": "index.html", "/bench": "bench.html", "/research": "research.html", "/data": "data.html" };
+const PAGES = { "/": "index.html", "/guide": "guide.html", "/bench": "bench.html", "/research": "research.html", "/data": "data.html" };
 const VIEWER_DOOR = /(?:^|\/)viewer-boot-[^/]+\.js$/;
+const RESEARCH_STAGE_DOOR = /(?:^|\/)research-stage-boot-[^/]+\.js$/;
 /**
- * `preloaded`: the page preloads the importer itself (the Research page). The walk instead arrives on demand from the
- * site entry, so Home preloads nothing of it.
+ * `preloaded`: whether the page preloads the importer itself. The walk arrives on demand from the site entry, so Home
+ * preloads nothing of it. Editorial `/research` is zero-3D (`research-stage-boot` belongs exclusively to `/explore`).
  */
 const STAGES = [
-  { name: "research-stage-boot", route: "/research", file: /(?:^|\/)research-stage-boot-[^/]+\.js$/, preloaded: true },
   { name: "home-stage-boot", route: "/", file: /(?:^|\/)home-stage-boot-[^/]+\.js$/, preloaded: false },
 ];
 const SITE_ENTRY = /(?:^|\/)site-[^/]+\.js$/;
@@ -130,13 +130,15 @@ for (const [route, { page, roots, site, css }] of Object.entries(pages)) {
   const js = [...first].reduce((sum, file) => sum + gzip(file), 0);
   if (kb(js) > MAX_JS_KB) failures.push(`${route}: ${kb(js).toFixed(1)} KB of JavaScript, above ${MAX_JS_KB} KB`);
   for (const file of all) {
-    if (parse(file).three || STAGES.some((stage) => stage.file.test(file))) failures.push(`${route}: ${file} holds or belongs to the 3D viewer`);
+    if (parse(file).three || RESEARCH_STAGE_DOOR.test(file) || STAGES.some((stage) => stage.file.test(file))) {
+      failures.push(`${route}: ${file} holds or belongs to the 3D viewer`);
+    }
   }
 
   let total = js + gzip(page) + css.reduce((sum, file) => sum + gzip(file), 0);
   if (route === "/") {
     // Fonts and the sky photo do not compress, so their file size is their transfer size.
-    const media = ["fonts/newsreader-latin-500-normal.woff2", "fonts/inter-latin-400-600-normal.woff2", "sky/golden-day.avif"];
+    const media = ["fonts/newsreader-latin-500-normal.woff2", "fonts/inter-latin-400-600-normal.woff2", "sky/golden-day.webp"];
     total += media.reduce((sum, file) => sum + fs.statSync(path.join(dist, file)).size, 0);
     if (kb(total) > MAX_HOME_KB) failures.push(`${route}: ${kb(total).toFixed(1)} KB in total, above ${MAX_HOME_KB} KB`);
   }
@@ -159,5 +161,5 @@ if (failures.length) {
 }
 console.log(
   `SITE BUNDLE: PASS (JS at most ${MAX_JS_KB} KB on each page, Home at most ${MAX_HOME_KB} KB, ` +
-    "3D code only behind the stages of / and /research, none on /bench and /data)",
+    "3D code only behind the stage of /, none on /guide, /bench, /research and /data)",
 );

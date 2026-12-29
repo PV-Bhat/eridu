@@ -15,7 +15,8 @@
  *      - `public/episodes/ep1-faststart.epack` (gzip + v2 schema + SHA-256 parity with index)
  *      - `public/episodes/ep1.vtt`
  *      - `public/episodes/ep1-cue-sheet.csv`
- *      - `public/brand/og/og-{home,ep1,research,explore}.{svg,png}`
+ *      - `public/brand/og/og-{home,bench,research,explore,data,ep1,guide,swarm}.{svg,png}`
+ *      - `public/apple-touch-icon.png` and `public/brand/apple-touch-icon.png` (180x180)
  *
  * Usage:
  *   node scripts/validate-public-release.mjs [--json] [--strict]
@@ -428,9 +429,9 @@ assetChecks.cloudFieldPng = checkPng("public/sky/cloud-field.png", 1024);
   }
 }
 
-// OG cards (home, ep1, research, explore): SVGs required; PNGs validated if present (required in --strict)
+// OG cards (all 8 route cards): SVGs required; 1200x630 PNGs validated if present (required in --strict)
 assetChecks.ogCards = {};
-for (const key of ["home", "ep1", "research", "explore"]) {
+for (const key of ["home", "bench", "research", "explore", "data", "ep1", "guide", "swarm"]) {
   const svgRel = `public/brand/og/og-${key}.svg`;
   const pngRel = `public/brand/og/og-${key}.png`;
   const svgAbs = path.join(viewerRoot, svgRel);
@@ -440,12 +441,26 @@ for (const key of ["home", "ep1", "research", "explore"]) {
   let pngCheck;
   if (fs.existsSync(pngAbs)) {
     pngCheck = checkPng(pngRel, 1024);
+    if (pngCheck.valid && (pngCheck.width !== 1200 || pngCheck.height !== 630)) {
+      pngCheck.valid = false;
+      addFailure("invalid_asset", pngRel, 0, `Expected 1200x630 OG PNG, got ${pngCheck.width}x${pngCheck.height}`);
+    }
   } else {
     pngCheck = { exists: false, valid: !STRICT };
     if (STRICT) addFailure("missing_asset", pngRel, 0, `Missing OG PNG in --strict mode: ${pngRel}`);
     else addWarning("missing_og_png", pngRel, 0, `OG PNG not rasterized yet (SVG present): ${pngRel}`);
   }
   assetChecks.ogCards[key] = { svgOk, png: pngCheck };
+}
+
+assetChecks.appleTouchIconBrand = checkPng("public/brand/apple-touch-icon.png", 1024);
+assetChecks.appleTouchIconRoot = checkPng("public/apple-touch-icon.png", 1024);
+for (const k of ["appleTouchIconBrand", "appleTouchIconRoot"]) {
+  const c = assetChecks[k];
+  if (c.valid && (c.width !== 180 || c.height !== 180)) {
+    c.valid = false;
+    addFailure("invalid_asset", k, 0, `Expected 180x180 apple-touch-icon.png, got ${c.width}x${c.height}`);
+  }
 }
 
 report.checks.requiredAssets = {
@@ -455,6 +470,8 @@ report.checks.requiredAssets = {
     assetChecks.ep1FastStartEpack.valid &&
     assetChecks.ep1Vtt.valid &&
     assetChecks.ep1CueSheetCsv.valid &&
+    assetChecks.appleTouchIconBrand.valid &&
+    assetChecks.appleTouchIconRoot.valid &&
     Object.values(assetChecks.ogCards).every((c) => c.svgOk && c.png.valid),
   ...assetChecks,
 };

@@ -11,8 +11,14 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { GoodIcon, type GoodId } from "../assets/icons";
 import type { HarborStageKey, WonderKey } from "./achievements/milestones";
 import { GovernorSeal } from "./kit";
-import * as portraitStudio from "./live-3d-portrait";
 import "./chronicle-feed.css";
+
+type PortraitStudioMod = typeof import("./live-3d-portrait");
+let portraitStudioPromise: Promise<PortraitStudioMod> | null = null;
+function loadPortraitStudio(): Promise<PortraitStudioMod> {
+  if (!portraitStudioPromise) portraitStudioPromise = import("./live-3d-portrait");
+  return portraitStudioPromise;
+}
 
 export type ChronicleCategory =
   | "citadel"
@@ -132,16 +138,17 @@ export function cleanGovernorLabel(raw: string | null | undefined): string {
 }
 
 function resolveBuildingThumbnail(
+  studio: PortraitStudioMod,
   kind: string,
   level: number | null | undefined,
   theme: "light" | "dark",
 ): string | null {
-  const studio = portraitStudio as {
+  const s = studio as {
     renderBuildingPortrait?: BuildingPortraitFn;
   };
-  if (typeof studio.renderBuildingPortrait === "function") {
+  if (typeof s.renderBuildingPortrait === "function") {
     try {
-      const url = studio.renderBuildingPortrait(kind, level ?? undefined, theme);
+      const url = s.renderBuildingPortrait(kind, level ?? undefined, theme);
       if (url) return url;
     } catch {
       // Fall through to monument portrait or clean glyph.
@@ -149,10 +156,10 @@ function resolveBuildingThumbnail(
   }
   try {
     if (WONDER_KEYS.has(kind)) {
-      return portraitStudio.renderMonumentPortrait(kind as WonderKey, "built", theme);
+      return studio.renderMonumentPortrait(kind as WonderKey, "built", theme);
     }
     if (HARBOR_STAGE_KEYS.has(kind)) {
-      return portraitStudio.renderMonumentPortrait(kind as HarborStageKey, "built", theme);
+      return studio.renderMonumentPortrait(kind as HarborStageKey, "built", theme);
     }
   } catch {
     return null;
@@ -174,7 +181,13 @@ function useBuildingThumbnail(
     let alive = true;
     const run = () => {
       if (!alive) return;
-      setUrl(resolveBuildingThumbnail(kind, level, theme));
+      void loadPortraitStudio()
+        .then((studio) => {
+          if (alive) setUrl(resolveBuildingThumbnail(studio, kind, level, theme));
+        })
+        .catch(() => {
+          if (alive) setUrl(null);
+        });
     };
     const w = typeof window !== "undefined"
       ? (window as unknown as {
@@ -502,7 +515,7 @@ export function ChronicleFeed({
               setScrolled(el.scrollTop > 12);
             }}
           >
-            {filteredEvents.length === 0 ? (
+            {!isOpen ? null : filteredEvents.length === 0 ? (
               <p class="chr-empty">
                 {events.length === 0
                   ? "Events appear here as the city grows and governors act."

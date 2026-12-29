@@ -428,7 +428,7 @@ export default function TutorialMode({
               Replay 90s tour
             </button>
             <button type="button" onClick={atlas}>
-              Explore 199 cities
+              Explore 294 cities
             </button>
             <button
               type="button"

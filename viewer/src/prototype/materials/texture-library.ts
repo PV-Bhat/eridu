@@ -389,28 +389,42 @@ export async function hydratePbrArrayPair(
 
   let loadedCount = 0;
   const tier: RomanTextureTier = size <= 256 ? "base" : "hero";
-  const jobs = ROMAN_TEXTURE_STEMS.map(async (stem, i) => {
-    const { albedo, normal, packed } = await acquireRomanPair(stem, tier);
-    try {
-      if (opts?.isDisposed?.()) return;
-      if (albedo) {
-        rasterizeInto(albedo.image, albedoBuf, i);
-        loadedCount++;
-      }
-      if (normal) {
-        rasterizeInto(normal.image, normalBuf, i);
-        if (hasPackedRoughness(normalBuf.subarray(i * sliceBytes, (i + 1) * sliceBytes))) return;
-        if (packed) console.warn(`[textures] ${stem}: the manifest promises packed roughness, but the alpha is opaque`);
-      }
-      if (albedo || normal) {
-        synthesizeSliceCavityAndRoughness(i, ROMAN_LAYER_ROUGHNESS[i] ?? 0.86, Boolean(albedo), Boolean(normal));
-      }
-    } finally {
-      albedo?.release();
-      normal?.release();
-    }
-  });
-  await Promise.all(jobs);
+  const yieldFrame = () =>
+    typeof requestAnimationFrame === "function" && !document.hidden
+      ? new Promise<void>((r) => requestAnimationFrame(() => r()))
+      : Promise.resolve();
+  // Decode concurrently, then rasterize/synthesize sequentially with macrotask yields so 27 stems never burst >16ms.
+  const jobs = ROMAN_TEXTURE_STEMS.map(async (stem) => ({ stem, ...(await acquireRomanPair(stem, tier)) }));
+  let rasterQueue: Promise<void> = Promise.resolve();
+  await Promise.all(
+    jobs.map((jobPromise, i) =>
+      jobPromise.then(({ stem, albedo, normal, packed }) => {
+        const next = rasterQueue.then(async () => {
+          try {
+            if (opts?.isDisposed?.()) return;
+            if (albedo) {
+              rasterizeInto(albedo.image, albedoBuf, i);
+              loadedCount++;
+            }
+            if (normal) {
+              rasterizeInto(normal.image, normalBuf, i);
+              if (hasPackedRoughness(normalBuf.subarray(i * sliceBytes, (i + 1) * sliceBytes))) return;
+              if (packed) console.warn(`[textures] ${stem}: the manifest promises packed roughness, but the alpha is opaque`);
+            }
+            if (albedo || normal) {
+              synthesizeSliceCavityAndRoughness(i, ROMAN_LAYER_ROUGHNESS[i] ?? 0.86, Boolean(albedo), Boolean(normal));
+            }
+          } finally {
+            albedo?.release();
+            normal?.release();
+          }
+          if (i < ROMAN_TEXTURE_STEMS.length - 1 && !opts?.isDisposed?.()) await yieldFrame();
+        });
+        rasterQueue = next;
+        return next;
+      }),
+    ),
+  );
 
   if (loadedCount === 0 || opts?.isDisposed?.()) return false;
 
@@ -419,8 +433,10 @@ export async function hydratePbrArrayPair(
   if (uniforms) {
     const upload = { maxAniso, renderer: opts?.renderer };
     const nextAlbedo = replaceDataArrayTexture(albedoArray, albedoBuf, size, size, depth, upload);
-    const nextNormal = replaceDataArrayTexture(normalArray, normalBuf, size, size, depth, upload);
     uniforms.albedo.value = nextAlbedo;
+    await yieldFrame();
+    if (opts?.isDisposed?.()) return false;
+    const nextNormal = replaceDataArrayTexture(normalArray, normalBuf, size, size, depth, upload);
     uniforms.normal.value = nextNormal;
     return true;
   }

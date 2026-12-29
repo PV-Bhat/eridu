@@ -126,26 +126,18 @@ export function DawnAudioDock({
           <svg
             class="dawn-audio-dock__sun-mark"
             width="16"
-            height="16"
-            viewBox="0 0 16 16"
+            height="15"
+            viewBox="420 120 172 158"
+            fill="currentColor"
             aria-hidden="true"
           >
-            <defs>
-              <linearGradient id="dawn-audio-sun-grad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#ffd9a3" />
-                <stop offset="100%" stop-color="#e0703a" />
-              </linearGradient>
-            </defs>
-            <circle cx="8" cy="9.5" r="4.5" fill="url(#dawn-audio-sun-grad)" />
-            <line
-              x1="1.5"
-              y1="13"
-              x2="14.5"
-              y2="13"
-              stroke="currentColor"
-              stroke-width="1.2"
-              stroke-opacity="0.45"
-            />
+            <circle cx="505.14" cy="207.86" r="39.82" />
+            <path fill-rule="evenodd" d="M480.5 194L477.5 199V202L476.5 203V207L476 207.5H466L465.1 207V206L463.5 204L461 201.6L456 198.8L428.9 188L432 187.3L456 191H465L469 189.6L472 186.6L474 188.5H475L476 189.5H477L479 191.5H480L480.5 192Z" />
+            <path fill-rule="evenodd" d="M460 156.1L472 166.3L479 171.2L483 172.8L485 173L491 170.7L492.5 173V175L493.5 176V178L495.5 181L495 181.5H493L492 182.5H491L489 184.5H488L481.5 191L481 192.5L480 191.5H479L477 189.5L474 188.5L471.7 186L472.5 185L472.8 182L472.5 179L471.2 176L459.6 157Z" />
+            <path fill-rule="evenodd" d="M505 126.4L506.6 135L506.7 140L507.5 143L508.6 155L510.7 164L511.6 166L514.5 169L519 170.5L519.4 171L519.5 172L518.5 173V175L516.5 178V180L516 180.5H512L511 179.5H499L498 180.5H495L493.5 178V176L492.5 175V173L491.5 172L492 170.3L496 169.1L498.2 167L500 162.7L502 153L504 132Z" />
+            <path fill-rule="evenodd" d="M550.6 157L541.8 171L538.2 178L537.2 183L539.1 187L538 188.5H537L536 189.5H535L533 191.5L530 192.5L521 183.5H520L519 182.5H518L515.5 181L516.5 180V178L518.5 175V173L520 171L525 173H527L530 172L536 168L548 157.8L550 156.6Z" />
+            <path fill-rule="evenodd" d="M581.5 188L561 195.8L553 199.5L548 202.6L545.8 205L545 207L544.6 214L544 214.5H540L539 213.5H535L533.5 212V202L532.5 201V198L529.5 193L532 191.5H533L535 189.5H536L539 187.6L541 189.5L544 190.8L553 191L568 189.2L578 187.4Z" />
+            <rect x="476" y="263" width="59" height="12" rx="1" />
           </svg>
           <h3 class="dawn-audio-dock__title">Sound</h3>
         </div>

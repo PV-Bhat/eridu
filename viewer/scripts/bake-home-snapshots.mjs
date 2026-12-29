@@ -59,7 +59,21 @@ for (const shot of SHOTS) {
     // The order of the page: a stable sort by day, as `run-adapter.ts` sorts them.
     const messages = (Array.isArray(pack.messages) ? pack.messages.slice() : []).sort((a, b) => a.day - b.day);
     const kept = messages.filter((m) => (shot.lens === "comms" ? m.day <= shot.day : m.day === shot.day));
-    const out = { v: 1, runId: shot.runId, day: shot.day, source: shot.packPath, frame: { ...frame, messages: kept } };
+    // Strip unused inspector-only policy AST/circuit/action payloads (~85% of raw bytes) while keeping counts & firing status.
+    const slimAgents = Array.isArray(frame.agents)
+      ? frame.agents.map(({ recentActions: _ra, policies, ...rest }) => ({
+          ...rest,
+          policies: Array.isArray(policies)
+            ? policies.map((pol) => ({
+                id: pol.id,
+                firedToday: pol.firedToday ?? 0,
+                ...(pol.outcomeToday ? { outcomeToday: pol.outcomeToday } : {}),
+              }))
+            : [],
+        }))
+      : frame.agents;
+    const { boardPosts: _bp, ...slimFrame } = frame;
+    const out = { v: 1, runId: shot.runId, day: shot.day, source: shot.packPath, frame: { ...slimFrame, agents: slimAgents, messages: kept } };
     const json = JSON.stringify(out);
     const file = path.join(outDir, `${shot.runId}-d${shot.day}.json`);
     fs.writeFileSync(file, json);

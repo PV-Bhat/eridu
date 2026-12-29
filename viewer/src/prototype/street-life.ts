@@ -71,16 +71,21 @@ export interface PickedWalkerInfo {
 // Joint numbers and signs are the ABI of pose(). Only the gait moves vertices.
 class Rig extends Sculpture {
   private readonly joints: number[] = [];
-  bind(joint = 0) {
-    while (this.joints.length < this.positions.length / 3) this.joints.push(joint);
+  private readonly pivots: number[] = [];
+  bind(joint = 0, upperZ = 0, lowerZ = 0) {
+    while (this.joints.length < this.positions.length / 3) {
+      this.joints.push(joint);
+      this.pivots.push(upperZ, lowerZ);
+    }
   }
 
   // Both triangles meeting at a hock must use the same end of the chain.
   // The calf spans the two transforms instead of opening a gap at full trot.
-  bindHorseLeg(knee: number, hoof: number) {
+  bindHorseLeg(knee: number, hoof: number, upperZ = 0, lowerZ = 0) {
     while (this.joints.length < this.positions.length / 3) {
       const y = this.positions[3 * this.joints.length + 1]!;
       this.joints.push(y > .8 ? 9 : y > .4 ? knee : hoof);
+      this.pivots.push(upperZ, lowerZ);
     }
   }
 
@@ -97,7 +102,9 @@ class Rig extends Sculpture {
     }
     const midpoint = (bend[2] + bit[2]) / 2;
     while (this.joints.length < this.positions.length / 3) {
-      this.joints.push(this.positions[3 * this.joints.length + 2]! > midpoint ? 10 : 9);
+      const isHead = this.positions[3 * this.joints.length + 2]! > midpoint;
+      this.joints.push(isHead ? 10 : 9);
+      this.pivots.push(isHead ? .35 : 0, isHead ? .35 : 0);
     }
   }
 
@@ -110,6 +117,7 @@ class Rig extends Sculpture {
     this.bind();
     const g = super.geometry();
     g.setAttribute("limb", new Float32BufferAttribute(this.joints, 1));
+    g.setAttribute("limbPivot", new Float32BufferAttribute(this.pivots, 2));
     return g;
   }
 }
@@ -338,11 +346,13 @@ function mount(m: Rig, cloth: Rig = m, clothHex = crimson) {
   for (const s of sides) for (const end of sides) {
     const x = s * .155, z = end * .47;
     const knee = s * (end > 0 ? 5 : 7);
+    const shoulderZ = z - end * .078;
+    const hockZ = z + (end > 0 ? .032 : -.082);
     // Raked pasterns and a rearward hock. Keep the hinge at the gait's .45.
     m.lathe(x,z,[[0,.068,.095,.037],[.099,.047,.054],[.164,.052,.059,-.018],
       [.45,.046,.057,end>0 ? .032 : -.082],[1.047,.106,.143,-end*.078]],
       [hoof,darkBay,darkBay,bay],4);
-    m.bindHorseLeg(knee, knee+s);
+    m.bindHorseLeg(knee, knee+s, shoulderZ, hockZ);
   }
   // Rounded haunch, barrel and high withers, in the convoy bay's +Z frame.
   m.loft(8, [[0,1.035,-.711,0],[0,1.071,-.506,.24,.286],[0,1.058,-.29,.274,.309],
@@ -386,7 +396,7 @@ function mount(m: Rig, cloth: Rig = m, clothHex = crimson) {
     m.rod(bit,[s*.141,bit[1],bit[2]],.036,0,brass,6);
   }
   m.loft(8,[[0,1.505,.959,.104,.116],[0,1.485,.987,.102,.11]],tack,true);
-  m.bind(10);
+  m.bind(10, .35, .35);
 }
 
 function mountedGeometry(m: Rig) {
@@ -416,6 +426,9 @@ export function buildSculptedCourierGeometry(): {
     const count = g.getAttribute("position").count;
     if (!g.getAttribute("limb")) {
       g.setAttribute("limb", new Float32BufferAttribute(new Float32Array(count), 1));
+    }
+    if (!g.getAttribute("limbPivot")) {
+      g.setAttribute("limbPivot", new Float32BufferAttribute(new Float32Array(count * 2), 2));
     }
     if (!g.getAttribute("uv")) {
       g.setAttribute("uv", new Float32BufferAttribute(new Float32Array(count * 2), 2));
@@ -462,8 +475,10 @@ function pilgrim(role: Role) {
     for (const s of sides) for (const end of sides) {
       const x = s * .158, z = end * .47;
       const knee = s * (end > 0 ? 5 : 7);
+      const shoulderZ = z - end * .078;
+      const hockZ = z + (end > 0 ? .032 : -.082);
       m.lathe(x, z, [[0, .079, .102, .037], [.45, .067, .063, end>0 ? .032 : -.082], [1.052, .123]], [mane,bay], 3);
-      m.bindHorseLeg(knee, knee+s);
+      m.bindHorseLeg(knee, knee+s, shoulderZ, hockZ);
     }
     m.loft(4, [[0, 1.048, -.73, 0], [0, 1.063, -.442, .316, .364],
       [0, 1.077, .403, .312, .371], [0, 1.12, .68, 0]], bay, true);
@@ -481,7 +496,7 @@ function pilgrim(role: Role) {
     m.loft(4, [[0,1.638,.493,0],[0,1.66,.745,.151,.184],[0,1.459,1.015,.104,.108],
       [0,1.441,1.106,0]], [bay,bay,mane],true);
     for (const s of sides) m.rod([s*.073,1.718,.691],[s*.112,1.934,.657],.062,0,bay,3);
-    m.bind(10);
+    m.bind(10, .35, .35);
   } else {
     for (const s of sides) {
       m.lathe(s * .104, 0, [[.314, .072], [.712, .099]], skin, 3);
@@ -723,31 +738,32 @@ function specialist(role: MonumentWalkerRole, far: boolean) {
 
 const gaitCore = `
   attribute float limb;
-  vec2 pivot(vec2 p,float a,float y) {
+  attribute vec2 limbPivot;
+  vec2 pivot(vec2 p,float a,vec2 o) {
     float c=cos(a), s=sin(a);
-    return mat2(c,s,-s,c)*(p-vec2(y,0.))+vec2(y,0.);
+    return mat2(c,s,-s,c)*(p-o)+o;
   }
   vec3 poseGait(vec3 p, float phase, float speed, bool applyBodySway) {
     float joint=abs(limb), side=sign(limb);
     float wave=sin(phase)*side, swing=cos(phase)*side;
     if(joint==1. || joint==2.) {
-      if(joint==2.)p.yz=pivot(p.yz,.76*max(.0,swing)*speed,.354);
-      p.yz=pivot(p.yz,-.435*wave*speed,.732);
+      if(joint==2.)p.yz=pivot(p.yz,.76*max(.0,swing)*speed,vec2(.354,0.));
+      p.yz=pivot(p.yz,-.435*wave*speed,vec2(.732,0.));
     } else if(joint==3. || joint==4.) {
-      if(joint==4.)p.yz=pivot(p.yz,-.31-.16*swing*speed,.926);
-      p.yz=pivot(p.yz,.392*wave*speed,1.225);
+      if(joint==4.)p.yz=pivot(p.yz,-.31-.16*swing*speed,vec2(.926,0.));
+      p.yz=pivot(p.yz,.392*wave*speed,vec2(1.225,0.));
     } else if(joint>=5. && joint<=8.) {
-      // Horse diagonal trot. Front (5/6) & rear (7/8); hock folds in swing phase.
+      // Horse diagonal trot. Front (5/6) & rear (7/8); pivot around each leg's true (y, z) shoulder/hip & knee/hock.
       float end=joint>6.?-1.:1.;
-      if(joint==6.||joint==8.)p.yz=pivot(p.yz,.67*max(0.,end*swing)*speed,.45);
-      p.yz=pivot(p.yz,-.42*wave*end*speed,1.02);
+      if(joint==6.||joint==8.)p.yz=pivot(p.yz,.58*max(0.,end*swing)*speed,vec2(.46,limbPivot.y));
+      p.yz=pivot(p.yz,-.38*wave*end*speed,vec2(1.02,limbPivot.x));
     } else if(joint>=11. && joint<=14.) {
-      // Ox heavy alternating gait. Front (11/12) & rear (13/14); pivot at shoulder/hip y=0.73.
+      // Ox heavy alternating gait. Front (11/12) & rear (13/14); pivot around each leg's true (y, z) shoulder/hip & knee.
       float end=joint>12.?-1.:1.;
-      if(joint==12.||joint==14.)p.yz=pivot(p.yz,.48*max(0.,end*swing)*speed,.34);
-      p.yz=pivot(p.yz,-.34*wave*end*speed,.73);
+      if(joint==12.||joint==14.)p.yz=pivot(p.yz,.42*max(0.,end*swing)*speed,vec2(.34,limbPivot.y));
+      p.yz=pivot(p.yz,-.30*wave*end*speed,vec2(.73,limbPivot.x));
     } else if(joint==10.) {
-      p.yz=pivot(p.yz,.088*sin(phase*2.)*speed,1.2);
+      p.yz=pivot(p.yz,.088*sin(phase*2.)*speed,vec2(1.2,limbPivot.x));
     }
     if(applyBodySway) {
       float bounce=(1.+cos(phase*2.))*.019*speed;
@@ -768,7 +784,7 @@ const gait = gaitCore + `
 /** Attach GPU draft-animal & mounted-courier leg articulation using dedicated `aGait` (`vec2`: phase, speed),
  *  preserving `instanceColor` tinting and full PBR lighting on `MeshStandardMaterial`. */
 export function applyDraftGaitShader<T extends MeshStandardMaterial>(mat: T): T {
-  mat.customProgramCacheKey = () => "eridu-draft-gait-v1";
+  mat.customProgramCacheKey = () => "eridu-draft-gait-v2";
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
       `attribute vec2 aGait;\n` +

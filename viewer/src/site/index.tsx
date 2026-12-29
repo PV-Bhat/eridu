@@ -16,6 +16,7 @@ function exploreHref({ runId, day, lens, returnTo }: DiveTarget): string {
 
 /** Home has no entry: it is static HTML in `index.html`. */
 const PAGES: Record<Exclude<SitePage, "home">, () => Promise<() => preact.JSX.Element>> = {
+  guide: () => import("./guide").then((m) => m.GuidePage),
   bench: () => import("./bench").then((m) => m.BenchPage),
   data: () => import("./data").then((m) => m.DataPage),
   research: () =>

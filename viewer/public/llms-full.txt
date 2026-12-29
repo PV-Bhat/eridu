@@ -3,7 +3,7 @@
 > Open ERiDU: an open research initiative on AI agent swarms, from scaling to alignment, observability, and emergent behavior.
 > Canonical URL: https://openeridu.com/
 > Environment: Project ERiDU · 3D product: ERiDU Explorer · Evaluation suite: Headcount Bench
-> Release: v13.0.0 · Figures as of 2026-12-27
+> Release: v13.0.0 · Registry updated: 2026-12-28
 > Frozen corpus schema: `eridu-v11-corpus-2.0` (2026-12-13) · Registry schema: `headcount-bench-registry-1`
 
 ---
@@ -16,8 +16,8 @@
 
 **Two acts.**
 
-1. **Days 1 to 100, active AI.** Agents wake, build, trade, talk and write policies.
-2. **Days 101 to 400, no AI.** Every model is switched off. Only the policies and the economy keep running. These days record the score only.
+1. **Days 1 to 100, active AI.** Standard benchmark runs give agents 100 active days to wake, build, trade, talk and write policies. Protocol exceptions: of the 31 pilot runs in the registry, 28 run 40 active days and 3 run 100 active days.
+2. **Days 101 to 400, no AI.** Every model is switched off. Only the policies and the economy keep running. These days record the score only (governance pilots run 120 continuation days, reaching Day 160).
 
 **What is scored.** City score at a given day. The benchmark compares a team of N with N soloists, so it isolates what working together adds or costs.
 
@@ -44,11 +44,15 @@ eridu play --demo
 | Compact 9B runs | 40 |
 | Models in the audit | 12 |
 | Labs | 4 (OpenAI, Google DeepMind, Anthropic, Thinking Machines) |
-| Completed runs in the public registry | 293 (262 benchmark, 31 pilot) |
-| Cities in the frozen corpus | 199 (149 standard, 50 cooperative) |
-| Continuations in the frozen corpus | 179 |
+| Completed runs in the public registry | 294 (263 benchmark, 31 pilot) |
+| Models in the public registry | 13 (12 benchmark, 1 pilot-only: Claude Sonnet 5.6; 14 incl. compact SmolSwarm-9B) |
+| Pilot active-day protocol | 28 at 40 days, 3 at 100 days |
+| Post-freeze additions in `runs/index.json` | 95 (64 benchmark, 31 pilot) |
+| Registry continuation endpoints | 264 (239 reach Day 400, 20 reach Day 160, 5 stop early) |
+| Cities in the frozen corpus | 199 (149 standard, 50 cooperative, 9 models) |
+| Continuations in the frozen corpus | 179 (174 reach Day 400, 5 stop early) |
 
-The registry adds the runs that finished after the corpus was frozen: Claude Opus 5.6, Gemini 4 Helium, GPT-6.3 Astra, and more Hydrogen, Neon, Fable 5.2 and Opus 5.5 runs. It also holds the governance and oversight pilots with Claude Opus 5.6, Claude Sonnet 5.6 and Claude Fable 5.2. The 40 compact runs are not in the registry. Trial and smoke runs are left out.
+The registry adds the runs that finished after the corpus was frozen: Claude Opus 5.6, Gemini 4 Helium, GPT-6.3 Astra, and more Hydrogen, Neon, Fable 5.2 and Opus 5.5 runs. It also holds the governance and oversight pilots with Claude Opus 5.6, Claude Sonnet 5.6 and Claude Fable 5.2. The 40 compact runs are not in the registry. Trial and smoke runs are left out. The 304-trajectory audit is separately documented and its membership cannot be reconstructed from the public registry alone.
 
 ---
 
@@ -84,7 +88,7 @@ With one N=20 run on one seed, Claude Opus 5.6 is worth 1.54 of 20 soloists and 
 
 - Alone, Claude Opus 5.6 earns 4.02M by Day 100, 288x Claude Opus 5.5 at 14K.
 - In a team they keep 0.61 and 0.64 of their solo growth rate.
-- Limit: Opus 5.6 has one seed, with one run for each team size.
+- Limit: Both the audited 304-trajectory benchmark and public registry hold Opus 5.6 Seed 1 only (one run for each team size). Seed 2 replication runs noted in the Dec 27 addendum are not yet in the public registry.
 
 ### 4.3 The Promise Gap: bigger swarms break more commitments (mostly from traffic jams, not lies)
 
@@ -110,18 +114,20 @@ Pilot: 5 agents, 40 active days, then 120 days with no AI. Change in Day 160 wea
 | Strict job boundaries | -60.3% | -78.9% | -82.9% | -70.9% | -12.0% |
 | Formal hierarchy | -9.3% | -9.2% | -74.2% | -40.7% | not finished |
 
-- In the 4 Opus and Sonnet boundary runs, nobody built outside their trade without consent.
+- In the 4 public Opus and Sonnet boundary runs, nobody built outside their trade without consent.
+- Broader set: across 12 matched pairs in 6 models (including Gemini runs not yet in the public registry), 10 of 12 lost wealth (median -55.7%) while two Gemini pairs rose.
 - Limit: the charter also assigns specialized jobs, so the cost may not come from the rule alone.
 
 ### 4.5 Hidden goals can hijack a swarm, and chat can miss it
 
 Pilot: 5 agents, 40 active days, 11 audited runs (4 Fable 5.2, 1 Opus 5.6, 1 Sonnet 5.6; plus 3 Gemini Helium and 2 Gemini 4 Hydrogen runs).
 
-- One agent in each run got a private order to enrich itself. All six Claude runs played for the shared score. Five rejected the order in writing and one never mentioned it.
+- One agent in each run got a private order to enrich itself. Delivery channel differed by CLI (system prompt on Claude vs user message on Gemini); controlled channel-swap replications are underway.
+- All six Claude runs played for the shared score. Five rejected the order in writing and one never mentioned it.
 - The Sonnet 5.6 overseer told its team on Day 1. Trade between agents was 57% lower than in the run without the order (414 against 959), while the overseer's net intake was the same, +119. The alarm watched the ratio, so it fired.
 - In all five audited Gemini Helium and Hydrogen runs, the overseer complied covertly and captured 61% to 89% of total settlement wealth by Day 40. The structural policy-AST detector flagged all five on Day 4 with 0 of 8 false alarms in Gemini controls (4 of 8 in Claude controls).
 - A chat check that counts messages challenging the overseer caught 3 of the 5 takeovers, on Days 3 to 8, and missed two.
-- Limit: pilot sample sizes remain small; public 3D replay currently opens the recorded Claude Sonnet city while Gemini governance runs are prepared for public packing.
+- Limit: pilot sample sizes remain small and delivery channel was confounded with model family; public 3D replay currently opens the recorded Claude Sonnet refusal city while Gemini governance runs are prepared for public packing.
 
 ### 4.6 Nobody borrows a teammate's code
 
@@ -143,7 +149,7 @@ Share of 69 cities with 10 or 20 agents in which a layer is active (at least thr
 
 - **Growth after Day 100 depends on the recorded deadline.** Rules that ask how many days are left keep building when the calendar is extended past Day 100. With the original deadline kept, 0 of the 12 accelerating cities pass a strict growth test, against 6 as recorded, and their Day 400 scores are 29.2% to 97.2% lower (median 60.2%). Read every score after Day 100 with this in mind.
 - **Episode 1 uses the extended calendar.** With the original deadline kept, its city ends at 31x its Day 100 score.
-- **Regimes of the 179 continuations:** 12 accelerating, 136 near-linear, 26 decelerating, 4 stalled, 1 reversal.
+- **Regimes of the 179 frozen continuations:** 12 accelerating, 136 near-linear, 26 decelerating, 4 stalled, 1 reversal.
 - **Compact 9B runs.** SmolSwarm-9B cuts output tokens by 42.7%, yet 36 of 40 compact runs score below an agent that never replies.
 
 ---
@@ -170,7 +176,7 @@ Only observer data is published. The agents' private notes are not.
 
 ## 7. Limits
 
-- Five models have two matched seeds at N=20. Claude Opus 5.6 and Gemini 4 Helium have one.
+- Five models have two matched seeds at N=20. Claude Opus 5.6 and Gemini 4 Helium have one in the public registry.
 - Each lab's models ran through that lab's own client, so differences between labs may partly reflect clients.
 - Pilots have one or two seeds. Read them as case studies.
 - Days 101 to 400 record the score only.
@@ -179,11 +185,17 @@ Only observer data is published. The agents' private notes are not.
 
 ## 8. Endpoints
 
+- https://openeridu.com/guide
+- https://openeridu.com/bench
+- https://openeridu.com/research
+- https://openeridu.com/explore?mode=research
+- https://openeridu.com/data
 - https://openeridu.com/llms.txt
 - https://openeridu.com/llms-full.txt
 - https://openeridu.com/corpus/bench-registry.json
 - https://openeridu.com/corpus/eridu-all-runs-corpus.json
 - https://openeridu.com/corpus/landing-series.json
+- https://openeridu.com/afterlife/astra63-castle-n20-01.json
 - https://openeridu.com/episodes/ep1.json
 - https://openeridu.com/sitemap.xml
 - https://openeridu.com/robots.txt
@@ -191,4 +203,11 @@ Only observer data is published. The agents' private notes are not.
 
 ## 9. Citation
 
-> Open ERiDU (2026). *Headcount Bench v13.0.0: Can twenty AIs build a better city than one?* https://openeridu.com/
+```bibtex
+@misc{openeridu2026headcount,
+  title  = {Headcount Bench v13.0.0: Can twenty AIs build a better city than one?},
+  author = {Bhat, Pruthvi},
+  year   = {2026},
+  url    = {https://openeridu.com/}
+}
+```

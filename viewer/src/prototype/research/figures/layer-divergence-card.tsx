@@ -143,7 +143,7 @@ export const LAYER_SHOWCASE_DAYS: readonly LayerShowcaseDay[] = [
     day: 17,
     agents: 20,
     modelName: "GPT-6.2 Astra",
-    tagline: "Sibling run · highest Day 100 score",
+    tagline: "Sibling run · highest GPT-6.2 Day 100 score",
     day100ScoreText: "13.78M",
     spearmanNote: "ρ(Talk, Auto) = -0.413 · ρ(Direct, Auto) = -0.490 · ρ(Talk, PW) = -0.309",
     hubs: [

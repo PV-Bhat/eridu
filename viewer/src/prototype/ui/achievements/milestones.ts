@@ -81,7 +81,7 @@ export const WONDERS: readonly OrderOfMagnitudeWonder[] = [
     name: "Roman Theatre",
     romanClass: "Civic Amphitheatre",
     order: 5,
-    proclamationDetail: "Citizens gather beneath the crimson velarium before dusk.",
+    proclamationDetail: "Citizens gather beneath the crimson velarium before twilight.",
   },
   {
     ...at("wonderImperialBaths"),

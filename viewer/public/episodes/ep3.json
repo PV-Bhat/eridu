@@ -132,7 +132,7 @@
           "atSec": 19,
           "holdSec": 19,
           "label": "Ten-day sleep streak",
-          "value": "85 zero-wake days · longest streak Days 43–52 (10 straight days asleep)",
+          "value": "85 zero-wake days · longest streak Days 43 to 52 (10 straight days asleep)",
           "source": {
             "kind": "aggregate",
             "day": 52,
@@ -618,7 +618,7 @@
           "atSec": 34,
           "holdSec": 16,
           "label": "Zero reserve drain",
-          "value": "p9 sell_traders keeps 0 bricks and 0 timber · D91–100: 159 joineries, 77 houses built",
+          "value": "p9 sell_traders keeps 0 bricks and 0 timber · D91 to 100: 159 joineries, 77 houses built",
           "source": {
             "kind": "snapshot",
             "day": 100,

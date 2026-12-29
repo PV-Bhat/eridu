@@ -33,7 +33,7 @@ import {
   type Material,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { GOOD_COLOR } from "../icons";
+import { GOOD_COLOR } from "../good-colors";
 import { distantModel } from "./city-visibility";
 import { FOOTWAY, followFootway } from "./bridge-section";
 import { makeFreight, makeDistantCourier, makeRailMetal, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
@@ -1572,10 +1572,15 @@ interface LeveledCartPool {
     mount: Matrix4;
     emissive: InstancedMesh | null;
     gait: InstancedBufferAttribute;
-    steampunkBody: BufferGeometry;
-    steampunkMetal: BufferGeometry;
-    steampunkMount: Matrix4;
+    steampunkBody: BufferGeometry | null;
+    steampunkMetal: BufferGeometry | null;
+    steampunkMount: Matrix4 | null;
+    steampunkBuilt: boolean;
   }
+  const CART_SHADOW_SCALES: readonly (readonly [number, number])[] = [
+    [1.25, 2.25], [1.45, 2.75], [1.50, 2.95], [1.56, 3.05], [1.60, 3.15],
+    [1.62, 3.20], [1.66, 3.35], [1.72, 3.45], [1.68, 3.60], [1.72, 3.85],
+  ];
 
   const _white = new Color(0xffffff);
   const _fallbackLampOffset = new Vector3(0, 1.35, 0.85);
@@ -1629,9 +1634,8 @@ interface LeveledCartPool {
     return load;
   }
   for (let lvl = 1; lvl <= MAX_CART_LEVEL; lvl++) {
-    const asset = leveledCartSet.get(lvl);
     const rc = romanConvoys[lvl - 1]!;
-    // Boot directly with Classic Roman convoy meshes (zero Steampunk steam-locomotive flash before first setRoadAppearance!).
+    // GL-4: Boot directly with Classic Roman convoy meshes; Steampunk tiers construct lazily only on lapis_tramway.
     const bodyGait = new InstancedBufferAttribute(new Float32Array(MAX_CARTS * 2), 2);
     bodyGait.setUsage(DynamicDrawUsage);
     rc.body.setAttribute("aGait", bodyGait);
@@ -1659,10 +1663,31 @@ interface LeveledCartPool {
     if (metal.instanceColor) metal.instanceColor.needsUpdate = true;
     group.add(metal);
 
-    let emissive: InstancedMesh | null = null;
+    const initMount = new Matrix4().makeTranslation(0, rc.cargoY, rc.cargoZ);
+    leveledCartPools.push({
+      level: lvl,
+      body,
+      metal,
+      mount: initMount,
+      emissive: null,
+      gait: bodyGait,
+      steampunkBody: null,
+      steampunkMetal: null,
+      steampunkMount: null,
+      steampunkBuilt: false,
+    });
+  }
+  const ensureSteampunkPool = (lvlIdx: number): LeveledCartPool => {
+    const pool = leveledCartPools[lvlIdx]!;
+    if (pool.steampunkBuilt) return pool;
+    pool.steampunkBuilt = true;
+    const asset = leveledCartSet.get(pool.level);
+    pool.steampunkBody = asset.body;
+    pool.steampunkMetal = asset.metal;
+    pool.steampunkMount = cargoMount(asset.cargo);
     if (asset.emissive) {
-      emissive = new InstancedMesh(asset.emissive, cartEmissiveMat, MAX_CARTS);
-      emissive.name = `LeveledCartL${lvl}Emissive`;
+      const emissive = new InstancedMesh(asset.emissive, cartEmissiveMat, MAX_CARTS);
+      emissive.name = `LeveledCartL${pool.level}Emissive`;
       emissive.instanceMatrix.setUsage(DynamicDrawUsage);
       emissive.castShadow = false;
       emissive.receiveShadow = false;
@@ -1672,22 +1697,10 @@ interface LeveledCartPool {
       for (let j = 0; j < MAX_CARTS; j++) emissive.setColorAt(j, _white);
       if (emissive.instanceColor) emissive.instanceColor.needsUpdate = true;
       group.add(emissive);
+      pool.emissive = emissive;
     }
-
-    const stMount = cargoMount(asset.cargo);
-    const initMount = new Matrix4().makeTranslation(0, rc.cargoY, rc.cargoZ);
-    leveledCartPools.push({
-      level: lvl,
-      body,
-      metal,
-      mount: initMount,
-      emissive,
-      gait: bodyGait,
-      steampunkBody: asset.body,
-      steampunkMetal: asset.metal,
-      steampunkMount: stMount,
-    });
-  }
+    return pool;
+  };
 
   // 1-draw-call distance-synced spinning spoked wheels across ALL visible leveled carts AND racing chariots!
   const MAX_WHEEL_SPOKES = MAX_CARTS * 8 + 4 * 2;
@@ -1764,6 +1777,9 @@ interface LeveledCartPool {
     if (!riderBundle.body.getAttribute("limb")) {
       riderBundle.body.setAttribute("limb", new BufferAttribute(new Float32Array(riderBundle.body.getAttribute("position").count), 1));
     }
+    if (!riderBundle.body.getAttribute("limbPivot")) {
+      riderBundle.body.setAttribute("limbPivot", new BufferAttribute(new Float32Array(riderBundle.body.getAttribute("position").count * 2), 2));
+    }
     riderBundle.body.setAttribute("aGait", riderGait);
     const rBody = new InstancedMesh(riderBundle.body, classicCartBodyMat, MAX_GIFT_RIDERS);
     if (assetsAny?.walkerHorseRider) {
@@ -1786,6 +1802,9 @@ interface LeveledCartPool {
     if (riderBundle.roof) {
       if (!riderBundle.roof.getAttribute("limb")) {
         riderBundle.roof.setAttribute("limb", new BufferAttribute(new Float32Array(riderBundle.roof.getAttribute("position").count), 1));
+      }
+      if (!riderBundle.roof.getAttribute("limbPivot")) {
+        riderBundle.roof.setAttribute("limbPivot", new BufferAttribute(new Float32Array(riderBundle.roof.getAttribute("position").count * 2), 2));
       }
       riderBundle.roof.setAttribute("aGait", riderGait);
       rRoof = new InstancedMesh(riderBundle.roof, classicRiderRoofMat, MAX_GIFT_RIDERS);
@@ -2130,6 +2149,7 @@ interface LeveledCartPool {
   segGeo.rotateX(-Math.PI / 2);
   const segMesh = new InstancedMesh(segGeo, vectorSegMat, MAX_OVERLAY_SEGS);
   segMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  let overlayDesiredVisible = false;
   segMesh.count = 0;
   segMesh.frustumCulled = false;
   segMesh.renderOrder = 10;
@@ -2370,16 +2390,23 @@ interface LeveledCartPool {
   // Round 31/32/34/35 (Opus P1-2): Score-Multiplier-Driven Act II Arterial Trade-Flow Conduits & Illuminated Convoy Lanterns!
   const MAX_CONDUIT_SEGS = 360;
   const MAX_CONDUIT_PULSES = 420;
-  // Bind the Act II glint to the foremost light on the actual model.
-  // Some levels have paired lights, so use a vertex on the glass instead
-  // of the box centre, which would place the light between the lamps.
-  const convoyLights=leveledCartSet.levels.map(asset=>{
-    const pos=asset.emissive?.getAttribute("position");
-    if(!pos?.count)return null;
-    let front=0;
-    for(let i=1;i<pos.count;i++)if(pos.getZ(i)>pos.getZ(front))front=i;
-    return new Vector3().fromBufferAttribute(pos,front);
-  });
+  // GL-4: Compute Steampunk lantern glint anchors lazily (only if lapis_tramway is enabled).
+  const convoyLightCache: (Vector3 | null | undefined)[] = new Array(MAX_CART_LEVEL).fill(undefined);
+  const getConvoyLight = (lvlIdx: number): Vector3 | null => {
+    let cached = convoyLightCache[lvlIdx];
+    if (cached !== undefined) return cached;
+    const asset = leveledCartSet.get(lvlIdx + 1);
+    const pos = asset.emissive?.getAttribute("position");
+    if (!pos?.count) {
+      convoyLightCache[lvlIdx] = null;
+      return null;
+    }
+    let front = 0;
+    for (let i = 1; i < pos.count; i++) if (pos.getZ(i) > pos.getZ(front)) front = i;
+    cached = new Vector3().fromBufferAttribute(pos, front);
+    convoyLightCache[lvlIdx] = cached;
+    return cached;
+  };
   const convoyLanternGeo = new PlaneGeometry(1.3,1.3);
   const convoyLanternMat = new MeshBasicMaterial({
     color: 0xffd66b,
@@ -2553,10 +2580,11 @@ interface LeveledCartPool {
         pool.mount.makeTranslation(0, rc.cargoY, rc.cargoZ);
         if (pool.emissive) pool.emissive.visible = false;
       } else {
-        pool.body.geometry = pool.steampunkBody;
+        const sp = ensureSteampunkPool(i);
+        pool.body.geometry = sp.steampunkBody!;
         pool.body.material = mats.assetBodyMat;
-        pool.metal.geometry = pool.steampunkMetal;
-        pool.mount.copy(pool.steampunkMount);
+        pool.metal.geometry = sp.steampunkMetal!;
+        pool.mount.copy(sp.steampunkMount!);
       }
     }
     // Natural timber-spoked Roman cart wheels in Classic mode (vs shiny golden brass train flywheels in Steampunk!)
@@ -2565,9 +2593,50 @@ interface LeveledCartPool {
     wheelSpokeMat.color.setHex(classic ? 0x9c7248 : 0xffffff);
   }
 
+  let cachedRoadNodes: CityRoadGraph["roadNodes"] | null = null;
+  let cachedStreetSegs: CityRoadGraph["roadSegments"] | null = null;
+  let cachedMacroSegs: CityRoadGraph["roadSegments"] | null = null;
+  let cachedStreetPacket: RoadPacket | null = null;
+  let cachedMacroPacket: RoadPacket | null = null;
+  const ensureRoadLodBuilt = (wantMacro: boolean) => {
+    if (!cachedRoadNodes) return;
+    if (wantMacro && !macroRoads && cachedMacroSegs) {
+      macroRoads = buildUnifiedRoadMeshes(cachedRoadNodes, cachedMacroSegs, {
+        roadHighwayMat: mats.roadHighwayMat,
+        roadLocalMat: mats.roadLocalMat,
+        roadJunctionMat: mats.roadJunctionMat,
+        roadCurbMat: mats.roadCurbMat,
+        roadDirtMat: mats.roadDirtMat,
+        roadRailMat: matsExt.roadRailMat,
+      }, cachedMacroPacket ? unpackRoads(cachedMacroPacket) : undefined);
+      cachedMacroPacket = null;
+      roadGroup.add(macroRoads.highwayMesh, macroRoads.localMesh, macroRoads.junctionMesh);
+    } else if (!wantMacro && !unifiedRoads && cachedStreetSegs) {
+      unifiedRoads = buildUnifiedRoadMeshes(cachedRoadNodes, cachedStreetSegs, {
+        roadHighwayMat: mats.roadHighwayMat,
+        roadLocalMat: mats.roadLocalMat,
+        roadJunctionMat: mats.roadJunctionMat,
+        roadCurbMat: mats.roadCurbMat,
+        roadDirtMat: mats.roadDirtMat,
+        roadRailMat: matsExt.roadRailMat,
+      }, cachedStreetPacket ? unpackRoads(cachedStreetPacket) : undefined);
+      cachedStreetPacket = null;
+      roadGroup.add(
+        unifiedRoads.highwayMesh,
+        unifiedRoads.localMesh,
+        unifiedRoads.laneMesh,
+        unifiedRoads.junctionMesh,
+        unifiedRoads.curbMesh,
+        unifiedRoads.railMesh,
+        unifiedRoads.accentMesh,
+      );
+    }
+  };
+
   function applyRoadAppearanceAndLodVisibility() {
     syncCartStyleGeometries();
     const useMacroRoads = currentAltitude >= 340;
+    ensureRoadLodBuilt(useMacroRoads);
     const isStagePorcelain = conduitView === "agents" || conduitView === "policies";
     const showRoadDetails = currentAltitude < 165 && !isStagePorcelain;
     const showRails = currentAltitude < 235 && !isStagePorcelain;
@@ -2698,7 +2767,7 @@ interface LeveledCartPool {
 
   function buildRoadNetwork(graph:CityRoadGraph,frame:ResearchDayFrame){
     const {maskKey,segments}=roadPlan(graph,frame);
-    if (unifiedRoads && maskKey === lastRoadMaskKey) return;
+    if ((unifiedRoads || macroRoads) && maskKey === lastRoadMaskKey) return;
     const ready=prepared.get(maskKey);
     prepared.delete(maskKey);
     lastRoadMaskKey = maskKey;
@@ -2722,37 +2791,14 @@ interface LeveledCartPool {
       macroRoads = null;
     }
 
-    unifiedRoads = buildUnifiedRoadMeshes(graph.roadNodes, segments, {
-      roadHighwayMat: mats.roadHighwayMat,
-      roadLocalMat: mats.roadLocalMat,
-      roadJunctionMat: mats.roadJunctionMat,
-      roadCurbMat: mats.roadCurbMat,
-      roadDirtMat: mats.roadDirtMat,
-      roadRailMat: matsExt.roadRailMat,
-    },ready?unpackRoads(ready[0]):undefined);
-    // Round 28/29 Region/Macro connected arterial + bridge + riverfront boulevard mesh (ZERO bridges terminating in bare grass, ZERO open-field dead-end stubs!)
+    // GL-3: Build only the active opening road LOD representation first; construct the secondary LOD lazily on crossing.
     const macroSegments = selectMacroRegionRoadSegments(segments, graph);
-    macroRoads = buildUnifiedRoadMeshes(graph.roadNodes, macroSegments, {
-      roadHighwayMat: mats.roadHighwayMat,
-      roadLocalMat: mats.roadLocalMat,
-      roadJunctionMat: mats.roadJunctionMat,
-      roadCurbMat: mats.roadCurbMat,
-      roadDirtMat: mats.roadDirtMat,
-      roadRailMat: matsExt.roadRailMat,
-    },ready?unpackRoads(ready[1]):undefined);
-
-    roadGroup.add(
-      unifiedRoads.highwayMesh,
-      unifiedRoads.localMesh,
-      unifiedRoads.laneMesh,
-      unifiedRoads.junctionMesh,
-      unifiedRoads.curbMesh,
-      unifiedRoads.railMesh,
-      unifiedRoads.accentMesh,
-      macroRoads.highwayMesh,
-      macroRoads.localMesh,
-      macroRoads.junctionMesh,
-    );
+    cachedRoadNodes = graph.roadNodes;
+    cachedStreetSegs = segments;
+    cachedMacroSegs = macroSegments;
+    cachedStreetPacket = ready ? ready[0] : null;
+    cachedMacroPacket = ready ? ready[1] : null;
+    ensureRoadLodBuilt(currentAltitude >= 340);
     applyRoadAppearanceAndLodVisibility();
 
     // Cache main arterial highway + riverfront boulevard + bridge segments for Act II Luminous Trade-Flow Conduits
@@ -4543,17 +4589,20 @@ interface LeveledCartPool {
     for (let i = 0; cartsEnabled && i < activeCarts.length && idx < MAX_CONTACT_SHADOWS; i++) {
       const c = activeCarts[i]!;
       if (!c.visible) continue;
-      const asset = leveledCartSet.get(c.cartLevel);
+      const classicShadow = isClassicStyle();
+      const shadowScale = classicShadow
+        ? CART_SHADOW_SCALES[Math.max(0, Math.min(MAX_CART_LEVEL - 1, c.cartLevel - 1))]!
+        : leveledCartSet.get(c.cartLevel).shadowScale;
       _pos.set(c.worldX, roadElevationAt(c.worldX, c.worldZ) + 0.025, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
-      _scale.set(asset.shadowScale[0]*c.visualScale*1.35,1,asset.shadowScale[1]*c.visualScale*1.18);
+      _scale.set(shadowScale[0]*c.visualScale*1.35,1,shadowScale[1]*c.visualScale*1.18);
       _mat4.compose(_pos, _quat, _scale);
       contactShadowMesh.setMatrixAt(idx++, _mat4);
       // The soft chassis penumbra is complemented by small, denser
       // contacts exactly where the wheel rims meet the relief.
       if(currentAltitude<48){
         const scale = c.visualScale;
-        const axles = isClassicStyle() ? romanConvoys[c.cartLevel - 1]!.wheelAxles : asset.wheelAxles;
+        const axles = classicShadow ? romanConvoys[c.cartLevel - 1]!.wheelAxles : leveledCartSet.get(c.cartLevel).wheelAxles;
         for(const axle of axles)for(const side of WHEEL_SIDES){
           _wheelOffset.set(side*axle.halfTrack*scale,0,axle.z*scale).applyQuaternion(_quat);
           const x=c.worldX+_wheelOffset.x,z=c.worldZ+_wheelOffset.z;
@@ -4607,12 +4656,23 @@ interface LeveledCartPool {
     return Math.max(-0.28, Math.min(0.28, -Math.atan2(dzElev, 2.3)));
   }
 
+  const lastPoolColorDirtyCount = new Int32Array(MAX_CART_LEVEL);
+  const lastPoolColorSig = new Int32Array(MAX_CART_LEVEL);
+  const curPoolColorSig = new Int32Array(MAX_CART_LEVEL);
+  let lastCartColorKey = "";
   function syncCartMeshes() {
     if (!cartsEnabled) return;
     let foundSelected = false;
     const motionFade = altitudeFade(currentAltitude, VEHICLE_MOTION_FULL_ALT, VEHICLE_MOTION_END_ALT);
     syncedMotionFade = motionFade;
     const showWheels = !analysisHideTraffic && currentAltitude < 245;
+    const colorKey = `${isClassicStyle() ? 1 : 0}|${conduitView}|${selectedCartId ?? ""}|${activeCarts.length}`;
+    const cartColorsChanged = colorKey !== lastCartColorKey;
+    if (cartColorsChanged) {
+      lastCartColorKey = colorKey;
+      lastPoolColorDirtyCount.fill(0);
+    }
+    curPoolColorSig.fill(0);
 
     // Zero-alloc count reset across all 10 Sumer-Steampunk cart level pools (`L1 → L10`)
     _levelCounts.fill(0);
@@ -4632,7 +4692,8 @@ interface LeveledCartPool {
       if (!c.visible) continue;
       const lvlIdx = Math.max(0, Math.min(MAX_CART_LEVEL - 1, c.cartLevel - 1));
       const pool = leveledCartPools[lvlIdx]!;
-      const asset = leveledCartSet.levels[lvlIdx]!;
+      const classic = isClassicStyle();
+      const asset = classic ? null : leveledCartSet.get(lvlIdx + 1);
       const idx = _levelCounts[lvlIdx]!;
       if (idx >= MAX_CARTS) continue;
 
@@ -4641,10 +4702,9 @@ interface LeveledCartPool {
       let bobY = 0;
       let pitchRad = 0;
       let rollRad = 0;
-      const classic = isClassicStyle();
-      const isRailNow = !classic && asset.isRail;
-      const isSteamNow = !classic && asset.isSteam;
-      const activeAxles = classic ? romanConvoys[lvlIdx]!.wheelAxles : asset.wheelAxles;
+      const isRailNow = !classic && Boolean(asset?.isRail);
+      const isSteamNow = !classic && Boolean(asset?.isSteam);
+      const activeAxles = classic ? romanConvoys[lvlIdx]!.wheelAxles : asset!.wheelAxles;
       if (motionFade > 0) {
         if (isRailNow) {
           // Smooth gliding rail-coach / steam-tram suspension (gentle rail-joint rhythmic cadence + sleek subtle inward rail cant!)
@@ -4676,7 +4736,7 @@ interface LeveledCartPool {
       const tierScale =
         isSel || c.convoyTier === "routine"
           ? 1.0
-          : asset.isRail
+          : isRailNow
             ? 1 + (convoySpec.scaleMult - 1) * 0.35
             : baseY > 0.12
               ? 1 + (convoySpec.scaleMult - 1) * 0.5
@@ -4742,12 +4802,14 @@ interface LeveledCartPool {
       }
       pool.body.setColorAt(idx, _convoyBodyCol);
       pool.metal.setColorAt(idx, _convoyMetalCol);
+      const tierCode = c.convoyTier === "monument" ? 3 : c.convoyTier === "major" ? 2 : 1;
+      curPoolColorSig[lvlIdx] = (Math.imul(curPoolColorSig[lvlIdx]! ^ c.runtimeId, 2654435761) + tierCode) | 0;
       if (classic) {
         const gaitFreq = c.cartLevel <= 6 ? 2.4 : 3.0;
         pool.gait.setXY(idx, c.distTraveled * gaitFreq + c.runtimeId * 1.7, moveWeight);
       }
       if (!classic && convoySpec.escortLantern && showLanterns && lanternIdx < MAX_CARTS) {
-        const lamp = convoyLights[lvlIdx] ?? _fallbackLampOffset;
+        const lamp = getConvoyLight(lvlIdx) ?? _fallbackLampOffset;
         const pulse = sc * convoySpec.lanternScale * (0.94 + 0.08 * Math.sin(simClock * 2.8 + c.runtimeId * 1.3));
         _pos.copy(lamp).applyMatrix4(_mat4);
         loadMatrix.makeScale(pulse, pulse, pulse).setPosition(_pos);
@@ -4774,7 +4836,6 @@ interface LeveledCartPool {
           const steer = !isRailNow && ax.z > 0 ? Math.max(-.25, Math.min(.25, c.turnRate*.22)) : 0;
           _wheelQuat.setFromAxisAngle(_up,wheelYaw+steer).multiply(_wheelSpinQuat);
           const spThick = (ax.thick + 0.044) * sc;
-          const spCol = _white;
           for (const side of WHEEL_SIDES) {
             // The deck rides on springs. Axles follow the pavement at
             // each tire independently, also on the bridge approaches.
@@ -4784,7 +4845,6 @@ interface LeveledCartPool {
             _scale.set(spThick, spRad, spRad);
             _mat4.compose(_pos, _wheelQuat, _scale);
             wheelSpokeMesh.setMatrixAt(wheelIdx, _mat4);
-            wheelSpokeMesh.setColorAt(wheelIdx, spCol);
             wheelIdx++;
           }
         }
@@ -4803,7 +4863,7 @@ interface LeveledCartPool {
         puffParamArr[puffIdx*4+3]=age*3;
         puffIdx++;
       }
-      if (!classic && showSteam && isSteamNow && asset.steamVents.length > 0 && puffIdx < MAX_STEAM_PUFFS) {
+      if (!classic && showSteam && isSteamNow && asset && asset.steamVents.length > 0 && puffIdx < MAX_STEAM_PUFFS) {
         const sinY = Math.sin(c.yaw);
         const cosY = Math.cos(c.yaw);
         const puffsPerVent = asset.steamVents.length > 1 ? 4 : 5;
@@ -4865,7 +4925,6 @@ interface LeveledCartPool {
           _scale.set(spThick, spRad, spRad);
           _mat4.compose(_pos, _wheelQuat, _scale);
           wheelSpokeMesh.setMatrixAt(wheelIdx, _mat4);
-          wheelSpokeMesh.setColorAt(wheelIdx, _white);
           wheelIdx++;
         }
       }
@@ -4877,8 +4936,8 @@ interface LeveledCartPool {
     wheelSpokeMesh.visible = showWheels && wheelIdx > 0;
     wheelSpokeMesh.count = wheelIdx;
     if (wheelIdx > 0) {
+      // Wheel colors are initialized to white once; avoid redundant GPU color buffer uploads every frame.
       wheelSpokeMesh.instanceMatrix.needsUpdate = true;
-      if (wheelSpokeMesh.instanceColor) wheelSpokeMesh.instanceColor.needsUpdate = true;
     }
 
     steamPuffGeo.instanceCount = puffIdx;
@@ -4914,11 +4973,17 @@ interface LeveledCartPool {
         pool.body.instanceMatrix.needsUpdate = true;
         pool.metal.instanceMatrix.needsUpdate = true;
         if (classicNow) pool.gait.needsUpdate = true;
-        if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
-        if (pool.metal.instanceColor) pool.metal.instanceColor.needsUpdate = true;
+        const sig = curPoolColorSig[lvlIdx]!;
+        const needColorUpload = cartColorsChanged || cnt > lastPoolColorDirtyCount[lvlIdx]! || sig !== lastPoolColorSig[lvlIdx]!;
+        if (needColorUpload) {
+          lastPoolColorDirtyCount[lvlIdx] = cnt;
+          lastPoolColorSig[lvlIdx] = sig;
+          if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
+          if (pool.metal.instanceColor) pool.metal.instanceColor.needsUpdate = true;
+          if (pool.emissive?.instanceColor) pool.emissive.instanceColor.needsUpdate = true;
+        }
         if (pool.emissive) {
           pool.emissive.instanceMatrix.needsUpdate = true;
-          if (pool.emissive.instanceColor) pool.emissive.instanceColor.needsUpdate = true;
         }
       }
     }
@@ -5674,6 +5739,7 @@ interface LeveledCartPool {
     }
 
     selfCollarRingMesh.count = rIdx;
+    selfCollarRingMesh.visible = overlayDesiredVisible && rIdx > 0;
     selfCollarRingMesh.instanceMatrix.needsUpdate = true;
     if (selfCollarRingMesh.instanceColor) selfCollarRingMesh.instanceColor.needsUpdate = true;
   }
@@ -5682,6 +5748,7 @@ interface LeveledCartPool {
     const squareMarkers = cachedOverlaySquareMarkers;
     const smn = Math.min(MAX_SIGNAL_MARKERS, squareMarkers.length);
     signalSquareMarkerMesh.count = smn;
+    signalSquareMarkerMesh.visible = overlayDesiredVisible && smn > 0;
     if (smn === 0) return;
     const hasHover = hoveredOverlayArcId !== null;
     const hasFocusSeats = focusSeats !== null && focusSeats.size > 0;
@@ -5845,10 +5912,12 @@ interface LeveledCartPool {
       }
     }
     arrowMesh.count = outIdx;
+    arrowMesh.visible = overlayDesiredVisible && outIdx > 0;
     arrowMesh.instanceMatrix.needsUpdate = true;
     if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
 
     signalSquarePacketMesh.count = sqIdx;
+    signalSquarePacketMesh.visible = overlayDesiredVisible && sqIdx > 0;
     signalSquarePacketMesh.instanceMatrix.needsUpdate = true;
     if (signalSquarePacketMesh.instanceColor) signalSquarePacketMesh.instanceColor.needsUpdate = true;
 
@@ -6459,6 +6528,7 @@ interface LeveledCartPool {
     }
     signalBerthBollardMesh.instanceMatrix.needsUpdate = true;
     if (signalBerthBollardMesh.instanceColor) signalBerthBollardMesh.instanceColor.needsUpdate = true;
+    syncOverlayMeshVisibility();
   }
 
   function commitOverlayBuffers(
@@ -7369,22 +7439,28 @@ interface LeveledCartPool {
     return fired;
   }
 
-  function setOverlayVisible(visible: boolean) {
-    segMesh.visible = visible;
-    arrowMesh.visible = visible;
-    tradePipelines.group.visible = visible || (pulseOverlayOwned && (tradePipelines.getActivePulseCount?.() ?? 0) > 0);
-    coverageMesh.visible = visible;
-    brokenMesh.visible = visible;
-    zoneRingMesh.visible = visible;
-    sourceDiscMesh.visible = visible;
-    beaconPinMesh.visible = visible;
+  function syncOverlayMeshVisibility() {
+    const v = overlayDesiredVisible;
+    segMesh.visible = v && segMesh.count > 0;
+    arrowMesh.visible = v && arrowMesh.count > 0;
+    tradePipelines.group.visible = v || (pulseOverlayOwned && (tradePipelines.getActivePulseCount?.() ?? 0) > 0);
+    coverageMesh.visible = v && coverageMesh.count > 0;
+    brokenMesh.visible = v && brokenMesh.count > 0;
+    zoneRingMesh.visible = v && zoneRingMesh.count > 0;
+    sourceDiscMesh.visible = v && sourceDiscMesh.count > 0;
+    beaconPinMesh.visible = v && beaconPinMesh.count > 0;
     selfDiamondMesh.visible = false;
-    selfObeliskMesh.visible = visible;
-    selfCollarRingMesh.visible = visible;
-    signalDiamondRingMesh.visible = visible;
-    signalSquareMarkerMesh.visible = visible;
-    signalBerthBollardMesh.visible = visible;
-    signalSquarePacketMesh.visible = visible;
+    selfObeliskMesh.visible = v && selfObeliskMesh.count > 0;
+    selfCollarRingMesh.visible = v && selfCollarRingMesh.count > 0;
+    signalDiamondRingMesh.visible = v && signalDiamondRingMesh.count > 0;
+    signalSquareMarkerMesh.visible = v && signalSquareMarkerMesh.count > 0;
+    signalBerthBollardMesh.visible = v && signalBerthBollardMesh.count > 0;
+    signalSquarePacketMesh.visible = v && signalSquarePacketMesh.count > 0;
+  }
+
+  function setOverlayVisible(visible: boolean) {
+    overlayDesiredVisible = visible;
+    syncOverlayMeshVisibility();
     if (visible && conduitView === "agents") {
       applyStageFlowUniformOpacities();
     }

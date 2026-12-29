@@ -1165,16 +1165,50 @@ function dressInnerHarborBasin(
   const apronY=0.14;
   const courtY=0.175; // strictly below CURB_TOP_Y=0.21, above grass & apronY=0.14!
 
+  // GL-3: 2D spatial grid over paved (non-lane) road segments so `distToPavedRoad` runs in O(1) local lookups
+  // instead of scanning every road segment for every apron sub-tile and harbor prop.
+  const pavedSegs: Array<{ ax: number; az: number; dx: number; dz: number; invLenSq: number; halfW: number }> = [];
+  const roadGrid = new Map<number, number[]>();
+  const ROAD_CELL = 16;
+  const ROAD_PAD = 10;
+  const roadCellKey = (gx: number, gz: number) => ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
+  for (const seg of graph.roadSegments) {
+    if (seg.tier === "lane") continue;
+    const a = graph.roadNodes[seg.u]!, b = graph.roadNodes[seg.v]!;
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const lenSq = dx * dx + dz * dz || 1;
+    const halfW = seg.width * 0.5;
+    const idx = pavedSegs.length;
+    pavedSegs.push({ ax: a.x, az: a.z, dx, dz, invLenSq: 1 / lenSq, halfW });
+    const pad = halfW + ROAD_PAD;
+    const gx0 = Math.floor((Math.min(a.x, b.x) - pad) / ROAD_CELL);
+    const gx1 = Math.floor((Math.max(a.x, b.x) + pad) / ROAD_CELL);
+    const gz0 = Math.floor((Math.min(a.z, b.z) - pad) / ROAD_CELL);
+    const gz1 = Math.floor((Math.max(a.z, b.z) + pad) / ROAD_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const k = roadCellKey(gx, gz);
+        let bucket = roadGrid.get(k);
+        if (!bucket) { bucket = []; roadGrid.set(k, bucket); }
+        bucket.push(idx);
+      }
+    }
+  }
+  const segStamp = new Int32Array(pavedSegs.length);
+  let queryStamp = 0;
+
   const distToPavedRoad=(px:number,pz:number):number=>{
+    const bucket = roadGrid.get(roadCellKey(Math.floor(px / ROAD_CELL), Math.floor(pz / ROAD_CELL)));
+    if (!bucket) return Infinity;
+    queryStamp++;
     let best=Infinity;
-    for(const seg of graph.roadSegments){
-      if(seg.tier==="lane")continue;
-      const a=graph.roadNodes[seg.u]!, b=graph.roadNodes[seg.v]!;
-      const dx=b.x-a.x, dz=b.z-a.z;
-      const lenSq=dx*dx+dz*dz || 1;
-      const t=Math.max(0,Math.min(1,((px-a.x)*dx+(pz-a.z)*dz)/lenSq));
-      const nx=a.x+dx*t, nz=a.z+dz*t;
-      const d=Math.hypot(px-nx,pz-nz)-seg.width*0.5;
+    for(let i=0;i<bucket.length;i++){
+      const idx=bucket[i]!;
+      if(segStamp[idx]===queryStamp)continue;
+      segStamp[idx]=queryStamp;
+      const s=pavedSegs[idx]!;
+      const t=Math.max(0,Math.min(1,((px-s.ax)*s.dx+(pz-s.az)*s.dz)*s.invLenSq));
+      const d=Math.hypot(px-(s.ax+s.dx*t),pz-(s.az+s.dz*t))-s.halfW;
       if(d<best)best=d;
     }
     return best;

@@ -7,7 +7,7 @@
  */
 import { presets, type Graphics } from "../prototype/graphics";
 import { commodityHexFor } from "../prototype/motion";
-import { loadResearchDay, prefetchResearchDay, registerPackedRunUrl, seedCorpusAfterlifeSeries } from "../prototype/run-adapter";
+import { loadResearchDay, prefetchResearchDay, registerPackedRunUrl } from "../prototype/run-adapter";
 import { mountObservatoryScene, type MountedObservatoryScene, type ShowcaseCameraPreset } from "../prototype/scene";
 import {
   DEFAULT_OBSERVATORY_STATE,
@@ -61,6 +61,8 @@ export interface StageAnchors {
   readonly width: number;
   readonly seats: ReadonlyMap<string, { readonly x: number; readonly y: number }>;
   readonly columns: readonly ProjectedLabel[];
+  /** Economy: the boxes of the landmark names that the renderer writes, such as the Citadel and the Harbor. */
+  readonly landmarks: readonly { readonly x: number; readonly y: number; readonly width: number; readonly height: number }[];
   readonly bubbles: readonly SpeechBubbleAnchor[];
   /** Lines on the city, and all lines of the day. A dense day shows the strongest ones. */
   readonly lines: { readonly shown: number; readonly total: number };
@@ -105,7 +107,6 @@ export function tradeOf(frame: Pick<ResearchDayFrame, "carts">, seat: string | n
 export function prefetchStageDay(runId: string, packPath: string, day: number): void {
   const source = sourceOf(runId);
   registerPackedRunUrl(source, packPath);
-  seedCorpusAfterlifeSeries(runId, { to: 400, series: {} });
   prefetchResearchDay(source, day);
 }
 
@@ -324,7 +325,7 @@ export function bootResearchStage(canvas: HTMLCanvasElement, firstLens: LensId, 
       // In Economy the column of the whole city stands on the Citadel.
       if (castle) places.push([castle[0], shownLens === "score" ? 80 : 4, castle[2]]);
       const shot = fitCamera(places, Math.max(0.3, canvas.clientWidth / Math.max(1, canvas.clientHeight)));
-      void view().directShot?.({ ...shot, durationMs: 1400, ease: "glide" });
+      void view().directShot?.({ ...shot, durationMs: 220, ease: "glide" });
     } else if ("seat" in camera) view().focusSeat(camera.seat);
     else view().setCameraPreset(camera.preset);
   };
@@ -400,6 +401,18 @@ export function bootResearchStage(canvas: HTMLCanvasElement, firstLens: LensId, 
     },
   });
 
+  /** Measured once for each name, so a moving camera does not force a layout. */
+  const pinWidths = new Map<string, number>();
+  const landmarkBoxes = (): StageAnchors["landmarks"] =>
+    [...stage.querySelectorAll<HTMLElement>(".eridu-landmark-pin")].flatMap((pin) => {
+      const at = /translate3d\((-?[\d.]+)px, (-?[\d.]+)px/.exec(pin.style.transform);
+      if (!at || pin.style.display === "none") return [];
+      const name = pin.textContent ?? "";
+      const width = pinWidths.get(name) ?? pin.offsetWidth;
+      if (width) pinWidths.set(name, width);
+      return [{ x: Number(at[1]), y: Number(at[2]), width, height: 22 }];
+    });
+
   let labels: readonly ProjectedLabel[] = [];
   let lastAnchors: StageAnchors | null = null;
   /** The dependency count of Policies follows a switch or a chosen agent at once, even while the camera rests. */
@@ -448,6 +461,7 @@ export function bootResearchStage(canvas: HTMLCanvasElement, firstLens: LensId, 
         width: canvas.clientWidth,
         seats,
         columns: labels.filter((l) => l.wealth !== undefined),
+        landmarks: shownLens === "score" ? landmarkBoxes() : [],
         bubbles,
         lines: shownLens === "trade" ? trade.lines : view().getLensStats(),
         goods: shownLens === "trade" ? trade.goods : [],
@@ -484,8 +498,6 @@ export function bootResearchStage(canvas: HTMLCanvasElement, firstLens: LensId, 
       else if (pendingRun !== request.runId) {
         pendingRun = request.runId;
         waiting = null;
-        // Research shows the days with models on. An empty series spares a request for the days after them.
-        seedCorpusAfterlifeSeries(request.runId, { to: 400, series: {} });
       }
       if (camera) waiting = camera;
       clearTimeout(settle);

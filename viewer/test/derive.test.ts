@@ -941,7 +941,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
 
     const bib = buildBibtexCitation({ runName: "astra-castle-n20-01", title: "GPT-6.2 Astra · Castle", modelId: "gpt-6.2-astra", seed: "01", day: 100, score: 13_780_860 });
     expect(bib).toContain("@misc{eridu_v11_astra_castle_n20_01");
-    expect(bib).toContain("version = {v11}");
+    expect(bib).toContain("version = {v13.0.0}");
     expect(bib).toContain("unpinned");
 
     const prov = buildFullProvenanceText({

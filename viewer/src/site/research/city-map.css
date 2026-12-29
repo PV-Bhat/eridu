@@ -34,7 +34,8 @@
   stroke-width: 3.5px;
   stroke-linejoin: round;
   paint-order: stroke;
-  font: 600 14px Inter, sans-serif;
+  font: 600 14px var(--sans);
+  letter-spacing: -0.008em;
   text-anchor: middle;
 }
 .rv-lens {
@@ -135,9 +136,15 @@
 }
 .rv-map .rv-number {
   stroke: none;
+  font-family: var(--mono, "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+}
+.rv-map .rv-tag {
+  font-family: var(--mono, "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
 }
-.rv-map .rv-tag { font-size: 13px; }
 .rv-ran,
 .rv-called {
   fill: none;
@@ -157,7 +164,9 @@
 .rv-map :is(.rv-flag, .rv-blocked) text {
   stroke: none;
   fill: #1e1914;
-  font-size: 11px;
+  font-family: var(--mono, "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
 }
 .rv-map .rv-blocked text { fill: #fff; }
 .rv-place { pointer-events: none; }

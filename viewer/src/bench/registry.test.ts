@@ -35,8 +35,8 @@ describe("Headcount Bench registry", () => {
     expect(counts.total).toBe(HEADCOUNT_TOTALS.registryRuns);
     expect(counts.pilot).toBe(HEADCOUNT_TOTALS.registryPilots);
     expect(counts.frozen).toBe(HEADCOUNT_TOTALS.interactiveCities);
-    // 264 audited runs, less 3 special-prompt pilots, plus the Opus 5.6 team of 20 that finished later.
-    expect(counts.corpus).toBe(HEADCOUNT_TOTALS.frontierRuns - 3 + 1);
+    // 264 audited runs, less 3 special-prompt pilots, plus the Opus 5.6 and GPT-6.3 Astra teams of 20 that finished later.
+    expect(counts.corpus).toBe(HEADCOUNT_TOTALS.frontierRuns - 3 + 2);
   });
 
   it("covers every completed Opus 5.6, Sonnet 5.6, Fable 5.2, Helium and governance run", () => {

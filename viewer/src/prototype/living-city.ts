@@ -176,11 +176,11 @@ export const CLOUD_FIELD_URL = resolveStaticAssetUrl("sky/cloud-field.png");
 
 /**
  * The photographic sky of the 3D city: the same CC0 golden-hour and nightfall photos as the page sky (`src/site/sky`),
- * AVIF first and WebP for browsers without AVIF.
+ * WebP first so it reuses the exact files preloaded by `index.html` and prefetched by Home, with AVIF fallback.
  */
 export const SKY_PHOTO_URLS = {
-  day: [resolveStaticAssetUrl("sky/golden-day.avif"), resolveStaticAssetUrl("sky/golden-day.webp")],
-  night: [resolveStaticAssetUrl("sky/golden-night.avif"), resolveStaticAssetUrl("sky/golden-night.webp")],
+  day: [resolveStaticAssetUrl("sky/golden-day.webp"), resolveStaticAssetUrl("sky/golden-day.avif")],
+  night: [resolveStaticAssetUrl("sky/golden-night.webp"), resolveStaticAssetUrl("sky/golden-night.avif")],
 } as const;
 
 /**
@@ -410,14 +410,15 @@ export function createFilmicLutShaderConfig(width: number, height: number) {
           vec3 halo = max(blur - vec3(1.32), vec3(0.0));
           col += (uDayBloom * postFade) * halo * vec3(1.14, 1.04, 0.94);
           float d = eyeDistance(vUv);
-          if (uReflectionSteps > 0) {
+          if (uReflectionSteps > 0 && uCameraHeight < 220.0) {
             vec3 reflCol = riverReflection(col, d, maxU);
             col = mix(col, reflCol, postFade);
           }
           float span = clamp(uResolution.y * 1.2 / max(1.0, d), 1.8, 8.0);
           float radius = max(0.12, span * d / uResolution.y);
           vec2 offset = span * px;
-          if (uContactPairs > 0) {
+          // At macro overview altitude contact AO is sub-pixel; skip 4-8 opposite depth fetches per fragment.
+          if (uContactPairs > 0 && uCameraHeight < 185.0) {
             float occ = contact(vec2(offset.x, 0.0), d, maxU, radius)
                       + contact(vec2(0.0, offset.y), d, maxU, radius);
             if (uContactPairs >= 4) occ += contact(offset * 0.42, d, maxU, radius * 0.58)

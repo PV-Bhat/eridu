@@ -324,9 +324,9 @@ describe("Sprint 8 Track C — Achievements, Economy, Reconciled Citadel & 3D Po
     const text = container.textContent;
     expect(text).toContain("7 of 8");
     expect(text).toContain("reached day 93");
-    expect(text).toContain("Needs 350M score");
+    expect(text).toContain("Needs 430M score");
     expect(text).toContain("Now 11.1M");
-    expect(text).toContain("339M to go");
+    expect(text).toContain("419M to go");
     expect(text).toContain("Appears when the bridgehead has room");
     expect(text).toContain("Stage 3 of 6");
     expect(text).toContain("1 cargo load landed");
@@ -396,7 +396,7 @@ describe("Sprint 8 Track C — Achievements, Economy, Reconciled Citadel & 3D Po
     const text = container.textContent;
     expect(text).toContain(`Level 3 of ${MAX_BUILDING_LEVEL}`);
     expect(text).toContain("Drawn at city tier 12 for a score of 11.1M");
-    expect(text).toContain("7 of 8 · next Hippodrome at 350M");
+    expect(text).toContain("7 of 8 · next Hippodrome at 430M");
     expect(text).toContain("Contributions · day 100");
     expect(text).toContain("Sage");
     expect(text).toContain("Open achievements");

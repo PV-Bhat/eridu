@@ -7,14 +7,100 @@
 .walk {
   position: relative;
   z-index: 2;
+  --home-mono: var(--mono, "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace);
   --lamp: #ffc66e;
-  --hair: rgb(255 215 150 / 0.32);
-  --hair-lit: rgb(255 214 150 / 0.72);
-  --glass: rgb(10 12 30 / 0.56);
+  --hair: rgb(255 215 150 / 0.28);
+  --hair-lit: rgb(255 214 150 / 0.68);
+  --glass: rgb(10 12 30 / 0.62);
   --settle: cubic-bezier(0.22, 1, 0.36, 1);
   /* The scrim is as wide as the window. `clip` keeps the page from scrolling sideways and still lets the frame stick. */
   overflow-x: clip;
-  color: #fff;
+  color: #f8f9f6;
+}
+.walk-sun-mark {
+  display: block;
+  flex: none;
+  width: 15px;
+  height: auto;
+  aspect-ratio: 172 / 158;
+  filter: brightness(0) invert(1);
+  opacity: 0.9;
+  pointer-events: none;
+  user-select: none;
+}
+.walk-sun-mark.is-caption {
+  width: 13px;
+  opacity: 0.92;
+}
+.walk-sun-mark.is-finale {
+  width: 34px;
+  opacity: 0.96;
+}
+.walk-swarm {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 0;
+  height: 0;
+  z-index: 4;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+.walk-swarm > * {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  max-width: none;
+  will-change: transform, opacity;
+}
+.walk-swarm svg {
+  stroke: #ffe2aa;
+  stroke-width: 1;
+  filter: drop-shadow(0 1px 3px #241633);
+}
+.walk-swarm img {
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgb(255 227 161 / .68), 0 4px 12px rgb(9 11 28 / .55);
+}
+.home-live-stage .hs-emblem {
+  opacity: var(--districts, 1);
+}
+.walk-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+  color: rgb(255 232 194 / 0.84);
+  font: 500 11px/1.2 var(--home-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.walk-eyebrow.is-centered {
+  justify-content: center;
+  margin: 0 0 12px;
+}
+.walk-eyebrow-rule {
+  flex: none;
+  width: 18px;
+  height: 1px;
+  background: var(--hair-lit);
+}
+.walk-finale-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: min(360px, 100%);
+  margin: 0 auto 10px;
+}
+.walk-finale-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(255 215 150 / 0.56));
+}
+.walk-finale-line:last-child {
+  background: linear-gradient(270deg, transparent, rgb(255 215 150 / 0.56));
 }
 html:not([data-page="home"]) .walk {
   display: none;
@@ -36,9 +122,10 @@ html:not([data-page="home"]) .walk {
   --group-x: max(0px, calc((100cqw - var(--text-w) - var(--gap) - var(--frame-w)) / 2));
   /* From the middle of the column to the right of the group. */
   --frame-x: calc((100cqw - var(--frame-w)) / 2 - var(--group-x));
-  --finale-top: clamp(72px, 10svh, 104px);
+  --finale-top: clamp(64px, 8svh, 92px);
   --finale-w: min(92vw, 1320px, 100cqw);
-  --finale-h: min(calc(var(--finale-w) * 0.5), 60svh, calc(100svh - 360px));
+  --finale-h: max(180px, min(calc(var(--finale-w) * 0.46), 54svh, calc(100svh - 430px)));
+  --finale-gap: clamp(18px, 2.8svh, 28px);
   --ft: 0;
 }
 @media (min-width: 960px) and (max-width: 1023px) {
@@ -69,10 +156,10 @@ html:not([data-page="home"]) .walk {
   mask-image: linear-gradient(transparent, #000);
 }
 
-/* The live frame. Its track runs the length of the walk, so the frame stays on screen from the first slide to the last. */
+/* The live frame. Its track stops above the finale doors so scrolling into the footer carries the theater up with them. */
 .walk-track {
   position: absolute;
-  inset: 0;
+  inset: 0 0 var(--after-stage, 0px);
   z-index: 3;
   pointer-events: none;
 }
@@ -90,11 +177,9 @@ html:not([data-page="home"]) .walk {
   translate: calc(var(--frame-x) * (1 - var(--ft))) 0;
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 0.18);
-  border-radius: calc(18px + 4px * var(--ft));
+  border-radius: 6px;
   background: radial-gradient(120% 80% at 50% 108%, #2a2148, #0d1029 62%, #080a1d);
-  box-shadow:
-    0 32px 90px rgb(2 5 18 / 0.72),
-    0 0 calc(120px * var(--ft)) rgb(255 190 110 / calc(0.1 * var(--ft)));
+  box-shadow: 0 32px 90px rgb(2 5 18 / 0.72);
   pointer-events: auto;
 }
 /* A glass edge over the picture: a light line along the top, inside the border. */
@@ -112,39 +197,59 @@ html:not([data-page="home"]) .walk {
   inset: 0;
   pointer-events: none;
 }
+.home-live-poster {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(64% 48% at 52% 62%, rgb(240 138 69 / 0.24), transparent 72%),
+    linear-gradient(180deg, #1b2848 0%, #3d3556 54%, #181a2c 100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease-out;
+}
+.home-live-frame[data-state="loading"] .home-live-poster {
+  opacity: 0.94;
+}
+.home-live-frame[data-state="live"] .home-live-poster {
+  opacity: 0;
+}
 /*
- * While the city loads, a small sunrise holds the frame (`sunrise-veil.css`): it fades in after 150 ms of loading and
- * cross-fades out the moment the first frame of the city paints.
+ * While the city loads, a quiet sunrise mark sits over the matched twilight gradient without obscuring the frame,
+ * fading out cleanly once the live frame paints.
  */
 .home-live-frame[data-state="loading"] .home-live-veil {
-  opacity: 1;
+  opacity: 0.62;
   visibility: visible;
+  background: transparent;
   transition:
-    opacity 0.45s ease 0.15s,
+    opacity 0.2s ease 0.15s,
     visibility 0s linear 0.15s;
 }
-.home-live-frame[data-state="loading"] .home-live-veil * {
-  animation-play-state: running;
+.home-live-frame[data-state="live"] .home-live-veil {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.16s ease-out,
+    visibility 0s linear 0.16s;
 }
 .home-live-caption {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  top: 14px;
+  left: 14px;
   z-index: 2;
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: calc(100% - 32px);
-  height: 32px;
-  padding: 0 14px 0 12px;
-  border: 1px solid rgb(255 255 255 / 0.12);
-  border-radius: 999px;
-  background: rgb(8 10 28 / 0.58);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
-  backdrop-filter: blur(12px) saturate(140%);
-  color: rgb(255 255 255 / 0.92);
-  font: 500 13px/1 var(--sans);
-  letter-spacing: 0.01em;
+  max-width: calc(100% - 28px);
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border: 1px solid rgb(255 215 150 / 0.28);
+  border-radius: 4px;
+  background: rgb(8 10 28 / 0.88);
+  color: rgb(248 249 246 / 0.94);
+  font: 500 11.5px/1 var(--home-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 .home-live-caption span {
   min-width: 0;
@@ -155,26 +260,6 @@ html:not([data-page="home"]) .walk {
 /* The short caption is for a phone, where the whole one would cut off the lens. */
 .home-live-caption .cap-short {
   display: none;
-}
-.home-live-caption i {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgb(255 198 110 / 0.45);
-}
-.home-live-frame[data-state="live"] .home-live-caption i {
-  background: var(--lamp);
-  animation: live-pulse 2.4s ease-out infinite;
-}
-@keyframes live-pulse {
-  from {
-    box-shadow: 0 0 0 0 rgb(255 198 110 / 0.5);
-  }
-  70%,
-  to {
-    box-shadow: 0 0 0 7px rgb(255 198 110 / 0);
-  }
 }
 .home-live-note {
   position: absolute;
@@ -193,70 +278,45 @@ html:not([data-page="home"]) .walk {
 }
 
 /*
- * Into Explore from the frame: an icon at rest that slides open to the left into "Dive in". The link itself widens,
- * so the whole open pill is one target.
+ * Contextual action into Explore for the currently presented city: stable hitbox (zero expanding-width jump)
+ * with crisp matte translucent backing over WebGL.
  */
 .home-dive-pill {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  right: 14px;
+  bottom: 14px;
   z-index: 2;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  min-width: 44px;
-  max-width: 44px;
+  justify-content: center;
+  gap: 8px;
   height: 44px;
-  padding: 0 11px;
-  overflow: hidden;
+  padding: 0 14px 0 15px;
   border: 1px solid var(--hair);
-  border-radius: 999px;
-  background: rgb(10 12 30 / 0.64);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
-  backdrop-filter: blur(12px) saturate(140%);
+  border-radius: 4px;
+  background: rgb(10 12 30 / 0.88);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 8px 24px rgb(2 5 18 / 0.45);
-  color: #fff;
-  font: 600 14.5px/1 var(--sans);
-  letter-spacing: -0.005em;
+  color: #f8f9f6;
+  font: 500 13px/1 var(--sans);
+  letter-spacing: -0.01em;
   white-space: nowrap;
-  transition: max-width 0.3s var(--settle), padding 0.3s var(--settle), border-color 0.26s, background-color 0.26s, box-shadow 0.26s;
+  transition: border-color 0.2s, background-color 0.2s, transform 0.15s;
 }
 .home-dive-pill svg {
   flex: none;
+  width: 16px;
+  height: 16px;
   color: var(--lamp);
 }
-.home-dive-pill span {
-  flex: none;
-  margin-right: 8px;
-  opacity: 0;
-  transition: opacity 0.2s;
-}
 .home-dive-pill:is(:hover, :focus-visible) {
-  max-width: 124px;
-  padding: 0 14px 0 16px;
   border-color: var(--hair-lit);
-  background: rgb(26 20 32 / 0.76);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 0 0 1px rgb(255 200 120 / 0.16), 0 10px 30px rgb(2 5 18 / 0.5);
-}
-.home-dive-pill:is(:hover, :focus-visible) span {
-  opacity: 1;
-  transition-delay: 0.06s;
+  background: rgb(26 20 32 / 0.94);
 }
 .home-dive-pill:active {
-  transform: scale(0.97);
-}
-/* A touch screen has no hover, so the words show from the start. */
-@media (hover: none), (max-width: 959px) {
-  .home-dive-pill {
-    max-width: 140px;
-    padding: 0 14px 0 16px;
-  }
-  .home-dive-pill span {
-    opacity: 1;
-  }
+  transform: scale(0.98);
 }
 #site :is(.home-dive-pill, .walk-chip):focus-visible {
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 /* The slides. Without staging, each is one screen with its text in the middle. */
@@ -283,30 +343,47 @@ html:not([data-page="home"]) .walk {
   width: max-content;
   max-width: 100%;
   margin: 0;
-  font: 500 clamp(32px, 3.1vw, 54px) / 1.06 var(--serif);
-  letter-spacing: -0.026em;
+  font: 500 clamp(32px, 3vw, 52px) / 1.05 var(--serif);
+  letter-spacing: -0.025em;
   text-wrap: balance;
 }
 .beat p {
-  margin: 20px 0 0;
-  font-size: clamp(16px, 1.2vw, 19px);
-  line-height: 1.52;
-  letter-spacing: -0.006em;
+  margin: 18px 0 0;
+  color: rgb(248 249 246 / 0.9);
+  font-size: clamp(15.5px, 1.15vw, 18px);
+  line-height: 1.54;
+  letter-spacing: -0.008em;
   text-wrap: pretty;
 }
 .beat p b {
   font-weight: 600;
+  color: #fff;
 }
 .beat .walk-fine {
-  margin-top: 18px;
-  color: rgb(255 255 255 / 0.74);
-  font-size: clamp(14px, 1vw, 15.5px);
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+  color: rgb(245 239 227 / 0.72);
+  font-size: clamp(12.5px, 0.95vw, 13.5px);
+  line-height: 1.55;
+  letter-spacing: -0.004em;
 }
 .beat .walk-cap {
-  margin-top: 26px;
-  color: rgb(255 236 210 / 0.78);
-  font: 500 13.5px/1.3 var(--sans);
-  letter-spacing: 0.01em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 24px;
+  color: rgb(255 228 184 / 0.82);
+  font: 500 11px/1.3 var(--home-mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.walk-trend {
+  flex: none;
+  width: 58px;
+  color: var(--lamp);
+  clip-path: inset(0 calc((1 - var(--p-viz, 1)) * 100%) 0 0);
 }
 .beat :is(ul, ol, dl) {
   margin: 26px 0 0;
@@ -334,20 +411,18 @@ html:not([data-page="home"]) .walk {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  height: 42px;
-  margin-top: 30px;
-  padding: 0 17px 0 15px;
+  height: 40px;
+  margin-top: 24px;
+  padding: 0 15px 0 13px;
   border: 1px solid var(--hair);
-  border-radius: 999px;
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
-  backdrop-filter: blur(10px) saturate(140%);
+  border-radius: 4px;
+  background: rgb(10 12 30 / 0.88);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
   color: #fff4e4;
-  font: 500 14.5px/1 var(--sans);
-  letter-spacing: -0.005em;
+  font: 500 13.5px/1 var(--sans);
+  letter-spacing: -0.008em;
   white-space: nowrap;
-  transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s, transform 0.2s;
+  transition: border-color 0.2s, background-color 0.2s, transform 0.2s;
 }
 /* The chip is 42 pixels tall. Its target is 46. */
 .walk-chip::before {
@@ -366,8 +441,7 @@ html:not([data-page="home"]) .walk {
 }
 .walk-chip:hover {
   border-color: var(--hair-lit);
-  background: rgb(30 24 36 / 0.64);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 0 0 3px rgb(255 198 110 / 0.08);
+  background: rgb(28 24 36 / 0.72);
   transform: translateY(-1px);
 }
 .walk-chip:hover .walk-chip-arrow {
@@ -387,27 +461,40 @@ html:not([data-page="home"]) .walk {
 }
 .beat i {
   display: block;
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(var(--lamp) 0 0) 0 / calc(var(--share) * var(--e, 1) * 100%) 100% no-repeat rgb(255 255 255 / 0.2);
+  height: 5px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.18);
+}
+:is(.walk-table, .walk-bars) i::before,
+.walk-cells i[data-on]::before {
+  content: "";
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lamp);
+  transform-origin: left center;
+  transform: scaleX(calc(var(--share, 1) * var(--e, 1)));
 }
 .walk :is(.walk-bars, .walk-columns, .walk-table) b {
+  font-family: var(--home-mono);
   font-variant-numeric: tabular-nums lining-nums;
-  font-weight: 600;
+  font-weight: 500;
 }
 .walk-bars {
   display: grid;
-  gap: 16px;
+  gap: 14px;
 }
 .walk-bars li {
   display: grid;
   grid-template-columns: 18px 1fr auto;
-  gap: 8px 11px;
+  gap: 7px 11px;
   align-items: center;
-  font-weight: 500;
-  line-height: 1.25;
+  font: 500 14.5px/1.25 var(--sans);
+  letter-spacing: -0.006em;
 }
 .walk-bars b {
+  font-size: 13.5px;
+  color: rgb(255 244 228 / 0.94);
   opacity: calc(0.25 + 0.75 * var(--e, 1));
 }
 .walk-bars i {
@@ -428,9 +515,11 @@ html:not([data-page="home"]) .walk {
   vertical-align: top;
 }
 .walk-table thead th {
-  padding-block: 0 4px;
-  color: rgb(255 255 255 / 0.74);
-  font-size: 14px;
+  padding-block: 0 6px;
+  color: rgb(245 239 227 / 0.72);
+  font: 500 11px/1.2 var(--home-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .walk-table tbody tr + tr > * {
   border-top: 1px solid rgb(255 255 255 / 0.1);
@@ -451,7 +540,9 @@ html:not([data-page="home"]) .walk {
 }
 .walk-table td b {
   display: block;
-  font: 500 clamp(26px, 2.1vw, 32px) / 1 var(--serif);
+  font: 500 clamp(22px, 1.8vw, 28px) / 1.1 var(--home-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .walk-table td:last-child b {
@@ -480,15 +571,21 @@ html:not([data-page="home"]) .walk {
 }
 .walk-columns i {
   height: calc(var(--share) * 100%);
-  border-radius: 4px 4px 0 0;
+  border-radius: 2px 2px 0 0;
   background: var(--lamp);
   transform: scaleY(var(--e, 1));
   transform-origin: 50% 100%;
 }
 /* The number stands on its column, and rises with it. */
 .walk-columns b {
+  font-size: 12.5px;
   opacity: var(--e, 1);
   transform: translateY(calc((1 - var(--share) * var(--e, 1)) * 150px));
+}
+.walk-columns li > span {
+  font: 500 12px/1.2 var(--home-mono);
+  font-variant-numeric: tabular-nums;
+  color: rgb(245 239 227 / 0.8);
 }
 .walk-key {
   display: flex;
@@ -501,42 +598,48 @@ html:not([data-page="home"]) .walk {
 .walk-key dd {
   margin: 0;
   color: var(--lamp);
-  font: 500 clamp(40px, 3.8vw, 60px) / 1 var(--serif);
-  letter-spacing: -0.02em;
+  font: 500 clamp(30px, 2.8vw, 44px) / 1.05 var(--home-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.03em;
   white-space: nowrap;
 }
 .walk-key dt {
   margin-top: 6px;
-  color: rgb(255 255 255 / 0.86);
+  color: rgb(245 239 227 / 0.78);
+  font: 500 11px/1.25 var(--home-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .walk-runs {
   display: grid;
-  gap: 18px;
+  gap: 16px;
 }
 .walk-runs li {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 10px 14px;
+  gap: 9px 14px;
   align-items: center;
-  font-weight: 500;
+  font: 500 14.5px/1.25 var(--sans);
+  letter-spacing: -0.006em;
 }
 .walk-runs b {
-  font-weight: 600;
+  font: 500 12.5px/1.2 var(--home-mono);
   font-variant-numeric: tabular-nums lining-nums;
+  color: rgb(255 244 228 / 0.94);
 }
 .walk-cells {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: repeat(var(--cells, 6), 1fr);
-  gap: 6px;
+  gap: 5px;
 }
 .walk-cells i {
-  height: 18px;
-  border-radius: 4px;
-  background: rgb(255 255 255 / 0.18);
+  height: 16px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.16);
 }
-.walk-cells i[data-on] {
-  background: color-mix(in srgb, var(--lamp) calc(var(--e, 1) * 100%), rgb(255 255 255 / 0.18));
+.walk-cells i[data-on]::before {
+  opacity: var(--e, 1);
 }
 
 /*
@@ -562,7 +665,7 @@ html:not([data-page="home"]) .walk {
     translate: 0 calc((var(--p-stay, 1) - 1) * 28px);
   }
   /* Opacity and position alone move, on layers of their own while the slide is near, so no frame of scroll repaints text. */
-  .walk.is-staged .beat[data-near] :is(h2, .walk-chip),
+  .walk.is-staged .beat[data-near] :is(.walk-eyebrow, h2, .walk-chip),
   .walk.is-staged .beat[data-near] .beat-text > :is(p, dl, ul, ol, table) {
     will-change: opacity, translate;
   }
@@ -570,37 +673,38 @@ html:not([data-page="home"]) .walk {
   .walk.is-staged .beat[data-near] .beat-text {
     will-change: translate;
   }
-  /* The title alone, coming up into place. */
+  /* The sun-mark eyebrow glides in with the headline. */
+  .walk.is-staged .beat-text > .walk-eyebrow {
+    opacity: var(--p-title, 1);
+    translate: 0 calc((1 - var(--p-title, 1)) * 24px);
+  }
+  /* The title alone, coming up into place (opacity + translate only, zero clip-path repaint). */
   .walk.is-staged .beat h2 {
     opacity: var(--p-title, 1);
-    translate: 0 calc((1 - var(--p-title, 1)) * 36px);
+    translate: 0 calc((1 - var(--p-title, 1)) * 28px);
   }
   /* Then the words under it. */
-  .walk.is-staged .beat-text > :is(p:not(.walk-fine, .walk-cap), dl) {
+  .walk.is-staged .beat-text > p:not(.walk-fine, .walk-cap) {
     opacity: var(--p-body, 1);
     translate: 0 calc((1 - var(--p-body, 1)) * 18px);
   }
   /* Then the figure: its frame shows at once and its marks grow. */
-  .walk.is-staged .beat-text > :is(ul, ol, table, .walk-cap) {
+  .walk.is-staged .beat-text > :is(ul, ol, dl, table, .walk-cap) {
     opacity: clamp(0, var(--p-viz, 1) * 5, 1);
   }
-  /* Last, the note and the lit chip to Research, with a soft flare as it lights. */
+  .walk.is-staged .walk-key > div {
+    --reveal: clamp(0, var(--p-viz, 1) * 1.4 - var(--delay, 0), 1);
+    opacity: var(--reveal);
+    translate: 0 calc((1 - var(--reveal)) * 12px);
+  }
+  .walk-key > div + div { --delay: .4; }
+  /* Last, the note and the lit chip to Research. */
   .walk.is-staged .beat-text > .walk-fine {
     opacity: var(--p-chip, 1);
   }
   .walk.is-staged .walk-chip {
     opacity: var(--p-chip, 1);
     translate: 0 calc((1 - var(--p-chip, 1)) * 12px);
-  }
-  /* The flare is one still glow that brightens and goes, so nothing repaints. */
-  .walk.is-staged .walk-chip::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: 0 0 26px rgb(255 198 110 / 0.38);
-    opacity: calc(var(--p-chip, 1) * (1 - var(--p-chip, 1)) * 4);
-    pointer-events: none;
   }
   /* A keyboard visitor sees the whole slide as soon as focus lands in it. */
   .walk.is-staged .beat:focus-within .beat-text {
@@ -627,59 +731,118 @@ html:not([data-page="home"]) .walk {
     opacity: clamp(0, (var(--ft) - 0.5) / 0.5, 1);
     translate: 0 calc((1 - var(--ft)) * 40px);
   }
+  .walk.is-staged .walk-finale-line {
+    transform-origin: right;
+    transform: scaleX(clamp(0, (var(--ft) - .55) * 3, 1));
+  }
+  .walk.is-staged .walk-finale-line:last-child { transform-origin: left; }
+  .walk.is-staged .walk-doors a:not(:focus-visible) {
+    --enter: clamp(0, (var(--ft) - .68 - var(--delay, 0)) * 4.6, 1);
+    translate: 0 calc((1 - var(--enter)) * 22px);
+    opacity: var(--enter);
+  }
+  .walk-doors a:nth-child(2) { --delay: .045; }
+  .walk-doors a:nth-child(3) { --delay: .09; }
+}
+
+/* Use one panoramic backing store for the entire opening. Only the crop and
+ * the controls travel. The sticky box stays independent of the animated crop. */
+@media (min-width: 960px) {
+  .walk.is-staged.is-opening .home-live-dock {
+    top: var(--finale-top);
+    height: var(--finale-h);
+  }
+  .walk.is-staged.is-opening .home-live-frame {
+    --crop-x: calc((var(--finale-w) - var(--frame-w)) * (1 - var(--ft)) / 2);
+    --crop-y: calc((var(--frame-h) - var(--finale-h)) * var(--ft) / 2);
+    width: var(--finale-w);
+    height: var(--frame-h);
+    translate: calc(var(--frame-x) * (1 - var(--ft))) calc((var(--frame-top) - var(--finale-top)) * (1 - var(--ft)) - var(--crop-y));
+    clip-path: inset(var(--crop-y) var(--crop-x) round 6px);
+  }
+  .walk.is-staged.is-opening .home-live-caption {
+    translate: var(--crop-x) var(--crop-y);
+  }
+  .walk.is-staged.is-opening .home-dive-pill {
+    translate: calc(-1 * var(--crop-x)) calc(-1 * var(--crop-y));
+  }
 }
 
 /* The last screen: the frame stands wide over the night city, and the three ways in stand below it. */
 .beat.is-finale {
   display: block;
-  padding-block: 0 clamp(24px, 5svh, 56px);
+  padding-block: 0 clamp(28px, 4.5svh, 48px);
 }
 .walk-finale-stage {
-  height: calc(var(--finale-top) + var(--finale-h) + clamp(20px, 3.4svh, 36px));
+  height: calc(var(--finale-top) + var(--finale-h) + var(--finale-gap));
 }
 .beat.is-finale .beat-text {
   width: var(--finale-w);
   max-width: none;
   margin-inline: auto;
+  text-align: center;
+}
+.beat.is-finale h2 {
+  margin-inline: auto;
+  font: 500 clamp(34px, 3.6vw, 56px) / 1.04 var(--serif);
+  letter-spacing: -0.026em;
+}
+.beat.is-finale p {
+  max-width: 52ch;
+  margin: 10px auto 0;
+  color: rgb(245 239 227 / 0.84);
 }
 .walk-doors {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin-top: clamp(16px, 2.6svh, 26px);
+  gap: 14px;
+  margin-top: clamp(16px, 2.2svh, 24px);
+  counter-reset: door;
+  text-align: left;
 }
 .walk-doors a {
   display: grid;
   grid-template-columns: 1fr auto;
   column-gap: 16px;
   align-content: center;
-  min-height: 100px;
-  padding: 18px 22px 18px 24px;
+  min-height: 92px;
+  padding: 15px 18px 15px 20px;
   border: 1px solid rgb(255 215 150 / 0.22);
-  border-radius: 16px;
-  background: linear-gradient(160deg, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.015)), rgb(10 12 30 / 0.6);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  backdrop-filter: blur(14px) saturate(140%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 18px 48px rgb(2 5 18 / 0.5);
-  transition: border-color 0.2s, transform 0.2s;
+  border-radius: 6px;
+  background: rgb(10 12 30 / 0.86);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 18px 44px rgb(2 5 18 / 0.45);
+  counter-increment: door;
+  transition: border-color 0.2s, background-color 0.2s, transform 0.2s;
+}
+.walk-doors a::before {
+  content: "0" counter(door);
+  grid-column: 1;
+  margin-bottom: 6px;
+  color: rgb(255 224 172 / 0.72);
+  font: 500 11px/1 var(--home-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
 }
 /* Explore comes first: it opens the city in the frame above. */
 .walk-doors a:first-child {
-  border-color: rgb(255 210 140 / 0.5);
-  background: linear-gradient(160deg, rgb(255 190 110 / 0.16), rgb(255 190 110 / 0.03)), rgb(14 12 30 / 0.62);
+  border-color: rgb(255 210 140 / 0.48);
+  background: linear-gradient(180deg, rgb(255 190 110 / 0.12), rgb(255 190 110 / 0.02)), rgb(14 14 32 / 0.68);
 }
 .walk-doors b {
-  font: 500 clamp(20px, 1.7vw, 27px) / 1.15 var(--serif);
-  letter-spacing: -0.014em;
+  grid-column: 1;
+  font: 500 clamp(21px, 1.7vw, 27px) / 1.15 var(--serif);
+  letter-spacing: -0.018em;
 }
 .walk-doors small {
-  grid-row: 2;
+  grid-column: 1;
   margin-top: 6px;
   color: rgb(255 226 186 / 0.8);
-  font: 500 13.5px/1.3 var(--sans);
+  font: 500 12px/1.3 var(--home-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
 }
 .walk-doors svg {
-  grid-row: 1 / 3;
+  grid-row: 1 / 4;
   grid-column: 2;
   align-self: center;
   color: var(--lamp);
@@ -687,6 +850,7 @@ html:not([data-page="home"]) .walk {
 }
 .walk-doors a:hover {
   border-color: var(--hair-lit);
+  background-color: rgb(20 20 40 / 0.78);
   transform: translateY(-2px);
 }
 .walk-doors a:hover svg {
@@ -696,7 +860,7 @@ html:not([data-page="home"]) .walk {
   transform: none;
 }
 #site .walk-doors a:focus-visible {
-  border-radius: 16px;
+  border-radius: 6px;
 }
 
 .walk-film {
@@ -709,7 +873,7 @@ html:not([data-page="home"]) .walk {
   display: block;
   width: min(100%, 1120px, calc((100svh - 80px) * 16 / 9));
   aspect-ratio: 16 / 9;
-  border-radius: 10px;
+  border-radius: 6px;
   background: #0b0e26;
 }
 
@@ -721,7 +885,7 @@ html:not([data-page="home"]) .walk {
     --frame-h: min(calc(100cqw * 0.62), 40svh);
   }
   .walk-track {
-    inset: 0 var(--page-edge);
+    inset: 0 var(--page-edge) var(--after-stage, 0px);
   }
   .walk-scrim > div {
     background: rgb(6 8 26 / 0.36);
@@ -735,23 +899,23 @@ html:not([data-page="home"]) .walk {
   .home-live-dock::before {
     content: "";
     position: absolute;
-    inset: 0 calc(-1 * var(--page-edge)) -28px;
+    inset: -36px calc(-1 * var(--page-edge)) -28px;
     z-index: -1;
-    background: linear-gradient(rgb(7 9 28 / 0.94) 72%, rgb(7 9 28 / 0));
+    background: linear-gradient(transparent, rgb(7 9 28 / 0.94) 36px 72%, transparent);
   }
   .home-live-frame {
     width: 100%;
     height: var(--frame-h);
     translate: none;
-    border-radius: 14px;
+    border-radius: 6px;
   }
   .home-live-caption {
     top: 10px;
     left: 10px;
     max-width: calc(100% - 20px);
     height: 28px;
-    padding: 0 11px;
-    font-size: 12px;
+    padding: 0 10px 0 9px;
+    font-size: 11px;
   }
   .home-live-caption .cap-full {
     position: absolute;
@@ -809,6 +973,23 @@ html:not([data-page="home"]) .walk {
     gap: 24px;
   }
 }
+/* Unpinned copy enters in reading order on phones. Older browsers and reduced motion
+ * keep the full text and figures visible without a second scroll listener. */
+@media (max-width: 959px) and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .beat:not(:focus-within) .beat-text > :is(h2, p, ul, ol, dl, table, .walk-chip),
+    .beat:not(:focus-within) .walk-doors a {
+      animation: walk-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 14%;
+    }
+  }
+}
+@keyframes walk-rise {
+  from { opacity: 0; translate: 0 14px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
 /* Short screens keep each finding on one screen. */
 @media (max-height: 760px) and (min-width: 960px) {
   .beat h2 {
@@ -830,7 +1011,10 @@ html:not([data-page="home"]) .walk {
     margin-top: 20px;
   }
   .walk-key dd {
-    font-size: 40px;
+    font-size: 30px;
+  }
+  .walk-eyebrow {
+    margin-bottom: 10px;
   }
   .walk-columns li {
     grid-template-rows: auto 110px auto;
@@ -840,15 +1024,16 @@ html:not([data-page="home"]) .walk {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-live-frame[data-state="live"] .home-live-caption i {
-    animation: none;
-  }
+  .walk .walk-chip,
+  .walk .walk-chip-arrow,
+  .walk .walk-doors a,
+  .walk .walk-doors svg,
   .home-dive-pill,
   .home-dive-pill span {
     transition: none;
   }
-  .walk-chip:hover,
-  .walk-doors a:hover {
+  .walk-chip:hover, .walk-chip:hover .walk-chip-arrow,
+  .walk-doors a:hover, .walk-doors a:hover svg {
     transform: none;
   }
 }

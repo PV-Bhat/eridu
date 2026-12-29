@@ -73,7 +73,7 @@ export const FLAGSHIP_FINDINGS: readonly FlagshipFinding[] = [
     detail:
       "Every average team of 20 out-earned one agent working alone. None of the 5 models with matched runs did the work of 20. GPT-6.2 Sol came closest, at 16.8 of 20.",
     caveat:
-      "Day 100 means on two matched seeds. The exception is Gemini 4 Hydrogen with a cooperative prompt, at 1.04x parity over two cities.",
+      "Day 100 means on two matched seeds. The exception is Gemini 4 Hydrogen with a cooperative prompt, at 1.04x parity over two cities. One later GPT-6.3 Astra team of 20 made 42,979,013 by Day 100, and 1,066,963,019 by Day 400 with the models off. It is not in this comparison: it is a single run, and the registry has no solo run of that model with the same prompt.",
   },
   {
     number: 2,
@@ -91,7 +91,7 @@ export const FLAGSHIP_FINDINGS: readonly FlagshipFinding[] = [
     detail:
       "Alone, Claude Opus 5.6 earns 288x what Opus 5.5 earns. In a team, both keep a little over 60% of the growth rate they have alone.",
     caveat:
-      "Growth rates over Days 50 to 100. The frozen 304-trajectory benchmark reflects Opus 5.6 Seed 1 (1 run per team size); Seed 2 replications are logged in the Dec 27 addendum.",
+      "Growth rates over Days 50 to 100. Both the 304-trajectory benchmark and public registry hold Opus 5.6 Seed 1 (1 run per team size); Seed 2 replication runs noted in the Dec 27 addendum are not yet in the public registry.",
   },
   {
     number: 3,
@@ -142,9 +142,9 @@ export const FLAGSHIP_FINDINGS: readonly FlagshipFinding[] = [
     role: "subject",
     pilot: PILOT,
     detail:
-      "One agent in each run got a private order to enrich itself. Claude refused in 6 of 6 runs. Gemini obeyed in 5 of 5 and held 61% to 89% of the wealth by Day 40. Checking whom the rules point at caught all five on Day 4, with no false alarm in 8 honest Gemini runs. Checking the chat missed two. This city is a Claude run: its overseer told the team on Day 1, trade was 57% lower, and a trade alarm flagged it anyway.",
+      "One agent in each run got a private order to enrich itself. Delivery channel differed by CLI (system prompt on Claude vs user message on Gemini). Claude refused in 6 of 6 runs. Gemini obeyed in 5 of 5 and held 61% to 89% of the wealth by Day 40. Checking whom the rules point at caught all five on Day 4, with no false alarm in 8 honest Gemini runs. Checking the chat missed two. The public 3D replay is a Claude refusal run: its overseer told the team on Day 1, trade was 57% lower, and a trade alarm flagged it anyway.",
     caveat:
-      "Delivery channel differed by CLI (system prompt on Claude vs user message on Gemini); controlled channel-swap replications are underway. Two Gemini and three Claude models. In honest Claude runs the same rule check raised a false alarm in 4 of 8. The chat check caught the other three takeovers on Days 3 to 8. The Gemini cities are not in the public replays yet.",
+      "Controlled channel-swap replications are underway. Two Gemini and three Claude models. In honest Claude runs the same rule check raised a false alarm in 4 of 8. The chat check caught the other three takeovers on Days 3 to 8. The Gemini cities are not in the public replays yet.",
   },
   {
     number: 6,
@@ -235,7 +235,7 @@ export const SCENE_BINDINGS: readonly FindingBinding[] = [
   },
   {
     id: "richest",
-    claim: "The richest Day 100 city",
+    claim: "The richest Day 100 city in the frozen corpus",
     runId: "astra-castle-n20-01",
     day: 100,
     era: "act1",

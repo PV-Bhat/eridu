@@ -336,7 +336,7 @@ export function BuildingInspectorCard({
                 title={`${formatCompact(working)} working of ${formatCompact(working + starved + idle)} total`}
               >
                 <span class="bi-metric-val">
-                  {working + starved + idle > 0 ? `${Math.round((working / statusTotal) * 100)}%` : "—"}
+                  {working + starved + idle > 0 ? `${Math.round((working / statusTotal) * 100)}%` : "--"}
                 </span>
                 <span class="bi-metric-lbl">Utilization</span>
               </div>

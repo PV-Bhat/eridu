@@ -45,7 +45,9 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { pixelRatio as displayRatio, standard, type Graphics } from "./graphics";
-import { GOOD_COLOR } from "../icons";
+import { GOOD_COLOR } from "../good-colors";
+import { MUTED_ROOF_PALETTE } from "./roof-palette";
+export { MUTED_ROOF_PALETTE };
 import { COMMODITY_COLORS } from "./brand";
 import {
   atmosphereLut, atmospherePalette, CLOUD_FIELD_URL, createCinematicLensShaderConfig,
@@ -267,7 +269,7 @@ export interface ObservatoryMaterials {
   setRoadAppearance: (appearance: Exclude<RoadAppearanceId, "auto">) => void;
   getRoadAppearance?: () => Exclude<RoadAppearanceId, "auto">;
   /** Progressively upgrades fast-boot 128² procedural PBR textures to 256² during browser idle slices (1 texture/slice, >8ms remaining). */
-  scheduleIdleTextureUpgrade?: (delayMs?: number) => void;
+  scheduleIdleTextureUpgrade?: (delayMs?: number, isBusy?: () => boolean) => void;
   /** Sprint 6 R2 (P3): Pre-uploads Frame-1 atlases & shared shader textures to GPU during the compile hold so firstDraw never stalls on texture uploads. */
   initBootTextures?: (targetRenderer?: WebGLRenderer) => void;
   /** Telemetry for post-first-frame idle procedural PBR texture upgrade (Opus #251). */
@@ -372,21 +374,7 @@ export interface LightingAndPost {
   dispose: () => void;
 }
 
-/** Sun-baked, restrained Mediterranean/Mesopotamian architectural roof palette (kiln terracotta, weathered clay, pale sandstone-ochre & dusty umber — zero candy rainbow saturation). */
-export const MUTED_ROOF_PALETTE: readonly number[] = [
-  0x9a543c, // Sun-Baked Terracotta
-  0x7c6a58, // Weathered Sandstone Umber
-  0x7d7a5e, // Dusty Olive Clay
-  0xa47b4a, // Smoked Ochre Tile
-  0x8f5f52, // Aged Clay Rose
-  0x74635a, // Warm Limestone Slate
-  0x6b6f63, // Aged Ash Olive
-  0x874e34, // Burnt Umber Sienna
-  0x726d54, // Weathered Dry Sage
-  0x615d5a, // Basalt Ash Slate
-  0x9b6b46, // Kiln Sandstone Clay
-  0x6e4739, // Dark Kiln Brick
-];
+/** Sun-baked roof palette lives in zero-dep `./roof-palette.ts` and is re-exported above. */
 
 const _ph0 = new Color(0xd8cfc4);
 const _ph1 = new Color(0xd9a75c);
@@ -5489,8 +5477,10 @@ float eriduRidge2(vec2 p) {
 
   const upgradeSingleRomanTexture = (tex: Texture | null | undefined, url: string): Promise<boolean> => {
     if (!tex || !url) return Promise.resolve(false);
+    // Use 256² baked AVIF/WebP on interactive tier so upgrades share cached decodes with the PBR texture array.
+    const tier = currentTexResolution > 256 ? "hero" : "base";
     return upgradeTexture(tex, url, {
-      tier: "hero",
+      tier,
       maxAniso,
       renderer,
       isDisposed: () => materialsDisposed,
@@ -6207,8 +6197,9 @@ float eriduRidge2(vec2 p) {
   ];
 
   // Sprint 6 R2 (P6): Defer idle texture upgrades until >= 1.2s after `onArrivalComplete` (with safe fallback)
-  // and split upgrades to strictly ONE texture swap+upload per deadline-checked idle slice (`timeRemaining() > 8ms`)!
-  const scheduleIdleTextureUpgrade = (delayMs = 1200): void => {
+  // and split upgrades to strictly ONE texture swap+upload per deadline-checked idle slice (`timeRemaining() > 12ms`),
+  // suspending automatically while `isBusy?.()` reports active scroll, scrub, lens switch, or camera motion!
+  const scheduleIdleTextureUpgrade = (delayMs = 1200, isBusy?: () => boolean): void => {
     const interactiveTarget = 256;
     if (idleUpgradeScheduled || materialsDisposed || currentTexResolution >= interactiveTarget) return;
     if (typeof document === "undefined") return;
@@ -6217,7 +6208,9 @@ float eriduRidge2(vec2 p) {
     const minDelay = Math.max(0, Number.isFinite(delayMs) ? delayMs : 1200);
     const generators = makeUpgradeFamilyGenerators(interactiveTarget);
     const pendingSwaps: TextureSwapPair[] = [];
-    let genIdx = 0;
+    // Skip bulk 256² procedural canvas regeneration upfront; Roman baked WebPs cover all 6 families,
+    // and `idleGate` regenerates any individual family automatically if its baked file fails to load.
+    let genIdx = generators.length;
 
     // B3: Queue ALL 10 seamless Nano Banana 512x512 WebP albedo+normal pairs for zero-permutation in-place upgrade.
     // Note: Do NOT overwrite alpha-cutout card masks (`canopyBroadleafTex`/`canopyCypressTex`); WebPs are opaque (`alpha=false`).
@@ -6290,8 +6283,11 @@ float eriduRidge2(vec2 p) {
         ric(
           (deadline) => {
             if (materialsDisposed) return;
-            if (deadline && !deadline.didTimeout && deadline.timeRemaining() <= 8) {
-              scheduleIdleSlice(fn);
+            if (isBusy?.() || (deadline && !deadline.didTimeout && deadline.timeRemaining() <= 12)) {
+              idleUpgradeTimer = setTimeout(() => {
+                idleUpgradeTimer = null;
+                scheduleIdleSlice(fn);
+              }, isBusy?.() ? 180 : 32);
               return;
             }
             fn();
@@ -6301,8 +6297,13 @@ float eriduRidge2(vec2 p) {
       } else {
         idleUpgradeTimer = setTimeout(() => {
           idleUpgradeTimer = null;
-          if (!materialsDisposed) fn();
-        }, 48);
+          if (materialsDisposed) return;
+          if (isBusy?.()) {
+            scheduleIdleSlice(fn);
+            return;
+          }
+          fn();
+        }, 64);
       }
     };
 
@@ -6906,7 +6907,7 @@ export function createLightingAndPost(
   // A crisp stage on a capable GPU renders the scene pass multisampled, straight from the hardware, at up to 1.75x.
   // A dense screen needs fewer samples for the same edges, so it takes two instead of four.
   const crisp = opts.crisp === true && !lowTierGpu;
-  const maxDpr = lowTierGpu ? (opts.crisp ? 1.25 : 1.0) : crisp ? 1.75 : 1.5;
+  const maxDpr = lowTierGpu ? 1.0 : crisp ? 1.75 : 1.5;
   const crispSamples = crisp ? Math.min((window.devicePixelRatio || 1) >= 1.5 ? 2 : 4, renderer.capabilities.maxSamples || 0) : 0;
 
   const sunLight = new DirectionalLight(0xfff1d6, 3.15);
@@ -7620,9 +7621,9 @@ export function createLightingAndPost(
     u.uSkyStars!.value = 0;
   };
 
-  /** P0-4: Idempotent throwaway 16px bake invoked post-reveal to pre-compile sky-bake & PMREM programs. */
+  /** GL-2: No-op on interactive tier (eliminates 483-617ms throwaway PMREM post-reveal spike). */
   const prewarmSkyBake = (): void => {
-    if (disposedFlag || skyBakePrewarmed) return;
+    if (disposedFlag || skyBakePrewarmed || activeRenderTier === "interactive") return;
     skyBakePrewarmed = true;
     try {
       ensureSkyBakeResources();
@@ -7634,12 +7635,12 @@ export function createLightingAndPost(
     }
   };
 
-  // Bake the very same shader in an isolated scene. Fixed inputs avoid accidentally
-  // caching an in-flight transition, a survey plate or the macro camera's faded deck.
+  let openingEnvPreset: AtmosphereId | null = desiredSkyPreset;
+  // Bake the very same shader in an isolated scene. On interactive tier, skip the redundant
+  // post-reveal 256px convolution for the opening sky preset (mats.envMap already covers boot).
   const queueSkyBake = (id: AtmosphereId) => {
-    // The daylight environment already covers boot. Baking a second cubemap
-    // during the compile hold loads convolution programs before the first draw.
     if (!frame0Audited || skyEnvTargets.has(id) || skyLoading.has(id)) return;
+    if (activeRenderTier === "interactive" && id === openingEnvPreset) return;
     skyLoading.add(id);
     void field.ready.then(loaded => runSkyIdleSlot(12, () => {
       skyLoading.delete(id);
@@ -7978,16 +7979,19 @@ export function createLightingAndPost(
       type PassWithQuad = { fsQuad?: { _mesh?: Mesh }; _fsQuad?: { _mesh?: Mesh } };
 
       // 1. Active fused LUT + ToneMapping + sRGB Output pass (default Frame-1 path -> renders to screen `null`)
+      // Three.js 0.187.0 exposes `_fsQuad` on ShaderPass/UnrealBloomPass (older versions used `fsQuad`).
       if (lutOutputPass?.enabled) {
         syncLutUniformsForCompile(lutOutputPass);
-        const quadMesh = (lutOutputPass as unknown as PassWithQuad).fsQuad?._mesh;
+        const p = lutOutputPass as unknown as PassWithQuad;
+        const quadMesh = (p._fsQuad ?? p.fsQuad)?._mesh;
         compileQuad(quadMesh, null, pending);
       }
 
       // 2. Active unfused LUT pass (renders into HDR `composer.writeBuffer`)
       if (lutPass.enabled) {
         syncLutUniformsForCompile(lutPass);
-        const quadMesh = (lutPass as unknown as PassWithQuad).fsQuad?._mesh;
+        const p = lutPass as unknown as PassWithQuad;
+        const quadMesh = (p._fsQuad ?? p.fsQuad)?._mesh;
         compileQuad(quadMesh, composer.writeBuffer, pending);
       }
 
@@ -7996,7 +8000,8 @@ export function createLightingAndPost(
         if (lensPass.uniforms.tDiffuse) {
           lensPass.uniforms.tDiffuse.value = composer.readBuffer.texture;
         }
-        const quadMesh = (lensPass as unknown as PassWithQuad).fsQuad?._mesh;
+        const p = lensPass as unknown as PassWithQuad;
+        const quadMesh = (p._fsQuad ?? p.fsQuad)?._mesh;
         const target = outputPass.enabled ? composer.writeBuffer : null;
         compileQuad(quadMesh, target, pending);
       }
@@ -8004,6 +8009,7 @@ export function createLightingAndPost(
       // 4. Active Bloom pass (only compiled if enabled on Frame 1 so unused bloom doesn't add 5+ programs!)
       if (bloomPass.enabled) {
         const bp = bloomPass as unknown as {
+          _fsQuad?: { _mesh?: Mesh; material?: ShaderMaterial };
           fsQuad?: { _mesh?: Mesh; material?: ShaderMaterial };
           materialHighPassFilter?: ShaderMaterial;
           separableBlurMaterials?: ShaderMaterial[];
@@ -8011,7 +8017,7 @@ export function createLightingAndPost(
           renderTargetBright?: WebGLRenderTarget;
           renderTargetsHorizontal?: WebGLRenderTarget[];
         };
-        const fsQuad = bp.fsQuad;
+        const fsQuad = bp._fsQuad ?? bp.fsQuad;
         const origMat = fsQuad?.material;
         try {
           if (fsQuad && bp.materialHighPassFilter && bp.renderTargetBright) {
@@ -8087,7 +8093,7 @@ export function createLightingAndPost(
       if (programAudit.enabled) {
         programAudit.markFrame0();
       }
-      if (skyboxActive) queueSkyBake(desiredSkyPreset);
+      if (skyboxActive && activeRenderTier !== "interactive") queueSkyBake(desiredSkyPreset);
     }
   };
 
@@ -8145,10 +8151,10 @@ export function createLightingAndPost(
     const rawContact = ({ off: 0, low: 2, high: 4, ultra: 8 })[graphics.contact];
     // On integrated GPUs in interactive tier, bound per-pixel SSR/contact raymarch taps so 1440x900 stays locked at 60 FPS;
     // studio and cinema_4k keep full configured raymarch quality.
-    // Sprint 5 (P3): While camera moves, cap reflections <= 6 and contact pairs <= 2 (uniforms only).
+    // Cap interactive-tier SSR/contact depth taps for steady 60fps while preserving full quality in studio/cinema_4k.
     const capInteractive = lowTierGpu && activeRenderTier === "interactive";
-    const baseRefl = capInteractive ? Math.min(rawRefl, 4) : rawRefl;
-    const baseContact = capInteractive ? Math.min(rawContact, 2) : rawContact;
+    const baseRefl = capInteractive ? Math.min(rawRefl, 4) : activeRenderTier === "interactive" ? Math.min(rawRefl, 8) : rawRefl;
+    const baseContact = capInteractive ? Math.min(rawContact, 2) : activeRenderTier === "interactive" ? Math.min(rawContact, 4) : rawContact;
     u.uReflectionSteps!.value = interactionMoving ? Math.min(baseRefl, 6) : baseRefl;
     u.uContactPairs!.value = interactionMoving ? Math.min(baseContact, 2) : baseContact;
   };

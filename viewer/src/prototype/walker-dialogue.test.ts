@@ -171,7 +171,7 @@ describe("Caesar III living dialogue & WORLD_NAMES", () => {
       [500_000, "wonder_colosseum"],
       [2_000_000, "wonder_forum"],
       [5_000_000, "wonder_grand_port"],
-      [350_022_600, "wonder_hippodrome"],
+      [429_790_130, "wonder_hippodrome"],
     ];
     for (const [score, expectedKey] of wonderChecks) {
       const wf = makeFrame({ score });

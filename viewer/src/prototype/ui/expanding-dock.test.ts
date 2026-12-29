@@ -99,7 +99,7 @@ describe("ExpandingDock pure helpers", () => {
     });
     expect(getCurtainSplitControlMeta(true).ariaPressed).toBe(true);
     expect(CURTAIN_SPLIT_LABEL).toBe("Curtain");
-    expect(CURTAIN_SPLIT_TITLE).toBe("Curtain Split — peel 3D city to reveal Trade & Policies underneath");
+    expect(CURTAIN_SPLIT_TITLE).toBe("Curtain Split: peel 3D city to reveal Trade & Policies underneath");
 
     // Verify top-level button is rendered inside .eed-triggers BEFORE the conditional {isOpen && <nav ...>}
     const triggersIdx = expandingDockRaw.indexOf('class="eed-triggers"');

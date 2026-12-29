@@ -123,6 +123,7 @@ export function MachinesChart({ runs }: { runs: readonly BenchRun[] }) {
   return (
     <figure class="ch">
       <figcaption>
+        <p class="hb-fig-eyebrow">Fig. 03 &middot; Zero-AI continuation</p>
         <h2>The models switch off. The cities keep growing.</h2>
         <div class="hb-controls">
           <Choice label="Measure" options={VIEWS} value={view} set={setView} />
@@ -207,7 +208,7 @@ export function MachinesChart({ runs }: { runs: readonly BenchRun[] }) {
                       <path class="ch-leader" d={`M${cx} ${cy + (scale === "linear" ? -9 : 9)}V${scale === "linear" ? ty + 26 : ty - 18}`} />
                       <text class="ch-label" x={cx - (small ? 34 : 0)} y={ty}>
                         <tspan>Day {cross.day}: 02 passes 01</tspan>
-                        <tspan class="ch-quiet" x={cx - (small ? 34 : 0)} dy="18">
+                        <tspan class="ch-quiet ch-num" x={cx - (small ? 34 : 0)} dy="18">
                           {compact(cross.winnerScore)} to {compact(cross.runnerUpScore)}
                         </tspan>
                       </text>
@@ -245,7 +246,7 @@ export function MachinesChart({ runs }: { runs: readonly BenchRun[] }) {
             </a>
           </>
         ))}{" "}
-        in Research.
+        in ERiDU Explorer.
       </p>
       <PlotData
         name="day-60-to-400"

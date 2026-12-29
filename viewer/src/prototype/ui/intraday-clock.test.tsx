@@ -74,7 +74,7 @@ describe("intraday clock: clockwise sweep", () => {
   });
 
   it("names the part of the day by quarter", () => {
-    expect([0, 0.3, 0.6, 0.9].map(phaseLabel)).toEqual(["Dawn", "Noon", "Dusk", "Night"]);
+    expect([0, 0.3, 0.6, 0.9].map(phaseLabel)).toEqual(["Dawn", "Noon", "Twilight", "Night"]);
   });
 });
 
@@ -137,8 +137,8 @@ describe("timeline lane: fine-grained scrubbing between days", () => {
       expect(timeFromSlotRatio(timeCenterPct(t, 1, 100) / 100, 1, 100)).toBeCloseTo(t, 9);
     }
     expect(timeFromSlotRatio(0, 1, 100)).toBe(1);
-    // The right edge of the lane is the last day's half slot after its centre.
-    expect(timeFromSlotRatio(1, 1, 100)).toBeCloseTo(100.5, 9);
+    // The right edge of the lane reaches the final day's complete evening (no 100.5 truncation).
+    expect(timeFromSlotRatio(1, 1, 100)).toBeCloseTo(100 + MAX_FRAC, 9);
     // A live run cannot be scrubbed past its committed frontier.
     expect(timeFromSlotRatio(1, 1, 100, 60)).toBeCloseTo(60 + MAX_FRAC, 9);
     expect(timeFromSlotRatio(Number.NaN, 1, 100)).toBe(1);

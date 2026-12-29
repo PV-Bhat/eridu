@@ -1,5 +1,5 @@
 // Extracted from prototype/index.tsx in Sprint 8 Phase 0 (pure move).
-import { GOOD_COLOR } from "../icons";
+import { GOOD_COLOR } from "../good-colors";
 import { fmtStat } from "./brand";
 import { BUILDING_ROLES, COMMODITY_HEX, ROLE_ZONE, type AfterlifeLoadResult, type AfterlifeRegime, type AfterlifeSeries, type AgentDistrictData, type BuildingRole, type PolicyRecord, type ResearchDayFrame, type RoleAggregate, type RoleZone } from "./types";
 import { resolveRecordedCastleLevel } from "./ui/monument-provenance";

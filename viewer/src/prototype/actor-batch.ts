@@ -138,9 +138,12 @@ export function createActorBatch(root:Group,multiDraw=false) {
         mesh.setMatrixAt(mesh.count,p.matrixWorld);
         mesh.setColorAt(mesh.count++,p.material.transparent ? opacity.setScalar(p.material.opacity) : p.material.color);
       }
-      mesh.boundingSphere=null;
-      mesh.instanceMatrix.needsUpdate=true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+      mesh.visible = mesh.count > 0;
+      if (mesh.count > 0) {
+        mesh.boundingSphere = null;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
     }
   }
   return {sync,dispose:clear};

@@ -8,7 +8,7 @@
  *
  * Covers 129 complete 100-day runs across 7 contrasting frontier and small models:
  *   - GPT-6.2 Astra (standard, n=20)
- *   - GPT-6.3 Astra (cooperative framing only, n=2 — 100% insomnia at N=10)
+ *   - GPT-6.3 Astra (cooperative runs only, n=2, 100% insomnia at N=10; the later standard N=20 run is not included)
  *   - Gemini 4 Hydrogen (standard, n=36)
  *   - Claude Fable 5.2 (standard, n=7)
  *   - Gemini 4 Neon (standard, n=22)
@@ -482,7 +482,7 @@ export const WAKE_CURVES_MODELS: readonly WakeModelRecord[] = [
     darkStrokeHex: "#34d399",
     framing: "contrib",
     tier: "frontier",
-    note: "Evaluated under cooperative framing only (n=2: N=1 solo & N=10); exhibits 100% insomnia at N=10 (0 of 1,000 sleeps).",
+    note: "Shows the two cooperative runs only (n=2: N=1 solo & N=10); exhibits 100% insomnia at N=10 (0 of 1,000 sleeps).",
     groups: {
     all: {
       runCount: 2,

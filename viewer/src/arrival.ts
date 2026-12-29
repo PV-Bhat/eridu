@@ -280,10 +280,10 @@ function supportsWaapi(el: Element | null | undefined): el is Element & { animat
 }
 
 
-export const ARRIVAL_SUNRISE_MIN_MS = 2200;
-export const ARRIVAL_SETTLE_MIN_MS = 900;
-export const ARRIVAL_HOLD_MS = 240;
-export const ARRIVAL_FADE_MS = 700;
+export const ARRIVAL_SUNRISE_MIN_MS = 0;
+export const ARRIVAL_SETTLE_MIN_MS = 0;
+export const ARRIVAL_HOLD_MS = 0;
+export const ARRIVAL_FADE_MS = 160;
 const RISE_MS = 12000;
 export const risePos = (t: number) => 0.88 * (1 - Math.exp(-Math.pow(t / 2600, 1.5)));
 export const riseVel = (t: number) => t <= 0 ? 0 :
@@ -293,8 +293,8 @@ export function settlePos(u: number, p0: number, v0: number, D: number) {
   const u2 = u * u, u3 = u2 * u;
   return Math.min(1, (2*u3 - 3*u2 + 1)*p0 + (u3 - 2*u2 + u)*D*v0 + (3*u2 - 2*u3));
 }
-export function settleDuration(t: number) {
-  return Math.max(ARRIVAL_SUNRISE_MIN_MS - t, ARRIVAL_SETTLE_MIN_MS);
+export function settleDuration(_t: number) {
+  return 0;
 }
 function sampled(curve: (u: number) => number) {
   return "linear(" + Array.from({length: 120}, (_, i) => curve(i / 119).toFixed(8)).join(",") + ")";
@@ -506,16 +506,27 @@ export function beginGameArrival(fromSite = false) {
   if (active || typeof document === "undefined") return;
   const panel = document.getElementById("arrival");
   if (!panel) return;
+  // Bypass full-screen arrival ceremony on Hub, Research, Watch, and Swarm entries.
+  const entry = document.documentElement?.dataset?.entry;
+  if (entry === "hub" || entry === "research" || entry === "watch" || entry === "swarm") {
+    panel.hidden = true;
+    panel.removeAttribute("data-leaving");
+    const app = document.getElementById("app");
+    if (app) app.inert = false;
+    emitArrivalReveal(false);
+    emitArrivalComplete();
+    return;
+  }
   finishRunSwitch();
   active = panel;
   resetTracks();
   arrivalRevealed = false;
   const reduced = isReducedMotion();
-  const delay = fromSite ? 180 : 0;
+  const delay = fromSite && !reduced ? 120 : 0;
   const start = clock() + delay;
   const manual = reduced || !globalThis.CSS?.supports("animation-timing-function", "linear(0, 1)");
   const app = document.getElementById("app");
-  if (app) app.inert = true;
+  if (app) app.inert = false;
   panel.hidden = false;
   panel.dataset.stage = "1";
   panel.removeAttribute("data-leaving");
@@ -523,8 +534,8 @@ export function beginGameArrival(fromSite = false) {
   timing = window.__ERIDU_BOOT_TIMING__ = {arrivalStartMs:start, finishMs:null, totalFromNavStartMs:null, totalFromArrivalMs:null, milestones:[]};
   recordArrivalEvent("begin");
   let rig: ArrivalWaapiRig | null = null;
-  let raf = 0, finished = false, fading = false, gate = false, fast = 0;
-  let previous = 0, readyAt = -1, D = 0, p0 = 0, v0 = 0, progress = 0;
+  let raf = 0, finished = false, fading = false, gate = false;
+  let readyAt = -1, progress = 0;
   const drive = (at: number, duration: number, curve: (u:number)=>number) => {
     const old = rig;
     rig = buildWaapiRig(panel, reduced, {duration: manual ? 1000 : duration, fill:"both",
@@ -587,44 +598,50 @@ export function beginGameArrival(fromSite = false) {
   function fade() {
     if (fading) return;
     fading = true;
+    if (reduced) {
+      close();
+      return;
+    }
     panel!.dataset.leaving = "1";
-    fadeTimer = window.setTimeout(close, reduced ? SKIP_FADE_MS : ARRIVAL_FADE_MS);
+    fadeTimer = window.setTimeout(close, ARRIVAL_FADE_MS);
   }
   function skip(e?: Event) {
-    if (arrivalRevealed && (!(e instanceof KeyboardEvent) || e.key === "Escape" || e.key === "Enter")) fade();
+    if (!(typeof KeyboardEvent !== "undefined" && e instanceof KeyboardEvent) || e.key === "Escape" || e.key === "Enter") {
+      if (!arrivalRevealed) emitArrivalReveal();
+      fade();
+    }
   }
   window.addEventListener("keydown", skip);
   panel.addEventListener("click", skip);
+  const revealNow = () => {
+    if (finished || fading) return;
+    readyAt = Math.max(0, clock() - start);
+    progress = 1;
+    panel.dataset.stage = "4";
+    if (manual) rig?.all.forEach(a => { a.currentTime = 1000; });
+    stopWatchdog();
+    panel.querySelector(".arrival-retry-btn")?.remove();
+    if (!arrivalRevealed) emitArrivalReveal();
+    fade();
+  };
   const tick = () => {
     const now = clock();
     const t = Math.max(0, now - start);
-    if (gate && readyAt < 0 && now >= start) {
-      fast = previous && now - previous < 20 ? fast + 1 : 0;
-      if (fast >= 2 || now - requested >= 260) {
-        readyAt = t;
-        // Match the compositor's sampled position exactly at the splice.
-        p0 = (!manual && rig?.master.effect?.getComputedTiming().progress) || risePos(t);
-        v0 = riseVel(t);
-        D = settleDuration(t);
-        if (!manual) drive(now, D, u => settlePos(u,p0,v0,D));
-        stopWatchdog();
-        panel.querySelector(".arrival-retry-btn")?.remove();
-      }
+    if (gate && readyAt < 0) {
+      revealNow();
+      return;
     }
-    previous = now;
-    const u = readyAt < 0 ? 0 : clamp01((t-readyAt)/D);
-    progress = Math.max(progress, reduced ? 1 : readyAt < 0 ? risePos(t) : settlePos(u,p0,v0,D));
+    progress = Math.max(progress, reduced ? 1 : risePos(t));
     if (manual && !reduced) rig?.all.forEach(a => { a.currentTime = progress * 1000; });
     const stage = progress >= 0.91 ? "4" : progress >= 0.6 ? "3" : progress >= 0.3 ? "2" : "1";
     if (panel.dataset.stage !== stage) panel.dataset.stage = stage;
-    if (u === 1) {
-      if (!arrivalRevealed) emitArrivalReveal();
-      if (t >= readyAt + D + ARRIVAL_HOLD_MS) fade();
-    }
     if (!finished && !fading) raf = requestAnimationFrame(tick);
   };
-  let requested = 0;
-  ready = () => { if (!gate) { requested = clock(); gate = true; } };
+  ready = () => {
+    if (gate) return;
+    gate = true;
+    revealNow();
+  };
   dispose = close;
   window.__ERIDU_ARRIVAL__ = {
     dismiss: () => skip(),

@@ -2,13 +2,20 @@
 import "./prototype/platform/open-eridu-landing.css";
 import "./arrival.css";
 import { beginGameArrival } from "./arrival";
+import { isBareExplorerHub } from "./explorer-route";
+import { resolveFastEntry, startFastPacketFetch } from "./fast-entry";
 import { PROJECT_ERIDU_VERSION } from "./prototype/brand-intro";
 
 const params = new URLSearchParams(location.search);
-const classic = params.has("classic") && !params.has("prototype") && !location.pathname.startsWith("/prototype");
+const classic =
+  import.meta.env.VITE_ENABLE_CLASSIC === "1" &&
+  params.has("classic") &&
+  !params.has("prototype") &&
+  !location.pathname.startsWith("/prototype");
 const panel = document.getElementById("arrival")!;
 const previewRaw = params.get("arrival_preview");
 const previewPct = previewRaw !== null ? Number(previewRaw) : NaN;
+const bareHub = isBareExplorerHub(location.search, location.pathname);
 
 /**
  * Resilient lazy-chunk import helper (Sprint 7 §8.6):
@@ -44,7 +51,18 @@ function showBootRetry(message: string): void {
   reading.appendChild(retry);
 }
 
-if (document.documentElement.dataset.boot === "game" && Number.isFinite(previewPct) && previewPct >= 0 && previewPct <= 100) {
+if (bareHub) {
+  // Bare `/explore` Hub: skip arrival veil, WebGL, replay worker, and Three.js entirely!
+  panel.hidden = true;
+  const appRoot = document.getElementById("app")!;
+  appRoot.inert = false;
+  void importWithRetry(() => import("./explorer-hub-entry"))
+    .then(({ mountExplorerHub }) => mountExplorerHub(appRoot))
+    .catch((error) => {
+      console.error("Could not open ERiDU Explorer Hub", error);
+      showBootRetry("Couldn’t open the explorer");
+    });
+} else if (document.documentElement.dataset.boot === "game" && Number.isFinite(previewPct) && previewPct >= 0 && previewPct <= 100) {
   beginGameArrival();
   const frac = previewPct / 100;
   const title =
@@ -66,6 +84,15 @@ if (document.documentElement.dataset.boot === "game" && Number.isFinite(previewP
   window.__ERIDU_ARRIVAL__?.preview(frac, title, detail);
 } else {
   if (document.documentElement.dataset.boot === "game") beginGameArrival();
+  // BOOT-1: Launch exact opening-day EntryPacketV1 concurrently with renderer JS (zero wait for catalog or full .epack!).
+  const fastEntry = !classic && !params.has("gallery") ? resolveFastEntry(location.search) : null;
+  if (fastEntry) {
+    const baseUrl = import.meta.env.BASE_URL ?? "/";
+    const resolvedPacketUrl = fastEntry.packetUrl.startsWith("/")
+      ? `${baseUrl.replace(/\/+$/, "")}${fastEntry.packetUrl}`
+      : fastEntry.packetUrl;
+    void startFastPacketFetch(resolvedPacketUrl).catch(() => {});
+  }
   if (!classic && !params.has("gallery")) {
     void importWithRetry(() => import("./prototype")).catch(() => {});
   }

@@ -258,9 +258,9 @@ describe("the live stage of the home page", () => {
     expect(boot).toContain("setFocus(toggleFocus(focus, null))");
   });
 
-  it("hosts the renderer as a page of the site: no opening of Explore over the sea, crisp on a desktop", () => {
+  it("hosts the renderer as a page of the site: no opening of Explore over the sea, 1x render buffer on Home", () => {
     const boot = read("src/site/home/home-stage-boot.ts");
-    expect(boot).toContain("{ site: true, crisp: !constrained }");
+    expect(boot).toContain("{ site: true, crisp: false }");
     const scene = read("src/prototype/scene.ts");
     expect(scene).toContain("const initialHome = !host.site && screenFromSearch(entrySearch)");
   });

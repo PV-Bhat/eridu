@@ -1107,14 +1107,14 @@ export function ScoresModal({
                       aria-pressed={trajDomain === "act1"}
                       onClick={() => setTrajDomain("act1")}
                     >
-                      Act I (1–{act1MaxD})
+                      Act I (1 to {act1MaxD})
                     </button>
                     <button
                       type="button"
                       aria-pressed={trajDomain === "full"}
                       onClick={() => setTrajDomain("full")}
                     >
-                      Full (1–{afterlife!.lastDay})
+                      Full (1 to {afterlife!.lastDay})
                     </button>
                   </div>
                 ) : effectiveAfterlifeLoad.status === "error" ||

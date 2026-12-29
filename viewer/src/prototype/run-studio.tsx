@@ -600,7 +600,7 @@ export function buildExperimentCliCommand(cfg: ExperimentConfig): ExperimentCliB
       "# Terminal 1 — Start live viewer exporter (streams snapshots to 3D city):",
       liveExportCommand,
       "",
-      "# Terminal 2 — Run the Project ERiDU v12 simulation:",
+      "# Terminal 2 - Run the Project ERiDU v13.0.0 simulation:",
       primaryCommand,
       "",
       "# After Act I finishes — Compute Act II Day-400 machine afterlife:",
@@ -628,12 +628,12 @@ export function buildAgentLaunchBrief(
       ? `Instant Bot Sandbox (${cfg.bot} bot, 0 API keys)`
       : cfg.mode === "llm_coop_prompt"
         ? `Cooperative Prompt Variant (${cfg.model}@${cfg.effort})`
-        : `Classic Project ERiDU v12 Benchmark (${cfg.model}@${cfg.effort})`;
+        : `Classic Project ERiDU v13.0.0 Benchmark (${cfg.model}@${cfg.effort})`;
 
   const lines: string[] = [
-    `# Project ERiDU v12 Simulation Launch Brief — \`${slug}\``,
+    `# Project ERiDU v13.0.0 Simulation Launch Brief: \`${slug}\``,
     "",
-    "Run a new Project ERiDU v12 civilization simulation and stream its live snapshots into the local 3D observatory.",
+    "Run a new Project ERiDU v13.0.0 civilization simulation and stream its live snapshots into the local 3D observatory.",
     "",
     "## Parameters",
     `- **Run ID:** \`${slug}\` (output dir: \`runs/${slug}\`)`,

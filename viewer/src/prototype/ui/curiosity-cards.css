@@ -6,17 +6,22 @@
   width: min(312px, calc(100vw - 76px));
   padding: 12px 14px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--surface, #faf6ee) 95%, transparent);
+  background-color: var(--surface-translucent, var(--surface, #faf6ee));
+  background-image: var(--atlas-grain);
   color: var(--ink, #1e1914);
-  border: 1px solid var(--hairline, rgba(30, 25, 20, 0.16));
-  box-shadow: 0 8px 24px rgba(18, 24, 38, 0.14);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  transition: left 200ms ease, border-color 180ms ease;
+  border: 1px solid var(--border-strong, var(--hairline, rgba(30, 25, 20, 0.16)));
+  box-shadow: var(--shadow-sheet, 0 8px 24px rgba(18, 24, 38, 0.14));
+  transition: left 200ms var(--ease-atlas, ease), border-color 180ms var(--ease-atlas, ease);
 }
 
 .curiosity-card.is-found {
   border-color: var(--dawn-orange, #f08a45);
+}
+
+.obs-shell:has(.ui-agents-roster:not(.is-collapsed)) .curiosity-card,
+.obs-shell:has(.ui-agents-roster:not(.is-collapsed)) .curiosity-reopen {
+  left: 288px;
+  max-width: min(312px, calc(100vw - 304px - var(--east-w, 0px)));
 }
 
 .obs-shell:has(.chr-shell[data-open="true"]) .curiosity-card,
@@ -33,11 +38,11 @@
 }
 
 .curiosity-kicker {
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
   color: var(--dawn-ink, #a34a17);
 }
 
@@ -115,9 +120,10 @@
   padding: 6px 11px;
   border-radius: 4px;
   border: 1px solid var(--hairline, rgba(30, 25, 20, 0.18));
-  background: color-mix(in srgb, var(--surface, #faf6ee) 92%, transparent);
+  background: var(--surface-translucent, var(--surface, #faf6ee));
   color: var(--ink, #1e1914);
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   cursor: pointer;
 }
@@ -179,25 +185,54 @@
   border: 1px solid rgba(30, 25, 20, 0.18);
 }
 
+/* Under the Lens / Hub / city / Curtain / Scrolls row, which ends at 100px, and centered in the space that the west
+   panel and the east sheet leave free. */
 .explore-act2-honesty {
   position: fixed;
-  top: calc(var(--nav-h, 44px) + 10px);
-  left: 50%;
+  top: calc(var(--nav-h, 44px) + 64px);
+  left: calc(50% + (var(--act2-west, 0px) - var(--east-w, 0px)) / 2);
   transform: translateX(-50%);
   z-index: 28;
-  max-width: min(560px, calc(100vw - 32px));
+  width: max-content;
+  max-width: min(560px, calc(100vw - var(--act2-west, 0px) - var(--east-w, 0px) - 32px));
+  box-sizing: border-box;
   padding: 5px 12px;
   border-radius: 4px;
   background: rgba(18, 24, 38, 0.86);
   color: #f6f0e5;
   border: 1px solid rgba(240, 138, 69, 0.42);
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   line-height: 1.35;
   text-align: center;
   pointer-events: none;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  transition: opacity 120ms ease;
+}
+
+.obs-shell:has([aria-label="Civic Proclamations"]) .explore-act2-honesty {
+  opacity: 0;
+}
+
+.obs-shell.split .explore-act2-honesty {
+  top: calc(var(--curtain-row-end, 148px) + 4px);
+}
+
+@media (min-width: 900px) {
+  .obs-shell:has(.chr-shell[data-open="true"]) .explore-act2-honesty {
+    --act2-west: 354px;
+  }
+  .obs-shell:has(.ui-agents-roster:not(.is-collapsed)) .explore-act2-honesty {
+    --act2-west: 288px;
+  }
+}
+
+/* On a phone the row wraps to a second line that ends at 150px, and the Chronicle tab holds the left edge. */
+@media (max-width: 640px) {
+  .explore-act2-honesty {
+    top: 158px;
+    max-width: calc(100vw - 112px);
+  }
 }
 
 @media (max-width: 899px) {

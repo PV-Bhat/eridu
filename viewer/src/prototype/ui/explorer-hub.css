@@ -1,0 +1,546 @@
+/* ============================================================================
+ * ERiDU Explorer Hub (`/explore` default entry when no ?run= or ?mode=)
+ * Unified with Open ERiDU Home: twilight horizon atmosphere, full-viewport coverage
+ * (zero 3D canvas bleed), real 3D preview plates, Newsreader display serif + Inter +
+ * IBM Plex Mono tabular metrics, and restrained Home-matched architectural buttons.
+ * ============================================================================ */
+
+.eh-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 38;
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior: contain;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  pointer-events: auto;
+}
+
+/* Home-matched Mediterranean twilight dusk atmosphere (dark) / sunlit travertine (light) */
+.eh-atmo {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(1200px 540px at 50% -110px, rgba(226, 174, 114, 0.19), transparent 72%),
+    radial-gradient(900px 420px at 50% 105%, rgba(214, 154, 96, 0.14), transparent 68%),
+    radial-gradient(700px 360px at 85% 12%, rgba(36, 71, 110, 0.08), transparent 70%);
+}
+.eh-overlay[data-theme="dark"] .eh-atmo {
+  background:
+    radial-gradient(1180px 520px at 50% -120px, rgba(196, 120, 74, 0.16), transparent 68%),
+    radial-gradient(960px 440px at 50% 106%, rgba(168, 102, 74, 0.14), transparent 66%),
+    radial-gradient(780px 420px at 14% 20%, rgba(72, 106, 174, 0.13), transparent 72%),
+    linear-gradient(180deg, #0b101e 0%, #0d1324 52%, #131629 100%);
+}
+
+.eh-inner {
+  position: relative;
+  z-index: 1;
+  max-width: 1120px;
+  min-height: 100%;
+  margin-inline: auto;
+  padding: calc(68px + clamp(12px, 1.8vw, 22px)) clamp(18px, 4vw, 48px) clamp(12px, 1.6vw, 20px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(14px, 1.8vw, 22px);
+  box-sizing: border-box;
+}
+
+/* Masthead: Official `ERiDU` sunburst wordmark + geometric `Explorer` lockup */
+.eh-masthead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.eh-brand-lockup {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  color: var(--ink);
+  line-height: 1;
+}
+
+.eh-brand-mark {
+  display: block;
+  height: clamp(40px, 4.6vw, 56px);
+  width: auto;
+  color: var(--ink);
+}
+
+.eh-brand-product {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: clamp(32px, 3.6vw, 46px);
+  line-height: 0.92;
+  letter-spacing: -0.02em;
+  color: color-mix(in srgb, var(--ink) 88%, transparent);
+  padding-bottom: 1px;
+}
+
+.eh-lead {
+  margin: 0;
+  max-width: 54ch;
+  font-family: var(--font-sans);
+  font-size: clamp(14.5px, 1.25vw, 16px);
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  text-wrap: balance;
+}
+
+/* Two Architectural Visual Entry Doors */
+.eh-doors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  align-items: stretch;
+}
+
+.eh-door {
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: var(--surface-sheen, none), 0 18px 42px -24px rgba(0, 0, 0, 0.45);
+  box-sizing: border-box;
+  transition: border-color 180ms var(--ease-atlas), transform 180ms var(--ease-atlas), box-shadow 180ms var(--ease-atlas);
+}
+
+.eh-overlay[data-theme="dark"] .eh-door {
+  background: rgba(18, 25, 42, 0.9);
+  border-color: rgba(244, 238, 230, 0.14);
+}
+
+.eh-door:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+  box-shadow: var(--surface-sheen, none), 0 24px 52px -24px rgba(0, 0, 0, 0.58);
+}
+
+/* Cinematic 3D visual preview header */
+.eh-door-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 146px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  background: #0d1220;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+}
+
+.eh-door-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+  transform: scale(1.01);
+  transition: transform 360ms var(--ease-atlas), filter 280ms var(--ease-atlas);
+}
+
+.eh-door-preview:hover img,
+.eh-door-preview:focus-visible img {
+  transform: scale(1.04);
+}
+
+.eh-preview-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(9, 13, 24, 0.56) 0%,
+    rgba(9, 13, 24, 0.14) 48%,
+    rgba(13, 19, 34, 0.88) 100%
+  );
+  pointer-events: none;
+}
+
+.eh-overlay[data-theme="light"] .eh-preview-scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(18, 15, 12, 0.46) 0%,
+    rgba(18, 15, 12, 0.08) 50%,
+    rgba(252, 249, 242, 0.84) 100%
+  );
+}
+
+.eh-preview-meta {
+  position: absolute;
+  inset: 12px 16px auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.eh-door-num {
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: rgba(10, 14, 25, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: #f4eee6;
+  font-variant-numeric: tabular-nums;
+}
+
+.eh-door-tag {
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: rgba(10, 14, 25, 0.64);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: rgba(244, 238, 230, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+
+.eh-door-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  padding: 15px 20px 16px;
+}
+
+.eh-door h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-serif);
+  font-size: clamp(25px, 2.4vw, 30px);
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.eh-door-copy {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--muted-foreground);
+}
+
+/* Expandable secondary quick-picks keep both primary choices above the mobile fold */
+.eh-samples {
+  margin-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+.eh-samples-toggle {
+  padding: 9px 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.eh-samples-toggle::-webkit-details-marker {
+  display: none;
+}
+.eh-samples-toggle::after {
+  content: "+";
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.eh-samples[open] .eh-samples-toggle::after {
+  content: "−";
+}
+.eh-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  flex: 1 1 auto;
+}
+
+.eh-list-lbl {
+  padding: 9px 0 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.eh-world-row,
+.eh-topic-row {
+  appearance: none;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 6px 8px;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-atlas), color 140ms var(--ease-atlas);
+}
+
+.eh-topic-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.eh-world-row:hover,
+.eh-topic-row:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.eh-world-name,
+.eh-topic-title {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eh-topic-idx {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--lapis);
+}
+
+.eh-topic-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.eh-topic-sub {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eh-world-meta {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.eh-row-arrow {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted-foreground);
+  transition: transform 140ms var(--ease-atlas), color 140ms var(--ease-atlas);
+}
+
+.eh-world-row:hover .eh-row-arrow,
+.eh-topic-row:hover .eh-row-arrow {
+  color: var(--ink);
+  transform: translateX(3px);
+}
+
+/* Home-matched architectural buttons (ivory solid + hairline translucent) */
+.eh-door-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.eh-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 20px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease-atlas), border-color 150ms var(--ease-atlas), transform 150ms var(--ease-atlas);
+}
+
+.eh-btn:active {
+  transform: translateY(1px);
+}
+
+.eh-btn--solid {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.eh-btn--solid:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--bg));
+}
+
+.eh-btn--outline {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.eh-btn--outline:hover {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  border-color: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
+/* Subtle bottom cross-links */
+.eh-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 24px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+.eh-foot a {
+  color: var(--muted-foreground);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  padding-bottom: 1px;
+  transition: color 140ms var(--ease-atlas), border-color 140ms var(--ease-atlas);
+}
+
+.eh-foot a:hover {
+  color: var(--ink);
+  border-bottom-color: var(--border-strong);
+}
+
+.eh-foot-mono {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Research Explorer shell (?mode=research) locked flush under 60px site header */
+.eh-research-shell {
+  position: fixed;
+  inset: 60px 0 0 0;
+  z-index: 36;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.eh-research-loading {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+@media (max-width: 899px) {
+  .eh-doors {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .eh-masthead {
+    gap: 6px;
+  }
+  .eh-brand-mark {
+    height: 32px;
+  }
+  .eh-brand-product {
+    font-size: 26px;
+  }
+  .eh-lead {
+    font-size: 13.5px;
+    line-height: 1.4;
+  }
+  .eh-door-preview {
+    height: 78px;
+  }
+  .eh-door-body {
+    padding: 12px 14px 12px;
+  }
+  .eh-door h2 {
+    font-size: 22px;
+    margin-bottom: 4px;
+  }
+  .eh-door-copy {
+    margin: 0 0 10px;
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  .eh-inner {
+    justify-content: flex-start;
+    padding: 68px 14px 16px;
+    gap: 12px;
+  }
+  .eh-world-row {
+    min-height: 44px;
+  }
+  .eh-topic-row {
+    min-height: 48px;
+  }
+  .eh-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eh-door,
+  .eh-door-preview img,
+  .eh-world-row,
+  .eh-topic-row,
+  .eh-row-arrow,
+  .eh-btn {
+    transition: none;
+  }
+}

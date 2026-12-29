@@ -18,7 +18,7 @@ export interface ScalePoint {
   readonly seats: number;
   readonly value: number;
   readonly runs: readonly BenchRun[];
-  /** The run whose score is nearest to the mean. The point opens it in Research. */
+  /** The run whose score is nearest to the mean. The point opens it in ERiDU Explorer. */
   readonly run: BenchRun;
   /** The runs of this point and the soloists of the model had different rules versions. */
   readonly crossRules: boolean;

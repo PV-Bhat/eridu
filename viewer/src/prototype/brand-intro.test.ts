@@ -27,6 +27,11 @@ import {
   sunTranslateYForExposure,
 } from "./brand-intro";
 
+// Vitest returns an empty string for a `.css?raw` import, so this file is read from disk. The project has no Node types.
+const { getBuiltinModule } = (globalThis as unknown as { process: { getBuiltinModule: (id: string) => unknown } }).process;
+const fs = getBuiltinModule("node:fs") as { readFileSync(file: string, encoding: "utf8"): string };
+const fontsCss = fs.readFileSync(`${(import.meta as unknown as { dirname: string }).dirname}/../../public/fonts/fonts.css`, "utf8");
+
 async function gzipByteLength(text: string): Promise<number> {
   const encoded = new TextEncoder().encode(text);
   const stream = new Blob([encoded]).stream().pipeThrough(new CompressionStream("gzip"));
@@ -225,7 +230,20 @@ describe("Sprint 6 Gates B1, B2, B8, B10, B11 — index.html & brand assets inva
     expect(indexHtmlRaw).toContain('localStorage.getItem("eridu.atlas.theme")');
     expect(indexHtmlRaw).toContain('data-theme');
 
-    expect(indexHtmlRaw).toContain('<link rel="stylesheet" href="./fonts/fonts.css">');
+    // The font faces are inline, so no stylesheet request blocks the first paint. They must be the faces of fonts.css.
+    const inlineFonts = /<style id="eridu-fonts">([\s\S]*?)<\/style>/.exec(indexHtmlRaw)?.[1] ?? "";
+    const faces = (css: string) =>
+      [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map(([, body]) => ({
+        family: /font-family:\s*"([^"]+)"/.exec(body!)?.[1],
+        weight: /font-weight:\s*([^;]+);/.exec(body!)?.[1],
+        display: /font-display:\s*([^;]+);/.exec(body!)?.[1],
+        file: /url\("[^"]*?([^"/]+\.woff2)"\)/.exec(body!)?.[1],
+      }));
+    expect(faces(inlineFonts)).toHaveLength(5);
+    expect(faces(inlineFonts)).toEqual(faces(fontsCss));
+    expect(faces(inlineFonts).every((f) => f.display === "swap")).toBe(true);
+    expect(inlineFonts.match(/url\("\.\/fonts\//g)).toHaveLength(5);
+    expect(indexHtmlRaw).not.toMatch(/<link[^>]+fonts\.css/);
     expect(indexHtmlRaw).not.toMatch(/<link[^>]+href=["']https?:.*?fonts/i);
     // The sun is one flat white shape, like the rest of the mark
     expect(indexHtmlRaw).not.toContain("sun-disc-grad");

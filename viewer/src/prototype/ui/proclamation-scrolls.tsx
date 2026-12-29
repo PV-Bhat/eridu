@@ -221,11 +221,12 @@ export function ProclamationScrolls({
               minWidth: "18px",
               height: "18px",
               padding: "0 4px",
-              borderRadius: "var(--radius-xs)",
-              background: "var(--primary)",
-              color: "var(--primary-foreground)",
+              borderRadius: "var(--radius-xs, 2px)",
+              background: "var(--primary-soft)",
+              border: "1px solid color-mix(in srgb, var(--dawn-orange) 42%, transparent)",
+              color: "var(--dawn-ink)",
               fontFamily: "var(--font-mono)",
-              fontSize: "11px",
+              fontSize: "10.5px",
               fontWeight: 600,
               fontVariantNumeric: "tabular-nums",
               display: "inline-flex",
@@ -241,18 +242,15 @@ export function ProclamationScrolls({
 
       {open && (
         <section
+          class="ps-popover"
           aria-label="Civic Proclamations"
           style={{
-            position: "absolute",
-            top: "calc(100% + 8px)",
-            left: 0,
-            zIndex: 45,
             width: "min(336px, calc(100vw - 24px))",
-            maxHeight: "min(420px, calc(100dvh - 140px))",
             overflowY: "auto",
-            borderRadius: "var(--radius-lg)",
-            border: "1px solid var(--border)",
-            background: "var(--surface)",
+            borderRadius: "var(--radius-md, 4px)",
+            border: "1px solid var(--border-strong)",
+            backgroundColor: "var(--surface)",
+            backgroundImage: "var(--atlas-grain)",
             boxShadow: "var(--shadow-popover)",
             color: "var(--ink)",
             fontFamily: "var(--font-sans)",
@@ -263,11 +261,19 @@ export function ProclamationScrolls({
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              padding: "10px 12px",
-              borderBottom: "1px solid var(--hairline, rgba(30, 25, 20, 0.12))",
+              padding: "11px 14px 10px",
+              borderBottom: "1px solid var(--hairline)",
             }}
           >
-            <strong style={{ fontFamily: "var(--font-serif, Georgia, serif)", fontSize: "16px", fontWeight: 500, color: "var(--ink, #1e1914)" }}>
+            <strong
+              style={{
+                fontFamily: "var(--font-serif, Georgia, serif)",
+                fontSize: "16px",
+                fontWeight: 500,
+                letterSpacing: "-0.01em",
+                color: "var(--ink)",
+              }}
+            >
               Civic Proclamations
             </strong>
             <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
@@ -278,10 +284,10 @@ export function ProclamationScrolls({
                   style={{
                     minHeight: "unset",
                     minWidth: "unset",
-                    padding: "2px 6px",
+                    padding: "2px 4px",
                     fontSize: "11px",
-                    fontWeight: 600,
-                    color: "var(--lapis, #24476e)",
+                    fontWeight: 500,
+                    color: "var(--muted-foreground)",
                     background: "none",
                     border: "none",
                     cursor: "pointer",
@@ -299,11 +305,11 @@ export function ProclamationScrolls({
                   minWidth: "26px",
                   padding: 0,
                   background: "none",
-                  border: "1px solid var(--hairline, rgba(30, 25, 20, 0.14))",
-                  borderRadius: "4px",
+                  border: "1px solid var(--hairline)",
+                  borderRadius: "var(--radius-xs, 2px)",
                   fontSize: "15px",
                   lineHeight: 1,
-                  color: "var(--muted-foreground, #5a5046)",
+                  color: "var(--muted-foreground)",
                   cursor: "pointer",
                 }}
               >
@@ -313,57 +319,68 @@ export function ProclamationScrolls({
           </header>
 
           {items.length === 0 ? (
-            <p style={{ margin: 0, padding: "14px 12px", fontSize: "12px", color: "var(--muted-foreground, #6b6156)" }}>
+            <p style={{ margin: 0, padding: "14px", fontSize: "12px", color: "var(--muted-foreground)" }}>
               No new proclamations have been sealed yet.
             </p>
           ) : (
-            <ul style={{ listStyle: "none", margin: 0, padding: "10px", display: "grid", gap: "8px" }}>
-              {items.map((item) => {
+            <ul style={{ listStyle: "none", margin: 0, padding: "2px 14px 8px" }}>
+              {items.map((item, idx) => {
                 const isRead = readIds.has(item.id);
                 return (
                   <li
                     key={item.id}
                     style={{
-                      padding: "10px 11px",
-                      borderRadius: "6px",
-                      border: "1px solid var(--hairline, rgba(30, 25, 20, 0.12))",
-                      borderLeft: `3px solid ${item.sealColor}`,
-                      background: isRead
-                        ? "transparent"
-                        : "color-mix(in srgb, var(--surface, #faf6ee) 80%, #ffffff)",
+                      padding: "11px 0",
+                      borderTop: idx === 0 ? "none" : "1px solid var(--hairline)",
                       display: "grid",
-                      gap: "5px",
+                      gap: "4px",
+                      opacity: isRead ? 0.68 : 1,
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "6px" }}>
-                      <strong style={{ fontFamily: "var(--font-serif, Georgia, serif)", fontSize: "14px", fontWeight: 600, color: "var(--ink, #1e1914)" }}>
+                    <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "8px" }}>
+                      <strong
+                        style={{
+                          fontFamily: "var(--font-serif, Georgia, serif)",
+                          fontSize: "14.5px",
+                          fontWeight: 500,
+                          color: "var(--ink)",
+                        }}
+                      >
                         {item.title}
                       </strong>
-                      <small style={{ fontFamily: "var(--font-mono, monospace)", fontSize: "10.5px", color: "var(--muted-foreground, #6b6156)" }}>
+                      <small
+                        style={{
+                          fontFamily: "var(--font-mono, monospace)",
+                          fontSize: "10.5px",
+                          fontVariantNumeric: "tabular-nums",
+                          color: "var(--muted-foreground)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
                         Day {item.day}
                       </small>
                     </div>
-                    <p style={{ margin: 0, fontSize: "12px", lineHeight: "1.42", color: "var(--ink, #1e1914)" }}>
+                    <p style={{ margin: 0, fontSize: "12px", lineHeight: "1.48", color: "var(--foreground-secondary)" }}>
                       {item.body}
                     </p>
-                    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "2px" }}>
+                    <div style={{ display: "flex", justifyContent: "flex-start", marginTop: "2px" }}>
                       <button
                         type="button"
                         onClick={() => handleGoToSite(item)}
                         style={{
                           minHeight: "unset",
                           minWidth: "unset",
-                          fontSize: "11px",
-                          fontWeight: 600,
-                          padding: "4px 10px",
-                          borderRadius: "var(--radius-sm)",
+                          padding: "2px 0",
+                          fontSize: "11.5px",
+                          fontWeight: 500,
+                          letterSpacing: "0.005em",
                           cursor: "pointer",
-                          border: "1px solid var(--primary)",
-                          background: "var(--primary)",
-                          color: "var(--primary-foreground)",
+                          border: "none",
+                          background: "transparent",
+                          color: "var(--dawn-ink)",
                         }}
                       >
-                        Go to the site →
+                        Inspect site →
                       </button>
                     </div>
                   </li>

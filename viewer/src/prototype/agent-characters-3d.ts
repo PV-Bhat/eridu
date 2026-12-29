@@ -1031,20 +1031,25 @@ export function createAgentCharacters3D(): AgentCharacters3DSystem {
     for (const a of actors.values()) a.root.visible = a.active;
   }
 
+  let cachedSunLight: DirectionalLight | null = null;
+
   function animate(elapsedSec: number, dt: number, paused = false) {
     if (disposed || !group.visible) return;
     if (!paused && Number.isFinite(elapsedSec)) time = elapsedSec;
     const blend = paused || dt <= 0 ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 6);
-    // The scene owns the sun and atmosphere. Read its key light once per
-    // update, without introducing a second clock or a light per pavilion.
+    // The scene owns the sun and atmosphere. Cache its key light reference instead of scanning parent.children every frame.
     let dusk = false;
     if (group.parent) {
-      for (const light of group.parent.children) {
-        if (light instanceof DirectionalLight && light.castShadow) {
-          dusk = light.intensity < 2.65;
-          break;
+      if (!cachedSunLight || cachedSunLight.parent !== group.parent || !cachedSunLight.castShadow) {
+        cachedSunLight = null;
+        for (const light of group.parent.children) {
+          if (light instanceof DirectionalLight && light.castShadow) {
+            cachedSunLight = light;
+            break;
+          }
         }
       }
+      if (cachedSunLight) dusk = cachedSunLight.intensity < 2.65;
     }
     for (const a of actors.values()) {
       if (!a.active) continue;

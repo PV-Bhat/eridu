@@ -9,6 +9,8 @@ import ogResearchSvg from "../../public/brand/og/og-research.svg?raw";
 import ogExploreSvg from "../../public/brand/og/og-explore.svg?raw";
 import ogBenchSvg from "../../public/brand/og/og-bench.svg?raw";
 import ogDataSvg from "../../public/brand/og/og-data.svg?raw";
+import ogGuideSvg from "../../public/brand/og/og-guide.svg?raw";
+import ogSwarmSvg from "../../public/brand/og/og-swarm.svg?raw";
 import logoSvg from "../../public/brand/open-eridu-logo.svg?raw";
 import registryJson from "../../public/corpus/bench-registry.json";
 import llmsTxt from "../../public/llms.txt?raw";
@@ -261,7 +263,7 @@ describe("platform-seo absolute URL resolution", () => {
     );
     expect(resolveAbsoluteUrl("javascript:alert(1)", "/")).toBe(`${DEFAULT_SITE_URL}/`);
 
-    const cards: readonly OgCardKey[] = ["home", "bench", "research", "explore", "data", "ep1"];
+    const cards: readonly OgCardKey[] = ["home", "bench", "research", "explore", "data", "ep1", "guide", "swarm"];
     for (const card of cards) {
       expect(resolveOgCardUrl("https://openeridu.org/", card)).toBe(
         `https://openeridu.org/brand/og/og-${card}.png`,
@@ -476,9 +478,10 @@ describe("platform-seo all 5 Open Eridu routes", () => {
     const bare = resolvePlatformSeoFromSearch("?screen=explore", { siteUrl: "https://openeridu.org" });
     expect(bare.route).toBe("explore");
     expect(bare.ogCard).toBe("explore");
-    expect(bare.title).toContain("199 AI Civilizations");
-    expect(bare.description).toContain("199");
-    expect(bare.description).toContain("9 frontier models");
+    expect(bare.title).toContain("294 AI Civilizations");
+    expect(bare.description).toContain("294");
+    expect(bare.description).toContain("199 frozen");
+    expect(bare.description).toContain("13 models");
     expect(bare.description).toContain("4 labs");
     expect(bare.jsonLd.mainEntity).toBeUndefined();
     assertAllMetadataUrlsAbsolute(bare, "https://openeridu.org");
@@ -709,9 +712,11 @@ describe("OG SVG brand assets validation", () => {
     { name: "og-explore.svg", svg: ogExploreSvg },
     { name: "og-bench.svg", svg: ogBenchSvg },
     { name: "og-data.svg", svg: ogDataSvg },
+    { name: "og-guide.svg", svg: ogGuideSvg },
+    { name: "og-swarm.svg", svg: ogSwarmSvg },
   ];
 
-  it("all 6 OG SVGs exist, are well-formed 1200x630 XML, fetch nothing, and put the original white logo on the golden-hour sky", () => {
+  it("all 8 OG SVGs exist, are well-formed 1200x630 XML, fetch nothing, and put the original white logo on the golden-hour sky", () => {
     for (const { name, svg } of assets) {
       expect(svg.length, `${name} should be non-empty`).toBeGreaterThan(200);
       expect(svg.trimStart().startsWith("<?xml"), `${name} should start with <?xml`).toBe(true);

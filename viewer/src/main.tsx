@@ -3,12 +3,18 @@ import type { RunEntry } from "./app";
 import { resolvePublicUrl } from "./public-url";
 import "./style.css";
 
-// Root `/` launches the flagship Project ERiDU v12 Observatory by default; `?classic=1` opens the legacy viewer.
-// Dynamically split so the classic viewer (`./app` + `./load`) ships ZERO bytes on the prototype boot path (Gate G-P2).
+// Root `/` launches the flagship Project ERiDU Observatory by default.
+// `?classic=1` (599 KayKit assets / 14.7 MB) is gated behind `VITE_ENABLE_CLASSIC=1` (off by default for production launch).
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("app")!;
+const classicEnabled = import.meta.env.VITE_ENABLE_CLASSIC === "1";
 
-if (!params.has("classic") || location.pathname.startsWith("/prototype") || params.has("prototype")) {
+if (
+  !classicEnabled ||
+  !params.has("classic") ||
+  location.pathname.startsWith("/prototype") ||
+  params.has("prototype")
+) {
   void import("./prototype").then(({ PrototypeApp }) => {
     root.replaceChildren();
     render(<PrototypeApp />, root);

@@ -19,7 +19,8 @@ export const PLATFORM_POSITIONING =
 /** What Project ERiDU is built to study. The homepage and the site metadata read it from here. */
 export const RESEARCH_FIELDS =
   "agent swarm behavior, alignment, interpretability, observability and proliferation of authority" as const;
-export const BENCHMARK_DATA_DATE = "2026-12-27" as const;
+export const BENCHMARK_AUDIT_DATE = "2026-12-27" as const;
+export const BENCHMARK_DATA_DATE = "2026-12-28" as const;
 export const GITHUB_URL = "https://github.com/PV-Bhat/Eridu" as const;
 
 export const HEADCOUNT_TOTALS = {
@@ -29,9 +30,22 @@ export const HEADCOUNT_TOTALS = {
   /** The frozen, citable snapshot. The full run list is `src/bench/registry.ts`. */
   interactiveCities: CORPUS_FACTS.totalCompleteRuns,
   /** Every completed real run in the registry, checked against `public/corpus/bench-registry.json`. */
-  registryRuns: 293,
+  registryRuns: 294,
+  registryCorpusRuns: 263,
   registryPilots: 31,
+  pilotActive40d: 28,
+  pilotActive100d: 3,
+  postFreezeAdditions: 95,
   models: 12,
+  registryModels: 13,
+  registryModelsWithCompact: 14,
+  frozenContinuations: CORPUS_FACTS.totalContinuations,
+  frozenD400Runs: 174,
+  frozenEarlyStops: 5,
+  registryContinuations: 264,
+  registryD400Runs: 239,
+  registryD160Runs: 20,
+  registryEarlyStops: 5,
   labs: 4,
   /** The shipped corpus names these four. SmolSwarm-9B is open-weight and has no lab entry. */
   labNames: ["OpenAI", "Google DeepMind", "Anthropic", "Thinking Machines"],
@@ -263,7 +277,7 @@ export const HEADCOUNT_KPIS: readonly {
     label: "Audited trajectories",
     summary: "264 frontier · 40 compact 9B",
     detail:
-      "264 frontier runs of 100 days and 40 Stage B compact 9B runs. Project ERiDU holds 199 interactive 3D cities.",
+      "264 frontier runs of 100 days and 40 Stage B compact 9B runs. The frozen corpus holds 199 interactive 3D cities (9 models), while the public registry holds 294 completed runs (13 models).",
   },
   {
     id: "models",
@@ -518,11 +532,11 @@ export function headcountFaq(siteUrl: string, version: string): HeadcountFaqEntr
     },
     {
       question: "What happens after the AI is switched off?",
-      answer: `Most cities keep growing on the rules that agents wrote. Of 179 recorded 300-day continuations with zero model calls, 136 grew near-linearly. The ${deadline.acceleratingCities} that sped up depend on an extended calendar: with the original deadline kept, none passes the strict growth test and Day 400 scores are ${Math.abs(deadline.collapsePct[0])}% to ${Math.abs(deadline.collapsePct[1])}% lower.`,
+      answer: `Most cities keep growing on the rules that agents wrote. Of 179 frozen continuations with zero model calls (174 reaching Day 400 and 5 stopping early), 136 grew near-linearly. The ${deadline.acceleratingCities} that sped up depend on an extended calendar: with the original deadline kept, none passes the strict growth test and Day 400 scores are ${Math.abs(deadline.collapsePct[0])}% to ${Math.abs(deadline.collapsePct[1])}% lower.`,
     },
     {
       question: "Where can I download the Headcount Bench data?",
-      answer: `The frozen corpus of 199 cities is at ${siteUrl}/corpus/eridu-all-runs-corpus.json. The registry of all ${HEADCOUNT_TOTALS.registryRuns} completed runs, including ${HEADCOUNT_TOTALS.registryPilots} pilot runs, is at ${siteUrl}/corpus/bench-registry.json. Machine-readable summaries are at ${siteUrl}/llms.txt and ${siteUrl}/llms-full.txt.`,
+      answer: `The frozen corpus of 199 cities (9 models) is at ${siteUrl}/corpus/eridu-all-runs-corpus.json. The public registry of all ${HEADCOUNT_TOTALS.registryRuns} completed runs (${HEADCOUNT_TOTALS.registryCorpusRuns} benchmark, ${HEADCOUNT_TOTALS.registryPilots} pilot; ${HEADCOUNT_TOTALS.registryModels} models) is at ${siteUrl}/corpus/bench-registry.json. Machine-readable summaries are at ${siteUrl}/llms.txt and ${siteUrl}/llms-full.txt.`,
     },
   ];
 }

@@ -161,6 +161,8 @@ export interface CurtainOverlayProps {
   activeRightView: InfoView;
   /** Sprint 7 (§8.2): When true, labels both curtain sides honestly as the Day 100 record. */
   act2?: boolean;
+  /** The day of Act II on the screen. Only the Score lens has a record of it. */
+  act2Day?: number | null;
   onSelectRightView: (view: InfoView) => void;
   onExit: () => void;
   /** When true, hides toolbar/controls for clean 4K cinema capture. */
@@ -218,11 +220,18 @@ export function resolveCurtainLabels(opts: {
   rightLabel: string;
   activeRightView: InfoView;
   act2?: boolean;
+  act2Day?: number | null;
 }): { left: string; right: string } {
   if (opts.act2) {
     const lensOpt = CURTAIN_LENS_OPTIONS.find((o) => o.id === opts.activeRightView);
     const lensLabel = lensOpt?.label ?? opts.rightLabel.replace(/\s*·.*$/, "").trim();
-    return formatAct2CurtainLabels(lensLabel || "Lens");
+    const record = formatAct2CurtainLabels(lensLabel || "Lens");
+    if (opts.act2Day == null) return record;
+    // Days 101 to 400 record the score only, so every other lens still shows Day 100.
+    return {
+      left: opts.leftLabel ?? record.left,
+      right: opts.activeRightView === "score" ? `${lensLabel} · Day ${opts.act2Day}` : record.right,
+    };
   }
   return {
     left: opts.leftLabel ?? "City",
@@ -239,6 +248,7 @@ export const CurtainOverlay = memo(function CurtainOverlay({
   rightLabel,
   activeRightView,
   act2 = false,
+  act2Day,
   onSelectRightView,
   onExit,
   cinemaMode = false,
@@ -467,7 +477,7 @@ export const CurtainOverlay = memo(function CurtainOverlay({
   };
 
   const showHairline = !cinemaMode || hairline;
-  const resolvedLabels = resolveCurtainLabels({ leftLabel, rightLabel, activeRightView, act2 });
+  const resolvedLabels = resolveCurtainLabels({ leftLabel, rightLabel, activeRightView, act2, act2Day });
   const displayLeftLabel = resolvedLabels.left;
   const displayRightLabel = resolvedLabels.right;
 

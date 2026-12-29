@@ -2106,9 +2106,9 @@ export async function writeReplayPack(dir:string, out:string, names:string[]) {
 function readPackageVersion(): string {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(here, "package.json"), "utf8")) as { version?: string };
-    return typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "12.3.4";
+    return typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "13.0.0";
   } catch {
-    return "12.3.4";
+    return "13.0.0";
   }
 }
 
@@ -2182,11 +2182,20 @@ export default defineConfig({
           fs.writeFileSync(path.join(outDir,"api","capabilities"),
             JSON.stringify({localRunner:false,privateMode:false,pythonAvailable:false}));
         }
-        const corpusSrc = path.resolve(repo, "docs", "eridu-v11-corpus.json");
-        if (!fs.existsSync(corpusSrc)) return;
-        const corpusDestDir = path.join(outDir, "corpus");
-        fs.mkdirSync(corpusDestDir, { recursive: true });
-        fs.copyFileSync(corpusSrc, path.join(corpusDestDir, "eridu-v11-corpus.json"));
+        // Strip test-only source SVGs from dist/ (retained in public/ for unit tests & release validator, never fetched at runtime).
+        for (const rel of [
+          "brand/og/og-bench.svg",
+          "brand/og/og-data.svg",
+          "brand/og/og-ep1.svg",
+          "brand/og/og-explore.svg",
+          "brand/og/og-guide.svg",
+          "brand/og/og-home.svg",
+          "brand/og/og-research.svg",
+          "brand/og/og-swarm.svg",
+          "glyphs/me-glyphs.svg",
+        ]) {
+          try { fs.rmSync(path.join(outDir, rel), { force: true }); } catch { /* ignore */ }
+        }
       },
     },
   ],
@@ -2211,6 +2220,13 @@ export default defineConfig({
               priority: 40,
             },
             {
+              // Pure constants/types with zero runtime imports; keep isolated so Rolldown never merges
+              // `types.ts` into a downstream UI/glyph chunk and triggers a circular TDZ init crash.
+              name: "engine-types",
+              test: /[\\/]src[\\/]prototype[\\/]types\.ts$/,
+              priority: 40,
+            },
+            {
               name: "vendor-three",
               test: /[\\/]node_modules[\\/]three[\\/](?!examples[\\/]jsm[\\/]loaders[\\/])/,
               priority: 35,
@@ -2226,9 +2242,16 @@ export default defineConfig({
               priority: 30,
             },
             {
-              name: "shared-engine",
-              test: /[\\/]src[\\/]prototype[\\/](?:trade-pipelines|score-columns|materials|living-city|run-adapter|assets[\\/]steampunk-textures)\.ts$/,
-              priority: 28,
+              name: "soundscape",
+              test: /[\\/]src[\\/]prototype[\\/](?:soundscape|ambient-city-sfx|dawn-sting)\.ts$/,
+              priority: 22,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "episode-runtime",
+              test: /[\\/]episode[\\/](?!episode-engine\.ts|episode-manifest\.ts|episode-registry\.ts)/,
+              priority: 22,
+              includeDependenciesRecursively: false,
             },
             {
               // P0-6: Isolate eager Research shell (model cards + screen wrapper) from Home/prototype.

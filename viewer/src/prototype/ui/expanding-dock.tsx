@@ -1,8 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import type { ModelLabId } from "../brand";
 import { LENS_OBSERVABILITY_PROFILES, type ObservabilityLens } from "../observability/lens-diagnostics";
 import type { InfoView } from "../types";
+import { LabIcon } from "./lab-brand";
 import type { FolioPage } from "./kit";
 import "./expanding-dock.css";
 
@@ -35,11 +37,21 @@ export interface ExpandingDockProps {
   theme?: "light" | "dark";
   lensCounts?: Partial<Record<InfoView, number | string>>;
   extraTrigger?: ComponentChildren;
+  /** Optional callback to return to the branded ERiDU Explorer Hub. */
+  onBackToHub?: () => void;
+  /** Optional prominent Model & Run selector trigger shown in the top Explore strip. */
+  activeRunControl?: {
+    labId: string;
+    modelName: string;
+    agents: number | null;
+    onClick: () => void;
+    title?: string;
+  } | null;
   hideCurtain?: boolean;
 }
 
 export const CURTAIN_SPLIT_LABEL = "Curtain";
-export const CURTAIN_SPLIT_TITLE = "Curtain Split — peel 3D city to reveal Trade & Policies underneath";
+export const CURTAIN_SPLIT_TITLE = "Curtain Split: peel 3D city to reveal Trade & Policies underneath";
 
 /** Pure helper: metadata for the top-level Curtain Split control beside Lenses. */
 export function getCurtainSplitControlMeta(splitCompare: boolean): {
@@ -285,20 +297,49 @@ function ExpandingDockImpl(props: ExpandingDockProps) {
     if (props.onOpenFolio) props.onOpenFolio();
     else onOpenCitizens();
   };
+  const runCtl = props.activeRunControl;
   return <div ref={rootRef} class="eridu-expanding-dock" data-theme={theme}>
     <div class="eed-triggers">
       <button ref={triggerRef} type="button" class="eed-trigger" aria-expanded={isOpen}
         title="Viewing lenses (B)" onClick={handleToggle}><FoldedBoardIcon/>Lens</button>
-      <button type="button" class="eed-trigger"
-        onPointerEnter={() => { props.onPrefetchCitizens?.(); onPrefetchNetworks?.(); onPrefetchFindings?.(); }}
-        title="Open the city folio — Citizens, Board, Messages, Webs, Economy & Achievements"
-        onClick={openFolio}>
-        <svg class="eed-trigger-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3.5 4.5h5a2 2 0 0 1 1.5.7A2 2 0 0 1 11.5 4.5h5v11h-5a2 2 0 0 0-1.5.7 2 2 0 0 0-1.5-.7h-5z" />
-          <path d="M10 5.2v11" />
-        </svg>
-        Folio
-      </button>
+      {props.onBackToHub && (
+        <button type="button" class="eed-trigger eed-hub-btn"
+          data-testid="explorer-hub-btn"
+          title="Return to ERiDU Explorer home (Explore World or Research Explorer)"
+          onClick={props.onBackToHub}>
+          <svg class="eed-trigger-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2.5 7.2 8 2.5l5.5 4.7V13.5h-4v-3.5h-3v3.5h-4z" />
+          </svg>
+          <span>Hub</span>
+        </button>
+      )}
+      {runCtl ? (
+        <button type="button" class="eed-trigger eed-run-btn"
+          data-testid="explorer-model-selector"
+          aria-label={`Current city: ${runCtl.modelName}${runCtl.agents != null ? `, ${runCtl.agents} agents` : ""}. Switch city or model`}
+          title={runCtl.title ?? `Switch city or model (current: ${runCtl.modelName})`}
+          onClick={runCtl.onClick}>
+          <LabIcon labId={runCtl.labId as ModelLabId} size={14} isDark={theme === "dark"} />
+          <span class="eed-run-model">{runCtl.modelName}</span>
+          {runCtl.agents != null && <span class="eed-run-meta">{runCtl.agents} agents</span>}
+          <span class="eed-run-sep" aria-hidden="true" />
+          <span class="eed-run-cta">Switch city</span>
+          <svg class="eed-run-chev" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2.5 4.5 6 8l3.5-3.5" />
+          </svg>
+        </button>
+      ) : (
+        <button type="button" class="eed-trigger"
+          onPointerEnter={() => { props.onPrefetchCitizens?.(); onPrefetchNetworks?.(); onPrefetchFindings?.(); }}
+          title="Open the city folio: Citizens, Board, Messages, Webs, Economy & Achievements"
+          onClick={openFolio}>
+          <svg class="eed-trigger-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.5 4.5h5a2 2 0 0 1 1.5.7A2 2 0 0 1 11.5 4.5h5v11h-5a2 2 0 0 0-1.5.7 2 2 0 0 0-1.5-.7h-5z" />
+            <path d="M10 5.2v11" />
+          </svg>
+          Folio
+        </button>
+      )}
       {!props.hideCurtain && (
         <button type="button" class="eed-trigger eed-curtain-trigger" aria-pressed={curtainMeta.ariaPressed}
           aria-label={curtainMeta.title} title={curtainMeta.title} onClick={onToggleSplitCompare}>
@@ -322,6 +363,20 @@ function ExpandingDockImpl(props: ExpandingDockProps) {
           <LensIcon id="custom"/><span class="eed-lens-label">Custom</span><kbd>8</kbd>
         </button>
       </div>
+      {runCtl && (
+        <div class="eed-folio-footer">
+          <button type="button" class="eed-folio-row"
+            onPointerEnter={() => { props.onPrefetchCitizens?.(); onPrefetchNetworks?.(); onPrefetchFindings?.(); }}
+            onClick={() => pickAndFold(openFolio)}>
+            <svg class="eed-key-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 4.5h5a2 2 0 0 1 1.5.7A2 2 0 0 1 11.5 4.5h5v11h-5a2 2 0 0 0-1.5.7 2 2 0 0 0-1.5-.7h-5z" />
+              <path d="M10 5.2v11" />
+            </svg>
+            <span class="eed-lens-label">City folio</span>
+            <span class="eed-lens-tag">Citizens, Webs, Economy</span>
+          </button>
+        </div>
+      )}
     </nav>}
   </div>;
 }

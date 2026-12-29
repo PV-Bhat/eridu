@@ -19,8 +19,8 @@ export type MonumentKey =
   | "wonderGrandPortus"
   | "wonderCircusMaximus";
 
-/** The best Day 100 score on record: ten GPT-6.3 Astra agents with the cooperative prompt. */
-export const TOP_RECORDED_DAY100 = { runId: "astra63-contrib-n10-01", score: 35_002_260 } as const;
+/** The best Day 100 score on record: twenty GPT-6.3 Astra agents with the standard prompt, one run. */
+export const TOP_RECORDED_DAY100 = { runId: "astra63-castle-n20-01", score: 42_979_013 } as const;
 
 export const PINNACLE_MULTIPLE = 10;
 
@@ -31,7 +31,7 @@ export interface MonumentTier {
   readonly label: string;
 }
 
-/** "5K", "2M", "350M". The pinnacle is an exact multiple, so its label is rounded. */
+/** "5K", "2M", "430M". The pinnacle is an exact multiple, so its label is rounded. */
 export function tierLabel(threshold: number): string {
   return threshold >= 1e6 ? `${Math.round(threshold / 1e6)}M` : `${Math.round(threshold / 1e3)}K`;
 }

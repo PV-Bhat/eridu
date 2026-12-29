@@ -22,7 +22,15 @@ import {
 } from "./game-cache";
 import { markBootPhase, recordWorkerFallbackUsed } from "./perf/boot-critical";
 import { hexSpiral } from "./grid";
-import { MUTED_ROOF_PALETTE } from "./materials";
+import { MUTED_ROOF_PALETTE } from "./roof-palette";
+import {
+  clearFastPacketFetchCache,
+  getFastPacketFetch,
+  lookupOpeningPacket,
+  resolveFastEntry,
+  startFastPacketFetch,
+} from "../fast-entry";
+export { resolveFastEntry };
 import {
   ARCHITECTURAL_STYLES,
   ARCHITECTURAL_STYLE_BY_ID,
@@ -658,10 +666,12 @@ export interface RunLoadProgressEvent {
 
 export type RunLoadProgressCallback = (event: RunLoadProgressEvent) => void;
 
+export type { AgentChatMessage, ResearchDayFrame };
+
 /**
- * A packed run, read one day at a time. The day worker decodes an `.epack` once and hands each day over as its own JSON
- * bytes, transferred and not copied, so the page parses only the days that it shows. Without a worker the page parses the
- * whole pack and serves the same days from it. Either way every frame and every message of the pack is kept as it is.
+ * A packed run, read one day at a time. The day worker decodes an `.epack` once, keeps it in worker RAM, and hands
+ * each requested day over on demand (starting with the initial day immediately, zero 100-frame re-serialization stall!).
+ * Without a worker the page parses the whole pack and serves the same days from it.
  */
 export interface PackedRunIndex {
   readonly manifest: Manifest;
@@ -670,10 +680,14 @@ export interface PackedRunIndex {
   readonly days: readonly number[];
   /** The score of the last frame of the pack. */
   readonly lastScore: number | undefined;
-  /** The frame of `days[i]`, exactly as the pack holds it. */
+  /** The frame of `days[i]`, synchronously when already in page memory. */
   frameAt(i: number): ResearchDayFrame;
-  /** Every message up to and including `day`, in the order of the pack, sorted by day. */
+  /** Every message up to and including `day`, synchronously when already in page memory. */
   messagesThrough(day: number): AgentChatMessage[];
+  /** Async day fetch backed by worker-resident pack cache (instant for initial day and cached days). */
+  loadDayAt?(i: number): Promise<{ frame: ResearchDayFrame; messages: AgentChatMessage[] }>;
+  /** True iff `day`'s frame is actually resident in page memory (not merely listed in `days`). */
+  hasLoadedDay?(day: number): boolean;
 }
 
 /** What the day worker returns for a pack: the small parts as they are, and each day and message day as JSON bytes. */
@@ -775,9 +789,53 @@ export function eagerPackedIndex(bundle: PackedRunBundleV1): PackedRunIndex {
 
 const packedRunUrlBySource = new Map<string, string>();
 const packedBundleCache = new Map<string, Promise<PackedRunIndex>>();
+const fullArchiveBundleCache = new Map<string, Promise<PackedRunIndex>>();
 /** Packs whose index is in memory, so a day of theirs reads at once. */
 const packedIndexReady = new Map<string, PackedRunIndex>();
 const packedProgressListeners = new Map<string, Set<RunLoadProgressCallback>>();
+
+/** Complete single-day entry packet baked by `scripts/bake-opening-packets.mjs` (`111x` smaller than flagship `.epack`). */
+export interface EntryPacketV1 {
+  v: 1;
+  sourceId: string;
+  packUrl?: string;
+  packHash: string;
+  manifest: Manifest;
+  summary: DaySummary[];
+  days: number[];
+  lastScore: number | null;
+  initialSlot: number;
+  initialFrame: ResearchDayFrame;
+  initialMessages: AgentChatMessage[];
+  continuation: unknown | null;
+}
+
+async function fetchEntryPacket(sourceId: string, packetUrl: string, runName: string): Promise<EntryPacketV1> {
+  const resolvedUrl = resolvePublicUrl(packetUrl);
+  const shared = getFastPacketFetch(resolvedUrl) ?? startFastPacketFetch(resolvedUrl);
+  const packet = (await shared) as EntryPacketV1;
+  if (
+    !packet ||
+    packet.v !== 1 ||
+    packet.sourceId !== sourceId ||
+    !Array.isArray(packet.days) ||
+    !packet.initialFrame
+  ) {
+    throw new Error("Malformed EntryPacketV1");
+  }
+  const cleanName = runName.trim();
+  if (packet.continuation != null) {
+    liveRunsWithoutAfterlife.delete(cleanName);
+    if (!afterlifeRawCache.has(cleanName)) {
+      afterlifeRawCache.set(cleanName, Promise.resolve({ status: "ok", raw: packet.continuation }));
+    }
+  } else if (packet.continuation === null && !afterlifeRawCache.has(cleanName)) {
+    // Cache explicitly null continuations as missing so no-continuation packets never trigger /afterlife/ probes.
+    liveRunsWithoutAfterlife.add(cleanName);
+    afterlifeRawCache.set(cleanName, Promise.resolve({ status: "missing" }));
+  }
+  return packet;
+}
 
 function emitPackedProgress(sourceId: string, event: RunLoadProgressEvent): void {
   const listeners = packedProgressListeners.get(sourceId);
@@ -867,44 +925,89 @@ async function readResponseWithProgress(
   return combined;
 }
 
-function loadPackedRunBundle(
+function workerBackedPackedIndex(
+  ref: PackedWorkerRefResult,
   sourceId: string,
-  onProgress?: RunLoadProgressCallback,
-): Promise<PackedRunIndex> {
-  if (onProgress) {
-    let set = packedProgressListeners.get(sourceId);
-    if (!set) {
-      set = new Set();
-      packedProgressListeners.set(sourceId, set);
-    }
-    set.add(onProgress);
-  }
-  const cleanupListener = () => {
-    if (!onProgress) return;
-    const set = packedProgressListeners.get(sourceId);
-    if (!set) return;
-    set.delete(onProgress);
-    if (set.size === 0) packedProgressListeners.delete(sourceId);
+  packUrl: string,
+  publicBase: string,
+  channel: NonNullable<ReturnType<typeof getDefaultDayWorkerChannel>>,
+): PackedRunIndex {
+  const frames: (ResearchDayFrame | undefined)[] = new Array(ref.days.length);
+  const messagesBySlot: (AgentChatMessage[] | undefined)[] = new Array(ref.days.length);
+  const inFlight = new Map<number, Promise<{ frame: ResearchDayFrame; messages: AgentChatMessage[] }>>();
+  frames[ref.initialSlot] = ref.initialFrame;
+  messagesBySlot[ref.initialSlot] = ref.initialMessages;
+
+  const loadDayAt = async (i: number): Promise<{ frame: ResearchDayFrame; messages: AgentChatMessage[] }> => {
+    const cachedFrame = frames[i];
+    const cachedMessages = messagesBySlot[i];
+    if (cachedFrame && cachedMessages) return { frame: cachedFrame, messages: cachedMessages };
+    const existing = inFlight.get(i);
+    if (existing) return existing;
+    const p = (async () => {
+      const out = await channel.submit({ kind: "getPackedFrame", source: sourceId, slot: i });
+      if (out && "kind" in out && out.kind === "packedFrame") {
+        frames[i] = out.frame;
+        messagesBySlot[i] = out.messages;
+        return { frame: out.frame, messages: out.messages };
+      }
+      // Worker evicted or restarted: re-decode at the requested day cleanly.
+      const reOut = await channel.submit({
+        kind: "decodePacked",
+        source: sourceId,
+        packUrl,
+        publicBase,
+        initialDay: ref.days[i],
+      });
+      if (reOut && "kind" in reOut && reOut.kind === "packedWorkerRef") {
+        frames[reOut.initialSlot] = reOut.initialFrame;
+        messagesBySlot[reOut.initialSlot] = reOut.initialMessages;
+        return { frame: reOut.initialFrame, messages: reOut.initialMessages };
+      }
+      throw new RunLoadError(sourceId, ref.days[i] ?? 0, `Worker failed to serve packed slot ${i}`);
+    })();
+    inFlight.set(i, p);
+    p.finally(() => {
+      if (inFlight.get(i) === p) inFlight.delete(i);
+    });
+    return p;
   };
-  const existing = packedBundleCache.get(sourceId);
-  if (existing) {
-    return existing.finally(cleanupListener);
-  }
+
+  return {
+    manifest: ref.manifest,
+    summary: ref.summary,
+    days: ref.days,
+    lastScore: ref.lastScore ?? undefined,
+    frameAt(i) {
+      const f = frames[i];
+      if (!f) throw new Error(`Packed day slot ${i} not yet fetched from worker`);
+      return f;
+    },
+    messagesThrough(day) {
+      const idx = ref.days.indexOf(day);
+      if (idx >= 0 && messagesBySlot[idx]) return messagesBySlot[idx]!;
+      return ref.initialMessages.filter((m) => m.day <= day);
+    },
+    loadDayAt,
+  };
+}
+
+function loadFullPackedArchive(sourceId: string, initialDay?: number): Promise<PackedRunIndex> {
+  const existing = fullArchiveBundleCache.get(sourceId);
+  if (existing) return existing;
   const packUrl = packedRunUrlBySource.get(sourceId);
-  if (!packUrl) {
-    cleanupListener();
-    return Promise.reject(new RunLoadError(sourceId, 0, `No pack registered for ${sourceId}`));
-  }
+  if (!packUrl) return Promise.reject(new RunLoadError(sourceId, 0, `No pack registered for ${sourceId}`));
   const p = (async (): Promise<PackedRunIndex> => {
-    // Fetch, decompress and parse the pack off the main thread. The worker keeps the parsed pack to itself and sends
-    // each day as bytes: posting the parsed pack would make the page rebuild every frame of it in one long task.
     const channel = getDefaultDayWorkerChannel();
     if (channel && typeof document !== "undefined") {
       const publicBase = new URL(resolvePublicUrl("/"), document.baseURI).href;
       const workerOut = await channel.submit(
-        { kind: "decodePacked", source: sourceId, packUrl, publicBase },
+        { kind: "decodePacked", source: sourceId, packUrl, publicBase, initialDay },
         (ev) => emitPackedProgress(sourceId, ev),
       );
+      if (workerOut && "kind" in workerOut && workerOut.kind === "packedWorkerRef" && workerOut.days.length > 0) {
+        return workerBackedPackedIndex(workerOut, sourceId, packUrl, publicBase, channel);
+      }
       if (workerOut && "kind" in workerOut && workerOut.kind === "packedSlices" && workerOut.slices.days.length > 0) {
         return lazyPackedIndex(workerOut.slices);
       }
@@ -926,6 +1029,143 @@ function loadPackedRunBundle(
   })();
   p.then(
     (index) => {
+      if (fullArchiveBundleCache.get(sourceId) === p) packedIndexReady.set(sourceId, index);
+    },
+    () => {
+      if (fullArchiveBundleCache.get(sourceId) === p) fullArchiveBundleCache.delete(sourceId);
+    },
+  );
+  fullArchiveBundleCache.set(sourceId, p);
+  return p;
+}
+
+function entryBackedPackedIndex(packet: EntryPacketV1, sourceId: string, runName: string): PackedRunIndex {
+  const days = packet.days;
+  const residentBySlot = new Map<number, { frame: ResearchDayFrame; messages: AgentChatMessage[] }>();
+  const residentDaySet = new Set<number>([packet.initialFrame.day]);
+  const inFlightSlot = new Map<number, Promise<{ frame: ResearchDayFrame; messages: AgentChatMessage[] }>>();
+  residentBySlot.set(packet.initialSlot, { frame: packet.initialFrame, messages: packet.initialMessages });
+
+  const loadDayAt = async (slot: number): Promise<{ frame: ResearchDayFrame; messages: AgentChatMessage[] }> => {
+    const cached = residentBySlot.get(slot);
+    if (cached) return cached;
+    const pending = inFlightSlot.get(slot);
+    if (pending) return pending;
+    const targetDay = days[slot];
+    const p = (async () => {
+      // BOOT-2: Check for another exact-day EntryPacketV1 (e.g. Research switching Astra D45 <-> D13 <-> D100)
+      // before falling back to downloading the full `.epack` archive!
+      if (targetDay !== undefined) {
+        const extraDef = lookupOpeningPacket(sourceId, targetDay);
+        if (extraDef) {
+          try {
+            const extra = await fetchEntryPacket(sourceId, extraDef.packetUrl, runName);
+            const loaded = { frame: extra.initialFrame, messages: extra.initialMessages };
+            residentBySlot.set(slot, loaded);
+            residentDaySet.add(extra.initialFrame.day);
+            return loaded;
+          } catch {
+            // Fall through cleanly to full `.epack` archive.
+          }
+        }
+      }
+      const archive = await loadFullPackedArchive(sourceId, targetDay);
+      const loaded = archive.loadDayAt
+        ? await archive.loadDayAt(slot)
+        : { frame: archive.frameAt(slot), messages: archive.messagesThrough(archive.frameAt(slot).day) };
+      residentBySlot.set(slot, loaded);
+      residentDaySet.add(loaded.frame.day);
+      return loaded;
+    })();
+    inFlightSlot.set(slot, p);
+    p.finally(() => {
+      if (inFlightSlot.get(slot) === p) inFlightSlot.delete(slot);
+    });
+    return p;
+  };
+  return {
+    manifest: packet.manifest,
+    summary: Array.isArray(packet.summary) ? packet.summary : [],
+    days,
+    lastScore: packet.lastScore ?? undefined,
+    frameAt(i) {
+      const hit = residentBySlot.get(i);
+      if (!hit) throw new Error(`Day slot ${i} requires deferred packet or archive load`);
+      return hit.frame;
+    },
+    messagesThrough(day) {
+      const slot = days.indexOf(day);
+      const hit = slot >= 0 ? residentBySlot.get(slot) : undefined;
+      if (hit) return hit.messages;
+      return packet.initialMessages.filter((m) => m.day <= day);
+    },
+    loadDayAt,
+    hasLoadedDay: (day) => residentDaySet.has(Math.round(day)),
+  };
+}
+
+function loadPackedRunBundle(
+  sourceId: string,
+  onProgress?: RunLoadProgressCallback,
+  initialDay?: number,
+): Promise<PackedRunIndex> {
+  if (onProgress) {
+    let set = packedProgressListeners.get(sourceId);
+    if (!set) {
+      set = new Set();
+      packedProgressListeners.set(sourceId, set);
+    }
+    set.add(onProgress);
+  }
+  const cleanupListener = () => {
+    if (!onProgress) return;
+    const set = packedProgressListeners.get(sourceId);
+    if (!set) return;
+    set.delete(onProgress);
+    if (set.size === 0) packedProgressListeners.delete(sourceId);
+  };
+  const existing = packedBundleCache.get(sourceId);
+  if (existing) {
+    return existing.finally(cleanupListener);
+  }
+  const packUrl = packedRunUrlBySource.get(sourceId);
+  const runName = /^runs\/([^/]+)\/export$/.exec(sourceId)?.[1] ?? sourceId;
+  const entryDef =
+    initialDay !== undefined && initialDay > 0
+      ? lookupOpeningPacket(sourceId, initialDay)
+      : lookupOpeningPacket(sourceId, 100);
+  if (!packUrl && !entryDef) {
+    cleanupListener();
+    return Promise.reject(new RunLoadError(sourceId, 0, `No pack registered for ${sourceId}`));
+  }
+  if (entryDef) {
+    if (!packUrl) registerPackedRunUrl(sourceId, entryDef.packUrl);
+    const p = (async (): Promise<PackedRunIndex> => {
+      try {
+        emitPackedProgress(sourceId, { phase: "download", loadedBytes: 0, totalBytes: null, fraction: 0.1 });
+        const packet = await fetchEntryPacket(sourceId, entryDef.packetUrl, runName);
+        emitPackedProgress(sourceId, { phase: "hydrate", loadedBytes: 1, totalBytes: 1, fraction: 1 });
+        return entryBackedPackedIndex(packet, sourceId, runName);
+      } catch {
+        // Fallback seamlessly to full `.epack` archive if opening packet is missing or corrupt.
+        return loadFullPackedArchive(sourceId, initialDay);
+      }
+    })();
+    p.then(
+      (index) => {
+        if (packedBundleCache.get(sourceId) === p) packedIndexReady.set(sourceId, index);
+      },
+      () => {
+        if (packedBundleCache.get(sourceId) === p) packedBundleCache.delete(sourceId);
+      },
+    );
+    packedBundleCache.set(sourceId, p);
+    return p.finally(cleanupListener);
+  }
+
+  const p = loadFullPackedArchive(sourceId, initialDay);
+  p.then(
+    (index) => {
       if (packedBundleCache.get(sourceId) === p) packedIndexReady.set(sourceId, index);
     },
     () => {
@@ -937,20 +1177,31 @@ function loadPackedRunBundle(
 }
 
 /** The frame of one day of a pack that is in memory, with the parts that the page adds. Each day is built once. */
-function hydratePackedDay(
+async function hydratePackedDay(
   resolvedId: string,
   index: PackedRunIndex,
   i: number,
   afterlifeRes: AfterlifeLoadResult,
-): ResearchDayFrame {
-  const raw = index.frameAt(i);
+): Promise<ResearchDayFrame> {
+  const dayNum = index.days[i];
+  if (dayNum !== undefined) {
+    const quickCached = dayFrameCache.get(`${resolvedId}|${dayNum}`);
+    if (quickCached) return quickCached;
+  }
+  const loaded = index.loadDayAt
+    ? await index.loadDayAt(i)
+    : (() => {
+        const frame = index.frameAt(i);
+        return { frame, messages: index.messagesThrough(frame.day) };
+      })();
+  const raw = loaded.frame;
   const key = `${resolvedId}|${raw.day}`;
   const cached = dayFrameCache.get(key);
   if (cached) return cached;
   const hydrated: ResearchDayFrame = {
     ...raw,
     labLogo: raw.labLogo ? resolvePublicUrl(raw.labLogo) : raw.labLogo,
-    messages: index.messagesThrough(raw.day),
+    messages: loaded.messages,
     eventsUnavailable: false,
     eventsLoadError: null,
     afterlifeResult: afterlifeRes,
@@ -1081,14 +1332,17 @@ setPackedRunLoader(async (base: string) => {
   const slotOfDay = new Map<number, number>();
   index.days.forEach((d, i) => slotOfDay.set(d, i));
   const count = index.days.length;
-  run.snapshot = (day: number) => {
+  run.snapshot = async (day: number) => {
     const slot = slotOfDay.get(day) ?? (count > 0 ? Math.max(0, Math.min(count - 1, day - 1)) : -1);
-    if (slot < 0) return Promise.reject(new Error(`Missing packed day ${day}`));
-    return Promise.resolve(synthesizeSnapshotFromFrame(index.frameAt(slot)));
+    if (slot < 0) throw new Error(`Missing packed day ${day}`);
+    const frame = index.loadDayAt ? (await index.loadDayAt(slot)).frame : index.frameAt(slot);
+    return synthesizeSnapshotFromFrame(frame);
   };
-  run.dayEvents = (day: number) => {
+  run.dayEvents = async (day: number) => {
     const slot = slotOfDay.get(day);
-    return Promise.resolve(slot === undefined ? [] : synthesizeEventsFromFrame(index.frameAt(slot)));
+    if (slot === undefined) return [];
+    const frame = index.loadDayAt ? (await index.loadDayAt(slot)).frame : index.frameAt(slot);
+    return synthesizeEventsFromFrame(frame);
   };
   return run;
 });
@@ -1098,7 +1352,9 @@ export function resetRunListCache(): void {
   cachedRunsPromise = null;
   packedRunUrlBySource.clear();
   packedBundleCache.clear();
+  fullArchiveBundleCache.clear();
   packedIndexReady.clear();
+  clearFastPacketFetchCache();
 }
 
 /** True iff this run entry was hydrated from the tracked corpus JSON (no local 3D `runs/<id>/` folder present). */
@@ -1224,7 +1480,7 @@ export function hydrateCommunityCities(
 async function fetchCommunityRegistryQuietly(): Promise<RunOption[]> {
   if (typeof fetch !== "function") return [];
   try {
-    const res = await fetch(resolvePublicUrl("/cities/registry.json"), { cache: "no-store" });
+    const res = await fetch(resolvePublicUrl("/cities/registry.json"), { cache: "default" });
     if (!res.ok) return [];
     const doc = (await res.json()) as { cities?: readonly CommunityRegistryEntry[] } | readonly CommunityRegistryEntry[];
     return hydrateCommunityCities(doc);
@@ -1383,9 +1639,14 @@ async function fetchPublicRunsIndexQuietly(): Promise<RawRunEntry[]> {
     if (!res.ok) return [];
     const rows = (await res.json()) as unknown;
     if (!Array.isArray(rows)) return [];
-    return (rows as RawRunEntry[]).filter(
+    const valid = (rows as RawRunEntry[]).filter(
       (r) => Boolean(r?.base && r?.name && typeof r.pack === "string" && r.pack.trim()),
     );
+    // Register every published pack immediately (7 KB file!) so deep links never stall on `/runs.json` + corpus!
+    for (const r of valid) {
+      if (!hasPackedRun(r.base)) registerPackedRunUrl(r.base, r.pack!.trim());
+    }
+    return valid;
   } catch {
     return [];
   }
@@ -1414,15 +1675,13 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
     throw new RunLoadError("runs.json", 0, "Fetch API is unavailable; cannot load /runs.json");
   }
   const communityPromise = fetchCommunityRegistryQuietly();
-  // Fetch the tracked corpus in parallel with /runs.json on cold boot to avoid an extra serial round trip.
-  const corpusPromise = !liveRefresh ? fetchCorpusDocQuietly() : Promise.resolve(null);
-  const indexPromise = fetchPublicRunsIndexQuietly();
+  // Defer redundant /runs/index.json and heavy 779 KB corpus fetch until /runs.json actually lacks them!
   let res: Response | null;
   try {
     const endpoint = liveRefresh ? `/runs.json?live=1&_t=${Date.now()}` : "/runs.json";
     res = await fetch(resolvePublicUrl(endpoint), { cache: "no-store" });
   } catch (err) {
-    const [community, index] = await Promise.all([communityPromise, indexPromise]);
+    const [community, index] = await Promise.all([communityPromise, fetchPublicRunsIndexQuietly()]);
     if (index.length === 0) {
       if (community.length > 0) {
         return [...community, ...SYNTHETIC_RUNS];
@@ -1449,6 +1708,10 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
       throw new RunLoadError("runs.json", 0, "Invalid /runs.json payload (expected array)");
     }
   }
+  // Skip redundant `/runs/index.json` ONLY when `/runs.json` already ships post-freeze `runs/packs/` entries (merged preview/prod catalog).
+  const needsPublicIndex =
+    list.length === 0 || !list.some((r) => typeof r?.pack === "string" && r.pack.trim().replace(/^\/+/, "").startsWith("runs/packs/"));
+  const indexPromise = needsPublicIndex ? fetchPublicRunsIndexQuietly() : Promise.resolve([] as RawRunEntry[]);
   list = mergePublicRunsIndex(list, await indexPromise);
   const community = await communityPromise;
   const real: RunOption[] = [];
@@ -1560,12 +1823,12 @@ async function fetchRunsCatalogUncached(liveRefresh = false): Promise<RunOption[
   const seenIds = new Set(real.map((r) => r.id));
   const seenNames = new Set(real.map((r) => r.name));
   const uniqueCommunity = community.filter((c) => !seenIds.has(c.id));
-  // Always hydrate & merge tracked research corpus (preferring expanded 199-run corpus, falling back to pinned 98-run v11 corpus).
-  // Also pre-seeds all verified Act II continuation series into memory cache -> zero `/afterlife/*.json` 404s on static hosting!
+  // Only hydrate the 779 KB frozen corpus supplement immediately when `/runs.json` is empty/incomplete (<150 runs),
+  // avoiding a 779 KB redundant transfer on cold Explorer boot when the full merged catalog is already present.
   let missingCorpus: RunOption[] = [];
-  const shouldFetchCorpus = !liveRefresh && (real.length === 0 || real.some((r) => Boolean(r.packUrl)) || real.length < 150);
+  const shouldFetchCorpus = !liveRefresh && real.length < 150;
   if (shouldFetchCorpus) {
-    const corpusDoc = await corpusPromise;
+    const corpusDoc = await fetchCorpusDocQuietly();
     if (corpusDoc) {
       const hydrated = hydrateCorpusRuns(corpusDoc);
       if (hydrated.length > 0) {
@@ -1602,6 +1865,7 @@ export async function refreshRunsCatalog(): Promise<RunOption[]> {
 export function resolveAutoRunId(runs: readonly RunOption[]): string {
   const playableReal = (r: RunOption) => r.kind === "real" && !isCorpusOnlyRun(r);
   const preferred = [
+    (r: RunOption) => playableReal(r) && r.name === "astra63-castle-n20-01",
     (r: RunOption) => playableReal(r) && r.name === "astra-castle-n20-01",
     (r: RunOption) => playableReal(r) && r.name === "sol-castle-n20-01",
     (r: RunOption) => playableReal(r) && !r.isCommunityCity && r.name.includes("n20") && r.days >= 10,
@@ -3981,8 +4245,11 @@ function isAbortError(err: unknown): boolean {
 export function isResearchDayCached(sourceId: string, day: number): boolean {
   if (sourceId === "synthetic:n100" || sourceId === "synthetic:n37") return true;
   const d = Math.round(day);
-  // A day of a pack in memory is a parse away, never a download.
-  return dayFrameCache.has(`${sourceId}|${d}`) || Boolean(packedIndexReady.get(sourceId)?.days.includes(d));
+  if (dayFrameCache.has(`${sourceId}|${d}`)) return true;
+  const ready = packedIndexReady.get(sourceId);
+  if (!ready) return false;
+  // Entry-backed packs list all 100 days in metadata, so check actual frame residency!
+  return ready.hasLoadedDay ? ready.hasLoadedDay(d) : ready.days.includes(d);
 }
 
 export async function loadDayEventsFast(
@@ -4004,8 +4271,9 @@ export async function loadDayEventsFast(
       // L1 Server Disk Cache fast path: fetches pre-filtered ~80 KB JSON instead of streaming 54 MB raw JSONL!
       // Falls back transparently to `/data/.../day-XXX.jsonl` on 404/non-2xx so fault-injection tests keep 100% parity.
       try {
+        const cacheMode: RequestCache = resolvedId.endsWith("/live") ? "no-store" : "default";
         const cacheUrl = resolvePublicUrl(`/cache/events/${resolvedId}/day-${String(day).padStart(3, "0")}.json`,publicBase);
-        const cRes = await fetch(cacheUrl, signal ? { cache: "no-store", signal } : { cache: "no-store" });
+        const cRes = await fetch(cacheUrl, signal ? { cache: cacheMode, signal } : { cache: cacheMode });
         if (signal?.aborted) throw makeAbortError();
         if (cRes.ok) {
           const payload = (await cRes.json()) as { events?: ObserverEvent[] };
@@ -4021,8 +4289,9 @@ export async function loadDayEventsFast(
         // Fall back seamlessly to raw `/data/` endpoint below
       }
       try {
+        const cacheMode: RequestCache = resolvedId.endsWith("/live") ? "no-store" : "default";
         const url = resolvePublicUrl(`/data/${resolvedId}/observer/events/day-${String(day).padStart(3, "0")}.jsonl`,publicBase);
-        const res = await fetch(url, signal ? { cache: "no-store", signal } : { cache: "no-store" });
+        const res = await fetch(url, signal ? { cache: cacheMode, signal } : { cache: cacheMode });
         if (signal?.aborted) throw makeAbortError();
         if (res.ok) {
           // Non-blocking chunked stream reader: yields every ~4 MB so 54 MB Day 98 JSONL NEVER stalls the main thread!
@@ -4234,10 +4503,8 @@ export function loadRunAfterlifeResult(
       const catMeta = catalogAfterlifeMetaByName.get(clean);
       if (
         catMeta &&
-        (catMeta.packed_continuation === false ||
-          catMeta.afterlifeLastDay == null ||
-          catMeta.afterlifeRegime === "none" ||
-          catMeta.hasAfterlife === false)
+        (catMeta.afterlifeLastDay == null || catMeta.afterlifeRegime === "none") &&
+        catMeta.packed_continuation === false
       ) {
         return { status: "missing" };
       }
@@ -4247,7 +4514,7 @@ export function loadRunAfterlifeResult(
       : resolvePublicUrl(`/afterlife/${encodeURIComponent(clean)}.json`);
     let res: Response;
     try {
-      res = await fetch(url, { cache: "no-store" });
+      res = await fetch(url, { cache: "default" });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err ?? "network error");
       return { status: "error", error: `Failed to fetch continuation: ${msg}` };
@@ -4388,7 +4655,7 @@ const communityBundleCache = new Map<string, Promise<CommunityBundleMeta>>();
 
 async function fetchJsonOptional<T>(url: string, signal?: AbortSignal): Promise<T | null> {
   try {
-    const res = await fetch(url, { cache: "no-store", signal });
+    const res = await fetch(url, { cache: "default", signal });
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch (err) {
@@ -4612,7 +4879,7 @@ async function loadCommunityDayInternal(
   ): Promise<{ events: ObserverEvent[]; unavailable: boolean; error: string | null }> => {
     const pad = String(targetDay).padStart(3, "0");
     try {
-      const r = await fetch(`${base}/events/day-${pad}.jsonl`, { cache: "no-store", signal });
+      const r = await fetch(`${base}/events/day-${pad}.jsonl`, { cache: "default", signal });
       if (r.status === 404) return { events: [], unavailable: false, error: null };
       if (!r.ok) return { events: [], unavailable: true, error: `HTTP ${r.status} loading events` };
       const txt = await r.text();
@@ -4811,8 +5078,14 @@ export interface PackedDecodeRequest {
   source: string;
   packUrl: string;
   publicBase: string;
+  initialDay?: number;
 }
-export type DayWorkerRequest = DayRequest | PackedDecodeRequest;
+export interface PackedGetFrameRequest {
+  kind: "getPackedFrame";
+  source: string;
+  slot: number;
+}
+export type DayWorkerRequest = DayRequest | PackedDecodeRequest | PackedGetFrameRequest;
 export interface DayWorkerResult {
   frame: ResearchDayFrame;
   snapshotScore: number | null;
@@ -4821,7 +5094,28 @@ export interface PackedWorkerResult {
   kind: "packedSlices";
   slices: PackedSlices;
 }
-export type DayWorkerResponse = ResearchDayFrame | DayWorkerResult | PackedWorkerResult;
+export interface PackedWorkerRefResult {
+  kind: "packedWorkerRef";
+  manifest: Manifest;
+  summary: DaySummary[];
+  days: number[];
+  lastScore: number | null;
+  initialSlot: number;
+  initialFrame: ResearchDayFrame;
+  initialMessages: AgentChatMessage[];
+}
+export interface PackedFrameWorkerResult {
+  kind: "packedFrame";
+  slot: number;
+  frame: ResearchDayFrame;
+  messages: AgentChatMessage[];
+}
+export type DayWorkerResponse =
+  | ResearchDayFrame
+  | DayWorkerResult
+  | PackedWorkerResult
+  | PackedWorkerRefResult
+  | PackedFrameWorkerResult;
 export type DayReader = (request: DayRequest) => Promise<ResearchDayFrame | DayWorkerResult | null>;
 type InternalDayReader = (
   request: DayRequest,
@@ -4904,27 +5198,32 @@ let prewarmStarted = false;
 
 /**
  * Packs that Explore can open before its catalog arrives: the run that it opens by default (`resolveAutoRunId`) and the
- * runs that Home and Research link to. Each path is the `packPath` of `public/corpus/bench-registry.json`, and
+ * runs that Home, Research and the Explorer Hub link to. Each path is the `packPath` of `public/corpus/bench-registry.json`, and
  * `fast-start.test.ts` fails when one drifts. A wrong or missing path costs nothing: the catalog registers the pack again.
  */
 export const FAST_START_PACKS: Readonly<Record<string, string>> = {
   "astra-castle-n20-01": "/packs/astra-castle-n20-01.epack",
   "astra-castle-n20-02": "/packs/astra-castle-n20-02.epack",
+  "astra63-castle-n20-01": "/runs/packs/astra63-castle-n20-01.epack",
   "sol-castle-n20-01": "/packs/sol-castle-n20-01.epack",
   "opus56-castle-n20-01": "/runs/packs/opus56-castle-n20-01.epack",
+  "helium-castle-n20-01": "/runs/packs/helium-castle-n20-01.epack",
   "gov-opus56-c2-s1": "/runs/packs/gov-opus56-c2-s1.epack",
   "gov-sonnet56-c3-s1": "/runs/packs/gov-sonnet56-c3-s1.epack",
 };
 /** The run that Explore opens without `?run=`, while the catalog has not said otherwise. */
-const FAST_START_DEFAULT = "astra-castle-n20-01";
+const FAST_START_DEFAULT = "astra63-castle-n20-01";
 
 /** Starts the download of a known pack at once, in parallel with the catalog. */
-function fastStartPack(runName: string): void {
+function fastStartPack(runName: string, requestedDay?: number): void {
   const packUrl = FAST_START_PACKS[runName];
   if (!packUrl) return;
   const sourceId = `runs/${runName}/export`;
   if (!hasPackedRun(sourceId)) registerPackedRunUrl(sourceId, packUrl);
-  void loadPackedRunBundle(sourceId).catch(() => {});
+  // Eligible exact-day EntryPacketV1 runs fetch ONLY ~17-250 KB gz instead of the full `.epack`!
+  const entry = (requestedDay && requestedDay > 0 ? lookupOpeningPacket(runName, requestedDay) : null) ?? lookupOpeningPacket(runName, 100);
+  const day = requestedDay && requestedDay > 0 ? requestedDay : entry?.day;
+  void loadPackedRunBundle(sourceId, undefined, day).catch(() => {});
 }
 
 export function prewarmInitialRunFromSearch(search?: string): void {
@@ -4932,6 +5231,15 @@ export function prewarmInitialRunFromSearch(search?: string): void {
   prewarmStarted = true;
   try {
     const rawSearch = search ?? window.location.search ?? "";
+    const fast = resolveFastEntry(rawSearch);
+    if (fast) {
+      const runName = /^runs\/([^/]+)\/export$/.exec(fast.sourceId)?.[1] ?? "";
+      const packUrl = FAST_START_PACKS[runName];
+      if (packUrl && !hasPackedRun(fast.sourceId)) registerPackedRunUrl(fast.sourceId, packUrl);
+      // Fire the ~151 KB opening packet immediately; NEVER block or eagerly pull the 17 MB `.epack`!
+      void loadPackedRunBundle(fast.sourceId, undefined, fast.day).catch(() => {});
+      return;
+    }
     const params = new URLSearchParams(rawSearch);
     const runParam = (params.get("run") || params.get("city") || "").trim();
     const dayRaw = Number(params.get("day") ?? 0);
@@ -4939,9 +5247,8 @@ export function prewarmInitialRunFromSearch(search?: string): void {
 
     // Kick off run catalog discovery immediately in parallel
     const runsPromise = listAvailableRuns().catch(() => [] as RunOption[]);
-    // The pack of the city that opens goes on the wire at the same moment, not after the catalog.
     const named = /^runs\/([^/]+)\/export$/.exec(runParam)?.[1] ?? runParam;
-    fastStartPack(!named || named === "auto" ? FAST_START_DEFAULT : named);
+    fastStartPack(!named || named === "auto" ? FAST_START_DEFAULT : named, requestedDay || undefined);
 
     if (runParam && runParam !== "auto" && !runParam.startsWith("synthetic:")) {
       if (runParam.startsWith("cities/") || /^openeridu-[a-z0-9-]+$/i.test(runParam)) {
@@ -5002,14 +5309,19 @@ async function loadResearchDayInternal(
 
   let runs: RunOption[] = [];
   let resolvedId = sourceId;
+  // Normalize known fast-start bare run names immediately so deep links NEVER block on `/runs.json` + corpus!
+  const fastName = /^runs\/([^/]+)\/export$/.exec(resolvedId)?.[1] ?? resolvedId;
+  const fastPackUrl = FAST_START_PACKS[fastName];
+  if (fastPackUrl) {
+    resolvedId = `runs/${fastName}/export`;
+    if (!hasPackedRun(resolvedId)) registerPackedRunUrl(resolvedId, fastPackUrl);
+  }
   if (sourceId === "auto") {
     runs = await listAvailableRuns();
     resolvedId = resolveAutoRunId(runs);
-  } else if (cachedRunsPromise || !hasPackedRun(sourceId)) {
-    // A pack that is already known downloads while the catalog arrives, not after it.
-    if (hasPackedRun(sourceId)) void loadPackedRunBundle(sourceId, onProgress).catch(() => {});
-    // A deep link (`/explore?run=<id>&day=<d>`) must see the catalog, which registers every `.epack`, before it falls
-    // back to the observer files of a local export.
+  } else if (!hasPackedRun(resolvedId)) {
+    // A deep link (`/explore?run=<id>&day=<d>`) whose pack is not yet registered must see the catalog before
+    // falling back to the observer files of a local export.
     runs = await (cachedRunsPromise ?? listAvailableRuns()).catch(() => [] as RunOption[]);
     const matched = runs.find(
       (r) => r.id === resolvedId || r.name === resolvedId || r.communitySlug === resolvedId || r.id === `cities/${resolvedId}`,
@@ -5027,10 +5339,10 @@ async function loadResearchDayInternal(
     return loadCommunityDayInternal(resolvedId, requestedDay, autoPrefetchNeighbors, signal);
   }
 
-  // Static `.epack` path: one gzipped fetch, decoded in the worker. Each day is parsed and hydrated the first time it is
-  // asked for, so the first picture never waits for the other ninety-nine days of the run.
+  // Static `.epack` path: streaming zero-copy gunzip + worker-resident cache so Day 100 returns immediately
+  // without 100-frame re-serialization or waiting for the other ninety-nine days of the run.
   if (hasPackedRun(resolvedId)) {
-    const index = await loadPackedRunBundle(resolvedId, onProgress);
+    const index = await loadPackedRunBundle(resolvedId, onProgress, requestedDay > 0 ? requestedDay : undefined);
     if (signal?.aborted) throw makeAbortError();
     const count = index.days.length;
     const maxDay = Math.max(1, index.manifest.committed_days || index.manifest.days || count);
@@ -5051,7 +5363,7 @@ async function loadResearchDayInternal(
     });
     const exact = index.days.indexOf(day);
     const slot = exact >= 0 ? exact : Math.max(0, Math.min(count - 1, day - 1));
-    const frame = hydratePackedDay(resolvedId, index, slot, afterlifeRes);
+    const frame = await hydratePackedDay(resolvedId, index, slot, afterlifeRes);
     markBootPhase("dayFrameResolved");
     return frame;
   }

@@ -4,10 +4,10 @@
 
 Project ERiDU separates shareable simulation telemetry from local model prompts and replies:
 
-- **`runs/<run>/export/observer/`** — public allowlisted game events, daily snapshots, manifest, and summary metrics.
-- **`runs/<run>/export/private/`** — raw prompts, model replies, and private scratchpad notes.
+- **`runs/<run>/export/observer/`**: public allowlisted game events, daily snapshots, manifest, and summary metrics.
+- **`runs/<run>/export/private/`**: raw prompts, model replies, and private scratchpad notes.
 
-The Observatory dev server enforces an explicit allowlist via `viewer/data-guard.js` (tested in `viewer/test/guard.test.js`):
+The ERiDU Explorer dev server enforces an explicit allowlist via `viewer/data-guard.js` (tested in `viewer/test/guard.test.js`):
 - Only files inside `observer/` are served by default.
 - `private/` folders are **denied by default** and served only when explicitly opted in locally via `ERIDU_PRIVATE=1`.
 - Raw SQLite journals (`run.sqlite`) and arbitrary filesystem paths are always denied.

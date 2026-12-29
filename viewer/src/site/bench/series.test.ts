@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import corpusJson from "../../../public/corpus/eridu-all-runs-corpus.json";
 import landing from "../../../public/corpus/landing-series.json";
 import registryJson from "../../../public/corpus/bench-registry.json";
 import { matchedRuns, soloEquivalents, type BenchLensSlice, type BenchRegistry } from "../../bench/registry";
 import { TWIN_CITIES } from "../../prototype/platform/headcount-bench-data";
+import { researchHref } from "./chart-kit";
 import { MODELS, SHAPES } from "./models";
 import {
   TEAM_SIZES, axis, compact, longestQuiet, parityByDay, scalingSeries, spread, tickLabel, toCsv, unbroken, valueAt,
@@ -160,6 +161,20 @@ describe("axes and labels", () => {
     expect(plotData).toMatch(/toCsv\(head, rows\(\)\)/);
     const charts = ["./scaling-chart.tsx", "./days-chart.tsx", "./handover-chart.tsx", "./machines-chart.tsx"];
     for (const file of charts) expect(source[file], file).toContain("<PlotData");
+  });
+
+  it("opens a plotted run in ERiDU Explorer with its run, day and lens, and keeps the findings link on Research", () => {
+    vi.stubGlobal("location", { pathname: "/bench" });
+    const run = runs.find((r) => r.id === "astra-castle-n20-02")!;
+    expect(researchHref(run)).toBe("/explore?run=astra-castle-n20-02&day=100&lens=score");
+    expect(researchHref(run, "policies", 40)).toBe("/explore?run=astra-castle-n20-02&day=40&lens=policies");
+    vi.stubGlobal("location", { pathname: "/base/bench.html" });
+    expect(researchHref(run)).toMatch(/^\/base\/explore\?run=/);
+    vi.unstubAllGlobals();
+    for (const [file, code] of Object.entries(source)) {
+      if (!file.endsWith(".test.ts")) expect(code, file).not.toMatch(/in Research\b/);
+    }
+    expect(source["./index.tsx"]).toContain('<a href={screenHref("research")}>Read the findings</a>');
   });
 
   it("uses no long dashes in the page", () => {

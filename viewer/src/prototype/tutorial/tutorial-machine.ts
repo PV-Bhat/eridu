@@ -133,7 +133,7 @@ export const TOUR_BEATS: readonly TourBeat[] = [
     fx: {
       preset: "scaling_bars",
     },
-    statPill: "199 recorded cities · 9 frontier AI models · 4 labs",
+    statPill: "294 public replays (199 frozen) · 13 registry models · 4 labs",
   },
   {
     step: 6,

@@ -7,7 +7,7 @@ export default defineConfig({
     compatibilityDate: "2026-12-21",
     workersDev: true,
     assets: {
-      notFoundHandling: "single-page-application",
+      notFoundHandling: "404-page",
     },
     domains: ["openeridu.com", "www.openeridu.com"],
     observability: {

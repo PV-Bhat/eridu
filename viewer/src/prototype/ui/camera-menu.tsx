@@ -133,7 +133,7 @@ export function CameraMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        title="Camera director — Auto-camera, 8 signature views (I/H), follow modes & milestones"
+        title="Camera director: Auto-camera, 8 signature views (I/H), follow modes & milestones"
       >
         <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" class="etd-cam-ico">
           <rect x="2" y="4.2" width="8.6" height="7.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35" />

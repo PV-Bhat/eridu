@@ -622,7 +622,7 @@
           "atSec": 4,
           "holdSec": 34,
           "label": "Four-day zero-wake streak",
-          "value": "Days 92–95 · 0 wakes · 2,165 buildings placed (449 + 428 + 542 + 746)",
+          "value": "Days 92 to 95 · 0 wakes · 2,165 buildings placed (449 + 428 + 542 + 746)",
           "source": {
             "kind": "event",
             "day": 95,

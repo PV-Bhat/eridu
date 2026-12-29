@@ -33,6 +33,7 @@ export function makeDistantCourier(){
   const g = m.build();
   const count = g.getAttribute("position").count;
   g.setAttribute("limb", new BufferAttribute(new Float32Array(count), 1));
+  g.setAttribute("limbPivot", new BufferAttribute(new Float32Array(count * 2), 2));
   return g;
 }
 

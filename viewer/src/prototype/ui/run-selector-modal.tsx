@@ -1691,7 +1691,7 @@ function RunBadges({ row, isActive }: { row: FunnelRow; isActive: boolean }) {
         <span
           class="rf-badge is-corpus"
           data-corpus-badge="true"
-          title="Benchmark metrics hydrated from tracked docs/eridu-v11-corpus.json (download local runs/ for 3D replay)"
+          title="Benchmark metrics hydrated from public/corpus/eridu-all-runs-corpus.json (download local runs/ for 3D replay)"
         >
           Corpus
         </span>

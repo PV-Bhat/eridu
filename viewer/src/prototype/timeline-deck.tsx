@@ -15,6 +15,7 @@ import type { ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fmtStat } from "./brand";
+import { PROJECT_ERIDU_VERSION } from "./brand-intro";
 import { agentName } from "../names";
 import { getAgentColorIdentity } from "./agent-palette";
 import { formatAct2TradeNotice } from "./corpus-facts";
@@ -405,20 +406,27 @@ export function slotCenterPct(day: number, startDay: number, endDay: number): nu
 }
 
 /**
- * Continuous time on the lane: whole days sit on their slot centres (and day ticks), and the fraction runs on towards
- * the next centre. The last day's evening fills the half slot after its centre.
+ * Continuous time on the lane: whole days sit on their slot centres (and day ticks), and the final day's complete
+ * evening `[endDay, endDay + MAX_FRAC]` fills the remaining half-slot cleanly so the right edge reaches `endDay.999`.
  */
 export function timeCenterPct(time: number, startDay: number, endDay: number): number {
   const n = Math.max(1, endDay - startDay + 1);
   const t = clamp(Number.isFinite(time) ? time : startDay, startDay, endDay + MAX_FRAC);
-  return clamp(((t - startDay + 0.5) / n) * 100, 0, 100);
+  if (t <= endDay) return clamp(((t - startDay + 0.5) / n) * 100, 0, 100);
+  const tailFrac = (t - endDay) / MAX_FRAC;
+  return clamp(((endDay - startDay + 0.5 + tailFrac * 0.5) / n) * 100, 0, 100);
 }
 
 /** Inverse of `timeCenterPct`: pointer ratio `[0, 1]` → continuous time in `[startDay, maxDay + MAX_FRAC]`. */
 export function timeFromSlotRatio(ratio: number, startDay: number, endDay: number, maxDay = endDay): number {
   const n = Math.max(1, endDay - startDay + 1);
   const r = clamp(Number.isFinite(ratio) ? ratio : 0, 0, 1);
-  return clamp(startDay + r * n - 0.5, startDay, Math.min(endDay, maxDay) + MAX_FRAC);
+  const limit = Math.min(endDay, maxDay);
+  const endRatio = (endDay - startDay + 0.5) / n;
+  const raw = r <= endRatio
+    ? startDay + r * n - 0.5
+    : endDay + ((r - endRatio) / Math.max(1e-9, 0.5 / n)) * MAX_FRAC;
+  return clamp(raw, startDay, limit + MAX_FRAC);
 }
 
 /** Inverse of `slotCenterPct`: pointer ratio `[0, 1]` → day in `[startDay, endDay]`. */
@@ -841,11 +849,13 @@ function DeckLane(props: DeckLaneProps) {
   } = props;
   const continuous = valueFrac !== undefined;
   const elRef = useRef<HTMLDivElement | null>(null);
+  const headRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
   const rectRef = useRef<{ left: number; width: number } | null>(null);
+  const pendingXRef = useRef<number | null>(null);
+  const dragRafRef = useRef<number | null>(null);
   const lastDayRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number | null>(null);
-  const [dragTime, setDragTime] = useState<number | null>(null);
   const onScrubRef = useRef(onScrub);
   onScrubRef.current = onScrub;
   const onScrubTimeRef = useRef(props.onScrubTime);
@@ -859,17 +869,39 @@ function DeckLane(props: DeckLaneProps) {
 
   const n = Math.max(1, endDay - startDay + 1);
   const shownDay = dragDay ?? value;
-  const headTime = dragTime ?? (value != null ? value + (valueFrac ?? 0) : null);
+  const headTime = lastTimeRef.current ?? (value != null ? value + (valueFrac ?? 0) : null);
   const headPct = continuous
     ? (headTime != null ? timeCenterPct(headTime, startDay, endDay) : null)
     : (shownDay != null ? slotCenterPct(shownDay, startDay, endDay) : null);
+
+  const paintHeadDom = useCallback((pct: number) => {
+    const h = headRef.current;
+    if (!h) return;
+    h.style.left = `${pct.toFixed(3)}%`;
+    h.classList.toggle("near-start", pct < 10);
+    h.classList.toggle("near-end", pct > 84);
+  }, []);
 
   useEffect(() => {
     if (!draggingRef.current) setHover(null);
   }, [value, resetKey]);
 
   useEffect(() => {
+    const el = elRef.current;
+    const ro = el && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => {
+          if (draggingRef.current && elRef.current) {
+            const r = elRef.current.getBoundingClientRect();
+            rectRef.current = { left: r.left, width: Math.max(1, r.width) };
+          } else {
+            rectRef.current = null;
+          }
+        })
+      : null;
+    if (ro && el) ro.observe(el);
     const clear = () => {
+      if (dragRafRef.current !== null) { cancelAnimationFrame(dragRafRef.current); dragRafRef.current = null; }
+      pendingXRef.current = null;
       if (draggingRef.current) {
         draggingRef.current = false;
         onScrubbingChangeRef.current?.(false);
@@ -878,13 +910,14 @@ function DeckLane(props: DeckLaneProps) {
       lastDayRef.current = null;
       lastTimeRef.current = null;
       setDragDay(null);
-      setDragTime(null);
       onDragDayChangeRef.current?.(null);
       setHover(null);
     };
     window.addEventListener("blur", clear);
     return () => {
+      ro?.disconnect();
       window.removeEventListener("blur", clear);
+      if (dragRafRef.current !== null) { cancelAnimationFrame(dragRafRef.current); dragRafRef.current = null; }
       if (draggingRef.current) {
         draggingRef.current = false;
         onScrubbingChangeRef.current?.(false);
@@ -917,8 +950,36 @@ function DeckLane(props: DeckLaneProps) {
     return dayFromSlotRatio((clientX - rect.left) / Math.max(1, rect.width), startDay, endDay);
   }, [value, startDay, endDay]);
 
+  const applyDragSample = useCallback((clientX: number, phase: "down" | "move") => {
+    const t = timeAt(clientX);
+    const d = t != null ? Math.floor(t) : dayAt(clientX);
+    if (t != null) {
+      paintHeadDom(timeCenterPct(t, startDay, endDay));
+      if (t !== lastTimeRef.current || phase === "down") {
+        lastTimeRef.current = t;
+        onScrubTimeRef.current?.(t, phase);
+      }
+    } else {
+      paintHeadDom(slotCenterPct(d, startDay, endDay));
+    }
+    if (d !== lastDayRef.current || phase === "down") {
+      lastDayRef.current = d;
+      setDragDay(d);
+      onDragDayChangeRef.current?.(d);
+      setHover({ day: d });
+      onScrubRef.current(d, phase);
+    }
+  }, [timeAt, dayAt, paintHeadDom, startDay, endDay]);
+
   const endDrag = useCallback((el?: HTMLElement | null, pointerId?: number) => {
     if (!draggingRef.current) return;
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+    const finalX = pendingXRef.current;
+    pendingXRef.current = null;
+    if (finalX !== null) applyDragSample(finalX, "move");
     draggingRef.current = false;
     rectRef.current = null;
     const last = lastDayRef.current;
@@ -929,13 +990,12 @@ function DeckLane(props: DeckLaneProps) {
       try { el.releasePointerCapture(pointerId); } catch { /* ignore */ }
     }
     setDragDay(null);
-    setDragTime(null);
     onDragDayChangeRef.current?.(null);
     setHover(null);
     if (lastTime != null) onScrubTimeRef.current?.(lastTime, "up");
     if (last != null) onScrubRef.current(last, "up");
     onScrubbingChangeRef.current?.(false);
-  }, []);
+  }, [applyDragSample]);
 
   const curveGeom = useMemo(() => {
     const W = 1000, H = 100, TOP = 34, BOT = 96;
@@ -1011,41 +1071,28 @@ function DeckLane(props: DeckLaneProps) {
           draggingRef.current = true;
           onScrubbingChangeRef.current?.(true);
           e.currentTarget.setPointerCapture(e.pointerId);
-          const t = timeAt(e.clientX);
-          const d = t != null ? Math.floor(t) : dayAt(e.clientX);
-          lastDayRef.current = d;
-          setDragDay(d);
-          onDragDayChangeRef.current?.(d);
-          setHover({ day: d });
-          if (t != null) {
-            lastTimeRef.current = t;
-            setDragTime(t);
-            onScrubTimeRef.current?.(t, "down");
-          }
-          onScrubRef.current(d, "down");
+          pendingXRef.current = null;
+          applyDragSample(e.clientX, "down");
         }}
         onPointerMove={(e) => {
           if (disabled) return;
           if (draggingRef.current && (e.buttons & 1) === 0) { endDrag(e.currentTarget, e.pointerId); return; }
-          if (!draggingRef.current && (e.target as Element | null)?.closest?.(".etd-diamond")) return;
-          const dragT = draggingRef.current ? timeAt(e.clientX) : null;
-          const hd = dragT != null ? Math.floor(dragT) : draggingRef.current ? dayAt(e.clientX) : hoverDayAt(e.clientX);
-          if (!hover || hover.day !== hd || hover.milestone) setHover({ day: hd });
           if (draggingRef.current) {
-            const t = dragT;
-            if (t != null && t !== lastTimeRef.current) {
-              lastTimeRef.current = t;
-              setDragTime(t);
-              onScrubTimeRef.current?.(t, "move");
+            pendingXRef.current = e.clientX;
+            if (dragRafRef.current === null) {
+              dragRafRef.current = requestAnimationFrame(() => {
+                dragRafRef.current = null;
+                if (!draggingRef.current || pendingXRef.current === null) return;
+                const x = pendingXRef.current;
+                pendingXRef.current = null;
+                applyDragSample(x, "move");
+              });
             }
-            const d = t != null ? Math.floor(t) : dayAt(e.clientX);
-            if (d !== lastDayRef.current) {
-              lastDayRef.current = d;
-              setDragDay(d);
-              onDragDayChangeRef.current?.(d);
-              onScrubRef.current(d, "move");
-            }
+            return;
           }
+          if ((e.target as Element | null)?.closest?.(".etd-diamond")) return;
+          const hd = hoverDayAt(e.clientX);
+          if (!hover || hover.day !== hd || hover.milestone) setHover({ day: hd });
         }}
         onPointerUp={(e) => endDrag(e.currentTarget, e.pointerId)}
         onPointerCancel={() => endDrag()}
@@ -1167,14 +1214,11 @@ function DeckLane(props: DeckLaneProps) {
         )}
 
         {headPct != null && !message && (
-          <div class={`etd-head${headPct < 10 ? " near-start" : headPct > 84 ? " near-end" : ""}`} style={`left:${headPct.toFixed(3)}%`}>
+          <div ref={headRef} class={`etd-head${headPct < 10 ? " near-start" : headPct > 84 ? " near-end" : ""}`} style={`left:${headPct.toFixed(3)}%`}>
             <span class="etd-head-line" aria-hidden="true" />
             <span class="etd-head-grip" aria-hidden="true">
               <i /><i />
             </span>
-            {shownDay != null && (
-              <span class="etd-head-day" aria-hidden="true">Day {shownDay}</span>
-            )}
           </div>
         )}
       </div>
@@ -1453,7 +1497,7 @@ export function buildProductionChartSvg(opts: {
   parts.push(
     `<line x1="${px}" y1="408" x2="${px + pw}" y2="408" stroke="${border}" stroke-width="1"/>`,
     `<text x="${px}" y="430" fill="${ink}" font-family="${font}" font-size="11.5" font-weight="650">${escSvg(`Run: ${opts.runName}${agentPart} · Day ${opts.currentDay ?? opts.endDay}/${opts.endDay}`)}</text>`,
-    `<text x="${px + pw}" y="430" text-anchor="end" fill="${muted}" font-family="${font}" font-size="11" font-weight="650">${escSvg("Project ERiDU v12 · Open Eridu Observatory")}</text>`,
+    `<text x="${px + pw}" y="430" text-anchor="end" fill="${muted}" font-family="${font}" font-size="11" font-weight="650">${escSvg(`Project ERiDU ${PROJECT_ERIDU_VERSION} · Open ERiDU Observatory`)}</text>`,
     `</svg>`,
   );
   return parts.join("\n");
@@ -1693,7 +1737,7 @@ function ProductionStage(props: ProductionStageProps) {
     if (tab === "sectors") return null;
     if (act === "act2") {
       if (continuation.kind === "loading") return <span class="etd-stage-msg">Loading recorded machine continuation…</span>;
-      if (continuation.kind === "missing") return <span class="etd-stage-msg bad">Continuation missing (404) — no Act II production recorded for this run.</span>;
+      if (continuation.kind === "missing") return <span class="etd-stage-msg bad">Continuation missing (404): no Act II production recorded for this run.</span>;
       if (continuation.kind === "error") {
         return (
           <span class="etd-stage-msg bad">
@@ -1705,7 +1749,7 @@ function ProductionStage(props: ProductionStageProps) {
       if (continuation.kind === "invalid") {
         return (
           <span class="etd-stage-msg bad">
-            Validation failed · {continuation.reason} — scores withheld.
+            Validation failed · {continuation.reason}: scores withheld.
             {onRetry && <button type="button" class="etd-mini-btn" onClick={onRetry}>Reload</button>}
           </span>
         );
@@ -1714,7 +1758,7 @@ function ProductionStage(props: ProductionStageProps) {
       if (tab === "activity") {
         return (
           <span class="etd-stage-msg">
-            Agents removed at D{totalDays} — 0 LLM calls. The D{totalDays} building layout is held constant while {frame ? <b>{fmtStat(frame.totalPolicies)} compiled policies</b> : "compiled policies"} keep compounding wealth (switch to Score view to see vertical wealth spires grow).
+            Agents removed at D{totalDays}: 0 LLM calls. The D{totalDays} building layout is held constant while {frame ? <b>{fmtStat(frame.totalPolicies)} compiled policies</b> : "compiled policies"} keep compounding wealth (switch to Score view to see vertical wealth spires grow).
           </span>
         );
       }
@@ -1803,7 +1847,7 @@ function ProductionStage(props: ProductionStageProps) {
     <section
       id={id}
       class={`etd-stage ${act}`}
-      aria-label={`Economic production bar graph — ${act === "act1" ? "Act I, Agents Playing" : "Act II, Only Policies and Signals Remain"}`}
+      aria-label={`Economic production bar graph: ${act === "act1" ? "Act I, Agents Playing" : "Act II, Only Policies and Signals Remain"}`}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}
     >
       <header class="etd-stage-head">
@@ -1969,12 +2013,12 @@ function ProductionStage(props: ProductionStageProps) {
             {focusBar && (
               <div class="etd-readout-bar" style={plotStyle} aria-live="polite">
                 <span class="etd-rb-tag">
-                  {focusIsHover ? "Preview" : "Selected"} · {focusBar.bucketed ? `D${focusBar.startDay}–D${focusBar.endDay}` : `Day ${focusBar.day}`}
+                  {focusIsHover ? "Preview" : "Selected"} · {focusBar.bucketed ? `D${focusBar.startDay} to D${focusBar.endDay}` : `Day ${focusBar.day}`}
                 </span>
                 <span class="etd-rb-hero">
                   <small>
                     {focusBar.bucketed && tab === "delta"
-                      ? `Avg Δ/day (D${focusBar.startDay}–D${focusBar.endDay})`
+                      ? `Avg Δ/day (D${focusBar.startDay} to D${focusBar.endDay})`
                       : focusBar.bucketed && tab === "score" && exactFocusDay != null
                         ? `Day ${exactFocusDay} Score`
                         : metricName}
@@ -2001,7 +2045,7 @@ function ProductionStage(props: ProductionStageProps) {
                 )}
                 {tab !== "delta" && (
                   <span class="etd-rb-item">
-                    <small>{focusBar.bucketed ? `Avg Δ/day (D${focusBar.startDay}–D${focusBar.endDay})` : "Δ/day"}</small>
+                    <small>{focusBar.bucketed ? `Avg Δ/day (D${focusBar.startDay} to D${focusBar.endDay})` : "Δ/day"}</small>
                     <b class={focusBar.delta < 0 ? "neg" : "pos"}>{signed(focusBar.delta)}</b>
                   </span>
                 )}
@@ -2036,7 +2080,7 @@ function ProductionStage(props: ProductionStageProps) {
                       }
                       return `${r.shortLabel} ${tab === "delta" ? signed(rVal) : fmtStat(rVal)}`;
                     }
-                    return compact ? `${r.shortLabel} —` : `${r.shortLabel}: no D${fDay} data`;
+                    return compact ? `${r.shortLabel} --` : `${r.shortLabel}: no D${fDay} data`;
                   };
 
                   if (isMultiLabMode) {
@@ -2254,7 +2298,7 @@ function ProductionStage(props: ProductionStageProps) {
                 const hPt = act === "act2" ? (act2PointByDay.get(hoverDay) ?? act2PointByDay.get(b.day) ?? null) : null;
                 return (
                   <div class="etd-bar-tip" style={`left:${clamp(pct, 8, 92).toFixed(2)}%`} role="tooltip">
-                    <em>{b.bucketed ? `Day ${hoverDay} (${b.startDay}–${b.endDay})` : `Day ${b.day}`}</em>
+                    <em>{b.bucketed ? `Day ${hoverDay} (${b.startDay} to ${b.endDay})` : `Day ${b.day}`}</em>
                     <b>{tab === "delta" ? signed(v) : (b.bucketed && tab === "score" && hPt ? fmtStat(hPt.score) : Number.isFinite(v) ? fmtStat(v) : "—")}</b>
                     <span>
                       {b.bucketed && tab === "delta"
@@ -2584,15 +2628,23 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
   const clampedDay = clamp(Math.round(currentDay), 1, safeCommitted);
   const inAct2 = afterlifeDay != null && afterlifeDay > safeTotal;
   const hasLiveHorizon = Boolean(isLiveRun && !inAct2 && liveHorizon > safeCommitted);
-  const hasAct2 = continuation.kind !== "none";
+  const hasAct2 = continuation.kind === "ok" && continuation.series.points.length > 0;
   const seriesLast = continuation.kind === "ok" ? continuation.series.lastDay : null;
   const maxAfterDay = Math.max(safeTotal + 1, seriesLast ?? afterlifeLastDay ?? protocolTargetDay);
   const act2Start = safeTotal + 1;
   const act2Blocked = continuation.kind === "missing" || continuation.kind === "error" || continuation.kind === "invalid";
   const era = deckEraLabel(inAct2);
+  const [requestedDay, setRequestedDay] = useState<number | null>(null);
   const lastAct2DayRef = useRef<number | null>(null);
   if (inAct2) lastAct2DayRef.current = afterlifeDay;
-  useEffect(() => { lastAct2DayRef.current = null; }, [sourceId]);
+  useEffect(() => {
+    lastAct2DayRef.current = null;
+    setRequestedDay(null);
+  }, [sourceId]);
+  useEffect(() => {
+    const committed = inAct2 ? afterlifeDay : clampedDay;
+    if (requestedDay !== null && committed === requestedDay) setRequestedDay(null);
+  }, [inAct2, afterlifeDay, clampedDay, requestedDay]);
 
   /* Measure lane box so the pop-out bars align day-for-day with the lane */
   useLayoutEffect(() => {
@@ -2636,6 +2688,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
   const flushAct1 = useCallback((day: number) => {
     clearTimer();
     pendingDayRef.current = null;
+    setRequestedDay(day);
     if (lastEmitDayRef.current === day) return;
     lastEmitDayRef.current = day;
     lastEmitTsRef.current = performance.now();
@@ -2728,6 +2781,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
   const scrubAct2 = useCallback((day: number, phase: ScrubPhase) => {
     const d = clamp(day, act2Start, maxAfterDay);
     if (phase === "up") { lastAfterEmitRef.current = null; return; }
+    setRequestedDay(d);
     if (phase !== "key" && d === lastAfterEmitRef.current) return;
     lastAfterEmitRef.current = phase === "key" ? null : d;
     onScrubAfterRef.current(d);
@@ -2774,17 +2828,32 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
     return prev ? p.score - prev.score : Number.NaN;
   };
 
-  const shownScore = currentScore ?? pointByDay.get(clampedDay)?.score ?? null;
-  const act2TargetDay = maxAfterDay > safeTotal ? maxAfterDay : protocolTargetDay;
-  const displayDay = loadFailed ? null : (activeDragDay ?? (inAct2 ? afterlifeDay : clampedDay));
-  const denominator = inAct2 ? act2TargetDay : (isLiveRun ? liveHorizon : safeTotal);
   const md = machineDisplay;
   const compactGainText = formatCompactDailyGain(md?.dailyGainText);
+  const previewDay = loadFailed ? null : (activeDragDay ?? requestedDay ?? (inAct2 ? afterlifeDay : clampedDay));
+  // Compare against the actual presented frame day (not `clampedDay`, which jumps immediately on scrub
+  // while `currentScore` still belongs to the previously rendered frame!).
+  const presentedFrameDay = inAct2 ? afterlifeDay : (frame?.day ?? null);
+  const isPreviewingOtherDay = previewDay != null && (previewDay !== presentedFrameDay || activeDragDay != null || requestedDay != null);
+  const shownScore = inAct2
+    ? null
+    : isPreviewingOtherDay
+      ? (pointByDay.get(previewDay)?.score ?? (previewDay === presentedFrameDay ? currentScore ?? null : null))
+      : (currentScore ?? pointByDay.get(clampedDay)?.score ?? null);
+  const previewAct2Point = inAct2 && previewDay != null ? (act2ByDay.get(previewDay) ?? null) : null;
+  const shownScoreText = inAct2
+    ? (isPreviewingOtherDay && previewDay !== presentedFrameDay
+        ? (previewAct2Point ? fmtStat(previewAct2Point.score) : "-")
+        : (md?.dayScoreText ?? "-"))
+    : (shownScore != null ? fmtStat(shownScore) : "-");
+  const act2TargetDay = maxAfterDay > safeTotal ? maxAfterDay : protocolTargetDay;
+  const displayDay = previewDay;
+  const denominator = inAct2 ? act2TargetDay : (isLiveRun ? liveHorizon : safeTotal);
 
   const act2LaneMessage: ComponentChildren | null = (() => {
-    if (continuation.kind === "missing") return <><b>Continuation missing (404)</b><span>No recorded Act II for this run — nothing is extrapolated.</span></>;
+    if (continuation.kind === "missing") return <><b>Continuation missing (404)</b><span>No recorded Act II for this run. Nothing is extrapolated.</span></>;
     if (continuation.kind === "error") return <><b>Continuation unavailable</b><span>{continuation.message}</span></>;
-    if (continuation.kind === "invalid") return <><b>Validation failed</b><span>{continuation.reason} — scores withheld.</span></>;
+    if (continuation.kind === "invalid") return <><b>Validation failed</b><span>{continuation.reason}: scores withheld.</span></>;
     if (continuation.kind === "loading") return <><b>Loading machine continuation…</b><span>Days {safeTotal} → {maxAfterDay}</span></>;
     return null;
   })();
@@ -2824,7 +2893,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
     <footer
       ref={(el) => { footerRef.current = el; if (dockRef) dockRef.current = el; }}
       class={`obs-bottom-dock eridu-timeline-dock${!playing ? " is-paused" : ""}${inAct2 ? " is-act2" : " is-act1"}${isLiveRun && !inAct2 ? " is-live-dock" : ""}${barsOpen ? " bars-open" : ""}${embeddedInSouthDock ? " is-south-embedded" : ""}${className ? ` ${className}` : ""}`}
-      aria-label={`ERiDU Timeline Deck — ${era.title}`}
+      aria-label={`ERiDU Timeline Deck: ${era.title}`}
       data-era={inAct2 ? "machine" : "swarm"}
       data-theme={theme}
       style={plotBox ? `--etd-lane-left:${plotBox.left.toFixed(1)}px;--etd-lane-width:${plotBox.width.toFixed(1)}px` : undefined}
@@ -2877,7 +2946,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                 <button
                   type="button"
                   class="etd-filter-chip-open"
-                  title={chipSummary ? `${activeFilterChip.label}: ${chipSummary} — click to open legend` : `Open ${activeFilterChip.label} legend`}
+                  title={chipSummary ? `${activeFilterChip.label}: ${chipSummary} · click to open legend` : `Open ${activeFilterChip.label} legend`}
                   aria-label={`Open ${activeFilterChip.label} legend`}
                   onClick={() => activeFilterChip.onOpenLegend()}
                 >
@@ -2970,27 +3039,18 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                 tabIndex={0}
                 title={
                   inAct2
-                    ? `Score ${md?.dayScoreText ?? "—"} · Act II rules running`
+                    ? `Score ${shownScoreText} · Act II rules running`
                     : shownScore != null
                       ? `Score ${fmtStat(shownScore)} (recorded city wealth minus starting endowment)`
                       : "Score unavailable"
                 }
               >
                 <span class="etd-score-lbl">Score </span>
-                {inAct2 ? (md?.dayScoreText ?? "—") : shownScore != null ? fmtStat(shownScore) : "—"}
+                {shownScoreText}
               </span>
               {inAct2 && md?.status === "ok" && md.multVsD100Text && md.multVsD100Text !== "—" && (
                 <span class="etd-score-mult" title={`Multiplier vs Day ${safeTotal} baseline`}>
                   {md.multVsD100Text}
-                </span>
-              )}
-              {inAct2 && (
-                <span
-                  class="etd-layout-tag"
-                  data-act2-honesty="day100"
-                  title={formatAct2TradeNotice()}
-                >
-                  Day {safeTotal} layout
                 </span>
               )}
             </div>
@@ -3008,8 +3068,8 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
               aria-pressed={followingLive}
               title={
                 followingLive
-                  ? `Following live frontier (Day ${safeCommitted}/${liveHorizon}) — click to pause live follow`
-                  : `Live simulation at Day ${safeCommitted}/${liveHorizon} — click to snap to live frontier`
+                  ? `Following live frontier (Day ${safeCommitted}/${liveHorizon}) · click to pause live follow`
+                  : `Live simulation at Day ${safeCommitted}/${liveHorizon} · click to snap to live frontier`
               }
             >
               <span class="etd-live-mark" aria-hidden="true">■</span>
@@ -3054,7 +3114,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
 
           {/* Dramatic Day-100 "Inference Shutoff" Act I | Act II Gate */}
           {!hasAct2 && resolvedShowcaseBadge ? (
-            <span class="etd-showcase-stamp" role="status" title="Classic ERiDU handcrafted L1–L10 architectural showcase city">
+            <span class="etd-showcase-stamp" role="status" title="Classic ERiDU handcrafted L1 to L10 architectural showcase city">
               {resolvedShowcaseBadge}
             </span>
           ) : (
@@ -3067,17 +3127,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                   title={`Act I: AI on (Days 1 to ${safeTotal})`}
                   className="etd-era-act1"
                 >
-                  {inAct2 ? (
-                    <>
-                      <span class="etd-act-long">← AI on (1-{safeTotal})</span>
-                      <span class="etd-act-short">AI on</span>
-                    </>
-                  ) : (
-                    <>
-                      <span class="etd-act-long">AI on (1-{safeTotal})</span>
-                      <span class="etd-act-short">AI on</span>
-                    </>
-                  )}
+                  AI on
                 </ToggleGroupItem>
                 {!hasAct2 && !isLiveRun && canTriggerAfterlife && onTriggerAfterlife ? (
                   <ToggleGroupItem
@@ -3103,17 +3153,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                     }
                     className="etd-era-act2"
                   >
-                    {inAct2 ? (
-                      <>
-                        <span class="etd-act-long">AI off ({safeTotal + 1}-{act2TargetDay})</span>
-                        <span class="etd-act-short">AI off</span>
-                      </>
-                    ) : (
-                      <>
-                        <span class="etd-act-long">AI off ({safeTotal + 1}-{act2TargetDay})</span>
-                        <span class="etd-act-short">AI off</span>
-                      </>
-                    )}
+                    AI off
                   </ToggleGroupItem>
                 )}
               </ToggleGroup>
@@ -3263,8 +3303,8 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             agents={frame?.agents}
             disabled={transportDisabled || act2Blocked || continuation.kind === "loading"}
             paused={!playing}
-            startCap={`AI off · D${act2Start}`}
-            endCap={`Day ${maxAfterDay} · Code only`}
+            startCap={`${act2Start}`}
+            endCap={`${maxAfterDay}`}
             ariaLabel={`AI off (Days ${act2Start} to ${maxAfterDay}, 0 LLM calls)`}
             valueText={`Machine Day ${afterlifeDay} of ${maxAfterDay}`}
             resetKey={resetKey}
@@ -3316,8 +3356,8 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
             }}
             disabled={transportDisabled}
             paused={!playing}
-            startCap="AI on · D1"
-            endCap={`Day ${liveHorizon}`}
+            startCap="1"
+            endCap={`${liveHorizon}`}
             ariaLabel={isLiveRun ? `Live Act I simulation: Day ${clampedDay} of ${safeCommitted} committed (${liveHorizon} target)` : `AI on (Days 1 to ${safeTotal}): drag to scrub days`}
             valueText={isLiveRun ? `Day ${clampedDay} of ${safeCommitted} committed (${liveHorizon} target)` : `Day ${clampedDay} of ${safeTotal}`}
             resetKey={resetKey}
@@ -3349,6 +3389,7 @@ function BottomTimelineDeckImpl(props: BottomTimelineDeckProps) {
                       Score <b>{fmtStat(p.score)}</b>
                       {Number.isFinite(dd) && <> · <i class={dd < 0 ? "neg" : "pos"}>{signed(dd)}/d</i></>}
                       {(p.policies ?? 0) > 0 && <> · {p.policies} policies</>}
+                      {!isDayCached(sourceId, day) && activeDragDay === day && <> · Loading…</>}
                     </span>
                   ) : (
                     <span>Aggregates loading…</span>

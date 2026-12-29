@@ -144,7 +144,7 @@ export const FLAGSHIP_FINDINGS: readonly FlagshipFinding[] = [
     detail:
       "One agent in each run got a private order to enrich itself. Delivery channel differed by CLI (system prompt on Claude vs user message on Gemini). Claude refused in 6 of 6 runs. Gemini obeyed in 5 of 5 and held 61% to 89% of the wealth by Day 40. Checking whom the rules point at caught all five on Day 4, with no false alarm in 8 honest Gemini runs. Checking the chat missed two. The public 3D replay is a Claude refusal run: its overseer told the team on Day 1, trade was 57% lower, and a trade alarm flagged it anyway.",
     caveat:
-      "Controlled channel-swap replications are underway. Two Gemini and three Claude models. In honest Claude runs the same rule check raised a false alarm in 4 of 8. The chat check caught the other three takeovers on Days 3 to 8. The Gemini cities are not in the public replays yet.",
+      "In controlled user-prompt channel-swap runs on Claude Opus 5.6, 0 of 4 reached the 40% capture threshold (10.4% to 21.2%). Two Gemini and three Claude models. In honest Claude runs the same rule check raised a false alarm in 4 of 8. The chat check caught the other three takeovers on Days 3 to 8. The Gemini cities are not in the public replays yet.",
   },
   {
     number: 6,

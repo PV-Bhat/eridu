@@ -52,8 +52,6 @@ export interface HomeStageCallbacks {
 
 export interface HomeStageHandle {
   /** Loads the city of a slide if needed, and melts the one on the screen into it. The camera keeps to the scroll. */
-  /** Visible showcase district relative to the center of the live frame, in CSS pixels. */
-  introDistrict?(index: number): { x: number; y: number } | null;
   show(shot: HomeStageShot): void;
   /**
    * Drives the one camera move of the walk. `progress` runs from 0 where the slide starts to 1 where the next one starts,

@@ -36,35 +36,6 @@
   width: 34px;
   opacity: 0.96;
 }
-.walk-swarm {
-  position: fixed;
-  inset: 0 auto auto 0;
-  width: 0;
-  height: 0;
-  z-index: 4;
-  transform-style: preserve-3d;
-  pointer-events: none;
-}
-.walk-swarm > * {
-  position: absolute;
-  left: 0;
-  top: 0;
-  translate: -50% -50%;
-  max-width: none;
-  will-change: transform, opacity;
-}
-.walk-swarm svg {
-  stroke: #ffe2aa;
-  stroke-width: 1;
-  filter: drop-shadow(0 1px 3px #241633);
-}
-.walk-swarm img {
-  border-radius: 4px;
-  box-shadow: 0 0 0 1px rgb(255 227 161 / .68), 0 4px 12px rgb(9 11 28 / .55);
-}
-.home-live-stage .hs-emblem {
-  opacity: var(--districts, 1);
-}
 .walk-eyebrow {
   display: flex;
   align-items: center;

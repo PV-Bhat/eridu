@@ -223,17 +223,6 @@ html:not([data-page="home"]) .home {
   html[data-page="home"] {
     scroll-behavior: smooth;
   }
-  .home::before,
-  .home > :is(h1, p, .home-actions) {
-    animation: harbor-arrival 860ms cubic-bezier(.18,.84,.24,1) backwards;
-  }
-  .home h1 { animation-delay: 70ms; }
-  .home p { animation-delay: 150ms; }
-  .home .home-actions { animation-delay: 210ms; }
-}
-@keyframes harbor-arrival {
-  from { opacity: 0; transform: translate3d(0, 12px, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
   .waterfront-gl,

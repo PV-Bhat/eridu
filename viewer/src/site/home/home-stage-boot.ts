@@ -1624,12 +1624,6 @@ export function mountHomeStage(container: HTMLElement, initialShot: HomeStageSho
   sync.show({ runId: initialShot.runId, day: initialShot.day, shot: initialShot });
 
   return {
-    introDistrict(index) {
-      if (presented?.id !== "intro") return null;
-      const agent = shownFrame?.agents.find((a, i) => (a.index ?? i) === index);
-      const at = agent && placedAt.get(agent.seat);
-      return at ? { x: at.x - viewWidth / 2, y: at.y - viewHeight / 2 } : null;
-    },
     show(shot) {
       if (disposed || shot === wanted) return;
       wanted = shot;

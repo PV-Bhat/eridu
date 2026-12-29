@@ -17,13 +17,12 @@
  * every slide shows whole, the water stands still and the frame changes shape without a transition.
  */
 import "./walk.css";
-import { constellation } from "./constellation";
 import { sunriseVeil } from "../shell/sunrise-veil";
 import type { HomeStageHandle, HomeStageShot } from "./home-stage-contract";
 import { FINALE, FINDINGS, INTRO, launchFilm } from "./slides";
 import { mountWaterfront } from "./waterfront";
 import { INTRO_SHOT } from "./walk-facts";
-import { LEAD, cubic, curtainAt, ease, nightAt, progressIn, shortCaption, springTo, stagesAt, staysAt, through, type SlideId, type Stage } from "./walk-path";
+import { LEAD, cubic, curtainAt, nightAt, progressIn, shortCaption, stagesAt, staysAt, through, type SlideId, type Stage } from "./walk-path";
 
 const EXPAND = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>`;
 /** The dusk of each theme at the top of the page. */
@@ -101,9 +100,7 @@ function build(reducedMotion: boolean): () => void {
   const rail = walk.querySelector<HTMLElement>(".walk-rail")!;
   const beats = [...walk.querySelectorAll<HTMLElement>(".beat")];
   const frameEl = walk.querySelector<HTMLElement>(".home-live-frame")!;
-  const dock = frameEl.parentElement!;
   const finaleSpace = walk.querySelector<HTMLElement>(".walk-finale-stage")!;
-  const swarm = reducedMotion || saveData || walk.querySelector(".walk-film") ? null : constellation(home, frameEl);
   const host = frameEl.querySelector<HTMLElement>(".home-live-stage")!;
   const captionText = frameEl.querySelector<HTMLElement>(".cap-text")!;
   const note = frameEl.querySelector<HTMLElement>(".home-live-note")!;
@@ -260,11 +257,14 @@ function build(reducedMotion: boolean): () => void {
     if (entries.some((e) => e.isIntersecting)) start();
   }, { rootMargin: "0px 0px -12% 0px" });
   near.observe(frameEl);
-  const seen = new IntersectionObserver((entries) => {
-    visible = entries.some((e) => e.isIntersecting);
-    stage?.setPaused(!visible);
-    water?.setBusy(visible && stage !== null);
-  });
+  const seen = new IntersectionObserver(
+    (entries) => {
+      visible = entries.some((e) => e.isIntersecting && e.intersectionRatio > 0.02);
+      stage?.setPaused(!visible);
+      water?.setBusy(visible && stage !== null);
+    },
+    { threshold: [0, 0.02, 0.15] },
+  );
   seen.observe(frameEl);
 
   /**
@@ -277,16 +277,11 @@ function build(reducedMotion: boolean): () => void {
   let spans: Span[] = [];
   let stops: [number, number][] = [[0, 0]];
   let open: [number, number] = [Infinity, Infinity];
-  let approach = 1;
   let screen = innerHeight;
   function measure(): void {
     const view = screen = innerHeight;
     const offset = scrollY;
-    approach = rail.getBoundingClientRect().top + offset;
-    const style = getComputedStyle(dock);
-    swarm?.measure(parseFloat(style.top) + parseFloat(style.paddingTop));
     const tail = Math.max(0, Math.round(beats.at(-1)!.offsetHeight - finaleSpace.offsetHeight + (wide.matches ? Math.max(18, Math.min(28, view * 0.028)) : 0)));
-    arrival = -1;
     stops = [[0, 0]];
     spans = beats.map((el, i) => {
       const { top, bottom } = el.getBoundingClientRect();
@@ -308,31 +303,16 @@ function build(reducedMotion: boolean): () => void {
   }
 
   let frame = 0;
-  let last = 0;
   let y = -1;
-  let velocity = 0;
-  let arrival = -1;
   let opened = -1;
   function draw(_now: number): void {
     // One direct rAF sample of the latest scroll position (eliminates double smoothing with the 3D stage).
     const target = Math.max(0, scrollY);
     y = target;
-    velocity = 0;
-
-    const entry = swarm ? progressIn(y, 0, approach) : 1;
-    if (swarm && entry !== arrival) {
-      arrival = entry;
-      swarm.draw(entry, stage);
-      dock.style.opacity = String(ease(.55, .91, entry));
-      host.style.setProperty("--districts", String(ease(.88, 1, entry)));
-      frameEl.inert = entry < .75;
-      pill.tabIndex = entry < .75 ? -1 : 0;
-    }
 
     night = nightAt(through(stops, y), root.dataset.theme === "dark" ? DUSK.dark : DUSK.light);
     water?.setNight(night);
     stage?.setNight(night);
-    // Let the horizon emblems take the place of the scroll cue.
     root.toggleAttribute("data-scrolled", target > 24);
 
     // Each slide stages its own title, words, figure and chip from its own progress, and fades as it leaves.
@@ -386,7 +366,6 @@ function build(reducedMotion: boolean): () => void {
       stage?.setCurtain?.(reducedMotion ? (share >= 0.5 ? 1 : 0) : share);
     }
     frame = y !== target ? requestAnimationFrame(draw) : 0;
-    if (!frame) last = 0;
   }
   function wake(): void {
     if (!frame && !signal.aborted) frame = requestAnimationFrame(draw);
@@ -406,7 +385,6 @@ function build(reducedMotion: boolean): () => void {
     cancelAnimationFrame(frame);
     near.disconnect();
     seen.disconnect();
-    swarm?.remove();
     resized.disconnect();
     theme.disconnect();
     stage?.dispose();

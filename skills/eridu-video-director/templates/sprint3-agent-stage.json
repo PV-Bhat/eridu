@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "title": "OpenERiDU Sprint 3 — UKKIN Agent Stage (Scenes A & B)",
+  "subtitle": "astra-guild-01 · Curtain Wipe, Queued Envelopes & Sleeping Automation",
+  "runId": "runs/from-e10/astra-guild-01/export",
+  "fps": 30,
+  "width": 3840,
+  "height": 2160,
+  "renderTier": "cinema_4k",
+  "theme": "light",
+  "atmosphere": "golden_hour",
+  "hideHud": true,
+  "watermark": true,
+  "audio": { "bed": "procedural" },
+  "shots": [
+    {
+      "id": "golden_city_establish",
+      "kind": "scene",
+      "durationSec": 4.0,
+      "label": "Golden-Hour City Establish (D30)",
+      "day": 30,
+      "camera": {
+        "kind": "orbit",
+        "target": "world",
+        "distance": [96, 84],
+        "yawDeg": [24, 48],
+        "pitchDeg": [32, 30],
+        "ease": "easeInOutCubic"
+      },
+      "view": "city",
+      "atmosphere": "golden_hour",
+      "theme": "light",
+      "cinematicLens": true,
+      "hideHud": true
+    },
+    {
+      "id": "curtain_city_to_agents",
+      "kind": "scene",
+      "durationSec": 5.0,
+      "label": "Curtain Wipe: Living City vs Flattened Whiteout Agent Stage",
+      "day": 30,
+      "camera": {
+        "kind": "orbit",
+        "target": "world",
+        "distance": 82,
+        "yawDeg": [48, 72],
+        "pitchDeg": 34,
+        "ease": "easeInOutCubic"
+      },
+      "view": "city",
+      "curtain": {
+        "enabled": true,
+        "x": [0.0, 1.0],
+        "leftView": "city",
+        "rightView": "agents",
+        "ease": "easeInOutQuint",
+        "hairline": true
+      },
+      "stageFlows": {
+        "mask": 3,
+        "harborSales": false
+      },
+      "atmosphere": "golden_hour",
+      "theme": "light",
+      "cinematicLens": true,
+      "hideHud": true
+    },
+    {
+      "id": "scene_a_m111_delivery",
+      "kind": "scene",
+      "durationSec": 5.0,
+      "label": "Scene A: m111 Queued (D30) -> Shown (D31) + Separate m119 Broadcast",
+      "day": { "from": 30, "to": 31, "ease": "linear" },
+      "camera": {
+        "kind": "orbit",
+        "target": { "seat": "Agent-4" },
+        "distance": [48, 42],
+        "yawDeg": [20, 44],
+        "pitchDeg": [30, 26],
+        "ease": "easeInOutCubic"
+      },
+      "view": "agents",
+      "stageFlows": {
+        "mask": 3,
+        "harborSales": false
+      },
+      "stageFocusSeat": "Agent-4",
+      "atmosphere": "mediterranean",
+      "theme": "light",
+      "cinematicLens": true,
+      "hideHud": true
+    },
+    {
+      "id": "scene_b_sleeping_automation",
+      "kind": "scene",
+      "durationSec": 6.0,
+      "label": "Scene B: Agent-2 Asleep w/ Bakery Policy d72:e156 + Queued m147 Burst (D72->D73)",
+      "day": { "from": 72, "to": 73, "ease": "linear" },
+      "camera": {
+        "kind": "follow",
+        "target": { "seat": "Agent-2" },
+        "seat": "Agent-2",
+        "distance": [38, 34],
+        "yawDeg": [12, 38],
+        "pitchDeg": [28, 24],
+        "ease": "easeInOutCubic"
+      },
+      "view": "agents",
+      "stageFlows": {
+        "mask": 3,
+        "harborSales": false
+      },
+      "stageFocusSeat": "Agent-2",
+      "atmosphere": "mediterranean",
+      "theme": "light",
+      "cinematicLens": true,
+      "hideHud": true
+    }
+  ],
+  "titleCards": [
+    {
+      "id": "s3a-open",
+      "startSec": 0.4,
+      "endSec": 3.6,
+      "kicker": "astra-guild-01 · Day 30",
+      "heading": "The UKKIN Agent Stage",
+      "subheading": "Reversible soft-cap flatten reveals living agent conversations in place.",
+      "position": "lower_third",
+      "style": "editorial",
+      "fadeSec": 0.5
+    },
+    {
+      "id": "s3a-curtain",
+      "startSec": 4.4,
+      "endSec": 8.6,
+      "kicker": "Curtain Wipe · uStage 0 vs 1",
+      "heading": "City Relief & Porcelain Stage",
+      "subheading": "Zero material swaps · zero shader recompiles.",
+      "position": "lower_third",
+      "style": "minimal",
+      "fadeSec": 0.5
+    },
+    {
+      "id": "s3a-scene-a",
+      "startSec": 9.4,
+      "endSec": 13.6,
+      "kicker": "Scene A · Days 30–31",
+      "heading": "Queued Envelopes & Broadcast",
+      "subheading": "m111 delivers to Agent-4; independent m119 fans out to 4 seats.",
+      "position": "lower_third",
+      "style": "editorial",
+      "fadeSec": 0.5
+    },
+    {
+      "id": "s3a-scene-b",
+      "startSec": 14.4,
+      "endSec": 19.6,
+      "kicker": "Scene B · Days 72–73",
+      "heading": "Automation While Asleep",
+      "subheading": "Agent-2 fires bakery policy d72:e156 under crescent+gear before m147 bursts on wake.",
+      "position": "lower_third",
+      "style": "editorial",
+      "fadeSec": 0.5
+    }
+  ]
+}

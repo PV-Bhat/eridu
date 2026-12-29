@@ -1257,6 +1257,7 @@ def _settle_fast(d, allowances, index: BuildingIndex, shared_meta: tuple, compil
         parent, steps, _ = queued[node]
         data = parent["data"]
         prior = ctx.nodes_used
+        prior_reads = len(ctx.reads) if trace_reads else 0
         for idx in indices:
             step = steps[idx]
             verb = step[0].strip().lower()
@@ -1282,8 +1283,8 @@ def _settle_fast(d, allowances, index: BuildingIndex, shared_meta: tuple, compil
         spent = ctx.nodes_used - prior
         machines[seat]["nodes_used"] += spent
         data["eval_nodes"] += spent
-        if trace_reads:
-            data["reads"].extend(ctx.reads)
+        if trace_reads and len(ctx.reads) > prior_reads:
+            data["reads"].extend(ctx.reads[prior_reads:])
 
     def attempt(node, final):
         seat, key = node

@@ -19,11 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Third-party assets and provenance details are documented in PROVENANCE.md.
-The flagship ERiDU v11 3D Observatory (viewer/src/prototype/) uses 100% original
-procedural Three.js geometry. Optional legacy ?classic=1 viewer assets under
-viewer/assets/kaykit-* are CC0 1.0 by Kay Lousberg (www.kaylousberg.com);
-see PROVENANCE.md for complete attribution and redistribution notes.

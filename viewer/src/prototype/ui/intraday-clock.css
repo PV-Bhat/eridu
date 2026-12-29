@@ -1,0 +1,123 @@
+/* Intraday clock: watchmaker-quiet flush dial sized cleanly inside the control row. */
+.idc {
+  --idc-size: 26px;
+  --idc-rim: color-mix(in srgb, var(--ink, #1e1914) 36%, transparent);
+  --idc-hand: #f6f0e5;
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.idc.is-dragging {
+  cursor: grabbing;
+}
+.idc[aria-disabled="true"] {
+  cursor: default;
+}
+.idc:focus-visible {
+  outline: 2px solid var(--lapis, #3b6fd8);
+  outline-offset: 1px;
+}
+.idc-disc {
+  display: block;
+  width: var(--idc-size);
+  height: var(--idc-size);
+  overflow: visible;
+}
+.idc-disc[data-pulse] {
+  animation: idc-roll 180ms ease-out;
+}
+.idc-rim {
+  fill: none;
+  stroke: var(--idc-rim);
+  stroke-width: 1.4;
+}
+.idc-ticks line {
+  stroke: color-mix(in srgb, var(--idc-hand) 48%, transparent);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+.idc-hand {
+  stroke: var(--idc-hand);
+  stroke-width: 1.45;
+  stroke-linecap: round;
+}
+.idc-pivot {
+  fill: var(--idc-hand);
+  stroke: var(--idc-rim);
+  stroke-width: 0.7;
+}
+@keyframes idc-roll {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+.idc-disc[data-pulse] .idc-rim {
+  animation: idc-rim 180ms ease-out;
+}
+@keyframes idc-rim {
+  45% { stroke: var(--dawn-ink, #c9a25a); stroke-width: 2; }
+}
+.idc-disc {
+  transform-origin: 50% 50%;
+}
+
+/* Readout while the dial is in use: day with tenths and the part of the day. */
+.idc-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs, 2px);
+  border: 1px solid var(--border-strong, rgba(244, 238, 230, 0.2));
+  background: var(--surface-elevated, #1e1914);
+  color: var(--foreground, #f3ede6);
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 2px);
+  transition: opacity 120ms ease, transform 120ms ease;
+  z-index: 5;
+}
+.idc-tip b {
+  font-weight: 600;
+}
+.idc:not([aria-disabled="true"]):hover .idc-tip,
+.idc.is-dragging .idc-tip,
+.idc:focus-visible .idc-tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+@media (hover: none) {
+  .idc:hover:not(.is-dragging):not(:focus-visible) .idc-tip {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 860px) {
+  .idc {
+    --idc-size: 26px;
+    width: 32px;
+    height: 32px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .idc-disc[data-pulse],
+  .idc-disc[data-pulse] .idc-rim {
+    animation: none;
+  }
+  .idc-tip {
+    transition: none;
+  }
+}

@@ -1,0 +1,837 @@
+/* ============================================================================
+ * Open Eridu — Economy Folio Page (`ui/economy/economy.css`)
+ * Sprint 8 Track C — §III-D (Law 1, Law 2, Law 4, Law 5, Law 6)
+ * Zero hex literals · Zero rgba() · Zero uppercase · Max radius 6px.
+ * ============================================================================ */
+
+.econ-sheet {
+  max-width: 1360px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.econ-head-meta {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.econ-head-meta strong {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+/* Sub-tab strip (Overview · Trajectory · Agent matrix) */
+.econ-subtabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0;
+  flex-wrap: wrap;
+}
+
+.econ-subtab-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.econ-subtab {
+  appearance: none;
+  position: relative;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 8px 12px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.econ-subtab:hover {
+  color: var(--foreground);
+}
+
+.econ-subtab[aria-selected="true"] {
+  color: var(--foreground);
+  border-bottom-color: var(--dawn-ink);
+  font-weight: 600;
+}
+
+/* Act II machine hero & D100 baseline banner */
+.econ-act2-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--vermilion);
+  border-radius: var(--radius-md);
+}
+
+.econ-act2-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.econ-act2-kicker {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.econ-act2-val {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--foreground);
+}
+
+.econ-act2-sub {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.econ-inline-err {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--vermilion);
+}
+
+.econ-baseline-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.econ-baseline-head h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.econ-d100-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dawn-ink);
+}
+
+/* 4-column Figures strip on --surface separated by 1px hairlines */
+.econ-figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.econ-figures.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 960px) {
+  .econ-figures,
+  .econ-figures.cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.econ-fig {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-right: 1px solid var(--border);
+}
+
+.econ-fig:last-child {
+  border-right: 0;
+}
+
+.econ-fig-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.econ-fig-lbl {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.econ-fig-val {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--foreground);
+}
+
+.econ-fig.is-score .econ-fig-val {
+  color: var(--dawn-ink);
+}
+
+.econ-fig-sub {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted-foreground);
+}
+
+.econ-spark {
+  flex: none;
+  display: block;
+}
+
+/* Wealth composition plate */
+.econ-plate {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.econ-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.econ-sec-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.econ-sec-meta {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.econ-comp-bar {
+  display: flex;
+  height: 14px;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background-color: var(--bg);
+  gap: 2px;
+}
+
+.econ-comp-seg {
+  height: 100%;
+  min-width: 3px;
+}
+
+.econ-comp-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.econ-comp-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.econ-comp-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-xs);
+  flex: none;
+}
+
+.econ-comp-item strong {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.econ-comp-pct {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.econ-details {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.econ-details summary {
+  cursor: pointer;
+  color: var(--lapis);
+  font-weight: 500;
+}
+
+.econ-details p {
+  margin: 6px 0 0;
+  line-height: 1.4;
+}
+
+/* Two-column split (Leaderboard | Stockpiles + Cargo moved today) */
+.econ-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1040px) {
+  .econ-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.econ-sort-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.econ-sort-btn {
+  appearance: none;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.econ-sort-btn:hover {
+  color: var(--foreground);
+  border-color: var(--border-strong);
+}
+
+.econ-sort-btn[aria-selected="true"] {
+  background-color: var(--accent);
+  border-color: var(--lapis);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* Leaderboard rows (GovernorSeal + Newsreader name + mono value + house bar) */
+.econ-race-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.econ-race-row {
+  appearance: none;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 32px 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+}
+
+.econ-race-row:last-child {
+  border-bottom: 0;
+}
+
+.econ-race-row:hover {
+  background-color: var(--accent);
+}
+
+.econ-rank {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-align: right;
+}
+
+.econ-rank.is-top {
+  color: var(--dawn-ink);
+  font-weight: 600;
+}
+
+.econ-race-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.econ-race-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.econ-race-id {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.econ-race-name {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+.econ-race-role {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.econ-race-nums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--foreground);
+}
+
+.econ-race-share {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.econ-bar-track {
+  height: 5px;
+  width: 100%;
+  background-color: var(--bg);
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+}
+
+.econ-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-xs);
+}
+
+/* Goods Stockpile & Cargo Moved Today rows (painted GoodIcon + name + qty + bar) */
+.econ-goods-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.econ-good-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.econ-good-row {
+  display: grid;
+  grid-template-columns: 36px minmax(80px, 108px) minmax(60px, 1fr) 68px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.econ-good-row.is-compact {
+  grid-template-columns: 28px minmax(80px, 104px) minmax(60px, 1fr) 68px;
+  padding: 5px 2px;
+}
+
+.econ-good-row:last-child {
+  border-bottom: 0;
+}
+
+.econ-good-row.is-zero {
+  opacity: 0.62;
+}
+
+.econ-good-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.econ-good-name {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.econ-good-qty {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--foreground);
+  text-align: right;
+}
+
+.econ-good-bar {
+  height: 6px;
+  width: 100%;
+  background-color: var(--bg);
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+}
+
+.econ-good-bar-fill {
+  height: 100%;
+  background-color: var(--c-goods);
+  border-radius: var(--radius-xs);
+}
+
+.econ-good-bar-fill.is-cargo {
+  background-color: var(--lapis);
+}
+
+.econ-scope-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+
+/* Tab 2: Trajectory (on --surface, --hairline grids, --muted-foreground axes) */
+.econ-traj-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(270px, 0.75fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1040px) {
+  .econ-traj-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.econ-traj-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.econ-seg-group {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background-color: var(--bg);
+}
+
+.econ-seg-group button {
+  appearance: none;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  padding: 5px 10px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.econ-seg-group button:last-child {
+  border-right: 0;
+}
+
+.econ-seg-group button[aria-pressed="true"] {
+  background-color: var(--accent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.econ-traj-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  cursor: crosshair;
+}
+
+.econ-axis-text {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  fill: var(--muted-foreground);
+}
+
+.econ-axis-title {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  fill: var(--muted-foreground);
+}
+
+.econ-cur-pill-bg {
+  fill: var(--surface);
+  stroke: var(--dawn-ink);
+  stroke-width: 1;
+}
+
+.econ-cur-pill-txt {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--foreground);
+}
+
+.econ-after-band {
+  fill: color-mix(in srgb, var(--vermilion) 8%, transparent);
+}
+
+.econ-after-pill-bg {
+  fill: var(--surface);
+  stroke: var(--vermilion);
+  stroke-width: 1;
+}
+
+.econ-after-pill-txt {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  fill: var(--foreground);
+}
+
+.econ-hover-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--bg);
+  font-size: 12px;
+  color: var(--foreground);
+}
+
+.econ-hover-bar strong {
+  font-family: var(--font-mono);
+}
+
+.econ-checks-head,
+.econ-check-row {
+  display: grid;
+  grid-template-columns: 18px minmax(92px, 1fr) 54px 54px 54px 54px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.econ-checks-head {
+  padding: 0 6px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.econ-checks-head span:nth-child(n + 3) {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.econ-check-row {
+  appearance: none;
+  width: 100%;
+  padding: 7px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+}
+
+.econ-check-row:last-of-type {
+  border-bottom: 0;
+}
+
+.econ-check-row:hover {
+  background-color: var(--accent);
+}
+
+.econ-check-box {
+  width: 14px;
+  height: 14px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-strong);
+  font-size: 10px;
+  color: var(--surface);
+}
+
+.econ-check-lbl {
+  font-weight: 500;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.econ-check-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+  color: var(--muted-foreground);
+}
+
+.econ-check-num.is-strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* Tab 3: Agent matrix table */
+.econ-matrix-wrap {
+  overflow-x: auto;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.econ-matrix-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.econ-matrix-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 9px 12px;
+  background-color: var(--bg);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.econ-matrix-table th.num,
+.econ-matrix-table td.num {
+  text-align: right;
+  font-family: var(--font-mono);
+}
+
+.econ-matrix-table tbody td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+.econ-matrix-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.econ-matrix-table tbody tr:hover td {
+  background-color: var(--accent);
+}
+
+.econ-matrix-table tbody td.is-hi {
+  font-weight: 600;
+  color: var(--dawn-ink);
+}
+
+.econ-matrix-table tbody td.is-heat {
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--lapis) 14%, transparent) 0%,
+    color-mix(in srgb, var(--lapis) 14%, transparent) var(--heat, 0%),
+    transparent var(--heat, 0%)
+  );
+}
+
+.econ-matrix-agent-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.econ-matrix-agent-btn:hover {
+  color: var(--lapis);
+  text-decoration: underline;
+}
+
+.econ-matrix-role {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.econ-matrix-sub {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}

@@ -169,7 +169,7 @@ export function App({ run, fetchText, runs, base }: { run: Run; fetchText: Fetch
             ))}
           </div>
           <div class="tools">
-            <a class="proto-pill" href="/?prototype=1" title="Open Project Eridu Research Observatory Prototype">Observatory Prototype</a>
+            <a class="proto-pill" href="?prototype=1" title="Open Project Eridu Research Observatory Prototype">Observatory Prototype</a>
             <button type="button" class="help-btn" aria-expanded={helpOpen} onClick={() => setHelpOpen((v) => !v)} title="Keyboard shortcuts (?)">?</button>
             <button type="button" class="cinema-btn" aria-pressed={cinema} onClick={() => setCinema(true)} title="Cinema / Time-lapse mode (C)">
               Cinema

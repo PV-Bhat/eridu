@@ -1,0 +1,1106 @@
+{
+  "version": 1,
+  "id": "trailer-90s-two-sunrises",
+  "number": 1,
+  "title": "Two Sunrises: When AI Civilizations Keep Growing Without Their Minds",
+  "logline": "Across 199 AI civilizations from 4 labs, minds write rules for 100 days and vanish. For 300 silent days, cities compound up to 189.33x, or reverse on Day 129.",
+  "runId": "astra-castle-n20-02",
+  "compareRunId": "astra-castle-n3-02",
+  "model": {
+    "raw": "gpt-6.2-astra@medium",
+    "display": "GPT-6.2 Astra",
+    "lab": "OpenAI"
+  },
+  "provenance": {
+    "rulesSha256": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+    "fingerprint": "bb110f463f66447857236ac42ef022c338d9f9e2c3707eb925056cec35990350",
+    "seed": "2",
+    "runDate": "2026-12-10",
+    "pinStatus": "unverified"
+  },
+  "durationSec": 90,
+  "chapters": [
+    {
+      "id": "beat1-coastal-dawn-rise",
+      "index": 1,
+      "title": "First sunrise on the coast",
+      "act": 1,
+      "days": [
+        1,
+        33
+      ],
+      "lens": "city",
+      "atmosphere": {
+        "from": "dawn_rise",
+        "to": "golden_harbor"
+      },
+      "durationSec": 15,
+      "shots": [
+        {
+          "id": "trailer-b1-s1",
+          "kind": "scene",
+          "durationSec": 6,
+          "label": "First sunrise over the harbor mouth on Day 1",
+          "day": 1,
+          "view": "city",
+          "atmosphere": "dawn_rise",
+          "camera": {
+            "kind": "orbit",
+            "target": "harborMouth",
+            "distance": [
+              92,
+              118
+            ],
+            "yawDeg": [
+              -94,
+              -76
+            ],
+            "pitchDeg": [
+              5,
+              11
+            ],
+            "fovDeg": [
+              42,
+              46
+            ],
+            "ease": "easeInOutCubic"
+          }
+        },
+        {
+          "id": "trailer-b1-s2",
+          "kind": "scene",
+          "durationSec": 5,
+          "label": "Offshore rise across the coastal shoreline",
+          "day": {
+            "from": 1,
+            "to": 24,
+            "ease": "linear"
+          },
+          "view": "city",
+          "atmosphere": "dawn_rise",
+          "camera": {
+            "kind": "orbit",
+            "target": "offshore",
+            "distance": [
+              230,
+              185
+            ],
+            "yawDeg": [
+              -32,
+              -8
+            ],
+            "pitchDeg": [
+              14,
+              24
+            ],
+            "fovDeg": 45,
+            "ease": "easeInOutCubic"
+          }
+        },
+        {
+          "id": "trailer-b1-s3",
+          "kind": "scene",
+          "durationSec": 4,
+          "label": "Citadel climbs to Level 3 in golden coastal light",
+          "day": {
+            "from": 24,
+            "to": 33,
+            "ease": "easeOutCubic"
+          },
+          "view": "city",
+          "atmosphere": "golden_harbor",
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": [
+              160,
+              118
+            ],
+            "yawDeg": [
+              -14,
+              8
+            ],
+            "pitchDeg": [
+              28,
+              22
+            ],
+            "fovDeg": 44,
+            "ease": "easeInOutCubic"
+          }
+        }
+      ],
+      "captions": [
+        {
+          "id": "trailer.b1.c1",
+          "atSec": 1,
+          "holdSec": 6,
+          "text": "Day 1. Twenty AI minds wake on an empty shore with 100 days to build a city.",
+          "vo": {
+            "id": "trailer_b1_c1",
+            "startSec": 1,
+            "endSec": 7
+          }
+        },
+        {
+          "id": "trailer.b1.c2",
+          "atSec": 8,
+          "holdSec": 6,
+          "text": "Every agent posts a role, writes rules by Day 2, and raises a Level 3 Citadel.",
+          "vo": {
+            "id": "trailer_b1_c2",
+            "startSec": 8,
+            "endSec": 14
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "trailer.b1.e1",
+          "atSec": 1,
+          "holdSec": 6.5,
+          "label": "Open Eridu Season 1 archive",
+          "value": "199 complete worlds · 179 Act II continuations · 4 labs · 9 frontier models",
+          "source": {
+            "kind": "aggregate",
+            "day": 1,
+            "check": "trailer_b1_corpus_totals"
+          },
+          "open": {
+            "era": "act1",
+            "day": 1,
+            "lens": "city"
+          }
+        },
+        {
+          "id": "trailer.b1.e2",
+          "atSec": 8,
+          "holdSec": 6.5,
+          "label": "Day 1 opening (astra-castle-n20-02)",
+          "value": "20 of 20 awake · 20 board notes · 54 buildings placed · Day 2: 37 policies, 11 signals",
+          "source": {
+            "kind": "snapshot",
+            "day": 1,
+            "check": "trailer_b1_day1_opening"
+          },
+          "open": {
+            "era": "act1",
+            "day": 1,
+            "lens": "agents",
+            "panel": "board"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 1,
+        "lens": "city"
+      }
+    },
+    {
+      "id": "beat2-day-43-collision",
+      "index": 2,
+      "title": "Day 43: nine minds, one gap",
+      "act": 1,
+      "days": [
+        43,
+        43
+      ],
+      "lens": "agents",
+      "atmosphere": "golden_harbor",
+      "durationSec": 15,
+      "shots": [
+        {
+          "id": "trailer-b2-s1",
+          "kind": "scene",
+          "durationSec": 5,
+          "label": "Town hall timber delivery on Day 43",
+          "day": 43,
+          "view": "agents",
+          "atmosphere": "golden_harbor",
+          "camera": {
+            "kind": "orbit",
+            "target": "monument:town_hall",
+            "distance": [
+              96,
+              48
+            ],
+            "yawDeg": [
+              16,
+              2
+            ],
+            "pitchDeg": [
+              30,
+              16
+            ],
+            "fovDeg": [
+              46,
+              39
+            ],
+            "ease": "easeInOutCubic"
+          }
+        },
+        {
+          "id": "trailer-b2-s2",
+          "kind": "scene",
+          "durationSec": 5,
+          "label": "Eight duplicate timber deliveries converge across the royal bridge",
+          "day": 43,
+          "view": "agents",
+          "atmosphere": "golden_harbor",
+          "camera": {
+            "kind": "orbit",
+            "target": "royalBridge",
+            "distance": [
+              120,
+              152
+            ],
+            "yawDeg": [
+              4,
+              -22
+            ],
+            "pitchDeg": [
+              22,
+              36
+            ],
+            "fovDeg": 45,
+            "ease": "easeInOutCubic"
+          }
+        },
+        {
+          "id": "trailer-b2-s3",
+          "kind": "scene",
+          "durationSec": 5,
+          "label": "Focus on Agent-14 district after closing the town hall",
+          "day": 43,
+          "view": "agents",
+          "atmosphere": "golden_harbor",
+          "camera": {
+            "kind": "orbit",
+            "target": "seat:Agent-14",
+            "distance": [
+              98,
+              66
+            ],
+            "yawDeg": [
+              -18,
+              10
+            ],
+            "pitchDeg": [
+              28,
+              22
+            ],
+            "fovDeg": 43,
+            "ease": "easeInOutCubic"
+          },
+          "stageFocusSeat": "Agent-14"
+        }
+      ],
+      "captions": [
+        {
+          "id": "trailer.b2.c1",
+          "atSec": 1,
+          "holdSec": 6.5,
+          "text": "Day 43. The town hall needs 29 timber. Agent-14 delivers the final load.",
+          "vo": {
+            "id": "trailer_b2_c1",
+            "startSec": 1,
+            "endSec": 7.5
+          }
+        },
+        {
+          "id": "trailer.b2.c2",
+          "atSec": 8,
+          "holdSec": 6.5,
+          "text": "Eight others arrive with the same 29 timber. All eight are refused on arrival.",
+          "vo": {
+            "id": "trailer_b2_c2",
+            "startSec": 8,
+            "endSec": 14.5
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "trailer.b2.e1",
+          "atSec": 1,
+          "holdSec": 6.5,
+          "label": "Final delivery (astra-castle-n20-02)",
+          "value": "d43:e93 · Agent-14 delivers 29 timber to finish the town hall",
+          "source": {
+            "kind": "event",
+            "day": 43,
+            "eids": [
+              "d43:e93"
+            ],
+            "check": "trailer_b2_d43_delivery"
+          },
+          "open": {
+            "era": "act1",
+            "day": 43,
+            "lens": "agents",
+            "seat": "Agent-14",
+            "panel": "activity"
+          }
+        },
+        {
+          "id": "trailer.b2.e2",
+          "atSec": 8,
+          "holdSec": 6.5,
+          "label": "Eight simultaneous refusals",
+          "value": "8 refusals (Agents 13, 17, 19, 3, 4, 11, 7, 20) · project needs no more timber",
+          "source": {
+            "kind": "event",
+            "day": 43,
+            "eids": [
+              "d43:e125",
+              "d43:e140",
+              "d43:e156",
+              "d43:e169",
+              "d43:e178",
+              "d43:e191",
+              "d43:e206",
+              "d43:e240"
+            ],
+            "check": "trailer_b2_d43_refusals"
+          },
+          "open": {
+            "era": "act1",
+            "day": 43,
+            "lens": "agents",
+            "seat": "Agent-14",
+            "panel": "activity"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 43,
+        "lens": "agents",
+        "seat": "Agent-14",
+        "panel": "activity"
+      }
+    },
+    {
+      "id": "beat3-day-45-zero-wake-automation",
+      "index": 3,
+      "title": "Day 45: nobody wakes",
+      "act": 1,
+      "days": [
+        45,
+        45
+      ],
+      "lens": "trade",
+      "atmosphere": {
+        "from": "synthwave_dawn",
+        "to": "dawn_rise"
+      },
+      "durationSec": 15,
+      "shots": [
+        {
+          "id": "trailer-b3-s1",
+          "kind": "scene",
+          "durationSec": 5,
+          "label": "Sleeping seafront quay under Synthwave Dawn on Day 45",
+          "day": 45,
+          "view": "trade",
+          "atmosphere": "synthwave_dawn",
+          "camera": {
+            "kind": "orbit",
+            "target": "seafront",
+            "distance": [
+              46,
+              30
+            ],
+            "yawDeg": [
+              -78,
+              -58
+            ],
+            "pitchDeg": [
+              7,
+              11
+            ],
+            "fovDeg": 48,
+            "ease": "easeInOutCubic"
+          },
+          "layers": {
+            "trade": true,
+            "pawns": true
+          }
+        },
+        {
+          "id": "trailer-b3-s2",
+          "kind": "scene",
+          "durationSec": 5,
+          "label": "Policy-driven trade carts crossing the canal head",
+          "day": 45,
+          "view": "trade",
+          "atmosphere": "synthwave_dawn",
+          "camera": {
+            "kind": "orbit",
+            "target": "canalHead",
+            "distance": [
+              72,
+              112
+            ],
+            "yawDeg": [
+              44,
+              16
+            ],
+            "pitchDeg": [
+              14,
+              24
+            ],
+            "fovDeg": 46,
+            "ease": "easeInOutCubic"
+          },
+          "layers": {
+            "trade": true,
+            "pawns": true
+          }
+        },
+        {
+          "id": "trailer-b3-s3",
+          "kind": "scene",
+          "durationSec": 5,
+          "label": "Rising crane above every automated corridor into Dawn Rise",
+          "day": 45,
+          "view": "trade",
+          "atmosphere": "dawn_rise",
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": [
+              130,
+              320
+            ],
+            "yawDeg": [
+              20,
+              -4
+            ],
+            "pitchDeg": [
+              18,
+              48
+            ],
+            "fovDeg": 45,
+            "ease": "easeInOutCubic"
+          },
+          "layers": {
+            "trade": true,
+            "pawns": true
+          }
+        }
+      ],
+      "captions": [
+        {
+          "id": "trailer.b3.c1",
+          "atSec": 1,
+          "holdSec": 6.5,
+          "text": "Day 45 in astra-castle-n20-02. All twenty agents sleep. Zero model calls.",
+          "vo": {
+            "id": "trailer_b3_c1",
+            "startSec": 1,
+            "endSec": 7.5
+          }
+        },
+        {
+          "id": "trailer.b3.c2",
+          "atSec": 8,
+          "holdSec": 6.5,
+          "text": "447 rules fire with zero refusals. Score rises from 97,509 to 104,571.",
+          "vo": {
+            "id": "trailer_b3_c2",
+            "startSec": 8,
+            "endSec": 14.5
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "trailer.b3.e1",
+          "atSec": 1,
+          "holdSec": 6.5,
+          "label": "Zero model calls (Day 45)",
+          "value": "0 wakes · 447 policies fired · 447 applied · 0 refused",
+          "source": {
+            "kind": "event",
+            "day": 45,
+            "check": "trailer_b3_day45_policies"
+          },
+          "open": {
+            "era": "act1",
+            "day": 45,
+            "lens": "trade",
+            "filter": "policy"
+          }
+        },
+        {
+          "id": "trailer.b3.e2",
+          "atSec": 8,
+          "holdSec": 6.5,
+          "label": "Automated trade and growth",
+          "value": "82 takes · 4 gives · 14 trader sales (0 by hand) · 23 buildings · 97,509 -> 104,571",
+          "source": {
+            "kind": "event",
+            "day": 45,
+            "check": "trailer_b3_day45_transfers_and_score"
+          },
+          "open": {
+            "era": "act1",
+            "day": 45,
+            "lens": "trade",
+            "filter": "policy"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act1",
+        "day": 45,
+        "lens": "trade",
+        "filter": "policy"
+      }
+    },
+    {
+      "id": "beat4-quiet-compounding-189x",
+      "index": 4,
+      "title": "189.33x in silence",
+      "act": 2,
+      "days": [
+        100,
+        400
+      ],
+      "lens": "score",
+      "atmosphere": {
+        "from": "synthwave_dawn",
+        "to": "dawn_rise"
+      },
+      "durationSec": 15,
+      "shots": [
+        {
+          "id": "trailer-b4-s1",
+          "kind": "scene",
+          "durationSec": 5,
+          "label": "Act II silent compounding through five score doublings",
+          "day": {
+            "from": 100,
+            "to": 177,
+            "ease": "linear"
+          },
+          "view": "score",
+          "atmosphere": "synthwave_dawn",
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": [
+              240,
+              285
+            ],
+            "yawDeg": [
+              -28,
+              0
+            ],
+            "pitchDeg": 38,
+            "fovDeg": 44,
+            "ease": "easeInOutCubic"
+          },
+          "layers": {
+            "city": true,
+            "scores": true
+          }
+        },
+        {
+          "id": "trailer-b4-s2",
+          "kind": "scene",
+          "durationSec": 5,
+          "label": "Offshore climb past 64x and 128x in Act II",
+          "day": {
+            "from": 177,
+            "to": 326,
+            "ease": "linear"
+          },
+          "view": "score",
+          "atmosphere": "synthwave_dawn",
+          "camera": {
+            "kind": "orbit",
+            "target": "offshore",
+            "distance": [
+              270,
+              305
+            ],
+            "yawDeg": [
+              0,
+              30
+            ],
+            "pitchDeg": 36,
+            "fovDeg": 44,
+            "ease": "easeInOutCubic"
+          },
+          "layers": {
+            "city": true,
+            "scores": true
+          }
+        },
+        {
+          "id": "trailer-b4-s3",
+          "kind": "scene",
+          "durationSec": 5,
+          "label": "Second sunrise over the cape lighthouse reaching 189.33x on Day 400",
+          "day": {
+            "from": 326,
+            "to": 400,
+            "ease": "easeOutCubic"
+          },
+          "view": "score",
+          "atmosphere": "dawn_rise",
+          "camera": {
+            "kind": "orbit",
+            "target": "lighthouse",
+            "distance": [
+              260,
+              215
+            ],
+            "yawDeg": [
+              30,
+              62
+            ],
+            "pitchDeg": [
+              30,
+              18
+            ],
+            "fovDeg": 45,
+            "ease": "easeInOutCubic"
+          },
+          "layers": {
+            "city": true,
+            "scores": true
+          }
+        }
+      ],
+      "captions": [
+        {
+          "id": "trailer.b4.c1",
+          "atSec": 1,
+          "holdSec": 6.5,
+          "text": "After Day 100, every mind goes quiet. Zero model calls for 300 days.",
+          "vo": {
+            "id": "trailer_b4_c1",
+            "startSec": 1,
+            "endSec": 7.5
+          }
+        },
+        {
+          "id": "trailer.b4.c2",
+          "atSec": 8,
+          "holdSec": 6.5,
+          "text": "Three Astra agents hit 224,058,891 by Day 400: 189.33x, peak of 199 worlds.",
+          "vo": {
+            "id": "trailer_b4_c2",
+            "startSec": 8,
+            "endSec": 14.5
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "trailer.b4.e0",
+          "atSec": 0,
+          "holdSec": 15,
+          "label": "Act II record scope",
+          "value": "City shown as built on Day 100. After that, only the score is recorded.",
+          "source": {
+            "kind": "continuation",
+            "day": 100,
+            "check": "trailer_b4_act2_honesty"
+          },
+          "open": {
+            "era": "act2",
+            "day": 326,
+            "lens": "score",
+            "compareRunId": "astra-castle-n3-02"
+          }
+        },
+        {
+          "id": "trailer.b4.e1",
+          "atSec": 1,
+          "holdSec": 6.5,
+          "label": "Quiet compounding (astra-castle-n3-02)",
+          "value": "3 agents · 33 zero-wake days · 7,330 of 7,389 placed by policy (99.2%)",
+          "source": {
+            "kind": "aggregate",
+            "day": 100,
+            "check": "trailer_b4_n3_policy_share"
+          },
+          "open": {
+            "era": "act1",
+            "day": 95,
+            "lens": "policies",
+            "compareRunId": "astra-castle-n3-02"
+          }
+        },
+        {
+          "id": "trailer.b4.e2",
+          "atSec": 8,
+          "holdSec": 7,
+          "label": "Corpus peak autonomous surge",
+          "value": "D100 1,183,411 -> D400 224,058,891 (189.33x) · 7 score doublings",
+          "source": {
+            "kind": "continuation",
+            "day": 400,
+            "check": "trailer_b4_189x_peak"
+          },
+          "open": {
+            "era": "act2",
+            "day": 400,
+            "lens": "score",
+            "compareRunId": "astra-castle-n3-02"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act2",
+        "day": 400,
+        "lens": "score",
+        "compareRunId": "astra-castle-n3-02"
+      }
+    },
+    {
+      "id": "beat5-day-129-reversal",
+      "index": 5,
+      "title": "Day 129: the only reversal",
+      "act": 2,
+      "days": [
+        100,
+        139
+      ],
+      "lens": "score",
+      "curtain": {
+        "right": "policies",
+        "ratio": 0.5
+      },
+      "atmosphere": "synthwave_dawn",
+      "durationSec": 12,
+      "shots": [
+        {
+          "id": "trailer-b5-s1",
+          "kind": "scene",
+          "durationSec": 4,
+          "label": "Split curtain showing Act I dominance versus unbalanced rules",
+          "day": {
+            "from": 100,
+            "to": 117,
+            "ease": "linear"
+          },
+          "view": "city",
+          "atmosphere": "synthwave_dawn",
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": [
+              200,
+              225
+            ],
+            "yawDeg": [
+              -24,
+              -2
+            ],
+            "pitchDeg": 36,
+            "fovDeg": 44,
+            "ease": "easeInOutCubic"
+          },
+          "curtain": {
+            "enabled": true,
+            "x": 0.5,
+            "leftView": "city",
+            "rightView": "policies",
+            "hairline": true
+          }
+        },
+        {
+          "id": "trailer-b5-s2",
+          "kind": "scene",
+          "durationSec": 4,
+          "label": "Day 129 peak before the raw-material cliff",
+          "day": {
+            "from": 118,
+            "to": 129,
+            "ease": "linear"
+          },
+          "view": "score",
+          "atmosphere": "synthwave_dawn",
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": 235,
+            "yawDeg": [
+              -2,
+              18
+            ],
+            "pitchDeg": 38,
+            "fovDeg": 44,
+            "ease": "easeInOutCubic"
+          },
+          "layers": {
+            "city": true,
+            "scores": true
+          }
+        },
+        {
+          "id": "trailer-b5-s3",
+          "kind": "scene",
+          "durationSec": 4,
+          "label": "Ten straight negative days stopping at Day 139",
+          "day": {
+            "from": 129,
+            "to": 139,
+            "ease": "linear"
+          },
+          "view": "score",
+          "atmosphere": "synthwave_dawn",
+          "camera": {
+            "kind": "orbit",
+            "target": "offshore",
+            "distance": [
+              235,
+              260
+            ],
+            "yawDeg": [
+              18,
+              32
+            ],
+            "pitchDeg": 35,
+            "fovDeg": 45,
+            "ease": "easeInOutCubic"
+          },
+          "layers": {
+            "city": true,
+            "scores": true
+          }
+        }
+      ],
+      "captions": [
+        {
+          "id": "trailer.b5.c1",
+          "atSec": 0.5,
+          "holdSec": 5,
+          "text": "In neon-solo-01-b, Gemini 4 Neon leads 73 days with zero refusals.",
+          "vo": {
+            "id": "trailer_b5_c1",
+            "startSec": 0.5,
+            "endSec": 5.5
+          }
+        },
+        {
+          "id": "trailer.b5.c2",
+          "atSec": 6,
+          "holdSec": 5.5,
+          "text": "Day 129 peaks at 256,769, then drops 10 days to 246,836: 1 reversal in 199 worlds.",
+          "vo": {
+            "id": "trailer_b5_c2",
+            "startSec": 6,
+            "endSec": 11.5
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "trailer.b5.e0",
+          "atSec": 0,
+          "holdSec": 12,
+          "label": "Act II record scope",
+          "value": "City shown as built on Day 100. After that, only the score is recorded.",
+          "source": {
+            "kind": "continuation",
+            "day": 100,
+            "check": "trailer_b5_act2_honesty"
+          },
+          "open": {
+            "era": "act2",
+            "day": 129,
+            "lens": "score",
+            "compareRunId": "neon-solo-01-b"
+          }
+        },
+        {
+          "id": "trailer.b5.e1",
+          "atSec": 0.5,
+          "holdSec": 5,
+          "label": "Day 100 raw stock skew (neon-solo-01-b)",
+          "value": "Flax 8 · Clay 21 · Grain 32 · p9 keeps 0 bricks/timber · s1 never fires",
+          "source": {
+            "kind": "snapshot",
+            "day": 100,
+            "check": "trailer_b5_neon_raw_stock"
+          },
+          "open": {
+            "era": "act1",
+            "day": 100,
+            "lens": "policies",
+            "compareRunId": "neon-solo-01-b"
+          }
+        },
+        {
+          "id": "trailer.b5.e2",
+          "atSec": 6,
+          "holdSec": 6,
+          "label": "Only Act II reversal in 199 worlds",
+          "value": "Peak D129 256,769 -> 10 negative days -> D139 246,836 (-3.87%) vs Sol 116.48x",
+          "source": {
+            "kind": "continuation",
+            "day": 139,
+            "check": "trailer_b5_day129_reversal"
+          },
+          "open": {
+            "era": "act2",
+            "day": 139,
+            "lens": "score",
+            "compareRunId": "sol-solo-01-b"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act2",
+        "day": 129,
+        "lens": "score",
+        "compareRunId": "neon-solo-01-b"
+      }
+    },
+    {
+      "id": "beat6-open-eridu-title-card",
+      "index": 6,
+      "title": "Open Eridu: Season 1",
+      "act": 2,
+      "days": [
+        400,
+        400
+      ],
+      "lens": "city",
+      "atmosphere": "dawn_rise",
+      "durationSec": 18,
+      "shots": [
+        {
+          "id": "trailer-b6-s1",
+          "kind": "scene",
+          "durationSec": 11,
+          "label": "Eastward second sunrise across the Day 400 coastal citadel",
+          "day": 400,
+          "view": "city",
+          "atmosphere": "dawn_rise",
+          "camera": {
+            "kind": "orbit",
+            "target": "citadel",
+            "distance": [
+              340,
+              235
+            ],
+            "yawDeg": [
+              -44,
+              -92
+            ],
+            "pitchDeg": [
+              38,
+              8
+            ],
+            "fovDeg": [
+              43,
+              46
+            ],
+            "ease": "easeInOutCubic"
+          }
+        },
+        {
+          "id": "trailer-b6-s2",
+          "kind": "brand_outro",
+          "durationSec": 7,
+          "label": "Final Open Eridu title card over the dawn lighthouse horizon",
+          "day": 400,
+          "view": "city",
+          "atmosphere": "dawn_rise",
+          "camera": {
+            "kind": "orbit",
+            "target": "lighthouse",
+            "distance": [
+              220,
+              196
+            ],
+            "yawDeg": [
+              -92,
+              -82
+            ],
+            "pitchDeg": [
+              8,
+              6
+            ],
+            "fovDeg": 45,
+            "ease": "easeInOutCubic"
+          }
+        }
+      ],
+      "captions": [
+        {
+          "id": "trailer.b6.c1",
+          "atSec": 1,
+          "holdSec": 8,
+          "text": "Day 400. Astra 20-agent hits 851,682,811: 77.07x what its makers ever saw.",
+          "vo": {
+            "id": "trailer_b6_c1",
+            "startSec": 1,
+            "endSec": 9
+          }
+        },
+        {
+          "id": "trailer.b6.c2",
+          "atSec": 10,
+          "holdSec": 7.5,
+          "text": "Open Eridu. Season 1: Two Sunrises. Watch all 199 AI civilizations.",
+          "vo": {
+            "id": "trailer_b6_c2",
+            "startSec": 10,
+            "endSec": 17.5
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "id": "trailer.b6.e0",
+          "atSec": 0,
+          "holdSec": 18,
+          "label": "Act II record scope",
+          "value": "City shown as built on Day 100. After that, only the score is recorded.",
+          "source": {
+            "kind": "continuation",
+            "day": 100,
+            "check": "trailer_b6_act2_honesty"
+          },
+          "open": {
+            "era": "act2",
+            "day": 400,
+            "lens": "score"
+          }
+        },
+        {
+          "id": "trailer.b6.e1",
+          "atSec": 1,
+          "holdSec": 17,
+          "label": "Open Eridu Season 1 archive",
+          "value": "Ep 1: 851,682,811 (77.07x) · Ep 2: 224,058,891 (189.33x) · Ep 3: D129 reversal",
+          "source": {
+            "kind": "continuation",
+            "day": 400,
+            "check": "trailer_b6_season1_summary"
+          },
+          "open": {
+            "era": "act2",
+            "day": 400,
+            "lens": "score",
+            "compareRunId": "astra-castle-n20-01"
+          }
+        }
+      ],
+      "stepInside": {
+        "era": "act2",
+        "day": 400,
+        "lens": "score",
+        "compareRunId": "astra-castle-n20-01"
+      }
+    }
+  ]
+}

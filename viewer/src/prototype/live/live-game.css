@@ -1,0 +1,734 @@
+/* Project ERiDU Live Instrument Styles (Archival Parchment / Nocturnal Folio)
+ * Follows cartographic-ui-craft: sharp 2px-4px architectural corners, 1px hairline rules,
+ * zero pulsing dots, zero neon glows, tabular monospace metrics, editorial serif headings.
+ */
+
+.eridu-live-bar {
+  --live-left-inset: 196px;
+  --live-right-inset: 16px;
+  position: fixed;
+  top: 52px;
+  left: calc(var(--live-left-inset) + (100vw - var(--live-left-inset) - var(--live-right-inset)) / 2);
+  transform: translateX(-50%);
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: fit-content;
+  max-width: max(320px, calc(100vw - var(--live-left-inset) - var(--live-right-inset) - 16px));
+  padding: 6px 10px;
+  background: var(--card, #faf6ee);
+  color: var(--foreground, #1e1914);
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 3px;
+  box-shadow: 0 2px 8px rgba(30, 25, 20, 0.08);
+  font-family: var(--font-sans, Inter, system-ui, sans-serif);
+  font-size: 12px;
+  line-height: 1.3;
+  pointer-events: auto;
+}
+
+@media (max-width: 1120px) {
+  .eridu-live-bar {
+    --live-left-inset: 184px;
+  }
+}
+
+@media (max-width: 899px) {
+  .eridu-live-bar {
+    --live-left-inset: 12px;
+    --live-right-inset: 12px;
+    top: 90px;
+  }
+}
+
+.eridu-live-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.eridu-live-bar-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding-right: 10px;
+  border-right: 1px solid var(--border, #d5cbb8);
+}
+
+.eridu-live-bar-title {
+  font-family: var(--font-serif, Newsreader, serif);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--foreground, #1e1914);
+  white-space: nowrap;
+}
+
+.eridu-live-bar-metric {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--muted-foreground, #574d41);
+  white-space: nowrap;
+}
+
+.eridu-sandbox-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid #c96a2b;
+  border-radius: 2px;
+  background: rgba(201, 106, 43, 0.12);
+  color: #9b4714;
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .eridu-sandbox-pill {
+  color: #f39a4e;
+  border-color: rgba(243, 154, 78, 0.55);
+}
+
+.eridu-live-bar .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.eridu-live-bar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.eridu-live-btn,
+.eridu-live-select {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 3px;
+  background: var(--background, #f5efe3);
+  color: var(--foreground, #1e1914);
+  font-family: var(--font-sans, Inter, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.eridu-live-btn:hover:not(:disabled),
+.eridu-live-select:hover:not(:disabled) {
+  border-color: var(--foreground, #1e1914);
+}
+
+.eridu-live-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.eridu-live-btn--primary {
+  background: var(--primary, #24476e);
+  border-color: var(--primary, #24476e);
+  color: #faf6ee;
+}
+
+.eridu-live-btn--accent {
+  background: #c96a2b;
+  border-color: #c96a2b;
+  color: #faf6ee;
+  font-weight: 600;
+}
+
+.eridu-live-btn--accent:hover:not(:disabled) {
+  background: #b55a1f;
+  border-color: #b55a1f;
+}
+
+.eridu-live-btn--destructive {
+  border-color: #9e2a2b;
+  color: #9e2a2b;
+}
+
+.eridu-live-seats-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  padding-top: 5px;
+  border-top: 1px solid var(--border, #d5cbb8);
+}
+
+.eridu-live-seat-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--foreground, #1e1914);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.eridu-live-seat-tag:hover {
+  background: var(--muted, rgba(30, 25, 20, 0.06));
+}
+
+.eridu-live-seat-tag.is-asleep {
+  color: var(--muted-foreground, #574d41);
+  border-style: dashed;
+}
+
+.eridu-live-seat-tag.is-failed {
+  border-color: #9e2a2b;
+  color: #9e2a2b;
+}
+
+/* Hosted Play Door / Local Lobby Sheet */
+.eridu-play-sheet {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 56;
+  width: min(560px, calc(100vw - 32px));
+  padding: 22px 24px;
+  background: var(--card, #faf6ee);
+  color: var(--foreground, #1e1914);
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 4px;
+  box-shadow: 0 8px 28px rgba(30, 25, 20, 0.16);
+  pointer-events: auto;
+}
+
+.eridu-play-sheet h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-serif, Newsreader, serif);
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.eridu-play-sheet p {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground, #574d41);
+}
+
+.eridu-copy-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  background: var(--background, #f5efe3);
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 3px;
+}
+
+.eridu-copy-block code {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--foreground, #1e1914);
+  word-break: break-word;
+}
+
+.eridu-play-form-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.eridu-play-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted-foreground, #574d41);
+}
+
+.eridu-play-field input,
+.eridu-play-field select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 3px;
+  background: var(--background, #f5efe3);
+  color: var(--foreground, #1e1914);
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.eridu-play-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #d5cbb8);
+}
+
+/* Decree Desk inside existing AgentInspectorDrawer */
+section.eridu-decree-desk,
+.eridu-decree-desk {
+  padding: 10px 14px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border, #d5cbb8);
+  border-radius: 0;
+  background: transparent;
+}
+
+.eridu-decree-status {
+  margin: 0 0 6px;
+  font-size: 11px;
+  color: var(--muted-foreground, #574d41);
+}
+
+.eridu-decree-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-bottom: 5px;
+}
+
+.eridu-decree-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--foreground, #1e1914);
+}
+
+.eridu-decree-delivery-hint {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, #574d41);
+}
+
+.eridu-decree-input {
+  width: 100%;
+  min-height: 54px;
+  padding: 7px 9px;
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 3px;
+  background: var(--background, #f5efe3);
+  color: var(--foreground, #1e1914);
+  font-family: var(--font-sans, Inter, system-ui, sans-serif);
+  font-size: 12px;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.eridu-decree-preview {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--border, #d5cbb8);
+  font-size: 11px;
+  color: var(--muted-foreground, #574d41);
+}
+
+.eridu-decree-preview.is-blocked {
+  border-left-color: #9e2a2b;
+  color: #9e2a2b;
+}
+
+.eridu-decree-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.eridu-decree-bytes {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--muted-foreground, #574d41);
+}
+
+.eridu-decree-list-item {
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 3px;
+  font-size: 12px;
+}
+
+.eridu-decree-list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--muted-foreground, #574d41);
+}
+
+/* Streamer Live Intervention Desk */
+.eridu-intervene-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 68;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(18, 22, 28, 0.48);
+  pointer-events: auto;
+}
+
+.eridu-intervene-dialog {
+  width: min(640px, 100%);
+  max-height: 86vh;
+  overflow-y: auto;
+  background: var(--card, #faf6ee);
+  color: var(--foreground, #1e1914);
+  border: 1px solid var(--border-strong, #c5b9a3);
+  border-top: 2px solid #c96a2b;
+  border-radius: 4px;
+  box-shadow: 0 12px 36px rgba(18, 22, 28, 0.24);
+  font-family: var(--font-sans, Inter, system-ui, sans-serif);
+}
+
+.eridu-intervene-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border, #d5cbb8);
+}
+
+.eridu-intervene-title-group h2 {
+  margin: 0;
+  font-family: var(--font-serif, Newsreader, serif);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.eridu-intervene-meta {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--muted-foreground, #574d41);
+}
+
+.eridu-intervene-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eridu-intervene-tabs {
+  display: flex;
+  gap: 18px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border, #d5cbb8);
+}
+
+.eridu-intervene-tab {
+  appearance: none;
+  position: relative;
+  height: 38px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground, #574d41);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.eridu-intervene-tab:hover {
+  color: var(--foreground, #1e1914);
+}
+
+.eridu-intervene-tab.is-active {
+  color: var(--foreground, #1e1914);
+  font-weight: 600;
+}
+
+.eridu-intervene-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: #c96a2b;
+}
+
+.eridu-intervene-body {
+  padding: 16px 18px 18px;
+}
+
+.eridu-scope-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.eridu-scope-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.eridu-scope-btn {
+  appearance: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  background: var(--background, #f5efe3);
+  color: var(--muted-foreground, #574d41);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.eridu-scope-btn + .eridu-scope-btn {
+  border-left: 1px solid var(--border, #d5cbb8);
+}
+
+.eridu-scope-btn.is-active {
+  background: var(--primary, #24476e);
+  color: #faf6ee;
+}
+
+.eridu-sandbox-banner {
+  padding: 9px 12px;
+  border: 1px solid #c96a2b;
+  border-left: 3px solid #c96a2b;
+  border-radius: 3px;
+  background: rgba(201, 106, 43, 0.08);
+  color: var(--foreground, #1e1914);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.eridu-econ-summary-strip {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, #574d41);
+}
+
+section.eridu-econ-section,
+.eridu-econ-section {
+  margin-top: 14px;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border, #d5cbb8);
+  border-radius: 0;
+  background: transparent;
+}
+
+.eridu-econ-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.eridu-econ-sec-head h3 {
+  margin: 0;
+  font-family: var(--font-serif, Newsreader, serif);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.eridu-econ-sec-head span {
+  font-size: 11px;
+  color: var(--muted-foreground, #574d41);
+}
+
+.eridu-econ-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.eridu-econ-action-row {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.eridu-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.eridu-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.eridu-check-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.eridu-inline-num-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.eridu-inline-num-field input {
+  width: 68px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 3px;
+  background: var(--background, #f5efe3);
+  color: var(--foreground, #1e1914);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+/* Finale & Redaction Diff Modal */
+.eridu-finale-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(18, 22, 28, 0.56);
+  pointer-events: auto;
+}
+
+.eridu-finale-dialog {
+  width: min(760px, 100%);
+  max-height: 86vh;
+  overflow-y: auto;
+  padding: 22px 24px;
+  background: var(--card, #faf6ee);
+  color: var(--foreground, #1e1914);
+  border: 1px solid var(--border, #d5cbb8);
+  border-radius: 4px;
+  box-shadow: 0 12px 36px rgba(18, 22, 28, 0.28);
+}
+
+.eridu-finale-dialog h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-serif, Newsreader, serif);
+  font-size: 24px;
+  font-weight: 500;
+}
+
+.eridu-finale-ranks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--border, #d5cbb8);
+  border-bottom: 1px solid var(--border, #d5cbb8);
+}
+
+.eridu-rank-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.eridu-rank-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground, #574d41);
+}
+
+.eridu-rank-value {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.eridu-diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 12px;
+}
+
+.eridu-diff-table th,
+.eridu-diff-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border, #d5cbb8);
+  text-align: left;
+  vertical-align: top;
+}
+
+.eridu-diff-table th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-foreground, #574d41);
+}
+
+.eridu-diff-code {
+  font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.eridu-finale-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  font-size: 12px;
+  cursor: pointer;
+}

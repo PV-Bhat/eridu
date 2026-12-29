@@ -1,0 +1,212 @@
+/* ============================================================================
+ * OpenERiDU Sprint 3 — District-Scale Circuit Plate (`policy/circuit-plate.css`)
+ *
+ * STRICT ZERO-BLUR / BRAND HYGIENE:
+ * - Zero `filter: blur`, zero `backdrop-filter: blur`, zero `animate-pulse`, zero `999px` pills.
+ * - Corner radius <= 6px (outer board <= 8px).
+ * - Crisp Twilight/Dawn surfaces from `ui/tokens.css`.
+ * - Zero visible text inside `.me-circuit-plate` (pure SVG geometry).
+ * ============================================================================ */
+
+.me-circuit-plate {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 42;
+  width: min(416px, 92vw);
+  max-height: 46vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px;
+  border-radius: var(--radius-board, 8px);
+  border: 1px solid var(--border-strong, #c9b9a8);
+  background: var(--surface, #fbf7f2);
+  color: var(--foreground, #1b2133);
+  box-shadow: var(--shadow-popover, 0 2px 6px rgba(26, 20, 14, 0.12), 0 12px 28px -10px rgba(26, 20, 14, 0.22));
+  transform-origin: top left;
+  will-change: transform;
+  pointer-events: auto;
+}
+
+.me-circuit-plate[data-visible="false"] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.me-plate-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 6px;
+  border-bottom: 1px solid var(--border, #e3d6c8);
+  margin-bottom: 4px;
+}
+
+.me-plate-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.me-plate-close {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--radius-sm, 3px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--foreground-secondary, #43495c);
+  cursor: pointer;
+}
+
+.me-plate-close:hover {
+  background: var(--muted, #efe6dc);
+  border-color: var(--border, #e3d6c8);
+  color: var(--foreground, #1b2133);
+}
+
+.me-plate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.me-strip-btn {
+  appearance: none;
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md, 4px);
+  background: transparent;
+  color: var(--foreground, #1b2133);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+
+.me-strip-btn:hover,
+.me-strip-btn.is-hovered {
+  background: var(--muted, #efe6dc);
+  border-color: var(--border-strong, #c9b9a8);
+}
+
+.me-strip-btn.is-selected {
+  background: var(--primary-soft, rgba(232, 132, 107, 0.14));
+  border-color: var(--primary, #f08a45);
+}
+
+.me-strip-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.me-track-intent {
+  fill: none;
+  stroke: var(--border-strong, #c9b9a8);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+  opacity: 0.72;
+}
+
+.me-track-else {
+  fill: none;
+  stroke: var(--muted-foreground, #6b6577);
+  stroke-width: 1.25;
+  stroke-dasharray: 2 3;
+  opacity: 0.45;
+}
+
+.me-track-confirmed {
+  fill: none;
+  stroke: var(--primary, #f08a45);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  opacity: 1;
+}
+
+.me-track-else.is-confirmed {
+  stroke: var(--accent-warm, #b8742f);
+  stroke-width: 2;
+  stroke-dasharray: none;
+  opacity: 0.95;
+}
+
+.me-vessel-body {
+  fill: var(--surface-recessed, #efe6dc);
+  stroke: var(--foreground, #1b2133);
+  stroke-width: 1.65;
+}
+
+.me-vessel-hatch {
+  fill: var(--accent-warm-soft, rgba(184, 116, 47, 0.28));
+}
+
+.me-vessel-stop-solid {
+  stroke: var(--foreground, #1b2133);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.me-vessel-stop-hollow {
+  fill: var(--surface, #fbf7f2);
+  stroke: var(--foreground, #1b2133);
+  stroke-width: 1.75;
+}
+
+.me-vessel-pin {
+  fill: var(--primary, #f08a45);
+  stroke: var(--foreground, #1b2133);
+  stroke-width: 0.9;
+}
+
+.me-vessel-pin.is-false {
+  fill: var(--destructive, #a63128);
+}
+
+.me-qty-token.is-hollow {
+  fill: none;
+  stroke: var(--foreground-secondary, #43495c);
+  stroke-width: 1.25;
+}
+
+.me-qty-token.is-filled {
+  fill: var(--primary, #f08a45);
+  stroke: var(--foreground, #1b2133);
+  stroke-width: 0.85;
+}
+
+.me-spark-bar {
+  fill: var(--border-strong, #c9b9a8);
+  opacity: 0.4;
+}
+
+.me-spark-bar.is-active {
+  fill: var(--primary, #f08a45);
+  opacity: 0.92;
+}
+
+.me-gate-applied {
+  color: #263342;
+}
+
+.me-gate-partial {
+  color: var(--accent-warm, #b8742f);
+}
+
+.me-gate-refused {
+  color: var(--destructive, #a63128);
+}
+
+.me-gate-idle,
+.me-gate-paused,
+.me-gate-unknown,
+.me-gate-incomplete {
+  color: var(--muted-foreground, #6b6577);
+}

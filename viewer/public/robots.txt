@@ -1,0 +1,35 @@
+# Open ERiDU (https://openeridu.com)
+# Open research lab studying agent swarm behavior, alignment and observability.
+# Machine-readable summaries for AI engines:
+#   https://openeridu.com/llms.txt
+#   https://openeridu.com/llms-full.txt
+
+User-agent: *
+Allow: /
+
+# Explicitly welcome AI search & citation crawlers
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+Sitemap: https://openeridu.com/sitemap.xml

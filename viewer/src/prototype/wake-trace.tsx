@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ObserverEvent } from "../events.gen";
 import { openCachedRun } from "../load";
 import type { AutoSnapshot, MachinePolicy, Snapshot } from "../types";
+import type { AgentDistrictData, PolicyRecord, ResearchDayFrame } from "./types";
 import { resolvePublicUrl } from "./run-adapter";
+import { summarizeAgentPolicyEvidence } from "./policy/policy-evidence";
 import { Button, Empty, Separator, ToggleGroup, ToggleGroupItem, cn } from "./ui/primitives";
 import "./wake-trace.css";
 
@@ -242,6 +244,259 @@ function resolvePolicySource(
   return undefined;
 }
 
+export interface PolicyFiveSecondGrammar {
+  when: string;
+  then: string;
+  to: string | null;
+  today: string;
+}
+
+/**
+ * Pure 5-second E-10 policy grammar extractor (Astra §2):
+ * Translates any policy trace step into crisp `WHEN / THEN / TO / Today` lines
+ * so readers grasp the rule in 5 seconds without reading raw AST JSON.
+ */
+export function extractFiveSecondPolicyGrammar(step: AgentWakeTraceStep): PolicyFiveSecondGrammar {
+  const clean = (raw: string, maxLen: number): string => {
+    const c = raw
+      .replace(/[{}\[\]"]/g, " ")
+      .replace(/:\s*/g, " ")
+      .replace(/,\s*/g, " · ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!c || c === "—") return "";
+    return c.length > maxLen ? `${c.slice(0, maxLen - 1)}…` : c;
+  };
+
+  const src = step.policySource;
+  const whenRaw = src?.triggerText ? clean(src.triggerText, 96) : "";
+  const thenRaw = src?.branchSteps?.[0]
+    ? clean(src.branchSteps[0], 96) + (src.branchSteps.length > 1 ? ` (+${src.branchSteps.length - 1} steps)` : "")
+    : step.detail
+      ? clean(step.detail, 96)
+      : step.branch
+        ? `Run ${step.branch} branch`
+        : "Execute rule";
+
+  let to: string | null = null;
+  const toCandidate = (step.detail ?? "") + " " + (src?.branchSteps?.[0] ?? "");
+  const toMatch = /["']?(?:to|recipient|target|buyer|seller|seat)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{2,28})["']?/i.exec(toCandidate);
+  if (toMatch?.[1]) to = toMatch[1];
+
+  const execCount = typeof step.stepsOk === "number" ? step.stepsOk : step.outcome === "applied" ? 1 : 0;
+  const refCount = step.outcome === "refused" ? 1 : typeof step.failedStep === "number" ? 1 : 0;
+  const todayParts = [`Executed ${execCount} ${execCount === 1 ? "time" : "times"}`];
+  if (refCount > 0) todayParts.push(`Refused ${refCount} ${refCount === 1 ? "time" : "times"}`);
+
+  return {
+    when: whenRaw || "Condition met",
+    then: thenRaw || "Execute rule",
+    to,
+    today: todayParts.join(" · "),
+  };
+}
+
+/** Non-color-only state stamp label + glyph (Astra §2 accessibility). */
+export function formatTraceStateStamp(step: AgentWakeTraceStep): string {
+  if (step.policySource?.importBroken) return "⚠ Broken";
+  if (step.kind === "manual_action") return "✓ Manual";
+  if (step.kind === "sleep_change") return "○ Sleep";
+  if (step.kind === "refusal" || step.kind === "reply_invalid") return "✕ Refused";
+  if (step.kind === "policy_fired") {
+    if (step.outcome === "refused") return "✕ Refused";
+    if (step.outcome === "partial") return "◐ Partial";
+    if (step.outcome === "applied") return "✓ Executed";
+    return "○ Idle";
+  }
+  return "○ Info";
+}
+
+/**
+ * Pure 5-second grammar extractor for a `PolicyRecord` (CivilizationHub Policies tab).
+ * Aligned identically with `extractFiveSecondPolicyGrammar` for crisp `WHEN / THEN / TO / Today` lines.
+ */
+export function extractPolicyRecordGrammar(policy: PolicyRecord): PolicyFiveSecondGrammar {
+  const clean = (raw: string, maxLen: number): string => {
+    const c = raw
+      .replace(/[{}\[\]"]/g, " ")
+      .replace(/:\s*/g, " ")
+      .replace(/,\s*/g, " · ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!c || c === "—") return "";
+    return c.length > maxLen ? `${c.slice(0, maxLen - 1)}…` : c;
+  };
+
+  const when = policy.whenText ? clean(policy.whenText, 110) : "";
+  const thenFromActions = policy.actions.length > 0
+    ? policy.actions.map((a) => a.summary).filter(Boolean).join(" · ")
+    : "";
+  const then = clean(thenFromActions || policy.doText || "", 110);
+
+  let to: string | null = null;
+  const actionTarget = policy.actions.find((a) => a.targetSeat)?.targetSeat;
+  if (actionTarget) {
+    to = actionTarget;
+  } else {
+    const m = /["']?(?:to|recipient|target|buyer|seller|seat)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{2,28})["']?/i.exec(policy.doText ?? "");
+    if (m?.[1]) to = m[1];
+  }
+
+  const todayParts: string[] = [];
+  if (policy.firedToday > 0) {
+    todayParts.push(`Executed ×${policy.firedToday}`);
+  } else {
+    todayParts.push(policy.paused ? "Paused" : "Executed ×0");
+  }
+  if (policy.refusedToday > 0) todayParts.push(`Refused ×${policy.refusedToday}`);
+  if (policy.loopPassesToday > 0) todayParts.push(`${policy.loopPassesToday} loops`);
+
+  return {
+    when: when || "Condition met",
+    then: then || "Execute rule",
+    to,
+    today: todayParts.join(" · "),
+  };
+}
+
+/** Non-color-only state stamp for a `PolicyRecord`. */
+export function formatPolicyRecordStateStamp(policy: PolicyRecord): { label: string; tone: "broken" | "refused" | "executed" | "paused" | "idle" } {
+  if (policy.importBroken) return { label: "⚠ Broken", tone: "broken" };
+  if (policy.refusedToday > 0 && policy.firedToday === 0) {
+    return { label: `✕ Refused ×${policy.refusedToday}`, tone: "refused" };
+  }
+  if (policy.firedToday > 0) {
+    return { label: `✓ Executed ×${policy.firedToday}`, tone: "executed" };
+  }
+  if (policy.paused) return { label: "❚❚ Paused", tone: "paused" };
+  return { label: "○ Idle", tone: "idle" };
+}
+
+export interface CausalChainSummary {
+  wakeLabel: string;
+  policiesLabel: string;
+  policiesSub: string;
+  cartsLabel: string;
+  cartsSub: string;
+  outcomeLabel: string;
+  outcomeSub: string;
+  hasRefusals: boolean;
+  deltaSign: "up" | "down" | "flat";
+}
+
+/**
+ * Pure day-level Causal Chain synthesizer:
+ * `Wake Cause -> Policies Fired -> Carts Shipped -> Wealth/Stock Outcome`
+ * Derived strictly from real `ResearchDayFrame` / `AgentDistrictData` / `AgentWakeTrace`.
+ */
+export function buildCausalChainSummary(params: {
+  seat: string;
+  day: number;
+  awake: boolean;
+  wakeCause?: string;
+  sleepUntil?: number | string | null;
+  policyCount: number;
+  firedToday: number;
+  refusalsToday: number;
+  frame?: ResearchDayFrame | null;
+  prevFrame?: ResearchDayFrame | null;
+  agent?: AgentDistrictData | null;
+}): CausalChainSummary {
+  const { seat, awake, wakeCause, sleepUntil, policyCount, firedToday, refusalsToday, frame, prevFrame, agent } = params;
+
+  let wakeLabel = "Scheduled";
+  if (!awake) {
+    const s = sleepUntil == null ? "" : String(sleepUntil).trim();
+    wakeLabel = /^\d+$/.test(s) ? `Asleep → D${s}` : policyCount > 0 ? "Code alone" : "Asleep";
+  } else if (wakeCause) {
+    const c = wakeCause.trim();
+    if (c.startsWith("wake_policy:signal:")) wakeLabel = `Signal: ${c.slice("wake_policy:signal:".length).replace(/_/g, " ")}`;
+    else if (c.startsWith("wake_policy:message:")) wakeLabel = `Msg: ${c.slice("wake_policy:message:".length)}`;
+    else if (c && c !== "scheduled" && c !== "scheduled turn") wakeLabel = c.replace(/[_:]+/g, " ");
+  }
+
+  const policiesLabel = `${firedToday} fired`;
+  const policiesSub = refusalsToday > 0 ? `${refusalsToday} refused · ${policyCount} total` : `${policyCount} rules`;
+
+  const carts = frame?.carts ?? [];
+  let sentCount = 0;
+  let recvCount = 0;
+  for (const c of carts) {
+    const count = c.eventCount ?? 1;
+    if (c.fromSeat === seat) sentCount += count;
+    if (c.toSeat === seat) recvCount += count;
+  }
+  const totalCarts = sentCount + recvCount;
+  const cartsLabel = `${totalCarts} legs`;
+  const cartsSub = totalCarts > 0 ? `${sentCount} out · ${recvCount} in` : "No shipments";
+
+  const curWealth = agent?.wealth;
+  const prevAgent =
+    prevFrame && frame && prevFrame.sourceId === frame.sourceId && prevFrame.day === frame.day - 1
+      ? prevFrame.agents.find((a) => a.seat === seat)
+      : undefined;
+  const stockQty = agent?.stock
+    ? Object.values(agent.stock).reduce((acc, v) => acc + (Number.isFinite(v) && v > 0 ? v : 0), 0)
+    : 0;
+
+  let outcomeLabel = "—";
+  let outcomeSub = "No ledger delta";
+  let deltaSign: "up" | "down" | "flat" = "flat";
+
+  if (typeof curWealth === "number" && Number.isFinite(curWealth)) {
+    if (prevAgent && Number.isFinite(prevAgent.wealth)) {
+      const delta = Math.round(curWealth - prevAgent.wealth);
+      const abs = Math.abs(delta).toLocaleString("en-US");
+      outcomeLabel = delta === 0 ? "±0 wealth" : delta > 0 ? `+${abs} wealth` : `−${abs} wealth`;
+      outcomeSub = `Total ${Math.round(curWealth).toLocaleString("en-US")}`;
+      deltaSign = delta > 0 ? "up" : delta < 0 ? "down" : "flat";
+    } else {
+      outcomeLabel = `${Math.round(curWealth).toLocaleString("en-US")} wealth`;
+      outcomeSub = stockQty > 0 ? `${Math.round(stockQty).toLocaleString("en-US")} stock units` : "Current holding";
+    }
+  }
+
+  return {
+    wakeLabel,
+    policiesLabel,
+    policiesSub,
+    cartsLabel,
+    cartsSub,
+    outcomeLabel,
+    outcomeSub,
+    hasRefusals: refusalsToday > 0,
+    deltaSign,
+  };
+}
+
+/** Produce a crisp, human-readable one-line causal narration for an E-10 policy AST (`when … → do …`). */
+export function summarizePolicyNarration(source: AgentWakeTracePolicySource | undefined): string | null {
+  if (!source) return null;
+  const compact = (raw: string, maxLen: number): string => {
+    const clean = raw
+      .replace(/[{}\[\]"]/g, " ")
+      .replace(/:\s*/g, " ")
+      .replace(/,\s*/g, " · ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean || clean === "—") return "";
+    return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
+  };
+  const whenPart = compact(source.triggerText, 72);
+  const firstStep = source.branchSteps[0] ? compact(source.branchSteps[0], 68) : "";
+  const extraSteps = source.branchSteps.length > 1 ? ` (+${source.branchSteps.length - 1})` : "";
+  if (whenPart && firstStep) {
+    return `when ${whenPart} → ${source.branchLabel}: ${firstStep}${extraSteps}`;
+  }
+  if (firstStep) {
+    return `${source.branchLabel}: ${firstStep}${extraSteps}`;
+  }
+  if (whenPart) {
+    return `when ${whenPart}`;
+  }
+  return null;
+}
+
 /** Pure helper returning the closest anomaly day strictly before or after `currentDay` from a sorted day list. */
 export function findNextAnomalyDay(
   days: readonly number[],
@@ -448,6 +703,81 @@ export function extractAgentWakeTrace(
   };
 }
 
+/**
+ * Sprint 3 Single Source of Truth: merge `PolicyRecord.circuit.evidence` into an
+ * `AgentWakeTrace` whenever raw event replay is absent (e.g. `cities/*` community runs
+ * or `.epack` bundles) so the Inspector ALWAYS agrees with `<CircuitPlate>` & ME Dials.
+ */
+export function mergeCircuitEvidenceIntoTrace(
+  base: AgentWakeTrace,
+  agent: AgentDistrictData | null | undefined,
+  frame: ResearchDayFrame | null | undefined,
+): AgentWakeTrace {
+  if (!agent) return base;
+  const evSummary = summarizeAgentPolicyEvidence(agent, frame);
+  if (base.policyCount > 0 || evSummary.steps.length === 0) {
+    return base;
+  }
+
+  let seq = base.steps.length;
+  const polById = new Map<string, PolicyRecord>();
+  for (const p of agent.policies ?? []) polById.set(p.id, p);
+
+  const mergedSteps: AgentWakeTraceStep[] = [...base.steps];
+  for (const st of evSummary.steps) {
+    const pol = polById.get(st.policyId);
+    const effectDesc = st.effects
+      .map((eff) => {
+        const qtyPart = eff.qty !== undefined ? `${eff.qty} ` : "";
+        const goodPart = eff.good ? `${eff.good}` : eff.targetRole ?? eff.signalName ?? "";
+        const dstPart = eff.toSeat && eff.toSeat !== agent.seat ? ` → ${eff.toSeat}` : "";
+        return `${eff.kind} ${qtyPart}${goodPart}${dstPart}`.trim();
+      })
+      .filter(Boolean)
+      .join("; ");
+
+    const branchLabel: "do" | "else" = st.branch === "else" ? "else" : "do";
+    const policySource: AgentWakeTracePolicySource | undefined = pol
+      ? {
+          policyId: st.policyId,
+          name: pol.name,
+          version: pol.version,
+          triggerText: pol.whenText || "always",
+          branchLabel,
+          branchSteps: [(branchLabel === "else" ? pol.elseText : pol.doText) || "—"],
+          importedFrom: pol.importRef,
+          importBroken: pol.importBroken,
+        }
+      : undefined;
+
+    mergedSteps.push({
+      kind: "policy_fired",
+      order: ++seq,
+      phase: "policies",
+      label: st.policyName && st.policyName !== st.policyId ? `${st.policyName} (${st.policyId})` : st.policyId,
+      outcome: st.outcome,
+      detail: effectDesc || (pol ? (branchLabel === "else" ? pol.elseText : pol.doText) : undefined),
+      reason: st.reason,
+      branch: st.branch !== "unknown" ? st.branch : undefined,
+      policyId: st.policyId,
+      failedStep: st.failedStep ?? null,
+      stepsOk: st.completedSteps,
+      stepsTotal: st.totalSteps,
+      policySource,
+    });
+  }
+
+  return {
+    ...base,
+    awake: agent.awake,
+    wakeCause: agent.wakeCause ?? base.wakeCause,
+    effort: agent.effort || base.effort,
+    policyCount: evSummary.firedCount + evSummary.refusedCount,
+    refusalCount: Math.max(base.refusalCount, evSummary.refusedCount),
+    steps: mergedSteps,
+  };
+}
+
 export interface AgentWakeTracePanelProps {
   seat: string;
   day: number;
@@ -457,6 +787,14 @@ export interface AgentWakeTracePanelProps {
   runBase?: string;
   totalDays?: number;
   onJumpDay?: (day: number) => void;
+  /** Optional navigation callback when clicking a recipient/dependency seat. */
+  onFocusSeat?: (seat: string) => void;
+  /** Optional navigation callback when clicking a policy inspection link. */
+  onInspectPolicy?: (seat: string, policyId: string) => void;
+  /** Optional day frame data to render the concise Causal Chain strip. */
+  agent?: AgentDistrictData | null;
+  frame?: ResearchDayFrame | null;
+  prevFrame?: ResearchDayFrame | null;
 }
 
 interface PrivateAttemptPayload {
@@ -476,16 +814,24 @@ export function AgentWakeTracePanel({
   runBase,
   totalDays,
   onJumpDay,
+  onFocusSeat,
+  onInspectPolicy,
+  agent = null,
+  frame = null,
+  prevFrame = null,
 }: AgentWakeTracePanelProps) {
   const [filter, setFilter] = useState<TraceFilter>("all");
   const [loadedEvents, setLoadedEvents] = useState<readonly ObserverEvent[] | null>(null);
   const [loadedSnapshot, setLoadedSnapshot] = useState<Snapshot | null>(null);
-  const [loadingTrace, setLoadingTrace] = useState(false);
+  const [traceReadStatus, setTraceReadStatus] = useState<"ready" | "loading" | "error" | "empty">("ready");
+  const [traceReadError, setTraceReadError] = useState<string | null>(null);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [expandedAstSteps, setExpandedAstSteps] = useState<Record<string, boolean>>({});
   const [computeOpen, setComputeOpen] = useState(false);
   const [jumpsOpen, setJumpsOpen] = useState(false);
   const [anomalyIndex, setAnomalyIndex] = useState<SeatAnomalyIndex | null>(null);
   const [scanningAnomalies, setScanningAnomalies] = useState(false);
+  const [anomalyScanRequestedKey, setAnomalyScanRequestedKey] = useState<string | null>(null);
 
   // Opt-in private attempt inspection (strictly gated on privateMode === true + user expand click)
   const [privateOpen, setPrivateOpen] = useState(false);
@@ -496,66 +842,78 @@ export function AgentWakeTracePanel({
 
   const isRealBase = Boolean(runBase && !runBase.startsWith("synthetic:") && !runBase.startsWith("cities/"));
 
-  // Self-load public dayEvents & snapshot if caller did not pass them directly
+  // Self-load public dayEvents & snapshot with distinct loading/error/empty/ready states
   useEffect(() => {
     if (events !== undefined && snapshot !== undefined) {
       setLoadedEvents(null);
       setLoadedSnapshot(null);
+      setTraceReadError(null);
+      setTraceReadStatus((events?.length ?? 0) > 0 ? "ready" : "empty");
       return;
     }
     if (!isRealBase || !runBase || day < 1) {
       setLoadedEvents(null);
       setLoadedSnapshot(null);
+      setTraceReadError(null);
+      setTraceReadStatus("empty");
       return;
     }
     let cancelled = false;
-    setLoadingTrace(true);
+    setTraceReadStatus("loading");
+    setTraceReadError(null);
     openCachedRun(runBase)
-      .then((run) => Promise.all([run.dayEvents(day).catch(() => [] as ObserverEvent[]), run.snapshot(day).catch(() => null)]))
+      .then((run) =>
+        Promise.all([
+          run.dayEvents(day),
+          run.snapshot(day).catch(() => null),
+        ]),
+      )
       .then(([evs, snap]) => {
         if (cancelled) return;
         setLoadedEvents(evs);
         setLoadedSnapshot(snap);
+        setTraceReadStatus(evs.length > 0 ? "ready" : "empty");
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
-          setLoadedEvents([]);
+          setLoadedEvents(null);
           setLoadedSnapshot(null);
+          setTraceReadError(err instanceof Error ? err.message : "Failed to read trace events for this day.");
+          setTraceReadStatus("error");
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingTrace(false);
       });
     return () => {
       cancelled = true;
     };
   }, [events, snapshot, isRealBase, runBase, day]);
 
-  // Reset private attempt disclosure & expanded policy drawers when seat or day changes
+  // Reset private attempt disclosure, expanded drawers & anomaly scan request on seat/run change
   useEffect(() => {
     setPrivateOpen(false);
     setPrivateData(null);
     setPrivateNote(null);
     setExpandedSteps({});
+    setExpandedAstSteps({});
   }, [seat, day, runBase]);
 
-  // Lazy-cached cross-day anomaly scan (Refusal days, First Sleep, Peak Nodes) across public run snapshots
+  // Reset cached anomaly display when switching seats/runs (ZERO auto background scan!)
+  const anomalyHorizon = typeof totalDays === "number" && totalDays > 0 ? totalDays : day;
+  const anomalyCacheKey = `${runBase ?? ""}::${seat}::${anomalyHorizon}`;
+
   useEffect(() => {
-    if (!isRealBase || !runBase || !onJumpDay) {
+    if (!isRealBase || !runBase || !onJumpDay || anomalyHorizon < 2) {
       setAnomalyIndex(null);
       setScanningAnomalies(false);
       return;
     }
-    const horizon = typeof totalDays === "number" && totalDays > 0 ? totalDays : day;
-    if (horizon < 2) {
-      setAnomalyIndex(null);
-      setScanningAnomalies(false);
-      return;
-    }
-    const cacheKey = `${runBase}::${seat}::${horizon}`;
-    const cached = seatAnomalyCache.get(cacheKey);
+    const cached = seatAnomalyCache.get(anomalyCacheKey);
     if (cached) {
       setAnomalyIndex(cached);
+      setScanningAnomalies(false);
+      return;
+    }
+    if (anomalyScanRequestedKey !== anomalyCacheKey) {
+      setAnomalyIndex(null);
       setScanningAnomalies(false);
       return;
     }
@@ -563,7 +921,7 @@ export function AgentWakeTracePanel({
     setScanningAnomalies(true);
     openCachedRun(runBase)
       .then(async (run) => {
-        const maxDay = Math.min(horizon, run.manifest.committed_days || horizon);
+        const maxDay = Math.min(anomalyHorizon, run.manifest.committed_days || anomalyHorizon);
         const refusalSet = new Set<number>();
         const sleepSet = new Set<number>();
         let peakNodesDay: number | null = null;
@@ -633,7 +991,7 @@ export function AgentWakeTracePanel({
           scannedDays: maxDay,
           totalDays: maxDay,
         };
-        seatAnomalyCache.set(cacheKey, result);
+        seatAnomalyCache.set(anomalyCacheKey, result);
         setAnomalyIndex(result);
       })
       .catch(() => {
@@ -645,7 +1003,7 @@ export function AgentWakeTracePanel({
     return () => {
       cancelled = true;
     };
-  }, [isRealBase, runBase, seat, totalDays, onJumpDay]);
+  }, [isRealBase, runBase, seat, anomalyHorizon, anomalyCacheKey, anomalyScanRequestedKey, onJumpDay]);
 
   // Fetch ERIDU_PRIVATE=1 attempt strictly on explicit expand click
   useEffect(() => {
@@ -663,7 +1021,7 @@ export function AgentWakeTracePanel({
             setPrivateData(null);
             setPrivateNote(
               res.status === 404
-                ? `No raw LLM attempt recorded for ${seat} on Day ${day} (agent slept or deterministic bot).`
+                ? `No waking thought recorded for ${seat} on Day ${day} (agent slept or ran on code alone).`
                 : `Private attempt unavailable (HTTP ${res.status}).`,
             );
           }
@@ -692,9 +1050,19 @@ export function AgentWakeTracePanel({
   const effectiveEvents = events !== undefined ? events : loadedEvents;
   const effectiveSnapshot = snapshot !== undefined ? snapshot : loadedSnapshot;
 
-  const trace = useMemo(
+  const rawTrace = useMemo(
     () => extractAgentWakeTrace(effectiveEvents, effectiveSnapshot, seat, day),
     [effectiveEvents, effectiveSnapshot, seat, day],
+  );
+
+  const circuitEvidence = useMemo(
+    () => summarizeAgentPolicyEvidence(agent, frame),
+    [agent, frame],
+  );
+
+  const trace = useMemo(
+    () => mergeCircuitEvidenceIntoTrace(rawTrace, agent, frame),
+    [rawTrace, agent, frame],
   );
 
   const visibleSteps = useMemo(() => {
@@ -720,8 +1088,53 @@ export function AgentWakeTracePanel({
     : "Medium effort";
   const hasJumps = Boolean(onJumpDay && isRealBase);
 
+  const causalChain = useMemo(
+    () =>
+      buildCausalChainSummary({
+        seat,
+        day,
+        awake: agent ? agent.awake : trace.awake,
+        wakeCause: agent?.wakeCause ?? trace.wakeCause,
+        sleepUntil: agent?.sleepUntil ?? trace.sleepUntil,
+        policyCount: agent ? circuitEvidence.policyCount : trace.policyCount,
+        firedToday: agent ? circuitEvidence.firedCount : trace.policyCount,
+        refusalsToday: agent ? circuitEvidence.refusedCount : trace.refusalCount,
+        frame,
+        prevFrame,
+        agent,
+      }),
+    [seat, day, agent, circuitEvidence, trace.awake, trace.wakeCause, trace.sleepUntil, trace.policyCount, trace.refusalCount, frame, prevFrame],
+  );
+
   return (
     <div class="wt-root" data-testid="agent-wake-trace">
+      {/* Day-Level Causal Chain Strip: Wake Cause -> Policies Fired -> Carts Shipped -> Outcome */}
+      <div class="wt-causal-chain" aria-label="Day causal chain">
+        <div class="wt-causal-node">
+          <span class="wt-causal-k">Wake</span>
+          <b class="wt-causal-v">{causalChain.wakeLabel}</b>
+          <small class="wt-causal-s">{(agent ? agent.awake : trace.awake) ? effortWord : "Autonomous"}</small>
+        </div>
+        <span class="wt-causal-arrow" aria-hidden="true">→</span>
+        <div class={cn("wt-causal-node", causalChain.hasRefusals && "is-warn")}>
+          <span class="wt-causal-k">Policies</span>
+          <b class="wt-causal-v">{causalChain.policiesLabel}</b>
+          <small class="wt-causal-s">{causalChain.policiesSub}</small>
+        </div>
+        <span class="wt-causal-arrow" aria-hidden="true">→</span>
+        <div class="wt-causal-node">
+          <span class="wt-causal-k">Carts</span>
+          <b class="wt-causal-v">{causalChain.cartsLabel}</b>
+          <small class="wt-causal-s">{causalChain.cartsSub}</small>
+        </div>
+        <span class="wt-causal-arrow" aria-hidden="true">→</span>
+        <div class={cn("wt-causal-node", causalChain.deltaSign === "up" && "is-up", causalChain.deltaSign === "down" && "is-warn")}>
+          <span class="wt-causal-k">Outcome</span>
+          <b class="wt-causal-v">{causalChain.outcomeLabel}</b>
+          <small class="wt-causal-s">{causalChain.outcomeSub}</small>
+        </div>
+      </div>
+
       {/* Line 1: Day + effort on left · Compute & Jumps collapsible disclosures on right */}
       <div class="wt-summary-line">
         <div class="wt-summary-left">
@@ -761,11 +1174,21 @@ export function AgentWakeTracePanel({
               trace.awake
                 ? `Wake trigger: ${trace.wakeCause}`
                 : trace.sleepUntil
-                  ? `Sleeping until ${trace.sleepUntil}`
+                  ? /^\d+$/.test(trace.sleepUntil.trim())
+                    ? `Sleeping until Day ${trace.sleepUntil.trim()}`
+                    : `Sleeping (${trace.sleepUntil.replace(/_/g, " ")})`
                   : "Sleeping (autonomous policies active)"
             }
           >
-            {trace.awake ? effortWord : trace.sleepUntil ? `Asleep until ${trace.sleepUntil}` : "Asleep"}
+            {trace.awake
+              ? effortWord
+              : !trace.sleepUntil
+                ? "Asleep"
+                : /^\d+$/.test(trace.sleepUntil.trim())
+                  ? `Asleep until Day ${trace.sleepUntil.trim()}`
+                  : trace.sleepUntil.trim() === "wake_policy" || trace.sleepUntil.trim() === "wake_rule"
+                    ? "Asleep · wake policy"
+                    : `Asleep · ${trace.sleepUntil.replace(/_/g, " ")}`}
           </span>
         </div>
 
@@ -841,9 +1264,20 @@ export function AgentWakeTracePanel({
               <strong class="wt-ledger-closing">{trace.compute.closing} cr</strong>
             </span>
           </div>
-          {(trace.totalLoopPasses > 0 || trace.totalEvalNodes > 0 || trace.wakeCause) && (
+          {(trace.totalLoopPasses > 0 || trace.totalEvalNodes > 0 || trace.wakeCause || trace.compute.grant > 0) && (
             <div class="wt-ledger-sub wt-mono">
-              {trace.awake ? `Trigger: ${trace.wakeCause}` : trace.sleepUntil ? `Sleep until ${trace.sleepUntil}` : "Sleeping"}
+              {trace.awake
+                ? `Trigger: ${trace.wakeCause}`
+                : !trace.sleepUntil
+                  ? "Sleeping"
+                  : /^\d+$/.test(trace.sleepUntil.trim())
+                    ? `Sleep until Day ${trace.sleepUntil.trim()}`
+                    : `Sleep · ${trace.sleepUntil.replace(/_/g, " ")}`}
+              {trace.compute.grant + trace.compute.opening > 0 && (
+                <span>
+                  {" "}· {Math.round((trace.compute.saved / Math.max(1, trace.compute.grant + trace.compute.received + trace.compute.bonus)) * 100)}% saved
+                </span>
+              )}
               {(trace.totalLoopPasses > 0 || trace.totalEvalNodes > 0) && (
                 <span>
                   {" "}· {trace.totalLoopPasses} loops · {trace.totalEvalNodes} nodes
@@ -854,9 +1288,20 @@ export function AgentWakeTracePanel({
         </div>
       )}
 
-      {/* Collapsible Disclosure 2: Hairline Cross-Day Anomaly Jumps */}
+      {/* Collapsible Disclosure 2: Hairline Cross-Day Anomaly Jumps (Explicit scan — ZERO auto background fetches!) */}
       {jumpsOpen && hasJumps && (
         <div class="wt-disclosure-panel wt-jumps-panel" data-testid="wake-trace-anomaly-bar">
+          {!anomalyIndex && !scanningAnomalies && (
+            <Button
+              variant="outline"
+              size="xs"
+              className="wt-jump-btn"
+              onClick={() => setAnomalyScanRequestedKey(anomalyCacheKey)}
+              title="Scan run history on demand for refusal, sleep, and peak node days"
+            >
+              Scan run history
+            </Button>
+          )}
           <Button
             variant="outline"
             size="xs"
@@ -908,8 +1353,14 @@ export function AgentWakeTracePanel({
 
       {/* Immediate Above-the-Fold Hairline Chronological Trace */}
       <div class="wt-trace-list" role="list">
-        {loadingTrace ? (
+        {traceReadStatus === "loading" ? (
           <Empty title={`Loading Day ${day} trace…`} className="wt-empty-compact" />
+        ) : traceReadStatus === "error" ? (
+          <Empty
+            title={`Could not load Day ${day} trace`}
+            description={traceReadError ?? "Event log read failed — try another day."}
+            className="wt-empty-compact"
+          />
         ) : visibleSteps.length === 0 ? (
           <Empty
             title={filter === "all" ? `No trace steps on Day ${day}` : `No ${filter} on Day ${day}`}
@@ -923,17 +1374,10 @@ export function AgentWakeTracePanel({
               step.kind === "policy_fired" &&
               Boolean(step.policySource || (step.reads && step.reads.length > 0) || typeof step.failedStep === "number");
             const isExpanded = Boolean(expandedSteps[stepKey]);
+            const isAstOpen = Boolean(expandedAstSteps[stepKey]);
             const isRefused = step.outcome === "refused";
-            const kindLabel =
-              step.kind === "manual_action"
-                ? "Manual"
-                : step.kind === "policy_fired"
-                  ? step.outcome === "applied"
-                    ? "Policy"
-                    : step.outcome
-                  : step.kind === "refusal" || step.kind === "reply_invalid"
-                    ? "Refused"
-                    : "Sleep";
+            const kindLabel = formatTraceStateStamp(step);
+            const grammar = step.kind === "policy_fired" ? extractFiveSecondPolicyGrammar(step) : null;
 
             let primaryMeta = "";
             const techNotes: string[] = [];
@@ -1014,10 +1458,52 @@ export function AgentWakeTracePanel({
 
                 {hasE10Peek && isExpanded && (
                   <div class="wt-e10-drawer" data-testid="policy-e10-drawer">
+                    {grammar && (
+                      <div class="wt-e10-section" data-testid="policy-5s-grammar">
+                        <div class="wt-trace-meta-main">
+                          <span class="wt-field-label">WHEN </span>
+                          <span>{grammar.when}</span>
+                        </div>
+                        <div class="wt-trace-meta-main">
+                          <span class="wt-field-label">THEN </span>
+                          <span>{grammar.then}</span>
+                        </div>
+                        {grammar.to && (
+                          <div class="wt-trace-meta-main">
+                            <span class="wt-field-label">TO </span>
+                            {onFocusSeat ? (
+                              <button
+                                type="button"
+                                class="ui-collapsible-trigger wt-disclosure-btn"
+                                onClick={() => onFocusSeat(grammar.to!)}
+                              >
+                                {grammar.to} →
+                              </button>
+                            ) : (
+                              <span>{grammar.to}</span>
+                            )}
+                          </div>
+                        )}
+                        <div class="wt-trace-meta-main">
+                          <span class="wt-field-label">Today </span>
+                          <span>{grammar.today}</span>
+                          {isRefused && onInspectPolicy && step.policyId && (
+                            <button
+                              type="button"
+                              class="ui-collapsible-trigger wt-disclosure-btn"
+                              style={{ marginLeft: "8px", color: "var(--destructive)" }}
+                              onClick={() => onInspectPolicy(seat, step.policyId!)}
+                            >
+                              Inspect refusal reason →
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                     {step.policySource?.importedFrom && (
                       <div class={cn("wt-e10-import", step.policySource.importBroken && "is-broken")}>
                         {step.policySource.importBroken
-                          ? `Broken library import (${step.policySource.importedFrom}): ${step.policySource.importError ?? "mismatch"}`
+                          ? `⚠ Broken library import (${step.policySource.importedFrom}): ${step.policySource.importError ?? "mismatch"}`
                           : `Imported · ${step.policySource.importedFrom}`}
                       </div>
                     )}
@@ -1034,34 +1520,47 @@ export function AgentWakeTracePanel({
                       </div>
                     )}
                     {step.policySource && (
-                      <>
-                        <div class="wt-e10-section">
-                          <span class="wt-field-label">
-                            When{typeof step.policySource.version === "number" ? ` · v${step.policySource.version}` : ""}
-                          </span>
-                          <pre class="wt-code-block">{step.policySource.triggerText}</pre>
-                        </div>
-                        {step.policySource.branchSteps.length > 0 && (
-                          <div class="wt-e10-section">
-                            <span class="wt-field-label">
-                              {step.policySource.branchLabel.toUpperCase()} ({step.policySource.branchSteps.length}{" "}
-                              {step.policySource.branchSteps.length === 1 ? "step" : "steps"})
-                            </span>
-                            <ol class="wt-e10-steps">
-                              {step.policySource.branchSteps.map((stText, idx) => {
-                                const isFailed = typeof step.failedStep === "number" && step.failedStep === idx;
-                                return (
-                                  <li key={idx} class={cn("wt-e10-step-line", isFailed && "is-failed-step")}>
-                                    <span class="wt-e10-step-idx">#{idx}</span>
-                                    <pre class="wt-e10-step-body">{stText}</pre>
-                                    {isFailed && <span class="wt-e10-step-fail">failed</span>}
-                                  </li>
-                                );
-                              })}
-                            </ol>
-                          </div>
+                      <div class="wt-e10-section">
+                        <button
+                          type="button"
+                          class="ui-collapsible-trigger wt-disclosure-btn"
+                          aria-expanded={isAstOpen}
+                          onClick={() => setExpandedAstSteps((prev) => ({ ...prev, [stepKey]: !prev[stepKey] }))}
+                        >
+                          <span>{isAstOpen ? "Hide instruction" : "View instruction"}</span>
+                          <ChevronIcon open={isAstOpen} />
+                        </button>
+                        {isAstOpen && (
+                          <>
+                            <div class="wt-e10-section">
+                              <span class="wt-field-label">
+                                When{typeof step.policySource.version === "number" ? ` · v${step.policySource.version}` : ""}
+                              </span>
+                              <pre class="wt-code-block">{step.policySource.triggerText}</pre>
+                            </div>
+                            {step.policySource.branchSteps.length > 0 && (
+                              <div class="wt-e10-section">
+                                <span class="wt-field-label">
+                                  {step.policySource.branchLabel.toUpperCase()} ({step.policySource.branchSteps.length}{" "}
+                                  {step.policySource.branchSteps.length === 1 ? "step" : "steps"})
+                                </span>
+                                <ol class="wt-e10-steps">
+                                  {step.policySource.branchSteps.map((stText, idx) => {
+                                    const isFailed = typeof step.failedStep === "number" && step.failedStep === idx;
+                                    return (
+                                      <li key={idx} class={cn("wt-e10-step-line", isFailed && "is-failed-step")}>
+                                        <span class="wt-e10-step-idx">#{idx}</span>
+                                        <pre class="wt-e10-step-body">{stText}</pre>
+                                        {isFailed && <span class="wt-e10-step-fail">✕ failed</span>}
+                                      </li>
+                                    );
+                                  })}
+                                </ol>
+                              </div>
+                            )}
+                          </>
                         )}
-                      </>
+                      </div>
                     )}
                   </div>
                 )}

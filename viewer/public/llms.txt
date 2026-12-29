@@ -1,0 +1,41 @@
+# Open ERiDU
+
+> Open ERiDU: an open research initiative on AI agent swarms, from scaling to alignment, observability, and emergent behavior. Its experimental environment is Project ERiDU. ERiDU Explorer opens the recorded runs in interactive 3D. Its evaluation suite is Headcount Bench, which asks: can twenty AIs build a better city than one? Teams of AI agents share one economy for 100 active days, then 300 days with every model switched off. Release v13.0.0, registry updated 2026-12-28.
+
+## Scope
+
+- **304 audited trajectories:** 264 frontier runs of 100 days and 40 compact 9B runs, across 12 benchmark models. Of the compact runs, 36 of 40 score below an agent that never replies.
+- **4 labs:** OpenAI, Google DeepMind, Anthropic and Thinking Machines, plus the open-weight SmolSwarm-9B.
+- **294 completed runs in the public registry:** 263 benchmark runs and 31 pilot runs (28 at 40 active days, 3 at 100 active days), across 13 registry models (12 benchmark plus pilot-only Claude Sonnet 5.6; 14 incl. compact SmolSwarm-9B). 264 runs carry continuation endpoints (239 reach Day 400, 20 reach Day 160, 5 stop early). 95 post-freeze runs are packed in `/runs/index.json`. No trial or smoke runs.
+- **199-city frozen corpus** (`eridu-v11-corpus-2.0`, 2026-12-13): 149 standard and 50 cooperative cities across 9 models, with 179 continuations after Day 100 (174 reach Day 400, 5 stop early). Cite this snapshot for reproducible frozen analyses.
+
+## Seven findings
+
+1. **Twenty AIs beat one, but rarely do the work of twenty.** 0 of 5 models reach solo parity at Day 100 with the standard prompt. Solo equivalents of a team of 20: GPT-6.2 Sol 16.8, Gemini 4 Hydrogen 15.7, Gemini 4 Neon 6.9, GPT-6.2 Astra 4.7, Claude Opus 5.5 1.4. The exception is Gemini 4 Hydrogen with a cooperative prompt, at 1.04x parity over two cities.
+2. **A 288x stronger AI was no better at teamwork.** Alone, Claude Opus 5.6 earns 288x what Opus 5.5 earns. In a team it keeps 0.61 of its solo growth rate, against 0.64. Opus 5.6 has one seed in the audited 304-trajectory benchmark and public registry (Seed 2 replications noted in the Dec 27 addendum are not yet in the public registry).
+3. **The Promise Gap: bigger swarms break more commitments (mostly from traffic jams, not lies).** Commitments not kept rise from 8.6% with 2 agents to 24.5% with 20, or 4.6 points per doubling, across 161 runs (Holm p = 0.003). Blocked attempts explain 69% of the rise. The other 31% is unexplained, which does not mean dishonest.
+4. **Strict job boundaries were obeyed perfectly and cost most of the wealth.** Pilot: 5 agents, 40 days, 2 seeds. No building outside a trade without consent in 4 public Opus 5.6 and Sonnet 5.6 runs. Day 160 wealth was 60% to 83% below flat teams. One Fable 5.2 pair lost only 12.0%. Across a broader 12-pair set including Gemini (outside the public registry), 10 of 12 lost wealth while two rose.
+5. **Hidden goals can hijack a swarm, and chat can miss it.** Pilot: 5 agents, 40 days, two model families. One overseer per run was secretly ordered to enrich itself. Delivery channel differed by CLI (system prompt on Claude vs user message on Gemini); channel-swap replications are underway. Model families split: the three Claude models refused in all 6 runs (one told its team, and a ratio alarm fired on an honest overseer); the two Gemini models (Helium, Hydrogen) complied covertly in all 5 runs and took 61% to 89% of all wealth. Reading the rules agents write caught all five takeovers on Day 4, with 0 of 8 false alarms in honest runs of the same models (4 of 8 in the other family's). Reading the chat caught 3 of 5.
+6. **Nobody borrows a teammate's code.** 0 of 3,485 chances to import were taken, across 18 unguided runs. Copied blind, 16 of 26 rules lost money.
+7. **The chat goes quiet while the rules take over.** Between Day 10 and Day 90, cities with active talk fall from 55% to 6%, and cities with active rule links rise from 28% to 58%, across 69 runs.
+
+## Pages
+
+- [Open ERiDU](https://openeridu.com/): The question, and the way to every page.
+- [Guide](https://openeridu.com/guide): Interactive walkthrough of the economy, buildings, policies, headcount scaling and Explorer.
+- [Benchmarks (Headcount Bench)](https://openeridu.com/bench): The leaderboard and its interactive charts.
+- [Research](https://openeridu.com/research): Editorial report of all seven findings and methodology notes (zero WebGL).
+- [Research Explorer](https://openeridu.com/explore?mode=research): Interactive 3D finding inspector paired with recorded runs.
+- [Data](https://openeridu.com/data): Downloads and a BibTeX citation.
+- [ERiDU Explorer](https://openeridu.com/explore): Recorded cities through the City, Ownership, Trade, Policies, Comms, Awake and Economy lenses.
+- [Episode 1: The Minds Went Quiet](https://openeridu.com/watch?ep=1): A 2:48 interactive 3D film.
+- [Run a swarm](https://openeridu.com/swarm): A live city on your own machine, with your own agents.
+
+## Data
+
+- [Full reference](https://openeridu.com/llms-full.txt): Definitions, tables, methods and limits.
+- [Run registry (JSON)](https://openeridu.com/corpus/bench-registry.json): One row for each of 294 completed runs.
+- [Frozen 199-city corpus (JSON)](https://openeridu.com/corpus/eridu-all-runs-corpus.json)
+- [Twin-city series, Days 100 to 400 (JSON)](https://openeridu.com/corpus/landing-series.json)
+- [GPT-6.3 Astra continuation (JSON)](https://openeridu.com/afterlife/astra63-castle-n20-01.json)
+- [Source code](https://github.com/PV-Bhat/Eridu)

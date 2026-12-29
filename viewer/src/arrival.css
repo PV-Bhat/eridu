@@ -1,0 +1,987 @@
+.arrival-water{position:absolute;left:0;right:0;top:var(--horizon-y);bottom:0;z-index:2;pointer-events:none;overflow:hidden;opacity:var(--veil-opacity,1);will-change:opacity}
+.arrival-living-layer{position:absolute;left:50%;transform:translateX(-50%);width:var(--skyline-w);height:calc(var(--skyline-h) * 2.5);bottom:calc(100% - var(--horizon-y));z-index:3;pointer-events:none;opacity:0.44;will-change:opacity}
+.arrival-flag,.arrival-bird,.arrival-water-reflect{position:absolute;opacity:0;pointer-events:none}
+.arrival-parchment-sky{position:absolute;left:50%;top:var(--horizon-y);width:240vmax;height:240vmax;margin-left:-120vmax;margin-top:-120vmax;border-radius:50%;pointer-events:none;transform:scale(0.06);opacity:var(--parchment-opacity,0);will-change:transform,opacity}
+/* Project ERiDU · Classical Roman "Lighting Up the Dark" Arrival & First-Light Wash
+ * Iconic centered composition (--horizon-y: 56vh): `project ERiDU` and the rising sun sit at
+ * dead center, flanked directly along that exact 56vh horizon by our Classical Roman skyline
+ * (Aqueduct, Colosseum, Insulae, Triumphal Portico | Sovereign Citadel Pantheon Dome, Marble
+ * Temple, Basilica Campanile, Pharos Lighthouse) and two-flank --dawn-orange progress beam.
+ * Sky stays deep dark pre-dawn through loading as soft golden sun-facing edge-bleed gradients
+ * melt gently into the silhouettes from center outward; at 100%, a bright alabaster-white day
+ * expands radially outward from the crisp white sun while fading simultaneously.
+ * Strictly transform & opacity animations ONLY · 60 FPS, composited layers only, reduced-motion safe.
+ */
+
+/* ── 0. Sky Gradients, Horizon Beam, Telemetry & Stage Overrides ─────────── */
+
+#arrival .arrival-parchment-sky {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 224, 174, 0.82) 0%,
+    rgba(244, 162, 88, 0.56) 30%,
+    rgba(214, 114, 58, 0.3) 56%,
+    rgba(30, 42, 68, 0.12) 78%,
+    rgba(15, 22, 39, 0) 96%
+  );
+}
+
+#arrival .arrival-dawn-band {
+  background:
+    radial-gradient(
+      ellipse 40% 56% at 50% 100%,
+      rgba(255, 251, 242, 0.92) 0%,
+      rgba(255, 235, 198, 0.62) 34%,
+      rgba(244, 154, 76, 0.3) 64%,
+      rgba(23, 33, 54, 0) 100%
+    ),
+    linear-gradient(
+      to top,
+      rgba(246, 154, 82, 0.42) 0%,
+      rgba(208, 104, 68, 0.18) 28%,
+      rgba(23, 33, 54, 0) 66%
+    );
+}
+
+#arrival .arrival-horizon-line {
+  box-shadow:
+    0 0 8px rgba(240, 138, 69, 0.56),
+    0 0 18px rgba(240, 138, 69, 0.2);
+}
+
+#arrival .arrival-horizon-line--l {
+  background: linear-gradient(
+    to left,
+    #d97236 0%,
+    var(--horizon-lit-color) 70%,
+    #ffd99e 95%,
+    #fff3db 100%
+  );
+}
+
+#arrival .arrival-horizon-line--r {
+  background: linear-gradient(
+    to right,
+    #d97236 0%,
+    var(--horizon-lit-color) 70%,
+    #ffd99e 95%,
+    #fff3db 100%
+  );
+}
+
+#arrival #project,
+#arrival #eridu-wordmark {
+  transition: fill 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#arrival .arrival-flags,
+#arrival .arrival-birds,
+#arrival .arrival-water-glint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+#arrival .arrival-water-glint {
+  opacity: 0.18;
+  will-change: opacity;
+}
+
+#arrival .arrival-readout {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 9px;
+  max-width: 100%;
+}
+
+#arrival .arrival-sep {
+  opacity: 0.42;
+}
+
+#arrival .arrival-pct {
+  font: 600 15px/1 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  transition: color 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#arrival .arrival-status {
+  font: 500 13.5px/1.35 Inter, system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.01em;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    opacity 160ms ease-out,
+    color 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#arrival .arrival-status.is-fading {
+  opacity: 0;
+}
+
+#arrival .arrival-scale {
+  font: 400 12px/1.35 "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#arrival .arrival-activity {
+  position: relative;
+  width: 136px;
+  height: 1px;
+  overflow: hidden;
+  background: rgba(255, 224, 178, 0.16);
+  border-radius: 1px;
+}
+
+#arrival .arrival-activity-sheen {
+  position: absolute;
+  inset: 0;
+  width: 44%;
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    rgba(255, 204, 132, 0.88) 50%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: eridu-activity-sweep 2.1s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+}
+
+@keyframes eridu-activity-sweep {
+  0% {
+    opacity: 0.15;
+    transform: translate3d(-115%, 0, 0);
+  }
+  50% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0.15;
+    transform: translate3d(245%, 0, 0);
+  }
+}
+
+#arrival[data-stage="2"] {
+  --flag-fill: #8c3325;
+}
+
+#arrival[data-stage="3"],
+#arrival[data-stage="4"] {
+  --flag-fill: #a83a27;
+}
+
+/* Keep crisp ivory typography over the warm golden dawn horizon right up through the
+ * 700ms reveal dissolve so wordmark & status stay legible even during heavy GPU shader compile. */
+[data-theme="light"] #arrival[data-stage="4"] {
+  --arrival-lockup-ink: #fff;
+  --arrival-status-ink: #faf5ec;
+  --arrival-scale-ink: rgba(243, 237, 230, 0.86);
+  --arrival-pct-ink: #ffd190;
+  --sun-corona-color: rgba(240, 138, 69, 0.34);
+  --horizon-base-color: rgba(240, 138, 69, 0.28);
+  --skyline-far-fill: #1b2438;
+  --skyline-near-fill: #0d1322;
+  --skyline-rim-stroke: #ffecc8;
+  --bird-fill: #0b101c;
+  --flag-fill: #a83a27;
+  --smoke-color: #ebd7be;
+}
+
+[data-theme="light"] #arrival[data-stage="4"] .arrival-horizon-line {
+  box-shadow: 0 0 6px rgba(240, 138, 69, 0.36);
+}
+
+[data-theme="light"] #arrival[data-stage="4"] .arrival-activity {
+  background: rgba(30, 25, 20, 0.14);
+}
+
+#arrival[data-stage="4"] .arrival-activity-sheen {
+  animation: none;
+  opacity: 0;
+}
+
+#arrival #skyline-far,
+#arrival #skyline-near,
+#arrival .arrival-horizon-rail {
+  transition:
+    fill 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Whisper-fine specular stone edge catches merging into the clipped soft edge-bleed gradients */
+#arrival .skyline-lit .sl-rim {
+  fill: none;
+  stroke: var(--skyline-rim-stroke);
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.56;
+}
+
+#arrival .skyline-lit .sl-rib {
+  fill: none;
+  stroke: var(--skyline-rim-stroke);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  opacity: 0.34;
+}
+
+#arrival[data-preview="1"] #project,
+#arrival[data-preview="1"] #eridu-wordmark,
+#arrival[data-preview="1"] #skyline-far,
+#arrival[data-preview="1"] #skyline-near,
+#arrival[data-preview="1"] .arrival-status,
+#arrival[data-preview="1"] .arrival-scale,
+#arrival[data-preview="1"] .arrival-pct,
+#arrival[data-preview="1"] .arrival-horizon-rail,
+#arrival[data-preview="1"] .arrival-flag path,
+#arrival[data-preview="1"] .bw {
+  transition: none !important;
+}
+
+/* ── 1. Fluttering Roman Vexillum Banners (gentle sea breeze) ─────────────── */
+
+#arrival .arrival-flag {
+  position: absolute;
+  opacity: 1;
+  overflow: visible;
+  transform-origin: 0% 50%;
+  will-change: transform;
+}
+
+#arrival .arrival-flag path {
+  fill: var(--flag-fill);
+  transition: fill 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Coordinates mapped from viewBox="-1331 0 3686 240": pctX = (x + 1331) / 3686, pctY = y / 240 */
+#arrival .arrival-flag.f1 {
+  left: 34.78%;
+  top: 29.8%;
+  width: 0.92%;
+  height: 4.8%;
+  animation: eridu-flag-sway-a 3.8s ease-in-out -1.1s infinite;
+}
+
+#arrival .arrival-flag.f2 {
+  left: 64.46%;
+  top: 50.6%;
+  width: 0.92%;
+  height: 4.8%;
+  animation: eridu-flag-sway-b 3.4s ease-in-out -2.2s infinite;
+}
+
+#arrival .arrival-flag.f3 {
+  left: 79.06%;
+  top: 27.3%;
+  width: 0.86%;
+  height: 4.4%;
+  animation: eridu-flag-sway-a 3s ease-in-out -0.6s infinite;
+}
+
+@keyframes eridu-flag-sway-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) skewY(-3.5deg) scaleX(0.95);
+  }
+  50% {
+    transform: translate3d(0, 0, 0) skewY(3.2deg) scaleX(1.04);
+  }
+}
+
+@keyframes eridu-flag-sway-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) skewY(2.8deg) scaleX(1.03);
+  }
+  50% {
+    transform: translate3d(0, 0, 0) skewY(-3.8deg) scaleX(0.94);
+  }
+}
+
+/* ── 3. Whisper-Soft Rising Morning Hearth / Kiln Smoke Puffs ─────────────── */
+
+#arrival .arrival-smoke-stack {
+  position: absolute;
+  width: 1.2%;
+  height: 9%;
+  pointer-events: none;
+}
+
+#arrival .arrival-smoke-stack.s1 {
+  left: 29.18%;
+  bottom: 13.8%;
+}
+
+#arrival .arrival-smoke-stack.s2 {
+  left: 74.9%;
+  bottom: 13.8%;
+}
+
+#arrival .arrival-smoke-puff {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--smoke-color) 40%, transparent) 0%,
+    color-mix(in srgb, var(--smoke-color) 15%, transparent) 48%,
+    transparent 74%
+  );
+  will-change: transform, opacity;
+}
+
+#arrival .arrival-smoke-puff.pa {
+  animation: eridu-smoke-drift 10.4s ease-out -1s infinite;
+}
+
+#arrival .arrival-smoke-puff.pb {
+  animation: eridu-smoke-drift 10.4s ease-out -3.6s infinite;
+}
+
+#arrival .arrival-smoke-puff.pc {
+  animation: eridu-smoke-drift 10.4s ease-out -6.2s infinite;
+}
+
+#arrival .arrival-smoke-puff.pd {
+  animation: eridu-smoke-drift 10.4s ease-out -8.8s infinite;
+}
+
+@keyframes eridu-smoke-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 2px, 0) scale(0.42, 0.38);
+  }
+  16% {
+    opacity: 0.72;
+    transform: translate3d(2px, -8px, 0) scale(0.68, 0.58);
+  }
+  52% {
+    opacity: 0.44;
+    transform: translate3d(10px, -24px, 0) scale(1.16, 0.9);
+  }
+  82% {
+    opacity: 0.18;
+    transform: translate3d(16px, -40px, 0) scale(1.56, 1.14);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(22px, -50px, 0) scale(1.82, 1.26);
+  }
+}
+
+/* ── 4. Mediterranean Swifts Lifting Off Surrounding Roman Roofs ──────────── */
+
+/* Each bird flies on four layers that run on the compositor and never share a property, so they add up to one smooth
+ * arc with no corners: a drift across the sky (`translate`), an arched climb that levels into a glide (`transform`),
+ * a slow bank into the turn (`rotate`), and a depth fade as it nears and leaves (`scale`, `opacity`). The wings beat
+ * in short bursts between long glides and rise and fall on a thermal. A nearer bird is larger, darker and quicker. */
+#arrival .arrival-bird {
+  --dx: 170px;
+  --dy: -130px;
+  --depth: 0.88;
+  --bank: 1;
+  --fly: 14s;
+  --at: 0s;
+  --wing: 1.7s;
+  --wing-at: 0s;
+  --lift: 3.6s;
+  position: absolute;
+  width: 1.2%;
+  height: 3%;
+  overflow: visible;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation:
+    eridu-bird-arc-right var(--fly) cubic-bezier(0.36, 0.1, 0.62, 0.96) var(--at) infinite,
+    eridu-bird-rise var(--fly) cubic-bezier(0.18, 0.72, 0.36, 1) var(--at) infinite,
+    eridu-bird-life var(--fly) linear var(--at) infinite,
+    eridu-bird-bank calc(var(--fly) / 3) cubic-bezier(0.45, 0, 0.55, 1) var(--at) infinite alternate;
+}
+
+#arrival .arrival-bird.b1,
+#arrival .arrival-bird.b2 {
+  animation-name: eridu-bird-arc-left, eridu-bird-rise, eridu-bird-life, eridu-bird-bank;
+}
+
+#arrival .bw {
+  fill: var(--bird-fill);
+  stroke: rgba(255, 214, 158, 0.56);
+  stroke-width: 1.15;
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  transition: fill 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation:
+    eridu-wing-beat var(--wing) linear var(--wing-at) infinite,
+    eridu-bird-thermal var(--lift) cubic-bezier(0.45, 0, 0.55, 1) var(--wing-at) infinite alternate;
+}
+
+[data-theme="light"] #arrival[data-stage="4"] .bw {
+  stroke: none;
+}
+
+/* b1, b2 lift off the Colosseum side towards the west; b3 is a far swift riding a long low thermal; b4 to b7 rise off
+ * the Citadel quarter towards the east, nearest first. */
+#arrival .arrival-bird.b1 {
+  --dx: 176px; --dy: -150px; --depth: 0.94; --bank: -1; --fly: 14.6s; --at: -4.2s; --wing: 1.62s; --wing-at: -0.3s; --lift: 3.4s;
+  left: 25.5%;
+  bottom: 20%;
+  width: 1.32%;
+}
+
+#arrival .arrival-bird.b2 {
+  --dx: 148px; --dy: -124px; --depth: 0.86; --bank: -1; --fly: 13.2s; --at: -2.4s; --wing: 1.5s; --wing-at: -0.9s; --lift: 3.1s;
+  left: 32.8%;
+  bottom: 18%;
+  width: 1.18%;
+}
+
+#arrival .arrival-bird.b3 {
+  --dx: 196px; --dy: -86px; --depth: 0.62; --bank: 1; --fly: 18.4s; --at: -6.2s; --wing: 2.1s; --wing-at: -0.5s; --lift: 4.6s;
+  left: 18.2%;
+  bottom: 16%;
+  width: 0.96%;
+}
+
+#arrival .arrival-bird.b4 {
+  --dx: 184px; --dy: -144px; --depth: 0.94; --bank: 1; --fly: 13.8s; --at: -3.4s; --wing: 1.56s; --wing-at: -1.1s; --lift: 3.3s;
+  left: 65.8%;
+  bottom: 28%;
+  width: 1.38%;
+}
+
+#arrival .arrival-bird.b5 {
+  --dx: 162px; --dy: -122px; --depth: 0.84; --bank: 1; --fly: 15s; --at: -6.8s; --wing: 1.7s; --wing-at: -0.2s; --lift: 3.8s;
+  left: 68.4%;
+  bottom: 26%;
+  width: 1.16%;
+}
+
+#arrival .arrival-bird.b6 {
+  --dx: 142px; --dy: -102px; --depth: 0.78; --bank: 1; --fly: 15.8s; --at: -4.6s; --wing: 1.76s; --wing-at: -0.7s; --lift: 4s;
+  left: 72.7%;
+  bottom: 18%;
+  width: 1.12%;
+}
+
+#arrival .arrival-bird.b7 {
+  --dx: 198px; --dy: -132px; --depth: 0.7; --bank: 1; --fly: 17s; --at: -8.4s; --wing: 1.9s; --wing-at: -1.2s; --lift: 4.3s;
+  left: 78.6%;
+  bottom: 25%;
+  width: 1.02%;
+}
+
+/* Drift across the sky, slow off the roof and steady in the glide. */
+@keyframes eridu-bird-arc-left {
+  from { translate: 0 0; }
+  to { translate: calc(var(--dx) * -1) 0; }
+}
+
+@keyframes eridu-bird-arc-right {
+  from { translate: 0 0; }
+  to { translate: var(--dx) 0; }
+}
+
+/* The climb: steep off the roof, leveling into a glide at the top of the arc. */
+@keyframes eridu-bird-rise {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, var(--dy), 0); }
+}
+
+/* Nearing, then leaving into the haze. */
+@keyframes eridu-bird-life {
+  0% { opacity: 0; scale: 0.7; animation-timing-function: cubic-bezier(0.3, 0, 0.4, 1); }
+  11% { opacity: var(--depth); scale: 0.84; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  52% { opacity: var(--depth); scale: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  80% { opacity: calc(var(--depth) * 0.78); scale: 0.88; animation-timing-function: cubic-bezier(0.5, 0, 0.7, 0.4); }
+  100% { opacity: 0; scale: 0.74; }
+}
+
+/* A slow lean into the turn and back, opposite for the two flocks. */
+@keyframes eridu-bird-bank {
+  from { rotate: calc(var(--bank) * 7deg); }
+  to { rotate: calc(var(--bank) * -4deg); }
+}
+
+/* Two quick beats, a half beat, then a long glide with the wings held high. */
+@keyframes eridu-wing-beat {
+  0% { transform: scaleY(1); animation-timing-function: cubic-bezier(0.5, 0, 0.6, 1); }
+  9% { transform: scaleY(0.38); animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1); }
+  18% { transform: scaleY(1.06); animation-timing-function: cubic-bezier(0.5, 0, 0.6, 1); }
+  27% { transform: scaleY(0.44); animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1); }
+  37% { transform: scaleY(1.04); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  46% { transform: scaleY(0.78); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  58% { transform: scaleY(1.08); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  100% { transform: scaleY(1); }
+}
+
+/* Rising and settling on warm air, in the units of the bird itself. */
+@keyframes eridu-bird-thermal {
+  from { translate: 0 1.2px; }
+  to { translate: 0 -1.6px; }
+}
+
+/* ── 5. Calm Harbor Mirrored Reflection & Shimmering Dawn Ripples ─────────── */
+
+#arrival .arrival-water-reflect {
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  width: var(--skyline-w);
+  height: calc(var(--skyline-h) * 0.52);
+  transform: translateX(-50%);
+  overflow: hidden;
+  opacity: 0.24;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.72) 0%,
+    rgba(0, 0, 0, 0.24) 52%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.72) 0%,
+    rgba(0, 0, 0, 0.24) 52%,
+    transparent 100%
+  );
+}
+
+[data-theme="light"] #arrival[data-stage="4"] .arrival-water-reflect {
+  opacity: 0.14;
+}
+
+#arrival .arrival-reflect-svg {
+  display: block;
+  width: 100%;
+  height: var(--skyline-h);
+  transform-origin: 50% 0%;
+  transform: scaleY(-0.44) translateY(-100%);
+  fill: var(--skyline-near-fill);
+}
+
+#arrival .arrival-shimmer {
+  position: absolute;
+  top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+#arrival .arrival-shimmer.sc1 {
+  left: calc(50% + var(--skyline-w) * 0.1693);
+  transform: translateX(-50%);
+  width: clamp(90px, 11vw, 170px);
+}
+
+#arrival .arrival-shimmer.sc2 {
+  left: calc(50% + var(--skyline-w) * 0.3261);
+  transform: translateX(-50%);
+  width: 68px;
+  gap: 6px;
+}
+
+#arrival .sh-bar {
+  display: block;
+  height: 1.5px;
+  border-radius: 1px;
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    rgba(255, 206, 138, 0.58) 50%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+}
+
+[data-theme="light"] #arrival[data-stage="4"] .sh-bar {
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    rgba(218, 128, 52, 0.46) 50%,
+    transparent 100%
+  );
+}
+
+/* Long, slightly out-of-step swells, so the ripples never pulse together. */
+#arrival .sh1 {
+  width: 82%;
+  animation: eridu-water-shimmer 7.4s cubic-bezier(0.45, 0, 0.55, 1) -0.8s infinite;
+}
+#arrival .sh2 {
+  width: 62%;
+  animation: eridu-water-shimmer 8.3s cubic-bezier(0.45, 0, 0.55, 1) -2.9s infinite;
+}
+#arrival .sh3 {
+  width: 44%;
+  animation: eridu-water-shimmer 7.9s cubic-bezier(0.45, 0, 0.55, 1) -5.1s infinite;
+}
+#arrival .sh4 {
+  width: 26%;
+  animation: eridu-water-shimmer 8.8s cubic-bezier(0.45, 0, 0.55, 1) -1.7s infinite;
+}
+
+#arrival .sp1 {
+  width: 80%;
+  animation: eridu-water-shimmer 6.2s cubic-bezier(0.45, 0, 0.55, 1) -1.4s infinite;
+}
+#arrival .sp2 {
+  width: 58%;
+  animation: eridu-water-shimmer 6.7s cubic-bezier(0.45, 0, 0.55, 1) -3.2s infinite;
+}
+#arrival .sp3 {
+  width: 40%;
+  animation: eridu-water-shimmer 6.4s cubic-bezier(0.45, 0, 0.55, 1) -4.6s infinite;
+}
+#arrival .sp4 {
+  width: 22%;
+  animation: eridu-water-shimmer 7.1s cubic-bezier(0.45, 0, 0.55, 1) -2.1s infinite;
+}
+
+@keyframes eridu-water-shimmer {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translate3d(-3px, 0, 0) scaleX(0.94);
+  }
+  50% {
+    opacity: 0.88;
+    transform: translate3d(3px, 0, 0) scaleX(1.04);
+  }
+}
+
+/* ── 5b. First Light: Corona, Roofline Glint, Sun Path on the Harbor, Warming Sky ─ */
+
+/* The corona breathes slowly behind the white sun. Its size and its inner warmth move out of step. */
+#arrival .arrival-sun-corona {
+  animation: eridu-corona-breathe 6.4s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+
+#arrival .arrival-sun-corona::after {
+  content: "";
+  position: absolute;
+  inset: -16%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 230, 182, 0.24) 0%,
+    rgba(255, 188, 112, 0.1) 36%,
+    rgba(240, 138, 69, 0) 64%
+  );
+  opacity: 0.4;
+  will-change: opacity;
+  animation: eridu-corona-warmth 4.6s cubic-bezier(0.45, 0, 0.55, 1) -1.3s infinite alternate;
+}
+
+@keyframes eridu-corona-breathe {
+  from { scale: 0.95; }
+  to { scale: 1.06; }
+}
+
+@keyframes eridu-corona-warmth {
+  from { opacity: 0.32; }
+  to { opacity: 0.9; }
+}
+
+/* As the sun crests, a warm glint runs out along the roofline from beneath it, both ways, and fades into the rooftops. */
+#arrival .arrival-horizon-wrap::before,
+#arrival .arrival-horizon-wrap::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: clamp(90px, 12vw, 220px);
+  height: 3px;
+  margin-left: calc(clamp(90px, 12vw, 220px) / -2);
+  border-radius: 2px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 240, 210, 0.95) 0%,
+    rgba(255, 196, 120, 0.4) 42%,
+    rgba(240, 138, 69, 0) 72%
+  );
+  opacity: 0;
+  scale: 0 1;
+  will-change: transform, opacity;
+  transition: scale 1.6s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: eridu-roofline-glint 7.2s cubic-bezier(0.33, 0, 0.2, 1) infinite;
+}
+
+#arrival .arrival-horizon-wrap::after {
+  --way: -1;
+  animation-delay: -3.6s;
+}
+
+#arrival:not([data-stage="1"]) .arrival-horizon-wrap::before,
+#arrival:not([data-stage="1"]) .arrival-horizon-wrap::after {
+  scale: 1 1;
+}
+
+@keyframes eridu-roofline-glint {
+  0% { translate: 0 0; opacity: 0; }
+  12% { opacity: 0.9; }
+  70% { opacity: 0.32; }
+  100% { translate: calc(var(--way, 1) * min(36vw, 640px)) 0; opacity: 0; }
+}
+
+/* The sun's path on the harbor: broken warm light under the sun that brightens with the dawn and sways on the swell. */
+#arrival .arrival-water::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: calc(150 * var(--u));
+  height: min(30vh, calc(300 * var(--u)));
+  margin-left: calc(-75 * var(--u));
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 228, 184, 0.62) 0 1.5px,
+    rgba(255, 228, 184, 0) 1.5px 7px
+  );
+  -webkit-mask-image: radial-gradient(ellipse 50% 100% at 50% 0%, #000 0%, rgba(0, 0, 0, 0.5) 38%, transparent 72%);
+  mask-image: radial-gradient(ellipse 50% 100% at 50% 0%, #000 0%, rgba(0, 0, 0, 0.5) 38%, transparent 72%);
+  transform-origin: 50% 0;
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: opacity 1.8s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: eridu-sun-path 5.8s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+
+#arrival[data-stage="2"] .arrival-water::before { opacity: 0.22; }
+#arrival[data-stage="3"] .arrival-water::before { opacity: 0.46; }
+#arrival[data-stage="4"] .arrival-water::before { opacity: 0.72; }
+
+@keyframes eridu-sun-path {
+  from { scale: 0.9 1; translate: -1.5px 0; }
+  to { scale: 1.08 1.03; translate: 1.5px 0; }
+}
+
+/* The night sky warms near the horizon as the loading advances, before the dawn band blooms at the end. */
+#arrival .arrival-sky-night::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 72% 34% at 50% var(--horizon-y),
+    rgba(214, 120, 64, 0.3) 0%,
+    rgba(132, 74, 62, 0.14) 46%,
+    rgba(23, 33, 54, 0) 78%
+  );
+  opacity: 0.12;
+  will-change: opacity;
+  transition: opacity 2.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#arrival[data-stage="2"] .arrival-sky-night::after { opacity: 0.4; }
+#arrival[data-stage="3"] .arrival-sky-night::after { opacity: 0.72; }
+#arrival[data-stage="4"] .arrival-sky-night::after { opacity: 1; }
+
+/* ── 6. Reduced Motion Safety ─────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  #arrival #lockup-wordmark {
+    animation: none;
+    opacity: 1;
+  }
+
+  /* No light-theme palette here: reduced motion keeps the same twilight backdrop as the moving arrival, so the
+   * sun disc and rays stay pure white (#fff) beside the white wordmark in both themes. */
+
+  #arrival * {
+    transition: none !important;
+  }
+
+  #arrival .arrival-flag,
+  #arrival .arrival-beacon-pulse,
+  #arrival .arrival-smoke-puff,
+  #arrival .arrival-bird,
+  #arrival .bw,
+  #arrival .arrival-activity-sheen,
+  #arrival .sh-bar,
+  #arrival .arrival-sun-corona,
+  #arrival .arrival-sun-corona::after,
+  #arrival .arrival-horizon-wrap::before,
+  #arrival .arrival-horizon-wrap::after,
+  #arrival .arrival-water::before,
+  #arrival .arrival-sky-night::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  /* A still dawn: the warm sky and the sun's path stand at full light, and the roofline glint stays out. */
+  #arrival .arrival-horizon-wrap::before,
+  #arrival .arrival-horizon-wrap::after {
+    opacity: 0;
+  }
+
+  #arrival .arrival-activity-sheen {
+    opacity: 0;
+  }
+
+  #arrival .arrival-bird {
+    opacity: 0.76;
+  }
+
+  #arrival .arrival-bird.b1 {
+    transform: translate3d(-44px, -50px, 0) scale(0.92);
+  }
+  #arrival .arrival-bird.b2 {
+    transform: translate3d(-24px, -36px, 0) scale(0.86);
+  }
+  #arrival .arrival-bird.b3 {
+    transform: translate3d(52px, -32px, 0) scale(0.78);
+  }
+  #arrival .arrival-bird.b4 {
+    transform: translate3d(44px, -52px, 0) scale(0.92);
+  }
+  #arrival .arrival-bird.b5 {
+    transform: translate3d(56px, -62px, 0) scale(0.86);
+  }
+  #arrival .arrival-bird.b6 {
+    transform: translate3d(38px, -44px, 0) scale(0.86);
+  }
+  #arrival .arrival-bird.b7 {
+    transform: translate3d(42px, -54px, 0) scale(0.84);
+  }
+
+  #arrival .arrival-smoke-puff.pa {
+    opacity: 0.36;
+    transform: translate3d(5px, -16px, 0) scale(0.85, 0.72);
+  }
+  #arrival .arrival-smoke-puff.pb {
+    opacity: 0.2;
+    transform: translate3d(12px, -30px, 0) scale(1.2, 0.95);
+  }
+  #arrival .arrival-smoke-puff.pc,
+  #arrival .arrival-smoke-puff.pd {
+    opacity: 0;
+  }
+}
+
+/* ── 7. Interactive Controls, Beat 2 First-Light Wash & Run-Switch Hairline ─ */
+
+#arrival .arrival-gate,
+#arrival .arrival-retry-wrap {
+  margin-top: 8px;
+}
+
+#arrival .arrival-enter-btn,
+#arrival .arrival-retry-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ctl-md, 32px);
+  padding: 0 18px;
+  border-radius: var(--radius-sm, 3px);
+  font: 500 13px/1 var(--font-sans, Inter, system-ui, -apple-system, sans-serif);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 120ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 120ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+#arrival .arrival-enter-btn {
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+#arrival .arrival-enter-btn:hover {
+  filter: brightness(1.06);
+}
+
+#arrival .arrival-retry-btn {
+  border: 1px solid rgba(243, 237, 230, 0.42);
+  background: rgba(24, 32, 51, 0.86);
+  color: #f8f4ec;
+}
+
+#arrival .arrival-retry-btn:hover {
+  border-color: var(--dawn-orange, #f08a45);
+  background: rgba(34, 45, 70, 0.96);
+  color: #ffffff;
+}
+
+/* Beat 2 Reveal · warm sunlit wave radiating outward across the newly revealed live 3D city */
+@keyframes eridu-first-light-fade {
+  0% {
+    opacity: 0.28;
+    transform: scale(0.72);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+
+#eridu-first-light-wash {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  pointer-events: none;
+  transform-origin: 50% 56%;
+  background: radial-gradient(
+    circle at 50% 56%,
+    rgba(255, 252, 244, 0.62) 0%,
+    color-mix(in srgb, var(--dawn-orange) 34%, transparent) 38%,
+    transparent 74%
+  );
+  animation: eridu-first-light-fade 1350ms var(--ease-atlas, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #eridu-first-light-wash {
+    display: none;
+  }
+}
+
+/* Run-switch 2px dawn hairline under north bar (zero full-screen veil re-entry) */
+#eridu-run-switch-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--nav-h, 44px);
+  height: 2px;
+  z-index: 95;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--dawn-orange) 22%, transparent);
+  opacity: 0;
+  transition: opacity 0.18s ease-out;
+}
+
+#eridu-run-switch-bar[data-active="1"] {
+  opacity: 1;
+}
+
+#eridu-run-switch-bar .eridu-run-switch-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--dawn-orange);
+  transform-origin: 0% 50%;
+  transform: scaleX(var(--switch-progress, 0.15));
+  transition: transform 0.16s ease-out;
+}
+
+#arrival[data-leaving] { opacity:0; transition:opacity 160ms ease-out; pointer-events:none; }
+#arrival .reading { width:min(92vw,700px); font-variant-numeric:tabular-nums; }
+#arrival .arrival-status { transition:color 220ms ease; }
+#arrival .arrival-beacon-pulse { animation:none; }
+@media(prefers-reduced-motion:reduce) {
+  #arrival[data-leaving] { transition:none; }
+}

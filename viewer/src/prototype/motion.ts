@@ -1,3 +1,6 @@
+import {workerChannel} from "./worker-channel";
+import {unpackRoads,type RoadJob,type RoadPacket} from "./road-stream";
+import { settlementStage } from "./riverfront";
 import {
   AdditiveBlending,
   BoxGeometry,
@@ -30,8 +33,15 @@ import {
   type Material,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { GOOD_COLOR } from "../icons";
-import { buildLeveledCartSet, sumerianCargoHexFor, type LeveledCartSet } from "./assets/leveled-carts";
+import { GOOD_COLOR } from "../good-colors";
+import { distantModel } from "./city-visibility";
+import { FOOTWAY, followFootway } from "./bridge-section";
+import { makeFreight, makeDistantCourier, makeRailMetal, makeWheel, freightFor, cargoMount, type Freight } from "./assets/freight";
+import { defaults } from "./score-columns";
+import { applyDraftGaitShader, createMonumentWalkers, createPorters, MONUMENT_WALKERS, WALKER_ROLE_NAMES, type MonumentWalkerRole, type PickedWalkerInfo } from "./street-life";
+import { buildClassicRomanConvoy, buildRomanChariot } from "./assets/kit/convoys";
+import { continuesJourney } from "./playback";
+import { buildLeveledCartSet, type LeveledCartSet } from "./assets/leveled-carts";
 import type { AssetBundle, AssetRegistry } from "./assets/types";
 import {
   ROLE_SLOTS,
@@ -51,10 +61,32 @@ import {
   type UnifiedRoadMeshes,
 } from "./road-mesh";
 import {
+  SIGNAL_BROKEN_COLOR_HEX,
+  SIGNAL_CHANNEL_SPEC_BY_ID,
+  classifyTradeDestination,
+  collectConfirmedPolicyEffectTrips,
+  collectConfirmedPolicyEffects,
+  createTradePipelineRenderer,
+  matchesSignalChannelFilter,
+  matchesStageTradeFlow,
+  resolveSignalChannelColor,
+  resolveSignalChannelId,
+  type PolicyFirePulseOptions,
+  type PolicyFirePulseTarget,
+  type SignalCadenceKind,
+  type SignalChannelFilterMap,
+  type SignalFilterMode,
+  type SignalPacketKind,
+  type TradePipelineInput,
+  type TradePipelinePolicyRef,
+} from "./trade-pipelines";
+import {
   CART_LEVEL_MILESTONES,
   COMMODITY_HEX,
   DEFAULT_ARCHITECTURAL_STYLE,
+  DEFAULT_STAGE_FLOW_CONFIG,
   MAX_CART_LEVEL,
+  StageFlowFlag,
   type ActiveWalkerSnapshot,
   type ArchitecturalStyleId,
   type BuildingRole,
@@ -66,10 +98,44 @@ import {
   type PolicyRecord,
   type ResearchDayFrame,
   type RoadAppearanceId,
+  type StageFlowConfig,
   type WalkerMissionKind,
 } from "./types";
 
-function commodityHexFor(good: string, fallback = 0xf59e0b): number {
+/**
+ * Trade from a wide overview: corridors 15% wider above `TRADE_OVERVIEW_ON` units of camera altitude, back below
+ * `TRADE_OVERVIEW_OFF`, and greyed at most as at `TRADE_DECLUTTER_CEILING` (33% instead of 42%).
+ */
+const TRADE_OVERVIEW_WIDTH = 1.15;
+const TRADE_OVERVIEW_ON = 260;
+const TRADE_OVERVIEW_OFF = 220;
+const TRADE_DECLUTTER_CEILING = 313;
+
+export interface StageFlowOpacities {
+  messagesBoard: number;
+  sleepWake: number;
+  agentTrade: number;
+  castleDeliveries: number;
+  signals: number;
+  meDials: number;
+  harborSales: number;
+}
+
+export function stageFlowOpacitiesFromConfig(flows: StageFlowConfig): StageFlowOpacities {
+  const m = flows.mask;
+  return {
+    messagesBoard: (m & StageFlowFlag.MESSAGES_BOARD) !== 0 ? 1 : 0,
+    sleepWake: (m & StageFlowFlag.SLEEP_WAKE) !== 0 ? 1 : 0,
+    agentTrade: (m & StageFlowFlag.AGENT_TRADE) !== 0 ? 1 : 0,
+    castleDeliveries: (m & StageFlowFlag.CASTLE_DELIVERIES) !== 0 ? 1 : 0,
+    signals: (m & StageFlowFlag.SIGNALS) !== 0 ? 1 : 0,
+    meDials: (m & StageFlowFlag.ME_DIALS) !== 0 ? 1 : 0,
+    harborSales: flows.harborSales ? 1 : 0,
+  };
+}
+
+/** The color of a good on its trade corridor. Research reads the same table for the key under its city. */
+export function commodityHexFor(good: string, fallback = 0xf59e0b): number {
   const key = good.toLowerCase();
   if (COMMODITY_HEX[key] !== undefined) return COMMODITY_HEX[key]!;
   const css = GOOD_COLOR[good];
@@ -83,7 +149,36 @@ function commodityHexFor(good: string, fallback = 0xf59e0b): number {
 const MAX_CARTS = 92;
 const MAX_GIFT_RIDERS = 36;
 const MAX_WALKERS = 160;
-const WALKER_CULL_ALT = 112;
+/** Figures shrink away between these two altitudes instead of popping out. */
+const WALKER_SHRINK_ALT = 112;
+const WALKER_CULL_ALT = 155;
+/** Bob, gallop, banking and rider pennants keep full strength up to the first, and are gone at the second. */
+const VEHICLE_MOTION_FULL_ALT = 110;
+const VEHICLE_MOTION_END_ALT = 220;
+const WHEEL_SIDES = [-1, 1] as const;
+const WALKER_SLOTS = 1024;
+const TRAFFIC_CELL = 7.0;
+
+const cellKey = (gx: number, gz: number) => ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
+const walkerSlot = (key: number) => Math.imul(key, 0x9e3779b1) >>> 22;
+
+/** 1 at `full` altitude and below, 0 at `end` and above, smooth between. */
+function altitudeFade(altitude: number, full: number, end: number): number {
+  const t = Math.max(0, Math.min(1, (altitude - full) / (end - full)));
+  return 1 - t * t * (3 - 2 * t);
+}
+
+/** Shrinks each figure about its own feet. The pool writes fresh matrices on every sync, so this never compounds. */
+function scaleCrowd(crowd: Group, k: number) {
+  if (k >= 1) return;
+  for (let c = 0; c < crowd.children.length; c++) {
+    const mesh = crowd.children[c] as InstancedMesh;
+    const m = mesh.instanceMatrix.array;
+    for (let o = 0; o < mesh.count * 16; o += 16) {
+      for (let j = 0; j < 11; j++) if ((j & 3) !== 3) m[o + j]! *= k;
+    }
+  }
+}
 const MAX_OVERLAY_SEGS = 4800;
 const MAX_OVERLAY_ARROWS = 800;
 const MAX_COVERAGE = 140;
@@ -105,6 +200,7 @@ const _col = new Color();
 const _hlWhite = new Color(0xffffff);
 const _dimSlate = new Color(0x94a3b8);
 const _pickCenter = new Vector3();
+const _pickCartPt = new Vector3();
 const _pickA = new Vector3();
 const _pickB = new Vector3();
 const _pickRayPt = new Vector3();
@@ -208,6 +304,233 @@ export function cargoKindForGood(good: string): CartCargoKind {
   return "cartWood";
 }
 
+export const ERIDU_DAWN_GOLD_HEX = 0xf0a854;
+export const ERIDU_DAWN_GOLD_SOFT_HEX = 0xf5c06b;
+export const ERIDU_LAPIS_HEX = 0x2e4c8a;
+export const MIN_MAJOR_SHIPMENT_QTY = 500;
+
+export type CivicCompletionKind = "castle_upgrade" | "monument" | "great_house";
+
+export interface CivicCompletionEvent {
+  id: string;
+  kind: CivicCompletionKind;
+  day: number;
+  label: string;
+  targetName?: string;
+  seat?: string;
+  prevValue: number;
+  nextValue: number;
+  colorHex: number;
+}
+
+/**
+ * Pure empirical detector comparing consecutive recorded frames on the same run.
+ * Never fires on run switches (`sourceId` change), topology changes, backward seeks,
+ * same-day updates, or direct jumps (`dayGap > 2`).
+ */
+export function detectCivicCompletionEvents(
+  prevFrame: ResearchDayFrame | null | undefined,
+  nextFrame: ResearchDayFrame | null | undefined,
+): CivicCompletionEvent[] {
+  if (!prevFrame || !nextFrame) return [];
+  if (prevFrame.sourceId !== nextFrame.sourceId) return [];
+  if (prevFrame.agentCount !== nextFrame.agentCount) return [];
+  const dayGap = nextFrame.day - prevFrame.day;
+  if (!(dayGap > 0 && dayGap <= 2)) return [];
+
+  const events: CivicCompletionEvent[] = [];
+
+  // 1. Citadel level upgrade
+  const prevCastleLvl = Number(prevFrame.castle?.level ?? 0);
+  const nextCastleLvl = Number(nextFrame.castle?.level ?? 0);
+  if (Number.isFinite(prevCastleLvl) && Number.isFinite(nextCastleLvl) && nextCastleLvl > prevCastleLvl) {
+    events.push({
+      id: `castle-up-${nextFrame.day}-L${nextCastleLvl}`,
+      kind: "castle_upgrade",
+      day: nextFrame.day,
+      label: `Citadel L${nextCastleLvl}`,
+      targetName: "castle",
+      prevValue: prevCastleLvl,
+      nextValue: nextCastleLvl,
+      colorHex: ERIDU_DAWN_GOLD_SOFT_HEX,
+    });
+  }
+
+  // 2. Newly completed civic monuments (multiset diff so duplicate kinds are tracked accurately)
+  const normKey = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  const prevMonCounts = new Map<string, number>();
+  const prevMon = prevFrame.castle?.monumentsBuilt ?? [];
+  for (let i = 0; i < prevMon.length; i++) {
+    const k = normKey(prevMon[i] ?? "");
+    if (!k) continue;
+    prevMonCounts.set(k, (prevMonCounts.get(k) ?? 0) + 1);
+  }
+  const seenNextMonCounts = new Map<string, number>();
+  const nextMon = nextFrame.castle?.monumentsBuilt ?? [];
+  for (let i = 0; i < nextMon.length; i++) {
+    const raw = (nextMon[i] ?? "").trim();
+    const k = normKey(raw);
+    if (!k) continue;
+    const prevCnt = prevMonCounts.get(k) ?? 0;
+    const nextCnt = (seenNextMonCounts.get(k) ?? 0) + 1;
+    seenNextMonCounts.set(k, nextCnt);
+    if (nextCnt > prevCnt) {
+      events.push({
+        id: `monument-${nextFrame.day}-${k}-${nextCnt}`,
+        kind: "monument",
+        day: nextFrame.day,
+        label: raw,
+        targetName: raw,
+        prevValue: prevCnt,
+        nextValue: nextCnt,
+        colorHex: ERIDU_DAWN_GOLD_HEX,
+      });
+    }
+  }
+
+  // 3. Newly completed Great Houses per district
+  const prevGreatHouses = new Map<string, number>();
+  const prevAgents = prevFrame.agents ?? [];
+  for (let i = 0; i < prevAgents.length; i++) {
+    const a = prevAgents[i]!;
+    prevGreatHouses.set(a.seat, Number(a.roles?.["great house"]?.count ?? 0));
+  }
+  const nextAgents = nextFrame.agents ?? [];
+  for (let i = 0; i < nextAgents.length; i++) {
+    const a = nextAgents[i]!;
+    const nextCnt = Number(a.roles?.["great house"]?.count ?? 0);
+    const prevCnt = prevGreatHouses.get(a.seat) ?? 0;
+    if (Number.isFinite(nextCnt) && Number.isFinite(prevCnt) && nextCnt > prevCnt) {
+      events.push({
+        id: `great-house-${nextFrame.day}-${a.seat}`,
+        kind: "great_house",
+        day: nextFrame.day,
+        label: `Great House · ${a.displayName || a.seat}`,
+        seat: a.seat,
+        prevValue: prevCnt,
+        nextValue: nextCnt,
+        colorHex: ERIDU_DAWN_GOLD_SOFT_HEX,
+      });
+    }
+  }
+
+  return events;
+}
+
+export type ShipmentConvoyTier = "routine" | "major" | "monument";
+
+export interface ShipmentConvoyStyle {
+  tier: ShipmentConvoyTier;
+  scaleMult: number;
+  bodyTintHex: number;
+  metalTintHex: number;
+  emissiveTintHex: number;
+  escortLantern: boolean;
+  lanternColorHex: number;
+  lanternScale: number;
+}
+
+export const SHIPMENT_CONVOY_STYLE: Readonly<Record<ShipmentConvoyTier, ShipmentConvoyStyle>> = {
+  routine: {
+    tier: "routine",
+    scaleMult: 1.0,
+    bodyTintHex: 0xffffff,
+    metalTintHex: 0xffffff,
+    emissiveTintHex: 0xffffff,
+    escortLantern: false,
+    lanternColorHex: ERIDU_DAWN_GOLD_SOFT_HEX,
+    lanternScale: 0,
+  },
+  major: {
+    tier: "major",
+    scaleMult: 1.08,
+    bodyTintHex: ERIDU_DAWN_GOLD_SOFT_HEX,
+    metalTintHex: ERIDU_DAWN_GOLD_HEX,
+    emissiveTintHex: 0xffe0a3,
+    escortLantern: true,
+    lanternColorHex: ERIDU_DAWN_GOLD_SOFT_HEX,
+    lanternScale: 0.78,
+  },
+  monument: {
+    tier: "monument",
+    scaleMult: 1.15,
+    bodyTintHex: ERIDU_LAPIS_HEX,
+    metalTintHex: ERIDU_DAWN_GOLD_HEX,
+    emissiveTintHex: 0xffd888,
+    escortLantern: true,
+    lanternColorHex: ERIDU_DAWN_GOLD_HEX,
+    lanternScale: 1.02,
+  },
+};
+
+const MONUMENT_TARGET_RE = /\b(castle|citadel|monument|watchtower|great[\s_-]?house|public[\s_-]?work|temple|town[\s_-]?hall|church)\b/i;
+
+export type ClassifiableCartTrip = CartTrip & {
+  isMonumentContribution?: boolean;
+  kind?: string;
+  to?: string;
+  target?: string;
+  reason?: string;
+};
+
+/**
+ * Compute the top-15% recorded delivery threshold for the day (floored at 500 units
+ * so sparse low-volume early days never falsely elevate routine carts).
+ */
+export function computeMajorShipmentThreshold(
+  frame: Pick<ResearchDayFrame, "carts"> | null | undefined,
+): number {
+  const carts = frame?.carts;
+  if (!carts || carts.length === 0) return MIN_MAJOR_SHIPMENT_QTY;
+  const qtys: number[] = [];
+  for (let i = 0; i < carts.length; i++) {
+    const q = carts[i]?.qty;
+    if (typeof q === "number" && Number.isFinite(q) && q > 0) qtys.push(q);
+  }
+  if (qtys.length === 0) return MIN_MAJOR_SHIPMENT_QTY;
+  qtys.sort((a, b) => b - a);
+  const cutoffIdx = Math.max(0, Math.ceil(qtys.length * 0.15) - 1);
+  return Math.max(MIN_MAJOR_SHIPMENT_QTY, qtys[cutoffIdx]!);
+}
+
+/**
+ * Pure classifier distinguishing monument/Citadel-bound convoys and high-volume
+ * major economic deliveries from routine carts using strictly recorded frame data.
+ */
+export function classifyShipmentConvoy(
+  cart: ClassifiableCartTrip,
+  frame: Pick<ResearchDayFrame, "carts"> | null | undefined,
+  majorThreshold?: number,
+): ShipmentConvoyTier {
+  if (cart.isMonumentContribution === true) return "monument";
+  if (cart.toKind === "castle") return "monument";
+  const targetStr = `${cart.toSeat ?? ""} ${cart.to ?? ""} ${cart.target ?? ""}`;
+  if (MONUMENT_TARGET_RE.test(targetStr)) return "monument";
+  const metaStr = `${cart.kind ?? ""} ${cart.reason ?? ""} ${cart.label ?? ""}`;
+  if (
+    cart.fromSeat !== "castle" &&
+    MONUMENT_TARGET_RE.test(metaStr) &&
+    !/\bfrom\s+(castle|citadel)\b/i.test(metaStr)
+  ) {
+    return "monument";
+  }
+  if (cart.legs) {
+    for (let i = 0; i < cart.legs.length; i++) {
+      const cause = cart.legs[i]?.cause;
+      if (cause && MONUMENT_TARGET_RE.test(cause)) return "monument";
+    }
+  }
+
+  const threshold =
+    typeof majorThreshold === "number" && Number.isFinite(majorThreshold)
+      ? majorThreshold
+      : computeMajorShipmentThreshold(frame);
+  if (typeof cart.qty === "number" && Number.isFinite(cart.qty) && cart.qty >= threshold) {
+    return "major";
+  }
+  return "routine";
+}
+
 /**
  * Resolve a trade cart's Sumer-Steampunk evolution level (`1..10`) from:
  *   1. Explicit `levelPreviewOverride` (Level Progression Explorer),
@@ -292,6 +615,7 @@ export function resolveConcreteRoadAppearance(
 ): ConcreteRoadAppearanceId {
   void styleId;
   if (roadPref !== "auto") return roadPref;
+  if (frame && !frame.isSynthetic && settlementStage(frame.totalBuildings)<2) return "earth_cobble";
 
   let effectiveLevel: number;
   if (typeof levelOverride === "number" && Number.isFinite(levelOverride)) {
@@ -337,9 +661,9 @@ export function resolveConcreteRoadAppearance(
   }
 
   if (effectiveLevel <= 3) return "earth_cobble";
-  if (effectiveLevel <= 6) return "travertine_avenue";
-  if (effectiveLevel <= 8) return "basalt_bastion";
-  return "lapis_tramway";
+  // Owner lock (#870/#913): keep riveted steel plates ("basalt_bastion") and brass tramway rails ("lapis_tramway")
+  // strictly for explicit manual opt-in; default Classic Roman L4–L12 boulevards stay warm travertine stone!
+  return "travertine_avenue";
 }
 
 function normGeo(src: BufferGeometry): BufferGeometry {
@@ -450,8 +774,10 @@ interface ActiveCart {
   laneOffset: number;
   /** Vivid data-viz Trade-lens route color (kept intact for Trade vector overlays). */
   goodColorHex: number;
-  /** Warm authentic Sumerian pigment for 3D cart cargo crates (zero neon magenta!). */
-  cargoColorHex: number;
+  /** Shared by the chassis, contact shadow and picking capsule. */
+  visualScale: number;
+  /** Recorded convoy prominence tier (`routine` | `major` | `monument`). */
+  convoyTier: ShipmentConvoyTier;
   worldX: number;
   worldY: number;
   worldZ: number;
@@ -538,27 +864,15 @@ function makeCartContactShadowTex(): CanvasTexture | null {
   return tex;
 }
 
-/** Unit-radius (`r = 1`) 8-spoke wheel star & proud central axle hubcap for 1-draw-call spinning cart wheels. */
-function buildSpinningWheelSpokesGeo(): BufferGeometry {
-  const parts: BufferGeometry[] = [
-    new BoxGeometry(1.0, 1.72, 0.145),
-    new BoxGeometry(1.0, 0.145, 1.72),
-    new BoxGeometry(1.0, 1.66, 0.13).rotateX(Math.PI / 4),
-    new BoxGeometry(1.0, 1.66, 0.13).rotateX(-Math.PI / 4),
-    new CylinderGeometry(0.26, 0.28, 1.36, 6).rotateZ(Math.PI / 2),
-  ];
-  return mergeParts(parts);
-}
-
-/** Tapered courier pennant streaming backward (`-Z`) from a horse-courier's lance tip. */
+/** Compact swallow-tail courier guidon hanging naturally downward-back (`-Z/-Y`). */
 function buildCourierPennantGeo(): BufferGeometry {
   const verts = new Float32Array([
-    0.0, 0.15, 0.0,
-    0.0, -0.15, 0.0,
-    0.0, 0.0, -0.78,
-    0.0, -0.15, 0.0,
-    0.0, 0.15, 0.0,
-    0.0, 0.0, -0.78,
+    0.0, 0.08, 0.0,
+    0.0, -0.10, 0.0,
+    0.0, -0.18, -0.34,
+    0.0, -0.10, 0.0,
+    0.0, 0.08, 0.0,
+    0.0, -0.18, -0.34,
   ]);
   const norms = new Float32Array([
     1, 0, 0, 1, 0, 0, 1, 0, 0,
@@ -641,9 +955,9 @@ const STEAM_WISP_FRAG = /* glsl */ `
       1.0
     );
     float swirl = 0.5 + 0.5 * sin(qs.x * 5.4 + cos(qs.y * 4.8 + ph) + vAge * 1.8);
-    float edge = 1.0 - smoothstep(0.42, 0.98, r2);
+    float edge = 1.0 - smoothstep(0.05, 0.98, max(r2,dot(q,q)));
     float lifeFade = smoothstep(0.0, 0.14, vAge) * pow(1.0 - smoothstep(0.24, 1.0, vAge), 1.45);
-    float a = lobes * mix(0.62, 1.12, swirl) * edge * lifeFade * vDistFade * 0.32;
+    float a = lobes * mix(0.62, 1.12, swirl) * edge * lifeFade * vDistFade * 0.43;
     if (a < 0.003) discard;
     vec3 col = mix(uColorShade, uColorTop, clamp(0.45 + qs.y * 0.38 + swirl * 0.20, 0.0, 1.0));
     #ifdef USE_FOG
@@ -751,6 +1065,10 @@ interface OverlaySegment {
   colorHex: number;
   isArc?: boolean;
   corridorId?: string;
+  secondary?: boolean;
+  lumScale?: number;
+  fromSeat?: string;
+  toSeat?: string;
 }
 
 interface OverlayArrow {
@@ -785,21 +1103,96 @@ export interface ActiveCartSnapshot {
   waitSec: number;
 }
 
+/** Shared Follow-mode focus seat synced directly to active trade pipeline renderers (dims unrelated routes in Follow POV). */
+let activeFollowFocusSeat: string | null = null;
+const followFocusListeners = new Set<(seat: string | null) => void>();
+
+export function setFollowFocusSeat(seat: string | null): void {
+  const next = seat ?? null;
+  if (activeFollowFocusSeat === next) return;
+  activeFollowFocusSeat = next;
+  for (const fn of followFocusListeners) {
+    try {
+      fn(next);
+    } catch {
+      /* ignore listener errors */
+    }
+  }
+}
+
+export interface MotionInkOverlayBridge {
+  onOverlayState?: (
+    state: ObservatoryState,
+    view: InfoView,
+    graph: CityRoadGraph | null,
+    frame: ResearchDayFrame | null,
+  ) => void;
+  pickOverlayArc?: (ray: Ray) => OverlayArcPickInfo | null;
+  setHoveredOverlayArc?: (id: string | null) => boolean;
+  getHoveredOverlayArc?: () => OverlayArcPickInfo | null;
+  getPickableOverlayArcCount?: () => number;
+  getSignalsEdgeCounts?: () => { total: number; drawn: number };
+}
+
+export const CONVOY_NAMES = {
+  packMule: "Handcart",
+  oxCart: "Ox Cart",
+  freightWagon: "Wagon",
+  tradeConvoy: "Trade Convoy",
+  imperialCaravan: "Imperial Caravan",
+} as const;
+
+export interface PickedCartInfo {
+  id: string;
+  kind: "cart" | "rider";
+  role: string;
+  label: string;
+  homeRole: string;
+  targetRole: string;
+  cargoGood: string | null;
+  agentSeat: string | null;
+  worldPos: [number, number, number];
+}
+
+function inferTripRoles(good: string | null | undefined, fallbackHome: string, fallbackTarget: string): [string, string] {
+  const g = (good ?? "").toLowerCase();
+  if (g.includes("grain") || g.includes("wheat")) return ["farm", "granary"];
+  if (g.includes("bread")) return ["bakery", "granary"];
+  if (g.includes("brick") || g.includes("clay")) return ["kiln", "warehouse"];
+  if (g.includes("timber") || g.includes("wood")) return ["woodlot", "warehouse"];
+  if (g.includes("cloth") || g.includes("flax")) return ["weavery", "warehouse"];
+  if (g.includes("wine") || g.includes("grape")) return ["winery", "market"];
+  return [fallbackHome, fallbackTarget];
+}
+
 export interface CityMotionAndOverlays {
+  prepareRoads(graph:CityRoadGraph,frame:ResearchDayFrame):Promise<void>;
   group: Group;
+  getAvenueLights(): readonly import("./road-mesh").AvenueLight[] | undefined;
+  setInkOverlayBridge?(bridge: MotionInkOverlayBridge | null): void;
   rebuild(
     graph: CityRoadGraph,
     frame: ResearchDayFrame,
     state: ObservatoryState,
     buildingAnchors?: readonly EconomicBuildingAnchor[],
+    resetTraffic?: boolean,
   ): void;
   updateOverlay(state: ObservatoryState, viewOverride?: InfoView): void;
   setOverlayVisible(visible: boolean): void;
+  setStageFlows?(flows: StageFlowConfig, opacities?: Partial<StageFlowOpacities>): void;
+  setStageFlowOpacities?(opacities: Partial<StageFlowOpacities>): void;
+  getStageFlowOpacities?(): Readonly<StageFlowOpacities>;
+  setRenderTier?(tier: "interactive" | "studio" | "cinema_4k"): void;
+  setFocusSeats?(seats: ReadonlySet<string> | null, dimOpacity?: number): void;
   setHideHud(hidden: boolean): void;
   setAnalysisTrafficHidden(hidden: boolean): void;
+  setStreetActivity(walkers:boolean,carts:boolean):void;
   setHoveredHex(graph: CityRoadGraph | null, hexId: string | null): void;
   setLodAltitude(altitude: number): void;
   setMachineEraVisual(visual: MachineEraVisualState): void;
+  setMachineMode?(active: boolean): void;
+  setDuskBoost?(amount: number): void;
+  triggerPolicyFirePulse?(target: string | PolicyFirePulseTarget, opts?: PolicyFirePulseOptions): number;
   setRoadAppearance(
     appearance: RoadAppearanceId,
     styleId?: ArchitecturalStyleId,
@@ -808,6 +1201,8 @@ export interface CityMotionAndOverlays {
   setLevelPreviewOverride(level: number | null): void;
   animate(dtSec: number, playing: boolean, speed: number): void;
   pickCart(ray: Ray): string | null;
+  pickCartAt?(ray: Ray): { dist: number; hit: PickedCartInfo } | null;
+  pickWalkerAt?(ray: Ray): { dist: number; hit: PickedWalkerInfo } | null;
   pickOverlayArc(ray: Ray): OverlayArcPickInfo | null;
   setHoveredOverlayArc(id: string | null): boolean;
   getHoveredOverlayArc(): OverlayArcPickInfo | null;
@@ -822,6 +1217,7 @@ export interface CityMotionAndOverlays {
     signalsEdgesDrawn: number;
   };
   getActiveCarts(): ActiveCartSnapshot[];
+  journeyTarget(id: string, out?: { x: number; z: number; progress: number; queued: boolean }): { x: number; z: number; progress: number; queued: boolean } | null;
   getActiveWalkers(): ActiveWalkerSnapshot[];
   getCompletedCartTrips(): number;
   getInstanceCount(): number;
@@ -1134,6 +1530,7 @@ export function createCityMotion(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  mats.registerEnvMaterial?.(cartMetalMat);
   const cartCargoMat = new MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
@@ -1142,6 +1539,7 @@ export function createCityMotion(
     ...(mats.envMap ? { envMap: mats.envMap } : {}),
     envMapIntensity: 0.40,
   });
+  mats.registerEnvMaterial?.(cartCargoMat);
   const cartEmissiveMat = new MeshBasicMaterial({
     color: 0xffffff,
     vertexColors: true,
@@ -1151,71 +1549,164 @@ export function createCityMotion(
     polygonOffsetUnits: -2,
   });
 
-  interface LeveledCartPool {
+  interface RomanConvoyGeo {
+  body: BufferGeometry;
+  metal: BufferGeometry;
+  wheelAxles: Array<{ z: number; halfTrack: number; radius: number; thick: number }>;
+  cargoY: number;
+  cargoZ: number;
+}
+
+function convoyLabelForLevel(level: number): string {
+  if (level <= 2) return CONVOY_NAMES.packMule;
+  if (level <= 4) return CONVOY_NAMES.oxCart;
+  if (level <= 6) return CONVOY_NAMES.freightWagon;
+  if (level <= 8) return CONVOY_NAMES.tradeConvoy;
+  return CONVOY_NAMES.imperialCaravan;
+}
+
+interface LeveledCartPool {
     level: number;
     body: InstancedMesh;
     metal: InstancedMesh;
-    cargo: InstancedMesh;
+    mount: Matrix4;
     emissive: InstancedMesh | null;
+    gait: InstancedBufferAttribute;
+    steampunkBody: BufferGeometry | null;
+    steampunkMetal: BufferGeometry | null;
+    steampunkMount: Matrix4 | null;
+    steampunkBuilt: boolean;
   }
+  const CART_SHADOW_SCALES: readonly (readonly [number, number])[] = [
+    [1.25, 2.25], [1.45, 2.75], [1.50, 2.95], [1.56, 3.05], [1.60, 3.15],
+    [1.62, 3.20], [1.66, 3.35], [1.72, 3.45], [1.68, 3.60], [1.72, 3.85],
+  ];
 
   const _white = new Color(0xffffff);
+  const _fallbackLampOffset = new Vector3(0, 1.35, 0.85);
+  const _convoyBodyCol = new Color();
+  const _convoyMetalCol = new Color();
+  const _convoyEmissiveCol = new Color();
+  // Slightly lifted lapis tint for 3D albedo multiplication so cedar/linen textures stay luminous & readable.
+  const _monumentBodyTint = new Color(0x6e90cf);
+  const _majorBodyTint = new Color(ERIDU_DAWN_GOLD_SOFT_HEX);
+  const _grandMetalTint = new Color(ERIDU_DAWN_GOLD_HEX);
+  const _majorEmissiveTint = new Color(0xffe0a3);
+  const _monumentEmissiveTint = new Color(0xffd888);
 
   const leveledCartPools: LeveledCartPool[] = [];
+  const romanConvoys: RomanConvoyGeo[] = [];
+  for (let lvl = 1; lvl <= MAX_CART_LEVEL; lvl++) romanConvoys.push(buildClassicRomanConvoy(lvl, "rolling"));
+  const isClassicStyle = () => activeRoadAppearance !== "lapis_tramway";
+  // Clean matte vertex-color materials for Classic Roman convoys & mounted couriers (#935 #1):
+  // zero brick/ashlar PBR mortar maps bleeding onto oxen, horses, linen canopies, crates, or cloaks!
+  const classicCartBodyMat = applyDraftGaitShader(new MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.84,
+    metalness: 0.04,
+  }));
+  const classicRiderRoofMat = applyDraftGaitShader(new MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.82,
+    metalness: 0.02,
+  }));
+  const loads = new Map<Freight,InstancedMesh>();
+  const loadMatrix = new Matrix4();
+  // The imperial wagon has an exposed rear chest. Smaller Roman carts already
+  // carry sculpted sacks and amphorae or have an enclosed linen canopy.
+  const rearChest = new Matrix4().makeScale(0.94, 1, 0.94).setPosition(0, 0.98, -2.61);
+  function loadFor(good:string) {
+    const kind = freightFor(good);
+    let load=loads.get(kind);
+    if(!load) {
+      load=new InstancedMesh(makeFreight(kind),cartCargoMat,MAX_CARTS);
+      load.name="LeveledCart · "+kind;
+      load.count=0;
+      load.visible=false;
+      load.instanceMatrix.setUsage(DynamicDrawUsage);
+      load.frustumCulled=false;
+      load.receiveShadow=true;
+      group.add(load);
+      loads.set(kind,load);
+    }
+    return load;
+  }
   for (let lvl = 1; lvl <= MAX_CART_LEVEL; lvl++) {
-    const asset = leveledCartSet.get(lvl);
-    const body = new InstancedMesh(asset.body, mats.assetBodyMat, MAX_CARTS);
+    const rc = romanConvoys[lvl - 1]!;
+    // GL-4: Boot directly with Classic Roman convoy meshes; Steampunk tiers construct lazily only on lapis_tramway.
+    const bodyGait = new InstancedBufferAttribute(new Float32Array(MAX_CARTS * 2), 2);
+    bodyGait.setUsage(DynamicDrawUsage);
+    rc.body.setAttribute("aGait", bodyGait);
+    const body = new InstancedMesh(rc.body, classicCartBodyMat, MAX_CARTS);
     body.name = `LeveledCartL${lvl}Body`;
     body.instanceMatrix.setUsage(DynamicDrawUsage);
     body.castShadow = false;
     body.receiveShadow = true;
     body.count = 0;
+    body.visible = false;
     body.frustumCulled = false;
     for (let j = 0; j < MAX_CARTS; j++) body.setColorAt(j, _white);
     if (body.instanceColor) body.instanceColor.needsUpdate = true;
     group.add(body);
 
-    const metal = new InstancedMesh(asset.metal, cartMetalMat, MAX_CARTS);
+    const metal = new InstancedMesh(rc.metal, cartMetalMat, MAX_CARTS);
     metal.name = `LeveledCartL${lvl}Metal`;
     metal.instanceMatrix.setUsage(DynamicDrawUsage);
     metal.castShadow = false;
     metal.receiveShadow = true;
     metal.count = 0;
+    metal.visible = false;
     metal.frustumCulled = false;
     for (let j = 0; j < MAX_CARTS; j++) metal.setColorAt(j, _white);
     if (metal.instanceColor) metal.instanceColor.needsUpdate = true;
     group.add(metal);
 
-    const cargo = new InstancedMesh(asset.cargo, cartCargoMat, MAX_CARTS);
-    cargo.name = `LeveledCartL${lvl}Cargo`;
-    cargo.instanceMatrix.setUsage(DynamicDrawUsage);
-    cargo.castShadow = false;
-    cargo.receiveShadow = true;
-    cargo.count = 0;
-    cargo.frustumCulled = false;
-    group.add(cargo);
-
-    let emissive: InstancedMesh | null = null;
+    const initMount = new Matrix4().makeTranslation(0, rc.cargoY, rc.cargoZ);
+    leveledCartPools.push({
+      level: lvl,
+      body,
+      metal,
+      mount: initMount,
+      emissive: null,
+      gait: bodyGait,
+      steampunkBody: null,
+      steampunkMetal: null,
+      steampunkMount: null,
+      steampunkBuilt: false,
+    });
+  }
+  const ensureSteampunkPool = (lvlIdx: number): LeveledCartPool => {
+    const pool = leveledCartPools[lvlIdx]!;
+    if (pool.steampunkBuilt) return pool;
+    pool.steampunkBuilt = true;
+    const asset = leveledCartSet.get(pool.level);
+    pool.steampunkBody = asset.body;
+    pool.steampunkMetal = asset.metal;
+    pool.steampunkMount = cargoMount(asset.cargo);
     if (asset.emissive) {
-      emissive = new InstancedMesh(asset.emissive, cartEmissiveMat, MAX_CARTS);
-      emissive.name = `LeveledCartL${lvl}Emissive`;
+      const emissive = new InstancedMesh(asset.emissive, cartEmissiveMat, MAX_CARTS);
+      emissive.name = `LeveledCartL${pool.level}Emissive`;
       emissive.instanceMatrix.setUsage(DynamicDrawUsage);
       emissive.castShadow = false;
       emissive.receiveShadow = false;
       emissive.count = 0;
+      emissive.visible = false;
       emissive.frustumCulled = false;
       for (let j = 0; j < MAX_CARTS; j++) emissive.setColorAt(j, _white);
       if (emissive.instanceColor) emissive.instanceColor.needsUpdate = true;
       group.add(emissive);
+      pool.emissive = emissive;
     }
+    return pool;
+  };
 
-    leveledCartPools.push({ level: lvl, body, metal, cargo, emissive });
-  }
-
-  // 1-draw-call distance-synced spinning spoked wheels across ALL visible leveled carts!
-  const MAX_WHEEL_SPOKES = MAX_CARTS * 8;
-  const wheelSpokeGeo = buildSpinningWheelSpokesGeo();
+  // 1-draw-call distance-synced spinning spoked wheels across ALL visible leveled carts AND racing chariots!
+  const MAX_WHEEL_SPOKES = MAX_CARTS * 8 + 4 * 2;
+  const wheelSpokeGeo = makeWheel();
   const wheelSpokeMat = new MeshStandardMaterial({
+    vertexColors: true,
     color: 0xffffff,
     roughness: 0.44,
     metalness: 0.42,
@@ -1225,12 +1716,15 @@ export function createCityMotion(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
+  mats.registerEnvMaterial?.(wheelSpokeMat);
   const wheelSpokeMesh = new InstancedMesh(wheelSpokeGeo, wheelSpokeMat, MAX_WHEEL_SPOKES);
+  distantModel(wheelSpokeMesh,makeWheel(true));
   wheelSpokeMesh.name = "LeveledCartSpinningWheels";
   wheelSpokeMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   wheelSpokeMesh.castShadow = false;
   wheelSpokeMesh.receiveShadow = true;
   wheelSpokeMesh.count = 0;
+  wheelSpokeMesh.visible = false;
   wheelSpokeMesh.frustumCulled = false;
   for (let j = 0; j < MAX_WHEEL_SPOKES; j++) wheelSpokeMesh.setColorAt(j, _white);
   if (wheelSpokeMesh.instanceColor) wheelSpokeMesh.instanceColor.needsUpdate = true;
@@ -1276,13 +1770,29 @@ export function createCityMotion(
 
   // Horseback Gift Courier Pool (`walkerHorseRider` — fast mounted peer-to-peer gift riders tinted per sender + fluttering pennant!)
   const riderBundle = assetsAny?.walkerHorseRider ?? assets?.agentMeeple;
-  let giftRiderPool: { body: InstancedMesh; roof: InstancedMesh | null; isDedicated: boolean } | null = null;
+  let giftRiderPool: { body: InstancedMesh; roof: InstancedMesh | null; gait: InstancedBufferAttribute; isDedicated: boolean } | null = null;
   if (riderBundle) {
-    const rBody = new InstancedMesh(riderBundle.body, mats.assetBodyMat, MAX_GIFT_RIDERS);
+    const riderGait = new InstancedBufferAttribute(new Float32Array(MAX_GIFT_RIDERS * 2), 2);
+    riderGait.setUsage(DynamicDrawUsage);
+    if (!riderBundle.body.getAttribute("limb")) {
+      riderBundle.body.setAttribute("limb", new BufferAttribute(new Float32Array(riderBundle.body.getAttribute("position").count), 1));
+    }
+    if (!riderBundle.body.getAttribute("limbPivot")) {
+      riderBundle.body.setAttribute("limbPivot", new BufferAttribute(new Float32Array(riderBundle.body.getAttribute("position").count * 2), 2));
+    }
+    riderBundle.body.setAttribute("aGait", riderGait);
+    const rBody = new InstancedMesh(riderBundle.body, classicCartBodyMat, MAX_GIFT_RIDERS);
+    if (assetsAny?.walkerHorseRider) {
+      const distantCourierGeo = makeDistantCourier();
+      distantCourierGeo.setAttribute("aGait", riderGait);
+      distantModel(rBody, distantCourierGeo);
+    }
+    rBody.name="LeveledCart · courier";
     rBody.instanceMatrix.setUsage(DynamicDrawUsage);
     rBody.castShadow = false;
     rBody.receiveShadow = true;
     rBody.count = 0;
+    rBody.visible = false;
     rBody.frustumCulled = false;
     // Initialize white body instanceColor ONCE at creation (zero per-frame body color GPU uploads!)
     for (let j = 0; j < MAX_GIFT_RIDERS; j++) rBody.setColorAt(j, _white);
@@ -1290,15 +1800,24 @@ export function createCityMotion(
     group.add(rBody);
     let rRoof: InstancedMesh | null = null;
     if (riderBundle.roof) {
-      rRoof = new InstancedMesh(riderBundle.roof, mats.assetRoofMat, MAX_GIFT_RIDERS);
+      if (!riderBundle.roof.getAttribute("limb")) {
+        riderBundle.roof.setAttribute("limb", new BufferAttribute(new Float32Array(riderBundle.roof.getAttribute("position").count), 1));
+      }
+      if (!riderBundle.roof.getAttribute("limbPivot")) {
+        riderBundle.roof.setAttribute("limbPivot", new BufferAttribute(new Float32Array(riderBundle.roof.getAttribute("position").count * 2), 2));
+      }
+      riderBundle.roof.setAttribute("aGait", riderGait);
+      rRoof = new InstancedMesh(riderBundle.roof, classicRiderRoofMat, MAX_GIFT_RIDERS);
+      rRoof.name="LeveledCart · pennant";
       rRoof.instanceMatrix.setUsage(DynamicDrawUsage);
       rRoof.castShadow = false;
       rRoof.receiveShadow = true;
       rRoof.count = 0;
+      rRoof.visible = false;
       rRoof.frustumCulled = false;
       group.add(rRoof);
     }
-    giftRiderPool = { body: rBody, roof: rRoof, isDedicated: Boolean(assetsAny?.walkerHorseRider) };
+    giftRiderPool = { body: rBody, roof: rRoof, gait: riderGait, isDedicated: Boolean(assetsAny?.walkerHorseRider) };
   }
 
   // Fluttering silk courier pennant pool (1 draw call tinted per sender agent!)
@@ -1321,7 +1840,7 @@ export function createCityMotion(
   group.add(riderPennantMesh);
 
   // 1 Single Instanced Soft Radial-Feathered Warm-Umber Contact-Shadow Pool tracking cleanly beneath EVERY visible cart, rider & walker!
-  const MAX_CONTACT_SHADOWS = MAX_CARTS + MAX_GIFT_RIDERS + MAX_WALKERS;
+  const MAX_CONTACT_SHADOWS = MAX_CARTS * 9 + MAX_GIFT_RIDERS + MAX_WALKERS;
   const contactShadowTex = makeCartContactShadowTex();
   const contactShadowGeo = new PlaneGeometry(1.18, 1.18);
   contactShadowGeo.rotateX(-Math.PI * 0.5);
@@ -1329,7 +1848,7 @@ export function createCityMotion(
     color: 0x261f1a,
     ...(contactShadowTex ? { map: contactShadowTex } : {}),
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.52,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -1342,34 +1861,265 @@ export function createCityMotion(
   contactShadowMesh.renderOrder = 3;
   group.add(contactShadowMesh);
 
-  // 4 Tiered Living Pedestrian Pools (Peasant, Artisan, Scholar, Noble — strictly culled at `altitude >= 145u` for 60 FPS!)
-  const walkerPools = new Map<WalkerTierKind, { body: InstancedMesh; roof: InstancedMesh | null }>();
-  const PER_TIER_WALKER_CAP = 72;
-  for (const kind of ALL_WALKER_KINDS) {
-    const bundle = assetsAny?.[kind] ?? assets?.agentMeeple;
-    if (!bundle) continue;
-    const wBody = new InstancedMesh(bundle.body, mats.assetBodyMat, PER_TIER_WALKER_CAP);
-    wBody.instanceMatrix.setUsage(DynamicDrawUsage);
-    wBody.castShadow = false;
-    wBody.receiveShadow = true;
-    wBody.count = 0;
-    wBody.frustumCulled = false;
-    // Initialize white body instanceColor ONCE at creation (zero per-frame body color GPU uploads!)
-    for (let j = 0; j < PER_TIER_WALKER_CAP; j++) wBody.setColorAt(j, _white);
-    if (wBody.instanceColor) wBody.instanceColor.needsUpdate = true;
-    group.add(wBody);
-    let wRoof: InstancedMesh | null = null;
-    if (bundle.roof) {
-      wRoof = new InstancedMesh(bundle.roof, mats.assetRoofMat, PER_TIER_WALKER_CAP);
-      wRoof.instanceMatrix.setUsage(DynamicDrawUsage);
-      wRoof.castShadow = false;
-      wRoof.receiveShadow = true;
-      wRoof.count = 0;
-      wRoof.frustumCulled = false;
-      group.add(wRoof);
-    }
-    walkerPools.set(kind, { body: wBody, roof: wRoof });
+  // Match the quay rig while keeping the economic route and door stops.
+  const pedestrians = createPorters();
+  group.add(pedestrians.group);
+  // Set E R2 (#952): 6 Monument Specialist Walkers orbiting live unlocked Monuments & Wonders
+  const monumentWalkers = createMonumentWalkers();
+  group.add(monumentWalkers.group);
+  const MONUMENT_WALKER_LABELS: Record<MonumentWalkerRole, string> = {
+    priest: "Priest",
+    actor: "Actor",
+    gladiator: "Gladiator",
+    bath_attendant: "Bath Attendant",
+    senator: "Senator",
+    sea_captain: "Sea Captain",
+  };
+  interface MonumentOrbitSite {
+    id: string;
+    role: MonumentWalkerRole;
+    name: string;
+    x: number;
+    z: number;
+    rx: number;
+    rz: number;
+    halfW: number;
+    halfD: number;
+    y: number;
   }
+  interface MonumentWalkerState {
+    id: string;
+    role: MonumentWalkerRole;
+    label: string;
+    siteName: string;
+    targetName: string;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    speed: number;
+    walkSpeed: number;
+    phase: number;
+    path: Point2D[];
+    pathLen: number;
+    t: number;
+    dir: 1 | -1;
+    pauseTimer: number;
+    stepCount: number;
+  }
+  const monumentSites: MonumentOrbitSite[] = [];
+  const monumentWalkerStates: MonumentWalkerState[] = [];
+  let monumentClockSec = 0;
+
+  function monumentHash(seed: string): number {
+    let h = 2166136261;
+    for (let i = 0; i < seed.length; i++) {
+      h ^= seed.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  /**
+   * Snap a monument/Citadel landmark strictly onto its closest paved road sidewalk and build a
+   * real connected multi-block sidewalk patrol path (ZERO off-road chords, ZERO building clipping!).
+   */
+  function buildMonumentSidewalkPath(
+    ms: MonumentOrbitSite,
+    graph: CityRoadGraph,
+    segments: CityRoadGraph["roadSegments"],
+    seed: number,
+  ): Point2D[] | null {
+    if (segments.length === 0 || walkerAdj.size === 0) return null;
+    let bestSegIdx = -1;
+    let bestDistSq = 64 * 64;
+    let bestPx = ms.x;
+    let bestPz = ms.z;
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i]!;
+      if (seg.tier === "lane" || seg.bridge !== null || seg.length < 3.0) continue;
+      if (!walkerAdj.has(seg.u) || !walkerAdj.has(seg.v)) continue;
+      const nu = graph.roadNodes[seg.u];
+      const nv = graph.roadNodes[seg.v];
+      if (!nu || !nv) continue;
+      const dx = nv.x - nu.x;
+      const dz = nv.z - nu.z;
+      const lenSq = dx * dx + dz * dz;
+      if (lenSq < 1e-4) continue;
+      const t = Math.max(0.08, Math.min(0.92, ((ms.x - nu.x) * dx + (ms.z - nu.z) * dz) / lenSq));
+      const px = nu.x + dx * t;
+      const pz = nu.z + dz * t;
+      const dSq = (ms.x - px) * (ms.x - px) + (ms.z - pz) * (ms.z - pz);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestSegIdx = i;
+        bestPx = px;
+        bestPz = pz;
+      }
+    }
+    if (bestSegIdx < 0) return null;
+    const seg = segments[bestSegIdx]!;
+    const nu = graph.roadNodes[seg.u]!;
+    const nv = graph.roadNodes[seg.v]!;
+    const sdx = nv.x - nu.x;
+    const sdz = nv.z - nu.z;
+    const slen = Math.hypot(sdx, sdz) || 1;
+    const nx = -sdz / slen;
+    const nz = sdx / slen;
+    const sideSign: 1 | -1 = (ms.x - bestPx) * nx + (ms.z - bestPz) * nz >= 0 ? 1 : -1;
+    const curbOff = seg.width * 0.5 + (seg.tier === "highway" ? 0.43 : seg.tier === "avenue" ? 0.36 : 0.30);
+    const curbX = bestPx + nx * curbOff * sideSign;
+    const curbZ = bestPz + nz * curbOff * sideSign;
+
+    const duSq = (curbX - nu.x) * (curbX - nu.x) + (curbZ - nu.z) * (curbZ - nu.z);
+    const dvSq = (curbX - nv.x) * (curbX - nv.x) + (curbZ - nv.z) * (curbZ - nv.z);
+    const startNodeId = (seed & 1) === 0 ? (duSq <= dvSq ? seg.u : seg.v) : (duSq <= dvSq ? seg.v : seg.u);
+    const prevNodeId = startNodeId === seg.u ? seg.v : seg.u;
+    const route = buildSidewalkWalkRoute(graph, startNodeId, prevNodeId, 3, sideSign, seed, { x: curbX, z: curbZ });
+    if (route && route.path.length >= 2 && route.pathLen >= 4.0) {
+      return route.path;
+    }
+    // Clean single-block sidewalk patrol along the monument's closest road segment.
+    const ax = nu.x + (sdx / slen) * Math.min(1.0, slen * 0.12) + nx * curbOff * sideSign;
+    const az = nu.z + (sdz / slen) * Math.min(1.0, slen * 0.12) + nz * curbOff * sideSign;
+    const bx = nv.x - (sdx / slen) * Math.min(1.0, slen * 0.12) + nx * curbOff * sideSign;
+    const bz = nv.z - (sdz / slen) * Math.min(1.0, slen * 0.12) + nz * curbOff * sideSign;
+    return [{ x: ax, z: az }, { x: bx, z: bz }];
+  }
+
+  function rebuildMonumentWalkerStates(
+    graph: CityRoadGraph,
+    segments: CityRoadGraph["roadSegments"],
+  ) {
+    monumentWalkerStates.length = 0;
+    const specCap = Math.min(monumentSites.length, 16);
+    for (let si = 0; si < specCap; si++) {
+      const ms = monumentSites[si]!;
+      const label = MONUMENT_WALKER_LABELS[ms.role];
+      const countHere = 2;
+      for (let k = 0; k < countHere; k++) {
+        const seed = monumentHash(`${ms.id}-${k}`);
+        const path = buildMonumentSidewalkPath(ms, graph, segments, seed);
+        if (!path || path.length < 2) continue;
+        const pathLen = polylineLength(path);
+        if (!Number.isFinite(pathLen) || pathLen < 2.0) continue;
+        const initT = k === 0 ? 0.12 : 0.62;
+        const dir: 1 | -1 = k === 0 ? 1 : -1;
+        const sample = samplePolyline(path, initT);
+        const startPause = k === 0 ? 0 : 1.0 + ((seed >> 4) % 18) * 0.1;
+        monumentWalkerStates.push({
+          id: `monument-walker-${ms.id}-${k}`,
+          role: ms.role,
+          label,
+          siteName: ms.name,
+          targetName: ms.name,
+          x: sample.x,
+          y: ms.y,
+          z: sample.z,
+          yaw: dir > 0 ? sample.yaw : sample.yaw + Math.PI,
+          speed: startPause > 0 ? 0 : 1.0,
+          walkSpeed: 1.12 + ((seed >> 8) % 7) * 0.05,
+          phase: ((seed >> 3) % 100) * 0.1,
+          path,
+          pathLen,
+          t: initT,
+          dir,
+          pauseTimer: startPause,
+          stepCount: k,
+        });
+      }
+    }
+  }
+
+  function stepMonumentWalkers(dt: number) {
+    for (let i = 0; i < monumentWalkerStates.length; i++) {
+      const st = monumentWalkerStates[i]!;
+      if (st.path.length < 2 || st.pathLen <= 0.1) continue;
+      if (st.pauseTimer > 0) {
+        st.pauseTimer = Math.max(0, st.pauseTimer - dt);
+        st.speed = 0;
+        continue;
+      }
+      const stepDist = st.walkSpeed * dt;
+      const dtParam = stepDist / st.pathLen;
+      let nextT = st.t + dtParam * st.dir;
+      if (nextT >= 1.0 || nextT <= 0.0) {
+        nextT = nextT >= 1.0 ? 1.0 : 0.0;
+        st.t = nextT;
+        st.dir = st.dir === 1 ? -1 : 1;
+        st.stepCount++;
+        const h = (st.stepCount * 73 + i * 31) % 22;
+        st.pauseTimer = 1.4 + h * 0.1;
+        const endSample = samplePolyline(st.path, st.t);
+        st.x = endSample.x;
+        st.z = endSample.z;
+        st.speed = 0;
+        continue;
+      }
+      st.t = nextT;
+      const sample = samplePolyline(st.path, st.t);
+      st.x = sample.x;
+      st.z = sample.z;
+      st.yaw = st.dir > 0 ? sample.yaw : sample.yaw + Math.PI;
+      st.phase += stepDist * 1.15;
+      st.speed = 1.0;
+    }
+  }
+
+  function streetWalkerPickMeta(w: ActiveWalker, i: number) {
+    const roleIdx = w.kind === "walkerNoble" ? 2 : w.kind === "walkerScholar" ? 5 :
+      w.kind === "walkerArtisan" ? 1 : i % 3 === 0 ? 3 : 0;
+    const wRole: PickedWalkerInfo["role"] =
+      w.kind === "walkerNoble" ? "rich_politician"
+        : w.kind === "walkerScholar" ? "city_guard"
+          : w.kind === "walkerArtisan" || i % 3 === 0 ? "porter"
+            : "citizen";
+    const wLabel = WALKER_ROLE_NAMES[wRole];
+    const cargoGood = wRole === "porter"
+      ? (w.fromRole === "kiln" || w.fromRole === "clayPit" ? "bricks" : w.fromRole === "farm" ? "grain" : w.fromRole === "bakery" ? "bread" : "goods")
+      : null;
+    return {
+      roleIdx,
+      id: `walker-${i}-${w.fromBuildingId}`,
+      role: wRole,
+      label: wLabel,
+      homeRole: w.fromRole || "house",
+      targetRole: w.toRole || "market",
+      cargoGood,
+      agentSeat: w.seat ?? null,
+    };
+  }
+  // Set E R2 (#952): 2-Wheeled Racing Chariot circling Hippodrome (if unlocked) or Citadel Forum!
+  const MAX_CHARIOTS = 4;
+  const romanChariot = buildRomanChariot("rolling");
+  const chariotGait = new InstancedBufferAttribute(new Float32Array(MAX_CHARIOTS * 2), 2);
+  chariotGait.setUsage(DynamicDrawUsage);
+  romanChariot.body.setAttribute("aGait", chariotGait);
+  const chariotBodyMesh = new InstancedMesh(romanChariot.body, classicCartBodyMat, MAX_CHARIOTS);
+  chariotBodyMesh.name = "RomanRacingChariotsBody";
+  chariotBodyMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  chariotBodyMesh.castShadow = false;
+  chariotBodyMesh.receiveShadow = true;
+  chariotBodyMesh.frustumCulled = false;
+  chariotBodyMesh.count = 0;
+  chariotBodyMesh.visible = false;
+  for (let j = 0; j < MAX_CHARIOTS; j++) chariotBodyMesh.setColorAt(j, _white);
+  if (chariotBodyMesh.instanceColor) chariotBodyMesh.instanceColor.needsUpdate = true;
+  group.add(chariotBodyMesh);
+  const chariotMetalMesh = new InstancedMesh(romanChariot.metal, cartMetalMat, MAX_CHARIOTS);
+  chariotMetalMesh.name = "RomanRacingChariotsMetal";
+  chariotMetalMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  chariotMetalMesh.castShadow = false;
+  chariotMetalMesh.receiveShadow = true;
+  chariotMetalMesh.frustumCulled = false;
+  chariotMetalMesh.count = 0;
+  chariotMetalMesh.visible = false;
+  for (let j = 0; j < MAX_CHARIOTS; j++) chariotMetalMesh.setColorAt(j, _white);
+  if (chariotMetalMesh.instanceColor) chariotMetalMesh.instanceColor.needsUpdate = true;
+  group.add(chariotMetalMesh);
+  const chariotStates: Array<{ id: string; x: number; y: number; z: number; yaw: number; siteName: string; visible: boolean }> = [];
+  let chariotTrackSite: { name: string; x: number; z: number; rx: number; rz: number; yaw: number } | null = null;
+  let walkersEnabled = true, cartsEnabled = true;
 
   // ---------------------------------------------------------------- 3. Crisp Translucent Vector Overlays (C2-NP-1, 100% Zero Z-Fighting!)
   const vectorSegMat = new MeshBasicMaterial({
@@ -1399,6 +2149,7 @@ export function createCityMotion(
   segGeo.rotateX(-Math.PI / 2);
   const segMesh = new InstancedMesh(segGeo, vectorSegMat, MAX_OVERLAY_SEGS);
   segMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  let overlayDesiredVisible = false;
   segMesh.count = 0;
   segMesh.frustumCulled = false;
   segMesh.renderOrder = 10;
@@ -1412,22 +2163,25 @@ export function createCityMotion(
   arrowMesh.renderOrder = 13;
   group.add(arrowMesh);
 
+  const tradePipelines = createTradePipelineRenderer();
+  group.add(tradePipelines.group);
+
   const coverageGeo = new BoxGeometry(36.0, 0.04, 30.0);
   coverageGeo.translate(0, 0.02, 0);
   const coverageMesh = new InstancedMesh(coverageGeo, mats.signalCoverageMat, MAX_COVERAGE);
   coverageMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   coverageMesh.count = 0;
+  coverageMesh.visible = false;
   coverageMesh.frustumCulled = false;
   coverageMesh.renderOrder = 6;
-  group.add(coverageMesh);
 
   const brokenGeo = new CylinderGeometry(0.0, 1.8, 4.2, 4).translate(0, 6.2, 0);
   const brokenMesh = new InstancedMesh(brokenGeo, mats.signalBrokenMat, MAX_COVERAGE);
   brokenMesh.instanceMatrix.setUsage(DynamicDrawUsage);
   brokenMesh.count = 0;
+  brokenMesh.visible = false;
   brokenMesh.frustumCulled = false;
   brokenMesh.renderOrder = 12;
-  group.add(brokenMesh);
 
   // 1. Hollow High-Contrast Target Halo (`TO` / Destination marker!)
   const MAX_ZONE_RINGS = 180;
@@ -1483,15 +2237,106 @@ export function createCityMotion(
   beaconPinMesh.renderOrder = 13;
   group.add(beaconPinMesh);
 
-  // 4. Crisp Faceted Diamond Spire (`Self-Signal HQ Beacon` — distinct silhouette from cross-agent FROM/TO!)
+  // 4. Unified Architectural Obelisk Spire (`Self-Signal HQ Beacon`) — compound geometry (plinth + shaft + apex diamond) in 1 draw call!
   const MAX_SELF_DIAMONDS = 140;
-  const selfDiamondGeo = new OctahedronGeometry(1.15, 0);
-  const selfDiamondMesh = new InstancedMesh(selfDiamondGeo, beaconPinMat, MAX_SELF_DIAMONDS);
-  selfDiamondMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  const selfDiamondGeo = new OctahedronGeometry(0.1, 0);
+  const selfDiamondMesh = new InstancedMesh(selfDiamondGeo, beaconPinMat, 1);
   selfDiamondMesh.count = 0;
+  selfDiamondMesh.visible = false;
   selfDiamondMesh.frustumCulled = false;
-  selfDiamondMesh.renderOrder = 14;
-  group.add(selfDiamondMesh);
+
+  // Build single merged compound obelisk geometry: square plinth + slender 4-sided shaft + crowned apex diamond
+  // Proportioned so scaling Y to `totalH` (15..27u) keeps plinth & diamond crisp and towering ABOVE district rooftops!
+  const ensureNonIndexed = (g: BufferGeometry): BufferGeometry => {
+    const out = g.index ? g.toNonIndexed() : g.clone();
+    g.dispose();
+    return out;
+  };
+  const obPlinth = ensureNonIndexed(new BoxGeometry(2.4, 0.07, 2.4).translate(0, 0.035, 0));
+  const obShaft = ensureNonIndexed(new CylinderGeometry(0.28, 0.56, 0.84, 4).translate(0, 0.48, 0).rotateY(Math.PI / 4));
+  const obApex = ensureNonIndexed(new OctahedronGeometry(0.95, 0).scale(1.0, 0.14, 1.0).translate(0, 0.96, 0));
+  const selfObeliskGeo = mergeGeometries([obPlinth, obShaft, obApex], false) ?? new CylinderGeometry(0.28, 0.58, 1.0, 4).translate(0, 0.5, 0);
+  obPlinth.dispose();
+  obShaft.dispose();
+  obApex.dispose();
+  const selfObeliskMat = new MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.86,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const selfObeliskMesh = new InstancedMesh(selfObeliskGeo, selfObeliskMat, MAX_SELF_DIAMONDS);
+  selfObeliskMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  selfObeliskMesh.count = 0;
+  selfObeliskMesh.visible = false;
+  selfObeliskMesh.frustumCulled = false;
+  selfObeliskMesh.renderOrder = 13;
+
+  // Shared Ring InstancedMesh (deleted from scene — replaced by Canvas2D ink overlay §2.2)
+  const MAX_SHARED_RINGS = 420;
+  const selfCollarRingGeo = new RingGeometry(0.76, 1.24, 20);
+  selfCollarRingGeo.rotateX(-Math.PI / 2);
+  const selfCollarRingMat = new MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.90,
+    depthWrite: false,
+    toneMapped: false,
+    side: DoubleSide,
+  });
+  const selfCollarRingMesh = new InstancedMesh(selfCollarRingGeo, selfCollarRingMat, MAX_SHARED_RINGS);
+  selfCollarRingMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  selfCollarRingMesh.count = 0;
+  selfCollarRingMesh.visible = false;
+  selfCollarRingMesh.frustumCulled = false;
+  selfCollarRingMesh.renderOrder = 14;
+
+  // 5. Signal Channel Endpoint Markers (deleted from scene — replaced by Canvas2D ink overlay §2.2, §5)
+  const MAX_SIGNAL_MARKERS = 160;
+  const signalDiamondRingGeo = new RingGeometry(3.1, 4.2, 4);
+  signalDiamondRingGeo.rotateX(-Math.PI / 2);
+  signalDiamondRingGeo.rotateY(Math.PI / 4);
+  const signalDiamondRingMesh = new InstancedMesh(signalDiamondRingGeo, zoneRingMat, MAX_SIGNAL_MARKERS);
+  signalDiamondRingMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  signalDiamondRingMesh.count = 0;
+  signalDiamondRingMesh.visible = false;
+  signalDiamondRingMesh.frustumCulled = false;
+  signalDiamondRingMesh.renderOrder = 12;
+
+  const signalSquareMarkerGeo = new RingGeometry(2.6, 3.65, 4);
+  signalSquareMarkerGeo.rotateX(-Math.PI / 2);
+  const signalSquareMarkerMesh = new InstancedMesh(signalSquareMarkerGeo, zoneRingMat, MAX_SIGNAL_MARKERS);
+  signalSquareMarkerMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  signalSquareMarkerMesh.count = 0;
+  signalSquareMarkerMesh.visible = false;
+  signalSquareMarkerMesh.frustumCulled = false;
+  signalSquareMarkerMesh.renderOrder = 12;
+
+  const blLeft = ensureNonIndexed(new BoxGeometry(0.45, 2.8, 0.55).translate(-1.35, 1.4, 0));
+  const blRight = ensureNonIndexed(new BoxGeometry(0.45, 2.8, 0.55).translate(1.35, 1.4, 0));
+  const blTop = ensureNonIndexed(new BoxGeometry(3.3, 0.48, 0.62).translate(0, 2.85, 0));
+  const signalBerthBollardGeo = mergeGeometries([blLeft, blRight, blTop], false) ?? new BoxGeometry(3.0, 2.6, 0.6).translate(0, 1.3, 0);
+  blLeft.dispose();
+  blRight.dispose();
+  blTop.dispose();
+  const signalBerthBollardMesh = new InstancedMesh(signalBerthBollardGeo, selfObeliskMat, MAX_SIGNAL_MARKERS);
+  signalBerthBollardMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  signalBerthBollardMesh.count = 0;
+  signalBerthBollardMesh.visible = false;
+  signalBerthBollardMesh.frustumCulled = false;
+  signalBerthBollardMesh.renderOrder = 13;
+
+  const MAX_SIGNAL_PACKETS = 240;
+  const signalSquarePacketGeo = new PlaneGeometry(1.18, 1.18);
+  signalSquarePacketGeo.rotateX(-Math.PI / 2);
+  const signalSquarePacketMesh = new InstancedMesh(signalSquarePacketGeo, vectorArrowMat, MAX_SIGNAL_PACKETS);
+  signalSquarePacketMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  signalSquarePacketMesh.count = 0;
+  signalSquarePacketMesh.visible = false;
+  signalSquarePacketMesh.frustumCulled = false;
+  signalSquarePacketMesh.renderOrder = 14;
+  let inkOverlayBridge: MotionInkOverlayBridge | null = null;
 
   // Soft Glowing Architectural Plinth Selection Frame tucked strictly INSIDE the Guild Civic Plaza (ZERO sidewalk overlap!)
   const rectOutlineGeo = makeRectOutlineGeometry(-9.8, 9.8, -7.8, 7.8, 0.38);
@@ -1519,7 +2364,25 @@ export function createCityMotion(
   hoveredHexOutline.renderOrder = 14;
   group.add(selectedHexOutline, hoveredHexOutline);
 
-  const cartRingMesh = new Mesh(new RingGeometry(1.75, 2.4, 24).rotateX(-Math.PI / 2), mats.circuitActionMat);
+  // A fine enamel inlay between brass edges, with four compass marks.
+  const cartRingMesh = new Mesh(new RingGeometry(2.06,2.38,80).rotateX(-Math.PI/2),new ShaderMaterial({
+    transparent:true,depthWrite:false,side:DoubleSide,toneMapped:false,
+    vertexShader:`
+      varying vec2 plane;
+      void main(){
+        plane=position.xz;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      varying vec2 plane;
+      void main(){
+        float r=length(plane);
+        float spoke=1.-smoothstep(.06,.12,min(abs(plane.x),abs(plane.y)));
+        float fillet=smoothstep(.04,.084,abs(r-2.22));
+        float alpha=1.-smoothstep(.096,.14,abs(r-2.22));
+        gl_FragColor=vec4(mix(vec3(.09,.2,.34),vec3(.99,.78,.39),max(fillet,spoke)),max(spoke,alpha));
+      }`
+  }));
   cartRingMesh.visible = false;
   cartRingMesh.renderOrder = 15;
   group.add(cartRingMesh);
@@ -1527,7 +2390,24 @@ export function createCityMotion(
   // Round 31/32/34/35 (Opus P1-2): Score-Multiplier-Driven Act II Arterial Trade-Flow Conduits & Illuminated Convoy Lanterns!
   const MAX_CONDUIT_SEGS = 360;
   const MAX_CONDUIT_PULSES = 420;
-  const convoyLanternGeo = new OctahedronGeometry(0.42, 0);
+  // GL-4: Compute Steampunk lantern glint anchors lazily (only if lapis_tramway is enabled).
+  const convoyLightCache: (Vector3 | null | undefined)[] = new Array(MAX_CART_LEVEL).fill(undefined);
+  const getConvoyLight = (lvlIdx: number): Vector3 | null => {
+    let cached = convoyLightCache[lvlIdx];
+    if (cached !== undefined) return cached;
+    const asset = leveledCartSet.get(lvlIdx + 1);
+    const pos = asset.emissive?.getAttribute("position");
+    if (!pos?.count) {
+      convoyLightCache[lvlIdx] = null;
+      return null;
+    }
+    let front = 0;
+    for (let i = 1; i < pos.count; i++) if (pos.getZ(i) > pos.getZ(front)) front = i;
+    cached = new Vector3().fromBufferAttribute(pos, front);
+    convoyLightCache[lvlIdx] = cached;
+    return cached;
+  };
+  const convoyLanternGeo = new PlaneGeometry(1.3,1.3);
   const convoyLanternMat = new MeshBasicMaterial({
     color: 0xffd66b,
     transparent: true,
@@ -1536,6 +2416,19 @@ export function createCityMotion(
     depthWrite: false,
     toneMapped: false,
   });
+  convoyLanternMat.onBeforeCompile=shader=>{
+    shader.vertexShader="varying vec2 vLamp;\n"+shader.vertexShader.replace("#include <project_vertex>",`
+      vLamp=uv*2.-1.;
+      vec4 mvPosition=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+      mvPosition.xy+=position.xy*length(instanceMatrix[0].xyz);
+      gl_Position=projectionMatrix*mvPosition;
+    `);
+    shader.fragmentShader="varying vec2 vLamp;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+      float r2=dot(vLamp,vLamp);
+      diffuseColor.a*=(.45*exp(-5.*r2)+.55*exp(-44.*r2))*(1.-smoothstep(.2,1.,r2));
+      #include <opaque_fragment>
+    `);
+  };
   const convoyLanternMesh = new InstancedMesh(convoyLanternGeo, convoyLanternMat, MAX_CARTS);
   convoyLanternMesh.name = "Act2ConvoyLanterns";
   convoyLanternMesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -1617,6 +2510,15 @@ export function createCityMotion(
   let selectedCartId: string | null = null;
   let simClock = 0;
   let currentAltitude = 140;
+  let syncedMotionFade = 1;
+  let syncedCrowdScale = 1;
+  /** The camera is in a wide overview of the city, where the corridors of Trade draw a little bolder. */
+  let tradeOverview = false;
+  /**
+   * The altitude that softens background corridors. In Trade every corridor is the subject, so they keep two thirds of
+   * their color at any height (the renderer greys them by up to 42% above 360 units, here by at most 33%).
+   */
+  const declutterAltitude = (altitude: number) => (conduitView === "trade" ? Math.min(altitude, TRADE_DECLUTTER_CEILING) : altitude);
   let lastWalkerMaskKey = "";
   let analysisHideTraffic = false;
   let lastVisVehicles: boolean | null = null;
@@ -1633,9 +2535,7 @@ export function createCityMotion(
   const _cartXAxis = new Vector3(1, 0, 0);
   const _cartZAxis = new Vector3(0, 0, 1);
   // Dirty flags to eliminate redundant per-frame GPU color/matrix uploads when paused or unchanged
-  let cartColorsDirty = true;
   let giftRiderColorsDirty = true;
-  let walkerColorsDirty = true;
   let lastUploadedCartZoomLift = -1;
   let lastUploadedShadowZoomLift = -1;
   let lastUploadedShadowWalkers = false;
@@ -1668,10 +2568,78 @@ export function createCityMotion(
     return 0.11;
   }
 
+  function syncCartStyleGeometries() {
+    const classic = isClassicStyle();
+    for (let i = 0; i < leveledCartPools.length; i++) {
+      const pool = leveledCartPools[i]!;
+      const rc = romanConvoys[i]!;
+      if (classic) {
+        pool.body.geometry = rc.body;
+        pool.body.material = classicCartBodyMat;
+        pool.metal.geometry = rc.metal;
+        pool.mount.makeTranslation(0, rc.cargoY, rc.cargoZ);
+        if (pool.emissive) pool.emissive.visible = false;
+      } else {
+        const sp = ensureSteampunkPool(i);
+        pool.body.geometry = sp.steampunkBody!;
+        pool.body.material = mats.assetBodyMat;
+        pool.metal.geometry = sp.steampunkMetal!;
+        pool.mount.copy(sp.steampunkMount!);
+      }
+    }
+    // Natural timber-spoked Roman cart wheels in Classic mode (vs shiny golden brass train flywheels in Steampunk!)
+    wheelSpokeMat.metalness = classic ? 0.08 : 0.42;
+    wheelSpokeMat.roughness = classic ? 0.80 : 0.44;
+    wheelSpokeMat.color.setHex(classic ? 0x9c7248 : 0xffffff);
+  }
+
+  let cachedRoadNodes: CityRoadGraph["roadNodes"] | null = null;
+  let cachedStreetSegs: CityRoadGraph["roadSegments"] | null = null;
+  let cachedMacroSegs: CityRoadGraph["roadSegments"] | null = null;
+  let cachedStreetPacket: RoadPacket | null = null;
+  let cachedMacroPacket: RoadPacket | null = null;
+  const ensureRoadLodBuilt = (wantMacro: boolean) => {
+    if (!cachedRoadNodes) return;
+    if (wantMacro && !macroRoads && cachedMacroSegs) {
+      macroRoads = buildUnifiedRoadMeshes(cachedRoadNodes, cachedMacroSegs, {
+        roadHighwayMat: mats.roadHighwayMat,
+        roadLocalMat: mats.roadLocalMat,
+        roadJunctionMat: mats.roadJunctionMat,
+        roadCurbMat: mats.roadCurbMat,
+        roadDirtMat: mats.roadDirtMat,
+        roadRailMat: matsExt.roadRailMat,
+      }, cachedMacroPacket ? unpackRoads(cachedMacroPacket) : undefined);
+      cachedMacroPacket = null;
+      roadGroup.add(macroRoads.highwayMesh, macroRoads.localMesh, macroRoads.junctionMesh);
+    } else if (!wantMacro && !unifiedRoads && cachedStreetSegs) {
+      unifiedRoads = buildUnifiedRoadMeshes(cachedRoadNodes, cachedStreetSegs, {
+        roadHighwayMat: mats.roadHighwayMat,
+        roadLocalMat: mats.roadLocalMat,
+        roadJunctionMat: mats.roadJunctionMat,
+        roadCurbMat: mats.roadCurbMat,
+        roadDirtMat: mats.roadDirtMat,
+        roadRailMat: matsExt.roadRailMat,
+      }, cachedStreetPacket ? unpackRoads(cachedStreetPacket) : undefined);
+      cachedStreetPacket = null;
+      roadGroup.add(
+        unifiedRoads.highwayMesh,
+        unifiedRoads.localMesh,
+        unifiedRoads.laneMesh,
+        unifiedRoads.junctionMesh,
+        unifiedRoads.curbMesh,
+        unifiedRoads.railMesh,
+        unifiedRoads.accentMesh,
+      );
+    }
+  };
+
   function applyRoadAppearanceAndLodVisibility() {
+    syncCartStyleGeometries();
     const useMacroRoads = currentAltitude >= 340;
-    const showRoadDetails = currentAltitude < 165;
-    const showRails = currentAltitude < 235;
+    ensureRoadLodBuilt(useMacroRoads);
+    const isStagePorcelain = conduitView === "agents" || conduitView === "policies";
+    const showRoadDetails = currentAltitude < 165 && !isStagePorcelain;
+    const showRails = currentAltitude < 235 && !isStagePorcelain;
     lastVisMacroRoads = useMacroRoads;
     lastVisRoadDetails = showRoadDetails;
     lastVisRails = showRails;
@@ -1722,6 +2690,7 @@ export function createCityMotion(
         applyRoadAppearanceAndLodVisibility();
       }
     }
+    syncCartStyleGeometries();
     if (!changed) return;
     if (cachedFrame && activeCarts.length > 0) {
       for (let i = 0; i < activeCarts.length; i++) {
@@ -1736,8 +2705,8 @@ export function createCityMotion(
         c.cartLevel = resolved;
         const speedMult = CART_LEVEL_MILESTONES[resolved - 1]?.speedMult ?? 1.0;
         c.worldSpeed = c.baseWorldSpeed * speedMult;
-        // Snap L9/L10 rail-coaches & articulated steam-trams squarely onto the `+0.85u` dual brass tramway track!
-        if (leveledCartSet.get(resolved).isRail && Math.abs(c.laneOffset - RAIL_LANE_CENTER) > 0.01 && cachedGraph) {
+        // Snap L9/L10 rail-coaches & articulated steam-trams squarely onto the `+0.85u` dual brass tramway track (Steampunk only!)
+        if (!isClassicStyle() && leveledCartSet.get(resolved).isRail && Math.abs(c.laneOffset - RAIL_LANE_CENTER) > 0.01 && cachedGraph) {
           const railPath = findSeatRoadPath(cachedGraph, c.trip.fromSeat, c.trip.toSeat, RAIL_LANE_CENTER);
           if (railPath.length >= 2) {
             c.path = railPath;
@@ -1750,15 +2719,57 @@ export function createCityMotion(
           }
         }
       }
-      cartColorsDirty = true;
       syncCartMeshes();
       syncContactShadows();
     }
   }
 
-  function buildRoadNetwork(graph: CityRoadGraph, frame: ResearchDayFrame) {
-    const { segments, maskKey } = selectEraActiveRoadSegments(graph, frame);
-    if (unifiedRoads && maskKey === lastRoadMaskKey) return;
+  function roadPlan(graph: CityRoadGraph, frame: ResearchDayFrame) {
+    const active = selectEraActiveRoadSegments(graph, frame);
+    const stage = frame.isSynthetic ? 3 : settlementStage(frame.totalBuildings);
+    const maskKey=active.maskKey+"@"+stage;
+    // Keep graph node IDs and bridge alignment intact while differentiating
+    // country lanes from intensively paved civic streets.
+    const segments = stage===3 ? active.segments : active.segments.map(seg=>{
+      if(seg.bridge || seg.tier==="lane")return seg;
+      const a=graph.roadNodes[seg.u]!, b=graph.roadNodes[seg.v]!;
+      const dist=Math.hypot((a.x+b.x)*.5-graph.castleForum.cx,(a.z+b.z)*.5-graph.castleForum.cz);
+      if(dist>34+stage*32 && (stage<2 || seg.tier!=="highway"))
+        return {...seg,tier:"lane" as const,width:Math.min(seg.width,seg.tier==="highway"?3.34:2.24)};
+      return {...seg,width:Math.max(2.4,seg.width*(.63+stage*.12))};
+    });
+    return {segments,maskKey};
+  }
+
+  // At most the next two distinct street masks and one current upload are
+  // needed. A stream reuses the visible graph until its replacement is ready.
+  const paving=workerChannel<RoadJob,[RoadPacket,RoadPacket]>(
+    ()=>new Worker(new URL("./roads.worker.ts",import.meta.url),{type:"module"})
+  );
+  const pendingRoads=new Map<string,Promise<void>>();
+  const prepared=new Map<string,[RoadPacket,RoadPacket]>();
+  async function prepareRoads(graph:CityRoadGraph,frame:ResearchDayFrame) {
+    if(graph!==lastGraphRef)return;
+    const {segments,maskKey}=roadPlan(graph,frame);
+    if(maskKey===lastRoadMaskKey || prepared.has(maskKey))return;
+    if(pendingRoads.has(maskKey))return pendingRoads.get(maskKey);
+    const job=paving.submit({nodes:graph.roadNodes,streets:segments,arteries:selectMacroRegionRoadSegments(segments,graph)})
+      .then(result=>{
+        if(lastGraphRef!==graph)return;
+        pendingRoads.delete(maskKey);
+        if(!result)return;
+        if(prepared.size>=3)prepared.delete(prepared.keys().next().value!);
+        prepared.set(maskKey,result);
+      });
+    pendingRoads.set(maskKey,job);
+    return job;
+  }
+
+  function buildRoadNetwork(graph:CityRoadGraph,frame:ResearchDayFrame){
+    const {maskKey,segments}=roadPlan(graph,frame);
+    if ((unifiedRoads || macroRoads) && maskKey === lastRoadMaskKey) return;
+    const ready=prepared.get(maskKey);
+    prepared.delete(maskKey);
     lastRoadMaskKey = maskKey;
 
     if (unifiedRoads) {
@@ -1780,37 +2791,14 @@ export function createCityMotion(
       macroRoads = null;
     }
 
-    unifiedRoads = buildUnifiedRoadMeshes(graph.roadNodes, segments, {
-      roadHighwayMat: mats.roadHighwayMat,
-      roadLocalMat: mats.roadLocalMat,
-      roadJunctionMat: mats.roadJunctionMat,
-      roadCurbMat: mats.roadCurbMat,
-      roadDirtMat: mats.roadDirtMat,
-      roadRailMat: matsExt.roadRailMat,
-    });
-    // Round 28/29 Region/Macro connected arterial + bridge + riverfront boulevard mesh (ZERO bridges terminating in bare grass, ZERO open-field dead-end stubs!)
+    // GL-3: Build only the active opening road LOD representation first; construct the secondary LOD lazily on crossing.
     const macroSegments = selectMacroRegionRoadSegments(segments, graph);
-    macroRoads = buildUnifiedRoadMeshes(graph.roadNodes, macroSegments, {
-      roadHighwayMat: mats.roadHighwayMat,
-      roadLocalMat: mats.roadLocalMat,
-      roadJunctionMat: mats.roadJunctionMat,
-      roadCurbMat: mats.roadCurbMat,
-      roadDirtMat: mats.roadDirtMat,
-      roadRailMat: matsExt.roadRailMat,
-    });
-
-    roadGroup.add(
-      unifiedRoads.highwayMesh,
-      unifiedRoads.localMesh,
-      unifiedRoads.laneMesh,
-      unifiedRoads.junctionMesh,
-      unifiedRoads.curbMesh,
-      unifiedRoads.railMesh,
-      unifiedRoads.accentMesh,
-      macroRoads.highwayMesh,
-      macroRoads.localMesh,
-      macroRoads.junctionMesh,
-    );
+    cachedRoadNodes = graph.roadNodes;
+    cachedStreetSegs = segments;
+    cachedMacroSegs = macroSegments;
+    cachedStreetPacket = ready ? ready[0] : null;
+    cachedMacroPacket = ready ? ready[1] : null;
+    ensureRoadLodBuilt(currentAltitude >= 340);
     applyRoadAppearanceAndLodVisibility();
 
     // Cache main arterial highway + riverfront boulevard + bridge segments for Act II Luminous Trade-Flow Conduits
@@ -1881,105 +2869,14 @@ export function createCityMotion(
     return Math.min(MAX_CARTS - 4, Math.round(d100Base * (1.0 + surgeFactor)));
   }
 
-  function syncMachineConduits(rebuildRibbons: boolean) {
-    const show = machineEraVisual.active && conduitView === "city" && conduitSegs.length > 0;
-    conduitRibbonMesh.visible = show;
-    conduitPulseMesh.visible = show;
-    if (!show) {
-      convoyLanternMesh.visible = false;
-      return;
-    }
-
-    const { p, mult, multT, gainBoost, isStalled, isDecelerating } = machineConduitParams();
-    const isLateStage = !isStalled && !isDecelerating && (p > 0.65 || mult >= 28);
-    // Round 37 (Opus P2-2 + Sol Visual Note): Sleek, narrow center-lane dark-emerald filament + refined jewel beads (NormalBlending — ZERO pale mint-white road blowout!)
-    const ribbonW = isStalled
-      ? 0.42
-      : isDecelerating
-        ? 0.48
-        : isLateStage
-          ? 0.50 + 0.08 * multT
-          : 0.48 + 0.06 * multT;
-    const wave = Math.sin(conduitClock * (isStalled ? 1.1 : isDecelerating ? 1.8 : isLateStage ? 3.4 : 2.4));
-    // Distinct 4-state Carved-Clay filament coding: dim umber (stalled), warm copper (decelerating), kiln terracotta (D250), deep ember-terracotta & gold (D400)!
-    conduitRibbonMat.color.setHex(
-      isStalled ? 0x8f562e : isDecelerating ? 0xb86a35 : isLateStage ? 0xc85a32 : 0xd97542,
-    );
-    conduitRibbonMat.opacity =
-      (isStalled
-        ? 0.26
-        : isDecelerating
-          ? 0.36
-          : isLateStage
-            ? 0.38 + 0.06 * multT
-            : 0.32 + 0.08 * multT) +
-      wave * (isStalled ? 0.015 : 0.025);
-    // Warm burnished Mesopotamian gold & kiln-ember freight beads (harmonizes with carved-clay ERiDU seal!)
-    conduitPulseMat.color.setHex(
-      isStalled ? 0xc47533 : isDecelerating ? 0xe09248 : isLateStage ? 0xf2c66d : 0xe8b85a,
-    );
-    conduitPulseMat.opacity = isStalled
-      ? 0.54
-      : isDecelerating
-        ? 0.70
-        : isLateStage
-          ? 0.78
-          : 0.74;
-    convoyLanternMat.color.setHex(
-      isStalled ? 0xd97706 : isDecelerating ? 0xe89c54 : isLateStage ? 0xffcf5c : 0xffd066,
-    );
-    convoyLanternMat.opacity = isStalled ? 0.46 : isDecelerating ? 0.72 : isLateStage ? 0.94 : 0.80;
-
-    if (rebuildRibbons) {
-      const n = Math.min(MAX_CONDUIT_SEGS, conduitSegs.length);
-      for (let i = 0; i < n; i++) {
-        const s = conduitSegs[i]!;
-        _pos.set((s.ux + s.vx) * 0.5, s.y, (s.uz + s.vz) * 0.5);
-        _quat.setFromAxisAngle(_up, s.angle);
-        _scale.set(ribbonW, 1, s.len + 0.25);
-        _mat4.compose(_pos, _quat, _scale);
-        conduitRibbonMesh.setMatrixAt(i, _mat4);
-      }
-      conduitRibbonMesh.count = n;
-      conduitRibbonMesh.instanceMatrix.needsUpdate = true;
-    }
-
-    const pulseSpeed = isStalled
-      ? 0.16
-      : isDecelerating
-        ? 0.32
-        : isLateStage
-          ? 0.72 + 1.05 * multT + 0.35 * gainBoost
-          : 0.40 + 0.55 * multT + 0.20 * gainBoost;
-    const pulseLen = isStalled ? 0.95 : isDecelerating ? 1.05 : isLateStage ? 1.18 : 1.10;
-    const pulseW = isStalled ? 0.30 : isDecelerating ? 0.34 : isLateStage ? 0.38 : 0.35;
-    // Dramatic pulse density escalation: stalled ~0.24x -> decelerating ~0.55x -> D250 ~1.00x -> D400 double-density ~2.15x!
-    const densityMult = isStalled
-      ? 0.24
-      : isDecelerating
-        ? 0.55
-        : isLateStage
-          ? 1.75 + 0.65 * multT
-          : 0.72 + 0.48 * multT;
-    const pulseCount = Math.min(
-      MAX_CONDUIT_PULSES,
-      Math.max(10, Math.round(conduitSegs.length * densityMult)),
-    );
-    for (let i = 0; i < pulseCount; i++) {
-      const s = conduitSegs[i % conduitSegs.length]!;
-      const lanePass = Math.floor(i / Math.max(1, conduitSegs.length));
-      const phase =
-        (((i * 0.61803398875 + lanePass * 0.37 + conduitClock * pulseSpeed * (22 / Math.max(8, s.len))) % 1) + 1) % 1;
-      const px = s.ux + (s.vx - s.ux) * phase;
-      const pz = s.uz + (s.vz - s.uz) * phase;
-      _pos.set(px, s.y + 0.13, pz);
-      _quat.setFromAxisAngle(_up, s.angle);
-      _scale.set(pulseW, 1.0, Math.min(pulseLen, s.len * 0.68));
-      _mat4.compose(_pos, _quat, _scale);
-      conduitPulseMesh.setMatrixAt(i, _mat4);
-    }
-    conduitPulseMesh.count = pulseCount;
-    conduitPulseMesh.instanceMatrix.needsUpdate = true;
+  function syncMachineConduits(_rebuildRibbons: boolean) {
+    // Moving road lights / arterial conduit ribbons & pulses intentionally disabled (clean handcrafted avenues).
+    conduitRibbonMesh.visible = false;
+    conduitRibbonMesh.count = 0;
+    conduitPulseMesh.visible = false;
+    conduitPulseMesh.count = 0;
+    convoyLanternMesh.visible = false;
+    convoyLanternMesh.count = 0;
   }
 
   let lastAppliedFreightCap = -1;
@@ -1988,6 +2885,7 @@ export function createCityMotion(
   function setMachineEraVisual(visual: MachineEraVisualState) {
     const wasActive = machineEraVisual.active;
     machineEraVisual = { ...visual };
+    tradePipelines.setMachineMode(Boolean(visual.active));
     syncMachineConduits(true);
     if (cachedGraph && cachedFrame) {
       const nextCap = computeTargetFreightCap(cachedFrame);
@@ -2015,8 +2913,7 @@ export function createCityMotion(
     const isAdjacentAdvance =
       !forceRescale &&
       sameRun &&
-      frame.day >= lastDay &&
-      frame.day <= lastDay + 3 &&
+      continuesJourney(lastDay, frame.day) &&
       (activeCarts.length > 0 || activeGiftRiders.length > 0);
 
     lastSourceId = frame.sourceId;
@@ -2085,6 +2982,7 @@ export function createCityMotion(
 
     const chosenFreight = selectBalancedTrips(freightTrips, targetFreightCap, machineEraVisual.active);
     const chosenRiders = selectBalancedTrips(peerGiftTrips, targetRiderCap, false);
+    const majorShipmentThreshold = computeMajorShipmentThreshold(frame);
 
     // Route real inter-agent signal couriers onto horseback riders when no peer gift carts fired today (100% real observer facts!)
     if (chosenRiders.length === 0 && frame.signalEdges.length > 0) {
@@ -2132,7 +3030,7 @@ export function createCityMotion(
         machineEraVisual.active,
         machineEraVisual.scoreMultiplier ?? 1,
       );
-      const isRailLevel = leveledCartSet.get(cartLevel).isRail;
+      const isRailLevel = !isClassicStyle() && leveledCartSet.get(cartLevel).isRail;
       // L9/L10 rail-coaches & steam-trams lock dead-center onto the `+0.85u` 3D brass tramway track;
       // L1–L8 wheeled carts roll smoothly in the right-hand carriageway lane (`0.78..0.88`, ZERO curb overhang!).
       const lane = isRailLevel ? RAIL_LANE_CENTER : 0.78 + (idx % 2) * 0.10;
@@ -2144,7 +3042,7 @@ export function createCityMotion(
       if (delay <= 0) {
         let clear = false;
         const maxTries = machineEraVisual.active ? 20 : 10;
-        const initMinDist = machineEraVisual.active ? MIN_CART_HEADWAY * 0.80 : MIN_CART_HEADWAY * 0.96;
+        const initMinDist = MIN_CART_HEADWAY*(machineEraVisual.active ? .88 : 1.04 + .17*Math.sin(idx*3.79)**2);
         for (let tries = 0; tries < maxTries; tries++) {
           const cand = samplePolyline(path, useT);
           if (isClearOfExistingVehicles(cand.x, cand.z, initMinDist)) {
@@ -2177,7 +3075,8 @@ export function createCityMotion(
         escapeTimer: 0,
         laneOffset: lane,
         goodColorHex: commodityHexFor(trip.good, 0xf59e0b),
-        cargoColorHex: sumerianCargoHexFor(trip.good, 0xc99642),
+        visualScale: 1,
+        convoyTier: classifyShipmentConvoy(trip, frame, majorShipmentThreshold),
         worldX: sample.x,
         worldY: roadElevationAt(sample.x, sample.z),
         worldZ: sample.z,
@@ -2279,7 +3178,6 @@ export function createCityMotion(
       }
     }
 
-    cartColorsDirty = true;
     giftRiderColorsDirty = true;
     syncCartMeshes();
     syncGiftRiderMeshes();
@@ -2543,7 +3441,7 @@ export function createCityMotion(
 
       const sideDot = (doorX - bestPx) * nx + (doorZ - bestPz) * nz;
       const sideSign: 1 | -1 = sideDot >= 0 ? 1 : -1;
-      const curbOff = seg.width * 0.5 + 0.34;
+      const curbOff = seg.width * 0.5 + (seg.tier === "highway" ? 0.43 : seg.tier === "avenue" ? 0.36 : 0.30);
       const curbX = bestPx + nx * curbOff * sideSign;
       const curbZ = bestPz + nz * curbOff * sideSign;
       const roleLabel =
@@ -2588,15 +3486,15 @@ export function createCityMotion(
     const cached = walkerLegRouteCache.get(legKey);
     if (cached !== undefined) return cached;
 
-    const rawPts: Point2D[] = [{ x: origin.doorX, z: origin.doorZ }];
+    // Spawn strictly on the paved road sidewalk curb closest to the origin building and end on the
+    // paved road sidewalk curb closest to the destination building — ZERO off-road building clipping!
+    const rawPts: Point2D[] = [{ x: origin.curbX, z: origin.curbZ }];
     const pushUnique = (x: number, z: number, minD = 0.3) => {
       const last = rawPts[rawPts.length - 1];
       if (!last || Math.hypot(x - last.x, z - last.z) > minD) {
         rawPts.push({ x, z });
       }
     };
-
-    pushUnique(origin.curbX, origin.curbZ, 0.35);
 
     if (origin.segIdx === dest.segIdx) {
       // Neighbors along the same street block (or directly across the street!)
@@ -2649,7 +3547,7 @@ export function createCityMotion(
           const len = Math.hypot(dx, dz) || 1;
           const nx = -dz / len;
           const nz = dx / len;
-          const off = (edge?.isBridge ? 2.25 : (edge?.width ?? 4.0) * 0.5 + 0.34) * sideSign;
+          const off = (edge?.isBridge ? FOOTWAY : (edge?.width ?? 4.0) * 0.5 + 0.36) * sideSign;
           const trimA = i === startIdx ? 0.7 : Math.min(1.05, len * 0.16);
           const trimB = i === endIdx - 1 ? 0.7 : Math.min(1.05, len * 0.16);
           pushUnique(na.x + (dx / len) * trimA + nx * off, na.z + (dz / len) * trimA + nz * off, 0.45);
@@ -2669,7 +3567,6 @@ export function createCityMotion(
       pushUnique(dest.curbX, dest.curbZ, 0.35);
     }
 
-    pushUnique(dest.doorX, dest.doorZ, 0.2);
     if (rawPts.length < 2) {
       if (walkerLegRouteCache.size < 2000) walkerLegRouteCache.set(legKey, null);
       return null;
@@ -2677,9 +3574,9 @@ export function createCityMotion(
 
     const curved = smoothRoadPolyline(rawPts, 0.72, 2);
     if (curved.length < 2) return null;
-    // Guarantee exact doorway start & end so chained multi-stop transitions have 0.00u seam jump!
-    curved[0] = { x: origin.doorX, z: origin.doorZ };
-    curved[curved.length - 1] = { x: dest.doorX, z: dest.doorZ };
+    // Guarantee exact sidewalk-curb start & end so chained multi-stop transitions stay strictly on paved roads!
+    curved[0] = { x: origin.curbX, z: origin.curbZ };
+    curved[curved.length - 1] = { x: dest.curbX, z: dest.curbZ };
 
     const pathLen = polylineLength(curved);
     if (!Number.isFinite(pathLen) || pathLen < 1.2) {
@@ -2743,7 +3640,7 @@ export function createCityMotion(
       const len = Math.hypot(dx, dz) || 1;
       const nx = -dz / len;
       const nz = dx / len;
-      const off = (edgeBridges[i] ? 2.25 : edgeWidths[i]! * 0.5 + 0.34) * curSide;
+      const off = (edgeBridges[i] ? FOOTWAY : edgeWidths[i]! * 0.5 + 0.36) * curSide;
       const trimA = i === 0 ? 0.9 : Math.min(1.15, len * 0.16);
       const trimB = i === nodeChain.length - 2 ? 0.9 : Math.min(1.15, len * 0.16);
       const ax = na.x + (dx / len) * trimA + nx * off;
@@ -3187,8 +4084,7 @@ export function createCityMotion(
     const sameRun = lastWalkerSourceId === frame.sourceId && lastWalkerAgentCount === frame.agentCount;
     const isSmoothDayAdvance =
       sameRun &&
-      frame.day >= lastWalkerDay &&
-      frame.day <= lastWalkerDay + 3 &&
+      continuesJourney(lastWalkerDay, frame.day) &&
       activeWalkers.length > 0;
     const anchorSig =
       buildingAnchors && buildingAnchors.length > 0
@@ -3201,11 +4097,6 @@ export function createCityMotion(
 
     if (key === lastWalkerMaskKey && activeWalkers.length > 0) return;
     lastWalkerMaskKey = key;
-
-    if (walkerPools.size === 0) {
-      activeWalkers = [];
-      return;
-    }
 
     const isLargeCity = frame.agentCount > 40;
     const targetCount = isLargeCity
@@ -3224,8 +4115,15 @@ export function createCityMotion(
 
     if (walkerActiveNodes.length === 0) {
       activeWalkers = [];
-      walkerColorsDirty = true;
-      syncWalkerMeshes();
+      if (cachedGraph && cachedGraph.bridges.length > 0) {
+      for (let i = 0; i < activeWalkers.length; i++) {
+        const w = activeWalkers[i]!;
+        const kerb = followFootway(w, cachedGraph.bridges);
+        w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05 + kerb;
+      }
+    }
+
+    syncWalkerMeshes();
       syncContactShadows();
       return;
     }
@@ -3235,19 +4133,65 @@ export function createCityMotion(
       // Only trim gracefully if targetCount shrank materially, or top-up below if the city grew.
       if (activeWalkers.length > targetCount + 8) {
         activeWalkers.length = targetCount;
-        walkerColorsDirty = true;
       }
       if (activeWalkers.length >= targetCount) {
-        syncWalkerMeshes();
+        if (cachedGraph && cachedGraph.bridges.length > 0) {
+      for (let i = 0; i < activeWalkers.length; i++) {
+        const w = activeWalkers[i]!;
+        const kerb = followFootway(w, cachedGraph.bridges);
+        w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05 + kerb;
+      }
+    }
+
+    syncWalkerMeshes();
         syncContactShadows();
         return;
       }
     } else {
       activeWalkers = [];
-      walkerColorsDirty = true;
     }
 
     // 1. Primary Mode: Economically Grounded Door-to-Door Building Walkers!
+    // Collect live unlocked Monuments & Wonders for Monument Specialist Walkers + Racing Chariot (#952)!
+    monumentSites.length = 0;
+    chariotTrackSite = null;
+    if (buildingAnchors) {
+      let hippodromeAnchor: { x: number; z: number; halfW: number; halfD: number; yaw: number } | null = null;
+      for (const a of buildingAnchors) {
+        const pk = a.poolKey as keyof typeof MONUMENT_WALKERS;
+        if (pk in MONUMENT_WALKERS) {
+          const mRole = MONUMENT_WALKERS[pk];
+          const label = a.monumentName || pk;
+          monumentSites.push({
+            id: a.id,
+            role: mRole,
+            name: label,
+            x: a.x,
+            z: a.z,
+            rx: Math.min(18, Math.max(4.6, a.halfW + 2.4)),
+            rz: Math.min(18, Math.max(4.6, a.halfD + 2.4)),
+            halfW: a.halfW,
+            halfD: a.halfD,
+            y: 0.14,
+          });
+        }
+        if (a.poolKey === "wonderCircusMaximus") {
+          hippodromeAnchor = { x: a.x, z: a.z, halfW: a.halfW, halfD: a.halfD, yaw: a.yaw };
+        }
+      }
+      if (hippodromeAnchor) {
+        chariotTrackSite = {
+          name: "Hippodrome",
+          x: hippodromeAnchor.x,
+          z: hippodromeAnchor.z,
+          rx: Math.max(11.0, hippodromeAnchor.halfW * 0.68),
+          rz: Math.max(4.0, hippodromeAnchor.halfD * 0.45),
+          yaw: hippodromeAnchor.yaw,
+        };
+      }
+      // Racing chariots belong strictly inside the Hippodrome arena (NEVER plowing through Citadel annex buildings!).
+    }
+    rebuildMonumentWalkerStates(graph, segments);
     const indexedAnchors =
       buildingAnchors && buildingAnchors.length >= 2
         ? indexEconomicBuildingAnchors(graph, segments, buildingAnchors)
@@ -3304,8 +4248,15 @@ export function createCityMotion(
       }
 
       if (activeWalkers.length > 0) {
-        walkerColorsDirty = true;
-        syncWalkerMeshes();
+        if (cachedGraph && cachedGraph.bridges.length > 0) {
+      for (let i = 0; i < activeWalkers.length; i++) {
+        const w = activeWalkers[i]!;
+        const kerb = followFootway(w, cachedGraph.bridges);
+        w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05 + kerb;
+      }
+    }
+
+    syncWalkerMeshes();
         syncContactShadows();
         return;
       }
@@ -3438,13 +4389,35 @@ export function createCityMotion(
       });
     }
 
-    walkerColorsDirty = true;
+    if (cachedGraph && cachedGraph.bridges.length > 0) {
+      for (let i = 0; i < activeWalkers.length; i++) {
+        const w = activeWalkers[i]!;
+        const kerb = followFootway(w, cachedGraph.bridges);
+        w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05 + kerb;
+      }
+    }
+
     syncWalkerMeshes();
     syncContactShadows();
   }
 
-  // Pre-allocated reusable spatial buckets (ZERO per-frame Map/Array GC churn!)
-  const _wBuckets = new Map<number, number[]>();
+  // Walker neighbour grid in fixed arrays: each slot chains walker indices and is refilled every step.
+  const _wHead = new Int32Array(WALKER_SLOTS);
+  const _wNext = new Int32Array(MAX_WALKERS * 2);
+  const _wCell = new Int32Array(MAX_WALKERS * 2);
+  // A walker with no way home turns round on its own path, which is copied at most once.
+  const reversedPaths = new WeakMap<Point2D[], Point2D[]>();
+  function reversedPath(path: Point2D[]): Point2D[] {
+    let back = reversedPaths.get(path);
+    if (!back) {
+      back = [...path].reverse();
+      reversedPaths.set(path, back);
+      reversedPaths.set(back, path);
+    }
+    return back;
+  }
+
+  // Pre-allocated reusable spatial buckets for carts and riders.
   const _cartBuckets = new Map<number, number[]>();
   const _riderBuckets = new Map<number, number[]>();
 
@@ -3457,14 +4430,15 @@ export function createCityMotion(
     if (analysisHideTraffic || currentAltitude >= WALKER_CULL_ALT || activeWalkers.length === 0 || !cachedGraph) return;
 
     const wCell = 2.0;
-    clearBuckets(_wBuckets);
-    const wKey = (gx: number, gz: number) => ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
-    for (let i = 0; i < activeWalkers.length; i++) {
+    _wHead.fill(-1);
+    // Filled from the back, so each chain reads in walker order.
+    for (let i = Math.min(activeWalkers.length, _wNext.length) - 1; i >= 0; i--) {
       const w = activeWalkers[i]!;
-      const k = wKey(Math.floor(w.worldX / wCell), Math.floor(w.worldZ / wCell));
-      let list = _wBuckets.get(k);
-      if (!list) { list = []; _wBuckets.set(k, list); }
-      list.push(i);
+      const k = cellKey(Math.floor(w.worldX / wCell), Math.floor(w.worldZ / wCell));
+      const slot = walkerSlot(k);
+      _wCell[i] = k;
+      _wNext[i] = _wHead[slot]!;
+      _wHead[slot] = i;
     }
 
     const yawSmooth = 1 - Math.exp(-9.5 * dt);
@@ -3477,21 +4451,23 @@ export function createCityMotion(
         }
         continue;
       }
+      w.phase += w.speed * dt;
       w.t += (w.speed * dt) / Math.max(0.5, w.pathLen);
 
       if (w.t >= 1.0) {
         if (w.isLoop) {
           w.t = w.t % 1.0;
         } else if (w.stops.length >= 2) {
-          // Arrived at building doorway: pause naturally (1.4–2.6s) facing the entrance, then walk the next economic leg!
+          // Arrived at building doorway: brief natural pause (0.9–1.7s, skip on tiny degenerate segments)
           const arrivedStop = w.stops[(w.stopIndex + 1) % w.stops.length]!;
           w.worldX = arrivedStop.doorX;
           w.worldZ = arrivedStop.doorZ;
-          w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05;
+          const arrivedKerb = cachedGraph ? followFootway(w, cachedGraph.bridges) : 0;
+          w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05 + arrivedKerb;
           w.doorFaceYaw = arrivedStop.faceYaw;
           w.lateralBias = 0;
           w.routeSeed = (w.routeSeed * 1664525 + 1013904223) >>> 0;
-          w.pauseTimer = 1.4 + ((w.routeSeed >>> 8) % 13) * 0.1;
+          w.pauseTimer = w.pathLen >= 1.5 ? 0.9 + ((w.routeSeed >>> 8) % 9) * 0.1 : 0;
 
           const nextStopIndex = (w.stopIndex + 1) % w.stops.length;
           const nextOrigin = w.stops[nextStopIndex]!;
@@ -3508,7 +4484,7 @@ export function createCityMotion(
             w.t = 0.0;
           } else {
             // Cleanly reverse current path in place if return path couldn't be re-solved
-            w.path = [...w.path].reverse();
+            w.path = reversedPath(w.path);
             const tmpId = w.fromBuildingId;
             w.fromBuildingId = w.toBuildingId;
             w.toBuildingId = tmpId;
@@ -3557,11 +4533,9 @@ export function createCityMotion(
         const gz = Math.floor(sample.z / wCell);
         for (let dx = -1; dx <= 1; dx++) {
           for (let dz = -1; dz <= 1; dz++) {
-            const list = _wBuckets.get(wKey(gx + dx, gz + dz));
-            if (!list) continue;
-            for (let k = 0; k < list.length; k++) {
-              const j = list[k]!;
-              if (j === i) continue;
+            const k = cellKey(gx + dx, gz + dz);
+            for (let j = _wHead[walkerSlot(k)]!; j >= 0; j = _wNext[j]!) {
+              if (j === i || _wCell[j] !== k) continue;
               const o = activeWalkers[j]!;
               const ox = o.worldX - sample.x;
               const oz = o.worldZ - sample.z;
@@ -3580,16 +4554,27 @@ export function createCityMotion(
 
       w.worldX = sample.x + rX * w.lateralBias;
       w.worldZ = sample.z + rZ * w.lateralBias;
-      w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05;
+      const kerb=cachedGraph?followFootway(w,cachedGraph.bridges):0;
+      w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05+kerb;
+    }
+
+    if (cachedGraph && cachedGraph.bridges.length > 0) {
+      for (let i = 0; i < activeWalkers.length; i++) {
+        const w = activeWalkers[i]!;
+        const kerb = followFootway(w, cachedGraph.bridges);
+        w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05 + kerb;
+      }
     }
 
     syncWalkerMeshes();
   }
 
-  /** Gentle far-zoom scale lift so carts stay legible in District/Wide views while locking millimeter-exact to rails at Street zoom! */
   function cartZoomScaleLift(): number {
-    const altT = Math.max(0, Math.min(1, (currentAltitude - 75) / 140));
-    return 1.0 + altT * 0.28;
+    // Keep rail wheels aligned at street level. Trade needs readable wagons even
+    // on the low approach to the bridge in the Day 45 shot.
+    const wide = Math.max(0, Math.min(1, (currentAltitude - 20) / 100));
+    if (conduitView === "trade") return 1.6 + 0.05 * wide;
+    return 1 + wide * (isClassicStyle() ? 0.34 : 0.22);
   }
 
   /** Sync the single instanced soft contact-shadow pool beneath ALL visible carts, riders & walkers (ZERO ghost baked shadows!). */
@@ -3601,17 +4586,34 @@ export function createCityMotion(
     contactShadowMesh.visible = true;
     const zoomLift = cartZoomScaleLift();
     let idx = 0;
-    for (let i = 0; i < activeCarts.length && idx < MAX_CONTACT_SHADOWS; i++) {
+    for (let i = 0; cartsEnabled && i < activeCarts.length && idx < MAX_CONTACT_SHADOWS; i++) {
       const c = activeCarts[i]!;
       if (!c.visible) continue;
-      const asset = leveledCartSet.get(c.cartLevel);
+      const classicShadow = isClassicStyle();
+      const shadowScale = classicShadow
+        ? CART_SHADOW_SCALES[Math.max(0, Math.min(MAX_CART_LEVEL - 1, c.cartLevel - 1))]!
+        : leveledCartSet.get(c.cartLevel).shadowScale;
       _pos.set(c.worldX, roadElevationAt(c.worldX, c.worldZ) + 0.025, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
-      _scale.set(asset.shadowScale[0] * zoomLift, 1, asset.shadowScale[1] * zoomLift);
+      _scale.set(shadowScale[0]*c.visualScale*1.35,1,shadowScale[1]*c.visualScale*1.18);
       _mat4.compose(_pos, _quat, _scale);
       contactShadowMesh.setMatrixAt(idx++, _mat4);
+      // The soft chassis penumbra is complemented by small, denser
+      // contacts exactly where the wheel rims meet the relief.
+      if(currentAltitude<48){
+        const scale = c.visualScale;
+        const axles = classicShadow ? romanConvoys[c.cartLevel - 1]!.wheelAxles : leveledCartSet.get(c.cartLevel).wheelAxles;
+        for(const axle of axles)for(const side of WHEEL_SIDES){
+          _wheelOffset.set(side*axle.halfTrack*scale,0,axle.z*scale).applyQuaternion(_quat);
+          const x=c.worldX+_wheelOffset.x,z=c.worldZ+_wheelOffset.z;
+          _pos.set(x,roadElevationAt(x,z)+.024,z);
+          _scale.set(.38*scale,1,1.6*axle.radius*scale);
+          _mat4.compose(_pos,_quat,_scale);
+          contactShadowMesh.setMatrixAt(idx++,_mat4);
+        }
+      }
     }
-    for (let i = 0; i < activeGiftRiders.length && idx < MAX_CONTACT_SHADOWS; i++) {
+    for (let i = 0; cartsEnabled && i < activeGiftRiders.length && idx < MAX_CONTACT_SHADOWS; i++) {
       const r = activeGiftRiders[i]!;
       if (!r.visible) continue;
       _pos.set(r.worldX, roadElevationAt(r.worldX, r.worldZ) + 0.025, r.worldZ);
@@ -3620,12 +4622,12 @@ export function createCityMotion(
       _mat4.compose(_pos, _quat, _scale);
       contactShadowMesh.setMatrixAt(idx++, _mat4);
     }
-    if (currentAltitude < WALKER_CULL_ALT) {
+    if (walkersEnabled && currentAltitude < WALKER_CULL_ALT) {
       for (let i = 0; i < activeWalkers.length && idx < MAX_CONTACT_SHADOWS; i++) {
         const w = activeWalkers[i]!;
         _pos.set(w.worldX, w.worldY - 0.015, w.worldZ);
         _quat.identity();
-        _scale.set(0.65, 1, 0.65);
+        _scale.setScalar(0.65 * altitudeFade(currentAltitude, WALKER_SHRINK_ALT, WALKER_CULL_ALT));
         _mat4.compose(_pos, _quat, _scale);
         contactShadowMesh.setMatrixAt(idx++, _mat4);
       }
@@ -3642,8 +4644,6 @@ export function createCityMotion(
   const _wheelOffset = new Vector3();
   const _pennantQuat = new Quaternion();
   const _pennantOffset = new Vector3();
-  const _brassSpokeCol = new Color(0xc29648);
-  const _woodSpokeCol = new Color(0xa67c4f);
 
   function sampleRoadSlopePitch(x: number, z: number, yaw: number): number {
     const sinY = Math.sin(yaw);
@@ -3656,21 +4656,31 @@ export function createCityMotion(
     return Math.max(-0.28, Math.min(0.28, -Math.atan2(dzElev, 2.3)));
   }
 
+  const lastPoolColorDirtyCount = new Int32Array(MAX_CART_LEVEL);
+  const lastPoolColorSig = new Int32Array(MAX_CART_LEVEL);
+  const curPoolColorSig = new Int32Array(MAX_CART_LEVEL);
+  let lastCartColorKey = "";
   function syncCartMeshes() {
+    if (!cartsEnabled) return;
     let foundSelected = false;
-    const closeBob = currentAltitude < 120;
-    const showWheels = !analysisHideTraffic && conduitView === "city" && currentAltitude < 185;
+    const motionFade = altitudeFade(currentAltitude, VEHICLE_MOTION_FULL_ALT, VEHICLE_MOTION_END_ALT);
+    syncedMotionFade = motionFade;
+    const showWheels = !analysisHideTraffic && currentAltitude < 245;
+    const colorKey = `${isClassicStyle() ? 1 : 0}|${conduitView}|${selectedCartId ?? ""}|${activeCarts.length}`;
+    const cartColorsChanged = colorKey !== lastCartColorKey;
+    if (cartColorsChanged) {
+      lastCartColorKey = colorKey;
+      lastPoolColorDirtyCount.fill(0);
+    }
+    curPoolColorSig.fill(0);
 
     // Zero-alloc count reset across all 10 Sumer-Steampunk cart level pools (`L1 → L10`)
     _levelCounts.fill(0);
-    const showLanterns =
-      machineEraVisual.active &&
-      conduitView === "city" &&
-      !analysisHideTraffic &&
-      currentAltitude < 175;
-    const showSteam = !analysisHideTraffic && conduitView === "city" && currentAltitude < 225;
+    // Warm Dawn-gold escort lanterns appear ONLY on recorded major & monument/Citadel-bound convoys (routine carts stay calm).
+    const showLanterns = !analysisHideTraffic && currentAltitude < 225;
+    const showSteam = !analysisHideTraffic && currentAltitude < 225;
     const zoomLift = cartZoomScaleLift();
-    const updateCargoColors = cartColorsDirty;
+    for (const load of loads.values()) load.count=0;
     const puffPosArr = steamPuffPosAttr.array as Float32Array;
     const puffParamArr = steamPuffParamAttr.array as Float32Array;
     let lanternIdx = 0;
@@ -3682,24 +4692,27 @@ export function createCityMotion(
       if (!c.visible) continue;
       const lvlIdx = Math.max(0, Math.min(MAX_CART_LEVEL - 1, c.cartLevel - 1));
       const pool = leveledCartPools[lvlIdx]!;
-      const asset = leveledCartSet.levels[lvlIdx]!;
+      const classic = isClassicStyle();
+      const asset = classic ? null : leveledCartSet.get(lvlIdx + 1);
       const idx = _levelCounts[lvlIdx]!;
       if (idx >= MAX_CARTS) continue;
 
       const baseY = roadElevationAt(c.worldX, c.worldZ);
-      const slopePitch = sampleRoadSlopePitch(c.worldX, c.worldZ, c.yaw);
       const moveWeight = Math.max(0, Math.min(1, c.curSpeedFactor));
       let bobY = 0;
-      let pitchRad = slopePitch;
+      let pitchRad = 0;
       let rollRad = 0;
-      if (closeBob) {
-        if (asset.isRail) {
+      const isRailNow = !classic && Boolean(asset?.isRail);
+      const isSteamNow = !classic && Boolean(asset?.isSteam);
+      const activeAxles = classic ? romanConvoys[lvlIdx]!.wheelAxles : asset!.wheelAxles;
+      if (motionFade > 0) {
+        if (isRailNow) {
           // Smooth gliding rail-coach / steam-tram suspension (gentle rail-joint rhythmic cadence + sleek subtle inward rail cant!)
           const rp = c.distTraveled * 0.92 + c.runtimeId * 1.3;
           bobY = Math.abs(Math.sin(rp)) * 0.010 * moveWeight;
           pitchRad += Math.sin(rp) * 0.008 * moveWeight;
           rollRad = Math.max(-0.045, Math.min(0.045, -c.turnRate * 0.022 * moveWeight));
-        } else if (asset.isSteam) {
+        } else if (isSteamNow) {
           // Rhythmic steam-piston chug cadence + subtle boiler micro-vibration + outward curve lean
           const sp = simClock * 13.0 * (0.25 + 0.75 * moveWeight) + c.runtimeId * 1.9;
           bobY = Math.abs(Math.sin(sp)) * (0.008 + 0.022 * moveWeight);
@@ -3712,14 +4725,44 @@ export function createCityMotion(
           pitchRad += Math.sin(cp) * 0.024 * moveWeight;
           rollRad = Math.max(-0.085, Math.min(0.085, c.turnRate * 0.052 * moveWeight));
         }
+        bobY *= motionFade;
+        pitchRad *= motionFade;
+        rollRad *= motionFade;
       }
-      const railSeatLift = asset.isRail && activeRoadAppearance === "lapis_tramway" ? 0.018 : 0;
-      const y = baseY + railSeatLift + bobY;
-      c.worldY = y;
+      const railSeatLift = isRailNow && activeRoadAppearance === "lapis_tramway" ? 0.018 : 0;
 
       const isSel = selectedCartId === c.trip.id;
-      // `0.94×` at street close-up locks L9/L10 rail wheels (`±0.583u`) squarely onto the 3D brass rails; gentle far-zoom lift preserves wide-shot readability!
-      const sc = (isSel ? 1.24 : 0.94) * zoomLift;
+      const convoySpec = SHIPMENT_CONVOY_STYLE[c.convoyTier];
+      const tierScale =
+        isSel || c.convoyTier === "routine"
+          ? 1.0
+          : isRailNow
+            ? 1 + (convoySpec.scaleMult - 1) * 0.35
+            : baseY > 0.12
+              ? 1 + (convoySpec.scaleMult - 1) * 0.5
+              : convoySpec.scaleMult;
+      const sc = (isSel ? 1.24 : 0.94) * zoomLift * tierScale;
+      c.visualScale = sc;
+      // The chassis rides the line between its end axles, so wheels stay under it over a bridge crest.
+      let rearZ = 0, frontZ = 0;
+      for (let ai = 0; ai < activeAxles.length; ai++) {
+        const z = activeAxles[ai]!.z * sc;
+        if (ai === 0 || z < rearZ) rearZ = z;
+        if (ai === 0 || z > frontZ) frontZ = z;
+      }
+      let y: number;
+      if (frontZ - rearZ > 0.5) {
+        const sinY = Math.sin(c.yaw), cosY = Math.cos(c.yaw);
+        const rearY = roadElevationAt(c.worldX + sinY * rearZ, c.worldZ + cosY * rearZ);
+        const rise = roadElevationAt(c.worldX + sinY * frontZ, c.worldZ + cosY * frontZ) - rearY;
+        y = rearY - (rise * rearZ) / (frontZ - rearZ);
+        pitchRad -= Math.max(-0.28, Math.min(0.28, Math.atan2(rise, frontZ - rearZ)));
+      } else {
+        y = baseY;
+        pitchRad += sampleRoadSlopePitch(c.worldX, c.worldZ, c.yaw);
+      }
+      y += railSeatLift + bobY;
+      c.worldY = y;
       _pos.set(c.worldX, y, c.worldZ);
       _quat.setFromAxisAngle(_up, c.yaw);
       if (pitchRad !== 0) {
@@ -3735,42 +4778,92 @@ export function createCityMotion(
 
       pool.body.setMatrixAt(idx, _mat4);
       pool.metal.setMatrixAt(idx, _mat4);
-      pool.cargo.setMatrixAt(idx, _mat4);
-      if (updateCargoColors) {
-        _col.setHex(c.cargoColorHex);
-        pool.cargo.setColorAt(idx, _col);
+      if (classic) {
+        // Keep warm sunlit cedar, linen canopy & natural draft-animal colors (no cold blue-steel locomotive tint!).
+        _convoyBodyCol.setHex(c.convoyTier === "monument" ? 0xfff0d4 : 0xffffff);
+        _convoyMetalCol.setHex(c.convoyTier === "routine" ? 0xffffff : 0xffe6b8);
+        if (conduitView === "trade") {
+          _convoyBodyCol.multiplyScalar(1.34);
+          _convoyMetalCol.multiplyScalar(1.18);
+        }
+        _convoyEmissiveCol.copy(_white);
+      } else if (c.convoyTier === "monument") {
+        _convoyBodyCol.copy(_monumentBodyTint);
+        _convoyMetalCol.copy(_grandMetalTint);
+        _convoyEmissiveCol.copy(_monumentEmissiveTint);
+      } else if (c.convoyTier === "major") {
+        _convoyBodyCol.copy(_majorBodyTint);
+        _convoyMetalCol.copy(_grandMetalTint);
+        _convoyEmissiveCol.copy(_majorEmissiveTint);
+      } else {
+        _convoyBodyCol.copy(_white);
+        _convoyMetalCol.copy(_white);
+        _convoyEmissiveCol.copy(_white);
       }
-      if (pool.emissive) {
+      pool.body.setColorAt(idx, _convoyBodyCol);
+      pool.metal.setColorAt(idx, _convoyMetalCol);
+      const tierCode = c.convoyTier === "monument" ? 3 : c.convoyTier === "major" ? 2 : 1;
+      curPoolColorSig[lvlIdx] = (Math.imul(curPoolColorSig[lvlIdx]! ^ c.runtimeId, 2654435761) + tierCode) | 0;
+      if (classic) {
+        const gaitFreq = c.cartLevel <= 6 ? 2.4 : 3.0;
+        pool.gait.setXY(idx, c.distTraveled * gaitFreq + c.runtimeId * 1.7, moveWeight);
+      }
+      if (!classic && convoySpec.escortLantern && showLanterns && lanternIdx < MAX_CARTS) {
+        const lamp = getConvoyLight(lvlIdx) ?? _fallbackLampOffset;
+        const pulse = sc * convoySpec.lanternScale * (0.94 + 0.08 * Math.sin(simClock * 2.8 + c.runtimeId * 1.3));
+        _pos.copy(lamp).applyMatrix4(_mat4);
+        loadMatrix.makeScale(pulse, pulse, pulse).setPosition(_pos);
+        convoyLanternMesh.setMatrixAt(lanternIdx++, loadMatrix);
+      }
+      if (!classic || c.cartLevel >= 9) {
+        const load = loadFor(c.trip.good);
+        load.setMatrixAt(load.count++, loadMatrix.multiplyMatrices(_mat4, classic ? rearChest : pool.mount));
+      }
+      if (!classic && pool.emissive) {
         pool.emissive.setMatrixAt(idx, _mat4);
+        pool.emissive.setColorAt(idx, _convoyEmissiveCol);
       }
       _levelCounts[lvlIdx] = idx + 1;
 
       // Physically distance-synced spinning spoked wheels across every axle of every visible cart!
-      if (showWheels && asset.wheelAxles.length > 0) {
-        const cosPi10 = Math.cos(Math.PI / 10);
-        for (let ai = 0; ai < asset.wheelAxles.length && wheelIdx + 1 < MAX_WHEEL_SPOKES; ai++) {
-          const ax = asset.wheelAxles[ai]!;
-          const spinRad = c.distTraveled / Math.max(0.18, ax.radius);
-          const cy = ax.radius * cosPi10;
-          _wheelSpinQuat.setFromAxisAngle(_cartXAxis, spinRad);
-          _wheelQuat.copy(_quat).multiply(_wheelSpinQuat);
-          const spThick = (ax.thick + 0.044) * sc;
+      if (showWheels && activeAxles.length > 0) {
+        const wheelYaw = c.yaw;
+        for (let ai = 0; ai < activeAxles.length && wheelIdx + 1 < MAX_WHEEL_SPOKES; ai++) {
+          const ax = activeAxles[ai]!;
           const spRad = ax.radius * sc;
-          const spCol = ax.isMetal ? _brassSpokeCol : _woodSpokeCol;
-          for (const side of [-1, 1] as const) {
-            _wheelOffset.set(side * ax.halfTrack * sc, cy * sc, ax.z * sc).applyQuaternion(_quat);
-            _pos.set(c.worldX + _wheelOffset.x, y + _wheelOffset.y, c.worldZ + _wheelOffset.z);
+          const spinRad = c.distTraveled / spRad;
+          _wheelSpinQuat.setFromAxisAngle(_cartXAxis, spinRad);
+          const steer = !isRailNow && ax.z > 0 ? Math.max(-.25, Math.min(.25, c.turnRate*.22)) : 0;
+          _wheelQuat.setFromAxisAngle(_up,wheelYaw+steer).multiply(_wheelSpinQuat);
+          const spThick = (ax.thick + 0.044) * sc;
+          for (const side of WHEEL_SIDES) {
+            // The deck rides on springs. Axles follow the pavement at
+            // each tire independently, also on the bridge approaches.
+            _wheelOffset.set(side*ax.halfTrack*sc,0,ax.z*sc).applyAxisAngle(_up,wheelYaw);
+            const wx=c.worldX+_wheelOffset.x, wz=c.worldZ+_wheelOffset.z;
+            _pos.set(wx, roadElevationAt(wx,wz)+railSeatLift+spRad,wz);
             _scale.set(spThick, spRad, spRad);
             _mat4.compose(_pos, _wheelQuat, _scale);
             wheelSpokeMesh.setMatrixAt(wheelIdx, _mat4);
-            wheelSpokeMesh.setColorAt(wheelIdx, spCol);
             wheelIdx++;
           }
         }
       }
 
       // Airy radial-feathered warm-ivory steam wisp billboards curling gracefully aft behind L6–L10 stacks (ZERO snowballs!)
-      if (showSteam && asset.isSteam && asset.steamVents.length > 0 && puffIdx < MAX_STEAM_PUFFS) {
+      if(!classic && showSteam && !isSteamNow && moveWeight>.14 && puffIdx<MAX_STEAM_PUFFS){
+        const age=(simClock*1.52+c.runtimeId*.23)%1;
+        const tail=(.8+age*1.35)*sc;
+        puffPosArr[puffIdx*3]=c.worldX-Math.sin(c.yaw)*tail;
+        puffPosArr[puffIdx*3+1]=baseY+.08+.46*age;
+        puffPosArr[puffIdx*3+2]=c.worldZ-Math.cos(c.yaw)*tail;
+        puffParamArr[puffIdx*4]=age;
+        puffParamArr[puffIdx*4+1]=(.39+age*.53)*moveWeight;
+        puffParamArr[puffIdx*4+2]=.34;
+        puffParamArr[puffIdx*4+3]=age*3;
+        puffIdx++;
+      }
+      if (!classic && showSteam && isSteamNow && asset && asset.steamVents.length > 0 && puffIdx < MAX_STEAM_PUFFS) {
         const sinY = Math.sin(c.yaw);
         const cosY = Math.cos(c.yaw);
         const puffsPerVent = asset.steamVents.length > 1 ? 4 : 5;
@@ -3785,7 +4878,7 @@ export function createCityMotion(
             const rise = (0.10 + Math.pow(age, 0.88) * 2.15) * sc;
             const driftAft = Math.pow(age, 1.08) * 1.85 * aftFactor * sc;
             const sway = Math.sin(simClock * 2.1 + c.runtimeId + p * 2.1 + age * 2.4) * 0.22 * age * sc;
-            const puffSize = (0.38 + Math.pow(age, 0.75) * 1.15) * sc;
+            const puffSize = (0.46 + Math.pow(age, 0.75) * 1.47) * sc;
             const seed = ((c.runtimeId * 0.371 + v * 0.217 + p * 0.618) % 1 + 1) % 1;
             const rot = seed * 6.2831 + age * (seed > 0.5 ? 1.4 : -1.4);
             puffPosArr[puffIdx * 3] = worldVentX - sinY * driftAft + cosY * sway;
@@ -3800,14 +4893,7 @@ export function createCityMotion(
         }
       }
 
-      if (showLanterns && lanternIdx < MAX_CARTS) {
-        const lPulse = 0.88 + 0.16 * Math.sin(simClock * 6.0 + c.runtimeId * 1.3);
-        _pos.set(c.worldX, y + asset.bounds.height * sc * 0.82 + 0.35, c.worldZ);
-        _quat.identity();
-        _scale.set(lPulse, lPulse, lPulse);
-        _mat4.compose(_pos, _quat, _scale);
-        convoyLanternMesh.setMatrixAt(lanternIdx++, _mat4);
-      }
+
 
       if (isSel) {
         cartRingMesh.position.set(c.worldX, y + 0.14, c.worldZ);
@@ -3817,11 +4903,41 @@ export function createCityMotion(
       }
     }
 
+    const classicNow = isClassicStyle();
+    // Append distance-synced spinning spoked wheels for visible 2-wheeled Racing Chariots!
+    if (showWheels && classicNow && chariotBodyMesh.visible && chariotStates.length > 0 && romanChariot.wheelAxles.length > 0) {
+      const chSc = 0.95;
+      const ax = romanChariot.wheelAxles[0]!;
+      const spRad = ax.radius * chSc;
+      const spThick = (ax.thick + 0.044) * chSc;
+      const ts = chariotTrackSite;
+      const avgR = ts ? (ts.rx + ts.rz) * 0.5 : 1;
+      const chDist = monumentClockSec * 0.42 * avgR;
+      for (let ci = 0; ci < chariotStates.length && wheelIdx + 1 < MAX_WHEEL_SPOKES; ci++) {
+        const ch = chariotStates[ci]!;
+        if (!ch.visible) continue;
+        const spinRad = (chDist + ci * 1.7) / spRad;
+        _wheelSpinQuat.setFromAxisAngle(_cartXAxis, spinRad);
+        _wheelQuat.setFromAxisAngle(_up, ch.yaw).multiply(_wheelSpinQuat);
+        for (const side of WHEEL_SIDES) {
+          _wheelOffset.set(side * ax.halfTrack * chSc, 0, ax.z * chSc).applyAxisAngle(_up, ch.yaw);
+          _pos.set(ch.x + _wheelOffset.x, ch.y + spRad, ch.z + _wheelOffset.z);
+          _scale.set(spThick, spRad, spRad);
+          _mat4.compose(_pos, _wheelQuat, _scale);
+          wheelSpokeMesh.setMatrixAt(wheelIdx, _mat4);
+          wheelIdx++;
+        }
+      }
+    }
+    for(const load of loads.values()){
+      load.visible = vehiclesVisible() && load.count > 0;
+      if (load.visible) load.instanceMatrix.needsUpdate=true;
+    }
     wheelSpokeMesh.visible = showWheels && wheelIdx > 0;
     wheelSpokeMesh.count = wheelIdx;
     if (wheelIdx > 0) {
+      // Wheel colors are initialized to white once; avoid redundant GPU color buffer uploads every frame.
       wheelSpokeMesh.instanceMatrix.needsUpdate = true;
-      if (wheelSpokeMesh.instanceColor) wheelSpokeMesh.instanceColor.needsUpdate = true;
     }
 
     steamPuffGeo.instanceCount = puffIdx;
@@ -3831,7 +4947,7 @@ export function createCityMotion(
       steamPuffParamAttr.needsUpdate = true;
     }
 
-    convoyLanternMesh.visible = showLanterns && lanternIdx > 0;
+    convoyLanternMesh.visible = !classicNow && showLanterns && lanternIdx > 0;
     convoyLanternMesh.count = lanternIdx;
     if (lanternIdx > 0) convoyLanternMesh.instanceMatrix.needsUpdate = true;
 
@@ -3840,30 +4956,45 @@ export function createCityMotion(
       cartRingMesh.visible = false;
     }
 
+    const showPoolVehicles = vehiclesVisible();
     for (let lvlIdx = 0; lvlIdx < MAX_CART_LEVEL; lvlIdx++) {
       const pool = leveledCartPools[lvlIdx]!;
       const cnt = _levelCounts[lvlIdx]!;
       const prevCnt = pool.body.count;
       pool.body.count = cnt;
+      pool.body.visible = showPoolVehicles && cnt > 0;
       pool.metal.count = cnt;
-      pool.cargo.count = cnt;
-      if (pool.emissive) pool.emissive.count = cnt;
+      pool.metal.visible = showPoolVehicles && cnt > 0;
+      if (pool.emissive) {
+        pool.emissive.count = classicNow ? 0 : cnt;
+        pool.emissive.visible = !classicNow && showPoolVehicles && cnt > 0;
+      }
       if (cnt > 0 || prevCnt > 0) {
         pool.body.instanceMatrix.needsUpdate = true;
         pool.metal.instanceMatrix.needsUpdate = true;
-        pool.cargo.instanceMatrix.needsUpdate = true;
-        if (updateCargoColors && pool.cargo.instanceColor) pool.cargo.instanceColor.needsUpdate = true;
-        if (pool.emissive) pool.emissive.instanceMatrix.needsUpdate = true;
+        if (classicNow) pool.gait.needsUpdate = true;
+        const sig = curPoolColorSig[lvlIdx]!;
+        const needColorUpload = cartColorsChanged || cnt > lastPoolColorDirtyCount[lvlIdx]! || sig !== lastPoolColorSig[lvlIdx]!;
+        if (needColorUpload) {
+          lastPoolColorDirtyCount[lvlIdx] = cnt;
+          lastPoolColorSig[lvlIdx] = sig;
+          if (pool.body.instanceColor) pool.body.instanceColor.needsUpdate = true;
+          if (pool.metal.instanceColor) pool.metal.instanceColor.needsUpdate = true;
+          if (pool.emissive?.instanceColor) pool.emissive.instanceColor.needsUpdate = true;
+        }
+        if (pool.emissive) {
+          pool.emissive.instanceMatrix.needsUpdate = true;
+        }
       }
     }
-    cartColorsDirty = false;
     lastUploadedCartZoomLift = zoomLift;
   }
 
   function syncGiftRiderMeshes() {
+    if (!cartsEnabled) return;
     if (!giftRiderPool) return;
-    const closeBob = currentAltitude < 145;
-    const showPennants = !analysisHideTraffic && currentAltitude < 195;
+    const motionFade = altitudeFade(currentAltitude, VEHICLE_MOTION_FULL_ALT, VEHICLE_MOTION_END_ALT);
+    const showPennants = !analysisHideTraffic && motionFade > 0;
     const updateRoofColors = giftRiderColorsDirty;
     let cnt = 0;
     for (let i = 0; i < activeGiftRiders.length && cnt < MAX_GIFT_RIDERS; i++) {
@@ -3874,9 +5005,9 @@ export function createCityMotion(
       const moveWeight = Math.max(0, Math.min(1, r.curSpeedFactor));
       // Lively 3-beat galloping stride + saddle pitch + inward corner banking lean!
       const gallopPhase = r.distTraveled * 1.48 + r.runtimeId * 1.9;
-      const bobY = closeBob ? Math.pow(Math.abs(Math.sin(gallopPhase)), 0.72) * 0.115 * moveWeight : 0;
-      const gallopPitch = closeBob ? Math.sin(gallopPhase - 0.55) * 0.075 * moveWeight : 0;
-      const bankRoll = closeBob ? Math.max(-0.14, Math.min(0.14, -r.turnRate * 0.085 * moveWeight)) : 0;
+      const bobY = Math.pow(Math.abs(Math.sin(gallopPhase)), 0.72) * 0.115 * moveWeight * motionFade;
+      const gallopPitch = Math.sin(gallopPhase - 0.55) * 0.075 * moveWeight * motionFade;
+      const bankRoll = Math.max(-0.14, Math.min(0.14, -r.turnRate * 0.085 * moveWeight)) * motionFade;
       r.worldY = baseY + bobY;
 
       const isSel = selectedCartId === r.trip.id;
@@ -3896,6 +5027,7 @@ export function createCityMotion(
       _mat4.compose(_pos, _quat, _scale);
 
       giftRiderPool.body.setMatrixAt(cnt, _mat4);
+      giftRiderPool.gait.setXY(cnt, r.distTraveled * 3.2 + r.runtimeId * 1.9, moveWeight);
       if (giftRiderPool.roof) {
         giftRiderPool.roof.setMatrixAt(cnt, _mat4);
         if (updateRoofColors) {
@@ -3913,7 +5045,8 @@ export function createCityMotion(
         _pennantQuat.multiply(_cartBobQuat);
         _cartRollQuat.setFromAxisAngle(_cartXAxis, flutterPitch);
         _pennantQuat.multiply(_cartRollQuat);
-        _scale.set(sc, sc, sc * (0.85 + 0.25 * moveWeight));
+        // The silk furls with altitude before it leaves.
+        _scale.set(sc * motionFade, sc * motionFade, sc * (0.85 + 0.25 * moveWeight) * motionFade);
         _mat4.compose(_pos, _pennantQuat, _scale);
         riderPennantMesh.setMatrixAt(cnt, _mat4);
         if (updateRoofColors) {
@@ -3928,13 +5061,17 @@ export function createCityMotion(
         cartRingMesh.visible = !hudHidden;
       }
     }
+    const showRiderVehicles = vehiclesVisible();
     const prevCnt = giftRiderPool.body.count;
     giftRiderPool.body.count = cnt;
+    giftRiderPool.body.visible = showRiderVehicles && cnt > 0;
     if (cnt > 0 || prevCnt > 0) {
       giftRiderPool.body.instanceMatrix.needsUpdate = true;
+      giftRiderPool.gait.needsUpdate = true;
     }
     if (giftRiderPool.roof) {
       giftRiderPool.roof.count = cnt;
+      giftRiderPool.roof.visible = showRiderVehicles && cnt > 0;
       if (cnt > 0 || prevCnt > 0) {
         giftRiderPool.roof.instanceMatrix.needsUpdate = true;
         if (updateRoofColors && giftRiderPool.roof.instanceColor) {
@@ -3953,64 +5090,110 @@ export function createCityMotion(
     giftRiderColorsDirty = false;
   }
 
-  const _walkerCounts = new Map<WalkerTierKind, number>();
-
   function syncWalkerMeshes() {
-    if (walkerPools.size === 0) return;
-    if (currentAltitude >= WALKER_CULL_ALT) return;
-
-    const updateRoofColors = walkerColorsDirty;
-    for (const kind of ALL_WALKER_KINDS) _walkerCounts.set(kind, 0);
-
-    for (let i = 0; i < activeWalkers.length; i++) {
+    pedestrians.begin();
+    for (let i=0; i<activeWalkers.length; i++) {
       const w = activeWalkers[i]!;
-      const pool = walkerPools.get(w.kind);
-      if (!pool) continue;
-      const idx = _walkerCounts.get(w.kind)!;
-      if (idx >= PER_TIER_WALKER_CAP) continue;
-
-      const stridePhase = simClock * 7.8 + w.phase;
-      const bobY = w.pauseTimer > 0 ? 0 : Math.abs(Math.sin(stridePhase)) * 0.055;
-      const rollZ = w.pauseTimer > 0 ? 0 : Math.sin(stridePhase) * 0.042;
-
-      _pos.set(w.worldX, w.worldY + bobY, w.worldZ);
-      _quat.setFromAxisAngle(_up, w.yaw);
-      _cartBobQuat.setFromAxisAngle(_cartZAxis, rollZ);
-      _quat.multiply(_cartBobQuat);
-      _scale.set(w.scale, w.scale, w.scale);
-      _mat4.compose(_pos, _quat, _scale);
-
-      pool.body.setMatrixAt(idx, _mat4);
-      if (pool.roof) {
-        pool.roof.setMatrixAt(idx, _mat4);
-        if (updateRoofColors) {
-          _col.setHex(w.seatColorHex);
-          pool.roof.setColorAt(idx, _col);
-        }
-      }
-      _walkerCounts.set(w.kind, idx + 1);
+      const meta = streetWalkerPickMeta(w, i);
+      // Use the route odometer, including pauses. The motion system owns
+      // the existing contact shadow at the pavement elevation.
+      pedestrians.person(w.worldX,w.worldY-.045,w.worldZ,w.yaw,meta.roleIdx,w.phase,
+        w.pauseTimer>0 ? 0 : 1,i,false,meta);
     }
-
-    for (const kind of ALL_WALKER_KINDS) {
-      const pool = walkerPools.get(kind);
-      if (!pool) continue;
-      const cnt = _walkerCounts.get(kind)!;
-      const prevCnt = pool.body.count;
-      pool.body.count = cnt;
-      if (cnt > 0 || prevCnt > 0) {
-        pool.body.instanceMatrix.needsUpdate = true;
+    pedestrians.finish();
+    const crowdScale = altitudeFade(currentAltitude, WALKER_SHRINK_ALT, WALKER_CULL_ALT);
+    syncedCrowdScale = crowdScale;
+    scaleCrowd(pedestrians.group, crowdScale);
+    // Sync Monument Specialist Walkers strolling naturally between nearby buildings & plaza corners.
+    monumentWalkers.begin();
+    for (let i = 0; i < monumentWalkerStates.length; i++) {
+      const st = monumentWalkerStates[i]!;
+      monumentWalkers.person(st.x, st.y, st.z, st.yaw, st.role, st.phase, st.speed, i, true, {
+        id: st.id,
+        role: st.role as PickedWalkerInfo["role"],
+        label: st.label,
+        homeRole: st.siteName,
+        targetRole: st.targetName,
+        cargoGood: null,
+        agentSeat: null,
+      });
+    }
+    monumentWalkers.finish();
+    scaleCrowd(monumentWalkers.group, crowdScale);
+    // Sync 2-wheeled Racing Chariots circling Hippodrome / Citadel Forum (#952).
+    chariotStates.length = 0;
+    let cCnt = 0;
+    if (chariotTrackSite && cartsEnabled && isClassicStyle()) {
+      const ts = chariotTrackSite;
+      const cosT = Math.cos(ts.yaw);
+      const sinT = Math.sin(ts.yaw);
+      const numChariots = ts.name === "Hippodrome" ? 4 : 2;
+      for (let ci = 0; ci < numChariots && cCnt < MAX_CHARIOTS; ci++) {
+        const ang = monumentClockSec * 0.42 + (ci / numChariots) * Math.PI * 2;
+        const lx = Math.cos(ang) * ts.rx;
+        const lz = Math.sin(ang) * ts.rz;
+        const wx = ts.x + lx * cosT + lz * sinT;
+        const wz = ts.z - lx * sinT + lz * cosT;
+        const ldx = -Math.sin(ang) * ts.rx;
+        const ldz = Math.cos(ang) * ts.rz;
+        const wdx = ldx * cosT + ldz * sinT;
+        const wdz = -ldx * sinT + ldz * cosT;
+        const yaw = Math.atan2(wdx, wdz);
+        const wy = 0.14;
+        const chDist = monumentClockSec * 0.42 * ((ts.rx + ts.rz) * 0.5);
+        const gallop = Math.abs(Math.sin(chDist * 1.48 + ci * 1.7));
+        _pos.set(wx, wy + gallop * 0.07 * altitudeFade(currentAltitude, VEHICLE_MOTION_FULL_ALT, VEHICLE_MOTION_END_ALT), wz);
+        _quat.setFromAxisAngle(_up, yaw);
+        _scale.set(0.95, 0.95, 0.95);
+        _mat4.compose(_pos, _quat, _scale);
+        chariotBodyMesh.setMatrixAt(cCnt, _mat4);
+        chariotMetalMesh.setMatrixAt(cCnt, _mat4);
+        chariotGait.setXY(cCnt, chDist * 2.8 + ci * 1.7, 1.0);
+        chariotStates.push({ id: `chariot-${ci}`, x: wx, y: wy, z: wz, yaw, siteName: ts.name, visible: true });
+        cCnt++;
       }
-      if (pool.roof) {
-        pool.roof.count = cnt;
-        if (cnt > 0 || prevCnt > 0) {
-          pool.roof.instanceMatrix.needsUpdate = true;
-          if (updateRoofColors && pool.roof.instanceColor) {
-            pool.roof.instanceColor.needsUpdate = true;
+      chariotBodyMesh.instanceMatrix.needsUpdate = true;
+      chariotMetalMesh.instanceMatrix.needsUpdate = true;
+      chariotGait.needsUpdate = true;
+    }
+    chariotBodyMesh.count = cCnt;
+    chariotMetalMesh.count = cCnt;
+    const showChariots = cCnt > 0 && cartsEnabled && isClassicStyle() && !analysisHideTraffic;
+    chariotBodyMesh.visible = showChariots;
+    chariotMetalMesh.visible = showChariots;
+  }
+
+  /** Whether a depot has room for the next departure. Reads the buckets of the current step. */
+  function isOriginClearNow(x: number, z: number, minD: number): boolean {
+    const dSqMin = minD * minD;
+    const gx = Math.floor(x / TRAFFIC_CELL);
+    const gz = Math.floor(z / TRAFFIC_CELL);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const bk = cellKey(gx + dx, gz + dz);
+        const cList = _cartBuckets.get(bk);
+        if (cList) {
+          for (let k = 0; k < cList.length; k++) {
+            const o = activeCarts[cList[k]!]!;
+            if (!o.visible) continue;
+            const ox = o.worldX - x;
+            const oz = o.worldZ - z;
+            if (ox * ox + oz * oz < dSqMin) return false;
+          }
+        }
+        const rList = _riderBuckets.get(bk);
+        if (rList) {
+          for (let k = 0; k < rList.length; k++) {
+            const o = activeGiftRiders[rList[k]!]!;
+            if (!o.visible) continue;
+            const ox = o.worldX - x;
+            const oz = o.worldZ - z;
+            if (ox * ox + oz * oz < dSqMin * 0.65) return false;
           }
         }
       }
     }
-    walkerColorsDirty = false;
+    return true;
   }
 
   /**
@@ -4020,19 +5203,20 @@ export function createCityMotion(
    *     and clean depot turnaround pause instead of `t % 1.0` teleportation!
    *   - P1-4 FIX: Analytic curve tangent `yaw` (zero sideways crabbing!).
    */
-  function stepCarts(dtSec: number, speed: number) {
+  function stepCarts(dtSec: number, speed: number, upload: boolean) {
     const dt = dtSec * Math.max(0.5, speed);
+    monumentClockSec += dt;
+    stepMonumentWalkers(dt);
     const headwaySq = MIN_CART_HEADWAY * MIN_CART_HEADWAY;
 
     // 1. Reusable spatial cell buckets over STABLE arrays (ZERO per-frame GC allocation & ZERO stale indices!)
-    const cellSize = 7.0;
+    const cellSize = TRAFFIC_CELL;
     clearBuckets(_cartBuckets);
     clearBuckets(_riderBuckets);
-    const bKey = (gx: number, gz: number) => ((gx + 32768) << 16) | ((gz + 32768) & 0xffff);
     for (let i = 0; i < activeCarts.length; i++) {
       const c = activeCarts[i]!;
       if (!c.visible) continue;
-      const k = bKey(Math.floor(c.worldX / cellSize), Math.floor(c.worldZ / cellSize));
+      const k = cellKey(Math.floor(c.worldX / cellSize), Math.floor(c.worldZ / cellSize));
       let list = _cartBuckets.get(k);
       if (!list) { list = []; _cartBuckets.set(k, list); }
       list.push(i);
@@ -4040,43 +5224,11 @@ export function createCityMotion(
     for (let i = 0; i < activeGiftRiders.length; i++) {
       const r = activeGiftRiders[i]!;
       if (!r.visible) continue;
-      const k = bKey(Math.floor(r.worldX / cellSize), Math.floor(r.worldZ / cellSize));
+      const k = cellKey(Math.floor(r.worldX / cellSize), Math.floor(r.worldZ / cellSize));
       let list = _riderBuckets.get(k);
       if (!list) { list = []; _riderBuckets.set(k, list); }
       list.push(i);
     }
-
-    const isOriginClearNow = (x: number, z: number, minD: number): boolean => {
-      const dSqMin = minD * minD;
-      const gx = Math.floor(x / cellSize);
-      const gz = Math.floor(z / cellSize);
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dz = -1; dz <= 1; dz++) {
-          const bk = bKey(gx + dx, gz + dz);
-          const cList = _cartBuckets.get(bk);
-          if (cList) {
-            for (let k = 0; k < cList.length; k++) {
-              const o = activeCarts[cList[k]!]!;
-              if (!o.visible) continue;
-              const ox = o.worldX - x;
-              const oz = o.worldZ - z;
-              if (ox * ox + oz * oz < dSqMin) return false;
-            }
-          }
-          const rList = _riderBuckets.get(bk);
-          if (rList) {
-            for (let k = 0; k < rList.length; k++) {
-              const o = activeGiftRiders[rList[k]!]!;
-              if (!o.visible) continue;
-              const ox = o.worldX - x;
-              const oz = o.worldZ - z;
-              if (ox * ox + oz * oz < dSqMin * 0.65) return false;
-            }
-          }
-        }
-      }
-      return true;
-    };
 
     // 2. Advance every freight cart (WITHOUT compacting `activeCarts` yet!)
     for (let i = 0; i < activeCarts.length; i++) {
@@ -4087,7 +5239,6 @@ export function createCityMotion(
           const p0 = c.path[0]!;
           if (isOriginClearNow(p0.x, p0.z, MIN_CART_HEADWAY + 1.2)) {
             c.visible = true;
-            cartColorsDirty = true;
             c.t = 0.0;
             c.waitSec = 0;
             c.escapeTimer = 0;
@@ -4096,7 +5247,7 @@ export function createCityMotion(
             c.worldZ = s0.z;
             c.yaw = s0.yaw;
             // Register into spatial bucket IMMEDIATELY on same frame so a 2nd depot vehicle sees it & queues cleanly!
-            const bk = bKey(Math.floor(c.worldX / cellSize), Math.floor(c.worldZ / cellSize));
+            const bk = cellKey(Math.floor(c.worldX / cellSize), Math.floor(c.worldZ / cellSize));
             let bList = _cartBuckets.get(bk);
             if (!bList) { bList = []; _cartBuckets.set(bk, bList); }
             bList.push(i);
@@ -4110,12 +5261,11 @@ export function createCityMotion(
       if (!c.visible) continue;
 
       let speedFactor = 1.0;
-      if (c.escapeTimer > 0) {
-        // Persistent deadlock escape: glide cleanly at 0.78 speed until junction clears (NEVER self-resets!)
-        c.escapeTimer = Math.max(0, c.escapeTimer - dt);
-        c.waitSec = 0;
-        speedFactor = 0.78;
-      } else {
+      // Avoid advancing straight through the vehicle ahead when a depot
+      // queue lasts longer than the junction tie-break timer.
+      let behindConvoy = false;
+      c.escapeTimer = Math.max(0, c.escapeTimer - dt);
+      {
         const fwdX = Math.sin(c.yaw);
         const fwdZ = Math.cos(c.yaw);
         const gx = Math.floor(c.worldX / cellSize);
@@ -4123,7 +5273,7 @@ export function createCityMotion(
 
         outerCart: for (let dx = -1; dx <= 1; dx++) {
           for (let dz = -1; dz <= 1; dz++) {
-            const bk = bKey(gx + dx, gz + dz);
+            const bk = cellKey(gx + dx, gz + dz);
             const list = _cartBuckets.get(bk);
             if (list) {
               for (let k = 0; k < list.length; k++) {
@@ -4154,11 +5304,15 @@ export function createCityMotion(
                   // Same-heading convoy: filter parallel lanes (`lat < 1.15`) + deterministic mutual-block tiebreak!
                   if (lat >= 1.15) continue;
                   if (oSeesC && c.runtimeId < o.runtimeId) continue;
-                  speedFactor = dSq < 20.25 ? 0.0 : 0.30;
-                  break outerCart;
+                  behindConvoy = true;
+                  const stopGap=4.15+.52*(.5+.5*Math.sin(13.71*c.runtimeId));
+                  const gap = Math.max(0, ahead - stopGap);
+                  speedFactor = Math.min(speedFactor, gap / (MIN_CART_HEADWAY - stopGap),
+                    gap / Math.max(0.001, c.worldSpeed * dt));
+                  if (speedFactor === 0) break outerCart;
                 } else if (headingDot > -0.35 && dSq < 20.25 && lat < 2.2) {
                   // Crossing junction: higher runtimeId yields unless already escaping
-                  if (o.runtimeId < c.runtimeId) {
+                  if (o.runtimeId < c.runtimeId && (c.escapeTimer <= 0 || o.escapeTimer > 0)) {
                     speedFactor = 0.0;
                     break outerCart;
                   }
@@ -4191,7 +5345,7 @@ export function createCityMotion(
 
         if (speedFactor < 0.05) {
           c.waitSec += dt;
-          if (c.waitSec >= 1.2) {
+          if (!behindConvoy && c.waitSec >= 1.2) {
             c.escapeTimer = 1.65;
             c.waitSec = 0;
             speedFactor = 0.78;
@@ -4201,13 +5355,16 @@ export function createCityMotion(
         }
       }
 
-      const stepDist = c.worldSpeed * speedFactor * dt;
+      // Brake immediately, then roll back into motion without snapping
+      // wheel rotation and body roll to cruising speed in a single frame.
+      speedFactor = Math.min(speedFactor, c.curSpeedFactor + dt * 2.85);
+      const pace = 0.94 + 0.06 * Math.sin(c.distTraveled * 0.11 + c.runtimeId * 2.4);
+      const stepDist = c.worldSpeed * pace * speedFactor * dt;
       c.t += stepDist / c.pathLen;
       c.distTraveled += stepDist;
       c.curSpeedFactor = speedFactor;
       if (c.t >= 1.0) {
         completedTripsCount++;
-        cartColorsDirty = true;
         if (c.daySpawned < lastDay) {
           c.visible = false;
         } else {
@@ -4253,7 +5410,7 @@ export function createCityMotion(
             r.worldZ = s0.z;
             r.yaw = s0.yaw;
             // Register newly departed rider into `_riderBuckets` on the exact same frame!
-            const bk = bKey(Math.floor(r.worldX / cellSize), Math.floor(r.worldZ / cellSize));
+            const bk = cellKey(Math.floor(r.worldX / cellSize), Math.floor(r.worldZ / cellSize));
             let rList = _riderBuckets.get(bk);
             if (!rList) { rList = []; _riderBuckets.set(bk, rList); }
             rList.push(i);
@@ -4278,7 +5435,7 @@ export function createCityMotion(
 
         outerRider: for (let dx = -1; dx <= 1; dx++) {
           for (let dz = -1; dz <= 1; dz++) {
-            const bk = bKey(gx + dx, gz + dz);
+            const bk = cellKey(gx + dx, gz + dz);
             const rList = _riderBuckets.get(bk);
             if (rList) {
               for (let k = 0; k < rList.length; k++) {
@@ -4348,7 +5505,8 @@ export function createCityMotion(
         }
       }
 
-      const rStepDist = r.worldSpeed * rSpeedFactor * dt;
+      const rPace = 0.94 + 0.06 * Math.sin(r.distTraveled * 0.17 + r.runtimeId * 3.1);
+      const rStepDist = r.worldSpeed * rPace * rSpeedFactor * dt;
       r.t += rStepDist / r.pathLen;
       r.distTraveled += rStepDist;
       r.curSpeedFactor = rSpeedFactor;
@@ -4384,7 +5542,6 @@ export function createCityMotion(
       if (!c.visible && c.daySpawned < lastDay) continue;
       activeCarts[write++] = c;
     }
-    if (write !== activeCarts.length) cartColorsDirty = true;
     activeCarts.length = write;
 
     let rWrite = 0;
@@ -4397,9 +5554,8 @@ export function createCityMotion(
     activeGiftRiders.length = rWrite;
 
     // 5. Advance multi-block sidewalk & Forum walkers smoothly!
-    stepWalkers(dt);
+    if (!upload) return;
 
-    // Note: cartColorsDirty & giftRiderColorsDirty are already gated strictly on spawn/completion/compaction above!
     syncCartMeshes();
     syncGiftRiderMeshes();
     syncContactShadows();
@@ -4445,9 +5601,14 @@ export function createCityMotion(
     scale: number;
     colorHex: number;
     corridorId?: string;
+    packetKind?: SignalPacketKind;
+    fromSeat?: string;
+    toSeat?: string;
+    dwellSec?: number;
   }
 
-  interface PickableOverlayArc {
+  interface PickableParabolicArc {
+    kind: "arc";
     info: OverlayArcPickInfo;
     fromX: number;
     fromZ: number;
@@ -4465,6 +5626,19 @@ export function createCityMotion(
     boundCenterZ: number;
     boundRadiusSq: number;
   }
+
+  interface PickablePipelineTrack {
+    kind: "pipeline";
+    info: OverlayArcPickInfo;
+    points: readonly { x: number; y: number; z: number }[];
+    hitRadius: number;
+    boundCenterX: number;
+    boundCenterY: number;
+    boundCenterZ: number;
+    boundRadiusSq: number;
+  }
+
+  type PickableOverlayArc = PickableParabolicArc | PickablePipelineTrack;
 
   type AnimatedArrowTrack = AnimatedPolylineTrack | AnimatedArcTrack;
   const animatedArrowTracks: AnimatedArrowTrack[] = [];
@@ -4487,6 +5661,18 @@ export function createCityMotion(
   let cachedOverlayBeacons: BeaconPinSpec[] = [];
   let cachedOverlaySourceDiscs: SourceDiscSpec[] = [];
   let cachedOverlaySelfDiamonds: SelfDiamondSpec[] = [];
+  let cachedOverlayDiamondRings: RingSpec[] = [];
+  let cachedOverlaySquareMarkers: RingSpec[] = [];
+  let cachedOverlayBerthBollards: RingSpec[] = [];
+  let cachedOverlayOrderRings: RingSpec[] = [];
+  let activeRenderTier: "interactive" | "studio" | "cinema_4k" = "interactive";
+  let focusSeats: ReadonlySet<string> | null = null;
+  let focusDimOpacity = 0.15;
+  let lastOverlayState: ObservatoryState | null = null;
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function findHoveredArcInfo(): OverlayArcPickInfo | null {
     if (!hoveredOverlayArcId) return null;
@@ -4497,22 +5683,176 @@ export function createCityMotion(
     return null;
   }
 
-  function syncAnimatedOverlayArrows() {
-    if (animatedArrowTracks.length === 0) return;
+  let lastSharedRingPacketCount = 0;
+
+  function isEdgeInFocus(fromSeat: string | undefined, toSeat: string | undefined): boolean {
+    if (!focusSeats || focusSeats.size === 0) return true;
+    return (
+      (fromSeat !== undefined && focusSeats.has(fromSeat)) ||
+      (toSeat !== undefined && focusSeats.has(toSeat))
+    );
+  }
+
+  function syncSelfSpireCollars() {
+    let rIdx = lastSharedRingPacketCount;
     const hasHover = hoveredOverlayArcId !== null;
+    const hasFocusSeats = focusSeats !== null && focusSeats.size > 0;
+    const dimMix = Math.max(0.45, Math.min(0.92, 1.0 - focusDimOpacity));
+
+    // 1. Concentric double-ring beacons ◎ for `order` endpoints
+    const orderRings = cachedOverlayOrderRings;
+    for (let i = 0; i < orderRings.length && rIdx < MAX_SHARED_RINGS; i++) {
+      const or = orderRings[i]!;
+      const seatInFocus = !hasFocusSeats || (or.seatKey !== undefined && focusSeats!.has(or.seatKey));
+      const rScale = or.scale * (hasHover ? 0.94 : 1.0);
+      _pos.set(or.x, roadElevationAt(or.x, or.z) + 0.21 + (i % 8) * 0.014, or.z);
+      _quat.identity();
+      _scale.set(rScale, 1, rScale);
+      _mat4.compose(_pos, _quat, _scale);
+      selfCollarRingMesh.setMatrixAt(rIdx, _mat4);
+      _col.setHex(or.colorHex);
+      if (!seatInFocus) _col.lerp(_dimSlate, dimMix);
+      selfCollarRingMesh.setColorAt(rIdx, _col);
+      rIdx++;
+    }
+
+    // 2. Rising collar rings on `self` HQ obelisk spires (speed 0.5)
+    const selfDiamonds = cachedOverlaySelfDiamonds;
+    const sdn = Math.min(MAX_SELF_DIAMONDS, selfDiamonds.length);
+    const baseLift = 0.25;
+    for (let i = 0; i < sdn && rIdx < MAX_SHARED_RINGS; i++) {
+      const sd = selfDiamonds[i]!;
+      const groundY = roadElevationAt(sd.x, sd.z) + baseLift;
+      const spireH = Math.max(15.0, sd.y - groundY + 9.0);
+      const phase = ((overlayArrowClock * 0.5) + i * 0.17) % 1;
+      const collarY = groundY + phase * spireH * 0.88;
+      const collarScale = (1.35 + phase * 0.78) * Math.max(0.95, sd.scale * 1.0);
+      _pos.set(sd.x, collarY, sd.z);
+      _quat.setFromAxisAngle(_up, phase * Math.PI * 0.25);
+      _scale.set(collarScale, 1, collarScale);
+      _mat4.compose(_pos, _quat, _scale);
+      selfCollarRingMesh.setMatrixAt(rIdx, _mat4);
+      _col.setHex(sd.colorHex);
+      if (phase > 0.65) _col.lerp(_dimSlate, (phase - 0.65) * 1.4);
+      selfCollarRingMesh.setColorAt(rIdx, _col);
+      rIdx++;
+    }
+
+    selfCollarRingMesh.count = rIdx;
+    selfCollarRingMesh.visible = overlayDesiredVisible && rIdx > 0;
+    selfCollarRingMesh.instanceMatrix.needsUpdate = true;
+    if (selfCollarRingMesh.instanceColor) selfCollarRingMesh.instanceColor.needsUpdate = true;
+  }
+
+  function syncMarketPingMarkers() {
+    const squareMarkers = cachedOverlaySquareMarkers;
+    const smn = Math.min(MAX_SIGNAL_MARKERS, squareMarkers.length);
+    signalSquareMarkerMesh.count = smn;
+    signalSquareMarkerMesh.visible = overlayDesiredVisible && smn > 0;
+    if (smn === 0) return;
+    const hasHover = hoveredOverlayArcId !== null;
+    const hasFocusSeats = focusSeats !== null && focusSeats.size > 0;
+    const dimMix = Math.max(0.45, Math.min(0.92, 1.0 - focusDimOpacity));
+    const hoverFrom = findHoveredArcInfo()?.fromSeat ?? null;
+    const hoverTo = findHoveredArcInfo()?.toSeat ?? null;
+
+    // Deterministic expansion pulse synced to market packet arrival (speed 0.6), ZERO allocations
+    const arrivalPulse = (overlayArrowClock * 0.6) % 1;
+    const pingExpand = arrivalPulse < 0.35 ? 1.0 + Math.sin((arrivalPulse / 0.35) * Math.PI) * 0.38 : 1.0;
+
+    for (let i = 0; i < smn; i++) {
+      const sm = squareMarkers[i]!;
+      const isEndpoint = hasHover && sm.seatKey !== undefined && (sm.seatKey === hoverTo || sm.seatKey === hoverFrom);
+      const seatInFocus = !hasFocusSeats || (sm.seatKey !== undefined && focusSeats!.has(sm.seatKey));
+      const rScale = sm.scale * pingExpand * (isEndpoint ? 1.24 : hasHover || !seatInFocus ? 0.88 : 1.0);
+      _pos.set(sm.x, roadElevationAt(sm.x, sm.z) + 0.195 + Math.min(24, i) * 0.015, sm.z);
+      _quat.identity();
+      _scale.set(rScale, 1, rScale);
+      _mat4.compose(_pos, _quat, _scale);
+      signalSquareMarkerMesh.setMatrixAt(i, _mat4);
+      _col.setHex(sm.colorHex);
+      if (isEndpoint) _col.lerp(_hlWhite, 0.22);
+      else if (hasHover || !seatInFocus) _col.lerp(_dimSlate, dimMix);
+      signalSquareMarkerMesh.setColorAt(i, _col);
+    }
+    signalSquareMarkerMesh.instanceMatrix.needsUpdate = true;
+    if (signalSquareMarkerMesh.instanceColor) signalSquareMarkerMesh.instanceColor.needsUpdate = true;
+  }
+
+  function syncAnimatedOverlayArrows() {
+    if (animatedArrowTracks.length === 0) {
+      arrowMesh.count = 0;
+      signalSquarePacketMesh.count = 0;
+      lastSharedRingPacketCount = 0;
+      return;
+    }
+    const hasHover = hoveredOverlayArcId !== null;
+    const hasFocusSeats = focusSeats !== null && focusSeats.size > 0;
+    const dimMix = Math.max(0.45, Math.min(0.92, 1.0 - focusDimOpacity));
     let outIdx = 0;
-    for (let ti = 0; ti < animatedArrowTracks.length && outIdx < MAX_OVERLAY_ARROWS; ti++) {
+    let sqIdx = 0;
+    let crIdx = 0;
+    const emitArcPacketAt = (
+      tr: AnimatedArcTrack,
+      rawT: number,
+      effScale: number,
+      isHighlighted: boolean,
+      slotIdx: number,
+    ) => {
+      const t = 0.07 + rawT * 0.86;
+      const arch = 4 * t * (1 - t);
+      const archSlope = 4 * (1 - 2 * t);
+      const bend = tr.lateralBend * arch;
+      const px = tr.fromX + tr.dx * t + tr.perpX * bend;
+      const pz = tr.fromZ + tr.dz * t + tr.perpZ * bend;
+      const ribbonY = tr.baseY + tr.arcOffsetY + tr.apexY * arch + (isHighlighted ? 0.38 : 0);
+      const tanX = tr.dx + tr.perpX * tr.lateralBend * archSlope;
+      const tanY = tr.apexY * archSlope;
+      const tanZ = tr.dz + tr.perpZ * tr.lateralBend * archSlope;
+      setRibbonBasisQuat(tanX, tanY, tanZ, _quat, _arrowNorm);
+      const normalLift = 0.22 + Math.min(48, tr.routeIdx) * 0.012 + (slotIdx % 4) * 0.004;
+      _pos.set(
+        px + _arrowNorm.x * normalLift,
+        ribbonY + _arrowNorm.y * normalLift,
+        pz + _arrowNorm.z * normalLift,
+      );
+      const envScale = effScale * (0.72 + 0.28 * arcWidthTaper(t));
+      _scale.set(envScale, 1, envScale);
+      _mat4.compose(_pos, _quat, _scale);
+
+      const pk = tr.packetKind;
+      if (pk === "square") {
+        if (sqIdx < MAX_SIGNAL_PACKETS) {
+          signalSquarePacketMesh.setMatrixAt(sqIdx, _mat4);
+          signalSquarePacketMesh.setColorAt(sqIdx, _col);
+          sqIdx++;
+        }
+      } else if (pk === "crown-ring") {
+        if (crIdx < MAX_SHARED_RINGS - MAX_SELF_DIAMONDS) {
+          selfCollarRingMesh.setMatrixAt(crIdx, _mat4);
+          selfCollarRingMesh.setColorAt(crIdx, _col);
+          crIdx++;
+        }
+      } else if (outIdx < MAX_OVERLAY_ARROWS) {
+        arrowMesh.setMatrixAt(outIdx, _mat4);
+        arrowMesh.setColorAt(outIdx, _col);
+        outIdx++;
+      }
+    };
+
+    for (let ti = 0; ti < animatedArrowTracks.length; ti++) {
       const tr = animatedArrowTracks[ti]!;
       if (tr.kind === "poly") {
+        if (outIdx >= MAX_OVERLAY_ARROWS) continue;
         _col.setHex(tr.colorHex);
-        if (hasHover) _col.lerp(_dimSlate, 0.58);
+        if (hasHover || hasFocusSeats) _col.lerp(_dimSlate, dimMix);
         const samples = tr.samples;
         const sCount = samples.length;
         if (sCount < 2 || tr.totalLen < 2.0) continue;
         const spacing = tr.spacing;
         const phase = (overlayArrowClock * tr.speed) % spacing;
         const startDist = tr.totalLen < spacing ? ((overlayArrowClock * tr.speed) % tr.totalLen) : phase;
-        const effScale = hasHover ? tr.scale * 0.80 : tr.scale;
+        const effScale = hasHover || hasFocusSeats ? tr.scale * 0.80 : tr.scale;
         let sampleCursor = 1;
         let arrowSlot = 0;
         for (let d = startDist; d < tr.totalLen - 0.8 && outIdx < MAX_OVERLAY_ARROWS; d += spacing) {
@@ -4525,13 +5865,14 @@ export function createCityMotion(
           const span = Math.max(1e-4, b.cumDist - a.cumDist);
           const frac = Math.max(0, Math.min(1, (d - a.cumDist) / span));
           const roadElev = a.roadY + (b.roadY - a.roadY) * frac;
-          // Strictly above the highest non-wrapping route plane (`0.90u`) with non-wrapping per-route + per-slot separation!
           const arrowY = roadElev + 0.94 + Math.min(48, tr.routeIdx) * 0.012 + (arrowSlot % 4) * 0.004;
           _pos.set(
             a.x + (b.x - a.x) * frac,
             arrowY,
             a.z + (b.z - a.z) * frac,
           );
+          if (selectedCartId && cartRingMesh.visible &&
+            Math.hypot(_pos.x-cartRingMesh.position.x,_pos.z-cartRingMesh.position.z)<3.15+effScale)continue;
           _quat.setFromAxisAngle(_up, b.angle);
           _scale.set(effScale, 1, effScale);
           _mat4.compose(_pos, _quat, _scale);
@@ -4542,45 +5883,46 @@ export function createCityMotion(
         }
       } else {
         const isHighlighted = hasHover && tr.corridorId !== undefined && tr.corridorId === hoveredOverlayArcId;
-        const isDimmed = hasHover && !isHighlighted;
+        const seatFocused = hasFocusSeats && isEdgeInFocus(tr.fromSeat, tr.toSeat);
+        const isDimmed = (hasHover && !isHighlighted) || (hasFocusSeats && !seatFocused && !isHighlighted);
         _col.setHex(tr.colorHex);
         if (isHighlighted) _col.lerp(_hlWhite, 0.34);
-        else if (isDimmed) _col.lerp(_dimSlate, 0.58);
+        else if (isDimmed) _col.lerp(_dimSlate, dimMix);
         const count = tr.count;
-        const effSpeed = isHighlighted ? tr.speed * 1.22 : tr.speed;
-        const highlightScaleMult = isHighlighted ? 1.28 : isDimmed ? 0.78 : 1.0;
-        for (let k = 0; k < count && outIdx < MAX_OVERLAY_ARROWS; k++) {
-          const rawT = (overlayArrowClock * effSpeed + k / count) % 1;
-          const t = 0.07 + rawT * 0.86;
-          const arch = 4 * t * (1 - t);
-          const archSlope = 4 * (1 - 2 * t);
-          const bend = tr.lateralBend * arch;
-          const px = tr.fromX + tr.dx * t + tr.perpX * bend;
-          const pz = tr.fromZ + tr.dz * t + tr.perpZ * bend;
-          const ribbonY = tr.baseY + tr.arcOffsetY + tr.apexY * arch + (isHighlighted ? 0.38 : 0);
-          // True 3D parabolic tangent `(tanX, tanY, tanZ)` so chevrons pitch cleanly up on climb & down on descent!
-          const tanX = tr.dx + tr.perpX * tr.lateralBend * archSlope;
-          const tanY = tr.apexY * archSlope;
-          const tanZ = tr.dz + tr.perpZ * tr.lateralBend * archSlope;
-          setRibbonBasisQuat(tanX, tanY, tanZ, _quat, _arrowNorm);
-          const normalLift = 0.20 + Math.min(48, tr.routeIdx) * 0.012 + (k % 4) * 0.004;
-          _pos.set(
-            px + _arrowNorm.x * normalLift,
-            ribbonY + _arrowNorm.y * normalLift,
-            pz + _arrowNorm.z * normalLift,
-          );
-          const envScale = tr.scale * highlightScaleMult * (0.72 + 0.28 * arcWidthTaper(t));
-          _scale.set(envScale, 1, envScale);
-          _mat4.compose(_pos, _quat, _scale);
-          arrowMesh.setMatrixAt(outIdx, _mat4);
-          arrowMesh.setColorAt(outIdx, _col);
-          outIdx++;
+        const effSpeed = isHighlighted ? tr.speed * 1.2 : tr.speed;
+        const scaleMult = isHighlighted || seatFocused ? 1.25 : isDimmed ? 0.76 : 1.0;
+        const effScale = tr.scale * scaleMult;
+        const dwell = tr.dwellSec ?? 0;
+
+        for (let k = 0; k < count; k++) {
+          let rawT = (overlayArrowClock * effSpeed + k / count) % 1;
+          // Rhythmic glide-then-dwell phase for `market` square ping packets (`0.25s` dwell per cycle)
+          if (dwell > 0) {
+            const cycleSec = 1 / Math.max(0.1, effSpeed);
+            const glideFrac = Math.max(0.25, 1 - dwell / cycleSec);
+            rawT = rawT < glideFrac ? rawT / glideFrac : 1.0;
+          }
+          emitArcPacketAt(tr, rawT, effScale, isHighlighted, k);
+          // Paired chevrons ›› for Harbor Trader arcs
+          if (tr.packetKind === "double-chevron") {
+            const pairT = (rawT + 0.048) % 1;
+            emitArcPacketAt(tr, pairT, effScale * 0.88, isHighlighted, k + 2);
+          }
         }
       }
     }
     arrowMesh.count = outIdx;
+    arrowMesh.visible = overlayDesiredVisible && outIdx > 0;
     arrowMesh.instanceMatrix.needsUpdate = true;
     if (arrowMesh.instanceColor) arrowMesh.instanceColor.needsUpdate = true;
+
+    signalSquarePacketMesh.count = sqIdx;
+    signalSquarePacketMesh.visible = overlayDesiredVisible && sqIdx > 0;
+    signalSquarePacketMesh.instanceMatrix.needsUpdate = true;
+    if (signalSquarePacketMesh.instanceColor) signalSquarePacketMesh.instanceColor.needsUpdate = true;
+
+    lastSharedRingPacketCount = crIdx;
+    syncSelfSpireCollars();
   }
 
   function addPolylineToOverlay(
@@ -4592,6 +5934,7 @@ export function createCityMotion(
     arrows: OverlayArrow[],
     arrowScale = 1.0,
     includeArrows = true,
+    pulseSpeed = 5.2,
   ) {
     if (path.length < 2) return;
     // Non-wrapping deterministic per-route height (`0.18..0.90u` above road surface) so all 28+ corridors sit on strictly distinct planes!
@@ -4701,7 +6044,7 @@ export function createCityMotion(
         routeIdx,
         totalLen: totalCumDist,
         spacing: arrowSpacing,
-        speed: 5.2,
+        speed: pulseSpeed,
         scale: arrowScale,
         colorHex,
       });
@@ -4737,14 +6080,21 @@ export function createCityMotion(
     arrowCount?: number;
     lateralBend?: number;
     corridorMeta?: Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex">;
+    cadence?: SignalCadenceKind | "solid" | "dashed" | "broken";
+    packetKind?: SignalPacketKind;
+    secondary?: boolean;
+    skipAnimatedPackets?: boolean;
+    packetSpeed?: number;
+    dwellSec?: number;
+    fromSeat?: string;
+    toSeat?: string;
   }
 
   /**
    * C2-NP-1 Tapered Translucent Elevated Parabolic Flow Arc connecting Source -> Destination:
-   *   - Smooth endpoint width taper (`t < 0.14` / `t > 0.86`) with single-sheet 0.84 translucency & zero z-fighting.
-   *   - True 3D-pitched directional chevrons aligned to the exact climbing/descending parabolic tangent.
-   *   - Optional `lateralBend` bows reciprocal A->B / B->A arcs cleanly apart.
-   *   - Optional `corridorMeta` registers the arc in `pickableArcs` for interactive hover/click picking & highlight!
+   *   - Grayscale-separable across 4 independent variables: altitude, line pattern, packet shape/speed, endpoint glyph.
+   *   - In `cinema_4k`: doubles ribbon tessellation AND doubles packet count.
+   *   - Focused edges (`focusSeats`) receive +1 tessellation level & +25% packet scale.
    */
   function addParabolicArcToOverlay(
     from: Point2D,
@@ -4767,13 +6117,22 @@ export function createCityMotion(
     const minApex = opts?.minApex ?? 7.5;
     const maxApex = opts?.maxApex ?? 26.0;
     const apexY = Math.min(maxApex, Math.max(minApex, 5.5 + horizDist * 0.145));
-    const steps = Math.max(16, Math.min(32, Math.round(horizDist / 3.4)));
+    const fromSeat = opts?.fromSeat ?? opts?.corridorMeta?.fromSeat;
+    const toSeat = opts?.toSeat ?? opts?.corridorMeta?.toSeat;
+    const isFocusedSeatEdge = focusSeats !== null && focusSeats.size > 0 && isEdgeInFocus(fromSeat, toSeat);
+    const tierMult = activeRenderTier === "cinema_4k" ? 2.0 : activeRenderTier === "studio" ? 1.25 : 1.0;
+    const baseSteps = Math.max(16, Math.min(32, Math.round(horizDist / 3.4)));
+    const steps = Math.min(64, Math.round((baseSteps + (isFocusedSeatEdge ? 8 : 0)) * tierMult));
     const yawAngle = -Math.atan2(dz, dx);
     const perpX = -dz / horizDist;
     const perpZ = dx / horizDist;
     const lateralBend = opts?.lateralBend ?? 0;
-    const arrowCount = opts?.arrowCount ?? 3;
+    const baseArrowCount = opts?.arrowCount ?? 3;
+    const arrowCount = activeRenderTier === "cinema_4k" ? baseArrowCount * 2 : baseArrowCount;
     const corridorId = opts?.corridorMeta?.id;
+    const cadence = opts?.cadence ?? (dashed ? "dashed" : "solid");
+    const packetKind = opts?.packetKind;
+    const secondary = Boolean(opts?.secondary);
 
     if (opts?.corridorMeta) {
       const apexX = from.x + dx * 0.5 + perpX * lateralBend;
@@ -4786,6 +6145,7 @@ export function createCityMotion(
         Math.hypot(horizDist * 0.5, apexY * 0.5, Math.abs(lateralBend) * 0.5) +
         Math.max(4.5, width * 3.0);
       pickableArcs.push({
+        kind: "arc",
         info: {
           ...opts.corridorMeta,
           colorHex,
@@ -4809,62 +6169,134 @@ export function createCityMotion(
       });
     }
 
-    animatedArrowTracks.push({
-      kind: "arc",
-      fromX: from.x,
-      fromZ: from.z,
-      dx,
-      dz,
-      perpX,
-      perpZ,
-      lateralBend,
-      baseY,
-      apexY,
-      arcOffsetY,
-      routeIdx,
-      yaw: yawAngle,
-      count: arrowCount,
-      speed: 0.13,
-      scale: arrowScale,
-      colorHex,
-      corridorId,
-    });
+    // Broken signals emit 0 animated packets!
+    if (!opts?.skipAnimatedPackets && cadence !== "broken") {
+      animatedArrowTracks.push({
+        kind: "arc",
+        fromX: from.x,
+        fromZ: from.z,
+        dx,
+        dz,
+        perpX,
+        perpZ,
+        lateralBend,
+        baseY,
+        apexY,
+        arcOffsetY,
+        routeIdx,
+        yaw: yawAngle,
+        count: arrowCount,
+        speed: opts?.packetSpeed ?? (cadence === "double-wave" ? 0.8 : cadence === "dotted" ? 0.6 : cadence === "crown" ? 0.35 : 1.0) * 0.14,
+        scale: arrowScale * (activeRenderTier === "cinema_4k" ? 1.3 : 1.0),
+        colorHex,
+        corridorId,
+        packetKind,
+        fromSeat,
+        toSeat,
+        dwellSec: opts?.dwellSec,
+      });
+    }
 
     let arcArrowSlot = 0;
+    const isTwinCrown = cadence === "crown" && !secondary;
     for (let s = 0; s < steps; s++) {
-      if (dashed && s % 2 === 1) continue;
+      let segFill = 1.0;
+      let widthBoost = 1.0;
+      let lumScale = 1.0;
+      let zigOffset = 0.0;
+
+      if (cadence === "broken") {
+        // Broken zig-zag cadence in vermilion (0 packets)
+        if (s % 4 === 2) continue;
+        segFill = 0.72;
+        widthBoost = 1.15;
+        zigOffset = (s % 2 === 0 ? 1 : -1) * 0.55;
+      } else if (cadence === "dotted") {
+        // True round-dot cadence (`dot <= gap`, ~1:3 dot-to-gap) — unmistakable vs trader dashes!
+        segFill = secondary ? 0.20 : 0.24;
+        widthBoost = secondary ? 1.0 : 1.18;
+      } else if (cadence === "stepped") {
+        // Solid ribbon with stepped brightness bands (1.0 / 0.72) — separable even in grayscale!
+        segFill = 1.0;
+        lumScale = s % 4 < 2 ? 1.0 : 0.72;
+      } else if (cadence === "crown") {
+        // Unmistakable long-dash-dot (`— · —`) pattern + wide twin rails (`±0.72u`, >= 3px gap) — 100% distinct from Direct in grayscale!
+        const mod = s % 4;
+        if (mod === 1 || mod === 3) continue;
+        const tApprox = s / steps;
+        const apexFactor = Math.max(0, 1 - Math.abs(tApprox - 0.5) * 3.0);
+        widthBoost = (isTwinCrown ? 0.86 : 1.05) + apexFactor * 0.24;
+        segFill = mod === 0 ? 1.38 : 0.34;
+      } else if (cadence === "double-wave") {
+        // Crisp medium-dash waterfront pattern (`dash 0.66 / gap 0.34`)
+        segFill = 0.66;
+      } else if (cadence === "dashed" || dashed) {
+        if (s % 2 === 1) continue;
+        segFill = 0.72;
+      }
+
       const t0 = s / steps;
-      const t1 = (s + (dashed ? 0.72 : 1.0)) / steps;
+      const t1 = (s + segFill) / steps;
       const tMid = (t0 + t1) * 0.5;
       const arch0 = 4 * t0 * (1 - t0);
       const arch1 = 4 * t1 * (1 - t1);
-      const ax = from.x + dx * t0 + perpX * lateralBend * arch0;
-      const az = from.z + dz * t0 + perpZ * lateralBend * arch0;
-      const ay = baseY + arcOffsetY + apexY * arch0;
-      const bx = from.x + dx * t1 + perpX * lateralBend * arch1;
-      const bz = from.z + dz * t1 + perpZ * lateralBend * arch1;
-      const by = baseY + arcOffsetY + apexY * arch1;
-      const taperedWidth = width * arcWidthTaper(tMid);
-      segs.push({ ax, ay, az, bx, by, bz, width: taperedWidth, colorHex, isArc: true, corridorId });
+      const cinemaWidthBoost = activeRenderTier === "cinema_4k" ? 1.45 : 1.0;
+      const taperedWidth = width * widthBoost * arcWidthTaper(tMid) * (conduitView === "custom" ? 1.65 : 1) * cinemaWidthBoost;
 
-      if (s === Math.floor(steps * 0.52) || s === Math.floor(steps * 0.78)) {
-        const segYaw = lateralBend !== 0 ? -Math.atan2(bz - az, bx - ax) : yawAngle;
-        arrows.push({
-          x: (ax + bx) * 0.5,
-          y: (ay + by) * 0.5,
-          z: (az + bz) * 0.5,
-          roadY: 0,
-          routeIdx,
-          slot: arcArrowSlot++,
-          isArc: true,
-          angle: segYaw,
-          tanX: bx - ax,
-          tanY: by - ay,
-          tanZ: bz - az,
-          scale: arrowScale,
-          colorHex,
-          corridorId,
-        });
+      const emitRail = (latShift: number) => {
+        const ax = from.x + dx * t0 + perpX * (lateralBend * arch0 + latShift + zigOffset);
+        const az = from.z + dz * t0 + perpZ * (lateralBend * arch0 + latShift + zigOffset);
+        const ay = baseY + arcOffsetY + apexY * arch0 + (cadence === "broken" ? zigOffset * 0.5 : 0);
+        const bx = from.x + dx * t1 + perpX * (lateralBend * arch1 + latShift - zigOffset);
+        const bz = from.z + dz * t1 + perpZ * (lateralBend * arch1 + latShift - zigOffset);
+        const by = baseY + arcOffsetY + apexY * arch1 - (cadence === "broken" ? zigOffset * 0.5 : 0);
+        segs.push({ ax, ay, az, bx, by, bz, width: taperedWidth, colorHex, isArc: true, corridorId, secondary, lumScale, fromSeat, toSeat });
+        return { ax, ay, az, bx, by, bz };
+      };
+
+      if (isTwinCrown) {
+        emitRail(-0.72);
+        const r2 = emitRail(0.72);
+        if (!opts?.skipAnimatedPackets && (s === Math.floor(steps * 0.52) || s === Math.floor(steps * 0.78))) {
+          const segYaw = lateralBend !== 0 ? -Math.atan2(r2.bz - r2.az, r2.bx - r2.ax) : yawAngle;
+          arrows.push({
+            x: (r2.ax + r2.bx) * 0.5,
+            y: (r2.ay + r2.by) * 0.5,
+            z: (r2.az + r2.bz) * 0.5,
+            roadY: 0,
+            routeIdx,
+            slot: arcArrowSlot++,
+            isArc: true,
+            angle: segYaw,
+            tanX: r2.bx - r2.ax,
+            tanY: r2.by - r2.ay,
+            tanZ: r2.bz - r2.az,
+            scale: arrowScale,
+            colorHex,
+            corridorId,
+          });
+        }
+      } else {
+        const r1 = emitRail(0);
+        if (!opts?.skipAnimatedPackets && cadence !== "broken" && (s === Math.floor(steps * 0.52) || s === Math.floor(steps * 0.78))) {
+          const segYaw = lateralBend !== 0 ? -Math.atan2(r1.bz - r1.az, r1.bx - r1.ax) : yawAngle;
+          arrows.push({
+            x: (r1.ax + r1.bx) * 0.5,
+            y: (r1.ay + r1.by) * 0.5,
+            z: (r1.az + r1.bz) * 0.5,
+            roadY: 0,
+            routeIdx,
+            slot: arcArrowSlot++,
+            isArc: true,
+            angle: segYaw,
+            tanX: r1.bx - r1.ax,
+            tanY: r1.by - r1.ay,
+            tanZ: r1.bz - r1.az,
+            scale: arrowScale,
+            colorHex,
+            corridorId,
+          });
+        }
       }
     }
   }
@@ -4899,6 +6331,10 @@ export function createCityMotion(
     const hasHover = hoveredInfo !== null;
     const hoverFrom = hoveredInfo?.fromSeat ?? null;
     const hoverTo = hoveredInfo?.toSeat ?? null;
+    const hasFocusSeats = focusSeats !== null && focusSeats.size > 0;
+    const dimMix = Math.max(0.45, Math.min(0.92, 1.0 - focusDimOpacity));
+
+    tradePipelines.setHovered(hoveredOverlayArcId);
 
     const segs = cachedOverlaySegs;
     const sn = Math.min(MAX_OVERLAY_SEGS, segs.length);
@@ -4911,9 +6347,10 @@ export function createCityMotion(
       const len = Math.hypot(dx, dy, dz);
       if (len < 1e-4) continue;
       const isHighlighted = hasHover && s.corridorId !== undefined && s.corridorId === hoveredOverlayArcId;
-      const isDimmed = hasHover && !isHighlighted;
+      const seatFocused = hasFocusSeats && isEdgeInFocus(s.fromSeat, s.toSeat);
+      const isDimmed = (hasHover && !isHighlighted) || (hasFocusSeats && !seatFocused && !isHighlighted);
       const liftY = isHighlighted ? 0.38 : 0;
-      const widthScale = isHighlighted ? s.width * 1.46 : isDimmed ? s.width * 0.82 : s.width;
+      const widthScale = isHighlighted ? s.width * 1.46 : isDimmed ? s.width * 0.78 : s.width;
       const lenScale = s.isArc ? len * 1.014 : len + widthScale * 0.14;
       _pos.set((s.ax + s.bx) * 0.5, (s.ay + s.by) * 0.5 + liftY, (s.az + s.bz) * 0.5);
       setRibbonBasisQuat(dx, dy, dz, _quat);
@@ -4921,8 +6358,10 @@ export function createCityMotion(
       _mat4.compose(_pos, _quat, _scale);
       segMesh.setMatrixAt(i, _mat4);
       _col.setHex(s.colorHex);
+      if (s.lumScale !== undefined && s.lumScale < 0.999) _col.multiplyScalar(s.lumScale);
+      if (s.secondary) _col.lerp(_dimSlate, 0.45);
       if (isHighlighted) _col.lerp(_hlWhite, 0.24);
-      else if (isDimmed) _col.lerp(_dimSlate, 0.56);
+      else if (isDimmed) _col.lerp(_dimSlate, dimMix);
       segMesh.setColorAt(i, _col);
     }
     segMesh.instanceMatrix.needsUpdate = true;
@@ -5029,19 +6468,67 @@ export function createCityMotion(
 
     const selfDiamonds = cachedOverlaySelfDiamonds;
     const sdn = Math.min(MAX_SELF_DIAMONDS, selfDiamonds.length);
-    selfDiamondMesh.count = sdn;
+    selfDiamondMesh.count = 0;
+    selfObeliskMesh.count = sdn;
     for (let i = 0; i < sdn; i++) {
       const sd = selfDiamonds[i]!;
-      _pos.set(sd.x, sd.y, sd.z);
+      // Compound architectural obelisk (plinth square + 4-sided shaft + apex diamond) in 1 draw call, towering above rooftops!
+      const groundY = roadElevationAt(sd.x, sd.z) + 0.18;
+      const totalH = Math.max(15.0, sd.y - groundY + 9.0);
+      _pos.set(sd.x, groundY, sd.z);
       _quat.identity();
-      _scale.set(sd.scale * 0.78, sd.scale * 1.45, sd.scale * 0.78);
+      _scale.set(Math.max(0.95, sd.scale * 1.05), totalH, Math.max(0.95, sd.scale * 1.05));
       _mat4.compose(_pos, _quat, _scale);
-      selfDiamondMesh.setMatrixAt(i, _mat4);
+      selfObeliskMesh.setMatrixAt(i, _mat4);
       _col.setHex(sd.colorHex);
-      selfDiamondMesh.setColorAt(i, _col);
+      selfObeliskMesh.setColorAt(i, _col);
     }
-    selfDiamondMesh.instanceMatrix.needsUpdate = true;
-    if (selfDiamondMesh.instanceColor) selfDiamondMesh.instanceColor.needsUpdate = true;
+    selfObeliskMesh.instanceMatrix.needsUpdate = true;
+    if (selfObeliskMesh.instanceColor) selfObeliskMesh.instanceColor.needsUpdate = true;
+    syncSelfSpireCollars();
+
+    const diamondRings = cachedOverlayDiamondRings;
+    const drn = Math.min(MAX_SIGNAL_MARKERS, diamondRings.length);
+    signalDiamondRingMesh.count = drn;
+    for (let i = 0; i < drn; i++) {
+      const dr = diamondRings[i]!;
+      const isEndpoint = hasHover && dr.seatKey !== undefined && (dr.seatKey === hoverTo || dr.seatKey === hoverFrom);
+      const seatInFocus = !hasFocusSeats || (dr.seatKey !== undefined && focusSeats!.has(dr.seatKey));
+      const rScale = isEndpoint ? dr.scale * 1.24 : hasHover || !seatInFocus ? dr.scale * 0.88 : dr.scale;
+      _pos.set(dr.x, roadElevationAt(dr.x, dr.z) + 0.19 + Math.min(24, i) * 0.015, dr.z);
+      _quat.identity();
+      _scale.set(rScale, 1, rScale);
+      _mat4.compose(_pos, _quat, _scale);
+      signalDiamondRingMesh.setMatrixAt(i, _mat4);
+      _col.setHex(dr.colorHex);
+      if (isEndpoint) _col.lerp(_hlWhite, 0.22);
+      else if (hasHover || !seatInFocus) _col.lerp(_dimSlate, dimMix);
+      signalDiamondRingMesh.setColorAt(i, _col);
+    }
+    signalDiamondRingMesh.instanceMatrix.needsUpdate = true;
+    if (signalDiamondRingMesh.instanceColor) signalDiamondRingMesh.instanceColor.needsUpdate = true;
+
+    syncMarketPingMarkers();
+
+    const berthBollards = cachedOverlayBerthBollards;
+    const bbn = Math.min(MAX_SIGNAL_MARKERS, berthBollards.length);
+    signalBerthBollardMesh.count = bbn;
+    for (let i = 0; i < bbn; i++) {
+      const bb = berthBollards[i]!;
+      const seatInFocus = !hasFocusSeats || (bb.seatKey !== undefined && focusSeats!.has(bb.seatKey));
+      const bScale = bb.scale * (seatInFocus ? 1.0 : 0.82);
+      _pos.set(bb.x, roadElevationAt(bb.x, bb.z) + 0.18, bb.z);
+      _quat.identity();
+      _scale.set(bScale, bScale, bScale);
+      _mat4.compose(_pos, _quat, _scale);
+      signalBerthBollardMesh.setMatrixAt(i, _mat4);
+      _col.setHex(bb.colorHex);
+      if (!seatInFocus) _col.lerp(_dimSlate, dimMix);
+      signalBerthBollardMesh.setColorAt(i, _col);
+    }
+    signalBerthBollardMesh.instanceMatrix.needsUpdate = true;
+    if (signalBerthBollardMesh.instanceColor) signalBerthBollardMesh.instanceColor.needsUpdate = true;
+    syncOverlayMeshVisibility();
   }
 
   function commitOverlayBuffers(
@@ -5051,6 +6538,10 @@ export function createCityMotion(
     beacons: BeaconPinSpec[] = [],
     sourceDiscs: SourceDiscSpec[] = [],
     selfDiamonds: SelfDiamondSpec[] = [],
+    diamondRings: RingSpec[] = [],
+    squareMarkers: RingSpec[] = [],
+    berthBollards: RingSpec[] = [],
+    orderRings: RingSpec[] = [],
   ) {
     cachedOverlaySegs = segs;
     cachedOverlayArrows = arrows;
@@ -5058,6 +6549,10 @@ export function createCityMotion(
     cachedOverlayBeacons = beacons;
     cachedOverlaySourceDiscs = sourceDiscs;
     cachedOverlaySelfDiamonds = selfDiamonds;
+    cachedOverlayDiamondRings = diamondRings;
+    cachedOverlaySquareMarkers = squareMarkers;
+    cachedOverlayBerthBollards = berthBollards;
+    cachedOverlayOrderRings = orderRings;
     // Drop stale hovered corridor if the active day/view/filter no longer contains it
     if (hoveredOverlayArcId !== null && !findHoveredArcInfo()) {
       hoveredOverlayArcId = null;
@@ -5087,11 +6582,116 @@ export function createCityMotion(
     if (ownerNodeIdx === undefined) return;
     const ownerNode = graph.nodes[ownerNodeIdx]!;
     const ownerName = resolveSeatLabel(cachedFrame, policy.seat);
-    sourceDiscs.push({ x: ownerNode.x, z: ownerNode.z, scale: 1.25, colorHex: 0x0ea5e9, seatKey: policy.seat });
-    beacons.push({ x: ownerNode.x, z: ownerNode.z, height: 9.5, radius: 1.0, colorHex: 0x0ea5e9, seatKey: policy.seat });
+    // In Sprint 3 Policy Lens, the 3D ME Floor Clock-Dial IS the owner focal instrument —
+    // NEVER erect a legacy vertical blue/green beacon pillar over the dial!
+
+    // Evidence-gated honesty (Sprint 3 Opus + Astra R2 ruling):
+    //   - NEVER infer executed actions from `policy.firedToday > 0` or `act.executedToday`!
+    //   - Light policy-driven trade/signal conduits ONLY from verified `ConfirmedEffect`s
+    //     joined through `cause_eid` -> `CartLedgerLeg.causeEid`.
+    //   - Confirmed goods ride their REAL ground channel (`tradePipelines`).
+    const confirmedEffects = collectConfirmedPolicyEffects(policy);
+    const confirmedGoods = cachedFrame
+      ? collectConfirmedPolicyEffectTrips(policy, cachedFrame.carts)
+      : { confirmedTrips: [] as CartTrip[], confirmedCauseEids: new Set<string>(), confirmedLegIds: new Set<string>() };
+
+    const confirmedSignalTargets = new Set<string>();
+    const confirmedActionTargets = new Set<string>();
+    const confirmedBuildRoles = new Set<string>();
+    for (let i = 0; i < confirmedEffects.length; i++) {
+      const eff = confirmedEffects[i]!;
+      if (eff.kind === "signal" || eff.kind === "pulse" || eff.kind === "flag" || eff.kind === "tell" || eff.kind === "broadcast") {
+        if (eff.toSeat) confirmedSignalTargets.add(eff.toSeat);
+      } else if (eff.kind === "build" || eff.kind === "upgrade" || eff.kind === "demolish") {
+        if (eff.targetRole) confirmedBuildRoles.add(eff.targetRole);
+      } else if (eff.toSeat) {
+        confirmedActionTargets.add(eff.toSeat);
+      }
+    }
+    for (let i = 0; i < confirmedGoods.confirmedTrips.length; i++) {
+      confirmedActionTargets.add(confirmedGoods.confirmedTrips[i]!.toSeat);
+    }
 
     let externalLegs = 0;
 
+    // 1. Confirmed economic effects ride their REAL ground channel (`tradePipelines`)!
+    //    Scene C (`openeridu-ziggurat-metro-01` D68): S04 wine policy lights ONLY `e470` (4 wine S04->S08)
+    //    and leaves independent Harbor sale `e471` completely unlit!
+    if (confirmedGoods.confirmedTrips.length > 0 && cachedFrame) {
+      const policyTradeInputs: TradePipelineInput[] = [];
+      const policyTradeMeta = new Map<string, Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex">>();
+      for (let i = 0; i < confirmedGoods.confirmedTrips.length; i++) {
+        const trip = confirmedGoods.confirmedTrips[i]!;
+        const col = commodityHexFor(trip.good, 0xf59e0b);
+        const pipeId = `policy-confirmed|${policy.seat}|${policy.id}|${trip.fromSeat}|${trip.toSeat}|${trip.good}|${i}`;
+        const causeEids = (trip.legs ?? [])
+          .map((l) => l.causeEid ?? l.eventId)
+          .filter((x): x is string => Boolean(x));
+        policyTradeInputs.push({
+          id: pipeId,
+          fromSeat: trip.fromSeat,
+          toSeat: trip.toSeat,
+          good: trip.good,
+          colorHex: col,
+          qty: trip.qty,
+          prominence: "primary",
+          policyRefs: [{ seat: policy.seat, policyId: policy.id, name: policy.name }],
+          policyOwnerSeat: policy.seat,
+          toKind: classifyTradeDestination(trip.toSeat, trip.toKind),
+          causeEids,
+        });
+        policyTradeMeta.set(pipeId, {
+          id: pipeId,
+          kind: "trade",
+          fromSeat: trip.fromSeat,
+          toSeat: trip.toSeat,
+          fromName: resolveSeatLabel(cachedFrame, trip.fromSeat),
+          toName: resolveSeatLabel(cachedFrame, trip.toSeat),
+          good: trip.good,
+          volume: trip.qty,
+          policyDriven: true,
+          policyVolume: trip.qty,
+          handVolume: 0,
+          count: trip.eventCount ?? 1,
+          summary: `${formatCompactCorridorValue(trip.qty)} ${titleCaseToken(trip.good)} · Confirmed`,
+        });
+        const dstPt = seatWorldCenter(graph, trip.toSeat);
+        if (dstPt) {
+          rings.push({
+            x: dstPt.x,
+            z: dstPt.z,
+            scale: trip.toSeat === "castle" ? 1.7 : 1.4,
+            colorHex: col,
+            seatKey: trip.toSeat,
+          });
+        }
+        externalLegs++;
+      }
+      const computedPipes = tradePipelines.rebuild(graph, policyTradeInputs, roadElevationAt);
+      tradePipelines.setFocusFilter?.(null);
+      tradePipelines.setOverviewDeclutter?.(declutterAltitude(currentAltitude));
+      for (let i = 0; i < computedPipes.length; i++) {
+        const pipe = computedPipes[i]!;
+        const meta = policyTradeMeta.get(pipe.id);
+        if (!meta) continue;
+        pickableArcs.push({
+          kind: "pipeline",
+          info: {
+            ...meta,
+            colorHex: pipe.colorHex,
+            worldAnchor: pipe.pickGeometry.worldAnchor,
+          },
+          points: pipe.pickGeometry.points,
+          hitRadius: pipe.pickGeometry.hitRadius,
+          boundCenterX: pipe.pickGeometry.boundCenterX,
+          boundCenterY: pipe.pickGeometry.boundCenterY,
+          boundCenterZ: pipe.pickGeometry.boundCenterZ,
+          boundRadiusSq: pipe.pickGeometry.boundRadiusSq,
+        });
+      }
+    }
+
+    // 2. Inward read signals
     const seenIn = new Set<string>();
     for (const sig of policy.inwardSignals) {
       if (sig.ownerSeat === policy.seat || seenIn.has(sig.ownerSeat)) continue;
@@ -5122,14 +6722,21 @@ export function createCityMotion(
       }
     }
 
+    // 3. Outward broadcasts / signals: solid active ONLY when backed by ConfirmedEffect;
+    //    unconfirmed static intent renders as muted hollow/dotted armed wire (ZERO recipient cap).
     const seenOut = new Set<string>();
     for (const b of policy.outwardBroadcasts) {
-      for (const target of b.targetSeats.slice(0, 10)) {
+      for (const target of b.targetSeats) {
         if (target === policy.seat || seenOut.has(target)) continue;
         seenOut.add(target);
         const dstPt = seatWorldCenter(graph, target);
         if (dstPt) {
-          addParabolicArcToOverlay(ownerNode, dstPt, 0x10b981, 0.72, false, segs, arrows, 1.35, {
+          const isConfirmed = confirmedSignalTargets.has(target);
+          const col = isConfirmed ? 0x10b981 : 0x94a3b8;
+          addParabolicArcToOverlay(ownerNode, dstPt, col, isConfirmed ? 0.72 : 0.34, !isConfirmed, segs, arrows, isConfirmed ? 1.35 : 0.9, {
+            cadence: isConfirmed ? "stepped" : "dotted",
+            secondary: !isConfirmed,
+            skipAnimatedPackets: !isConfirmed,
             corridorMeta: {
               id: `policies|${policy.seat}|${target}|broadcast`,
               kind: "policies",
@@ -5139,103 +6746,128 @@ export function createCityMotion(
               toName: resolveSeatLabel(cachedFrame, target),
               channel: "import",
               volume: 1,
-              policyDriven: true,
+              policyDriven: isConfirmed,
               count: 1,
-              summary: "Policy Broadcast",
+              summary: isConfirmed ? "Policy Signal · Confirmed" : "Policy Signal · Armed",
             },
           });
-          rings.push({ x: dstPt.x, z: dstPt.z, scale: 1.3, colorHex: 0x10b981, seatKey: target });
+          if (isConfirmed) {
+            rings.push({ x: dstPt.x, z: dstPt.z, scale: 1.3, colorHex: 0x10b981, seatKey: target });
+          }
           externalLegs++;
         }
       }
     }
 
-    const seenAct = new Set<string>();
+    // 4. Local building-role highlights ONLY (economic transfer verbs ride ground `tradePipelines`
+    //    strictly from `ConfirmedEffect`s — ZERO legacy high-altitude slate-blue action pillars!).
     let localRoleRings = 0;
     for (const act of policy.actions) {
-      if (act.targetSeat && act.targetSeat !== policy.seat && !seenAct.has(act.targetSeat)) {
-        seenAct.add(act.targetSeat);
-        const dstPt = seatWorldCenter(graph, act.targetSeat);
-        if (dstPt) {
-          addParabolicArcToOverlay(ownerNode, dstPt, 0xf59e0b, 0.78, false, segs, arrows, 1.4, {
-            corridorMeta: {
-              id: `policies|${policy.seat}|${act.targetSeat}|action`,
-              kind: "policies",
-              fromSeat: policy.seat,
-              toSeat: act.targetSeat,
-              fromName: ownerName,
-              toName: resolveSeatLabel(cachedFrame, act.targetSeat),
-              channel: "action",
-              volume: Math.max(1, policy.firedToday),
-              policyDriven: policy.firedToday > 0,
-              count: 1,
-              summary: policy.firedToday > 0 ? `Policy Action · Fired ${policy.firedToday}×` : "Policy Action · Armed",
-            },
-          });
-          rings.push({ x: dstPt.x, z: dstPt.z, scale: act.targetSeat === "castle" ? 1.7 : 1.35, colorHex: 0xf59e0b, seatKey: act.targetSeat });
-          externalLegs++;
-        }
-      }
       if (act.targetRole) {
         const slot = ROLE_SLOTS[act.targetRole]?.[0];
         if (slot) {
+          const isConfirmedBuild = confirmedBuildRoles.has(act.targetRole);
+          const roleCol = isConfirmedBuild ? 0xf59e0b : 0x94a3b8;
           const wp = townLocalToWorld(ownerNode, slot.lx, slot.lz);
-          rings.push({ x: wp.x, z: wp.z, scale: 1.2, colorHex: 0xf59e0b });
-          addPolylineToOverlay(
-            [{ x: ownerNode.x, z: ownerNode.z }, { x: wp.x, z: wp.z }],
-            0xf59e0b, 0.65, 0.16, segs, arrows, 1.15,
-          );
+          rings.push({ x: wp.x, z: wp.z, scale: isConfirmedBuild ? 1.25 : 0.95, colorHex: roleCol });
+          if (isConfirmedBuild) {
+            addPolylineToOverlay(
+              [{ x: ownerNode.x, z: ownerNode.z }, { x: wp.x, z: wp.z }],
+              roleCol,
+              0.52,
+              0.16,
+              segs,
+              arrows,
+              1.05,
+            );
+          }
           localRoleRings++;
         }
       }
     }
-
-    if (externalLegs === 0 && localRoleRings === 0) {
-      rings.push({ x: ownerNode.x, z: ownerNode.z, scale: 1.85, colorHex: 0xf59e0b });
-      const spokeTargets: readonly [number, number][] = [
-        [0, -18.0],
-        [20.0, 0.0],
-        [-20.0, 0.0],
-        [0, 18.0],
-      ];
-      for (const [lx, lz] of spokeTargets) {
-        const wp = townLocalToWorld(ownerNode, lx, lz);
-        addPolylineToOverlay(
-          [{ x: ownerNode.x, z: ownerNode.z }, { x: wp.x, z: wp.z }],
-          0xf59e0b, 0.56, 0.16, segs, arrows, 1.1,
-        );
-      }
-    }
+    void confirmedActionTargets;
+    void externalLegs;
+    void localRoleRings;
   }
 
   let lastSignalsEdgesTotal = 0;
   let lastSignalsEdgesDrawn = 0;
+  let stageFlowConfig: StageFlowConfig = { ...DEFAULT_STAGE_FLOW_CONFIG };
+  let stageFlowOpacities: StageFlowOpacities = stageFlowOpacitiesFromConfig(stageFlowConfig);
+
+  function applyStageFlowUniformOpacities(): void {
+    const tradeOp = Math.max(
+      stageFlowOpacities.agentTrade,
+      stageFlowOpacities.castleDeliveries,
+      stageFlowOpacities.harborSales,
+    );
+    const sigOp = stageFlowOpacities.signals;
+    if (conduitView === "agents") {
+      tradePipelines.setFlowOpacity?.(tradeOp);
+      if (tradeOp <= 0.004 && !pulseOverlayOwned) {
+        tradePipelines.group.visible = false;
+      }
+      vectorSegMat.opacity = 0.84 * sigOp;
+      vectorArrowMat.opacity = 0.96 * sigOp;
+      const showSigMeshes = sigOp > 0.004;
+      segMesh.visible = showSigMeshes && segMesh.count > 0;
+      arrowMesh.visible = showSigMeshes && arrowMesh.count > 0;
+      coverageMesh.visible = showSigMeshes && coverageMesh.count > 0;
+      brokenMesh.visible = showSigMeshes && brokenMesh.count > 0;
+      zoneRingMesh.visible = showSigMeshes && zoneRingMesh.count > 0;
+      sourceDiscMesh.visible = showSigMeshes && sourceDiscMesh.count > 0;
+      beaconPinMesh.visible = showSigMeshes && beaconPinMesh.count > 0;
+      selfObeliskMesh.visible = showSigMeshes && selfObeliskMesh.count > 0;
+      selfCollarRingMesh.visible = showSigMeshes && selfCollarRingMesh.count > 0;
+      signalDiamondRingMesh.visible = showSigMeshes && signalDiamondRingMesh.count > 0;
+      signalSquareMarkerMesh.visible = showSigMeshes && signalSquareMarkerMesh.count > 0;
+      signalBerthBollardMesh.visible = showSigMeshes && signalBerthBollardMesh.count > 0;
+      signalSquarePacketMesh.visible = showSigMeshes && signalSquarePacketMesh.count > 0;
+    } else {
+      // Trade is about these corridors, so each good keeps its full color on its road.
+      tradePipelines.setFlowOpacity?.(1);
+      vectorSegMat.opacity = 0.84;
+      vectorArrowMat.opacity = 0.96;
+    }
+  }
 
   function updateOverlay(state: ObservatoryState, viewOverride?: InfoView) {
+    lastOverlayState = state;
     const cartSelChanged = selectedCartId !== state.selectedCartId;
     selectedCartId = state.selectedCartId;
-    if (cartSelChanged && cachedFrame) {
-      syncCartMeshes();
-      syncGiftRiderMeshes();
-    }
     if (!cachedGraph || !cachedFrame) return;
     lastSignalsEdgesTotal = cachedFrame.signalEdges.length;
     lastSignalsEdgesDrawn = 0;
     overlayRouteCounter = 0;
 
     const view = viewOverride ?? state.view;
-    if (conduitView !== view) {
+    const viewChanged = conduitView !== view;
+    if (viewChanged) {
       conduitView = view;
       syncMachineConduits(false);
+      applyRoadAppearanceAndLodVisibility();
     }
+    if (viewChanged || cartSelChanged) {
+      syncCartMeshes();
+      syncGiftRiderMeshes();
+      syncContactShadows();
+    }
+    // Only the rendered strip narrows. Pipeline pick geometry keeps its full road tolerance. From a wide overview the
+    // corridors of Trade widen by 15%, so the color of every good still reads across a whole city of twenty agents.
+    tradePipelines.setWidthScale?.(view === "trade" ? 0.8 * (tradeOverview ? TRADE_OVERVIEW_WIDTH : 1) : activeRenderTier === "cinema_4k" ? 2 : 1);
     const segs: OverlaySegment[] = [];
     const arrows: OverlayArrow[] = [];
     animatedArrowTracks.length = 0;
     pickableArcs.length = 0;
+    tradePipelines.clear();
     const rings: RingSpec[] = [];
     const beacons: BeaconPinSpec[] = [];
     const sourceDiscs: SourceDiscSpec[] = [];
     const selfDiamonds: SelfDiamondSpec[] = [];
+    const diamondRings: RingSpec[] = [];
+    const squareMarkers: RingSpec[] = [];
+    const berthBollards: RingSpec[] = [];
+    const orderRings: RingSpec[] = [];
 
     // Distinct semantic endpoint markers (NO identical rainbow donuts!):
     //   - Source (`FROM`): SOLID glowing filled disc + solid vertical emitter pin!
@@ -5266,14 +6898,25 @@ export function createCityMotion(
       rings.push({ x: pt.x, z: pt.z, scale: base + idx * 0.34, colorHex, seatKey });
     };
 
+    // In Agent Stage & Policy Lens, agents already carry crisp house contact discs + ME Clock-Dials:
+    // tone down the district selection rectangle to subtle porcelain `#D5DCE0` (zero cyan saturation residue!).
+    const isStagePorcelainView = view === "agents" || view === "policies";
+    if (isStagePorcelainView) {
+      selectedHexMat.color.setHex(0xd5dce0);
+      selectedHexMat.opacity = 0.42;
+    } else {
+      selectedHexMat.color.setHex(0x38bdf8);
+      selectedHexMat.opacity = 0.74;
+    }
+
     if (state.selectedSeat) {
       const idx = cachedGraph.byId.get(state.selectedSeat);
       if (idx !== undefined) {
         const n = cachedGraph.nodes[idx]!;
         selectedHexOutline.position.set(n.x, 0.14, n.z);
         selectedHexOutline.rotation.set(0, n.rotY, 0);
-        selectedHexDesiredVisible = true;
-        selectedHexOutline.visible = !hudHidden;
+        selectedHexDesiredVisible = !isStagePorcelainView;
+        selectedHexOutline.visible = selectedHexDesiredVisible && !hudHidden;
       } else {
         selectedHexDesiredVisible = false;
         selectedHexOutline.visible = false;
@@ -5312,7 +6955,7 @@ export function createCityMotion(
         }
       }
       if (routePath && routePath.length >= 2) {
-        addPolylineToOverlay(routePath, routeColor, 0.96, 0.16, segs, arrows, 1.45, true);
+        addPolylineToOverlay(routePath, routeColor, 0.58, 0.12, segs, arrows, 1.0, true);
         const start = routePath[0]!;
         const end = routePath[routePath.length - 1]!;
         sourceDiscs.push({ x: start.x, z: start.z, scale: 1.25, colorHex: routeColor });
@@ -5323,9 +6966,26 @@ export function createCityMotion(
       return;
     }
 
-    if (view === "trade") {
+    const layers=view==="custom" ? state.layers??defaults : null;
+    syncInkOverlay(state, view);
+    if (state.stageFlows) {
+      stageFlowConfig = {
+        mask: state.stageFlows.mask,
+        harborSales: Boolean(state.stageFlows.harborSales),
+        showAllRoutes: Boolean(state.stageFlows.showAllRoutes),
+      };
+      stageFlowOpacities = stageFlowOpacitiesFromConfig(stageFlowConfig);
+    }
+    const stageTradeActive =
+      view === "agents" &&
+      ((stageFlowConfig.mask & (StageFlowFlag.AGENT_TRADE | StageFlowFlag.CASTLE_DELIVERIES)) !== 0 ||
+        stageFlowConfig.harborSales);
+
+    if (view === "trade" || layers?.trade || stageTradeActive) {
       const cf = state.cartFilter ?? "all";
       const matchesFilter = (trip: CartTrip): boolean => {
+        if (view === "agents" && !matchesStageTradeFlow(trip, stageFlowConfig)) return false;
+        if (state.tradeGood && trip.good !== state.tradeGood) return false;
         if (cf === "policy" && trip.by !== "policy") return false;
         if (cf === "hand" && trip.by !== "hand") return false;
         return true;
@@ -5342,6 +7002,9 @@ export function createCityMotion(
         handQty: number;
         tripCount: number;
         path: readonly Point2D[];
+        policyRefs: TradePipelinePolicyRef[];
+        policyRefKeys: Set<string>;
+        policyOwnerSeat?: string;
       }
       const bundleMap = new Map<string, BundledTrade>();
       const pushTrip = (trip: CartTrip, path: readonly Point2D[]) => {
@@ -5350,13 +7013,28 @@ export function createCityMotion(
         const key = `${trip.fromSeat}|${trip.toSeat}|${trip.good}`;
         const prev = bundleMap.get(key);
         const isPol = trip.by === "policy";
+        const ownerSeat = trip.policySeat || (isPol ? trip.fromSeat : undefined);
+        const refPolicyId = trip.policyId || trip.policyName;
+        const addRef = (target: BundledTrade) => {
+          if (!isPol || !ownerSeat || !refPolicyId) return;
+          const rk = `${ownerSeat}|${refPolicyId}`;
+          if (target.policyRefKeys.has(rk)) return;
+          target.policyRefKeys.add(rk);
+          target.policyRefs.push({
+            seat: ownerSeat,
+            policyId: trip.policyId || refPolicyId,
+            name: trip.policyName || trip.policyId,
+          });
+          if (!target.policyOwnerSeat) target.policyOwnerSeat = ownerSeat;
+        };
         if (prev) {
           prev.qty += trip.qty;
           if (isPol) prev.policyQty += trip.qty;
           else prev.handQty += trip.qty;
           prev.tripCount++;
+          addRef(prev);
         } else {
-          bundleMap.set(key, {
+          const entry: BundledTrade = {
             fromSeat: trip.fromSeat,
             toSeat: trip.toSeat,
             good: trip.good,
@@ -5366,11 +7044,24 @@ export function createCityMotion(
             handQty: isPol ? 0 : trip.qty,
             tripCount: 1,
             path,
-          });
+            policyRefs: [],
+            policyRefKeys: new Set<string>(),
+            policyOwnerSeat: ownerSeat,
+          };
+          addRef(entry);
+          bundleMap.set(key, entry);
         }
       };
-      for (let i = 0; i < activeCarts.length; i++) pushTrip(activeCarts[i]!.trip, activeCarts[i]!.path);
-      for (let i = 0; i < activeGiftRiders.length; i++) pushTrip(activeGiftRiders[i]!.trip, activeGiftRiders[i]!.path);
+      // Actor pools are capped and can contain earlier-day traffic finishing
+      // a journey. Reconcile against today's recorded legs before bundling.
+      const byTrip = new Map<string,readonly Point2D[]>();
+      for (const actor of activeCarts) byTrip.set(actor.trip.id,actor.path);
+      for (const actor of activeGiftRiders) byTrip.set(actor.trip.id,actor.path);
+      for (const trip of cachedFrame.carts) {
+        if (!matchesFilter(trip)) continue;
+        const path = byTrip.get(trip.id) ?? findSeatRoadPath(cachedGraph, trip.fromSeat, trip.toSeat, RAIL_LANE_CENTER);
+        pushTrip(trip,path);
+      }
 
       const bundled = [...bundleMap.values()].sort((a, b) => b.qty - a.qty);
       const makeTradeCorridorMeta = (tr: BundledTrade): Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex"> => {
@@ -5400,453 +7091,103 @@ export function createCityMotion(
         };
       };
 
+      const tradeInputs: TradePipelineInput[] = [];
+      const tradeMetaById = new Map<string, Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex">>();
+
       if (state.selectedSeat) {
-        // Focused Selected-Agent Trade Mode: fade unrelated city routes to subtle 12% muted slate; elevate selected agent's outgoing SOLID & incoming DASHED arcs!
+        // Focused Selected-Agent Trade Mode: broad road-hugging pipelines for the selected seat,
+        // with subtle muted context pipelines underneath for unrelated city routes (omitted in streets mode).
         let bgCount = 0;
         for (const tr of bundled) {
           const isOutgoing = tr.fromSeat === state.selectedSeat;
           const isIncoming = tr.toSeat === state.selectedSeat;
+          const meta = makeTradeCorridorMeta(tr);
           if (!isOutgoing && !isIncoming) {
-            if (bgCount < 18) {
-              addPolylineToOverlay(tr.path, 0xcbd5e1, 0.28, 0.12, segs, arrows, 0.8, false);
+            if (state.tradePathMode !== "streets" && bgCount < 14) {
+              tradeInputs.push({
+                id: meta.id,
+                fromSeat: tr.fromSeat,
+                toSeat: tr.toSeat,
+                good: tr.good,
+                colorHex: 0x94a3b8,
+                qty: tr.qty,
+                prominence: "background",
+              });
               bgCount++;
             }
             continue;
           }
-          const fromPt = seatWorldCenter(cachedGraph, tr.fromSeat);
-          const toPt = seatWorldCenter(cachedGraph, tr.toSeat);
-          if (fromPt && toPt) {
-            addParabolicArcToOverlay(fromPt, toPt, tr.colorHex, 0.72, isIncoming, segs, arrows, 1.35, {
-              corridorMeta: makeTradeCorridorMeta(tr),
-            });
-            pushSourceMarker(tr.fromSeat, fromPt, tr.colorHex, 7.2);
-            pushDestMarker(tr.toSeat, toPt, tr.colorHex);
-          }
+          tradeInputs.push({
+            id: meta.id,
+            fromSeat: tr.fromSeat,
+            toSeat: tr.toSeat,
+            good: tr.good,
+            colorHex: tr.colorHex,
+            qty: tr.qty,
+            prominence: "primary",
+            policyRefs: tr.policyRefs.length > 0 ? tr.policyRefs : undefined,
+            policyOwnerSeat: tr.policyOwnerSeat,
+          });
+          tradeMetaById.set(meta.id, meta);
         }
       } else {
-        // NP-1 + C2-NP-1: Overview Bundled Trade Corridors — promote top 14 highest-volume arteries into rooftop-clearing
-        // tapered translucent parabolic arcs with 3D-pitched chevrons & hover picking while keeping secondary corridors (15..28) as subtle road filaments!
-        const topRoutes = bundled.slice(0, 28);
-        const primaryCount = Math.min(14, topRoutes.length);
-        const primaryPairSet = new Set<string>();
-        for (let i = 0; i < primaryCount; i++) {
-          const tr = topRoutes[i]!;
-          primaryPairSet.add(`${tr.fromSeat}|${tr.toSeat}`);
-        }
-        const pairMultiIdx = new Map<string, number>();
+        // Cities: Skylines Road-Hugging Broad Trade Pipelines with parallel lane bundling,
+        // micro-layered crossings, obsidian border casings, destination arrowheads & animated chevrons.
+        const maxRoutes = state.tradePathMode === "streets" ? 48 : 28;
+        const topRoutes = bundled.slice(0, maxRoutes);
         for (let i = 0; i < topRoutes.length; i++) {
           const tr = topRoutes[i]!;
-          const fromPt = seatWorldCenter(cachedGraph, tr.fromSeat);
-          const toPt = seatWorldCenter(cachedGraph, tr.toSeat);
-          if (i < primaryCount && fromPt && toPt) {
-            const logVol = Math.log10(Math.max(1, tr.qty));
-            const w = 0.52 + Math.min(0.46, logVol * 0.16);
-            const arrowScale = 1.12 + Math.min(0.32, logVol * 0.10);
-            const hasReciprocal = primaryPairSet.has(`${tr.toSeat}|${tr.fromSeat}`);
-            const dirKey = `${tr.fromSeat}|${tr.toSeat}`;
-            const multiSlot = pairMultiIdx.get(dirKey) ?? 0;
-            pairMultiIdx.set(dirKey, multiSlot + 1);
-            const span = Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z);
-            const baseBend = hasReciprocal ? Math.min(5.2, span * 0.075) : 0;
-            const lateralBend = baseBend + (multiSlot > 0 ? (multiSlot % 2 === 1 ? 1 : -1) * Math.min(3.8, 2.2 * multiSlot) : 0);
-            addParabolicArcToOverlay(fromPt, toPt, tr.colorHex, w, false, segs, arrows, arrowScale, {
-              baseY: 2.6,
-              minApex: 13.5,
-              maxApex: 30.0,
-              arrowCount: tr.qty >= 20 ? 3 : 2,
-              lateralBend,
-              corridorMeta: makeTradeCorridorMeta(tr),
-            });
-            pushSourceMarker(tr.fromSeat, fromPt, tr.colorHex, 6.8);
-            pushDestMarker(tr.toSeat, toPt, tr.colorHex);
-          } else {
-            // Secondary corridors (15..28): subtle low-profile road filaments without competing arrows
-            addPolylineToOverlay(tr.path, tr.colorHex, 0.34, 0.15, segs, arrows, 0.9, false);
-          }
-        }
-      }
-    } else if (view === "policies") {
-      // Render live inter-agent Policy interaction corridors (cross-agent policy actions + signal/import reads) with slowly flowing arrows!
-      interface BundledPolicyEdge {
-        fromSeat: string;
-        toSeat: string;
-        colorHex: number;
-        weight: number;
-        actionCount: number;
-        firedCount: number;
-        signalCount: number;
-        broken: boolean;
-        channel: string;
-      }
-      const polBundles = new Map<string, BundledPolicyEdge>();
-      const pushPolEdge = (
-        fromSeat: string,
-        toSeat: string,
-        colorHex: number,
-        weight: number,
-        kind: "action" | "import" | "signal",
-        fired: boolean,
-        broken: boolean,
-      ) => {
-        if (!fromSeat || !toSeat || fromSeat === toSeat) return;
-        const k = `${fromSeat}|${toSeat}`;
-        const prev = polBundles.get(k);
-        if (prev) {
-          prev.weight += weight;
-          if (kind === "action") prev.actionCount++;
-          else prev.signalCount++;
-          if (fired) prev.firedCount++;
-          if (broken) prev.broken = true;
-          if (kind === "action" && prev.channel !== "action") prev.channel = "action";
-        } else {
-          polBundles.set(k, {
-            fromSeat,
-            toSeat,
-            colorHex,
-            weight,
-            actionCount: kind === "action" ? 1 : 0,
-            firedCount: fired ? 1 : 0,
-            signalCount: kind === "action" ? 0 : 1,
-            broken,
-            channel: kind,
+          const meta = makeTradeCorridorMeta(tr);
+          tradeInputs.push({
+            id: meta.id,
+            fromSeat: tr.fromSeat,
+            toSeat: tr.toSeat,
+            good: tr.good,
+            colorHex: tr.colorHex,
+            qty: tr.qty,
+            prominence: "primary",
+            policyRefs: tr.policyRefs.length > 0 ? tr.policyRefs : undefined,
+            policyOwnerSeat: tr.policyOwnerSeat,
           });
-        }
-      };
-      for (const a of cachedFrame.agents) {
-        for (const p of a.policies) {
-          for (const act of p.actions) {
-            if (act.targetSeat && act.targetSeat !== a.seat) {
-              const fired = Boolean(act.executedToday || p.firedToday > 0);
-              pushPolEdge(a.seat, act.targetSeat, fired ? 0xf97316 : 0x38bdf8, fired ? 2 : 1, "action", fired, false);
-            }
-          }
+          tradeMetaById.set(meta.id, meta);
         }
       }
-      for (const e of cachedFrame.signalEdges) {
-        const col = e.broken ? 0xef4444 : e.kind === "import" ? 0x10b981 : 0x0ea5e9;
-        pushPolEdge(
-          e.fromSeat,
-          e.toSeat,
-          col,
-          e.count ?? 1,
-          e.kind === "import" ? "import" : "signal",
-          Boolean(e.activeToday),
-          Boolean(e.broken),
-        );
-      }
-      const ranked = [...polBundles.values()].sort((a, b) => b.weight - a.weight);
-      const makePolicyCorridorMeta = (edge: BundledPolicyEdge): Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex"> => {
-        const totalLinks = Math.max(1, edge.actionCount + edge.signalCount);
-        const statusTag = edge.broken
-          ? "Broken Link"
-          : edge.firedCount > 0
-            ? "Fired today"
-            : "Armed";
-        const kindLabel =
-          edge.actionCount > 0
-            ? `${edge.actionCount} ${edge.actionCount === 1 ? "Policy" : "Policies"}`
-            : edge.channel === "import"
-              ? `${totalLinks} ${totalLinks === 1 ? "Import" : "Imports"}`
-              : `${totalLinks} ${totalLinks === 1 ? "Signal Link" : "Signal Links"}`;
-        return {
-          id: `policies|${edge.fromSeat}|${edge.toSeat}|${edge.channel}`,
-          kind: "policies",
-          fromSeat: edge.fromSeat,
-          toSeat: edge.toSeat,
-          fromName: resolveSeatLabel(cachedFrame, edge.fromSeat),
-          toName: resolveSeatLabel(cachedFrame, edge.toSeat),
-          channel: edge.channel,
-          volume: edge.weight,
-          policyDriven: edge.firedCount > 0 || edge.actionCount > 0,
-          broken: edge.broken,
-          count: totalLinks,
-          summary: `${kindLabel} · ${statusTag}`,
-        };
-      };
 
-      if (state.selectedSeat) {
-        for (const edge of ranked) {
-          const isOut = edge.fromSeat === state.selectedSeat;
-          const isIn = edge.toSeat === state.selectedSeat;
-          if (!isOut && !isIn) continue;
-          const fromPt = seatWorldCenter(cachedGraph, edge.fromSeat);
-          const toPt = seatWorldCenter(cachedGraph, edge.toSeat);
-          if (fromPt && toPt) {
-            addParabolicArcToOverlay(fromPt, toPt, edge.colorHex, 0.72, isIn, segs, arrows, 1.35, {
-              corridorMeta: makePolicyCorridorMeta(edge),
-            });
-            pushSourceMarker(edge.fromSeat, fromPt, 0x10b981, 7.2);
-            pushDestMarker(edge.toSeat, toPt, 0xf97316);
-          }
-        }
-      } else {
-        // NP-1 + C2-NP-1: Top 14 inter-agent policy corridors rise cleanly above rooftops as tapered translucent arcs;
-        // secondary corridors (15..26) stay as subtle low-profile road filaments.
-        const topPols = ranked.slice(0, 26);
-        const primaryPolCount = Math.min(14, topPols.length);
-        const primaryPolPairs = new Set<string>();
-        for (let i = 0; i < primaryPolCount; i++) {
-          const e = topPols[i]!;
-          primaryPolPairs.add(`${e.fromSeat}|${e.toSeat}`);
-        }
-        for (let i = 0; i < topPols.length; i++) {
-          const edge = topPols[i]!;
-          const fromPt = seatWorldCenter(cachedGraph, edge.fromSeat);
-          const toPt = seatWorldCenter(cachedGraph, edge.toSeat);
-          if (i < primaryPolCount && fromPt && toPt) {
-            const logW = Math.log2(edge.weight + 1);
-            const w = 0.50 + Math.min(0.42, logW * 0.14);
-            const hasReciprocal = primaryPolPairs.has(`${edge.toSeat}|${edge.fromSeat}`);
-            const span = Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z);
-            const lateralBend = hasReciprocal ? Math.min(5.0, span * 0.075) : 0;
-            addParabolicArcToOverlay(fromPt, toPt, edge.colorHex, w, false, segs, arrows, 1.18, {
-              baseY: 2.6,
-              minApex: 13.5,
-              maxApex: 30.0,
-              arrowCount: 2,
-              lateralBend,
-              corridorMeta: makePolicyCorridorMeta(edge),
-            });
-            pushSourceMarker(edge.fromSeat, fromPt, 0x10b981, 6.8);
-            pushDestMarker(edge.toSeat, toPt, 0xf97316);
-          } else {
-            const path = findSeatRoadPath(cachedGraph, edge.fromSeat, edge.toSeat, 0.35);
-            addPolylineToOverlay(path, edge.colorHex, 0.32, 0.16, segs, arrows, 0.9, false);
-          }
-        }
-      }
-    } else if (view === "signals") {
-      // 1. Self-Signal HQ Beacons rendered as crisp Faceted Diamond Spires (`selfDiamondMesh`, clearly distinct from cross-agent FROM/TO!)
-      for (let i = 0; i < cachedFrame.agents.length; i++) {
-        const a = cachedFrame.agents[i]!;
-        const node = cachedGraph.nodes[i + 1];
-        if (!node) continue;
-        const hasBroken = a.signals.some((s) => s.broken) || a.policies.some((p) => p.importBroken);
-        if (a.signals.length > 0) {
-          if (coverageMesh.count < MAX_COVERAGE) {
-            _pos.set(node.x, 0.045, node.z);
-            _quat.setFromAxisAngle(_up, node.rotY);
-            _scale.set(1, 1, 1);
-            _mat4.compose(_pos, _quat, _scale);
-            coverageMesh.setMatrixAt(coverageMesh.count, _mat4);
-            coverageMesh.count++;
-          }
-          const activeSelf = a.signals.filter((s) => s.on || s.rose).length || a.signals.length;
-          const spireY = 6.2 + Math.min(6.5, Math.sqrt(activeSelf) * 1.45);
-          selfDiamonds.push({
-            x: node.x,
-            y: spireY,
-            z: node.z,
-            scale: 0.95 + Math.min(0.65, activeSelf * 0.08),
-            colorHex: hasBroken ? 0xef4444 : 0x38bdf8,
-          });
-        }
-        if (hasBroken && brokenMesh.count < MAX_COVERAGE) {
-          _pos.set(node.x, 0, node.z);
-          _quat.identity();
-          _scale.set(1, 1, 1);
-          _mat4.compose(_pos, _quat, _scale);
-          brokenMesh.setMatrixAt(brokenMesh.count, _mat4);
-          brokenMesh.count++;
-        }
-      }
-      coverageMesh.instanceMatrix.needsUpdate = true;
-      brokenMesh.instanceMatrix.needsUpdate = true;
-
-      // 2. ALL 5 Real Sensing Channels filtered by `state.signalFilter` ("all" | "direct" | "market")
-      const sigFilter = state.signalFilter ?? "all";
-      const matchesSigFilter = (kind: string | undefined): boolean => {
-        const k = kind ?? "signal";
-        if (sigFilter === "direct") return k === "signal" || k === "import";
-        if (sigFilter === "market") return k === "market" || k === "order" || k === "trader";
-        return true;
-      };
-      const channelColor = (kind: string | undefined, activeToday: boolean, broken: boolean): number => {
-        if (broken) return 0xef4444;
-        if (kind === "import") return 0x10b981;
-        if (kind === "market") return 0x8b5cf6;
-        if (kind === "order") return 0xf59e0b;
-        if (kind === "trader") return 0x14b8a6;
-        return activeToday ? 0x0ea5e9 : 0x38bdf8;
-      };
-      const channelPriority = (kind: string | undefined, broken: boolean, activeToday: boolean): number => {
-        if (broken) return 100;
-        if (kind === "signal" || !kind) return activeToday ? 90 : 75;
-        if (kind === "import") return 85;
-        if (kind === "order") return 60;
-        if (kind === "trader") return 55;
-        return 40; // market
-      };
-
-      const eligible = cachedFrame.signalEdges.filter((e) => matchesSigFilter(e.kind));
-      lastSignalsEdgesTotal = eligible.length;
-
-      const makeSignalCorridorMeta = (
-        fromSeat: string,
-        toSeat: string,
-        kind: string | undefined,
-        weight: number,
-        activeToday: boolean,
-        broken: boolean,
-      ): Omit<OverlayArcPickInfo, "worldAnchor" | "colorHex"> => {
-        const ch = kind ?? "signal";
-        const chLabel =
-          ch === "import"
-            ? "Library Import"
-            : ch === "market"
-              ? "Market Feed"
-              : ch === "order"
-                ? "Market Order"
-                : ch === "trader"
-                  ? "Trader Feed"
-                  : "Direct Signal";
-        const stateTag = broken ? "Broken" : activeToday ? "Active" : "Passive";
-        return {
-          id: `signals|${fromSeat}|${toSeat}|${ch}`,
-          kind: "signals",
-          fromSeat,
-          toSeat,
-          fromName: resolveSeatLabel(cachedFrame, fromSeat),
-          toName: resolveSeatLabel(cachedFrame, toSeat),
-          channel: ch,
-          volume: weight,
-          policyDriven: activeToday && !broken,
-          broken,
-          count: weight,
-          summary: `${chLabel} · ${stateTag} (${weight})`,
-        };
-      };
-
-      if (state.selectedSeat) {
-        // Focused Selected-Agent Signals Mode:
-        //   - Outgoing (`fromSeat === selectedSeat`): luminous SOLID parabolic arcs -> TO hollow target rings
-        //   - Incoming (`toSeat === selectedSeat`): crisp DASHED parabolic arcs <- FROM solid glowing discs
-        //   - Unrelated city edges: subtle muted background filaments (0 arrowheads!)
-        let bgDrawn = 0;
-        let focusedDrawn = 0;
-        for (let i = 0; i < eligible.length; i++) {
-          const e = eligible[i]!;
-          const isOut = e.fromSeat === state.selectedSeat;
-          const isIn = e.toSeat === state.selectedSeat;
-          if (!isOut && !isIn) {
-            if (bgDrawn < 14) {
-              const path = findSeatRoadPath(cachedGraph, e.fromSeat, e.toSeat, 0);
-              addPolylineToOverlay(path, 0xcbd5e1, 0.24, 0.12, segs, arrows, 0.8, false);
-              bgDrawn++;
-            }
-            continue;
-          }
-          const col = channelColor(e.kind, e.activeToday, e.broken);
-          const fromPt = seatWorldCenter(cachedGraph, e.fromSeat);
-          const toPt = seatWorldCenter(cachedGraph, e.toSeat);
-          if (fromPt && toPt) {
-            const wCount = e.count ?? e.signals.length ?? 1;
-            addParabolicArcToOverlay(fromPt, toPt, col, 0.76, isIn, segs, arrows, 1.38, {
-              corridorMeta: makeSignalCorridorMeta(e.fromSeat, e.toSeat, e.kind, wCount, e.activeToday, e.broken),
-            });
-            pushSourceMarker(e.fromSeat, fromPt, col, 7.6);
-            pushDestMarker(e.toSeat, toPt, col);
-            focusedDrawn++;
-          }
-        }
-        lastSignalsEdgesDrawn = focusedDrawn;
-      } else {
-        // Overview Clean Bundled Corridors (NO 86-ribbon stripe spaghetti! Bundle by `(fromSeat, toSeat, kind)` & cap top 28 highest-signal corridors!)
-        interface BundledSig {
-          fromSeat: string;
-          toSeat: string;
-          kind: string | undefined;
-          activeToday: boolean;
-          broken: boolean;
-          weight: number;
-          priority: number;
-        }
-        const sigBundles = new Map<string, BundledSig>();
-        for (const e of eligible) {
-          const k = `${e.fromSeat}|${e.toSeat}|${e.kind ?? "signal"}`;
-          const prev = sigBundles.get(k);
-          const pri = channelPriority(e.kind, e.broken, e.activeToday);
-          if (prev) {
-            prev.weight += e.count ?? e.signals.length ?? 1;
-            if (e.activeToday) prev.activeToday = true;
-            if (e.broken) prev.broken = true;
-            if (pri > prev.priority) prev.priority = pri;
-          } else {
-            sigBundles.set(k, {
-              fromSeat: e.fromSeat,
-              toSeat: e.toSeat,
-              kind: e.kind,
-              activeToday: e.activeToday,
-              broken: e.broken,
-              weight: e.count ?? e.signals.length ?? 1,
-              priority: pri,
-            });
-          }
-        }
-
-        // Balanced per-channel cap (all direct/import/broken + up to 10 order + 8 trader + 10 market = max ~30 crisp corridors, ZERO spaghetti!)
-        const allBundles = [...sigBundles.values()].sort((a, b) => b.priority - a.priority || b.weight - a.weight);
-        const ranked: BundledSig[] = [];
-        const kindCounts = new Map<string, number>();
-        const kindCaps: Record<string, number> =
-          sigFilter === "all"
-            ? { signal: 12, import: 8, order: 10, trader: 8, market: 10 }
-            : { signal: 28, import: 28, order: 12, trader: 10, market: 12 };
-        for (const b of allBundles) {
-          if (ranked.length >= 30) break;
-          const k = b.kind ?? "signal";
-          const used = kindCounts.get(k) ?? 0;
-          const cap = b.broken ? 12 : (kindCaps[k] ?? 10);
-          if (used >= cap) continue;
-          kindCounts.set(k, used + 1);
-          ranked.push(b);
-        }
-
-        lastSignalsEdgesDrawn = ranked.length;
-        // NP-1 + C2-NP-1: Top 14 highest-priority sensing channels rise as tapered translucent parabolic arcs;
-        // secondary channels (15..30) render as subtle low-profile road filaments.
-        const primarySigCount = Math.min(14, ranked.length);
-        const primarySigPairs = new Set<string>();
-        for (let i = 0; i < primarySigCount; i++) {
-          const s = ranked[i]!;
-          primarySigPairs.add(`${s.fromSeat}|${s.toSeat}`);
-        }
-        const sigPairMulti = new Map<string, number>();
-        for (let i = 0; i < ranked.length; i++) {
-          const e = ranked[i]!;
-          const col = channelColor(e.kind, e.activeToday, e.broken);
-          const fromPt = seatWorldCenter(cachedGraph, e.fromSeat);
-          const toPt = seatWorldCenter(cachedGraph, e.toSeat);
-          if (i < primarySigCount && fromPt && toPt) {
-            const logW = Math.log2(e.weight + 1);
-            const w = 0.52 + Math.min(0.40, logW * 0.14);
-            const hasReciprocal = primarySigPairs.has(`${e.toSeat}|${e.fromSeat}`);
-            const dirKey = `${e.fromSeat}|${e.toSeat}`;
-            const multiSlot = sigPairMulti.get(dirKey) ?? 0;
-            sigPairMulti.set(dirKey, multiSlot + 1);
-            const span = Math.hypot(toPt.x - fromPt.x, toPt.z - fromPt.z);
-            const baseBend = hasReciprocal ? Math.min(5.0, span * 0.075) : 0;
-            const lateralBend = baseBend + (multiSlot > 0 ? (multiSlot % 2 === 1 ? 1 : -1) * Math.min(3.8, 2.2 * multiSlot) : 0);
-            addParabolicArcToOverlay(fromPt, toPt, col, w, e.broken, segs, arrows, 1.2, {
-              baseY: 2.6,
-              minApex: 13.5,
-              maxApex: 30.0,
-              arrowCount: 2,
-              lateralBend,
-              corridorMeta: makeSignalCorridorMeta(e.fromSeat, e.toSeat, e.kind, e.weight, e.activeToday, e.broken),
-            });
-            pushSourceMarker(e.fromSeat, fromPt, col, 6.8);
-            pushDestMarker(e.toSeat, toPt, col);
-          } else {
-            const lane = e.kind === "order" ? 0.65 : e.kind === "trader" ? -0.65 : e.kind === "market" ? 0.0 : ((i % 3) - 1) * 0.45;
-            const path = findSeatRoadPath(cachedGraph, e.fromSeat, e.toSeat, lane);
-            addPolylineToOverlay(path, col, 0.32, 0.16, segs, arrows, 0.9, false);
-          }
-        }
+      const computedPipes = tradePipelines.rebuild(cachedGraph, tradeInputs, roadElevationAt);
+      const focusSeat = activeFollowFocusSeat ?? state.selectedSeat ?? null;
+      tradePipelines.setFocusFilter?.(focusSeat ? { seat: focusSeat } : null);
+      tradePipelines.setOverviewDeclutter?.(declutterAltitude(currentAltitude));
+      for (let i = 0; i < computedPipes.length; i++) {
+        const pipe = computedPipes[i]!;
+        const meta = tradeMetaById.get(pipe.id);
+        if (!meta) continue;
+        pickableArcs.push({
+          kind: "pipeline",
+          info: {
+            ...meta,
+            colorHex: pipe.colorHex,
+            worldAnchor: pipe.pickGeometry.worldAnchor,
+          },
+          points: pipe.pickGeometry.points,
+          hitRadius: pipe.pickGeometry.hitRadius,
+          boundCenterX: pipe.pickGeometry.boundCenterX,
+          boundCenterY: pipe.pickGeometry.boundCenterY,
+          boundCenterZ: pipe.pickGeometry.boundCenterZ,
+          boundRadiusSq: pipe.pickGeometry.boundRadiusSq,
+        });
       }
     }
+    // Policies & Signals 3D arcs, source pins, orange rings, road polylines, road braid, roof obelisks,
+    // collar rings, source discs and coverage boxes are deleted (§2.2, §4.4, §5) and rendered cleanly on the
+    // screen-space Canvas2D ink overlay owned by `stage/stage-controller.ts`.
+    if (inkOverlayBridge?.getSignalsEdgeCounts) {
+      const c = inkOverlayBridge.getSignalsEdgeCounts();
+      lastSignalsEdgesTotal = c.total;
+      lastSignalsEdgesDrawn = c.drawn;
+    }
 
-    commitOverlayBuffers(segs, arrows, rings, beacons, sourceDiscs, selfDiamonds);
+    commitOverlayBuffers(segs, arrows, rings, beacons, sourceDiscs, selfDiamonds, diamondRings, squareMarkers, berthBollards, orderRings);
+    applyStageFlowUniformOpacities();
   }
 
   let lastGraphRef: CityRoadGraph | null = null;
@@ -5856,12 +7197,15 @@ export function createCityMotion(
     frame: ResearchDayFrame,
     state: ObservatoryState,
     buildingAnchors?: readonly EconomicBuildingAnchor[],
+    resetTraffic = false,
   ) {
     const graphChanged = graph !== lastGraphRef;
     lastGraphRef = graph;
     cachedGraph = graph;
     cachedFrame = frame;
     if (graphChanged) {
+      pendingRoads.clear();
+      prepared.clear();
       lastRoadMaskKey = "";
       lastWalkerMaskKey = "";
     }
@@ -5878,7 +7222,7 @@ export function createCityMotion(
     matsExt.setRoadAppearance?.(nextRoadAppearance);
     buildRoadNetwork(graph, frame);
     applyRoadAppearanceAndLodVisibility();
-    syncCartsForFrame(graph, frame);
+    syncCartsForFrame(graph, frame, resetTraffic);
     syncWalkersForFrame(graph, frame, buildingAnchors);
     updateOverlay(state);
   }
@@ -5902,49 +7246,61 @@ export function createCityMotion(
     hoveredHexOutline.visible = !hudHidden;
   }
 
+  function syncInkOverlay(state: ObservatoryState, view: InfoView) {
+    inkOverlayBridge?.onOverlayState?.(hudHidden ? { ...state, hideHud: true } : state, view, cachedGraph, cachedFrame);
+  }
+
   function setHideHud(hidden: boolean) {
     if (hudHidden === hidden) return;
     hudHidden = hidden;
+    if (lastOverlayState) syncInkOverlay(lastOverlayState, conduitView);
     selectedHexOutline.visible = selectedHexDesiredVisible && !hudHidden;
     hoveredHexOutline.visible = hoveredHexDesiredVisible && !hudHidden;
     cartRingMesh.visible = cartRingDesiredVisible && !hudHidden;
   }
 
+  function vehiclesVisible() {
+    return cartsEnabled && !analysisHideTraffic && currentAltitude < 245;
+  }
+
   function applyDynamicVisibility() {
     // Cohesive resolution transitions: walkers smooth out at `WALKER_CULL_ALT` (112u), carts stay visible across District/Wide (`< 245u`)!
-    const showVehicles = !analysisHideTraffic && currentAltitude < 245;
+    const showVehicles = vehiclesVisible();
     const showWalkers = !analysisHideTraffic && currentAltitude < WALKER_CULL_ALT;
     const changed = showVehicles !== lastVisVehicles || showWalkers !== lastVisWalkers;
     lastVisVehicles = showVehicles;
     lastVisWalkers = showWalkers;
+    const classicNow = isClassicStyle();
     for (let i = 0; i < leveledCartPools.length; i++) {
       const pool = leveledCartPools[i]!;
-      pool.body.visible = showVehicles;
-      pool.metal.visible = showVehicles;
-      pool.cargo.visible = showVehicles;
-      if (pool.emissive) pool.emissive.visible = showVehicles;
+      pool.body.visible = showVehicles && pool.body.count > 0;
+      pool.metal.visible = showVehicles && pool.metal.count > 0;
+      if (pool.emissive) pool.emissive.visible = !classicNow && showVehicles && pool.emissive.count > 0;
     }
+    for (const load of loads.values()) load.visible = showVehicles && load.count > 0;
     if (!showVehicles) {
       steamPuffMesh.visible = false;
       wheelSpokeMesh.visible = false;
       riderPennantMesh.visible = false;
     }
     if (giftRiderPool) {
-      giftRiderPool.body.visible = showVehicles;
-      if (giftRiderPool.roof) giftRiderPool.roof.visible = showVehicles;
+      giftRiderPool.body.visible = showVehicles && giftRiderPool.body.count > 0;
+      if (giftRiderPool.roof) giftRiderPool.roof.visible = showVehicles && giftRiderPool.roof.count > 0;
     }
-    for (const pool of walkerPools.values()) {
-      pool.body.visible = showWalkers;
-      if (pool.roof) pool.roof.visible = showWalkers;
-    }
+    pedestrians.group.visible = showWalkers && walkersEnabled;
+    monumentWalkers.group.visible = showWalkers && walkersEnabled && monumentSites.length > 0;
+    chariotBodyMesh.visible = showVehicles && isClassicStyle() && chariotBodyMesh.count > 0;
+    chariotMetalMesh.visible = showVehicles && isClassicStyle() && chariotMetalMesh.count > 0;
     if (changed) {
       syncContactShadows();
+    }
+    if (!showVehicles || classicNow) {
+      convoyLanternMesh.visible = false;
     }
     if (!showVehicles) {
       cartRingDesiredVisible = false;
       cartRingMesh.visible = false;
-      convoyLanternMesh.visible = false;
-    } else if (conduitView === "city") {
+    } else {
       // Skip redundant GPU cart matrix re-uploads on every tiny orbit/zoom tick while paused unless visibility or zoom-lift meaningfully changed!
       const zoomLiftNow = cartZoomScaleLift();
       if (changed || Math.abs(zoomLiftNow - lastUploadedCartZoomLift) > 0.008) {
@@ -5959,25 +7315,50 @@ export function createCityMotion(
     lastVisVehicles = null;
     lastVisWalkers = null;
     applyDynamicVisibility();
-    if (!hidden && currentAltitude < 112) {
-      syncWalkerMeshes();
+    if (!hidden && currentAltitude < WALKER_CULL_ALT) {
+      if (cachedGraph && cachedGraph.bridges.length > 0) {
+      for (let i = 0; i < activeWalkers.length; i++) {
+        const w = activeWalkers[i]!;
+        const kerb = followFootway(w, cachedGraph.bridges);
+        w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05 + kerb;
+      }
+    }
+
+    syncWalkerMeshes();
     }
   }
 
   function setLodAltitude(altitude: number) {
-    const walkerCullAlt = 112;
-    const prevShowWalkers = currentAltitude < walkerCullAlt;
+    const prevShowWalkers = currentAltitude < WALKER_CULL_ALT;
     currentAltitude = altitude;
+    tradePipelines.setOverviewDeclutter?.(declutterAltitude(altitude));
+    // The overview width of Trade switches with a margin, so a camera resting at the threshold never rebuilds each frame.
+    const overview = tradeOverview ? altitude > TRADE_OVERVIEW_OFF : altitude >= TRADE_OVERVIEW_ON;
+    if (overview !== tradeOverview) {
+      tradeOverview = overview;
+      if (conduitView === "trade" && lastOverlayState) updateOverlay(lastOverlayState, conduitView);
+    }
     // Keep unified local/junction streets cohesive under boxy silhouette buildings through Region zoom (`< 340u`),
     // dropping only sub-pixel 3D curbs & dirt lanes above `165u`, keeping gleaming brass rails visible to `235u`, and switching to connected `macroRoads` at `>= 340u`!
     const useMacroRoads = altitude >= 340;
     const showRoadDetails = altitude < 165;
     const showRails = altitude < 235;
-    const showWalkers = !analysisHideTraffic && altitude < walkerCullAlt;
+    const showWalkers = !analysisHideTraffic && altitude < WALKER_CULL_ALT;
     if (useMacroRoads !== lastVisMacroRoads || showRoadDetails !== lastVisRoadDetails || showRails !== lastVisRails) {
       applyRoadAppearanceAndLodVisibility();
     }
     applyDynamicVisibility();
+    // A paused city rewrites no matrices on its own, so a change of fade does it here.
+    if (vehiclesVisible() &&
+      Math.abs(altitudeFade(altitude, VEHICLE_MOTION_FULL_ALT, VEHICLE_MOTION_END_ALT) - syncedMotionFade) > 0.04) {
+      syncCartMeshes();
+      syncGiftRiderMeshes();
+    }
+    if (showWalkers && prevShowWalkers &&
+      Math.abs(altitudeFade(altitude, WALKER_SHRINK_ALT, WALKER_CULL_ALT) - syncedCrowdScale) > 0.04) {
+      syncWalkerMeshes();
+      syncContactShadows();
+    }
     const zoomLiftNow = cartZoomScaleLift();
     if (
       Math.abs(zoomLiftNow - lastUploadedShadowZoomLift) > 0.008 ||
@@ -5986,27 +7367,195 @@ export function createCityMotion(
       syncContactShadows();
     }
     if (showWalkers && !prevShowWalkers) {
-      syncWalkerMeshes();
+      if (cachedGraph && cachedGraph.bridges.length > 0) {
+      for (let i = 0; i < activeWalkers.length; i++) {
+        const w = activeWalkers[i]!;
+        const kerb = followFootway(w, cachedGraph.bridges);
+        w.worldY = roadElevationAt(w.worldX, w.worldZ) + 0.05 + kerb;
+      }
+    }
+
+    syncWalkerMeshes();
     }
   }
 
+  let pulseOverlayOwned = false;
+
+  const onFollowFocusChange = (seat: string | null) => {
+    tradePipelines.setFocusFilter?.(seat ? { seat } : null);
+  };
+  followFocusListeners.add(onFollowFocusChange);
+
+  function setMachineMode(active: boolean) {
+    tradePipelines.setMachineMode(Boolean(active));
+  }
+
+  function setDuskBoost(amount: number) {
+    tradePipelines.setDuskBoost?.(amount);
+  }
+
+  function triggerPolicyFirePulse(
+    target: string | PolicyFirePulseTarget,
+    opts?: PolicyFirePulseOptions,
+  ): number {
+    if (typeof target !== "string" && target.fromSeat) {
+      tradePipelines.setFocusFilter?.({ seat: target.fromSeat });
+    }
+    // If trade pipelines are already built (e.g. Trade lens active), pulse directly.
+    let fired = tradePipelines.triggerPolicyFirePulse(target, opts);
+    if (fired > 0) return fired;
+    // In City view (no trade overlay active), lazily build only the followed seat's policy-driven trade pipelines
+    // for a single-shot 2s pulse, then hide automatically once expired.
+    if (!cachedGraph || !cachedFrame || typeof target === "string") return 0;
+    const seat = target.fromSeat;
+    if (!seat) return 0;
+    const inputs: TradePipelineInput[] = [];
+    const seen = new Set<string>();
+    for (const c of cachedFrame.carts) {
+      if (c.fromSeat !== seat) continue;
+      if (target.toSeat && c.toSeat !== target.toSeat) continue;
+      if (target.good && c.good.toLowerCase() !== target.good.toLowerCase()) continue;
+      const key = `pulse|${c.fromSeat}|${c.toSeat}|${c.good}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      inputs.push({
+        id: key,
+        fromSeat: c.fromSeat,
+        toSeat: c.toSeat,
+        good: c.good,
+        colorHex: commodityHexFor(c.good),
+        qty: Math.max(1, c.qty),
+        prominence: "primary",
+      });
+      if (inputs.length >= 6) break;
+    }
+    if (inputs.length === 0) return 0;
+    tradePipelines.rebuild(cachedGraph, inputs, roadElevationAt);
+    fired = tradePipelines.triggerPolicyFirePulse(target, opts);
+    if (fired > 0) {
+      pulseOverlayOwned = true;
+      tradePipelines.group.visible = true;
+    }
+    return fired;
+  }
+
+  function syncOverlayMeshVisibility() {
+    const v = overlayDesiredVisible;
+    segMesh.visible = v && segMesh.count > 0;
+    arrowMesh.visible = v && arrowMesh.count > 0;
+    tradePipelines.group.visible = v || (pulseOverlayOwned && (tradePipelines.getActivePulseCount?.() ?? 0) > 0);
+    coverageMesh.visible = v && coverageMesh.count > 0;
+    brokenMesh.visible = v && brokenMesh.count > 0;
+    zoneRingMesh.visible = v && zoneRingMesh.count > 0;
+    sourceDiscMesh.visible = v && sourceDiscMesh.count > 0;
+    beaconPinMesh.visible = v && beaconPinMesh.count > 0;
+    selfDiamondMesh.visible = false;
+    selfObeliskMesh.visible = v && selfObeliskMesh.count > 0;
+    selfCollarRingMesh.visible = v && selfCollarRingMesh.count > 0;
+    signalDiamondRingMesh.visible = v && signalDiamondRingMesh.count > 0;
+    signalSquareMarkerMesh.visible = v && signalSquareMarkerMesh.count > 0;
+    signalBerthBollardMesh.visible = v && signalBerthBollardMesh.count > 0;
+    signalSquarePacketMesh.visible = v && signalSquarePacketMesh.count > 0;
+  }
+
   function setOverlayVisible(visible: boolean) {
-    segMesh.visible = visible;
-    arrowMesh.visible = visible;
-    coverageMesh.visible = visible;
-    brokenMesh.visible = visible;
-    zoneRingMesh.visible = visible;
-    sourceDiscMesh.visible = visible;
-    beaconPinMesh.visible = visible;
-    selfDiamondMesh.visible = visible;
+    overlayDesiredVisible = visible;
+    syncOverlayMeshVisibility();
+    if (visible && conduitView === "agents") {
+      applyStageFlowUniformOpacities();
+    }
+  }
+
+  /**
+   * Update the 6-bit UKKIN Stage flow bitmask + independent `harborSales` toggle.
+   * Rebuilds trade/signal subsets ONLY when trade/signal bits actually change; opacity updates are uniform-only!
+   */
+  function setStageFlows(flows: StageFlowConfig, opacities?: Partial<StageFlowOpacities>) {
+    const prevMask = stageFlowConfig.mask;
+    const prevHarbor = stageFlowConfig.harborSales;
+    stageFlowConfig = {
+      mask: flows.mask,
+      harborSales: Boolean(flows.harborSales),
+    };
+    const nextOp = stageFlowOpacitiesFromConfig(stageFlowConfig);
+    if (opacities) {
+      Object.assign(nextOp, opacities);
+    }
+    stageFlowOpacities = nextOp;
+
+    const tradeSigMask =
+      StageFlowFlag.AGENT_TRADE | StageFlowFlag.CASTLE_DELIVERIES | StageFlowFlag.SIGNALS;
+    const topologyChanged =
+      (prevMask & tradeSigMask) !== (stageFlowConfig.mask & tradeSigMask) ||
+      prevHarbor !== stageFlowConfig.harborSales;
+
+    if (topologyChanged && lastOverlayState && cachedGraph && cachedFrame && conduitView === "agents") {
+      updateOverlay({ ...lastOverlayState, stageFlows: stageFlowConfig });
+    } else {
+      applyStageFlowUniformOpacities();
+    }
+  }
+
+  /** Pure uniform-only opacity update (ZERO geometry rebuilds!). */
+  function setStageFlowOpacities(opacities: Partial<StageFlowOpacities>) {
+    stageFlowOpacities = { ...stageFlowOpacities, ...opacities };
+    applyStageFlowUniformOpacities();
+  }
+
+  function getStageFlowOpacities(): Readonly<StageFlowOpacities> {
+    return stageFlowOpacities;
+  }
+
+  function setRenderTier(tier: "interactive" | "studio" | "cinema_4k") {
+    if (activeRenderTier === tier) return;
+    activeRenderTier = tier;
+    if (lastOverlayState && cachedGraph && cachedFrame) {
+      updateOverlay(lastOverlayState);
+    }
+  }
+
+  function setFocusSeats(seats: ReadonlySet<string> | null, dimOpacity?: number) {
+    focusSeats = seats && seats.size > 0 ? new Set(seats) : null;
+    if (dimOpacity !== undefined && Number.isFinite(dimOpacity)) {
+      focusDimOpacity = Math.max(0.05, Math.min(0.85, dimOpacity));
+    }
+    if (lastOverlayState && cachedGraph && cachedFrame) {
+      updateOverlay(lastOverlayState);
+    } else {
+      applyOverlayVisuals();
+    }
   }
 
   function animate(dtSec: number, playing: boolean, speed: number) {
-    // Slowly glide route overlay chevrons continuously so start -> destination direction stays readable even when paused!
-    if (arrowMesh.visible && animatedArrowTracks.length > 0) {
+    // Pause packet animation cleanly when prefers-reduced-motion is active (unless driven by explicit cinema_4k fixed-step!)
+    const allowPacketMotion = !prefersReducedMotion || activeRenderTier === "cinema_4k";
+    const hasAnimatedOverlay =
+      allowPacketMotion && (
+        (arrowMesh.visible && animatedArrowTracks.length > 0) ||
+        (selfCollarRingMesh.visible && (cachedOverlaySelfDiamonds.length > 0 || cachedOverlayOrderRings.length > 0)) ||
+        (signalSquareMarkerMesh.visible && cachedOverlaySquareMarkers.length > 0)
+      );
+    if (hasAnimatedOverlay) {
       const arrowRate = playing ? Math.min(1.6, 0.9 + speed * 0.2) : 0.75;
       overlayArrowClock += dtSec * arrowRate;
-      syncAnimatedOverlayArrows();
+      if (arrowMesh.visible && animatedArrowTracks.length > 0) {
+        syncAnimatedOverlayArrows();
+      } else if (selfCollarRingMesh.visible && (cachedOverlaySelfDiamonds.length > 0 || cachedOverlayOrderRings.length > 0)) {
+        syncSelfSpireCollars();
+      }
+      if (signalSquareMarkerMesh.visible && cachedOverlaySquareMarkers.length > 0) {
+        syncMarketPingMarkers();
+      }
+    }
+    if (tradePipelines.group.visible && tradePipelines.hasPipelines()) {
+      tradePipelines.animate(dtSec, playing, speed);
+      if (pulseOverlayOwned && (tradePipelines.getActivePulseCount?.() ?? 0) === 0) {
+        pulseOverlayOwned = false;
+        if (!segMesh.visible) {
+          tradePipelines.clear();
+          tradePipelines.group.visible = false;
+        }
+      }
     }
     // P0-4 FIX: Unified Play/Pause semantics — when PAUSED, ALL actors (carts, gift riders AND walkers) pause cleanly together!
     if (machineEraVisual.active && conduitRibbonMesh.visible && playing) {
@@ -6016,18 +7565,36 @@ export function createCityMotion(
     if (!playing) return;
     simClock += dtSec * Math.max(0.5, speed);
     if (analysisHideTraffic) return;
-    stepCarts(dtSec, speed);
+    // At 8×, a single large step could skip an entire junction before
+    // rebuilding its spatial buckets. Keep the physical sampling interval
+    // bounded while retaining the user's playback rate.
+    const steps = Math.max(1, Math.ceil(dtSec * speed / 0.045));
+    stepWalkers(dtSec * Math.max(0.5,speed));
+    for (let i=0; i<steps; i++) stepCarts(dtSec/steps, speed, i === steps-1);
+  }
+
+  function cartDistanceSq(ray: Ray, c: ActiveCart): number {
+    const sc = c.visualScale;
+    _pickCartPt.set(c.worldX, c.worldY + 0.85 * sc, c.worldZ);
+    if (!isClassicStyle() || c.cartLevel < 5) return ray.distanceSqToPoint(_pickCartPt);
+    // Include the draft team and rear load without widening the hit area across lanes.
+    const imperial = c.cartLevel >= 9;
+    const dx = Math.sin(c.yaw) * sc, dz = Math.cos(c.yaw) * sc;
+    const rear = imperial ? -2.61 : -1;
+    const front = imperial ? 3.2 : 1.35;
+    _pickA.set(c.worldX + dx * rear, _pickCartPt.y, c.worldZ + dz * rear);
+    _pickB.set(c.worldX + dx * front, _pickCartPt.y, c.worldZ + dz * front);
+    return ray.distanceSqToSegment(_pickA, _pickB);
   }
 
   function pickCart(ray: Ray): string | null {
-    if (analysisHideTraffic) return null;
+    if (!vehiclesVisible()) return null;
     let bestId: string | null = null;
     let bestDistSq = 3.2 * 3.2;
-    const p = new Vector3();
+    const p = _pickCartPt;
     for (const c of activeCarts) {
       if (!c.visible) continue;
-      p.set(c.worldX, c.worldY + 0.85, c.worldZ);
-      const dSq = ray.distanceSqToPoint(p);
+      const dSq = cartDistanceSq(ray, c);
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
         bestId = c.trip.id;
@@ -6045,7 +7612,151 @@ export function createCityMotion(
     return bestId;
   }
 
+  function pickCartAt(ray: Ray): { dist: number; hit: PickedCartInfo } | null {
+    if (!vehiclesVisible()) return null;
+    let best: PickedCartInfo | null = null;
+    let bestDistSq = 3.2 * 3.2;
+    let bestCamDist = Infinity;
+    const p = _pickCartPt;
+    for (const c of activeCarts) {
+      if (!c.visible) continue;
+      const dSq = cartDistanceSq(ray, c);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestCamDist = p.distanceTo(ray.origin);
+        const label = isClassicStyle() ? convoyLabelForLevel(c.cartLevel) : `Trade Cart L${c.cartLevel}`;
+        const [homeRole, targetRole] = inferTripRoles(c.trip.good, "workshop", "warehouse");
+        best = {
+          id: c.trip.id,
+          kind: "cart",
+          role: isClassicStyle() ? "convoy" : "cart",
+          label,
+          homeRole,
+          targetRole,
+          cargoGood: c.trip.good ?? null,
+          agentSeat: c.trip.fromSeat ?? null,
+          worldPos: [c.worldX, c.worldY, c.worldZ],
+        };
+      }
+    }
+    for (const r of activeGiftRiders) {
+      if (!r.visible) continue;
+      p.set(r.worldX, r.worldY + 0.9, r.worldZ);
+      const dSq = ray.distanceSqToPoint(p);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestCamDist = p.distanceTo(ray.origin);
+        const [homeRole, targetRole] = inferTripRoles(r.trip.good, "castle", "market");
+        best = {
+          id: r.trip.id,
+          kind: "rider",
+          role: "rider",
+          label: "Courier",
+          homeRole,
+          targetRole,
+          cargoGood: r.trip.good ?? null,
+          agentSeat: r.trip.fromSeat ?? null,
+          worldPos: [r.worldX, r.worldY, r.worldZ],
+        };
+      }
+    }
+    for (const ch of chariotStates) {
+      if (!ch.visible) continue;
+      p.set(ch.x, ch.y + 0.85, ch.z);
+      const dSq = ray.distanceSqToPoint(p);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestCamDist = p.distanceTo(ray.origin);
+        best = {
+          id: ch.id,
+          kind: "cart",
+          role: "charioteer",
+          label: "Charioteer",
+          homeRole: ch.siteName,
+          targetRole: ch.siteName,
+          cargoGood: null,
+          agentSeat: null,
+          worldPos: [ch.x, ch.y, ch.z],
+        };
+      }
+    }
+    return best ? { dist: bestCamDist, hit: best } : null;
+  }
+
+  function pickWalkerAt(ray: Ray): { dist: number; hit: PickedWalkerInfo } | null {
+    if (analysisHideTraffic || !walkersEnabled || currentAltitude >= WALKER_CULL_ALT) return null;
+    // Generous upright hit capsule (radius 1.65m, height 0..2.45m) prioritizing closest ray-to-centerline hit.
+    const WALKER_PICK_RADIUS = 1.65;
+    const WALKER_PICK_RADIUS_SQ = WALKER_PICK_RADIUS * WALKER_PICK_RADIUS;
+    const WALKER_PICK_HEIGHT = 2.45;
+    const MAX_DIST = 240;
+
+    let best: PickedWalkerInfo | null = null;
+    let bestDSq = WALKER_PICK_RADIUS_SQ;
+    let bestCamDist = MAX_DIST;
+
+    for (let i = 0; i < activeWalkers.length; i++) {
+      const w = activeWalkers[i]!;
+      _pickA.set(w.worldX, w.worldY, w.worldZ);
+      _pickB.set(w.worldX, w.worldY + WALKER_PICK_HEIGHT, w.worldZ);
+      const dSq = ray.distanceSqToSegment(_pickA, _pickB, _pickRayPt, _pickSegPt);
+      if (dSq > WALKER_PICK_RADIUS_SQ) continue;
+      const camDist = _pickRayPt.distanceTo(ray.origin);
+      if (camDist > MAX_DIST) continue;
+      if (dSq < bestDSq - 1e-4 || (Math.abs(dSq - bestDSq) <= 1e-4 && camDist < bestCamDist)) {
+        bestDSq = dSq;
+        bestCamDist = camDist;
+        const meta = streetWalkerPickMeta(w, i);
+        best = {
+          id: meta.id,
+          kind: "walker",
+          role: meta.role,
+          label: meta.label,
+          homeRole: meta.homeRole,
+          targetRole: meta.targetRole,
+          cargoGood: meta.cargoGood,
+          agentSeat: meta.agentSeat,
+          worldPos: [w.worldX, w.worldY, w.worldZ],
+        };
+      }
+    }
+
+    for (let i = 0; i < monumentWalkerStates.length; i++) {
+      const st = monumentWalkerStates[i]!;
+      _pickA.set(st.x, st.y, st.z);
+      _pickB.set(st.x, st.y + WALKER_PICK_HEIGHT, st.z);
+      const dSq = ray.distanceSqToSegment(_pickA, _pickB, _pickRayPt, _pickSegPt);
+      if (dSq > WALKER_PICK_RADIUS_SQ) continue;
+      const camDist = _pickRayPt.distanceTo(ray.origin);
+      if (camDist > MAX_DIST) continue;
+      if (dSq < bestDSq - 1e-4 || (Math.abs(dSq - bestDSq) <= 1e-4 && camDist < bestCamDist)) {
+        bestDSq = dSq;
+        bestCamDist = camDist;
+        best = {
+          id: st.id,
+          kind: "walker",
+          role: st.role,
+          label: st.label,
+          homeRole: st.siteName,
+          targetRole: st.targetName,
+          cargoGood: null,
+          agentSeat: null,
+          worldPos: [st.x, st.y, st.z],
+        };
+      }
+    }
+
+    if (best) return { dist: bestCamDist, hit: best };
+
+    const hA = pedestrians.pickWalkerAt(ray);
+    const hB = monumentWalkers.pickWalkerAt(ray);
+    if (hA && hB) return hA.dist <= hB.dist ? hA : hB;
+    return hA ?? hB;
+  }
+
   function pickOverlayArc(ray: Ray): OverlayArcPickInfo | null {
+    const inkHit = inkOverlayBridge?.pickOverlayArc?.(ray) ?? null;
+    if (inkHit) return inkHit;
     if (pickableArcs.length === 0) return null;
     let bestInfo: OverlayArcPickInfo | null = null;
     let bestScore = Infinity;
@@ -6056,6 +7767,30 @@ export function createCityMotion(
       const arc = pickableArcs[i]!;
       _pickCenter.set(arc.boundCenterX, arc.boundCenterY, arc.boundCenterZ);
       if (ray.distanceSqToPoint(_pickCenter) > arc.boundRadiusSq) continue;
+
+      if (arc.kind === "pipeline") {
+        const pts = arc.points;
+        if (pts.length < 2) continue;
+        _pickA.set(pts[0]!.x, pts[0]!.y, pts[0]!.z);
+        for (let s = 1; s < pts.length; s++) {
+          const p = pts[s]!;
+          _pickB.set(p.x, p.y, p.z);
+          const dSq = ray.distanceSqToSegment(_pickA, _pickB, _pickRayPt, _pickSegPt);
+          const camDist = _pickRayPt.distanceTo(ray.origin);
+          const tol = Math.max(1.35, arc.hitRadius * 1.65 + camDist * 0.008);
+          const tolSq = tol * tol;
+          if (dSq <= tolSq) {
+            const score = dSq / tolSq;
+            if (score < bestScore - 0.06 || (Math.abs(score - bestScore) <= 0.06 && camDist < bestCamDist)) {
+              bestScore = score;
+              bestCamDist = camDist;
+              bestInfo = arc.info;
+            }
+          }
+          _pickA.copy(_pickB);
+        }
+        continue;
+      }
 
       let prevT = 0.04;
       let prevArch = 4 * prevT * (1 - prevT);
@@ -6093,6 +7828,7 @@ export function createCityMotion(
   }
 
   function setHoveredOverlayArc(id: string | null): boolean {
+    const inkChanged = inkOverlayBridge?.setHoveredOverlayArc?.(id) ?? false;
     let normalized: string | null = null;
     if (id !== null) {
       for (let i = 0; i < pickableArcs.length; i++) {
@@ -6102,18 +7838,18 @@ export function createCityMotion(
         }
       }
     }
-    if (hoveredOverlayArcId === normalized) return false;
+    if (hoveredOverlayArcId === normalized) return inkChanged;
     hoveredOverlayArcId = normalized;
     applyOverlayVisuals();
     return true;
   }
 
   function getHoveredOverlayArc(): OverlayArcPickInfo | null {
-    return findHoveredArcInfo();
+    return inkOverlayBridge?.getHoveredOverlayArc?.() ?? findHoveredArcInfo();
   }
 
   function getPickableOverlayArcCount(): number {
-    return pickableArcs.length;
+    return pickableArcs.length + (inkOverlayBridge?.getPickableOverlayArcCount?.() ?? 0);
   }
 
   function getActiveCartCount(): number {
@@ -6131,7 +7867,7 @@ export function createCityMotion(
   }
 
   function getActiveWalkersCount(): number {
-    return !analysisHideTraffic && currentAltitude < WALKER_CULL_ALT ? activeWalkers.length : 0;
+    return walkersEnabled && !analysisHideTraffic && currentAltitude < WALKER_CULL_ALT ? activeWalkers.length : 0;
   }
 
   function getActiveWalkers(): ActiveWalkerSnapshot[] {
@@ -6161,11 +7897,13 @@ export function createCityMotion(
     signalsEdgesTotal: number;
     signalsEdgesDrawn: number;
   } {
+    const tp = tradePipelines.getCounts();
+    const sigCounts = inkOverlayBridge?.getSignalsEdgeCounts?.();
     return {
-      segments: segMesh.count,
-      arrows: arrowMesh.count,
-      signalsEdgesTotal: lastSignalsEdgesTotal,
-      signalsEdgesDrawn: lastSignalsEdgesDrawn,
+      segments: segMesh.count + tp.segments,
+      arrows: arrowMesh.count + tp.arrows,
+      signalsEdgesTotal: sigCounts ? sigCounts.total : lastSignalsEdgesTotal,
+      signalsEdgesDrawn: sigCounts ? sigCounts.drawn : lastSignalsEdgesDrawn,
     };
   }
 
@@ -6209,6 +7947,22 @@ export function createCityMotion(
     return out;
   }
 
+  function journeyTarget(id: string, out = { x: 0, z: 0, progress: 0, queued: false }) {
+    let actor: ActiveCart | ActiveGiftRider | undefined;
+    for (let i = 0; i < activeCarts.length; i++) {
+      if (activeCarts[i]!.trip.id === id) { actor = activeCarts[i]; break; }
+    }
+    if (!actor) for (let i = 0; i < activeGiftRiders.length; i++) {
+      if (activeGiftRiders[i]!.trip.id === id) { actor = activeGiftRiders[i]; break; }
+    }
+    if (!actor || (!actor.visible && actor.spawnDelay <= 0)) return null;
+    out.x = actor.visible ? actor.worldX : actor.path[0]!.x;
+    out.z = actor.visible ? actor.worldZ : actor.path[0]!.z;
+    out.progress = actor.t;
+    out.queued = !actor.visible;
+    return out;
+  }
+
   function getCompletedCartTrips(): number {
     return completedTripsCount;
   }
@@ -6218,7 +7972,7 @@ export function createCityMotion(
     for (let i = 0; i < leveledCartPools.length; i++) {
       const p = leveledCartPools[i]!;
       if (p.body.visible) {
-        dynamicUnits += p.body.count + p.metal.count + p.cargo.count + (p.emissive ? p.emissive.count : 0);
+        dynamicUnits += p.body.count + p.metal.count + p.body.count + (p.emissive ? p.emissive.count : 0);
       }
     }
     if (wheelSpokeMesh.visible) dynamicUnits += wheelSpokeMesh.count;
@@ -6227,9 +7981,7 @@ export function createCityMotion(
     if (giftRiderPool && giftRiderPool.body.visible) {
       dynamicUnits += giftRiderPool.body.count + (giftRiderPool.roof ? giftRiderPool.roof.count : 0);
     }
-    for (const p of walkerPools.values()) {
-      if (p.body.visible) dynamicUnits += p.body.count + (p.roof ? p.roof.count : 0);
-    }
+    if (pedestrians.group.visible) dynamicUnits += activeWalkers.length;
     const roadMeshCount = unifiedRoads
       ? (unifiedRoads.curbMesh.visible ? 5 : 3) +
         (unifiedRoads.railMesh.visible ? 1 : 0) +
@@ -6241,16 +7993,25 @@ export function createCityMotion(
       (contactShadowMesh.visible ? contactShadowMesh.count : 0) +
       (segMesh.visible ? segMesh.count : 0) +
       (arrowMesh.visible ? arrowMesh.count : 0) +
+      (tradePipelines.group.visible ? tradePipelines.getCounts().arrows : 0) +
       (coverageMesh.visible ? coverageMesh.count : 0) +
       (brokenMesh.visible ? brokenMesh.count : 0) +
       (zoneRingMesh.visible ? zoneRingMesh.count : 0) +
       (sourceDiscMesh.visible ? sourceDiscMesh.count : 0) +
       (beaconPinMesh.visible ? beaconPinMesh.count : 0) +
-      (selfDiamondMesh.visible ? selfDiamondMesh.count : 0)
+      (selfObeliskMesh.visible ? selfObeliskMesh.count : 0) +
+      (selfCollarRingMesh.visible ? selfCollarRingMesh.count : 0) +
+      (signalDiamondRingMesh.visible ? signalDiamondRingMesh.count : 0) +
+      (signalSquareMarkerMesh.visible ? signalSquareMarkerMesh.count : 0) +
+      (signalBerthBollardMesh.visible ? signalBerthBollardMesh.count : 0) +
+      (signalSquarePacketMesh.visible ? signalSquarePacketMesh.count : 0)
     );
   }
 
   function dispose() {
+    followFocusListeners.delete(onFollowFocusChange);
+    paving.dispose();
+    prepared.clear();
     if (unifiedRoads) {
       unifiedRoads.dispose();
       unifiedRoads = null;
@@ -6259,8 +8020,21 @@ export function createCityMotion(
       macroRoads.dispose();
       macroRoads = null;
     }
+    pedestrians.dispose();
+    monumentWalkers.dispose();
+    romanChariot.body.dispose();
+    romanChariot.metal.dispose();
+    chariotBodyMesh.dispose();
+    chariotMetalMesh.dispose();
     leveledCartSet.dispose();
+    for (const rc of romanConvoys) {
+      rc.body.dispose();
+      rc.metal.dispose();
+    }
     cartMetalMat.dispose();
+    classicCartBodyMat.dispose();
+    classicRiderRoofMat.dispose();
+    for(const load of loads.values()){load.dispose(); load.geometry.dispose();}
     cartCargoMat.dispose();
     cartEmissiveMat.dispose();
     wheelSpokeGeo.dispose();
@@ -6275,6 +8049,7 @@ export function createCityMotion(
     contactShadowTex?.dispose();
     segGeo.dispose();
     arrowGeo.dispose();
+    tradePipelines.dispose();
     coverageGeo.dispose();
     brokenGeo.dispose();
     ringGeo.dispose();
@@ -6283,12 +8058,21 @@ export function createCityMotion(
     sourceDiscMat.dispose();
     beaconPinGeo.dispose();
     selfDiamondGeo.dispose();
+    selfObeliskGeo.dispose();
+    selfObeliskMat.dispose();
+    selfCollarRingGeo.dispose();
+    selfCollarRingMat.dispose();
+    signalDiamondRingGeo.dispose();
+    signalSquareMarkerGeo.dispose();
+    signalBerthBollardGeo.dispose();
+    signalSquarePacketGeo.dispose();
     rectOutlineGeo.dispose();
     vectorSegMat.dispose();
     vectorArrowMat.dispose();
     selectedHexMat.dispose();
     hoveredHexMat.dispose();
     cartRingMesh.geometry.dispose();
+    cartRingMesh.material.dispose();
     conduitRibbonGeo.dispose();
     conduitRibbonMat.dispose();
     conduitPulseGeo.dispose();
@@ -6301,18 +8085,43 @@ export function createCityMotion(
 
   return {
     group,
+    getAvenueLights: () => unifiedRoads?.geometries.avenueLights,
+    setInkOverlayBridge(bridge: MotionInkOverlayBridge | null) {
+      inkOverlayBridge = bridge;
+    },
+    prepareRoads,
     rebuild,
     updateOverlay,
     setOverlayVisible,
+    setStageFlows,
+    setStageFlowOpacities,
+    getStageFlowOpacities,
+    setRenderTier,
+    setFocusSeats,
     setHideHud,
     setAnalysisTrafficHidden,
+    setStreetActivity(walkers,carts) {
+      if(walkers===walkersEnabled && carts===cartsEnabled)return;
+      walkersEnabled=walkers;
+      cartsEnabled=carts;
+      lastVisVehicles=lastVisWalkers=null;
+      applyDynamicVisibility();
+      syncCartMeshes();
+      syncGiftRiderMeshes();
+      syncContactShadows();
+    },
     setHoveredHex,
     setLodAltitude,
     setMachineEraVisual,
+    setMachineMode,
+    setDuskBoost,
+    triggerPolicyFirePulse,
     setRoadAppearance,
     setLevelPreviewOverride,
     animate,
     pickCart,
+    pickCartAt,
+    pickWalkerAt,
     pickOverlayArc,
     setHoveredOverlayArc,
     getHoveredOverlayArc,
@@ -6322,6 +8131,7 @@ export function createCityMotion(
     getActiveWalkersCount,
     getOverlayCounts,
     getActiveCarts,
+    journeyTarget,
     getActiveWalkers,
     getCompletedCartTrips,
     getInstanceCount,

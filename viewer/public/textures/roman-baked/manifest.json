@@ -1,0 +1,1258 @@
+{
+  "version": 1,
+  "packedRoughnessInAlpha": true,
+  "resolutions": {
+    "base": 256,
+    "hero": 512
+  },
+  "albedo": "sRGB",
+  "normal": "OpenGL tangent RGB, linear perceptual roughness A, straight alpha",
+  "filter": "Linear light box, normalized mean normal, Toksvig variance added to mean r^4",
+  "upstream": {
+    "commit": "5a34614fb7f1a9ef6c55a04848bae5c9c2a77e18",
+    "license": "MPL-2.0",
+    "url": "https://github.com/xirtus/Matsynth"
+  },
+  "materials": {
+    "travertine_ashlar": {
+      "source": "Matsynth",
+      "seed": 753,
+      "tileMeters": 2.4,
+      "roughnessSource": "master alpha",
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "travertine_ashlar_albedo_256.avif",
+            "bytes": 1673
+          },
+          "webp": {
+            "file": "travertine_ashlar_albedo_256.webp",
+            "bytes": 2366
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "travertine_ashlar_normal_roughness_256.avif",
+            "bytes": 5391,
+            "alphaRange": [
+              168,
+              245
+            ]
+          },
+          "webp": {
+            "file": "travertine_ashlar_normal_roughness_256.webp",
+            "bytes": 13254,
+            "alphaRange": [
+              167,
+              236
+            ]
+          }
+        }
+      },
+      "hero": {
+        "albedo": {
+          "avif": {
+            "file": "travertine_ashlar_albedo_512.avif",
+            "bytes": 4211
+          },
+          "webp": {
+            "file": "travertine_ashlar_albedo_512.webp",
+            "bytes": 7488
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "travertine_ashlar_normal_roughness_512.avif",
+            "bytes": 22421,
+            "alphaRange": [
+              167,
+              241
+            ]
+          },
+          "webp": {
+            "file": "travertine_ashlar_normal_roughness_512.webp",
+            "bytes": 46774,
+            "alphaRange": [
+              166,
+              235
+            ]
+          }
+        }
+      }
+    },
+    "roman_brick": {
+      "source": "Matsynth",
+      "seed": 117,
+      "tileMeters": 1.44,
+      "roughnessSource": "master alpha",
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "roman_brick_albedo_256.avif",
+            "bytes": 2692
+          },
+          "webp": {
+            "file": "roman_brick_albedo_256.webp",
+            "bytes": 4440
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "roman_brick_normal_roughness_256.avif",
+            "bytes": 7833,
+            "alphaRange": [
+              182,
+              253
+            ]
+          },
+          "webp": {
+            "file": "roman_brick_normal_roughness_256.webp",
+            "bytes": 16960,
+            "alphaRange": [
+              177,
+              248
+            ]
+          }
+        }
+      },
+      "hero": {
+        "albedo": {
+          "avif": {
+            "file": "roman_brick_albedo_512.avif",
+            "bytes": 6687
+          },
+          "webp": {
+            "file": "roman_brick_albedo_512.webp",
+            "bytes": 11992
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "roman_brick_normal_roughness_512.avif",
+            "bytes": 21677,
+            "alphaRange": [
+              176,
+              254
+            ]
+          },
+          "webp": {
+            "file": "roman_brick_normal_roughness_512.webp",
+            "bytes": 60020,
+            "alphaRange": [
+              174,
+              248
+            ]
+          }
+        }
+      }
+    },
+    "stucco_plaster": {
+      "source": "Matsynth",
+      "seed": 79,
+      "tileMeters": 2,
+      "roughnessSource": "master alpha",
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "stucco_plaster_albedo_256.avif",
+            "bytes": 1484
+          },
+          "webp": {
+            "file": "stucco_plaster_albedo_256.webp",
+            "bytes": 1392
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "stucco_plaster_normal_roughness_256.avif",
+            "bytes": 3690,
+            "alphaRange": [
+              151,
+              238
+            ]
+          },
+          "webp": {
+            "file": "stucco_plaster_normal_roughness_256.webp",
+            "bytes": 8806,
+            "alphaRange": [
+              151,
+              238
+            ]
+          }
+        }
+      },
+      "hero": {
+        "albedo": {
+          "avif": {
+            "file": "stucco_plaster_albedo_512.avif",
+            "bytes": 3357
+          },
+          "webp": {
+            "file": "stucco_plaster_albedo_512.webp",
+            "bytes": 3576
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "stucco_plaster_normal_roughness_512.avif",
+            "bytes": 13694,
+            "alphaRange": [
+              142,
+              238
+            ]
+          },
+          "webp": {
+            "file": "stucco_plaster_normal_roughness_512.webp",
+            "bytes": 30010,
+            "alphaRange": [
+              149,
+              239
+            ]
+          }
+        }
+      }
+    },
+    "fluted_travertine": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.76,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "fluted_travertine_albedo_256.avif",
+            "bytes": 882
+          },
+          "webp": {
+            "file": "fluted_travertine_albedo_256.webp",
+            "bytes": 2220
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "fluted_travertine_normal_roughness_256.avif",
+            "bytes": 9185,
+            "alphaRange": [
+              188,
+              255
+            ]
+          },
+          "webp": {
+            "file": "fluted_travertine_normal_roughness_256.webp",
+            "bytes": 19974,
+            "alphaRange": [
+              194,
+              255
+            ]
+          }
+        }
+      },
+      "hero": {
+        "albedo": {
+          "avif": {
+            "file": "fluted_travertine_albedo_512.avif",
+            "bytes": 4507
+          },
+          "webp": {
+            "file": "fluted_travertine_albedo_512.webp",
+            "bytes": 9958
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "fluted_travertine_normal_roughness_512.avif",
+            "bytes": 39361,
+            "alphaRange": [
+              189,
+              233
+            ]
+          },
+          "webp": {
+            "file": "fluted_travertine_normal_roughness_512.webp",
+            "bytes": 73004,
+            "alphaRange": [
+              194,
+              234
+            ]
+          }
+        }
+      }
+    },
+    "ochre_stucco": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.86,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "ochre_stucco_albedo_256.avif",
+            "bytes": 950
+          },
+          "webp": {
+            "file": "ochre_stucco_albedo_256.webp",
+            "bytes": 1508
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "ochre_stucco_normal_roughness_256.avif",
+            "bytes": 802,
+            "alphaRange": [
+              219,
+              220
+            ]
+          },
+          "webp": {
+            "file": "ochre_stucco_normal_roughness_256.webp",
+            "bytes": 8484,
+            "alphaRange": [
+              219,
+              227
+            ]
+          }
+        }
+      }
+    },
+    "half_timber_plaster": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.86,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "half_timber_plaster_albedo_256.avif",
+            "bytes": 2126
+          },
+          "webp": {
+            "file": "half_timber_plaster_albedo_256.webp",
+            "bytes": 4438
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "half_timber_plaster_normal_roughness_256.avif",
+            "bytes": 10859,
+            "alphaRange": [
+              212,
+              255
+            ]
+          },
+          "webp": {
+            "file": "half_timber_plaster_normal_roughness_256.webp",
+            "bytes": 20882,
+            "alphaRange": [
+              219,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "cedar_door_timber": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.74,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "cedar_door_timber_albedo_256.avif",
+            "bytes": 3380
+          },
+          "webp": {
+            "file": "cedar_door_timber_albedo_256.webp",
+            "bytes": 7572
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "cedar_door_timber_normal_roughness_256.avif",
+            "bytes": 7716,
+            "alphaRange": [
+              181,
+              252
+            ]
+          },
+          "webp": {
+            "file": "cedar_door_timber_normal_roughness_256.webp",
+            "bytes": 15304,
+            "alphaRange": [
+              189,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "roman_timber": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.82,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "roman_timber_albedo_256.avif",
+            "bytes": 2003
+          },
+          "webp": {
+            "file": "roman_timber_albedo_256.webp",
+            "bytes": 6662
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "roman_timber_normal_roughness_256.avif",
+            "bytes": 5250,
+            "alphaRange": [
+              205,
+              255
+            ]
+          },
+          "webp": {
+            "file": "roman_timber_normal_roughness_256.webp",
+            "bytes": 14460,
+            "alphaRange": [
+              209,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "terracotta_tiles": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.78,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "terracotta_tiles_albedo_256.avif",
+            "bytes": 2961
+          },
+          "webp": {
+            "file": "terracotta_tiles_albedo_256.webp",
+            "bytes": 6650
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "terracotta_tiles_normal_roughness_256.avif",
+            "bytes": 7409,
+            "alphaRange": [
+              185,
+              246
+            ]
+          },
+          "webp": {
+            "file": "terracotta_tiles_normal_roughness_256.webp",
+            "bytes": 11308,
+            "alphaRange": [
+              199,
+              241
+            ]
+          }
+        }
+      },
+      "hero": {
+        "albedo": {
+          "avif": {
+            "file": "terracotta_tiles_albedo_512.avif",
+            "bytes": 9537
+          },
+          "webp": {
+            "file": "terracotta_tiles_albedo_512.webp",
+            "bytes": 21558
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "terracotta_tiles_normal_roughness_512.avif",
+            "bytes": 31883,
+            "alphaRange": [
+              190,
+              221
+            ]
+          },
+          "webp": {
+            "file": "terracotta_tiles_normal_roughness_512.webp",
+            "bytes": 47136,
+            "alphaRange": [
+              199,
+              225
+            ]
+          }
+        }
+      }
+    },
+    "terracotta_crimson": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.76,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "terracotta_crimson_albedo_256.avif",
+            "bytes": 4447
+          },
+          "webp": {
+            "file": "terracotta_crimson_albedo_256.webp",
+            "bytes": 8124
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "terracotta_crimson_normal_roughness_256.avif",
+            "bytes": 18174,
+            "alphaRange": [
+              185,
+              255
+            ]
+          },
+          "webp": {
+            "file": "terracotta_crimson_normal_roughness_256.webp",
+            "bytes": 31168,
+            "alphaRange": [
+              194,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "terracotta_ochre": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.78,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "terracotta_ochre_albedo_256.avif",
+            "bytes": 3686
+          },
+          "webp": {
+            "file": "terracotta_ochre_albedo_256.webp",
+            "bytes": 6948
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "terracotta_ochre_normal_roughness_256.avif",
+            "bytes": 43286,
+            "alphaRange": [
+              194,
+              255
+            ]
+          },
+          "webp": {
+            "file": "terracotta_ochre_normal_roughness_256.webp",
+            "bytes": 33066,
+            "alphaRange": [
+              199,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "verdigris_bronze": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.42,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "verdigris_bronze_albedo_256.avif",
+            "bytes": 2511
+          },
+          "webp": {
+            "file": "verdigris_bronze_albedo_256.webp",
+            "bytes": 6596
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "verdigris_bronze_normal_roughness_256.avif",
+            "bytes": 19408,
+            "alphaRange": [
+              98,
+              194
+            ]
+          },
+          "webp": {
+            "file": "verdigris_bronze_normal_roughness_256.webp",
+            "bytes": 35268,
+            "alphaRange": [
+              107,
+              191
+            ]
+          }
+        }
+      }
+    },
+    "courtyard_paving": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.84,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "courtyard_paving_albedo_256.avif",
+            "bytes": 2911
+          },
+          "webp": {
+            "file": "courtyard_paving_albedo_256.webp",
+            "bytes": 6800
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "courtyard_paving_normal_roughness_256.avif",
+            "bytes": 7205,
+            "alphaRange": [
+              210,
+              226
+            ]
+          },
+          "webp": {
+            "file": "courtyard_paving_normal_roughness_256.webp",
+            "bytes": 14164,
+            "alphaRange": [
+              214,
+              233
+            ]
+          }
+        }
+      }
+    },
+    "eridu_lapis_frieze": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.34,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "eridu_lapis_frieze_albedo_256.avif",
+            "bytes": 6494
+          },
+          "webp": {
+            "file": "eridu_lapis_frieze_albedo_256.webp",
+            "bytes": 14736
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "eridu_lapis_frieze_normal_roughness_256.avif",
+            "bytes": 56604,
+            "alphaRange": [
+              81,
+              255
+            ]
+          },
+          "webp": {
+            "file": "eridu_lapis_frieze_normal_roughness_256.webp",
+            "bytes": 33028,
+            "alphaRange": [
+              87,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "roman_flagstone": {
+      "source": "Matsynth",
+      "seed": 509,
+      "tileMeters": 2.8,
+      "roughnessSource": "master alpha",
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "roman_flagstone_albedo_256.avif",
+            "bytes": 2212
+          },
+          "webp": {
+            "file": "roman_flagstone_albedo_256.webp",
+            "bytes": 3382
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "roman_flagstone_normal_roughness_256.avif",
+            "bytes": 13078,
+            "alphaRange": [
+              122,
+              255
+            ]
+          },
+          "webp": {
+            "file": "roman_flagstone_normal_roughness_256.webp",
+            "bytes": 15662,
+            "alphaRange": [
+              122,
+              255
+            ]
+          }
+        }
+      },
+      "hero": {
+        "albedo": {
+          "avif": {
+            "file": "roman_flagstone_albedo_512.avif",
+            "bytes": 5875
+          },
+          "webp": {
+            "file": "roman_flagstone_albedo_512.webp",
+            "bytes": 8018
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "roman_flagstone_normal_roughness_512.avif",
+            "bytes": 35918,
+            "alphaRange": [
+              123,
+              253
+            ]
+          },
+          "webp": {
+            "file": "roman_flagstone_normal_roughness_512.webp",
+            "bytes": 44712,
+            "alphaRange": [
+              121,
+              246
+            ]
+          }
+        }
+      }
+    },
+    "linen_awning": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.92,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "linen_awning_albedo_256.avif",
+            "bytes": 987
+          },
+          "webp": {
+            "file": "linen_awning_albedo_256.webp",
+            "bytes": 3596
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "linen_awning_normal_roughness_256.avif",
+            "bytes": 7023,
+            "alphaRange": [
+              231,
+              255
+            ]
+          },
+          "webp": {
+            "file": "linen_awning_normal_roughness_256.webp",
+            "bytes": 20056,
+            "alphaRange": [
+              235,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "harbor_quay_ashlar": {
+      "source": "Matsynth",
+      "seed": 241,
+      "tileMeters": 3.2,
+      "roughnessSource": "master alpha",
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "harbor_quay_ashlar_albedo_256.avif",
+            "bytes": 1562
+          },
+          "webp": {
+            "file": "harbor_quay_ashlar_albedo_256.webp",
+            "bytes": 2226
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "harbor_quay_ashlar_normal_roughness_256.avif",
+            "bytes": 6148,
+            "alphaRange": [
+              102,
+              216
+            ]
+          },
+          "webp": {
+            "file": "harbor_quay_ashlar_normal_roughness_256.webp",
+            "bytes": 7140,
+            "alphaRange": [
+              112,
+              218
+            ]
+          }
+        }
+      },
+      "hero": {
+        "albedo": {
+          "avif": {
+            "file": "harbor_quay_ashlar_albedo_512.avif",
+            "bytes": 5190
+          },
+          "webp": {
+            "file": "harbor_quay_ashlar_albedo_512.webp",
+            "bytes": 6730
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "harbor_quay_ashlar_normal_roughness_512.avif",
+            "bytes": 21025,
+            "alphaRange": [
+              111,
+              219
+            ]
+          },
+          "webp": {
+            "file": "harbor_quay_ashlar_normal_roughness_512.webp",
+            "bytes": 22226,
+            "alphaRange": [
+              112,
+              216
+            ]
+          }
+        }
+      }
+    },
+    "pine_cypress_bark": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.92,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "pine_cypress_bark_albedo_256.avif",
+            "bytes": 5372
+          },
+          "webp": {
+            "file": "pine_cypress_bark_albedo_256.webp",
+            "bytes": 16550
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "pine_cypress_bark_normal_roughness_256.avif",
+            "bytes": 64358,
+            "alphaRange": [
+              230,
+              255
+            ]
+          },
+          "webp": {
+            "file": "pine_cypress_bark_normal_roughness_256.webp",
+            "bytes": 104438,
+            "alphaRange": [
+              239,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "mediterranean_foliage": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.84,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "mediterranean_foliage_albedo_256.avif",
+            "bytes": 6718
+          },
+          "webp": {
+            "file": "mediterranean_foliage_albedo_256.webp",
+            "bytes": 19510
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "mediterranean_foliage_normal_roughness_256.avif",
+            "bytes": 51604,
+            "alphaRange": [
+              208,
+              255
+            ]
+          },
+          "webp": {
+            "file": "mediterranean_foliage_normal_roughness_256.webp",
+            "bytes": 38072,
+            "alphaRange": [
+              214,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "terrain_meadow": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.94,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "terrain_meadow_albedo_256.avif",
+            "bytes": 3220
+          },
+          "webp": {
+            "file": "terrain_meadow_albedo_256.webp",
+            "bytes": 12988
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "terrain_meadow_normal_roughness_256.avif",
+            "bytes": 6029,
+            "alphaRange": [
+              240,
+              241
+            ]
+          },
+          "webp": {
+            "file": "terrain_meadow_normal_roughness_256.webp",
+            "bytes": 20420,
+            "alphaRange": [
+              240,
+              250
+            ]
+          }
+        }
+      }
+    },
+    "farmland_loam": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.96,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "farmland_loam_albedo_256.avif",
+            "bytes": 2713
+          },
+          "webp": {
+            "file": "farmland_loam_albedo_256.webp",
+            "bytes": 10984
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "farmland_loam_normal_roughness_256.avif",
+            "bytes": 12653,
+            "alphaRange": [
+              245,
+              250
+            ]
+          },
+          "webp": {
+            "file": "farmland_loam_normal_roughness_256.webp",
+            "bytes": 36650,
+            "alphaRange": [
+              245,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "travertine_molding_trim": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.68,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "travertine_molding_trim_albedo_256.avif",
+            "bytes": 1016
+          },
+          "webp": {
+            "file": "travertine_molding_trim_albedo_256.webp",
+            "bytes": 1872
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "travertine_molding_trim_normal_roughness_256.avif",
+            "bytes": 1106,
+            "alphaRange": [
+              173,
+              174
+            ]
+          },
+          "webp": {
+            "file": "travertine_molding_trim_normal_roughness_256.webp",
+            "bytes": 8762,
+            "alphaRange": [
+              173,
+              183
+            ]
+          }
+        }
+      }
+    },
+    "coastal_rock": {
+      "source": "Matsynth",
+      "seed": 312,
+      "tileMeters": 4,
+      "roughnessSource": "master alpha",
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "coastal_rock_albedo_256.avif",
+            "bytes": 3165
+          },
+          "webp": {
+            "file": "coastal_rock_albedo_256.webp",
+            "bytes": 6630
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "coastal_rock_normal_roughness_256.avif",
+            "bytes": 13717,
+            "alphaRange": [
+              144,
+              255
+            ]
+          },
+          "webp": {
+            "file": "coastal_rock_normal_roughness_256.webp",
+            "bytes": 19820,
+            "alphaRange": [
+              147,
+              255
+            ]
+          }
+        }
+      },
+      "hero": {
+        "albedo": {
+          "avif": {
+            "file": "coastal_rock_albedo_512.avif",
+            "bytes": 9211
+          },
+          "webp": {
+            "file": "coastal_rock_albedo_512.webp",
+            "bytes": 17112
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "coastal_rock_normal_roughness_512.avif",
+            "bytes": 43272,
+            "alphaRange": [
+              132,
+              255
+            ]
+          },
+          "webp": {
+            "file": "coastal_rock_normal_roughness_512.webp",
+            "bytes": 62352,
+            "alphaRange": [
+              136,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "travertine_rusticated": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.84,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "travertine_rusticated_albedo_256.avif",
+            "bytes": 2837
+          },
+          "webp": {
+            "file": "travertine_rusticated_albedo_256.webp",
+            "bytes": 9536
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "travertine_rusticated_normal_roughness_256.avif",
+            "bytes": 9794,
+            "alphaRange": [
+              204,
+              255
+            ]
+          },
+          "webp": {
+            "file": "travertine_rusticated_normal_roughness_256.webp",
+            "bytes": 23020,
+            "alphaRange": [
+              214,
+              255
+            ]
+          }
+        }
+      }
+    },
+    "roman_window_glass": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.18,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "roman_window_glass_albedo_256.avif",
+            "bytes": 1036
+          },
+          "webp": {
+            "file": "roman_window_glass_albedo_256.webp",
+            "bytes": 1156
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "roman_window_glass_normal_roughness_256.avif",
+            "bytes": 1766,
+            "alphaRange": [
+              39,
+              111
+            ]
+          },
+          "webp": {
+            "file": "roman_window_glass_normal_roughness_256.webp",
+            "bytes": 2688,
+            "alphaRange": [
+              46,
+              117
+            ]
+          }
+        }
+      }
+    },
+    "marble_temple_polychrome": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.58,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "marble_temple_polychrome_albedo_256.avif",
+            "bytes": 4396
+          },
+          "webp": {
+            "file": "marble_temple_polychrome_albedo_256.webp",
+            "bytes": 8854
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "marble_temple_polychrome_normal_roughness_256.avif",
+            "bytes": 8543,
+            "alphaRange": [
+              138,
+              195
+            ]
+          },
+          "webp": {
+            "file": "marble_temple_polychrome_normal_roughness_256.webp",
+            "bytes": 16782,
+            "alphaRange": [
+              148,
+              193
+            ]
+          }
+        }
+      }
+    },
+    "roman_louvered_shutter": {
+      "source": "legacy WebP",
+      "seed": null,
+      "tileMeters": null,
+      "roughnessSource": "layer calibration + normal slope",
+      "calibratedRoughness": 0.78,
+      "base": {
+        "albedo": {
+          "avif": {
+            "file": "roman_louvered_shutter_albedo_256.avif",
+            "bytes": 1461
+          },
+          "webp": {
+            "file": "roman_louvered_shutter_albedo_256.webp",
+            "bytes": 4174
+          }
+        },
+        "normal_roughness": {
+          "avif": {
+            "file": "roman_louvered_shutter_normal_roughness_256.avif",
+            "bytes": 3275,
+            "alphaRange": [
+              194,
+              255
+            ]
+          },
+          "webp": {
+            "file": "roman_louvered_shutter_normal_roughness_256.webp",
+            "bytes": 8524,
+            "alphaRange": [
+              199,
+              255
+            ]
+          }
+        }
+      }
+    }
+  },
+  "bytes": {
+    "original": 4593694,
+    "baseAVIF": 476801,
+    "heroAVIF": 277826,
+    "baseWebP": 780070,
+    "heroWebP": 472666
+  }
+}

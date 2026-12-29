@@ -1,0 +1,112 @@
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/fonts/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+
+/packs/*
+  Content-Type: application/octet-stream
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/runs/packs/*
+  Content-Type: application/octet-stream
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/runs/opening/*
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+
+/runs/index.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+
+/afterlife/*
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+
+/api/*
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=60
+
+/textures/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/textures/roman-baked/manifest.json
+  ! Cache-Control
+  Cache-Control: public, max-age=300, must-revalidate
+
+/episodes/*
+  Cache-Control: public, max-age=300, must-revalidate
+
+/guide/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/cities/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/cities/registry.json
+  ! Cache-Control
+  Cache-Control: public, max-age=300, must-revalidate
+
+/home/snapshots/*
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+
+/audio/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/icons/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/glyphs/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/tutorial-assets/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/sky/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/brand/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/apple-touch-icon.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/corpus/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+
+/corpus/bench-registry.json
+  ! Cache-Control
+  Cache-Control: public, max-age=300, must-revalidate
+
+/release-manifest.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate
+
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/llms-full.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/robots.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/sitemap.xml
+  Content-Type: application/xml; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/runs.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300, must-revalidate

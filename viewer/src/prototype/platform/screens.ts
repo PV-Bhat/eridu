@@ -1,0 +1,455 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { MountedObservatoryScene } from "../scene";
+import type { AfterlifeSeries, AtmospherePreset, ObservatoryState, ResearchDayFrame, RunOption } from "../types";
+import { deriveBeats, deriveMachineBeats, summarizeSeek } from "../story-beats";
+import { buildShareLinkUrl, parseShareLinkUrl, type ShareLinkState, type ShareScreenId } from "../share-link";
+import { createEpisodeEngine, parseEpisodeFromToken, type EpisodeCameraPose, type EpisodeEngine,
+  type EpisodeSnapshot, type EpisodeStepInsideSnapshot } from "../episode/episode-engine";
+import type { StepInsideTarget } from "../episode/episode-manifest";
+import { computeCameraPoseFromEvaluated, parseSemanticCameraTarget } from "../storyboard";
+import { resolveSoundscapeAtmosphere, soundscape } from "../soundscape";
+import { DEFAULT_EPISODE } from "./episode-registry";
+import { fetchEpisode, loadPlatformDay, onPlatformDayProgress } from "./platform-manifest";
+import { applyPlatformSeoToDocument, DEFAULT_SITE_URL, PLATFORM_VERSION, resolvePlatformSeo, type PlatformSeoRouteInput } from "../platform-seo";
+
+import { screenFromSearch, seatInFrame, type Screen } from "./screen-route";
+export { screenFromSearch, seatInFrame, type Screen };
+export const platformOf = (s: Screen): "research" | "play" => s === "research" ? "research" : "play";
+export const inCity = (s: Screen) => ["watch","tutorial","explore","swarm"].includes(s);
+export type Navigate = (screen: Screen) => void;
+
+/** `?returnTo=` may only name a page on this site. */
+export function safeReturnPath(search: string): string | null {
+  const raw = new URLSearchParams(search).get("returnTo");
+  if (!raw?.startsWith("/")) return null;
+  const url = new URL(raw, "https://site.invalid");
+  return url.host === "site.invalid" ? url.pathname + url.search + url.hash : null;
+}
+
+// Preserve the existing viewer parameters (community city, filters, skyline, comparison).
+// The canonical builder validates tokens and rounds chapter-local time only at the URL boundary.
+export function platformUrl(url: URL, screen: Screen, fields: ShareLinkState) {
+  const built = buildShareLinkUrl(url.pathname, { ...fields, screen });
+  const target = new URL(built, url.origin);
+  target.searchParams.forEach((value, key) => url.searchParams.set(key, value));
+  url.pathname = target.pathname;
+  return url.href;
+}
+
+// Resolve shared captions from the replay. URL tokens never become display text.
+export function useSharedBeat(entry: ShareLinkState, frame: ResearchDayFrame | null, run: RunOption | undefined,
+  series: AfterlifeSeries | null, day: number | undefined, ready: boolean,
+  show: (caption: { id: string; title: string; day: number } | null) => void) {
+  const resolved = useRef(false);
+  useEffect(() => {
+    const id = entry.beat;
+    if (resolved.current || !ready || !id || !frame || !day || entry.day !== day ||
+        (entry.run && entry.run !== frame.runName && entry.run !== frame.sourceId && entry.run !== frame.submission?.slug)) return;
+    if (day > frame.totalDays && series?.runName !== frame.runName) return;
+    const controller = new AbortController();
+    const resolve = async () => {
+      const fallback = /^reel:fallback:([0-2])$/.exec(id);
+      if (fallback) return ["Valley overview", "River and harbor", "Citadel piazza"][Number(fallback[1])];
+      const milestone = /^milestone:(\d+)$/.exec(id);
+      if (milestone) {
+        const item = frame.milestones?.[Number(milestone[1])];
+        return item?.day === day ? item.title : undefined;
+      }
+      if (id === "reel:final" && day === frame.totalDays) return "Day " + day + " · the last thought";
+      if (id === "reel:machine" && series?.lastDay === day) return "×" + series.multToEnd.toFixed(1) + " since the minds went quiet";
+      if (!id.startsWith(frame.runName + ":" + day + ":")) return;
+      if (series && day > frame.totalDays) return deriveMachineBeats(series, day - 1, day).find(b => b.id === id)?.title;
+      const seek = /:seek_summary:seek-(\d+)$/.exec(id);
+      const previous = seek ? Number(seek[1]) : day - 1;
+      if (previous < 1 || previous >= day) return;
+      const before = await loadPlatformDay(run, frame.sourceId, previous, controller.signal, false);
+      const beat = seek ? summarizeSeek(before, frame) :
+        deriveBeats(before, frame, { followSeat: entry.follow }).find(b => b.id === id);
+      return beat?.id === id ? beat.title : undefined;
+    };
+    void resolve().then(title => {
+      if (controller.signal.aborted || !title) return;
+      resolved.current = true;
+      show({ id, day, title });
+    }).catch(() => { /* An archive without the previous day can still restore the view. */ });
+    return () => {
+      controller.abort();
+      if (resolved.current) show(null);
+    };
+  }, [ready, frame?.sourceId, day, series?.runName, entry, show]);
+}
+
+function readPose(scene: MountedObservatoryScene, fovDeg?: number): EpisodeCameraPose {
+  const p = scene.getCameraPose();
+  return { pos: [p[0]!, p[1]!, p[2]!], target: [p[3]!, p[4]!, p[5]!], fovDeg };
+}
+
+function shotPose(scene: MountedObservatoryScene, frame: ResearchDayFrame | null, snap: EpisodeSnapshot) {
+  const cam = snap.evaluatedShot.camera;
+  const focus = parseSemanticCameraTarget(cam.target);
+  const solve = (pos: EpisodeCameraPose["target"]) => computeCameraPoseFromEvaluated(cam, pos);
+  const cues = snap.shot?.stageCues;
+  if (cues?.roleGroups?.length) {
+    // Look down the long streets so the near plazas stay inside the letterbox.
+    const seats = cues.roleGroups.map(({ seat }) => scene.getSeatAnchor?.(seatInFrame(frame, seat) ?? seat));
+    const xs = seats.flatMap(a => a ? [a.pos[0]] : []);
+    const zs = seats.flatMap(a => a ? [a.pos[2]] : []);
+    if (xs.length) {
+      const centre = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const span = Math.max(...xs) - Math.min(...xs);
+      const front = Math.max(...zs);
+      const depth = front - Math.min(...zs);
+      const halfHeight = Math.max(depth * 0.60, span * 0.64 / (window.innerWidth / window.innerHeight));
+      return computeCameraPoseFromEvaluated({
+        ...cam, yawDeg: cam.yawDeg * 0.12, pitchDeg: 39 + cam.pitchDeg * 0.15,
+        fovDeg: Math.max(cam.fovDeg, 2 * Math.atan(halfHeight / cam.distance) * 180 / Math.PI),
+      }, [centre, 2, front - depth * 0.22]);
+    }
+  }
+  if (cues?.publicWorks?.length && snap.evaluatedShot.view === "city" && focus.kind !== "monument") {
+    // The forum lies behind the Citadel from the original approach. Orbit from its north side.
+    const castle = scene.getCastleAnchor?.();
+    if (castle) return computeCameraPoseFromEvaluated({
+      ...cam, yawDeg: cam.yawDeg + 180, pitchDeg: cam.pitchDeg + 14,
+    }, [castle.pos[0], 3, castle.pos[2] - 10]);
+  }
+  if (snap.evaluatedShot.act2Day != null && snap.evaluatedShot.view === "score" && focus.kind === "anchor" && focus.name === "citadel") {
+    // Keep the entire total spire within the letterbox as the recorded score grows.
+    const castle = scene.getCastleAnchor?.();
+    if (castle) return computeCameraPoseFromEvaluated({ ...cam, distance: Math.max(380, cam.distance) },
+      [castle.pos[0], 80, castle.pos[2]]);
+  }
+  if (focus.kind === "vec3") return solve(focus.pos);
+  if (focus.kind === "seat") {
+    const seat = seatInFrame(frame, focus.seat) ?? focus.seat;
+    const a = scene.getSeatAnchor?.(seat);
+    if (a) return solve([a.pos[0], Math.max(4, a.pos[1] + 4), a.pos[2]]);
+  }
+  if (focus.kind === "monument") {
+    const a = scene.getMonumentAnchor?.(focus.monument);
+    if (a) return solve([a.pos[0], Math.max(6, a.pos[1] + 5), a.pos[2]]);
+  }
+  if (focus.kind === "anchor" && focus.name !== "citadel" && focus.name !== "castle") {
+    const anchor = scene.resolveAnchor(focus.name);
+    if (anchor) return solve([anchor.pos[0], 5, anchor.pos[2]]);
+  }
+  const a = scene.getCastleAnchor?.();
+  return solve(a ? [a.pos[0], Math.max(8, a.pos[1] + 6), a.pos[2]] : [0, 8, 0]);
+}
+
+function episodeFields(snap: EpisodeSnapshot, story: typeof DEFAULT_EPISODE): ShareLinkState {
+  return { ep: story.number, ch: snap.chapterIndex, t: snap.chapterLocalSec,
+    beat: snap.activeCaption?.id, from: snap.steppedInside?.fromToken };
+}
+
+interface EpisodeRoomOptions {
+  story: typeof DEFAULT_EPISODE;
+  screen: Screen;
+  frame: ResearchDayFrame | null;
+  scene: { current: MountedObservatoryScene | null };
+  canvas: { current: HTMLCanvasElement | null };
+  ready: boolean;
+  sharing: boolean;
+  sparse: boolean;
+  patch: (patch: Partial<ObservatoryState>) => void;
+  machineDay: (day: number | null) => void;
+  explore: (target: StepInsideTarget, manual: boolean) => void;
+}
+
+// The player owns the animation-rate subscription. Only shot changes, simulation
+// days and whole-second URL checkpoints cross into the main viewer.
+export function useEpisodeRoom(options: EpisodeRoomOptions) {
+  const current = useRef(options);
+  current.current = options;
+  const { story, screen, frame, scene, canvas, ready, sharing, sparse } = options;
+  const watching = screen === "watch";
+  const [route] = useState(() => parseShareLinkUrl(location.pathname + location.search));
+  const [engine, setEngine] = useState<EpisodeEngine | null>(null);
+  const [fetchingEpisode, setFetchingEpisode] = useState(false);
+  const [dayLoadFraction, setDayLoadFraction] = useState<number | null>(null);
+  const [loadingDayNumber, setLoadingDayNumber] = useState<number>(story.day);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [shelf, setShelf] = useState(false);
+  const [moment, setMoment] = useState<ShareLinkState>(() => route);
+  const [playing, setPlaying] = useState(false);
+  const [inside, setInside] = useState<EpisodeStepInsideSnapshot | null>(null);
+  const [retracting, setRetracting] = useState(false);
+  useEffect(() => {
+    if (!retracting) return;
+    const timer = window.setTimeout(() => setRetracting(false), 320);
+    return () => window.clearTimeout(timer);
+  }, [retracting]);
+  const restore = useRef(parseEpisodeFromToken(route.from));
+  const start = useRef(route.screen === "watch" ? route : null);
+  const resumePose = useRef<EpisodeCameraPose | null>(null);
+  // A shared still opens at its cited time. Plain chapter links autoplay.
+  const sharedStill = useRef(route.screen === "watch" && !!route.pose && route.t != null);
+  const gliding = useRef(false);
+  const wanted = watching || !!restore.current;
+  // Only the static preview lacks the days immediately around these two cuts.
+  // Show the actual recorded day in the player and on manual camera takeover.
+  const displayDay = (day: number) => !sparse ? day :
+    day >= 44 && day <= 46 ? 45 : day >= 97 && day < 99 ? 99 : day;
+
+  useEffect(() => {
+    return onPlatformDayProgress(({ day, fraction }) => {
+      setLoadingDayNumber(day);
+      setDayLoadFraction(fraction);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (engine && engine.manifest.number !== story.number) { setEngine(null); return; }
+    if (!wanted || engine) return;
+    const request = new AbortController();
+    setError("");
+    setFetchingEpisode(true);
+    void fetchEpisode(request.signal,story).then(manifest => {
+      if (request.signal.aborted) return;
+      const player = createEpisodeEngine(manifest, { reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches });
+      const link = restore.current ?? start.current;
+      if (link?.ep === manifest.number || link?.ep == null) player.seekChapter(link?.ch ?? 1, link?.t ?? 0);
+      if (sharedStill.current && watching) {
+        const shot = player.getState().evaluatedShot;
+        current.current.patch({ view: shot.curtain.enabled ? shot.curtain.rightView : shot.view,
+          splitCompare: shot.curtain.enabled, splitRatio: shot.curtain.x });
+      }
+      if (restore.current?.ep === manifest.number && !watching) setInside(player.stepInside());
+      restore.current = null;
+      start.current = null;
+      setFetchingEpisode(false);
+      setEngine(player);
+    }).catch(reason => {
+      if (!request.signal.aborted) {
+        setFetchingEpisode(false);
+        setError(String(reason));
+      }
+    });
+    return () => request.abort();
+  }, [wanted, engine, retry, watching, story]);
+  useEffect(() => () => engine?.dispose(), [engine]);
+
+  const step = (target?: StepInsideTarget, manual = false) => {
+    const camera = scene.current;
+    if (!engine || !camera || engine.getState().steppedInside) return;
+    const snap = engine.getState();
+    const next = manual ? { day: displayDay(snap.day), era: snap.act === 2 ? "act2" as const : "act1" as const,
+      lens: snap.evaluatedShot.view, curtain: snap.evaluatedShot.curtain.enabled ? snap.chapter.curtain : undefined,
+      filter: snap.evaluatedShot.view === "trade" ? "policy" as const : undefined } : target ?? snap.chapter.stepInside;
+    const saved = engine.stepInside({ pose: readPose(camera, snap.evaluatedShot.camera.fovDeg), targetOverride: next });
+    setRetracting(!snap.reducedMotion);
+    setInside(saved);
+    current.current.explore(next, manual);
+  };
+
+  const active = watching && !!engine && ready;
+  useEffect(() => {
+    if (!active || !engine || !scene.current) return;
+    const camera = scene.current;
+    let previousShot = "", previousDay = -1, previousSecond = -1, previousChapter = 0;
+    let previousStatus: EpisodeSnapshot["status"] | undefined;
+    let animation = 0;
+    const present = (snap: EpisodeSnapshot) => {
+      if (snap.steppedInside || current.current.screen !== "watch") {
+        camera.setAmbientMotion(false);
+        camera.setEpisodeStageCues(null);
+        return;
+      }
+      const { evaluatedShot: shot, day, chapterIndex } = snap;
+      const changed = shot.shotId !== previousShot || chapterIndex !== previousChapter;
+      const statusChanged = snap.status !== previousStatus;
+      const frameChanged = changed || day !== previousDay;
+      if (frameChanged) {
+        const { patch, machineDay, frame } = current.current;
+        const view = shot.curtain.enabled ? shot.curtain.rightView : shot.view;
+        patch({ day: Math.min(displayDay(day), story.day), view, playing: false, splitCompare: shot.curtain.enabled,
+          splitRatio: shot.curtain.x, atmospherePreset: resolveSoundscapeAtmosphere(shot.atmosphere) as AtmospherePreset,
+          selectedSeat: seatInFrame(frame, shot.policyPlateSeat ?? shot.stageFocusSeat),
+          selectedPolicyId: shot.policyCircuitId, selectedBuilding: null, selectedCartId: null,
+          cartFilter: view === "trade" ? "policy" : "all" });
+        machineDay(shot.act2Day);
+        // Watch keeps its authored sky, so convey the score day independently of machine lighting.
+        camera.setEpisodeStageCues(snap.shot?.stageCues ?? null, shot.act2Day);
+        if (changed) {
+          if (previousChapter !== chapterIndex) soundscape.triggerCue(chapterIndex === 1 ? "dawn" : "chapter");
+          if (shot.ceremony === "last_thought") {
+            camera.setInferenceState?.("shutting", { order: frame?.agents.filter(a => a.awake).map(a => a.seat),
+              durationMs: snap.reducedMotion ? 400 : 3200 });
+            soundscape.triggerCue("shutoff");
+          } else camera.setInferenceState?.(snap.act === 2 ? "machine" : "live");
+          previousChapter = chapterIndex;
+        }
+        previousShot = shot.shotId;
+        previousDay = day;
+      }
+      if (frameChanged || statusChanged) {
+        camera.setAmbientMotion(snap.status === "playing" && (snap.act === 2 || (day >= 1 && day <= story.day)));
+      }
+      previousStatus = snap.status;
+      const pose = shotPose(camera, current.current.frame, snap);
+      camera.setCameraPose(pose.pos, pose.target, pose.fovDeg);
+      if (changed || statusChanged || Math.floor(snap.timeSec) !== previousSecond || snap.status !== "playing") {
+        previousSecond = Math.floor(snap.timeSec);
+        setMoment(episodeFields(snap,story));
+        setPlaying(snap.status === "playing");
+      }
+    };
+    const saved = resumePose.current;
+    resumePose.current = null;
+    const launch = () => {
+      gliding.current = false;
+      if (current.current.sharing || current.current.screen !== "watch") return;
+      if (sharedStill.current) {
+        sharedStill.current = false;
+        present(engine.getState());
+        const p = route.pose?.split(",").map(Number);
+        if (p?.length === 6 && p.every(n => Number.isFinite(n) && Math.abs(n) < 4000) && p[1]! > p[4]!) {
+          camera.setCameraPose([p[0]!, p[1]!, p[2]!], [p[3]!, p[4]!, p[5]!], engine.getState().evaluatedShot.camera.fovDeg);
+        }
+      } else engine.play();
+    };
+    const origin = saved ? readPose(camera) : null;
+    if (engine.getState().steppedInside) {
+      setInside(null);
+      engine.resume({ autoPlay: false });
+    }
+    const off = engine.subscribe(present);
+    if (saved && origin && !engine.getState().reducedMotion) {
+      gliding.current = true;
+      const from = origin;
+      const startMs = performance.now();
+      const glide = (now: number) => {
+        const p = Math.min(1, (now - startMs) / 400);
+        const t = p * p * (3 - 2 * p);
+        const mix = (a: number[], b: number[]) => a.map((v, i) => v + (b[i]! - v) * t) as EpisodeCameraPose["pos"];
+        camera.setCameraPose(mix(from.pos, saved.pos), mix(from.target, saved.target), saved.fovDeg);
+        if (p < 1) animation = requestAnimationFrame(glide);
+        else launch();
+      };
+      animation = requestAnimationFrame(glide);
+    } else launch();
+    return () => {
+      off();
+      camera.setAmbientMotion(false);
+      camera.setEpisodeStageCues(null);
+      cancelAnimationFrame(animation);
+      gliding.current = false;
+      engine.pause();
+      setPlaying(false);
+      setShelf(false);
+    };
+  }, [active, engine, scene, sparse]);
+
+  // A paused seek can finish loading a different district after the seek event.
+  useEffect(() => {
+    const snap = engine?.getState();
+    if (gliding.current || !active || !snap || snap.status !== "paused" || !scene.current) return;
+    const pose = shotPose(scene.current, frame, snap);
+    scene.current.setCameraPose(pose.pos, pose.target, pose.fovDeg);
+  }, [frame?.day, active, engine, scene]);
+
+  useEffect(() => {
+    if (!active || !engine || !(sharing || shelf)) return;
+    const wasPlaying = engine.getState().status === "playing";
+    engine.pause();
+    return () => {
+      if (wasPlaying && current.current.screen === "watch" && !engine.getState().steppedInside) engine.play();
+    };
+  }, [engine, active, sharing || shelf]);
+
+  useEffect(() => {
+    const el = canvas.current;
+    if (!active || !el || shelf || sharing) return;
+    const takeCamera = () => step(undefined, true);
+    const drag = (e: PointerEvent) => { if (e.buttons && (e.movementX || e.movementY)) takeCamera(); };
+    el.addEventListener("pointermove", drag, true);
+    el.addEventListener("wheel", takeCamera, { capture: true, passive: true });
+    return () => {
+      el.removeEventListener("pointermove", drag, true);
+      el.removeEventListener("wheel", takeCamera, true);
+    };
+  }, [active, engine, canvas, shelf, sharing]);
+
+  const loadState: { phase: "fetching" | "loading_day" | "ready"; day: number; fraction: number | null } =
+    !engine || fetchingEpisode
+      ? { phase: "fetching", day: story.day, fraction: null }
+      : !ready
+        ? { phase: "loading_day", day: loadingDayNumber, fraction: dayLoadFraction }
+        : { phase: "ready", day: loadingDayNumber, fraction: 1 };
+  const link = watching ? { ep: story.number, ch: moment.ch ?? 1, t: moment.t ?? 0, beat: moment.beat } :
+    inside ? { from: inside.fromToken } : {};
+  return { story, engine, active, retracting, error, loadState, retry: () => setRetry(n => n + 1), shelf, setShelf, inside, step, link, displayDay,
+    context: { number: story.number, chapter: moment.ch ?? 1, playing, shelf, openShelf: () => setShelf(v => !v) },
+    resume: () => { resumePose.current = inside?.pose ?? null; },
+    dismiss: () => { setInside(null); engine?.resume({ autoPlay: false }); } };
+}
+
+const shortcuts: Record<string, Screen> = { w: "watch", e: "explore", s: "studio" };
+
+export function useRoomKeys(navigate: Navigate, citizens: () => void, blocked: boolean) {
+  const actions = useRef({ navigate, citizens });
+  actions.current = { navigate, citizens };
+  useEffect(() => {
+    if (blocked) return;
+    let pending = 0;
+    const cancel = () => { window.clearTimeout(pending); pending = 0; };
+    function keydown(event: KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
+          (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable=true]"))) {
+        cancel();
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (pending) {
+        cancel();
+        const room = shortcuts[key];
+        if (room) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          actions.current.navigate(room);
+          return;
+        }
+      }
+      if (key !== "g") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.repeat) return;
+      if (event.shiftKey) actions.current.citizens();
+      else pending = window.setTimeout(() => { pending = 0; actions.current.citizens(); }, 500);
+    }
+    window.addEventListener("keydown", keydown, true);
+    window.addEventListener("blur", cancel);
+    return () => {
+      cancel();
+      window.removeEventListener("keydown", keydown, true);
+      window.removeEventListener("blur", cancel);
+    };
+  }, [blocked]);
+}
+
+export function usePlatformSeoSync(input: PlatformSeoRouteInput): void {
+  const { screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, finding, model, tool } = input;
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    // Always canonicalize to configured production siteUrl (never emit localhost/127.0.0.1 in canonical/OG/JSON-LD)
+    const configuredUrl = (import.meta.env?.VITE_SITE_URL ?? "").trim();
+    const isLocalOrigin =
+      typeof location !== "undefined" && /^(?:localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname);
+    const siteUrl =
+      configuredUrl ||
+      (typeof location !== "undefined" && /^https:$/i.test(location.protocol) && !isLocalOrigin
+        ? location.origin
+        : DEFAULT_SITE_URL);
+    const resolvedFinding =
+      finding ??
+      (screen === "research" && typeof location !== "undefined"
+        ? new URLSearchParams(location.search).get("finding")
+        : null);
+    const meta = resolvePlatformSeo(
+      { screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, finding: resolvedFinding, model, tool },
+      { siteUrl, version: PLATFORM_VERSION },
+    );
+    applyPlatformSeoToDocument(meta, document);
+  }, [screen, ep, ch, t, run, day, era, lens, follow, curtain, beat, sky, from, figure, finding, model, tool]);
+}

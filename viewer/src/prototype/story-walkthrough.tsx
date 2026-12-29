@@ -66,7 +66,7 @@ export function buildStoryWalkthroughBeats(ctx: StoryWalkthroughContext): StoryW
   const act2Evidence = !ctx.hasAct2
     ? ctx.isShowcaseCity
       ? "Handcrafted L1–L10 showcase — switch to any recorded AI run to explore Days 100→400"
-      : "No Act II continuation recorded for this run — try GPT-6.2 Astra or Claude Opus 5.5"
+      : "No Act II continuation recorded for this run — open the Atlas to inspect a run with Days 100→400"
     : ctx.act2StallDay != null
       ? `Zero LLM calls after Day ${ctx.totalDays} · Stalled at Day ${ctx.act2StallDay} (${ctx.act2ScoreText ?? "—"})`
       : `0 LLM calls · Day ${ctx.act2Day ?? ctx.totalDays + 1}: ${ctx.act2ScoreText ?? "—"}${ctx.act2MultText && ctx.act2MultText !== "—" ? ` (${ctx.act2MultText} vs D${ctx.totalDays})` : ""}`;

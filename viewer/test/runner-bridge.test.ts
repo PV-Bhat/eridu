@@ -64,10 +64,18 @@ type BridgeMod = {
     cleanup: () => void;
   };
   createRunsJsonHandler: (dirOverride?: string) => (req: { url?: string }, res: FakeRes) => void;
+  replayLibrary: (root:string, localRoot:string) => {
+    entries(): {name:string}[];
+    observer(rel:string): string | null;
+    continuation(name:string): string | null;
+  };
+  writeReplayPack: (dir:string, out:string, names:string[]) => Promise<void>;
   listRuns: (dirOverride?: string) => Array<{ name: string; live: boolean; committed_days: number; days: number }>;
 };
 
 let fsMod: {
+  readFileSync: (p:string,encoding:"utf8") => string;
+  existsSync: (p:string) => boolean;
   mkdtempSync: (p: string) => string;
   mkdirSync: (p: string, opts?: { recursive?: boolean }) => void;
   writeFileSync: (p: string, content: string) => void;
@@ -233,7 +241,7 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     // C7-LR-1 stale 2-line log with OS username PII + rich live/observer pulse fixtures
     fsMod.writeFileSync(
       pathMod.join(runsDir, "astra-pulse-test.log"),
-      "codex timeout set to 600 s for this process\npre-flight: isolated home C:\\Users\\alice\\.example-cli\\codex-home (no AGENTS.md)\n",
+      "codex timeout set to 600 s for this process\npre-flight: isolated home C:\\Users\\astro\\.armor-exchange\\codex-home (no AGENTS.md)\n",
     );
     fsMod.writeFileSync(
       pathMod.join(runsDir, "astra-pulse-test.live.log"),
@@ -263,7 +271,7 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
         JSON.stringify({ type: "action_refused", day: 12, seat: "Agent-2", data: { action: "buy", reason: "no_coin" } }),
       ].join("\n") + "\n",
     );
-  });
+  }, 60_000); // It imports vite.config.ts, which is slow while the full suite runs.
 
   afterAll(() => {
     if (tmpDir && fsMod) {
@@ -412,6 +420,49 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     bridge.cleanup();
   });
 
+  it("mounts completed observers only, with local precedence and no private access", () => {
+    const library = bridgeMod.replayLibrary(runsDir, pathMod.join(tmpDir,"empty"));
+    const names = library.entries().map(r=>r.name);
+    expect(names).toContain("completed-has-mo");
+    expect(names).not.toContain("still-running-export");
+    expect(names).not.toContain("sandbox-existing");
+    const manifest = "runs/completed-has-mo/export/observer/run_manifest.json";
+    expect(library.observer(manifest)).toBeTruthy();
+    expect(library.continuation("completed-has-mo")).toBeTruthy();
+    expect(library.observer("runs/completed-has-mo/run.sqlite")).toBeNull();
+    expect(library.observer("runs/sandbox-existing/private/secret.json")).toBeNull();
+    expect(library.observer("runs/completed-has-mo/export/observer/../../run.sqlite")).toBeNull();
+    expect(bridgeMod.replayLibrary(runsDir,runsDir).observer(manifest)).toBeNull();
+  });
+
+  it("packs just the requested observer and excludes raw events and journals", async () => {
+    const name="completed-no-mo", out=pathMod.join(tmpDir,"pack");
+    const root=pathMod.join(runsDir,name,"export","observer");
+    for (const folder of ["aggregates","events","snapshots"]) fsMod.mkdirSync(pathMod.join(root,folder));
+    fsMod.writeFileSync(pathMod.join(root,"run_manifest.json"),JSON.stringify({
+      status:"complete", committed_days:1, days:1, n:5, seed:"7", score:45,
+    }));
+    for (const file of ["daily_summary","delivery_audit","compute_summary"])
+      fsMod.writeFileSync(pathMod.join(root,"aggregates",file+".json"),"[]");
+    for (const n of ["000","001"]) fsMod.writeFileSync(pathMod.join(root,"snapshots","day-"+n+".json"),"{}");
+    fsMod.writeFileSync(pathMod.join(root,"events","day-001.jsonl"),'{"type":"unknown","secret":"exclude-me"}\n');
+    await expect(bridgeMod.writeReplayPack(runsDir,out,["still-running-export"])).rejects.toThrow();
+    await expect(bridgeMod.writeReplayPack(runsDir,pathMod.join(tmpDir,"invalid"),[name])).rejects.toThrow("Unrecognized observer event");
+    fsMod.writeFileSync(pathMod.join(root,"events","day-001.jsonl"),
+      '{"type":"day_started","day":1,"data":{"order":[]}}\n{"type":"channel_delivery_checked","data":{"text":"exclude-me"}}\n');
+    await bridgeMod.writeReplayPack(runsDir,out,[name]);
+    const read=(file:string)=>fsMod.readFileSync(pathMod.join(out,file),"utf8");
+    expect(JSON.parse(read("runs.json")).map((e:{name:string})=>e.name)).toEqual([name]);
+    expect(JSON.parse(read("runs.json"))[0].packed_continuation).toBe(false);
+    expect(JSON.parse(read("api/capabilities")).localRunner).toBe(false);
+    expect(read("replay.sha256")).toContain("aggregates/delivery_audit.json");
+    expect(read("replay.sha256")).toContain("aggregates/compute_summary.json");
+    expect(read("cache/events/runs/"+name+"/export/day-001.json")).not.toContain("exclude-me");
+    expect(read("cache/events/runs/"+name+"/export/day-001.json")).toContain("day_started");
+    expect(fsMod.existsSync(pathMod.join(out,"data","runs",name,"run.sqlite"))).toBe(false);
+    expect(fsMod.existsSync(pathMod.join(out,"data","runs",name,"export","observer","events"))).toBe(false);
+  });
+
   it("preserves data-guard.js security invariants and ?live=1 catalog freshness", async () => {
     expect(allowedFile([runsDir], pathMod.join(runsDir, "sandbox-existing", "live", "observer", "run_manifest.json"), false)).not.toBeNull();
     expect(allowedFile([runsDir], pathMod.join(runsDir, "sandbox-existing", "run.sqlite"), true)).toBeNull();
@@ -491,8 +542,8 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
   it("C7-LR-1: redacts OS home-path PII, computes midnight-crossing pace/ETA, and synthesizes live/observer pulse", async () => {
     const { redactSensitiveHomePaths, computeLivePaceAndEta } = bridgeMod;
 
-    expect(redactSensitiveHomePaths("home C:\\Users\\alice\\.example-cli\\codex-home")).toBe(
-      "home ~\\.example-cli\\codex-home",
+    expect(redactSensitiveHomePaths("home C:\\Users\\astro\\.armor-exchange\\codex-home")).toBe(
+      "home ~\\.armor-exchange\\codex-home",
     );
     expect(redactSensitiveHomePaths("path D:/Users/jane.doe/Eridu/runs")).toBe("path ~/Eridu/runs");
     expect(redactSensitiveHomePaths("mac /Users/alice/dev/eridu linux /home/bob/.config")).toBe(
@@ -525,9 +576,9 @@ describe("C5-LR-2: localhost runner bridge security & allowlist invariants", () 
     expect(body.paceSecPerDay).toBeGreaterThan(0);
     expect(body.etaSeconds).toBeGreaterThan(0);
     const joined = body.lines.join("\n");
-    expect(joined).not.toContain("alice");
+    expect(joined).not.toContain("astro");
     expect(joined).not.toContain("secretuser");
-    expect(joined).toContain("~\\.example-cli\\codex-home");
+    expect(joined).toContain("~\\.armor-exchange\\codex-home");
     expect(joined).toContain("[live] last export 00:26:44");
     expect(joined).toContain("[observer] D12 score 42k (+6.0k)");
     expect(joined).toContain("[event] D12 Citadel completed L2");

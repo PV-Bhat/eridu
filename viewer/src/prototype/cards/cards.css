@@ -1,0 +1,314 @@
+.obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio {
+  width: 368px;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--bg);
+  box-shadow: none;
+  scroll-padding-top: 44px;
+}
+.obs-shell[data-screen] .ef-folio.rpg-card > * { flex: none; }
+.obs-shell[data-screen] .ef-folio.rpg-card > :first-child {
+  position: sticky; top: 0; z-index: 3; background: var(--surface);
+}
+.obs-shell[data-screen] .ef-folio.rpg-card .obs-rpg-body {
+  flex: none; overflow: visible; max-height: none;
+}
+.obs-shell[data-screen] .ef-folio.rpg-card .ef-tabs { background: var(--surface); }
+.obs-shell[data-screen] .ef-folio.rpg-card .ef-tabs button { min-height: 44px; }
+/* Docked Activity tab wake-trace polish: 2x2 causal chain avoids "2,120 wea…" truncation and keeps Loading trace visible. */
+.obs-shell[data-screen] .ef-folio.rpg-card .wt-causal-chain {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 8px 12px;
+}
+.obs-shell[data-screen] .ef-folio.rpg-card .wt-causal-arrow { display: none; }
+.obs-shell[data-screen] .ef-folio.rpg-card .wt-causal-v {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.obs-shell[data-screen] .ef-folio.rpg-card .wt-causal-s {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.obs-shell[data-screen] .ef-folio.rpg-card .wt-empty-compact {
+  padding: 10px 12px;
+  min-height: 0;
+}
+.player-card, .player-card *, .roster-gallery, .roster-gallery * { box-sizing: border-box; }
+.player-card .num, .roster-gallery .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio.is-expanded {
+  width: min(760px, calc(100vw - 24px));
+}
+.player-card {
+  width: min(344px, 100%);
+  height: auto;
+  min-height: 452px;
+  margin: 4px auto;
+  display: grid;
+  grid-template-rows: minmax(52px, auto) auto 130px auto auto 34px 44px;
+  background: var(--surface) var(--atlas-grain);
+  color: var(--ink);
+  text-align: left;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  font: 12px/1.2 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  animation: card-rise 220ms var(--ease-atlas) both;
+}
+.player-narrative {
+  padding: 6px 10px 7px;
+  border-top: 1px solid var(--hairline);
+  background: var(--surface-recessed, var(--bg));
+  color: var(--ink);
+  display: grid;
+  gap: 2px;
+}
+.player-narrative p { margin: 0; font-family: var(--font-sans); }
+.player-narrative-lead {
+  font-size: 11.5px;
+  line-height: 1.32;
+  color: var(--foreground, var(--ink));
+}
+.player-narrative-meta {
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--muted-foreground);
+}
+.player-card > * { min-width: 0; }
+.player-card button, .roster-gallery button {
+  appearance: none; background: transparent; padding: 0; margin: 0;
+  cursor: pointer; border: 0; border-radius: 3px; color: inherit; font: inherit;
+}
+.player-card button:hover, .player-card button[aria-pressed=true] { color: var(--lapis); background: var(--accent); }
+.player-card button:focus, .roster-gallery button:focus, .roster-gallery h1:focus { outline: none; }
+.player-card button:focus-visible, .roster-gallery button:focus-visible, .roster-gallery select:focus-visible {
+  outline: 2px solid var(--lapis);
+  outline-offset: 2px;
+}
+.player-crest {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center;
+  padding: 6px 10px; gap: 8px;
+}
+.player-emblem { display: flex; color: var(--house); }
+.player-crest strong, .player-crest div > span:not(.player-state):not(.player-rank-num) {
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.player-crest strong { font: 500 18px/1.15 var(--font-serif); }
+.player-crest div > span:not(.player-state):not(.player-rank-num) { color: var(--muted-foreground); font-size: 11px; }
+.player-rank { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font: 11px var(--font-sans); text-align: right; color: var(--muted-foreground); white-space: nowrap; }
+.player-rank-num { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.player-state {
+  margin-top: 3px; display: flex; justify-content: end; gap: 4px; align-items: center;
+  font: 500 11px var(--font-sans);
+}
+.player-state.awake svg { color: var(--dawn-orange); }
+.player-state.automated { color: var(--lapis); }
+.player-state.asleep { color: var(--muted-foreground); }
+.player-state.removed { color: var(--vermilion); }
+.district-plan {
+  position: relative; display: grid; place-items: center; overflow: hidden;
+  border-block: 1px solid var(--hairline); background: var(--bg);
+}
+.district-plan > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.district-plan small {
+  position: absolute; left: 6px; bottom: 5px; padding: 2px 4px;
+  font: 10px var(--font-sans); background: var(--surface); color: var(--muted-foreground);
+}
+.player-stats { display: grid; align-items: center; padding: 3px 12px; }
+.player-stats > div { display: grid; grid-template-columns: 14px 92px minmax(28px, 1fr) auto; gap: 5px; align-items: center; font-size: 11.5px; }
+.player-stats svg { color: var(--muted-foreground); }
+.player-stats span, .player-stats i { display: block; height: 4px; background: var(--hairline); }
+.player-stats i { background: var(--ink); opacity: .6; transition: width 300ms ease; }
+.player-stats i.is-wealth { background: var(--house); opacity: 1; }
+.player-stats b, .player-signatures b { text-align: right; font: 500 11px var(--font-sans); }
+.player-signatures b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.player-stats b { white-space: nowrap; animation: number-rise 300ms var(--ease-atlas); }
+.player-stats span.num, .player-stats b > span.num { display: inline; height: auto; background: none; }
+.inventory-tray-wrap {
+  border-block: 1px solid var(--hairline);
+}
+.inventory-tray.is-labeled {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 10px;
+  gap: 2px;
+  border-block: 0;
+}
+.inv-row-btn {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  text-align: left;
+}
+.inv-name { font: 400 12px/1.2 var(--font-sans); color: var(--ink); }
+.inv-qty { font: 500 12px/1 var(--font-mono); color: var(--ink); text-align: right; }
+.inv-tag { font: 500 11px/1 var(--font-sans); padding: 2px 5px; border-radius: 3px; }
+.inv-tag.is-short { color: var(--vermilion); background: var(--accent); }
+.inv-tag.is-surplus { color: var(--lapis); background: var(--accent); }
+.inv-toggle-all {
+  width: 100%;
+  min-height: 28px;
+  border-top: 1px solid var(--hairline);
+  font: 500 11.5px/1 var(--font-sans);
+  color: var(--lapis);
+}
+.roster-gallery.is-in-folio {
+  position: static;
+  inset: auto;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  border: 0;
+  box-shadow: none;
+  padding: 0 0 24px;
+  background: transparent;
+}
+.roster-shown-count {
+  margin-left: auto;
+  font: 400 12px/1 var(--font-sans);
+  color: var(--muted-foreground);
+}
+.inventory-tray:not(.is-labeled) button, .player-holdings span {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font: 11px/1 var(--font-mono);
+}
+.inventory-tray .depleted { opacity: .35; }
+.inventory-tray i { position: absolute; margin: -20px 0 0 38px; font: 600 13px var(--font-mono); }
+.inventory-tray .surplus { color: var(--lapis); }
+.inventory-tray .shortage { color: var(--vermilion); margin-left: -38px; }
+.inventory-tray [role=tooltip] {
+  position: absolute; z-index: 2; bottom: 100%; left: 0; right: 0; text-align: center;
+  padding: 8px 4px; color: var(--surface); background: var(--ink); pointer-events: none;
+}
+.player-signatures, .player-holdings { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: center; }
+.player-signatures > span { display: flex; align-items: center; gap: 3px; padding: 0 6px; font-size: 10.5px; }
+.player-signatures > span + span, .player-holdings > span + span { border-left: 1px solid var(--hairline); }
+.player-signatures span span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.player-signatures svg { flex: none; color: var(--lapis); }
+.player-signatures b { margin-left: auto; }
+.player-actions { display: flex; border-top: 1px solid var(--hairline); }
+.player-actions button { flex: 1; min-height: 44px; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: var(--lapis); }
+.player-actions button + button { border-left: 1px solid var(--hairline); }
+.roster-gallery {
+  position: fixed; inset: 44px 0 var(--room-foot); z-index: 45;
+  background: var(--surface-translucent) var(--atlas-grain); color: var(--ink);
+  overflow: auto; overscroll-behavior: contain; padding: 22px clamp(12px,4vw,70px) 48px;
+  font: 13px/1.4 var(--font-sans);
+}
+.roster-gallery > * { width: min(100%, 1680px); margin-inline: auto; }
+.roster-gallery > header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--hairline); }
+.roster-gallery h1 { margin: 0; font: 500 32px var(--font-serif); }
+.roster-gallery small { font: 11px var(--font-sans); color: var(--muted-foreground); }
+.roster-gallery header button { min-width: 52px; min-height: 44px; padding-inline: 12px; color: var(--lapis); }
+.roster-filter { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding-block: 10px 18px; }
+.roster-filter label { display: grid; gap: 4px; min-width: 140px; color: var(--muted-foreground); font-size: 12px; }
+.roster-filter select {
+  min-width: 0; width: 100%; min-height: 40px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--hairline); border-radius: 4px; font: 500 13px var(--font-sans); padding-inline: 8px;
+}
+.roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(252px, 1fr)); justify-content: stretch; gap: 18px; }
+.roster-choice { min-width: 0; transition: transform 160ms ease; }
+.roster-choice:hover { transform: translateY(-2px); }
+.roster-choice:hover .player-card { border-color: var(--house); }
+.player-card.compact {
+  width: 100%; height: auto; min-height: 332px; margin: 0; overflow: hidden;
+  grid-template-rows: auto 168px auto auto; container-type: inline-size;
+}
+.compact .player-crest { grid-template-columns: auto minmax(0,1fr); gap: 4px 8px; padding: 8px 10px; }
+.compact .player-crest strong { font-size: clamp(15px,7cqw,19px); }
+.compact .player-emblem svg { width: 32px; height: 32px; }
+.compact .player-crest div > span:not(.player-state) { font-size: 11px; }
+.compact .player-rank { grid-column: 1/-1; display: flex; flex-direction: row; align-items: center; justify-content: space-between; font-size: 11px; padding-top: 2px; }
+.compact .player-state { margin: 0; font-size: 11px; }
+.compact .player-stats { padding: 6px 10px; gap: 4px; }
+.compact .player-stats > div { grid-template-columns: auto 1fr auto; font-size: 11.5px; }
+.compact .player-stats svg { display: none; }
+.player-holdings { border-top: 1px solid var(--hairline); padding: 6px 0; }
+@keyframes card-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes number-rise { from { opacity: .65; transform: translateY(3px); } }
+@media (max-width: 1150px) { .roster-grid { grid-template-columns: repeat(4,minmax(0,220px)); } }
+@media (max-width: 899px) {
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio {
+    inset: 44px 0 var(--room-foot); width: 100%; max-width: none; height: auto;
+    border-radius: 0; z-index: 40; padding-inline: max(0px, (100% - 480px)/2);
+  }
+  .roster-grid { grid-template-columns: repeat(3,minmax(0,220px)); gap: 14px; }
+  .roster-gallery h1 { font-size: 26px; }
+  .roster-gallery { padding: 10px 12px 24px; }
+  .roster-filter { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 6px; padding-block: 8px 14px; }
+  .roster-filter select { font-size: 12px; padding-inline: 4px; }
+}
+@media (max-width: 609px) { .roster-grid { grid-template-columns: repeat(2,minmax(0,220px)); gap: 10px; justify-content: center; } }
+@media (max-width: 370px) {
+  .compact .player-crest { padding: 1px 5px; }
+  .compact .player-crest strong { font-size: 13px; }
+  .player-actions button { font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .roster-choice, .player-card, .player-stats i, .player-stats b { transition: none; animation: none; }
+  .roster-choice:hover { transform: none; }
+}
+
+.obs-shell[data-screen] .ef-folio.rpg-card .ef-tabs button { text-transform: none; }
+/* Tight vertical rhythm for 1366x768 laptop viewports so Behavioral Summary, miniature, stat bars, and tab execution records sit visible above the fold while preserving >=44px tap targets. */
+@media (max-height: 820px) {
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-card {
+    min-height: 0;
+    margin: 2px auto;
+    grid-template-rows: 44px auto 78px 72px auto 28px 44px;
+  }
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-crest {
+    padding-inline: 8px;
+    gap: 6px;
+  }
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-crest strong {
+    font-size: 19px;
+    line-height: 1.08;
+  }
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-narrative {
+    padding: 4px 9px 5px;
+    gap: 1px;
+  }
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-narrative-lead {
+    font-size: 11px;
+    line-height: 1.28;
+  }
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-narrative-meta {
+    font-size: 10.5px;
+    line-height: 1.2;
+  }
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-stats {
+    padding: 2px 10px;
+  }
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-stats > div {
+    font-size: 11px;
+    line-height: 1.15;
+  }
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .inventory-tray:not(.is-labeled) {
+    grid-template-rows: repeat(2, 44px);
+  }
+  .obs-shell[data-screen] .obs-inspector.rpg-card.ef-folio .player-actions button,
+  .obs-shell[data-screen] .ef-folio.rpg-card .ef-tabs button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 899px) {
+  .obs-shell[data-screen] .obs-hud > .obs-inspector.rpg-card.ef-folio {
+    top: 44px !important; bottom: var(--room-foot) !important;
+    height: calc(100dvh - 44px - var(--room-foot)) !important;
+    max-height: none !important;
+  }
+  .obs-shell[data-screen] .ef-folio.rpg-card .ef-tabs button { min-height: 44px; }
+  .obs-shell[data-screen] .ef-folio.rpg-card > :first-child button { min-width: 44px; min-height: 44px; }
+}

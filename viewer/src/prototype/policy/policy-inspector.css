@@ -1,0 +1,519 @@
+/* ============================================================================
+ * OpenERiDU — Always-Loaded Policy Inspector & East Sheet Contrast Stylesheet
+ *
+ * Statically imported from prototype/index.tsx so light/dark contrast NEVER
+ * depends on lazy city-study.css.
+ *
+ * Contrast guarantees (measured against tokens.css):
+ *   Light: --foreground (#1b2133) on --card (#fbf7f2) = 15.0:1, on --surface-recessed (#efe6dc) = 13.0:1
+ *          --foreground-secondary (#43495c) on --card = 8.4:1, on --surface-recessed = 7.3:1
+ *          --muted-foreground (#6b6577) on --card = 5.3:1
+ *   Dark:  --foreground (#f3ede6) on --card (#182033) = 14.0:1, on --surface-recessed (#151c2c) = 14.6:1
+ *          --foreground-secondary (#cdc5bc) on --card = 9.5:1, on --surface-recessed = 10.0:1
+ *          --muted-foreground (#a9a3b4) on --card = 6.6:1
+ * ============================================================================ */
+
+/* Permanent token ownership for all East sheet / inspector surfaces */
+.obs-hud .obs-inspector {
+  background-color: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+.obs-hud .obs-inspector :is(
+  .obs-card-head,
+  .obs-cart-legs,
+  .obs-cart-policies,
+  .obs-cart-summary,
+  .obs-inline-toggle,
+  .obs-rule-lines
+) {
+  background: var(--surface-recessed);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.obs-hud .obs-inspector :is(
+  .obs-cart-leg-row,
+  .obs-cart-leg-row .leg-cause,
+  .obs-mini-btn
+) {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+.obs-hud .obs-inspector .obs-cart-pol-btn {
+  color: var(--primary-text);
+}
+
+/* ── Policies Tab Layout ── */
+.pi-tab {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  background: var(--card);
+  color: var(--foreground);
+}
+
+.pi-controls {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+
+/* Partitioned status segmented control */
+.pi-status-group {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--surface-recessed);
+}
+
+.pi-status-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-xs, 2px);
+  background: transparent;
+  color: var(--foreground-secondary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pi-status-btn:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.pi-status-btn[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: 0 1px 1px rgba(26, 20, 14, 0.10);
+}
+
+.pi-status-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pi-status-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+
+.pi-status-btn[aria-pressed="true"] .pi-status-count {
+  color: var(--foreground-secondary);
+}
+
+/* Independent secondary filter toggles */
+.pi-secondary-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pi-filter-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs, 2px);
+  background: var(--card);
+  color: var(--foreground-secondary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pi-filter-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+
+.pi-filter-toggle[aria-pressed="true"] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.pi-filter-toggle .pi-toggle-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+
+/* ── Policy List ── */
+.pi-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+}
+
+.pi-empty {
+  padding: 20px 14px;
+  font-size: 12.5px;
+  color: var(--foreground-secondary);
+  text-align: center;
+}
+
+/* ── Policy Row (Collapsed & Expanded) — Zero idle opacity washout ── */
+.pi-row-wrap {
+  border-bottom: 1px solid var(--border);
+  border-left: 2px solid transparent;
+  background: var(--card);
+  color: var(--foreground);
+  opacity: 1;
+}
+
+.pi-row-wrap.is-fired,
+.pi-row-wrap.is-partial {
+  border-left-color: var(--c-fired);
+}
+
+.pi-row-wrap.is-refused {
+  border-left-color: var(--c-failed);
+}
+
+.pi-row-wrap.is-expanded {
+  background: var(--surface-recessed);
+}
+
+.pi-row-btn {
+  appearance: none;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pi-row-btn:hover {
+  background: var(--accent);
+}
+
+.pi-row-wrap.is-expanded .pi-row-btn:hover {
+  background: transparent;
+}
+
+.pi-row-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.pi-row-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.pi-idx {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.pi-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pi-outcome {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+.pi-outcome.is-refused {
+  color: var(--destructive);
+}
+
+.pi-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+}
+
+.pi-marker svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+/* Line 2: plain sentence */
+.pi-sentence {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--foreground-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pi-row-wrap.is-expanded .pi-sentence {
+  display: none;
+}
+
+/* Line 3: relevant tags only */
+.pi-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.pi-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--foreground-secondary);
+}
+
+.pi-tag.is-broken {
+  color: var(--destructive);
+}
+
+.pi-tag svg {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+}
+
+/* ── Expanded Detail Panel ── */
+.pi-detail {
+  padding: 2px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface-recessed);
+  color: var(--foreground);
+}
+
+.pi-block {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.pi-block-label {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  padding-top: 1px;
+}
+
+.pi-block-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pi-clause-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: var(--foreground);
+}
+
+.pi-clause-glyph {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin-top: 1px;
+  color: var(--foreground-secondary);
+}
+
+.pi-clause-glyph svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.pi-target-jump {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  margin-left: 2px;
+  border: 0;
+  border-radius: var(--radius-xs, 2px);
+  background: transparent;
+  color: var(--primary-text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  vertical-align: baseline;
+}
+
+.pi-target-jump:hover {
+  background: var(--primary-soft);
+  text-decoration: underline;
+}
+
+.pi-evidence-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+
+.pi-evidence-line.is-fail {
+  color: var(--destructive);
+}
+
+.pi-evidence-none {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--foreground-secondary);
+}
+
+/* Raw rule disclosure */
+.pi-raw-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pi-raw-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs, 2px);
+  background: var(--card);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pi-raw-toggle:hover {
+  border-color: var(--border-strong);
+  background: var(--accent);
+}
+
+.pi-raw-copy {
+  appearance: none;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs, 2px);
+  background: var(--card);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pi-raw-copy:hover {
+  border-color: var(--border-strong);
+  background: var(--accent);
+}
+
+.pi-raw-pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs, 2px);
+  background: var(--surface-recessed);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
+}
+
+@media (max-width: 899px) {
+  .pi-status-btn,
+  .pi-filter-toggle,
+  .pi-raw-toggle,
+  .pi-raw-copy {
+    min-height: 36px;
+  }
+}

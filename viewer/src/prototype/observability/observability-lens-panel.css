@@ -1,0 +1,153 @@
+/* Observability readout: tokens only, so light and dark follow ui/tokens.css. */
+
+.obs-shell .obl {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  font: 400 11.5px/1.4 var(--font-sans);
+  color: var(--foreground);
+}
+
+.obl-head {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.obl-head:hover .obl-pattern {
+  color: var(--lapis);
+}
+
+.obl-head-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+}
+
+.obl-pattern {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.obl-day {
+  font: 400 10.5px/1.4 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.obl-chevron {
+  flex: none;
+  color: var(--muted-foreground);
+  transition: transform 140ms var(--ease-atlas);
+}
+
+.obl-head[aria-expanded="true"] .obl-chevron {
+  transform: rotate(180deg);
+}
+
+.obl p {
+  margin: 0;
+}
+
+.obl .obl-status {
+  font-weight: 600;
+  color: var(--foreground-secondary);
+}
+
+.obl .obl-status[data-status="High Transcript Blindness"] {
+  color: var(--vermilion);
+}
+
+.obl-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  gap: 1px;
+  overflow: hidden;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+}
+
+.obl-metric {
+  min-width: 0;
+  padding: 5px 7px;
+  background: var(--surface-recessed);
+}
+
+.obl-metric dt {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+}
+
+.obl-metric dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: 600 12px/1.35 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.obl .obl-note {
+  color: var(--foreground-secondary);
+}
+
+.obl-note b {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.obl .obl-transfer-trigger {
+  align-self: flex-start;
+  min-height: 24px;
+  padding: 0;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.obl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.obl-actions .ui-btn {
+  flex: 1 1 auto;
+  min-height: 28px;
+}
+
+@media (max-width: 899px) {
+  .obl-head,
+  .obl .obl-transfer-trigger,
+  .obl-actions .ui-btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .obl-chevron {
+    transition: none;
+  }
+}

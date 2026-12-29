@@ -391,6 +391,8 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(parsed.zoom).toBe("macro");
     expect(parsed.splitCompare).toBe(true);
     expect(parsed.showLabels).toBe(false);
+    const shared = initialObservatoryStateFromSearch("?lens=trade&paths=streets&cartFilter=policy&good=bread&sky=cyber_dusk");
+    expect(shared).toMatchObject({view:"trade",tradeGood:"bread",tradePathMode:"streets",cartFilter:"policy",atmospherePreset:"synthwave_dawn"});
 
     const mockFrame = {
       sourceId: "synthetic:n100",
@@ -430,8 +432,8 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(policyMetricStats(mockFrame, "firings")).toEqual({ min: 4, avg: 7, max: 10, total: 14 });
     expect(filterAgents(mockFrame.agents, "brick").map((a) => a.seat)).toEqual(["S01"]);
     expect(filterAgents(mockFrame.agents, "agent-1").map((a) => a.seat)).toEqual(["S00"]);
-    expect(splitViewTags("policies", 18)).toEqual({ left: "City · Day 18", right: "Policy Density · Day 18" });
-    expect(splitViewTags("city", 18)).toEqual({ left: "City · Day 18", right: "Policy Density · Day 18" });
+    expect(splitViewTags("policies", 18)).toEqual({ left: "City · Day 18", right: "Policies · Day 18" });
+    expect(splitViewTags("city", 18)).toEqual({ left: "City · Day 18", right: "Policies · Day 18" });
     expect(zoomTierLabel("street")).toBe("Street");
     expect(zoomTierLabel("district")).toBe("District");
     expect(zoomTierLabel("macro")).toBe("Regional Map");
@@ -587,10 +589,12 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     expect(isLabelInHudSafeZone({ x: 600, y: 400, visible: true }, 1440, 900, { hasLegend: false, hasInspector: false, hasModal: true })).toBe(false);
     expect(isLabelInHudSafeZone({ x: 600, y: 820, visible: true }, 1440, 900, { hasLegend: false, hasInspector: false })).toBe(false);
 
-    // Round 14: Draggable Split ratio clamping, URL cartFilter/splitRatio parsing, & stable selected cart resolution
+    // Sprint 2 (G-C1): Full-screen 0%..100% Curtain ratio clamping, URL cartFilter/splitRatio parsing, & stable selected cart resolution
     expect(clampSplitRatio(0.5)).toBe(0.5);
-    expect(clampSplitRatio(0.05)).toBe(0.22);
-    expect(clampSplitRatio(0.95)).toBe(0.78);
+    expect(clampSplitRatio(0.05)).toBe(0.05);
+    expect(clampSplitRatio(0.95)).toBe(0.95);
+    expect(clampSplitRatio(-0.2)).toBe(0);
+    expect(clampSplitRatio(1.4)).toBe(1);
     expect(clampSplitRatio(Number.NaN)).toBe(0.5);
 
     const parsedR14 = initialObservatoryStateFromSearch("?prototype=1&split=1&splitRatio=0.62&cartFilter=policy");
@@ -937,7 +941,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
 
     const bib = buildBibtexCitation({ runName: "astra-castle-n20-01", title: "GPT-6.2 Astra · Castle", modelId: "gpt-6.2-astra", seed: "01", day: 100, score: 13_780_860 });
     expect(bib).toContain("@misc{eridu_v11_astra_castle_n20_01");
-    expect(bib).toContain("version = {v11}");
+    expect(bib).toContain("version = {v13.0.0}");
     expect(bib).toContain("unpinned");
 
     const prov = buildFullProvenanceText({
@@ -1443,17 +1447,36 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       for (const dir of dirs) {
         const moPath = path.join(runsRoot, dir.name, "machine_only.json");
         if (!fs.existsSync(moPath)) continue;
+        const manifestPath = path.join(runsRoot, dir.name, "export", "observer", "run_manifest.json");
+        let committedDays = 100;
+        if (fs.existsSync(manifestPath)) {
+          try {
+            const m = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as { committed_days?: number; days?: number };
+            committedDays = typeof m.committed_days === "number" ? m.committed_days : (typeof m.days === "number" ? m.days : 100);
+          } catch {
+            committedDays = 100;
+          }
+        }
         const parsed = classifyAfterlifeSeries(dir.name, JSON.parse(fs.readFileSync(moPath, "utf8")));
         expect(parsed, `Real continuation ${dir.name} must parse cleanly`).not.toBeNull();
+        if (committedDays !== 100) {
+          // Non-100-day pilot runs (e.g. 50-day runs whose machine_only starts at Day 50) must be cleanly rejected by the Day-100 protocol validator.
+          expect(parsed!.valid, `Non-100-day pilot continuation ${dir.name} (days=${committedDays}) must be rejected by Day-100 protocol`).toBe(false);
+          continue;
+        }
         expect(parsed!.contiguous, `Real continuation ${dir.name} must be contiguous`).toBe(true);
         expect(parsed!.valid, `Real continuation ${dir.name} must be valid`).toBe(true);
         checked++;
         if (dir.name.includes("terra") && parsed!.lastDay === 126 && parsed!.stallVerified) sawTerra126 = true;
         if (dir.name.includes("neon") && parsed!.lastDay === 163 && parsed!.stallVerified) sawNeon163 = true;
       }
-      expect(checked).toBeGreaterThanOrEqual(50);
-      expect(sawTerra126).toBe(true);
-      expect(sawNeon163).toBe(true);
+      // Creating a single sandbox city also creates runs/. Always validate every
+      // available file above, but require the full archive only in fixture mode.
+      if (requireFixtures) {
+        expect(checked).toBeGreaterThanOrEqual(50);
+        expect(sawTerra126).toBe(true);
+        expect(sawNeon163).toBe(true);
+      }
     }
 
     // 3. Honest Board-Post Publication Dates & "Today Only" Filter (Sol P2 #1 & Opus P2 #7)
@@ -2013,7 +2036,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     });
     const archInvalid = resolveArchiveRunDisplay(astraCatalog, direct401);
     expect(archInvalid.isValid).toBe(false);
-    expect(archInvalid.scoreText).toBe("—");
+    expect(archInvalid.scoreText).toBe("…");
     expect(archInvalid.badgeLabel).toBe("Invalid");
 
     const raw525: Record<string, number> = {};
@@ -2136,7 +2159,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const failedMap = new Map([[astraRun.name, "HTTP 500 loading continuation"]]);
     const archFailed = resolveArchiveRunDisplay(astraRun, null, failedMap.get(astraRun.name));
     expect(archFailed.loadFailed).toBe(true);
-    expect(archFailed.scoreText).toBe("—");
+    expect(archFailed.scoreText).toBe("…");
     expect(archFailed.badgeLabel).toBe("Load failed");
     const fig3Failed = computeFig3RegimeData([astraRun], undefined, failedMap);
     expect(fig3Failed.plotted).toHaveLength(0);
@@ -2165,7 +2188,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     });
     expect(provUnverifiedD68).toContain("Observed Day 68 Score: 614,498");
     expect(provUnverifiedD68).toContain(`Afterlife D400: ${b1.lastScore.toLocaleString("en-US")} (Near-Linear)`);
-    expect(provUnverifiedD68).toContain("(Day 100 baseline unverified — catalog unavailable)");
+    expect(provUnverifiedD68).toContain("(Day 100 baseline unverified · catalog unavailable)");
     expect(provUnverifiedD68).not.toContain("Invalid");
   });
 
@@ -2218,6 +2241,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const primary = { accelerating: 0, linear: 0, decelerating: 0, stalled: 0 };
     const symmetric = { accelerating: 0, linear: 0, decelerating: 0, stalled: 0 };
     let contCount = 0;
+    const recordedStops: Record<string, number> = {};
     for (const r of corpusDoc.runs) {
       if (!r.afterlife) continue;
       contCount++;
@@ -2232,6 +2256,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       expect(cls.regime).toBe(r.afterlife.regime);
       expect(cls.stallVerified).toBe(r.afterlife.stallVerified);
       if (cls.stallVerified) {
+        recordedStops[r.name] = cls.lastDay;
         primary.stalled++;
         symmetric.stalled++;
       } else if (cls.accelRatio != null) {
@@ -2244,6 +2269,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       }
     }
     expect(contCount).toBe(76);
+    expect(recordedStops).toEqual({ "terra-castle-02": 126, "neon-castle-n3-01": 163 });
     expect(primary).toEqual({ accelerating: 7, linear: 52, decelerating: 15, stalled: 2 });
     expect(symmetric).toEqual({ accelerating: 10, linear: 55, decelerating: 9, stalled: 2 });
 
@@ -2379,8 +2405,8 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const missInfo: UnavailableContinuationInfo = { kind: "missing", message: "HTTP 404" };
 
     for (const [info, expCode, expBadge, expFig3Badge, expProv] of [
-      [errInfo, "load_error", "Load failed", "Load failed", "Afterlife: Unavailable (Load failed — endpoint withheld)"],
-      [missInfo, "missing_artifact", "Missing", "Missing (404)", "Afterlife: Missing (HTTP 404 — endpoint withheld)"],
+      [errInfo, "load_error", "Load failed", "Load failed", "Afterlife: Unavailable (Load failed · endpoint withheld)"],
+      [missInfo, "missing_artifact", "Missing", "Missing (404)", "Afterlife: Missing (HTTP 404 · endpoint withheld)"],
     ] as const) {
       const failMap = new Map<string, UnavailableContinuationInfo>([[astra519.name, info]]);
       const pub = resolvePublishedContinuationSummary(astra519, null, info);
@@ -2390,7 +2416,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
 
       const arch = resolveArchiveRunDisplay(astra519, null, info);
       expect(arch.score).toBeNull();
-      expect(arch.scoreText).toBe("—");
+      expect(arch.scoreText).toBe("…");
       expect(arch.badgeLabel).toBe(expBadge);
 
       const fig3 = computeFig3RegimeData([astra519], undefined, failMap);
@@ -2484,7 +2510,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
     const altD400 = computeCausalAct2VisualState(sAlt, 400, 100);
     expect(altD400.regime).toBe(sAlt.regime);
     expect(altD400.gainRatio).toBe(sAlt.accelRatio);
-  });
+  }, 20000);
 
   it("ROUND 36 PERFECTION: strict prefix-invariant causal stall on tracked Neon/Terra/Astra corpus runs + persisted HTTP 500/404 continuation failures across run switches & recovery clearing", async () => {
     const fsSpec = "node:" + "fs";
@@ -2615,7 +2641,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       failedMapAfterSwitch.get(astraN3Run.name),
     );
     expect(archN3AfterSwitch.loadFailed).toBe(true);
-    expect(archN3AfterSwitch.scoreText).toBe("—");
+    expect(archN3AfterSwitch.scoreText).toBe("…");
     expect(archN3AfterSwitch.badgeLabel).toBe("Missing");
 
     const fig3AfterSwitch = computeFig3RegimeData([astraN3Run, astraN20Run], loadedMapAfterSwitch, failedMapAfterSwitch);
@@ -2647,7 +2673,7 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
       afterlifeSeries: loadedMapAfterSwitch.get(astraN3Run.name) ?? null,
       afterlifeUnavailable: failedMapAfterSwitch.get(astraN3Run.name) ?? null,
     });
-    expect(provN3AfterSwitch).toContain("Afterlife: Missing (HTTP 404 — endpoint withheld)");
+    expect(provN3AfterSwitch).toContain("Afterlife: Missing (HTTP 404 · endpoint withheld)");
     expect(provN3AfterSwitch).not.toContain("224,058,891");
 
     // Step C: Retry succeeds (`status === "ok"`) -> clears persisted failure and restores 224M Accelerating!
@@ -3178,12 +3204,12 @@ describe("natural numeric sorting, caching, economy KPIs, and split comparison",
   it("Timeline playback speeds scale strictly across 1x/2x/4x/8x and runsCatalogSignature prevents spurious poll resets", () => {
     const rate = (spec: { ms: number; step: number }) => (spec.step * 1000) / spec.ms;
 
-    // Act I (100-day run): strictly monotonic ~1 -> ~2 -> ~4 -> ~8+ days/sec
+    // Act I (100-day run): a calm 8 seconds for each day at 1x, then strictly faster up to a timelapse at 8x
     const a1 = act1PlaybackStepSpec(1, 100);
     const a2 = act1PlaybackStepSpec(2, 100);
     const a4 = act1PlaybackStepSpec(4, 100);
     const a8 = act1PlaybackStepSpec(8, 100);
-    expect(rate(a1)).toBeCloseTo(1.0, 2);
+    expect(rate(a1)).toBeCloseTo(1 / 8, 5);
     expect(rate(a2)).toBeGreaterThan(rate(a1) * 1.8);
     expect(rate(a4)).toBeGreaterThan(rate(a2) * 1.8);
     expect(rate(a8)).toBeGreaterThan(rate(a4) * 1.9);

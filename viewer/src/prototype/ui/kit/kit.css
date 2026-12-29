@@ -1,0 +1,169 @@
+/* ============================================================================
+ * Shared Kit Styles (Sprint 8 Phase 0 — Law 1, Law 4, Law 5, Law 6)
+ * Zero hex literals · Zero rgba() · Zero uppercase · Max radius 6px.
+ * ============================================================================ */
+
+.ui-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* GovernorSeal & GovernorIdentity */
+.ui-governor-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  line-height: 0;
+}
+.ui-governor-seal svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ui-governor-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ui-governor-id-text {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ui-governor-name {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-governor-sub {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* StateMark (glyph + word + semantic colour) */
+.ui-state-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.ui-state-mark svg {
+  flex: none;
+}
+.ui-state-mark.is-awake {
+  color: var(--foreground);
+}
+.ui-state-mark.is-awake svg {
+  color: var(--dawn-ink);
+}
+.ui-state-mark.is-automated {
+  color: var(--lapis);
+}
+.ui-state-mark.is-asleep {
+  color: var(--muted-foreground);
+}
+.ui-state-mark.is-removed {
+  color: var(--vermilion);
+}
+
+/* FolioFrame (full-sheet book of the city on --bg) */
+.ui-folio-frame {
+  position: fixed;
+  top: var(--nav-h, 44px);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(100dvh - var(--nav-h, 44px));
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg);
+  background-image: var(--atlas-grain);
+  color: var(--foreground);
+  overflow: hidden;
+}
+.ui-folio-head {
+  flex: none;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.ui-folio-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px 6px;
+}
+.ui-folio-heading {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--foreground);
+}
+.ui-folio-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ui-folio-tabs {
+  padding: 0 20px;
+  border-bottom: 0;
+  overflow-x: auto;
+}
+.ui-folio-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 16px 24px 36px;
+}
+.ui-folio-frame.eridu-folio-hub .ui-folio-body {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 16px;
+}
+
+/* PreviewBanner (persistent truth strip under north bar, Law 3) */
+.ui-preview-banner {
+  position: fixed;
+  top: var(--nav-h, 44px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 46;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background-color: var(--surface);
+  color: var(--foreground);
+  box-shadow: var(--shadow-sheet);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.ui-preview-banner-text {
+  color: var(--foreground);
+}

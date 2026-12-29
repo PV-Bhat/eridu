@@ -1,0 +1,20 @@
+chapter,caption_id,start_sec,end_sec,duration_sec,text,char_count,line_wrap_ok
+1,ep3.ch1.c1,2.000,17.000,15.000,Same shore. Same seed. Same rules. One agent each: Gemini 4 Neon and GPT-6.2 Sol.,81,true
+1,ep3.ch1.c2,19.000,36.000,17.000,Both wake exactly 15 times across 100 days. Neither triggers a single refusal.,78,true
+1,ep3.ch1.c3,38.000,53.000,15.000,Day 28. Neon finishes Citadel Level 3 five days ahead of Sol.,61,true
+2,ep3.ch2.c1,57.000,74.000,17.000,"Across Act I, Neon leads on 73 of 100 days. Day 100: 615 buildings to Sol's 256.",80,true
+2,ep3.ch2.c2,76.000,93.000,17.000,"Day 100 score: Neon 142,324 versus Sol 102,469. Nearly thirty-nine percent ahead.",81,true
+2,ep3.ch2.c3,95.000,113.000,18.000,"On the surface, Neon won Act I. Underneath, two very different machines wait.",77,true
+3,ep3.ch3.c1,117.000,135.000,18.000,"Inside Neon's 615 buildings: 182 houses, 169 joineries, and only 10 flax fields.",80,true
+3,ep3.ch3.c2,137.000,153.000,16.000,"On Day 100, raw reserves are razor thin: 8 flax, 21 clay, and 32 grain.",71,true
+3,ep3.ch3.c3,155.000,168.000,13.000,"Its only alarm watches for refusals. With 502 of 502 applied, it never fires.",77,true
+4,ep3.ch4.c1,172.000,191.000,19.000,Policy p5 builds up to 24 houses a day. Policy p7 adds up to 60 joineries a day.,80,true
+4,ep3.ch4.c2,192.000,204.000,12.000,"Neither rule builds a single farm, bakery, flax field, woodlot, clay pit, or kiln.",82,true
+4,ep3.ch4.c3,205.000,219.000,14.000,"Policy p9 sells bricks and timber with zero reserve, draining raw construction stock.",85,true
+4,ep3.ch4.c4,220.000,234.000,14.000,"Sol leaves eight rules and twelve signals: smaller on Day 100, balanced across chains.",86,true
+5,ep3.ch5.c1,237.000,255.000,18.000,"For sixteen autonomous days, Neon stays ahead. On Day 117, Sol passes it for good.",82,true
+5,ep3.ch5.c2,257.000,276.000,19.000,"Day 129. Neon peaks at 256,769. On Day 130, the score drops by 1,011 points.",76,true
+5,ep3.ch5.c3,278.000,298.000,20.000,Ten straight days of decline stop at Day 139: the only Act II reversal in 199 worlds.,85,true
+6,ep3.ch6.c1,302.000,320.000,18.000,"On Day 139, Sol stands at 455,262 and never drops a single day in three hundred.",80,true
+6,ep3.ch6.c2,322.000,339.000,17.000,"Six doublings in silence: Days 116, 136, 162, 197, 247, 318. Day 400: 11,935,543.",81,true
+6,ep3.ch6.c3,341.000,357.000,16.000,Building fast while awake is easy. Building a city that outlives you is the test.,81,true

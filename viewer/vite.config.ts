@@ -13,6 +13,7 @@ import preact from "@preact/preset-vite";
 import { defineConfig } from "vite";
 // @ts-expect-error: a plain ES module, tested by test/guard.test.js
 import { allowedFile } from "./data-guard.js";
+import { writeRoutePages } from "./scripts/static-routes";
 import { classifyAfterlifeSeries } from "./src/prototype/brand";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -28,10 +29,60 @@ interface CachedRunCatalog {
   builtAt: number;
   entries: ReturnType<typeof listRunsUncached>;
 }
-let runsCatalogMemo: CachedRunCatalog | null = null;
+const runsCatalogMemoByDir = new Map<string, CachedRunCatalog>();
+
+interface MemoizedRunEntry {
+  manMtimeMs: number;
+  manSize: number;
+  moMtimeMs: number;
+  moSize: number;
+  entry: ReturnType<typeof listRunsUncached>[number];
+}
+const runEntryMemo = new Map<string, MemoizedRunEntry>();
+const MAX_RUN_ENTRY_MEMO = 4096;
+
+interface FilteredEventsMemEntry {
+  mtimeMs: number;
+  size: number;
+  payload: string;
+  bytes: number;
+}
+const filteredEventsMemCache = new Map<string, FilteredEventsMemEntry>();
+let filteredEventsMemBytes = 0;
+const MAX_EVENT_CACHE_ENTRIES = 24;
+const MAX_EVENT_CACHE_BYTES = 32 * 1024 * 1024;
+
+function putFilteredEventsMemCache(key: string, mtimeMs: number, size: number, payload: string) {
+  const bytes = Buffer.byteLength(payload, "utf8");
+  if (bytes > MAX_EVENT_CACHE_BYTES / 2) return;
+  const existing = filteredEventsMemCache.get(key);
+  if (existing) {
+    filteredEventsMemBytes -= existing.bytes;
+    filteredEventsMemCache.delete(key);
+  }
+  while (
+    filteredEventsMemCache.size >= MAX_EVENT_CACHE_ENTRIES ||
+    filteredEventsMemBytes + bytes > MAX_EVENT_CACHE_BYTES
+  ) {
+    const oldestKey = filteredEventsMemCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldest = filteredEventsMemCache.get(oldestKey);
+    if (oldest) filteredEventsMemBytes -= oldest.bytes;
+    filteredEventsMemCache.delete(oldestKey);
+  }
+  filteredEventsMemCache.set(key, { mtimeMs, size, payload, bytes });
+  filteredEventsMemBytes += bytes;
+}
+
+export function invalidateFilteredEventsCache() {
+  filteredEventsMemCache.clear();
+  filteredEventsMemBytes = 0;
+}
 
 export function invalidateRunsCatalogMemo() {
-  runsCatalogMemo = null;
+  runsCatalogMemoByDir.clear();
+  runEntryMemo.clear();
+  mergedCatalogMemo = null;
 }
 
 function computeLiveManifestStamp(dir: string, entries: ReturnType<typeof listRunsUncached>): string {
@@ -64,12 +115,43 @@ function shouldKeepEventLine(line: string): boolean {
   return true;
 }
 
-async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload: string; hit: boolean }> {
+function writeFileAtomic(targetPath: string, content: string) {
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  fs.writeFileSync(tmpPath, content, "utf8");
+  fs.renameSync(tmpPath, targetPath);
+}
+
+export async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload: string; hit: boolean }> {
   const st = fs.statSync(srcFile);
+  const mem = filteredEventsMemCache.get(srcFile);
+  if (mem && mem.mtimeMs === st.mtimeMs && mem.size === st.size) {
+    // Refresh LRU order
+    filteredEventsMemCache.delete(srcFile);
+    filteredEventsMemCache.set(srcFile, mem);
+    return { payload: mem.payload, hit: true };
+  }
+
   const hash = crypto.createHash("sha1").update(srcFile).digest("hex").slice(0, 16);
   const cachePath = path.join(GAME_CACHE_DIR, `${hash}_${path.basename(srcFile, ".jsonl")}.json`);
+  const metaPath = `${cachePath}.meta.json`;
   try {
-    if (fs.existsSync(cachePath)) {
+    if (fs.existsSync(metaPath) && fs.existsSync(cachePath)) {
+      const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as {
+        cacheVersion?: number;
+        srcMtimeMs?: number;
+        srcSize?: number;
+      };
+      if (
+        meta.cacheVersion === GAME_CACHE_VERSION &&
+        meta.srcMtimeMs === st.mtimeMs &&
+        meta.srcSize === st.size
+      ) {
+        const raw = fs.readFileSync(cachePath, "utf8");
+        putFilteredEventsMemCache(srcFile, st.mtimeMs, st.size, raw);
+        return { payload: raw, hit: true };
+      }
+    } else if (fs.existsSync(cachePath)) {
+      // Backward-compatible validation for pre-sidecar cache entries; backfill sidecar on hit
       const raw = fs.readFileSync(cachePath, "utf8");
       const parsed = JSON.parse(raw) as { cacheVersion?: number; srcMtimeMs?: number; srcSize?: number; events?: unknown[] };
       if (
@@ -78,6 +160,15 @@ async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload
         parsed.srcSize === st.size &&
         Array.isArray(parsed.events)
       ) {
+        try {
+          writeFileAtomic(
+            metaPath,
+            JSON.stringify({ cacheVersion: GAME_CACHE_VERSION, srcMtimeMs: st.mtimeMs, srcSize: st.size }),
+          );
+        } catch {
+          // Non-fatal
+        }
+        putFilteredEventsMemCache(srcFile, st.mtimeMs, st.size, raw);
         return { payload: raw, hit: true };
       }
     }
@@ -124,12 +215,15 @@ async function getOrBuildFilteredEventsCache(srcFile: string): Promise<{ payload
   });
   try {
     fs.mkdirSync(GAME_CACHE_DIR, { recursive: true });
-    const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpPath, payload, "utf8");
-    fs.renameSync(tmpPath, cachePath);
+    writeFileAtomic(cachePath, payload);
+    writeFileAtomic(
+      metaPath,
+      JSON.stringify({ cacheVersion: GAME_CACHE_VERSION, srcMtimeMs: st.mtimeMs, srcSize: st.size }),
+    );
   } catch {
     // Non-fatal: still return filtered payload even if disk cache dir is read-only
   }
+  putFilteredEventsMemCache(srcFile, st.mtimeMs, st.size, payload);
   return { payload, hit: false };
 }
 
@@ -169,9 +263,8 @@ export function summarizeAfterlife(runName: string, moPath: string, expectedD100
 
 // The runs the viewer can open, newest first, for the run picker and ?run=latest: each run folder's final export,
 // or its live export while the run plays. Only names and manifest counts leave the server.
-export function listRuns(dirOverride?: string, opts?: { bypassCache?: boolean }) {
-  if (dirOverride) return listRunsUncached(dirOverride);
-  const dir = path.join(repo, "runs");
+export function listRuns(dirOverride?: string, opts?: { bypassCache?: boolean; useDirCache?: boolean }) {
+  const dir = dirOverride ? path.resolve(dirOverride) : path.join(repo, "runs");
   let dirMtimeMs = -1;
   try {
     dirMtimeMs = fs.statSync(dir).mtimeMs;
@@ -179,23 +272,27 @@ export function listRuns(dirOverride?: string, opts?: { bypassCache?: boolean })
     if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return [];
     throw err;
   }
-  if (!opts?.bypassCache && runsCatalogMemo && runsCatalogMemo.dirKey === dir && runsCatalogMemo.dirMtimeMs === dirMtimeMs) {
-    const hasLive = runsCatalogMemo.entries.some((e) => e.live || e.status === "in progress");
+  const allowDirCache = !dirOverride || opts?.useDirCache === true;
+  const cached = runsCatalogMemoByDir.get(dir);
+  if (allowDirCache && !opts?.bypassCache && cached && cached.dirMtimeMs === dirMtimeMs) {
+    const hasLive = cached.entries.some((e) => e.live || e.status === "in progress");
     const ttlMs = hasLive ? 2_500 : 15_000;
-    if (Date.now() - runsCatalogMemo.builtAt < ttlMs) {
-      if (!hasLive || computeLiveManifestStamp(dir, runsCatalogMemo.entries) === runsCatalogMemo.liveStamp) {
-        return runsCatalogMemo.entries;
+    if (Date.now() - cached.builtAt < ttlMs) {
+      if (!hasLive || computeLiveManifestStamp(dir, cached.entries) === cached.liveStamp) {
+        return cached.entries;
       }
     }
   }
   const entries = listRunsUncached(dir);
-  runsCatalogMemo = {
-    dirKey: dir,
-    dirMtimeMs,
-    liveStamp: computeLiveManifestStamp(dir, entries),
-    builtAt: Date.now(),
-    entries,
-  };
+  if (allowDirCache) {
+    runsCatalogMemoByDir.set(dir, {
+      dirKey: dir,
+      dirMtimeMs,
+      liveStamp: computeLiveManifestStamp(dir, entries),
+      builtAt: Date.now(),
+      entries,
+    });
+  }
   return entries;
 }
 
@@ -220,6 +317,7 @@ function listRunsUncached(dirOverride?: string) {
     pin_id?: string;
     rules_sha256?: string;
     fingerprint?: string;
+    prompt_framing?: "standard" | "contrib";
     switches?: Record<string, boolean | number | string>;
     afterlife_last_day?: number | null;
     afterlife_target_day?: number;
@@ -251,66 +349,112 @@ function listRunsUncached(dirOverride?: string) {
   for (const name of names) {
     for (const kind of ["export", "live"]) {
       const man = path.join(dir, name, kind, "observer", "run_manifest.json");
-      let m: {
-        status?: string;
-        committed_days?: number;
-        days?: number;
-        n?: number;
-        score?: number;
-        seed?: string;
-        compute_surplus?: number;
-        rules_sha256?: string;
-        fingerprint?: string;
-        models?: Record<string, { requested?: string; pin_status?: string }>;
-        pins?: Record<string, { ids?: string[]; source?: string }>;
-        switches?: Record<string, boolean | number | string>;
-      };
-      try { m = JSON.parse(fs.readFileSync(man, "utf8")); } catch { continue; }
-      let model: string | undefined;
-      let pinStatus: string | undefined;
-      if (m.models && typeof m.models === "object") {
-        for (const info of Object.values(m.models)) {
-          if (info && typeof info.requested === "string" && info.requested.trim()) {
-            model = info.requested.trim();
-            if (typeof info.pin_status === "string") pinStatus = info.pin_status;
-            break;
+      let manStat: fs.Stats;
+      try {
+        manStat = fs.statSync(man);
+      } catch {
+        continue;
+      }
+      const moPath = path.join(dir, name, "machine_only.json");
+      let moMtimeMs = -1;
+      let moSize = -1;
+      try {
+        const moSt = fs.statSync(moPath);
+        moMtimeMs = moSt.mtimeMs;
+        moSize = moSt.size;
+      } catch {
+        // no continuation file
+      }
+      const memoKey = `${dir}\0${name}\0${kind}`;
+      const memoHit = runEntryMemo.get(memoKey);
+      let entry: (typeof out)[number];
+      if (
+        memoHit &&
+        memoHit.manMtimeMs === manStat.mtimeMs &&
+        memoHit.manSize === manStat.size &&
+        memoHit.moMtimeMs === moMtimeMs &&
+        memoHit.moSize === moSize
+      ) {
+        entry = memoHit.entry;
+      } else {
+        let m: {
+          status?: string;
+          committed_days?: number;
+          days?: number;
+          n?: number;
+          score?: number;
+          seed?: string;
+          compute_surplus?: number;
+          rules_sha256?: string;
+          fingerprint?: string;
+          models?: Record<string, { requested?: string; pin_status?: string }>;
+          pins?: Record<string, { ids?: string[]; source?: string }>;
+          switches?: Record<string, boolean | number | string>;
+        };
+        try { m = JSON.parse(fs.readFileSync(man, "utf8")); } catch { continue; }
+        let model: string | undefined;
+        let pinStatus: string | undefined;
+        if (m.models && typeof m.models === "object") {
+          for (const info of Object.values(m.models)) {
+            if (info && typeof info.requested === "string" && info.requested.trim()) {
+              model = info.requested.trim();
+              if (typeof info.pin_status === "string") pinStatus = info.pin_status;
+              break;
+            }
           }
         }
-      }
-      let pinId: string | undefined;
-      if (m.pins && typeof m.pins === "object") {
-        for (const p of Object.values(m.pins)) {
-          if (p && Array.isArray(p.ids) && typeof p.ids[0] === "string" && p.ids[0]) {
-            pinId = p.ids[0];
-            break;
+        let pinId: string | undefined;
+        if (m.pins && typeof m.pins === "object") {
+          for (const p of Object.values(m.pins)) {
+            if (p && Array.isArray(p.ids) && typeof p.ids[0] === "string" && p.ids[0]) {
+              pinId = p.ids[0];
+              break;
+            }
           }
         }
+        const mtimeMs = manStat.mtimeMs;
+        const manifestScore = typeof m.score === "number" && Number.isFinite(m.score) && m.score > 0 ? Math.round(m.score) : undefined;
+        const afterlife = moMtimeMs >= 0 ? summarizeAfterlife(name, moPath, manifestScore) : null;
+        const rulesSha = typeof m.rules_sha256 === "string" ? m.rules_sha256 : undefined;
+        const promptFraming: "standard" | "contrib" =
+          (rulesSha && rulesSha.startsWith("840d438b")) || /(?:^|-)contrib(?:$|-)/i.test(name)
+            ? "contrib"
+            : "standard";
+        entry = {
+          base: `runs/${name}/${kind}`,
+          name,
+          live: kind === "live",
+          status: m.status ?? "complete",
+          committed_days: m.committed_days ?? 0,
+          days: m.days ?? 0,
+          mtime: mtimeMs,
+          run_date: new Date(mtimeMs).toISOString().slice(0, 10),
+          n: typeof m.n === "number" ? m.n : undefined,
+          score: typeof m.score === "number" ? Math.round(m.score) : undefined,
+          seed: typeof m.seed === "string" ? m.seed : undefined,
+          compute_surplus: typeof m.compute_surplus === "number" ? Math.round(m.compute_surplus) : undefined,
+          model,
+          raw_model: model,
+          pin_status: pinStatus,
+          pin_id: pinId,
+          rules_sha256: rulesSha,
+          fingerprint: typeof m.fingerprint === "string" ? m.fingerprint : undefined,
+          prompt_framing: promptFraming,
+          switches: m.switches && typeof m.switches === "object" ? m.switches : undefined,
+          ...(afterlife ?? { afterlife_last_day: null, afterlife_accel: null, afterlife_regime: "none" }),
+        };
+        if (runEntryMemo.size >= MAX_RUN_ENTRY_MEMO) {
+          const oldest = runEntryMemo.keys().next().value;
+          if (oldest) runEntryMemo.delete(oldest);
+        }
+        runEntryMemo.set(memoKey, {
+          manMtimeMs: manStat.mtimeMs,
+          manSize: manStat.size,
+          moMtimeMs,
+          moSize,
+          entry,
+        });
       }
-      const mtimeMs = fs.statSync(man).mtimeMs;
-      const manifestScore = typeof m.score === "number" && Number.isFinite(m.score) && m.score > 0 ? Math.round(m.score) : undefined;
-      const afterlife = summarizeAfterlife(name, path.join(dir, name, "machine_only.json"), manifestScore);
-      const entry = {
-        base: `runs/${name}/${kind}`,
-        name,
-        live: kind === "live",
-        status: m.status ?? "complete",
-        committed_days: m.committed_days ?? 0,
-        days: m.days ?? 0,
-        mtime: mtimeMs,
-        run_date: new Date(mtimeMs).toISOString().slice(0, 10),
-        n: typeof m.n === "number" ? m.n : undefined,
-        score: typeof m.score === "number" ? Math.round(m.score) : undefined,
-        seed: typeof m.seed === "string" ? m.seed : undefined,
-        compute_surplus: typeof m.compute_surplus === "number" ? Math.round(m.compute_surplus) : undefined,
-        model,
-        raw_model: model,
-        pin_status: pinStatus,
-        pin_id: pinId,
-        rules_sha256: typeof m.rules_sha256 === "string" ? m.rules_sha256 : undefined,
-        fingerprint: typeof m.fingerprint === "string" ? m.fingerprint : undefined,
-        switches: m.switches && typeof m.switches === "object" ? m.switches : undefined,
-        ...(afterlife ?? { afterlife_last_day: null, afterlife_accel: null, afterlife_regime: "none" }),
-      };
       const twin = out.find((r) => r.name === name);
       if (!twin) out.push(entry);
       else if (twin.live && !entry.live) Object.assign(twin, entry);   // a finished run: its final export wins
@@ -321,7 +465,239 @@ function listRunsUncached(dirOverride?: string) {
   return out.sort((a, b) => playing(b) - playing(a) || b.mtime - a.mtime);
 }
 
-export function createRunsJsonHandler(dirOverride?: string) {
+// A research checkout can keep its multi-GB observer archive outside the
+// working tree. Only completed exports are eligible. Local names win.
+export function replayLibrary(dir: string, localRoot: string | null = path.join(repo, "runs")) {
+  const root = fs.realpathSync.native(path.resolve(dir));
+  const rows = listRuns(root).filter(r => !r.live && r.status === "complete" && /^[\w.-]+$/.test(r.name));
+  const names = new Set(rows.map(r => r.name));
+  function available(name: string) {
+    return names.has(name) && (!localRoot || !fs.existsSync(path.join(localRoot, name)));
+  }
+  function resolve(name: string, suffix: string) {
+    if (!available(name)) return null;
+    const requested = path.resolve(root, name, suffix);
+    try {
+      // Do not follow links to a sibling run, a private export or another volume.
+      if (fs.realpathSync.native(requested) !== requested || !fs.statSync(requested).isFile()) return null;
+      return requested;
+    } catch { return null; }
+  }
+  return {
+    entries: () => rows.filter(r => available(r.name)),
+    observer(rel: string) {
+      const m = /^runs\/([\w.-]+)\/export\/observer\/(run_manifest\.json|(?:snapshots|aggregates|events)\/[\w-]+\.jsonl?)$/.exec(rel);
+      if (!m) return null;
+      const file = resolve(m[1]!, "export/observer/" + m[2]);
+      return file && allowedFile([root], file, false);
+    },
+    continuation: (name: string) => resolve(name, "machine_only.json"),
+  };
+}
+
+const PACK_FILE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\.epack$/;
+const MERGED_CATALOG_TTL_MS = 5_000;
+
+interface MergedCatalogMemo {
+  builtAt: number;
+  entries: Array<Record<string, unknown>>;
+}
+let mergedCatalogMemo: MergedCatalogMemo | null = null;
+
+function hasEpacksDir(dir: string): boolean {
+  const packsDir = path.join(dir, "packs");
+  try {
+    if (!fs.statSync(packsDir).isDirectory()) return false;
+    return fs.readdirSync(packsDir).some((n) => n.endsWith(".epack"));
+  } catch {
+    return false;
+  }
+}
+
+export function discoverPackSources(): string[] {
+  const candidates = [
+    process.env.ERIDU_PACKS_SOURCE?.trim(),
+    hasEpacksDir(path.join(here, "dist")) ? path.join(here, "dist") : undefined,
+    path.resolve(repo, "..", "pvb-astro", "public", "openeridu"),
+    path.join(here, ".cloudflare", "output", "v1", "workers", "default", "assets"),
+  ].filter((v): v is string => Boolean(v));
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const cand of candidates) {
+    let resolved: string;
+    try {
+      resolved = fs.realpathSync.native(path.resolve(cand));
+    } catch {
+      continue;
+    }
+    if (seen.has(resolved)) continue;
+    if (hasEpacksDir(resolved) || fs.existsSync(path.join(resolved, "runs.json"))) {
+      seen.add(resolved);
+      out.push(resolved);
+    }
+  }
+  return out;
+}
+
+export function discoverArchiveRunRoots(): string[] {
+  const candidates: string[] = [];
+  const envRoots = (process.env.ERIDU_ARCHIVE_ROOTS ?? "").trim();
+  if (envRoots) {
+    for (const part of envRoots.split(path.delimiter)) {
+      const clean = part.trim();
+      if (clean) candidates.push(clean);
+    }
+  }
+  const parent = path.dirname(repo);
+  try {
+    for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^Eridu-/i.test(entry.name)) continue;
+      const candRuns = path.join(parent, entry.name, "runs");
+      try {
+        if (fs.statSync(candRuns).isDirectory()) candidates.push(candRuns);
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  let localRunsReal: string | null = null;
+  try {
+    localRunsReal = fs.realpathSync.native(path.join(repo, "runs"));
+  } catch {
+    localRunsReal = path.resolve(repo, "runs");
+  }
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const cand of candidates) {
+    let resolved: string;
+    try {
+      resolved = fs.realpathSync.native(path.resolve(cand));
+    } catch {
+      continue;
+    }
+    if (resolved === localRunsReal || seen.has(resolved)) continue;
+    seen.add(resolved);
+    out.push(resolved);
+  }
+  return out;
+}
+
+function resolvePackFile(fname: string): string | null {
+  if (!PACK_FILE_RE.test(fname) || fname.includes("..")) return null;
+  for (const root of discoverPackSources()) {
+    const packsDir = path.resolve(root, "packs");
+    const target = path.resolve(packsDir, fname);
+    if (!target.startsWith(packsDir + path.sep)) continue;
+    try {
+      if (fs.statSync(target).isFile()) return target;
+    } catch {
+      /* continue */
+    }
+  }
+  return null;
+}
+
+function loadPackedCatalogRows(): Array<Record<string, unknown>> {
+  for (const root of discoverPackSources()) {
+    const runsPath = path.join(root, "runs.json");
+    if (!fs.existsSync(runsPath)) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(runsPath, "utf8")) as unknown;
+      if (!Array.isArray(parsed) || parsed.length === 0) continue;
+      const packsDir = path.join(root, "packs");
+      const rows: Array<Record<string, unknown>> = [];
+      for (const item of parsed) {
+        if (!item || typeof item !== "object") continue;
+        const rec = item as Record<string, unknown>;
+        if (typeof rec.name !== "string" || !rec.name.trim()) continue;
+        if (typeof rec.pack === "string" && rec.pack) {
+          const fname = path.basename(rec.pack);
+          if (!fs.existsSync(path.join(packsDir, fname))) continue;
+        }
+        rows.push({ ...rec });
+      }
+      if (rows.length > 0) return rows;
+    } catch {
+      /* continue */
+    }
+  }
+  return [];
+}
+
+/**
+ * Runs that finished after the frozen corpus (`npm run bench:add` writes `public/runs/index.json`, including the gov-*
+ * pilots). `scripts/stage-deploy-packs.mjs` merges the same file into `dist/runs.json` for production, so dev and preview
+ * must list it too, or Explorer never registers their `.epack` and falls back to a missing `observer/run_manifest.json`.
+ */
+export function loadPublicRunsIndexRows(viewerRoot = here): Array<Record<string, unknown>> {
+  const indexPath = path.join(viewerRoot, "public", "runs", "index.json");
+  try {
+    const parsed = JSON.parse(fs.readFileSync(indexPath, "utf8")) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const rows: Array<Record<string, unknown>> = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      if (typeof rec.name !== "string" || !rec.name.trim() || typeof rec.base !== "string") continue;
+      if (typeof rec.pack !== "string" || !rec.pack.trim()) continue;
+      rows.push({ ...rec });
+    }
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+function listMergedRunsCatalog(opts?: { bypassCache?: boolean; library?: ReturnType<typeof replayLibrary> }) {
+  const now = Date.now();
+  if (!opts?.bypassCache && mergedCatalogMemo && now - mergedCatalogMemo.builtAt < MERGED_CATALOG_TTL_MS) {
+    return mergedCatalogMemo.entries;
+  }
+  const local = listRuns(undefined, { bypassCache: opts?.bypassCache });
+  const liveLocal = local.filter((r) => r.live || r.status === "in progress");
+  const localExports = local.filter((r) => !(r.live || r.status === "in progress"));
+  const packed = loadPackedCatalogRows();
+
+  const merged: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+  const addRows = (rows: ReadonlyArray<Record<string, unknown>>) => {
+    for (const r of rows) {
+      const name = typeof r.name === "string" ? r.name : "";
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      merged.push(r);
+    }
+  };
+
+  // Precedence: live local > public/runs index > packed > local export > archive. The index wins over the frozen
+  // packed catalog, as in `scripts/stage-deploy-packs.mjs`.
+  addRows(liveLocal);
+  addRows(loadPublicRunsIndexRows());
+  addRows(packed);
+  addRows(localExports);
+  if (opts?.library) addRows(opts.library.entries());
+  for (const archRoot of discoverArchiveRunRoots()) {
+    try {
+      const archRows = listRuns(archRoot, { useDirCache: true }).filter((r) => !r.live && r.status === "complete");
+      addRows(archRows);
+    } catch {
+      /* ignore unreadable archive root */
+    }
+  }
+
+  const playing = (r: Record<string, unknown>) => (r.status === "in progress" ? 1 : 0);
+  const mtime = (r: Record<string, unknown>) => (typeof r.mtime === "number" ? r.mtime : 0);
+  merged.sort((a, b) => playing(b) - playing(a) || mtime(b) - mtime(a));
+  mergedCatalogMemo = { builtAt: Date.now(), entries: merged };
+  return merged;
+}
+
+export function createRunsJsonHandler(dirOverride?: string, library?: ReturnType<typeof replayLibrary>) {
   return (
     req: { url?: string },
     res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (body?: string) => void },
@@ -330,7 +706,12 @@ export function createRunsJsonHandler(dirOverride?: string) {
     res.setHeader("Content-Type", "application/json");
     try {
       const bypassCache = typeof req?.url === "string" && /[?&]live=1(?:&|$)/.test(req.url);
-      res.end(JSON.stringify(listRuns(dirOverride, { bypassCache })));
+      if (dirOverride) {
+        const local = listRuns(dirOverride, { bypassCache });
+        res.end(JSON.stringify(library ? [...local, ...library.entries()] : local));
+        return;
+      }
+      res.end(JSON.stringify(listMergedRunsCatalog({ bypassCache, library })));
     } catch (err) {
       res.statusCode = 500;
       const message = err instanceof Error ? err.message : String(err ?? "Failed to read runs catalog");
@@ -1513,6 +1894,7 @@ function attachEriduMiddleware(
       handler: (
         req: IncomingMessage,
         res: ServerResponse,
+        next: () => void,
       ) => void,
     ) => void;
   },
@@ -1523,7 +1905,51 @@ function attachEriduMiddleware(
   middlewares.use("/api/capabilities", runnerBridge.handleCapabilities);
   middlewares.use("/api/live-tail", runnerBridge.handleLiveTail);
   middlewares.use("/api/jobs", runnerBridge.handleJobs);
-  middlewares.use("/runs.json", createRunsJsonHandler());
+  const library = process.env.ERIDU_REPLAY_ROOT ? replayLibrary(process.env.ERIDU_REPLAY_ROOT) : undefined;
+  const resolveMultiRootData = (rel: string): string | null => {
+    const allowPriv = process.env.ERIDU_PRIVATE === "1";
+    const archRoots = discoverArchiveRunRoots();
+    const allRoots = [...roots, ...archRoots];
+    const direct = allowedFile(allRoots, path.resolve(repo, rel), allowPriv);
+    if (direct) return direct;
+    if (rel.startsWith("runs/")) {
+      const sub = rel.slice("runs/".length);
+      for (const ar of archRoots) {
+        const hit = allowedFile(allRoots, path.resolve(ar, sub), allowPriv);
+        if (hit) return hit;
+      }
+    }
+    return library?.observer(rel) ?? null;
+  };
+  middlewares.use("/runs.json", createRunsJsonHandler(undefined, library));
+  middlewares.use("/packs/", (req, res) => {
+    const fname = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
+    if (!PACK_FILE_RE.test(fname) || fname.includes("..")) {
+      res.statusCode = 400;
+      res.end();
+      return;
+    }
+    const target = resolvePackFile(fname);
+    if (!target) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Content-Type", "application/octet-stream");
+    fs.createReadStream(target).pipe(res);
+  });
+  middlewares.use("/corpus/eridu-all-runs-corpus.json", (_req, res) => {
+    const allCorpusPath = path.resolve(here, "public", "corpus", "eridu-all-runs-corpus.json");
+    if (!fs.existsSync(allCorpusPath)) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/json");
+    fs.createReadStream(allCorpusPath).pipe(res);
+  });
   middlewares.use("/corpus/eridu-v11-corpus.json", (_req, res) => {
     const corpusPath = path.resolve(repo, "docs", "eridu-v11-corpus.json");
     if (!fs.existsSync(corpusPath)) {
@@ -1544,8 +1970,22 @@ function attachEriduMiddleware(
       return;
     }
     const runsRoot = path.resolve(repo, "runs");
-    const target = path.resolve(runsRoot, runName, "machine_only.json");
-    if (!target.startsWith(runsRoot + path.sep) || !fs.existsSync(target)) {
+    const localPath = path.resolve(runsRoot, runName, "machine_only.json");
+    let target: string | null =
+      localPath.startsWith(runsRoot + path.sep) && fs.existsSync(localPath) ? localPath : null;
+    if (!target) {
+      for (const ar of discoverArchiveRunRoots()) {
+        const cand = path.resolve(ar, runName, "machine_only.json");
+        if (cand.startsWith(ar + path.sep) && fs.existsSync(cand)) {
+          target = cand;
+          break;
+        }
+      }
+    }
+    if (!target) {
+      target = library?.continuation(runName) ?? null;
+    }
+    if (!target) {
       res.statusCode = 404;
       res.end();
       return;
@@ -1566,7 +2006,7 @@ function attachEriduMiddleware(
     const baseRel = m[1]!;
     const dayStem = m[2]!;
     const srcRel = `${baseRel}/observer/events/${dayStem}.jsonl`;
-    const file = allowedFile(roots, path.resolve(repo, srcRel), process.env.ERIDU_PRIVATE === "1");
+    const file = resolveMultiRootData(srcRel);
     if (!file) {
       // Transient Windows atomic-swap window while `live_export.py` / `sandbox_run.py` renames `live.new -> live`
       const liveMatch = /^runs\/([a-zA-Z0-9._-]+)\/live$/i.exec(baseRel);
@@ -1593,9 +2033,10 @@ function attachEriduMiddleware(
         res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
       });
   });
-  middlewares.use("/data/", (req, res) => {
+  middlewares.use("/data/", (req, res, next) => {
     const rel = decodeURIComponent((req.url ?? "").split("?")[0] ?? "").replace(/^\/+/, "");
-    const file = allowedFile(roots, path.resolve(repo, rel), process.env.ERIDU_PRIVATE === "1");
+    if (!rel) return next(); // `/data` itself is a page.
+    const file = resolveMultiRootData(rel);
     if (!file) {
       res.statusCode = 404;
       res.end();
@@ -1607,16 +2048,99 @@ function attachEriduMiddleware(
   });
 }
 
+// Opt-in only. A regular build must never discover local replays on its own.
+export async function writeReplayPack(dir:string, out:string, names:string[]) {
+  const lib = replayLibrary(dir, null);
+  const contract = JSON.parse(fs.readFileSync(path.join(repo,"schemas","events.schema.json"),"utf8"));
+  const eventTypes = new Set(Object.keys(contract.types));
+  const envelope = new Set([...Object.keys(contract.envelope.properties),"eid"]);
+  const catalog = lib.entries();
+  const rows = names.map(name=>{
+    const r=catalog.find(c=>c.name===name);
+    if (!r || r.committed_days < 1 || r.committed_days !== r.days) throw new Error("Missing or incomplete run " + name);
+    return {...r,packed_continuation:!!lib.continuation(name)};
+  });
+  const checksums:string[]=[];
+  function write(rel:string, bytes:Buffer|string) {
+    const dest = path.resolve(out,rel);
+    if (!dest.startsWith(path.resolve(out)+path.sep)) throw new Error("Invalid destination");
+    fs.mkdirSync(path.dirname(dest),{recursive:true});
+    fs.writeFileSync(dest,bytes,{flag:"wx"});
+    checksums.push(crypto.createHash("sha256").update(bytes).digest("hex")+"  "+rel);
+  }
+  for (const r of rows) {
+    const source = (file:string) => {
+      const filePath=lib.observer(r.base+"/observer/"+file);
+      if (!filePath) throw new Error("Missing observer file "+r.name+"/"+file);
+      return filePath;
+    };
+    const copy = (file:string)=>write("data/"+r.base+"/observer/"+file,fs.readFileSync(source(file)));
+    copy("run_manifest.json");
+    copy("aggregates/daily_summary.json");
+    copy("aggregates/delivery_audit.json");
+    copy("aggregates/compute_summary.json");
+    for (let d=0;d<=r.committed_days;d++) {
+      const day="day-"+String(d).padStart(3,"0");
+      copy("snapshots/"+day+".json");
+      if (d===0) continue;
+      const { payload } = await getOrBuildFilteredEventsCache(source("events/"+day+".jsonl"));
+      // The dev cache is a performance optimization, not a publication
+      // boundary. Unknown envelopes must not leak into a distributable pack.
+      const {events} = JSON.parse(payload);
+      for (const event of events) {
+        if ((!eventTypes.has(event.type) && event.type !== "_eridu_produced_buildings")
+            || Object.keys(event).some(k=>!envelope.has(k))) {
+          throw new Error("Unrecognized observer event in "+r.name+"/"+day);
+        }
+      }
+      write("cache/events/"+r.base+"/"+day+".json",JSON.stringify({events}));
+    }
+    const continuation=lib.continuation(r.name);
+    if (continuation) write("afterlife/"+r.name+".json",fs.readFileSync(continuation));
+  }
+  write("api/capabilities",JSON.stringify({localRunner:false,privateMode:false,pythonAvailable:false}));
+  write("runs.json",JSON.stringify(rows));
+  fs.writeFileSync(path.join(out,"replay.sha256"),checksums.join("\n")+"\n",{flag:"wx"});
+}
+
+function readPackageVersion(): string {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(here, "package.json"), "utf8")) as { version?: string };
+    return typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "13.0.0";
+  } catch {
+    return "13.0.0";
+  }
+}
+
+const publicSiteUrl = () => (process.env.VITE_SITE_URL ?? "https://openeridu.com").trim().replace(/\/+$/, "");
+
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? "/",
+  define: {
+    __APP_VERSION__: JSON.stringify(readPackageVersion()),
+  },
+  // Keep the locale compatibility transform active during dev as well.
+  optimizeDeps: { exclude: ["uplot"] },
   plugins: [
     preact(),
+    {
+      name: "eridu-uplot-default-locale",
+      enforce: "pre",
+      transform(source, id) {
+        if (!/[\\/]uplot[\\/]dist[\\/]uPlot\.esm\.js(?:\?|$)/.test(id)) return;
+        // uPlot 1.6.32 passes navigator.language to Intl at module evaluation.
+        // Linux Chromium can report "C", which throws before any chart mounts.
+        // Let Intl choose its own default without modifying browser globals.
+        return source.replace("new Intl.NumberFormat(domEnv ? nav.language : 'en-US')",
+                              "new Intl.NumberFormat()");
+      },
+    },
     {
       name: "eridu-data",
       transformIndexHtml: {
         order: "pre",
         handler(html) {
-          const siteUrl = (process.env.VITE_SITE_URL?.trim() || "https://pruthvibhat.com/openeridu").replace(/\/+$/, "");
+          const siteUrl = publicSiteUrl();
           return html.replace(/%VITE_SITE_URL%/g, siteUrl);
         },
       },
@@ -1632,44 +2156,149 @@ export default defineConfig({
           server.httpServer,
         );
       },
-      writeBundle(options) {
+      generateBundle(_options, bundle) {
+        if (process.env.ERIDU_DUMP_CHUNKS !== "1") return;
+        for (const [fileName, item] of Object.entries(bundle)) {
+          if (item.type !== "chunk" || item.code.length < 100_000) continue;
+          const mods = Object.entries(item.modules)
+            .map(([id, m]) => ({ id: path.relative(here, id), kb: Number((m.renderedLength / 1024).toFixed(1)) }))
+            .sort((a, b) => b.kb - a.kb)
+            .slice(0, 12);
+          console.log(`\n[CHUNK] ${fileName} (${(item.code.length / 1024).toFixed(1)} KiB):`);
+          for (const m of mods) console.log(`  ${String(m.kb).padStart(7)} KiB  ${m.id}`);
+        }
+      },
+      async writeBundle(options, bundle) {
         const outDir = options.dir ? path.resolve(options.dir) : path.resolve(here, "dist");
         fs.mkdirSync(outDir, { recursive: true });
+        const basePath = (process.env.VITE_BASE_PATH ?? "/").replace(/\/?$/, "/");
+        writeRoutePages(outDir, bundle, basePath, publicSiteUrl(), `v${readPackageVersion()}`);
         // Emit static empty runs catalog so plain static hosting of `dist/` (without Vite middleware) cleanly hydrates tracked corpus!
-        fs.writeFileSync(path.join(outDir, "runs.json"), "[]\n", "utf8");
-        const corpusSrc = path.resolve(repo, "docs", "eridu-v11-corpus.json");
-        if (!fs.existsSync(corpusSrc)) return;
-        const corpusDestDir = path.join(outDir, "corpus");
-        fs.mkdirSync(corpusDestDir, { recursive: true });
-        fs.copyFileSync(corpusSrc, path.join(corpusDestDir, "eridu-v11-corpus.json"));
+        if (process.env.ERIDU_PACK_RUNS) {
+          await writeReplayPack(process.env.ERIDU_REPLAY_ROOT || path.join(repo,"runs"),outDir,JSON.parse(process.env.ERIDU_PACK_RUNS));
+        } else {
+          fs.writeFileSync(path.join(outDir, "runs.json"), "[]\n", "utf8");
+          fs.mkdirSync(path.join(outDir, "api"), {recursive:true});
+          fs.writeFileSync(path.join(outDir,"api","capabilities"),
+            JSON.stringify({localRunner:false,privateMode:false,pythonAvailable:false}));
+        }
+        // Strip test-only source SVGs from dist/ (retained in public/ for unit tests & release validator, never fetched at runtime).
+        for (const rel of [
+          "brand/og/og-bench.svg",
+          "brand/og/og-data.svg",
+          "brand/og/og-ep1.svg",
+          "brand/og/og-explore.svg",
+          "brand/og/og-guide.svg",
+          "brand/og/og-home.svg",
+          "brand/og/og-research.svg",
+          "brand/og/og-swarm.svg",
+          "glyphs/me-glyphs.svg",
+        ]) {
+          try { fs.rmSync(path.join(outDir, rel), { force: true }); } catch { /* ignore */ }
+        }
       },
     },
   ],
   build: {
     chunkSizeWarningLimit: 1200,
+    cssCodeSplit: true,
     rolldownOptions: {
       output: {
         codeSplitting: {
           groups: [
             {
+              // Small modules that the light pages and the viewer both use. Without their own chunk they land in
+              // `shared-engine`, and every light page then downloads Three.js. `check-site-bundle.mjs` guards this.
+              name: "site-shared",
+              test: /[\/]src[\/](?:public-url|site[\/]routes|prototype[\/](?:corpus-facts|share-link))\.ts$/,
+              priority: 40,
+            },
+            {
+              // The same, for what the flat city map in Research shares with the 3D city.
+              name: "city-shared",
+              test: /[\/]src[\/]prototype[\/](?:agent-palette|monument-tiers)\.ts$/,
+              priority: 40,
+            },
+            {
+              // Pure constants/types with zero runtime imports; keep isolated so Rolldown never merges
+              // `types.ts` into a downstream UI/glyph chunk and triggers a circular TDZ init crash.
+              name: "engine-types",
+              test: /[\\/]src[\\/]prototype[\\/]types\.ts$/,
+              priority: 40,
+            },
+            {
               name: "vendor-three",
-              test: /[\\/]node_modules[\\/]three[\\/]/,
-              priority: 30,
+              test: /[\\/]node_modules[\\/]three[\\/](?!examples[\\/]jsm[\\/]loaders[\\/])/,
+              priority: 35,
+            },
+            {
+              name: "vendor-charts",
+              test: /[\\/]node_modules[\\/](?:uplot|d3-)/,
+              priority: 32,
             },
             {
               name: "vendor-ui",
-              test: /[\\/]node_modules[\\/](?:preact|uplot|d3-)/,
-              priority: 25,
+              test: /[\\/]node_modules[\\/]preact/,
+              priority: 30,
             },
             {
-              name: "classic-assets",
-              test: /[\\/]src[\\/]prototype[\\/]assets[\\/]/,
-              priority: 20,
+              name: "soundscape",
+              test: /[\\/]src[\\/]prototype[\\/](?:soundscape|ambient-city-sfx|dawn-sting)\.ts$/,
+              priority: 22,
+              includeDependenciesRecursively: false,
             },
             {
-              name: "engine-3d",
-              test: /[\\/]src[\\/]prototype[\\/](?:architecture|materials|motion|living-city|world|grid|harbor-ships|sound|steampunk-styles|uv)\.ts$/,
+              name: "episode-runtime",
+              test: /[\\/]episode[\\/](?!episode-engine\.ts|episode-manifest\.ts|episode-registry\.ts)/,
+              priority: 22,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // P0-6: Isolate eager Research shell (model cards + screen wrapper) from Home/prototype.
+              // Heavy sub-views (diff/, figures/, network-lens/, regime-explorer, model-eval-drawer)
+              // intentionally stay unmatched so each keeps its own lazy async chunk.
+              // `includeDependenciesRecursively: false` prevents capturing shared helpers that would
+              // force `index.html` to modulepreload `research-screen` on Home boot.
+              name: "research-screen",
+              test: /[\\/]src[\\/]prototype[\\/]research[\\/](?:research-screen|model-card|model-cards-data)\.(?:ts|tsx)$/,
+              priority: 22,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // v13: Keep Live Game Mode (SSE client, Live Day Bar, Decree Desk, Finale/Redaction Modal)
+              // strictly in its own lazy async chunk so `prototype.js` stays under the 420 KB budget.
+              name: "live-game",
+              test: /[\\/]src[\\/]prototype[\\/]live[\\/]/,
+              priority: 22,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // P0-6: Isolate Studio shell from Home/prototype so Studio is never fetched on Home boot.
+              name: "studio-screen",
+              test: /[\\/]src[\\/]prototype[\\/]studio[\\/]studio-screen\.tsx$/,
+              priority: 22,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // P0-6: Keep heavy optional modules pinned to their own chunks without absorbing shared deps.
+              name: "ink-overlay",
+              test: /[\\/]src[\\/]prototype[\\/]stage[\\/]ink-overlay\.ts$/,
               priority: 15,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // Two community cities have towers from this compiler. Keep it and its siblings in one
+              // lazy async chunk so Rolldown cannot split them into mutually circular chunks.
+              name: "blueprint-compiler",
+              test: /[\\/]src[\\/]prototype[\\/]assets[\\/](?:blueprint-compiler|modular-catalog|modular-buildings)\.ts$/,
+              priority: 15,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: "findings-modal",
+              test: /[\\/]src[\\/]prototype[\\/]findings-modal\.tsx$/,
+              priority: 15,
+              includeDependenciesRecursively: false,
             },
           ],
         },
@@ -1679,6 +2308,12 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
+    proxy: {
+      "/api/v1": {
+        target: `http://127.0.0.1:${process.env.ERIDU_LIVE_PORT ?? "8765"}`,
+        changeOrigin: false,
+      },
+    },
     fs: { deny: [".env", ".env.*", "**/fixtures/**", "**/private/**", "**/*.sqlite*", "**/runs/**"] },
   },
 });

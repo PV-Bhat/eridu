@@ -1,0 +1,299 @@
+/* Extracted .obs-inspector* & shared InspectorFrame rules (Sprint 8 Phase 0). */
+/* Right Contextual Inspector (Agent / Policy Circuit / Cart) */
+.obs-inspector {
+  position: absolute;
+  top: calc(var(--nav-h, 44px) + 12px);
+  right: 12px;
+  bottom: calc(var(--dock-h, 68px) + 24px);
+  width: 348px;
+  display: flex;
+  flex-direction: column;
+  background: var(--obs-panel);
+  border: 1px solid var(--obs-border);
+  border-radius: 6px;
+  backdrop-filter: var(--backdrop-subtle);
+  box-shadow: var(--shadow-sheet);
+  overflow: hidden;
+}
+.obs-inspector.cart-only {
+  bottom: auto;
+  width: 300px;
+}
+.obs-inspector.building-only {
+  bottom: auto;
+  height: auto;
+  max-height: calc(100vh - var(--nav-h, 44px) - var(--dock-h, 68px) - 36px);
+  overflow-y: auto;
+}
+
+/* Cities: Skylines Floating 3D Building Inspector Card (Round 9) */
+.obs-inspector.building-only {
+  bottom: auto;
+  width: 332px;
+  max-height: calc(100vh - var(--nav-h, 44px) - var(--dock-h, 68px) - 36px);
+  overflow-y: auto;
+}
+.obs-inspector.building-only .obs-head-title {
+  min-width: 0;
+  flex: 1;
+}
+.obs-inspector.building-only .obs-head-title h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* MMORPG-Style Agent Character Card (Right Contextual Drawer) */
+.obs-inspector.rpg-card {
+  width: 404px;
+  background: var(--surface-translucent);
+  border-color: var(--border);
+}
+
+.obs-inspector:not(.building-only):not(.cart-only) {
+  bottom: calc(var(--dock-h, 68px) + 24px) !important;
+}
+
+/* 3. East Folio — Radical Archival Citizen Sheet (AgentInspectorDrawer) */
+.obs-inspector.rpg-card.ef-folio,
+[data-theme="light"] .obs-inspector.rpg-card.ef-folio,
+[data-theme="dark"] .obs-inspector.rpg-card.ef-folio {
+  position: fixed;
+  top: calc(var(--nav-h, 44px) + 12px);
+  right: 12px;
+  bottom: calc(var(--dock-h, 68px) + 24px);
+  width: clamp(340px, 24vw, 384px);
+  max-width: calc(100vw - 24px);
+  max-height: none;
+  padding: 0;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--surface-translucent);
+  background-image: var(--atlas-grain);
+  color: var(--foreground);
+  box-shadow: var(--shadow-sheet);
+  backdrop-filter: var(--backdrop-subtle);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 30;
+}
+@media (max-width: 899px) {
+  .obs-inspector.rpg-card.ef-folio,
+  [data-theme="light"] .obs-inspector.rpg-card.ef-folio,
+  [data-theme="dark"] .obs-inspector.rpg-card.ef-folio,
+  .obs-inspector.building-only.ef-folio,
+  .obs-inspector.cart-only {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(var(--dock-h, 72px) + 20px);
+    width: auto;
+    max-width: none;
+    height: min(52dvh, 440px);
+    max-height: min(52dvh, 440px);
+    border-radius: var(--radius-lg, 6px);
+  }
+}
+
+/* 4. Building & Cart Inspectors (Archival Parchment Single-Plane Sheet) */
+.obs-inspector.building-only,
+[data-theme="light"] .obs-inspector.building-only,
+[data-theme="dark"] .obs-inspector.building-only {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--surface-translucent);
+  background-image: var(--atlas-grain);
+  color: var(--foreground);
+  box-shadow: var(--shadow-sheet);
+  backdrop-filter: var(--backdrop-subtle);
+}
+.obs-inspector.building-only .obs-card-head {
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--foreground);
+}
+.obs-inspector.building-only .obs-card-head h3 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.obs-inspector.building-only .obs-mini-btn{
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: none;
+}
+
+.obs-inspector.building-only .obs-mini-btn:hover{
+  background: var(--accent);
+  border-color: var(--border-strong);
+}
+.obs-inspector.building-only .obs-x {
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.obs-inspector.building-only .obs-x:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+/* 2. Single-Plane Archival BuildingInspectorCard (shares .ef-folio 368px hairline grammar) */
+.obs-inspector.building-only.ef-folio,
+[data-theme="light"] .obs-inspector.building-only.ef-folio,
+[data-theme="dark"] .obs-inspector.building-only.ef-folio {
+  position: fixed;
+  top: calc(var(--nav-h, 44px) + 12px);
+  right: 12px;
+  bottom: auto;
+  width: 368px;
+  max-width: calc(100vw - 84px);
+  max-height: calc(100vh - var(--nav-h, 44px) - var(--dock-h, 68px) - 36px);
+  padding: 0;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--surface-translucent);
+  background-image: var(--atlas-grain);
+  color: var(--foreground);
+  box-shadow: var(--shadow-sheet);
+  backdrop-filter: var(--backdrop-subtle);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 32;
+}
+
+/* ============================================================================
+ * Shared Kit: InspectorFrame (Sprint 8 Phase 0 — Law 1, Law 2, Law 6)
+ * One east sheet frame for Governor, Shipment, and Building inspectors.
+ * ============================================================================ */
+.ui-inspector-frame {
+  position: fixed;
+  top: calc(var(--nav-h, 44px) + 12px);
+  right: 12px;
+  bottom: calc(var(--dock-h, 68px) + 24px);
+  width: 368px;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--surface-translucent);
+  background-image: var(--atlas-grain);
+  color: var(--foreground);
+  box-shadow: var(--shadow-sheet);
+  overflow: hidden;
+  z-index: 32;
+}
+.ui-inspector-frame.is-auto-height {
+  bottom: auto;
+  max-height: calc(100vh - var(--nav-h, 44px) - var(--dock-h, 68px) - 36px);
+}
+.ui-inspector-frame.is-expanded {
+  width: min(760px, calc(100vw - 24px));
+}
+.ui-inspector-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--foreground);
+}
+.ui-inspector-title-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+.ui-inspector-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-inspector-subtitle {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-inspector-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.ui-inspector-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ui-inspector-close:hover {
+  background: var(--muted);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+.ui-inspector-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 14px;
+}
+.ui-inspector-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background-color: var(--surface);
+}
+@media (max-width: 899px) {
+  .ui-inspector-frame,
+  .ui-inspector-frame.is-expanded {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(var(--dock-h, 72px) + 20px);
+    width: auto;
+    max-width: none;
+    height: min(56dvh, 460px);
+    max-height: min(56dvh, 460px);
+    border-radius: var(--radius-lg);
+  }
+}

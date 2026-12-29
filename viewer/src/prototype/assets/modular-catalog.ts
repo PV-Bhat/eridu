@@ -530,18 +530,18 @@ export const MODULAR_MODULES: readonly ModularModuleDef[] = [
       "Eight-ribbed glazed lapis dome atop an octagonal windowed tholobate drum with gilded ribs, corner cupolas, and spire finial.",
   },
   {
-    id: "gilded_armillary_observatory",
+    id: "tholos_lantern",
     slot: "crown",
-    name: "Gilded Armillary Observatory",
+    name: "Tholos Lantern",
     minTier: 5,
     heightMeters: 6.6,
     baseWidthMeters: 9.6,
     topSocketMeters: 0.0,
     taperFactor: 0.0,
     computeWeight: 9,
-    tags: ["observatory", "armillary", "gold"],
+    tags: ["tholos", "lantern", "bronze"],
     description:
-      "Open columned temple rotunda cradling interlocked burnished-bronze celestial armillary rings around a luminous amber oculus.",
+      "Eight fluted columns carry a ribbed terracotta dome above a sheltered amber lantern.",
   },
   {
     id: "bronze_stepped_spire",
@@ -723,7 +723,7 @@ export const STARTER_MODULAR_PRESETS: readonly StarterModularPreset[] = [
     tier: 4,
     targetScore: 1_000_000,
     architectNote:
-      "Ceremonial Ishtar-Gate portico braced by flying stone buttresses, glazed lapis galleries, stepped ziggurat setbacks, aqueduct cascades, and a gilded armillary observatory.",
+      "Ceremonial Ishtar-Gate portico braced by flying stone buttresses, glazed lapis galleries, stepped ziggurat setbacks, aqueduct cascades, and a bronze-trimmed tholos lantern.",
     stack: {
       style: "ishtar_lapis",
       base: "canal_colonnade_base",
@@ -736,7 +736,7 @@ export const STARTER_MODULAR_PRESETS: readonly StarterModularPreset[] = [
         "octagonal_rotunda_drum",
         "belvedere_colonnade_deck",
       ],
-      roof: "gilded_armillary_observatory",
+      roof: "tholos_lantern",
       accent: "flying_stone_buttresses",
     },
   },

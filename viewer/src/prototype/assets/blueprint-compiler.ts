@@ -96,7 +96,7 @@ export const CONSTITUENT_MODEL_NAMES = [
   "geodesic_dome",
   "ribbed_spire",
   "obelisk_finial",
-  "observatory_armillary",
+  "lantern_finial",
   "courtyard_cloister",
   "helical_stair_ribbon",
   "lantern_crown",
@@ -1788,19 +1788,13 @@ function applyAppendage(
       buckets.emissive.cyl(r * 1.00, r * 1.00, drumH * 0.38, 8, sec.emissiveHex, host.cx, yBase + drumH * 0.32, host.cz);
       buckets.metallic.cyl(r * 1.16, r * 1.06, 0.22, 8, CYBER_SUMER_MATERIALS.burnished_bronze.hex, host.cx, yBase + drumH - 0.06, host.cz);
       buckets.glass.dome(r * 0.98, 10, mat.hex, host.cx, yBase + drumH + 0.08, host.cz, 1.02);
-      // Bold intersecting bronze meridian dome ribs + tilted celestial armillary halo
-      for (let k = 0; k < 3; k++) {
-        centeredBox(buckets.metallic, r * 0.14, r * 1.24, r * 2.12, CYBER_SUMER_MATERIALS.burnished_bronze.hex, host.cx, yBase + drumH + r * 0.52, host.cz, 0, host.ry + (k * Math.PI) / 3, 0);
+      for (let k = 0; k < 4; k++) {
+        const rib = new THREE.TorusGeometry(r * 0.98, r * 0.032, 4, 10, Math.PI);
+        buckets.metallic.addGeometry(rib, CYBER_SUMER_MATERIALS.burnished_bronze.hex, {
+          x: host.cx, y: yBase + drumH + 0.08, z: host.cz, ry: host.ry + k * Math.PI / 4, sy: 1.02,
+        });
+        rib.dispose();
       }
-      const ringG = new THREE.TorusGeometry(r * 1.34, Math.max(0.08, r * 0.075), 6, 16);
-      buckets.metallic.addGeometry(ringG, CYBER_SUMER_MATERIALS.burnished_bronze.hex, {
-        x: host.cx,
-        y: yBase + drumH + r * 0.62,
-        z: host.cz,
-        rx: 0.44,
-        ry: host.ry + 0.35,
-      });
-      ringG.dispose();
       buckets.metallic.cyl(0.06, 0.12, r * 0.92, 6, CYBER_SUMER_MATERIALS.burnished_bronze.hex, host.cx, yBase + drumH + r * 0.98, host.cz);
       addOcta(buckets.emissive, r * 0.26, 0xffe494, host.cx, yBase + drumH + r * 1.94, host.cz, 0.9, 1.4, 0.9, 0, emAo);
       break;
@@ -1845,9 +1839,6 @@ function applyAppendage(
       }
       const coreY = yBase + beaconH * 0.66;
       addOcta(buckets.emissive, span * 0.42, 0xffd56e, host.cx, coreY, host.cz, 0.85, 1.55, 0.85, 0, emAo);
-      const haloG = new THREE.TorusGeometry(span * 0.62, Math.max(0.065, span * 0.075), 6, 12);
-      buckets.emissive.addGeometry(haloG, sec.emissiveHex, { x: host.cx, y: coreY, z: host.cz, rx: Math.PI * 0.5 }, emAo);
-      haloG.dispose();
       break;
     }
   }
@@ -2932,7 +2923,9 @@ export function compileArchCodeTS(code: string): ArchCodeCompileResult {
     }
   };
 
-  const callBuiltin = (name: string, pos: ArchVal[], kw: Record<string, ArchVal>): ArchVal => {
+  const callBuiltin = (fn: string, pos: ArchVal[], kw: Record<string, ArchVal>): ArchVal => {
+    // Older saved districts use the retired observatory name.
+    const name = fn === "observatory_armillary" ? "lantern_finial" : fn;
     bumpOp();
     const arg = (i: number, kwName: string, def: number): number =>
       kw[kwName] !== undefined ? asNum(kw[kwName], def) : pos[i] !== undefined ? asNum(pos[i], def) : def;
@@ -3533,9 +3526,16 @@ export function compileArchCodeTS(code: string): ArchCodeCompileResult {
         const bronze = resolveMatSpec(kw.trim ?? kw.accent ?? kw.color, {}, "burnished_bronze");
         const glow = glowMat(asStr(kw.glow ?? kw.emissive, "#78d8ff"), 1.55);
         pDome(x, y, z, r, h, glassMat, name);
-        pTorus(x, y + 0.35, z, r * 1.02, 0.34, glow, Math.PI * 0.5, 0, name);
-        pTorus(x, y + h * 0.48, z, r * 0.80, 0.26, bronze, Math.PI * 0.5, 0, name);
-        for (let k = 0; k < 5; k++) pTorus(x, y + 0.1, z, r * 1.02, 0.22, bronze, 0, (k * Math.PI) / 5, name);
+        pCyl(x, y, z, r * 1.04, r * 1.04, 0.28, glow, 12, name);
+        for (let k = 0; k < 5; k++) {
+          const a = k * Math.PI / 5;
+          const path: [number, number, number][] = [];
+          for (let j = 0; j <= 10; j++) {
+            const t = j * Math.PI / 10;
+            path.push([x + r * Math.cos(t) * Math.cos(a), y + h * Math.sin(t), z + r * Math.cos(t) * Math.sin(a)]);
+          }
+          emitOp({ kind: "tube_path", pos: [0, 0, 0], path, r: r * 0.028, sides: 4, material: bronze, tag: name });
+        }
         return null;
       }
       case "ribbed_spire": {
@@ -3546,8 +3546,11 @@ export function compileArchCodeTS(code: string): ArchCodeCompileResult {
         const mat = resolveMatSpec(kw.color, kw, "burnished_bronze");
         const glow = glowMat(asStr(kw.glow ?? kw.emissive, "#ffcf72"), 1.65);
         pCone(x, y, z, r, h, mat, 8, name);
-        for (const f of [0.22, 0.48, 0.72]) pTorus(x, y + h * f, z, r * (1 - f) + 0.24, 0.26, glow, Math.PI * 0.5, 0, name);
-        emitOp({ kind: "sphere", pos: [x, y + h + 0.6, z], r: Math.max(0.55, r * 0.22), material: glow, tag: name });
+        for (const f of [0.22, 0.48, 0.72]) {
+          const radius = r * (1 - f);
+          pCyl(x, y + h * f, z, radius + 0.16, radius + 0.11, 0.22, glow, 8, name);
+        }
+        emitOp({ kind: "sphere", pos: [x, y + h + 0.38, z], r: Math.max(0.55, r * 0.22), material: glow, tag: name });
         return null;
       }
       case "obelisk_finial": {
@@ -3561,19 +3564,20 @@ export function compileArchCodeTS(code: string): ArchCodeCompileResult {
         pCone(x, y + h * 0.80, z, w * 0.28, h * 0.20, gold, 4, name, Math.PI * 0.25);
         return null;
       }
-      case "observatory_armillary": {
+      case "lantern_finial": {
         constituentSet.add(name);
         const [x, y, z] = kw.y !== undefined ? [asNum(kw.x, 0), asNum(kw.y, 60), asNum(kw.z, 0)] : [asNum(pos[0], 0), asNum(pos[1], 60), asNum(pos[2], 0)];
         const r = asNum(kw.r ?? pos[3], 6.0);
         const bronze = resolveMatSpec(kw.color, kw, "burnished_bronze");
         const core = glowMat(asStr(kw.glow ?? kw.emissive, "#ffe28a"), 2.0);
-        pCyl(x, y, z, r * 0.56, r * 0.38, r * 0.55, bronze, 8, name);
-        const cy = y + r * 1.28;
-        pTorus(x, cy, z, r * 1.04, r * 0.095, bronze, 0.42, 0.2, name);
-        pTorus(x, cy, z, r * 0.84, r * 0.08, bronze, -0.68, 1.1, name);
-        pTorus(x, cy, z, r * 0.64, r * 0.07, bronze, Math.PI * 0.5, 0, name);
-        emitOp({ kind: "sphere", pos: [x, cy, z], r: r * 0.30, material: core, tag: name });
-        pCyl(x, cy + r * 0.72, z, 0.16, 0.06, r * 0.45, bronze, 6, name);
+        pCyl(x, y, z, r * 0.76, r * 0.58, r * 0.36, bronze, 8, name);
+        pCyl(x, y + r * 0.36, z, r * 0.31, r * 0.31, r * 0.95, core, 8, name);
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3;
+          pCyl(x + Math.cos(a) * r * 0.48, y + r * 0.36, z + Math.sin(a) * r * 0.48, r * 0.068, r * 0.055, r * 0.95, bronze, 6, name);
+        }
+        pCyl(x, y + r * 1.31, z, r * 0.66, r * 0.66, r * 0.13, bronze, 8, name);
+        pCyl(x, y + r * 1.44, z, r * 0.66, r * 0.22, r * 0.60, bronze, 8, name);
         return null;
       }
       case "courtyard_cloister": {
@@ -3692,7 +3696,7 @@ export function compileArchCodeTS(code: string): ArchCodeCompileResult {
           const a = (k / 6) * Math.PI * 2;
           pCone(x + Math.cos(a) * r * 0.58, y, z + Math.sin(a) * r * 0.58, r * 0.34, h * 0.62, crystal, 5, name, a);
         }
-        pTorus(x, y + h * 0.35, z, r * 0.92, 0.26, gold, Math.PI * 0.5, 0, name);
+        pCyl(x, y, z, r * 1.02, r * 1.02, h * 0.035, gold, 8, name);
         return null;
       }
       case "stepped_pylon": {
@@ -3735,7 +3739,6 @@ export function compileArchCodeTS(code: string): ArchCodeCompileResult {
         const col = argStr(3, "color", asStr(kw.primary, "#c9ae82"));
         const trim = argStr(4, "trim", "#3b3532");
         const accent = argStr(5, "accent", "#c29248");
-        const glow = argStr(6, "glow", "#ffaa44");
         const secH = totalH / tiers;
         for (let i = 0; i < tiers; i++) {
           const tw = baseW * (1 - i * (0.64 / tiers));
@@ -3746,7 +3749,6 @@ export function compileArchCodeTS(code: string): ArchCodeCompileResult {
           }
         }
         callBuiltin("flying_buttress", [], { y: 0, rInner: baseW * 0.48, rOuter: baseW * 0.68, h: secH * 1.35, count: 4, color: trim, accent });
-        callBuiltin("observatory_armillary", [], { y: totalH, r: baseW * 0.16, color: accent, glow });
         return null;
       }
       default:
@@ -4429,7 +4431,7 @@ skybridge_span(y=68, span=16, w=4.2, h=4.8, color=lapis, glass=glass, glow="#ffc
     baseWidth: 38,
     baseDepth: 38,
     paletteSummary: "Kiln basalt, alabaster gold, glazed lapis & celestial bronze",
-    architectNote: "Monumental battered Cyber-Sumer ziggurat featuring flying buttresses, turquoise cascade, hanging gardens, helical promenade, geodesic dome & celestial armillary.",
+    architectNote: "Monumental battered Cyber-Sumer ziggurat featuring flying buttresses, turquoise cascade, hanging gardens, helical promenade, ribbed dome and bronze lantern.",
     constituentModels: [
       "ziggurat_tier",
       "lancet_window_bay",
@@ -4438,7 +4440,7 @@ skybridge_span(y=68, span=16, w=4.2, h=4.8, color=lapis, glass=glass, glow="#ffc
       "hanging_garden_terrace",
       "helical_stair_ribbon",
       "geodesic_dome",
-      "observatory_armillary",
+      "lantern_finial",
     ],
     archCode: `# Sovereign Ziggurat Observatory (Tier 6 · 171m)
 basalt = palette("kiln_basalt")
@@ -4463,7 +4465,7 @@ flying_buttress(y=0, rInner=16.8, rOuter=24.2, h=40, count=4, color=basalt, acce
 water_cascade_basin(x=0, y=0, z=16.5, w=5.8, h=42, stone="#224a7a", water="#38b4c8")
 helical_stair_ribbon(y=42, r=12.5, h=63, turns=1.5, color=bronze)
 geodesic_dome(y=147, r=7.8, h=8.0, color=bronze, glass="#2c5d82", glow="#78d8ff")
-observatory_armillary(y=155, r=6.6, color=bronze, glow="#ffe494")
+lantern_finial(y=155, r=6.6, color=bronze, glow="#ffe494")
 `,
     sections: [
       {

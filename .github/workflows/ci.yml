@@ -72,7 +72,7 @@ jobs:
         run: |
           npm run build
           test -f dist/index.html
-          test -f dist/explore/index.html
-          test -f dist/bench/index.html
-          test -f dist/guide/index.html
+          test -f dist/explore.html
+          test -f dist/bench.html
+          test -f dist/guide.html
           test -f dist/corpus/bench-registry.json
